@@ -401,6 +401,15 @@ public static class ClassicalStarRemover
         public PixelRect Ground;
     }
 
+    /// <summary>
+    /// The sources <see cref="StarlessPlateOptions.NoiseAwayFromSources"/> keeps: every one at or above
+    /// <paramref name="thresholdSigma"/> in the finder's own units, and one under it only where the sky is smooth (texture
+    /// under <see cref="StarlessSpeckles.TextureEdges"/>' second edge). On a nebula's texture the finder's noise is high by
+    /// design, and a lower threshold there takes the texture for stars (#2203 step 1, M42), so there it stays as it was.
+    /// </summary>
+    internal static PointSource[] SmoothOrAboveThreshold(PointSource[] sources, TextureField texture, float thresholdSigma)
+        => [.. sources.Where(s => s.Significance >= thresholdSigma || texture.At(s.PeakX, s.PeakY) < StarlessSpeckles.TextureEdges[1])];
+
     private sealed class Builder(
         Image image, StarlessPlateOptions options, MoffatPsf lumPsf, float[] fwhm, float[] beta,
         ILogger? logger, CancellationToken ct)
@@ -550,7 +559,9 @@ public static class ClassicalStarRemover
             var previousAdded = found.Length;
             for (var pass = 0; options.SecondPass && pass < MaxResidualPasses; pass++)
             {
-                var (residualFound, _) = PointSourceFinder.Find(_lum, _width, _height, _absent, lumPsf.Fwhm, options.DetectionSigma);
+                var residualFound = options.NoiseAwayFromSources
+                    ? SmoothOrAboveThreshold(PointSourceFinder.FindMeasuringNoise(_lum, _width, _height, _absent, lumPsf.Fwhm, options.DetectionSigma).Sources, _texture, options.DetectionSigma)
+                    : PointSourceFinder.Find(_lum, _width, _height, _absent, lumPsf.Fwhm, options.DetectionSigma).Sources;
                 var known = sources.ToArray();
                 var seen = new PointGrid(known, lumPsf.Fwhm);
                 var fresh = residualFound.Where(r => !seen.AnyWithin(r.X, r.Y, lumPsf.Fwhm)).ToArray();
@@ -679,8 +690,25 @@ public static class ClassicalStarRemover
                 }
             }
 
-            var (found, skyMap) = PointSourceFinder.Find(_lum, _width, _height, _absent, lumPsf.Fwhm, options.DetectionSigma);
+            PointSource[] found;
+            BackgroundMap skyMap;
+            var noiseScale = 1f;
+            if (options.NoiseAwayFromSources)
+            {
+                (found, skyMap, noiseScale) = PointSourceFinder.FindMeasuringNoise(_lum, _width, _height, _absent, lumPsf.Fwhm, options.DetectionSigma);
+            }
+            else
+            {
+                (found, skyMap) = PointSourceFinder.Find(_lum, _width, _height, _absent, lumPsf.Fwhm, options.DetectionSigma);
+            }
             _texture = TextureField.FromSkyMap(skyMap, _lum, _width, _height, _absent, lumPsf.Fwhm);
+            if (options.NoiseAwayFromSources)
+            {
+                var all = found.Length;
+                found = SmoothOrAboveThreshold(found, _texture, options.DetectionSigma);
+                logger?.LogInformation("ClassicalStarRemover: the noise away from the sources reads {Scale:F3} of the finder's; {Found} sources, {Dropped} more on texture held to {Sigma} sigma.",
+                    noiseScale, found.Length, all - found.Length, options.DetectionSigma);
+            }
             _rms = _texture.Spread;
             _holeNoise = _texture.Noise;
             _sky = new float[n];

@@ -45,6 +45,52 @@ internal static class PointSourceFinder
     public static (PointSource[] Sources, BackgroundMap Sky) Find(
         ReadOnlySpan<float> plane, int width, int height, BitMatrix? absent, double fwhm, float thresholdSigma)
     {
+        var (filtered, above, sky) = Normalised(plane, width, height, absent, fwhm);
+        return (filtered is null ? Array.Empty<PointSource>() : Detect(filtered, above, width, height, absent, fwhm, thresholdSigma), sky);
+    }
+
+    /// <summary>
+    /// <see cref="Find"/> with the filtered plane's noise measured away from the sources: the sources found at
+    /// <paramref name="thresholdSigma"/> are masked and the plane's robust spread read on what is left, twice, and the
+    /// sources are then found at <paramref name="thresholdSigma"/> times that spread. <see cref="Find"/>'s noise is the
+    /// spread of every pixel, stars and the faint ones below the threshold included, capped at
+    /// <see cref="ConfusionSafety"/> times what the differences predict; on smooth sky it reads 1.1 to 2.3 times the noise
+    /// measured away from the stars (#2203, 2026-12-19), so its 5 sigma was 5.5 to 12 of the noise. The significances stay
+    /// in <see cref="Find"/>'s units, so a source it found reads the same, and a source only this finds reads under
+    /// <paramref name="thresholdSigma"/>. <c>NoiseScale</c> is the spread, at most 1: the noise is never read higher than
+    /// <see cref="Find"/> reads it.
+    /// </summary>
+    public static (PointSource[] Sources, BackgroundMap Sky, float NoiseScale) FindMeasuringNoise(
+        ReadOnlySpan<float> plane, int width, int height, BitMatrix? absent, double fwhm, float thresholdSigma)
+    {
+        var (filtered, above, sky) = Normalised(plane, width, height, absent, fwhm);
+        if (filtered is null)
+        {
+            return (Array.Empty<PointSource>(), sky, 1f);
+        }
+        var scale = 1f;
+        var radius = Math.Max(3, (int)Math.Ceiling(3.0 * fwhm));
+        for (var round = 0; round < NoiseRounds; round++)
+        {
+            var found = Detect(filtered, above, width, height, absent, fwhm, thresholdSigma * scale);
+            var spread = RobustSigmaAway(filtered, found, radius, width, height, absent);
+            if (!(spread > 0f))
+            {
+                break;
+            }
+            scale = Math.Min(1f, spread);
+        }
+        return (Detect(filtered, above, width, height, absent, fwhm, thresholdSigma * scale), sky, scale);
+    }
+
+    /// <summary>How many times <see cref="FindMeasuringNoise"/> masks what it found and reads the noise again.</summary>
+    internal const int NoiseRounds = 2;
+
+    // The local sky, the filtered plane in its own robust noise (null when there is no noise to read), and the plane above
+    // the sky: Find's first half, which FindMeasuringNoise shares.
+    private static (float[]? Filtered, float[] Above, BackgroundMap Sky) Normalised(
+        ReadOnlySpan<float> plane, int width, int height, BitMatrix? absent, double fwhm)
+    {
         var sky = BackgroundMap.Estimate(plane, width, height, absent, new BackgroundMapOptions(BlockSize: SkyBlockFor(fwhm)));
         var n = width * height;
         var skyLevel = new float[n];
@@ -77,13 +123,18 @@ internal static class PointSourceFinder
         }
         if (!(noise > 0f))
         {
-            return (Array.Empty<PointSource>(), sky);
+            return (null, above, sky);
         }
         for (var i = 0; i < n; i++)
         {
             filtered[i] /= noise;
         }
+        return (filtered, above, sky);
+    }
 
+    // The local maxima of the normalised plane at or above the threshold, merged within one FWHM, brightest first.
+    private static PointSource[] Detect(float[] filtered, float[] above, int width, int height, BitMatrix? absent, double fwhm, float thresholdSigma)
+    {
         var found = new List<PointSource>();
         for (var y = 0; y < height; y++)
         {
@@ -100,7 +151,7 @@ internal static class PointSourceFinder
             }
         }
         found.Sort(static (a, b) => b.Significance.CompareTo(a.Significance));
-        return (Merge(found, Math.Max(1.5, fwhm), width, height), sky);
+        return Merge(found, Math.Max(1.5, fwhm), width, height);
     }
 
     /// <summary>The margin on <see cref="PredictedFilteredNoise"/>, which reads a sparse field's filtered noise 5 to 8 % low.</summary>
@@ -350,6 +401,45 @@ internal static class PointSourceFinder
         for (var i = 0; i < values.Length; i += 4)
         {
             if (!IsAbsent(absent, i, width) && float.IsFinite(values[i]))
+            {
+                sample.Add(values[i]);
+            }
+        }
+        if (sample.Count < 16)
+        {
+            return float.NaN;
+        }
+        return 1.4826f * StatisticsHelper.UpperMedianAndMad(CollectionsMarshal.AsSpan(sample)).Mad;
+    }
+
+    // 1.4826 x the MAD about the median, over every fourth present pixel farther than the radius from every source.
+    internal static float RobustSigmaAway(float[] values, PointSource[] sources, int radius, int width, int height, BitMatrix? absent)
+    {
+        var near = new BitMatrix(height, width);
+        var r2 = radius * radius;
+        foreach (var source in sources)
+        {
+            for (var dy = -radius; dy <= radius; dy++)
+            {
+                var y = source.PeakY + dy;
+                if (y < 0 || y >= height)
+                {
+                    continue;
+                }
+                for (var dx = -radius; dx <= radius; dx++)
+                {
+                    var x = source.PeakX + dx;
+                    if (x >= 0 && x < width && dx * dx + dy * dy <= r2)
+                    {
+                        near[y, x] = true;
+                    }
+                }
+            }
+        }
+        var sample = new List<float>(values.Length / 4 + 1);
+        for (var i = 0; i < values.Length; i += 4)
+        {
+            if (!IsAbsent(absent, i, width) && !near[i / width, i % width] && float.IsFinite(values[i]))
             {
                 sample.Add(values[i]);
             }

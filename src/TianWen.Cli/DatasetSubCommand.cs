@@ -989,13 +989,20 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
                           "Not with --profiles-only, which builds no plate.",
         };
 
+        var noiseAwayOpt = new Option<bool>("--noise-away-from-sources")
+        {
+            Description = "On smooth sky, take the detection threshold in the noise measured away from the sources, not in the " +
+                          "finder's noise counted with the stars in (which reads 1.1 to 2.3 times it, #2203); on a nebula's texture " +
+                          "the threshold stays as it was. A plate built with it differs from one without.",
+        };
+
         var command = new Command("starless-plates",
             "Build the classical starless plate of each master (PSF subtraction plus inpainting) and report what it left: " +
             "the residual at subtracted stars, the point sources still on the plate, and the fill measured on known pixels. " +
             "Resumes: a master already in the store is skipped. Create <out>/" + DatasetStarlessReport.StopFileName +
             " to stop before the next master.")
         {
-            Options = { mastersOpt, outOpt, noPlatesOpt, probeOpt, forceOpt, profilesOnlyOpt, detectionSigmaOpt },
+            Options = { mastersOpt, outOpt, noPlatesOpt, probeOpt, forceOpt, profilesOnlyOpt, detectionSigmaOpt, noiseAwayOpt },
         };
         // --profiles-only builds no plate, so a threshold there would be recorded as the one the plates were made with.
         command.Validators.Add(result =>
@@ -1004,6 +1011,10 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
             if (result.GetResult(detectionSigmaOpt) is not null && result.GetValue(profilesOnlyOpt))
             {
                 result.AddError("--detection-sigma cannot be combined with --profiles-only: no plate is built, the plates keep the threshold they were made with.");
+            }
+            if (result.GetValue(noiseAwayOpt) && result.GetValue(profilesOnlyOpt))
+            {
+                result.AddError("--noise-away-from-sources cannot be combined with --profiles-only: no plate is built, the plates keep the threshold they were made with.");
             }
         });
 
@@ -1037,9 +1048,13 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
                 new DatasetStarlessReport.RunOptions(files.ToImmutable(), parseResult.Required(outOpt),
                     WritePlates: !parseResult.GetValue(noPlatesOpt), ProbeHoles: parseResult.GetValue(probeOpt), Force: parseResult.GetValue(forceOpt),
                     ProfilesOnly: parseResult.GetValue(profilesOnlyOpt),
-                    Plate: parseResult.GetValue(detectionSigmaOpt) is { } detectionSigma
-                        ? StarlessPlateOptions.Default with { DetectionSigma = detectionSigma }
-                        : null),
+                    Plate: parseResult.GetValue(detectionSigmaOpt) is null && !parseResult.GetValue(noiseAwayOpt)
+                        ? null
+                        : StarlessPlateOptions.Default with
+                        {
+                            DetectionSigma = parseResult.GetValue(detectionSigmaOpt) ?? StarlessPlateOptions.Default.DetectionSigma,
+                            NoiseAwayFromSources = parseResult.GetValue(noiseAwayOpt),
+                        }),
                 logger,
                 progress: new Progress<string>(line => consoleHost.WriteScrollable(line)),
                 cancellationToken: ct);

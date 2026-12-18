@@ -155,6 +155,11 @@ public sealed record StarlessPlate(
 /// inpainted.</param>
 /// <param name="Seed">The fill's noise seed; the same seed gives the same plate.</param>
 /// <param name="SecondPass">Run the finder again on the first pass's residual.</param>
+/// <param name="NoiseAwayFromSources">On smooth sky, take <paramref name="DetectionSigma"/> in the noise measured away from
+/// the sources (<see cref="PointSourceFinder.FindMeasuringNoise"/>), not in the finder's noise counted with the stars in, which
+/// read 1.1 to 2.3 times it (#2203, 2026-12-19): a source the old reading misses is kept only where the sky is smooth
+/// (texture under <see cref="StarlessSpeckles.TextureEdges"/>' second edge), so a nebula's texture is held to the old
+/// threshold. Off by default; a plate built with it differs from one without.</param>
 public sealed record StarlessPlateOptions(
     float DetectionSigma = 5f,
     float LeftoverSigma = 4f,
@@ -165,7 +170,8 @@ public sealed record StarlessPlateOptions(
     float MinPeakExplained = 0.5f,
     float InpaintSigma = 3f,
     int Seed = 0x5EED,
-    bool SecondPass = true)
+    bool SecondPass = true,
+    bool NoiseAwayFromSources = false)
 {
     /// <summary>The design's defaults.</summary>
     public static StarlessPlateOptions Default { get; } = new StarlessPlateOptions();
