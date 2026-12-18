@@ -165,8 +165,10 @@ public class MirrorParityTests(ITestOutputHelper output)
         async Task AdvanceAsync(TimeSpan by)
         {
             // The regression guard: an advance shorter than the coarse step that STARTS once the held frames are in, while
-            // observing. The pump also takes short advances to the next due timer, so a healthy run has some (16 in the first
-            // run measured); the slow shape (the tick step for the whole observation) is about 450 of them.
+            // observing. The pump also takes short advances to the next due timer (a guide pulse's park, mostly), so a healthy
+            // run has some: measured in 389 runs, 10 to 19 when the test runs alone, but up to 92 inside a whole functional suite,
+            // as CI runs it. The slow shape (the tick step for the whole observation) measured 598 to 602 in all 5 slow runs.
+            // The bound of 300 is over three times the loaded maximum and half the slow shape (#2825).
             if (by < step && ctx.Session.Phase is SessionPhase.Observing && Volatile.Read(ref framesHeld) >= FramesHeld)
             {
                 Interlocked.Increment(ref tickAdvancesAfterHeld);
@@ -263,7 +265,7 @@ public class MirrorParityTests(ITestOutputHelper output)
             $"the session wrote {ctx.Session.TotalFramesWritten} frames in {ctx.Session.ImagingLoopTicks} imaging ticks ({ctx.Session.FetchesGivenUp} fetches given up), "
             + $"and compared at: {string.Join("; ", compared)}");
 
-        Volatile.Read(ref tickAdvancesAfterHeld).ShouldBeLessThan(100,
+        Volatile.Read(ref tickAdvancesAfterHeld).ShouldBeLessThan(300,
             "once the held frames are in, the pump relaxes to the coarse step; one-tick advances after that are the 32 s shape (#2825)");
         unexplained.ShouldBeEmpty("a mirror renders these differently, and no P5b part names them");
         KnownGaps.Keys.Where(g => !diverged.Contains(g)).ShouldBeEmpty("these agree now: delete them from KnownGaps");
