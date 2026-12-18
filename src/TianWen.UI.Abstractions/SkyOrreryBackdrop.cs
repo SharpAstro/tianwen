@@ -1,5 +1,6 @@
 using System.Numerics;
 using DIR.Lib;
+using SharpAstro.Raster;
 
 namespace TianWen.UI.Abstractions;
 

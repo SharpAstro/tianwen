@@ -59,6 +59,7 @@ $siblings = @"
     <Project Path="../Codecs/src/SharpAstro.Tiff/SharpAstro.Tiff.csproj" />
     <Project Path="../Codecs/src/SharpAstro.Exif/SharpAstro.Exif.csproj" />
     <Project Path="../Codecs/src/SharpAstro.Png/SharpAstro.Png.csproj" />
+    <Project Path="../Codecs/src/SharpAstro.Raster/SharpAstro.Raster.csproj" />
     <Project Path="../Codecs/src/SharpAstro.Color.Icc/SharpAstro.Color.Icc.csproj" />
     <Project Path="../Codecs/src/SharpAstro.Jxr/SharpAstro.Jxr.csproj" />
     <Project Path="../Codecs/src/SharpAstro.Jpeg.IccInjector/SharpAstro.Jpeg.IccInjector.csproj" />

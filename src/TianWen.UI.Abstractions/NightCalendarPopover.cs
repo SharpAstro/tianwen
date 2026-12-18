@@ -4,6 +4,7 @@ using System.Collections.Immutable;
 using System.Globalization;
 using System.Linq;
 using DIR.Lib;
+using SharpAstro.Raster;
 using TianWen.Lib.Astrometry.MeteorShowers;
 using TianWen.Lib.Devices;
 using TianWen.Lib.Astrometry.SOFA;

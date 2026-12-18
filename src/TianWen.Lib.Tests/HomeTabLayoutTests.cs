@@ -1,5 +1,6 @@
 ﻿using Console.Lib;
 using DIR.Lib;
+using SharpAstro.Raster;
 using SharpAstro.Png;
 using Shouldly;
 using System;

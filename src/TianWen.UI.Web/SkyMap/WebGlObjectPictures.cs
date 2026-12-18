@@ -1,6 +1,7 @@
 using System;
 using System.Threading.Tasks;
 using DIR.Lib;
+using SharpAstro.Raster;
 using Microsoft.Extensions.Logging;
 using TianWen.Lib.Astrometry.Catalogs;
 using TianWen.UI.Abstractions;

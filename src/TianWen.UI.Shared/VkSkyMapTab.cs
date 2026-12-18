@@ -4,6 +4,7 @@ using System.Collections.Immutable;
 using System.Numerics;
 using System.Threading.Tasks;
 using DIR.Lib;
+using SharpAstro.Raster;
 using Microsoft.Extensions.Logging;
 using SdlVulkan.Renderer;
 using TianWen.Lib.Astrometry;

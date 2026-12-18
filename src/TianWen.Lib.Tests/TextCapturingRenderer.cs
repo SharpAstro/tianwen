@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using DIR.Lib;
+using SharpAstro.Raster;
 
 namespace TianWen.Lib.Tests;
 

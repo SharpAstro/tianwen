@@ -5,6 +5,7 @@ using System.Threading;
 using System.Threading.Channels;
 using System.Threading.Tasks;
 using DIR.Lib;
+using SharpAstro.Raster;
 using Shouldly;
 using TianWen.Hosting.Dto;
 using TianWen.Lib.Devices;

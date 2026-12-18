@@ -1,6 +1,7 @@
 using System;
 using System.Linq;
 using DIR.Lib;
+using SharpAstro.Raster;
 using SharpAstro.Png;
 using Shouldly;
 using TianWen.Lib.Devices;

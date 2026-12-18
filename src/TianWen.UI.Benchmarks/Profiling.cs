@@ -1,3 +1,4 @@
+using SharpAstro.Raster;
 using System;
 using System.Diagnostics;
 using System.IO;
@@ -279,7 +280,7 @@ internal static class Profiling
         var state = BuildGuidingLiveState();
         var timeProvider = new BenchTimeProvider();
         using var renderer = new DIR.Lib.RgbaImageRenderer(1280, 800);
-        var tab = new TianWen.UI.Abstractions.GuiderTab<DIR.Lib.RgbaImage>(renderer)
+        var tab = new TianWen.UI.Abstractions.GuiderTab<SharpAstro.Raster.RgbaImage>(renderer)
         {
             DpiScale = 1f,
             FontPath = string.Empty,

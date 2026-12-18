@@ -1,3 +1,4 @@
+using SharpAstro.Raster;
 ﻿using DIR.Lib;
 using SdlVulkan.Renderer;
 using Shouldly;

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
 using DIR.Lib;
+using SharpAstro.Raster;
 using Microsoft.Extensions.Logging;
 using SharpAstro.Png;
 using TianWen.Lib.Astrometry.Catalogs;

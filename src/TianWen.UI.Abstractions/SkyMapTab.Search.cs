@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Numerics;
 using DIR.Lib;
+using SharpAstro.Raster;
 using TianWen.Lib.Astrometry.MeteorShowers;
 using TianWen.Lib.Astrometry;
 using TianWen.Lib.Astrometry.Catalogs;
