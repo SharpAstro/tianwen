@@ -15922,7 +15922,8 @@ stars could not see it; a check of each bright star's light could (the 300 brigh
 of its light; with the bound 0.06 or less, the median 0.00). The estimate reads the frame with its stars in, so it can only
 overstate the grain: where the measurement is lower it is the better reading, where it is higher it measured something else.
 The same rule covers a sidecar wrong over the whole frame (#2833: 5 to 6 times the grain on one session's three masters of 195),
-which falls back to the estimate. The runner logs each frame's median measured over estimated at the background; on the 10 nights it
+which falls back to the estimate. A pixel with no measurement reads as the estimate too, never as zero noise: NaN where the
+stack kept fewer than two samples, and a scatter of nothing (clipped or empty samples, 0.2 to 1.3 % of a frame; #2833). The runner logs each frame's median measured over estimated at the background; on the 10 nights it
 agreed with the plate-over-record ratio above (0.35 to 0.99), and read 5.3 on #2833's.
 
 **Read** (R25wc s0, the 10 real nights, the planted test as before, the build with the bound):
