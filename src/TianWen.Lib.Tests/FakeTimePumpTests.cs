@@ -333,12 +333,54 @@ namespace TianWen.Lib.Tests
                 time.DwellsTaken.ShouldBeGreaterThanOrEqualTo(advances / 2,
                     "the second half of a stalled loop's budget dwells, so work off the clock has real time before the pump calls the stall");
                 (time.DwellsTaken + time.DwellsSkipped).ShouldBe(advances);
+                time.StalledDwells.ShouldBeGreaterThanOrEqualTo(advances / 2 - 1,
+                    "every dwell of the second half is the longer stalled dwell, not the minimum");
             }
             finally
             {
                 await cts.CancelAsync();
                 await poll;
             }
+        }
+
+        /// <summary>
+        /// A periodic tick does not keep the dwell: it coalesces and the next pass sees it, so an advance that only ticked a
+        /// periodic timer and released a sleep that parked again goes without, as the imaging loop's 5 s ticker does for a
+        /// third of a long session's steps. The same loop as the one-shot case above, with the timer periodic: both advances
+        /// skip. Counted, never timed.
+        /// </summary>
+        [Fact(Timeout = 60_000)]
+        public async Task AnAdvanceThatOnlyTicksAPeriodicTimerSkipsItsDwell()
+        {
+            var ct = TestContext.Current.CancellationToken;
+            var time = new FakeTimeProviderWrapper(new DateTimeOffset(2026, 6, 15, 22, 0, 0, TimeSpan.Zero))
+            {
+                ExternalTimePump = true
+            };
+            var sleeps = 0L;
+            async Task LoopAsync()
+            {
+                for (var i = 0; i < 2; i++)
+                {
+                    await time.SleepAsync(TimeSpan.FromSeconds(1), ct);
+                    Interlocked.Increment(ref sleeps);
+                }
+            }
+            var loop = LoopAsync();
+            time.WaiterCount.ShouldBe(1);
+            using var timer = time.System.CreateTimer(static _ => { }, null, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1));
+
+            await time.PumpUntilAsync(
+                () => Interlocked.Read(ref sleeps) >= 2,
+                TimeSpan.FromHours(1),
+                progress: () => Interlocked.Read(ref sleeps),
+                cancellationToken: ct,
+                settleBound: TimeSpan.FromSeconds(10),
+                ends: loop);
+            await loop;
+
+            time.DwellsTaken.ShouldBe(0, "a periodic tick alone keeps no dwell");
+            time.DwellsSkipped.ShouldBe(2);
         }
 
         /// <summary>

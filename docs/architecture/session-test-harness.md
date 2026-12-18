@@ -77,9 +77,10 @@ ends, or the wait's bound runs out, and looks again. The waits, and why each is 
 - a 1 ms minimum dwell per advance, because nothing observable says a loop just started, or still being
   compiled, has reached its first wait: without it a healthy `PeriodicTimer` loop was overtaken by a whole
   budget of advances, in 18 ms, before it ticked once. The old delays were that dwell by accident. An advance that
-  released a sleep which then parked again goes without it, since the pump has seen the loop reach its next wait, but
-  only while the loop moves: once it has gone half its budget without progress, every advance dwells again
-  (`DwellsTaken`, `DwellsSkipped`).
+  released a sleep which then parked again, with no one-shot timer firing in the same advance, goes without it, since the
+  pump has seen the loop reach its next wait, but only while the loop moves: once it has gone half its budget without
+  progress, every advance dwells again, for 5 ms (`StalledDwell`) instead of 1 ms, so an off-clock poll gets real time
+  before the pump calls a stall (`DwellsTaken`, `DwellsSkipped`, `StalledDwells`).
 
 **Until #2081 the pump waited by YIELDING** (#1122): a 1 ms `Task.Delay` measured about 11 ms on a win-arm64 laptop
 even with `WindowsTimerResolution` held, a parked sleep polled with one, and the pump paid two per advance, about
@@ -109,9 +110,11 @@ for up to 2 ms after its one turn, and on about one advance in four the queue ne
 fills it. So:
 - the pool's work gets its one turn and no more;
 - the dwell is skipped after an advance that released a sleep which then parked again, and kept after one that fired
-  a timer, whether or not it also released a sleep, the case it is for;
-- and it comes back once the loop has gone half its budget without progress (with no progress probe the count is all
-  the fake time pumped, so such a caller loses the skip after half its budget). A sleep that parks again can be a poll
+  a one-shot timer, whether or not it also released a sleep, the case it is for. A periodic tick does not keep it: it
+  coalesces and the next pass sees it, and the imaging loop's 5 s ticker would otherwise make about a third of a long
+  session's steps dwell;
+- and it comes back, at 5 ms, once the loop has gone half its budget without progress (with no progress probe the count
+  is all the fake time pumped, so such a caller loses the skip after half its budget). A sleep that parks again can be a poll
   for work the clock cannot see: `DALCameraSdkGateTests`' reset polls every 20 ms of fake time for a vendor call that
   ends in real time on the stream's own thread, and with no dwell at all the 100 advances of its 10 s budget went by in
   8 ms, before the call had, and the pump called a stall. A session's imaging loop ticks every few seconds against a
