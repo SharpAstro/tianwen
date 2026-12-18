@@ -31,6 +31,16 @@ stay, their dates stay verifiable, and `git log v3.6.493..v4.0.564` answers the 
 always did. Hashes quoted in the docs from before the migration were re-pointed the same way. Any
 other commit hash from before 2026-04-22 no longer resolves anywhere.
 
+## 12.0
+
+**`SharpAstro.TianWen` no longer references DIR.Lib** (#2826 part 1). Its two drawings, the plate-solve
+annotation's marks and the focus V-curve chart, now draw on `SharpAstro.Raster`'s `RgbaImage`, byte for byte the same
+pixels (`AnnotationPixelPinTests`), so a consumer that took DIR.Lib only through TianWen.Lib stops restoring it.
+
+It is a major release because of one public signature: `MetricSampleMap.Draw` takes `SharpAstro.Raster`'s `RgbaImage`
+instead of DIR.Lib's `RgbaImageRenderer`. A caller passes the Raster image and nothing else changes. The UI projects
+stay on `SharpAstro.DIR` 12.0 until DIR.Lib 13 is released (part 2 of the issue).
+
 ## 11.0
 
 **The packages move under the `SharpAstro.` prefix** (SharpAstro/.github#20): `TianWen.Lib` is now
