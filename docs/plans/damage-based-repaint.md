@@ -468,5 +468,11 @@ pilot's windows use it too. The sections above name the types as they were then;
   - `flagged=` counts frames on a tab that may be narrowed that found a redraw flag set when they began, including one the check had
     already seen, not only a narrowed frame lost to a flag.
   - The log line's counts are the loop's (asked full, narrow, tick, time-driven, moving) in place of `GuiFrameReasons`' per-cause counts.
+  - 9.2 clears a narrowed frame's region to the frame's clear colour before drawing; before, a pixel nobody drew kept what it had. The pin
+    moves `tianwen-fits` and `tianwen-edit` too, which narrow their own frames (`ImageRendererBase.TryTakeFrameDamage`, `AddFrameDamage`
+    in their `Program.cs`), so they get the same clear. A reader sees no change there: every region they narrow to is a pane that paints its
+    own ground first (the image pane's `CanvasBackground`, the status bar's and info panel's backgrounds, the Enhance popover's run
+    control and step list, the A/B divider's sweep inside the image pane), so the clear is always painted over. Those fills stay: they
+    give the stated colour, which the clear colour need not be.
 - **Tests:** `GuiFrameSchedulerTests` drives the loop's `FrameSchedule` on a fake clock with tianwen's intervals and tick rectangle; the
   narrowing, cost pacing and idle wait are tested in SdlVulkan.Renderer.

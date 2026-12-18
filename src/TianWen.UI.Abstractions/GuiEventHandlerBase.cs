@@ -226,10 +226,12 @@ namespace TianWen.UI.Abstractions
             // states to the event loop (TakeMoveStated). A tab that took the move and says nothing gets a full frame, which
             // the loop makes of a taken move with no stated rectangle. Asked of a move the tab did NOT take as well: the
             // atlas's hover never takes one (a hover is noticed on the way past), and a changed highlight is still a change
-            // on screen, which then owes a frame like a taken move.
+            // on screen, which then owes a frame like a taken move. One dispatch reaches this once and HandleInput clears
+            // what the last one stated, so there is never an earlier rectangle to join: the tab's own TakePointerMoveChanged
+            // already holds the whole extent since its last take.
             if (tab is IPointerMoveChange stated && stated.TakePointerMoveChanged() is { } changed)
             {
-                _moveStated = _moveStated is { } held ? Union(held, changed) : changed;
+                _moveStated = changed;
                 return true;
             }
 
@@ -266,15 +268,6 @@ namespace TianWen.UI.Abstractions
             }
 
             return null;
-        }
-
-        private static RectF32 Union(RectF32 a, RectF32 b)
-        {
-            var x0 = MathF.Min(a.X, b.X);
-            var y0 = MathF.Min(a.Y, b.Y);
-            var x1 = MathF.Max(a.X + a.Width, b.X + b.Width);
-            var y1 = MathF.Max(a.Y + a.Height, b.Y + b.Height);
-            return new RectF32(x0, y0, x1 - x0, y1 - y0);
         }
 
         private bool HandleMissedRelease(InputEvent.MouseUp up)
