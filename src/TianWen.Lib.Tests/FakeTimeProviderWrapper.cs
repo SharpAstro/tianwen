@@ -657,8 +657,10 @@ public sealed class FakeTimeProviderWrapper : ITimeProvider
             // dwell after every step that fired a timer was tried in this change's review and measured on CI, on Windows: the
             // high-altitude test took 28.1 s counting every fire and 23.1 s counting one-shot timers only (a camera's exposure,
             // a guider's frame), against 6.0 s without, and SessionImagingTests 224 s and 218 s against 100 s. No test has
-            // failed without it: the experiment ran the whole functional suite twice per OS with the dwell skipped (four runs), and this
-            // change's CI at its first head, which had the same skip rule, was green on every leg.
+            // failed without it: the experiment ran the whole functional suite twice per OS with the dwell skipped (four runs),
+            // and the CI of this change's first head that carried this skip rule and the half-budget rule below was green on
+            // every leg (the heads before it were red: a seen-failing commit, and one that failed DALCameraSdkGateTests for
+            // lack of that rule). That head dwelled 1 ms in the stalled half, not StalledDwell's 5 ms.
             //
             // And only while the loop moves: once it has gone half its budget without progress, every advance dwells again,
             // and for StalledDwell, not the minimum.
