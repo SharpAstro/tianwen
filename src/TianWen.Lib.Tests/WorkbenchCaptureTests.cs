@@ -170,6 +170,10 @@ public sealed class WorkbenchCaptureTests(ITestOutputHelper output) : IDisposabl
                     e2e.Click(e2e.StepCells()[3]);
                     await e2e.PumpFramesUntilAsync(() => e2e.Actions.RunToHereOffer().CanRun && RunButtons(e2e).Length == 1,
                         "step 4's run offered on the toolbar", ct);
+                    // The wait reads the offer from the state now and the buttons from the last frame, which can have been laid out
+                    // just before the offer turned (the button's accent is decided at layout, WorkbenchScreen.RunButton): paint one
+                    // frame from the state the wait saw before reading its colour, as the running branch above does.
+                    e2e.Frame();
                     foreach (var run in RunButtons(e2e))
                     {
                         Same(e2e.FillBesideLabel(run), GuiTheme.GoButtonBg).ShouldBeTrue($"'{run}': no run is going, so the Run is the accent");
