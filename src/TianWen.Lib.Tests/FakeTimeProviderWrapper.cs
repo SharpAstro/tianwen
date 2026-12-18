@@ -671,7 +671,7 @@ public sealed class FakeTimeProviderWrapper : ITimeProvider
             // come back, and without dwells all hundred advances of its 10 s budget passed in 8 ms, before the read had, and the
             // pump called it a stall (CI run 50252516138). A loop that progresses resets the count, so a session's imaging loop,
             // which ticks every few seconds against a budget of hours, never gets there.
-            if (reParked && Interlocked.Read(ref _parksReleased) > releasedBefore && stalledFor < maxFakeTime / 2)
+            if (ExperimentSkipDwells && reParked && Interlocked.Read(ref _parksReleased) > releasedBefore && stalledFor < maxFakeTime / 2)
             {
                 DwellsSkipped++;
             }
@@ -719,8 +719,18 @@ public sealed class FakeTimeProviderWrapper : ITimeProvider
                           + $"{lastProgress}). It is parked but not advancing: a stall, not a starved runner."));
             }
         }
+
+        // EXPERIMENT: a loop whose wait timed out on a dead clock ends the pump before the check at the top of the loop.
+        if (_recording.CallbackFailure is { } died)
+        {
+            throw new InvalidOperationException(
+                "EXP after the loop: a timer callback threw, and FakeTimeProvider fires no timer after that. The inner exception is the callback's.", died);
+        }
         return pumped;
     }
+
+    /// <summary>EXPERIMENT: whether the pump skips its dwell after an advance whose sleep parked again.</summary>
+    public static bool ExperimentSkipDwells { get; set; } = true;
 
     /// <summary>
     /// The step to the earliest instant anything is waiting for, strictly after now: a parked <see cref="SleepAsync"/>'s
