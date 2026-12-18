@@ -96,8 +96,9 @@ public static partial class DatasetDegradationExporter
         public int ClipExceeded { get; set; }
 
         // Keyed by the drawn width as well as the channel: under --star-width-spread each star has a FWHM of its own, and the
-        // reference a star is read back against is that of its own drawn width, not the first star's.
-        private readonly Dictionary<(int Channel, double FwhmPx, double Beta), (double FwhmPx, double Beta)?> _reference = new();
+        // reference a star is read back against is that of its own drawn width, not the first star's; its wing gain, which a
+        // star shape (--star-shapes) sets by brightness, is in the key for the same reason.
+        private readonly Dictionary<(int Channel, double FwhmPx, double Beta, double HaloLogGain), (double FwhmPx, double Beta)?> _reference = new();
 
         // What a star of this channel's profile is read back against: its drawn FWHM and beta for a Moffat or a Gaussian, the
         // noise-free fit of the profile alone for the field profile, which is no single Moffat (InjectionMeasure.ReferenceFit).
@@ -107,7 +108,7 @@ public static partial class DatasetDegradationExporter
             {
                 return (drawn.FwhmPx, drawn.Beta);
             }
-            var key = (channel, drawn.FwhmPx, drawn.Beta);
+            var key = (channel, drawn.FwhmPx, drawn.Beta, drawn.HaloLogGain);
             if (!_reference.TryGetValue(key, out var reference))
             {
                 reference = InjectionMeasure.ReferenceFit(drawn);
