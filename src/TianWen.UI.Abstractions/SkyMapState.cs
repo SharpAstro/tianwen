@@ -6,6 +6,7 @@ using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
 using DIR.Lib;
+using SharpAstro.Raster;
 using TianWen.Lib.Astrometry;
 using TianWen.Lib.Astrometry.Catalogs;
 using TianWen.Lib.Astrometry.Comets;
@@ -251,7 +252,7 @@ namespace TianWen.UI.Abstractions
         /// in the accent next to the map's own orange "North America Nebula / NGC 7000". Set by the
         /// host every frame it paints the map; cleared when it stops.
         /// </summary>
-        public (CatalogIndex Index, DIR.Lib.RGBAColor32 Color)? HostSelection { get; set; }
+        public (CatalogIndex Index, SharpAstro.Raster.RGBAColor32 Color)? HostSelection { get; set; }
 
         /// <summary>
         /// Current mount pointing for the reticle overlay. Null when no mount is connected

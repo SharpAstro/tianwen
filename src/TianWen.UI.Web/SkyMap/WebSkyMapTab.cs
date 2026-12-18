@@ -6,6 +6,7 @@ using TianWen.Lib.Astrometry.SOFA;
 using TianWen.UI.Abstractions;
 using TianWen.UI.Abstractions.Overlays;
 using DIR.Lib;
+using SharpAstro.Raster;
 using WebGl.Renderer;
 
 namespace TianWen.UI.Web.SkyMap

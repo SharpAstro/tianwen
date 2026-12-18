@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using DIR.Lib;
+using SharpAstro.Raster;
 using TianWen.Hosting.Dto;
 
 namespace TianWen.UI.Abstractions

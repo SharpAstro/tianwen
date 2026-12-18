@@ -2,6 +2,7 @@ using System;
 using System.Collections.Concurrent;
 using System.Threading.Tasks;
 using DIR.Lib;
+using SharpAstro.Raster;
 using TianWen.Lib.Astrometry;
 using Shouldly;
 using TianWen.Lib.Imaging;

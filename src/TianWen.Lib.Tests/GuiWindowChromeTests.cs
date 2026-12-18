@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using DIR.Lib;
+using SharpAstro.Raster;
 using Shouldly;
 using TianWen.Lib.Devices;
 using TianWen.UI.Abstractions;

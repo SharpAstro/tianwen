@@ -20,7 +20,7 @@
       A release bump is 1.0 -> 1.1 additive, 1.x -> 2.x breaking. The patch segment is CI's
       (github.run_number) and is never written by hand.
     -->
-    <VersionMajorMinor>11.0</VersionMajorMinor>
+    <VersionMajorMinor>12.0</VersionMajorMinor>
     <!--
       Local builds get Major.Minor.0; CI passes -p:Version=Major.Minor.<run><attempt>+<sha> and the
       condition lets it win. This applies to EVERY project, which also closes a latent bug:
@@ -89,6 +89,7 @@
       AND Exists('$(MSBuildThisFileDirectory)..\..\Codecs\src\SharpAstro.Tiff\SharpAstro.Tiff.csproj')
       AND Exists('$(MSBuildThisFileDirectory)..\..\Codecs\src\SharpAstro.Exif\SharpAstro.Exif.csproj')
       AND Exists('$(MSBuildThisFileDirectory)..\..\Codecs\src\SharpAstro.Png\SharpAstro.Png.csproj')
+      AND Exists('$(MSBuildThisFileDirectory)..\..\Codecs\src\SharpAstro.Raster\SharpAstro.Raster.csproj')
       AND Exists('$(MSBuildThisFileDirectory)..\..\Codecs\src\SharpAstro.Color.Icc\SharpAstro.Color.Icc.csproj')
       AND Exists('$(MSBuildThisFileDirectory)..\..\Codecs\src\SharpAstro.Jxr\SharpAstro.Jxr.csproj')
       AND Exists('$(MSBuildThisFileDirectory)..\..\Codecs\src\SharpAstro.Jpeg.IccInjector\SharpAstro.Jpeg.IccInjector.csproj')

@@ -387,9 +387,10 @@
     <SiblingReference Include="SharpAstro.Jpeg.IccInjector" Repo="Codecs" />
   </ItemGroup>
 
-  <!-- DIR.Lib: TiffWriter + PngWriter on the production path (Image.Export.cs). -->
+  <!-- SharpAstro.Raster: the RgbaImage and its drawing primitives, used by PlateSolveAnnotator (the
+       annotation marks) and MetricSampleMap (the focus V-curve chart). -->
   <ItemGroup>
-    <SiblingReference Include="SharpAstro.DIR" Repo="DIR.Lib" Project="DIR.Lib\src\DIR.Lib\DIR.Lib.csproj" />
+    <SiblingReference Include="SharpAstro.Raster" Repo="Codecs" />
   </ItemGroup>
 
   <!-- FITS.Lib: FITS read/write under Image.Fits.cs. Sibling repo's csproj

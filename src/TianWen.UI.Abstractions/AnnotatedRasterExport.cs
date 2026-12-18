@@ -4,6 +4,7 @@ using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 using DIR.Lib;
+using SharpAstro.Raster;
 using SharpAstro.Color.Icc;
 using SharpAstro.Jpeg;
 using SharpAstro.Png;

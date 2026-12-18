@@ -1,5 +1,6 @@
 using Console.Lib;
 using DIR.Lib;
+using SharpAstro.Raster;
 using System.CommandLine;
 using System.Linq;
 using TianWen.Lib.Astrometry.Catalogs;

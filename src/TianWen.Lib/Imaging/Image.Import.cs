@@ -21,7 +21,7 @@ public partial class Image
     /// Reads a supported astronomy image file and returns an <see cref="Image"/> with float
     /// channel data. Supported formats (extension dispatch):
     /// <list type="bullet">
-    /// <item><b>TIFF</b> (.tif / .tiff) via DIR.Lib's pure-managed <c>TiffReader</c>.</item>
+    /// <item><b>TIFF</b> (.tif / .tiff) via SharpAstro.Tiff's pure-managed <c>TiffReader</c>.</item>
     /// <item><b>Canon CR2</b> (.cr2) and <b>Canon CR3</b> (.cr3) via FC.SDK.Raw's
     /// pure-managed decoder. Populates <see cref="ImageMeta.CameraToSrgbMatrix"/> via
     /// the spectral (SASP) or dcraw factory lookup; null when neither matches.</item>

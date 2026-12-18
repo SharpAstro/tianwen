@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using DIR.Lib;
+using SharpAstro.Raster;
 using TianWen.Lib.Astrometry.Catalogs;
 using Shouldly;
 using TianWen.UI.Abstractions;

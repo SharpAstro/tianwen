@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Threading.Tasks;
 using DIR.Lib;
+using SharpAstro.Raster;
 using SdlVulkan.Renderer;
 using SharpAstro.Png;
 using Shouldly;

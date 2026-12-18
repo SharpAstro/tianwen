@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using DIR.Lib;
+using SharpAstro.Raster;
 using Shouldly;
 using TianWen.UI.Abstractions;
 using Xunit;

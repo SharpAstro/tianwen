@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using DIR.Lib;
+using SharpAstro.Raster;
 using SharpAstro.Png;
 using Shouldly;
 using TianWen.Lib.Astrometry.Lunar;

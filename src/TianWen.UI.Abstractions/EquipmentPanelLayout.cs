@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using DIR.Lib;
+using SharpAstro.Raster;
 
 namespace TianWen.UI.Abstractions
 {

@@ -1,5 +1,6 @@
 using System;
 using DIR.Lib;
+using SharpAstro.Raster;
 using TianWen.Lib.Astrometry;
 using TianWen.Lib.Imaging;
 using TianWen.UI.Abstractions;

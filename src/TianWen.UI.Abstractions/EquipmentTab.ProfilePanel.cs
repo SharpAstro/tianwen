@@ -4,6 +4,7 @@ using System.Collections.Immutable;
 using System.Linq;
 using System.Threading.Tasks;
 using DIR.Lib;
+using SharpAstro.Raster;
 using LAN.Lib;
 using TianWen.Lib.Astrometry.PlateSolve;
 using TianWen.Lib.Devices;

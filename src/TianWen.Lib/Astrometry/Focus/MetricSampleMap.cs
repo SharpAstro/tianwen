@@ -1,10 +1,10 @@
-﻿using DIR.Lib;
-using System;
+﻿using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using System.Runtime.CompilerServices;
+using SharpAstro.Raster;
 using TianWen.Lib.Imaging;
 using TianWen.Lib.Stat;
 using static TianWen.Lib.Stat.StatisticsHelper;
@@ -111,8 +111,8 @@ public class MetricSampleMap(SampleKind kind, AggregationMethod aggregationMetho
     }
 
     /// <summary>
-    /// Renders the V-curve fit + per-position sample dots onto <paramref name="renderer"/>'s
-    /// surface using DIR.Lib drawing primitives (CPU, no Magick.NET, no GPU). The hyperbola
+    /// Renders the V-curve fit + per-position sample dots onto <paramref name="renderer"/>
+    /// using SharpAstro.Raster drawing primitives (CPU, no Magick.NET, no GPU). The hyperbola
     /// is a thick polyline; the chart axes are dashed lines; each sample focus position is a
     /// small filled dot. Coordinate frame: x = focus position (mapped to [xMargin, width-xMargin]
     /// pixels), y = HFD / metric value (flipped so larger metric draws higher).
@@ -122,7 +122,7 @@ public class MetricSampleMap(SampleKind kind, AggregationMethod aggregationMetho
         in FocusSolution solution,
         int minPos,
         int maxPos,
-        RgbaImageRenderer renderer,
+        RgbaImage renderer,
         int xMargin,
         int yMargin,
         RGBAColor32? hyperbolaColor = null)
@@ -131,8 +131,8 @@ public class MetricSampleMap(SampleKind kind, AggregationMethod aggregationMetho
         var maxDist = Math.Max(solution.DistFromCenter(minPos), solution.DistFromCenter(maxPos));
         var range = maxDist * 2;
 
-        var imageWidth = (int)renderer.Width;
-        var imageHeight = (int)renderer.Height;
+        var imageWidth = renderer.Width;
+        var imageHeight = renderer.Height;
         var allX = imageWidth - (xMargin * 2);
         var allY = imageHeight - (yMargin * 2);
         var scaleX = range / allX;
@@ -141,7 +141,7 @@ public class MetricSampleMap(SampleKind kind, AggregationMethod aggregationMetho
 
         // Sample the hyperbola at 1 px x-resolution; the polyline default impl emits one
         // DrawLine call per segment which is essentially free on a buffer this size
-        // (see DIR.Lib.Benchmarks DrawingPrimitiveBenchmarks).
+        // (a SharpAstro.Raster DrawLine is a clipped scanline walk).
         var points = new (float X, float Y)[allX];
         for (var x = 0; x < allX; x++)
         {
@@ -180,13 +180,9 @@ public class MetricSampleMap(SampleKind kind, AggregationMethod aggregationMetho
                 var flippedY = imageHeight - yMargin - renderedY;
 
                 // 4x4 filled disc: visible at chart scale, doesn't obscure the hyperbola.
-                // RectInt is (LowerRight exclusive, UpperLeft inclusive).
                 var cx = (int)scaledX;
                 var cy = (int)flippedY;
-                var dot = new RectInt(
-                    new PointInt(cx + 2, cy + 2),
-                    new PointInt(cx - 2, cy - 2));
-                renderer.FillEllipse(dot, color);
+                renderer.FillEllipse(cx - 2, cy - 2, cx + 2, cy + 2, color);
             }
         }
     }

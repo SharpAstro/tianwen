@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using Console.Lib;
 using DIR.Lib;
+using SharpAstro.Raster;
 using SharpAstro.Png;
 using Shouldly;
 using TianWen.Lib.Sequencing;
