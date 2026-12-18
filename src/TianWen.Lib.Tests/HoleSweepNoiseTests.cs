@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Threading.Tasks;
 using Shouldly;
 using TianWen.Lib.Imaging.Sources;
 using TianWen.Lib.Imaging.StarRemoval;
@@ -12,11 +13,43 @@ namespace TianWen.Lib.Tests;
 /// noise counted the round before's refills, which are smoother than the grain they replace: it fell round every refill, so
 /// the next round's test there was stricter and its refill wider. On eta Carinae 2022-12-24 a bright star's refill grew 12,
 /// 18 and 40 px over three rounds as the noise read at its centre fell from 0.0029 to 0.0009, filling a disc of the nebula.
-/// The runaway needs a real plate (a refill smoother than a bright nebula's grain), so these tests hold its two halves: the
-/// measure the sweep reads falls over a smooth fill, and the sweep reads it once.
+/// The runaway needs a real plate (a refill smoother than a bright nebula's grain): a 384 px crop of that master round the
+/// star (its header cut to the cards that describe the pixels) shows it, and the measure's fall over a smooth fill and the
+/// one read are held apart as well.
 /// </summary>
 public class HoleSweepNoiseTests
 {
+    private const string EtaCarinaeCrop = "eta-Carinae-2022-12-24-hole-sweep-crop";
+
+    [Fact(Timeout = 180_000)]
+    public async Task ABrightStarsRefillOnEtaCarinaeDoesNotGrowRoundByRound()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var image = await SharedTestData.ExtractGZippedFitsImageAsync(EtaCarinaeCrop, cancellationToken: ct);
+
+        var plate = await ClassicalStarRemover.BuildAsync(image, cancellationToken: ct);
+
+        // The star sits at the crop's centre. Its refill grew round by round with the noise read again each round: of the
+        // 5,652 pixels 15 to 45 px from it, 4,631 were inpainted with the noise read again (the builder at #2834's merge),
+        // 2,466 with it read once (2026-12-19). The bound sits between them.
+        const int c = 192;
+        var (ring, filled) = (0, 0);
+        for (var y = c - 45; y <= c + 45; y++)
+        {
+            for (var x = c - 45; x <= c + 45; x++)
+            {
+                var r2 = (x - c) * (x - c) + (y - c) * (y - c);
+                if (r2 >= 15 * 15 && r2 < 45 * 45)
+                {
+                    ring++;
+                    filled += plate.Inpainted[y, x] ? 1 : 0;
+                }
+            }
+        }
+        TestContext.Current.TestOutputHelper?.WriteLine($"inpainted 15 to 45 px from the star: {filled} of {ring}");
+        filled.ShouldBeLessThan(3_500, "the bright star's refill stays near its own reach rather than growing over the nebula");
+    }
+
     [Fact]
     public void ASmoothFillLowersTheNoiseTheSweepsMeasureReadsOverIt()
     {
@@ -46,24 +79,21 @@ public class HoleSweepNoiseTests
     }
 
     [Fact]
-    public void TheHoleSweepReadsItsNoiseOnceBeforeItsRounds()
+    public void TheBuilderReadsItsHoleNoiseOnceForTheSweepAndTheReport()
     {
         if (ChromeMeasuresThroughTheEngineTests.FindSourceRoot() is not { } root)
         {
             return;
         }
         var text = File.ReadAllText(Path.Combine(root, "TianWen.Lib", "Imaging", "StarRemoval", "ClassicalStarRemover.cs"));
-        var start = text.IndexOf("private int SweepHoles(", StringComparison.Ordinal);
-        start.ShouldBeGreaterThan(0, "the sweep was renamed: point this guard at it");
-        var end = text.IndexOf("\n        private ", start + 1, StringComparison.Ordinal);
-        var body = text[start..end];
-
-        var read = body.IndexOf("ChannelRms(", StringComparison.Ordinal);
-        var rounds = body.IndexOf("round < HoleSweepRounds", StringComparison.Ordinal);
-        read.ShouldBeGreaterThan(0, "the sweep reads its noise through ChannelRms");
-        rounds.ShouldBeGreaterThan(0, "the sweep runs HoleSweepRounds rounds");
-        read.ShouldBeLessThan(rounds, "the noise is read once, before the rounds");
-        body.IndexOf("ChannelRms(", read + 1, StringComparison.Ordinal).ShouldBe(-1, "and not again inside them");
+        var calls = text.Split("ChannelRms()").Length - 2;   // less the method's own declaration
+        calls.ShouldBe(1, "the hole noise is read once, before the sweep: not in its rounds, nor again after its fills for the report");
+        var read = text.IndexOf("var sweepNoise = ChannelRms();", StringComparison.Ordinal);
+        var sweep = text.IndexOf("SweepHoles(fitList, inpainted, sweepNoise)", StringComparison.Ordinal);
+        var report = text.IndexOf("_channelRms = sweepNoise;", StringComparison.Ordinal);
+        read.ShouldBeGreaterThan(0, "the build reads the sweep's noise into sweepNoise");
+        sweep.ShouldBeGreaterThan(read, "the sweep is handed that noise");
+        report.ShouldBeGreaterThan(sweep, "and the report judges the cores against the same noise");
     }
 
     private static double Gaussian(Random rng) => Math.Sqrt(-2.0 * Math.Log(1.0 - rng.NextDouble())) * Math.Cos(2.0 * Math.PI * rng.NextDouble());

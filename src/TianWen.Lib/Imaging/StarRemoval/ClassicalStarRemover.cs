@@ -610,9 +610,17 @@ public static class ClassicalStarRemover
             var subtracted = BuildSubtractedMask(fitList);
             var correlation = FillHoles(inpainted);
             RefreshLuminance();
-            var dugCores = SweepHoles(fitList, inpainted);
+            // One noise for the sweep's every round and for the report after it, read before the sweep (#2203). Read again
+            // each round it counted the round before's refills, which are smoother than the grain they replace, so it fell
+            // round every refill and the next round's test there was stricter and its refill wider: on eta Carinae a bright
+            // star's refill grew 12, 18 and 40 px over three rounds as the noise read at its centre fell from 0.0029 to
+            // 0.0009. Read after the sweep, the report judged the cores it left against that lowered noise and counted holes
+            // the sweep could not see. Leaving the filled pixels out of the measure instead read a nebula's noise from the
+            // darker sky beside it where fills are dense, and filled more.
+            var sweepNoise = ChannelRms();
+            var dugCores = SweepHoles(fitList, inpainted, sweepNoise);
             CleanRemnants(subtracted, inpainted);
-            _channelRms = ChannelRms();
+            _channelRms = sweepNoise;
 
             var stars = Describe(sources, fitList, secondFrom, inpainted);
             var statistics = Measure(stars, inpainted, subtracted, correlation, dugCores, sw);
@@ -2080,17 +2088,10 @@ public static class ClassicalStarRemover
         // the fill and dragged the whole disc down with it. A core whose mean passes but where the subtraction dug one
         // pixel (DugCore, #2449) has its DugCoreRadius disc filled in the same round. Returns how many stars were refilled
         // for a dug pixel alone.
-        private int SweepHoles(List<Fit> fits, BitMatrix inpainted)
+        private int SweepHoles(List<Fit> fits, BitMatrix inpainted, float[][] rms)
         {
             // Each index is written by its own iteration only.
             var dugAlone = new bool[fits.Count];
-            // One noise for every round, read before the first. Read again each round it counted the round before's refills,
-            // which are smoother than the grain they replace, so it fell round every refill and the next round's test there
-            // was stricter and its refill wider: on eta Carinae a bright star's refill grew 12, 18 and 40 px over three
-            // rounds as the noise read at its centre fell from 0.0029 to 0.0009 (#2203, 2026-12-19). Leaving the filled
-            // pixels out of the measure instead read a nebula's noise from the darker sky beside it where fills are dense,
-            // and filled more.
-            var rms = ChannelRms();
             for (var round = 0; round < HoleSweepRounds; round++)
             {
                 ct.ThrowIfCancellationRequested();
