@@ -1180,6 +1180,19 @@ trigger, and over the refilled stars of those bands the core's depth spreads wid
 the sweep's rms (pits 5.4 % and 0.3 %, 5,957 stars refilled, inpaint 9.25 %, holes 158) and at 3 sigma of it (1.2 %
 and 0.3 %, 13,951, 10.64 %, 238).
 
+**The sweep reads its noise once, before its first round (#2203).** It read its per-pixel rms (`ChannelRms`) again
+each round, from the plate after the round before's refills. A refill is smoother than the grain it replaces, so the
+rms fell round every refill, and the next round's test there was stricter and its refill wider. On eta Carinae
+2022-12-24 a bright star's refill grew 12, 18 and 40 px over the three rounds as the rms read at its centre fell from
+0.0029 to 0.0009, and filled a disc of the nebula; it was found while a pass for fainter stars (#2203) tipped the
+same star a round earlier. Read once, the disc is gone. On the four masters read (Lagoon-Trifid 2023-06-16, eta Carinae 2022-12-24, the
+SMC 2024-10-02, M42 2021-11-28) the inpainted area falls a little on each, and the peaks and dips on smooth sky,
+counted at 4, 5 and 6 times the true pixel noise, stay within 1.2 % of the plate main built. The plate's own holes count
+rises (Lagoon 612 to 794, eta Carinae 1,859 to 2,415) because it judges a core against the rms read after the sweep,
+which the fills lowered: it is not a measure of the change. Leaving the filled pixels out of the rms instead was
+measured and not adopted: where fills are dense, the map read a nebula's noise from the darker sky beside it and
+filled more (eta Carinae's disc came back, and M42's core edge was smeared).
+
 **Each run records what built it.** `tianwen dataset starless-plates` appends one line to
 `stats/starless-plates.provenance.jsonl`, beside the store, as it starts: the library's version and commit (the one
 the bake's launcher reads off the binary), the start time and the builder's options. A run resumed under another
