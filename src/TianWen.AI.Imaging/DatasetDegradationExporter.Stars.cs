@@ -812,6 +812,24 @@ public static partial class DatasetDegradationExporter
                 throw new InvalidOperationException(
                     $"{sessionId}: the plate has no field profile ({stars.ProfilePath(sessionId)}); give the store its profiles with tianwen dataset starless-plates --profiles-only");
             }
+            if (options.MaxFieldSwelling is { } maxSwelling && field is not null)
+            {
+                // #2824: the field profile is fitted on the night's brightest stars and every star is drawn with it, so a night
+                // whose brightest stars are swollen draws all its stars that wide.
+                var swelling = FaintStarWidth.Measure(catalogue, master, plate, field)
+                    ?? throw new InvalidOperationException($"{sessionId}: too few isolated faint stars to read its drawn width against ({FaintStarWidth.MinFits} fits a channel needed, --max-field-swelling)");
+                logger?.LogInformation("[degrade] {Session}: drawn stars over its faint stars {Ratios} (FWHM {Drawn} over {Faint} px, {Fits} fits)",
+                    sessionId,
+                    string.Join(" / ", Enumerable.Range(0, swelling.FaintFwhm.Length).Select(c => swelling.Ratio(c).ToString("F2", CultureInfo.InvariantCulture))),
+                    string.Join(" / ", swelling.DrawnFwhm.Select(static w => w.ToString("F2", CultureInfo.InvariantCulture))),
+                    string.Join(" / ", swelling.FaintFwhm.Select(static w => w.ToString("F2", CultureInfo.InvariantCulture))),
+                    string.Join(" / ", swelling.FaintFits));
+                if (swelling.Swelling > maxSwelling)
+                {
+                    throw new InvalidOperationException(string.Create(CultureInfo.InvariantCulture,
+                        $"{sessionId}: its drawn stars come out {swelling.Swelling:F2} times as wide as its own faint stars, over --max-field-swelling {maxSwelling}: its field profile was fitted on swollen bright stars (#2824)"));
+                }
+            }
             if (options.SaturatedByLevel)
             {
                 // Before anything reads the flag: the pools, the share, the halo, the spikes and the giants' relation all ask it.
@@ -1383,20 +1401,24 @@ public static partial class DatasetDegradationExporter
     }
 
     private static InjectionPlan PlanStarsAt(Options options, InjectionPopulation population, ChannelVariation? variation, ChannelWingCut? wingCut, int seed,
-        int x0, int y0, int span, Random rng, Random? faintRng, double saturatedFraction, bool overInFramePart = false)
+        int x0, int y0, int span, Random rng, Random? faintRng, double saturatedFraction, bool overInFramePart = false, int widthStream = WidthStream)
         => population.Plan(x0, y0, span, InjectionMarginPx, options.Placement, options.Profile, saturatedFraction, rng,
             variation, variation is null && wingCut is null ? null : new Random(seed ^ 0x2545f491), wingCut,
             faintRng,
             options.ChromaticWidthRatio is { } ratio ? new ChromaticWidth(ratio) : null,
             options.StarBeta is { } beta ? new StarBeta(beta) : options.StarBetaDraw?.DrawCell(new Random(seed ^ 0x51ed270b)),
-            options.SaturatedAtOwnShare, overInFramePart);
+            options.SaturatedAtOwnShare, overInFramePart,
+            options.StarWidthSpread, options.StarWidthSpread is null ? null : new Random(seed ^ widthStream));
+
+    /// <summary>The stream each drawn star's own width (<see cref="Options.StarWidthSpread"/>) is drawn from.</summary>
+    private const int WidthStream = 0x6b43a9b5;
 
     /// <summary>The stars of a context's draw square: the density of the draw's in-frame part (a square hanging off the frame
     /// would otherwise take the in-frame share twice), no extra saturated star, streams of their own.</summary>
     internal static InjectionPlan PlanContextRound(Options options, InjectionPopulation population, ChannelVariation? variation, ChannelWingCut? wingCut, int seed,
         int x0, int y0, int span)
         => PlanStarsAt(options, population, variation, wingCut, seed, x0, y0, span, new Random(seed ^ ContextStarsStream),
-            population.Luminosity is null ? null : new Random(seed ^ ContextFaintStream), 0.0, overInFramePart: true);
+            population.Luminosity is null ? null : new Random(seed ^ ContextFaintStream), 0.0, overInFramePart: true, widthStream: ContextWidthStream);
 
     /// <summary>
     /// One draw of one cell: the plan, the render, the stars' own noise, the stretch, the tile and its plane, and the rows.

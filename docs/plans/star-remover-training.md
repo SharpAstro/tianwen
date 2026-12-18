@@ -15850,6 +15850,44 @@ spots are Milky Way star cloud. These 10 masters belong beside it.
 the picture; compare like ground with like; and plant a star in linear light, since one copied out of a stretched photo has a
 flattened top, and the judge leaves it.
 
+#### Drawn star widths: each night's own and each star's (#2824, 2026-12-18)
+
+Tracked by #2824. Two faults in how wide the drawn stars are, found while R25w (#2794) was audited.
+
+**A night drawn at the wrong width.** The plate builder fits each night's field profile on its brightest unsaturated, isolated
+stars, and the exporter draws every star with it. `dataset degrade --max-field-swelling <ratio>` (`FaintStarWidth`) reads that
+profile, drawn alone with its halo table (`InjectionMeasure.ReferenceFit`), against the night's own faint stars (significance
+5 to 30, isolated, unsaturated, first pass) fitted on the master minus its plate with the same fitter. It logs the ratio per
+colour to the file log and refuses a night over the bar, by name. Over the 96 training nights it reads: median 1.00, half of them
+0.98 to 1.02; 8 drawn more than 10 % too wide (the two LMC luminance nights 1.36 and 1.35, eta Carinae H-alpha 1.23, Vela
+2025-01-30 1.22, eta Carinae 2022-12-24 1.19, the Rim Nebula 1.18, the drizzled LMC 1.17 and the drizzled SMC 1.16); 11 with a
+colour drawn more than 10 % too narrow (the comet 12P night 0.79, whose stack follows the comet). An earlier form fitted the
+bright stars themselves and could not see the swelling: on the SMC only 86 of 300 fitted, the narrow ones.
+
+**Every star of a tile at one width.** On our 136 bright tiles, through the control (R25wc s0 and R25n s1, the same 4,152 faint
+stars), each measured faint star alone was made wider or narrower with its own profile and light, every other star and the sky
+as drawn:
+
+| Faint stars left | 0.8x | 0.9x | as drawn | 1.1x | 1.2x | 1.3x | 1.6x |
+|---|---|---|---|---|---|---|---|
+| narrow nights (green under 2.0 px) | 13 to 14 % | 14 to 15 % | 20 % | 32 to 33 % | 52 % | 67 to 68 % | 92 to 93 % |
+| wide nights (2.4 px or more) | 7 to 8 % | 14 to 15 % | 28 to 34 % | 51 to 53 % | 70 to 74 % | 84 % | 96 to 97 % |
+
+Blurring every drawn star of a tile 1.3 times wider (the sky untouched) leaves 37 % and 64 %: a star wider than the stars round it
+is what the model keeps. A wider star is also harder to find, its light spread out, so each star was dimmed instead by what the
+width costs an ideal (matched-filter) detector, 0.91 for 1.1x and 0.77 for 1.3x: that leaves 23 to 24 % and 31 % on the narrow
+nights, 34 to 41 % and 48 to 55 % on the others. The detection explains a quarter to a third of the rise; the rest is the width. The cause is in the drawing: every star of a tile is drawn at one width, while the knots the target keeps
+start at 1.6 field widths (`SyntheticBackground`, a round knot's least), so nothing in training stands between 1.0 and 1.6 and
+the model put its line between 1.1 and 1.2. A real frame's stars are not one width: on six masters (significance 30 to 100) the middle 80 %
+span about 0.87 to 1.20 times the frame's median, the outer third of the field about 10 % wider than the centre, and on the
+drizzled SMC 40 % of the faint stars are 1.25 times the median or more.
+
+`dataset degrade --star-width-spread <sigma>,<widest>` (`StarWidthSpread`) draws each plain and faint star, its lobes with it,
+at its field width times a log-normal factor held within [1/widest, widest] (widest under 1.6), the same for its colours, its
+light kept (the peak divided by the factor squared; the halo table follows the width, the rig's outer halo does not). Measured
+and saturated stars keep the profiles they were measured against. It draws from a stream of its own, so the stars keep their
+places, brightness and colours and an export without it is unchanged.
+
 #### R12's read (2026-12-09): the Pleiades fixed, and M31's nucleus taken for it
 
 R12 (#2687; scripts in `retrain/r12/`, its scoring in `retrain/r12/score/`, the guards in `retrain/r12/guards/`). The

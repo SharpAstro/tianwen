@@ -647,7 +647,8 @@ public sealed class InjectionPopulation
     /// envelope on purpose, nor with a chromatic width, whose widths the clamp's per-channel light never sees.
     /// A <paramref name="chromaticWidth"/> sets every star's other channels' widths from its reference
     /// channel's, drawing nothing, so the plan's stars are the ones it makes without it; a <paramref name="starBeta"/> holds every
-    /// star's Moffat exponent, the same way. With <paramref name="saturatedAtOwnShare"/> each site is drawn from the saturated pool
+    /// star's Moffat exponent, the same way. A <paramref name="widthSpread"/> (#2824) draws each plain and faint star, its lobes with it,
+    /// at a width of its own from <paramref name="widthRng"/> alone, its light kept. With <paramref name="saturatedAtOwnShare"/> each site is drawn from the saturated pool
     /// at the master's own <see cref="SaturatedShare"/> (one more number from <paramref name="rng"/> per site, so a plan with it
     /// is not the plan without it), beside <paramref name="saturatedFraction"/>'s extra star. A measured saturated star carries no lobes: its
     /// amplitude and halo were read over rings that hold part of their light (a median moves only a little for a one-sided
@@ -656,8 +657,16 @@ public sealed class InjectionPopulation
     public InjectionPlan Plan(
         int cellX, int cellY, int size, int margin, InjectionPlacement placement, StarProfileFamily family, double saturatedFraction, Random rng,
         ChannelVariation? variation = null, Random? variationRng = null, ChannelWingCut? wingCut = null, Random? faintRng = null,
-        ChromaticWidth? chromaticWidth = null, StarBeta? starBeta = null, bool saturatedAtOwnShare = false, bool densityOverInFramePart = false)
+        ChromaticWidth? chromaticWidth = null, StarBeta? starBeta = null, bool saturatedAtOwnShare = false, bool densityOverInFramePart = false,
+        StarWidthSpread? widthSpread = null, Random? widthRng = null)
     {
+        if (widthSpread is not null && widthRng is null)
+        {
+            throw new ArgumentNullException(nameof(widthRng), "a width spread draws from a stream of its own");
+        }
+        // One factor a plain or faint star (and its lobes), from a stream of its own, so the plan's places, brightness and colours
+        // are the ones it makes without it; a measured or saturated star keeps the profiles it was measured against.
+        double WidthFactor() => widthSpread is { } spread && widthRng is { } wrng ? spread.Draw(wrng) : 1.0;
         ImmutableArray<(double LogHalo, double LogWidth)> factors = default;
         string? relationFrom = null;
         if (chromaticWidth is not null && (variation is not null || wingCut is not null))
@@ -809,8 +818,10 @@ public sealed class InjectionPopulation
                 placed++;
                 continue;
             }
-            stars.Add(new InjectedStar(p.X, p.Y, drawn.Amplitudes, Shaped(p.X, p.Y, drawn.Significance), Saturated: false, ImmutableArray<double>.Empty));
-            AddLobes(stars, p, drawn.Lobes, (x, y) => Shaped(x, y, drawn.Significance));
+            var factor = WidthFactor();
+            stars.Add(new InjectedStar(p.X, p.Y, StarWidthSpread.KeepLight(drawn.Amplitudes, factor),
+                StarWidthSpread.Widen(Shaped(p.X, p.Y, drawn.Significance), factor), Saturated: false, ImmutableArray<double>.Empty));
+            AddLobes(stars, p, drawn.Lobes, (x, y) => StarWidthSpread.Widen(Shaped(x, y, drawn.Significance), factor), factor);
             placed++;
         }
 
@@ -854,8 +865,9 @@ public sealed class InjectionPopulation
                 var significance = luminosity.DrawSignificance(faintRng);
                 var colour = _faintColours[faintRng.Next(_faintColours.Length)];
                 var gain = significance / colour.Significance;
-                builder.Add(new InjectedStar(p.X, p.Y, [.. colour.Amplitudes.Select(a => a * gain)], Shaped(p.X, p.Y, (float)significance),
-                    Saturated: false, ImmutableArray<double>.Empty, Faint: true));
+                var factor = WidthFactor();
+                builder.Add(new InjectedStar(p.X, p.Y, StarWidthSpread.KeepLight([.. colour.Amplitudes.Select(a => a * gain)], factor),
+                    StarWidthSpread.Widen(Shaped(p.X, p.Y, (float)significance), factor), Saturated: false, ImmutableArray<double>.Empty, Faint: true));
             }
             faint = builder.ToImmutable();
         }
@@ -1396,7 +1408,7 @@ public sealed class InjectionPopulation
     // one that would land off the frame or on an absent pixel is left out. They draw nothing from the random stream, so a
     // plan with lobes places and picks its stars as one without them would, the count aside.
     private void AddLobes(ImmutableArray<InjectedStar>.Builder stars, (double X, double Y) at, ImmutableArray<Lobe> lobes,
-        Func<double, double, ImmutableArray<StarProfile>> shaped)
+        Func<double, double, ImmutableArray<StarProfile>> shaped, double widthFactor = 1.0)
     {
         foreach (var lobe in lobes)
         {
@@ -1408,7 +1420,7 @@ public sealed class InjectionPopulation
             {
                 continue;
             }
-            stars.Add(new InjectedStar(x, y, lobe.Amplitudes, shaped(x, y), Saturated: false, ImmutableArray<double>.Empty, Lobe: true));
+            stars.Add(new InjectedStar(x, y, StarWidthSpread.KeepLight(lobe.Amplitudes, widthFactor), shaped(x, y), Saturated: false, ImmutableArray<double>.Empty, Lobe: true));
         }
     }
 
