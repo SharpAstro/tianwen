@@ -415,8 +415,9 @@ internal sealed class GuiNodeHarness : IAsyncDisposable
 
     /// <summary>
     /// Waits until the view holds what the node holds of each of this harness's devices, connected or not and leased by whom:
-    /// what a row of the Equipment tab is built from. A row built before then says every device is off, whatever the node
-    /// holds, and a click on it then asks the node to CONNECT a device it holds, which is nothing a test would be looking for.
+    /// what a row of the Equipment tab is built from, and what a quit counts the connected devices by. A row built before then
+    /// says every device is off, whatever the node holds, and a click on it then asks the node to CONNECT a device it holds,
+    /// which is nothing a test would be looking for.
     /// <para>
     /// Each pass asks for a read, what a window's host does every two seconds and this harness has no loop to do, so a read the
     /// node left unanswered is asked again. The wait is on the view, never on the read's answer: that says whether the read

@@ -39,7 +39,7 @@ public class QuitThroughTheNodeTests(ITestOutputHelper output)
         var ct = TestContext.Current.CancellationToken;
         var started = await h.Local.Client.StartPlanetaryAsync(new PlanetaryRequestDto(), ct);
         started.IsSuccess.ShouldBeTrue(started.Error);
-        await h.Local.RefreshDevicesNowAsync(ct);
+        await h.UntilDevicesReadAsync(ct);
     }
 
     [Fact(Timeout = 60_000)]
@@ -51,7 +51,7 @@ public class QuitThroughTheNodeTests(ITestOutputHelper output)
         {
             await h.Hub.DisconnectAsync(uri, force: true, ct);
         }
-        await h.Local.RefreshDevicesNowAsync(ct);
+        await h.UntilDevicesReadAsync(ct);
         // The host's own background work, which runs until the host cancels it: the quit must, or it never completes.
         var background = h.HostBackground;
         h.Tracker.Run(() => Task.Delay(Timeout.Infinite, background), "A stand-in for the host's background work");
