@@ -1,5 +1,7 @@
 using System;
 using DIR.Lib;
+using Microsoft.Extensions.Time.Testing;
+using SdlVulkan.Renderer;
 using Shouldly;
 using TianWen.UI.Abstractions;
 using Xunit;
@@ -7,572 +9,344 @@ using Xunit;
 namespace TianWen.Lib.Tests;
 
 /// <summary>
-/// The GUI's frame decision on a clock the test turns (#2130): whether a frame is owed and what it repaints. These are the
-/// guard against the idle cost coming back: an idle window is the clock's rectangle once a second and nothing else.
+/// What is tianwen's own in the GUI's frame decision (#2130, #2838), in memory on a fake clock. The generic part, the
+/// stated-rectangle narrowing, the cost pace, the tick, the caret and the idle wait, is SdlVulkan.Renderer's
+/// <see cref="FrameSchedule"/> and is tested there; what is tested here is what tianwen tells it: its tabs' intervals and
+/// tick rectangle, the frames only tianwen can say are full, and the settling frame. Nothing waits and nothing spins:
+/// time moves when a test moves it.
 /// </summary>
 public class GuiFrameSchedulerTests
 {
     private const long Hz = 1000;
     private static readonly RectF32 Clock = new RectF32(900f, 0f, 180f, 30f);
-    private static readonly RectF32 Crosshair = new RectF32(400f, 100f, 60f, 500f);
+    private static readonly TimeSpan Step = TimeSpan.FromMilliseconds(10);
 
-    private static GuiFrameInputs Idle(GuiTab tab = GuiTab.Home) => new GuiFrameInputs(
-        tab, RunGoingOn: false, PreviewCapturing: false, SlewInFlight: false,
-        Changed: false, RedrawPending: false, PendingForPointerMoveAlone: false, PointerMoveChanged: null);
+    // ---- what only tianwen can say is a full frame ----
 
-    /// <summary>A scheduler whose window has drawn its first, full, frame.</summary>
-    private static GuiFrameScheduler Drawn(GuiTab tab = GuiTab.Home)
-    {
-        var frames = new GuiFrameScheduler(now: 0, Hz);
-        frames.Check(0, Idle(tab) with { RedrawPending = true }).ShouldBeTrue("a new window is owed its first frame");
-        frames.BeginFrame(flagged: false, shuttingDown: false, tab, Clock).ShouldBeEmpty("which is a full one");
-        return frames;
-    }
-
-    /// <summary>Runs the idle loop from <paramref name="from"/> to <paramref name="to"/> ms and counts the frames by kind.</summary>
-    private static (int Full, int Narrow) Run(GuiFrameScheduler frames, long from, long to, GuiTab tab, Func<long, GuiFrameInputs>? at = null)
-    {
-        var full = 0;
-        var narrow = 0;
-        for (var now = from; now <= to; now += 10)
-        {
-            if (!frames.Check(now, at?.Invoke(now) ?? Idle(tab)))
-            {
-                continue;
-            }
-
-            if (frames.BeginFrame(flagged: false, shuttingDown: false, tab, Clock).Count == 0)
-            {
-                full++;
-            }
-            else
-            {
-                narrow++;
-            }
-        }
-
-        return (full, narrow);
-    }
-
-    // THE guard. Ten seconds with nothing happening: the clock alone. A settling frame used to follow the window's first
-    // frame, as it followed every full frame, whether anything had been lost to that frame's clear or not.
+    // A tab whose pipeline has not been looked at narrowed is drawn full whatever the loop's causes say.
     [Theory]
-    [InlineData(GuiTab.Home)]
-    [InlineData(GuiTab.Equipment)]
-    [InlineData(GuiTab.Planner)]
-    [InlineData(GuiTab.Session)]
-    [InlineData(GuiTab.Notifications)]
-    public void AnIdleWindowRepaintsItsClockOnceASecondAndNothingElse(GuiTab tab)
+    [InlineData(GuiTab.Home, false)]
+    [InlineData(GuiTab.Equipment, false)]
+    [InlineData(GuiTab.Planner, false)]
+    [InlineData(GuiTab.Session, false)]
+    [InlineData(GuiTab.Notifications, false)]
+    [InlineData(GuiTab.SkyMap, false)]
+    [InlineData(GuiTab.LiveSession, true)]
+    [InlineData(GuiTab.Guider, true)]
+    public void ATabThatMayNotBeNarrowedIsDrawnFull(GuiTab tab, bool full)
     {
-        var frames = Drawn(tab);
-
-        var (full, narrow) = Run(frames, 10, 10_000, tab);
-
-        full.ShouldBe(0, "nothing was dropped, so nothing is owed a settling frame");
-        narrow.ShouldBe(10, "ten clock ticks");
+        GuiFrameScheduler.MustBeFull(flagged: false, shuttingDown: false, tab).ShouldBe(full);
+        new GuiFrameScheduler(Hz).BeginFrame(flagged: false, shuttingDown: false, tab).ShouldBe(full);
     }
 
+    // A flag set since the check is a change no cause told the loop: the frame is full after all.
     [Fact]
-    public void AClockFrameRepaintsTheClocksRectangle()
+    public void ARedrawFlagSetSinceTheCheckMakesTheFrameFull()
     {
-        var frames = Drawn();
-        Run(frames, 10, 1_500, GuiTab.Home);
-
-        frames.Check(2_100, Idle()).ShouldBeTrue();
-        var damage = frames.BeginFrame(flagged: false, shuttingDown: false, GuiTab.Home, Clock);
-
-        damage.ShouldBe([Clock]);
-        frames.FrameIsNarrow.ShouldBeTrue("so the host clears no redraw flag after it");
-        frames.FrameIsClockAlone.ShouldBeTrue("so the host may paint the clock and nothing else");
-    }
-
-    [Fact]
-    public void AFullFrameAfterAClockFrameIsNotTheClockAlone()
-    {
-        var frames = Drawn();
-        Run(frames, 10, 1_500, GuiTab.Home);
-        frames.Check(2_100, Idle()).ShouldBeTrue();
-        frames.BeginFrame(flagged: false, shuttingDown: false, GuiTab.Home, Clock);
-        frames.FrameIsClockAlone.ShouldBeTrue();
-
-        frames.Check(2_200, Idle() with { Changed = true }).ShouldBeTrue();
-        frames.BeginFrame(flagged: false, shuttingDown: false, GuiTab.Home, Clock).ShouldBeEmpty();
-
-        frames.FrameIsClockAlone.ShouldBeFalse("a full frame paints the window");
-    }
-
-    // A change is drawn at once, in full, and that is all of it.
-    [Fact]
-    public void AChangeIsOneFullFrame()
-    {
-        var frames = Drawn();
-        Run(frames, 10, 3_000, GuiTab.Home);
-
-        var (full, _) = Run(frames, 3_010, 9_000, GuiTab.Home, now => Idle() with { Changed = now == 3_500 });
-
-        full.ShouldBe(1);
-    }
-
-    // The settling frame is owed to a raise that was LOST: one the frame's own draw made and the host's clear dropped
-    // (RedrawFlag.ClearAfterFrame). It is drawn a second later, and what its own clear drops buys no other, or a tab
-    // that raises in every draw would be drawn every second for ever.
-    [Fact]
-    public void AFullFrameThatDroppedARaiseIsFollowedByOneSettlingFrame()
-    {
-        var frames = Drawn();
-        Run(frames, 10, 3_000, GuiTab.Home);
-
-        // The change's frame at 3.5 s reports its dropped raise at the next check; so does the settling frame, at 4.52 s.
-        var (full, _) = Run(frames, 3_010, 9_000, GuiTab.Home,
-            now => Idle() with { Changed = now == 3_500, RaiseDropped = now is 3_510 or 4_520 });
-
-        full.ShouldBe(2, "the change, and one settling frame a second after it");
-        frames.Causes.Settling.ShouldBe(1);
-    }
-
-    // A full frame drawn for a cause of its own draws what the dropped raise asked for: no settling frame beside it.
-    [Fact]
-    public void ACausedFrameTakesThePlaceOfTheSettlingFrame()
-    {
-        var frames = Drawn();
-        Run(frames, 10, 3_000, GuiTab.Home);
-
-        var (full, _) = Run(frames, 3_010, 9_000, GuiTab.Home,
-            now => Idle() with { Changed = now is 3_500 or 4_000, RaiseDropped = now == 3_510 });
-
-        full.ShouldBe(2, "the two changes");
-        frames.Causes.Settling.ShouldBe(0);
-    }
-
-    // A flag a background writer set between the check and the frame: the frame is about to be followed by the flags'
-    // clearing only if it is full, so it must be.
-    [Fact]
-    public void AFlagSetSinceTheCheckMakesAClockFrameFull()
-    {
-        var frames = Drawn();
-        Run(frames, 10, 1_500, GuiTab.Home);
-
-        frames.Check(2_100, Idle()).ShouldBeTrue();
-        frames.BeginFrame(flagged: true, shuttingDown: false, GuiTab.Home, Clock).ShouldBeEmpty();
-        frames.FrameIsNarrow.ShouldBeFalse();
-    }
-
-    [Fact]
-    public void ACauseTheLoopRaisedItselfIsAFullFrame()
-    {
-        var frames = Drawn();
-        Run(frames, 10, 1_500, GuiTab.Home);
-
-        // The clock ticks in the same iteration an expose arrives.
-        frames.Check(2_100, Idle() with { RedrawPending = true }).ShouldBeTrue();
-        frames.BeginFrame(flagged: false, shuttingDown: false, GuiTab.Home, Clock).ShouldBeEmpty();
-    }
-
-    [Fact]
-    public void AClockThatWasNotDrawnCannotBeRepaintedAlone()
-    {
-        var frames = Drawn();
-        Run(frames, 10, 1_500, GuiTab.Home);
-
-        frames.Check(2_100, Idle()).ShouldBeTrue();
-        frames.BeginFrame(flagged: false, shuttingDown: false, GuiTab.Home, clockRect: null).ShouldBeEmpty();
-    }
-
-    // Where the viewer can lay the sky behind a frame, a narrowed frame has not been looked at, so the tick is a full
-    // frame there. (The Sky Map itself may be narrowed: AWideAtlasIsDrawnWhenItsSkyHasMoved.)
-    [Theory]
-    [InlineData(GuiTab.LiveSession)]
-    [InlineData(GuiTab.Guider)]
-    public void NoFrameIsNarrowedWhereAPipelineSetsItsOwnScissor(GuiTab tab)
-    {
-        var frames = Drawn(tab);
-
-        var (_, narrow) = Run(frames, 10, 5_000, tab);
-
-        narrow.ShouldBe(0);
-    }
-
-    [Fact]
-    public void TheSkyMapIsDrawnOnceASecondForItsDrift()
-    {
-        var frames = Drawn(GuiTab.SkyMap);
-
-        var (full, narrow) = Run(frames, 10, 10_000, GuiTab.SkyMap);
-
-        // Its own interval and the clock's coincide, and each is a full frame here.
-        full.ShouldBeInRange(10, 11);
-        narrow.ShouldBe(0);
-    }
-
-    // THE guard for the atlas (llvmpipe at 1200x800 sat at 15 % of a core, a Raspberry Pi 3B the same): a view whose
-    // sky takes 18 s to move a pixel is drawn every 18 s, and the clock ticks in its own rectangle between.
-    [Fact]
-    public void AWideAtlasIsDrawnWhenItsSkyHasMoved()
-    {
-        var frames = Drawn(GuiTab.SkyMap);
-        var idle = Idle(GuiTab.SkyMap) with { SkyDrift = TimeSpan.FromSeconds(18) };
-
-        var (full, narrow) = Run(frames, 10, 60_000, GuiTab.SkyMap, _ => idle);
-
-        full.ShouldBeInRange(3, 4, "a frame each 18 s");
-        narrow.ShouldBeInRange(56, 57, "every other second is the clock alone");
-    }
-
-    // The sky's frame is drawn ON the clock's tick: a change in the middle of a second used to leave the two half a
-    // second apart from then on, two frames a second where one does.
-    [Fact]
-    public void ATimeDrivenFrameOfASecondIsTheClocksFrame()
-    {
-        var frames = Drawn(GuiTab.SkyMap);
-        Run(frames, 10, 2_000, GuiTab.SkyMap);
-        frames.Check(2_500, Idle(GuiTab.SkyMap) with { Changed = true }).ShouldBeTrue();
-        frames.BeginFrame(flagged: false, shuttingDown: false, GuiTab.SkyMap, Clock).ShouldBeEmpty();
-
-        var (full, narrow) = Run(frames, 2_510, 12_000, GuiTab.SkyMap);
-
-        (full + narrow).ShouldBeInRange(9, 11, "one frame a second, the clock in it");
-    }
-
-    /// <summary>Runs the idle atlas for a minute on a renderer whose full frame costs <paramref name="costMs"/> of processor.</summary>
-    /// <param name="dropsARaise">Every full frame's own draw raises a redraw flag that its clear drops, so each is owed
-    /// a settling frame.</param>
-    private static int FullFramesInAMinute(int costMs, TimeSpan? skyDrift = null, bool runGoingOn = false, bool dropsARaise = false)
-    {
-        var frames = Drawn(GuiTab.SkyMap);
-        var cpu = TimeSpan.Zero;
-        var full = 0;
-        var dropped = false;
-        for (long now = 10; now <= 60_000; now += 10)
-        {
-            var inputs = Idle(GuiTab.SkyMap) with
-            {
-                SkyDrift = skyDrift, RunGoingOn = runGoingOn, ProcessCpu = cpu + TimeSpan.FromMilliseconds(1), RaiseDropped = dropped,
-            };
-            dropped = false;
-            if (frames.Check(now, inputs) && frames.BeginFrame(flagged: false, shuttingDown: false, GuiTab.SkyMap, Clock).Count == 0)
-            {
-                full++;
-                cpu += TimeSpan.FromMilliseconds(costMs);
-                dropped = dropsARaise;
-            }
-        }
-
-        return full;
-    }
-
-    // A frame that costs 2 ms of processor is drawn as often as the content asks.
-    [Fact]
-    public void AFastRendererKeepsTheContentsInterval()
-        => FullFramesInAMinute(costMs: 2).ShouldBeInRange(58, 61);
-
-    // One that costs 150 ms (llvmpipe, the atlas at 1200x800) is held to a twentieth of a core: a frame each 3 s.
-    [Fact]
-    public void ASlowRendererIsHeldToItsShareOfACore()
-        => FullFramesInAMinute(costMs: 150).ShouldBeInRange(19, 23);
-
-    // Where each of its frames is followed by a settling frame, the two are counted to the interval: the same share of
-    // a core, a frame and its settling frame each 6 s.
-    [Fact]
-    public void ASlowRendererWhoseFramesAreEachFollowedByASettlingFramePaysForBoth()
-        => FullFramesInAMinute(costMs: 150, dropsARaise: true).ShouldBeInRange(19, 25);
-
-    // However slow, an interval is not stretched past ten seconds for cost alone.
-    [Fact]
-    public void CostNeverSlowsAnIntervalPastItsBound()
-        => FullFramesInAMinute(costMs: 2_000).ShouldBeInRange(6, 8);
-
-    // A run's progress is time-driven too, and paced the same way.
-    [Fact]
-    public void ARunsProgressIsPacedByCostAsWell()
-    {
-        FullFramesInAMinute(costMs: 2, runGoingOn: true).ShouldBeInRange(115, 121);
-        FullFramesInAMinute(costMs: 150, runGoingOn: true).ShouldBeInRange(19, 23);
-    }
-
-    // An interval already slower than what cost asks for is left alone.
-    [Fact]
-    public void CostDoesNotShortenASlowInterval()
-        => FullFramesInAMinute(costMs: 150, skyDrift: TimeSpan.FromSeconds(18)).ShouldBeInRange(3, 4);
-
-    [Fact]
-    public void ARunsProgressIsDrawnTwiceASecond()
-    {
-        var frames = Drawn();
-
-        var (full, _) = Run(frames, 10, 10_000, GuiTab.Home, _ => Idle() with { RunGoingOn = true });
-
-        full.ShouldBeInRange(19, 21);
-    }
-
-    // A pointer move whose widget says what it changed repaints that, and asks for no settling frame.
-    [Fact]
-    public void APointerMoveThatSaysWhatItChangedRepaintsThatAlone()
-    {
-        var frames = Drawn(GuiTab.Planner);
-        Run(frames, 10, 1_500, GuiTab.Planner);
-
-        var move = Idle(GuiTab.Planner) with { RedrawPending = true, PendingForPointerMoveAlone = true, PointerMoveChanged = Crosshair };
-        frames.Check(1_600, move).ShouldBeTrue();
-        frames.BeginFrame(flagged: false, shuttingDown: false, GuiTab.Planner, Clock).ShouldBe([Crosshair]);
-
-        // Nothing follows it but the clock.
-        var (full, narrow) = Run(frames, 1_610, 4_000, GuiTab.Planner);
-        full.ShouldBe(0, "a narrowed frame is followed by no settling frame");
-        narrow.ShouldBe(3, "the clock at two, three and four seconds");
-    }
-
-    [Fact]
-    public void APointerMoveAndTheClockTogetherRepaintBoth()
-    {
-        var frames = Drawn(GuiTab.Planner);
-        Run(frames, 10, 1_500, GuiTab.Planner);
-
-        var move = Idle(GuiTab.Planner) with { RedrawPending = true, PendingForPointerMoveAlone = true, PointerMoveChanged = Crosshair };
-        frames.Check(2_100, move).ShouldBeTrue();
-        frames.BeginFrame(flagged: false, shuttingDown: false, GuiTab.Planner, Clock).ShouldBe([Crosshair, Clock]);
-        frames.FrameIsClockAlone.ShouldBeFalse("the move's rectangle is painted too, by the tab under it");
-    }
-
-    // The three ways a move's frame is not the move's alone: the widget did not say, the loop owes more than moves, or
-    // something else changed too.
-    [Theory]
-    [InlineData(false, true, false)]
-    [InlineData(true, false, false)]
-    [InlineData(true, true, true)]
-    public void APointerMoveThatCannotBeNarrowedIsAFullFrame(bool stated, bool moveAlone, bool changed)
-    {
-        var frames = Drawn(GuiTab.Planner);
-        Run(frames, 10, 1_500, GuiTab.Planner);
-
-        var move = Idle(GuiTab.Planner) with
-        {
-            RedrawPending = true,
-            PendingForPointerMoveAlone = moveAlone,
-            PointerMoveChanged = stated ? Crosshair : null,
-            PointerMoveUnstated = !stated,
-            Changed = changed,
-        };
-        frames.Check(1_600, move).ShouldBeTrue();
-        frames.BeginFrame(flagged: false, shuttingDown: false, GuiTab.Planner, Clock).ShouldBeEmpty();
-    }
-
-    // A change stated with no frame armed for it (the tab's settle, the pointer come to rest; a move an older loop
-    // dropped) is asked for AT ONCE, or the follower would rest where the pointer was. It used to wait a thirtieth of a
-    // second, a second rate limit beside the loop's own, and the two beat against each other: the atlas's highlight
-    // drew two frames 14 ms apart and then none for 65 (2026-11-25).
-    [Fact]
-    public void AStatedChangeNoFrameIsArmedForIsAskedForAtOnce()
-    {
-        var frames = Drawn(GuiTab.Planner);
-        Run(frames, 10, 1_500, GuiTab.Planner);
-
-        frames.Check(1_600, Idle(GuiTab.Planner) with { PointerMoveChanged = Crosshair }).ShouldBeTrue("the loop armed nothing, so the check asks");
-        frames.BeginFrame(flagged: false, shuttingDown: false, GuiTab.Planner, Clock).ShouldBe([Crosshair]);
-
-        frames.Check(1_620, Idle(GuiTab.Planner)).ShouldBeFalse("drawn once");
-    }
-
-    // A frame the check asked for is commonly held for pacing past the next check, which then finds a frame owed. Owed
-    // to nothing but the check's own answer, it is still narrowed to what that answer was for: it used to read as a cause
-    // of the loop's and be drawn in full, which under a moving pointer was nearly every clock tick.
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void AFrameTheCheckAskedForStaysNarrowWhilePacingHoldsIt(bool clock)
-    {
-        var frames = Drawn(GuiTab.Planner);
-        Run(frames, 10, 1_500, GuiTab.Planner);
-
-        var at = clock ? 2_000 : 1_600;
-        var asked = clock ? Idle(GuiTab.Planner) : Idle(GuiTab.Planner) with { PointerMoveChanged = Crosshair };
-        frames.Check(at, asked).ShouldBeTrue();
-
-        // Held: the next check finds the frame it armed still owed, and nothing else behind it.
-        var held = Idle(GuiTab.Planner) with { RedrawPending = true, PendingForCheckAndMovesAlone = true };
-        frames.Check(at + 10, held).ShouldBeTrue("still owed");
-        frames.BeginFrame(flagged: false, shuttingDown: false, GuiTab.Planner, Clock).ShouldBe([clock ? Clock : Crosshair]);
-    }
-
-    // The same held frame with a cause of the loop's behind it as well (an expose) is one the check cannot narrow.
-    [Fact]
-    public void AHeldFrameWithACauseOfTheLoopsBehindItIsFull()
-    {
-        var frames = Drawn(GuiTab.Planner);
-        Run(frames, 10, 1_500, GuiTab.Planner);
-
-        frames.Check(1_600, Idle(GuiTab.Planner) with { PointerMoveChanged = Crosshair }).ShouldBeTrue();
-        frames.Check(1_610, Idle(GuiTab.Planner) with { RedrawPending = true }).ShouldBeTrue();
-        frames.BeginFrame(flagged: false, shuttingDown: false, GuiTab.Planner, Clock).ShouldBeEmpty();
-    }
-
-    [Fact]
-    public void WhatWasStatedBeforeAHeldFrameIsDrawnWithWhatIsStatedAfter()
-    {
-        var frames = Drawn(GuiTab.Planner);
-        Run(frames, 10, 1_500, GuiTab.Planner);
-        var second = new RectF32(470f, 100f, 60f, 500f);
-
-        frames.Check(1_600, Idle(GuiTab.Planner) with { PointerMoveChanged = Crosshair }).ShouldBeTrue();
-        var held = Idle(GuiTab.Planner) with { RedrawPending = true, PendingForCheckAndMovesAlone = true, PointerMoveChanged = second };
-        frames.Check(1_610, held).ShouldBeTrue();
-
-        frames.BeginFrame(flagged: false, shuttingDown: false, GuiTab.Planner, Clock).ShouldBe([Crosshair, second]);
-        frames.Check(1_650, Idle(GuiTab.Planner)).ShouldBeFalse("nothing is left to draw");
-    }
-
-    // A move something took without saying what it changed (a hover highlight) beside one that said: the frame is full,
-    // whichever came first.
-    [Fact]
-    public void AnUnstatedMoveBesideAStatedOneIsAFullFrame()
-    {
-        var frames = Drawn(GuiTab.Planner);
-        Run(frames, 10, 1_500, GuiTab.Planner);
-
-        frames.Check(1_600, Idle(GuiTab.Planner) with { PointerMoveUnstated = true }).ShouldBeFalse();
-        var armed = Idle(GuiTab.Planner) with { RedrawPending = true, PendingForPointerMoveAlone = true, PointerMoveChanged = Crosshair };
-        frames.Check(1_610, armed).ShouldBeTrue();
-
-        frames.BeginFrame(flagged: false, shuttingDown: false, GuiTab.Planner, Clock).ShouldBeEmpty();
-    }
-
-    // An idle window is left alone until the clock could owe it something: the check was asked every 16 ms whatever was
-    // due, sixty wakes a second of the render thread for an answer that was "no" every time (2026-11-25). The next
-    // thing, by the clock alone, is the clock's own tick.
-    [Fact]
-    public void AnIdleWindowsNextNeedIsTheClocksTick()
-    {
-        var frames = Drawn();
-        Run(frames, 10, 2_000, GuiTab.Home);   // the last tick at 2 s
-
-        frames.Check(2_300, Idle()).ShouldBeFalse();
-        frames.NextTimedNeed(2_300, Idle()).ShouldBe(TimeSpan.FromMilliseconds(700));
-
-        // Already due: nothing to wait for.
-        frames.NextTimedNeed(3_050, Idle()).ShouldBe(TimeSpan.Zero);
-    }
-
-    // A run's progress is drawn twice a second, sooner than the tick; the atlas's drift, a second or slower, rides the tick.
-    [Fact]
-    public void AFasterTimeDrivenFrameIsTheNextNeed()
-    {
-        var frames = Drawn();
-        Run(frames, 10, 2_000, GuiTab.Home, _ => Idle() with { RunGoingOn = true });   // a progress frame at 2 s
-
-        var running = Idle() with { RunGoingOn = true };
-        frames.Check(2_100, running).ShouldBeFalse();
-        frames.NextTimedNeed(2_100, running).ShouldBe(TimeSpan.FromMilliseconds(400));
-
-        var atlas = Drawn(GuiTab.SkyMap);
-        var wide = Idle(GuiTab.SkyMap) with { SkyDrift = TimeSpan.FromSeconds(18) };
-        Run(atlas, 10, 2_000, GuiTab.SkyMap, _ => wide);
-        atlas.Check(2_100, wide).ShouldBeFalse();
-        atlas.NextTimedNeed(2_100, wide).ShouldBe(TimeSpan.FromMilliseconds(900), "the tick, which the 18 s frame is drawn on when its turn comes");
-    }
-
-    // A settling frame owed in under the tick's time is the next need.
-    [Fact]
-    public void ASettlingFrameIsANeedOfItsOwn()
-    {
-        var frames = Drawn();
-        Run(frames, 10, 3_000, GuiTab.Home);
-        frames.Check(3_500, Idle() with { Changed = true }).ShouldBeTrue();
-        frames.BeginFrame(flagged: false, shuttingDown: false, GuiTab.Home, Clock).ShouldBeEmpty();
-        frames.Check(3_510, Idle() with { RaiseDropped = true }).ShouldBeFalse();
-        frames.Check(4_000, Idle()).ShouldBeTrue("the clock at four seconds");
-        frames.BeginFrame(flagged: false, shuttingDown: false, GuiTab.Home, Clock).ShouldBe([Clock]);
-
-        // The settling frame is due at 4.51 s, before the tick at 5 s.
-        frames.NextTimedNeed(4_010, Idle()).ShouldBe(TimeSpan.FromMilliseconds(500));
+        var frames = new GuiFrameScheduler(Hz);
+        frames.BeginFrame(flagged: true, shuttingDown: false, GuiTab.Home).ShouldBeTrue();
+        frames.BeginFrame(flagged: false, shuttingDown: false, GuiTab.Home).ShouldBeFalse();
     }
 
     [Fact]
     public void AClosingWindowDrawsInFull()
     {
-        var frames = Drawn();
-        Run(frames, 10, 1_500, GuiTab.Home);
-
-        frames.Check(2_100, Idle()).ShouldBeTrue();
-        frames.BeginFrame(flagged: false, shuttingDown: true, GuiTab.Home, Clock).ShouldBeEmpty();
+        var frames = new GuiFrameScheduler(Hz);
+        frames.BeginFrame(flagged: false, shuttingDown: true, GuiTab.Home).ShouldBeTrue();
+        frames.TakeCounts().Flagged.ShouldBe(0, "the window was closing, not a flag's fault");
     }
 
-    // The loop arms a focused caret's frame as the check's own (SdlVulkan.Renderer 7.126), so a narrowed frame carries it.
-    private static readonly RectF32 Caret = new RectF32(100f, 200f, 2f, 18f);
-    private static readonly RectF32 PaddedCaret = new RectF32(99f, 199f, 4f, 20f);
+    // The log counts a flag only where it cost a narrowed frame: a tab that is always full has no frame to lose.
+    [Fact]
+    public void AFlagIsCountedOnlyWhereItCostANarrowedFrame()
+    {
+        var frames = new GuiFrameScheduler(Hz);
+        frames.BeginFrame(flagged: true, shuttingDown: false, GuiTab.Home);
+        frames.BeginFrame(flagged: true, shuttingDown: false, GuiTab.LiveSession);
+        frames.BeginFrame(flagged: true, shuttingDown: true, GuiTab.Home);
+        frames.TakeCounts().Flagged.ShouldBe(1);
+        frames.TakeCounts().Flagged.ShouldBe(0, "taken once");
+    }
+
+    // ---- the tick's rectangle ----
 
     [Fact]
-    public void AClockTickFrameCarriesTheCaretAndIsNotClockAlone()
+    public void TheTickRepaintsTheClocksRectangleWhereATabMayBeNarrowed()
     {
-        var frames = Drawn();
-        frames.Check(1_000, Idle()).ShouldBeTrue();
+        GuiFrameScheduler.TickRect(GuiTab.Home, Clock).ShouldBe(Clock);
+        GuiFrameScheduler.TickRect(GuiTab.SkyMap, Clock).ShouldBe(Clock);
+    }
 
-        var damage = frames.BeginFrame(flagged: false, shuttingDown: false, GuiTab.Home, Clock, Caret);
+    [Theory]
+    [InlineData(GuiTab.LiveSession)]
+    [InlineData(GuiTab.Guider)]
+    public void TheTickIsAFullFrameWhereATabMayNotBeNarrowed(GuiTab tab)
+        => GuiFrameScheduler.TickRect(tab, Clock).ShouldBeNull();
 
-        damage.ShouldBe([Clock, PaddedCaret]);
-        frames.FrameIsNarrow.ShouldBeTrue();
-        frames.FrameIsClockAlone.ShouldBeFalse("it draws the caret too");
+    [Fact]
+    public void AClockThatWasNotDrawnCannotBeRepaintedAlone()
+    {
+        GuiFrameScheduler.TickRect(GuiTab.Home, null).ShouldBeNull();
+        GuiFrameScheduler.TickRect(GuiTab.Home, new RectF32(0f, 0f, 0f, 30f)).ShouldBeNull();
+    }
+
+    // ---- the settling frame ----
+
+    [Fact]
+    public void AFullFrameThatDroppedARaiseIsFollowedByOneSettlingFrameASecondLater()
+    {
+        var frames = new GuiFrameScheduler(Hz);
+        frames.EndFrame(0, fullFrame: true, raiseDropped: true, out var dueIn).ShouldBeTrue();
+        dueIn.ShouldBe(TimeSpan.FromSeconds(1));
+
+        // The loop draws it a second later, and it asks for no other: what its own clear dropped is its own.
+        frames.EndFrame(1000, fullFrame: true, raiseDropped: true, out dueIn).ShouldBeFalse();
+        dueIn.ShouldBeNull();
+        frames.TakeCounts().Settling.ShouldBe(1);
     }
 
     [Fact]
-    public void AStatedPointerMovesNarrowedFrameCarriesTheCaretToo()
+    public void ANarrowedFrameOwesNoSettlingFrameAndCancelsNone()
     {
-        var frames = Drawn(GuiTab.Planner);
-        frames.Check(100, Idle(GuiTab.Planner) with { RedrawPending = true, PendingForPointerMoveAlone = true, PointerMoveChanged = Crosshair })
-            .ShouldBeTrue();
+        var frames = new GuiFrameScheduler(Hz);
+        frames.EndFrame(0, fullFrame: true, raiseDropped: true, out _).ShouldBeTrue();
 
-        var damage = frames.BeginFrame(flagged: false, shuttingDown: false, GuiTab.Planner, Clock, Caret);
+        // A frame that repainted part of the window drew nothing a flag asked for, and what it dropped is no raise.
+        frames.EndFrame(500, fullFrame: false, raiseDropped: true, out var dueIn).ShouldBeFalse();
+        dueIn.ShouldBeNull();
 
-        damage.ShouldBe([Crosshair, PaddedCaret]);
-        frames.FrameIsClockAlone.ShouldBeFalse();
+        // The first one is still owed.
+        frames.EndFrame(1000, fullFrame: true, raiseDropped: false, out dueIn).ShouldBeFalse("this IS the settling frame");
+        frames.TakeCounts().Settling.ShouldBe(1);
     }
 
     [Fact]
-    public void AFullFrameStaysFullWithACaretGiven()
+    public void AnyOtherFullFrameTakesThePlaceOfTheSettlingFrame()
     {
-        var frames = Drawn();
-        frames.Check(100, Idle() with { Changed = true }).ShouldBeTrue();
+        var frames = new GuiFrameScheduler(Hz);
+        frames.EndFrame(0, fullFrame: true, raiseDropped: true, out _).ShouldBeTrue();
 
-        frames.BeginFrame(flagged: false, shuttingDown: false, GuiTab.Home, Clock, Caret).ShouldBeEmpty();
-        frames.FrameIsNarrow.ShouldBeFalse();
+        // A full frame for a cause of its own draws what the dropped raise asked for: the loop is told to drop the due time.
+        frames.EndFrame(400, fullFrame: true, raiseDropped: false, out var dueIn).ShouldBeTrue();
+        dueIn.ShouldBeNull();
+        frames.EndFrame(900, fullFrame: true, raiseDropped: false, out _).ShouldBeFalse("nothing is owed any more");
+        frames.TakeCounts().Settling.ShouldBe(0);
     }
 
     [Fact]
-    public void AFocusedFieldOnAnIdleWindowIsStillOneNarrowedFrameASecond()
+    public void ACausedFrameThatDroppedAnotherRaiseAsksAgain()
     {
-        var frames = Drawn();
-        var narrow = 0;
-        for (var now = 10L; now <= 10_000; now += 10)
+        var frames = new GuiFrameScheduler(Hz);
+        frames.EndFrame(0, fullFrame: true, raiseDropped: true, out _).ShouldBeTrue();
+
+        // The one pending is moved a second on from the frame that dropped the newer raise.
+        frames.EndFrame(400, fullFrame: true, raiseDropped: true, out var dueIn).ShouldBeTrue();
+        dueIn.ShouldBe(TimeSpan.FromSeconds(1));
+        frames.EndFrame(1400, fullFrame: true, raiseDropped: false, out _).ShouldBeFalse("the settling frame");
+        frames.TakeCounts().Settling.ShouldBe(1);
+    }
+
+    [Fact]
+    public void AFrameThatDroppedNothingAsksForNothing()
+    {
+        var frames = new GuiFrameScheduler(Hz);
+        frames.EndFrame(0, fullFrame: true, raiseDropped: false, out var dueIn).ShouldBeFalse();
+        dueIn.ShouldBeNull();
+    }
+
+    // ---- tianwen's intervals and tick, driven through SdlVulkan.Renderer's schedule on a fake clock ----
+
+    // An idle Home tab draws the clock's rectangle once a second (a narrowed tick) and a full frame a minute.
+    [Fact]
+    public void AnIdleHomeTabDrawsANarrowedTickASecondAndAFullFrameAMinute()
+    {
+        var host = new Host(GuiTab.Home);
+
+        var first = host.Run(TimeSpan.Zero);
+        first.Full.ShouldBe(1, "the window's first frame");
+
+        var counts = host.Run(TimeSpan.FromSeconds(120));
+        counts.Full.ShouldBe(2, "the minute label's, at 60 s and at 120 s, each drawn on the tick that falls nearest");
+        counts.Narrow.ShouldBe(118, "every other second's tick");
+        counts.TickAlone.ShouldBe(counts.Narrow, "each is the clock alone, which the host paints without the window");
+    }
+
+    // The atlas is drawn when its sky has moved a pixel, which the view decides: a nine second interval is a full frame
+    // every nine seconds between the clock's narrowed ticks.
+    [Fact]
+    public void TheAtlasIsDrawnAtItsSkyDrift()
+    {
+        var host = new Host(GuiTab.SkyMap) { SkyDrift = TimeSpan.FromSeconds(9) };
+        host.Run(TimeSpan.Zero);
+
+        var counts = host.Run(TimeSpan.FromSeconds(90));
+        counts.Full.ShouldBe(10, "one every nine seconds");
+        counts.Narrow.ShouldBe(80, "the rest are the clock's tick");
+    }
+
+    [Fact]
+    public void ARunsProgressIsDrawnTwiceASecond()
+    {
+        var host = new Host(GuiTab.Home) { RunGoingOn = true };
+        host.Run(TimeSpan.Zero);
+
+        var counts = host.Run(TimeSpan.FromSeconds(10));
+        counts.Full.ShouldBe(20);
+        counts.Narrow.ShouldBe(0, "every tick lands on a full frame of the half second");
+    }
+
+    [Fact]
+    public void ASlewsEtaIsDrawnEverySecondOnAnOtherwiseQuietTab()
+    {
+        var host = new Host(GuiTab.Planner) { SlewInFlight = true };
+        host.Run(TimeSpan.Zero);
+
+        var counts = host.Run(TimeSpan.FromSeconds(10));
+        counts.Full.ShouldBe(10);
+        counts.Narrow.ShouldBe(0);
+    }
+
+    // The Live Session's viewer can lay the sky behind a frame: the tick there is a full frame, never a narrowed one.
+    [Fact]
+    public void ALiveSessionTickIsDrawnFull()
+    {
+        var host = new Host(GuiTab.LiveSession);
+        host.Run(TimeSpan.Zero);
+
+        var counts = host.Run(TimeSpan.FromSeconds(10));
+        counts.Full.ShouldBe(10);
+        counts.Narrow.ShouldBe(0);
+        counts.TickAlone.ShouldBe(0);
+    }
+
+    // A held busy outcome rests after three seconds and nothing else repaints the tab then.
+    [Fact]
+    public void AHeldOutcomeIsRepaintedWithinHalfASecondOfItsEnd()
+    {
+        var host = new Host(GuiTab.Equipment);
+        host.Run(TimeSpan.Zero);
+
+        host.BusyDoneHeld = true;
+        var counts = host.Run(TimeSpan.FromSeconds(3));
+        counts.Full.ShouldBe(6, "a frame every half second while it is held");
+    }
+
+    // The settling frame is asked of the loop as a due time: a second on from a full frame that dropped a raise, and the full
+    // frame that reaches it spends it.
+    [Fact]
+    public void TheSettlingFrameIsAskedThroughTheLoopsDueTime()
+    {
+        var host = new Host(GuiTab.Home);
+        host.Run(TimeSpan.Zero);
+        host.Run(TimeSpan.FromSeconds(3));
+
+        host.DropARaiseOnTheNextFullFrame = true;
+        host.Schedule.Full();
+        var drop = host.Run(TimeSpan.FromMilliseconds(10));
+        drop.Full.ShouldBe(1, "the frame whose clear dropped the raise");
+
+        var next = host.Run(TimeSpan.FromSeconds(3));
+        next.Full.ShouldBe(1, "one settling frame, a second after");
+        next.Narrow.ShouldBe(2, "and the ticks around it");
+        host.Frames.TakeCounts().Settling.ShouldBe(1);
+    }
+
+    [Fact]
+    public void AnotherFullFrameCancelsTheSettlingFrameInTheLoop()
+    {
+        var host = new Host(GuiTab.Home);
+        host.Run(TimeSpan.Zero);
+        host.Run(TimeSpan.FromSeconds(3));
+
+        host.DropARaiseOnTheNextFullFrame = true;
+        host.Schedule.Full();
+        host.Run(TimeSpan.FromMilliseconds(10));
+
+        // A change draws the window fully before the due time falls: the raise has been drawn, and no frame is owed later.
+        host.Run(TimeSpan.FromMilliseconds(400));
+        host.Schedule.Full();
+        host.Run(TimeSpan.FromMilliseconds(10));
+        var rest = host.Run(TimeSpan.FromSeconds(3));
+        rest.Full.ShouldBe(0, "no settling frame");
+        host.Frames.TakeCounts().Settling.ShouldBe(0);
+    }
+
+    /// <summary>
+    /// The GUI's host as <c>Program.cs</c> wires it, on a fake clock: tianwen's intervals and tick go to the loop's
+    /// schedule, and a frame is full when the schedule says so or tianwen's own rule does. The processor time reads zero,
+    /// so no interval is stretched for cost (that is the framework's, and tested there).
+    /// </summary>
+    private sealed class Host
+    {
+        private readonly FakeTimeProvider _clock = new(new DateTimeOffset(2026, 12, 19, 22, 0, 0, TimeSpan.Zero));
+
+        public Host(GuiTab tab)
         {
-            if (!frames.Check(now, Idle()))
-            {
-                continue;
-            }
-
-            frames.BeginFrame(flagged: false, shuttingDown: false, GuiTab.Home, Clock, Caret).Count.ShouldBe(2);
-            narrow++;
+            Tab = tab;
+            Frames = new GuiFrameScheduler(_clock.TimestampFrequency);
+            Schedule = new FrameSchedule(_clock, () => TimeSpan.Zero);
+            Schedule.DeclareTick(GuiTimeCadence.Second);
+            // A window's first frame has no previous frame to keep.
+            Schedule.Full();
         }
 
-        narrow.ShouldBe(10, "one narrowed frame a second, the clock's");
-    }
+        public GuiTab Tab { get; }
+        public GuiFrameScheduler Frames { get; }
+        public FrameSchedule Schedule { get; }
+        public bool RunGoingOn { get; set; }
+        public bool SlewInFlight { get; set; }
+        public bool BusyDoneHeld { get; set; }
+        public TimeSpan? SkyDrift { get; set; }
+        public bool DropARaiseOnTheNextFullFrame { get; set; }
 
-    // The frame #2723 is about: SdlEventLoop arms the caret's frame as the check's own (PendingForCheckAndMovesAlone),
-    // with no tick and no stated move, so it has no narrow reason and is drawn whole.
-    [Fact]
-    public void TheLoopsCaretFrameOffTheTickIsDrawnFull()
-    {
-        var frames = Drawn();
-        frames.Check(500, Idle() with { RedrawPending = true, PendingForCheckAndMovesAlone = true }).ShouldBeTrue();
+        private RectF32? _tickRect;
 
-        frames.BeginFrame(flagged: false, shuttingDown: false, GuiTab.Home, Clock, Caret).ShouldBeEmpty();
-        frames.FrameIsNarrow.ShouldBeFalse();
-    }
+        /// <summary>Moves the clock <paramref name="duration"/> in steps, drawing each frame that is owed, and counts them.</summary>
+        public (int Full, int Narrow, int TickAlone) Run(TimeSpan duration)
+        {
+            int full = 0, narrow = 0, tickAlone = 0;
+            var until = _clock.GetUtcNow() + duration;
+            do
+            {
+                // The redraw check: what is on show says its interval.
+                Schedule.TimeDrivenInterval = GuiTimeCadence.Interval(Tab, RunGoingOn, previewCapturing: false, SlewInFlight, SkyDrift, BusyDoneHeld);
+                if (Schedule.IsFrameOwed())
+                {
+                    var rects = Schedule.BeginFrame(_tickRect, caret: null, shuttingDown: false);
+                    var isFull = rects.Count == 0 || Frames.BeginFrame(flagged: false, shuttingDown: false, Tab);
+                    if (isFull)
+                    {
+                        full++;
+                        // Painted whole: the clock's rectangle is known for the next tick.
+                        _tickRect = GuiFrameScheduler.TickRect(Tab, Clock);
+                    }
+                    else
+                    {
+                        narrow++;
+                        if (Schedule.FrameIsTickAlone)
+                        {
+                            tickAlone++;
+                        }
+                    }
 
-    [Fact]
-    public void TheLoopsCaretFrameOnATickCarriesTheCaret()
-    {
-        var frames = Drawn();
-        frames.Check(1_000, Idle() with { RedrawPending = true, PendingForCheckAndMovesAlone = true }).ShouldBeTrue();
+                    var dropped = DropARaiseOnTheNextFullFrame && isFull;
+                    DropARaiseOnTheNextFullFrame = false;
+                    if (Frames.EndFrame(_clock.GetTimestamp(), isFull, dropped, out var dueIn))
+                    {
+                        Schedule.SetTimeDrivenDueIn(dueIn);
+                    }
+                }
 
-        frames.BeginFrame(flagged: false, shuttingDown: false, GuiTab.Home, Clock, Caret).ShouldBe([Clock, PaddedCaret]);
-        frames.FrameIsClockAlone.ShouldBeFalse();
+                if (_clock.GetUtcNow() >= until)
+                {
+                    break;
+                }
+
+                _clock.Advance(Step);
+            }
+            while (true);
+
+            return (full, narrow, tickAlone);
+        }
     }
 }

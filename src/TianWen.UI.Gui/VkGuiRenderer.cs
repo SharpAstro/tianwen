@@ -360,12 +360,6 @@ namespace TianWen.UI.Gui
 
         private RGBAColor32 _canvasBackground = new RGBAColor32(0x12, 0x12, 0x18, 0xff);
 
-        /// <summary>
-        /// A control the last frame painted moves with the motion clock (a spinner, a sliding switch knob): the host owes
-        /// another frame while this holds (<see cref="GuiFrameInputs.Moving"/>) and none once it falls.
-        /// </summary>
-        public bool IsMoving => Ui.IsMoving;
-
         public void Resize(uint width, uint height)
         {
             _width = width;
@@ -493,7 +487,7 @@ namespace TianWen.UI.Gui
 
         /// <summary>
         /// The clock's rectangle as the last frame painted it, in the surface's pixels; null when the bar was not drawn.
-        /// What a frame owed to the clock's tick alone repaints (<see cref="GuiFrameReasons"/>).
+        /// What a frame owed to the clock's tick alone repaints: the host hands it to the loop as the tick's rectangle (<c>TickRect</c>, by <see cref="GuiFrameScheduler.TickRect"/>).
         /// </summary>
         internal RectF32? ClockRect => _chrome.ClockRect;
 

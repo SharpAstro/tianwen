@@ -1,5 +1,4 @@
 using System;
-using DIR.Lib;
 using Shouldly;
 using TianWen.UI.Abstractions;
 using Xunit;
@@ -7,66 +6,11 @@ using Xunit;
 namespace TianWen.Lib.Tests;
 
 /// <summary>
-/// What a GUI frame repaints follows WHY it is owed (#2130): the clock's rectangle alone when the clock's tick is its only
-/// cause, everything otherwise, an unknown cause included.
+/// How often the GUI owes a frame for time's passing alone, by what is on show (#2130), and which tabs may be narrowed:
+/// tianwen's part of the frame decision. The rest of it is SdlVulkan.Renderer's frame schedule (see GuiFrameSchedulerTests).
 /// </summary>
 public class GuiFrameReasonsTests
 {
-    [Fact]
-    public void TheFirstFrameIsFull()
-    {
-        var reasons = new GuiFrameReasons();
-        reasons.ClockTick();
-        reasons.TakeIsClockOnly().ShouldBeFalse("a new window has no previous frame to keep");
-    }
-
-    [Fact]
-    public void ATickAloneRepaintsTheClockAlone()
-    {
-        var reasons = Drawn();
-        reasons.ClockTick();
-        reasons.TakeIsClockOnly().ShouldBeTrue();
-    }
-
-    // The order must not matter: a change may be noticed before the tick or after it, in one check or across several
-    // while a frame is held back (paced, minimised).
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void AnyOtherCauseMakesTheFrameFull(bool tickFirst)
-    {
-        var reasons = Drawn();
-        if (tickFirst)
-        {
-            reasons.ClockTick();
-            reasons.Full();
-        }
-        else
-        {
-            reasons.Full();
-            reasons.ClockTick();
-        }
-
-        reasons.TakeIsClockOnly().ShouldBeFalse();
-    }
-
-    [Fact]
-    public void AFrameWithNoStatedCauseIsFull()
-        => Drawn().TakeIsClockOnly().ShouldBeFalse("a frame nobody described is not one to take chances with");
-
-    [Fact]
-    public void TheVerdictIsTakenOnce()
-    {
-        var reasons = Drawn();
-        reasons.Full();
-        reasons.TakeIsClockOnly().ShouldBeFalse();
-
-        // The next frame starts over: the full repaint it was owed has been drawn.
-        reasons.ClockTick();
-        reasons.TakeIsClockOnly().ShouldBeTrue();
-        reasons.TakeIsClockOnly().ShouldBeFalse("the tick was this frame's, not the next one's");
-    }
-
     // The intervals are the rule: nothing time-driven leans on the clock's tick, so each tab states its own.
     [Theory]
     [InlineData(GuiTab.Home, 60.0)]
@@ -135,32 +79,6 @@ public class GuiFrameReasonsTests
     public void TheClockRepaintsAloneOnlyWhereANarrowedFrameIsKnownSound(GuiTab tab, bool alone)
         => GuiTimeCadence.ClockMayRepaintAlone(tab).ShouldBe(alone);
 
-    // A spinner or a sliding knob is painted: IsMoving is up, and a frame is owed for as long as it is, in full (it can be
-    // anywhere in the window). Once the last paint raised nothing, no frame is owed, so an idle window costs none.
-    [Fact]
-    public void AFrameIsOwedWhileAControlMovesAndNoneOnceItStops()
-    {
-        var frames = new GuiFrameScheduler(now: 0, 1000);
-        GuiFrameInputs Inputs(bool moving) => new(
-            GuiTab.Home, RunGoingOn: false, PreviewCapturing: false, SlewInFlight: false,
-            Changed: false, RedrawPending: false, PendingForPointerMoveAlone: false, PointerMoveChanged: null,
-            Moving: moving);
-
-        frames.Check(0, Inputs(false) with { RedrawPending = true }).ShouldBeTrue("the first frame");
-        frames.BeginFrame(flagged: false, shuttingDown: false, GuiTab.Home, new RectF32(900f, 0f, 180f, 30f)).ShouldBeEmpty();
-
-        for (var now = 10L; now <= 90; now += 10)
-        {
-            frames.Check(now, Inputs(true)).ShouldBeTrue("a moving control owes a frame at every check");
-            frames.BeginFrame(flagged: false, shuttingDown: false, GuiTab.Home, new RectF32(900f, 0f, 180f, 30f))
-                .ShouldBeEmpty("whole, since the control can be anywhere");
-        }
-
-        frames.Causes.Moving.ShouldBe(9);
-        frames.Check(100, Inputs(false)).ShouldBeFalse("the knob arrived: nothing moves, nothing is owed");
-        frames.Check(200, Inputs(false)).ShouldBeFalse();
-    }
-
     // The window's motion time is the clock's reading in milliseconds, so a test that turns the clock turns the spinner.
     [Fact]
     public void MotionMillisecondsFollowTheClock()
@@ -175,13 +93,5 @@ public class GuiFrameReasonsTests
         var turned = MotionClock.MillisecondsAt(clock.GetTimestamp(), clock.TimestampFrequency);
         turned.ShouldBe(start + MotionClock.SpinnerTurnMilliseconds);
         MotionClock.SpinnerTurn(turned, reducedMotion: false).ShouldBe(MotionClock.SpinnerTurn(start, reducedMotion: false), 0.001f);
-    }
-
-    /// <summary>A window that has drawn its first frame.</summary>
-    private static GuiFrameReasons Drawn()
-    {
-        var reasons = new GuiFrameReasons();
-        reasons.TakeIsClockOnly();
-        return reasons;
     }
 }

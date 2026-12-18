@@ -339,12 +339,11 @@ tracker.Run(() => signalHandler.ConnectLocalNodeAsync(new LocalNodeOptions { Loc
 
 
 // --- Main event loop via SdlEventLoop ---
-// WHETHER a frame is owed and WHAT it repaints is GuiFrameScheduler's (#2130): the clock, the tab's time-driven
-// content, a change and a pointer move are four causes with nothing shared, and only this wiring is left here.
-var frames = new GuiFrameScheduler(timeProvider.GetTimestamp(), timeProvider.TimestampFrequency);
-// The caret phase the last whole paint drew. A narrowed frame carries the caret's rectangle only when the loop has moved the
-// phase since: a caret at rest, or a tick that leaves the phase alone, is the clock alone again (#2723).
-var paintedCaretPhase = guiRenderer.Ui.CaretPhase;
+// WHETHER a frame is owed and WHAT it repaints is the loop's frame schedule (SdlVulkan.Renderer 9.2, #2838): the clock's tick,
+// the tab's time-driven content, a change and a pointer move are causes this host TELLS the loop as they happen, and the
+// loop narrows a frame only when every one of them stated a rectangle. What is tianwen's own (which tabs may be narrowed,
+// the clock's rectangle, the settling frame) is GuiFrameScheduler's.
+var frames = new GuiFrameScheduler(timeProvider.TimestampFrequency);
 // Which repaint path each frame took. Counted because a partial frame is identical on screen to a full one, so no
 // capture can tell them apart: the DEBUG inspector's state reports both.
 long fullFrames = 0;
@@ -368,10 +367,9 @@ double _frameAfterPaintMs = 0;
 var _lastFrameLogTimestamp = timeProvider.GetTimestamp();
 long _lastLoggedFull = 0;
 long _lastLoggedPartial = 0;
-// For the same log line: the frames that found each redraw flag set as they began, and those the loop owed for a cause
-// of its own. A frame can count under several.
+// For the same log line: the frames that found each redraw flag set as they began. A frame can count under several.
 int _lastHoverResolves = 0, _lastHoverRequests = 0;
-int flagApp = 0, flagPlanner = 0, flagSky = 0, flagContexts = 0, framesLoopOwed = 0, framesLoopOwedForMoves = 0;
+int flagApp = 0, flagPlanner = 0, flagSky = 0, flagContexts = 0;
 // How often the loop asked the redraw check (counted for the frame log only).
 int redrawChecks = 0;
 // The account of a traced run (TIANWEN_FRAME_LOG): what the redraw checks and the frames' own callbacks took of the
@@ -399,17 +397,12 @@ int _lastLoggedBetweenFrames = 0;
 // by themselves and take their turn at this pace; each rig's presence beat, which the loop's pass sends, is owed once a
 // second (NodeWire.PresenceBeatInterval). And it bounds what a change that failed to wake the loop could cost.
 var idlePollInterval = TimeSpan.FromMilliseconds(250);
-// Whether the clear after the last full frame dropped a redraw flag that frame's own draw had raised: the one thing a
-// settling frame is owed to (GuiFrameScheduler), told to the next redraw check.
-var raiseDropped = false;
 var _lastLoggedProcessCpu = Environment.CpuUsage.TotalTime;
 // And the collector's share of it: collections, what they paused, and what was allocated to make them happen.
 var _lastLoggedGen0 = GC.CollectionCount(0);
 var _lastLoggedGen2 = GC.CollectionCount(2);
 var _lastLoggedPause = GC.GetTotalPauseDuration();
 var _lastLoggedAllocated = GC.GetTotalAllocatedBytes();
-// What the loop owed at the check before the frame: it clears its own flag before OnBeforeFrame runs.
-bool loopOwedAtCheck = false, loopOwedForMovesAtCheck = false;
 // The shutdown drain's redraw tick (see CheckNeedsRedraw): 0 so its first check draws at once.
 long _lastShutdownRedrawTimestamp = 0;
 long _lastSlowFrameLogTimestamp = 0;
@@ -482,13 +475,22 @@ var loop = new SdlEventLoop(sdlWindow, renderer)
             sdlWindow.SetSystemCursor((guiRenderer.CursorAt(mx, my) ?? CursorKind.Default).ToSystemCursor);
         }
 
-        return evt switch
+        var taken = evt switch
         {
             // The mouse's back and forward buttons are Back and Forward (and their release is swallowed),
             // decided by the handler ahead of whatever is under the pointer; any other non-left press stays off.
             InputEvent.MouseDown { Button: not (MouseButton.Left or MouseButton.Back or MouseButton.Forward) } => true,
             _ => handlers.HandleInput(evt),
         };
+        // What a taken move changed, when the tab that took it said: stated to the loop inside this dispatch, which is the
+        // only place it narrows a move's frame to a rectangle. A taken move that states none is a full frame, as it always
+        // was for a tab that only answers "handled".
+        if (evt is InputEvent.MouseMove && handlers.TakeMoveStated() is { } moved && eventLoop is { } stating)
+        {
+            stating.RequestRedraw(moved);
+        }
+
+        return taken;
     },
 
     OnPinch = (scale, mx, my, source) =>
@@ -594,8 +596,8 @@ var loop = new SdlEventLoop(sdlWindow, renderer)
         if (frameLog && timeProvider.GetElapsedTime(_lastFrameLogTimestamp, timeProvider.GetTimestamp()) >= TimeSpan.FromSeconds(5))
         {
             _lastFrameLogTimestamp = timeProvider.GetTimestamp();
-            var causes = frames.Causes;
-            frames.Causes = default;
+            var scheduled = eventLoop?.TakeFrameScheduleCounts() ?? default;
+            var (flaggedFrames, settlingFrames) = frames.TakeCounts();
             // What was on screen, so a line answers "with what open?" by itself (2026-11-25): the atlas's info panel, field and mode.
             var sky = guiRenderer.SkyMapState;
             var infoPanel = sky.Search.InfoPanel is not { } info ? "none"
@@ -605,10 +607,12 @@ var loop = new SdlEventLoop(sdlWindow, renderer)
                 : "object";
             var processCpu = Environment.CpuUsage.TotalTime;
             logger.LogInformation(
-                "Frames in 5 s on {ActiveTab}: {Full} full, {Partial} partial ({ClockAlone} of them the clock alone); causes changed={Changed} loop={Loop} move={Move} time={Time} settling={Settling} clock={Clock} flagged={Flagged}; frames with flag app={App} planner={Planner} sky={Sky} contexts={Contexts}, owed by the loop {LoopOwed} (for moves alone {MovesAlone}); atlas hover resolves={HoverResolves} asked for a frame={HoverRequests}; redraw checks={Checks}; cost: checks {CheckMs:F1} ms, frames {FrameMs:F1} ms, process {ProcessMs:F0} ms of CPU; collections gen0 {Gen0} (between frames {BetweenFrames}) gen2 {Gen2} paused {PauseMs:F1} ms, allocated {AllocatedMb:F1} MB; paints: median {PaintMedianMs:F1} ms, 90% under {PaintP90Ms:F1} ms, longest {PaintMostMs:F1} ms, {PaintsOver} over 8 ms; render thread allocated {FrameKb:F0} KB a frame, {PaintMostKb:F0} KB in its largest paint; atlas info panel={InfoPanel} fov={Fov:F1} mode={Mode}",
-                appState.ActiveTab, fullFrames - _lastLoggedFull, partialFrames - _lastLoggedPartial, clockAloneFrames - _lastLoggedClockAlone,
-                causes.Changed, causes.Loop, causes.PointerMove, causes.Time, causes.Settling, causes.Clock, causes.Flagged,
-                flagApp, flagPlanner, flagSky, flagContexts, framesLoopOwed, framesLoopOwedForMoves,
+                "Frames in 5 s on {ActiveTab}: {Full} full, {Partial} partial ({ClockAlone} of them the clock alone); asked full={AskedFull} narrow={AskedNarrow} tick={AskedTick} time-driven={AskedTimeDriven} moving={AskedMoving}; time-driven interval used {IntervalMs:F0} ms, a full frame costs {FullFrameCostMs:F1} ms of CPU; settling={Settling} flagged={Flagged}; frames with flag app={App} planner={Planner} sky={Sky} contexts={Contexts}; atlas hover resolves={HoverResolves} asked for a frame={HoverRequests}; redraw checks={Checks}; cost: checks {CheckMs:F1} ms, frames {FrameMs:F1} ms, process {ProcessMs:F0} ms of CPU; collections gen0 {Gen0} (between frames {BetweenFrames}) gen2 {Gen2} paused {PauseMs:F1} ms, allocated {AllocatedMb:F1} MB; paints: median {PaintMedianMs:F1} ms, 90% under {PaintP90Ms:F1} ms, longest {PaintMostMs:F1} ms, {PaintsOver} over 8 ms; render thread allocated {FrameKb:F0} KB a frame, {PaintMostKb:F0} KB in its largest paint; atlas info panel={InfoPanel} fov={Fov:F1} mode={Mode}",
+                appState.ActiveTab, scheduled.FullFrames, scheduled.NarrowedFrames, clockAloneFrames - _lastLoggedClockAlone,
+                scheduled.AskedFull, scheduled.AskedNarrow, scheduled.AskedTick, scheduled.AskedTimeDriven, scheduled.AskedMoving,
+                scheduled.TimeDrivenIntervalUsed.TotalMilliseconds, scheduled.FullFrameCost.TotalMilliseconds,
+                settlingFrames, flaggedFrames,
+                flagApp, flagPlanner, flagSky, flagContexts,
                 guiRenderer.SkyMapHoverCounts.Resolves - _lastHoverResolves, guiRenderer.SkyMapHoverCounts.FrameRequests - _lastHoverRequests,
                 redrawChecks, System.Diagnostics.Stopwatch.GetElapsedTime(0, redrawCheckTicks).TotalMilliseconds, frameCallbackMs,
                 (processCpu - _lastLoggedProcessCpu).TotalMilliseconds,
@@ -631,7 +635,7 @@ var loop = new SdlEventLoop(sdlWindow, renderer)
             _lastLoggedPause = GC.GetTotalPauseDuration();
             _lastLoggedAllocated = GC.GetTotalAllocatedBytes();
             (_lastHoverResolves, _lastHoverRequests) = guiRenderer.SkyMapHoverCounts;
-            flagApp = flagPlanner = flagSky = flagContexts = framesLoopOwed = framesLoopOwedForMoves = 0;
+            flagApp = flagPlanner = flagSky = flagContexts = 0;
             redrawChecks = 0;
             redrawCheckTicks = 0;
             frameCallbackMs = 0;
@@ -641,7 +645,6 @@ var loop = new SdlEventLoop(sdlWindow, renderer)
             _lastLoggedClockAlone = clockAloneFrames;
         }
 
-        var now = timeProvider.GetTimestamp();
         // A run's faster cadence follows the LOCAL run even when it is off screen (its progress and notifications still
         // surface at 2 Hz while a remote context is displayed), and the viewed context's own.
         var localLive = guiRenderer.ViewContexts.Local.LiveSession;
@@ -671,57 +674,48 @@ var loop = new SdlEventLoop(sdlWindow, renderer)
             // A tooltip's hover delay runs out while the pointer RESTS, which nothing else notices.
             || handlers.TooltipNeedsFrame;
 
-        // The loop asks this after dispatching the iteration's events, so a frame it armed itself (input a handler took,
-        // an expose, a resize, a frame held back) shows as RedrawPending.
-        var moveChanged = handlers.TakePointerMoveChanged(out var moveUnstated);
-        loopOwedAtCheck = eventLoop is { RedrawPending: true };
-        loopOwedForMovesAtCheck = eventLoop is { RedrawPendingForPointerMoveAlone: true };
-        var dropped = raiseDropped;
-        raiseDropped = false;
-        var inputs = new GuiFrameInputs(
-            appState.ActiveTab, runGoingOn, previewCapturing,
-            SlewInFlight: guiRenderer.SkyMapState.ActiveSlewTarget is not null,
-            Changed: changed,
-            RedrawPending: eventLoop is not { RedrawPending: false },
-            PendingForPointerMoveAlone: eventLoop is { RedrawPendingForPointerMoveAlone: true },
-            PointerMoveChanged: moveChanged,
-            PointerMoveUnstated: moveUnstated,
-            // The atlas is redrawn when its sky has moved, which the view's scale decides, and no frame is drawn
-            // faster than this computer can afford (GuiFrameScheduler reads the cost from the process's own time).
-            SkyDrift: GuiTimeCadence.SkyDrift(guiRenderer.SkyMapState.FieldOfViewDeg, guiRenderer.SkyMapState.LastContentRect.Height),
-            ProcessCpu: Environment.CpuUsage.TotalTime,
-            // A frame this check armed and pacing held is still this check's: what it is owed for is in the scheduler.
-            PendingForCheckAndMovesAlone: eventLoop is { RedrawPendingForCheckAndPointerMovesAlone: true },
-            RaiseDropped: dropped,
-            // A spinner turns and a knob slides only while frames come: asked for while the last paint raised IsMoving.
-            Moving: guiRenderer.IsMoving,
-            // A Done or Failed busy button on the tab on show rests after three seconds: nothing moves while it is held, so
-            // the frame that ends it is owed (GuiTimeCadence.Progress) on the same clock the outcome was stamped on.
-            BusyDoneHeld: appState.ActiveTab switch
-            {
-                GuiTab.SkyMap => BusyOutcome.IsHolding(guiRenderer.SkyMapState.GotoOutcome, BusyOutcome.Now(timeProvider))
-                    || BusyOutcome.IsHolding(guiRenderer.SkyMapState.SolveOutcome, BusyOutcome.Now(timeProvider)),
-                GuiTab.Equipment => BusyOutcome.IsHolding(guiRenderer.EquipmentState.DiscoverOutcome, BusyOutcome.Now(timeProvider)),
-                _ => false,
-            });
-        var owed = frames.Check(now, inputs);
-
-        // With nothing owed, the loop need not ask again until something could be: the next thing the clock brings
-        // (GuiFrameScheduler.NextTimedNeed), and no longer than the polls above can wait for their turn. Everything else
-        // that can owe a frame reaches the loop without being asked for: input is an event, and a redraw flag raised on
-        // another thread wakes it (RedrawFlag.WakeHostOnRaise). The loop itself keeps the refresh's pace for a second
-        // after input, which is what a tooltip's delay and a double click need.
-        if (eventLoop is { } idling)
+        // The tab on show catches up with where the pointer is now, and what that changed is stated to the loop as a
+        // rectangle, which narrows the frame it arms to that. Asked right before every frame, and between frames about
+        // once a refresh.
+        if (handlers.SettlePointer() is { } settled)
         {
-            var idle = frames.NextTimedNeed(now, inputs);
-            idling.IdleCheckInterval = owed ? TimeSpan.Zero : idle < idlePollInterval ? idle : idlePollInterval;
+            eventLoop?.RequestRedraw(settled);
         }
 
-        return owed;
+        if (eventLoop is not { } scheduling)
+        {
+            return changed;
+        }
+
+        // The loop owns the rest: the clock's tick is declared once (below), the tab's time-driven content is its interval
+        // (paced by what a full frame costs, drawn when it falls due, and slept until), a spinner's motion is read off
+        // Ui.IsMoving, and a held frame, an expose or input arm themselves. The atlas is redrawn when its sky has moved,
+        // which the view's scale decides, and a Done or Failed busy button on the tab on show rests after three seconds:
+        // nothing moves while it is held, so the frame that ends it is owed (GuiTimeCadence.Progress).
+        var busyDoneHeld = appState.ActiveTab switch
+        {
+            GuiTab.SkyMap => BusyOutcome.IsHolding(guiRenderer.SkyMapState.GotoOutcome, BusyOutcome.Now(timeProvider))
+                || BusyOutcome.IsHolding(guiRenderer.SkyMapState.SolveOutcome, BusyOutcome.Now(timeProvider)),
+            GuiTab.Equipment => BusyOutcome.IsHolding(guiRenderer.EquipmentState.DiscoverOutcome, BusyOutcome.Now(timeProvider)),
+            _ => false,
+        };
+        scheduling.TimeDrivenInterval = GuiTimeCadence.Interval(appState.ActiveTab, runGoingOn, previewCapturing,
+            slewInFlight: guiRenderer.SkyMapState.ActiveSlewTarget is not null,
+            GuiTimeCadence.SkyDrift(guiRenderer.SkyMapState.FieldOfViewDeg, guiRenderer.SkyMapState.LastContentRect.Height),
+            busyDoneHeld);
+
+        // With nothing owed, the loop need not ask again until the polls above can wait for their turn: the loop folds
+        // the schedule's own next need (the tick, a time-driven frame, a due time) into its wait. Everything else that can
+        // owe a frame reaches the loop without being asked for: input is an event, and a redraw flag raised on another
+        // thread wakes it (RedrawFlag.WakeHostOnRaise). The loop itself keeps the refresh's pace for a second after input,
+        // which is what a tooltip's delay and a double click need.
+        scheduling.IdleCheckInterval = changed ? TimeSpan.Zero : idlePollInterval;
+
+        return changed;
     },
 
-    // Committed to a frame: say what it repaints. The flags are PEEKED here, never consumed: a narrowed frame takes no
-    // part in their life, and they are cleared after a full frame only (OnPostFrame), as they always were.
+    // Committed to a frame. The flags are PEEKED here, never consumed: a narrowed frame takes no part in their life, and
+    // they are cleared after a full frame only (OnPostFrame), as they always were.
     OnBeforeFrame = () =>
     {
         _frameBegan = System.Diagnostics.Stopwatch.GetTimestamp();
@@ -739,22 +733,12 @@ var loop = new SdlEventLoop(sdlWindow, renderer)
             if (plannerState.NeedsRedraw) { flagPlanner++; }
             if (guiRenderer.SkyMapState.NeedsRedraw) { flagSky++; }
             if (guiRenderer.ViewContexts.AnyNeedsRedraw) { flagContexts++; }
-            if (loopOwedAtCheck) { framesLoopOwed++; }
-            if (loopOwedForMovesAtCheck) { framesLoopOwedForMoves++; }
         }
-        var narrowed = frames.BeginFrame(flagged, appState.ShuttingDown, appState.ActiveTab, guiRenderer.ClockRect,
-            appState.TextInputFocus.Current is not null && guiRenderer.Ui.CaretPhase != paintedCaretPhase
-                && guiRenderer.FocusedCaretRect is { Width: > 0, Height: > 0 } caretRect
-                ? new RectF32(caretRect.UpperLeft.X, caretRect.UpperLeft.Y, caretRect.Width, caretRect.Height)
-                : null);
-        if (narrowed.Count == 0)
+        // The loop set this frame's damage from the causes it was told (a stated rectangle each, or full), and this runs
+        // after it: what only tianwen knows makes the frame full over it.
+        if (frames.BeginFrame(flagged, appState.ShuttingDown, appState.ActiveTab))
         {
             renderer.MarkFullFrameDamage();
-            return;
-        }
-        foreach (var rect in narrowed)
-        {
-            renderer.AddFrameDamage(rect.X, rect.Y, rect.Width, rect.Height);
         }
     },
 
@@ -777,7 +761,7 @@ var loop = new SdlEventLoop(sdlWindow, renderer)
         // for it, a few milliseconds of processor a second on an idle window, to change one run of text. Not with a
         // tooltip up, which is painted last over everything and may be over the clock.
         var region = renderer.Context.LastFrameRegion;
-        var clockAlone = frames.FrameIsClockAlone && renderer.LastFrameWasPartial && handlers.Tooltip is null
+        var clockAlone = eventLoop is { FrameIsTickAlone: true } && renderer.LastFrameWasPartial && handlers.Tooltip is null
             && guiRenderer.TryRenderClockAlone(appState, plannerState, timeProvider,
                 new RectF32(region.offset.x, region.offset.y, region.extent.width, region.extent.height));
         if (clockAlone)
@@ -797,7 +781,12 @@ var loop = new SdlEventLoop(sdlWindow, renderer)
             // and it is one line rather than a rule the tab ring would otherwise have to special-case.
             guiRenderer.Ui.FrameId++;
             guiRenderer.Render(appState, plannerState, viewerState, timeProvider);
-            paintedCaretPhase = guiRenderer.Ui.CaretPhase;
+            // Where the clock was painted, for the loop's next tick: none on a tab that may not be narrowed, whose tick is
+            // then a full frame.
+            if (eventLoop is { } ticking)
+            {
+                ticking.TickRect = GuiFrameScheduler.TickRect(appState.ActiveTab, guiRenderer.ClockRect);
+            }
             // Last, over everything: the one tooltip the router has due, whichever region declared it (#1446).
             guiRenderer.RenderTooltip(handlers.Tooltip);
         }
@@ -892,6 +881,8 @@ var loop = new SdlEventLoop(sdlWindow, renderer)
 
 };
 eventLoop = loop;
+// The clock on the top bar repaints its own rectangle every second; its rectangle is stated after each paint (OnRender).
+loop.DeclareTick(GuiTimeCadence.Second);
 // A redraw flag raised on another thread (a run's progress, a mirror's reading, a load that finished) wakes the loop,
 // which otherwise sleeps until its idle interval runs out.
 RedrawFlag.WakeHostOnRaise(loop.Wake);
@@ -963,6 +954,7 @@ loop.OnPostFrame = () =>
     // draw itself made, and it says so: such a raise is owed a settling frame, the one thing that is. The atlas's own
     // flag is never counted, since its draw raises it for what its frame shows, every frame (it levels the roll), and
     // what it needs frames FOR it states as a standing reason (SkyMapState.NeedsContinuousFrames).
+    var raiseDropped = false;
     if (!renderer.LastFrameWasPartial)
     {
         var dropped = plannerState.ClearRedrawAfterFrame();
@@ -973,7 +965,15 @@ loop.OnPostFrame = () =>
             guiRenderer.SkyMapState.NeedsRedraw = false;
             dropped |= guiRenderer.ViewContexts.ClearNeedsRedraw();
         }
-        raiseDropped |= dropped;
+        raiseDropped = dropped;
+    }
+
+    // The settling frame, if this full frame's clear dropped a raise its own draw made (or cancels one this frame made
+    // needless): asked of the loop as a due time, which it paces by what a full frame costs and spends on the full frame
+    // that reaches it.
+    if (frames.EndFrame(timeProvider.GetTimestamp(), !renderer.LastFrameWasPartial, raiseDropped, out var settlingDueIn))
+    {
+        loop.SetTimeDrivenDueIn(settlingDueIn);
     }
 
     // Any signal processed this post-frame may have mutated state that the just-rendered frame doesn't reflect, whether
