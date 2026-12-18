@@ -108,6 +108,14 @@ public sealed record EnhanceOptions(
     public StarRemoval.CatalogueScene? Catalogue { get; init; }
 
     /// <summary>
+    /// The frame's MEASURED noise (E16c step 2): the stack's standard error per channel and pixel, on the frame's grid and in
+    /// the units of the image the enhancer is handed (NaN where none was measured), for a TianWen model whose conditioning
+    /// plane is read from it instead of estimated from the frame (<see cref="Workbench.RemoveStarsSettings.MeasuredNoise"/>).
+    /// Null estimates it; every other enhancer ignores it.
+    /// </summary>
+    public Image? StandardError { get; init; }
+
+    /// <summary>
     /// Parses an immutable <see cref="EnhanceOptions"/> from a backend string and per-product
     /// strength overrides. The single source of truth for the <c>auto</c>/<c>rc</c>/<c>tianwen</c>
     /// mapping and the "null override =&gt; enhancer default" tuning gate, shared by the CLI

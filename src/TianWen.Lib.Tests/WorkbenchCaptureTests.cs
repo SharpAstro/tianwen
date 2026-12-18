@@ -166,9 +166,13 @@ public sealed class WorkbenchCaptureTests(ITestOutputHelper output) : IDisposabl
                 {
                     // The run ends; a step that will still run (step 4, after the kept step 3) offers its one Run as the accent again.
                     _gradient.Release.TrySetResult();
-                    await e2e.PumpFramesUntilAsync(() => !e2e.Actions.Jobs.IsRunning, "the run ended", ct);
+                    // Settled, not only ended: when the run stops, its closing step (WorkbenchActions.Settled) is still to be queued
+                    // or its re-read of the project is in flight, and either turns the offer off for a while. A wait for no run alone
+                    // returned with the workbench busy in every one of 90 local runs, so the colour below could be read in that window.
+                    await e2e.PumpUntilAsync(() => !e2e.Actions.Jobs.IsRunning && e2e.State.Plan is not null && !e2e.State.IsReading,
+                        "the run to end and the bar to show the runner's answer", ct);
                     e2e.Click(e2e.StepCells()[3]);
-                    await e2e.PumpFramesUntilAsync(() => e2e.Actions.RunToHereOffer().CanRun && RunButtons(e2e).Length == 1,
+                    await e2e.PumpUntilAsync(() => e2e.Actions.RunToHereOffer().CanRun && RunButtons(e2e).Length == 1,
                         "step 4's run offered on the toolbar", ct);
                     foreach (var run in RunButtons(e2e))
                     {
