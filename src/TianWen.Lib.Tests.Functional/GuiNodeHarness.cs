@@ -429,12 +429,9 @@ internal sealed class GuiNodeHarness : IAsyncDisposable
     public Task UntilDevicesReadAsync(CancellationToken ct) =>
         NodeWait.UntilAsync("the view to hold what the node holds of its devices", async token =>
         {
-            // SEEN-FAILING (#2828): main's wait, on the read's answer, with the fix commented out below.
-            var read = await Local.RefreshDevicesNowAsync(token);
-            return (read, read ? $"{Local.Devices.Count} device(s) read" : "not answered yet");
-            // await Local.RefreshDevicesNowAsync(token);
-            // var wrong = DevicesTheViewHasWrong();
-            // return (wrong.Count == 0, wrong.Count == 0 ? $"{Local.Devices.Count} device(s) held" : string.Join("; ", wrong));
+            await Local.RefreshDevicesNowAsync(token);
+            var wrong = DevicesTheViewHasWrong();
+            return (wrong.Count == 0, wrong.Count == 0 ? $"{Local.Devices.Count} device(s) held" : string.Join("; ", wrong));
         }, ct);
 
     /// <summary>The harness's devices: the mount, the camera, the focuser, and the wheel when the rig has one.</summary>
