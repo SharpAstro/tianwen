@@ -330,6 +330,7 @@ async function runView(ctx, id) {
   let links = [];
   let arms = [];
   let drawnArms = "";
+  let drawnHead = "";
   const linkLine = el("dl", { class: "kv links" });
   let hovering = false;
   let pendingDraw = false;
@@ -369,7 +370,11 @@ async function runView(ctx, id) {
     linkLine.hidden = !own || (own.copies.length === 0 && own.copyOf.length === 0);
   }
 
+  // Drawn again only when what it shows changed, so an ended run's poll never closes an open dropdown or drops focus.
   function drawHead() {
+    const key = JSON.stringify([run, links, offered, logSegments, chosenSegment()]);
+    if (key === drawnHead) return;
+    drawnHead = key;
     const r = run;
     const live = r.state === "live";
     head.replaceChildren(
