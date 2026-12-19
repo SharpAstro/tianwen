@@ -429,7 +429,11 @@ internal sealed class EvalSource(string folder, string exportRoot, ImmutableArra
         }
     }
 
-    public override ThumbPair ThumbFrames(int cell) => new("in", "input", "out", "output");
+    // An input export outside the roots (or gone) leaves the output alone, whole and labelled as such, never under split labels.
+    public override ThumbPair ThumbFrames(int cell)
+        => BoardRoots.Inside(roots, Input(cell)) is { } full && File.Exists(full)
+            ? new("in", "input", "out", "output")
+            : new(null, null, "out", "output");
 }
 
 /// <summary>Reads a tile file: raw little-endian fp16, <c>[channel, row, column]</c>, only inside a root, only whole.</summary>
