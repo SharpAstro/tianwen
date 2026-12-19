@@ -180,8 +180,9 @@ public class MetricSampleMap(SampleKind kind, AggregationMethod aggregationMetho
                 var flippedY = imageHeight - yMargin - renderedY;
 
                 // 4x4 filled disc: visible at chart scale, doesn't obscure the hyperbola.
-                var cx = (int)scaledX;
-                var cy = (int)flippedY;
+                // The box is centred on a pixel corner, so the corner nearest the sample is the one to use.
+                var cx = (int)Math.Round(scaledX);
+                var cy = (int)Math.Round(flippedY);
                 renderer.FillEllipse(cx - 2, cy - 2, cx + 2, cy + 2, color);
             }
         }
