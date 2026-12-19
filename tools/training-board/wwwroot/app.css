@@ -128,6 +128,9 @@ button.control:active { background: var(--control-pressed); }
 button.control:disabled { opacity: 0.5; cursor: default; background: var(--control); }
 .toolbar[hidden] { display: none; }
 .kv.links { margin-top: 8px; }
+.score-entry + .score-entry { margin-top: 16px; }
+.score-entry h3 { margin: 0 0 6px; }
+.score-entry h3 .muted { font-weight: normal; }
 .kv.links[hidden] { display: none; }
 .toolbar { display: flex; align-items: center; gap: var(--gap); flex-wrap: wrap; margin: 0 0 var(--gap); min-height: var(--control-height); }
 .toolbar label { display: inline-flex; align-items: center; gap: 6px; height: var(--control-height); color: var(--ink-2); font-size: 13px; }

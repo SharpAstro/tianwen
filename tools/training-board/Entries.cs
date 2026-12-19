@@ -278,10 +278,17 @@ internal sealed class IndexSnapshot(
         {
             return TrainingGoals.Agreeing(evals, "its eval sets");
         }
-        var runs = Runs.Where(r => string.Equals(r.Name, arm.Name, StringComparison.OrdinalIgnoreCase)
-            || string.Equals(r.Name, arm.Name + ".train", StringComparison.OrdinalIgnoreCase)).Select(r => GoalOf(r, r.Data)).ToList();
+        var runs = Runs.Where(r => IsRunOf(r, arm)).Select(r => GoalOf(r, r.Data)).ToList();
         return runs.Count > 0 ? TrainingGoals.Agreeing(runs, "the run of its name") : TrainingGoalFinding.Unknown("no scorecard, eval set or run of its name says");
     }
+
+    /// <summary>The arms that score <paramref name="run"/>: those of its name, the one rule <see cref="GoalOf(ArmEntry)"/> joins them by.</summary>
+    public ImmutableArray<ArmEntry> ArmsOf(RunEntry run) => [.. Arms.Where(a => IsRunOf(run, a))];
+
+    /// <summary>A run and an arm are one model's when the run's log is named as the arm, or as the arm with the trainer's ".train".</summary>
+    private static bool IsRunOf(RunEntry run, ArmEntry arm)
+        => string.Equals(run.Name, arm.Name, StringComparison.OrdinalIgnoreCase)
+            || string.Equals(run.Name, arm.Name + ".train", StringComparison.OrdinalIgnoreCase);
 
     // The fold of the runs as their data stood when it was worked out; worked out again once any log's data has moved.
     private sealed record FoldOf(RunData[] Data, RunFold Fold);

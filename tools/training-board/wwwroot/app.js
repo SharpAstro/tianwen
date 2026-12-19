@@ -312,7 +312,8 @@ async function runView(ctx, id) {
   const tableArea = el("div", { class: "table-wrap", hidden: true });
   const heldNote = el("p", { class: "held-note" });
   const termGrid = el("div", { class: "chart-grid" });
-  view.append(crumbs({ href: "#/runs", text: "Runs" }, { text: "run" }), head, segmentRow,
+  const scores = el("div", { class: "card" });
+  view.append(crumbs({ href: "#/runs", text: "Runs" }, { text: "run" }), head, scores, segmentRow,
     el("div", { class: "card" },
       el("div", { class: "card-head" }, chartTitle, el("span", { class: "muted small", text: "log scale" }), el("div", { class: "spacer" }), tableToggle),
       legend, heldNote, mainChart, tableArea),
@@ -327,6 +328,8 @@ async function runView(ctx, id) {
   let offered = [];   // the log's runs of their own (all of them when it only copies others)
   let logSegments = 1;
   let links = [];
+  let arms = [];
+  let drawnArms = "";
   const linkLine = el("dl", { class: "kv links" });
   let hovering = false;
   let pendingDraw = false;
@@ -394,6 +397,32 @@ async function runView(ctx, id) {
     }
   }
 
+  // Where the run's scores are: the Arms view's entries of its model's name (a score step's folder, a full step's row).
+  // Drawn again only when they change, so a poll never rebuilds what the pointer is on.
+  function drawScores() {
+    const key = JSON.stringify(arms.map(a => [a.id, a.reports, Object.keys(a.fields).length, Object.keys(a.leaves).length]));
+    if (key === drawnArms) return;
+    drawnArms = key;
+    const model = run.name.replace(/\.train$/i, "");
+    scores.replaceChildren(
+      el("div", { class: "card-head" }, el("h2", { text: "Scores" }), el("span", { class: "muted small", text: `the Arms view's entries named ${model}` })),
+      ...(arms.length === 0
+        ? [message(`No score of ${model} yet. A scoring step adds one under Arms when it writes its first report.`)]
+        : arms.map(scoreEntry)));
+  }
+
+  // One entry: a link to its page, and its row.txt's readings as that page shows them; score.json's numbers stay there.
+  function scoreEntry(a) {
+    const fields = Object.entries(a.fields);
+    const leaves = Object.keys(a.leaves).length;
+    const counts = [a.set, a.reports ? `${INTEGER.format(a.reports)} reports` : null, leaves ? `${INTEGER.format(leaves)} numbers in score.json` : null].filter(Boolean).join(" · ");
+    return el("div", { class: "score-entry" },
+      el("h3", {}, el("a", { href: `#/arms/${a.id}` }, breakable(a.folder.split(/[\\/]/).pop() || a.name)), el("span", { class: "muted small", text: ` ${counts}` })),
+      fields.length
+        ? el("dl", { class: "kv" }, fields.map(([label, f]) => [el("dt", { text: label }), el("dd", { title: f.text, text: f.values })]))
+        : el("p", { class: "muted small", text: "No row.txt beside it: its reports are on its page." }));
+  }
+
   function draw() {
     const seg = chosenSegment();
     const ownSteps = steps.filter(s => s.segment === seg);
@@ -451,6 +480,7 @@ async function runView(ctx, id) {
     offered = detail.segments;
     logSegments = detail.logSegments;
     links = detail.links;
+    arms = detail.arms;
     // A run that stopped being offered (it turned out to copy another) gives way to the log's last run of its own.
     if (segment !== null && !offered.includes(segment)) segment = null;
     return detail.steps.length + detail.heldOut.length;
@@ -459,6 +489,7 @@ async function runView(ctx, id) {
   await load();
   view.querySelector("nav span:last-child").textContent = run.name;
   drawHead();
+  drawScores();
   draw();
   let drawnWidth = mainChart.clientWidth;
   const resize = new ResizeObserver(() => {
@@ -469,10 +500,12 @@ async function runView(ctx, id) {
   resize.observe(mainChart);
   ctx.observers.push(resize);
   ctx.timers.push(setInterval(async () => {
-    if (run.state !== "live") return;
     try {
+      // An ended run is still asked after: its scores arrive once its training is over.
+      if (run.state !== "live") { await load(); drawScores(); return; }
       const added = await load();
       drawHead();
+      drawScores();
       if (added === 0) return;
       if (hovering) { pendingDraw = true; heldNote.textContent = "New steps arrived; the charts redraw when the pointer leaves them."; }
       else draw();

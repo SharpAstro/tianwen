@@ -150,7 +150,10 @@ data. Its first version has three views:
 
 - **Runs:** every trainer log under the `experiments` and `rounds` roots, found by its step lines and not by its name;
   per run its state (live or ended), step of total, loss, best held-out, tiles/s and time left, and loss and held-out
-  against step, updating while it trains.
+  against step, updating while it trains. A run's page also shows its scores: the Arms entries of its model's name (the
+  log `<arm>.train.log` or `<arm>.log`, the one rule the goal filter joins them by), each with its `row.txt` readings and
+  a link to its page, asked for again while the page is open since a scoring step writes them after the training ends
+  (#2865).
 - **Tiles:** every prepared cache (`meta.json` with `tiles.f16`) and every tile export (`tiles-manifest.jsonl`): a grid
   of cells, and one cell's master, subs or draws, half-masters, teacher and masks side by side, zoom linked between
   them, an A/B flip and a difference view with a gain.
