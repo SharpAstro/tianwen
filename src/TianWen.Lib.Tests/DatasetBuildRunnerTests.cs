@@ -1010,11 +1010,46 @@ namespace TianWen.Lib.Tests
         }
 
         /// <summary>
-        /// <c>Debayer</c> reaches the registration (a build by MHCHeld measures different widths than one by VNG) and the
-        /// measure-only subs pass follows the same option, so a store baked by MHCHeld is not re-measured on VNG.
+        /// Every call in <see cref="DatasetBuildRunner"/> that measures or registers frames hands on <c>options.Debayer</c>, so the
+        /// measure-only subs pass cannot drift back to the VNG default while the build uses another demosaic. A source guard,
+        /// because the per-sub widths this fixture gives are identical under VNG and MHCHeld, so a behaviour test cannot see it.
         /// </summary>
         [Fact]
-        public async Task Run_Debayer_ReachesRegistration_AndTheRemeasureSubsPassFollowsIt()
+        [Trait("Category", "Invariant")]
+        public void EveryMeasureAndRegisterCallInTheRunnerPassesTheDebayerOption()
+        {
+            var dir = new DirectoryInfo(AppContext.BaseDirectory);
+            string? file = null;
+            while (dir is not null && file is null)
+            {
+                var candidate = Path.Combine(dir.FullName, "src", "TianWen.AI.Imaging", "DatasetBuildRunner.cs");
+                file = File.Exists(candidate) ? candidate : null;
+                dir = dir.Parent;
+            }
+
+            if (file is null)
+            {
+                return; // sources not beside the binary (a packaged run)
+            }
+
+            var text = File.ReadAllText(file);
+            var calls = System.Text.RegularExpressions.Regex.Matches(text, @"\b(MeasureAsync|RemeasureSubsAsync|RegisterAsync)\s*\(");
+            calls.Count.ShouldBeGreaterThanOrEqualTo(2, "the runner's registration and subs-remeasure calls were expected");
+            foreach (System.Text.RegularExpressions.Match m in calls)
+            {
+                var end = text.IndexOf(';', m.Index);
+                text.AsSpan(m.Index, end - m.Index).Contains("debayerAlgorithm: options.Debayer", StringComparison.Ordinal)
+                    .ShouldBeTrue($"{m.Groups[1].Value} at offset {m.Index} must follow the build's demosaic");
+            }
+        }
+
+        /// <summary>
+        /// <c>Debayer</c> reaches the registration (a build by MHCHeld has a different master than one by VNG), and the
+        /// measure-only subs pass runs under that option and reproduces the build's per-sub widths. That the pass hands the
+        /// option on is pinned by the source guard above, not here.
+        /// </summary>
+        [Fact]
+        public async Task Run_Debayer_ReachesRegistration_AndTheRemeasureSubsPassReproducesTheBuildWidths()
         {
             var ct = TestContext.Current.CancellationToken;
             // A session above the drizzle gate is Bayer-drizzled and demosaics nothing; the gate is set out of reach so
@@ -1039,7 +1074,7 @@ namespace TianWen.Lib.Tests
             for (var i = 0; i < after.SubFile!.Length; i++)
             {
                 var j = Array.IndexOf(held.SubFile!, after.SubFile[i]);
-                after.SubFwhmGreen![i].ShouldBe(held.SubFwhmGreen[j], "the subs pass measures on the build's demosaic, not VNG");
+                after.SubFwhmGreen![i].ShouldBe(held.SubFwhmGreen[j], "the subs pass reproduces the build's widths");
                 after.SubHfd[i].ShouldBe(held.SubHfd[j]);
             }
         }
