@@ -5,7 +5,7 @@
 
     <CentralPackageFloatingVersionsEnabled>true</CentralPackageFloatingVersionsEnabled>
 
-    <SharpAstroCodecsVersion>4.4.*</SharpAstroCodecsVersion>
+    <SharpAstroCodecsVersion>4.7.*</SharpAstroCodecsVersion>
   </PropertyGroup>
   <ItemGroup>
     <PackageVersion Include="Microsoft.CodeAnalysis.Analyzers" Version="5.9.0" />
@@ -69,9 +69,9 @@
          SharpAstro.DIR 12.0 is DIR.Lib 11.140, SharpAstro.Console 6.0 Console.Lib 5.54, SharpAstro.SdlVulkan 8.0
          SdlVulkan.Renderer 7.129, SharpAstro.WebGl 2.1 WebGl.Renderer 1.41 with its JS at _content/SharpAstro.WebGl/,
          and SharpAstro.Canon.SDK 5.0 FC.SDK 4.0. The assemblies and namespaces keep their names. -->
-    <PackageVersion Include="SharpAstro.DIR" Version="14.3.*" />
-    <PackageVersion Include="SharpAstro.DIR.Testing" Version="14.3.*" />
-    <PackageVersion Include="SharpAstro.DIR.Debug" Version="14.3.*" />
+    <PackageVersion Include="SharpAstro.DIR" Version="14.5.*" />
+    <PackageVersion Include="SharpAstro.DIR.Testing" Version="14.5.*" />
+    <PackageVersion Include="SharpAstro.DIR.Debug" Version="14.5.*" />
 
     <PackageVersion Include="SharpAstro.Tiff" Version="$(SharpAstroCodecsVersion)" />
     <PackageVersion Include="SharpAstro.Exif" Version="$(SharpAstroCodecsVersion)" />
@@ -92,11 +92,11 @@
     <PackageVersion Include="SharpAstro.Vector" Version="$(SharpAstroCodecsVersion)" />
     <PackageVersion Include="SharpAstro.Codecs.Abstractions" Version="$(SharpAstroCodecsVersion)" />
 
-    <PackageVersion Include="SharpAstro.Console" Version="7.0.*" />
-    <PackageVersion Include="SharpAstro.Console.Debug" Version="7.0.*" />
+    <PackageVersion Include="SharpAstro.Console" Version="7.2.*" />
+    <PackageVersion Include="SharpAstro.Console.Debug" Version="7.2.*" />
 
-    <PackageVersion Include="SharpAstro.SdlVulkan" Version="9.2.*" />
-    <PackageVersion Include="SharpAstro.SdlVulkan.Debug" Version="9.2.*" />
+    <PackageVersion Include="SharpAstro.SdlVulkan" Version="9.3.*" />
+    <PackageVersion Include="SharpAstro.SdlVulkan.Debug" Version="9.3.*" />
     <!-- tools/BakeShaders only. Here rather than inline because this file now covers tools/ as well as
          src/, which is the whole point: a version the sweep cannot see is a version that drifts. -->
     <PackageVersion Include="Vortice.ShaderCompiler" Version="1.9.0" />
