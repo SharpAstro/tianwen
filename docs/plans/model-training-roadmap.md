@@ -138,6 +138,38 @@ E1, blur-then-noise for the deconvolver's E2); star injection followed on 2026-1
   byte-identical to the P0 tile of the same cell (0.0 measured on every session). A self-parity check
   compares a path against itself and cannot see a drift between the two paths; this one can.
 
+### The training board (#2853)
+
+**Open, not yet built.** Watching a run, looking at its tiles and comparing arms takes reading logs by hand or a Python
+contact sheet: a run's progress exists only as the trainer's stdout lines, the tiles are fp16 files no C# code renders,
+and the arms' results are files in `score-<arm>` folders. The owner asked for a UI (2026-12-19), in .NET as a small web
+server. It is built on the training machine, DE1, where the data is and where it can run against the real roots.
+
+**What it is:** `tools/training-board`, an ASP.NET Core app with one page, read-only, on the machine that holds the
+data. Its first version has three views:
+
+- **Runs:** every trainer log under the `experiments` and `rounds` roots, found by its step lines and not by its name;
+  per run its state (live or ended), step of total, loss, best held-out, tiles/s and time left, and loss and held-out
+  against step, updating while it trains.
+- **Tiles:** every prepared cache (`meta.json` with `tiles.f16`) and every tile export (`tiles-manifest.jsonl`): a grid
+  of cells, and one cell's master, subs or draws, half-masters, teacher and masks side by side, zoom linked between
+  them, an A/B flip and a difference view with a gain.
+- **Arms:** every `score-<arm>` folder's `score.json` or `row.txt` as one sortable table.
+
+**Rules it keeps:**
+
+- **The roots are `machine-paths.json`'s**, read by the rules of `training/denoise/machine_paths.py` (the environment
+  variable first, then the file, never a guessed default), through a C# reader in TianWen.Lib beside the Python, shell
+  and PowerShell ones.
+- **It never walks a root whole.** A plain `find` over DE1's `rounds` root did not finish in three minutes; the index
+  goes a few levels deep through `FileEnumeration`, never enters a `tiles` folder, re-reads only what changed (size
+  and time) and refreshes in the background.
+- **The parsing lives in TianWen.Lib with tests**: the trainer's step and held-out lines (`n2n_smoke.py`'s print
+  statements are the format), the cache through `TeacherCache`, the export manifest by the fields the exporter writes
+  (a test reads what `DatasetTileExporter` wrote). The host only serves.
+- **It writes nothing** under any root, and it binds loopback unless started with `--lan`; it runs from a fixed
+  published folder so Windows Firewall asks once.
+
 ## 3. Compute, measured
 
 - **GTX 1070, 8 GB, Pascal `sm_61`.** fp32 4.91 TFLOPS; fp16 SLOWER (4.35), so AMP is gated OFF on
