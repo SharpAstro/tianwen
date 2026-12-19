@@ -1362,7 +1362,48 @@ public sealed class OrreryTests(ITestOutputHelper output)
     public async Task ADimmedStarIsAFlatDiscNotBanded()
     {
         var db = await SharedCatalogDB.InitAsync(TestContext.Current.CancellationToken);
-        using var image = new RgbaImageRenderer(200, 200);
+        using var image = DrawSiriusAtTheCentre(db);
+
+        var pixels = image.Surface.Pixels;
+        var core = (int)(SkyMapProjection.StarRadius(-1.46f, OrreryCamera.FieldOfViewDeg) + 0.5f) - 1;
+        var rows = Enumerable.Range(100 - core, (2 * core) + 1).Select(y => pixels[((y * 200) + 100) * 4]).ToArray();
+        output.WriteLine($"core radius {core}: the centre column's red down the core: {string.Join(" ", rows)}");
+        rows.Distinct().Count().ShouldBe(1, "the core's rows differ: banded");
+    }
+
+    /// <summary>
+    /// A bright star's core is a round disc centred on the star: as wide as it is tall, the same distance either side of where the star
+    /// projects. The fill this replaced spanned [cx - half, cx + half) on each row (DrawHLine is half-open) and left a disc's top and
+    /// bottom rows empty (their half rounds to 0), so a core of radius r came out 2r wide, 2r - 1 tall and half a pixel low.
+    /// </summary>
+    [Fact(Timeout = 120_000)]
+    public async Task ABrightStarsCoreIsARoundDiscCentredOnTheStar()
+    {
+        var db = await SharedCatalogDB.InitAsync(TestContext.Current.CancellationToken);
+        using var image = DrawSiriusAtTheCentre(db);
+
+        var pixels = image.Surface.Pixels;
+        int At(int x, int y) => BitConverter.ToInt32(pixels, ((y * 200) + x) * 4);
+        var core = At(100, 100);
+        var (left, right, top, bottom) = (100, 100, 100, 100);
+        while (left > 0 && At(left - 1, 100) == core) { left--; }
+        while (right < 199 && At(right + 1, 100) == core) { right++; }
+        while (top > 0 && At(100, top - 1) == core) { top--; }
+        while (bottom < 199 && At(100, bottom + 1) == core) { bottom++; }
+
+        var radius = Math.Max(1, (int)(SkyMapProjection.StarRadius(-1.46f, OrreryCamera.FieldOfViewDeg) + 0.5f));
+        output.WriteLine($"core radius {radius}: columns {left}..{right}, rows {top}..{bottom}");
+        (right - left + 1).ShouldBe(2 * radius, "the core's width");
+        (bottom - top + 1).ShouldBe(2 * radius, "the core's height");
+        // The star projects to (100.0, 100.0) to float precision, so a centred core's middle is there within a quarter pixel.
+        ((left + right + 1) / 2.0).ShouldBe(100, 0.25, "the core's middle across, against the star at x = 100");
+        ((top + bottom + 1) / 2.0).ShouldBe(100, 0.25, "the core's middle down, against the star at y = 100");
+    }
+
+    /// <summary>The orrery backdrop on a 200 by 200 image, looking straight at Sirius, which projects to the middle, (100, 100).</summary>
+    private static RgbaImageRenderer DrawSiriusAtTheCentre(ICelestialObjectDB db)
+    {
+        var image = new RgbaImageRenderer(200, 200);
         // Looking straight at Sirius, the backdrop's brightness.
         const double SiriusRa = 6.752478, SiriusDec = -16.716116;
         Span<double> dir = [Math.Cos(SiriusDec * Math.PI / 180) * Math.Cos(SiriusRa * Math.PI / 12), Math.Cos(SiriusDec * Math.PI / 180) * Math.Sin(SiriusRa * Math.PI / 12), Math.Sin(SiriusDec * Math.PI / 180)];
@@ -1371,12 +1412,7 @@ public sealed class OrreryTests(ITestOutputHelper output)
         var matrix = camera.EquatorialView(out var axis);
         var view = new SkyOrreryBackdrop(matrix, camera.FocalPx, axis, 90, OrreryCamera.FieldOfViewDeg, 0f, SkyMapTab<RgbaImage>.OrreryBackdropBrightness, null);
         SkyMapRenderer.DrawBackdropStars(image.Surface, db, view, 100, 100, 2f);
-
-        var pixels = image.Surface.Pixels;
-        var core = (int)(SkyMapProjection.StarRadius(-1.46f, OrreryCamera.FieldOfViewDeg) + 0.5f) - 1;
-        var rows = Enumerable.Range(100 - core, (2 * core) + 1).Select(y => pixels[((y * 200) + 100) * 4]).ToArray();
-        output.WriteLine($"core radius {core}: the centre column's red down the core: {string.Join(" ", rows)}");
-        rows.Distinct().Count().ShouldBe(1, "the core's rows differ: banded");
+        return image;
     }
 
     private static bool PanelOffersTheOrrery(Rig rig)
