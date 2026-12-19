@@ -23,7 +23,12 @@ internal sealed record StepDto(int Step, int Steps, double? Loss, double? Rate, 
 
 internal sealed record HeldOutDto(int Step, double? HeldOut, double? Window, double? Best, int BestStep, string Rate, string Note, int Segment);
 
-internal sealed record RunDetailDto(RunDto Run, ImmutableArray<StepDto> Steps, ImmutableArray<HeldOutDto> HeldOut, int After, int HeldAfter);
+internal sealed record RunLinkDto(string Id, string Name, string Folder, string Root, int Segment, int Segments);
+
+internal sealed record SegmentLinksDto(int Segment, ImmutableArray<RunLinkDto> Copies, ImmutableArray<RunLinkDto> CopyOf);
+
+internal sealed record RunDetailDto(RunDto Run, ImmutableArray<StepDto> Steps, ImmutableArray<HeldOutDto> HeldOut, int After, int HeldAfter,
+    int LogSegments, ImmutableArray<int> Segments, ImmutableArray<SegmentLinksDto> Links);
 
 internal sealed record SourceDto(string Id, string Kind, string Root, string Name, string Folder, int? Cells, int? Channels, string? Detail);
 
@@ -69,23 +74,33 @@ internal static class BoardApi
         return new StatusDto(
             [.. snapshot.Roots.Select(r => new RootDto(r.Key, r.Path, r.Present, r.WhyAbsent))],
             walk.Walking, walk.DirectoriesListed, walk.LogsProbed, walk.LastWalkEndedUtc is { } ended ? Utc(ended) : null, walk.LastWalkSeconds,
-            walk.Current, snapshot.Runs.Length, snapshot.Sources.Length, snapshot.Arms.Length, time.GetUtcNow());
+            walk.Current, snapshot.Fold().Listed, snapshot.Sources.Length, snapshot.Arms.Length, time.GetUtcNow());
     }
 
-    private static RunDto ToDto(RunEntry run, RunData data, TimeProvider time)
+    // A log's row: the last of its runs of its own, and how many it holds.
+    private static RunDto ToDto(RunEntry run, RunData data, TimeProvider time, int segment, int ownRuns)
     {
-        var summary = TrainerLog.Summarise(data.Log, data.LastWriteUtc, time.GetUtcNow().UtcDateTime, data.Status);
+        var summary = TrainerLog.Summarise(data.Log, segment, data.LastWriteUtc, time.GetUtcNow().UtcDateTime, data.Status);
         var last = summary.Last;
         return new RunDto(run.Id, run.Name, run.Folder, run.RootKey, run.Path, summary.State == TrainerRunState.Live ? "live" : "ended", summary.Finished,
             data.Status, last?.Step, last?.Steps, last is { } l ? Finite(l.Loss) : null, Finite(summary.BestHeldOut), summary.BestHeldOutStep,
             last is { } r ? Finite(r.TilesPerSecond) : null, last is { } e ? Finite(e.ElapsedMinutes) : null, Finite(summary.MinutesLeft),
-            Utc(data.LastWriteUtc), data.Log.Segments, last is { } t ? [.. t.Terms.Select(x => x.Name)] : []);
+            Utc(data.LastWriteUtc), ownRuns, last is { } t ? [.. t.Terms.Select(x => x.Name)] : []);
     }
 
+    /// <summary>Every log that holds a run of its own, live first; a log that only copies others' lines is not listed.</summary>
     public static ImmutableArray<RunDto> Runs(IndexSnapshot snapshot, TimeProvider time)
-        => [.. snapshot.Runs.Select(r => ToDto(r, r.Data, time))
+    {
+        var fold = snapshot.Fold();
+        return [.. snapshot.Runs.Select(r => (Run: r, Data: r.Data, Own: fold.Own(r)))
+            .Where(r => !r.Own.IsEmpty)
+            .Select(r => ToDto(r.Run, r.Data, time, r.Own[^1], r.Own.Length))
             .OrderBy(r => r.State == "live" ? 0 : 1)
             .ThenByDescending(r => r.LastWrite)];
+    }
+
+    private static RunLinkDto LinkOf(RunPlace place)
+        => new(place.Run.Id, place.Run.Name, place.Run.Folder, place.Run.RootKey, place.Segment, place.Run.Data.Log.Segments);
 
     public static IResult Run(IndexSnapshot snapshot, string id, int after, int heldAfter, TimeProvider time)
     {
@@ -114,7 +129,14 @@ internal static class BoardApi
             s.Segment, s.Terms.GroupBy(t => t.Name).ToDictionary(g => g.Key, g => Finite(g.Last().Value))));
         var held = log.HeldOut.Skip(Math.Max(0, heldAfter)).Select(h => new HeldOutDto(h.Step, Finite(h.HeldOut), Finite(h.Window), Finite(h.Best), h.BestStep,
             h.Rate, h.Note, h.Segment));
-        return Results.Ok(new RunDetailDto(ToDto(run, data, time), [.. steps], [.. held], log.Steps.Length, log.HeldOut.Length));
+        // The log's runs of their own; a log that only copies (reached by a link) offers all its runs, each naming its source.
+        var fold = snapshot.Fold();
+        var own = fold.Own(run);
+        ImmutableArray<int> offered = own.IsEmpty ? [.. Enumerable.Range(0, Math.Max(1, log.Segments))] : own;
+        var links = offered.Select(segment => new SegmentLinksDto(segment, [.. fold.CopiesOf(run, segment).Select(LinkOf)],
+            [.. fold.CopyOf(run, segment).Select(LinkOf)]));
+        return Results.Ok(new RunDetailDto(ToDto(run, data, time, offered[^1], own.Length), [.. steps], [.. held], log.Steps.Length, log.HeldOut.Length,
+            log.Segments, offered, [.. links]));
     }
 
     public static ImmutableArray<SourceDto> Sources(IndexSnapshot snapshot, OpenedSources opened)

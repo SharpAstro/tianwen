@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using System.Text;
 using TianWen.Lib.Imaging.Dataset.Training;
@@ -52,6 +53,80 @@ internal sealed class RunEntry(string id, string rootKey, string path, string fo
 
     /// <summary><see cref="Refresh(string?)"/> keeping the status the index last read.</summary>
     public RunData Refresh() => Refresh(Data.Status);
+}
+
+/// <summary>One run of one log: the log and the run's segment in it.</summary>
+internal readonly record struct RunPlace(RunEntry Run, int Segment);
+
+/// <summary>
+/// Which runs of the index's logs are runs of their own and which only copy another's lines (a chain's summary, a
+/// launcher's last line, a watcher's copy, a log copied to another folder), by <see cref="TrainerLog.FindCopies"/>. A log
+/// is listed when it holds a run of its own; each such run names the logs that copy it, and each copy the runs it copies.
+/// </summary>
+internal sealed class RunFold
+{
+    // Each log's runs as the fold weighs them, kept while that RunData is the log's.
+    private static readonly ConditionalWeakTable<RunData, object> LinesByData = new();
+
+    private readonly Dictionary<string, ImmutableArray<int>> _own = new(StringComparer.Ordinal);
+    private readonly Dictionary<(string Id, int Segment), List<RunPlace>> _copies = [];
+    private readonly Dictionary<(string Id, int Segment), ImmutableArray<RunPlace>> _copyOf = [];
+
+    private RunFold() { }
+
+    /// <summary>How many logs hold a run of their own.</summary>
+    public int Listed { get; private set; }
+
+    /// <summary>The segments of <paramref name="run"/>'s log that are runs of their own, in order; empty when it only copies.</summary>
+    public ImmutableArray<int> Own(RunEntry run) => _own.GetValueOrDefault(run.Id, []);
+
+    /// <summary>The logs that copy the run at <paramref name="segment"/> of <paramref name="run"/>'s log.</summary>
+    public ImmutableArray<RunPlace> CopiesOf(RunEntry run, int segment) => _copies.TryGetValue((run.Id, segment), out var copies) ? [.. copies] : [];
+
+    /// <summary>The runs whose lines the run at <paramref name="segment"/> of <paramref name="run"/>'s log copies.</summary>
+    public ImmutableArray<RunPlace> CopyOf(RunEntry run, int segment) => _copyOf.GetValueOrDefault((run.Id, segment), []);
+
+    public static RunFold Of(ImmutableArray<RunEntry> runs, RunData[] data)
+    {
+        var lines = new List<TrainerRunLines>();
+        var places = new List<RunPlace>();
+        for (var i = 0; i < runs.Length; i++)
+        {
+            var path = runs[i].Path;
+            var ofLog = (ImmutableArray<TrainerRunLines>)LinesByData.GetValue(data[i], d => TrainerLog.LinesOf(d.Log, path, d.LastWriteUtc));
+            foreach (var run in ofLog)
+            {
+                lines.Add(run);
+                places.Add(new RunPlace(runs[i], run.Segment));
+            }
+        }
+        var copies = TrainerLog.FindCopies(lines);
+        var fold = new RunFold();
+        var own = new Dictionary<string, List<int>>(StringComparer.Ordinal);
+        for (var i = 0; i < lines.Count; i++)
+        {
+            var place = places[i];
+            if (copies[i].IsEmpty)
+            {
+                (own.TryGetValue(place.Run.Id, out var segments) ? segments : own[place.Run.Id] = []).Add(place.Segment);
+                continue;
+            }
+            fold._copyOf[(place.Run.Id, place.Segment)] = [.. copies[i].Select(h => places[h])];
+            foreach (var holder in copies[i])
+            {
+                var key = (places[holder].Run.Id, places[holder].Segment);
+                (fold._copies.TryGetValue(key, out var list) ? list : fold._copies[key] = []).Add(place);
+            }
+        }
+        for (var i = 0; i < runs.Length; i++)
+        {
+            // A log with no line in any run yet has nothing to copy: it is listed as it is.
+            ImmutableArray<int> segments = own.TryGetValue(runs[i].Id, out var found) ? [.. found] : data[i].Log.Segments == 0 ? [0] : [];
+            fold._own[runs[i].Id] = segments;
+            fold.Listed += segments.IsEmpty ? 0 : 1;
+        }
+        return fold;
+    }
 }
 
 /// <summary>The kind of tile source.</summary>
@@ -136,6 +211,37 @@ internal sealed class IndexSnapshot(
     public WalkStatus Status { get; } = status;
 
     public RunEntry? Run(string id) => _runsById.GetValueOrDefault(id);
+
+    // The fold of the runs as their data stood when it was worked out; worked out again once any log's data has moved.
+    private sealed record FoldOf(RunData[] Data, RunFold Fold);
+
+    private FoldOf? _fold;
+
+    /// <summary>Which runs are copies of others, for the runs' data as it is now.</summary>
+    public RunFold Fold()
+    {
+        var data = new RunData[Runs.Length];
+        for (var i = 0; i < data.Length; i++)
+        {
+            data[i] = Runs[i].Data;
+        }
+        if (Volatile.Read(ref _fold) is { } cached && cached.Data.Length == data.Length)
+        {
+            var same = true;
+            for (var i = 0; same && i < data.Length; i++)
+            {
+                same = ReferenceEquals(cached.Data[i], data[i]);
+            }
+            if (same)
+            {
+                return cached.Fold;
+            }
+        }
+        // Two requests may both work it out; either answer is the fold of what they read.
+        var fold = RunFold.Of(Runs, data);
+        Volatile.Write(ref _fold, new FoldOf(data, fold));
+        return fold;
+    }
     public SourceEntry? Source(string id) => _sourcesById.GetValueOrDefault(id);
     public ArmEntry? Arm(string id) => _armsById.GetValueOrDefault(id);
 }

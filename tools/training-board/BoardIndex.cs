@@ -103,7 +103,7 @@ internal sealed partial class BoardIndex(ImmutableArray<BoardRoot> roots, TimePr
         Forget(found);
         var seconds = time.GetElapsedTime(started).TotalSeconds;
         Publish(found, new WalkStatus(false, listed, probed, time.GetUtcNow().UtcDateTime, seconds, null));
-        logger.LogInformation("walked {Listed} folders in {Seconds:F1} s: {Runs} runs, {Sources} tile sources, {Arms} arms",
+        logger.LogInformation("walked {Listed} folders in {Seconds:F1} s: {Logs} trainer logs, {Sources} tile sources, {Arms} arms",
             listed, seconds, Snapshot.Runs.Length, Snapshot.Sources.Length, Snapshot.Arms.Length);
     }
 

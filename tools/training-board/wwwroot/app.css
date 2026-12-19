@@ -92,7 +92,7 @@
 
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--page); color: var(--ink); }
-a { color: var(--link); }
+a { color: var(--link); text-underline-offset: 3px; }
 h1, h2, h3 { margin: 0; font-weight: 600; }
 h1 { font-size: 18px; }
 h2 { font-size: 16px; }
@@ -127,6 +127,8 @@ button.control:hover, select:hover, .button-link:hover { background: var(--contr
 button.control:active { background: var(--control-pressed); }
 button.control:disabled { opacity: 0.5; cursor: default; background: var(--control); }
 .toolbar[hidden] { display: none; }
+.kv.links { margin-top: 8px; }
+.kv.links[hidden] { display: none; }
 .toolbar { display: flex; align-items: center; gap: var(--gap); flex-wrap: wrap; margin: 0 0 var(--gap); min-height: var(--control-height); }
 .toolbar label { display: inline-flex; align-items: center; gap: 6px; height: var(--control-height); color: var(--ink-2); font-size: 13px; }
 .toolbar input[type="range"] { accent-color: var(--accent); width: 120px; }

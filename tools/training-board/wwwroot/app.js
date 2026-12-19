@@ -286,7 +286,11 @@ async function runView(ctx, id) {
   let after = 0;
   let heldAfter = 0;
   let run = null;
-  let segment = null; // null: the last
+  let segment = null; // null: the last of the log's runs of its own
+  let offered = [];   // the log's runs of their own (all of them when it only copies others)
+  let logSegments = 1;
+  let links = [];
+  const linkLine = el("dl", { class: "kv links" });
   let hovering = false;
   let pendingDraw = false;
 
@@ -306,8 +310,20 @@ async function runView(ctx, id) {
   }
 
   function chosenSegment() {
-    const last = steps.length ? steps[steps.length - 1].segment : held.length ? held[held.length - 1].segment : 0;
+    const last = offered.length ? offered[offered.length - 1] : steps.length ? steps[steps.length - 1].segment : 0;
     return segment ?? last;
+  }
+
+  // Where else the chosen run's lines are: the logs that copy it, or the runs it copies.
+  function drawLinks() {
+    const own = links.find(l => l.segment === chosenSegment());
+    const linkTo = l => el("a", { href: `#/runs/${l.id}` }, breakable(`${l.folder ? `${l.folder}/` : ""}${l.name}.log${l.segments > 1 ? ` (run ${l.segment + 1})` : ""}`));
+    const list = items => items.flatMap((l, i) => i ? [", ", linkTo(l)] : [linkTo(l)]);
+    linkLine.replaceChildren(...[
+      own?.copies.length ? [el("dt", { text: "Also in" }), el("dd", {}, list(own.copies))] : [],
+      own?.copyOf.length ? [el("dt", { text: "Copies the lines of" }), el("dd", {}, list(own.copyOf))] : [],
+    ].flat());
+    linkLine.hidden = !own || (own.copies.length === 0 && own.copyOf.length === 0);
   }
 
   function drawHead() {
@@ -324,13 +340,14 @@ async function runView(ctx, id) {
         el("dt", { text: "Tiles per second" }), el("dd", { text: r.tilesPerSecond === null ? "–" : NUMBER.format(r.tilesPerSecond) }),
         el("dt", { text: "Time left" }), el("dd", { text: live ? fmtMinutes(r.minutesLeft) : "–" }),
         el("dt", { text: "Last line" }), el("dd", {}, timeCell(r.lastWrite)),
-        r.status ? [el("dt", { text: "Status file" }), el("dd", { text: r.status })] : null));
-    const segments = r.segments;
-    if (segments > 1) {
+        r.status ? [el("dt", { text: "Status file" }), el("dd", { text: r.status })] : null),
+      linkLine);
+    drawLinks();
+    if (offered.length > 1) {
       const select = el("select", { "aria-label": "Which run in this log" },
-        Array.from({ length: segments }, (_, i) => el("option", { value: String(i), text: `Run ${i + 1} of ${segments} in this log${i === segments - 1 ? " (the last)" : ""}` })));
+        offered.map(i => el("option", { value: String(i), text: `Run ${i + 1} of ${logSegments} in this log${i === logSegments - 1 ? " (the last)" : ""}` })));
       select.value = String(chosenSegment());
-      select.addEventListener("change", () => { segment = Number(select.value); draw(); });
+      select.addEventListener("change", () => { segment = Number(select.value); drawLinks(); draw(); });
       segmentRow.replaceChildren(el("label", {}, "This log holds several runs:"), select);
       segmentRow.hidden = false;
     } else {
@@ -393,6 +410,11 @@ async function runView(ctx, id) {
     after = detail.after;
     heldAfter = detail.heldAfter;
     run = detail.run;
+    offered = detail.segments;
+    logSegments = detail.logSegments;
+    links = detail.links;
+    // A run that stopped being offered (it turned out to copy another) gives way to the log's last run of its own.
+    if (segment !== null && !offered.includes(segment)) segment = null;
     return detail.steps.length + detail.heldOut.length;
   }
 
