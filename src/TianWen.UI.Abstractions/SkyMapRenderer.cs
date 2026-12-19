@@ -89,11 +89,11 @@ namespace TianWen.UI.Abstractions
             if (iRadius > 2)
             {
                 var haloAlpha = (byte)(Math.Min(120, 40 + iRadius * 10) * brightness);
-                FillCircle(image, (int)sx, (int)sy, iRadius + 1, new RGBAColor32(r, g, b, haloAlpha));
+                FillCircle(image, sx, sy, iRadius + 1, new RGBAColor32(r, g, b, haloAlpha));
             }
 
             // Bright core
-            FillCircle(image, (int)sx, (int)sy, iRadius, new RGBAColor32(r, g, b, (byte)(0xFF * brightness)));
+            FillCircle(image, sx, sy, iRadius, new RGBAColor32(r, g, b, (byte)(0xFF * brightness)));
         }
 
         // ── Planets ──
@@ -130,15 +130,18 @@ namespace TianWen.UI.Abstractions
         };
 
         /// <summary>
-        /// Fill a circle using the midpoint algorithm.
+        /// Fills a star's disc of <paramref name="radius"/> whole pixels around (<paramref name="sx"/>, <paramref name="sy"/>):
+        /// 2 * <paramref name="radius"/> pixels across both ways, its middle within half a pixel of the star. A radius of 1 is
+        /// the one pixel the star is on.
         /// </summary>
-        private static void FillCircle(RgbaImage image, int cx, int cy, int radius, RGBAColor32 color)
+        private static void FillCircle(RgbaImage image, float sx, float sy, int radius, RGBAColor32 color)
         {
             if (radius <= 1)
             {
-                if (cx >= 0 && cx < image.Width && cy >= 0 && cy < image.Height)
+                var (px, py) = ((int)MathF.Floor(sx), (int)MathF.Floor(sy));
+                if (px >= 0 && px < image.Width && py >= 0 && py < image.Height)
                 {
-                    image.BlendPixelAt(cx, cy, color);
+                    image.BlendPixelAt(px, py, color);
                 }
                 return;
             }
@@ -146,11 +149,11 @@ namespace TianWen.UI.Abstractions
             // ONE span per row. The midpoint walk this replaced drew some rows twice (its four spans a step overlap where x and y
             // meet, and every step repeats the row its last x left), which an opaque colour hides and a translucent one shows as
             // bright bands: the orrery's dimmed backdrop drew its bright stars as banded discs that looked like planets.
-            for (var dy = -radius; dy <= radius; dy++)
-            {
-                var half = (int)Math.Round(Math.Sqrt((radius * radius) - (dy * dy)));
-                image.DrawHLine(cx - half, cx + half, cy + dy, color);
-            }
+            // Raster's FillEllipse fills each row once too, by the pixel-centre rule, in a box 2 * radius on a side around the
+            // pixel corner nearest the star. The row walk it replaced spanned [cx - half, cx + half) (DrawHLine is half-open) and
+            // left the top and bottom rows empty (their half rounds to 0): a disc 2r wide, 2r - 1 tall and half a pixel low.
+            var (cx, cy) = ((int)MathF.Round(sx), (int)MathF.Round(sy));
+            image.FillEllipse(cx - radius, cy - radius, cx + radius, cy + radius, color);
         }
     }
 }
