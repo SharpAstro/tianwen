@@ -460,7 +460,7 @@ Full rules: `docs/architecture/widgets-and-controls.md`, `docs/architecture/view
 - **An idle window owes no frame**: a redraw question asks `ViewerController.TextureUploadWantsFrame`, never `NeedsTextureUpdate` alone
   (`RedrawAsksTheUploadTests`); measure idle with `SDLVK_FRAME_LOG=1` (`docs/plans/damage-based-repaint.md`).
 - **Theme** (`GuiTheme`): a cache of palette colours keys on `GuiTheme.PaletteGeneration`; Night has zero blue and is
-  judged at night; the accent is the colour of an action (`GoButtonBg`); a TUI row asks `TuiRowPalette`.
+  judged at night; the accent is the colour of an action (`GoButtonBg`); a TUI row asks `TuiRowPalette`. A colour glyph's night colours are the palette's `ColorGlyphTint`, handed over by `Renderer.UsePalette` where a frame picks its palette; never set a renderer's tint (`GlyphTintSourceTests`).
 - **Desktop shell:** the single-instance gate is `InstanceGate`; activation is `sdlWindow.Activate()`; an app's
   identity is `DesktopAppIdentity`, claimed before its first window (one id for Windows and SDL); `DesktopAlerts` is the one place an alert is decided; a thumbnail
   provider reads nothing in `Initialize`; every file in a macOS bundle's `Contents/MacOS` is signed.

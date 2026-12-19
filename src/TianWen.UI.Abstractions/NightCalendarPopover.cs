@@ -23,8 +23,9 @@ namespace TianWen.UI.Abstractions;
 /// <para>
 /// A widget of its own rather than chrome painted by the status bar, for the one reason it has to be: the Moon is
 /// DRAWN (a disc, its lit half clipped to one side, and a terminator ellipse), and the clip and ellipse helpers
-/// that does it with are the widget base's. A phase glyph from the emoji face was the alternative, and a colour
-/// glyph ignores the palette, so in Night mode it would be the brightest thing on screen.
+/// that does it with are the widget base's. A phase glyph from the emoji face was the alternative; since the
+/// palette's colour glyph tint (#2848) a colour glyph follows the night hue too, so that is no longer the reason.
+/// The drawn disc stays because it shows the exact phase, where the emoji has eight.
 /// </para>
 /// <para>
 /// The host paints it LAST, over everything, every frame; closed, it begins its frame and paints nothing, which

@@ -1,5 +1,6 @@
 using System;
 using DIR.Lib;
+using SharpAstro.Fonts.Rendering;
 using SharpAstro.Raster;
 
 namespace TianWen.UI.Abstractions
@@ -103,26 +104,9 @@ namespace TianWen.UI.Abstractions
             Success         = new RGBAColor32(0x4c, 0xc3, 0x8a, 0xff),
         };
 
-        /// <summary>
-        /// Dark-adaptation mode: blue is zero in every role, and green is spent only where hue
-        /// separation has to be bought. See <see cref="UiThemeState.Night"/> for why, and for the
-        /// two rules the values encode.
-        /// </summary>
-        /// <remarks>
-        /// <para>
-        /// <see cref="UiPalette.Warn"/> is a burnt orange rather than a true amber, and that is not
-        /// a taste call. Green carries 71.5% of relative luminance, so an amber warn out-shouts a
-        /// red error: dialling it back to <c>#cc5c00</c> (0.205) puts it under <c>Error</c>
-        /// <c>#ff1500</c> (0.218) while keeping the hues apart. The pair is only about 22 degrees
-        /// apart, the tightest call in the palette, so severity should also carry a form cue
-        /// (a filled stripe against an outlined one) rather than resting on hue alone.
-        /// </para>
-        /// <para>
-        /// <see cref="UiPalette.AccentAlt"/> is muted specifically so a two-trace chart does not
-        /// draw its second series in the warning colour.
-        /// </para>
-        /// </remarks>
-        public static UiPalette NightPalette { get; } = new UiPalette
+        // The roles of Night, before the glyph tint is added: an object initialiser cannot read its own members, and this must
+        // be declared before NightPalette (static initialisers run in textual order).
+        private static UiPalette NightRoles { get; } = new UiPalette
         {
             ContentBg       = new RGBAColor32(0x00, 0x00, 0x00, 0xff),
             PanelBg         = new RGBAColor32(0x0c, 0x04, 0x00, 0xff),
@@ -152,6 +136,35 @@ namespace TianWen.UI.Abstractions
             ControlFillPressed = new RGBAColor32(0x46, 0x18, 0x00, 0xff),
             ControlEdge        = new RGBAColor32(0xb8, 0x3c, 0x00, 0xff),
         };
+
+        /// <summary>
+        /// Dark-adaptation mode: blue is zero in every role, and green is spent only where hue
+        /// separation has to be bought. See <see cref="UiThemeState.Night"/> for why, and for the
+        /// two rules the values encode.
+        /// </summary>
+        /// <remarks>
+        /// <para>
+        /// <see cref="UiPalette.Warn"/> is a burnt orange rather than a true amber, and that is not
+        /// a taste call. Green carries 71.5% of relative luminance, so an amber warn out-shouts a
+        /// red error: dialling it back to <c>#cc5c00</c> (0.205) puts it under <c>Error</c>
+        /// <c>#ff1500</c> (0.218) while keeping the hues apart. The pair is only about 22 degrees
+        /// apart, the tightest call in the palette, so severity should also carry a form cue
+        /// (a filled stripe against an outlined one) rather than resting on hue alone.
+        /// </para>
+        /// <para>
+        /// <see cref="UiPalette.AccentAlt"/> is muted specifically so a two-trace chart does not
+        /// draw its second series in the warning colour.
+        /// </para>
+        /// <para>
+        /// <see cref="UiPalette.ColorGlyphTint"/> recolours a colour emoji from ContentBg (black) up to Accent (#ff6a00), so the
+        /// tab icons keep their shapes in Night's one hue. Chosen 2026-12-19 by its rod index (tools/theme-mocks.py's weights)
+        /// over tianwen's emoji: 8.7 % of what the full-colour emoji cost today. SeparatorStrong to Accent (10.8 %) is the
+        /// fallback if the darkest outlines are lost at the mount. It is the same Accent tint the orrery backdrop and planet
+        /// bodies are drawn in. Light and Dark state no tint, so their emoji keep their own colours. Built from the roles, never
+        /// a new literal, and ONE static reference: <see cref="Apply"/> compares palettes by reference.
+        /// </para>
+        /// </remarks>
+        public static UiPalette NightPalette { get; } = NightRoles with { ColorGlyphTint = new GlyphTint(NightRoles.ContentBg, NightRoles.Accent) };
 
         /// <summary>
         /// The GUI's own chrome scale over the window's DPI (DIR.Lib's <c>InterfaceScale</c>), set on the window's chrome and

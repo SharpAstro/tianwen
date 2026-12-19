@@ -1,3 +1,4 @@
+using DIR.Lib;
 using SharpAstro.Raster;
 using System;
 using System.IO;
@@ -272,7 +273,8 @@ public sealed class GradeMarkTests : IDisposable
 
     /// <summary>
     /// In colour the file list draws each mark as its emoji (the owner's preference: clearer than a silhouette), a twilight
-    /// saying which one; Night and a host with no emoji face keep the baked masks.
+    /// saying which one; Night draws them too (the palette's colour glyph tint recolours them), and only a host with no emoji
+    /// face keeps the baked masks.
     /// </summary>
     [Fact]
     public void AMarkInColourIsItsEmojiAndATwilightSaysWhichOne()
@@ -290,6 +292,21 @@ public sealed class GradeMarkTests : IDisposable
         colour.Length.ShouldBe(1);
         baked.Length.ShouldBe(1);
         colour[0].ShouldNotBe(baked[0], "the colour mark is the emoji, the baked one the mask");
+    }
+
+    /// <summary>
+    /// The file list asks for its marks in colour whenever an emoji face is resolved, in every theme: Night no longer swaps in the
+    /// baked masks, since the palette's colour glyph tint recolours the emoji (#2848). The Night case itself, which needs the theme
+    /// applied, is in <c>NightGlyphTintCaptureTests</c> (the Theme collection).
+    /// </summary>
+    [Fact]
+    public void TheFileListAsksForItsMarksInColourOnlyWhereAnEmojiFaceResolved()
+    {
+        using var renderer = new RgbaImageRenderer(400, 300);
+        var surface = new ViewerE2E.Surface(renderer, new SignalBus()) { EmojiFontPath = string.Empty };
+        surface.GradeMarksInColour.ShouldBeFalse("no emoji face keeps the baked masks");
+        surface.EmojiFontPath = AppFace.Emoji;
+        surface.GradeMarksInColour.ShouldBeTrue("an emoji face draws the marks as emoji");
     }
 
     private static async Task<AstroImageDocument> DocumentAt(string path)
