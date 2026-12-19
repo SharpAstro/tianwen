@@ -67,6 +67,11 @@
          web draws from its emoji face, and nothing else notices one it lacks (that glyph draws nothing). -->
     <Content Include="..\TianWen.UI.Web\wwwroot\Fonts\NotoEmoji-Web.ttf" Link="TestFonts\NotoEmoji-Web.ttf"
              CopyToOutputDirectory="PreserveNewest" />
+    <!-- The GUI's full colour emoji face, for NightGlyphTintCaptureTests (#2848): the web subset above lacks 11 of the
+         12 rail icons and the grade marks' sparkles, sunrise and sunset, so a capture of the window in Night needs the
+         face the window really draws with. *.ttf is in APP_LFS_INCLUDE, so CI's test jobs have the file. -->
+    <Content Include="..\TianWen.UI.Gui\Fonts\Noto-COLRv1.ttf" Link="TestFonts\Noto-COLRv1.ttf"
+             CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>

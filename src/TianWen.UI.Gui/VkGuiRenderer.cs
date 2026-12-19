@@ -384,6 +384,9 @@ namespace TianWen.UI.Gui
             }
 
             BeginFrame();
+            // The frame's palette first: the tab content paints before the chrome, and the palette states the colour glyph tint
+            // (Night recolours the emoji), so a later call would draw the first Night frame's tabs untinted (#2848).
+            _renderer.UsePalette(Palette);
             // The event loop sets the window's caret phase (SdlEventLoop.Ui), and every tab reads it through the shared Ui
             // from ShareUiContext; the host blinks nothing by hand (#2723).
             // The motion clock, once per frame read off the same ITimeProvider (a test turns it).

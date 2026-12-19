@@ -11,4 +11,7 @@ namespace TianWen.Lib.Tests;
 internal static class AppFace
 {
     internal static string Text { get; } = Path.Combine(AppContext.BaseDirectory, "TestFonts", "DejaVuSans.ttf");
+
+    /// <summary>The GUI's full colour emoji face (Noto COLRv1), copied beside the test binary as TestFonts/Noto-COLRv1.ttf (#2848).</summary>
+    internal static string Emoji { get; } = Path.Combine(AppContext.BaseDirectory, "TestFonts", "Noto-COLRv1.ttf");
 }
