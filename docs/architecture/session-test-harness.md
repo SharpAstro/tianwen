@@ -69,7 +69,9 @@ waiting on a timer the gate held. Measured on #2845: the dual-plate test failed 
 advanced about 33 times a run while a callback ran on another thread. So the wrapper counts the callback running
 (`RecordingTimeProvider.ACallbackRuns`), and before each advance the pump waits for it to return, woken by its return
 (`WhenNoCallbackRuns`): with that, 0 failures in 100 runs, and the pump met a running callback once in those 100 runs and
-waited 8 ms. A callback that runs past `CallbackRunBound` (20 s) fails the test with its name and thread, as `ClockHeldBound` does
+waited 8 ms. This narrows the window and does not close it: the count is read once before each advance, so a callback
+that starts after that read, or a gate holder that fires two callbacks in a row (the count is 0 between them), can still
+overlap an advance. A callback that runs past `CallbackRunBound` (20 s) fails the test with its name and thread, as `ClockHeldBound` does
 for a held clock: it is stuck, or waits on the clock itself. `FakeTimePumpTests.ThePumpDoesNotMoveTheClockWhileATimerCallbackRunsOnAnotherThread`
 holds a callback open on a thread of its own and sees the clock stand still.
 

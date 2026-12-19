@@ -1023,8 +1023,9 @@ namespace TianWen.Lib.Tests
 
         /// <summary>
         /// The path the wait exists for: the callback returns while the pump waits for it, the pump wakes, advances and the loop
-        /// finishes. The callback is released only once <see cref="FakeTimeProviderWrapper.CallbackWaitBegan"/> says the pump is
-        /// waiting, so no wall-clock time is waited and nothing is polled.
+        /// finishes. The callback is released only once <see cref="FakeTimeProviderWrapper.CallbackWaitBegan"/> says the pump has
+        /// begun to wait (it may return before the pump sleeps, which the wait handles by re-reading the running count), so no
+        /// wall-clock time is waited and nothing is polled.
         /// </summary>
         [Fact(Timeout = 30_000)]
         public async Task ThePumpAdvancesOnceTheTimerCallbackItWaitedForReturns()

@@ -299,7 +299,8 @@ public sealed class FakeTimeProviderWrapper : ITimeProvider
     /// <summary>
     /// Ends when a pump of this provider first begins to wait for a timer callback running on another thread to return
     /// (<see cref="CallbackWaits"/> went from 0 to 1). A test awaits it, instead of polling the count, to release the
-    /// callback only once the pump is asleep in that wait.
+    /// callback once the pump has begun to wait. It is completed before the first look, so the callback can return before
+    /// the pump sleeps; the wait then ends by re-reading the running count, not by the wake-up.
     /// </summary>
     public Task CallbackWaitBegan => _callbackWaitBegan.Task;
 
@@ -314,7 +315,8 @@ public sealed class FakeTimeProviderWrapper : ITimeProvider
     /// Nothing wakes the wait when <paramref name="isDone"/> flips (it is a bare predicate), so the sleep is cut into looks of
     /// <see cref="CallbackDoneLook"/>: a test that holds a callback until the pump returns, and raises the hold only once the
     /// pump is already waiting, then costs one look and not the whole bound.
-    /// Returns whether no callback runs any more; false on the bound or a cancelled <paramref name="cancellationToken"/>.
+    /// Returns true when the wait ended because no callback runs any more or <paramref name="isDone"/> holds (a callback may
+    /// still run then; the caller re-reads <paramref name="isDone"/>); false on the bound or a cancelled <paramref name="cancellationToken"/>.
     /// </summary>
     private async ValueTask<bool> WaitWhileACallbackRunsAsync(Func<bool> isDone, Task? ends, CancellationToken cancellationToken)
     {
@@ -1124,7 +1126,11 @@ public sealed class FakeTimeProviderWrapper : ITimeProvider
         private Exception? _callbackFailure;
 
         /// <summary>The timer callback running now, for a failure message: which, on which thread, since when (a Stopwatch timestamp).</summary>
-        private sealed record RunningCallback(string Name, int Thread, long Since);
+        private sealed record RunningCallback(TimerCallback Callback, int Thread, long Since)
+        {
+            /// <summary>The callback's method, formatted only for a failure message.</summary>
+            public string Name => $"{Callback.Method.DeclaringType?.Name}.{Callback.Method.Name}";
+        }
 
         private int _callbacksRunning;
         private RunningCallback? _running;
@@ -1168,9 +1174,9 @@ public sealed class FakeTimeProviderWrapper : ITimeProvider
             return $"{running.Name} on thread {running.Thread}, for {ms:F0} ms";
         }
 
-        private void CallbackEntered(string name)
+        private void CallbackEntered(TimerCallback callback)
         {
-            Volatile.Write(ref _running, new RunningCallback(name, Environment.CurrentManagedThreadId, global::System.Diagnostics.Stopwatch.GetTimestamp()));
+            Volatile.Write(ref _running, new RunningCallback(callback, Environment.CurrentManagedThreadId, global::System.Diagnostics.Stopwatch.GetTimestamp()));
             Interlocked.Increment(ref _callbacksRunning);
         }
 
@@ -1233,7 +1239,7 @@ public sealed class FakeTimeProviderWrapper : ITimeProvider
                 Volatile.Write(ref _nextDue, period > 0 && due != long.MaxValue ? due + period : long.MaxValue);
                 Interlocked.Increment(ref owner._fires);
                 Interlocked.Increment(ref _fired);
-                owner.CallbackEntered(CallbackName);
+                owner.CallbackEntered(callback);
                 try
                 {
                     callback(state);
@@ -1248,9 +1254,6 @@ public sealed class FakeTimeProviderWrapper : ITimeProvider
                     owner.CallbackLeft();
                 }
             }
-
-            /// <summary>The callback's method, for a failure message.</summary>
-            private string CallbackName => $"{callback.Method.DeclaringType?.Name}.{callback.Method.Name}";
 
             private long _fired;
 
