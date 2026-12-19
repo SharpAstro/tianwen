@@ -260,6 +260,43 @@ public sealed class TrainerLogTests : IDisposable
     }
 
     [Fact]
+    public void AResumeContinuesItsRunAndReplacesWhatWasLoggedPastItsCheckpoint()
+    {
+        // C:/temp/e2/r8baz0-batch/r8baz0.log: an Azure run moved to a new node resumes from its step 14000 checkpoint, so the
+        // lines it logged after 14000 are trained again; the trainer says so before its first step line.
+        var state = TrainerLog.Append(TrainerLogState.Empty, string.Join("\r\n",
+            "  val   14000   held-out 5.900000e-05   window 9.000000e-05   best 5.445292e-05 at 13000   lr 2.00e-04   ",
+            "  val   14500   held-out 6.151490e-05   window 9.307933e-05   best 5.445292e-05 at 13000   lr 2.00e-04   ",
+            "  step  14600/480000  loss 0.00002   19.3 tiles/s  elapsed 101.1 min",
+            "  step  14800/480000  loss 0.00002   19.3 tiles/s  elapsed 102.3 min",
+            "2026-12-03T17:11:12+00:00 resumed on a new node from the container's resume checkpoint",
+            "resumed from /mnt/batch/tasks/workitems/r8baz0/job-1/train/wd/cache/r8b_synth32twgn_s0.resume.pt after step 14000 (best 5.445292e-05 at 13000, 0 halvings, lr 2.00e-04)",
+            "  step  14200/480000  loss 0.00002   19.3 tiles/s  elapsed  98.2 min",
+            "  step  14400/480000  loss 0.00003   19.3 tiles/s  elapsed  99.4 min", ""));
+
+        state.Segments.ShouldBe(1);
+        state.Steps.Select(s => (s.Step, s.Segment)).ShouldBe([(14200, 0), (14400, 0)]);
+        state.HeldOut.Select(h => h.Step).ShouldBe([14000]);
+    }
+
+    [Fact]
+    public void AResumeThatRepeatsTheLastStepIsStillTheSameRun()
+    {
+        // The same log's resume after step 48000: its first step line repeats the last one logged before the move.
+        var state = TrainerLog.Append(TrainerLogState.Empty, string.Join("\r\n",
+            "  val   48000   held-out 1.944445e-05   window 4.312225e-05   best 2.037727e-05 at 38000   lr 2.00e-04   ",
+            "  step  48000/480000  loss 0.00002   19.8 tiles/s  elapsed 322.8 min",
+            "  step  48200/480000  loss 0.00001   19.8 tiles/s  elapsed 324.0 min",
+            "resumed from /mnt/batch/tasks/workitems/r8baz0/job-1/train/wd/cache/r8b_synth32twgn_s0.resume.pt after step 48000 (best 2.037727e-05 at 38000, 0 halvings, lr 2.00e-04)",
+            "  step  48200/480000  loss 0.00001   19.8 tiles/s  elapsed 324.0 min",
+            "  step  48400/480000  loss 0.00002   19.8 tiles/s  elapsed 325.3 min", ""));
+
+        state.Segments.ShouldBe(1);
+        state.Steps.Select(s => s.Step).ShouldBe([48000, 48200, 48400]);
+        state.HeldOut.Select(h => h.Step).ShouldBe([48000]);
+    }
+
+    [Fact]
     public void ARunsHeldOutLinesStayInItsSegmentAndASecondRunStartsTheNext()
     {
         var state = TrainerLog.Append(TrainerLogState.Empty, string.Join("\r\n",

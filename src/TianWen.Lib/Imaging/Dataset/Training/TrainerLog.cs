@@ -15,7 +15,8 @@ public readonly record struct TrainerTerm(string Name, double? Value, string Tex
 /// <summary>
 /// One step line of <c>training/denoise/n2n_smoke.py</c> (<c>step   6000/6000  loss 0.00010  coarse 4.86e-06   20.2 tiles/s
 /// elapsed  39.7 min</c>). <see cref="Segment"/> counts the runs one log holds: a step that does not move on from the last
-/// one, or a new total, starts the next.
+/// one, or a new total, starts the next; a resume from a checkpoint (<c>resumed from ... after step N</c>) does not, and
+/// replaces what the segment logged past step N.
 /// </summary>
 public sealed record TrainerStep(int Step, int Steps, double Loss, ImmutableArray<TrainerTerm> Terms, double TilesPerSecond, double ElapsedMinutes, int Segment = 0);
 
@@ -97,6 +98,11 @@ public static partial class TrainerLog
 
     [GeneratedRegex(@"\s{2,}", RegexOptions.CultureInvariant)]
     private static partial Regex TermSeparator();
+
+    // A run moved to a new node (an Azure spot eviction) goes on from its last checkpoint: "resumed from {path} after step
+    // {step} (best ...". What it logged past that step is trained again, so those lines are replaced, not a new run.
+    [GeneratedRegex(@"\bresumed from .+ after step (?<step>\d+) \(best ", RegexOptions.CultureInvariant)]
+    private static partial Regex ResumeLine();
 
     // What the trainer prints once a run is over: its save, its memory line, an early stop or the cap note.
     [GeneratedRegex(@"\bsaved -> |\bpeak GPU memory:|\bstopped at step \d+:|\breached the \d+-step cap\b", RegexOptions.CultureInvariant)]
@@ -302,7 +308,8 @@ public static partial class TrainerLog
                 bytes = end < 0 ? [] : bytes[(end + 1)..];
                 // Only a line with "tiles/s", "val" or an end word can matter; most lines are passed over before decoding.
                 if (line.Length < 8 || (line.IndexOf("tiles/s"u8) < 0 && line.IndexOf("val"u8) < 0 && line.IndexOf("saved"u8) < 0
-                    && line.IndexOf("peak"u8) < 0 && line.IndexOf("stopped"u8) < 0 && line.IndexOf("reached"u8) < 0))
+                    && line.IndexOf("peak"u8) < 0 && line.IndexOf("stopped"u8) < 0 && line.IndexOf("reached"u8) < 0
+                    && line.IndexOf("resumed"u8) < 0))
                 {
                     continue;
                 }
@@ -337,6 +344,22 @@ public static partial class TrainerLog
                 _any = true;
                 _lastStep = held.Step;
                 _heldOut.Add(held with { Segment = _segment });
+            }
+            else if (ResumeLine().Match(line) is { Success: true } resume
+                && int.TryParse(resume.Groups["step"].ValueSpan, NumberStyles.None, CultureInfo.InvariantCulture, out var from))
+            {
+                // The same run again from its checkpoint: what this segment logged past it is replaced by what follows.
+                while (_steps.Count > 0 && _steps[^1].Segment == _segment && _steps[^1].Step > from)
+                {
+                    _steps.RemoveAt(_steps.Count - 1);
+                }
+                while (_heldOut.Count > 0 && _heldOut[^1].Segment == _segment && _heldOut[^1].Step > from)
+                {
+                    _heldOut.RemoveAt(_heldOut.Count - 1);
+                }
+                _lastStep = from;
+                _lastStepLine = -1;
+                _ended = false;
             }
             else if (EndLine().IsMatch(line))
             {
