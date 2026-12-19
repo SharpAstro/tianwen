@@ -208,6 +208,7 @@ tbody tr.clickable:hover th.sticky { background: var(--row-hover); }
 /* The divider between the input's half and its truth's: light with a dark edge, so it shows on any sky. */
 .cell-tile .thumb.split::after { content: ""; position: absolute; top: 0; bottom: 0; left: 50%; width: 1px; margin-left: -0.5px;
   background: rgba(255, 255, 255, 0.8); box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.5); }
+.goal { white-space: nowrap; }
 .thumb-labels { display: flex; font-size: 11px; color: var(--ink-2); margin-top: 2px; }
 .thumb-labels span { flex: 1; text-align: center; }
 .diff-text { min-width: 13em; }

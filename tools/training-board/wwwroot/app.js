@@ -94,6 +94,33 @@ function breakable(text) {
   return fragment;
 }
 
+// The goal filter: one choice for Runs, Tiles and Arms, kept across visits. Each item's goal is what its own files say
+// (TrainingGoals on the server); its reason is the goal's hover text.
+const GOALS = [["all", "All goals"], ["star-removal", "Star removal"], ["denoise", "Denoise"], ["deconvolution", "Deconvolution"], ["unknown", "Goal unknown"]];
+const GOAL_WORDS = { "star-removal": "star removal", denoise: "denoise", deconvolution: "deconvolution", unknown: "goal unknown" };
+
+function currentGoal() {
+  const stored = localStorage.getItem("board-goal");
+  return GOALS.some(([value]) => value === stored) ? stored : "all";
+}
+
+function goalPasses(item) {
+  const goal = currentGoal();
+  return goal === "all" || item.goal === goal;
+}
+
+function goalSelect(onChange) {
+  const select = el("select", { "aria-label": "Goal" }, GOALS.map(([value, text]) => el("option", { value, text })));
+  select.value = currentGoal();
+  select.addEventListener("change", () => { localStorage.setItem("board-goal", select.value); onChange(); });
+  return select;
+}
+
+// An item's goal as a short tag, its reason on hover.
+function goalTag(item) {
+  return el("span", { class: `goal goal-${item.goal}`, title: item.goalWhy ?? "", text: GOAL_WORDS[item.goal] ?? item.goal });
+}
+
 function message(text, cls = "empty") {
   return el("p", { class: cls, text });
 }
@@ -161,6 +188,9 @@ function route() {
   const ctx = current;
   const [path, query] = location.hash.replace(/^#\/?/, "").split("?");
   ctx.query = new URLSearchParams(query ?? "");
+  // A link can carry the goal filter (#/runs?goal=denoise); it becomes the kept choice.
+  const linkedGoal = ctx.query.get("goal");
+  if (linkedGoal && GOALS.some(([value]) => value === linkedGoal)) localStorage.setItem("board-goal", linkedGoal);
   const parts = path.split("/").filter(Boolean).map(decodeURIComponent);
   const name = parts[0] ?? "runs";
   for (const link of document.querySelectorAll("nav [data-view]")) {
@@ -222,14 +252,14 @@ async function runsView(ctx) {
   // The note shares the toolbar's row, so it costs no height and nothing moves when it shows.
   const note = el("span", { class: "held-note" });
   const body = el("div", { class: "table-wrap" });
-  view.append(el("div", { class: "toolbar" }, search, el("div", { class: "segmented", role: "group", "aria-label": "Which runs" }, showButtons), count, note),
+  view.append(el("div", { class: "toolbar" }, search, goalSelect(() => render()), el("div", { class: "segmented", role: "group", "aria-label": "Which runs" }, showButtons), count, note),
     el("div", { class: "card" }, body));
   let runs = [];
   search.addEventListener("input", () => render());
 
   function render() {
     const text = search.value.trim().toLowerCase();
-    const shown = runs.filter(r => (show === "all" || r.state === show)
+    const shown = runs.filter(r => (show === "all" || r.state === show) && goalPasses(r)
       && (!text || r.name.toLowerCase().includes(text) || r.folder.toLowerCase().includes(text) || r.root.includes(text)));
     count.textContent = `${shown.length} of ${runs.length} runs`;
     if (runs.length === 0) { body.replaceChildren(message("No trainer log found yet: the index is still walking, or the roots hold none.")); return; }
@@ -239,7 +269,7 @@ async function runsView(ctx) {
       const stateClass = r.state === "live" ? "live" : /^failed/i.test(r.status ?? "") ? "failed" : "";
       const stateText = r.state === "live" ? "● live" : r.finished ? "✓ ended" : /^failed/i.test(r.status ?? "") ? "✗ failed" : "■ ended early";
       return el("tr", { class: "clickable", onclick: e => { if (e.target.tagName !== "A") location.hash = href; } },
-        el("td", { class: "name-cell" }, el("a", { href }, breakable(r.name)), el("div", { class: "path" }, breakable(`${r.root}: ${r.folder || "(top)"}`))),
+        el("td", { class: "name-cell" }, el("a", { href }, breakable(r.name)), el("div", { class: "path" }, breakable(`${r.root}: ${r.folder || "(top)"}`), " · ", goalTag(r))),
         el("td", { class: `state ${stateClass}`, title: r.status ?? "" }, stateText),
         el("td", { class: "num" }, `${fmtSteps(r.step)} / ${fmtSteps(r.steps)}`, el("span", { class: "bar", "aria-hidden": "true" }, el("span", { style: `width:${(progress * 100).toFixed(1)}%` }))),
         el("td", { class: "num" }, fmt(r.loss)),
@@ -340,6 +370,7 @@ async function runView(ctx, id) {
         el("dt", { text: "Tiles per second" }), el("dd", { text: r.tilesPerSecond === null ? "–" : NUMBER.format(r.tilesPerSecond) }),
         el("dt", { text: "Time left" }), el("dd", { text: live ? fmtMinutes(r.minutesLeft) : "–" }),
         el("dt", { text: "Last line" }), el("dd", {}, timeCell(r.lastWrite)),
+        el("dt", { text: "Goal" }), el("dd", {}, GOAL_WORDS[r.goal] ?? r.goal, el("span", { class: "muted small", text: ` (${r.goalWhy})` })),
         r.status ? [el("dt", { text: "Status file" }), el("dd", { text: r.status })] : null),
       linkLine);
     drawLinks();
@@ -597,14 +628,14 @@ async function sourcesView(ctx) {
     onclick: () => { kind = k; kindButtons.forEach((b, i) => b.setAttribute("aria-pressed", String(kinds[i] === k))); render(); } }));
   const count = el("span", { class: "muted small" });
   const body = el("div", { class: "table-wrap" });
-  view.append(el("div", { class: "toolbar" }, search, el("div", { class: "segmented", role: "group", "aria-label": "Kind" }, kindButtons), count), el("div", { class: "card" }, body));
+  view.append(el("div", { class: "toolbar" }, search, goalSelect(() => render()), el("div", { class: "segmented", role: "group", "aria-label": "Kind" }, kindButtons), count), el("div", { class: "card" }, body));
   const sources = await api("/api/sources", ctx.abort.signal);
   search.addEventListener("input", render);
   render();
 
   function render() {
     const text = search.value.trim().toLowerCase();
-    const shown = sources.filter(s => (kind === "all" || s.kind === kind) && (!text || s.folder.toLowerCase().includes(text)));
+    const shown = sources.filter(s => (kind === "all" || s.kind === kind) && goalPasses(s) && (!text || s.folder.toLowerCase().includes(text)));
     count.textContent = `${shown.length} of ${sources.length} sources`;
     if (sources.length === 0) { body.replaceChildren(message("No cache, export or eval set found yet.")); return; }
     body.replaceChildren(el("table", {},
@@ -612,7 +643,7 @@ async function sourcesView(ctx) {
       el("tbody", {}, shown.map(s => {
         const href = `#/tiles/${s.id}`;
         return el("tr", { class: "clickable", onclick: e => { if (e.target.tagName !== "A") location.hash = href; } },
-          el("td", { class: "name-cell" }, el("a", { href }, breakable(s.name)), el("div", { class: "path" }, breakable(s.folder))),
+          el("td", { class: "name-cell" }, el("a", { href }, breakable(s.name)), el("div", { class: "path" }, breakable(s.folder), " · ", goalTag(s))),
           el("td", { text: KIND_NAMES[s.kind] ?? s.kind }),
           el("td", { class: "num", text: s.cells === null ? "on opening" : INTEGER.format(s.cells) }),
           el("td", { class: "num", text: s.channels ?? "–" }),
@@ -632,7 +663,8 @@ async function sourceView(ctx, id) {
   const pagerBottom = el("div", { class: "pager" });
   view.append(crumbs({ href: "#/tiles", text: "Tiles" }, { text: source?.name ?? id }),
     el("div", { class: "card" }, el("h1", { class: "session-name", text: source?.name ?? id }), el("p", { class: "path", text: source ? `${KIND_NAMES[source.kind]}, ${source.folder}` : "" }),
-      source?.detail ? el("p", { class: "small muted", style: "margin:0", text: source.detail }) : null),
+      source?.detail ? el("p", { class: "small muted", style: "margin:0", text: source.detail }) : null,
+      source ? el("p", { class: "small", style: "margin:4px 0 0" }, GOAL_WORDS[source.goal] ?? source.goal, el("span", { class: "muted", text: ` (${source.goalWhy})` })) : null),
     pagerTop, grid, pagerBottom);
   grid.replaceChildren(message(source?.kind === "export" ? "Reading the export's manifest; a bake's can take a while." : "Loading cells"));
 
@@ -979,7 +1011,7 @@ async function armsView(ctx) {
     el("option", { value: "", text: "Add a score.json column" }), data.leafNames.map(n => el("option", { value: n, text: n })));
   const count = el("span", { class: "muted small" });
   const body = el("div", { class: "table-wrap" });
-  view.append(el("div", { class: "toolbar" }, search, el("span", { class: "col-picker" }, picker), count), el("div", { class: "card" }, body));
+  view.append(el("div", { class: "toolbar" }, search, goalSelect(() => render()), el("span", { class: "col-picker" }, picker), count), el("div", { class: "card" }, body));
   let sort = { key: "set", dir: 1 };
   search.addEventListener("input", render);
   picker.addEventListener("change", () => {
@@ -1002,7 +1034,7 @@ async function armsView(ctx) {
   function render() {
     const cols = columns();
     const text = search.value.trim().toLowerCase();
-    const shown = data.arms.filter(a => !text || a.name.toLowerCase().includes(text) || a.set.toLowerCase().includes(text));
+    const shown = data.arms.filter(a => goalPasses(a) && (!text || a.name.toLowerCase().includes(text) || a.set.toLowerCase().includes(text)));
     const col = cols.find(c => c.key === sort.key) ?? cols[1];
     shown.sort((x, y) => {
       const a = col.sortValue(x), b = col.sortValue(y);
@@ -1027,7 +1059,8 @@ async function armsView(ctx) {
         const href = `#/arms/${a.id}`;
         return el("tr", { class: "clickable", onclick: e => { if (e.target.tagName !== "A") location.hash = href; } },
           cols.map((c, i) => i === 0
-            ? el("th", { scope: "row", class: "name-cell sticky" }, el("a", { href }, breakable(a.name)), a.tag && a.tag !== a.name && a.tag !== `w-${a.name}` ? el("div", { class: "path" }, breakable(a.tag)) : null)
+            ? el("th", { scope: "row", class: "name-cell sticky" }, el("a", { href }, breakable(a.name)), a.tag && a.tag !== a.name && a.tag !== `w-${a.name}` ? el("div", { class: "path" }, breakable(a.tag)) : null,
+              el("div", { class: "path" }, goalTag(a)))
             : el("td", { class: c.numeric ? "num" : c.key === "set" ? "nowrap" : "", title: c.title?.(a) ?? "" }, c.value(a))));
       }))));
   }
@@ -1041,6 +1074,7 @@ async function armView(ctx, id) {
   view.append(crumbs({ href: "#/arms", text: "Arms" }, { text: arm.name }),
     el("div", { class: "card" },
       el("div", { class: "card-head" }, el("h1", { class: "session-name", text: arm.name }), el("span", { class: "muted", text: arm.set })),
+      el("p", { class: "small" }, GOAL_WORDS[arm.goal] ?? arm.goal, el("span", { class: "muted", text: ` (${arm.goalWhy})` })),
       el("p", { class: "path" }, breakable(arm.folder)),
       fields.length ? el("dl", { class: "kv" }, fields.map(([label, f]) => [el("dt", { text: label }), el("dd", { title: f.text, text: f.values })])) : message("This arm has no row.txt.")),
     el("div", { class: "card" }, el("h2", { text: "Eval sets" }),

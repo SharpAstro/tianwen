@@ -17,7 +17,7 @@ internal sealed record StatusDto(ImmutableArray<RootDto> Roots, bool Walking, in
 
 internal sealed record RunDto(string Id, string Name, string Folder, string Root, string Path, string State, bool Finished, string? Status,
     int? Step, int? Steps, double? Loss, double? BestHeldOut, int? BestHeldOutStep, double? TilesPerSecond, double? ElapsedMinutes,
-    double? MinutesLeft, DateTimeOffset LastWrite, int Segments, ImmutableArray<string> Terms);
+    double? MinutesLeft, DateTimeOffset LastWrite, int Segments, ImmutableArray<string> Terms, string Goal, string GoalWhy);
 
 internal sealed record StepDto(int Step, int Steps, double? Loss, double? Rate, double? Elapsed, int Segment, Dictionary<string, double?> Terms);
 
@@ -30,7 +30,8 @@ internal sealed record SegmentLinksDto(int Segment, ImmutableArray<RunLinkDto> C
 internal sealed record RunDetailDto(RunDto Run, ImmutableArray<StepDto> Steps, ImmutableArray<HeldOutDto> HeldOut, int After, int HeldAfter,
     int LogSegments, ImmutableArray<int> Segments, ImmutableArray<SegmentLinksDto> Links);
 
-internal sealed record SourceDto(string Id, string Kind, string Root, string Name, string Folder, int? Cells, int? Channels, string? Detail);
+internal sealed record SourceDto(string Id, string Kind, string Root, string Name, string Folder, int? Cells, int? Channels, string? Detail,
+    string Goal, string GoalWhy);
 
 internal sealed record CellDto(int Index, string Session, int X, int Y, string? Label);
 
@@ -43,7 +44,7 @@ internal sealed record CellDetailDto(CellDto Cell, ImmutableArray<FrameDto> Fram
 internal sealed record FieldDto(string Values, double? Sort, string Text);
 
 internal sealed record ArmDto(string Id, string Name, string Set, string Root, string Folder, string? Tag, Dictionary<string, FieldDto> Fields,
-    Dictionary<string, object?> Leaves, int Reports, int Evals);
+    Dictionary<string, object?> Leaves, int Reports, int Evals, string Goal, string GoalWhy);
 
 internal sealed record ArmsDto(ImmutableArray<string> Labels, ImmutableArray<string> LeafNames, ImmutableArray<ArmDto> Arms);
 
@@ -64,6 +65,15 @@ internal static class BoardApi
 
     private static double? Finite(double value) => double.IsFinite(value) ? value : null;
 
+    // A goal as the page's filter knows it.
+    private static string GoalId(TrainingGoal goal) => goal switch
+    {
+        TrainingGoal.StarRemoval => "star-removal",
+        TrainingGoal.Denoise => "denoise",
+        TrainingGoal.Deconvolution => "deconvolution",
+        _ => "unknown",
+    };
+
     private static double? Finite(double? value) => value is { } v && double.IsFinite(v) ? v : null;
 
     private static DateTimeOffset Utc(DateTime value) => new(DateTime.SpecifyKind(value, DateTimeKind.Utc));
@@ -78,14 +88,15 @@ internal static class BoardApi
     }
 
     // A log's row: the last of its runs of its own, and how many it holds.
-    private static RunDto ToDto(RunEntry run, RunData data, TimeProvider time, int segment, int ownRuns)
+    private static RunDto ToDto(IndexSnapshot snapshot, RunEntry run, RunData data, TimeProvider time, int segment, int ownRuns)
     {
+        var goal = snapshot.GoalOf(run, data);
         var summary = TrainerLog.Summarise(data.Log, segment, data.LastWriteUtc, time.GetUtcNow().UtcDateTime, data.Status);
         var last = summary.Last;
         return new RunDto(run.Id, run.Name, run.Folder, run.RootKey, run.Path, summary.State == TrainerRunState.Live ? "live" : "ended", summary.Finished,
             data.Status, last?.Step, last?.Steps, last is { } l ? Finite(l.Loss) : null, Finite(summary.BestHeldOut), summary.BestHeldOutStep,
             last is { } r ? Finite(r.TilesPerSecond) : null, last is { } e ? Finite(e.ElapsedMinutes) : null, Finite(summary.MinutesLeft),
-            Utc(data.LastWriteUtc), ownRuns, last is { } t ? [.. t.Terms.Select(x => x.Name)] : []);
+            Utc(data.LastWriteUtc), ownRuns, last is { } t ? [.. t.Terms.Select(x => x.Name)] : [], GoalId(goal.Goal), goal.Why);
     }
 
     /// <summary>Every log that holds a run of its own, live first; a log that only copies others' lines is not listed.</summary>
@@ -94,7 +105,7 @@ internal static class BoardApi
         var fold = snapshot.Fold();
         return [.. snapshot.Runs.Select(r => (Run: r, Data: r.Data, Own: fold.Own(r)))
             .Where(r => !r.Own.IsEmpty)
-            .Select(r => ToDto(r.Run, r.Data, time, r.Own[^1], r.Own.Length))
+            .Select(r => ToDto(snapshot, r.Run, r.Data, time, r.Own[^1], r.Own.Length))
             .OrderBy(r => r.State == "live" ? 0 : 1)
             .ThenByDescending(r => r.LastWrite)];
     }
@@ -135,13 +146,13 @@ internal static class BoardApi
         ImmutableArray<int> offered = own.IsEmpty ? [.. Enumerable.Range(0, Math.Max(1, log.Segments))] : own;
         var links = offered.Select(segment => new SegmentLinksDto(segment, [.. fold.CopiesOf(run, segment).Select(LinkOf)],
             [.. fold.CopyOf(run, segment).Select(LinkOf)]));
-        return Results.Ok(new RunDetailDto(ToDto(run, data, time, offered[^1], own.Length), [.. steps], [.. held], log.Steps.Length, log.HeldOut.Length,
+        return Results.Ok(new RunDetailDto(ToDto(snapshot, run, data, time, offered[^1], own.Length), [.. steps], [.. held], log.Steps.Length, log.HeldOut.Length,
             log.Segments, offered, [.. links]));
     }
 
     public static ImmutableArray<SourceDto> Sources(IndexSnapshot snapshot, OpenedSources opened)
         => [.. snapshot.Sources.Select(s => new SourceDto(s.Id, s.Kind.ToString().ToLowerInvariant(), s.RootKey, s.Name, s.Folder,
-            s.Cells ?? opened.KnownCells(s.Id), s.Channels, s.Detail))];
+            s.Cells ?? opened.KnownCells(s.Id), s.Channels, s.Detail, GoalId(s.Goal.Goal), s.Goal.Why ?? ""))];
 
     private static IResult? TryOpen(IndexSnapshot snapshot, OpenedSources opened, string id, out OpenedSource? source)
     {
@@ -291,10 +302,12 @@ internal static class BoardApi
         return (byte)Math.Round(Math.Clamp(float.IsFinite(mean) ? mean : 0f, 0f, 1f) * 255f);
     }
 
-    private static ArmDto ToDto(ArmEntry arm) => new(arm.Id, arm.Name, arm.Set, arm.RootKey, arm.Folder, arm.Row?.Tag,
+    private static ArmDto ToDto(IndexSnapshot snapshot, ArmEntry arm) => ToDto(arm, snapshot.GoalOf(arm));
+
+    private static ArmDto ToDto(ArmEntry arm, TrainingGoalFinding goal) => new(arm.Id, arm.Name, arm.Set, arm.RootKey, arm.Folder, arm.Row?.Tag,
         arm.Row is { } row ? row.Fields.GroupBy(f => f.Label).ToDictionary(g => g.Key, g => new FieldDto(g.First().Values, Finite(g.First().SortValue), g.First().Text)) : [],
         arm.Leaves.GroupBy(l => l.Name).ToDictionary(g => g.Key, g => g.First() is { Number: { } n } ? (object?)Finite(n) : g.First().Text),
-        arm.Reports.Length, arm.EvalSourceIds.Length);
+        arm.Reports.Length, arm.EvalSourceIds.Length, GoalId(goal.Goal), goal.Why);
 
     public static ArmsDto Arms(IndexSnapshot snapshot)
     {
@@ -319,7 +332,7 @@ internal static class BoardApi
                 }
             }
         }
-        return new ArmsDto([.. labels], [.. leafNames], [.. snapshot.Arms.Select(ToDto)]);
+        return new ArmsDto([.. labels], [.. leafNames], [.. snapshot.Arms.Select(a => ToDto(snapshot, a))]);
     }
 
     public static IResult Arm(IndexSnapshot snapshot, string id)
@@ -331,7 +344,7 @@ internal static class BoardApi
         var reports = arm.Reports.Select((r, i) => new ReportDto(i, r.Name, r.IsImage, r.Length));
         var evals = arm.EvalSourceIds.Select(snapshot.Source).OfType<SourceEntry>()
             .Select(e => new EvalDto(e.Id, Path.GetFileName(e.Folder), e.Cells, e.Detail));
-        return Results.Ok(new ArmDetailDto(ToDto(arm), [.. reports], [.. evals]));
+        return Results.Ok(new ArmDetailDto(ToDto(snapshot, arm), [.. reports], [.. evals]));
     }
 
     public static IResult Report(IndexSnapshot snapshot, string id, int index)

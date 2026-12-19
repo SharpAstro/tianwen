@@ -207,6 +207,22 @@ data. Its first version has three views:
   DE1, so the teacher view is tested only on a synthetic cache.
 - **A cold walk of the `rounds` root takes minutes** (its drive is a spindle), so the index publishes what it has every two
   seconds while the first walk runs, and skips a folder holding a `.git` entry (a worktree under a root).
+- **No file states a goal, so the board reads it from what each item's files hold** (`TrainingGoals`; a filter on Runs,
+  Tiles and Arms: star removal, denoise, deconvolution, unknown; each item's reason is its goal's hover text). A cache's
+  `meta.json` has no mode field. It settles 26 of DE1's 46 caches: `catalogue_version` (22, all star removers),
+  `psf01_labels` or `kernel_labels` above zero (a blur export's; none on DE1), or `injected` false (4, real subs, the
+  noise-to-noise denoiser's). The other 20 (15 star removers, 5 denoisers) are decided by draw minus truth on eight cells,
+  two draws each: the share of pixels more than 5 robust sigma above its median, and below. Stars put at least 0.5 %
+  above and four times the share below (DE1's star caches: 1.7 % to 33 % above, 12 to 280,000 times below); noise alone
+  leaves under 0.1 % either way
+  (the five injected denoiser caches: at most 0.0009 % above, 0.017 % below); anything else, a blur among it, is not
+  called. An export says it in `degradations.jsonl`'s `Mode` (246 `Stars`, 23 `Noise`, 4 `Blur`; a bake has no such
+  file and stays unknown), and an eval set takes its inputs' export's. A run takes the goal of the cache it names: the
+  trainer's `rows of <cache>` line, a printed command line's `--cache`, `cached N cells -> <cache>`, or a launcher's
+  `.command.json` beside the log; then the export its noise planes came from, then its own statement that its draws carry
+  stars (`catalogue ON`, `objective: drawn stars' pixels`), then its extra cache. That settles 170 of DE1's 327 runs; most
+  of the rest are Azure runs whose cache was a node path. An arm is a star remover's when its `score.json` is
+  score_whole.py's scorecard, else its eval sets' goal, else the run of its name's: 344 of 399 arms.
 - **Still open, tracked in #2860 (Training board: the open ends left after #2853):** the wider context tiles (`.ctx.f16`) are not shown,
   a live run has not been watched end to end (none trained while it was built), `--lan` has not been run and there is no fixed
   publish folder, and the teacher view is tested only on a synthetic cache.
