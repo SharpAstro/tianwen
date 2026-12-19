@@ -331,6 +331,7 @@ async function runView(ctx, id) {
   let arms = [];
   let drawnArms = "";
   let drawnHead = "";
+  let lastLine = null; // the head's "Last line" time element
   const linkLine = el("dl", { class: "kv links" });
   let hovering = false;
   let pendingDraw = false;
@@ -371,11 +372,20 @@ async function runView(ctx, id) {
   }
 
   // Drawn again only when what it shows changed, so an ended run's poll never closes an open dropdown or drops focus.
+  function headKey() {
+    return JSON.stringify([run, links, offered, logSegments, chosenSegment()]);
+  }
+
   function drawHead() {
-    const key = JSON.stringify([run, links, offered, logSegments, chosenSegment()]);
-    if (key === drawnHead) return;
+    const key = headKey();
+    if (key === drawnHead) {
+      // "Last line: N min ago" counts with the clock, not with the data: refresh that one element in place.
+      if (lastLine) lastLine.replaceWith(lastLine = timeCell(run.lastWrite));
+      return;
+    }
     drawnHead = key;
     const r = run;
+    lastLine = timeCell(r.lastWrite);
     const live = r.state === "live";
     head.replaceChildren(
       el("div", { class: "card-head" }, el("h1", { class: "session-name", text: r.name }),
@@ -387,7 +397,7 @@ async function runView(ctx, id) {
         el("dt", { text: "Best held-out" }), el("dd", { text: r.bestHeldOut === null ? "none logged" : `${fmt(r.bestHeldOut)} at step ${INTEGER.format(r.bestHeldOutStep)}` }),
         el("dt", { text: "Tiles per second" }), el("dd", { text: r.tilesPerSecond === null ? "–" : NUMBER.format(r.tilesPerSecond) }),
         el("dt", { text: "Time left" }), el("dd", { text: live ? fmtMinutes(r.minutesLeft) : "–" }),
-        el("dt", { text: "Last line" }), el("dd", {}, timeCell(r.lastWrite)),
+        el("dt", { text: "Last line" }), el("dd", {}, lastLine),
         el("dt", { text: "Goal" }), el("dd", {}, GOAL_WORDS[r.goal] ?? r.goal, el("span", { class: "muted small", text: ` (${r.goalWhy})` })),
         r.status ? [el("dt", { text: "Status file" }), el("dd", { text: r.status })] : null),
       linkLine);
@@ -396,7 +406,7 @@ async function runView(ctx, id) {
       const select = el("select", { "aria-label": "Which run in this log" },
         offered.map(i => el("option", { value: String(i), text: `Run ${i + 1} of ${logSegments} in this log${i === logSegments - 1 ? " (the last)" : ""}` })));
       select.value = String(chosenSegment());
-      select.addEventListener("change", () => { segment = Number(select.value); drawLinks(); draw(); });
+      select.addEventListener("change", () => { segment = Number(select.value); drawnHead = headKey(); drawLinks(); draw(); });
       segmentRow.replaceChildren(el("label", {}, "This log holds several runs:"), select);
       segmentRow.hidden = false;
     } else {
