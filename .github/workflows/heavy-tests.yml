@@ -38,7 +38,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.ref || 'main' }}
-          submodules: recursive
+          submodules: false
           lfs: false
       - name: Fetch required LFS objects
         uses: SharpAstro/tianwen/.github/actions/lfs-pull@main

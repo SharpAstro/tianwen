@@ -43,7 +43,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.ref }}     # the code under stress -- decoupled from this workflow file (on main)
-          submodules: recursive
+          submodules: false
           lfs: false
       # Cached now: this pulled cold on every stress run. Same set as test-functional, so a
       # stress of main rides that job's entry.
