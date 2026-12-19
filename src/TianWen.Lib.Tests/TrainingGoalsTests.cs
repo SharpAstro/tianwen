@@ -113,6 +113,38 @@ public sealed class TrainingGoalsTests
     }
 
     [Fact]
+    public void NoiseFreeStarDrawsStillReadAsStarsWhenTheMadIsZero()
+    {
+        // Injected stars and no sub noise: the draw equals its truth away from the stars, so the MAD is 0 and the mean deviation
+        // (which includes the stars) sets the reach. 64 round stars, peak 0.5, sigma 1.5 px, on a 0.1 sky: about 12 % of the
+        // pixels differ, the reach is about 0.05, so the faint wings drop out but the cores (about 3 % of the pixels) do not.
+        const int Size = 256;
+        var truth = new Half[3 * Size * Size];
+        var draw = new Half[truth.Length];
+        for (var c = 0; c < 3; c++)
+        {
+            for (var y = 0; y < Size; y++)
+            {
+                for (var x = 0; x < Size; x++)
+                {
+                    var dy = y % 32 - 16;
+                    var dx = x % 32 - 16;
+                    var star = 0.5f * MathF.Exp(-(dx * dx + dy * dy) / (2f * 1.5f * 1.5f));
+                    var i = (c * Size + y) * Size + x;
+                    truth[i] = (Half)0.1f;
+                    draw[i] = (Half)(0.1f + (star >= 1e-4f ? star : 0f));
+                }
+            }
+        }
+
+        var tails = TrainingGoals.MeasureTails(draw, truth);
+
+        tails.Below.ShouldBe(0);
+        ((double)tails.Above / tails.Count).ShouldBeGreaterThan(0.02);
+        TrainingGoals.FromTails(tails).Goal.ShouldBe(TrainingGoal.StarRemoval);
+    }
+
+    [Fact]
     public void AnExtraCacheOfAnotherGoalDoesNotOutvoteTheMainCache()
     {
         // The trainer logs "rows of <extra cache>:" too, so the extra cache is in Caches as well as in ExtraCaches.

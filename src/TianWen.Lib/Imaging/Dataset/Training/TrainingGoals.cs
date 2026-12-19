@@ -4,6 +4,7 @@ using System.Collections.Immutable;
 using System.Globalization;
 using System.Linq;
 using System.Text.Json;
+using TianWen.Lib.Stat;
 
 namespace TianWen.Lib.Imaging.Dataset.Training;
 
@@ -130,15 +131,14 @@ public static class TrainingGoals
             return default;
         }
         var values = difference.AsSpan(0, count);
-        var sorted = values.ToArray();
-        Array.Sort(sorted);
-        var median = sorted[count / 2];
+        // The rank count / 2 of each buffer, read without sorting it (the same value as sorted[count / 2]).
+        var deviations = values.ToArray();
+        var median = StatisticsHelper.NthSmallest(deviations, count / 2);
         for (var i = 0; i < count; i++)
         {
-            sorted[i] = MathF.Abs(values[i] - median);
+            deviations[i] = MathF.Abs(values[i] - median);
         }
-        Array.Sort(sorted);
-        var mad = sorted[count / 2];
+        var mad = StatisticsHelper.NthSmallest(deviations, count / 2);
         if (mad == 0)
         {
             // More than half the pixels equal the median (a draw clipped at black over a black truth): the MAD is no scale, so
@@ -146,7 +146,7 @@ public static class TrainingGoals
             double total = 0;
             for (var i = 0; i < count; i++)
             {
-                total += sorted[i];
+                total += deviations[i];
             }
             mad = (float)(total / count);
         }
