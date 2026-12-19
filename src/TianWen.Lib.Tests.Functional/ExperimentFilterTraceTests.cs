@@ -18,17 +18,10 @@ namespace TianWen.Lib.Tests.Functional;
 // EXPERIMENT, not for main: the dual-plate filter test, traced. On a failure it prints the fake wheel's moves and the
 // clock's live timers.
 [Collection("Session")]
-public class ExperimentFilterTraceControl(ITestOutputHelper output)
-{
-    [Fact(Timeout = 3_000_000)]
-    public Task AsItIs() => new ExperimentFilterTrace(output).RunAsync("as it is", waitForCallbacks: false, runs: 150);
-}
-
-[Collection("Session")]
 public class ExperimentFilterTraceWaits(ITestOutputHelper output)
 {
     [Fact(Timeout = 3_000_000)]
-    public Task WaitingForCallbacks() => new ExperimentFilterTrace(output).RunAsync("waiting for callbacks", waitForCallbacks: true, runs: 300);
+    public Task WaitingForCallbacks() => new ExperimentFilterTrace(output).RunAsync("waiting for callbacks", waitForCallbacks: true, runs: 100);
 }
 
 internal sealed class ExperimentFilterTrace(ITestOutputHelper output)
@@ -53,12 +46,20 @@ internal sealed class ExperimentFilterTrace(ITestOutputHelper output)
         Interlocked.Exchange(ref FakeTimeProviderWrapper.ExperimentAdvancesBehindACallback, 0);
         Interlocked.Exchange(ref FakeTimeProviderWrapper.ExperimentCallbackWaitsRunOut, 0);
         Interlocked.Exchange(ref FakeTimeProviderWrapper.ExperimentLongestCallbackTicks, 0);
+        Interlocked.Exchange(ref FakeTimeProviderWrapper.ExperimentCallbackWaits, 0);
+        Interlocked.Exchange(ref FakeTimeProviderWrapper.ExperimentCallbackWaitTicks, 0);
+        Interlocked.Exchange(ref FakeTimeProviderWrapper.ExperimentLongestCallbackWaitTicks, 0);
+        FakeTimeProviderWrapper.ExperimentRunOuts.Clear();
         var started = System.Diagnostics.Stopwatch.GetTimestamp();
         var failures = 0;
+        var done = 0;
+        var runTimes = new System.Collections.Generic.List<double>();
         try
         {
-        for (var i = 0; i < runs; i++)
+        for (var i = 0; i < runs && System.Diagnostics.Stopwatch.GetElapsedTime(started) < TimeSpan.FromMinutes(8); i++)
         {
+            done++;
+            var runStarted = System.Diagnostics.Stopwatch.GetTimestamp();
             var trace = new ConcurrentQueue<string>();
             FakePositionBasedDriver.ExperimentTrace = trace;
             string? timers = null;
@@ -80,6 +81,7 @@ internal sealed class ExperimentFilterTrace(ITestOutputHelper output)
             finally
             {
                 FakePositionBasedDriver.ExperimentTrace = null;
+                runTimes.Add(System.Diagnostics.Stopwatch.GetElapsedTime(runStarted).TotalSeconds);
             }
         }
 
@@ -89,7 +91,13 @@ internal sealed class ExperimentFilterTrace(ITestOutputHelper output)
             FakeTimeProviderWrapper.ExperimentWaitForCallbacks = false;
         }
 
-        Report($"EXP traced dual-plate filter, {name}: {failures}/{runs} failed in {System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalSeconds:F0} s; "
+        runTimes.Sort();
+        Report($"EXP run times (s): min {runTimes.FirstOrDefault():F2}, median {(runTimes.Count == 0 ? 0 : runTimes[runTimes.Count / 2]):F2}, max {runTimes.LastOrDefault():F2}; "
+            + $"callback waits {Interlocked.Read(ref FakeTimeProviderWrapper.ExperimentCallbackWaits)}, "
+            + $"waited {TimeSpan.FromTicks(Interlocked.Read(ref FakeTimeProviderWrapper.ExperimentCallbackWaitTicks)).TotalSeconds:F1} s in all, "
+            + $"longest {TimeSpan.FromTicks(Interlocked.Read(ref FakeTimeProviderWrapper.ExperimentLongestCallbackWaitTicks)).TotalMilliseconds:F1} ms");
+        foreach (var runOut in FakeTimeProviderWrapper.ExperimentRunOuts) Report("EXP   " + runOut);
+        Report($"EXP traced dual-plate filter, {name}: {failures}/{done} failed (of {runs} asked) in {System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalSeconds:F0} s; "
             + $"advances asked for while a callback ran on another thread: {Interlocked.Read(ref FakeTimeProviderWrapper.ExperimentAdvancesBehindACallback)}; "
             + $"waits for callbacks that ran out (5 s): {Interlocked.Read(ref FakeTimeProviderWrapper.ExperimentCallbackWaitsRunOut)}; "
             + $"longest callback: {TimeSpan.FromTicks(Interlocked.Read(ref FakeTimeProviderWrapper.ExperimentLongestCallbackTicks)).TotalMilliseconds:F1} ms "

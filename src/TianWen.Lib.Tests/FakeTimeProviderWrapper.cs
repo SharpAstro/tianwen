@@ -746,26 +746,50 @@ public sealed class FakeTimeProviderWrapper : ITimeProvider
     public static string? ExperimentLongestCallbackName;
     public static long ExperimentCallbackWaitsRunOut;
 
+    public static long ExperimentCallbackWaits;
+    public static long ExperimentCallbackWaitTicks;
+    public static long ExperimentLongestCallbackWaitTicks;
+    public static readonly System.Collections.Concurrent.ConcurrentQueue<string> ExperimentRunOuts = new();
+
     private async ValueTask WaitForCallbacksAsync(Func<bool> isDone, Task? ends, CancellationToken cancellationToken)
     {
         var start = global::System.Diagnostics.Stopwatch.GetTimestamp();
-        while (true)
+        Interlocked.Increment(ref ExperimentCallbackWaits);
+        var insideACallback = RecordingTimeProvider.t_callbackDepth > 0;
+        try
         {
-            // Taken BEFORE the look, as WaitUntilAsync does.
-            var change = _recording.NextChange;
-            if (_recording.InFlight == 0 || isDone())
+            while (true)
             {
-                return;
-            }
+                // Taken BEFORE the look, as WaitUntilAsync does.
+                var change = _recording.NextChange;
+                if (_recording.InFlight == 0 || isDone())
+                {
+                    return;
+                }
 
-            var left = TimeSpan.FromSeconds(5) - global::System.Diagnostics.Stopwatch.GetElapsedTime(start);
-            if (cancellationToken.IsCancellationRequested || left <= TimeSpan.Zero)
+                var left = TimeSpan.FromSeconds(2) - global::System.Diagnostics.Stopwatch.GetElapsedTime(start);
+                if (cancellationToken.IsCancellationRequested || left <= TimeSpan.Zero)
+                {
+                    Interlocked.Increment(ref ExperimentCallbackWaitsRunOut);
+                    if (ExperimentRunOuts.Count < 12)
+                    {
+                        ExperimentRunOuts.Enqueue($"ran out at fake {GetUtcNow():HH:mm:ss.fff}: in flight {_recording.DescribeInFlight()}; "
+                            + $"the pump is on t{Environment.CurrentManagedThreadId}, inside a callback when it began: {insideACallback}, now: {RecordingTimeProvider.t_callbackDepth > 0}");
+                    }
+                    return;
+                }
+
+                await WaitForAnyAsync(left, change, ends, cancellationToken);
+            }
+        }
+        finally
+        {
+            var took = global::System.Diagnostics.Stopwatch.GetElapsedTime(start).Ticks;
+            Interlocked.Add(ref ExperimentCallbackWaitTicks, took);
+            if (took > Interlocked.Read(ref ExperimentLongestCallbackWaitTicks))
             {
-                Interlocked.Increment(ref ExperimentCallbackWaitsRunOut);
-                return;
+                Interlocked.Exchange(ref ExperimentLongestCallbackWaitTicks, took);
             }
-
-            await WaitForAnyAsync(left, change, ends, cancellationToken);
         }
     }
 
@@ -1101,14 +1125,19 @@ public sealed class FakeTimeProviderWrapper : ITimeProvider
 
         public int InFlight => Volatile.Read(ref _inFlight);
 
+        [ThreadStatic]
+        internal static int t_callbackDepth;
+
         internal void EnterCallback(RecordedTimer timer, long entered)
         {
+            t_callbackDepth++;
             _firing[timer] = (Environment.CurrentManagedThreadId, entered);
             Interlocked.Increment(ref _inFlight);
         }
 
         internal void ExitCallback(RecordedTimer timer, long entered)
         {
+            t_callbackDepth--;
             _firing.TryRemove(timer, out _);
             Interlocked.Decrement(ref _inFlight);
             var took = global::System.Diagnostics.Stopwatch.GetElapsedTime(entered).Ticks;
