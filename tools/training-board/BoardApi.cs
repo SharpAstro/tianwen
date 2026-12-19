@@ -34,7 +34,7 @@ internal sealed record SourceDto(string Id, string Kind, string Root, string Nam
 
 internal sealed record CellDto(int Index, string Session, int X, int Y, string? Label);
 
-internal sealed record CellsDto(int Total, int Skip, ImmutableArray<CellDto> Cells);
+internal sealed record CellsDto(int Total, int Skip, ImmutableArray<CellDto> Cells, string? ThumbLeft, string? ThumbRight);
 
 internal sealed record FrameDto(string Id, string Label, string Group, int Channels, int Width, int Height, string Display);
 
@@ -60,7 +60,7 @@ internal static class BoardApi
 {
     private const int MaxTake = 500;
     private const int ReportTailBytes = 256 * 1024;
-    private const int ThumbSide = 64;
+    private const int ThumbSide = 128;
 
     private static double? Finite(double value) => double.IsFinite(value) ? value : null;
 
@@ -173,7 +173,8 @@ internal static class BoardApi
         skip = Math.Clamp(skip, 0, open.CellCount);
         take = Math.Clamp(take, 0, MaxTake);
         var cells = Enumerable.Range(skip, Math.Min(take, open.CellCount - skip)).Select(i => ToDto(open.Cell(i)));
-        return Results.Ok(new CellsDto(open.CellCount, skip, [.. cells]));
+        var pair = open.CellCount > 0 ? open.ThumbFrames(0) : new ThumbPair(null, null, "", "");
+        return Results.Ok(new CellsDto(open.CellCount, skip, [.. cells], pair.LeftLabel, pair.RightLabel));
     }
 
     public static IResult Cell(IndexSnapshot snapshot, OpenedSources opened, string id, int cell)
@@ -230,11 +231,13 @@ internal static class BoardApi
         }
         try
         {
-            if (open.Read(cell, open.ThumbFrame(cell)) is not { } tile)
+            var pair = open.ThumbFrames(cell);
+            if (open.Read(cell, pair.Right) is not { } right)
             {
                 return Results.NotFound(new ErrorDto($"cell {cell} has no frame to show"));
             }
-            return Results.File(Thumbnail(tile), "image/png");
+            var left = pair.Left is { } l ? open.Read(cell, l) : null;
+            return Results.File(Thumbnail(left, right), "image/png");
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or ObjectDisposedException)
         {
@@ -242,37 +245,50 @@ internal static class BoardApi
         }
     }
 
-    /// <summary>The tile at 64 by 64, each pixel the mean of its block (4 by 4 for a 256 tile), clipped to [0, 1]; one channel is
-    /// grey, three are colour.</summary>
-    public static byte[] Thumbnail(TileData tile)
+    /// <summary>
+    /// A cell's thumbnail, 128 by 128, each pixel the mean of its block (2 by 2 for a 256 tile), clipped to [0, 1]: one
+    /// channel is grey, three are colour. With a left frame of the same size, the left half is that frame's middle half of
+    /// columns and the right half the same columns of <paramref name="right"/>, both on the one scale, so what differs
+    /// between them is what the draw adds; with none, <paramref name="right"/> whole.
+    /// </summary>
+    public static byte[] Thumbnail(TileData? left, TileData right)
     {
-        var block = Math.Max(1, tile.Width / ThumbSide);
-        var width = tile.Width / block;
-        var height = tile.Height / block;
+        var block = Math.Max(1, right.Width / ThumbSide);
+        var width = right.Width / block;
+        var height = right.Height / block;
+        var split = left is { } l && l.Width == right.Width && l.Height == right.Height;
         var rgb = new byte[width * height * 3];
-        var plane = tile.Width * tile.Height;
         for (var y = 0; y < height; y++)
         {
             for (var x = 0; x < width; x++)
             {
+                // Split: thumbnail column x of a half shows source columns from a quarter of the tile in.
+                var (tile, sourceX) = !split ? (right, x) : x < width / 2 ? (left ?? right, x + width / 4) : (right, x - width / 4);
                 for (var c = 0; c < 3; c++)
                 {
-                    var channel = tile.Channels >= 3 ? c : 0;
-                    var sum = 0f;
-                    for (var dy = 0; dy < block; dy++)
-                    {
-                        var row = channel * plane + (y * block + dy) * tile.Width + x * block;
-                        for (var dx = 0; dx < block; dx++)
-                        {
-                            sum += tile.Values[row + dx];
-                        }
-                    }
-                    var mean = sum / (block * block);
-                    rgb[(y * width + x) * 3 + c] = (byte)Math.Round(Math.Clamp(float.IsFinite(mean) ? mean : 0f, 0f, 1f) * 255f);
+                    rgb[(y * width + x) * 3 + c] = BlockByte(tile, c, sourceX * block, y * block, block);
                 }
             }
         }
         return PngWriter.EncodeRgb8(rgb, width, height);
+    }
+
+    // The mean of a block of one channel (grey for a one-channel tile), clipped to [0, 1], as a byte.
+    private static byte BlockByte(TileData tile, int c, int x0, int y0, int block)
+    {
+        var plane = tile.Width * tile.Height;
+        var channel = tile.Channels >= 3 ? c : 0;
+        var sum = 0f;
+        for (var dy = 0; dy < block; dy++)
+        {
+            var row = channel * plane + (y0 + dy) * tile.Width + x0;
+            for (var dx = 0; dx < block; dx++)
+            {
+                sum += tile.Values[row + dx];
+            }
+        }
+        var mean = sum / (block * block);
+        return (byte)Math.Round(Math.Clamp(float.IsFinite(mean) ? mean : 0f, 0f, 1f) * 255f);
     }
 
     private static ArmDto ToDto(ArmEntry arm) => new(arm.Id, arm.Name, arm.Set, arm.RootKey, arm.Folder, arm.Row?.Tag,

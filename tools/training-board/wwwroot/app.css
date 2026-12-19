@@ -204,6 +204,13 @@ tbody tr.clickable:hover th.sticky { background: var(--row-hover); }
 .cell-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(136px, 1fr)); gap: 10px; }
 .cell-tile { display: block; text-decoration: none; color: var(--ink); background: var(--surface); border: 1px solid var(--hairline); border-radius: var(--card-radius); padding: 6px; }
 .cell-tile:hover { border-color: var(--edge); }
+.cell-tile .thumb { position: relative; display: block; }
+/* The divider between the input's half and its truth's: light with a dark edge, so it shows on any sky. */
+.cell-tile .thumb.split::after { content: ""; position: absolute; top: 0; bottom: 0; left: 50%; width: 1px; margin-left: -0.5px;
+  background: rgba(255, 255, 255, 0.8); box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.5); }
+.thumb-labels { display: flex; font-size: 11px; color: var(--ink-2); margin-top: 2px; }
+.thumb-labels span { flex: 1; text-align: center; }
+.diff-text { min-width: 13em; }
 .cell-tile img { display: block; width: 100%; height: auto; aspect-ratio: 1; image-rendering: pixelated; background: var(--tile-backdrop); border-radius: var(--radius); }
 .cell-tile .cap { display: block; font-size: 12px; margin-top: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cell-tile .cap.sub { color: var(--ink-2); }

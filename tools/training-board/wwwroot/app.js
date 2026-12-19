@@ -644,8 +644,13 @@ async function sourceView(ctx, id) {
       el("button", { type: "button", class: "control", text: "Next", disabled: page.skip + page.cells.length >= page.total, onclick: () => { location.hash = `#/tiles/${id}?skip=${skip + PAGE}`; } }));
     pagerTop.replaceChildren(...pager().childNodes);
     pagerBottom.replaceChildren(...pager().childNodes);
+    // Each thumbnail: the input's middle columns on the left, the same columns of what it is compared with on the right.
+    const split = Boolean(page.thumbLeft);
+    const labels = () => el("span", { class: "thumb-labels" }, split ? [el("span", { text: page.thumbLeft }), el("span", { text: page.thumbRight })] : el("span", { text: page.thumbRight ?? "" }));
     grid.replaceChildren(...page.cells.map(cell => el("a", { class: "cell-tile", href: `#/tiles/${id}/${cell.index}`, title: `${cell.session}\nx ${cell.x}, y ${cell.y}${cell.label ? `\n${cell.label}` : ""}` },
-      el("img", { src: `/api/thumb/${id}/${cell.index}.png`, alt: "", loading: "lazy", width: 64, height: 64 }),
+      el("span", { class: `thumb${split ? " split" : ""}` },
+        el("img", { src: `/api/thumb/${id}/${cell.index}.png`, alt: split ? `${page.thumbLeft} beside ${page.thumbRight}` : "", loading: "lazy", width: 128, height: 128 })),
+      labels(),
       el("span", { class: "cap", text: shortSession(cell.session) }),
       el("span", { class: "cap sub", text: `x ${cell.x}, y ${cell.y}${cell.label ? ` · ${cell.label}` : ""}` }))));
   }
@@ -669,7 +674,8 @@ async function cellView(ctx, id, cellIndex) {
   const detail = await api(`/api/sources/${encodeURIComponent(id)}/cells/${cellIndex}`, ctx.abort.signal);
   const frames = detail.frames;
   const cell = detail.cell;
-  const state = { zoom: 1, panX: 0, panY: 0, gain: 1, diffGain: 8, show: new Set(), a: null, b: null, flip: "a" };
+  // diffAuto: the difference's gain follows its own spread until the slider is moved; a new A or B sets it again.
+  const state = { zoom: 1, panX: 0, panY: 0, gain: 1, diffGain: 8, diffAuto: true, diffSigma: null, show: new Set(), a: null, b: null, flip: "a" };
   const imageFrames = frames.filter(f => f.group === "frames" || f.group === "teacher");
   if (frames[0]) state.show.add(frames[0].id);
   if (imageFrames[1]) state.show.add(imageFrames[1].id);
@@ -699,11 +705,15 @@ async function cellView(ctx, id, cellIndex) {
   if (state.b) selectB.value = state.b;
   const flipButtons = ["a", "b"].map(which => el("button", { type: "button", "aria-pressed": String(which === state.flip), text: which.toUpperCase(),
     onclick: () => setFlip(which) }));
-  const diffGain = el("input", { type: "range", min: "0", max: "8", step: "1", value: "3", "aria-label": "Gain of the difference" });
-  const diffText = el("span", { class: "small", text: "×8" });
-  diffGain.addEventListener("input", () => { state.diffGain = 2 ** Number(diffGain.value); diffText.textContent = `×${INTEGER.format(state.diffGain)}`; drawSpecial(); });
-  selectA.addEventListener("change", () => { state.a = selectA.value; drawSpecial(); });
-  selectB.addEventListener("change", () => { state.b = selectB.value; drawSpecial(); });
+  const diffGain = el("input", { type: "range", min: "0", max: String(DIFF_GAIN_MAX_LOG2), step: "0.25", value: "3", "aria-label": "Gain of the difference" });
+  const diffText = el("span", { class: "small diff-text", text: "×8" });
+  const showDiffGain = () => {
+    diffGain.value = String(Math.log2(state.diffGain));
+    diffText.textContent = `×${NUMBER.format(state.diffGain)}${state.diffSigma === null ? "" : `, σ ${fmt(state.diffSigma)}`}${state.diffAuto ? " (±3σ)" : ""}`;
+  };
+  diffGain.addEventListener("input", () => { state.diffAuto = false; state.diffGain = 2 ** Number(diffGain.value); showDiffGain(); drawSpecial(); });
+  selectA.addEventListener("change", () => { state.a = selectA.value; state.diffAuto = true; drawSpecial(); });
+  selectB.addEventListener("change", () => { state.b = selectB.value; state.diffAuto = true; drawSpecial(); });
 
   view.append(el("div", { class: "toolbar" },
     prev ? el("a", { class: "button-link", href: prev, text: "Previous cell" }) : el("button", { type: "button", class: "control", disabled: true, text: "Previous cell" }),
@@ -721,9 +731,10 @@ async function cellView(ctx, id, cellIndex) {
   const chipButtons = new Map();
   for (const group of groups) {
     const members = frames.filter(x => x.group === group);
-    // A long group (the catalogue's planes, a cache's many masks) folds behind its count until it is opened.
+    // A long group (the catalogue's planes, a cache's many masks) folds behind its count until it is opened; the frames
+    // themselves, the first choice on the page, never do.
     let holder = chips;
-    if (members.length > 8) {
+    if (members.length > 8 && group !== "frames") {
       const fold = el("details", { class: "chip-fold" }, el("summary", { text: `${groupName(group)} (${members.length})` }));
       holder = el("div", { class: "frame-chips" });
       fold.append(holder);
@@ -845,6 +856,10 @@ async function cellView(ctx, id, cellIndex) {
   function paintDifference(entry, a, b) {
     const { width, height } = a;
     const plane = width * height;
+    // The difference's robust spread: its gain follows it until the slider is moved, so +-3 sigma spans the panel.
+    state.diffSigma = robustSigma(a, b);
+    if (state.diffAuto) state.diffGain = Math.min(2 ** DIFF_GAIN_MAX_LOG2, Math.max(1, 1 / (6 * Math.max(state.diffSigma, 1e-9))));
+    showDiffGain();
     const image = new ImageData(width, height);
     for (let i = 0; i < plane; i++) {
       for (let c = 0; c < 3; c++) {
@@ -918,6 +933,28 @@ async function cellView(ctx, id, cellIndex) {
   document.addEventListener("keydown", onKey);
   ctx.abort.signal.addEventListener("abort", () => document.removeEventListener("keydown", onKey));
   buildFrames();
+}
+
+// The difference gain's slider, in powers of two (x1 to x4096).
+const DIFF_GAIN_MAX_LOG2 = 12;
+
+// 1.4826 times the median absolute deviation of A minus B over a sample of up to 16384 values of every channel.
+function robustSigma(a, b) {
+  const plane = a.width * a.height;
+  const channels = Math.max(a.channels >= 3 ? 3 : 1, b.channels >= 3 ? 3 : 1);
+  const total = plane * channels;
+  const step = Math.max(1, Math.floor(total / 16384));
+  const d = [];
+  for (let k = 0; k < total; k += step) {
+    const c = Math.floor(k / plane), i = k % plane;
+    const v = a.values[(a.channels >= 3 ? c : 0) * plane + i] - b.values[(b.channels >= 3 ? c : 0) * plane + i];
+    if (Number.isFinite(v)) d.push(v);
+  }
+  if (d.length === 0) return 0;
+  d.sort((x, y) => x - y);
+  const median = d[Math.floor(d.length / 2)];
+  const deviations = d.map(v => Math.abs(v - median)).sort((x, y) => x - y);
+  return 1.4826 * deviations[Math.floor(deviations.length / 2)];
 }
 
 // The p-th and q-th quantiles of a sample of up to 8192 values, for showing a plane between them.
