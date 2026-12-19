@@ -1,0 +1,357 @@
+using System.Collections.Immutable;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Text.Json;
+using SharpAstro.Png;
+using TianWen.Lib.Imaging.Dataset;
+using TianWen.Lib.Imaging.Dataset.Training;
+
+namespace TrainingBoard;
+
+// What crosses the wire. A number that is not finite (a held-out of nan, a best of inf) crosses as null, never as 0.
+
+internal sealed record RootDto(string Key, string? Path, bool Present, string? WhyAbsent);
+
+internal sealed record StatusDto(ImmutableArray<RootDto> Roots, bool Walking, int DirectoriesListed, int LogsProbed, DateTimeOffset? LastWalkEnded,
+    double? LastWalkSeconds, string? Current, int Runs, int Sources, int Arms, DateTimeOffset Now);
+
+internal sealed record RunDto(string Id, string Name, string Folder, string Root, string Path, string State, bool Finished, string? Status,
+    int? Step, int? Steps, double? Loss, double? BestHeldOut, int? BestHeldOutStep, double? TilesPerSecond, double? ElapsedMinutes,
+    double? MinutesLeft, DateTimeOffset LastWrite, int Segments, ImmutableArray<string> Terms);
+
+internal sealed record StepDto(int Step, int Steps, double? Loss, double? Rate, double? Elapsed, int Segment, Dictionary<string, double?> Terms);
+
+internal sealed record HeldOutDto(int Step, double? HeldOut, double? Window, double? Best, int BestStep, string Rate, string Note, int Segment);
+
+internal sealed record RunDetailDto(RunDto Run, ImmutableArray<StepDto> Steps, ImmutableArray<HeldOutDto> HeldOut, int After, int HeldAfter);
+
+internal sealed record SourceDto(string Id, string Kind, string Root, string Name, string Folder, int? Cells, int? Channels, string? Detail);
+
+internal sealed record CellDto(int Index, string Session, int X, int Y, string? Label);
+
+internal sealed record CellsDto(int Total, int Skip, ImmutableArray<CellDto> Cells);
+
+internal sealed record FrameDto(string Id, string Label, string Group, int Channels, int Width, int Height, string Display);
+
+internal sealed record CellDetailDto(CellDto Cell, ImmutableArray<FrameDto> Frames);
+
+internal sealed record FieldDto(string Values, double? Sort, string Text);
+
+internal sealed record ArmDto(string Id, string Name, string Set, string Root, string Folder, string? Tag, Dictionary<string, FieldDto> Fields,
+    Dictionary<string, object?> Leaves, int Reports, int Evals);
+
+internal sealed record ArmsDto(ImmutableArray<string> Labels, ImmutableArray<string> LeafNames, ImmutableArray<ArmDto> Arms);
+
+internal sealed record ReportDto(int Index, string Name, bool Image, long Size);
+
+internal sealed record EvalDto(string Id, string Name, int? Cells, string? Detail);
+
+internal sealed record ArmDetailDto(ArmDto Arm, ImmutableArray<ReportDto> Reports, ImmutableArray<EvalDto> Evals);
+
+internal sealed record ErrorDto(string Error);
+
+/// <summary>The board's endpoints: each reads one index snapshot and answers from it.</summary>
+internal static class BoardApi
+{
+    private const int MaxTake = 500;
+    private const int ReportTailBytes = 256 * 1024;
+    private const int ThumbSide = 64;
+
+    private static double? Finite(double value) => double.IsFinite(value) ? value : null;
+
+    private static double? Finite(double? value) => value is { } v && double.IsFinite(v) ? v : null;
+
+    private static DateTimeOffset Utc(DateTime value) => new(DateTime.SpecifyKind(value, DateTimeKind.Utc));
+
+    public static StatusDto Status(IndexSnapshot snapshot, TimeProvider time)
+    {
+        var walk = snapshot.Status;
+        return new StatusDto(
+            [.. snapshot.Roots.Select(r => new RootDto(r.Key, r.Path, r.Present, r.WhyAbsent))],
+            walk.Walking, walk.DirectoriesListed, walk.LogsProbed, walk.LastWalkEndedUtc is { } ended ? Utc(ended) : null, walk.LastWalkSeconds,
+            walk.Current, snapshot.Runs.Length, snapshot.Sources.Length, snapshot.Arms.Length, time.GetUtcNow());
+    }
+
+    private static RunDto ToDto(RunEntry run, RunData data, TimeProvider time)
+    {
+        var summary = TrainerLog.Summarise(data.Log, data.LastWriteUtc, time.GetUtcNow().UtcDateTime, data.Status);
+        var last = summary.Last;
+        return new RunDto(run.Id, run.Name, run.Folder, run.RootKey, run.Path, summary.State == TrainerRunState.Live ? "live" : "ended", summary.Finished,
+            data.Status, last?.Step, last?.Steps, last is { } l ? Finite(l.Loss) : null, Finite(summary.BestHeldOut), summary.BestHeldOutStep,
+            last is { } r ? Finite(r.TilesPerSecond) : null, last is { } e ? Finite(e.ElapsedMinutes) : null, Finite(summary.MinutesLeft),
+            Utc(data.LastWriteUtc), data.Log.Segments, last is { } t ? [.. t.Terms.Select(x => x.Name)] : []);
+    }
+
+    public static ImmutableArray<RunDto> Runs(IndexSnapshot snapshot, TimeProvider time)
+        => [.. snapshot.Runs.Select(r => ToDto(r, r.Data, time))
+            .OrderBy(r => r.State == "live" ? 0 : 1)
+            .ThenByDescending(r => r.LastWrite)];
+
+    public static IResult Run(IndexSnapshot snapshot, string id, int after, int heldAfter, TimeProvider time)
+    {
+        if (snapshot.Run(id) is not { } run)
+        {
+            return Results.NotFound(new ErrorDto($"no run {id}"));
+        }
+        RunData data;
+        try
+        {
+            data = run.Refresh();
+        }
+        catch (IOException)
+        {
+            // The log is being replaced: what was read before is still the run's.
+            data = run.Data;
+        }
+        var log = data.Log;
+        // A log read again from its start (it shrank) has fewer lines than the page holds: it starts over.
+        if (after > log.Steps.Length || heldAfter > log.HeldOut.Length)
+        {
+            after = 0;
+            heldAfter = 0;
+        }
+        var steps = log.Steps.Skip(Math.Max(0, after)).Select(s => new StepDto(s.Step, s.Steps, Finite(s.Loss), Finite(s.TilesPerSecond), Finite(s.ElapsedMinutes),
+            s.Segment, s.Terms.GroupBy(t => t.Name).ToDictionary(g => g.Key, g => Finite(g.Last().Value))));
+        var held = log.HeldOut.Skip(Math.Max(0, heldAfter)).Select(h => new HeldOutDto(h.Step, Finite(h.HeldOut), Finite(h.Window), Finite(h.Best), h.BestStep,
+            h.Rate, h.Note, h.Segment));
+        return Results.Ok(new RunDetailDto(ToDto(run, data, time), [.. steps], [.. held], log.Steps.Length, log.HeldOut.Length));
+    }
+
+    public static ImmutableArray<SourceDto> Sources(IndexSnapshot snapshot, OpenedSources opened)
+        => [.. snapshot.Sources.Select(s => new SourceDto(s.Id, s.Kind.ToString().ToLowerInvariant(), s.RootKey, s.Name, s.Folder,
+            s.Cells ?? opened.KnownCells(s.Id), s.Channels, s.Detail))];
+
+    private static IResult? TryOpen(IndexSnapshot snapshot, OpenedSources opened, string id, out OpenedSource? source)
+    {
+        source = null;
+        if (snapshot.Source(id) is not { } entry)
+        {
+            return Results.NotFound(new ErrorDto($"no tile source {id}"));
+        }
+        try
+        {
+            source = opened.Open(entry, snapshot);
+            return null;
+        }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or JsonException or UnauthorizedAccessException or KeyNotFoundException)
+        {
+            return Results.Json(new ErrorDto($"{entry.Folder} could not be read: {ex.Message}"), statusCode: StatusCodes.Status503ServiceUnavailable);
+        }
+    }
+
+    private static CellDto ToDto(CellInfo cell) => new(cell.Index, cell.Session, cell.X, cell.Y, cell.Label);
+
+    public static IResult Cells(IndexSnapshot snapshot, OpenedSources opened, string id, int skip, int take)
+    {
+        if (TryOpen(snapshot, opened, id, out var source) is { } failed)
+        {
+            return failed;
+        }
+        var open = source ?? throw new InvalidOperationException("an open source");
+        skip = Math.Clamp(skip, 0, open.CellCount);
+        take = Math.Clamp(take, 0, MaxTake);
+        var cells = Enumerable.Range(skip, Math.Min(take, open.CellCount - skip)).Select(i => ToDto(open.Cell(i)));
+        return Results.Ok(new CellsDto(open.CellCount, skip, [.. cells]));
+    }
+
+    public static IResult Cell(IndexSnapshot snapshot, OpenedSources opened, string id, int cell)
+    {
+        if (TryOpen(snapshot, opened, id, out var source) is { } failed)
+        {
+            return failed;
+        }
+        var open = source ?? throw new InvalidOperationException("an open source");
+        if ((uint)cell >= (uint)open.CellCount)
+        {
+            return Results.NotFound(new ErrorDto($"no cell {cell} of {open.CellCount}"));
+        }
+        var frames = open.Frames(cell).Select(f => new FrameDto(f.Id, f.Label, f.Group, f.Channels, f.Width, f.Height, f.Display.ToString().ToLowerInvariant()));
+        return Results.Ok(new CellDetailDto(ToDto(open.Cell(cell)), [.. frames]));
+    }
+
+    public static IResult Tile(IndexSnapshot snapshot, OpenedSources opened, string id, int cell, string frame)
+    {
+        if (TryOpen(snapshot, opened, id, out var source) is { } failed)
+        {
+            return failed;
+        }
+        var open = source ?? throw new InvalidOperationException("an open source");
+        if ((uint)cell >= (uint)open.CellCount)
+        {
+            return Results.NotFound(new ErrorDto($"no cell {cell} of {open.CellCount}"));
+        }
+        try
+        {
+            return open.Read(cell, frame) is { } tile ? new TileResult(tile) : Results.NotFound(new ErrorDto($"cell {cell} has no frame {frame}"));
+        }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or ObjectDisposedException)
+        {
+            return Results.Json(new ErrorDto($"cell {cell} frame {frame} could not be read: {ex.Message}"), statusCode: StatusCodes.Status503ServiceUnavailable);
+        }
+    }
+
+    public static IResult Thumb(IndexSnapshot snapshot, OpenedSources opened, string id, string cellName)
+    {
+        var digits = cellName.EndsWith(".png", StringComparison.OrdinalIgnoreCase) ? cellName[..^4] : cellName;
+        if (!int.TryParse(digits, out var cell))
+        {
+            return Results.NotFound(new ErrorDto($"no cell {cellName}"));
+        }
+        if (TryOpen(snapshot, opened, id, out var source) is { } failed)
+        {
+            return failed;
+        }
+        var open = source ?? throw new InvalidOperationException("an open source");
+        if ((uint)cell >= (uint)open.CellCount)
+        {
+            return Results.NotFound(new ErrorDto($"no cell {cell} of {open.CellCount}"));
+        }
+        try
+        {
+            if (open.Read(cell, open.ThumbFrame(cell)) is not { } tile)
+            {
+                return Results.NotFound(new ErrorDto($"cell {cell} has no frame to show"));
+            }
+            return Results.File(Thumbnail(tile), "image/png");
+        }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or ObjectDisposedException)
+        {
+            return Results.Json(new ErrorDto($"cell {cell} could not be read: {ex.Message}"), statusCode: StatusCodes.Status503ServiceUnavailable);
+        }
+    }
+
+    /// <summary>The tile at 64 by 64, each pixel the mean of its block (4 by 4 for a 256 tile), clipped to [0, 1]; one channel is
+    /// grey, three are colour.</summary>
+    public static byte[] Thumbnail(TileData tile)
+    {
+        var block = Math.Max(1, tile.Width / ThumbSide);
+        var width = tile.Width / block;
+        var height = tile.Height / block;
+        var rgb = new byte[width * height * 3];
+        var plane = tile.Width * tile.Height;
+        for (var y = 0; y < height; y++)
+        {
+            for (var x = 0; x < width; x++)
+            {
+                for (var c = 0; c < 3; c++)
+                {
+                    var channel = tile.Channels >= 3 ? c : 0;
+                    var sum = 0f;
+                    for (var dy = 0; dy < block; dy++)
+                    {
+                        var row = channel * plane + (y * block + dy) * tile.Width + x * block;
+                        for (var dx = 0; dx < block; dx++)
+                        {
+                            sum += tile.Values[row + dx];
+                        }
+                    }
+                    var mean = sum / (block * block);
+                    rgb[(y * width + x) * 3 + c] = (byte)Math.Round(Math.Clamp(float.IsFinite(mean) ? mean : 0f, 0f, 1f) * 255f);
+                }
+            }
+        }
+        return PngWriter.EncodeRgb8(rgb, width, height);
+    }
+
+    private static ArmDto ToDto(ArmEntry arm) => new(arm.Id, arm.Name, arm.Set, arm.RootKey, arm.Folder, arm.Row?.Tag,
+        arm.Row is { } row ? row.Fields.GroupBy(f => f.Label).ToDictionary(g => g.Key, g => new FieldDto(g.First().Values, Finite(g.First().SortValue), g.First().Text)) : [],
+        arm.Leaves.GroupBy(l => l.Name).ToDictionary(g => g.Key, g => g.First() is { Number: { } n } ? (object?)Finite(n) : g.First().Text),
+        arm.Reports.Length, arm.EvalSourceIds.Length);
+
+    public static ArmsDto Arms(IndexSnapshot snapshot)
+    {
+        var labels = new List<string>();
+        var leafNames = new List<string>();
+        var seenLabels = new HashSet<string>(StringComparer.Ordinal);
+        var seenLeaves = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var arm in snapshot.Arms)
+        {
+            foreach (var field in arm.Row?.Fields ?? [])
+            {
+                if (seenLabels.Add(field.Label))
+                {
+                    labels.Add(field.Label);
+                }
+            }
+            foreach (var leaf in arm.Leaves)
+            {
+                if (seenLeaves.Add(leaf.Name))
+                {
+                    leafNames.Add(leaf.Name);
+                }
+            }
+        }
+        return new ArmsDto([.. labels], [.. leafNames], [.. snapshot.Arms.Select(ToDto)]);
+    }
+
+    public static IResult Arm(IndexSnapshot snapshot, string id)
+    {
+        if (snapshot.Arm(id) is not { } arm)
+        {
+            return Results.NotFound(new ErrorDto($"no arm {id}"));
+        }
+        var reports = arm.Reports.Select((r, i) => new ReportDto(i, r.Name, r.IsImage, r.Length));
+        var evals = arm.EvalSourceIds.Select(snapshot.Source).OfType<SourceEntry>()
+            .Select(e => new EvalDto(e.Id, Path.GetFileName(e.Folder), e.Cells, e.Detail));
+        return Results.Ok(new ArmDetailDto(ToDto(arm), [.. reports], [.. evals]));
+    }
+
+    public static IResult Report(IndexSnapshot snapshot, string id, int index)
+    {
+        if (snapshot.Arm(id) is not { } arm || (uint)index >= (uint)arm.Reports.Length)
+        {
+            return Results.NotFound(new ErrorDto($"no report {index} of arm {id}"));
+        }
+        var report = arm.Reports[index];
+        if (BoardRoots.Inside(snapshot.Roots, report.Path) is not { } path)
+        {
+            return Results.NotFound(new ErrorDto("that report is outside the roots"));
+        }
+        try
+        {
+            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            if (report.IsImage)
+            {
+                var image = new byte[stream.Length];
+                stream.ReadExactly(image);
+                return Results.File(image, "image/png");
+            }
+            // A long log: its end, where the answer is.
+            var take = (int)Math.Min(stream.Length, ReportTailBytes);
+            stream.Seek(-take, SeekOrigin.End);
+            var bytes = new byte[take];
+            stream.ReadExactly(bytes);
+            var text = Encoding.UTF8.GetString(bytes);
+            if (take < stream.Length)
+            {
+                text = $"(the last {take / 1024} KiB of {stream.Length / 1024} KiB)\n" + text[(text.IndexOf('\n') + 1)..];
+            }
+            return Results.Text(text, "text/plain; charset=utf-8");
+        }
+        catch (IOException ex)
+        {
+            return Results.Json(new ErrorDto($"{report.Name} could not be read: {ex.Message}"), statusCode: StatusCodes.Status503ServiceUnavailable);
+        }
+    }
+}
+
+/// <summary>A tile as little-endian float32, <c>[channel, row, column]</c>, its shape in headers.</summary>
+internal sealed class TileResult(TileData tile) : IResult
+{
+    public async Task ExecuteAsync(HttpContext httpContext)
+    {
+        var response = httpContext.Response;
+        response.ContentType = "application/octet-stream";
+        response.Headers["X-Tile-Channels"] = tile.Channels.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        response.Headers["X-Tile-Width"] = tile.Width.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        response.Headers["X-Tile-Height"] = tile.Height.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        response.Headers.CacheControl = "no-cache";
+        var bytes = MemoryMarshal.AsBytes(tile.Values.AsSpan()).ToArray();
+        if (!BitConverter.IsLittleEndian)
+        {
+            throw new PlatformNotSupportedException("the board serves little-endian float32 and runs on a little-endian machine");
+        }
+        response.ContentLength = bytes.Length;
+        await response.Body.WriteAsync(bytes, httpContext.RequestAborted);
+    }
+}

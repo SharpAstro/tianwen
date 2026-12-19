@@ -1,0 +1,1010 @@
+// The training board's page: three views over the board's API, no framework. Every name that came from a file goes into
+// the page as text (textContent), never as markup. Nothing here starts, stops or writes anything.
+
+const view = document.getElementById("view");
+const tooltip = document.getElementById("tooltip");
+const NUMBER = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 });
+const INTEGER = new Intl.NumberFormat(undefined, { maximumFractionDigits: 0 });
+
+// ---------------------------------------------------------------- small helpers
+
+function el(tag, attrs = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [key, value] of Object.entries(attrs)) {
+    if (value === undefined || value === null || value === false) continue;
+    if (key === "class") node.className = value;
+    else if (key === "text") node.textContent = value;
+    else if (key.startsWith("on")) node.addEventListener(key.slice(2), value);
+    else node.setAttribute(key, value === true ? "" : value);
+  }
+  for (const child of children.flat(Infinity)) {
+    if (child === undefined || child === null || child === false) continue;
+    node.append(child instanceof Node ? child : document.createTextNode(String(child)));
+  }
+  return node;
+}
+
+function svg(tag, attrs = {}, ...children) {
+  const node = document.createElementNS("http://www.w3.org/2000/svg", tag);
+  for (const [key, value] of Object.entries(attrs)) {
+    if (value === undefined || value === null) continue;
+    if (key === "text") node.textContent = value;
+    else node.setAttribute(key, value);
+  }
+  for (const child of children.flat(Infinity)) if (child) node.append(child);
+  return node;
+}
+
+async function api(path, signal) {
+  const response = await fetch(path, { signal, cache: "no-store" });
+  if (!response.ok) {
+    let message = `${response.status} ${response.statusText}`;
+    try { message = (await response.json()).error ?? message; } catch { /* not JSON */ }
+    throw new Error(message);
+  }
+  return response.json();
+}
+
+// A value as the tables show it: small losses in exponent form, others with a few digits.
+function fmt(value) {
+  if (value === null || value === undefined || Number.isNaN(value)) return "–";
+  const magnitude = Math.abs(value);
+  if (magnitude !== 0 && (magnitude < 0.01 || magnitude >= 1e5)) return value.toExponential(2);
+  if (magnitude < 1) return value.toPrecision(3);
+  return NUMBER.format(value);
+}
+
+function fmtSteps(value) {
+  if (value === null || value === undefined) return "–";
+  return value >= 10000 ? `${NUMBER.format(value / 1000)}k` : INTEGER.format(value);
+}
+
+function fmtMinutes(minutes) {
+  if (minutes === null || minutes === undefined) return "–";
+  if (minutes < 1) return "under a minute";
+  if (minutes < 90) return `${Math.round(minutes)} min`;
+  const hours = Math.floor(minutes / 60);
+  return `${hours} h ${Math.round(minutes - hours * 60)} min`;
+}
+
+const ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
+function fullTime(iso) {
+  return `${new Date(iso).toLocaleString(undefined, { dateStyle: "full", timeStyle: "long" })} (${ZONE})`;
+}
+
+function sinceText(iso, now = Date.now()) {
+  const minutes = (now - new Date(iso).getTime()) / 60000;
+  if (minutes < 1) return "just now";
+  if (minutes < 60) return `${Math.round(minutes)} min ago`;
+  if (minutes < 48 * 60) return `${Math.round(minutes / 60)} h ago`;
+  return new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+}
+
+function timeCell(iso) {
+  return el("time", { datetime: iso, title: fullTime(iso) }, sinceText(iso));
+}
+
+// A long name or path as text that may break after its separators (_ - + / . | \\), never inside a word.
+function breakable(text) {
+  const fragment = document.createDocumentFragment();
+  String(text).split(/(?<=[_\-+\/.|\\])/).forEach((part, i) => {
+    if (i > 0) fragment.append(document.createElement("wbr"));
+    fragment.append(part);
+  });
+  return fragment;
+}
+
+function message(text, cls = "empty") {
+  return el("p", { class: cls, text });
+}
+
+// ---------------------------------------------------------------- theme
+
+const themeSelect = document.getElementById("theme");
+function applyTheme(theme) {
+  if (theme) document.documentElement.dataset.theme = theme;
+  else delete document.documentElement.dataset.theme;
+}
+{
+  const fromUrl = new URLSearchParams(location.search).get("theme");
+  const theme = fromUrl === "light" || fromUrl === "dark" ? fromUrl : localStorage.getItem("board-theme") ?? "";
+  themeSelect.value = theme;
+  applyTheme(theme);
+  themeSelect.addEventListener("change", () => {
+    localStorage.setItem("board-theme", themeSelect.value);
+    applyTheme(themeSelect.value);
+    route();
+  });
+}
+
+// ---------------------------------------------------------------- the index's state, in the header
+
+const statusLine = document.getElementById("index-status");
+const rootsNote = document.getElementById("roots-note");
+async function pollStatus() {
+  try {
+    const status = await api("/api/status");
+    if (status.walking) {
+      statusLine.textContent = `Indexing: ${INTEGER.format(status.directoriesListed)} folders so far, ${status.runs} runs, ${status.sources} tile sources, ${status.arms} arms`;
+      statusLine.title = status.current ?? "";
+    } else if (status.lastWalkEnded) {
+      const at = new Date(status.lastWalkEnded);
+      statusLine.textContent = `Indexed at ${at.toLocaleTimeString()} in ${NUMBER.format(status.lastWalkSeconds)} s: ${status.runs} runs, ${status.sources} tile sources, ${status.arms} arms`;
+      statusLine.title = `${fullTime(status.lastWalkEnded)}; the index walks the roots again every minute`;
+    }
+    const missing = status.roots.filter(r => !r.present);
+    rootsNote.hidden = missing.length === 0;
+    rootsNote.textContent = missing.map(r => r.path ? `The ${r.key} folder ${r.path} does not exist.` : r.whyAbsent).join(" ");
+  } catch (error) {
+    statusLine.textContent = `The board does not answer: ${error.message}`;
+  }
+}
+pollStatus();
+setInterval(pollStatus, 5000);
+
+// ---------------------------------------------------------------- routing
+
+let current = null; // { abort: AbortController, timers: [], observers: [] }
+
+function leaveView() {
+  if (!current) return;
+  current.abort.abort();
+  for (const timer of current.timers) clearInterval(timer);
+  for (const observer of current.observers) observer.disconnect();
+  hideTip();
+  current = null;
+}
+
+function route() {
+  leaveView();
+  current = { abort: new AbortController(), timers: [], observers: [] };
+  const ctx = current;
+  const [path, query] = location.hash.replace(/^#\/?/, "").split("?");
+  ctx.query = new URLSearchParams(query ?? "");
+  const parts = path.split("/").filter(Boolean).map(decodeURIComponent);
+  const name = parts[0] ?? "runs";
+  for (const link of document.querySelectorAll("nav [data-view]")) {
+    link.toggleAttribute("aria-current", link.dataset.view === name);
+    if (link.dataset.view === name) link.setAttribute("aria-current", "page");
+  }
+  view.replaceChildren();
+  const run = async () => {
+    if (name === "runs" && parts[1]) return runView(ctx, parts[1]);
+    if (name === "runs") return runsView(ctx);
+    if (name === "tiles" && parts[2] !== undefined) return cellView(ctx, parts[1], Number(parts[2]));
+    if (name === "tiles" && parts[1]) return sourceView(ctx, parts[1]);
+    if (name === "tiles") return sourcesView(ctx);
+    if (name === "arms" && parts[1]) return armView(ctx, parts[1]);
+    if (name === "arms") return armsView(ctx);
+    view.append(message(`There is no view called "${name}".`));
+  };
+  run().catch(error => {
+    if (error.name === "AbortError") return;
+    view.append(message(`Could not load this view: ${error.message}`, "empty error"));
+  });
+}
+window.addEventListener("hashchange", route);
+
+function crumbs(...items) {
+  const nav = el("nav", { class: "small muted", "aria-label": "Where you are" });
+  items.forEach((item, i) => {
+    if (i > 0) nav.append(" / ");
+    nav.append(item.href ? el("a", { href: item.href, text: item.text }) : el("span", { text: item.text }));
+  });
+  return nav;
+}
+
+// Holds a list's updates while the pointer is over it, so a row never moves between aim and click.
+function holdWhileHovered(region, note, apply) {
+  let pending = null;
+  let hovered = false;
+  region.addEventListener("pointerenter", () => { hovered = true; });
+  region.addEventListener("pointerleave", () => {
+    hovered = false;
+    if (pending) { const next = pending; pending = null; note.textContent = ""; apply(next); }
+  });
+  return next => {
+    if (hovered) { pending = next; note.textContent = "New data arrived; it shows when the pointer leaves the list."; }
+    else apply(next);
+  };
+}
+
+// ---------------------------------------------------------------- runs
+
+async function runsView(ctx) {
+  const search = el("input", { type: "search", placeholder: "Filter by name or folder", "aria-label": "Filter runs" });
+  let show = "all";
+  const showButtons = ["all", "live", "ended"].map(value => el("button", {
+    type: "button", "aria-pressed": String(value === show), text: value === "all" ? "All" : value === "live" ? "Live" : "Ended",
+    onclick: () => { show = value; showButtons.forEach((b, i) => b.setAttribute("aria-pressed", String(["all", "live", "ended"][i] === value))); render(); },
+  }));
+  const count = el("span", { class: "muted small" });
+  // The note shares the toolbar's row, so it costs no height and nothing moves when it shows.
+  const note = el("span", { class: "held-note" });
+  const body = el("div", { class: "table-wrap" });
+  view.append(el("div", { class: "toolbar" }, search, el("div", { class: "segmented", role: "group", "aria-label": "Which runs" }, showButtons), count, note),
+    el("div", { class: "card" }, body));
+  let runs = [];
+  search.addEventListener("input", () => render());
+
+  function render() {
+    const text = search.value.trim().toLowerCase();
+    const shown = runs.filter(r => (show === "all" || r.state === show)
+      && (!text || r.name.toLowerCase().includes(text) || r.folder.toLowerCase().includes(text) || r.root.includes(text)));
+    count.textContent = `${shown.length} of ${runs.length} runs`;
+    if (runs.length === 0) { body.replaceChildren(message("No trainer log found yet: the index is still walking, or the roots hold none.")); return; }
+    const rows = shown.map(r => {
+      const href = `#/runs/${r.id}`;
+      const progress = r.step !== null && r.steps ? Math.min(1, r.step / r.steps) : 0;
+      const stateClass = r.state === "live" ? "live" : /^failed/i.test(r.status ?? "") ? "failed" : "";
+      const stateText = r.state === "live" ? "● live" : r.finished ? "✓ ended" : /^failed/i.test(r.status ?? "") ? "✗ failed" : "■ ended early";
+      return el("tr", { class: "clickable", onclick: e => { if (e.target.tagName !== "A") location.hash = href; } },
+        el("td", { class: "name-cell" }, el("a", { href }, breakable(r.name)), el("div", { class: "path" }, breakable(`${r.root}: ${r.folder || "(top)"}`))),
+        el("td", { class: `state ${stateClass}`, title: r.status ?? "" }, stateText),
+        el("td", { class: "num" }, `${fmtSteps(r.step)} / ${fmtSteps(r.steps)}`, el("span", { class: "bar", "aria-hidden": "true" }, el("span", { style: `width:${(progress * 100).toFixed(1)}%` }))),
+        el("td", { class: "num" }, fmt(r.loss)),
+        el("td", { class: "num", title: r.bestHeldOutStep !== null ? `at step ${INTEGER.format(r.bestHeldOutStep)}` : "" }, fmt(r.bestHeldOut)),
+        el("td", { class: "num" }, r.tilesPerSecond === null ? "–" : NUMBER.format(r.tilesPerSecond)),
+        el("td", { class: "num" }, r.state === "live" ? fmtMinutes(r.minutesLeft) : "–"),
+        el("td", { class: "num" }, timeCell(r.lastWrite)));
+    });
+    body.replaceChildren(el("table", {},
+      el("thead", {}, el("tr", {},
+        el("th", { scope: "col" }, "Run"), el("th", { scope: "col" }, "State"), el("th", { scope: "col", class: "num" }, "Step"),
+        el("th", { scope: "col", class: "num" }, "Loss"), el("th", { scope: "col", class: "num" }, "Best held-out"),
+        el("th", { scope: "col", class: "num" }, "Tiles/s"), el("th", { scope: "col", class: "num" }, "Time left"),
+        el("th", { scope: "col", class: "num" }, "Last line"))),
+      el("tbody", {}, rows)));
+  }
+
+  const update = holdWhileHovered(body, note, next => { runs = next; render(); });
+  runs = await api("/api/runs", ctx.abort.signal);
+  render();
+  ctx.timers.push(setInterval(async () => {
+    try { update(await api("/api/runs", ctx.abort.signal)); } catch { /* the next poll tries again */ }
+  }, 15000));
+}
+
+async function runView(ctx, id) {
+  const head = el("div", { class: "card" });
+  const segmentRow = el("div", { class: "toolbar", hidden: true });
+  const chartTitle = el("h2", { text: "Loss against step" });
+  const legend = el("div", { class: "legend" });
+  const mainChart = el("div");
+  const tableToggle = el("button", { type: "button", class: "control", "aria-pressed": "false", text: "Show the numbers" });
+  const tableArea = el("div", { class: "table-wrap", hidden: true });
+  const heldNote = el("p", { class: "held-note" });
+  const termGrid = el("div", { class: "chart-grid" });
+  view.append(crumbs({ href: "#/runs", text: "Runs" }, { text: "run" }), head, segmentRow,
+    el("div", { class: "card" },
+      el("div", { class: "card-head" }, chartTitle, el("span", { class: "muted small", text: "log scale" }), el("div", { class: "spacer" }), tableToggle),
+      legend, heldNote, mainChart, tableArea),
+    el("div", { class: "card" }, el("div", { class: "card-head" }, el("h2", { text: "The other terms" }), el("span", { class: "muted small", text: "each on its own scale" })), termGrid));
+
+  let steps = [];
+  let held = [];
+  let after = 0;
+  let heldAfter = 0;
+  let run = null;
+  let segment = null; // null: the last
+  let hovering = false;
+  let pendingDraw = false;
+
+  tableToggle.addEventListener("click", () => {
+    const on = tableToggle.getAttribute("aria-pressed") !== "true";
+    tableToggle.setAttribute("aria-pressed", String(on));
+    tableToggle.textContent = on ? "Hide the numbers" : "Show the numbers";
+    tableArea.hidden = !on;
+    if (on) drawTable();
+  });
+  for (const region of [mainChart, termGrid]) {
+    region.addEventListener("pointerenter", () => { hovering = true; });
+    region.addEventListener("pointerleave", () => {
+      hovering = false;
+      if (pendingDraw) { pendingDraw = false; heldNote.textContent = ""; draw(); }
+    });
+  }
+
+  function chosenSegment() {
+    const last = steps.length ? steps[steps.length - 1].segment : held.length ? held[held.length - 1].segment : 0;
+    return segment ?? last;
+  }
+
+  function drawHead() {
+    const r = run;
+    const live = r.state === "live";
+    head.replaceChildren(
+      el("div", { class: "card-head" }, el("h1", { class: "session-name", text: r.name }),
+        el("span", { class: `state ${live ? "live" : ""}`, text: live ? "● live" : r.finished ? "✓ ended" : "■ ended early" })),
+      el("p", { class: "path" }, breakable(r.path)),
+      el("dl", { class: "kv" },
+        el("dt", { text: "Step" }), el("dd", { text: `${fmtSteps(r.step)} of ${fmtSteps(r.steps)}` }),
+        el("dt", { text: "Loss" }), el("dd", { text: fmt(r.loss) }),
+        el("dt", { text: "Best held-out" }), el("dd", { text: r.bestHeldOut === null ? "none logged" : `${fmt(r.bestHeldOut)} at step ${INTEGER.format(r.bestHeldOutStep)}` }),
+        el("dt", { text: "Tiles per second" }), el("dd", { text: r.tilesPerSecond === null ? "–" : NUMBER.format(r.tilesPerSecond) }),
+        el("dt", { text: "Time left" }), el("dd", { text: live ? fmtMinutes(r.minutesLeft) : "–" }),
+        el("dt", { text: "Last line" }), el("dd", {}, timeCell(r.lastWrite)),
+        r.status ? [el("dt", { text: "Status file" }), el("dd", { text: r.status })] : null));
+    const segments = r.segments;
+    if (segments > 1) {
+      const select = el("select", { "aria-label": "Which run in this log" },
+        Array.from({ length: segments }, (_, i) => el("option", { value: String(i), text: `Run ${i + 1} of ${segments} in this log${i === segments - 1 ? " (the last)" : ""}` })));
+      select.value = String(chosenSegment());
+      select.addEventListener("change", () => { segment = Number(select.value); draw(); });
+      segmentRow.replaceChildren(el("label", {}, "This log holds several runs:"), select);
+      segmentRow.hidden = false;
+    } else {
+      segmentRow.replaceChildren();
+      segmentRow.hidden = true;
+    }
+  }
+
+  function draw() {
+    const seg = chosenSegment();
+    const ownSteps = steps.filter(s => s.segment === seg);
+    const ownHeld = held.filter(h => h.segment === seg && h.heldOut !== null);
+    const series = [
+      { name: "Loss", cls: "1", points: ownSteps.filter(s => s.loss !== null && s.loss > 0).map(s => [s.step, s.loss]) },
+      // Dots mark each held-out reading while there are few enough to tell apart; past that they only crowd the line.
+      { name: "Held-out", cls: "2", points: ownHeld.filter(h => h.heldOut > 0).map(h => [h.step, h.heldOut]), dots: ownHeld.length <= 60 },
+    ].filter(s => s.points.length > 0);
+    legend.replaceChildren(...(series.length > 1 ? series.map(s => el("span", {}, el("span", { class: "key", style: `background:var(--series-${s.cls})` }), s.name)) : []));
+    legend.hidden = series.length < 2;
+    chartTitle.textContent = series.length > 1 ? "Loss and held-out against step" : series[0]?.name === "Held-out" ? "Held-out against step" : "Loss against step";
+    mainChart.replaceChildren(series.length
+      ? lineChart({ series, logY: true, height: 280, xLabel: "step", width: mainChart.clientWidth || 800 })
+      : message("No step line in this run yet."));
+    const termNames = [...new Set(ownSteps.flatMap(s => Object.keys(s.terms)))];
+    const cards = termNames.map(name => {
+      const points = ownSteps.filter(s => s.terms[name] !== null && s.terms[name] !== undefined).map(s => [s.step, s.terms[name]]);
+      return { name, points, logY: points.length > 0 && points.every(p => p[1] > 0) };
+    });
+    cards.push({ name: "tiles/s", points: ownSteps.filter(s => s.rate !== null).map(s => [s.step, s.rate]), logY: false });
+    const holders = cards.map(() => el("div"));
+    termGrid.replaceChildren(...holders);
+    // Each chart is drawn at its cell's width once the grid has laid the cells out, so its text is never scaled.
+    cards.forEach((card, i) => holders[i].append(el("h3", { text: card.name }), card.points.length
+      ? lineChart({ series: [{ name: card.name, cls: "1", points: card.points }], logY: card.logY, height: 160, xLabel: "step", width: holders[i].clientWidth || 320 })
+      : message("no values")));
+    if (!tableArea.hidden) drawTable();
+  }
+
+  function drawTable() {
+    const seg = chosenSegment();
+    const ownSteps = steps.filter(s => s.segment === seg);
+    const heldAt = new Map(held.filter(h => h.segment === seg).map(h => [h.step, h]));
+    const termNames = [...new Set(ownSteps.flatMap(s => Object.keys(s.terms)))];
+    tableArea.replaceChildren(el("table", {},
+      el("thead", {}, el("tr", {}, el("th", { class: "num" }, "Step"), el("th", { class: "num" }, "Loss"), el("th", { class: "num" }, "Held-out"),
+        termNames.map(n => el("th", { class: "num" }, n)), el("th", { class: "num" }, "Tiles/s"), el("th", { class: "num" }, "Elapsed min"))),
+      el("tbody", {}, ownSteps.map(s => el("tr", {},
+        el("td", { class: "num" }, INTEGER.format(s.step)), el("td", { class: "num" }, fmt(s.loss)), el("td", { class: "num" }, fmt(heldAt.get(s.step)?.heldOut)),
+        termNames.map(n => el("td", { class: "num" }, fmt(s.terms[n]))), el("td", { class: "num" }, fmt(s.rate)), el("td", { class: "num" }, fmt(s.elapsed)))))));
+  }
+
+  async function load() {
+    const detail = await api(`/api/runs/${encodeURIComponent(id)}?after=${after}&heldAfter=${heldAfter}`, ctx.abort.signal);
+    // The server answers from the cursors it was given, or from the start when the log was read again from its start.
+    if (detail.after - detail.steps.length !== after || detail.heldAfter - detail.heldOut.length !== heldAfter) {
+      steps = []; held = [];
+    }
+    steps = steps.concat(detail.steps);
+    held = held.concat(detail.heldOut);
+    after = detail.after;
+    heldAfter = detail.heldAfter;
+    run = detail.run;
+    return detail.steps.length + detail.heldOut.length;
+  }
+
+  await load();
+  view.querySelector("nav span:last-child").textContent = run.name;
+  drawHead();
+  draw();
+  let drawnWidth = mainChart.clientWidth;
+  const resize = new ResizeObserver(() => {
+    if (hovering || mainChart.clientWidth === drawnWidth) return;
+    drawnWidth = mainChart.clientWidth;
+    draw();
+  });
+  resize.observe(mainChart);
+  ctx.observers.push(resize);
+  ctx.timers.push(setInterval(async () => {
+    if (run.state !== "live") return;
+    try {
+      const added = await load();
+      drawHead();
+      if (added === 0) return;
+      if (hovering) { pendingDraw = true; heldNote.textContent = "New steps arrived; the charts redraw when the pointer leaves them."; }
+      else draw();
+    } catch { /* the next poll tries again */ }
+  }, 10000));
+}
+
+// A line chart drawn by hand: thin lines, a recessive grid, one y axis (log when asked), a crosshair that snaps to the
+// nearest step and a tooltip listing every series there. Arrow keys move the crosshair when the chart has focus.
+function lineChart({ series, logY, height, width, xLabel }) {
+  const margin = { left: 58, right: 14, top: 10, bottom: 30 };
+  const w = Math.max(240, Math.floor(width));
+  const plotW = w - margin.left - margin.right;
+  const plotH = height - margin.top - margin.bottom;
+  const xs = series.flatMap(s => s.points.map(p => p[0]));
+  const ys = series.flatMap(s => s.points.map(p => p[1])).filter(v => Number.isFinite(v) && (!logY || v > 0));
+  let x0 = Math.min(...xs), x1 = Math.max(...xs);
+  // One step line (a chain's summary keeps only each run's last): the axis runs from step 0 to it.
+  if (x0 === x1) { x0 = Math.min(0, x0); x1 = Math.max(x1, x0 + 1); }
+  let y0 = Math.min(...ys), y1 = Math.max(...ys);
+  let yTicks;
+  if (logY) {
+    const lo = Math.floor(Math.log10(y0)), hi = Math.ceil(Math.log10(y1));
+    y0 = 10 ** lo; y1 = 10 ** Math.max(hi, lo + 1);
+    yTicks = [];
+    const decades = Math.log10(y1 / y0);
+    for (let e = lo; e <= Math.log10(y1) + 1e-9; e++) {
+      for (const m of decades <= 2 ? [1, 2, 5] : [1]) {
+        const v = m * 10 ** e;
+        if (v >= y0 * (1 - 1e-9) && v <= y1 * (1 + 1e-9)) yTicks.push(v);
+      }
+    }
+  } else {
+    if (y0 === y1) { y0 -= Math.abs(y0) * 0.1 || 1; y1 += Math.abs(y1) * 0.1 || 1; }
+    yTicks = niceTicks(y0, y1, 4);
+    y0 = Math.min(y0, yTicks[0]); y1 = Math.max(y1, yTicks[yTicks.length - 1]);
+  }
+  const sx = v => margin.left + (v - x0) / (x1 - x0) * plotW;
+  const sy = logY
+    ? v => margin.top + plotH - (Math.log10(v) - Math.log10(y0)) / (Math.log10(y1) - Math.log10(y0)) * plotH
+    : v => margin.top + plotH - (v - y0) / (y1 - y0) * plotH;
+  const xTicks = niceTicks(x0, x1, Math.max(2, Math.floor(plotW / 90)));
+
+  const root = svg("svg", { class: "chart", width: w, height, viewBox: `0 0 ${w} ${height}`, role: "img", tabindex: "0",
+    "aria-label": `${series.map(s => s.name).join(" and ")} against ${xLabel}${logY ? ", log scale" : ""}; arrow keys read the values` });
+  const grid = svg("g", { class: "grid" });
+  for (const t of yTicks) {
+    grid.append(svg("line", { x1: margin.left, x2: margin.left + plotW, y1: sy(t), y2: sy(t) }));
+    root.append(svg("text", { x: margin.left - 6, y: sy(t) + 4, "text-anchor": "end", text: tickLabel(t, logY) }));
+  }
+  for (const t of xTicks) {
+    if (t < x0 || t > x1) continue;
+    root.append(svg("text", { x: sx(t), y: margin.top + plotH + 18, "text-anchor": "middle", text: fmtSteps(t) }));
+  }
+  root.prepend(grid);
+  root.append(svg("g", { class: "axis" }, svg("line", { x1: margin.left, x2: margin.left + plotW, y1: margin.top + plotH, y2: margin.top + plotH })));
+  for (const s of series) {
+    const d = s.points.filter(p => !logY || p[1] > 0).map((p, i) => `${i ? "L" : "M"}${sx(p[0]).toFixed(1)},${sy(p[1]).toFixed(1)}`).join("");
+    root.append(svg("path", { class: `series s${s.cls}`, d }));
+    // A series of one point has no line to draw, so it is shown by its dot.
+    if (s.dots || s.points.length === 1) for (const p of s.points) root.append(svg("circle", { class: `dot${s.cls}`, cx: sx(p[0]), cy: sy(p[1]), r: 4 }));
+  }
+  const cross = svg("line", { class: "crosshair", y1: margin.top, y2: margin.top + plotH, visibility: "hidden" });
+  const marks = series.map(s => svg("circle", { class: `dot${s.cls}`, r: 4, visibility: "hidden" }));
+  root.append(cross, ...marks);
+  const allX = [...new Set(xs)].sort((a, b) => a - b);
+  let focusIndex = allX.length - 1;
+
+  function show(index, clientX, clientY) {
+    focusIndex = index;
+    const x = allX[index];
+    cross.setAttribute("x1", sx(x)); cross.setAttribute("x2", sx(x)); cross.setAttribute("visibility", "visible");
+    const rows = [];
+    series.forEach((s, i) => {
+      const nearest = nearestPoint(s.points, x);
+      if (!nearest) { marks[i].setAttribute("visibility", "hidden"); return; }
+      marks[i].setAttribute("cx", sx(nearest[0])); marks[i].setAttribute("cy", sy(nearest[1])); marks[i].setAttribute("visibility", "visible");
+      rows.push(el("div", { class: "tip-row" }, el("span", { class: "key", style: `background:var(--series-${s.cls})` }),
+        el("strong", { text: fmt(nearest[1]) }), el("span", { class: "muted", text: `${s.name}${nearest[0] !== x ? ` at ${INTEGER.format(nearest[0])}` : ""}` })));
+    });
+    tooltip.replaceChildren(el("div", { class: "muted", text: `step ${INTEGER.format(x)}` }), ...rows);
+    tooltip.hidden = false;
+    const box = root.getBoundingClientRect();
+    const px = clientX ?? box.left + sx(x);
+    const py = clientY ?? box.top + margin.top;
+    const tw = tooltip.offsetWidth;
+    tooltip.style.left = `${Math.min(window.innerWidth - tw - 8, px + 14)}px`;
+    tooltip.style.top = `${Math.max(8, py - 10)}px`;
+  }
+  function hide() {
+    cross.setAttribute("visibility", "hidden");
+    marks.forEach(m => m.setAttribute("visibility", "hidden"));
+    hideTip();
+  }
+  root.addEventListener("pointermove", e => {
+    const box = root.getBoundingClientRect();
+    const x = x0 + (e.clientX - box.left - margin.left) / plotW * (x1 - x0);
+    show(nearestIndex(allX, x), e.clientX, e.clientY);
+  });
+  root.addEventListener("pointerleave", hide);
+  root.addEventListener("blur", hide);
+  root.addEventListener("keydown", e => {
+    if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+      e.preventDefault();
+      show(Math.max(0, Math.min(allX.length - 1, focusIndex + (e.key === "ArrowLeft" ? -1 : 1))));
+    } else if (e.key === "Escape") hide();
+  });
+  return root;
+}
+
+function hideTip() { tooltip.hidden = true; }
+
+function nearestIndex(sorted, x) {
+  let lo = 0, hi = sorted.length - 1;
+  while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (sorted[mid] < x) lo = mid; else hi = mid; }
+  return Math.abs(sorted[lo] - x) <= Math.abs(sorted[hi] - x) ? lo : hi;
+}
+
+function nearestPoint(points, x) {
+  let best = null;
+  for (const p of points) if (!best || Math.abs(p[0] - x) < Math.abs(best[0] - x)) best = p;
+  return best;
+}
+
+function niceTicks(lo, hi, count) {
+  const span = hi - lo;
+  const step0 = span / Math.max(1, count);
+  const power = 10 ** Math.floor(Math.log10(step0));
+  const step = [1, 2, 2.5, 5, 10].map(m => m * power).find(s => span / s <= count) ?? 10 * power;
+  const ticks = [];
+  for (let t = Math.ceil(lo / step) * step; t <= hi + step * 1e-9; t += step) ticks.push(Number(t.toPrecision(12)));
+  if (ticks.length === 0) ticks.push(lo, hi);
+  return ticks;
+}
+
+function tickLabel(value, logY) {
+  if (logY) {
+    const e = Math.floor(Math.log10(value) + 1e-9);
+    const m = Math.round(value / 10 ** e);
+    return e >= -2 && e <= 3 ? String(Number(value.toPrecision(3))) : `${m === 1 ? "" : m + "×"}1e${e}`;
+  }
+  return fmt(value);
+}
+
+// ---------------------------------------------------------------- tiles
+
+const KIND_NAMES = { cache: "Cache", export: "Export", eval: "Eval set" };
+
+async function sourcesView(ctx) {
+  const search = el("input", { type: "search", placeholder: "Filter by folder", "aria-label": "Filter sources" });
+  const kinds = ["all", "cache", "export", "eval"];
+  let kind = "all";
+  const kindButtons = kinds.map(k => el("button", { type: "button", "aria-pressed": String(k === kind), text: k === "all" ? "All" : `${KIND_NAMES[k]}s`,
+    onclick: () => { kind = k; kindButtons.forEach((b, i) => b.setAttribute("aria-pressed", String(kinds[i] === k))); render(); } }));
+  const count = el("span", { class: "muted small" });
+  const body = el("div", { class: "table-wrap" });
+  view.append(el("div", { class: "toolbar" }, search, el("div", { class: "segmented", role: "group", "aria-label": "Kind" }, kindButtons), count), el("div", { class: "card" }, body));
+  const sources = await api("/api/sources", ctx.abort.signal);
+  search.addEventListener("input", render);
+  render();
+
+  function render() {
+    const text = search.value.trim().toLowerCase();
+    const shown = sources.filter(s => (kind === "all" || s.kind === kind) && (!text || s.folder.toLowerCase().includes(text)));
+    count.textContent = `${shown.length} of ${sources.length} sources`;
+    if (sources.length === 0) { body.replaceChildren(message("No cache, export or eval set found yet.")); return; }
+    body.replaceChildren(el("table", {},
+      el("thead", {}, el("tr", {}, el("th", {}, "Source"), el("th", {}, "Kind"), el("th", { class: "num" }, "Cells"), el("th", { class: "num" }, "Channels"), el("th", {}, "About"))),
+      el("tbody", {}, shown.map(s => {
+        const href = `#/tiles/${s.id}`;
+        return el("tr", { class: "clickable", onclick: e => { if (e.target.tagName !== "A") location.hash = href; } },
+          el("td", { class: "name-cell" }, el("a", { href }, breakable(s.name)), el("div", { class: "path" }, breakable(s.folder))),
+          el("td", { text: KIND_NAMES[s.kind] ?? s.kind }),
+          el("td", { class: "num", text: s.cells === null ? "on opening" : INTEGER.format(s.cells) }),
+          el("td", { class: "num", text: s.channels ?? "–" }),
+          el("td", { class: "small muted", style: "overflow-wrap:anywhere", text: s.detail ?? "" }));
+      }))));
+  }
+}
+
+const PAGE = 120;
+
+async function sourceView(ctx, id) {
+  const sources = await api("/api/sources", ctx.abort.signal);
+  const source = sources.find(s => s.id === id);
+  const skip = Math.max(0, Number(ctx.query.get("skip") ?? 0) || 0);
+  const grid = el("div", { class: "cell-grid" });
+  const pagerTop = el("div", { class: "pager" });
+  const pagerBottom = el("div", { class: "pager" });
+  view.append(crumbs({ href: "#/tiles", text: "Tiles" }, { text: source?.name ?? id }),
+    el("div", { class: "card" }, el("h1", { class: "session-name", text: source?.name ?? id }), el("p", { class: "path", text: source ? `${KIND_NAMES[source.kind]}, ${source.folder}` : "" }),
+      source?.detail ? el("p", { class: "small muted", style: "margin:0", text: source.detail }) : null),
+    pagerTop, grid, pagerBottom);
+  grid.replaceChildren(message(source?.kind === "export" ? "Reading the export's manifest; a bake's can take a while." : "Loading cells"));
+
+  async function load() {
+    const page = await api(`/api/sources/${encodeURIComponent(id)}/cells?skip=${skip}&take=${PAGE}`, ctx.abort.signal);
+    const pager = () => el("div", { class: "pager" },
+      el("button", { type: "button", class: "control", text: "Previous", disabled: page.skip === 0, onclick: () => { location.hash = `#/tiles/${id}?skip=${Math.max(0, skip - PAGE)}`; } }),
+      el("span", { class: "muted small", text: page.total === 0 ? "No cells" : `Cells ${INTEGER.format(page.skip + 1)} to ${INTEGER.format(page.skip + page.cells.length)} of ${INTEGER.format(page.total)}` }),
+      el("button", { type: "button", class: "control", text: "Next", disabled: page.skip + page.cells.length >= page.total, onclick: () => { location.hash = `#/tiles/${id}?skip=${skip + PAGE}`; } }));
+    pagerTop.replaceChildren(...pager().childNodes);
+    pagerBottom.replaceChildren(...pager().childNodes);
+    grid.replaceChildren(...page.cells.map(cell => el("a", { class: "cell-tile", href: `#/tiles/${id}/${cell.index}`, title: `${cell.session}\nx ${cell.x}, y ${cell.y}${cell.label ? `\n${cell.label}` : ""}` },
+      el("img", { src: `/api/thumb/${id}/${cell.index}.png`, alt: "", loading: "lazy", width: 64, height: 64 }),
+      el("span", { class: "cap", text: shortSession(cell.session) }),
+      el("span", { class: "cap sub", text: `x ${cell.x}, y ${cell.y}${cell.label ? ` · ${cell.label}` : ""}` }))));
+  }
+  await load();
+}
+
+// A session id as a grid caption: its target and date, from the archive's "camera/filter/target/date|..." form or its
+// slug ("camera_filter_target_date_..."); anything else as it is. The whole id is the tile's hover text.
+function shortSession(session) {
+  const path = session.split("|")[0];
+  const parts = path.split("/");
+  if (parts.length >= 2) return parts.slice(-2).join(" ");
+  const slug = path.split("_");
+  const date = slug.findIndex(p => /^\d{4}-\d{2}-\d{2}$/.test(p));
+  return date >= 1 ? `${slug[date - 1]} ${slug[date]}` : path;
+}
+
+async function cellView(ctx, id, cellIndex) {
+  const sources = await api("/api/sources", ctx.abort.signal);
+  const source = sources.find(s => s.id === id);
+  const detail = await api(`/api/sources/${encodeURIComponent(id)}/cells/${cellIndex}`, ctx.abort.signal);
+  const frames = detail.frames;
+  const cell = detail.cell;
+  const state = { zoom: 1, panX: 0, panY: 0, gain: 1, diffGain: 8, show: new Set(), a: null, b: null, flip: "a" };
+  const imageFrames = frames.filter(f => f.group === "frames" || f.group === "teacher");
+  if (frames[0]) state.show.add(frames[0].id);
+  if (imageFrames[1]) state.show.add(imageFrames[1].id);
+  for (const f of frames) if (f.group === "teacher" && state.show.size < 3) state.show.add(f.id);
+  state.a = imageFrames[0]?.id ?? null;
+  state.b = imageFrames[1]?.id ?? imageFrames[0]?.id ?? null;
+  const data = new Map(); // frame id -> Promise<{values, channels, width, height}>
+  const views = []; // { canvas, frameId | "ab" | "diff" }
+
+  const prev = cellIndex > 0 ? `#/tiles/${id}/${cellIndex - 1}` : null;
+  const next = source?.cells === null || source?.cells === undefined || cellIndex + 1 < source.cells ? `#/tiles/${id}/${cellIndex + 1}` : null;
+  const page = Math.floor(cellIndex / PAGE) * PAGE;
+  view.append(crumbs({ href: "#/tiles", text: "Tiles" }, { href: `#/tiles/${id}${page ? `?skip=${page}` : ""}`, text: source?.name ?? id }, { text: `cell ${cellIndex}` }),
+    el("div", { class: "card" },
+      el("div", { class: "card-head" }, el("h1", { class: "session-name" }, breakable(cell.session))),
+      el("p", { class: "small muted", style: "margin:0", text: `Origin x ${cell.x}, y ${cell.y}${cell.label ? ` · ${cell.label}` : ""} · cell ${cellIndex}` })));
+
+  const zoomButtons = [1, 2, 4].map(z => el("button", { type: "button", "aria-pressed": String(z === state.zoom), text: `${z}:1`,
+    onclick: () => setZoom(z) }));
+  const gain = el("input", { type: "range", min: "0", max: "6", step: "0.5", value: "0", "aria-label": "Brightness of the frames" });
+  const gainText = el("span", { class: "small", text: "×1" });
+  gain.addEventListener("input", () => { state.gain = 2 ** Number(gain.value); gainText.textContent = `×${NUMBER.format(state.gain)}`; redrawAll(); });
+  const option = f => el("option", { value: f.id, text: f.label });
+  const selectA = el("select", { "aria-label": "Frame A" }, imageFrames.map(option));
+  const selectB = el("select", { "aria-label": "Frame B" }, imageFrames.map(option));
+  if (state.a) selectA.value = state.a;
+  if (state.b) selectB.value = state.b;
+  const flipButtons = ["a", "b"].map(which => el("button", { type: "button", "aria-pressed": String(which === state.flip), text: which.toUpperCase(),
+    onclick: () => setFlip(which) }));
+  const diffGain = el("input", { type: "range", min: "0", max: "8", step: "1", value: "3", "aria-label": "Gain of the difference" });
+  const diffText = el("span", { class: "small", text: "×8" });
+  diffGain.addEventListener("input", () => { state.diffGain = 2 ** Number(diffGain.value); diffText.textContent = `×${INTEGER.format(state.diffGain)}`; drawSpecial(); });
+  selectA.addEventListener("change", () => { state.a = selectA.value; drawSpecial(); });
+  selectB.addEventListener("change", () => { state.b = selectB.value; drawSpecial(); });
+
+  view.append(el("div", { class: "toolbar" },
+    prev ? el("a", { class: "button-link", href: prev, text: "Previous cell" }) : el("button", { type: "button", class: "control", disabled: true, text: "Previous cell" }),
+    next ? el("a", { class: "button-link", href: next, text: "Next cell" }) : el("button", { type: "button", class: "control", disabled: true, text: "Next cell" }),
+    el("label", {}, "Zoom", el("div", { class: "segmented", role: "group", "aria-label": "Zoom" }, zoomButtons)),
+    el("label", {}, "Brightness", gain, gainText)),
+    el("div", { class: "toolbar" },
+      el("label", {}, "A", selectA), el("label", {}, "B", selectB),
+      el("label", {}, "Flip", el("div", { class: "segmented", role: "group", "aria-label": "Show A or B" }, flipButtons)),
+      el("label", {}, "Difference gain", diffGain, diffText),
+      el("p", { class: "hint", text: "F flips A and B; drag a frame to pan them all." })));
+
+  const chips = el("div", { class: "frame-chips", role: "group", "aria-label": "Frames to show" });
+  const groups = [...new Set(frames.map(f => f.group))];
+  const chipButtons = new Map();
+  for (const group of groups) {
+    const members = frames.filter(x => x.group === group);
+    // A long group (the catalogue's planes, a cache's many masks) folds behind its count until it is opened.
+    let holder = chips;
+    if (members.length > 8) {
+      const fold = el("details", { class: "chip-fold" }, el("summary", { text: `${groupName(group)} (${members.length})` }));
+      holder = el("div", { class: "frame-chips" });
+      fold.append(holder);
+      chips.append(fold);
+    } else chips.append(el("span", { class: "group", text: groupName(group) }));
+    for (const f of members) {
+      const chip = el("button", { type: "button", class: "chip", "aria-pressed": String(state.show.has(f.id)), title: `${f.label} (${f.channels} channel${f.channels === 1 ? "" : "s"}, ${f.width} by ${f.height})`, text: f.label,
+        onclick: e => {
+          if (e.shiftKey || e.ctrlKey || e.metaKey) { if (state.show.has(f.id)) state.show.delete(f.id); else state.show.add(f.id); }
+          else { state.show.clear(); state.show.add(f.id); }
+          for (const [fid, button] of chipButtons) button.setAttribute("aria-pressed", String(state.show.has(fid)));
+          buildFrames();
+        } });
+      chipButtons.set(f.id, chip);
+      holder.append(chip);
+    }
+  }
+  const frameArea = el("div", { class: "frames" });
+  view.append(el("div", { class: "card" }, el("div", { class: "card-head" }, el("h2", { text: "Frames" }), el("p", { class: "hint", text: "A click shows one frame; Shift-click adds or removes one." })), chips),
+    frameArea);
+
+  function groupName(group) {
+    return { frames: "Frames", teacher: "Teacher", masks: "Masks", catalogue: "Catalogue" }[group] ?? group;
+  }
+
+  function load(frameId) {
+    if (!data.has(frameId)) {
+      data.set(frameId, (async () => {
+        const response = await fetch(`/api/tile/${id}/${cellIndex}/${encodeURIComponent(frameId)}`, { signal: ctx.abort.signal });
+        if (!response.ok) throw new Error(`${response.status}: ${(await response.json().catch(() => ({}))).error ?? response.statusText}`);
+        const values = new Float32Array(await response.arrayBuffer());
+        return { values, channels: Number(response.headers.get("X-Tile-Channels")), width: Number(response.headers.get("X-Tile-Width")), height: Number(response.headers.get("X-Tile-Height")) };
+      })());
+    }
+    return data.get(frameId);
+  }
+
+  function frameCard(labelText, title, kind) {
+    const canvas = el("canvas");
+    const viewport = el("div", { class: "viewport" }, canvas, el("div", { class: "loading", text: "Loading" }));
+    attachPan(viewport);
+    const card = el("figure", { class: "frame", style: "margin:0" }, el("figcaption", { class: "label", title, text: labelText }), viewport);
+    const entry = { canvas, viewport, kind };
+    views.push(entry);
+    return { card, entry };
+  }
+
+  function buildFrames() {
+    views.length = 0;
+    frameArea.replaceChildren();
+    for (const f of frames.filter(x => state.show.has(x.id))) {
+      const { card, entry } = frameCard(f.label, `${f.label}: ${f.channels} channel${f.channels === 1 ? "" : "s"}, ${f.width} by ${f.height}`, "frame");
+      entry.frame = f;
+      frameArea.append(card);
+      drawFrame(entry);
+    }
+    if (state.a) {
+      const ab = frameCard("A or B: F flips", "The A/B flip: the chosen one of A and B in one place", "ab");
+      frameArea.append(ab.card);
+      const diff = frameCard("Difference (A − B) × gain + 0.5", "Mid grey is no difference; brighter is A above B", "diff");
+      frameArea.append(diff.card);
+      drawSpecial();
+    }
+    applyView();
+  }
+
+  async function drawFrame(entry) {
+    try {
+      const tile = await load(entry.frame.id);
+      paint(entry, tile, entry.frame.display);
+    } catch (error) {
+      if (error.name !== "AbortError") entry.viewport.querySelector(".loading").textContent = `Could not read: ${error.message}`;
+    }
+  }
+
+  async function drawSpecial() {
+    const frameOf = fid => frames.find(f => f.id === fid);
+    for (const entry of views.filter(v => v.kind === "ab" || v.kind === "diff")) {
+      try {
+        if (entry.kind === "ab") {
+          const which = state.flip === "a" ? state.a : state.b;
+          if (!which) continue;
+          paint(entry, await load(which), frameOf(which)?.display ?? "image");
+        } else {
+          if (!state.a || !state.b) continue;
+          const [a, b] = await Promise.all([load(state.a), load(state.b)]);
+          if (a.width !== b.width || a.height !== b.height) { entry.viewport.querySelector(".loading").textContent = "A and B differ in size"; continue; }
+          paintDifference(entry, a, b);
+        }
+      } catch (error) {
+        if (error.name !== "AbortError") entry.viewport.querySelector(".loading").textContent = `Could not read: ${error.message}`;
+      }
+    }
+  }
+
+  function redrawAll() {
+    for (const entry of views) if (entry.kind === "frame") drawFrame(entry);
+    drawSpecial();
+  }
+
+  function paint(entry, tile, display) {
+    const { width, height, channels, values } = tile;
+    const plane = width * height;
+    const image = new ImageData(width, height);
+    let lo = 0, hi = 1;
+    if (display === "plane") [lo, hi] = percentiles(values.subarray(0, plane), 0.01, 0.99);
+    const scale = display === "image" ? state.gain : display === "plane" ? 1 / Math.max(1e-12, hi - lo) : 1;
+    const offset = display === "plane" ? lo : 0;
+    for (let i = 0; i < plane; i++) {
+      for (let c = 0; c < 3; c++) {
+        const v = values[(channels >= 3 ? c : 0) * plane + i];
+        image.data[i * 4 + c] = Math.max(0, Math.min(255, Math.round((v - offset) * scale * 255)));
+      }
+      image.data[i * 4 + 3] = 255;
+    }
+    put(entry, image);
+  }
+
+  function paintDifference(entry, a, b) {
+    const { width, height } = a;
+    const plane = width * height;
+    const image = new ImageData(width, height);
+    for (let i = 0; i < plane; i++) {
+      for (let c = 0; c < 3; c++) {
+        const va = a.values[(a.channels >= 3 ? c : 0) * plane + i];
+        const vb = b.values[(b.channels >= 3 ? c : 0) * plane + i];
+        image.data[i * 4 + c] = Math.max(0, Math.min(255, Math.round(((va - vb) * state.diffGain + 0.5) * 255)));
+      }
+      image.data[i * 4 + 3] = 255;
+    }
+    put(entry, image);
+  }
+
+  function put(entry, image) {
+    entry.canvas.width = image.width;
+    entry.canvas.height = image.height;
+    entry.canvas.getContext("2d").putImageData(image, 0, 0);
+    entry.viewport.querySelector(".loading")?.remove();
+    entry.size = [image.width, image.height];
+    applyView();
+  }
+
+  function clampPan() {
+    const size = views.find(v => v.size)?.size ?? [256, 256];
+    const visible = 256 / state.zoom;
+    state.panX = Math.max(0, Math.min(size[0] - visible, state.panX));
+    state.panY = Math.max(0, Math.min(size[1] - visible, state.panY));
+  }
+
+  function applyView() {
+    clampPan();
+    for (const entry of views) entry.canvas.style.transform = `scale(${state.zoom}) translate(${-state.panX}px, ${-state.panY}px)`;
+  }
+
+  function setZoom(z) {
+    const center = [state.panX + 128 / state.zoom, state.panY + 128 / state.zoom];
+    state.zoom = z;
+    state.panX = center[0] - 128 / z;
+    state.panY = center[1] - 128 / z;
+    zoomButtons.forEach(b => b.setAttribute("aria-pressed", String(b.textContent === `${z}:1`)));
+    applyView();
+  }
+
+  function setFlip(which) {
+    state.flip = which;
+    flipButtons.forEach((b, i) => b.setAttribute("aria-pressed", String(["a", "b"][i] === which)));
+    drawSpecial();
+  }
+
+  function attachPan(viewport) {
+    let start = null;
+    viewport.addEventListener("pointerdown", e => {
+      start = { x: e.clientX, y: e.clientY, panX: state.panX, panY: state.panY };
+      viewport.setPointerCapture(e.pointerId);
+      viewport.classList.add("dragging");
+    });
+    viewport.addEventListener("pointermove", e => {
+      if (!start) return;
+      state.panX = start.panX - (e.clientX - start.x) / state.zoom;
+      state.panY = start.panY - (e.clientY - start.y) / state.zoom;
+      applyView();
+    });
+    const end = () => { start = null; viewport.classList.remove("dragging"); };
+    viewport.addEventListener("pointerup", end);
+    viewport.addEventListener("pointercancel", end);
+  }
+
+  const onKey = e => {
+    if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return;
+    if (e.key === "f" || e.key === "F") setFlip(state.flip === "a" ? "b" : "a");
+  };
+  document.addEventListener("keydown", onKey);
+  ctx.abort.signal.addEventListener("abort", () => document.removeEventListener("keydown", onKey));
+  buildFrames();
+}
+
+// The p-th and q-th quantiles of a sample of up to 8192 values, for showing a plane between them.
+function percentiles(values, p, q) {
+  const step = Math.max(1, Math.floor(values.length / 8192));
+  const sample = [];
+  for (let i = 0; i < values.length; i += step) if (Number.isFinite(values[i])) sample.push(values[i]);
+  sample.sort((x, y) => x - y);
+  if (sample.length === 0) return [0, 1];
+  const lo = sample[Math.floor(p * (sample.length - 1))];
+  const hi = sample[Math.ceil(q * (sample.length - 1))];
+  return hi > lo ? [lo, hi] : [lo, lo + 1];
+}
+
+// ---------------------------------------------------------------- arms
+
+async function armsView(ctx) {
+  const data = await api("/api/arms", ctx.abort.signal);
+  const search = el("input", { type: "search", placeholder: "Filter by arm or set", "aria-label": "Filter arms" });
+  const added = JSON.parse(localStorage.getItem("board-arm-columns") ?? "[]").filter(n => data.leafNames.includes(n));
+  const picker = el("select", { "aria-label": "Add a score.json column" },
+    el("option", { value: "", text: "Add a score.json column" }), data.leafNames.map(n => el("option", { value: n, text: n })));
+  const count = el("span", { class: "muted small" });
+  const body = el("div", { class: "table-wrap" });
+  view.append(el("div", { class: "toolbar" }, search, el("span", { class: "col-picker" }, picker), count), el("div", { class: "card" }, body));
+  let sort = { key: "set", dir: 1 };
+  search.addEventListener("input", render);
+  picker.addEventListener("change", () => {
+    if (picker.value && !added.includes(picker.value)) { added.push(picker.value); save(); render(); }
+    picker.value = "";
+  });
+  const save = () => localStorage.setItem("board-arm-columns", JSON.stringify(added));
+  render();
+
+  function columns() {
+    return [
+      { key: "name", label: "Arm", value: a => a.name, sortValue: a => a.name },
+      { key: "set", label: "Set", value: a => a.set, sortValue: a => `${a.set}\u0000${a.name}` },
+      ...data.labels.map(label => ({ key: `f:${label}`, label, numeric: true, value: a => a.fields[label]?.values ?? "", sortValue: a => a.fields[label]?.sort ?? null, title: a => a.fields[label]?.text })),
+      ...added.map(name => ({ key: `l:${name}`, label: name, numeric: true, removable: true, value: a => a.leaves[name] === undefined || a.leaves[name] === null ? "" : typeof a.leaves[name] === "number" ? fmt(a.leaves[name]) : a.leaves[name],
+        sortValue: a => typeof a.leaves[name] === "number" ? a.leaves[name] : null })),
+    ];
+  }
+
+  function render() {
+    const cols = columns();
+    const text = search.value.trim().toLowerCase();
+    const shown = data.arms.filter(a => !text || a.name.toLowerCase().includes(text) || a.set.toLowerCase().includes(text));
+    const col = cols.find(c => c.key === sort.key) ?? cols[1];
+    shown.sort((x, y) => {
+      const a = col.sortValue(x), b = col.sortValue(y);
+      if (a === null && b === null) return 0;
+      if (a === null) return 1;
+      if (b === null) return -1;
+      return (typeof a === "number" ? a - b : String(a).localeCompare(String(b))) * sort.dir;
+    });
+    count.textContent = `${shown.length} of ${data.arms.length} arms`;
+    if (data.arms.length === 0) { body.replaceChildren(message("No scored arm found yet: no row.txt, score.json, score folder or eval set in the roots.")); return; }
+    body.replaceChildren(el("table", {},
+      el("thead", {}, el("tr", {}, cols.map(c => {
+        const active = sort.key === c.key;
+        const th = el("th", { scope: "col", class: c.numeric ? "num" : c.key === "name" ? "sticky" : c.key === "set" ? "nowrap" : "", "aria-sort": active ? (sort.dir > 0 ? "ascending" : "descending") : "none" },
+          el("button", { type: "button", class: "sort", title: `Sort by ${c.label}`, onclick: () => { sort = { key: c.key, dir: active ? -sort.dir : (c.numeric ? -1 : 1) }; render(); } },
+            c.label, active ? (sort.dir > 0 ? " ▲" : " ▼") : ""));
+        if (c.removable) th.append(el("button", { type: "button", class: "remove-col", title: `Remove the column ${c.label}`, "aria-label": `Remove the column ${c.label}`, text: " ×",
+          onclick: () => { added.splice(added.indexOf(c.label), 1); save(); render(); } }));
+        return th;
+      }))),
+      el("tbody", {}, shown.map(a => {
+        const href = `#/arms/${a.id}`;
+        return el("tr", { class: "clickable", onclick: e => { if (e.target.tagName !== "A") location.hash = href; } },
+          cols.map((c, i) => i === 0
+            ? el("th", { scope: "row", class: "name-cell sticky" }, el("a", { href }, breakable(a.name)), a.tag && a.tag !== a.name && a.tag !== `w-${a.name}` ? el("div", { class: "path" }, breakable(a.tag)) : null)
+            : el("td", { class: c.numeric ? "num" : c.key === "set" ? "nowrap" : "", title: c.title?.(a) ?? "" }, c.value(a))));
+      }))));
+  }
+}
+
+async function armView(ctx, id) {
+  const detail = await api(`/api/arms/${encodeURIComponent(id)}`, ctx.abort.signal);
+  const arm = detail.arm;
+  const fields = Object.entries(arm.fields);
+  const leaves = Object.entries(arm.leaves);
+  view.append(crumbs({ href: "#/arms", text: "Arms" }, { text: arm.name }),
+    el("div", { class: "card" },
+      el("div", { class: "card-head" }, el("h1", { class: "session-name", text: arm.name }), el("span", { class: "muted", text: arm.set })),
+      el("p", { class: "path" }, breakable(arm.folder)),
+      fields.length ? el("dl", { class: "kv" }, fields.map(([label, f]) => [el("dt", { text: label }), el("dd", { title: f.text, text: f.values })])) : message("This arm has no row.txt.")),
+    el("div", { class: "card" }, el("h2", { text: "Eval sets" }),
+      detail.evals.length ? el("ul", {}, detail.evals.map(e => el("li", {}, el("a", { href: `#/tiles/${e.id}`, text: e.name }), el("span", { class: "muted small", text: ` ${e.cells ?? "?"} tiles; ${e.detail ?? ""}` }))))
+        : message("No eval set of this name in the roots.")),
+    el("div", { class: "card" }, el("h2", { text: `Reports (${detail.reports.length})` }),
+      detail.reports.length ? detail.reports.map(r => report(arm.id, r)) : message("No report beside this arm.")),
+    leaves.length ? el("div", { class: "card" }, el("details", {}, el("summary", { text: `All ${leaves.length} numbers in score.json` }),
+      el("dl", { class: "kv" }, leaves.map(([name, value]) => [el("dt", { text: name }), el("dd", { text: typeof value === "number" ? fmt(value) : String(value ?? "") })])))) : null);
+}
+
+function report(armId, r) {
+  const details = el("details", { class: "report" },
+    el("summary", {}, el("span", { text: r.name }), el("span", { class: "muted small", text: `${r.image ? "picture" : "text"}, ${INTEGER.format(Math.ceil(r.size / 1024))} KiB` })));
+  let loaded = false;
+  details.addEventListener("toggle", async () => {
+    if (!details.open || loaded) return;
+    loaded = true;
+    const url = `/api/arms/${armId}/reports/${r.index}`;
+    if (r.image) details.append(el("img", { src: url, alt: r.name }));
+    else {
+      const pre = el("pre", { text: "Loading" });
+      details.append(pre);
+      try { pre.textContent = await (await fetch(url)).text(); } catch (error) { pre.textContent = `Could not read: ${error.message}`; }
+    }
+  });
+  return details;
+}
+
+// Started last, once every view and constant above exists.
+if (!location.hash) history.replaceState(null, "", "#/runs");
+route();

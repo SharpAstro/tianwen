@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Training board</title>
+  <link rel="stylesheet" href="app.css">
+</head>
+<body>
+  <header class="top">
+    <div class="top-row">
+      <h1 class="title">Training board</h1>
+      <nav class="segmented" aria-label="Views">
+        <a href="#/runs" data-view="runs">Runs</a>
+        <a href="#/tiles" data-view="tiles">Tiles</a>
+        <a href="#/arms" data-view="arms">Arms</a>
+      </nav>
+      <div class="spacer"></div>
+      <p class="index-status" id="index-status" aria-live="polite">Starting</p>
+      <label class="theme-pick">
+        <span class="visually-hidden">Theme</span>
+        <select id="theme" title="Theme">
+          <option value="">Follow the system</option>
+          <option value="light">Light</option>
+          <option value="dark">Dark</option>
+        </select>
+      </label>
+    </div>
+    <p class="roots-note" id="roots-note" hidden></p>
+  </header>
+  <main id="view" tabindex="-1"></main>
+  <div class="tooltip" id="tooltip" role="status" hidden></div>
+  <script src="app.js" type="module"></script>
+</body>
+</html>
