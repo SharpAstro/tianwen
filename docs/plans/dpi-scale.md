@@ -41,8 +41,8 @@ a bundling record):
   `var dpiScale = DpiScale;`); pure pass-throughs just drop the param. **fontSize stays a per-call
   parameter** -- it is a derived, per-region value (base * dpi, headers * 1.3, emoji size ...), never a
   per-window constant, so bundling it (the record idea) would have re-coupled a varying value to the two
-  constants and reintroduced the threading. The two static NON-widget renderers (`AltitudeChartRenderer`,
-  `SkyMapRenderer`) keep their font params and are fed `FontPath`/`EmojiFontPath`.
+  constants and reintroduced the threading. The static NON-widget renderer `AltitudeChartRenderer`
+  keeps its font params and is fed `FontPath`/`EmojiFontPath`.
 
 Verified: full solution + web 0/0; 95 layout/tab/skymap tests + 7 DIR.Lib LayoutPainter tests; GUI smoke
 at DisplayScale != 1 (Planner labels + weather-emoji glyphs, SkyMap constellation/grid/status labels,
@@ -190,7 +190,7 @@ window):
 -> property; a per-call *derived* value stays a parameter. `fontSize` is the canonical parameter --
 it varies per region (`base*dpi`, headers `*1.3`, emoji size, value cells `*0.9`) and is computed
 inside each tab, so it is NEVER a per-window property (bundling it with the font paths into a record
-would re-couple a varying value to constants and reintroduce the threading). The two **static,
-non-widget** renderers (`AltitudeChartRenderer`, `SkyMapRenderer`) are not `PixelWidgetBase`
-subclasses, so they KEEP their `fontFamily`/`fontPath`/`emojiFontPath` parameters and are fed the
+would re-couple a varying value to constants and reintroduce the threading). The **static,
+non-widget** renderer `AltitudeChartRenderer` is not a `PixelWidgetBase`
+subclass, so it KEEPS its `fontFamily`/`fontPath`/`emojiFontPath` parameters and is fed the
 caller's `FontPath`/`EmojiFontPath`.

@@ -394,7 +394,7 @@ judgement, not a measurement**: the gnomonic-stereographic separation is about 0
 distance out at 10 degrees and 7 percent at 30, so 20 is where a whole-pane grid stops being worth
 its error. One constant if it proves wrong in use. What the reader sees at the handover is a change
 of DENSITY, which is honest -- they are grids of different things -- while the COLOUR is now one
-definition (`SkyMapGpuGeometry.GridLineColor`, read by both GPU backends, the CPU renderer and
+definition (`SkyMapGpuGeometry.GridLineColor`, read by both GPU backends and
 `image.frag`) and no longer changes with it.
 
 **The first version of that gate read a FIELD OF VIEW, and that is the whole bug.** It asked the map
