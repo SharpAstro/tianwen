@@ -18,7 +18,7 @@ namespace TianWen.UI.Abstractions
 
         // The file list's marks in COLOUR (the owner, 2026-11-03: "emoji is a bit clearer graphically"): an emoji drawn from the
         // viewer's emoji face, where nothing needs the mark to change colour. The verdict buttons stay baked (they light and dim),
-        // and so does every mark in Night, whose red-on-black palette a colour glyph would break, or with no emoji face resolved.
+        // and so does every mark with no emoji face resolved. Night draws them too: the palette's colour glyph tint recolours the emoji in the night hue (#2848).
         private const string GradeEmojiKeyPrefix = "grade-emoji:";
 
         /// <summary>The marks a frame's grade can carry, in the order a row shows them.</summary>
@@ -115,8 +115,9 @@ namespace TianWen.UI.Abstractions
             return nodes.MoveToImmutable();
         }
 
-        /// <summary>Whether this frame's file list draws its marks in colour: an emoji face resolved and the theme not Night.</summary>
-        private bool GradeMarksInColour => !string.IsNullOrEmpty(EmojiFontPath) && GuiTheme.State != UiThemeState.Night;
+        /// <summary>Whether this frame's file list draws its marks in colour: an emoji face resolved. Night included: the palette's colour glyph tint recolours the emoji
+        /// in the night hue, so no night-only stand-in is needed. The baked masks stay for a host with no emoji face.</summary>
+        internal bool GradeMarksInColour => !string.IsNullOrEmpty(EmojiFontPath);
 
         /// <summary>What a mark says on hover: the cause in words.</summary>
         internal static string TooltipOf(GradeMark mark, LightGradeVerdict? verdict) => mark switch
