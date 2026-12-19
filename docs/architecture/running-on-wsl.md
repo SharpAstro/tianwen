@@ -116,14 +116,18 @@ TIANWEN_DATA_ROOT=$HOME/twd DISPLAY=:0 ./tianwen-gui
 - **Read the load from `/proc/<pid>/stat`** (`utime + stime`, in clock ticks) over 30 s or more, as a share of one
   core. The rasteriser's threads are named `llvmpipe-N` under `/proc/<pid>/task`.
 - **`TIANWEN_FRAME_LOG=1` says why**: every 5 s the GUI's log (`<data root>/Logs/<date>/GUI_*.log`) carries a
-  `Frames in 5 s on <tab>` line with the full and partial frame counts and each cause's count. It works in Release.
+  `Frames in 5 s on <tab>` line. Its fields: frames drawn full and partial (and how many of those were the clock alone);
+  `asked full=`, `narrow=`, `tick=`, `time-driven=` and `moving=`, the causes the loop's frame schedule counted; the time-driven
+  interval used and what a full frame costs in CPU; `settling=` and `flagged=` (tianwen's own); the frames that found each redraw flag
+  set; the atlas hover counts; the cost of the redraw checks, frames, process, GC and paints. It works in Release.
 - **Switch tabs by clicking**, `xdotool mousemove --window <id> 40 <y>` then `xdotool click 1`, and confirm by the
   window title, which names the tab. Key chords sent with `xdotool key` do not arrive. Park the pointer and keep the
-  real one off the window: a pointer moving over it is a frame per move, and shows in the log as `move=`.
+  real one off the window: a pointer moving over it is a frame per move, and shows in the log as `asked narrow=` when the tab
+  stated the move's rectangle and `asked full=` when a taken move stated none.
 - Measured on the 10.1 release at 1200x800 (2026-11-16): every tab idled at 1 to 3 % of a core but the Sky Map,
   which sat at 15 %, a full frame a second for the sky's drift and another for the clock. The atlas is now drawn
   when its sky has moved a pixel (`GuiTimeCadence.SkyDrift`; half a pixel until 2026-11-25) and no time-driven frame is drawn faster than the
-  renderer can afford (`GuiFrameScheduler.PacedForCost`), which measured 6 %.
+  renderer can afford (the loop's `FrameSchedule.PacedForCost`, SdlVulkan.Renderer 9.2), which measured 6 %.
 - **`TIANWEN_FRAME_LOG=2` writes a line per frame**: when it began (ms on a monotonic clock), the paint, the whole
   frame, the region it repainted, and the time before the paint and after it. What is left of the whole is the
   submit and present, which on a software rasteriser is where the drawing is done: the paint only records it.

@@ -518,7 +518,7 @@ public sealed class GuiWindowChrome<TSurface> : CompositeWidget<TSurface>
     }
 
     /// <summary>
-    /// Repaints the clock and nothing else, for a frame owed to its tick alone (<see cref="GuiFrameScheduler.FrameIsClockAlone"/>):
+    /// Repaints the clock and nothing else, for a frame owed to its tick alone (the loop's <c>FrameIsTickAlone</c>):
     /// the bar's fill over the clock's pixels, then the time drawn into its box, which is everything a full frame paints
     /// there. A full frame builds, measures and paints every widget of the window to change those pixels, a few
     /// milliseconds of processor a second on an idle window (2026-11-25); this is the fill and one run of text.
@@ -922,7 +922,7 @@ public sealed class GuiWindowChrome<TSurface> : CompositeWidget<TSurface>
 
     /// <summary>
     /// The clock's rectangle as the last frame painted it, in the surface's pixels; null when the bar was not drawn.
-    /// What a frame owed to the clock's tick alone repaints (<see cref="GuiFrameReasons"/>): its box over the pixel rows
+    /// What a frame owed to the clock's tick alone repaints (the loop's tick rectangle, <see cref="GuiFrameScheduler.TickRect"/>): its box over the pixel rows
     /// the bar's fill paints (<see cref="GuiChromePixels.PaintedRows"/>), never a row of the tab under the bar.
     /// </summary>
     public RectF32? ClockRect { get; private set; }

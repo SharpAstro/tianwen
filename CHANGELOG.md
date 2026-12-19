@@ -34,16 +34,24 @@ other commit hash from before 2026-04-22 no longer resolves anywhere.
 ## 12.0
 
 **`SharpAstro.TianWen` no longer references DIR.Lib** (#2826 part 1). Its two drawings, the plate-solve
-annotation's marks and the focus V-curve chart, now draw on `SharpAstro.Raster`'s `RgbaImage`, byte for byte the same
-pixels (`AnnotationPixelPinTests`), so a consumer that took DIR.Lib only through TianWen.Lib stops restoring it.
+annotation's marks and the focus V-curve chart, now draw on `SharpAstro.Raster`'s `RgbaImage`, so a consumer that took
+DIR.Lib only through TianWen.Lib stops restoring it. The pixels moved with Raster 4.4's ellipses, which follow the
+pixel-centre rule (`AnnotationPixelPinTests` holds the new digests): the detected-star circle is centred on its star, the
+focus chart's dots are 4 by 4, and the residual line starts at the middle of the circle.
 
 It is a major release because of one public signature: `MetricSampleMap.Draw` takes `SharpAstro.Raster`'s `RgbaImage`
 instead of DIR.Lib's `RgbaImageRenderer`. A caller passes the Raster image and nothing else changes. The UI projects
 are on the DIR.Lib 14.0 family (`SharpAstro.DIR` 14.0, Console 7.0, SdlVulkan 9.0, WebGl 3.0, Canon.SDK 6.0) and take
 `RgbaImage` and `RGBAColor32` from `SharpAstro.Raster`.
 
-`SharpAstro.TianWen` now takes the whole `SharpAstro.*` codec family at 4.1.*, so a consumer pinned to a 3.x codec
-package gets a version conflict and must move to 4.1.* together with it.
+`SharpAstro.TianWen` now takes the whole `SharpAstro.*` codec family at 4.4.*, so a consumer pinned to a codec
+package older than 4.4 (3.x or 4.1 to 4.3) gets a version conflict and must move to 4.4.* together with it.
+
+**A training store chooses its demosaic** (#2787): `dataset build --debayer` sets how a colour session it does not
+Bayer-drizzle is demosaiced, VNG by default as before. On small stars VNG makes red and blue about a fifth wider than
+green, a purple rim round each star in the master; `MHCHeld` stays near what the photosites hold. A store baked without
+the option keeps its sessions' keys; a resume with another demosaic rebuilds every session, Bayer-drizzled ones included,
+since the recipe is in each session's fingerprint. `--remeasure-subs` measures on the same demosaic.
 
 ## 11.0
 

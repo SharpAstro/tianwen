@@ -92,6 +92,19 @@ public sealed class FakeTimeProviderWrapper : ITimeProvider
     /// </summary>
     private static readonly TimeSpan ClockHeldBound = TimeSpan.FromSeconds(20);
 
+    /// <summary>
+    /// How long the pump waits, in real time, for a timer callback running on another thread to return before it fails the
+    /// test. A fake camera's render is the longest one (about 150 ms on CI), so only a callback that is stuck, or that waits on
+    /// this clock itself, runs it out. A test that holds a callback open on purpose shortens it.
+    /// </summary>
+    public TimeSpan CallbackRunBound { get; init; } = TimeSpan.FromSeconds(20);
+
+    /// <summary>
+    /// How many times a pump of this provider found a timer callback running on another thread when it was about to advance,
+    /// and waited for it to return. A test asserts on the count, never on a time.
+    /// </summary>
+    public int CallbackWaits { get; private set; }
+
     /// <summary>The least wall-clock time between two advances (see the dwell in <see cref="PumpUntilCompletedAsync"/>).</summary>
     private static readonly TimeSpan MinimumDwell = TimeSpan.FromMilliseconds(1);
 
@@ -281,6 +294,47 @@ public sealed class FakeTimeProviderWrapper : ITimeProvider
         {
             return false;
         }
+    }
+
+    /// <summary>
+    /// Ends when a pump of this provider first begins to wait for a timer callback running on another thread to return
+    /// (<see cref="CallbackWaits"/> went from 0 to 1). A test awaits it, instead of polling the count, to release the
+    /// callback once the pump has begun to wait. It is completed before the first look, so the callback can return before
+    /// the pump sleeps; the wait then ends by re-reading the running count, not by the wake-up.
+    /// </summary>
+    public Task CallbackWaitBegan => _callbackWaitBegan.Task;
+
+    private readonly TaskCompletionSource _callbackWaitBegan = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    /// <summary>How long a wait for a callback sleeps before it looks at <c>isDone</c> again: nothing signals a flip of that predicate.</summary>
+    private static readonly TimeSpan CallbackDoneLook = TimeSpan.FromMilliseconds(10);
+
+    /// <summary>
+    /// Waits, asleep, until no timer callback runs (woken by the callback's return, <see cref="RecordingTimeProvider.WhenNoCallbackRuns"/>),
+    /// <paramref name="isDone"/> holds or <paramref name="ends"/> ends, for at most <see cref="CallbackRunBound"/> of real time.
+    /// Nothing wakes the wait when <paramref name="isDone"/> flips (it is a bare predicate), so the sleep is cut into looks of
+    /// <see cref="CallbackDoneLook"/>: a test that holds a callback until the pump returns, and raises the hold only once the
+    /// pump is already waiting, then costs one look and not the whole bound.
+    /// Returns true when the wait ended because no callback runs any more or <paramref name="isDone"/> holds (a callback may
+    /// still run then; the caller re-reads <paramref name="isDone"/>); false on the bound or a cancelled <paramref name="cancellationToken"/>.
+    /// </summary>
+    private async ValueTask<bool> WaitWhileACallbackRunsAsync(Func<bool> isDone, Task? ends, CancellationToken cancellationToken)
+    {
+        CallbackWaits++;
+        _callbackWaitBegan.TrySetResult();
+        var start = global::System.Diagnostics.Stopwatch.GetTimestamp();
+        while (_recording.ACallbackRuns && !isDone())
+        {
+            var left = CallbackRunBound - global::System.Diagnostics.Stopwatch.GetElapsedTime(start);
+            if (cancellationToken.IsCancellationRequested || left <= TimeSpan.Zero)
+            {
+                return false;
+            }
+
+            await WaitForAnyAsync(left < CallbackDoneLook ? left : CallbackDoneLook, _recording.WhenNoCallbackRuns(), ends, cancellationToken);
+        }
+
+        return true;
     }
 
     /// <summary>
@@ -594,6 +648,30 @@ public sealed class FakeTimeProviderWrapper : ITimeProvider
             {
                 throw new TimeoutException($"The clock was held for {ClockHeldBound} of real time, {pumped} into the run: the device it "
                     + "waits for is stuck, or waits on this clock itself.");
+            }
+
+            if (isDone() || cancellationToken.IsCancellationRequested)
+            {
+                break;
+            }
+
+            // And never while a timer callback runs on another thread. FakeTimeProvider fires its timers one callback at a
+            // time behind a gate, so while one runs no other timer fires, and an advance meanwhile only releases parked sleeps:
+            // a loop then sleeps through time in which nothing it waits for can fire. A fake camera renders its frame inside its
+            // exposure timer (up to about 150 ms on CI), and with no dwell between advances the pump took a dual-plate session
+            // through the two minutes it gives a filter wheel in under 27 ms, the wheel's timer never fired
+            // (docs/architecture/session-test-harness.md, "The clock stands still while a timer callback runs").
+            // This narrows the window, it does not close it: the counter is read once before the advance, and the thread that
+            // holds the clock's gate has it at 0 for a moment between two callbacks it fires, so a callback that starts after
+            // the read, or a holder's next due one, is not seen. Holding while a recorded timer is overdue would close the
+            // second gap, but nothing signals that a timer is due and unfireable (one armed at a past instant), so it could
+            // only poll and would turn such a timer into a bound-long stall; the narrow window is the cheaper wrong.
+            if (_recording.ACallbackRuns && !isDone()
+                && !await WaitWhileACallbackRunsAsync(isDone, ends, cancellationToken)
+                && !cancellationToken.IsCancellationRequested)
+            {
+                throw new TimeoutException($"A timer callback ran for {CallbackRunBound} of real time ({_recording.DescribeRunningCallback()}), "
+                    + $"{pumped} into the run, and the clock does not move while one runs: it is stuck, or waits on this clock itself.");
             }
 
             if (isDone() || cancellationToken.IsCancellationRequested)
@@ -1047,6 +1125,70 @@ public sealed class FakeTimeProviderWrapper : ITimeProvider
 
         private Exception? _callbackFailure;
 
+        /// <summary>The timer callback running now, for a failure message: which, on which thread, since when (a Stopwatch timestamp).</summary>
+        private sealed record RunningCallback(TimerCallback Callback, int Thread, long Since)
+        {
+            /// <summary>The callback's method, formatted only for a failure message.</summary>
+            public string Name => $"{Callback.Method.DeclaringType?.Name}.{Callback.Method.Name}";
+        }
+
+        private int _callbacksRunning;
+        private RunningCallback? _running;
+        private TaskCompletionSource? _noCallbackRuns;
+
+        /// <summary>
+        /// Whether a timer callback made here is running. The inner clock runs one at a time (its gate), so this is at most one,
+        /// on whichever thread won the gate: the pump's own advance, or any thread that read the clock or armed a timer.
+        /// </summary>
+        public bool ACallbackRuns => Volatile.Read(ref _callbacksRunning) > 0;
+
+        /// <summary>Ends when no timer callback runs: at once when none does, else when the running one returns.</summary>
+        public Task WhenNoCallbackRuns()
+        {
+            if (!ACallbackRuns)
+            {
+                return Task.CompletedTask;
+            }
+
+            // Published BEFORE the second look: a return between the two either finds this and ends it, or is seen by the look.
+            var mine = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var current = Interlocked.CompareExchange(ref _noCallbackRuns, mine, null) ?? mine;
+            if (!ACallbackRuns)
+            {
+                Interlocked.CompareExchange(ref _noCallbackRuns, null, current);
+                current.TrySetResult();
+            }
+
+            return current.Task;
+        }
+
+        /// <summary>The running callback in words, for a failure message.</summary>
+        public string DescribeRunningCallback()
+        {
+            if (Volatile.Read(ref _running) is not { } running)
+            {
+                return "none by now";
+            }
+
+            var ms = global::System.Diagnostics.Stopwatch.GetElapsedTime(running.Since).TotalMilliseconds;
+            return $"{running.Name} on thread {running.Thread}, for {ms:F0} ms";
+        }
+
+        private void CallbackEntered(TimerCallback callback)
+        {
+            Volatile.Write(ref _running, new RunningCallback(callback, Environment.CurrentManagedThreadId, global::System.Diagnostics.Stopwatch.GetTimestamp()));
+            Interlocked.Increment(ref _callbacksRunning);
+        }
+
+        private void CallbackLeft()
+        {
+            if (Interlocked.Decrement(ref _callbacksRunning) == 0)
+            {
+                Volatile.Write(ref _running, null);
+                Interlocked.Exchange(ref _noCallbackRuns, null)?.TrySetResult();
+            }
+        }
+
         /// <summary>
         /// The first exception a timer callback threw, or null. The inner clock lets it through to whoever advanced it and
         /// is dead from then on: <c>FakeTimeProvider.WakeWaiters</c> closes its gate before the callbacks and opens it only
@@ -1097,6 +1239,7 @@ public sealed class FakeTimeProviderWrapper : ITimeProvider
                 Volatile.Write(ref _nextDue, period > 0 && due != long.MaxValue ? due + period : long.MaxValue);
                 Interlocked.Increment(ref owner._fires);
                 Interlocked.Increment(ref _fired);
+                owner.CallbackEntered(callback);
                 try
                 {
                     callback(state);
@@ -1105,6 +1248,10 @@ public sealed class FakeTimeProviderWrapper : ITimeProvider
                 {
                     Interlocked.CompareExchange(ref owner._callbackFailure, ex, null);
                     throw;
+                }
+                finally
+                {
+                    owner.CallbackLeft();
                 }
             }
 

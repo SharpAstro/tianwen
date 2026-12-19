@@ -113,6 +113,31 @@ namespace TianWen.Lib.Tests
             (plain with { DrizzleMinFrames = 20 }).RecipeKey().ShouldBe(plain.RecipeKey() + "|drizzle-min:20");
         }
 
+        /// <summary>The demosaic is part of what a session's outputs are (#2787), and at its default, VNG, an older store keeps its
+        /// key, so a resume with another demosaic rebuilds every session (the recipe is in each fingerprint, Bayer-drizzled ones too) and one with the default rebuilds none.</summary>
+        [Fact]
+        public void TheDemosaicIsInTheRecipeKeyOnlyWhereItIsSet()
+        {
+            var plain = new DatasetBuildOptions { ArchiveRoots = [], OutputDir = "unused" };
+            plain.Debayer.ShouldBe(DebayerAlgorithm.VNG);
+            plain.RecipeKey().ShouldNotContain("debayer");
+            (plain with { Debayer = DebayerAlgorithm.MHCHeld }).RecipeKey().ShouldBe(plain.RecipeKey() + "|debayer:MHCHeld");
+            (plain with { Debayer = DebayerAlgorithm.AHD }).RecipeKey().ShouldNotBe((plain with { Debayer = DebayerAlgorithm.MHCHeld }).RecipeKey());
+        }
+
+        /// <summary>A store states one demosaic that keeps colour: not none or a mono collapse (a colour session must come out in
+        /// colour), not Auto (no one answer).</summary>
+        [Theory]
+        [InlineData(DebayerAlgorithm.VNG, true)]
+        [InlineData(DebayerAlgorithm.AHD, true)]
+        [InlineData(DebayerAlgorithm.MHC, true)]
+        [InlineData(DebayerAlgorithm.MHCHeld, true)]
+        [InlineData(DebayerAlgorithm.None, false)]
+        [InlineData(DebayerAlgorithm.BilinearMono, false)]
+        [InlineData(DebayerAlgorithm.Auto, false)]
+        public void AStoreDemosaicsByOneNamedMethod(DebayerAlgorithm debayer, bool allowed)
+            => DatasetBuildOptions.IsStoreDebayer(debayer).ShouldBe(allowed);
+
         /// <summary>
         /// The per-session drizzle gate, both halves of it. The stacker's own
         /// <see cref="DrizzleStrategy.Evaluate"/> covers sensor pattern, frame count and RAM; the
