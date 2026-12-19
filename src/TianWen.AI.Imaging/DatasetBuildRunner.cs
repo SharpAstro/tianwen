@@ -145,6 +145,13 @@ public static class DatasetBuildRunner
                 nameof(options));
         }
 
+        if (!DatasetBuildOptions.IsStoreDebayer(options.Debayer))
+        {
+            throw new ArgumentException(
+                $"{nameof(DatasetBuildOptions.Debayer)} {options.Debayer} is not a demosaic a store can be baked by: a colour session must be demosaiced, by one method.",
+                nameof(options));
+        }
+
         var outDir = options.OutputDir;
         Directory.CreateDirectory(outDir);
 
@@ -529,6 +536,7 @@ public static class DatasetBuildRunner
                         var remeasured = await DatasetPsfNoiseReport.RemeasureSubsAsync(
                             priorForSubs, session, subsCalibrator,
                             options.QualityRejectSigma, options.QualityMaxRejectFraction,
+                            debayerAlgorithm: options.Debayer,
                             fallbackSite: options.FallbackSite,
                             cancellationToken: cancellationToken);
                         // Always stamped: an empty provenance records that no master was applied, which a
@@ -660,6 +668,7 @@ public static class DatasetBuildRunner
                 var reg = await SessionRegistrar.RegisterAsync(
                     session, calibrator, scratchRoot,
                     options.QualityRejectSigma, options.QualityMaxRejectFraction, options.MinSubsPerSession,
+                    debayerAlgorithm: options.Debayer,
                     warpInterpolation: options.WarpInterpolation,
                     drizzleMinFrames: options.DrizzleMinFrames,
                     hotPixelSigma: options.HotPixelSigma,

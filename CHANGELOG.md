@@ -47,6 +47,12 @@ are on the DIR.Lib 14.0 family (`SharpAstro.DIR` 14.0, Console 7.0, SdlVulkan 9.
 `SharpAstro.TianWen` now takes the whole `SharpAstro.*` codec family at 4.4.*, so a consumer pinned to a codec
 package older than 4.4 (3.x or 4.1 to 4.3) gets a version conflict and must move to 4.4.* together with it.
 
+**A training store chooses its demosaic** (#2787): `dataset build --debayer` sets how a colour session it does not
+Bayer-drizzle is demosaiced, VNG by default as before. On small stars VNG makes red and blue about a fifth wider than
+green, a purple rim round each star in the master; `MHCHeld` stays near what the photosites hold. A store baked without
+the option keeps its sessions' keys; a resume with another demosaic rebuilds every session, Bayer-drizzled ones included,
+since the recipe is in each session's fingerprint. `--remeasure-subs` measures on the same demosaic.
+
 ## 11.0
 
 **The packages move under the `SharpAstro.` prefix** (SharpAstro/.github#20): `TianWen.Lib` is now

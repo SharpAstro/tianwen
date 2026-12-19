@@ -152,6 +152,20 @@ public sealed record DatasetBuildOptions
     /// states its kernel (the launcher's <c>bake-provenance.json</c> records the argument).</summary>
     public WarpInterpolation WarpInterpolation { get; init; } = WarpInterpolation.Lanczos3Clamped;
 
+    /// <summary>The demosaic a colour session's subs are measured and warped by when the session is not Bayer-drizzled, handed to
+    /// <see cref="SessionRegistrar.RegisterAsync"/>. VNG by default, as every store so far was baked. On a small star VNG widens red
+    /// and blue by about a fifth against green and takes about a quarter of their light, which leaves a purple rim round the star in
+    /// the master (#2787); <see cref="DebayerAlgorithm.MHCHeld"/> stays near what the photosites hold. Only a demosaic that keeps
+    /// three colour planes and names one method: <see cref="IsStoreDebayer"/> says which.</summary>
+    public DebayerAlgorithm Debayer { get; init; } = DebayerAlgorithm.VNG;
+
+    /// <summary>Whether <paramref name="debayer"/> can be a store's <see cref="Debayer"/>: one named method that keeps colour. Not
+    /// <see cref="DebayerAlgorithm.None"/> or <see cref="DebayerAlgorithm.BilinearMono"/> (a colour session must come out in colour)
+    /// nor <see cref="DebayerAlgorithm.Auto"/> (a store states one choice). A list of the allowed, so a new demosaic is let in on
+    /// purpose.</summary>
+    public static bool IsStoreDebayer(DebayerAlgorithm debayer)
+        => debayer is DebayerAlgorithm.VNG or DebayerAlgorithm.AHD or DebayerAlgorithm.MHC or DebayerAlgorithm.MHCHeld;
+
     /// <summary>The fewest registered subs a colour session is Bayer-drizzled from, beside a matched dark; under it the session is
     /// demosaiced and warped. The default is the stacker's own (<see cref="DrizzleStrategy.AutoSelectMinFrameCount"/>), which answers
     /// red and blue coverage for a user's stack of unknown dither. Training wants photosites, not interpolated values, so a bake may
@@ -441,5 +455,6 @@ public sealed record DatasetBuildOptions
         System.Globalization.CultureInfo.InvariantCulture,
         $"gate:{QualityRejectSigma}/{QualityMaxRejectFraction}|hot:{HotPixelSigma}|warp:{WarpInterpolation}|tiles:{TileSize}/{CellsPerSession}/{SubsPerCell}|cal:{RequireDarkCalibration}/{RequireGainMatch}/{MaxDarkTemperatureDelta?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "-"}|retain:{RetainSessionMasters}")
         // Only where it is not the default, so a store baked before the option keeps its key.
-        + (DrizzleMinFrames == DrizzleStrategy.AutoSelectMinFrameCount ? "" : string.Create(System.Globalization.CultureInfo.InvariantCulture, $"|drizzle-min:{DrizzleMinFrames}"));
+        + (DrizzleMinFrames == DrizzleStrategy.AutoSelectMinFrameCount ? "" : string.Create(System.Globalization.CultureInfo.InvariantCulture, $"|drizzle-min:{DrizzleMinFrames}"))
+        + (Debayer == DebayerAlgorithm.VNG ? "" : $"|debayer:{Debayer}");
 }
