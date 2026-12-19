@@ -96,6 +96,32 @@ public sealed class TrainingGoalsTests
     }
 
     [Fact]
+    public void ADrawClippedAtBlackOverMostlyBlackTruthIsNotReadAsStars()
+    {
+        // 60 % of the pixels are exactly 0 apart (a zero MAD); the rest carry bounded positive noise, as a clipped draw does.
+        var truth = new Half[100_000];
+        var draw = new Half[truth.Length];
+        for (var i = 0; i < draw.Length; i++)
+        {
+            draw[i] = i % 5 < 3 ? (Half)0f : (Half)(0.01f * (i % 5 - 1));
+        }
+
+        var tails = TrainingGoals.MeasureTails(draw, truth);
+
+        tails.Above.ShouldBe(0);
+        TrainingGoals.FromTails(tails).Goal.ShouldBe(TrainingGoal.Denoise);
+    }
+
+    [Fact]
+    public void AnExtraCacheOfAnotherGoalDoesNotOutvoteTheMainCache()
+    {
+        // The trainer logs "rows of <extra cache>:" too, so the extra cache is in Caches as well as in ExtraCaches.
+        var facts = new TrainerRunFacts(["S:/main", "S:/extra"], [], ["S:/extra"], StarPlanes: false);
+
+        TrainingGoals.ForRun(facts, [], c => c == "S:/main" ? Noise : Star, _ => null).Goal.ShouldBe(TrainingGoal.Denoise);
+    }
+
+    [Fact]
     public void EveryDegradationModeOfTheExporterNamesAGoal()
     {
         foreach (var mode in Enum.GetNames<DatasetDegradationExporter.DegradationMode>())

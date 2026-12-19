@@ -190,7 +190,14 @@ function route() {
   ctx.query = new URLSearchParams(query ?? "");
   // A link can carry the goal filter (#/runs?goal=denoise); it becomes the kept choice.
   const linkedGoal = ctx.query.get("goal");
-  if (linkedGoal && GOALS.some(([value]) => value === linkedGoal)) localStorage.setItem("board-goal", linkedGoal);
+  if (linkedGoal !== null) {
+    // Applied once, then dropped from the hash: a later route() (the theme change) must not put it back over the select's choice.
+    if (GOALS.some(([value]) => value === linkedGoal)) localStorage.setItem("board-goal", linkedGoal);
+    const rest = new URLSearchParams(ctx.query);
+    rest.delete("goal");
+    const text = rest.toString();
+    history.replaceState(null, "", `${location.pathname}${location.search}#/${path}${text ? "?" + text : ""}`);
+  }
   const parts = path.split("/").filter(Boolean).map(decodeURIComponent);
   const name = parts[0] ?? "runs";
   for (const link of document.querySelectorAll("nav [data-view]")) {

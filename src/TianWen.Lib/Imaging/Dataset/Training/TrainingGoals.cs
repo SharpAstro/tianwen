@@ -138,7 +138,19 @@ public static class TrainingGoals
             sorted[i] = MathF.Abs(values[i] - median);
         }
         Array.Sort(sorted);
-        var reach = (float)(TailSigmas * 1.4826 * sorted[count / 2]);
+        var mad = sorted[count / 2];
+        if (mad == 0)
+        {
+            // More than half the pixels equal the median (a draw clipped at black over a black truth): the MAD is no scale, so
+            // the mean absolute deviation stands in, and a difference that is exactly constant stays quiet.
+            double total = 0;
+            for (var i = 0; i < count; i++)
+            {
+                total += sorted[i];
+            }
+            mad = (float)(total / count);
+        }
+        var reach = (float)(TailSigmas * 1.4826 * mad);
         long above = 0, below = 0;
         foreach (var d in values)
         {
@@ -264,7 +276,10 @@ public static class TrainingGoals
     public static TrainingGoalFinding ForRun(TrainerRunFacts facts, IReadOnlyList<string> commandCaches,
         Func<string, TrainingGoalFinding?> cacheGoal, Func<string, TrainingGoalFinding?> exportGoal)
     {
-        if (Known(facts.Caches.Concat(commandCaches), cacheGoal) is { Count: > 0 } caches)
+        // The trainer also logs "rows of <cache>:" for an extra cache, which lands in Caches too: the main cache decides, so an
+        // extra cache is taken out of this tier and is only the last fallback.
+        var mainCaches = facts.Caches.Except(facts.ExtraCaches, StringComparer.Ordinal).Concat(commandCaches);
+        if (Known(mainCaches, cacheGoal) is { Count: > 0 } caches)
         {
             return Agreeing(caches, "the cache it reads");
         }

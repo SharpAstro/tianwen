@@ -393,7 +393,7 @@ internal sealed partial class BoardIndex(ImmutableArray<BoardRoot> roots, TimePr
             var last = TrainingGoals.ModeOfDegradationRow(body[lastStart..]);
             return TrainingGoals.FromDegradationModes(first, last);
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
         {
             return TrainingGoalFinding.Unknown($"degradations.jsonl could not be read: {ex.Message}");
         }
