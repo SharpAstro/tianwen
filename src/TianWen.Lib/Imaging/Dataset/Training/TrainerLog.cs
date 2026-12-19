@@ -33,6 +33,19 @@ public sealed record TrainerStep(int Step, int Steps, double Loss, ImmutableArra
 public sealed record TrainerRunLines(string Path, int Segment, ImmutableArray<ulong> Keys, bool Copied, DateTime LastWriteUtc);
 
 /// <summary>
+/// What a log says about the data its run trains on: the caches it names (<c>rows of {cache}: ...</c>, a printed command
+/// line's <c>--cache</c>, <c>cached N cells ... -> {cache}/tiles.f16</c>), the exports it prepared from (<c>per-pixel noise
+/// planes: ... from {export}</c>), its extra caches (<c>extra cache ON: ... of {cache}, ...</c>), and whether it says its
+/// draws carry stars (<c>catalogue ON (--catalogue</c>, <c>objective: drawn stars' pixels</c>). Paths are as printed, each
+/// once, in the order the log first names them; <see cref="TrainingGoals.ForRun"/> turns them into the run's goal.
+/// </summary>
+public sealed record TrainerRunFacts(ImmutableArray<string> Caches, ImmutableArray<string> Exports, ImmutableArray<string> ExtraCaches, bool StarPlanes)
+{
+    /// <summary>Nothing said yet.</summary>
+    public static TrainerRunFacts Empty { get; } = new([], [], [], false);
+}
+
+/// <summary>
 /// One held-out line (<c>val    500   held-out 1.234567e-04   window 1.198765e-04   best 1.198765e-04 at 500   lr 0.001</c>):
 /// <see cref="Best"/> is infinite until the plateau window has filled, <see cref="Rate"/> is the trunk's rate with each group
 /// that has its own beside it, and <see cref="Note"/> is what the schedule did (<c>plateau: rate halved ...</c>), or empty.
@@ -61,6 +74,9 @@ public sealed record TrainerLogState(
 {
     /// <summary>Nothing read yet.</summary>
     public static TrainerLogState Empty { get; } = new(0, default, [], [], 0, -1, -1, -1, false);
+
+    /// <summary>What the log says about the data its runs train on.</summary>
+    public TrainerRunFacts Facts { get; init; } = TrainerRunFacts.Empty;
 
     /// <summary>How many runs the log holds (one more than the last segment's index), 0 before any step line.</summary>
     public int Segments => Steps.IsEmpty && HeldOut.IsEmpty ? 0 : Segment + 1;
@@ -119,6 +135,27 @@ public static partial class TrainerLog
     // {step} (best ...". What it logged past that step is trained again, so those lines are replaced, not a new run.
     [GeneratedRegex(@"\bresumed from .+ after step (?<step>\d+) \(best ", RegexOptions.CultureInvariant)]
     private static partial Regex ResumeLine();
+
+    // The lines in which a run names the data it trains on (TrainerRunFacts): the rows it checks, a printed command line's
+    // --cache (never --extra-cache), the cache it prepared, the export its noise planes came from, its extra cache, and the
+    // two statements that its draws carry stars.
+    [GeneratedRegex(@"\brows of (?<path>.+?): (?:NOT checked|\d+ cells)", RegexOptions.CultureInvariant)]
+    private static partial Regex RowsOfLine();
+
+    [GeneratedRegex(@"(?<![\w-])--cache(?:\s+|=)(?<path>\S+)", RegexOptions.CultureInvariant)]
+    private static partial Regex CacheArgument();
+
+    [GeneratedRegex(@"\bcached \d+ cells\b.*?-> (?<path>.+?)[\\/]tiles\.f16\b", RegexOptions.CultureInvariant)]
+    private static partial Regex CachedLine();
+
+    [GeneratedRegex(@"\bper-pixel noise planes: .*? from (?<path>.+?)\s*$", RegexOptions.CultureInvariant)]
+    private static partial Regex NoisePlanesLine();
+
+    [GeneratedRegex(@"\bextra cache ON: .*? of (?<path>.+?), [\d.]+% of the training draw", RegexOptions.CultureInvariant)]
+    private static partial Regex ExtraCacheLine();
+
+    [GeneratedRegex(@"\bcatalogue ON \(--catalogue|\bobjective: drawn stars' pixels", RegexOptions.CultureInvariant)]
+    private static partial Regex StarDataLine();
 
     // What the trainer prints once a run is over: its save, its memory line, an early stop or the cap note.
     [GeneratedRegex(@"\bsaved -> |\bpeak GPU memory:|\bstopped at step \d+:|\breached the \d+-step cap\b", RegexOptions.CultureInvariant)]
@@ -365,6 +402,11 @@ public static partial class TrainerLog
         private int _segmentTotal = state.SegmentTotal;
         private bool _ended = state.EndedAfterLastStep;
         private bool _any = !state.Steps.IsEmpty || !state.HeldOut.IsEmpty;
+        private readonly ImmutableArray<string>.Builder _caches = state.Facts.Caches.ToBuilder();
+        private readonly ImmutableArray<string>.Builder _exports = state.Facts.Exports.ToBuilder();
+        private readonly ImmutableArray<string>.Builder _extraCaches = state.Facts.ExtraCaches.ToBuilder();
+        private bool _starPlanes = state.Facts.StarPlanes;
+        private bool _factsChanged;
 
         public void AddLines(ReadOnlySpan<byte> bytes)
         {
@@ -376,7 +418,9 @@ public static partial class TrainerLog
                 // Only a line with "tiles/s", "val" or an end word can matter; most lines are passed over before decoding.
                 if (line.Length < 8 || (line.IndexOf("tiles/s"u8) < 0 && line.IndexOf("val"u8) < 0 && line.IndexOf("saved"u8) < 0
                     && line.IndexOf("peak"u8) < 0 && line.IndexOf("stopped"u8) < 0 && line.IndexOf("reached"u8) < 0
-                    && line.IndexOf("resumed"u8) < 0))
+                    && line.IndexOf("resumed"u8) < 0 && line.IndexOf("rows of"u8) < 0 && line.IndexOf("--cache"u8) < 0
+                    && line.IndexOf("cached"u8) < 0 && line.IndexOf("noise planes"u8) < 0 && line.IndexOf("extra cache"u8) < 0
+                    && line.IndexOf("catalogue ON"u8) < 0 && line.IndexOf("drawn stars"u8) < 0))
                 {
                     continue;
                 }
@@ -432,10 +476,56 @@ public static partial class TrainerLog
             {
                 _ended = true;
             }
+            else
+            {
+                AddFacts(line);
+            }
+        }
+
+        // What the line says about the data its run trains on.
+        private void AddFacts(string line)
+        {
+            if (RowsOfLine().Match(line) is { Success: true } rows)
+            {
+                Note(_caches, rows.Groups["path"].Value);
+            }
+            foreach (Match argument in CacheArgument().Matches(line))
+            {
+                Note(_caches, argument.Groups["path"].Value);
+            }
+            if (CachedLine().Match(line) is { Success: true } cached)
+            {
+                Note(_caches, cached.Groups["path"].Value);
+            }
+            if (NoisePlanesLine().Match(line) is { Success: true } planes)
+            {
+                Note(_exports, planes.Groups["path"].Value);
+            }
+            if (ExtraCacheLine().Match(line) is { Success: true } extra)
+            {
+                Note(_extraCaches, extra.Groups["path"].Value);
+            }
+            if (!_starPlanes && StarDataLine().IsMatch(line))
+            {
+                _starPlanes = true;
+                _factsChanged = true;
+            }
+        }
+
+        private void Note(ImmutableArray<string>.Builder paths, string path)
+        {
+            if (path.Length > 0 && !paths.Contains(path))
+            {
+                paths.Add(path);
+                _factsChanged = true;
+            }
         }
 
         public TrainerLogState ToState(long offset) => new(offset, state.CreatedUtc, _steps.ToImmutable(), _heldOut.ToImmutable(), _segment, _lastStep,
-            _lastStepLine, _segmentTotal, _ended);
+            _lastStepLine, _segmentTotal, _ended)
+        {
+            Facts = _factsChanged ? new TrainerRunFacts(_caches.ToImmutable(), _exports.ToImmutable(), _extraCaches.ToImmutable(), _starPlanes) : state.Facts,
+        };
     }
 
     /// <summary>Each run in <paramref name="log"/> as <see cref="FindCopies"/> weighs it, one per segment in order; a segment
