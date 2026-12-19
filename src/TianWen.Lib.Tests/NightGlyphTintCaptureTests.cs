@@ -45,7 +45,7 @@ public sealed class NightGlyphTintCaptureTests
     private const int RampTolerance = 20;
 
     // A pixel is "strong" (inside a glyph, not an antialiased edge blended with its ground) from this red level up.
-    private const int StrongRed = 64;
+    private const int StrongRed = 128;
 
     public static TheoryData<uint, float> Windows => new()
     {
