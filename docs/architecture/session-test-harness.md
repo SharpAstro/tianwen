@@ -57,6 +57,24 @@ the library too: its timer's `Change` can be overtaken by a `Dispose` on another
 callback. The wrapper's timers are therefore disarmed and never disposed (`RecordedTimer.Disarm`), and a test makes its
 timers on the wrapper, never on a `FakeTimeProvider` that two threads use.
 
+**The clock stands still while a timer callback runs.** The same gate means that while one callback runs, on whatever
+thread won the gate, no other timer fires: a thread that reads the clock or arms a timer meanwhile returns at once, and
+so does an advance. The wrapper's parks are not behind that gate, so an advance still releases the session's sleeps.
+`FakeCameraDriver` renders its frame inside its exposure timer's callback, at most about 150 ms on CI. When that callback
+ran on a thread other than the pump's, the pump went on advancing, and once it no longer dwelled after an advance whose
+sleep parked again (#2829), it took a dual-plate session through the two minutes `FilterChange` gives a wheel in under
+27 ms. The wheel's timer was then two minutes overdue and had never fired ("Fake Filter Wheel 1 did not reach SII within
+2 minutes"). The high-altitude utilisation test and the Skywatcher meridian test failed the same way, a frame and a flip
+waiting on a timer the gate held. Measured on #2845: the dual-plate test failed 4 times in about 280 runs, and the pump
+advanced about 33 times a run while a callback ran on another thread. So the wrapper counts the callback running
+(`RecordingTimeProvider.ACallbackRuns`), and before each advance the pump waits for it to return, woken by its return
+(`WhenNoCallbackRuns`): with that, 0 failures in 100 runs, and the pump met a running callback once in those 100 runs and
+waited 8 ms. This narrows the window and does not close it: the count is read once before each advance, so a callback
+that starts after that read, or a gate holder that fires two callbacks in a row (the count is 0 between them), can still
+overlap an advance. A callback that runs past `CallbackRunBound` (20 s) fails the test with its name and thread, as `ClockHeldBound` does
+for a held clock: it is stuck, or waits on the clock itself. `FakeTimePumpTests.ThePumpDoesNotMoveTheClockWhileATimerCallbackRunsOnAnotherThread`
+holds a callback open on a thread of its own and sees the clock stand still.
+
 **No test chooses a step: each advance goes to the next instant something waits for** (#1122). That is the
 earliest target of a parked `SleepAsync` or due time of a ONE-SHOT timer made on the clock (a fake camera's
 exposure ending, a slew arriving, a `Task.Delay`), held between a finest step of 100 ms and a coarsest of 5 s
