@@ -858,7 +858,7 @@ set once by the host, propagated by a composite widget overriding the setter, re
 device-px escape hatch and a `PixelMeasureContext` overload covers a per-axis scale or a cell-authored
 tree (build it ONCE and pass the same instance to Arrange and Paint). **Do NOT reintroduce these as
 `Render`/helper parameters**: per-window constant -> property, per-call derived -> parameter; `fontSize`
-is NEVER a property (`AltitudeChartRenderer`, `SkyMapRenderer` keep theirs). Breakdown:
+is NEVER a property (`AltitudeChartRenderer` keeps its own). Breakdown:
 `docs/plans/dpi-scale.md`.
 
 **Widgets in one window do NOT share a scale.** The GUI's chrome and tabs carry `GuiTheme.InterfaceScale` (1.15) over
