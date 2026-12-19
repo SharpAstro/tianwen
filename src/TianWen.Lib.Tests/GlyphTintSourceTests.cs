@@ -35,6 +35,21 @@ public class GlyphTintSourceTests
 
     internal static bool CallsUsePalette(string code) => UsePaletteCall.IsMatch(code);
 
+    // A frame the GUI paints on a renderer: a bare BeginFrame() or a CPU surface of its own (so a new GUI renderer is found
+    // here, not only if someone adds it to UsePaletteCallers).
+    private static readonly Regex PaintsAFrame = new(@"(^|[^.\w])BeginFrame\s*\(\s*\)|new\s+RgbaImageRenderer\s*\(", RegexOptions.NonBacktracking);
+
+    internal static bool PaintsOnARenderer(string code) => PaintsAFrame.IsMatch(code);
+
+    /// <summary>True where the first <c>UsePalette</c> comes after the first <c>BeginFrame()</c> and before the first <c>RenderContent(</c>.</summary>
+    internal static bool PaletteIsHandedOverInOrder(string code)
+    {
+        var begin = code.IndexOf("BeginFrame()", StringComparison.Ordinal);
+        var use = UsePaletteCall.Match(code);
+        var content = code.IndexOf("RenderContent(", begin < 0 ? 0 : begin, StringComparison.Ordinal);
+        return begin >= 0 && use.Success && use.Index > begin && content > use.Index;
+    }
+
     private static (string Path, string Code)[] Sources(string root)
     {
         var sep = Path.DirectorySeparatorChar;
@@ -79,6 +94,15 @@ public class GlyphTintSourceTests
         {
             CallsUsePalette(sources.Single(s => s.Path == caller).Code).ShouldBeTrue($"{caller} calls Renderer.UsePalette before it paints");
         }
+
+        // The order: after BeginFrame (which would reset a palette), before the tab content paints.
+        PaletteIsHandedOverInOrder(sources.Single(s => s.Path == "TianWen.UI.Gui/VkGuiRenderer.cs").Code).ShouldBeTrue(
+            "VkGuiRenderer hands the palette over after BeginFrame() and before RenderContent(");
+
+        // A GUI file that paints a frame on a renderer of its own is on the list, or it is a new renderer owing UsePalette.
+        var painters = sources.Where(s => s.Path.StartsWith("TianWen.UI.Gui/", StringComparison.Ordinal) && PaintsOnARenderer(s.Code)).Select(s => s.Path);
+        painters.Where(p => !UsePaletteCallers.Contains(p)).ShouldBeEmpty(
+            "a GUI file that paints a frame must call UsePalette and be added to UsePaletteCallers (#2848)");
     }
 
     [Fact]
@@ -89,5 +113,11 @@ public class GlyphTintSourceTests
         FindTintAssignments(PaletteOwner, "x with { ColorGlyphTint = t }").ShouldBeEmpty();
         CallsUsePalette("void F() { renderer.BeginFrame(); }").ShouldBeFalse();
         CallsUsePalette("void F() { _renderer.UsePalette(Palette); }").ShouldBeTrue();
+        PaletteIsHandedOverInOrder("BeginFrame(); r.UsePalette(p); RenderContent(a);").ShouldBeTrue();
+        PaletteIsHandedOverInOrder("BeginFrame(); RenderContent(a); r.UsePalette(p);").ShouldBeFalse();
+        PaletteIsHandedOverInOrder("r.UsePalette(p); BeginFrame(); RenderContent(a);").ShouldBeFalse();
+        PaintsOnARenderer("void F() { BeginFrame(); }").ShouldBeTrue();
+        PaintsOnARenderer("var r = new RgbaImageRenderer(w, h);").ShouldBeTrue();
+        PaintsOnARenderer("frames.BeginFrame(flagged, a, b)").ShouldBeFalse();
     }
 }

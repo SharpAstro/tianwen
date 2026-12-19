@@ -9,6 +9,8 @@ using SharpAstro.Raster;
 using Shouldly;
 using TianWen.Lib.Devices;
 using TianWen.Lib.Devices.Weather;
+using TianWen.Lib.Imaging.Grading;
+using TianWen.Lib.Sequencing;
 using TianWen.UI.Abstractions;
 using Xunit;
 
@@ -53,7 +55,7 @@ public sealed class NightGlyphTintCaptureTests
 
     private delegate void Scene(RgbaImageRenderer renderer, string? emojiFace, float dpi);
 
-    private sealed record Surface(string Name, uint Height, Func<uint, float, string, Scene> Make, bool WholeFrameHasNoBlue);
+    private sealed record Surface(string Name, uint Height, Func<uint, Scene> Make, bool WholeFrameHasNoBlue);
 
     private static readonly (string Name, bool Running, LiveSessionMode Mode)[] SessionIcons =
     [
@@ -123,9 +125,9 @@ public sealed class NightGlyphTintCaptureTests
         AltitudeChartRenderer.Render(renderer, ChartState(), AppFace.Text, null, emoji, dpi);
 
     private static readonly Surface[] Chromes =
-        [.. SessionIcons.Select(s => new Surface("chrome-" + s.Name, ChromeH, (w, _, _) => ChromeScene(s.Running, s.Mode, w), WholeFrameHasNoBlue: true))];
+        [.. SessionIcons.Select(s => new Surface("chrome-" + s.Name, ChromeH, w => ChromeScene(s.Running, s.Mode, w), WholeFrameHasNoBlue: true))];
 
-    private static readonly Surface Chart = new("chart", ChartH, (_, _, _) => ChartScene(), WholeFrameHasNoBlue: false);
+    private static readonly Surface Chart = new("chart", ChartH, _ => ChartScene(), WholeFrameHasNoBlue: false);
 
     /// <summary>One frame: the theme applied, the palette handed over as a host does (or not), the scene painted.</summary>
     private static byte[] Paint(Surface surface, uint width, float dpi, UiThemeState state, UiPalette? handedOver, bool withEmoji)
@@ -139,7 +141,7 @@ public sealed class NightGlyphTintCaptureTests
                 renderer.UsePalette(handedOver);
             }
 
-            surface.Make(width, dpi, AppFace.Emoji)(renderer, withEmoji ? AppFace.Emoji : null, dpi);
+            surface.Make(width)(renderer, withEmoji ? AppFace.Emoji : null, dpi);
             return [.. renderer.Surface.Pixels];
         }
         finally
@@ -152,7 +154,21 @@ public sealed class NightGlyphTintCaptureTests
     [
         "light_0001.fits", "BAD_light_0002.fits", "BAD_CLOUD_light_0003.fits", "BAD_STREAKY_light_0004.fits",
         "BAD_DEFOCUSED_light_0005.fits", "BAD_OBSTRUCTION_light_0006.fits", "MAYBE_CLOUD_light_0007.fits", "light_0008.fits",
+        DawnName, DuskName,
     ];
+
+    private const string DawnName = "light_0009.fits";
+    private const string DuskName = "light_0010.fits";
+
+    /// <summary>Grades for two lights taken in twilight, so their rows carry the sunrise and sunset marks (the emoji says which).</summary>
+    private static void RecordTwilightGrades(ViewerE2E e2e)
+    {
+        var key = new LightGradeKey(64, 64, SensorType.Monochrome, "", "target", 60_000, 1);
+        foreach (var (name, period) in new[] { (DawnName, TwilightPeriod.Dawn), (DuskName, TwilightPeriod.Dusk) })
+        {
+            e2e.State.RecordFrameGrade(Path.Combine(e2e.Folder, name), new LightGrade(key, new FrameMetrics(2f, 2.2f, 0.1f, 100), 50f, Twilight: period));
+        }
+    }
 
     /// <summary>The viewer's file list over graded lights, so the marks draw as emoji where a face resolved.</summary>
     private static async Task<byte[]> PaintFileListAsync(uint width, float dpi, UiThemeState state, UiPalette? handedOver, bool withEmoji)
@@ -165,6 +181,7 @@ public sealed class NightGlyphTintCaptureTests
             e2e.State.CurrentFolder = e2e.Folder;
             e2e.State.ImageFileNames = [.. FileListNames];
             e2e.State.ShowFileList = true;
+            RecordTwilightGrades(e2e);
             if (handedOver is not null)
             {
                 e2e.Renderer.UsePalette(handedOver);
@@ -193,6 +210,7 @@ public sealed class NightGlyphTintCaptureTests
             e2e.State.CurrentFolder = e2e.Folder;
             e2e.State.ImageFileNames = [.. FileListNames];
             e2e.State.ShowFileList = true;
+            RecordTwilightGrades(e2e);
 
             e2e.Frame();
             var plain = e2e.Pixels();
@@ -210,7 +228,6 @@ public sealed class NightGlyphTintCaptureTests
 
     private readonly record struct Cells(int Count, int WithBlue, int Strong, int StrongOffRamp);
 
-    /// <summary>The pixels the emoji change touches, and what they hold: blue, and how far each strong one is from the ContentBg to Accent ramp.</summary>
     /// <summary>True where the plain paint holds blue within two pixels: the ground there is the host's own fill, not the glyph's.</summary>
     private static bool BlueGroundNear(byte[] without, int width, int index)
     {
@@ -231,6 +248,7 @@ public sealed class NightGlyphTintCaptureTests
         return false;
     }
 
+    /// <summary>The pixels the emoji change touches, and what they hold: blue, and how far each strong one is from the ContentBg to Accent ramp.</summary>
     private static Cells Examine(byte[] withEmoji, byte[] without, int width, bool groundMayHoldBlue)
     {
         withEmoji.Length.ShouldBe(without.Length);
@@ -292,7 +310,7 @@ public sealed class NightGlyphTintCaptureTests
         cells.Count.ShouldBeGreaterThan(50, $"{what}: the emoji must draw, or this proves nothing");
         cells.WithBlue.ShouldBe(0, $"{what}: no emoji pixel holds blue under the tint");
         cells.Strong.ShouldBeGreaterThan(20, $"{what}: glyph interiors must be there to judge the ramp");
-        cells.StrongOffRamp.ShouldBeLessThanOrEqualTo(cells.Strong / 20,
+        cells.StrongOffRamp.ShouldBe(0,
             $"{what}: each strong emoji pixel lies on the ContentBg to Accent ramp (within {RampTolerance}); {cells.StrongOffRamp} of {cells.Strong} do not");
         if (wholeFrame)
         {
