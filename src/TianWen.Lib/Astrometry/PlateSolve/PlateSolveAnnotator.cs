@@ -170,12 +170,17 @@ public static class PlateSolveAnnotator
             lineColor, thickness: 1);
     }
 
+    /// <summary>
+    /// A circle centred on the pixel <paramref name="cx"/>, <paramref name="cy"/> rounds to. Raster draws the ellipse
+    /// inscribed in its box, so the box is 2r + 1 pixels wide with that pixel in its middle: one 2r wide would centre the
+    /// circle on a pixel corner, half a pixel up and left of the star.
+    /// </summary>
     private static void DrawCircle(RgbaImage renderer, float cx, float cy, int radius, RGBAColor32 color)
     {
         var x0 = (int)MathF.Round(cx) - radius;
         var y0 = (int)MathF.Round(cy) - radius;
-        var x1 = x0 + 2 * radius;
-        var y1 = y0 + 2 * radius;
+        var x1 = x0 + (2 * radius) + 1;
+        var y1 = y0 + (2 * radius) + 1;
         renderer.DrawEllipse(x0, y0, x1, y1, color, 1f);
     }
 
