@@ -702,7 +702,9 @@ usage examples); keep that bar.
 
 C# tooling in-repo, reusing existing Lib machinery end-to-end (scan `FitsFolderFrameSource` →
 dedup → quality gate → calibrate via `MasterFrameBuilder` → debayer → register subs to the session
-master → tile export). **Calibration is resolved by header match across the whole archive, never by
+master → tile export). The debayer is VNG unless `--debayer` names another (VNG, AHD, MHC, MHCHeld): VNG makes a small star's
+red and blue about a fifth wider than green, a purple rim in the master that a model trained on it learns as part of a star
+(#2787 has the per-demosaic table); a Bayer-drizzled session demosaics nothing. **Calibration is resolved by header match across the whole archive, never by
 session folder** (confirmed 2026-07-11: dark/bias libraries are shared between sessions); the same
 `MasterGroupKey`-style identity (camera, exposure, gain, binning, ±temp) the stacker already uses;
 Step 0's `calibration-coverage.csv` is the coverage map. **Masters are built once per

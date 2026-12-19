@@ -145,6 +145,13 @@ public static class DatasetBuildRunner
                 nameof(options));
         }
 
+        if (!DatasetBuildOptions.IsStoreDebayer(options.Debayer))
+        {
+            throw new ArgumentException(
+                $"{nameof(DatasetBuildOptions.Debayer)} {options.Debayer} is not a demosaic a store can be baked by: a colour session must be demosaiced, by one method.",
+                nameof(options));
+        }
+
         var outDir = options.OutputDir;
         Directory.CreateDirectory(outDir);
 
@@ -660,6 +667,7 @@ public static class DatasetBuildRunner
                 var reg = await SessionRegistrar.RegisterAsync(
                     session, calibrator, scratchRoot,
                     options.QualityRejectSigma, options.QualityMaxRejectFraction, options.MinSubsPerSession,
+                    debayerAlgorithm: options.Debayer,
                     warpInterpolation: options.WarpInterpolation,
                     drizzleMinFrames: options.DrizzleMinFrames,
                     hotPixelSigma: options.HotPixelSigma,

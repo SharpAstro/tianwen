@@ -209,6 +209,14 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
                           "half-master needs as many subs, and 20 at least.",
             DefaultValueFactory = _ => DrizzleStrategy.AutoSelectMinFrameCount,
         };
+        var debayerOpt = new Option<DebayerAlgorithm>("--debayer")
+        {
+            Description = "The demosaic a colour session is measured and warped by when it is not Bayer-drizzled. VNG (the default, " +
+                          "as every store so far) widens a small star's red and blue by about a fifth against green, a purple rim " +
+                          "round it in the master; MHCHeld stays near the photosites (#2787). AHD is what 'tianwen stack' takes. " +
+                          "VNG, AHD, MHC or MHCHeld. A store baked without the option keeps its sessions' keys.",
+            DefaultValueFactory = _ => DebayerAlgorithm.VNG,
+        };
         var softwareOpt = new Option<string>("--software")
         {
             Description = "Case-insensitive wildcard on SWCREATE; only LIGHTS authored by matching " +
@@ -307,7 +315,7 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
             {
                 archiveRootOpt, outOpt,
                 minExposureOpt, maxExposureOpt, excludeInstrumeOpt, excludeObjectOpt, excludePathOpt, holdOutOpt, rebuildSessionOpt, splitFromOpt, sessionOpt, parametersOpt, minSubsOpt,
-                tileSizeOpt, cellsOpt, subsPerCellOpt, testFractionOpt, requireDarkOpt, requireGainMatchOpt, maxDarkDeltaTOpt, hotPixelSigmaOpt, warpInterpolationOpt, drizzleMinFramesOpt, softwareOpt, discoverOnlyOpt, resumeOpt, fillMissingPsfOpt, forcePsfOpt, remeasureSubsOpt, siteOpt, scratchRootOpt,
+                tileSizeOpt, cellsOpt, subsPerCellOpt, testFractionOpt, requireDarkOpt, requireGainMatchOpt, maxDarkDeltaTOpt, hotPixelSigmaOpt, warpInterpolationOpt, drizzleMinFramesOpt, debayerOpt, softwareOpt, discoverOnlyOpt, resumeOpt, fillMissingPsfOpt, forcePsfOpt, remeasureSubsOpt, siteOpt, scratchRootOpt,
                 noStageLightsOpt, noHeaderIndexOpt,
             },
         };
@@ -336,6 +344,12 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
                 consoleHost.WriteError($"--drizzle-min-frames {drizzleMinFrames} is too few: a stack of so few subs rejects nothing, so a satellite trail stays in.");
                 return 1;
             }
+            var debayer = parseResult.GetValue(debayerOpt);
+            if (!DatasetBuildOptions.IsStoreDebayer(debayer))
+            {
+                consoleHost.WriteError($"--debayer {debayer} is not a demosaic a store can be baked by: a colour session must be demosaiced, by one method.");
+                return 1;
+            }
 
             var options = new DatasetBuildOptions
             {
@@ -356,6 +370,7 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
                 HotPixelSigma = parseResult.GetValue(hotPixelSigmaOpt),
                 WarpInterpolation = parseResult.GetValue(warpInterpolationOpt),
                 DrizzleMinFrames = drizzleMinFrames,
+                Debayer = debayer,
                 SoftwareIncludePattern = parseResult.Required(softwareOpt),
                 ScratchRoot = parseResult.Required(scratchRootOpt),
                 StageLights = !parseResult.GetValue(noStageLightsOpt),
