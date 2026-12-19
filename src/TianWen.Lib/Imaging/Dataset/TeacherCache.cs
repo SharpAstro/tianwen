@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Collections.Immutable;
 using System.Globalization;
 using System.IO;
 using System.Runtime.InteropServices;
@@ -15,18 +16,31 @@ public readonly record struct TeacherCacheKey(string Session, int X, int Y);
 
 /// <summary>
 /// A trainer's tile cache (<c>training/denoise/n2n_smoke.py --prepare</c>) read for its meta and, one slot of one cell at a
-/// time, its <c>tiles.f16</c> ([cells, slots, channels, 256, 256] float16, little-endian). Nothing is ever written to it.
+/// time, its <c>tiles.f16</c> ([cells, slots, channels, 256, 256] float16, little-endian), and beside them each slot's noise
+/// plane (<see cref="SigmaFileName"/>) and the draws' loss masks (<see cref="KeepFileName"/>) where the cache holds them.
+/// Nothing is ever written to it, and every file is opened with every share, so a trainer preparing or reading the cache
+/// is never refused while a reader holds it.
 /// </summary>
 public sealed class TeacherCache : IDisposable
 {
-    private const int Tile = 256;
+    /// <summary>A tile's edge in pixels: every cache, plane and mask file the trainer writes is 256 by 256.</summary>
+    public const int Tile = 256;
+
     private readonly FileStream? _tiles;
     private readonly FileStream? _catalogue;
+    private readonly FileStream? _sigma;
+    private readonly FileStream? _keep;
 
     private TeacherCache(string folder, int cells, int draws, int slots, int channels, int trainCells, TeacherCacheKey[] keys, FileStream? tiles,
-        FileStream? catalogue, int catalogueDraws)
+        FileStream? catalogue, int catalogueDraws, CacheExtras extras)
     {
         _catalogue = catalogue;
+        _sigma = extras.Sigma;
+        _keep = extras.Keep;
+        KeepDraws = extras.KeepDraws;
+        Injected = extras.Injected;
+        HalvesAt = extras.Halves;
+        MetaSha256 = extras.MetaSha256;
         CatalogueDraws = catalogueDraws;
         Folder = folder;
         Cells = cells;
@@ -58,10 +72,27 @@ public sealed class TeacherCache : IDisposable
     /// <summary>The cache's cells in their order as one SHA-256 (lower-case hex), see <see cref="KeysDigest"/>.</summary>
     public string KeysSha256 => KeysDigest(Keys);
 
+    /// <summary>SHA-256 (lower-case hex) of <c>meta.json</c>'s bytes: what a teacher made over this cache states
+    /// (<see cref="TeacherOutputs.CacheMetaSha256"/>).</summary>
+    public string MetaSha256 { get; }
+
+    /// <summary>Whether the sub slots hold injected (degraded) draws of slot 0 rather than real subs.</summary>
+    public bool Injected { get; }
+
+    /// <summary>Per cell, whether its half-master slots (9 and 10) hold the half-masters; empty for a cache that states none.</summary>
+    public ImmutableArray<bool> HalvesAt { get; }
+
+    /// <summary>Whether <c>sigma.f16</c> (each slot's noise plane) was opened beside the tiles.</summary>
+    public bool HasSigma => _sigma is not null;
+
+    /// <summary>The draws each cell has a loss mask for in the cache's own <c>keep.u8</c>, or 0 where it holds none.</summary>
+    public int KeepDraws { get; }
+
     /// <summary>Opens <c>meta.json</c>, and <c>tiles.f16</c> too when <paramref name="withTiles"/>.</summary>
     public static TeacherCache Open(string folder, bool withTiles = true)
     {
-        using var doc = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(folder, "meta.json")));
+        var metaBytes = File.ReadAllBytes(Path.Combine(folder, "meta.json"));
+        using var doc = JsonDocument.Parse(metaBytes);
         var root = doc.RootElement;
         var cells = root.GetProperty("cells").GetInt32();
         var draws = root.TryGetProperty("draws", out var d) ? d.GetInt32() : 1;
@@ -81,17 +112,99 @@ public sealed class TeacherCache : IDisposable
         }
         FileStream? tiles = null, catalogue = null;
         var catalogueDraws = 0;
+        var extras = new CacheExtras(null, null, 0, root.TryGetProperty("injected", out var inj) && inj.ValueKind == JsonValueKind.True,
+            HalvesOf(root, cells), Convert.ToHexStringLower(SHA256.HashData(metaBytes)));
         if (withTiles)
         {
-            tiles = new FileStream(Path.Combine(folder, "tiles.f16"), FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 16, FileOptions.RandomAccess);
+            tiles = new FileStream(Path.Combine(folder, "tiles.f16"), FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1 << 16, FileOptions.RandomAccess);
             var cataloguePath = Path.Combine(folder, "catalogue.f16");
             if (root.TryGetProperty("catalogue_draws", out var cd) && cd.ValueKind == JsonValueKind.Number && File.Exists(cataloguePath))
             {
                 catalogueDraws = cd.GetInt32();
-                catalogue = new FileStream(cataloguePath, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 16, FileOptions.RandomAccess);
+                catalogue = new FileStream(cataloguePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1 << 16, FileOptions.RandomAccess);
+            }
+            extras = extras with
+            {
+                Sigma = OpenSized(root, "sigma_planes", Path.Combine(folder, SigmaFileName), (long)cells * slots * Tile * Tile * 2),
+            };
+            if (root.TryGetProperty("keep_draws", out var kd) && kd.ValueKind == JsonValueKind.Number && kd.GetInt32() is var keepDraws and > 0
+                && OpenSized(root, "keep_planes", Path.Combine(folder, KeepFileName), (long)cells * keepDraws * Tile * Tile) is { } keep)
+            {
+                extras = extras with { Keep = keep, KeepDraws = keepDraws };
             }
         }
-        return new TeacherCache(folder, cells, draws, slots, channels, train, keys, tiles, catalogue, catalogueDraws);
+        return new TeacherCache(folder, cells, draws, slots, channels, train, keys, tiles, catalogue, catalogueDraws, extras);
+    }
+
+    /// <summary>The cache's per-slot noise planes, <c>[cells, slots, 256, 256]</c> fp16, in the plane's units
+    /// (<c>StretchedNoise.PlaneScale</c> per stretched sigma).</summary>
+    public const string SigmaFileName = "sigma.f16";
+
+    /// <summary>The cache's own loss masks, <c>[cells, keep_draws, 256, 256]</c> uint8, 1 where a pixel counts in the loss
+    /// (<c>n2n_smoke.py --prepare-keep</c>).</summary>
+    public const string KeepFileName = "keep.u8";
+
+    private sealed record CacheExtras(FileStream? Sigma, FileStream? Keep, int KeepDraws, bool Injected, ImmutableArray<bool> Halves, string MetaSha256);
+
+    private static ImmutableArray<bool> HalvesOf(JsonElement root, int cells)
+    {
+        if (!root.TryGetProperty("has_halves", out var flags) || flags.ValueKind != JsonValueKind.Array || flags.GetArrayLength() != cells)
+        {
+            return [];
+        }
+        var halves = ImmutableArray.CreateBuilder<bool>(cells);
+        foreach (var flag in flags.EnumerateArray())
+        {
+            halves.Add(flag.ValueKind == JsonValueKind.True);
+        }
+        return halves.MoveToImmutable();
+    }
+
+    // A file the meta says the cache holds (its count above zero) and whose size is the one its shape gives; anything else is
+    // not opened, so a reader never reads planes that do not line up with the tiles.
+    private static FileStream? OpenSized(JsonElement root, string countKey, string path, long expectedBytes)
+    {
+        if (!root.TryGetProperty(countKey, out var count) || count.ValueKind != JsonValueKind.Number || count.GetInt64() <= 0 || !File.Exists(path))
+        {
+            return null;
+        }
+        var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1 << 16, FileOptions.RandomAccess);
+        if (stream.Length != expectedBytes)
+        {
+            stream.Dispose();
+            return null;
+        }
+        return stream;
+    }
+
+    /// <summary>One slot's noise plane of one cell, <c>[row, column]</c>, or null where the cache holds no planes. A slot
+    /// without a plane of its own reads as zeros.</summary>
+    public Half[]? ReadSigma(int cell, int slot)
+    {
+        if (_sigma is null)
+        {
+            return null;
+        }
+        if ((uint)cell >= (uint)Cells || (uint)slot >= (uint)Slots)
+        {
+            throw new ArgumentOutOfRangeException(nameof(cell), $"cell {cell} slot {slot} of {Cells} cells and {Slots} slots");
+        }
+        return ReadAt(_sigma, (long)cell * Slots + slot, Tile * Tile);
+    }
+
+    /// <summary>One draw's loss mask of one cell, <c>[row, column]</c> (1 counts in the loss), or null where the cache holds
+    /// no masks for it.</summary>
+    public byte[]? ReadKeep(int cell, int draw)
+    {
+        if (_keep is null || (uint)draw >= (uint)KeepDraws)
+        {
+            return null;
+        }
+        if ((uint)cell >= (uint)Cells)
+        {
+            throw new ArgumentOutOfRangeException(nameof(cell), $"cell {cell} of {Cells}");
+        }
+        return ReadBytesAt(_keep, (long)cell * KeepDraws + draw, Tile * Tile);
     }
 
     /// <summary>One slot of one cell, <c>[channel, row, column]</c>, read by its offset (slot 0 is the target, slot 1 the input).</summary>
@@ -123,7 +236,7 @@ public sealed class TeacherCache : IDisposable
     }
 
     // By offset and never through the stream's own position, so that cells can be read from several threads.
-    private static Half[] ReadAt(FileStream file, long index, int values)
+    internal static Half[] ReadAt(FileStream file, long index, int values)
     {
         var half = new Half[values];
         var bytes = MemoryMarshal.AsBytes(half.AsSpan());
@@ -194,9 +307,30 @@ public sealed class TeacherCache : IDisposable
         return sb.Append(']').ToString();
     }
 
+    // One block of bytes at index * count, by offset, as ReadAt reads halves.
+    internal static byte[] ReadBytesAt(FileStream file, long index, int count)
+    {
+        var bytes = new byte[count];
+        var span = bytes.AsSpan();
+        var offset = index * count;
+        while (span.Length > 0)
+        {
+            var read = RandomAccess.Read(file.SafeFileHandle, span, offset);
+            if (read <= 0)
+            {
+                throw new EndOfStreamException($"{file.Name} ends at {file.Length:N0} bytes, inside block {index}");
+            }
+            offset += read;
+            span = span[read..];
+        }
+        return bytes;
+    }
+
     public void Dispose()
     {
         _tiles?.Dispose();
         _catalogue?.Dispose();
+        _sigma?.Dispose();
+        _keep?.Dispose();
     }
 }

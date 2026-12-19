@@ -88,6 +88,20 @@ namespace TianWen.Lib.IO
             };
         }
 
+        /// <summary>
+        /// Every entry directly in <paramref name="directory"/>, files and folders alike, with what the listing states
+        /// of each (no per-file open), never descending. For a walk that decides at each level which folders to enter
+        /// and how deep to go, as the training board's index does over roots too big to walk whole. Unordered.
+        /// </summary>
+        public static IEnumerable<FileEntry> EnumerateEntries(string directory)
+        {
+            ArgumentException.ThrowIfNullOrEmpty(directory);
+            return new FileSystemEnumerable<FileEntry>(
+                directory,
+                static (ref FileSystemEntry entry) => new FileEntry(entry.ToFullPath(), entry.FileName.ToString(), entry.IsDirectory, entry.IsDirectory ? 0 : entry.Length, entry.LastWriteTimeUtc.UtcDateTime),
+                Options(recursive: false));
+        }
+
         /// <summary>Full paths of every entry under <paramref name="root"/> that <paramref name="include"/>
         /// accepts. The predicate sees directories too; test <see cref="FileSystemEntry.IsDirectory"/> when
         /// only files are wanted. Unordered.</summary>
@@ -139,4 +153,8 @@ namespace TianWen.Lib.IO
     /// <summary>A file as the directory listing states it: full path, size in bytes, last write time
     /// (UTC). Enough to tell an unchanged file from a changed one without opening either.</summary>
     public readonly record struct FileStamp(string Path, long Length, DateTime LastWriteTimeUtc);
+
+    /// <summary>One entry of a directory listing (<see cref="FileEnumeration.EnumerateEntries"/>): its full path, its
+    /// name, whether it is a folder, and for a file its size and last write time (UTC).</summary>
+    public readonly record struct FileEntry(string Path, string Name, bool IsDirectory, long Length, DateTime LastWriteTimeUtc);
 }
