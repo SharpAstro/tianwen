@@ -1,0 +1,416 @@
+using System;
+using System.Collections.Immutable;
+using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
+using System.IO;
+using System.Text;
+using System.Text.RegularExpressions;
+
+namespace TianWen.Lib.Imaging.Dataset.Training;
+
+/// <summary>One optional term of a step line (<c>under 4.2585e-01 on 93.2 % of the pixels</c>): its name, its value when
+/// the word after the name is a number, and the term's whole text.</summary>
+public readonly record struct TrainerTerm(string Name, double? Value, string Text);
+
+/// <summary>
+/// One step line of <c>training/denoise/n2n_smoke.py</c> (<c>step   6000/6000  loss 0.00010  coarse 4.86e-06   20.2 tiles/s
+/// elapsed  39.7 min</c>). <see cref="Segment"/> counts the runs one log holds: a step that does not move on from the last
+/// one, or a new total, starts the next.
+/// </summary>
+public sealed record TrainerStep(int Step, int Steps, double Loss, ImmutableArray<TrainerTerm> Terms, double TilesPerSecond, double ElapsedMinutes, int Segment = 0);
+
+/// <summary>
+/// One held-out line (<c>val    500   held-out 1.234567e-04   window 1.198765e-04   best 1.198765e-04 at 500   lr 0.001</c>):
+/// <see cref="Best"/> is infinite until the plateau window has filled, <see cref="Rate"/> is the trunk's rate with each group
+/// that has its own beside it, and <see cref="Note"/> is what the schedule did (<c>plateau: rate halved ...</c>), or empty.
+/// </summary>
+public sealed record TrainerHeldOut(int Step, double HeldOut, double Window, double Best, int BestStep, string Rate, string Note, int Segment = 0);
+
+/// <summary>
+/// What a trainer log holds so far, read incrementally (<see cref="TrainerLog.ReadMore"/>): the byte offset of the first
+/// line not yet read whole, the file's identity, every step and held-out line, and the segment bookkeeping. Immutable, so
+/// a reader can publish a new one while requests read the old.
+/// </summary>
+public sealed record TrainerLogState(
+    long Offset,
+    DateTime CreatedUtc,
+    ImmutableArray<TrainerStep> Steps,
+    ImmutableArray<TrainerHeldOut> HeldOut,
+    int Segment,
+    int LastStep,
+    int LastStepLine,
+    int SegmentTotal,
+    bool EndedAfterLastStep)
+{
+    /// <summary>Nothing read yet.</summary>
+    public static TrainerLogState Empty { get; } = new(0, default, [], [], 0, -1, -1, -1, false);
+
+    /// <summary>How many runs the log holds (one more than the last segment's index), 0 before any step line.</summary>
+    public int Segments => Steps.IsEmpty && HeldOut.IsEmpty ? 0 : Segment + 1;
+}
+
+/// <summary>Whether a run still trains.</summary>
+public enum TrainerRunState
+{
+    /// <summary>Still writing step lines.</summary>
+    Live,
+
+    /// <summary>Finished, stopped, or quiet for longer than it ever is between lines.</summary>
+    Ended,
+}
+
+/// <summary>A run as the board lists it: its last segment's state, last step, best held-out and time left.</summary>
+public sealed record TrainerRunSummary(
+    TrainerRunState State,
+    bool Finished,
+    TrainerStep? Last,
+    double? BestHeldOut,
+    int? BestHeldOutStep,
+    double? MinutesLeft);
+
+/// <summary>
+/// Reads <c>training/denoise/n2n_smoke.py</c>'s progress, which exists only as its stdout: a step line every
+/// <c>--log-every</c> steps and a held-out line every <c>--val-every</c> (its print statements are the format). Lines are
+/// matched without anchoring, since a chain prefixes the lines it copies (<c>12-19 18:54 train c s0: ... | step ...</c>).
+/// </summary>
+public static partial class TrainerLog
+{
+    /// <summary>How much of a log's end <see cref="HasStepLine"/> is given to decide whether a file is a trainer's log.</summary>
+    public const int RecogniseTailBytes = 128 * 1024;
+
+    // A run can be this quiet and still be live, however short its own intervals.
+    private static readonly TimeSpan QuietFloor = TimeSpan.FromMinutes(15);
+
+    // A partial line longer than this (no line end in it) is no trainer line: it is passed over rather than held.
+    private const int MaxLineBytes = 64 * 1024;
+
+    // The step line: "  step {step:6d}/{steps}  loss {loss:.5f}{terms}  {rate:5.1f} tiles/s  elapsed {minutes:5.1f} min". The
+    // optional terms sit between the loss and the rate, each after two spaces.
+    [GeneratedRegex(@"\bstep\s+(?<step>\d+)/(?<steps>\d+)\s+loss\s+(?<loss>\S+)(?<terms>.*?)\s+(?<rate>[\d.]+)\s+tiles/s\s+elapsed\s+(?<elapsed>[\d.]+)\s+min", RegexOptions.CultureInvariant)]
+    private static partial Regex StepLine();
+
+    // The held-out line: "  val  {step:6d}   held-out {h:.6e}   window {v:.6e}   best {b:.6e} at {at}   lr {rates}   {note}".
+    // The rate is rates_text: the trunk's, then "(name rate, ...)" for each group with a rate of its own; a number is
+    // Python's, so nan and inf too. "held-out main", "as mono" and "with blank planes" do not fit a number there.
+    [GeneratedRegex(@"\bval\s+(?<step>\d+)\s+held-out\s+(?<held>[-+]?(?:[0-9.]+(?:[eE][-+]?\d+)?|inf|nan))\s+window\s+(?<window>\S+)\s+best\s+(?<best>\S+)\s+at\s+(?<at>\d+)\s+lr\s+(?<lr>\S+(?:\s+\([^)]*\))?)\s*(?<note>.*?)\s*$", RegexOptions.CultureInvariant)]
+    private static partial Regex HeldOutLine();
+
+    [GeneratedRegex(@"\s{2,}", RegexOptions.CultureInvariant)]
+    private static partial Regex TermSeparator();
+
+    // What the trainer prints once a run is over: its save, its memory line, an early stop or the cap note.
+    [GeneratedRegex(@"\bsaved -> |\bpeak GPU memory:|\bstopped at step \d+:|\breached the \d+-step cap\b", RegexOptions.CultureInvariant)]
+    private static partial Regex EndLine();
+
+    /// <summary>Parses one step line, wherever it sits in the line.</summary>
+    public static bool TryParseStep(string line, [NotNullWhen(true)] out TrainerStep? step)
+    {
+        step = null;
+        var match = StepLine().Match(line);
+        if (!match.Success
+            || !int.TryParse(match.Groups["step"].ValueSpan, NumberStyles.None, CultureInfo.InvariantCulture, out var at)
+            || !int.TryParse(match.Groups["steps"].ValueSpan, NumberStyles.None, CultureInfo.InvariantCulture, out var steps)
+            || !TryParsePythonFloat(match.Groups["loss"].ValueSpan, out var loss)
+            || !TryParsePythonFloat(match.Groups["rate"].ValueSpan, out var rate)
+            || !TryParsePythonFloat(match.Groups["elapsed"].ValueSpan, out var elapsed))
+        {
+            return false;
+        }
+        step = new TrainerStep(at, steps, loss, ParseTerms(match.Groups["terms"].Value), rate, elapsed);
+        return true;
+    }
+
+    // "  under 4.2585e-01 on 93.2 % of the pixels  coarse 4.8603e-06": split on two or more spaces; each part's first word
+    // is its name, its second its value when it is a number.
+    private static ImmutableArray<TrainerTerm> ParseTerms(string terms)
+    {
+        var trimmed = terms.Trim();
+        if (trimmed.Length == 0)
+        {
+            return [];
+        }
+        var parts = TermSeparator().Split(trimmed);
+        var result = ImmutableArray.CreateBuilder<TrainerTerm>(parts.Length);
+        foreach (var part in parts)
+        {
+            var words = part.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            if (words.Length == 0)
+            {
+                continue;
+            }
+            double? value = words.Length > 1 && TryParsePythonFloat(words[1], out var number) ? number : null;
+            result.Add(new TrainerTerm(words[0], value, part));
+        }
+        return result.ToImmutable();
+    }
+
+    /// <summary>Parses one held-out line; the other <c>val</c> lines (<c>held-out main</c>, <c>as mono</c>, <c>with blank
+    /// planes</c>) are not one.</summary>
+    public static bool TryParseHeldOut(string line, [NotNullWhen(true)] out TrainerHeldOut? heldOut)
+    {
+        heldOut = null;
+        var match = HeldOutLine().Match(line);
+        if (!match.Success
+            || !int.TryParse(match.Groups["step"].ValueSpan, NumberStyles.None, CultureInfo.InvariantCulture, out var step)
+            || !TryParsePythonFloat(match.Groups["held"].ValueSpan, out var held)
+            || !TryParsePythonFloat(match.Groups["window"].ValueSpan, out var window)
+            || !TryParsePythonFloat(match.Groups["best"].ValueSpan, out var best)
+            || !int.TryParse(match.Groups["at"].ValueSpan, NumberStyles.None, CultureInfo.InvariantCulture, out var at))
+        {
+            return false;
+        }
+        heldOut = new TrainerHeldOut(step, held, window, best, at, match.Groups["lr"].Value, match.Groups["note"].Value);
+        return true;
+    }
+
+    /// <summary>A number as Python prints it, <c>inf</c>, <c>-inf</c> and <c>nan</c> included.</summary>
+    public static bool TryParsePythonFloat(ReadOnlySpan<char> text, out double value)
+    {
+        var body = text.Length > 0 && (text[0] == '-' || text[0] == '+') ? text[1..] : text;
+        var negative = text.Length > 0 && text[0] == '-';
+        if (body.Equals("inf", StringComparison.OrdinalIgnoreCase) || body.Equals("infinity", StringComparison.OrdinalIgnoreCase))
+        {
+            value = negative ? double.NegativeInfinity : double.PositiveInfinity;
+            return true;
+        }
+        if (body.Equals("nan", StringComparison.OrdinalIgnoreCase))
+        {
+            value = double.NaN;
+            return true;
+        }
+        return double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out value) && double.IsFinite(value);
+    }
+
+    /// <summary>Whether <paramref name="tail"/> (a log's last bytes) holds a step line.</summary>
+    public static bool HasStepLine(ReadOnlySpan<byte> tail)
+    {
+        // Cheap first: a log with no "tiles/s" in its tail is no trainer's, and most logs are not.
+        var marker = "tiles/s"u8;
+        var at = tail.IndexOf(marker);
+        while (at >= 0)
+        {
+            var start = tail[..at].LastIndexOfAny((byte)'\r', (byte)'\n') + 1;
+            var endRel = tail[at..].IndexOfAny((byte)'\r', (byte)'\n');
+            var end = endRel < 0 ? tail.Length : at + endRel;
+            if (TryParseStep(Encoding.UTF8.GetString(tail[start..end]), out _))
+            {
+                return true;
+            }
+            var next = tail[end..].IndexOf(marker);
+            at = next < 0 ? -1 : end + next;
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// <paramref name="state"/> with the lines written to <paramref name="path"/> since it was taken: only whole lines (ended
+    /// by <c>\r</c> or <c>\n</c>), read from the kept offset with every share another process may hold, and read from the
+    /// start again when the file shrank or was made anew. The same state comes back when nothing was added.
+    /// </summary>
+    public static TrainerLogState ReadMore(TrainerLogState state, string path)
+    {
+        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1, FileOptions.SequentialScan);
+        var created = File.GetCreationTimeUtc(path);
+        var length = stream.Length;
+        if (length < state.Offset || (state.Offset > 0 && created != state.CreatedUtc))
+        {
+            state = TrainerLogState.Empty;
+        }
+        if (state.CreatedUtc != created)
+        {
+            state = state with { CreatedUtc = created };
+        }
+        if (length == state.Offset)
+        {
+            return state;
+        }
+        stream.Seek(state.Offset, SeekOrigin.Begin);
+        var buffer = new byte[1 << 20];
+        var carried = 0;
+        var offset = state.Offset;
+        var builder = new Accumulator(state);
+        int read;
+        while ((read = stream.Read(buffer, carried, buffer.Length - carried)) > 0)
+        {
+            var filled = carried + read;
+            var span = buffer.AsSpan(0, filled);
+            var lastEnd = span.LastIndexOfAny((byte)'\r', (byte)'\n');
+            if (lastEnd < 0)
+            {
+                if (filled == buffer.Length)
+                {
+                    // No line end in a whole buffer: no trainer line, so it is passed over.
+                    offset += filled;
+                    carried = 0;
+                }
+                else
+                {
+                    carried = filled;
+                }
+                continue;
+            }
+            builder.AddLines(span[..(lastEnd + 1)]);
+            offset += lastEnd + 1;
+            var rest = filled - (lastEnd + 1);
+            if (rest > MaxLineBytes)
+            {
+                offset += rest;
+                rest = 0;
+            }
+            else
+            {
+                buffer.AsSpan(lastEnd + 1, rest).CopyTo(buffer);
+            }
+            carried = rest;
+        }
+        return builder.ToState(offset);
+    }
+
+    /// <summary><paramref name="state"/> with the whole lines of <paramref name="text"/> added (a last line without its end is
+    /// left out, as <see cref="ReadMore"/> leaves it for the next read).</summary>
+    public static TrainerLogState Append(TrainerLogState state, string text)
+    {
+        var bytes = Encoding.UTF8.GetBytes(text);
+        var lastEnd = bytes.AsSpan().LastIndexOfAny((byte)'\r', (byte)'\n');
+        if (lastEnd < 0)
+        {
+            return state;
+        }
+        var builder = new Accumulator(state);
+        builder.AddLines(bytes.AsSpan(0, lastEnd + 1));
+        return builder.ToState(state.Offset + lastEnd + 1);
+    }
+
+    // Adds lines to a state's arrays and keeps its segment bookkeeping.
+    private sealed class Accumulator(TrainerLogState state)
+    {
+        private readonly ImmutableArray<TrainerStep>.Builder _steps = state.Steps.ToBuilder();
+        private readonly ImmutableArray<TrainerHeldOut>.Builder _heldOut = state.HeldOut.ToBuilder();
+        private int _segment = state.Segment;
+        private int _lastStep = state.LastStep;
+        private int _lastStepLine = state.LastStepLine;
+        private int _segmentTotal = state.SegmentTotal;
+        private bool _ended = state.EndedAfterLastStep;
+        private bool _any = !state.Steps.IsEmpty || !state.HeldOut.IsEmpty;
+
+        public void AddLines(ReadOnlySpan<byte> bytes)
+        {
+            while (bytes.Length > 0)
+            {
+                var end = bytes.IndexOfAny((byte)'\r', (byte)'\n');
+                var line = end < 0 ? bytes : bytes[..end];
+                bytes = end < 0 ? [] : bytes[(end + 1)..];
+                // Only a line with "tiles/s", "val" or an end word can matter; most lines are passed over before decoding.
+                if (line.Length < 8 || (line.IndexOf("tiles/s"u8) < 0 && line.IndexOf("val"u8) < 0 && line.IndexOf("saved"u8) < 0
+                    && line.IndexOf("peak"u8) < 0 && line.IndexOf("stopped"u8) < 0 && line.IndexOf("reached"u8) < 0))
+                {
+                    continue;
+                }
+                Add(Encoding.UTF8.GetString(line));
+            }
+        }
+
+        private void Add(string line)
+        {
+            if (TryParseStep(line, out var step))
+            {
+                // A step that does not move on from the last step line, goes back, or names another total starts the next run.
+                if (_any && (step.Step < _lastStep || step.Step == _lastStepLine || (_segmentTotal >= 0 && step.Steps != _segmentTotal)))
+                {
+                    _segment++;
+                }
+                _any = true;
+                _lastStep = step.Step;
+                _lastStepLine = step.Step;
+                _segmentTotal = step.Steps;
+                _ended = false;
+                _steps.Add(step with { Segment = _segment });
+            }
+            else if (TryParseHeldOut(line, out var held))
+            {
+                if (_any && held.Step < _lastStep)
+                {
+                    _segment++;
+                    _lastStepLine = -1;
+                    _segmentTotal = -1;
+                }
+                _any = true;
+                _lastStep = held.Step;
+                _heldOut.Add(held with { Segment = _segment });
+            }
+            else if (EndLine().IsMatch(line))
+            {
+                _ended = true;
+            }
+        }
+
+        public TrainerLogState ToState(long offset) => new(offset, state.CreatedUtc, _steps.ToImmutable(), _heldOut.ToImmutable(), _segment, _lastStep,
+            _lastStepLine, _segmentTotal, _ended);
+    }
+
+    /// <summary>
+    /// The last run in <paramref name="log"/> as the board lists it: live while it has not reached its total, has no end
+    /// line, no <c>.status</c> beside it that ended it, and has written within <see cref="QuietLimit"/> of
+    /// <paramref name="nowUtc"/>.
+    /// </summary>
+    public static TrainerRunSummary Summarise(TrainerLogState log, DateTime lastWriteUtc, DateTime nowUtc, string? status)
+    {
+        TrainerStep? last = log.Steps.IsEmpty ? null : log.Steps[^1];
+        var segment = last?.Segment ?? log.Segment;
+        TrainerHeldOut? lastHeld = null;
+        double? lowest = null;
+        int? lowestAt = null;
+        for (var i = log.HeldOut.Length - 1; i >= 0 && log.HeldOut[i].Segment == segment; i--)
+        {
+            var held = log.HeldOut[i];
+            lastHeld ??= held;
+            if (double.IsFinite(held.HeldOut) && (lowest is not { } low || held.HeldOut <= low))
+            {
+                lowest = held.HeldOut;
+                lowestAt = held.Step;
+            }
+        }
+        double? best = lowest;
+        int? bestAt = lowestAt;
+        if (lastHeld is { } h && double.IsFinite(h.Best))
+        {
+            best = h.Best;
+            bestAt = h.BestStep;
+        }
+        var finished = last is { } l && l.Step >= l.Steps;
+        var statusWord = status is { } st ? st.Split(' ', ':', '\t')[0].ToLowerInvariant() : "";
+        var ended = finished || log.EndedAfterLastStep || statusWord is "done" or "failed" or "stopped"
+            || nowUtc - lastWriteUtc > QuietLimit(log) || last is null;
+        double? minutesLeft = null;
+        if (!ended && last is { } current)
+        {
+            var perStep = MinutesPerStep(log, current);
+            minutesLeft = perStep is { } rate ? (current.Steps - current.Step) * rate : null;
+        }
+        return new TrainerRunSummary(ended ? TrainerRunState.Ended : TrainerRunState.Live, finished, last, best, bestAt, minutesLeft);
+    }
+
+    // Minutes per step between the segment's last two step lines, or over its whole elapsed time with one.
+    private static double? MinutesPerStep(TrainerLogState log, TrainerStep last)
+    {
+        if (log.Steps.Length >= 2 && log.Steps[^2] is var previous && previous.Segment == last.Segment && last.Step > previous.Step
+            && last.ElapsedMinutes > previous.ElapsedMinutes)
+        {
+            return (last.ElapsedMinutes - previous.ElapsedMinutes) / (last.Step - previous.Step);
+        }
+        return last.Step > 0 && last.ElapsedMinutes > 0 ? last.ElapsedMinutes / last.Step : null;
+    }
+
+    /// <summary>How long a run may be quiet and still be live: three of its own intervals between step lines, never under
+    /// 15 minutes.</summary>
+    public static TimeSpan QuietLimit(TrainerLogState log)
+    {
+        if (log.Steps.Length >= 2 && log.Steps[^1] is var last && log.Steps[^2] is var previous && previous.Segment == last.Segment
+            && last.ElapsedMinutes > previous.ElapsedMinutes)
+        {
+            var three = TimeSpan.FromMinutes(3 * (last.ElapsedMinutes - previous.ElapsedMinutes));
+            return three > QuietFloor ? three : QuietFloor;
+        }
+        return QuietFloor;
+    }
+}
