@@ -976,6 +976,74 @@ namespace TianWen.Lib.Tests
             output.WriteLine($"subs re-measure: {subs.PsfSubsRemeasured} session(s), {after.SubFile.Length} subs, selection {after.SubSelection}");
         }
 
+        private DatasetBuildOptions DebayerOptions(string name, out string root)
+        {
+            root = Path.Combine(_dir, name + "-archive");
+            var m42 = Path.Combine(root, "M42", "LIGHT");
+            Directory.CreateDirectory(m42);
+            Directory.CreateDirectory(Path.Combine(root, "DARK"));
+            RgbBayerSyntheticFixture.WriteSyntheticLights(m42);
+            RgbBayerSyntheticFixture.WriteSyntheticDarks(Path.Combine(root, "DARK"));
+            return new DatasetBuildOptions
+            {
+                ArchiveRoots = [root],
+                OutputDir = Path.Combine(_dir, name + "-out"),
+                MinExposure = TimeSpan.FromSeconds(0.5),
+                MaxExposure = TimeSpan.FromMinutes(5),
+                MinSubsPerSession = 4,
+                TileSize = 64,
+                CellsPerSession = 20,
+                SubsPerCell = 3,
+            };
+        }
+
+        /// <summary>A store is baked by one named demosaic that keeps colour: None and Auto are refused up front.</summary>
+        [Theory]
+        [InlineData(DebayerAlgorithm.None)]
+        [InlineData(DebayerAlgorithm.BilinearMono)]
+        [InlineData(DebayerAlgorithm.Auto)]
+        public async Task Run_RefusesADebayerAStoreCannotBeBakedBy(DebayerAlgorithm debayer)
+        {
+            var options = DebayerOptions("refused-" + debayer, out _);
+            await Should.ThrowAsync<ArgumentException>(() => DatasetBuildRunner.RunAsync(
+                options with { Debayer = debayer }, cancellationToken: TestContext.Current.CancellationToken));
+        }
+
+        /// <summary>
+        /// <c>Debayer</c> reaches the registration (a build by MHCHeld measures different widths than one by VNG) and the
+        /// measure-only subs pass follows the same option, so a store baked by MHCHeld is not re-measured on VNG.
+        /// </summary>
+        [Fact]
+        public async Task Run_Debayer_ReachesRegistration_AndTheRemeasureSubsPassFollowsIt()
+        {
+            var ct = TestContext.Current.CancellationToken;
+            // A session above the drizzle gate is Bayer-drizzled and demosaics nothing; the gate is set out of reach so
+            // this one is demosaiced and warped, which is the path the option governs.
+            var options = DebayerOptions("debayer", out _) with { DrizzleMinFrames = 10_000 };
+
+            var vngRun = await DatasetBuildRunner.RunAsync(
+                options with { OutputDir = Path.Combine(_dir, "debayer-vng-out"), Debayer = DebayerAlgorithm.VNG }, cancellationToken: ct);
+            var vng = (await DatasetPsfStore.ReadAsync(vngRun.PsfStorePath, null, ct)).Values.Single();
+
+            var heldOptions = options with { Debayer = DebayerAlgorithm.MHCHeld };
+            var heldRun = await DatasetBuildRunner.RunAsync(heldOptions, cancellationToken: ct);
+            var held = (await DatasetPsfStore.ReadAsync(heldRun.PsfStorePath, null, ct)).Values.Single();
+
+            output.WriteLine($"noise vng {vng.MasterNoiseRelative} held {held.MasterNoiseRelative}; ell equal {held.SubEllipticity.SequenceEqual(vng.SubEllipticity)}");
+            held.MasterNoiseRelative.ShouldNotBe(vng.MasterNoiseRelative, "the demosaic reached the registration, so the master differs");
+
+            var subs = await DatasetBuildRunner.RunAsync(
+                heldOptions with { Resume = true, RemeasureSubs = true }, cancellationToken: ct);
+            subs.PsfSubsRemeasured.ShouldBe(1);
+            var after = (await DatasetPsfStore.ReadAsync(subs.PsfStorePath, null, ct)).Values.Single();
+            for (var i = 0; i < after.SubFile!.Length; i++)
+            {
+                var j = Array.IndexOf(held.SubFile!, after.SubFile[i]);
+                after.SubFwhmGreen![i].ShouldBe(held.SubFwhmGreen[j], "the subs pass measures on the build's demosaic, not VNG");
+                after.SubHfd[i].ShouldBe(held.SubHfd[j]);
+            }
+        }
+
         /// <summary>
         /// A resumed run must not narrow the PSF/noise report. It used to: the report was in-memory
         /// derived state rewritten at the end of every run, so resuming an archive where only one

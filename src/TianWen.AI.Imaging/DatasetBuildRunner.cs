@@ -536,6 +536,7 @@ public static class DatasetBuildRunner
                         var remeasured = await DatasetPsfNoiseReport.RemeasureSubsAsync(
                             priorForSubs, session, subsCalibrator,
                             options.QualityRejectSigma, options.QualityMaxRejectFraction,
+                            debayerAlgorithm: options.Debayer,
                             fallbackSite: options.FallbackSite,
                             cancellationToken: cancellationToken);
                         // Always stamped: an empty provenance records that no master was applied, which a

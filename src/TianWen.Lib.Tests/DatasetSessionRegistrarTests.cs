@@ -114,7 +114,7 @@ namespace TianWen.Lib.Tests
         }
 
         /// <summary>The demosaic is part of what a session's outputs are (#2787), and at its default, VNG, an older store keeps its
-        /// key, so a resume with another demosaic rebuilds every demosaiced session and one with the default rebuilds none.</summary>
+        /// key, so a resume with another demosaic rebuilds every session (the recipe is in each fingerprint, Bayer-drizzled ones too) and one with the default rebuilds none.</summary>
         [Fact]
         public void TheDemosaicIsInTheRecipeKeyOnlyWhereItIsSet()
         {
