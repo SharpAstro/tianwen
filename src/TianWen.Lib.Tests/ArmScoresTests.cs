@@ -7,8 +7,8 @@ using Xunit;
 namespace TianWen.Lib.Tests;
 
 /// <summary>
-/// <see cref="ArmScores"/> against the files <c>score_whole.py</c> left on DE1 (<c>E:/tianwen-scratch/r25-whole/w-r25f_s0</c>,
-/// 2026-12-17): the row split into words and numbers, and <c>score.json</c> flattened to dotted names.
+/// <see cref="ArmScores"/> against the files <c>score_whole.py</c> left on DE1 (the fast_scratch root's
+/// <c>r25-whole/w-r25f_s0</c>, 2026-12-17): the row split into words and numbers, and <c>score.json</c> flattened to dotted names.
 /// </summary>
 public sealed class ArmScoresTests
 {

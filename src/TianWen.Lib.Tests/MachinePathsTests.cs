@@ -48,16 +48,16 @@ public sealed class MachinePathsTests : IDisposable
     [Fact]
     public async Task TheFileInTheDataFolderAnswersWithTheValueAsWritten()
     {
-        var root = DataRootWith("""{ "_what": "a comment", "rounds": "D:/temp/tianwen-scratch", "scratch": "C:\\temp\\tianwen-scratch" }""");
+        var root = DataRootWith("""{ "_what": "a comment", "rounds": "D:/rounds-root", "scratch": "C:\\scratch-root" }""");
 
         var paths = await MachinePaths.ReadAsync(Environment(), root, TestContext.Current.CancellationToken);
 
         paths.SettingsFile.ShouldBe(Path.Combine(root, MachinePaths.FileName));
         paths.FileProblem.ShouldBeNull();
         paths.TryGet("rounds", out var rounds).ShouldBeTrue();
-        rounds.ShouldBe("D:/temp/tianwen-scratch");
+        rounds.ShouldBe("D:/rounds-root");
         paths.TryGet("scratch", out var scratch).ShouldBeTrue();
-        scratch.ShouldBe("C:\\temp\\tianwen-scratch", "the value is returned as written, no slash changed");
+        scratch.ShouldBe("C:\\scratch-root", "the value is returned as written, no slash changed");
     }
 
     [Fact]
