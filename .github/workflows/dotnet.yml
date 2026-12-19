@@ -210,9 +210,14 @@ jobs:
     # the managed lzip decoder (Lzip.Lib) and writing the .gs.gz output via .NET
     # GZipStream -- no external `lzip` binary is needed. *.gs.gz is gitignored,
     # so a fresh checkout regenerates it during build.
+    #
+    # No job here checks out the OpenNGC submodule. Nothing CI runs reads it: the build reads the committed
+    # Astrometry/Catalogs/NGC.csv.lz, which Copy-OpenNGC.ps1 makes from it by hand, and tools/openngc-audit is run by
+    # hand too. Every job used to fetch it from github.com/mattiaverga/OpenNGC, eight a run, and that fetch timed out
+    # after 300 s and failed the job three times on 2026-12-19, with none in the four days before.
     - uses: actions/checkout@v7
       with:
-        submodules: recursive
+        submodules: false
         lfs: false
     # Narrow LFS pull: build needs catalog .lz (TianWen.Lib EmbeddedResource),
     # milkyway .lz (Gui Content), fonts .ttf (Gui Content), the prebaked
@@ -395,7 +400,7 @@ jobs:
     steps:
     - uses: actions/checkout@v7
       with:
-        submodules: recursive
+        submodules: false
         lfs: false
     # Narrow LFS pull: tests need catalogs (.lz), fonts (.ttf), FITS test fixtures (.fits.gz) embedded in
     # TianWen.Lib.Tests.dll, and the in-repo AI model weights (.onnx) so N2nDenoiserTests' cross-language parity test
@@ -477,7 +482,7 @@ jobs:
     # Checkout comes FIRST: the two setup steps below are composites in this repo, which only exist once it is on disk.
     - uses: actions/checkout@v7
       with:
-        submodules: recursive
+        submodules: false
         lfs: false
     # Fonts, the lavapipe software-Vulkan stack and lldb (for the "Symbolicate crash dump" step below). The list and
     # why each package is there: .github/actions/unit-test-deps.
@@ -614,7 +619,7 @@ jobs:
     steps:
     - uses: actions/checkout@v7
       with:
-        submodules: recursive
+        submodules: false
         lfs: false
     - name: Install unit-test system packages
       uses: ./.github/actions/unit-test-deps
@@ -678,7 +683,7 @@ jobs:
         version: 1.0
     - uses: actions/checkout@v7
       with:
-        submodules: recursive
+        submodules: false
         lfs: false
     - name: Fetch required LFS objects
       uses: ./.github/actions/lfs-pull
@@ -760,7 +765,7 @@ jobs:
         try { Set-MpPreference -DisableRealtimeMonitoring $true } catch { Write-Warning "real-time scanning stays on: $_" }
     - uses: actions/checkout@v7
       with:
-        submodules: recursive
+        submodules: false
         lfs: false
     # The unit suite's set, a superset of the functional suite's: what either build embeds or copies to the output.
     - name: Fetch required LFS objects
@@ -860,7 +865,7 @@ jobs:
         try { Get-MpComputerStatus | Format-List RealTimeProtectionEnabled, AntivirusEnabled } catch { Write-Warning "Defender does not answer: $_" }
     - uses: actions/checkout@v7
       with:
-        submodules: recursive
+        submodules: false
         lfs: false
     # The unit suite's set is test-unit's, the functional suite's test-functional's; both share its prefix.
     - name: Fetch required LFS objects
@@ -1022,7 +1027,7 @@ jobs:
         try { Add-MpPreference -ExclusionPath "$env:GITHUB_WORKSPACE", "$env:RUNNER_TEMP", "$env:USERPROFILE\.nuget" } catch { Write-Warning "Add-MpPreference failed, so Defender took no exclusions: $_" }
     - uses: actions/checkout@v7
       with:
-        submodules: recursive
+        submodules: false
         lfs: false
     # These legs do NOT touch LFS. The build job materialises the same set (catalogs .lz for
     # TianWen.Lib EmbeddedResource, fonts + milkyway texture for TianWen.UI.Gui Content) and
