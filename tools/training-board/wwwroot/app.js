@@ -333,6 +333,7 @@ async function runView(ctx, id) {
   const linkLine = el("dl", { class: "kv links" });
   let hovering = false;
   let pendingDraw = false;
+  let overScores = false;
 
   tableToggle.addEventListener("click", () => {
     const on = tableToggle.getAttribute("aria-pressed") !== "true";
@@ -341,11 +342,13 @@ async function runView(ctx, id) {
     tableArea.hidden = !on;
     if (on) drawTable();
   });
-  for (const region of [mainChart, termGrid]) {
-    region.addEventListener("pointerenter", () => { hovering = true; });
+  // The Scores card sits above the charts and grows when a score arrives, so a pointer on the card or on a chart holds it too.
+  for (const region of [mainChart, termGrid, scores]) {
+    region.addEventListener("pointerenter", () => { if (region !== scores) hovering = true; else overScores = true; });
     region.addEventListener("pointerleave", () => {
-      hovering = false;
-      if (pendingDraw) { pendingDraw = false; heldNote.textContent = ""; draw(); }
+      if (region !== scores) hovering = false; else overScores = false;
+      if (pendingDraw && !hovering) { pendingDraw = false; heldNote.textContent = ""; draw(); }
+      drawScores();
     });
   }
 
@@ -400,8 +403,9 @@ async function runView(ctx, id) {
   // Where the run's scores are: the Arms view's entries of its model's name (a score step's folder, a full step's row).
   // Drawn again only when they change, so a poll never rebuilds what the pointer is on.
   function drawScores() {
-    const key = JSON.stringify(arms.map(a => [a.id, a.reports, Object.keys(a.fields).length, Object.keys(a.leaves).length]));
-    if (key === drawnArms) return;
+    // The key holds the readings themselves, so a score rewritten under the same labels is drawn again.
+    const key = JSON.stringify(arms);
+    if (key === drawnArms || hovering || overScores) return;
     drawnArms = key;
     const model = run.name.replace(/\.train$/i, "");
     scores.replaceChildren(
@@ -501,8 +505,7 @@ async function runView(ctx, id) {
   ctx.observers.push(resize);
   ctx.timers.push(setInterval(async () => {
     try {
-      // An ended run is still asked after: its scores arrive once its training is over.
-      if (run.state !== "live") { await load(); drawScores(); return; }
+      // An ended run is still asked after: its scores arrive once its training is over, and a stalled run may write again.
       const added = await load();
       drawHead();
       drawScores();
