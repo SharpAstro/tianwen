@@ -212,7 +212,9 @@ data. Its first version has three views:
   `meta.json` has no mode field. It settles 26 of DE1's 46 caches: `catalogue_version` (22, all star removers),
   `psf01_labels` or `kernel_labels` above zero (a blur export's; none on DE1), or `injected` false (4, real subs, the
   noise-to-noise denoiser's). The other 20 (15 star removers, 5 denoisers) are decided by draw minus truth on eight cells,
-  two draws each: the share of pixels more than 5 robust sigma above its median, and below. Stars put at least 0.5 %
+  two draws each: the share of pixels more than 5 robust sigma above its median, and below. With a zero MAD (a noise-free star cache, or a draw clipped at black) the mean absolute
+  deviation, which includes the stars themselves, is the scale, so the reach grows with star coverage: the faint wings
+  drop out of the above share while the cores stay in it. Stars put at least 0.5 %
   above and four times the share below (DE1's star caches: 1.7 % to 33 % above, 12 to 280,000 times below); noise alone
   leaves under 0.1 % either way
   (the five injected denoiser caches: at most 0.0009 % above, 0.017 % below); anything else, a blur among it, is not

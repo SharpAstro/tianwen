@@ -53,7 +53,11 @@ public readonly record struct DifferenceTails(long Above, long Below, long Count
 /// </summary>
 public static class TrainingGoals
 {
-    /// <summary>A pixel of draw minus truth is far from its median past this many robust sigmas (1.4826 times the MAD).</summary>
+    /// <summary>
+    /// A pixel of draw minus truth is far from its median past this many robust sigmas (1.4826 times the MAD). With a zero MAD
+    /// the mean absolute deviation, which includes the stars themselves, is the scale: on a noise-free star cache the reach
+    /// then grows with star coverage, so the faint wings drop out of the above share while the cores stay in it.
+    /// </summary>
     public const double TailSigmas = 5;
 
     /// <summary>
