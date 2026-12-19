@@ -92,6 +92,19 @@ public sealed class FakeTimeProviderWrapper : ITimeProvider
     /// </summary>
     private static readonly TimeSpan ClockHeldBound = TimeSpan.FromSeconds(20);
 
+    /// <summary>
+    /// How long the pump waits, in real time, for a timer callback running on another thread to return before it fails the
+    /// test. A fake camera's render is the longest one (about 150 ms on CI), so only a callback that is stuck, or that waits on
+    /// this clock itself, runs it out. A test that holds a callback open on purpose shortens it.
+    /// </summary>
+    public TimeSpan CallbackRunBound { get; init; } = TimeSpan.FromSeconds(20);
+
+    /// <summary>
+    /// How many times a pump of this provider found a timer callback running on another thread when it was about to advance,
+    /// and waited for it to return. A test asserts on the count, never on a time.
+    /// </summary>
+    public int CallbackWaits { get; private set; }
+
     /// <summary>The least wall-clock time between two advances (see the dwell in <see cref="PumpUntilCompletedAsync"/>).</summary>
     private static readonly TimeSpan MinimumDwell = TimeSpan.FromMilliseconds(1);
 
