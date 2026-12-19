@@ -1393,6 +1393,10 @@ public sealed class OrreryTests(ITestOutputHelper output)
 
         var radius = Math.Max(1, (int)(SkyMapProjection.StarRadius(-1.46f, OrreryCamera.FieldOfViewDeg) + 0.5f));
         output.WriteLine($"core radius {radius}: columns {left}..{right}, rows {top}..{bottom}");
+        // The render, to be looked at (kept with TIANWEN_KEEP_TEST_OUTPUT=1).
+        var path = Path.Combine(SharedTestData.CreateTempTestOutputDir(nameof(OrreryTests)), "sirius-core.png");
+        await File.WriteAllBytesAsync(path, PngWriter.Encode(pixels, 200, 200), TestContext.Current.CancellationToken);
+        output.WriteLine(path);
         (right - left + 1).ShouldBe(2 * radius, "the core's width");
         (bottom - top + 1).ShouldBe(2 * radius, "the core's height");
         // The star projects to (100.0, 100.0) to float precision, so a centred core's middle is there within a quarter pixel.
