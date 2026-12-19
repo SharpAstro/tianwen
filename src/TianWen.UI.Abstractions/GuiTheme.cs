@@ -121,8 +121,18 @@ namespace TianWen.UI.Abstractions
         /// <see cref="UiPalette.AccentAlt"/> is muted specifically so a two-trace chart does not
         /// draw its second series in the warning colour.
         /// </para>
+        /// <para>
+        /// <see cref="UiPalette.ColorGlyphTint"/> recolours a colour emoji from ContentBg (black) up to Accent (#ff6a00), so the
+        /// tab icons keep their shapes in Night's one hue. Chosen 2026-12-19 by its rod index (tools/theme-mocks.py's weights)
+        /// over tianwen's emoji: 8.7 % of what the full-colour emoji cost today. SeparatorStrong to Accent (10.8 %) is the
+        /// fallback if the darkest outlines are lost at the mount. It is the same Accent tint the orrery backdrop and planet
+        /// bodies are drawn in. Light and Dark state no tint, so their emoji keep their own colours. Built from the roles, never
+        /// a new literal, and ONE static reference: <see cref="Apply"/> compares palettes by reference.
+        /// </para>
         /// </remarks>
-        public static UiPalette NightPalette { get; } = new UiPalette
+        public static UiPalette NightPalette { get; } = NightRoles with { ColorGlyphTint = new GlyphTint(NightRoles.ContentBg, NightRoles.Accent) };
+
+        private static UiPalette NightRoles { get; } = new UiPalette
         {
             ContentBg       = new RGBAColor32(0x00, 0x00, 0x00, 0xff),
             PanelBg         = new RGBAColor32(0x0c, 0x04, 0x00, 0xff),

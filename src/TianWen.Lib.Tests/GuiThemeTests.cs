@@ -620,6 +620,18 @@ namespace TianWen.Lib.Tests
             p.HeaderText.ShouldBe(p.Accent);
             p.Focus.ShouldBe(p.Accent);
             p.Success.ShouldBe(p.Accent);
+            p.ColorGlyphTint.ShouldNotBeNull();
+            p.ColorGlyphTint.Value.Dark.ShouldBe(p.ContentBg);
+            p.ColorGlyphTint.Value.Bright.ShouldBe(p.Accent);
+            p.ColorGlyphTint.Value.Dark.B.ShouldBe((byte)0);
+            p.ColorGlyphTint.Value.Bright.B.ShouldBe((byte)0);
+        }
+
+        [Fact]
+        public void LightAndDarkStateNoColourGlyphTint()
+        {
+            GuiTheme.LightPalette.ColorGlyphTint.ShouldBeNull();
+            GuiTheme.DarkPalette.ColorGlyphTint.ShouldBeNull();
         }
 
         [Fact]
