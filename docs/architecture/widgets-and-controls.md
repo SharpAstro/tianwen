@@ -415,8 +415,8 @@ no code in tianwen. These are the rules for using them, and the places that do.
     (`BusyOutcome.Done` / `Failed`), never by a state class holding a clock. The painting tab reads the same clock back from
     `Ui.MotionMilliseconds`, and `BusyOutcome.StateFor` turns task and outcome into the `BusyState` (`BusyState.HoldsDone`
     is the three seconds).
-  - **A held outcome owes the frame that ends it**: nothing moves while Done is held, so `GuiFrameInputs.BusyDoneHeld` asks for
-    a frame on `GuiTimeCadence.Progress` for as long as the tab on show holds one.
+  - **A held outcome owes the frame that ends it**: nothing moves while Done is held, so the redraw check passes it to
+    `GuiTimeCadence.Interval` (`busyDoneHeld`), which asks for a frame on `GuiTimeCadence.Progress` for as long as the tab on show holds one.
 - **A choice of a few is `Segmented`**: the planetary capture panel's recenter mode and the home board's theme selector
   (and the workbench's view selector, which took the restyle through the package). An on/off pair is a switch, never a
   two-segment control. Groups of more than three or four stay `ButtonGroup`.
@@ -429,7 +429,7 @@ no code in tianwen. These are the rules for using them, and the places that do.
     pivot): an equal share does not make room for a long word. The planetary filter (six) stays `ButtonGroup`.
 - **A host that paints a moving control sets the motion clock and owes frames while `IsMoving`.** `tianwen-gui` sets
   `Ui.MotionMilliseconds` once a frame from its `ITimeProvider` (`MotionClock.MillisecondsAt`) and passes
-  `GuiFrameInputs.Moving`; a spinner or a sliding knob is a full frame for as long as it moves, and an idle window costs
+  the event loop reads `Ui.IsMoving` itself; a spinner or a sliding knob is a full frame for as long as it moves, and an idle window costs
   none. `tianwen-fits` paints the Enhance popover's busy button and its running step's spinner, so its host sets the clock too
   (`StandaloneViewerHost.BeforeFrame`, off the controller's `ITimeProvider`) and asks for a frame while `IsMoving`, but twenty
   a second (`MotionFrameMilliseconds`), not the display's rate, since the enhance runs on the GPU the window draws with, and

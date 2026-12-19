@@ -155,14 +155,9 @@ namespace TianWen.UI.Abstractions
             }
 
             var before = _appState.ActiveTab;
-            _moveStated = false;
+            // What a move states is that dispatch's own: the host reads it right after, inside the same dispatch.
+            _moveStated = null;
             var consumed = _router.Handle(evt);
-            if (consumed && evt is InputEvent.MouseMove && !_moveStated)
-            {
-                // Taken by something that did not say what it changed (a region's hover, a drag, a tab that only answers
-                // "handled"): the frame it asks for is a full one.
-                _pointerMoveUnstated = true;
-            }
             if (_appState.ActiveTab != before)
             {
                 ApplyTabPolicy(_appState.ActiveTab);
@@ -227,57 +222,52 @@ namespace TianWen.UI.Abstractions
         {
             var tab = _chrome.ActiveTab;
             var handled = tab?.HandleInput(move) ?? false;
-            // What the move changed, when the tab can say: the frame it asks for may then repaint that alone
-            // (GuiFrameScheduler). A tab that took the move and says nothing gets a full frame, as always. Asked of a
-            // move the tab did NOT take as well: the atlas's hover never takes one (a hover is noticed on the way
-            // past), and a changed highlight is still a change on screen, which then owes a frame like a taken move.
+            // What the move changed, when the tab can say: the frame it asks for may then repaint that alone, which the host
+            // states to the event loop (TakeMoveStated). A tab that took the move and says nothing gets a full frame, which
+            // the loop makes of a taken move with no stated rectangle. Asked of a move the tab did NOT take as well: the
+            // atlas's hover never takes one (a hover is noticed on the way past), and a changed highlight is still a change
+            // on screen, which then owes a frame like a taken move. One dispatch reaches this once and HandleInput clears
+            // what the last one stated, so there is never an earlier rectangle to join: the tab's own TakePointerMoveChanged
+            // already holds the whole extent since its last take.
             if (tab is IPointerMoveChange stated && stated.TakePointerMoveChanged() is { } changed)
             {
-                _pointerMoveChanged = _pointerMoveChanged is { } held ? Union(held, changed) : changed;
-                _moveStated = true;
+                _moveStated = changed;
                 return true;
             }
 
             return handled;
         }
 
-        private RectF32? _pointerMoveChanged;
-        private bool _pointerMoveUnstated;
-        // Whether the move being routed was taken by a tab that said what it changed.
-        private bool _moveStated;
+        // What the pointer move being routed, or the one routed last, was stated to change; null when none said.
+        private RectF32? _moveStated;
 
         /// <summary>
-        /// What the pointer moves taken since the last call changed on screen, for the host's redraw check: the extent the
-        /// tabs that took them stated (null when none did), and whether any was taken by something that did not say, which
-        /// makes the next frame a full one.
+        /// What the pointer move dispatched last changed on screen, when the tab that took it said: the whole extent, in the
+        /// surface's pixels, or null when none did (the loop then repaints the whole window for a move it was told was
+        /// taken). The host states it to the event loop (<c>RequestRedraw(RectF32)</c>) INSIDE the move's own dispatch, since
+        /// the loop narrows a move's frame only to a rectangle stated while it dispatches. Taken once.
         /// </summary>
-        public RectF32? TakePointerMoveChanged(out bool unstated)
+        public RectF32? TakeMoveStated()
         {
-            // The tab on show catches up with where the pointer is now (IPointerMoveChange.SettlePointer), and what that
-            // changed is stated with what the moves did: this is asked from the redraw check, so right before every frame.
+            var stated = _moveStated;
+            _moveStated = null;
+            return stated;
+        }
+
+        /// <summary>
+        /// Brings the tab on show up to date with where the pointer is now (<see cref="IPointerMoveChange.SettlePointer"/>)
+        /// and returns what that changed, or null when nothing did or the tab cannot say. Asked from the host's redraw check,
+        /// so right before every frame; the host states the rectangle to the event loop.
+        /// </summary>
+        public RectF32? SettlePointer()
+        {
             if (_chrome.ActiveTab is IPointerMoveChange settling)
             {
                 settling.SettlePointer();
-                if (settling.TakePointerMoveChanged() is { } settled)
-                {
-                    _pointerMoveChanged = _pointerMoveChanged is { } held ? Union(held, settled) : settled;
-                }
+                return settling.TakePointerMoveChanged();
             }
 
-            var changed = _pointerMoveChanged;
-            unstated = _pointerMoveUnstated;
-            _pointerMoveChanged = null;
-            _pointerMoveUnstated = false;
-            return changed;
-        }
-
-        private static RectF32 Union(RectF32 a, RectF32 b)
-        {
-            var x0 = MathF.Min(a.X, b.X);
-            var y0 = MathF.Min(a.Y, b.Y);
-            var x1 = MathF.Max(a.X + a.Width, b.X + b.Width);
-            var y1 = MathF.Max(a.Y + a.Height, b.Y + b.Height);
-            return new RectF32(x0, y0, x1 - x0, y1 - y0);
+            return null;
         }
 
         private bool HandleMissedRelease(InputEvent.MouseUp up)

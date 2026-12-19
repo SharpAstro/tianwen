@@ -196,19 +196,9 @@ public class BusyButtonAdoptionTests
     [Fact]
     public void AHeldOutcomeOwesTheFrameThatEndsIt()
     {
-        var frames = new GuiFrameScheduler(now: 0, 1000);
-        GuiFrameInputs Inputs(bool held) => new(
-            GuiTab.Equipment, RunGoingOn: false, PreviewCapturing: false, SlewInFlight: false,
-            Changed: false, RedrawPending: false, PendingForPointerMoveAlone: false, PointerMoveChanged: null,
-            BusyDoneHeld: held);
-
         GuiTimeCadence.Interval(GuiTab.Equipment, false, false, false, busyDoneHeld: false).ShouldBe(GuiTimeCadence.Minute);
         GuiTimeCadence.Interval(GuiTab.Equipment, false, false, false, busyDoneHeld: true).ShouldBe(GuiTimeCadence.Progress,
             "a held Done is repainted within half a second of the moment it ends");
-
-        frames.Check(0, Inputs(true) with { RedrawPending = true }).ShouldBeTrue("the first frame");
-        frames.Check(100, Inputs(true)).ShouldBeFalse("not due yet");
-        frames.Check(600, Inputs(true)).ShouldBeTrue("a frame inside half a second of the end");
     }
 
     // ---- the three through their tabs on the CPU renderer ----

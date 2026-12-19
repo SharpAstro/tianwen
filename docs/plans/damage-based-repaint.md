@@ -249,7 +249,7 @@ whenever something else drew, a step a second on a still map. They are standing 
 
 **The window was asked sixty times a second whether anything had changed.** 322 redraw checks in five idle
 seconds, each a wake of the render thread with the loop's hooks behind it, for an answer that was "no". The
-scheduler now says when the clock could next owe a frame (`GuiFrameScheduler.NextTimedNeed`), the host passes
+scheduler now says when the clock could next owe a frame (`GuiFrameScheduler.NextTimedNeed`) (now the loop's: see "The schedule moved into the loop (#2838)"), the host passes
 that to the loop capped at a quarter of a second (`SdlWindowView.IdleCheckInterval`), and a redraw flag raised on
 another thread wakes it (`RedrawFlag.WakeHostOnRaise`, `SdlEventLoop.Wake`). Input is an event and pulls the
 check in at once, and for a second after input the loop keeps the refresh's pace, which is what a tooltip's delay
@@ -335,7 +335,7 @@ Two probes print the same figures without a window, for a change to be read in s
 An idle window draws a frame a second for its clock, and since "The frames were cheap and the schedule was not" the
 renderer confines that frame to the clock's rectangle. The processor still painted the whole window for it: every tab,
 the sidebar and the bar, built or taken from their kept trees and emitted in full, for the GPU to drop everything
-outside the scissor. A frame owed to the clock's tick alone (`GuiFrameScheduler.FrameIsClockAlone`) now paints the
+outside the scissor. A frame owed to the clock's tick alone (`GuiFrameScheduler.FrameIsClockAlone`) (now the loop's: see "The schedule moved into the loop (#2838)") now paints the
 bar's fill over the clock's pixels and the time drawn into its box (`GuiWindowChrome.TryRepaintClockAlone`), which is
 every pixel a full frame paints there.
 
@@ -428,8 +428,51 @@ log which term of the host's redraw question is true, as here, and the answer is
 settings (`Ui = guiRenderer.Ui`), and it blinks the caret while a field has the keyboard, lets it rest drawn 5 s after the last input
 (`CaretRestsAfter`), and then owes no frame. The host's own blink (a per-tab `CaretPhase`, a phase compared in the redraw check, a timed
 need for the next flip) is gone, and `NoHostDrivesTheCaretTests` keeps it gone. A narrowed frame carries the focused caret's rectangle
-(`GuiFrameScheduler.BeginFrame`, its `caret` argument) because SdlVulkan.Renderer 7.126 arms the caret's frame as the check's own, so the
+(`GuiFrameScheduler.BeginFrame`, its `caret` argument) (now the loop's: see "The schedule moved into the loop (#2838)") because SdlVulkan.Renderer 7.126 arms the caret's frame as the check's own, so the
 check cannot tell it from a clock tick or a pointer move and would narrow it, leaving the caret's pixels in the phase before. The host
 passes it only while the loop's phase differs from the one the last whole paint drew, so a caret at rest costs the clock-alone tick once a
 second, and a blinking one a narrowed frame (clock plus caret) at each flip. Once the renderer arms it as a cause of its own, the caret
 rectangle in `BeginFrame` can go.
+
+## The schedule moved into the loop (#2838)
+
+The generic part of the GUI's frame decision is SdlVulkan.Renderer 9.2's (`FrameSchedule`, `LoopFrameSchedule`, SdlVulkan.Renderer #244), so
+pilot's windows use it too. The sections above name the types as they were then; this is where each went.
+
+- **Gone from tianwen:** `GuiFrameReasons`, `GuiFrameInputs`, `FrameCauseCounts`, and `GuiFrameScheduler`'s `Check`, `NextTimedNeed`,
+  `PacedForCost` and its cost reading, the clock's tick, the narrowing and the caret. `GuiTimeCadence` (per-tab intervals, `SkyDrift`,
+  `MayNarrow`) kept its file, now `GuiTimeCadence.cs`.
+- **The GUI tells the loop its causes** (`Program.cs`): `DeclareTick(GuiTimeCadence.Second)` once, `TickRect` after each paint,
+  `TimeDrivenInterval = GuiTimeCadence.Interval(...)` at each check, `RequestRedraw(RectF32)` for a pointer move's rectangle (inside its own
+  dispatch, `GuiEventHandlerBase.TakeMoveStated`) and for the tab's settle (`SettlePointer`), `SetTimeDrivenDueIn` for the settling frame. A
+  check that answers true is a full cause. The loop narrows a frame only when every cause since the last one stated a rectangle; a taken move
+  that states none is full; it tells motion (`Ui.IsMoving`) and the caret's frame itself.
+- **What stays tianwen's** (`GuiFrameScheduler`, pure): `MustBeFull` (a tab where `MayNarrow` is false, a redraw flag set since the check, a
+  closing window), made after the loop set the damage in `OnBeforeFrame` with `MarkFullFrameDamage`; `TickRect` (the clock's rectangle on a
+  tab that may be narrowed, none elsewhere, so the loop draws that tick full); and the settling frame (`EndFrame`). The settling frame is told
+  to the loop as a due time a second out, which the full frame that reaches it spends; a frame that is full for a cause of its own cancels it,
+  and what the settling frame's own clear dropped asks for no other. A frame at or after the due time counts as the settling one, so a
+  different cause landing in the same frame hides one dropped raise, which the next change draws anyway.
+- **The log line** (`TIANWEN_FRAME_LOG`) takes the loop's `TakeFrameScheduleCounts` (frames drawn full and narrowed, asked full, narrow, tick,
+  time-driven and moving, the interval used, a full frame's cost) beside tianwen's own (clock alone, flagged, settling, flags per frame).
+- **Cost pacing is the loop's** (`FrameSchedule.PacedForCost`): time-driven frames may take at most `MaxTimeDrivenShare` (0.05) of a core,
+  and the interval grows to the frame's measured cost over that share, never past `SlowestForCost` (10 s). The next timed need
+  (`NextTimedNeed`) is the loop's too, so an idle window waits for it and no longer for a poll of tianwen's.
+- **Behaviour that changed:**
+  - The caret's frame is narrowed by the loop on a tab where `MayNarrow` is true (the caret's rectangle comes from the loop, not from
+    `BeginFrame`'s `caret` argument); on any other tab it is a full frame.
+  - Cost pacing no longer counts a settling frame twice: the settling frame is a due time the loop spends, not a second time-driven cause.
+  - The settling frame is a due time, so it is drawn at the later of itself and the last full frame plus the cost pace: on a slow
+    renderer it comes after more than a second, where `GuiFrameScheduler` drew it at its due time.
+  - A time-driven interval is counted from the last full frame of any cause; it was counted from the last time-driven or changed frame.
+  - `flagged=` counts frames on a tab that may be narrowed that found a redraw flag set when they began, including one the check had
+    already seen, not only a narrowed frame lost to a flag.
+  - The log line's counts are the loop's (asked full, narrow, tick, time-driven, moving) in place of `GuiFrameReasons`' per-cause counts.
+  - 9.2 clears a narrowed frame's region to the frame's clear colour before drawing; before, a pixel nobody drew kept what it had. The pin
+    moves `tianwen-fits` and `tianwen-edit` too, which narrow their own frames (`ImageRendererBase.TryTakeFrameDamage`, `AddFrameDamage`
+    in their `Program.cs`), so they get the same clear. A reader sees no change there: every region they narrow to is a pane that paints its
+    own ground first (the image pane's `CanvasBackground`, the status bar's and info panel's backgrounds, the Enhance popover's run
+    control and step list, the A/B divider's sweep inside the image pane), so the clear is always painted over. Those fills stay: they
+    give the stated colour, which the clear colour need not be.
+- **Tests:** `GuiFrameSchedulerTests` drives the loop's `FrameSchedule` on a fake clock with tianwen's intervals and tick rectangle; the
+  narrowing, cost pacing and idle wait are tested in SdlVulkan.Renderer.
