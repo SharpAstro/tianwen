@@ -1045,11 +1045,12 @@ namespace TianWen.Lib.Tests
 
         /// <summary>
         /// <c>Debayer</c> reaches the registration (a build by MHCHeld has a different master than one by VNG), and the
-        /// measure-only subs pass runs under that option and reproduces the build's per-sub widths. That the pass hands the
+        /// measure-only subs pass runs under that option and reproduces the build's per-sub HFD (and the green width where
+        /// the fixture's profile fit yields one; on this synthetic field it does not). That the pass hands the
         /// option on is pinned by the source guard above, not here.
         /// </summary>
         [Fact]
-        public async Task Run_Debayer_ReachesRegistration_AndTheRemeasureSubsPassReproducesTheBuildWidths()
+        public async Task Run_Debayer_ReachesRegistration_AndTheRemeasureSubsPassReproducesTheBuildHfd()
         {
             var ct = TestContext.Current.CancellationToken;
             // A session above the drizzle gate is Bayer-drizzled and demosaics nothing; the gate is set out of reach so
@@ -1074,8 +1075,17 @@ namespace TianWen.Lib.Tests
             for (var i = 0; i < after.SubFile!.Length; i++)
             {
                 var j = Array.IndexOf(held.SubFile!, after.SubFile[i]);
-                after.SubFwhmGreen![i].ShouldBe(held.SubFwhmGreen[j], "the subs pass reproduces the build's widths");
-                after.SubHfd[i].ShouldBe(held.SubHfd[j]);
+                j.ShouldBeGreaterThanOrEqualTo(0);
+                // NaN equals NaN under ShouldBe, so a column is compared only where it holds a real width.
+                float.IsFinite(after.SubHfd[i]).ShouldBeTrue("a NaN HFD would make the comparison vacuous");
+                after.SubHfd[i].ShouldBe(held.SubHfd[j], "the subs pass reproduces the build's HFD");
+                // This synthetic star field gives the green profile fit nothing to fit (NaN in both), so the green
+                // width is pinned only where a fit exists; the HFD above is the column this test stands on.
+                float.IsNaN(after.SubFwhmGreen![i]).ShouldBe(float.IsNaN(held.SubFwhmGreen![j]));
+                if (float.IsFinite(held.SubFwhmGreen[j]))
+                {
+                    after.SubFwhmGreen[i].ShouldBe(held.SubFwhmGreen[j], "the subs pass reproduces the build's green width");
+                }
             }
         }
 
