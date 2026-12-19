@@ -1,8 +1,11 @@
 using System;
+using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.IO;
+using System.IO.Hashing;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.RegularExpressions;
 
@@ -16,9 +19,18 @@ public readonly record struct TrainerTerm(string Name, double? Value, string Tex
 /// One step line of <c>training/denoise/n2n_smoke.py</c> (<c>step   6000/6000  loss 0.00010  coarse 4.86e-06   20.2 tiles/s
 /// elapsed  39.7 min</c>). <see cref="Segment"/> counts the runs one log holds: a step that does not move on from the last
 /// one, or a new total, starts the next; a resume from a checkpoint (<c>resumed from ... after step N</c>) does not, and
-/// replaces what the segment logged past step N.
+/// replaces what the segment logged past step N. <see cref="Key"/> is the line's identity, its text from <c>step</c> to
+/// <c>min</c> with each run of spaces as one, so a copy of the line behind a chain's prefix has the trainer's key;
+/// <see cref="Copied"/> says the line had such a prefix.
 /// </summary>
-public sealed record TrainerStep(int Step, int Steps, double Loss, ImmutableArray<TrainerTerm> Terms, double TilesPerSecond, double ElapsedMinutes, int Segment = 0);
+public sealed record TrainerStep(int Step, int Steps, double Loss, ImmutableArray<TrainerTerm> Terms, double TilesPerSecond, double ElapsedMinutes, int Segment = 0,
+    ulong Key = 0, bool Copied = false);
+
+/// <summary>
+/// One run of one log as <see cref="TrainerLog.FindCopies"/> weighs it: the log's path, the run's segment in it, the keys of
+/// its step lines, whether any of them was copied behind a prefix, and when the log was last written.
+/// </summary>
+public sealed record TrainerRunLines(string Path, int Segment, ImmutableArray<ulong> Keys, bool Copied, DateTime LastWriteUtc);
 
 /// <summary>
 /// One held-out line (<c>val    500   held-out 1.234567e-04   window 1.198765e-04   best 1.198765e-04 at 500   lr 0.001</c>):
@@ -122,8 +134,33 @@ public static partial class TrainerLog
         {
             return false;
         }
-        step = new TrainerStep(at, steps, loss, ParseTerms(match.Groups["terms"].Value), rate, elapsed);
+        step = new TrainerStep(at, steps, loss, ParseTerms(match.Groups["terms"].Value), rate, elapsed, 0, LineKey(match.ValueSpan),
+            !line.AsSpan(0, match.Index).IsWhiteSpace());
         return true;
+    }
+
+    // A step line's identity: its text from "step" to "min", each run of spaces as one, hashed. Never 0.
+    private static ulong LineKey(ReadOnlySpan<char> text)
+    {
+        Span<char> folded = text.Length <= 512 ? stackalloc char[text.Length] : new char[text.Length];
+        var length = 0;
+        var space = false;
+        foreach (var c in text)
+        {
+            if (char.IsWhiteSpace(c))
+            {
+                space = true;
+                continue;
+            }
+            if (space && length > 0)
+            {
+                folded[length++] = ' ';
+            }
+            space = false;
+            folded[length++] = c;
+        }
+        var key = XxHash64.HashToUInt64(MemoryMarshal.AsBytes(folded[..length]));
+        return key == 0 ? 1 : key;
     }
 
     // "  under 4.2585e-01 on 93.2 % of the pixels  coarse 4.8603e-06": split on two or more spaces; each part's first word
@@ -376,16 +413,134 @@ public static partial class TrainerLog
     /// line, no <c>.status</c> beside it that ended it, and has written within <see cref="QuietLimit"/> of
     /// <paramref name="nowUtc"/>.
     /// </summary>
-    public static TrainerRunSummary Summarise(TrainerLogState log, DateTime lastWriteUtc, DateTime nowUtc, string? status)
+    /// <summary>Each run in <paramref name="log"/> as <see cref="FindCopies"/> weighs it, one per segment in order; a segment
+    /// with no step line has no keys.</summary>
+    public static ImmutableArray<TrainerRunLines> LinesOf(TrainerLogState log, string path, DateTime lastWriteUtc)
     {
-        TrainerStep? last = log.Steps.IsEmpty ? null : log.Steps[^1];
-        var segment = last?.Segment ?? log.Segment;
+        var count = log.Segments;
+        var keys = new HashSet<ulong>[count];
+        var order = new List<ulong>[count];
+        var copied = new bool[count];
+        foreach (var step in log.Steps)
+        {
+            if (step.Segment >= count)
+            {
+                continue;
+            }
+            if ((keys[step.Segment] ??= []).Add(step.Key))
+            {
+                (order[step.Segment] ??= []).Add(step.Key);
+            }
+            copied[step.Segment] |= step.Copied;
+        }
+        var runs = ImmutableArray.CreateBuilder<TrainerRunLines>(count);
+        for (var segment = 0; segment < count; segment++)
+        {
+            runs.Add(new TrainerRunLines(path, segment, order[segment] is { } lines ? [.. lines] : [], copied[segment], lastWriteUtc));
+        }
+        return runs.MoveToImmutable();
+    }
+
+    /// <summary>
+    /// Which runs only copy another's lines: a chain's or a launcher's log keeps a run's last step line behind its own words,
+    /// a watcher copies them as they come, a log is copied whole to another folder. Every step line is held by its fullest
+    /// run: the one with the most step lines, then one the trainer wrote over one with copied lines, then the later
+    /// written, then the first by path. A run that is the fullest for none of its lines is a copy, and its entry lists the
+    /// runs that hold its lines; a run of its own has an empty entry. Two runs that share some lines and each have one the
+    /// other lacks are both kept.
+    /// </summary>
+    public static ImmutableArray<ImmutableArray<int>> FindCopies(IReadOnlyList<TrainerRunLines> runs)
+    {
+        var fullest = new Dictionary<ulong, int>();
+        for (var i = 0; i < runs.Count; i++)
+        {
+            foreach (var key in runs[i].Keys)
+            {
+                if (!fullest.TryGetValue(key, out var holder) || IsFuller(runs, i, holder))
+                {
+                    fullest[key] = i;
+                }
+            }
+        }
+        var copies = ImmutableArray.CreateBuilder<ImmutableArray<int>>(runs.Count);
+        for (var i = 0; i < runs.Count; i++)
+        {
+            var holders = new SortedSet<int>();
+            foreach (var key in runs[i].Keys)
+            {
+                var holder = fullest[key];
+                if (holder == i)
+                {
+                    holders.Clear();
+                    break;
+                }
+                holders.Add(holder);
+            }
+            copies.Add([.. holders]);
+        }
+        return copies.MoveToImmutable();
+    }
+
+    // Whether run a is fuller than run b, by FindCopies' order; every two runs differ in it.
+    private static bool IsFuller(IReadOnlyList<TrainerRunLines> runs, int a, int b)
+    {
+        var (x, y) = (runs[a], runs[b]);
+        if (x.Keys.Length != y.Keys.Length)
+        {
+            return x.Keys.Length > y.Keys.Length;
+        }
+        if (x.Copied != y.Copied)
+        {
+            return !x.Copied;
+        }
+        if (x.LastWriteUtc != y.LastWriteUtc)
+        {
+            return x.LastWriteUtc > y.LastWriteUtc;
+        }
+        var byPath = string.CompareOrdinal(x.Path, y.Path);
+        if (byPath != 0)
+        {
+            return byPath < 0;
+        }
+        return x.Segment != y.Segment ? x.Segment > y.Segment : a < b;
+    }
+
+    /// <summary>
+    /// One run of a log that holds several, as the board lists it: the last segment as <see cref="Summarise(TrainerLogState,
+    /// DateTime, DateTime, string?)"/> has it, an earlier one ended (the next began after it).
+    /// </summary>
+    public static TrainerRunSummary Summarise(TrainerLogState log, int segment, DateTime lastWriteUtc, DateTime nowUtc, string? status)
+    {
+        if (segment >= log.Segment)
+        {
+            return Summarise(log, lastWriteUtc, nowUtc, status);
+        }
+        TrainerStep? last = null;
+        for (var i = log.Steps.Length - 1; i >= 0; i--)
+        {
+            if (log.Steps[i].Segment == segment)
+            {
+                last = log.Steps[i];
+                break;
+            }
+        }
+        var (best, bestAt) = BestHeldOut(log, segment);
+        return new TrainerRunSummary(TrainerRunState.Ended, last is { } l && l.Step >= l.Steps, last, best, bestAt, null);
+    }
+
+    // The segment's best held-out: the schedule's own best once its window has filled, else the lowest reading.
+    private static (double? Best, int? BestStep) BestHeldOut(TrainerLogState log, int segment)
+    {
         TrainerHeldOut? lastHeld = null;
         double? lowest = null;
         int? lowestAt = null;
-        for (var i = log.HeldOut.Length - 1; i >= 0 && log.HeldOut[i].Segment == segment; i--)
+        for (var i = log.HeldOut.Length - 1; i >= 0 && log.HeldOut[i].Segment >= segment; i--)
         {
             var held = log.HeldOut[i];
+            if (held.Segment != segment)
+            {
+                continue;
+            }
             lastHeld ??= held;
             if (double.IsFinite(held.HeldOut) && (lowest is not { } low || held.HeldOut <= low))
             {
@@ -393,13 +548,14 @@ public static partial class TrainerLog
                 lowestAt = held.Step;
             }
         }
-        double? best = lowest;
-        int? bestAt = lowestAt;
-        if (lastHeld is { } h && double.IsFinite(h.Best))
-        {
-            best = h.Best;
-            bestAt = h.BestStep;
-        }
+        return lastHeld is { } h && double.IsFinite(h.Best) ? (h.Best, h.BestStep) : (lowest, lowestAt);
+    }
+
+    public static TrainerRunSummary Summarise(TrainerLogState log, DateTime lastWriteUtc, DateTime nowUtc, string? status)
+    {
+        TrainerStep? last = log.Steps.IsEmpty ? null : log.Steps[^1];
+        var segment = last?.Segment ?? log.Segment;
+        var (best, bestAt) = BestHeldOut(log, segment);
         var finished = last is { } l && l.Step >= l.Steps;
         var statusWord = status is { } st ? st.Split(' ', ':', '\t')[0].ToLowerInvariant() : "";
         var ended = finished || log.EndedAfterLastStep || statusWord is "done" or "failed" or "stopped"

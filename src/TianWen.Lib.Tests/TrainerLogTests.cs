@@ -9,9 +9,10 @@ using Xunit;
 namespace TianWen.Lib.Tests;
 
 /// <summary>
-/// <see cref="TrainerLog"/> against lines copied from DE1's real logs (2026-12-19): R26k's chain
-/// (<c>r25/kt/r26k_s0.train.log</c> and its <c>chain.log</c>), R25g's (<c>r25/g</c>), the denoiser's E16b
-/// (<c>C:/temp/e2/e16b.log</c>, which has held-out lines) and an Azure run's watch lines (<c>r2taz-chain.log</c>). The
+/// <see cref="TrainerLog"/> against lines copied from DE1's real logs (2026-12-19), each named by its root in
+/// <c>machine-paths.json</c>: the rounds root's R26k chain (<c>r25/kt/r26k_s0.train.log</c> and its <c>chain.log</c>) and
+/// R25g's (<c>r25/g</c>), the experiments root's E16b (<c>e16b.log</c>, which has held-out lines) and an Azure run's watch
+/// lines (<c>r2taz-chain.log</c>). The
 /// real logs end their lines with CRLF and hold no bare CR; the reader splits on both anyway.
 /// </summary>
 public sealed class TrainerLogTests : IDisposable
@@ -20,28 +21,28 @@ public sealed class TrainerLogTests : IDisposable
 
     public void Dispose() => _temp.Dispose();
 
-    // r25/kt/r26k_s0.train.log, its last step line.
+    // The rounds root's r25/kt/r26k_s0.train.log, its last step line.
     private const string R26kLast = "  step   6000/6000  loss 0.00010  under 4.2585e-01 on 93.2 % of the pixels  coarse 4.8603e-06   20.2 tiles/s  elapsed  39.7 min";
 
-    // C:/temp/e2/e16b.log, a run with no optional term.
+    // The experiments root's e16b.log, a run with no optional term.
     private const string E16bStep = "  step    200/60000  loss 0.00137   54.0 tiles/s  elapsed   0.5 min";
 
-    // r25/kt/chain.log: the chain copies the run's last line behind its own prefix.
+    // The rounds root's r25/kt/chain.log: the chain copies the run's last line behind its own prefix.
     private const string ChainCopy = "12-19 18:54 train c s0: exit 0 | 18:54 r26k_s0: OK in 40 min | step   6000/6000  loss 0.00010  under 4.2585e-01 on 93.2 % of the pixels  coarse 4.8603e-06   20.2 tiles/s  elapsed  39.7 min";
 
-    // C:/temp/e2/r2taz-chain.log: an Azure run's progress as the watcher on DE1 logged it.
+    // The experiments root's r2taz-chain.log: an Azure run's progress as the watcher on DE1 logged it.
     private const string AzureWatch = "2026-10-21T20:36:15.6561106+11:00 r2taz training on the T4 (PowerState/running, 2026-10-21T09:30:01+00:00 alive), log 6 min old: step   5200/224500  loss 0.00001   40.1 tiles/s  elapsed  17.3 min";
 
-    // r25/g's R25g smoke, as the chain copied it: flux, under and coarse terms.
+    // The rounds root's r25/g, R25g's smoke as the chain copied it: flux, under and coarse terms.
     private const string R25gFlux = "  step    200/6000  loss 0.00207  flux 1.6807e-01  under 3.9558e+00 on 94.1 % of the pixels  coarse 2.1288e-04   15.5 tiles/s  elapsed   1.7 min";
 
-    // C:/temp/e2: a top-hinge run.
+    // The experiments root: a top-hinge run.
     private const string TopHinge = "  step    200/20000  loss 0.00005  top 1.4344e-10 over the bound 4.83e-05   51.5 tiles/s  elapsed   0.5 min";
 
-    // C:/temp/e2/e16b.log: the first held-out lines print "best inf at 0" until the plateau window fills; lines end in spaces.
+    // The experiments root's e16b.log: the first held-out lines print "best inf at 0" until the plateau window fills; lines end in spaces.
     private const string HeldOutInf = "  val     500   held-out 1.348292e-03   window 1.348292e-03   best inf at 0   lr 2.00e-04   ";
 
-    // C:/temp/e2: a held-out line whose schedule halved the rate.
+    // The experiments root: a held-out line whose schedule halved the rate.
     private const string HeldOutPlateau = "  val   11000   held-out 1.887150e-05   window 2.182100e-05   best 1.906547e-05 at 9000   lr 2.00e-04   plateau: rate halved to 1.00e-04 (1/4)";
 
     [Fact]
@@ -112,7 +113,7 @@ public sealed class TrainerLogTests : IDisposable
     [Theory]
     [InlineData("  stopped at step 3400: the held-out objective's best was 1.234567e-05 at step 3000")]
     [InlineData("  steps per regime: synth=4000  half=2000")]
-    [InlineData("init from C:/temp/e2/r13/r13_s0.pt: the model begins at those weights; optimiser, schedule and plateau are fresh")]
+    [InlineData("init from r13/r13_s0.pt: the model begins at those weights; optimiser, schedule and plateau are fresh")]
     [InlineData("  peak GPU memory: 1.96 GiB allocated, 2.86 GiB reserved")]
     [InlineData("12-19 18:14 train: start")]
     public void OtherLinesAreNotStepLines(string line) => TrainerLog.TryParseStep(line, out _).ShouldBeFalse();
@@ -262,7 +263,7 @@ public sealed class TrainerLogTests : IDisposable
     [Fact]
     public void AResumeContinuesItsRunAndReplacesWhatWasLoggedPastItsCheckpoint()
     {
-        // C:/temp/e2/r8baz0-batch/r8baz0.log: an Azure run moved to a new node resumes from its step 14000 checkpoint, so the
+        // The experiments root's r8baz0-batch/r8baz0.log: an Azure run moved to a new node resumes from its step 14000 checkpoint, so the
         // lines it logged after 14000 are trained again; the trainer says so before its first step line.
         var state = TrainerLog.Append(TrainerLogState.Empty, string.Join("\r\n",
             "  val   14000   held-out 5.900000e-05   window 9.000000e-05   best 5.445292e-05 at 13000   lr 2.00e-04   ",
@@ -362,5 +363,140 @@ public sealed class TrainerLogTests : IDisposable
         var running = TrainerLog.Append(TrainerLogState.Empty, "  step   3400/6000  loss 0.00015   20.4 tiles/s  elapsed  22.3 min\r\n");
         TrainerLog.Summarise(running, lastWrite, lastWrite, "done 2026-09-30T20:15:38.8608374+10:00: checked").State.ShouldBe(TrainerRunState.Ended);
         TrainerLog.Summarise(running, lastWrite, lastWrite, "failed: exit 1").State.ShouldBe(TrainerRunState.Ended);
+    }
+
+    // The rounds root's r25/kt folder after its R26k round: each seed's own log, and the lines its chain copied of them.
+    private const string S1Step200 = "  step    200/6000  loss 0.00321  under 1.3432e+01 on 92.9 % of the pixels  coarse 5.2515e-04   19.9 tiles/s  elapsed   1.3 min";
+    private const string S1Step400 = "  step    400/6000  loss 0.00090  under 3.4349e+00 on 92.5 % of the pixels  coarse 1.2381e-04   19.8 tiles/s  elapsed   2.7 min";
+    private const string S1Step5800 = "  step   5800/6000  loss 0.00012  under 5.5979e-01 on 93.0 % of the pixels  coarse 7.2703e-06   19.9 tiles/s  elapsed  38.9 min";
+    private const string S1Step6000 = "  step   6000/6000  loss 0.00012  under 5.5619e-01 on 92.7 % of the pixels  coarse 7.0758e-06   19.9 tiles/s  elapsed  40.2 min";
+    private const string S0Step200 = "  step    200/6000  loss 0.00264  under 1.1101e+01 on 93.2 % of the pixels  coarse 4.3002e-04   20.6 tiles/s  elapsed   1.3 min";
+    private const string S0Step6000 = "  step   6000/6000  loss 0.00010  under 4.2585e-01 on 93.2 % of the pixels  coarse 4.8603e-06   20.2 tiles/s  elapsed  39.7 min";
+    private const string SmokeStep40 = "  step     40/40  loss 0.00592  under 2.4391e+01 on 93.6 % of the pixels  coarse 1.0219e-03   19.5 tiles/s  elapsed   0.3 min";
+
+    // chain.log: the chain's summary keeps each run's last step line behind its own words.
+    private const string ChainLog =
+        "12-19 18:14 smoke c: exit 0 | 18:14 smoke r26k_s0: OK in 0 min | step     40/40  loss 0.00592  under 2.4391e+01 on 93.6 % of the pixels  coarse 1.0219e-03   19.5 tiles/s  elapsed   0.3 min\r\n"
+        + "12-19 18:54 train c s0: exit 0 | 18:54 r26k_s0: OK in 40 min | step   6000/6000  loss 0.00010  under 4.2585e-01 on 93.2 % of the pixels  coarse 4.8603e-06   20.2 tiles/s  elapsed  39.7 min\r\n"
+        + "12-19 19:34 train c s1: exit 0 | 19:34 r26k_s1: OK in 40 min | step   6000/6000  loss 0.00012  under 5.5619e-01 on 92.7 % of the pixels  coarse 7.0758e-06   19.9 tiles/s  elapsed  40.2 min\r\n";
+
+    // train-c1.out.log: the seed's launcher keeps its last line.
+    private const string TrainC1Log =
+        "19:34 r26k_s1: OK in 40 min | step   6000/6000  loss 0.00012  under 5.5619e-01 on 92.7 % of the pixels  coarse 7.0758e-06   19.9 tiles/s  elapsed  40.2 min\r\n";
+
+    private static readonly DateTime RoundEnd = new(2026, 12, 19, 6, 34, 26, DateTimeKind.Utc);
+
+    private static TrainerLogState LogOf(params string[] lines) => TrainerLog.Append(TrainerLogState.Empty, string.Join("\r\n", lines) + "\r\n");
+
+    [Fact]
+    public void AStepLineCopiedBehindAPrefixHasTheTrainersOwnLinesKey()
+    {
+        TrainerLog.TryParseStep(S1Step6000, out var own).ShouldBeTrue();
+        TrainerLog.TryParseStep(TrainC1Log.TrimEnd(), out var copy).ShouldBeTrue();
+        TrainerLog.TryParseStep(S0Step6000, out var other).ShouldBeTrue();
+
+        own.Key.ShouldNotBe(0UL);
+        copy.Key.ShouldBe(own.Key);
+        other.Key.ShouldNotBe(own.Key);
+        own.Copied.ShouldBeFalse();
+        copy.Copied.ShouldBeTrue();
+    }
+
+    [Fact]
+    public void TheChainsCopiesFoldIntoTheRunsThatWroteThem()
+    {
+        var runs = new[]
+        {
+            TrainerLog.LinesOf(LogOf(S1Step200, S1Step400, S1Step5800, S1Step6000), "r26k_s1.train.log", RoundEnd),
+            TrainerLog.LinesOf(LogOf(S0Step200, S0Step6000), "r26k_s0.train.log", RoundEnd.AddMinutes(-40)),
+            TrainerLog.LinesOf(LogOf(SmokeStep40), "smoke-r26k_s0.train.log", RoundEnd.AddMinutes(-80)),
+            TrainerLog.LinesOf(TrainerLog.Append(TrainerLogState.Empty, ChainLog), "chain.log", RoundEnd),
+            TrainerLog.LinesOf(TrainerLog.Append(TrainerLogState.Empty, TrainC1Log), "train-c1.out.log", RoundEnd),
+        }.SelectMany(r => r).ToArray();
+
+        runs.Select(r => (r.Path, r.Segment)).ShouldBe([("r26k_s1.train.log", 0), ("r26k_s0.train.log", 0), ("smoke-r26k_s0.train.log", 0),
+            ("chain.log", 0), ("chain.log", 1), ("chain.log", 2), ("train-c1.out.log", 0)]);
+
+        var copies = TrainerLog.FindCopies(runs);
+
+        copies[0].ShouldBeEmpty();
+        copies[1].ShouldBeEmpty();
+        copies[2].ShouldBeEmpty();
+        copies[3].ShouldBe([2]);
+        copies[4].ShouldBe([1]);
+        copies[5].ShouldBe([0]);
+        copies[6].ShouldBe([0]);
+    }
+
+    [Fact]
+    public void ASummaryLineStaysARunWhenTheRunsOwnLogIsNotIndexed()
+    {
+        // Without the seeds' own logs, each line of the chain is the fullest copy there is; the launcher's copy of the
+        // last one folds into the chain's, which was written later.
+        var runs = new[]
+        {
+            TrainerLog.LinesOf(TrainerLog.Append(TrainerLogState.Empty, ChainLog), "chain.log", RoundEnd.AddSeconds(1)),
+            TrainerLog.LinesOf(TrainerLog.Append(TrainerLogState.Empty, TrainC1Log), "train-c1.out.log", RoundEnd),
+        }.SelectMany(r => r).ToArray();
+
+        var copies = TrainerLog.FindCopies(runs);
+
+        copies[0].ShouldBeEmpty();
+        copies[1].ShouldBeEmpty();
+        copies[2].ShouldBeEmpty();
+        copies[3].ShouldBe([2]);
+    }
+
+    [Fact]
+    public void EveryLineCopiedBehindAPrefixIsTheCopyOfTheTrainersLogThoughWrittenLater()
+    {
+        var own = TrainerLog.LinesOf(LogOf(S1Step200, S1Step400, S1Step5800, S1Step6000), "r26k_s1.train.log", RoundEnd);
+        var watched = TrainerLog.LinesOf(LogOf(
+            "12-19 18:55 watch s1 | " + S1Step200.Trim(), "12-19 18:56 watch s1 | " + S1Step400.Trim(),
+            "12-19 19:33 watch s1 | " + S1Step5800.Trim(), "12-19 19:34 watch s1 | " + S1Step6000.Trim()), "watch.log", RoundEnd.AddMinutes(1));
+
+        var copies = TrainerLog.FindCopies([.. watched, .. own]);
+
+        copies[0].ShouldBe([1]);
+        copies[1].ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void ALogCopiedWholeToAnotherFolderIsOneRunTheLaterWritten()
+    {
+        var first = TrainerLog.LinesOf(LogOf(S1Step200, S1Step400, S1Step5800, S1Step6000), "a/r26k_s1.train.log", RoundEnd);
+        var second = TrainerLog.LinesOf(LogOf(S1Step200, S1Step400, S1Step5800, S1Step6000), "b/r26k_s1.train.log", RoundEnd.AddHours(1));
+
+        var copies = TrainerLog.FindCopies([.. first, .. second]);
+
+        copies[0].ShouldBe([1]);
+        copies[1].ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void RunsThatShareSomeLinesButNotAllAreBothKept()
+    {
+        // The second log has a line the first does not: it is a run of its own, though it shares two lines.
+        var full = TrainerLog.LinesOf(LogOf(S1Step200, S1Step400, S1Step5800, S1Step6000), "r26k_s1.train.log", RoundEnd);
+        var other = TrainerLog.LinesOf(LogOf(S1Step200, S1Step400,
+            "  step    600/6000  loss 0.00051  under 2.0000e+00 on 92.6 % of the pixels  coarse 8.0000e-05   19.9 tiles/s  elapsed   4.0 min"), "other.log", RoundEnd);
+
+        var copies = TrainerLog.FindCopies([.. full, .. other]);
+
+        copies[0].ShouldBeEmpty();
+        copies[1].ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void ALogsEarlierRunIsSummarisedOnItsOwnAndEnded()
+    {
+        var chain = TrainerLog.Append(TrainerLogState.Empty, ChainLog);
+
+        var first = TrainerLog.Summarise(chain, 0, RoundEnd, RoundEnd, status: null);
+
+        first.Last.ShouldNotBeNull().Step.ShouldBe(40);
+        first.Last.Steps.ShouldBe(40);
+        first.State.ShouldBe(TrainerRunState.Ended);
+        TrainerLog.Summarise(chain, 2, RoundEnd, RoundEnd, status: null).Last.ShouldNotBeNull().Loss.ShouldBe(0.00012);
     }
 }

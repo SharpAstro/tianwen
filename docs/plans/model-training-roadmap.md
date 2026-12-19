@@ -185,23 +185,27 @@ data. Its first version has three views:
   light and dark. Like every `tools` project it is not in `TianWen.slnx`.
 - Started with `dotnet build tools/training-board -c Release`, then
   `tools/training-board/bin/Release/net10.0/training-board.exe` (`--port`, default 5180; `--lan`), and read at
-  `http://127.0.0.1:5180/`. On DE1 it found 360 runs, 361 tile sources and 399 arms; the first walk after a restart
-  takes about three minutes on a cold disk (12,226 folders), the next ones about three seconds.
+  `http://127.0.0.1:5180/`. On DE1 it found 360 trainer logs holding 324 runs of their own, 361 tile sources and 399
+  arms; the first walk after a restart takes about three minutes on a cold disk (12,226 folders), the next ones
+  about three seconds.
 
 **What the real files showed, against the first design:**
 
 - **Logs are CRLF** with no bare CR in any step log looked at, and a log often holds several runs: a chain's log copies
   each run's lines behind a prefix, and a summary log keeps only each run's last step line. The board shows each run
-  in a log on its own. An Azure run moved to a new node resumes from its checkpoint (`resumed from ... after step N`);
-  that is the same run, and what it logged past step N is replaced. Group rates sit in brackets after the trunk's rate
-  on a held-out line, and the held-out and best values can be `inf` or `nan`.
+  in a log on its own, and shows a run once: a step line is known by its text from `step` to `min`, and a run whose
+  every line is held by a fuller run (more lines, or as many written by the trainer itself) is a copy, named on that
+  run's page (`TrainerLog.FindCopies`). A summary line whose run's own log is gone stays a run. An Azure run moved to
+  a new node resumes from its checkpoint (`resumed from ... after step N`); that is the same run, and what it logged
+  past step N is replaced. Group rates sit in brackets after the trunk's rate on a held-out line, and the held-out and
+  best values can be `inf` or `nan`.
 - **The arms' rows are not in the `score-<arm>` folders.** `score_whole.py` writes `row.txt` and `score.json` into its
   tag folders (`w-<arm>` under `f2-whole-master`, `e2/whole`, `r25-whole` and others); the `score-<arm>` folders hold
   reports (text and PNG sheets). The board recognises both by what they hold and joins them by the arm's name.
 - **Keep masks mostly live apart from the cache**, packed beside it (`teach-nostars.keep.u8` and its sidecar) and
   matched by the cache's keys; a teacher's `teacher.f16` lives in a folder of its own. No teacher folder was found on
   DE1, so the teacher view is tested only on a synthetic cache.
-- **A cold walk of the `rounds` root takes minutes** (D: is a spindle), so the index publishes what it has every two
+- **A cold walk of the `rounds` root takes minutes** (its drive is a spindle), so the index publishes what it has every two
   seconds while the first walk runs, and skips a folder holding a `.git` entry (a worktree under a root).
 - **Still open:** the wider context tiles (`.ctx.f16`) are not shown, and a live run has not been watched end to end
   (none trained while it was built).
