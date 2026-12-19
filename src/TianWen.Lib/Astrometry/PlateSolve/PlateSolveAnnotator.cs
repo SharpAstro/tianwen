@@ -164,9 +164,10 @@ public static class PlateSolveAnnotator
             ResidualBand.Close => LineClose,
             _ => LineFar
         };
+        // Both ends round, as the circle and the cross do, so the line starts at the middle of the circle.
         renderer.DrawLine(
-            detectedX, detectedY,
-            (float)(projX - 1), (float)(projY - 1),
+            (int)MathF.Round(detectedX), (int)MathF.Round(detectedY),
+            (int)MathF.Round((float)(projX - 1)), (int)MathF.Round((float)(projY - 1)),
             lineColor, thickness: 1);
     }
 

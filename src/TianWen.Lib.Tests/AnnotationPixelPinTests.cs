@@ -18,14 +18,15 @@ namespace TianWen.Lib.Tests;
 /// SharpAstro.DIR 12.0's RgbaImageRenderer and held unchanged when the drawing moved to SharpAstro.Raster (#2826). They
 /// were re-taken once, on SharpAstro.Raster 4.4, whose ellipses follow the pixel-centre rule (SharpAstro/Codecs#132): the
 /// detected circle's box became 2r + 1 wide so the circle stays on its star, and the chart's dots became the 4 by 4 discs
-/// their box asks for, where the old fill drew 3 by 4. A changed digest is a moved pixel: look at the drawing first.
+/// their box asks for, where the old fill drew 3 by 4; the chart's dots sit on the pixel corner nearest their sample, and the
+/// residual line's ends round like the circle's and the cross's centres. A changed digest is a moved pixel: look at the drawing first.
 /// Everything is in memory: an opaque flat background (no stretch, no WCS, no catalog, no file), mark positions
 /// whose fractions stay well away from .0 and .5 so rounding and truncation cannot flip between platforms.
 /// </summary>
 public class AnnotationPixelPinTests
 {
-    private const string AnnotationDigest = "2B935E3926D1BFC560766903AE8479404FA5A2D521FA6BA99EBAA33230202055";
-    private const string ChartDigest = "0B27D69190CB35EB29428027C5026CAB62BEE1E8E2F298FC6DA75646C8C69E5E";
+    private const string AnnotationDigest = "2D20247D86576B7D50F7E8656D05DDD213E4EBB72AB3F7A298AA3C2D380A9699";
+    private const string ChartDigest = "8C73BBFADD1B4D9692688DCC5503869E61F06303C4E8C9B3325442256F6D7A35";
 
     private static readonly RGBAColor32 Background = new(60, 60, 60, 255);
 
@@ -115,6 +116,26 @@ public class AnnotationPixelPinTests
         lit.Min(p => p.Y).ShouldBe(82 - lit.Max(p => p.Y), "the circle's rows are centred on the star's row, 41");
         lit.Where(p => !lit.Contains((80 - p.X, p.Y)) || !lit.Contains((p.X, 82 - p.Y)))
             .ShouldBeEmpty("every pixel of the circle has its mirror across the star's column and its row");
+    }
+
+    /// <summary>The residual line starts at the pixel the detected circle is centred on, not a pixel up and left of it.</summary>
+    [Fact]
+    public void TheResidualLineStartsAtTheCircleCentre()
+    {
+        var renderer = new RgbaImage(120, 120);
+        renderer.Clear(Background);
+        PlateSolveAnnotator.DrawCatalogMark(renderer, 40.3f, 40.7f, 71.7, 61.4, accepted: true, PlateSolveAnnotator.ResidualBand.Far);
+
+        var width = renderer.Width;
+        var px = renderer.Pixels.ToArray();
+        bool IsBackground(int x, int y)
+        {
+            var i = ((y * width) + x) * 4;
+            return px[i] == Background.Red && px[i + 1] == Background.Green && px[i + 2] == Background.Blue;
+        }
+
+        IsBackground(40, 41).ShouldBeFalse("the line starts on the star's pixel, (40, 41)");
+        IsBackground(40, 40).ShouldBeTrue("not a row above it");
     }
 
     [Fact]
