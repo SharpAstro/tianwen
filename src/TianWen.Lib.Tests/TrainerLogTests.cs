@@ -269,6 +269,29 @@ public sealed class TrainerLogTests : IDisposable
     }
 
     [Fact]
+    public void ARelaunchWithAnIdenticalBannerThatGrewPastTheOldOffsetIsReadFromTheStartAgain()
+    {
+        var path = Path.Combine(_temp.Create("tlog").FullName, "x.log");
+        // A banner longer than the 256-byte head window, so the head hash sees only banner in both runs.
+        var banner = string.Concat(Enumerable.Range(0, 12).Select(i => $"config line {i}: same settings in both runs of this log\r\n"));
+        banner.Length.ShouldBeGreaterThan(300);
+        File.WriteAllText(path, banner + E16bStep + "\r\n  step    400/60000  loss 0.00098   54.6 tiles/s  elapsed   1.0 min\r\n");
+        var before = TrainerLog.ReadMore(TrainerLogState.Empty, path);
+        before.Steps.Length.ShouldBe(2);
+
+        var lines = Enumerable.Range(1, 40).Select(i => $"  step {i * 100,6}/100000  loss 0.5   9.0 tiles/s  elapsed   0.1 min\r\n");
+        using (var stream = new FileStream(path, FileMode.Truncate, FileAccess.Write, FileShare.ReadWrite))
+        {
+            stream.Write(Encoding.UTF8.GetBytes(banner + string.Concat(lines)));
+        }
+        new FileInfo(path).Length.ShouldBeGreaterThan(before.Offset);
+        var after = TrainerLog.ReadMore(before, path);
+
+        after.Steps.Length.ShouldBe(40);
+        after.Steps[0].Step.ShouldBe(100);
+    }
+
+    [Fact]
     public void AChainsCopiesOfSeveralRunsAreSegments()
     {
         // r25/kt/chain.log's three copied lines: the smoke's 40 steps, then seed 0's and seed 1's 6000.

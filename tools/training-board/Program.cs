@@ -6,8 +6,10 @@
 //
 // The roots are machine-paths.json's (MachinePaths: a TIANWEN_<KEY> variable first, then the file, never a guessed
 // default). It binds 127.0.0.1 unless started with --lan, which a local-only process (TIANWEN_LOCAL_ONLY) refuses. It
-// writes nothing under any root: every file it reads is opened with every share, so a trainer appending to a log or
-// preparing a cache is never refused, and every file it serves resolves inside a root.
+// writes nothing under any root: every file it reads is opened with every share (SharedRead), so a trainer appending to
+// a log or preparing a cache is never refused, and every file it serves resolves inside a root. It answers 421 to a
+// Host header that is not localhost or a loopback address (under --lan also an IP literal or this machine's name), so a
+// page in the owner's browser cannot read it by DNS rebinding (BoardHostGuard).
 
 using System.Net;
 using Microsoft.AspNetCore.Http.Json;
@@ -72,6 +74,18 @@ foreach (var root in roots)
 }
 app.Logger.LogInformation("settings file {File}{Problem}", paths.SettingsFile, paths.FileProblem is { } problem ? " (" + problem + ")" : "");
 
+var machineName = Dns.GetHostName();
+app.Use(async (context, next) =>
+{
+    if (BoardHostGuard.Allows(context.Request.Headers.Host.ToString(), lan, machineName))
+    {
+        await next(context);
+        return;
+    }
+    context.Response.StatusCode = StatusCodes.Status421MisdirectedRequest;
+    await context.Response.WriteAsync("training-board: the Host header does not name this board");
+});
+
 app.UseDefaultFiles();
 app.UseStaticFiles(new StaticFileOptions
 {
@@ -97,6 +111,6 @@ api.MapGet("/arms", (BoardIndex index) => BoardApi.Arms(index.Snapshot));
 api.MapGet("/arms/{id}", (string id, BoardIndex index) => BoardApi.Arm(index.Snapshot, id));
 api.MapGet("/arms/{id}/reports/{report:int}", (string id, int report, BoardIndex index) => BoardApi.Report(index.Snapshot, id, report));
 
-app.Logger.LogInformation("the training board is on http://{Host}:{Port}", lan ? Dns.GetHostName() : "127.0.0.1", port);
+app.Logger.LogInformation("the training board is on http://{Host}:{Port}", lan ? machineName : "127.0.0.1", port);
 await app.RunAsync();
 return 0;
