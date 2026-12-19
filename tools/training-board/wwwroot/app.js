@@ -447,7 +447,13 @@ function lineChart({ series, logY, height, width, xLabel }) {
     }
   } else {
     if (y0 === y1) { y0 -= Math.abs(y0) * 0.1 || 1; y1 += Math.abs(y1) * 0.1 || 1; }
+    // The axis runs out to the nice ticks just past the data, so its top and bottom are labelled.
     yTicks = niceTicks(y0, y1, 4);
+    const step = yTicks.length > 1 ? yTicks[1] - yTicks[0] : 0;
+    if (step > 0) {
+      if (yTicks[0] > y0) yTicks.unshift(Number((yTicks[0] - step).toPrecision(12)));
+      if (yTicks[yTicks.length - 1] < y1) yTicks.push(Number((yTicks[yTicks.length - 1] + step).toPrecision(12)));
+    }
     y0 = Math.min(y0, yTicks[0]); y1 = Math.max(y1, yTicks[yTicks.length - 1]);
   }
   const sx = v => margin.left + (v - x0) / (x1 - x0) * plotW;
