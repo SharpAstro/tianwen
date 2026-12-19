@@ -9,8 +9,10 @@ using SharpAstro.Raster;
 using Shouldly;
 using TianWen.Lib.Devices;
 using TianWen.Lib.Devices.Weather;
+using TianWen.Lib.Imaging;
 using TianWen.Lib.Imaging.Grading;
-using TianWen.Lib.Sequencing;
+using TianWen.Lib.Imaging.Stacking;
+using TwilightPeriod = TianWen.Lib.Sequencing.TwilightPeriod;
 using TianWen.UI.Abstractions;
 using Xunit;
 
