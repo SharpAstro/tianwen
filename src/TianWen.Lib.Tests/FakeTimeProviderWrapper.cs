@@ -297,13 +297,29 @@ public sealed class FakeTimeProviderWrapper : ITimeProvider
     }
 
     /// <summary>
+    /// Ends when a pump of this provider first begins to wait for a timer callback running on another thread to return
+    /// (<see cref="CallbackWaits"/> went from 0 to 1). A test awaits it, instead of polling the count, to release the
+    /// callback only once the pump is asleep in that wait.
+    /// </summary>
+    public Task CallbackWaitBegan => _callbackWaitBegan.Task;
+
+    private readonly TaskCompletionSource _callbackWaitBegan = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    /// <summary>How long a wait for a callback sleeps before it looks at <c>isDone</c> again: nothing signals a flip of that predicate.</summary>
+    private static readonly TimeSpan CallbackDoneLook = TimeSpan.FromMilliseconds(10);
+
+    /// <summary>
     /// Waits, asleep, until no timer callback runs (woken by the callback's return, <see cref="RecordingTimeProvider.WhenNoCallbackRuns"/>),
     /// <paramref name="isDone"/> holds or <paramref name="ends"/> ends, for at most <see cref="CallbackRunBound"/> of real time.
+    /// Nothing wakes the wait when <paramref name="isDone"/> flips (it is a bare predicate), so the sleep is cut into looks of
+    /// <see cref="CallbackDoneLook"/>: a test that holds a callback until the pump returns, and raises the hold only once the
+    /// pump is already waiting, then costs one look and not the whole bound.
     /// Returns whether no callback runs any more; false on the bound or a cancelled <paramref name="cancellationToken"/>.
     /// </summary>
     private async ValueTask<bool> WaitWhileACallbackRunsAsync(Func<bool> isDone, Task? ends, CancellationToken cancellationToken)
     {
         CallbackWaits++;
+        _callbackWaitBegan.TrySetResult();
         var start = global::System.Diagnostics.Stopwatch.GetTimestamp();
         while (_recording.ACallbackRuns && !isDone())
         {
@@ -313,7 +329,7 @@ public sealed class FakeTimeProviderWrapper : ITimeProvider
                 return false;
             }
 
-            await WaitForAnyAsync(left, _recording.WhenNoCallbackRuns(), ends, cancellationToken);
+            await WaitForAnyAsync(left < CallbackDoneLook ? left : CallbackDoneLook, _recording.WhenNoCallbackRuns(), ends, cancellationToken);
         }
 
         return true;
@@ -643,6 +659,11 @@ public sealed class FakeTimeProviderWrapper : ITimeProvider
             // exposure timer (up to about 150 ms on CI), and with no dwell between advances the pump took a dual-plate session
             // through the two minutes it gives a filter wheel in under 27 ms, the wheel's timer never fired
             // (docs/architecture/session-test-harness.md, "The clock stands still while a timer callback runs").
+            // This narrows the window, it does not close it: the counter is read once before the advance, and the thread that
+            // holds the clock's gate has it at 0 for a moment between two callbacks it fires, so a callback that starts after
+            // the read, or a holder's next due one, is not seen. Holding while a recorded timer is overdue would close the
+            // second gap, but nothing signals that a timer is due and unfireable (one armed at a past instant), so it could
+            // only poll and would turn such a timer into a bound-long stall; the narrow window is the cheaper wrong.
             if (_recording.ACallbackRuns && !isDone()
                 && !await WaitWhileACallbackRunsAsync(isDone, ends, cancellationToken)
                 && !cancellationToken.IsCancellationRequested)

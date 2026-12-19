@@ -983,7 +983,7 @@ namespace TianWen.Lib.Tests
         {
             var ct = TestContext.Current.CancellationToken;
             var start = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
-            var time = new FakeTimeProviderWrapper(start) { ExternalTimePump = true, CallbackRunBound = TimeSpan.FromMilliseconds(200) };
+            var time = new FakeTimeProviderWrapper(start) { ExternalTimePump = true, CallbackRunBound = TimeSpan.FromMilliseconds(50) };
 
             using var release = new ManualResetEventSlim();
             var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -1019,6 +1019,52 @@ namespace TianWen.Lib.Tests
             }
 
             await Should.ThrowAsync<OperationCanceledException>(() => loop.ShouldNotBeNull());
+        }
+
+        /// <summary>
+        /// The path the wait exists for: the callback returns while the pump waits for it, the pump wakes, advances and the loop
+        /// finishes. The callback is released only once <see cref="FakeTimeProviderWrapper.CallbackWaitBegan"/> says the pump is
+        /// waiting, so no wall-clock time is waited and nothing is polled.
+        /// </summary>
+        [Fact(Timeout = 30_000)]
+        public async Task ThePumpAdvancesOnceTheTimerCallbackItWaitedForReturns()
+        {
+            var ct = TestContext.Current.CancellationToken;
+            var start = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
+            var time = new FakeTimeProviderWrapper(start) { ExternalTimePump = true };
+
+            using var release = new ManualResetEventSlim();
+            var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            using var held = time.CreateTimer(_ =>
+            {
+                entered.TrySetResult();
+                release.Wait(ct);
+            }, null, TimeSpan.FromSeconds(1), Timeout.InfiniteTimeSpan);
+            var fired = 0;
+            using var awaited = time.CreateTimer(_ => Interlocked.Exchange(ref fired, 1), null, TimeSpan.FromSeconds(2), Timeout.InfiniteTimeSpan);
+
+            var holder = Task.Factory.StartNew(() => time.Advance(TimeSpan.FromSeconds(1)), ct, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+            using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            try
+            {
+                await entered.Task.WaitAsync(ct);
+                var loop = WaitForTheTimerAsync(time, () => Volatile.Read(ref fired) == 1, cts.Token);
+                var pump = time.PumpUntilCompletedAsync(loop, Budget, cancellationToken: ct);
+
+                await time.CallbackWaitBegan.WaitAsync(ct);
+                time.GetUtcNow().ShouldBe(start + TimeSpan.FromSeconds(1), "the clock stood still while the callback ran");
+                release.Set();
+
+                await pump;
+                Volatile.Read(ref fired).ShouldBe(1);
+                time.CallbackWaits.ShouldBe(1);
+            }
+            finally
+            {
+                release.Set();
+                await holder;
+                await cts.CancelAsync();
+            }
         }
 
         /// <summary>Waits for a timer as a session waits for a device: a poll every 250 ms of fake time, given up after two minutes.</summary>
