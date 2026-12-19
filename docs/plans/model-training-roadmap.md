@@ -138,6 +138,79 @@ E1, blur-then-noise for the deconvolver's E2); star injection followed on 2026-1
   byte-identical to the P0 tile of the same cell (0.0 measured on every session). A self-parity check
   compares a path against itself and cannot see a drift between the two paths; this one can.
 
+### The training board (#2853)
+
+**First version built (2026-12-19), #2853.** Watching a run, looking at its tiles and comparing arms took reading logs by
+hand or a Python contact sheet: a run's progress exists only as the trainer's stdout lines, the tiles are fp16 files no
+C# code rendered, and the arms' results are files in score folders. The owner asked for a UI (2026-12-19), in .NET as a
+small web server. It was built on the training machine, DE1, where the data is, and run against the real roots there.
+
+**What it is:** `tools/training-board`, an ASP.NET Core app with one page, read-only, on the machine that holds the
+data. Its first version has three views:
+
+- **Runs:** every trainer log under the `experiments` and `rounds` roots, found by its step lines and not by its name;
+  per run its state (live or ended), step of total, loss, best held-out, tiles/s and time left, and loss and held-out
+  against step, updating while it trains.
+- **Tiles:** every prepared cache (`meta.json` with `tiles.f16`) and every tile export (`tiles-manifest.jsonl`): a grid
+  of cells, and one cell's master, subs or draws, half-masters, teacher and masks side by side, zoom linked between
+  them, an A/B flip and a difference view with a gain.
+- **Arms:** every arm's `row.txt` and `score.json` as one sortable table, with its reports and its eval sets.
+
+**Rules it keeps:**
+
+- **The roots are `machine-paths.json`'s**, read by the rules of `training/denoise/machine_paths.py` (the environment
+  variable first, then the file, never a guessed default), through a C# reader in TianWen.Lib beside the Python, shell
+  and PowerShell ones.
+- **It never walks a root whole.** A plain `find` over DE1's `rounds` root did not finish in three minutes; the index
+  goes a few levels deep through `FileEnumeration`, never enters a `tiles` folder, re-reads only what changed (size
+  and time) and refreshes in the background.
+- **The parsing lives in TianWen.Lib with tests**: the trainer's step and held-out lines (`n2n_smoke.py`'s print
+  statements are the format), the cache through `TeacherCache`, the export manifest by the fields the exporter writes
+  (a test reads what `DatasetTileExporter` wrote). The host only serves.
+- **It writes nothing** under any root, and it binds loopback unless started with `--lan` (refused under local-only
+  mode); with `--lan` it should run from a fixed published folder so Windows Firewall asks once.
+
+**What was built:**
+
+- In TianWen.Lib, `Imaging/Dataset/Training/`: `MachinePaths` (the settings file and its variables, by
+  `machine_paths.py`'s rules), `TrainerLog` (step and held-out lines read as the file grows, the runs one log holds,
+  live or ended), `TileExportIndex` (an export's manifest by cell, compact enough for the 568 MB manifest of
+  `2026-09-29-full`: 592,505 rows in 60,675 cells read in 7.5 s) and `ArmScores` (`row.txt` split into labels and
+  numbers, `score.json` flattened). Beside `TeacherCache`, which now also reads `sigma.f16` and `keep.u8` and opens every
+  file with every share so it never blocks a trainer: `PackedKeepMasks` (masks packed apart, matched by the cache's
+  keys) and `TeacherOutputs` (`teacher.f16`, matched by the SHA-256 of the cache's `meta.json`). `FileEnumeration`
+  gained `EnumerateEntries`, one folder's files and folders. Tests for each read real lines and real exporter output.
+- `tools/training-board`: the host (an index walked three levels deep and again every minute, the JSON routes, tiles
+  as raw float32, 64 px thumbnails as PNG) and one page with no framework (`wwwroot/index.html`, `app.js`, `app.css`),
+  light and dark. Like every `tools` project it is not in `TianWen.slnx`.
+- Started with `dotnet build tools/training-board -c Release`, then
+  `tools/training-board/bin/Release/net10.0/training-board.exe` (`--port`, default 5180; `--lan`), and read at
+  `http://127.0.0.1:5180/`. On DE1 it found 360 trainer logs holding 324 runs of their own, 361 tile sources and 399
+  arms; the first walk after a restart takes about three minutes on a cold disk (12,226 folders), the next ones
+  about three seconds.
+
+**What the real files showed, against the first design:**
+
+- **Logs are CRLF** with no bare CR in any step log looked at, and a log often holds several runs: a chain's log copies
+  each run's lines behind a prefix, and a summary log keeps only each run's last step line. The board shows each run
+  in a log on its own, and shows a run once: a step line is known by its text from `step` to `min`, and a run whose
+  every line is held by a fuller run (more lines, or as many written by the trainer itself) is a copy, named on that
+  run's page (`TrainerLog.FindCopies`). A summary line whose run's own log is gone stays a run. An Azure run moved to
+  a new node resumes from its checkpoint (`resumed from ... after step N`); that is the same run, and what it logged
+  past step N is replaced. Group rates sit in brackets after the trunk's rate on a held-out line, and the held-out and
+  best values can be `inf` or `nan`.
+- **The arms' rows are not in the `score-<arm>` folders.** `score_whole.py` writes `row.txt` and `score.json` into its
+  tag folders (`w-<arm>` under `f2-whole-master`, `e2/whole`, `r25-whole` and others); the `score-<arm>` folders hold
+  reports (text and PNG sheets). The board recognises both by what they hold and joins them by the arm's name.
+- **Keep masks mostly live apart from the cache**, packed beside it (`teach-nostars.keep.u8` and its sidecar) and
+  matched by the cache's keys; a teacher's `teacher.f16` lives in a folder of its own. No teacher folder was found on
+  DE1, so the teacher view is tested only on a synthetic cache.
+- **A cold walk of the `rounds` root takes minutes** (its drive is a spindle), so the index publishes what it has every two
+  seconds while the first walk runs, and skips a folder holding a `.git` entry (a worktree under a root).
+- **Still open, tracked in #2860 (Training board: the open ends left after #2853):** the wider context tiles (`.ctx.f16`) are not shown,
+  a live run has not been watched end to end (none trained while it was built), `--lan` has not been run and there is no fixed
+  publish folder, and the teacher view is tested only on a synthetic cache.
+
 ## 3. Compute, measured
 
 - **GTX 1070, 8 GB, Pascal `sm_61`.** fp32 4.91 TFLOPS; fp16 SLOWER (4.35), so AMP is gated OFF on

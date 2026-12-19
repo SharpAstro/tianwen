@@ -53,6 +53,20 @@ namespace TianWen.Lib.Tests
         }
 
         [Fact]
+        public void GivenFilesAndFoldersWhenListingEntriesThenEachComesWithItsKindAndSizeAndNothingBelowIt()
+        {
+            var file = Touch("run.log");
+            Touch(Path.Combine("cache", "meta.json"));
+            var folder = Path.Combine(_root, "cache");
+
+            var entries = FileEnumeration.EnumerateEntries(_root).OrderBy(e => e.Name, StringComparer.Ordinal).ToArray();
+
+            entries.Select(e => (e.Path, e.Name, e.IsDirectory)).ShouldBe([(folder, "cache", true), (file, "run.log", false)]);
+            entries[1].Length.ShouldBe(1);
+            entries[1].LastWriteTimeUtc.ShouldBe(File.GetLastWriteTimeUtc(file));
+        }
+
+        [Fact]
         public void GivenNestedFilesWhenEnumeratingThenRecursionIsTheCallersChoice()
         {
             var top = Touch("top.fits");
