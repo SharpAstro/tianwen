@@ -623,8 +623,8 @@ namespace TianWen.Lib.Tests
             p.ColorGlyphTint.ShouldNotBeNull();
             p.ColorGlyphTint.Value.Dark.ShouldBe(p.ContentBg);
             p.ColorGlyphTint.Value.Bright.ShouldBe(p.Accent);
-            p.ColorGlyphTint.Value.Dark.B.ShouldBe((byte)0);
-            p.ColorGlyphTint.Value.Bright.B.ShouldBe((byte)0);
+            p.ColorGlyphTint.Value.Dark.Blue.ShouldBe((byte)0);
+            p.ColorGlyphTint.Value.Bright.Blue.ShouldBe((byte)0);
         }
 
         [Fact]
