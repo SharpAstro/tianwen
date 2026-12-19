@@ -27,7 +27,7 @@ public class GlyphTintSourceTests
         "TianWen.UI.Gui/VkPlannerTab.cs",
     ];
 
-    private static readonly Regex TintAssignment = new(@"\bColorGlyphTint\b\s*=(?!=)", RegexOptions.NonBacktracking);
+    private static readonly Regex TintAssignment = new(@"\bColorGlyphTint\b\s*=([^=]|$)", RegexOptions.NonBacktracking);
     private static readonly Regex UsePaletteCall = new(@"\.UsePalette\s*\(", RegexOptions.NonBacktracking);
 
     internal static string[] FindTintAssignments(string path, string code)
