@@ -9,6 +9,8 @@ using System.Text;
 using System.Text.Json;
 using TianWen.Lib.Imaging.StarRemoval;
 
+using TianWen.Lib.IO;
+
 namespace TianWen.Lib.Imaging.Dataset;
 
 /// <summary>One cell of a trainer's cache: the session it was cut from and its frame origin.</summary>
@@ -91,7 +93,7 @@ public sealed class TeacherCache : IDisposable
     /// <summary>Opens <c>meta.json</c>, and <c>tiles.f16</c> too when <paramref name="withTiles"/>.</summary>
     public static TeacherCache Open(string folder, bool withTiles = true)
     {
-        var metaBytes = File.ReadAllBytes(Path.Combine(folder, "meta.json"));
+        var metaBytes = SharedRead.AllBytes(Path.Combine(folder, "meta.json"));
         using var doc = JsonDocument.Parse(metaBytes);
         var root = doc.RootElement;
         var cells = root.GetProperty("cells").GetInt32();
@@ -116,23 +118,36 @@ public sealed class TeacherCache : IDisposable
             HalvesOf(root, cells), Convert.ToHexStringLower(SHA256.HashData(metaBytes)));
         if (withTiles)
         {
-            tiles = new FileStream(Path.Combine(folder, "tiles.f16"), FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1 << 16, FileOptions.RandomAccess);
-            var cataloguePath = Path.Combine(folder, "catalogue.f16");
-            if (root.TryGetProperty("catalogue_draws", out var cd) && cd.ValueKind == JsonValueKind.Number && File.Exists(cataloguePath))
+            FileStream? sigma = null, keep = null;
+            var keepDraws = 0;
+            try
             {
-                catalogueDraws = cd.GetInt32();
-                catalogue = new FileStream(cataloguePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1 << 16, FileOptions.RandomAccess);
+                tiles = new FileStream(Path.Combine(folder, "tiles.f16"), FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1 << 16, FileOptions.RandomAccess);
+                var cataloguePath = Path.Combine(folder, "catalogue.f16");
+                if (root.TryGetProperty("catalogue_draws", out var cd) && cd.ValueKind == JsonValueKind.Number && File.Exists(cataloguePath))
+                {
+                    catalogueDraws = cd.GetInt32();
+                    catalogue = new FileStream(cataloguePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1 << 16, FileOptions.RandomAccess);
+                }
+                sigma = OpenSized(root, "sigma_planes", Path.Combine(folder, SigmaFileName), (long)cells * slots * Tile * Tile * 2);
+                if (root.TryGetProperty("keep_draws", out var kd) && kd.ValueKind == JsonValueKind.Number && kd.GetInt32() is var draws2 and > 0)
+                {
+                    keep = OpenSized(root, "keep_planes", Path.Combine(folder, KeepFileName), (long)cells * draws2 * Tile * Tile);
+                    keepDraws = keep is null ? 0 : draws2;
+                }
+                extras = extras with { Sigma = sigma, Keep = keep, KeepDraws = keepDraws };
             }
-            extras = extras with
+            catch
             {
-                Sigma = OpenSized(root, "sigma_planes", Path.Combine(folder, SigmaFileName), (long)cells * slots * Tile * Tile * 2),
-            };
-            if (root.TryGetProperty("keep_draws", out var kd) && kd.ValueKind == JsonValueKind.Number && kd.GetInt32() is var keepDraws and > 0
-                && OpenSized(root, "keep_planes", Path.Combine(folder, KeepFileName), (long)cells * keepDraws * Tile * Tile) is { } keep)
-            {
-                extras = extras with { Keep = keep, KeepDraws = keepDraws };
+                // A later open failed: release what the earlier ones took.
+                tiles?.Dispose();
+                catalogue?.Dispose();
+                sigma?.Dispose();
+                keep?.Dispose();
+                throw;
             }
         }
+
         return new TeacherCache(folder, cells, draws, slots, channels, train, keys, tiles, catalogue, catalogueDraws, extras);
     }
 

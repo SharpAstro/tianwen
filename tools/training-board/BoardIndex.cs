@@ -364,7 +364,7 @@ internal sealed partial class BoardIndex(ImmutableArray<BoardRoot> roots, TimePr
         }
         try
         {
-            using var doc = JsonDocument.Parse(File.ReadAllBytes(info.Path));
+            using var doc = JsonDocument.Parse(SharedRead.AllBytes(info.Path));
             if (doc.RootElement.TryGetProperty("cache_meta_sha256", out var sha) && sha.GetString() is { } value)
             {
                 _teachers[dir] = new TeacherEntry(dir, value, stamp);
@@ -386,7 +386,7 @@ internal sealed partial class BoardIndex(ImmutableArray<BoardRoot> roots, TimePr
         }
         try
         {
-            using var doc = JsonDocument.Parse(File.ReadAllBytes(side.Path));
+            using var doc = JsonDocument.Parse(SharedRead.AllBytes(side.Path));
             if (doc.RootElement.TryGetProperty("keys_sha256", out var sha) && sha.GetString() is { } value)
             {
                 _keeps[file.Path] = new KeepEntry(file.Path, value, stamp);
@@ -412,13 +412,13 @@ internal sealed partial class BoardIndex(ImmutableArray<BoardRoot> roots, TimePr
         ImmutableArray<ArmScoreLeaf> leaves = [];
         try
         {
-            if (row.Path is { } rowPath && File.ReadLines(rowPath).FirstOrDefault(l => l.Trim().Length > 0) is { } line)
+            if (row.Path is { } rowPath && SharedRead.FirstNonBlankLine(rowPath) is { } line)
             {
                 parsed = ArmScores.ParseRow(line);
             }
             if (score.Path is { } scorePath)
             {
-                using var doc = JsonDocument.Parse(File.ReadAllBytes(scorePath));
+                using var doc = JsonDocument.Parse(SharedRead.AllBytes(scorePath));
                 leaves = ArmScores.Flatten(doc.RootElement);
             }
         }

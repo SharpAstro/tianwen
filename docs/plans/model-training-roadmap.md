@@ -207,8 +207,9 @@ data. Its first version has three views:
   DE1, so the teacher view is tested only on a synthetic cache.
 - **A cold walk of the `rounds` root takes minutes** (its drive is a spindle), so the index publishes what it has every two
   seconds while the first walk runs, and skips a folder holding a `.git` entry (a worktree under a root).
-- **Still open:** the wider context tiles (`.ctx.f16`) are not shown, and a live run has not been watched end to end
-  (none trained while it was built).
+- **Still open, tracked in #2860 (Training board: the open ends left after #2853):** the wider context tiles (`.ctx.f16`) are not shown,
+  a live run has not been watched end to end (none trained while it was built), `--lan` has not been run and there is no fixed
+  publish folder, and the teacher view is tested only on a synthetic cache.
 
 ## 3. Compute, measured
 

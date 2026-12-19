@@ -53,7 +53,9 @@ public sealed record TrainerLogState(
     int LastStep,
     int LastStepLine,
     int SegmentTotal,
-    bool EndedAfterLastStep)
+    bool EndedAfterLastStep,
+    int HeadLength = 0,
+    long HeadHash = 0)
 {
     /// <summary>Nothing read yet.</summary>
     public static TrainerLogState Empty { get; } = new(0, default, [], [], 0, -1, -1, -1, false);
@@ -255,7 +257,10 @@ public static partial class TrainerLog
         using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1, FileOptions.SequentialScan);
         var created = File.GetCreationTimeUtc(path);
         var length = stream.Length;
-        if (length < state.Offset || (state.Offset > 0 && created != state.CreatedUtc))
+        // A file truncated and rewritten in place keeps its creation time on Windows, so the first bytes the kept state was
+        // read from are checked too: a relaunch that grew past the old offset is read from its start, not its middle.
+        if (length < state.Offset || (state.Offset > 0 && created != state.CreatedUtc)
+            || (state.HeadLength > 0 && HeadOf(stream, state.HeadLength).Hash != state.HeadHash))
         {
             state = TrainerLogState.Empty;
         }
@@ -306,7 +311,26 @@ public static partial class TrainerLog
             }
             carried = rest;
         }
-        return builder.ToState(offset);
+        var (headLength, headHash) = HeadOf(stream, offset);
+        return builder.ToState(offset) with { HeadLength = headLength, HeadHash = headHash };
+    }
+
+    private const int HeadBytes = 256;
+
+    // The hash of the first min(HeadBytes, upTo) bytes of the file, and how many bytes that was.
+    private static (int Length, long Hash) HeadOf(FileStream stream, long upTo)
+    {
+        var want = (int)Math.Min(HeadBytes, upTo);
+        if (want <= 0)
+        {
+            return (0, 0);
+        }
+        Span<byte> head = stackalloc byte[HeadBytes];
+        stream.Seek(0, SeekOrigin.Begin);
+        var got = stream.ReadAtLeast(head[..want], want, throwOnEndOfStream: false);
+        Span<byte> hash = stackalloc byte[32];
+        System.Security.Cryptography.SHA256.HashData(head[..got], hash);
+        return (got, BitConverter.ToInt64(hash));
     }
 
     /// <summary><paramref name="state"/> with the whole lines of <paramref name="text"/> added (a last line without its end is
@@ -408,11 +432,6 @@ public static partial class TrainerLog
             _lastStepLine, _segmentTotal, _ended);
     }
 
-    /// <summary>
-    /// The last run in <paramref name="log"/> as the board lists it: live while it has not reached its total, has no end
-    /// line, no <c>.status</c> beside it that ended it, and has written within <see cref="QuietLimit"/> of
-    /// <paramref name="nowUtc"/>.
-    /// </summary>
     /// <summary>Each run in <paramref name="log"/> as <see cref="FindCopies"/> weighs it, one per segment in order; a segment
     /// with no step line has no keys.</summary>
     public static ImmutableArray<TrainerRunLines> LinesOf(TrainerLogState log, string path, DateTime lastWriteUtc)
@@ -551,6 +570,11 @@ public static partial class TrainerLog
         return lastHeld is { } h && double.IsFinite(h.Best) ? (h.Best, h.BestStep) : (lowest, lowestAt);
     }
 
+    /// <summary>
+    /// The last run in <paramref name="log"/> as the board lists it: live while it has not reached its total, has no end
+    /// line, no <c>.status</c> beside it that ended it, and has written within <see cref="QuietLimit"/> of
+    /// <paramref name="nowUtc"/>.
+    /// </summary>
     public static TrainerRunSummary Summarise(TrainerLogState log, DateTime lastWriteUtc, DateTime nowUtc, string? status)
     {
         TrainerStep? last = log.Steps.IsEmpty ? null : log.Steps[^1];

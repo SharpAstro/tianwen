@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.IO;
 using System.Text.Json;
 
+using TianWen.Lib.IO;
+
 namespace TianWen.Lib.Imaging.Dataset;
 
 /// <summary>
@@ -57,7 +59,7 @@ public sealed class PackedKeepMasks : IDisposable
         string? cache;
         try
         {
-            using (var doc = JsonDocument.Parse(File.ReadAllBytes(side)))
+            using (var doc = JsonDocument.Parse(SharedRead.AllBytes(side)))
             {
                 var root = doc.RootElement;
                 cells = root.GetProperty("cells").GetInt32();

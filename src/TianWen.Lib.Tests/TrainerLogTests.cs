@@ -247,6 +247,28 @@ public sealed class TrainerLogTests : IDisposable
     }
 
     [Fact]
+    public void AFileRewrittenInPlaceThatGrewPastTheOldOffsetIsReadFromTheStartAgain()
+    {
+        var path = Path.Combine(_temp.Create("tlog").FullName, "x.log");
+        File.WriteAllText(path, E16bStep + "\r\n  step    400/60000  loss 0.00098   54.6 tiles/s  elapsed   1.0 min\r\n");
+        var before = TrainerLog.ReadMore(TrainerLogState.Empty, path);
+        before.Steps.Length.ShouldBe(2);
+
+        // A relaunch with `>`: same file (same creation time), new content, already longer than the offset kept.
+        var lines = Enumerable.Range(1, 40).Select(i => $"  step {i * 100,6}/100000  loss 0.5   9.0 tiles/s  elapsed   0.1 min\r\n");
+        using (var stream = new FileStream(path, FileMode.Truncate, FileAccess.Write, FileShare.ReadWrite))
+        {
+            stream.Write(Encoding.UTF8.GetBytes(string.Concat(lines)));
+        }
+        new FileInfo(path).Length.ShouldBeGreaterThan(before.Offset);
+        var after = TrainerLog.ReadMore(before, path);
+
+        after.Steps.Length.ShouldBe(40);
+        after.Steps[0].Step.ShouldBe(100);
+        after.Segments.ShouldBe(1);
+    }
+
+    [Fact]
     public void AChainsCopiesOfSeveralRunsAreSegments()
     {
         // r25/kt/chain.log's three copied lines: the smoke's 40 steps, then seed 0's and seed 1's 6000.

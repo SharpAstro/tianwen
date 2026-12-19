@@ -4,6 +4,8 @@ using System.Collections.Immutable;
 using System.IO;
 using System.Text.Json;
 
+using TianWen.Lib.IO;
+
 namespace TianWen.Lib.Imaging.Dataset;
 
 /// <summary>
@@ -63,7 +65,7 @@ public sealed class TeacherOutputs : IDisposable
         var members = ImmutableArray.CreateBuilder<string>();
         try
         {
-            using (var doc = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(folder, InfoFileName))))
+            using (var doc = JsonDocument.Parse(SharedRead.AllBytes(Path.Combine(folder, InfoFileName))))
             {
                 var root = doc.RootElement;
                 cells = root.GetProperty("cells").GetInt32();
