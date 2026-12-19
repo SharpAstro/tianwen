@@ -579,11 +579,20 @@ and an alternate row is visible against the panel but quieter than a selection.
   than the theme, and reproduce that state** (`TIANWEN_NOW` anchors the clock to a real night).
   De-magicking those constants in place is welcome; re-deriving them from the palette is a
   behaviour change and is not.
-- **The tab emoji stay full-colour in Night** (user, 2026-08-08). They come from the bundled emoji
-  font, so a blue camera and a yellow bell are the only non-red things on screen. The alternatives
-  were a monochrome fallback in Night only, or drawing them as shapes; neither is worth the work
-  for eight glyphs on a rail, and both trade a legible icon for a compliant one. Revisit only if
-  field use at the mount says otherwise, which is C5's job.
+- **The tab emoji are recoloured in Night's hue, through the palette's colour glyph tint** (2026-12-19; replaces the 2026-08-08
+  decision that they stay full-colour). That one was taken only because a colour glyph could not be recoloured then (the owner,
+  2026-12-19); its alternatives, a monochrome fallback or shapes drawn by hand, traded a legible icon for a compliant one, and the
+  tint keeps both. `GuiTheme.NightPalette.ColorGlyphTint` is `new GlyphTint(ContentBg, Accent)`: black up to the accent, both
+  named by role, so a glyph keeps its shape and its light and dark and takes Night's one hue. Chosen by its rod index
+  (`tools/theme-mocks.py`'s weights) over tianwen's emoji: 8.7 % of what the full-colour emoji cost today. SeparatorStrong to
+  Accent (10.8 %) is the fallback if the darkest outlines are lost at the mount. It is the same Accent tint the orrery backdrop and
+  planet bodies are drawn in. Light and Dark state no tint, so their emoji keep their own colours.
+  - **The wiring:** the palette states the tint, and the frame calls DIR.Lib's `Renderer.UsePalette` where it picks its palette
+    (`VkGuiRenderer.Render` right after `BeginFrame`, before the tab content paints; `VkPlannerTab` on the renderer of its altitude
+    chart). No app sets a renderer's tint itself (SharpAstro/.github#33, #35); `GlyphTintSourceTests` holds it. Files written
+    to disk (`AnnotatedRasterExport`, `ReportChart`) keep the glyphs' own colours; the web host takes the tint with
+    SharpAstro/WebGl.Renderer#28.
+  - Tracked by #2848.
 
 ## Moved from CLAUDE.md, 2026-11-15
 

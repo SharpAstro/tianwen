@@ -148,6 +148,7 @@ public sealed class VkPlannerTab : PlannerTab<VulkanContext>, IDisposable
             // the GPU upload uses VkFormat.R8G8B8A8Unorm so no byte-swap is needed.
             // AltitudeChartRenderer is a static (non-widget) helper -- it keeps its font params, fed here
             // from the inherited FontPath / EmojiFontPath (host-set) properties.
+            _chartRenderer.UsePalette(GuiTheme.Palette);
             AltitudeChartRenderer.Render(_chartRenderer, state, FontPath,
                 0, 0, chartW, chartH,
                 selectedIndex, currentTime: null, mouseScreenPosition: null,
