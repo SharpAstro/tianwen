@@ -24,6 +24,10 @@ internal sealed class RunEntry(string id, string rootKey, string path, string fo
 {
     private RunData _data = data;
 
+    /// <summary>The caches its launcher's <c>.command.json</c> beside the log gives <c>--cache</c>, as the walk last read
+    /// them; replaced whole.</summary>
+    public ImmutableArray<string> CommandCaches { get; set; } = [];
+
     public string Id { get; } = id;
     public string RootKey { get; } = rootKey;
     public string Path { get; } = path;
@@ -159,7 +163,8 @@ internal sealed record SourceEntry(
     int? Cells,
     int? Channels,
     string? Detail,
-    string? ExportRoot);
+    string? ExportRoot,
+    TrainingGoalFinding Goal);
 
 /// <summary>A teacher's outputs folder (<c>teacher.json</c> + <c>teacher.f16</c>) and the cache meta it was made over.</summary>
 internal sealed record TeacherEntry(string Folder, string CacheMetaSha256, Stamp Stamp);
@@ -183,7 +188,8 @@ internal sealed record ArmEntry(
     ArmRow? Row,
     ImmutableArray<ArmScoreLeaf> Leaves,
     ImmutableArray<ReportFile> Reports,
-    ImmutableArray<string> EvalSourceIds);
+    ImmutableArray<string> EvalSourceIds,
+    bool StarScorecard);
 
 /// <summary>How the index's walk stands.</summary>
 internal sealed record WalkStatus(bool Walking, int DirectoriesListed, int LogsProbed, DateTime? LastWalkEndedUtc, double? LastWalkSeconds, string? Current);
@@ -211,6 +217,71 @@ internal sealed class IndexSnapshot(
     public WalkStatus Status { get; } = status;
 
     public RunEntry? Run(string id) => _runsById.GetValueOrDefault(id);
+
+    // The goals of the caches and exports by full path, for a run's log naming them.
+    private Dictionary<string, TrainingGoalFinding>? _cacheGoals, _exportGoals;
+
+    private static string? PathKey(string path)
+    {
+        // A path printed on an Azure node (/mnt/...) names no folder here; it is not made into one on this drive.
+        if (!Path.IsPathFullyQualified(path))
+        {
+            return null;
+        }
+        try
+        {
+            return Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            return null;
+        }
+    }
+
+    private Dictionary<string, TrainingGoalFinding> GoalsOf(SourceKind kind) => Sources.Where(s => s.Kind == kind)
+        .GroupBy(s => Path.TrimEndingDirectorySeparator(s.Folder), StringComparer.OrdinalIgnoreCase)
+        .ToDictionary(g => g.Key, g => g.First().Goal, StringComparer.OrdinalIgnoreCase);
+
+    // Built once per snapshot; two requests may both build it, and either copy is the same.
+    private Dictionary<string, TrainingGoalFinding> GoalsOnce(ref Dictionary<string, TrainingGoalFinding>? field, SourceKind kind)
+    {
+        if (Volatile.Read(ref field) is { } known)
+        {
+            return known;
+        }
+        var built = GoalsOf(kind);
+        return Interlocked.CompareExchange(ref field, built, null) ?? built;
+    }
+
+    /// <summary>A run's goal from what its log names and its command file (<see cref="TrainingGoals.ForRun"/>).</summary>
+    public TrainingGoalFinding GoalOf(RunEntry run, RunData data)
+    {
+        var caches = GoalsOnce(ref _cacheGoals, SourceKind.Cache);
+        var exports = GoalsOnce(ref _exportGoals, SourceKind.Export);
+        return TrainingGoals.ForRun(data.Log.Facts, run.CommandCaches,
+            path => PathKey(path) is { } key && caches.TryGetValue(key, out var goal) ? goal : null,
+            path => PathKey(path) is { } key && exports.TryGetValue(key, out var goal) ? goal : null);
+    }
+
+    /// <summary>
+    /// An arm's goal: score_whole.py's scorecard is a star remover's; else what its eval sets' exports agree on; else the
+    /// goal of the run of its name (its log, or its log with the trainer's ".train").
+    /// </summary>
+    public TrainingGoalFinding GoalOf(ArmEntry arm)
+    {
+        if (arm.StarScorecard)
+        {
+            return new TrainingGoalFinding(TrainingGoal.StarRemoval, "score.json is score_whole.py's star-removal scorecard");
+        }
+        var evals = arm.EvalSourceIds.Select(Source).OfType<SourceEntry>().Select(e => e.Goal).ToList();
+        if (evals.Any(e => e.Goal != TrainingGoal.Unknown))
+        {
+            return TrainingGoals.Agreeing(evals, "its eval sets");
+        }
+        var runs = Runs.Where(r => string.Equals(r.Name, arm.Name, StringComparison.OrdinalIgnoreCase)
+            || string.Equals(r.Name, arm.Name + ".train", StringComparison.OrdinalIgnoreCase)).Select(r => GoalOf(r, r.Data)).ToList();
+        return runs.Count > 0 ? TrainingGoals.Agreeing(runs, "the run of its name") : TrainingGoalFinding.Unknown("no scorecard, eval set or run of its name says");
+    }
 
     // The fold of the runs as their data stood when it was worked out; worked out again once any log's data has moved.
     private sealed record FoldOf(RunData[] Data, RunFold Fold);

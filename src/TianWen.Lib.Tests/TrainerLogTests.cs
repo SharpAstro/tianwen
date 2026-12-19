@@ -544,4 +544,46 @@ public sealed class TrainerLogTests : IDisposable
         first.State.ShouldBe(TrainerRunState.Ended);
         TrainerLog.Summarise(chain, 2, RoundEnd, RoundEnd, status: null).Last.ShouldNotBeNull().Loss.ShouldBe(0.00012);
     }
+
+    // The lines a run prints about its data, as R26k, R13, E16b and an Azure run printed them; each path stands for the
+    // machine's own (a root from machine-paths.json, or the Azure node's).
+    [Fact]
+    public void ARunsLogNamesTheCachesItReadsAndTheExportItPreparedFrom()
+    {
+        var log = TrainerLog.Append(TrainerLogState.Empty, string.Join("\r\n",
+            "rows of S:/rounds/r25/kt/cache-short-cc: NOT checked (prepared before the stamps), the files' sizes are as stated",
+            "regime: synthetic (a degraded draw against the clean target in slot 0). Note the target is a MASTER, so it carries its own 1/sqrt(N) noise and the model learns to leave that; score against a held-out half, never against this target.",
+            "rows of S:/rounds/r25/kt/cache-teach: 579 cells of 579 files are the ones --prepare wrote",
+            "extra cache ON: 579 training cells x 1 draw(s) of S:/rounds/r25/kt/cache-teach, 16.2% of the training draw, each regressing onto its own truth; 0 held-out cells",
+            "per-pixel noise planes: 7830 (master 870, draws/subs 6960, half A 0, half B 0) from S:\\scratch\\degraded\\e16b",
+            "cached 870 cells (3.50 GiB) in 0.1 min -> S:\\scratch\\n2n-e16b-ctl\\tiles.f16",
+            "2026-12-03T15:05:15+00:00 command: /mnt/batch/tasks/shared/venv/bin/python n2n_smoke.py --train --cache /mnt/batch/tasks/workitems/r8baz0/job-1/train/wd/cache --extra-cache /mnt/batch/tasks/workitems/r8baz0/job-1/train/wd/clusters --synthetic --out r8b_synth32twgn_s0.pt ",
+            R26kLast, ""));
+
+        log.Facts.Caches.ShouldBe(["S:/rounds/r25/kt/cache-short-cc", "S:/rounds/r25/kt/cache-teach", "S:\\scratch\\n2n-e16b-ctl",
+            "/mnt/batch/tasks/workitems/r8baz0/job-1/train/wd/cache"]);
+        log.Facts.ExtraCaches.ShouldBe(["S:/rounds/r25/kt/cache-teach"]);
+        log.Facts.Exports.ShouldBe(["S:\\scratch\\degraded\\e16b"]);
+        log.Facts.StarPlanes.ShouldBeFalse();
+    }
+
+    [Theory]
+    [InlineData("catalogue ON (--catalogue, R16): each draw's 4 catalogue planes (version 1) into a 3 x 3 stem on the first conv that starts at zero; views turn them with their tile, the grey share leaves them; 20% of the rows fed blank planes (--catalogue-blank)")]
+    [InlineData("objective: drawn stars' pixels (star layer low-passed at 1 px, 5 times its noise, grown by one pixel) on ground 0.3 or brighter weighed 3 times (--ground-weight, R9a)")]
+    public void ARunThatSaysItsDrawsCarryStarsIsMarked(string line)
+    {
+        var log = TrainerLog.Append(TrainerLogState.Empty, line + "\r\n" + R26kLast + "\r\n");
+
+        log.Facts.StarPlanes.ShouldBeTrue();
+        log.Facts.Caches.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void ALogReadInPiecesKeepsWhatItsFirstLinesSaid()
+    {
+        var first = TrainerLog.Append(TrainerLogState.Empty, "rows of S:/rounds/r25/kt/cache-short-cc: NOT checked (prepared before the stamps), the files' sizes are as stated\r\n");
+        var later = TrainerLog.Append(first, R26kLast + "\r\n");
+
+        later.Facts.Caches.ShouldBe(["S:/rounds/r25/kt/cache-short-cc"]);
+    }
 }

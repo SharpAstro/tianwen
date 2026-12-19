@@ -26,6 +26,10 @@ internal sealed record CellInfo(int Index, string Session, int X, int Y, string?
 /// <summary>Values <c>[channel, row, column]</c> as float32, with their shape.</summary>
 internal sealed record TileData(float[] Values, int Channels, int Width, int Height);
 
+/// <summary>A thumbnail's two frames and their labels: the left half from <see cref="Left"/>, the right from
+/// <see cref="Right"/>; with no left, the right frame whole.</summary>
+internal readonly record struct ThumbPair(string? Left, string? LeftLabel, string Right, string RightLabel);
+
 /// <summary>The catalogue planes' names, in <see cref="CataloguePlanes"/>' channel order.</summary>
 internal static class CataloguePlaneNames
 {
@@ -44,8 +48,9 @@ internal abstract class OpenedSource : IDisposable
     /// <summary>The frame, or null when the cell has no such frame.</summary>
     public abstract TileData? Read(int cell, string frameId);
 
-    /// <summary>The frame a thumbnail shows: slot 0, the master, or a model's output.</summary>
-    public abstract string ThumbFrame(int cell);
+    /// <summary>What a thumbnail shows: the input on the left and what it is compared with on the right, or the right
+    /// alone when the cell has no input.</summary>
+    public abstract ThumbPair ThumbFrames(int cell);
 
     public virtual void Dispose()
     {
@@ -184,7 +189,9 @@ internal sealed class CacheSource(TeacherCache cache, ImmutableArray<PackedKeepM
         }
     }
 
-    public override string ThumbFrame(int cell) => "s0";
+    // Draw 1 beside the truth; a cache with no draw shows its truth alone.
+    public override ThumbPair ThumbFrames(int cell)
+        => cache.Draws >= 1 && cache.Slots > 1 ? new ThumbPair("s1", cache.Injected ? "draw 1" : "sub 1", "s0", "truth") : new ThumbPair(null, null, "s0", "truth");
 
     public override void Dispose()
     {
@@ -276,17 +283,29 @@ internal sealed class ExportSource(TileExportIndex index, ImmutableArray<BoardRo
         return TileFiles.Read(roots, path, 1, size);
     }
 
-    public override string ThumbFrame(int cell)
+    // The first draw (or sub) beside the master it is compared with; with no master, the first frame alone.
+    public override ThumbPair ThumbFrames(int cell)
     {
         var tiles = index.FramesOf(cell);
+        int? master = null, input = null;
         for (var i = 0; i < tiles.Length; i++)
         {
             if (tiles[i].Frame == "master")
             {
-                return $"f{i}";
+                master ??= i;
+            }
+            else if (input is null && (tiles[i].Name.StartsWith("deg", StringComparison.Ordinal) || tiles[i].Frame == "sub"))
+            {
+                input = i;
             }
         }
-        return "f0";
+        if (master is not { } m)
+        {
+            return new ThumbPair(null, null, "f0", tiles.IsEmpty ? "" : tiles[0].Name);
+        }
+        return input is { } d
+            ? new ThumbPair($"f{d}", tiles[d].Frame == "sub" ? "sub 1" : "draw 1", $"f{m}", "master")
+            : new ThumbPair(null, null, $"f{m}", "master");
     }
 }
 
@@ -410,7 +429,11 @@ internal sealed class EvalSource(string folder, string exportRoot, ImmutableArra
         }
     }
 
-    public override string ThumbFrame(int cell) => "out";
+    // An input export outside the roots (or gone) leaves the output alone, whole and labelled as such, never under split labels.
+    public override ThumbPair ThumbFrames(int cell)
+        => BoardRoots.Inside(roots, Input(cell)) is { } full && File.Exists(full)
+            ? new("in", "input", "out", "output")
+            : new(null, null, "out", "output");
 }
 
 /// <summary>Reads a tile file: raw little-endian fp16, <c>[channel, row, column]</c>, only inside a root, only whole.</summary>

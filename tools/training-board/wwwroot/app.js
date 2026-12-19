@@ -94,6 +94,33 @@ function breakable(text) {
   return fragment;
 }
 
+// The goal filter: one choice for Runs, Tiles and Arms, kept across visits. Each item's goal is what its own files say
+// (TrainingGoals on the server); its reason is the goal's hover text.
+const GOALS = [["all", "All goals"], ["star-removal", "Star removal"], ["denoise", "Denoise"], ["deconvolution", "Deconvolution"], ["unknown", "Goal unknown"]];
+const GOAL_WORDS = { "star-removal": "star removal", denoise: "denoise", deconvolution: "deconvolution", unknown: "goal unknown" };
+
+function currentGoal() {
+  const stored = localStorage.getItem("board-goal");
+  return GOALS.some(([value]) => value === stored) ? stored : "all";
+}
+
+function goalPasses(item) {
+  const goal = currentGoal();
+  return goal === "all" || item.goal === goal;
+}
+
+function goalSelect(onChange) {
+  const select = el("select", { "aria-label": "Goal" }, GOALS.map(([value, text]) => el("option", { value, text })));
+  select.value = currentGoal();
+  select.addEventListener("change", () => { localStorage.setItem("board-goal", select.value); onChange(); });
+  return select;
+}
+
+// An item's goal as a short tag, its reason on hover.
+function goalTag(item) {
+  return el("span", { class: `goal goal-${item.goal}`, title: item.goalWhy ?? "", text: GOAL_WORDS[item.goal] ?? item.goal });
+}
+
 function message(text, cls = "empty") {
   return el("p", { class: cls, text });
 }
@@ -161,6 +188,16 @@ function route() {
   const ctx = current;
   const [path, query] = location.hash.replace(/^#\/?/, "").split("?");
   ctx.query = new URLSearchParams(query ?? "");
+  // A link can carry the goal filter (#/runs?goal=denoise); it becomes the kept choice.
+  const linkedGoal = ctx.query.get("goal");
+  if (linkedGoal !== null) {
+    // Applied once, then dropped from the hash: a later route() (the theme change) must not put it back over the select's choice.
+    if (GOALS.some(([value]) => value === linkedGoal)) localStorage.setItem("board-goal", linkedGoal);
+    const rest = new URLSearchParams(ctx.query);
+    rest.delete("goal");
+    const text = rest.toString();
+    history.replaceState(null, "", `${location.pathname}${location.search}#/${path}${text ? "?" + text : ""}`);
+  }
   const parts = path.split("/").filter(Boolean).map(decodeURIComponent);
   const name = parts[0] ?? "runs";
   for (const link of document.querySelectorAll("nav [data-view]")) {
@@ -222,14 +259,14 @@ async function runsView(ctx) {
   // The note shares the toolbar's row, so it costs no height and nothing moves when it shows.
   const note = el("span", { class: "held-note" });
   const body = el("div", { class: "table-wrap" });
-  view.append(el("div", { class: "toolbar" }, search, el("div", { class: "segmented", role: "group", "aria-label": "Which runs" }, showButtons), count, note),
+  view.append(el("div", { class: "toolbar" }, search, goalSelect(() => render()), el("div", { class: "segmented", role: "group", "aria-label": "Which runs" }, showButtons), count, note),
     el("div", { class: "card" }, body));
   let runs = [];
   search.addEventListener("input", () => render());
 
   function render() {
     const text = search.value.trim().toLowerCase();
-    const shown = runs.filter(r => (show === "all" || r.state === show)
+    const shown = runs.filter(r => (show === "all" || r.state === show) && goalPasses(r)
       && (!text || r.name.toLowerCase().includes(text) || r.folder.toLowerCase().includes(text) || r.root.includes(text)));
     count.textContent = `${shown.length} of ${runs.length} runs`;
     if (runs.length === 0) { body.replaceChildren(message("No trainer log found yet: the index is still walking, or the roots hold none.")); return; }
@@ -239,7 +276,7 @@ async function runsView(ctx) {
       const stateClass = r.state === "live" ? "live" : /^failed/i.test(r.status ?? "") ? "failed" : "";
       const stateText = r.state === "live" ? "● live" : r.finished ? "✓ ended" : /^failed/i.test(r.status ?? "") ? "✗ failed" : "■ ended early";
       return el("tr", { class: "clickable", onclick: e => { if (e.target.tagName !== "A") location.hash = href; } },
-        el("td", { class: "name-cell" }, el("a", { href }, breakable(r.name)), el("div", { class: "path" }, breakable(`${r.root}: ${r.folder || "(top)"}`))),
+        el("td", { class: "name-cell" }, el("a", { href }, breakable(r.name)), el("div", { class: "path" }, breakable(`${r.root}: ${r.folder || "(top)"}`), " · ", goalTag(r))),
         el("td", { class: `state ${stateClass}`, title: r.status ?? "" }, stateText),
         el("td", { class: "num" }, `${fmtSteps(r.step)} / ${fmtSteps(r.steps)}`, el("span", { class: "bar", "aria-hidden": "true" }, el("span", { style: `width:${(progress * 100).toFixed(1)}%` }))),
         el("td", { class: "num" }, fmt(r.loss)),
@@ -340,6 +377,7 @@ async function runView(ctx, id) {
         el("dt", { text: "Tiles per second" }), el("dd", { text: r.tilesPerSecond === null ? "–" : NUMBER.format(r.tilesPerSecond) }),
         el("dt", { text: "Time left" }), el("dd", { text: live ? fmtMinutes(r.minutesLeft) : "–" }),
         el("dt", { text: "Last line" }), el("dd", {}, timeCell(r.lastWrite)),
+        el("dt", { text: "Goal" }), el("dd", {}, GOAL_WORDS[r.goal] ?? r.goal, el("span", { class: "muted small", text: ` (${r.goalWhy})` })),
         r.status ? [el("dt", { text: "Status file" }), el("dd", { text: r.status })] : null),
       linkLine);
     drawLinks();
@@ -597,14 +635,14 @@ async function sourcesView(ctx) {
     onclick: () => { kind = k; kindButtons.forEach((b, i) => b.setAttribute("aria-pressed", String(kinds[i] === k))); render(); } }));
   const count = el("span", { class: "muted small" });
   const body = el("div", { class: "table-wrap" });
-  view.append(el("div", { class: "toolbar" }, search, el("div", { class: "segmented", role: "group", "aria-label": "Kind" }, kindButtons), count), el("div", { class: "card" }, body));
+  view.append(el("div", { class: "toolbar" }, search, goalSelect(() => render()), el("div", { class: "segmented", role: "group", "aria-label": "Kind" }, kindButtons), count), el("div", { class: "card" }, body));
   const sources = await api("/api/sources", ctx.abort.signal);
   search.addEventListener("input", render);
   render();
 
   function render() {
     const text = search.value.trim().toLowerCase();
-    const shown = sources.filter(s => (kind === "all" || s.kind === kind) && (!text || s.folder.toLowerCase().includes(text)));
+    const shown = sources.filter(s => (kind === "all" || s.kind === kind) && goalPasses(s) && (!text || s.folder.toLowerCase().includes(text)));
     count.textContent = `${shown.length} of ${sources.length} sources`;
     if (sources.length === 0) { body.replaceChildren(message("No cache, export or eval set found yet.")); return; }
     body.replaceChildren(el("table", {},
@@ -612,7 +650,7 @@ async function sourcesView(ctx) {
       el("tbody", {}, shown.map(s => {
         const href = `#/tiles/${s.id}`;
         return el("tr", { class: "clickable", onclick: e => { if (e.target.tagName !== "A") location.hash = href; } },
-          el("td", { class: "name-cell" }, el("a", { href }, breakable(s.name)), el("div", { class: "path" }, breakable(s.folder))),
+          el("td", { class: "name-cell" }, el("a", { href }, breakable(s.name)), el("div", { class: "path" }, breakable(s.folder), " · ", goalTag(s))),
           el("td", { text: KIND_NAMES[s.kind] ?? s.kind }),
           el("td", { class: "num", text: s.cells === null ? "on opening" : INTEGER.format(s.cells) }),
           el("td", { class: "num", text: s.channels ?? "–" }),
@@ -632,7 +670,8 @@ async function sourceView(ctx, id) {
   const pagerBottom = el("div", { class: "pager" });
   view.append(crumbs({ href: "#/tiles", text: "Tiles" }, { text: source?.name ?? id }),
     el("div", { class: "card" }, el("h1", { class: "session-name", text: source?.name ?? id }), el("p", { class: "path", text: source ? `${KIND_NAMES[source.kind]}, ${source.folder}` : "" }),
-      source?.detail ? el("p", { class: "small muted", style: "margin:0", text: source.detail }) : null),
+      source?.detail ? el("p", { class: "small muted", style: "margin:0", text: source.detail }) : null,
+      source ? el("p", { class: "small", style: "margin:4px 0 0" }, GOAL_WORDS[source.goal] ?? source.goal, el("span", { class: "muted", text: ` (${source.goalWhy})` })) : null),
     pagerTop, grid, pagerBottom);
   grid.replaceChildren(message(source?.kind === "export" ? "Reading the export's manifest; a bake's can take a while." : "Loading cells"));
 
@@ -644,8 +683,13 @@ async function sourceView(ctx, id) {
       el("button", { type: "button", class: "control", text: "Next", disabled: page.skip + page.cells.length >= page.total, onclick: () => { location.hash = `#/tiles/${id}?skip=${skip + PAGE}`; } }));
     pagerTop.replaceChildren(...pager().childNodes);
     pagerBottom.replaceChildren(...pager().childNodes);
+    // Each thumbnail: the input's middle columns on the left, the same columns of what it is compared with on the right.
+    const split = Boolean(page.thumbLeft);
+    const labels = () => el("span", { class: "thumb-labels" }, split ? [el("span", { text: page.thumbLeft }), el("span", { text: page.thumbRight })] : el("span", { text: page.thumbRight ?? "" }));
     grid.replaceChildren(...page.cells.map(cell => el("a", { class: "cell-tile", href: `#/tiles/${id}/${cell.index}`, title: `${cell.session}\nx ${cell.x}, y ${cell.y}${cell.label ? `\n${cell.label}` : ""}` },
-      el("img", { src: `/api/thumb/${id}/${cell.index}.png`, alt: "", loading: "lazy", width: 64, height: 64 }),
+      el("span", { class: `thumb${split ? " split" : ""}` },
+        el("img", { src: `/api/thumb/${id}/${cell.index}.png`, alt: split ? `${page.thumbLeft} beside ${page.thumbRight}` : "", loading: "lazy", width: 128, height: 128 })),
+      labels(),
       el("span", { class: "cap", text: shortSession(cell.session) }),
       el("span", { class: "cap sub", text: `x ${cell.x}, y ${cell.y}${cell.label ? ` · ${cell.label}` : ""}` }))));
   }
@@ -669,7 +713,8 @@ async function cellView(ctx, id, cellIndex) {
   const detail = await api(`/api/sources/${encodeURIComponent(id)}/cells/${cellIndex}`, ctx.abort.signal);
   const frames = detail.frames;
   const cell = detail.cell;
-  const state = { zoom: 1, panX: 0, panY: 0, gain: 1, diffGain: 8, show: new Set(), a: null, b: null, flip: "a" };
+  // diffAuto: the difference's gain follows its own spread until the slider is moved; a new A or B sets it again.
+  const state = { zoom: 1, panX: 0, panY: 0, gain: 1, diffGain: 8, diffAuto: true, diffSigma: null, show: new Set(), a: null, b: null, flip: "a" };
   const imageFrames = frames.filter(f => f.group === "frames" || f.group === "teacher");
   if (frames[0]) state.show.add(frames[0].id);
   if (imageFrames[1]) state.show.add(imageFrames[1].id);
@@ -699,11 +744,15 @@ async function cellView(ctx, id, cellIndex) {
   if (state.b) selectB.value = state.b;
   const flipButtons = ["a", "b"].map(which => el("button", { type: "button", "aria-pressed": String(which === state.flip), text: which.toUpperCase(),
     onclick: () => setFlip(which) }));
-  const diffGain = el("input", { type: "range", min: "0", max: "8", step: "1", value: "3", "aria-label": "Gain of the difference" });
-  const diffText = el("span", { class: "small", text: "×8" });
-  diffGain.addEventListener("input", () => { state.diffGain = 2 ** Number(diffGain.value); diffText.textContent = `×${INTEGER.format(state.diffGain)}`; drawSpecial(); });
-  selectA.addEventListener("change", () => { state.a = selectA.value; drawSpecial(); });
-  selectB.addEventListener("change", () => { state.b = selectB.value; drawSpecial(); });
+  const diffGain = el("input", { type: "range", min: "0", max: String(DIFF_GAIN_MAX_LOG2), step: "0.25", value: "3", "aria-label": "Gain of the difference" });
+  const diffText = el("span", { class: "small diff-text", text: "×8" });
+  const showDiffGain = () => {
+    diffGain.value = String(Math.log2(state.diffGain));
+    diffText.textContent = `×${NUMBER.format(state.diffGain)}${state.diffSigma === null ? "" : `, σ ${fmt(state.diffSigma)}`}${state.diffAuto ? " (±3σ)" : ""}`;
+  };
+  diffGain.addEventListener("input", () => { state.diffAuto = false; state.diffGain = 2 ** Number(diffGain.value); showDiffGain(); drawSpecial(); });
+  selectA.addEventListener("change", () => { state.a = selectA.value; state.diffAuto = true; drawSpecial(); });
+  selectB.addEventListener("change", () => { state.b = selectB.value; state.diffAuto = true; drawSpecial(); });
 
   view.append(el("div", { class: "toolbar" },
     prev ? el("a", { class: "button-link", href: prev, text: "Previous cell" }) : el("button", { type: "button", class: "control", disabled: true, text: "Previous cell" }),
@@ -721,9 +770,10 @@ async function cellView(ctx, id, cellIndex) {
   const chipButtons = new Map();
   for (const group of groups) {
     const members = frames.filter(x => x.group === group);
-    // A long group (the catalogue's planes, a cache's many masks) folds behind its count until it is opened.
+    // A long group (the catalogue's planes, a cache's many masks) folds behind its count until it is opened; the frames
+    // themselves, the first choice on the page, never do.
     let holder = chips;
-    if (members.length > 8) {
+    if (members.length > 8 && group !== "frames") {
       const fold = el("details", { class: "chip-fold" }, el("summary", { text: `${groupName(group)} (${members.length})` }));
       holder = el("div", { class: "frame-chips" });
       fold.append(holder);
@@ -845,6 +895,10 @@ async function cellView(ctx, id, cellIndex) {
   function paintDifference(entry, a, b) {
     const { width, height } = a;
     const plane = width * height;
+    // The difference's robust spread: its gain follows it until the slider is moved, so +-3 sigma spans the panel.
+    state.diffSigma = robustSigma(a, b);
+    if (state.diffAuto) state.diffGain = Math.min(2 ** DIFF_GAIN_MAX_LOG2, Math.max(1, 1 / (6 * Math.max(state.diffSigma, 1e-9))));
+    showDiffGain();
     const image = new ImageData(width, height);
     for (let i = 0; i < plane; i++) {
       for (let c = 0; c < 3; c++) {
@@ -920,6 +974,28 @@ async function cellView(ctx, id, cellIndex) {
   buildFrames();
 }
 
+// The difference gain's slider, in powers of two (x1 to x4096).
+const DIFF_GAIN_MAX_LOG2 = 12;
+
+// 1.4826 times the median absolute deviation of A minus B over a sample of up to 16384 values of every channel.
+function robustSigma(a, b) {
+  const plane = a.width * a.height;
+  const channels = Math.max(a.channels >= 3 ? 3 : 1, b.channels >= 3 ? 3 : 1);
+  const total = plane * channels;
+  const step = Math.max(1, Math.floor(total / 16384));
+  const d = [];
+  for (let k = 0; k < total; k += step) {
+    const c = Math.floor(k / plane), i = k % plane;
+    const v = a.values[(a.channels >= 3 ? c : 0) * plane + i] - b.values[(b.channels >= 3 ? c : 0) * plane + i];
+    if (Number.isFinite(v)) d.push(v);
+  }
+  if (d.length === 0) return 0;
+  d.sort((x, y) => x - y);
+  const median = d[Math.floor(d.length / 2)];
+  const deviations = d.map(v => Math.abs(v - median)).sort((x, y) => x - y);
+  return 1.4826 * deviations[Math.floor(deviations.length / 2)];
+}
+
 // The p-th and q-th quantiles of a sample of up to 8192 values, for showing a plane between them.
 function percentiles(values, p, q) {
   const step = Math.max(1, Math.floor(values.length / 8192));
@@ -942,7 +1018,7 @@ async function armsView(ctx) {
     el("option", { value: "", text: "Add a score.json column" }), data.leafNames.map(n => el("option", { value: n, text: n })));
   const count = el("span", { class: "muted small" });
   const body = el("div", { class: "table-wrap" });
-  view.append(el("div", { class: "toolbar" }, search, el("span", { class: "col-picker" }, picker), count), el("div", { class: "card" }, body));
+  view.append(el("div", { class: "toolbar" }, search, goalSelect(() => render()), el("span", { class: "col-picker" }, picker), count), el("div", { class: "card" }, body));
   let sort = { key: "set", dir: 1 };
   search.addEventListener("input", render);
   picker.addEventListener("change", () => {
@@ -965,7 +1041,7 @@ async function armsView(ctx) {
   function render() {
     const cols = columns();
     const text = search.value.trim().toLowerCase();
-    const shown = data.arms.filter(a => !text || a.name.toLowerCase().includes(text) || a.set.toLowerCase().includes(text));
+    const shown = data.arms.filter(a => goalPasses(a) && (!text || a.name.toLowerCase().includes(text) || a.set.toLowerCase().includes(text)));
     const col = cols.find(c => c.key === sort.key) ?? cols[1];
     shown.sort((x, y) => {
       const a = col.sortValue(x), b = col.sortValue(y);
@@ -990,7 +1066,8 @@ async function armsView(ctx) {
         const href = `#/arms/${a.id}`;
         return el("tr", { class: "clickable", onclick: e => { if (e.target.tagName !== "A") location.hash = href; } },
           cols.map((c, i) => i === 0
-            ? el("th", { scope: "row", class: "name-cell sticky" }, el("a", { href }, breakable(a.name)), a.tag && a.tag !== a.name && a.tag !== `w-${a.name}` ? el("div", { class: "path" }, breakable(a.tag)) : null)
+            ? el("th", { scope: "row", class: "name-cell sticky" }, el("a", { href }, breakable(a.name)), a.tag && a.tag !== a.name && a.tag !== `w-${a.name}` ? el("div", { class: "path" }, breakable(a.tag)) : null,
+              el("div", { class: "path" }, goalTag(a)))
             : el("td", { class: c.numeric ? "num" : c.key === "set" ? "nowrap" : "", title: c.title?.(a) ?? "" }, c.value(a))));
       }))));
   }
@@ -1004,6 +1081,7 @@ async function armView(ctx, id) {
   view.append(crumbs({ href: "#/arms", text: "Arms" }, { text: arm.name }),
     el("div", { class: "card" },
       el("div", { class: "card-head" }, el("h1", { class: "session-name", text: arm.name }), el("span", { class: "muted", text: arm.set })),
+      el("p", { class: "small" }, GOAL_WORDS[arm.goal] ?? arm.goal, el("span", { class: "muted", text: ` (${arm.goalWhy})` })),
       el("p", { class: "path" }, breakable(arm.folder)),
       fields.length ? el("dl", { class: "kv" }, fields.map(([label, f]) => [el("dt", { text: label }), el("dd", { title: f.text, text: f.values })])) : message("This arm has no row.txt.")),
     el("div", { class: "card" }, el("h2", { text: "Eval sets" }),

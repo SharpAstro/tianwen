@@ -34,7 +34,11 @@ internal sealed partial class BoardIndex(ImmutableArray<BoardRoot> roots, TimePr
     private readonly Dictionary<string, SourceEntry> _sources = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, TeacherEntry> _teachers = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, KeepEntry> _keeps = new(StringComparer.OrdinalIgnoreCase);
-    private readonly Dictionary<string, (Stamp Row, Stamp Score, ArmRow? Parsed, ImmutableArray<ArmScoreLeaf> Leaves)> _wholes = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, (Stamp Row, Stamp Score, ArmRow? Parsed, ImmutableArray<ArmScoreLeaf> Leaves, bool StarScorecard)> _wholes = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, (Stamp Stamp, ImmutableArray<string> Caches)> _commands = new(StringComparer.OrdinalIgnoreCase);
+
+    // How many cells, and draws of each, a cache's goal is measured on when its meta.json does not settle it.
+    private const int GoalCells = 8, GoalDraws = 2;
 
     public ImmutableArray<BoardRoot> Roots { get; } = roots;
 
@@ -227,7 +231,39 @@ internal sealed partial class BoardIndex(ImmutableArray<BoardRoot> roots, TimePr
         {
             logger.LogDebug("{Log}: {Message}", file.Path, ex.Message);
         }
+        run.CommandCaches = ReadCommandCaches(files, name);
         return probed;
+    }
+
+    // The caches a launcher's command file beside the log gives --cache: <name>.command.json, the trainer's ".train" left
+    // off the name (r26k_s1.train.log beside r26k_s1.command.json).
+    private ImmutableArray<string> ReadCommandCaches(Dictionary<string, FileEntry> files, string logName)
+    {
+        var stem = logName.EndsWith(".train", StringComparison.OrdinalIgnoreCase) ? logName[..^".train".Length] : logName;
+        if (!files.TryGetValue(stem + ".command.json", out var command))
+        {
+            return [];
+        }
+        var stamp = new Stamp(command.Length, command.LastWriteTimeUtc);
+        if (_commands.TryGetValue(command.Path, out var known) && known.Stamp == stamp)
+        {
+            return known.Caches;
+        }
+        ImmutableArray<string> caches = [];
+        try
+        {
+            using var doc = JsonDocument.Parse(SharedRead.AllBytes(command.Path));
+            if (doc.RootElement.ValueKind == JsonValueKind.Array)
+            {
+                caches = TrainingGoals.CachesOfCommand([.. doc.RootElement.EnumerateArray().Select(a => a.ValueKind == JsonValueKind.String ? a.GetString() ?? "" : "")]);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
+        {
+            logger.LogDebug("{Command}: {Message}", command.Path, ex.Message);
+        }
+        _commands[command.Path] = (stamp, caches);
+        return caches;
     }
 
     // The first line of <name>.status beside a run-r2.ps1 log (done, failed, stopped or what is running), or null.
@@ -287,11 +323,79 @@ internal sealed partial class BoardIndex(ImmutableArray<BoardRoot> roots, TimePr
             using var cache = TeacherCache.Open(dir, withTiles: false);
             var kind = cache.Injected ? (cache.Draws == 1 ? "draw" : "draws") : (cache.Draws == 1 ? "sub" : "subs");
             var detail = $"{cache.Slots} slots, {cache.Draws} {kind}, {cache.TrainCells:N0} train cells";
-            _sources[dir] = new SourceEntry(BoardIds.Of(dir), SourceKind.Cache, root.Key, dir, relative, stamp, cache.Cells, cache.Channels, detail, null);
+            _sources[dir] = new SourceEntry(BoardIds.Of(dir), SourceKind.Cache, root.Key, dir, relative, stamp, cache.Cells, cache.Channels, detail, null,
+                CacheGoal(dir, meta.Path, cache.Cells, cache.Slots, cache.Draws));
         }
         catch (Exception ex) when (ex is IOException or JsonException or InvalidDataException or KeyNotFoundException or InvalidOperationException or UnauthorizedAccessException)
         {
-            _sources[dir] = new SourceEntry(BoardIds.Of(dir), SourceKind.Cache, root.Key, dir, relative, stamp, null, null, $"meta.json unreadable: {ex.Message}", null);
+            _sources[dir] = new SourceEntry(BoardIds.Of(dir), SourceKind.Cache, root.Key, dir, relative, stamp, null, null, $"meta.json unreadable: {ex.Message}", null,
+                TrainingGoalFinding.Unknown("its meta.json could not be read"));
+        }
+    }
+
+    // A cache's goal: its meta.json where that settles it, else its first draws against the truth on cells spread over it.
+    private TrainingGoalFinding CacheGoal(string dir, string metaPath, int cells, int slots, int draws)
+    {
+        using (var doc = JsonDocument.Parse(SharedRead.AllBytes(metaPath)))
+        {
+            if (TrainingGoals.FromCacheMeta(doc.RootElement) is { } said)
+            {
+                return said;
+            }
+        }
+        if (cells == 0 || draws < 1 || slots < 2)
+        {
+            return TrainingGoalFinding.Unknown("meta.json does not say, and it has no draw to measure");
+        }
+        try
+        {
+            using var cache = TeacherCache.Open(dir);
+            var tails = default(DifferenceTails);
+            var picks = Math.Min(GoalCells, cells);
+            for (var p = 0; p < picks; p++)
+            {
+                var cell = picks == 1 ? 0 : (int)((long)p * (cells - 1) / (picks - 1));
+                var truth = cache.ReadSlot(cell, 0);
+                for (var slot = 1; slot <= Math.Min(GoalDraws, draws) && slot < slots; slot++)
+                {
+                    tails += TrainingGoals.MeasureTails(cache.ReadSlot(cell, slot), truth);
+                }
+            }
+            return TrainingGoals.FromTails(tails);
+        }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
+        {
+            return TrainingGoalFinding.Unknown($"meta.json does not say, and its tiles could not be read: {ex.Message}");
+        }
+    }
+
+    // An export's goal by its degradations.jsonl's first and last rows; a bake of real subs has none.
+    private static TrainingGoalFinding ExportGoal(string dir)
+    {
+        var path = Path.Combine(dir, "degradations.jsonl");
+        if (!File.Exists(path))
+        {
+            return TrainingGoalFinding.Unknown("no degradations.jsonl: a bake of subs and masters, which every goal starts from");
+        }
+        try
+        {
+            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            var take = (int)Math.Min(stream.Length, 64 * 1024);
+            var head = new byte[take];
+            stream.ReadAtLeast(head, take, throwOnEndOfStream: false);
+            var firstEnd = head.AsSpan().IndexOf((byte)'\n');
+            var first = TrainingGoals.ModeOfDegradationRow(firstEnd < 0 ? head : head.AsSpan(0, firstEnd));
+            stream.Seek(-take, SeekOrigin.End);
+            var tail = new byte[take];
+            var read = stream.ReadAtLeast(tail, take, throwOnEndOfStream: false);
+            var body = tail.AsSpan(0, read).TrimEnd("\r\n"u8);
+            var lastStart = body.LastIndexOf((byte)'\n') + 1;
+            var last = TrainingGoals.ModeOfDegradationRow(body[lastStart..]);
+            return TrainingGoals.FromDegradationModes(first, last);
+        }
+        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
+        {
+            return TrainingGoalFinding.Unknown($"degradations.jsonl could not be read: {ex.Message}");
         }
     }
 
@@ -305,7 +409,7 @@ internal sealed partial class BoardIndex(ImmutableArray<BoardRoot> roots, TimePr
         }
         // The cells are counted when the export is first opened: a bake's manifest is half a gigabyte.
         _sources[dir] = new SourceEntry(BoardIds.Of(dir), SourceKind.Export, root.Key, dir, relative, stamp, null, null,
-            $"manifest {manifest.Length / 1048576.0:F1} MB", null);
+            $"manifest {manifest.Length / 1048576.0:F1} MB", null, ExportGoal(dir));
     }
 
     private void AddEval(BoardRoot root, string dir, string relative, FileEntry outputs, FileEntry report, Found found)
@@ -327,8 +431,23 @@ internal sealed partial class BoardIndex(ImmutableArray<BoardRoot> roots, TimePr
         {
             logger.LogDebug("{Eval}: {Message}", dir, ex.Message);
         }
+        // Its goal is its inputs' export's, read from the export's own degradations.jsonl when that lies inside a root.
+        TrainingGoalFinding goal;
+        if (exportRoot is null)
+        {
+            goal = TrainingGoalFinding.Unknown("its report names no export");
+        }
+        else if (BoardRoots.Inside(Roots, exportRoot) is not { } inside)
+        {
+            goal = TrainingGoalFinding.Unknown("its inputs' export lies outside the roots");
+        }
+        else
+        {
+            var exportGoal = ExportGoal(inside);
+            goal = exportGoal.Goal == TrainingGoal.Unknown ? exportGoal : exportGoal with { Why = $"its inputs' export: {exportGoal.Why}" };
+        }
         _sources[dir] = new SourceEntry(BoardIds.Of(dir), SourceKind.Eval, root.Key, dir, relative, stamp, cells, null,
-            exportRoot is null ? "no export root in its report" : $"inputs from {exportRoot}", exportRoot);
+            exportRoot is null ? "no export root in its report" : $"inputs from {exportRoot}", exportRoot, goal);
     }
 
     // A starless-eval report names its inputs' export first (ExportRoot); its first few KiB hold it, the rest is per star.
@@ -410,6 +529,7 @@ internal sealed partial class BoardIndex(ImmutableArray<BoardRoot> roots, TimePr
         }
         ArmRow? parsed = null;
         ImmutableArray<ArmScoreLeaf> leaves = [];
+        var starScorecard = false;
         try
         {
             if (row.Path is { } rowPath && SharedRead.FirstNonBlankLine(rowPath) is { } line)
@@ -420,13 +540,14 @@ internal sealed partial class BoardIndex(ImmutableArray<BoardRoot> roots, TimePr
             {
                 using var doc = JsonDocument.Parse(SharedRead.AllBytes(scorePath));
                 leaves = ArmScores.Flatten(doc.RootElement);
+                starScorecard = TrainingGoals.IsStarRemovalScorecard(doc.RootElement);
             }
         }
         catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
         {
             logger.LogDebug("{Whole}: {Message}", dir, ex.Message);
         }
-        _wholes[dir] = (rowStamp, scoreStamp, parsed, leaves);
+        _wholes[dir] = (rowStamp, scoreStamp, parsed, leaves, starScorecard);
     }
 
     // Drops what the last walk found and this one did not: a deleted log, cache or arm leaves the board.
@@ -451,6 +572,10 @@ internal sealed partial class BoardIndex(ImmutableArray<BoardRoot> roots, TimePr
         foreach (var gone in _wholes.Keys.Where(k => !found.Wholes.Contains(k)).ToArray())
         {
             _wholes.Remove(gone);
+        }
+        foreach (var gone in _commands.Keys.Where(k => !File.Exists(k)).ToArray())
+        {
+            _commands.Remove(gone);
         }
         foreach (var gone in _logProbes.Keys.Where(k => !File.Exists(k)).ToArray())
         {
@@ -481,26 +606,26 @@ internal sealed partial class BoardIndex(ImmutableArray<BoardRoot> roots, TimePr
         {
             var name = ArmScores.ArmName(Path.GetFileName(dir));
             named.Add(name);
-            arms.Add(Arm(dir, name, whole.Parsed, whole.Leaves));
+            arms.Add(Arm(dir, name, whole.Parsed, whole.Leaves, whole.StarScorecard));
         }
         foreach (var (name, folders) in scoreByName)
         {
             if (!named.Contains(name))
             {
                 named.Add(name);
-                arms.Add(Arm(folders[0], name, null, []));
+                arms.Add(Arm(folders[0], name, null, [], false));
             }
         }
         foreach (var (name, evals) in evalsByName)
         {
             if (!named.Contains(name))
             {
-                arms.Add(Arm(EvalArmFolder(evals[0].Folder), name, null, []));
+                arms.Add(Arm(EvalArmFolder(evals[0].Folder), name, null, [], false));
             }
         }
         return [.. arms.OrderBy(a => a.Set, StringComparer.OrdinalIgnoreCase).ThenBy(a => a.Name, StringComparer.OrdinalIgnoreCase)];
 
-        ArmEntry Arm(string folder, string name, ArmRow? row, ImmutableArray<ArmScoreLeaf> leaves)
+        ArmEntry Arm(string folder, string name, ArmRow? row, ImmutableArray<ArmScoreLeaf> leaves, bool starScorecard)
         {
             var reports = new List<ReportFile>();
             if (found.Reports.TryGetValue(folder, out var own))
@@ -517,7 +642,7 @@ internal sealed partial class BoardIndex(ImmutableArray<BoardRoot> roots, TimePr
             var rootKey = found.RootKeyOf.GetValueOrDefault(folder)
                 ?? Roots.FirstOrDefault(r => r.Path is { } p && BoardRoots.IsUnder(p, folder))?.Key ?? "";
             return new ArmEntry(BoardIds.Of(folder), name, Path.GetFileName(Path.GetDirectoryName(folder) ?? "") ?? "", rootKey, folder, row, leaves,
-                [.. reports], [.. (evalsByName.GetValueOrDefault(name) ?? []).Select(e => e.Id)]);
+                [.. reports], [.. (evalsByName.GetValueOrDefault(name) ?? []).Select(e => e.Id)], starScorecard);
         }
     }
 
