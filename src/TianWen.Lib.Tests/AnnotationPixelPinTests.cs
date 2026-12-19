@@ -14,16 +14,18 @@ namespace TianWen.Lib.Tests;
 
 /// <summary>
 /// Pins the exact RGBA bytes of the two drawings TianWen.Lib makes through SharpAstro.Raster's <see cref="RgbaImage"/>:
-/// the plate-solve annotation's star marks and the focus V-curve chart (#2826). The digest constants were taken on
-/// SharpAstro.DIR 12.0's RgbaImageRenderer (the drawing before #2826 moved) and must NOT change when the drawing moves to SharpAstro.Raster: that
-/// move is only proved when these same digests still hold.
+/// the plate-solve annotation's star marks and the focus V-curve chart (#2826). The digests were first taken on
+/// SharpAstro.DIR 12.0's RgbaImageRenderer and held unchanged when the drawing moved to SharpAstro.Raster (#2826). They
+/// were re-taken once, on SharpAstro.Raster 4.4, whose ellipses follow the pixel-centre rule (SharpAstro/Codecs#132): the
+/// detected circle's box became 2r + 1 wide so the circle stays on its star, and the chart's dots became the 4 by 4 discs
+/// their box asks for, where the old fill drew 3 by 4. A changed digest is a moved pixel: look at the drawing first.
 /// Everything is in memory: an opaque flat background (no stretch, no WCS, no catalog, no file), mark positions
 /// whose fractions stay well away from .0 and .5 so rounding and truncation cannot flip between platforms.
 /// </summary>
 public class AnnotationPixelPinTests
 {
-    private const string AnnotationDigest = "65F0E599A4822247EB7437DFC1B0F9CE16A56CB83BAA294CFDA5C7982AF1C903";
-    private const string ChartDigest = "1E65004E8478020BC55AF91E9B05F129C7BDC6C2F721D3FBEBF437B3FA2E7CA7";
+    private const string AnnotationDigest = "2B935E3926D1BFC560766903AE8479404FA5A2D521FA6BA99EBAA33230202055";
+    private const string ChartDigest = "0B27D69190CB35EB29428027C5026CAB62BEE1E8E2F298FC6DA75646C8C69E5E";
 
     private static readonly RGBAColor32 Background = new(60, 60, 60, 255);
 
