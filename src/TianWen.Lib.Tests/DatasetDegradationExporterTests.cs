@@ -3740,6 +3740,50 @@ namespace TianWen.Lib.Tests
                 synthetic with { SyntheticGalaxies = 1.5 }, logger: null, ct));
             await Should.ThrowAsync<ArgumentOutOfRangeException>(async () => await DatasetDegradationExporter.RunAsync(
                 synthetic with { SyntheticGalaxies = 0.0 }, logger: null, ct));
+            await Should.ThrowAsync<ArgumentException>(async () => await DatasetDegradationExporter.RunAsync(
+                synthetic with { GalaxyPeakMax = KeptCores.MaxPeakSigma }, logger: null, ct));
+            await Should.ThrowAsync<ArgumentOutOfRangeException>(async () => await DatasetDegradationExporter.RunAsync(
+                synthetic with { SyntheticGalaxies = 0.5, GalaxyPeakMax = SyntheticGalaxies.MinPeakSigma }, logger: null, ct));
+        }
+
+        /// <summary>
+        /// #2207: <see cref="DatasetDegradationExporter.Options.GalaxyPeakMax"/> reaches the export. The same seed draws the same
+        /// galaxy in every cell (place, size, shape, arms, knots), and its centre's sigma moves to the same place on the wider range.
+        /// </summary>
+        [Fact]
+        public async Task TheBrightestGalaxyCentreReachesTheExportAndMovesOnlyTheCentre()
+        {
+            var bake = BuildBakeWithHalves();
+            var (platesRoot, _) = await BuildPlatesStoreAsync(bake);
+            var ct = TestContext.Current.CancellationToken;
+            var asBefore = new DatasetDegradationExporter.Options(bake, Path.Combine(_root, "galaxy-peak-default"),
+                Mode: DatasetDegradationExporter.DegradationMode.Stars, Draws: 1, CellsPerSession: 0, Seed: 3,
+                NoiseAnchor: DatasetDegradationExporter.NoiseAnchorKind.MasterCalibration, PlatesRoot: platesRoot, SaturatedFraction: 1.0,
+                SyntheticBackground: true, NoiseAsRecorded: true, SyntheticGalaxies: 1.0);
+            var raised = asBefore with { OutDir = Path.Combine(_root, "galaxy-peak-raised"), GalaxyPeakMax = KeptCores.MaxPeakSigma };
+            (await DatasetDegradationExporter.RunAsync(asBefore, logger: null, ct)).Failed.ShouldBe(0);
+            (await DatasetDegradationExporter.RunAsync(raised, logger: null, ct)).Failed.ShouldBe(0);
+            var before = ReadInjectionRows(asBefore.OutDir);
+            var after = ReadInjectionRows(raised.OutDir);
+            after.Length.ShouldBe(before.Length);
+            var galaxies = 0;
+            foreach (var (b, a) in before.Zip(after))
+            {
+                a.Tile.ShouldBe(b.Tile);
+                if (b.Galaxy is not { } g)
+                {
+                    a.Galaxy.ShouldBeNull($"{a.Tile}: a cell draws a galaxy or not as before");
+                    continue;
+                }
+                galaxies++;
+                var r = a.Galaxy.ShouldNotBeNull($"{a.Tile}: a cell draws a galaxy or not as before");
+                (r.X, r.Y, r.DiameterPx, r.AxisRatio, r.AngleDeg, r.Arms, r.Knots).ShouldBe((g.X, g.Y, g.DiameterPx, g.AxisRatio, g.AngleDeg, g.Arms, g.Knots),
+                    $"{a.Tile}: the same galaxy");
+                var u = Math.Log(g.DrawnSigma / SyntheticGalaxies.MinPeakSigma) / Math.Log(SyntheticGalaxies.MaxPeakSigma / SyntheticGalaxies.MinPeakSigma);
+                r.DrawnSigma.ShouldBe(SyntheticGalaxies.MinPeakSigma * Math.Pow(KeptCores.MaxPeakSigma / SyntheticGalaxies.MinPeakSigma, u),
+                    1e-9 * r.DrawnSigma, $"{a.Tile}: the centre on the wider range");
+            }
+            galaxies.ShouldBeGreaterThan(0, "at a share of 1 every synthetic cell holds a galaxy");
         }
 
         [Fact]

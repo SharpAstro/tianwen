@@ -231,6 +231,57 @@ public class SyntheticGalaxyTests
         mono[0].Max().ShouldBeGreaterThan(0f);
     }
 
+    /// <summary>
+    /// #2207: the brightest centre is an option. Unset, a galaxy is the one drawn before it existed, to the pixel; raised to a kept
+    /// core's 6,000 sigma, the same stream draws the same galaxy (place, size, arms, colours) with only its centre brighter, on
+    /// the same place of the wider log-uniform range, so over many draws some centres pass the old 2,000 and none passes 6,000.
+    /// </summary>
+    [Fact]
+    public void TheBrightestCentreIsAnOptionThatChangesOnlyHowBrightTheCentreIs()
+    {
+        double[] sigma = [2.0, 3.0, 4.0];
+        var passed = 0;
+        for (var seed = 1; seed <= 60; seed++)
+        {
+            var before = Zero(3);
+            var asBefore = Zero(3);
+            var raised = Zero(3);
+            var b = Galaxies().AddTo(before, Size, sigma, new Random(seed)).ShouldNotBeNull();
+            var same = new SyntheticGalaxies(1.0, Psf, [Body], [KnotColour], default, SyntheticGalaxies.MaxPeakSigma)
+                .AddTo(asBefore, Size, sigma, new Random(seed)).ShouldNotBeNull();
+            var r = new SyntheticGalaxies(1.0, Psf, [Body], [KnotColour], default, KeptCores.MaxPeakSigma)
+                .AddTo(raised, Size, sigma, new Random(seed)).ShouldNotBeNull();
+
+            same.DrawnSigma.ShouldBe(b.DrawnSigma);
+            for (var c = 0; c < 3; c++)
+            {
+                asBefore[c].AsSpan().SequenceEqual(before[c]).ShouldBeTrue($"seed {seed}: the default top is the old one, to the pixel");
+            }
+
+            (r.X, r.Y, r.DiameterPx, r.AxisRatio, r.AngleRad, r.Arms, r.Knots.Length).ShouldBe(
+                (b.X, b.Y, b.DiameterPx, b.AxisRatio, b.AngleRad, b.Arms, b.Knots.Length), $"seed {seed}: the same galaxy");
+            r.BodyColour.ShouldBe(b.BodyColour);
+            var u = Math.Log(b.DrawnSigma / SyntheticGalaxies.MinPeakSigma) / Math.Log(SyntheticGalaxies.MaxPeakSigma / SyntheticGalaxies.MinPeakSigma);
+            r.DrawnSigma.ShouldBe(SyntheticGalaxies.MinPeakSigma * Math.Pow(KeptCores.MaxPeakSigma / SyntheticGalaxies.MinPeakSigma, u),
+                1e-9 * r.DrawnSigma, $"seed {seed}: the same place on the wider range");
+            r.DrawnSigma.ShouldBeInRange(SyntheticGalaxies.MinPeakSigma, KeptCores.MaxPeakSigma);
+            r.Peak[0].ShouldBe(r.DrawnSigma * sigma[0], 1e-9 * r.DrawnSigma);
+            passed += r.DrawnSigma > SyntheticGalaxies.MaxPeakSigma ? 1 : 0;
+        }
+        passed.ShouldBeGreaterThan(0, "a raised top draws centres past the old one");
+    }
+
+    [Fact]
+    public void TheBrightestCentreIsFiniteAndOverTheFaintest()
+    {
+        SyntheticGalaxies.IsPeakSigmaTop(SyntheticGalaxies.MinPeakSigma).ShouldBeFalse();
+        SyntheticGalaxies.IsPeakSigmaTop(double.NaN).ShouldBeFalse();
+        SyntheticGalaxies.IsPeakSigmaTop(double.PositiveInfinity).ShouldBeFalse();
+        SyntheticGalaxies.IsPeakSigmaTop(KeptCores.MaxPeakSigma).ShouldBeTrue();
+        Should.Throw<ArgumentOutOfRangeException>(() => new SyntheticGalaxies(0.5, Psf, [], [], [], SyntheticGalaxies.MinPeakSigma));
+        new SyntheticGalaxies(0.5, Psf, [], [], []).PeakSigmaTop.ShouldBe(SyntheticGalaxies.MaxPeakSigma);
+    }
+
     [Fact]
     public void TheKnotsColoursAreTheBluerHalfOfThePool()
     {
