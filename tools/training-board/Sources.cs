@@ -283,8 +283,14 @@ internal sealed class ExportSource(TileExportIndex index, ImmutableArray<BoardRo
         return TileFiles.Read(roots, path, 1, size);
     }
 
-    // The first draw (or sub) beside the master it is compared with; with no master, the first frame alone.
-    public override ThumbPair ThumbFrames(int cell)
+    /// <summary>The export's folder.</summary>
+    public string Root => index.Root;
+
+    /// <summary>The cell's session and origin.</summary>
+    public TileExportCellKey KeyOf(int cell) => index.KeyOf(cell);
+
+    /// <summary>The cell's truth (its master frame) and its first draw (or sub), by their index among its frames.</summary>
+    public (int? Master, int? Input) TruthAndInput(int cell)
     {
         var tiles = index.FramesOf(cell);
         int? master = null, input = null;
@@ -299,6 +305,21 @@ internal sealed class ExportSource(TileExportIndex index, ImmutableArray<BoardRo
                 input = i;
             }
         }
+        return (master, input);
+    }
+
+    /// <summary>The truth tile's path relative to the export (forward slashes), as a screen line names it; null with no
+    /// master.</summary>
+    public string? TruthTile(int cell) => TruthAndInput(cell).Master is { } m ? index.FramesOf(cell)[m].Tile : null;
+
+    /// <summary>The truth tile's full path, when it lies inside a root; null with no master or one outside them.</summary>
+    public string? TruthPath(int cell) => TruthTile(cell) is { } tile ? BoardRoots.Inside(roots, Path.Combine(index.Root, tile)) : null;
+
+    // The first draw (or sub) beside the master it is compared with; with no master, the first frame alone.
+    public override ThumbPair ThumbFrames(int cell)
+    {
+        var tiles = index.FramesOf(cell);
+        var (master, input) = TruthAndInput(cell);
         if (master is not { } m)
         {
             return new ThumbPair(null, null, "f0", tiles.IsEmpty ? "" : tiles[0].Name);

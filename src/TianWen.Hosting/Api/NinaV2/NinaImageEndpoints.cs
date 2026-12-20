@@ -48,21 +48,21 @@ internal static class NinaImageEndpoints
             // someone else's, so it is leased for the encode, and it goes through the shared stretch. This endpoint used
             // to read the slot bare, and before that divided each sample by MaxValue and called it an auto-stretch,
             // rendering a linear sub near-black.
-            NodeFrames.Shown? first = null;
-            for (var i = 0; i < frames.OtaCount && first is null; i++)
+            int? firstOta = null;
+            for (var i = 0; i < frames.OtaCount && firstOta is null; i++)
             {
-                if (frames.Ota(i) is { Frame: not null } shown)
+                if (frames.Ota(i) is { Frame: not null })
                 {
-                    first = shown;
+                    firstOta = i;
                 }
             }
-            if (first is not { } found)
+            if (firstOta is not { } found)
             {
                 return Results.NotFound();
             }
 
             var render = await FramePreview.RenderAsync(
-                found,
+                () => frames.Ota(found),
                 "The camera",
                 quality ?? PreviewEncoder.DefaultQuality,
                 scale ?? 1.0,
