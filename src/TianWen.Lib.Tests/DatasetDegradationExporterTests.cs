@@ -2764,6 +2764,7 @@ namespace TianWen.Lib.Tests
             try
             {
                 var compared = 0;
+                var clearlyAbove = 0;
                 foreach (var truth in truths)
                 {
                     var relative = truth.Replace(Path.DirectorySeparatorChar, '/');
@@ -2787,6 +2788,10 @@ namespace TianWen.Lib.Tests
                                 if (m[at] > q[at])
                                 {
                                     photoChannels[c][i].ShouldBeGreaterThanOrEqualTo(truthChannels[c][i] - 1e-3f, $"{truth} channel {c} pixel {i}: master above plate");
+                                    if (m[at] > q[at] + 0.02f && photoChannels[c][i] > truthChannels[c][i] + 0.01f)
+                                    {
+                                        clearlyAbove++;
+                                    }
                                 }
                                 else if (m[at] < q[at])
                                 {
@@ -2799,6 +2804,9 @@ namespace TianWen.Lib.Tests
                     photoChannels.SelectMany(static p => p).ShouldContain(static v => v > 0f && v < 1f, "the photo is a picture, not a clipped plane");
                 }
                 compared.ShouldBeGreaterThan(0);
+                // Equality satisfies the order checks above, so a photo that is a copy of the truth would pass them: where the master
+                // clearly stands above the plate (its stars) the photo must stand clearly above the truth.
+                clearlyAbove.ShouldBeGreaterThan(0, "the photo is the master, stars and all, not a copy of the truth");
             }
             finally
             {
