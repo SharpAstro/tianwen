@@ -317,6 +317,17 @@ at each log line (`steps`, `training <out>`) and a state when the plateau stops 
 line. The grammar is pilot's: its README, "A job progress" (Jobs), and `ReportedProgress` in `JobProgressReaders.cs`;
 `denoise/test_pilot_progress.py` holds a copy of its three patterns.
 
+The pwsh half is `denoise/pilot-progress.ps1`, dot-sourced beside `machine-paths.ps1`: `Write-PilotProgress <done> <total> <unit> <state>`
+and `Write-PilotState <words>` word the same lines (invariant numbers, a one-word unit, a one-line state) and `Invoke-PilotLogged -Log
+<file> { & python ... }` is the pass-through: it appends every stdout and stderr line of the command to the log, in order, as `*>>`
+did, and also writes the pilot lines to the host, leaving `$LASTEXITCODE` as the command set it. `denoise/test-pilot-progress.ps1`
+checks the grammar and the pass-through. `star-removal/arm-step.ps1` states each step (`<step>: <what>`) and says `pilot: state
+waiting: another trainer holds the GPU` before its exit 3; the trainer and export children it starts inherit the job's stdout, so their
+lines reach the job unredirected (a step that did work prints no line with the word "skipped", which `arm-driver.ps1` reads as a skip).
+`denoise/run-r2.ps1` states its waits (a pid, an export), `prepare <arm>` and `train <name>` and passes the trainer's lines from its
+log through to the job (state lines only, so the trainer's step count is the one reading). `export-synth.ps1` reports `<k>/<chunks>
+chunks`, `f2-export.ps1` `<k>/3 sets`, and `score-arm.ps1` `<k>/<N> measurements` over those it will run in the call.
+
 **An arm as pilot jobs, one line per step.** `<common>` is the arm's own `-Tag r3a -Name r3a_s0 -TrainDir <the training
 cache> -Cache <the scoring cache> -Config <scorecard.local.json> -Runs <the runs folder>`, the same for every step. Every
 line carries `--timeout 8h`, because pilot run's default is 2 h and ends a job at it. A job killed at its timeout loses

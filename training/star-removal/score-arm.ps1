@@ -24,6 +24,7 @@ param(
     [string[]]$Skip = @()
 )
 $ErrorActionPreference = 'Stop'
+. "$PSScriptRoot/../denoise/pilot-progress.ps1"
 if (-not (Test-Path $Config)) { throw "no scorecard settings at $Config (scorecard.example.json shows the shape)" }
 $cfg = Get-Content $Config -Raw | ConvertFrom-Json
 $arm = $cfg.arm
@@ -51,7 +52,7 @@ $logs = "$($arm.logs_root)/score-$Name"
 $evals = "$($arm.eval_root)/$Name"
 New-Item -ItemType Directory -Force $logs | Out-Null
 New-Item -ItemType Directory -Force $arm.reports | Out-Null
-function Say([string]$what) { "$(Get-Date -Format o) $what" | Tee-Object -FilePath "$logs/score.log" -Append }
+function Say([string]$what) { "$(Get-Date -Format o) $what" | Tee-Object -FilePath "$logs/score.log" -Append; Write-PilotState $what }
 foreach ($dropped in @($wantedBaselines | Where-Object { $_ -ne $Name -and $RealStarBaselines -notcontains $_ })) {
     Say "real-star baseline '$dropped' dropped: no $($arm.eval_root)/$dropped/on-real-val/outputs.jsonl"
 }
@@ -63,9 +64,17 @@ function Py([string[]]$arguments, [string]$what, [string]$dir = $Run) {
 
 $jobs = @(, @($arm.random_export, 'on-random'))
 foreach ($twin in 'plain', 'lobed') { $jobs += , @("$($arm.twins_root)/$twin", "on-twin-$twin") }
+# The measurements this call will run (each skips when its output exists), counted up front for the pilot progress line.
+$measures = @($jobs | Where-Object { -not (Test-Path "$evals/$($_[1])/starless-eval-v5.json") }).Count
+if (-not (Test-Path "$($arm.reports)/real-star-read-$Name.txt")) { $measures++ }
+if ($Skip -notcontains 'ring' -and -not (Test-Path "$($arm.reports)/ring-$Name.txt")) { $measures++ }
+if ($Skip -notcontains 'nucleus' -and -not (Test-Path "$($arm.reports)/m31-nucleus-$Name.txt")) { $measures++ }
+$measured = 0
+function Measuring([string]$what) { if ($measures -gt 0) { Write-PilotProgress ([Math]::Min($script:measured, $measures)) $measures measurements $what }; $script:measured++ }
 foreach ($j in $jobs) {
     $out = "$evals/$($j[1])"
     if (Test-Path "$out/starless-eval-v5.json") { continue }
+    Measuring "eval $($j[1])"
     if (-not (Test-Path "$out/outputs.jsonl")) {
         Say "scoring: $Name over $($j[1])"
         Py @('r2_infer.py', '--export', $j[0], '--cache', $cache, '--ckpt', "$Name.pt", '--tta', '1', '--val-from-list', $arm.val_list, '--out', $out) "infer-$($j[1])"
@@ -82,6 +91,7 @@ if (-not (Test-Path "$real/outputs.jsonl")) {
 }
 $realRead = "$($arm.reports)/real-star-read-$Name.txt"
 if (-not (Test-Path $realRead)) {
+    Measuring 'real-star check'
     Say 'measuring: the real-star check'
     $check = @('-I', "$PSScriptRoot/real_star_check.py", '--export', $arm.real_export, '--plates', $arm.plates_root, '--eval-root', $arm.eval_root, 'input') + @($RealStarBaselines | Select-Object -First 1) + $Name + @($RealStarBaselines | Select-Object -Skip 1)
     Py $check 'realstar' $logs
@@ -89,6 +99,7 @@ if (-not (Test-Path $realRead)) {
 }
 $ringRead = "$($arm.reports)/ring-$Name.txt"
 if ($Skip -notcontains 'ring' -and -not (Test-Path $ringRead)) {
+    Measuring 'ring'
     Say 'measuring: the ring'
     $ring = @('-I', "$PSScriptRoot/ring_annulus.py", '--export', $arm.random_export, '--eval-root', $arm.eval_root) + $RingBaselines + $Name
     Py $ring 'ring' $logs
@@ -96,6 +107,7 @@ if ($Skip -notcontains 'ring' -and -not (Test-Path $ringRead)) {
 }
 $nucleusRead = "$($arm.reports)/m31-nucleus-$Name.txt"
 if ($Skip -notcontains 'nucleus' -and -not (Test-Path $nucleusRead)) {
+    Measuring 'M31 nucleus'
     $onnx = "$logs/$Name.onnx"
     # arm-step.ps1 -Step onnx writes this file (and its contract) ahead of the score; it is reused, never exported twice.
     if (-not (Test-Path $onnx)) {
@@ -118,4 +130,5 @@ if ($Skip -notcontains 'nucleus' -and -not (Test-Path $nucleusRead)) {
     Py $nucleus 'nucleus' $logs
     Copy-Item "$logs/nucleus.log" $nucleusRead -Force
 }
+if ($measures -gt 0) { Write-PilotProgress $measures $measures measurements 'scored' }
 Say "done: real-star-read-$Name.txt$(if ($Skip -notcontains 'ring') { ", ring-$Name.txt" })$(if ($Skip -notcontains 'nucleus') { " and m31-nucleus-$Name.txt" }) written"

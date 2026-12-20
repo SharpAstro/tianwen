@@ -8,8 +8,8 @@
 # and the next pass makes no attempt; the driver is still a pass over the steps (one step per pass, <tag>.done at the end); a train
 # step over its -Budget stops the stub trainer's whole tree, leaves the resume file, exits 4 and a second call resumes; and the
 # onnx step writes the ONNX and its contract through a stub n2n_export.py, skipping once both exist.
-# The sections are independent (each builds its own stub arms, with tags of its own), so the script runs them as seven child
-# processes at once (-Section a to g) and reports each one's lines: a pass is the slowest section's time, not the sum, which keeps
+# The sections are independent (each builds its own stub arms, with tags of its own), so the script runs them as eight child
+# processes at once (-Section a to h) and reports each one's lines: a pass is the slowest section's time, not the sum, which keeps
 # the node's rerun of this check inside the time its leg-finish call waits.
 param([string]$Section = '')
 $ErrorActionPreference = 'Stop'
@@ -18,7 +18,7 @@ if (-not $Section) {
     $logs = Join-Path ([IO.Path]::GetTempPath()) "arm-steps-test-$PID-logs"
     New-Item -ItemType Directory -Force $logs | Out-Null
     $children = [ordered]@{}
-    foreach ($s in 'a', 'b', 'c', 'd', 'e', 'f', 'g') {
+    foreach ($s in 'a', 'b', 'c', 'd', 'e', 'f', 'g', 'h') {
         $children[$s] = Start-Process $pwsh -ArgumentList '-NoProfile', '-File', $PSCommandPath, '-Section', $s -NoNewWindow -PassThru `
             -RedirectStandardOutput "$logs/$s.out" -RedirectStandardError "$logs/$s.err"
         $null = $children[$s].Handle   # keeps the exit code readable once the process has gone
@@ -65,7 +65,7 @@ function New-Arm([string]$tag, [string]$outputs, [switch]$BadConfig) {
     foreach ($d in 'runs', 'train', 'cache', 'out', 'reports', 'logs') { New-Item -ItemType Directory -Force "$arm/$d" | Out-Null }
     $name = "${tag}_s0"
     Set-Content "$arm/export-$tag.ps1" "Add-Content '$arm/starts-export.txt' 'start'; Set-Content '$arm/export.done' 'done'"
-    Set-Content "$arm/train-$tag.ps1" "param([string]`$Name, [int]`$CheckpointEvery); Add-Content '$arm/starts-train.txt' `"start `$Name`"; Set-Content `"$arm/train/`$Name.pt`" 'weights'"
+    Set-Content "$arm/train-$tag.ps1" "param([string]`$Name, [int]`$CheckpointEvery); Add-Content '$arm/starts-train.txt' `"start `$Name`"; Write-Host `"pilot: progress 3/10 steps: training `$Name`"; Set-Content `"$arm/train/`$Name.pt`" 'weights'"
     # The frozen run folder's n2n_export.py, as a stub: writes <--name> and its contract into <--out>, and counts its starts.
     New-Item -ItemType Directory -Force "$arm/run" | Out-Null
     Set-Content "$arm/run/n2n_export.py" @"
@@ -130,6 +130,8 @@ try {
         Assert ($r.Code -eq 0 -and $r.Out -match 'arm-step train: done') "train runs its stub when the weights are missing (exit $($r.Code): $($r.Out.Trim()))"
         Assert ((Test-Path "$($b.Dir)/train/$($b.Name).pt") -and (Starts $b.Dir 'train') -eq 1) 'the stub trainer ran once and left the weights'
         Assert ((Get-Content "$($b.Dir)/starts-train.txt") -eq "start $($b.Name)") 'the trainer got -TrainArgs split into its own arguments'
+        Assert ($r.Out -match "(?m)^pilot: progress 3/10 steps: training $($b.Name)\s*$") "the stub trainer's pilot line reaches the arm-step output ($($r.Out.Trim()))"
+        Assert ($r.Out -match '(?m)^pilot: state train: training: ') 'the step states what it runs'
         $r = Call $step (@('-Step', 'train') + $b.Args)
         Assert ($r.Code -eq 0 -and $r.Out -match 'skipped' -and (Starts $b.Dir 'train') -eq 1) 'a second train call skips and starts nothing'
         $r = Call $step (@('-Step', 'export') + $b.Args)
@@ -252,6 +254,21 @@ try {
         Assert ($r.Code -eq 0 -and -not (Test-Path "$($j.Dir)/runs/r3j-chain.stop") -and (Test-Path "$($j.Dir)/train/$($j.Name).resume.pt")) "a driver pass that hits the budget ends with the checkpoint and no stop file (exit $($r.Code): $($r.Out.Trim()))"
         $r = Call $driver (@('-Budget', '00:00:30') + $j.Args)
         Assert ((Test-Path "$($j.Dir)/train/$($j.Name).pt") -and (Starts $j.Dir 'train') -ge 2) 'the next pass resumes and finishes the training'
+    }
+
+    if (Want 'h') {
+        # 11. the GPU wait: a SLEEPING stub (no CPU) whose command line matches a -GpuTrainerPattern of this test alone stands for
+        # another trainer; the train step starts nothing, says why in a pilot state line and exits 3 (and writes no stop file).
+        $marker = "gpu-holder-$PID"
+        $m = New-Arm 'r3m' 'none'
+        $holder = Start-Process python -ArgumentList '-c', '"import time; time.sleep(60)"', $marker -NoNewWindow -PassThru
+        try {
+            $r = Call $step (@('-Step', 'train', '-GpuTrainerPattern', [regex]::Escape($marker)) + $m.Args)
+            Assert ($r.Code -eq 3) "a train step over a busy GPU exits 3 (exit $($r.Code): $($r.Out.Trim()))"
+            Assert ($r.Out -match '(?m)^pilot: state waiting: another trainer holds the GPU\s*$') 'it states the GPU wait to pilot'
+            Assert ((Starts $m.Dir 'train') -eq 0 -and -not (Test-Path "$($m.Dir)/runs/r3m-chain.stop")) 'it started no trainer and wrote no stop file'
+        }
+        finally { Stop-Process -Id $holder.Id -Force -ErrorAction SilentlyContinue }
     }
 
     Write-Host 'all arm-step checks passed'

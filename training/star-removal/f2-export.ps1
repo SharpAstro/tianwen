@@ -14,6 +14,7 @@ param(
     [string]$SessionsFile = "$(& "$PSScriptRoot/../denoise/machine-paths.ps1" experiments)/r1-train-random-val-sessions.txt"
 )
 $ErrorActionPreference = 'Stop'
+. "$PSScriptRoot/../denoise/pilot-progress.ps1"
 if ($Root -match '^[eE]:' -or $Bake -match '^[eE]:') { throw 'never E:' }
 $plates = "$Bake/starless"
 $sessions = @(Get-Content $SessionsFile | Where-Object { $_ })
@@ -21,10 +22,13 @@ $version = (& $Cli --version 2>&1 | Select-Object -First 1)
 $sets = [ordered]@{ 'f2-random-master' = @(); 'f2-twin-plain-master' = @(); 'f2-twin-lobed-master' = @('--star-lobes') }
 New-Item -ItemType Directory -Force $Root | Out-Null
 
-foreach ($name in $sets.Keys) {
+$setNames = @($sets.Keys)
+foreach ($name in $setNames) {
     $out = "$Root/$name"
     $log = "$Root/$name.log"
+    $k = [array]::IndexOf($setNames, $name)
     if (Test-Path "$out/.done") { "$(Get-Date -Format o) $name already done"; continue }
+    Write-PilotProgress $k $setNames.Count sets "export $name"
     $a = @('dataset', 'degrade', '--bake', "`"$Bake`"", '--plates', "`"$plates`"", '--mode', 'stars', '--shape', 'warped',
         '--warp-sigma', '0.5', '--warp-sigma-drizzle', '0', '--cells', '40', '--draws', '4', '--seed', '1',
         '--stretch-from', 'master') + $sets[$name] + @('--out', "`"$out`"")
@@ -39,4 +43,5 @@ foreach ($name in $sets.Keys) {
     if ($p.ExitCode -ne 0) { throw "$name exited $($p.ExitCode); see $log" }
     New-Item -ItemType File "$out/.done" | Out-Null
 }
+Write-PilotProgress $setNames.Count $setNames.Count sets 'export done'
 'f2-export: done'

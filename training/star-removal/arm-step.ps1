@@ -42,13 +42,19 @@ param(
     [string]$WholeTag = ''
 )
 $ErrorActionPreference = 'Stop'
+. "$PSScriptRoot/../denoise/pilot-progress.ps1"
 if (-not $WholeTag) { $WholeTag = $Tag }
 if (-not $Runs) { throw 'no runs folder: pass -Runs or set TIANWEN_RUNS' }
 $TrainArgs = @($TrainArgs | ForEach-Object { $_ -split ',' } | Where-Object { $_ })
 $status = "$Runs/$Tag-chain.status"
 $log = "$Runs/$Tag-chain.log"
 $stop = "$Runs/$Tag-chain.stop"
-function Say([string]$what) { "$(Get-Date -Format o) $what" | Out-File $log -Append -Encoding utf8; "$what $(Get-Date -Format o)" | Out-File $status -Encoding utf8 }
+# Say also tells pilot the step's state (#2875). A pilot line of a step that did work never holds the word the driver reads as
+# "skipped", so the skip messages are not stated.
+function Say([string]$what) {
+    "$(Get-Date -Format o) $what" | Out-File $log -Append -Encoding utf8; "$what $(Get-Date -Format o)" | Out-File $status -Encoding utf8
+    if ($what -notmatch 'skipped') { Write-PilotState "${Step}: $what" }
+}
 function Halt([string]$why) { Say "FAILED: $why"; New-Item -ItemType File $stop -Force | Out-Null }
 # A failure the step names itself: the catch below writes the stop file for it, once, and the exit code is non-zero.
 function Fail([string]$why) { throw $why }
@@ -86,7 +92,12 @@ try {
             $busy = @(Get-CimInstance Win32_Process | Where-Object {
                 $_.CommandLine -and @('python.exe', 'python3.exe', 'py.exe') -contains $_.Name -and $_.CommandLine -match $GpuTrainerPattern
             }).Count -gt 0
-            if ($busy) { Say 'waiting: another trainer holds the GPU'; 'arm-step train: waiting (another trainer holds the GPU)'; exit 3 }
+            if ($busy) {
+                Say 'waiting: another trainer holds the GPU'
+                Write-PilotState 'waiting: another trainer holds the GPU'
+                'arm-step train: waiting (another trainer holds the GPU)'
+                exit 3
+            }
             Say "training: $(Split-Path $TrainScript -Leaf) $($TrainArgs -join ' ')"
             $trainerArgs = @('-NoProfile', '-File', $TrainScript) + $TrainArgs
             if ($CheckpointEvery -gt 0) { $trainerArgs += @('-CheckpointEvery', "$CheckpointEvery") }

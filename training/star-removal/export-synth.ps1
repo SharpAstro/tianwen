@@ -38,6 +38,7 @@ param(
     [int]$Chunk = 10
 )
 $ErrorActionPreference = 'Stop'
+. "$PSScriptRoot/../denoise/pilot-progress.ps1"
 $plates = if ($PlatesRoot) { $PlatesRoot } else { "$Store/starless" }
 $out = "$Root/$Name"
 $exportLog = "$Root/export.log"
@@ -63,14 +64,17 @@ try {
         '--warp-sigma', '0.5', '--warp-sigma-drizzle', '0', '--cells', '40', '--draws', '4', '--seed', '1',
         '--background', 'synthetic', '--steer', '0.5,2,0.8,1', '--nebula-knots', '--bright-knots-wide', '--stretch-from', 'master',
         '--star-beta-draw', $BetaDraw) + $(if ($FaintStars) { @('--faint-stars', $FaintStars) } else { @() }) + $Extra + @('--out', "`"$out`"")
+    $chunks = [int][Math]::Ceiling($list.Count / $Chunk)
     for ($i = 0; $i -lt $list.Count; $i += $Chunk) {
         $tag = '{0}-{1:D3}' -f $Name, $i
         if (Select-String -Path $exportLog -SimpleMatch " $tag exit 0" -Quiet) { continue }
-        if (Test-Path $stop) { Say "stopped before $tag"; return }
+        if (Test-Path $stop) { Say "stopped before $tag"; Write-PilotState "export stopped before $tag (export.stop)"; return }
         $a = $common
         foreach ($s in $list[$i..([Math]::Min($i + $Chunk, $list.Count) - 1)]) { $a += '--session'; $a += "`"$s`"" }
         "$(Get-Date -Format o) $tag start" | Out-File $exportLog -Append -Encoding utf8
         Say "export $tag"
+        # The chunks before this one are done, those a previous call finished included.
+        Write-PilotProgress ($i / $Chunk) $chunks chunks "export $tag"
         $p = Start-Process -FilePath $Bin -ArgumentList $a -RedirectStandardOutput "$Root/export-$tag.log" `
             -RedirectStandardError "$Root/export-$tag.err.log" -NoNewWindow -PassThru
         $null = $p.Handle  # held, or ExitCode reads empty once the process is gone
@@ -80,6 +84,7 @@ try {
         if ($p.ExitCode -ne 0) { Say "FAILED: export $tag exited $($p.ExitCode)"; New-Item -ItemType File $stop -Force | Out-Null; return }
     }
     "exported $(Get-Date -Format o)" | Out-File $done -Encoding utf8
+    Write-PilotProgress $chunks $chunks chunks "export $Name done"
     Say "done: $Name exported"
 }
 catch {
