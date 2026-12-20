@@ -20,19 +20,26 @@ namespace TianWen.Lib.Imaging.StarRemoval;
 /// own finder, at <see cref="PlateSources.DefaultThresholdSigma"/>, or lower: an export that draws faint stars from a
 /// floor under it (<see cref="LuminosityFunction"/>) clears the plate's own down to that floor, so no real star between
 /// the floor and the threshold stays in the truth beside a drawn one of its brightness that is taken).</para>
-/// <para><b>Never inside a catalogued galaxy.</b> A point source on a galaxy's disc is as likely its knot as a star, and a
-/// nucleus the builder took for a saturated star is the galaxy's (#2868): a spot whose centre lies inside a catalogued
-/// galaxy's ellipse is left as the plate has it.</para>
+/// <para><b>Never inside a catalogued galaxy, never on a kept knot.</b> A point source on a galaxy's disc is as likely its knot
+/// as a star, and a nucleus the builder took for a saturated star is the galaxy's (#2868): a spot whose centre lies inside a
+/// catalogued galaxy's ellipse is left as the plate has it, and no pixel inside one is filled for a neighbour's spot either.
+/// A knot the builder kept is the plate's structure the same way, to its own width (<see cref="KnotRadiusPx"/>): a
+/// neighbour's spot that filled part of it left a bright side beside a filled one (Cen A 2023-04-02, 2026-12-20).</para>
 /// <para><b>The fill.</b> Each spot pixel takes the plate's own light round it: a normalised convolution over the pixels
-/// that are not spots, at <see cref="EstimateSigmaPx"/>, where at least <see cref="HarmonicWeight"/> of its weight is clean;
+/// that are neither spots nor a source's core (a first pass finds the kept sources, <see cref="GrainSourceSigma"/>, so a
+/// kept knot on a spot's edge does not glow into the fill), at <see cref="EstimateSigmaPx"/>, where at least
+/// <see cref="HarmonicWeight"/> of its weight is clean;
 /// deeper inside a spot, the smoothest surface through that edge (a harmonic fill: each pixel the mean of its four
 /// neighbours), so the level continues the spot's own edge. A wider average does not: on the Lagoon's bright core it took in
 /// the darker sky round the core and filled two saturated stars' spots as dark blobs; and the edge carried inward layer by
 /// layer alone left each spot a flat facet of its edge's level, which joined spots showed as stained glass (2026-12-20). On
-/// the level goes the plate's own grain, borrowed from a clean place nearby: one offset per spot, so the
+/// the level goes the plate's own grain, borrowed from plain sky nearby: one offset per spot, so the
 /// grain keeps the master's spatial correlation (a drizzled stack's is not white), and never more than
-/// <see cref="MaxGrainSigma"/> pixel sigmas, so a source that lands in a dig the builder did not flag prints no hole. A pixel
-/// no clean offset serves takes white noise at the channel's pixel sigma.</para>
+/// <see cref="MaxGrainSigma"/> pixel sigmas, so a source that lands in a dig the builder did not flag prints no hole. Plain
+/// sky is a clean pixel with no source near it (<see cref="GrainSourceSigma"/>, <see cref="GrainGuardPx"/>): grain borrowed
+/// from beside a kept knot or a small galaxy's core was that source high-passed, a bright side and a dark side, and printed
+/// pairs of them into the fills on Cen A 2023-04-02 (2026-12-20). A pixel no plain-sky offset serves takes white noise at
+/// the channel's pixel sigma.</para>
 /// </remarks>
 public static class PlateSpotRepair
 {
@@ -91,6 +98,14 @@ public static class PlateSpotRepair
 
     /// <summary>The directions a spot's grain is borrowed from, tried in turn.</summary>
     public const int Directions = 16;
+
+    /// <summary>A clean pixel whose fine detail (the plate less its light near it) passes this many of the channel's pixel
+    /// sigmas, in any channel, holds a source, not grain: real grain passes 4 sigmas at about 6 in 100,000 pixels.</summary>
+    public const double GrainSourceSigma = 4.0;
+
+    /// <summary>How far round such a pixel no grain is borrowed, in pixels each way: twice <see cref="EstimateSigmaPx"/>, so a
+    /// source's dark skirt (its light near it raised by the source) is left out with its core.</summary>
+    public const int GrainGuardPx = 4;
 
     /// <summary>What one plate's repair did.</summary>
     /// <param name="Plate">The repaired plate (the caller owns it).</param>
@@ -202,6 +217,17 @@ public static class PlateSpotRepair
             }
         }
 
+        // What the builder kept as the plate's structure (a knot) is never a spot, nor is any pixel of a catalogued galaxy: a
+        // neighbour's spot would fill part of it and leave the rest, a bright side and a filled side.
+        var knots = new List<(double X, double Y, double Radius)>();
+        foreach (var star in builderStars)
+        {
+            if (star.Outcome == StarFitOutcome.Knot)
+            {
+                knots.Add((star.X, star.Y, KnotRadiusPx(star, fwhm)));
+            }
+        }
+
         var spot = new bool[n];
         var radius = SpotRadiusFwhm * fwhm;
         var (flagged, flaggedProtected) = (0, 0);
@@ -225,7 +251,7 @@ public static class PlateSpotRepair
         var (leftovers, leftoversProtected) = (0, 0);
         foreach (var (x, y, _) in PlateSources.Find(GalaxyNuclei.Luminance(plate), w, h, absent, fwhm, sourceSigma))
         {
-            if (InsideAny(galaxies, x, y))
+            if (InsideAny(galaxies, x, y) || OnAKnot(knots, x, y))
             {
                 leftoversProtected++;
                 continue;
@@ -234,34 +260,54 @@ public static class PlateSpotRepair
             Disc(spot, clean, w, h, x, y, radius);
         }
 
-        // The weight of clean, non-spot pixels near each pixel, shared by the channels.
+        Protect(spot, w, h, galaxies, knots);
+
+        // The clean, non-spot pixels. A first estimate of each channel's light near each pixel over them finds the sources they
+        // still hold (a kept knot, a small galaxy's core, a star under the finder's line): a pixel whose fine detail passes
+        // GrainSourceSigma. Those are left out of the second, which every fill takes its level and its grain from: a source on
+        // a spot's edge would have raised the level round it and printed itself into the grain.
         var keep = new float[n];
         for (var i = 0; i < n; i++)
         {
             keep[i] = clean[i] && !spot[i] ? 1f : 0f;
         }
-        var weight = Image.SeparableGaussianBlur(keep, w, h, EstimateSigmaPx);
+        var sigmas = new double[channels];
+        for (var c = 0; c < channels; c++)
+        {
+            sigmas[c] = GalaxyNuclei.PixelSigma(plate.GetChannelSpan(c), w, h);
+        }
+        var (_, first) = LightNear(plate, keep, w, h);
+        var loud = Loud(plate, keep, first, sigmas);
+        var sourceCore = Dilate(loud, w, h, 1);
+        var sourceNear = Dilate(loud, w, h, GrainGuardPx);
+        for (var i = 0; i < n; i++)
+        {
+            if (sourceCore[i])
+            {
+                keep[i] = 0f;
+            }
+        }
+        var (weight, fines) = LightNear(plate, keep, w, h);
+        var grainSource = new bool[n];
+        for (var i = 0; i < n; i++)
+        {
+            var finite = keep[i] > 0f && !sourceNear[i];
+            for (var c = 0; finite && c < channels; c++)
+            {
+                finite = float.IsFinite(fines[c][i]);
+            }
+            grainSource[i] = finite;
+        }
 
-        var (spots, offsets) = SpotsAndTheirGrain(spot, keep, w, h, fwhm, seed);
+        var (spots, offsets) = SpotsAndTheirGrain(spot, grainSource, w, h, fwhm, seed);
         var random = new Random(seed ^ 0x3c6ef372);
         var planes = new float[channels][,];
         var (spotPixels, whitePixels, unfilled) = (0L, 0L, 0L);
         for (var c = 0; c < channels; c++)
         {
             var p = plate.GetChannelSpan(c).ToArray();
-            var masked = new float[n];
-            for (var i = 0; i < n; i++)
-            {
-                masked[i] = keep[i] > 0f ? p[i] : 0f;
-            }
-            // The plate's light near each pixel, over the clean pixels alone: the grain at a clean pixel is the plate less it,
-            // and a spot pixel near enough to clean sky takes it as its level.
-            var fine = Image.SeparableGaussianBlur(masked, w, h, EstimateSigmaPx);
-            for (var i = 0; i < n; i++)
-            {
-                fine[i] = weight[i] >= MinWeight ? fine[i] / weight[i] : float.NaN;
-            }
-            var pixelSigma = GalaxyNuclei.PixelSigma(p, w, h);
+            var fine = fines[c];
+            var pixelSigma = sigmas[c];
             var level = FillInward(fine, spot, clean, weight, w, h, pixelSigma);
             var maxGrain = (float)(MaxGrainSigma * pixelSigma);
 
@@ -295,7 +341,7 @@ public static class PlateSpotRepair
                             continue;
                         }
                         var j = (sy * w) + sx;
-                        if (keep[j] > 0f && float.IsFinite(fine[j]))
+                        if (grainSource[j])
                         {
                             grain = Math.Clamp(p[j] - fine[j], -maxGrain, maxGrain);
                             break;
@@ -337,6 +383,160 @@ public static class PlateSpotRepair
             : new Image(planes, BitDepth.Float32, plate.MaxValue, plate.MinValue, plate.Pedestal, plate.ImageMeta);
         return new Outcome(repaired, flagged, flaggedProtected, leftovers, leftoversProtected, spots.Count, spotPixels,
             (double)spotPixels / n, whitePixels, unfilled, spot, w);
+    }
+
+    /// <summary>How far round a knot the builder kept nothing is filled, in pixels: its own width (the field's
+    /// <paramref name="fwhm"/> times its <see cref="FittedStar.WidthScale"/>, as <see cref="ReachPx"/> reads it), at least one
+    /// PSF width.</summary>
+    public static double KnotRadiusPx(in FittedStar knot, double fwhm)
+    {
+        var scale = float.IsFinite(knot.WidthScale) && knot.WidthScale > 0 ? Math.Clamp(knot.WidthScale, 0.5, 3.0) : 1.0;
+        return fwhm * Math.Max(1.0, scale);
+    }
+
+    private static bool OnAKnot(List<(double X, double Y, double Radius)> knots, double x, double y)
+    {
+        foreach (var (kx, ky, r) in knots)
+        {
+            if (((x - kx) * (x - kx)) + ((y - ky) * (y - ky)) <= r * r)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // No pixel of a catalogued galaxy and none within a kept knot's radius is a spot.
+    private static void Protect(bool[] spot, int w, int h, IReadOnlyList<GalaxyNuclei.Ellipse> galaxies, List<(double X, double Y, double Radius)> knots)
+    {
+        foreach (var galaxy in galaxies)
+        {
+            var reach = Math.Max(galaxy.SemiMajorPx, galaxy.SemiMinorPx);
+            for (var y = Math.Max(0, (int)Math.Floor(galaxy.Y - reach)); y <= Math.Min(h - 1, (int)Math.Ceiling(galaxy.Y + reach)); y++)
+            {
+                for (var x = Math.Max(0, (int)Math.Floor(galaxy.X - reach)); x <= Math.Min(w - 1, (int)Math.Ceiling(galaxy.X + reach)); x++)
+                {
+                    if (GalaxyNuclei.Inside(galaxy, x, y))
+                    {
+                        spot[(y * w) + x] = false;
+                    }
+                }
+            }
+        }
+        foreach (var (kx, ky, r) in knots)
+        {
+            for (var y = Math.Max(0, (int)Math.Floor(ky - r)); y <= Math.Min(h - 1, (int)Math.Ceiling(ky + r)); y++)
+            {
+                for (var x = Math.Max(0, (int)Math.Floor(kx - r)); x <= Math.Min(w - 1, (int)Math.Ceiling(kx + r)); x++)
+                {
+                    if (((x - kx) * (x - kx)) + ((y - ky) * (y - ky)) <= r * r)
+                    {
+                        spot[(y * w) + x] = false;
+                    }
+                }
+            }
+        }
+    }
+
+    /// <summary>Each channel's light near each pixel, over the pixels <paramref name="keep"/> holds alone (a normalised
+    /// convolution at <see cref="EstimateSigmaPx"/>; NaN where under <see cref="MinWeight"/> of the weight is kept), and that
+    /// weight.</summary>
+    private static (float[] Weight, float[][] Fines) LightNear(Image plate, float[] keep, int w, int h)
+    {
+        var n = w * h;
+        var weight = Image.SeparableGaussianBlur(keep, w, h, EstimateSigmaPx);
+        var fines = new float[plate.ChannelCount][];
+        for (var c = 0; c < fines.Length; c++)
+        {
+            var p = plate.GetChannelSpan(c);
+            var masked = new float[n];
+            for (var i = 0; i < n; i++)
+            {
+                masked[i] = keep[i] > 0f ? p[i] : 0f;
+            }
+            var fine = Image.SeparableGaussianBlur(masked, w, h, EstimateSigmaPx);
+            for (var i = 0; i < n; i++)
+            {
+                fine[i] = weight[i] >= MinWeight ? fine[i] / weight[i] : float.NaN;
+            }
+            fines[c] = fine;
+        }
+        return (weight, fines);
+    }
+
+    /// <summary>
+    /// The kept pixels that hold a source, not grain: fine detail (the plate less its light near it) past
+    /// <see cref="GrainSourceSigma"/> pixel sigmas in any channel. A kept source (a knot, a small galaxy's core, a star under
+    /// the finder's line) borrowed as grain printed a high-passed copy of itself into the fill, a bright side and a dark side,
+    /// and on a spot's edge it raised the level round it (#2288, Cen A 2023-04-02).
+    /// </summary>
+    private static bool[] Loud(Image plate, float[] keep, float[][] fines, double[] sigmas)
+    {
+        var n = keep.Length;
+        var loud = new bool[n];
+        for (var c = 0; c < fines.Length; c++)
+        {
+            var p = plate.GetChannelSpan(c);
+            var fine = fines[c];
+            var line = GrainSourceSigma * sigmas[c];
+            for (var i = 0; i < n; i++)
+            {
+                if (keep[i] > 0f && float.IsFinite(fine[i]) && Math.Abs(p[i] - fine[i]) > line)
+                {
+                    loud[i] = true;
+                }
+            }
+        }
+        return loud;
+    }
+
+    // A square dilation of radius r, rows then columns, by running counts.
+    private static bool[] Dilate(bool[] mask, int w, int h, int r)
+    {
+        var rows = new bool[mask.Length];
+        for (var y = 0; y < h; y++)
+        {
+            var row = y * w;
+            var count = 0;
+            for (var x = 0; x < Math.Min(r, w); x++)
+            {
+                count += mask[row + x] ? 1 : 0;
+            }
+            for (var x = 0; x < w; x++)
+            {
+                if (x + r < w && mask[row + x + r])
+                {
+                    count++;
+                }
+                if (x - r - 1 >= 0 && mask[row + x - r - 1])
+                {
+                    count--;
+                }
+                rows[row + x] = count > 0;
+            }
+        }
+        var result = new bool[mask.Length];
+        for (var x = 0; x < w; x++)
+        {
+            var count = 0;
+            for (var y = 0; y < Math.Min(r, h); y++)
+            {
+                count += rows[(y * w) + x] ? 1 : 0;
+            }
+            for (var y = 0; y < h; y++)
+            {
+                if (y + r < h && rows[((y + r) * w) + x])
+                {
+                    count++;
+                }
+                if (y - r - 1 >= 0 && rows[((y - r - 1) * w) + x])
+                {
+                    count--;
+                }
+                result[(y * w) + x] = count > 0;
+            }
+        }
+        return result;
     }
 
     private static bool InsideAny(IReadOnlyList<GalaxyNuclei.Ellipse> galaxies, double x, double y)
@@ -503,7 +703,7 @@ public static class PlateSpotRepair
     /// first: the <see cref="Directions"/> directions at two distances past the spot's own extent, ordered by how many of the
     /// spot's pixels each lands on clean sky, the search starting at a direction drawn from <paramref name="seed"/>.
     /// </summary>
-    private static (List<int[]> Spots, List<(int Dx, int Dy)[]> Offsets) SpotsAndTheirGrain(bool[] spot, float[] keep, int w, int h,
+    private static (List<int[]> Spots, List<(int Dx, int Dy)[]> Offsets) SpotsAndTheirGrain(bool[] spot, bool[] grainSource, int w, int h,
         double fwhm, int seed)
     {
         var random = new Random(seed);
@@ -547,7 +747,7 @@ public static class PlateSpotRepair
                     foreach (var i in pixels)
                     {
                         var (sx, sy) = ((i % w) + dx, (i / w) + dy);
-                        if (sx >= 0 && sy >= 0 && sx < w && sy < h && keep[(sy * w) + sx] > 0f)
+                        if (sx >= 0 && sy >= 0 && sx < w && sy < h && grainSource[(sy * w) + sx])
                         {
                             cleanCount++;
                         }

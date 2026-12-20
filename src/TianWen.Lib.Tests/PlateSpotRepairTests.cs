@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using Shouldly;
 using TianWen.AI.Imaging;
@@ -235,6 +236,74 @@ public sealed class PlateSpotRepairTests
         outcome.FilledShare(StarX - 8, StarY - 8, 16).ShouldBe(1.0, "a cell inside the spot is all fill");
         outcome.FilledShare(StarX + 20, StarY - 8, 16).ShouldBe(0.0, "a cell of plain sky beyond the spot has none");
         outcome.FilledShare(0, 0, Size).ShouldBe((double)outcome.Filled.Count(static f => f) / (Size * Size), 1e-12);
+    }
+
+    [Fact]
+    public void AKeptSourceIsNeitherFilledNorCopiedIntoAFill()
+    {
+        // A bright subtracted star (its spot reaches about 11 px) with a compact knot the builder kept 8 px out, inside that
+        // reach, and the frame strewn with small catalogued galaxies, each a compact core, so that every offset the fill could
+        // borrow grain from crosses one. The knot and the galaxies are the plate's structure and stay as the plate has them.
+        // The fill carries grain, never a high-passed copy of a kept source: a bright side and a dark side up to the grain cap,
+        // which is what the repaired truths of Cen A 2023-04-02 showed (#2288).
+        const int StarX = 80, StarY = 80, NearX = 88, NearY = 80;
+        const double CoreSigmaPx = 1.2;
+        var random = new Random(5);
+        var cores = new List<(int X, int Y)>();
+        while (cores.Count < 80)
+        {
+            var (x, y) = (random.Next(5, Size - 5), random.Next(5, Size - 5));
+            if (Math.Abs(x - StarX) > 16 || Math.Abs(y - StarY) > 16)
+            {
+                cores.Add((x, y));
+            }
+        }
+        var plate = new float[Size, Size];
+        for (var y = 0; y < Size; y++)
+        {
+            for (var x = 0; x < Size; x++)
+            {
+                var light = Sky + (float)(Noise * Gaussian(random));
+                foreach (var (kx, ky) in cores.Append((NearX, NearY)))
+                {
+                    var r2 = ((x - kx) * (x - kx)) + ((y - ky) * (y - ky));
+                    light += (float)(30 * Noise * Math.Exp(-r2 / (2 * CoreSigmaPx * CoreSigmaPx)));
+                }
+                plate[y, x] = light;
+            }
+        }
+        var subtracted = new FittedStar(StarX, StarY, Significance: 5000f, Amplitude: 1e5f * Noise, WidthScale: 1f, Sky: Sky, LocalSigma: Noise,
+            StarFitOutcome.Subtracted, Saturated: false, Inpainted: false, CoreResidual: 0f, CoreBias: 0f, SecondPass: false, HoleDepth: 0f);
+        var knot = new FittedStar(NearX, NearY, Significance: 30f, Amplitude: 30 * Noise, WidthScale: (float)(CoreSigmaPx * 2.3548 / Fwhm),
+            Sky: Sky, LocalSigma: Noise, StarFitOutcome.Knot, Saturated: false, Inpainted: false, CoreResidual: 0f, CoreBias: 0f,
+            SecondPass: false, HoleDepth: 0f);
+        var galaxies = cores.Select((c, k) => new GalaxyNuclei.Ellipse($"PGC {k}", c.X, c.Y, 3.0, 2.5, 0.4, Shaped: true)).ToArray();
+
+        var outcome = PlateSpotRepair.Repair(ImageOf(plate), absent: null, Fwhm, [subtracted, knot], galaxies, seed: 1);
+        var repaired = PlaneOf(outcome.Plate);
+
+        var kept = cores.Append((X: NearX, Y: NearY)).ToArray();
+        var (worst, count) = (0.0, 0);
+        for (var y = 0; y < Size; y++)
+        {
+            for (var x = 0; x < Size; x++)
+            {
+                if (!outcome.Filled[(y * Size) + x] || kept.Any(c => Math.Abs(c.X - x) < 6 && Math.Abs(c.Y - y) < 6))
+                {
+                    continue;
+                }
+                worst = Math.Max(worst, Math.Abs(repaired[y, x] - Sky) / Noise);
+                count++;
+            }
+        }
+        count.ShouldBeGreaterThan(200, "the star's spot is filled away from the kept sources");
+        worst.ShouldBeLessThan(4.5, "a filled pixel is sky and grain, never a kept source's copied light or its dark skirt");
+        outcome.Filled[(NearY * Size) + NearX].ShouldBeFalse("the knot inside the star's reach is the plate's, not a spot");
+        repaired[NearY, NearX].ShouldBe(plate[NearY, NearX], "and it stays as the plate has it");
+        foreach (var (x, y) in cores)
+        {
+            repaired[y, x].ShouldBe(plate[y, x], $"the galaxy's core at ({x}, {y}) stays as the plate has it");
+        }
     }
 
     private static double RingMean(float[,] plane, int cx, int cy, double inner, double outer)
