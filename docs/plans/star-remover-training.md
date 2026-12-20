@@ -16011,6 +16011,66 @@ reach, and fits what it finds. Against the same build without it, on four master
 to 416) and 23 more on eta Carinae (1,395 to 1,418). Building it found a runaway in the hole sweep that every plate had: #2841. R25g,
 registered on #2203, tests in training whether plates without those stars teach the model to leave fewer.
 
+#### The repaired plate as the training background (#2288, `--background repaired`, 2026-12-20)
+
+**Why.** The truth a model learns from kept the starless plate only from 4 PSF widths up and painted the rest, so real
+galaxies and nebula edges became texture (on M83 the owner called it camouflage), and the plate the builder made still
+held stars. `--background repaired` takes the plate itself, every scale kept, and repairs it only where a star was:
+`PlateSpotRepair` (`TianWen.Lib.Imaging.StarRemoval`). `--repaired-max-fill` leaves out a cell more of whose truth was
+filled than the share given.
+
+**What is filled.** Every star the plate's builder subtracted, as far as its light reaches (`ReachPx`), and every point
+source the plate still holds down to the faint-star floor (`PlateSources`). A knot the plate's own finder sees is filled
+whole, out to twice its radius; one it does not see is kept whole. A catalogued galaxy's ellipse is never filled, so a
+small galaxy is kept with its core (on M83's frame NGC 5292, IC 4251, NGC 5150 and NGC 5153 are kept, each on its
+catalogued centre).
+
+**How a spot is filled**, each rule from a fault the screen or a 1:1 look found, and each cause measured, two of them on
+the real plate through the repair itself:
+- The level is carried in from the spot's edge (`FillInward`: a layered start, then the harmonic surface). The light near
+  the edge is a local plane fitted to the clean pixels round it (a level and a slope, Gaussian weights), not their
+  mean: beside a hole a mean sees one side only and read the slope's lower or upper light, so every fill on a gradient was
+  tilted the wrong way, 13 noise sigmas low at one edge of a test dome and 7 high at the other (the Lagoon's dark ovals
+  with a bright rim). On the noiseless dome the error is now 0 to 1.3 sigmas.
+- The smoothest surface through an edge cannot rise to a dome's top: every fill on a bright nebula sat 0.8 to 1.5 of its
+  grain below it, a dark disc under each star, what a model learns as a dig. The curvature round the spot (the Laplacian
+  of the light at `CurvatureSigmaPx`, read only where that light sees all round, `CurvatureWeight`) is carried in and the
+  fill solved with it; on flat or evenly sloping light it adds nothing (on M83's plate at most an eighth of the grain).
+- What a source must stand out of is the spread (`SpreadNear`): the median departure of the clean pixels from the light
+  fitted near them over a window `SpreadWindowPx` on a side, so the light's fine texture counts and the sources being
+  judged do not. Judged against the grain alone, the bright Lagoon's texture passed for sources nearly everywhere, no
+  clean pixel was left near a spot to take its level or grain from, and the fills came out flat discs.
+- The grain a fill draws is the grain where it is (`GrainNear`): each pixel's departure from its four neighbours over the
+  clean pixels near it, raised by the plate's own ratio of the two departures (`CorrelationOf`, 1.1 to 1.4 on four
+  sessions: a stack's grain is correlated between neighbours, a drizzle's most of all), never under the sky's sigma.
+- A fill borrows its grain from clean plate a little way off, scaled by the grain where it goes over the grain where it
+  was taken. A stack's thinly covered edge is noisier than its middle: on M83 one spot took its grain from 15 to 36 px off
+  the master's edge, where 7 frames covered it against 21, and came out 1.7 times the sky's grain. Run on that plate with
+  the export's settings, the spot now reads 1.02 to 1.11 of it and all fills 0.98 to 1.01.
+
+Two of the causes above were found only by running the repair on the real plate with the export's own settings
+(`--faint-stars 3,1` clears plate sources down to 3 sigma, not the default 4, which changes which spots there are): two
+explanations read off the tiles (a bright star's leftover ring, a source line too high) were each tested and refused.
+
+**Read, on the same 109 cells of six sessions, each version's truths screened alike by Claude with the galaxy notes
+(`tools/training-board/screen_tiles.py --galaxies`):**
+
+| | v3 (sky grain) | v4 (knots whole) | v5 (plane, curvature) | v9 (spread, grain, edge) |
+|---|---|---|---|---|
+| All five faults under 0.5 | 42 % | 77 % | 76 % | 75 % |
+| Residue at 0.5 or more | 57 % | 21 % | 20 % | 20 % |
+| Centaurus A | 4 / 22 | 21 / 22 | 21 / 22 | 20 / 22 |
+| M83 | 7 / 16 | 15 / 16 | 14 / 16 | 14 / 16 |
+| Omega Centauri | 10 / 13 | 12 / 13 | 12 / 13 | 12 / 13 |
+| Lagoon | 25 / 58 | 36 / 58 | 36 / 58 | 36 / 58 |
+
+From v4 on the screen cannot tell the versions apart (75 to 79 % for v4 to v9), while at 1:1 they differ plainly: the
+Lagoon cells with flat discs and dark ovals in v4 are smooth nebula from v5, and M83's loud fill is gone in v9. On 100
+pairs of byte-identical truth tiles screened twice its verdict flipped on 2, and the three cells v9 lost against v8 look
+the same at 1:1; a fault on a few cells among 58 does not move a share, so a version is judged at 1:1 on the cells that
+showed the fault, the screen kept as a guard that nothing else got worse. What the Lagoon still shows is faint stars the
+builder left (its threshold, #2203).
+
 #### R12's read (2026-12-09): the Pleiades fixed, and M31's nucleus taken for it
 
 R12 (#2687; scripts in `retrain/r12/`, its scoring in `retrain/r12/score/`, the guards in `retrain/r12/guards/`). The
