@@ -892,7 +892,8 @@ reintroduce a private normalisation here.
 **The frame is its publisher's, so a preview LEASES it for the encode** (`FramePreview`, one renderer for
 every source) and only ever *reads* it (`normalizeToUnit: false`). A session's preview slot holds a
 lease of its own (`Session.PublishCapturedImage`), so its frame stays readable until the next one
-replaces it: a refused lease means "replaced mid-read", and the next poll finds its successor. The
+replaces it: a refused lease means "replaced mid-read", so the route reads the source again and leases the successor
+(`FrameEndpoints.LeaseLatest`); only a few refusals in a row answer 404, whose envelope says which 404 it was. The
 per-OTA preview read the slot bare, and a bare lease would not have been enough, since the imaging loop
 used to leave a released frame in the slot for the rest of each exposure (P0b item 15, #752).
 

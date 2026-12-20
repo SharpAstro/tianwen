@@ -145,8 +145,7 @@ internal sealed class NodePreviews(IDeviceHub hub, NodeJobs jobs, IHostedSession
         var started = jobs.TryStart(SolveJob, $"solve/ota/{otaIndex}", async (step, ct) =>
         {
             // The frame is resolved again inside the job: it may have moved on since the request.
-            var shown = frames.Ota(otaIndex);
-            if (shown.Frame is not { } frame || !frame.TryLease(out var lease))
+            if (FrameEndpoints.LeaseLatest(() => frames.Ota(otaIndex), after: null, out var shown, out var lease) != FrameEndpoints.LeaseOutcome.Leased)
             {
                 throw new InvalidOperationException($"OTA {otaIndex + 1}'s frame was replaced before it was solved; solve again");
             }
@@ -302,13 +301,12 @@ internal sealed class NodePreviews(IDeviceHub hub, NodeJobs jobs, IHostedSession
     /// </summary>
     public async Task<ResponseEnvelope<string>> SaveSnapshotAsync(int otaIndex)
     {
-        if (frames.Ota(otaIndex).Frame is not { } shown)
+        switch (FrameEndpoints.LeaseLatest(() => frames.Ota(otaIndex), after: null, out _, out var lease))
         {
-            return ResponseEnvelope<string>.NotFound($"OTA {otaIndex + 1} has no frame to save");
-        }
-        if (!shown.TryLease(out var lease))
-        {
-            return ResponseEnvelope<string>.NotFound($"OTA {otaIndex + 1}'s frame was replaced while it was read; ask again");
+            case FrameEndpoints.LeaseOutcome.NoFrame:
+                return ResponseEnvelope<string>.NotFound($"OTA {otaIndex + 1} has no frame to save");
+            case FrameEndpoints.LeaseOutcome.Replaced:
+                return ResponseEnvelope<string>.NotFound($"OTA {otaIndex + 1}'s frame was replaced {FrameEndpoints.LeaseTries} times while it was read; ask again");
         }
 
         using (lease)
