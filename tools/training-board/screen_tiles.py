@@ -12,8 +12,17 @@ By default the tiles go through the Message Batches API (half the price, most ba
 ids are kept in <export>/tile-screen.batches.json, so a run that is stopped or dies picks its batches up again rather than
 paying twice. --direct asks one tile at a time instead, for a handful.
 
+Catalogued galaxies (--galaxies, the file `tianwen dataset galaxy-nuclei --ellipses-out` writes for the export's bake):
+each truth is told the galaxies whose extent reaches it, where they are and how big, and that they are real. At 135 mm a
+galaxy of an arcminute or two is a compact point with a soft halo, which the screen otherwise scores as residue: on
+#2288's rep4c export, 7 of 12 residue flags were NGC 5292, IC 4251, NGC 5150 and NGC 5153, each on its catalogued
+centre (2026-12-20). The line records which galaxies it was told of. A tile is screened again when its bytes changed, and,
+when --galaxies is given, when the galaxies it was told of (the line's `galaxies`; none before this
+was recorded) differ from the ones it would be told now; its new line then replaces the old one on the board (the last line wins). Without --galaxies
+a tile is screened again only when its bytes changed. A galaxy is told of when its ellipse (axes and angle) meets the tile.
+
 usage: python -I screen_tiles.py <export folder> [--limit N] [--direct] [--key-file PATH] [--model claude-opus-5-5]
-                                 [--max-wait HOURS]
+                                 [--max-wait HOURS] [--galaxies ELLIPSES.tsv]
 Credentials: the SDK's own (ANTHROPIC_API_KEY, or an `ant auth login` profile), or a file holding a key (--key-file).
 Stop: create <export>/tile-screen.stop; the run ends at its next poll and its batches stay resumable. The stop file is
 removed when the next run starts (it stops the run that finds it at the end, not every run after), and a stop file that
@@ -26,6 +35,7 @@ import base64
 import hashlib
 import io
 import json
+import math
 import os
 import sys
 import time
@@ -84,9 +94,76 @@ def views(path, channels, size):
     return out
 
 
-def request_params(model, path, channels, size):
+def read_galaxies(path):
+    """session id -> [(name, x, y, semi-major px, semi-minor px, angle rad)] from galaxy-nuclei's --ellipses-out file (the
+    angle is the major axis's, in degrees in the file, from +x towards +y as GalaxyNuclei.Inside reads it)."""
+    out = {}
+    with open(path, encoding="utf-8") as fh:
+        for line in fh:
+            if line.startswith("#") or not line.strip():
+                continue
+            f = line.rstrip("\r\n").split("\t")
+            out.setdefault(f[0], []).append((f[1], float(f[2]), float(f[3]), float(f[4]), float(f[5]), math.radians(float(f[6]))))
+    return out
+
+
+def _segment_reaches(ellipse_frame, p, q):
+    """Whether the segment p-q passes through the ellipse: the least of u^2 + v^2 along it, a quadratic, clamped to [0, 1]."""
+    (cx, cy, a, b, sin, cos) = ellipse_frame
+
+    def uv(x, y):
+        dx, dy = x - cx, y - cy
+        return (dx * cos + dy * sin) / a, (-dx * sin + dy * cos) / b
+
+    u0, v0 = uv(*p)
+    u1, v1 = uv(*q)
+    du, dv = u1 - u0, v1 - v0
+    span = du * du + dv * dv
+    t = 0.0 if span == 0 else min(max(-(u0 * du + v0 * dv) / span, 0.0), 1.0)
+    return (u0 + t * du) ** 2 + (v0 + t * dv) ** 2 <= 1.0
+
+
+def ellipse_reaches_tile(x, y, a, b, angle, size):
+    """Whether the filled ellipse centred (x, y) in the tile's pixels meets the tile [0, size] x [0, size]. The centre in the
+    tile, or else a tile edge through the ellipse (an ellipse that meets a tile its centre is outside must cross its edge)."""
+    if 0 <= x <= size and 0 <= y <= size:
+        return True
+    a, b = max(a, 1e-6), max(b, 1e-6)
+    sin, cos = math.sin(angle), math.cos(angle)
+    frame = (x, y, a, b, sin, cos)
+    corners = [(0, 0), (size, 0), (size, size), (0, size)]
+    return any(_segment_reaches(frame, corners[i], corners[(i + 1) % 4]) for i in range(4))
+
+
+def galaxies_on(galaxies, session, cell_x, cell_y, size):
+    """The catalogued galaxies whose ellipse (its axes and angle) meets the tile at (cell_x, cell_y), each as
+    (name, x, y in the tile's pixels, semi-major px)."""
+    on = []
+    for name, x, y, a, b, angle in galaxies.get(session, []):
+        tx, ty = x - cell_x, y - cell_y
+        if ellipse_reaches_tile(tx, ty, a, b, angle, size):
+            on.append((name, tx, ty, a))
+    return on
+
+
+def galaxy_note(on, size):
+    """The words that tell the screen of a tile's catalogued galaxies, or None when there are none."""
+    if not on:
+        return None
+    parts = []
+    for name, tx, ty, a in on:
+        where = (f"centred {tx / size:.0%} from the left and {ty / size:.0%} from the top" if 0 <= tx <= size and 0 <= ty <= size
+                 else "centred off the target, its outer part reaching onto it")
+        parts.append(f"{name}, {where}, its long axis about {2 * a:.0f} px in a {size} px target")
+    return ("Catalogued galaxies in this target, real and kept on purpose: " + "; ".join(parts) + ". A small one "
+            "is a compact point of light with a soft halo and a large one a faint broad glow: neither is residue, so do not score "
+            "them as residue. Score the galaxy fault as you would for any galaxy, these included: a catalogued galaxy "
+            "can still be drawn badly (geometric spiral, round blobs on its arms), and a galaxy not listed here can be drawn.")
+
+
+def request_params(model, path, channels, size, note=None):
     stored, raised = views(path, channels, size)
-    content = [{"type": "text", "text": "View 1: the target as stored (enlarged 3x)."},
+    content = ([{"type": "text", "text": note}] if note else []) + [{"type": "text", "text": "View 1: the target as stored (enlarged 3x)."},
                {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": stored}},
                {"type": "text", "text": "View 2: the same target with its contrast raised, so faint faults show."},
                {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": raised}},
@@ -95,8 +172,8 @@ def request_params(model, path, channels, size):
             "output_config": {"effort": "medium", "format": {"type": "json_schema", "schema": SCHEMA}}}
 
 
-def line_of(tile, tile_digest, message):
-    """The screen line for one answered tile, or None with why when the answer is not one."""
+def line_of(tile, tile_digest, message, told=()):
+    """The screen line for one answered tile, or None with why when the answer is not one. told: the galaxies it was told of."""
     if message.stop_reason == "refusal":
         return None, "refused"
     text = next((b.text for b in message.content if b.type == "text"), "")
@@ -109,11 +186,11 @@ def line_of(tile, tile_digest, message):
         return None, "a score outside 0 to 1"
     return {"tile": tile, "digest": tile_digest, "model": message.model, "scores": scores,
             "where": {f: str(d[f]["where"]) for f in FAULTS}, "summary": str(d.get("summary", "")),
-            "at": time.strftime("%Y-%m-%dT%H:%M:%S%z")}, None
+            "galaxies": list(told), "at": time.strftime("%Y-%m-%dT%H:%M:%S%z")}, None
 
 
 def truths(root):
-    """The export's truth tiles: (tile, channels, size), in manifest order."""
+    """The export's truth tiles: (tile, channels, size, session id, cell x, cell y), in manifest order."""
     out, seen = [], set()
     with open(os.path.join(root, "tiles-manifest.jsonl"), encoding="utf-8") as fh:
         for line in fh:
@@ -122,12 +199,14 @@ def truths(root):
             row = json.loads(line)
             if row.get("Frame") == "master" and row["Tile"] not in seen:
                 seen.add(row["Tile"])
-                out.append((row["Tile"], int(row.get("Channels", 3)), int(row.get("TileSize", 256))))
+                out.append((row["Tile"], int(row.get("Channels", 3)), int(row.get("TileSize", 256)),
+                            row.get("SessionId", ""), int(row.get("CellX", 0)), int(row.get("CellY", 0))))
     return out
 
 
 def screened(root):
-    """tile -> digest of every tile the screen already holds an answer for."""
+    """tile -> (digest, the galaxies it was told of) of every tile the screen already holds an answer for (the last line wins,
+    as the board reads it; a line from before --galaxies was recorded was told of none)."""
     path = os.path.join(root, SCREEN)
     done = {}
     if os.path.exists(path):
@@ -135,7 +214,7 @@ def screened(root):
             for line in fh:
                 try:
                     row = json.loads(line)
-                    done[row["tile"]] = row.get("digest", "")
+                    done[row["tile"]] = (row.get("digest", ""), sorted(row.get("galaxies") or []))
                 except (json.JSONDecodeError, KeyError):
                     continue
     return done
@@ -164,7 +243,10 @@ def main():
     p.add_argument("--model", default="claude-opus-5-5")
     p.add_argument("--max-wait", type=float, default=26.0, metavar="HOURS",
                    help="stop waiting for the batches after this many hours (they stay resumable)")
+    p.add_argument("--galaxies", default=None, metavar="ELLIPSES.tsv",
+                   help="galaxy-nuclei --ellipses-out of the export's bake: each truth is told the catalogued galaxies on it")
     args = p.parse_args()
+    galaxies = read_galaxies(args.galaxies) if args.galaxies else {}
     root = os.path.abspath(args.export)
     stop_path = os.path.join(root, STOP)
     if os.path.exists(stop_path):
@@ -178,23 +260,28 @@ def main():
     waiting = {t for b in pending["batches"] for t in b["tiles"].values()}
     done = screened(root)
     todo = []
-    for tile, channels, size in truths(root):
+    for tile, channels, size, session, cell_x, cell_y in truths(root):
         if tile in waiting:
             continue
         d = digest(os.path.join(root, tile))
-        if done.get(tile) != d:
-            todo.append((tile, channels, size, d))
+        on = galaxies_on(galaxies, session, cell_x, cell_y, size)
+        told = [name for name, *_ in on]
+        before = done.get(tile)
+        # Stale: its bytes changed, or (only when --galaxies is given) it was told of other galaxies than it would be now.
+        if before is None or before[0] != d or (args.galaxies and before[1] != sorted(told)):
+            todo.append((tile, channels, size, d, galaxy_note(on, size), told))
     if args.limit is not None:
         todo = todo[:args.limit]
-    print(f"{len(todo)} truths to screen, {len(waiting)} in batches already sent, {len(done)} screened before", flush=True)
+    print(f"{len(todo)} truths to screen, {len(waiting)} in batches already sent, {len(done)} screened before"
+          + (f", {sum(1 for t in todo if t[4])} told of catalogued galaxies" if galaxies else ""), flush=True)
 
     if args.direct:
-        for tile, channels, size, d in todo:
+        for tile, channels, size, d, note, told in todo:
             if os.path.exists(stop_path):
                 print("stopped", flush=True)
                 return 4
-            message = client.messages.create(**request_params(args.model, os.path.join(root, tile), channels, size))
-            line, why = line_of(tile, d, message)
+            message = client.messages.create(**request_params(args.model, os.path.join(root, tile), channels, size, note))
+            line, why = line_of(tile, d, message, told)
             if line:
                 append(root, [line])
             print(tile, "screened" if line else why, flush=True)
@@ -203,11 +290,13 @@ def main():
 
     for start in range(0, len(todo), PER_BATCH):
         chunk = todo[start:start + PER_BATCH]
-        ids = {f"t{start + i}": (tile, d) for i, (tile, _, _, d) in enumerate(chunk)}
+        ids = {f"t{start + i}": (tile, d, told) for i, (tile, _, _, d, _, told) in enumerate(chunk)}
         batch = client.messages.batches.create(requests=[
-            {"custom_id": cid, "params": request_params(args.model, os.path.join(root, tile), channels, size)}
-            for cid, (tile, channels, size, _) in zip(ids, chunk)])
-        pending["batches"].append({"id": batch.id, "tiles": {cid: t for cid, (t, _) in ids.items()}, "digests": {cid: d for cid, (_, d) in ids.items()}})
+            {"custom_id": cid, "params": request_params(args.model, os.path.join(root, tile), channels, size, note)}
+            for cid, (tile, channels, size, _, note, _) in zip(ids, chunk)])
+        pending["batches"].append({"id": batch.id, "tiles": {cid: t for cid, (t, _, _) in ids.items()},
+                                   "digests": {cid: d for cid, (_, d, _) in ids.items()},
+                                   "galaxies": {cid: told for cid, (_, _, told) in ids.items()}})
         with open(pending_path, "w", encoding="utf-8") as fh:
             json.dump(pending, fh)
         print(f"batch {batch.id}: {len(chunk)} tiles sent", flush=True)
@@ -230,7 +319,8 @@ def main():
                 if tile is None:
                     continue
                 if result.result.type == "succeeded":
-                    line, why = line_of(tile, entry["digests"][result.custom_id], result.result.message)
+                    line, why = line_of(tile, entry["digests"][result.custom_id], result.result.message,
+                                        entry.get("galaxies", {}).get(result.custom_id, []))
                     if line:
                         lines.append(line)
                     else:
