@@ -647,6 +647,11 @@ namespace TianWen.AI.Imaging
         /// draw is the one it was without it. A cell that holds a kept core or a listed nucleus draws none, and a cell that holds
         /// a galaxy draws no burnt core and no reflection nebula. Each galaxy is in its draws' injections.jsonl rows
         /// (<c>Galaxy</c>). Null, every export is what it was.</param>
+        /// <param name="GalaxyPeakMax">With <paramref name="SyntheticGalaxies"/> (#2207): the brightest galaxy centre, in noise
+        /// sigma, over <see cref="TianWen.Lib.Imaging.StarRemoval.SyntheticGalaxies.MinPeakSigma"/>
+        /// (<see cref="TianWen.Lib.Imaging.StarRemoval.SyntheticGalaxies.PeakSigmaTop"/>), so a core as bright as M31's nucleus
+        /// is drawn inside a galaxy's body rather than alone as a kept core. Null, every galaxy is drawn as before, up to
+        /// <see cref="TianWen.Lib.Imaging.StarRemoval.SyntheticGalaxies.MaxPeakSigma"/>.</param>
         /// <param name="StarSpikes">R14: each session's diffraction spikes, at the angle its own bright stars show
         /// (<see cref="TianWen.Lib.Imaging.StarRemoval.StarSpikeDraw.Measure"/>), drawn on its saturated stars and giants and
         /// taken in the truth, from streams of their own; a session whose stars show none draws none. Each star's spikes are in
@@ -826,7 +831,8 @@ namespace TianWen.AI.Imaging
             bool ColoursFromBright = false,
             bool ReflectionThroughPsf = false,
             double? MaxFieldSwelling = null,
-            TianWen.Lib.Imaging.StarRemoval.StarWidthSpread? StarWidthSpread = null);
+            TianWen.Lib.Imaging.StarRemoval.StarWidthSpread? StarWidthSpread = null,
+            double? GalaxyPeakMax = null);
 
         /// <summary>
         /// The options one session's draws are made with: the warped shape's smoothing chosen by what made the master's noise.

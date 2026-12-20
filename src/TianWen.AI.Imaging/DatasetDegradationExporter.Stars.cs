@@ -378,6 +378,18 @@ public static partial class DatasetDegradationExporter
                     throw new ArgumentOutOfRangeException(nameof(options), galaxyShare, "the share of cells with a galaxy is in (0, 1]");
                 }
             }
+            if (options.GalaxyPeakMax is { } galaxyPeakMax)
+            {
+                if (options.SyntheticGalaxies is null)
+                {
+                    throw new ArgumentException("the brightest galaxy centre shapes the synthetic galaxies; give SyntheticGalaxies too", nameof(options));
+                }
+                if (!SyntheticGalaxies.IsPeakSigmaTop(galaxyPeakMax))
+                {
+                    throw new ArgumentOutOfRangeException(nameof(options), galaxyPeakMax,
+                        $"the brightest galaxy centre is finite and over the faintest, {SyntheticGalaxies.MinPeakSigma} sigma");
+                }
+            }
             if ((options.ReflectionOffset is not null || options.ReflectionWideColour || options.ReflectionThroughPsf) && options.ReflectionNebulae is null)
             {
                 throw new ArgumentException("the offset, the wide colour and the blur shape the reflection nebulae; give ReflectionNebulae too", nameof(options));
@@ -1080,12 +1092,13 @@ public static partial class DatasetDegradationExporter
             // kept core's (the population's fallback clip).
             var galaxies = synthetic is not null && options.SyntheticGalaxies is { } galaxyShare
                 ? new SyntheticGalaxies(galaxyShare, synthetic.Fwhm, KeptCores.RedderColours(population.Colours, channels),
-                    SyntheticGalaxies.BluerColours(population.Colours, channels), population.FallbackClips)
+                    SyntheticGalaxies.BluerColours(population.Colours, channels), population.FallbackClips,
+                    options.GalaxyPeakMax ?? SyntheticGalaxies.MaxPeakSigma)
                 : null;
             if (galaxies is not null)
             {
                 logger?.LogInformation("[degrade] {Session}: synthetic galaxies in {Share:P0} of the cells, {MinD} to {MaxD} px across, {MinPeak} to {MaxPeak} sigma at the centre",
-                    sessionId, galaxies.Share, SyntheticGalaxies.MinDiameterPx, SyntheticGalaxies.MaxDiameterPx, SyntheticGalaxies.MinPeakSigma, SyntheticGalaxies.MaxPeakSigma);
+                    sessionId, galaxies.Share, SyntheticGalaxies.MinDiameterPx, SyntheticGalaxies.MaxDiameterPx, SyntheticGalaxies.MinPeakSigma, galaxies.PeakSigmaTop);
             }
             var drawnWith = options.Profile == StarProfileFamily.Field && field is { } f
                 ? f.Channels.Select(static p => string.Create(CultureInfo.InvariantCulture, $"{p.Fwhm:F2} px b{p.Beta:F2} + table {p.Table.Length}"))
