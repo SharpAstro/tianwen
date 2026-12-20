@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace TianWen.Lib.Imaging.StarRemoval;
 
@@ -20,11 +21,13 @@ namespace TianWen.Lib.Imaging.StarRemoval;
 /// own finder, at <see cref="PlateSources.DefaultThresholdSigma"/>, or lower: an export that draws faint stars from a
 /// floor under it (<see cref="LuminosityFunction"/>) clears the plate's own down to that floor, so no real star between
 /// the floor and the threshold stays in the truth beside a drawn one of its brightness that is taken).</para>
-/// <para><b>Never inside a catalogued galaxy, never on a kept knot.</b> A point source on a galaxy's disc is as likely its knot
-/// as a star, and a nucleus the builder took for a saturated star is the galaxy's (#2868): a spot whose centre lies inside a
-/// catalogued galaxy's ellipse is left as the plate has it, and no pixel inside one is filled for a neighbour's spot either.
-/// A knot the builder kept is the plate's structure the same way, to its own width (<see cref="KnotRadiusPx"/>): a
-/// neighbour's spot that filled part of it left a bright side beside a filled one (Cen A 2023-04-02, 2026-12-20).</para>
+/// <para><b>Never inside a catalogued galaxy; a knot whole or not at all.</b> A point source on a galaxy's disc is as likely
+/// its knot as a star, and a nucleus the builder took for a saturated star is the galaxy's (#2868): a spot whose centre lies
+/// inside a catalogued galaxy's ellipse is left as the plate has it, and no pixel inside one is filled for a neighbour's spot
+/// either. A knot the builder kept (wider than a star) that the plate's own finder still sees is a star left as the eval
+/// counts it, and is filled whole, out to twice its width (<see cref="KnotRadiusPx"/>); one the finder does not see is the
+/// plate's structure, to its own width, and no neighbour's spot fills part of it: one that did left a bright side beside a
+/// filled one (Cen A 2023-04-02, 2026-12-20).</para>
 /// <para><b>The fill.</b> Each spot pixel takes the plate's own light round it: a normalised convolution over the pixels
 /// that are neither spots nor a source's core (a first pass finds the kept sources, <see cref="GrainSourceSigma"/>, so a
 /// kept knot on a spot's edge does not glow into the fill), at <see cref="EstimateSigmaPx"/>, where at least
@@ -217,8 +220,9 @@ public static class PlateSpotRepair
             }
         }
 
-        // What the builder kept as the plate's structure (a knot) is never a spot, nor is any pixel of a catalogued galaxy: a
-        // neighbour's spot would fill part of it and leave the rest, a bright side and a filled side.
+        // A knot the builder kept (a source wider than a star): one the plate's own finder sees is filled whole, as the eval
+        // counts it a star left; one it does not see is the plate's structure, never part of a neighbour's spot, which would
+        // fill part of it and leave the rest, a bright side and a filled side. No pixel of a catalogued galaxy is a spot either.
         var knots = new List<(double X, double Y, double Radius)>();
         foreach (var star in builderStars)
         {
@@ -228,6 +232,7 @@ public static class PlateSpotRepair
             }
         }
 
+        var seen = new bool[knots.Count];
         var spot = new bool[n];
         var radius = SpotRadiusFwhm * fwhm;
         var (flagged, flaggedProtected) = (0, 0);
@@ -251,16 +256,26 @@ public static class PlateSpotRepair
         var (leftovers, leftoversProtected) = (0, 0);
         foreach (var (x, y, _) in PlateSources.Find(GalaxyNuclei.Luminance(plate), w, h, absent, fwhm, sourceSigma))
         {
-            if (InsideAny(galaxies, x, y) || OnAKnot(knots, x, y))
+            if (InsideAny(galaxies, x, y))
             {
                 leftoversProtected++;
                 continue;
             }
             leftovers++;
-            Disc(spot, clean, w, h, x, y, radius);
+            var reach = radius;
+            for (var k = 0; k < knots.Count; k++)
+            {
+                var (kx, ky, kr) = knots[k];
+                if (((x - kx) * (x - kx)) + ((y - ky) * (y - ky)) <= kr * kr)
+                {
+                    seen[k] = true;
+                    reach = Math.Max(reach, SpotRadiusFwhm * kr);
+                }
+            }
+            Disc(spot, clean, w, h, x, y, reach);
         }
 
-        Protect(spot, w, h, galaxies, knots);
+        Protect(spot, w, h, galaxies, [.. knots.Where((_, k) => !seen[k])]);
 
         // The clean, non-spot pixels. A first estimate of each channel's light near each pixel over them finds the sources they
         // still hold (a kept knot, a small galaxy's core, a star under the finder's line): a pixel whose fine detail passes
@@ -394,19 +409,7 @@ public static class PlateSpotRepair
         return fwhm * Math.Max(1.0, scale);
     }
 
-    private static bool OnAKnot(List<(double X, double Y, double Radius)> knots, double x, double y)
-    {
-        foreach (var (kx, ky, r) in knots)
-        {
-            if (((x - kx) * (x - kx)) + ((y - ky) * (y - ky)) <= r * r)
-            {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    // No pixel of a catalogued galaxy and none within a kept knot's radius is a spot.
+    // No pixel of a catalogued galaxy, and none within the radius of a knot the finder did not see, is a spot.
     private static void Protect(bool[] spot, int w, int h, IReadOnlyList<GalaxyNuclei.Ellipse> galaxies, List<(double X, double Y, double Radius)> knots)
     {
         foreach (var galaxy in galaxies)

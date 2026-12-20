@@ -241,13 +241,16 @@ public sealed class PlateSpotRepairTests
     [Fact]
     public void AKeptSourceIsNeitherFilledNorCopiedIntoAFill()
     {
-        // A bright subtracted star (its spot reaches about 11 px) with a compact knot the builder kept 8 px out, inside that
-        // reach, and the frame strewn with small catalogued galaxies, each a compact core, so that every offset the fill could
-        // borrow grain from crosses one. The knot and the galaxies are the plate's structure and stay as the plate has them.
+        // A bright subtracted star (its spot reaches about 11 px) with a broad knot the builder kept 8 px out, inside that
+        // reach, under the plate finder's line (here a high one: the finder adds up a broad blob's light, so at its default
+        // line it sees almost every knot), and the frame strewn with small catalogued galaxies, each a compact core, so that
+        // every offset the fill could borrow grain from crosses one. The knot and the galaxies are the plate's structure and
+        // stay as the plate has them.
         // The fill carries grain, never a high-passed copy of a kept source: a bright side and a dark side up to the grain cap,
         // which is what the repaired truths of Cen A 2023-04-02 showed (#2288).
         const int StarX = 80, StarY = 80, NearX = 88, NearY = 80;
-        const double CoreSigmaPx = 1.2;
+        const double CoreSigmaPx = 1.2, KnotSigmaPx = 8.0;
+        const float FinderLine = 60f;
         var random = new Random(5);
         var cores = new List<(int X, int Y)>();
         while (cores.Count < 80)
@@ -258,51 +261,99 @@ public sealed class PlateSpotRepairTests
                 cores.Add((x, y));
             }
         }
+        // The plate is the scene's light (sky, cores, knot) and its grain; a fill should be that light and grain.
         var plate = new float[Size, Size];
+        var light = new float[Size, Size];
         for (var y = 0; y < Size; y++)
         {
             for (var x = 0; x < Size; x++)
             {
-                var light = Sky + (float)(Noise * Gaussian(random));
-                foreach (var (kx, ky) in cores.Append((NearX, NearY)))
+                var l = Sky;
+                foreach (var (kx, ky) in cores)
                 {
                     var r2 = ((x - kx) * (x - kx)) + ((y - ky) * (y - ky));
-                    light += (float)(30 * Noise * Math.Exp(-r2 / (2 * CoreSigmaPx * CoreSigmaPx)));
+                    l += (float)(30 * Noise * Math.Exp(-r2 / (2 * CoreSigmaPx * CoreSigmaPx)));
                 }
-                plate[y, x] = light;
+                var k2 = ((x - NearX) * (x - NearX)) + ((y - NearY) * (y - NearY));
+                l += (float)(4 * Noise * Math.Exp(-k2 / (2 * KnotSigmaPx * KnotSigmaPx)));
+                light[y, x] = l;
+                plate[y, x] = l + (float)(Noise * Gaussian(random));
             }
         }
         var subtracted = new FittedStar(StarX, StarY, Significance: 5000f, Amplitude: 1e5f * Noise, WidthScale: 1f, Sky: Sky, LocalSigma: Noise,
             StarFitOutcome.Subtracted, Saturated: false, Inpainted: false, CoreResidual: 0f, CoreBias: 0f, SecondPass: false, HoleDepth: 0f);
-        var knot = new FittedStar(NearX, NearY, Significance: 30f, Amplitude: 30 * Noise, WidthScale: (float)(CoreSigmaPx * 2.3548 / Fwhm),
+        var knot = new FittedStar(NearX, NearY, Significance: 12f, Amplitude: 4 * Noise, WidthScale: (float)(KnotSigmaPx * 2.3548 / Fwhm),
             Sky: Sky, LocalSigma: Noise, StarFitOutcome.Knot, Saturated: false, Inpainted: false, CoreResidual: 0f, CoreBias: 0f,
             SecondPass: false, HoleDepth: 0f);
         var galaxies = cores.Select((c, k) => new GalaxyNuclei.Ellipse($"PGC {k}", c.X, c.Y, 3.0, 2.5, 0.4, Shaped: true)).ToArray();
 
-        var outcome = PlateSpotRepair.Repair(ImageOf(plate), absent: null, Fwhm, [subtracted, knot], galaxies, seed: 1);
+        var image = ImageOf(plate);
+        PlateSources.Find(GalaxyNuclei.Luminance(image), Size, Size, null, Fwhm, FinderLine)
+            .ShouldNotContain(f => Math.Abs(f.X - NearX) < 4 && Math.Abs(f.Y - NearY) < 4, "the knot is one the plate's finder does not see");
+
+        var outcome = PlateSpotRepair.Repair(image, absent: null, Fwhm, [subtracted, knot], galaxies, seed: 1, sourceSigma: FinderLine);
         var repaired = PlaneOf(outcome.Plate);
 
-        var kept = cores.Append((X: NearX, Y: NearY)).ToArray();
         var (worst, count) = (0.0, 0);
         for (var y = 0; y < Size; y++)
         {
             for (var x = 0; x < Size; x++)
             {
-                if (!outcome.Filled[(y * Size) + x] || kept.Any(c => Math.Abs(c.X - x) < 6 && Math.Abs(c.Y - y) < 6))
+                if (!outcome.Filled[(y * Size) + x] || cores.Any(c => Math.Abs(c.X - x) < 6 && Math.Abs(c.Y - y) < 6))
                 {
                     continue;
                 }
-                worst = Math.Max(worst, Math.Abs(repaired[y, x] - Sky) / Noise);
+                worst = Math.Max(worst, Math.Abs(repaired[y, x] - light[y, x]) / Noise);
                 count++;
             }
         }
-        count.ShouldBeGreaterThan(200, "the star's spot is filled away from the kept sources");
-        worst.ShouldBeLessThan(4.5, "a filled pixel is sky and grain, never a kept source's copied light or its dark skirt");
-        outcome.Filled[(NearY * Size) + NearX].ShouldBeFalse("the knot inside the star's reach is the plate's, not a spot");
+        count.ShouldBeGreaterThan(150, "the star's spot is filled away from the cores");
+        worst.ShouldBeLessThan(4.5, "a filled pixel is the scene's light and grain, never a kept source's copied light or its dark skirt");
+        outcome.Filled[(NearY * Size) + NearX].ShouldBeFalse("the knot inside the star's reach is the plate's, not part of the star's spot");
         repaired[NearY, NearX].ShouldBe(plate[NearY, NearX], "and it stays as the plate has it");
         foreach (var (x, y) in cores)
         {
             repaired[y, x].ShouldBe(plate[y, x], $"the galaxy's core at ({x}, {y}) stays as the plate has it");
+        }
+    }
+
+    [Fact]
+    public void AKnotThePlatesFinderSeesIsFilledWhole()
+    {
+        // A compact knot the builder kept (wider than a star, so not subtracted) beside a star it subtracted. The plate's own
+        // finder, the eval's, still sees it, so the eval counts it a star left: the truth fills all of it, not the part a
+        // neighbour's spot happens to cover (which left a bright side beside a filled one on Cen A, #2288).
+        const int StarX = 60, StarY = 80, KnotAtX = 67, KnotAtY = 80;
+        const double KnotSigmaPx = 1.4;
+        var random = new Random(9);
+        var plate = new float[Size, Size];
+        for (var y = 0; y < Size; y++)
+        {
+            for (var x = 0; x < Size; x++)
+            {
+                var k2 = ((x - KnotAtX) * (x - KnotAtX)) + ((y - KnotAtY) * (y - KnotAtY));
+                plate[y, x] = Sky + (float)(Noise * Gaussian(random)) + (float)(25 * Noise * Math.Exp(-k2 / (2 * KnotSigmaPx * KnotSigmaPx)));
+            }
+        }
+        var subtracted = new FittedStar(StarX, StarY, Significance: 300f, Amplitude: 300 * Noise, WidthScale: 1f, Sky: Sky, LocalSigma: Noise,
+            StarFitOutcome.Subtracted, Saturated: false, Inpainted: false, CoreResidual: 0f, CoreBias: 0f, SecondPass: false, HoleDepth: 0f);
+        var knot = new FittedStar(KnotAtX, KnotAtY, Significance: 40f, Amplitude: 25 * Noise, WidthScale: (float)(KnotSigmaPx * 2.3548 / Fwhm),
+            Sky: Sky, LocalSigma: Noise, StarFitOutcome.Knot, Saturated: false, Inpainted: false, CoreResidual: 0f, CoreBias: 0f,
+            SecondPass: false, HoleDepth: 0f);
+        var image = ImageOf(plate);
+        PlateSources.Find(GalaxyNuclei.Luminance(image), Size, Size, null, Fwhm)
+            .ShouldContain(f => Math.Abs(f.X - KnotAtX) < 2 && Math.Abs(f.Y - KnotAtY) < 2, "the plate's finder sees the knot");
+
+        var outcome = PlateSpotRepair.Repair(image, absent: null, Fwhm, [subtracted, knot], [], seed: 1);
+        var repaired = PlaneOf(outcome.Plate);
+
+        for (var y = KnotAtY - 4; y <= KnotAtY + 4; y++)
+        {
+            for (var x = KnotAtX - 4; x <= KnotAtX + 4; x++)
+            {
+                outcome.Filled[(y * Size) + x].ShouldBeTrue($"({x}, {y}) is part of the knot's own spot");
+                ((double)(repaired[y, x] - Sky) / Noise).ShouldBeLessThan(4.5, $"no part of the knot is left at ({x}, {y})");
+            }
         }
     }
 
