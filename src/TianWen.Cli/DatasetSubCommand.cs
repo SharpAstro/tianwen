@@ -2229,11 +2229,16 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
         {
             Description = "--mode stars: the PSF store the per-channel profiles come from; default the bake's stats/psf-sessions.jsonl.",
         };
+        var repairedMaxFillOpt = new Option<double?>("--repaired-max-fill")
+        {
+            Description = "--background repaired: a cell more of whose truth than this share (0 to 1) was filled is never picked; " +
+                          "the session's cells are picked again from the rest (a crowded field's cell is mostly fill). Default: no limit.",
+        };
         var backgroundOpt = new Option<string>("--background")
         {
             Description = "--mode stars: plate (default; inject into the starless plate), synthetic (R2d's background: the plate's " +
                           "coarse scales, synthetic fine ones to its own local signal, the master's noise, and knots the target keeps) " +
-                          "repaired (#2288: the plate itself, every scale kept, repaired only at the spots its builder left trouble at and at the point sources it still holds, never inside a catalogued galaxy (read with --catalogue); takes everything synthetic draws onto its background, not its texture or knots) or real (real pairs: nothing is drawn; a cell's one draw is the master's own cell with its real stars, the " +
+                          "repaired (#2288: the plate itself, every scale kept, repaired only at the stars its builder subtracted, each as far as its light reaches, and at the point sources it still holds, never inside a catalogued galaxy (read with --catalogue); takes everything synthetic draws onto its background, not its texture or knots) or real (real pairs: nothing is drawn; a cell's one draw is the master's own cell with its real stars, the " +
                           "target the plate's, and beside the draw its loss mask, 1 inside the plate builder's subtracted footprint away " +
                           "from the sources it kept and from its saturated stars. A trainer reads it with --extra-cache and " +
                           "--extra-loss-mask. --draws is 1, and no option that shapes a drawn star, a background or the noise is taken).",
@@ -2672,7 +2677,7 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
             "Export degraded/clean training pairs from a bake's retained linear masters: inject noise " +
             "(denoiser) or blur then noise (deconvolver), through the P0 export path so both sides share one domain.")
         {
-            Options = { bakeOpt, outOpt, modeOpt, shapeOpt, drawsOpt, cellsOpt, sessionsOpt, sessionFilterOpt, seedOpt, warpSigmaOpt, warpSigmaDrizzleOpt, warpSigmaMonoOpt, warpSigmaMaxOpt, whiteFractionOpt, minBlurRatioOpt, maxBlurRatioOpt, estimateKernelsOpt, estimateWindowOpt, perChannelOpt, forceOpt, measureOpt, noiseAnchorOpt, extraCellsOpt, listedOnlyOpt, platesOpt, bigStarPlatesOpt, bigStarCoreShareOpt, bigStarHaloShareOpt, placementOpt, profileOpt, saturatedFractionOpt, psfStoreOpt, measureInjectionOpt, backgroundOpt, brightKnotsWideOpt, nebulaKnotsOpt, degradeSteerOpt, starLobesOpt, starSubsOpt, channelRelationsOpt, starShapesOpt, clampWingRelationsOpt, outerHaloOpt, saturatedOwnShareOpt, saturatedMeasuredOpt, brightMeasuredOpt, saturatedByLevelOpt, haloOverPlateOpt, noiseAsRecordedOpt, channelWingCutOpt, chromaticWidthOpt, starBetaOpt, starBetaDrawOpt, starBetaFromPhotosOpt, coloursFromBrightOpt, giantStarsOpt, giantAureoleOpt, giantOnNebulaOpt, giantChromaticOpt, giantPedestalOpt, giantOnPlainOpt, starSpikesOpt, starSpikeAngleOpt, spikesByOpticsOpt, giantsListedBySizeOpt, burntCoreStarOpt, opticsOpt, spikesAsMeasuredOpt, spikeShareOpt, reflectionNebulaeOpt, reflectionOffsetOpt, reflectionWideColourOpt, reflectionThroughPsfOpt, maxFieldSwellingOpt, starWidthSpreadOpt, syntheticGalaxiesOpt, galaxyPeakMaxOpt, noiseScaleOpt, keptCoresOpt, burntCoresOpt, keepNucleiOpt, channelNoiseCorrelationOpt, channelNoiseStructureOpt, faintStarsOpt, stretchFromOpt, blackPointSigmaOpt, blackPointQuantileOpt, stretchWellCoveredOpt, cellsAtOnceOpt, contextPxOpt, contextDownOpt, catalogueOpt, measureZeroPointOpt },
+            Options = { bakeOpt, outOpt, modeOpt, shapeOpt, drawsOpt, cellsOpt, sessionsOpt, sessionFilterOpt, seedOpt, warpSigmaOpt, warpSigmaDrizzleOpt, warpSigmaMonoOpt, warpSigmaMaxOpt, whiteFractionOpt, minBlurRatioOpt, maxBlurRatioOpt, estimateKernelsOpt, estimateWindowOpt, perChannelOpt, forceOpt, measureOpt, noiseAnchorOpt, extraCellsOpt, listedOnlyOpt, platesOpt, bigStarPlatesOpt, bigStarCoreShareOpt, bigStarHaloShareOpt, placementOpt, profileOpt, saturatedFractionOpt, psfStoreOpt, measureInjectionOpt, backgroundOpt, repairedMaxFillOpt, brightKnotsWideOpt, nebulaKnotsOpt, degradeSteerOpt, starLobesOpt, starSubsOpt, channelRelationsOpt, starShapesOpt, clampWingRelationsOpt, outerHaloOpt, saturatedOwnShareOpt, saturatedMeasuredOpt, brightMeasuredOpt, saturatedByLevelOpt, haloOverPlateOpt, noiseAsRecordedOpt, channelWingCutOpt, chromaticWidthOpt, starBetaOpt, starBetaDrawOpt, starBetaFromPhotosOpt, coloursFromBrightOpt, giantStarsOpt, giantAureoleOpt, giantOnNebulaOpt, giantChromaticOpt, giantPedestalOpt, giantOnPlainOpt, starSpikesOpt, starSpikeAngleOpt, spikesByOpticsOpt, giantsListedBySizeOpt, burntCoreStarOpt, opticsOpt, spikesAsMeasuredOpt, spikeShareOpt, reflectionNebulaeOpt, reflectionOffsetOpt, reflectionWideColourOpt, reflectionThroughPsfOpt, maxFieldSwellingOpt, starWidthSpreadOpt, syntheticGalaxiesOpt, galaxyPeakMaxOpt, noiseScaleOpt, keptCoresOpt, burntCoresOpt, keepNucleiOpt, channelNoiseCorrelationOpt, channelNoiseStructureOpt, faintStarsOpt, stretchFromOpt, blackPointSigmaOpt, blackPointQuantileOpt, stretchWellCoveredOpt, cellsAtOnceOpt, contextPxOpt, contextDownOpt, catalogueOpt, measureZeroPointOpt },
         };
 
         command.SetAction(async (parseResult, ct) =>
@@ -3343,6 +3348,7 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
                 MonoWarpResampleSigma: parseResult.GetValue(warpSigmaMonoOpt),
                 SyntheticBackground: drawnOnto,
                 RepairedPlate: backgroundText == "repaired",
+                RepairedMaxFill: parseResult.GetValue(repairedMaxFillOpt),
                 BrightKnotsWide: brightKnotsWide,
                 NebulaKnots: nebulaKnots,
                 Steering: degradeSteering,

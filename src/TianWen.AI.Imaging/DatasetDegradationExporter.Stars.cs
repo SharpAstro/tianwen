@@ -515,6 +515,10 @@ public static partial class DatasetDegradationExporter
                 logger?.LogInformation("[degrade] star beta draw: {Share:P0} of the cells at one beta in [{Low}, {High}], on any plate, red and blue within {Spread}x of green",
                     betaDraw.Share, betaDraw.Low, betaDraw.High, betaDraw.ChannelSpread);
             }
+            if (options.RepairedMaxFill is { } maxFill && (!options.RepairedPlate || !(maxFill is > 0 and <= 1)))
+            {
+                throw new ArgumentException($"RepairedMaxFill {maxFill} is a share in (0, 1] of a repaired plate's cell (RepairedPlate)");
+            }
             if (options.RepairedPlate && (!options.SyntheticBackground || options.BrightKnotsWide || options.NebulaKnots || options.Steering is not null))
             {
                 throw new ArgumentException(
@@ -968,8 +972,20 @@ public static partial class DatasetDegradationExporter
                 {
                     repair.Plate.Release();
                 }
+                if (options.RepairedMaxFill is { } maxFill)
+                {
+                    // A crowded field's cell is mostly fill: picked again from the cells that are not, a listed one kept.
+                    var crowded = wellCells.Where(c => repair.FilledShare(c.X, c.Y, c.TileSize) > maxFill).ToList();
+                    if (crowded.Count > 0)
+                    {
+                        var before = selected.Count;
+                        selected = SelectCells(options, sessionId, [.. wellCells.Except(crowded)], wellExtra);
+                        logger?.LogInformation("[degrade] {Session}: {Crowded} of {Cells} cells more than {Max:P0} filled are never picked; {Selected} picked (was {Before})",
+                            sessionId, crowded.Count, wellCells.Count, maxFill, selected.Count, before);
+                    }
+                }
                 logger?.LogInformation(
-                    "[degrade] {Session}: repaired plate as the background, {Share:P1} of it filled in {Spots} spots ({Flagged} of the builder's stars with trouble, {Leftovers} sources it left over {Sigma} sigma), {Protected} inside {Galaxies} catalogued galaxies left alone{Scene}; {White} pixels took white grain, {Unfilled} left unfilled",
+                    "[degrade] {Session}: repaired plate as the background, {Share:P1} of it filled in {Spots} spots ({Flagged} of the builder's stars, each as far as its light reaches, {Leftovers} sources it left over {Sigma} sigma), {Protected} inside {Galaxies} catalogued galaxies left alone{Scene}; {White} pixels took white grain, {Unfilled} left unfilled",
                     sessionId, repair.SpotShare, repair.Spots, repair.Flagged, repair.Leftovers, sourceSigma, repair.FlaggedProtected + repair.LeftoversProtected,
                     catalogued.Length, catalogueDraw is null ? " (no catalogue read, so no galaxy protected)" : catalogueDraw.Master.Solved ? "" : " (no plate solution, so no galaxy protected)",
                     repair.WhitePixels, repair.Unfilled);

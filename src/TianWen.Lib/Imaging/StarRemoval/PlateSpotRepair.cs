@@ -4,8 +4,8 @@ using System.Collections.Generic;
 namespace TianWen.Lib.Imaging.StarRemoval;
 
 /// <summary>
-/// A starless plate repaired where its builder left trouble, and nowhere else (#2288): the training truth that keeps the real
-/// sky. <see cref="SyntheticBackground"/> keeps a plate only from <see cref="SyntheticBackground.KeepFromFwhm"/> PSF widths up
+/// A starless plate repaired at every star its builder subtracted and every source it left, and nowhere else (#2288): the
+/// training truth that keeps the real sky. <see cref="SyntheticBackground"/> keeps a plate only from <see cref="SyntheticBackground.KeepFromFwhm"/> PSF widths up
 /// and redraws every finer scale as a texture; on a galaxy's disc that texture does not follow the real structure (M83 at
 /// 135 mm: correlation +0.14, and a quarter of the disc's bright pixels below half the plate's light), so the truth turns a
 /// real galaxy into camouflage. R2d redrew the fine scales because a plate keeps faint stars its builder missed (R2c: about
@@ -13,9 +13,10 @@ namespace TianWen.Lib.Imaging.StarRemoval;
 /// pixel of the plate as it is.
 /// </summary>
 /// <remarks>
-/// <para><b>The spots.</b> A disc of <see cref="SpotRadiusFwhm"/> PSF widths (<see cref="SaturatedRadiusScale"/> times that
-/// for a saturated star) round every star the builder left trouble at (<see cref="IsTrouble"/>: inpainted, saturated, a hole
-/// or light left over its core), and round every point source the plate still holds (<see cref="PlateSources"/>, the eval's
+/// <para><b>The spots.</b> A disc round every star the builder subtracted, as wide as its light reaches (<see cref="ReachPx"/>:
+/// where a tenth of its profile, the share a subtraction commonly misses, falls under half the noise; never under
+/// <see cref="SpotRadiusFwhm"/> PSF widths nor over <see cref="MaxRadiusFwhm"/>), at least <see cref="SaturatedRadiusScale"/>
+/// times the least for a saturated star; and round every point source the plate still holds (<see cref="PlateSources"/>, the eval's
 /// own finder, at <see cref="PlateSources.DefaultThresholdSigma"/>, or lower: an export that draws faint stars from a
 /// floor under it (<see cref="LuminosityFunction"/>) clears the plate's own down to that floor, so no real star between
 /// the floor and the threshold stays in the truth beside a drawn one of its brightness that is taken).</para>
@@ -38,8 +39,22 @@ public static class PlateSpotRepair
     /// <summary>A spot's radius, in PSF widths (FWHM): about all of a faint star's light.</summary>
     public const double SpotRadiusFwhm = 2.0;
 
-    /// <summary>How much wider a saturated star's spot is than a plain one's.</summary>
+    /// <summary>How much wider a saturated star's spot is than a plain one's, at least.</summary>
     public const double SaturatedRadiusScale = 2.5;
+
+    /// <summary>The widest spot, in PSF widths: the brightest stars' fitted peaks are extrapolated, and a wider spot would
+    /// take the nebula round them.</summary>
+    public const double MaxRadiusFwhm = 8.0;
+
+    /// <summary>The share of a star's light a subtraction commonly misses: its spot reaches as far as this share of its
+    /// profile stands above <see cref="ReachSigma"/>.</summary>
+    public const double ResidualShare = 0.1;
+
+    /// <summary>What a missed share must fall under to leave no residue, in the sky's noise at the star.</summary>
+    public const double ReachSigma = 0.5;
+
+    /// <summary>The Moffat beta the reach is taken with: about the field's (2.5 to 3.5 on the masters measured).</summary>
+    public const double ReachBeta = 3.0;
 
     /// <summary>A hole or light left over a star's core this many sigma over root n (<see cref="FittedStar.HoleDepth"/>,
     /// <see cref="FittedStar.CoreBias"/>) makes it a spot: the builder's own line for a hole.</summary>
@@ -79,8 +94,9 @@ public static class PlateSpotRepair
 
     /// <summary>What one plate's repair did.</summary>
     /// <param name="Plate">The repaired plate (the caller owns it).</param>
-    /// <param name="Flagged">The builder's stars with trouble whose spots were filled.</param>
-    /// <param name="FlaggedProtected">The builder's stars with trouble left alone inside a catalogued galaxy.</param>
+    /// <param name="Flagged">The builder's stars (every one it subtracted, and any other it left trouble at) whose spots were
+    /// filled.</param>
+    /// <param name="FlaggedProtected">The builder's stars of that kind left alone inside a catalogued galaxy.</param>
     /// <param name="Leftovers">The plate's own point sources whose spots were filled.</param>
     /// <param name="LeftoversProtected">The plate's own point sources left alone inside a catalogued galaxy.</param>
     /// <param name="Spots">The connected spots filled.</param>
@@ -88,8 +104,54 @@ public static class PlateSpotRepair
     /// <param name="SpotShare">The share of the frame's pixels filled.</param>
     /// <param name="WhitePixels">The filled pixels no clean offset served, which took white noise.</param>
     /// <param name="Unfilled">The spot pixels with no clean light near enough even at the widest sigma, left as they were.</param>
+    /// <param name="Filled">Which pixels were filled, row by row (<see cref="FilledShare"/> reads it).</param>
+    /// <param name="Width">The frame's width, for <see cref="Filled"/>.</param>
     public sealed record Outcome(Image Plate, int Flagged, int FlaggedProtected, int Leftovers, int LeftoversProtected, int Spots,
-        long SpotPixels, double SpotShare, long WhitePixels, long Unfilled);
+        long SpotPixels, double SpotShare, long WhitePixels, long Unfilled, bool[] Filled, int Width)
+    {
+        /// <summary>The share of the square cell at (<paramref name="x0"/>, <paramref name="y0"/>) of side <paramref name="size"/>
+        /// that was filled; the part outside the frame counts as not filled.</summary>
+        public double FilledShare(int x0, int y0, int size)
+        {
+            var height = Filled.Length / Width;
+            var count = 0L;
+            for (var y = Math.Max(0, y0); y < Math.Min(height, y0 + size); y++)
+            {
+                var row = y * Width;
+                for (var x = Math.Max(0, x0); x < Math.Min(Width, x0 + size); x++)
+                {
+                    if (Filled[row + x])
+                    {
+                        count++;
+                    }
+                }
+            }
+            return size > 0 ? (double)count / ((long)size * size) : 0;
+        }
+    }
+
+    /// <summary>
+    /// How far a subtracted star's spot reaches, in pixels: where <see cref="ResidualShare"/> of its Moffat profile (peak
+    /// <see cref="FittedStar.Amplitude"/>, width the field's <paramref name="fwhm"/> times its own
+    /// <see cref="FittedStar.WidthScale"/>, beta <see cref="ReachBeta"/>) falls to <see cref="ReachSigma"/> of
+    /// <see cref="FittedStar.LocalSigma"/>; never under <see cref="SpotRadiusFwhm"/> PSF widths (times
+    /// <see cref="SaturatedRadiusScale"/> for a saturated star) nor over <see cref="MaxRadiusFwhm"/>.
+    /// </summary>
+    public static double ReachPx(in FittedStar star, double fwhm)
+    {
+        var scale = float.IsFinite(star.WidthScale) && star.WidthScale > 0 ? Math.Clamp(star.WidthScale, 0.5, 3.0) : 1.0;
+        var width = fwhm * scale;
+        var least = SpotRadiusFwhm * width * (star.Saturated ? SaturatedRadiusScale : 1.0);
+        var most = Math.Max(least, MaxRadiusFwhm * width);
+        if (!(star.LocalSigma > 0) || !float.IsFinite(star.Amplitude) || star.Amplitude <= 0)
+        {
+            return least;
+        }
+        var alpha = width / (2 * Math.Sqrt(Math.Pow(2, 1 / ReachBeta) - 1));
+        var over = ResidualShare * star.Amplitude / (ReachSigma * star.LocalSigma);
+        var reach = over > 1 ? alpha * Math.Sqrt(Math.Pow(over, 1 / ReachBeta) - 1) : 0;
+        return Math.Clamp(reach, least, most);
+    }
 
     /// <summary>Whether the builder left trouble at <paramref name="star"/>: inpainted, saturated, a hole under its core or light
     /// left over it.</summary>
@@ -145,7 +207,10 @@ public static class PlateSpotRepair
         var (flagged, flaggedProtected) = (0, 0);
         foreach (var star in builderStars)
         {
-            if (!IsTrouble(star))
+            // Every star the builder subtracted (a subtraction misses some of every star's light), and any other it left
+            // trouble at; a knot, a too-narrow source or a failed fit is the plate's structure and stays.
+            var trouble = IsTrouble(star);
+            if (star.Outcome != StarFitOutcome.Subtracted && !trouble)
             {
                 continue;
             }
@@ -155,7 +220,7 @@ public static class PlateSpotRepair
                 continue;
             }
             flagged++;
-            Disc(spot, clean, w, h, star.X, star.Y, star.Saturated ? radius * SaturatedRadiusScale : radius);
+            Disc(spot, clean, w, h, star.X, star.Y, ReachPx(star, fwhm));
         }
         var (leftovers, leftoversProtected) = (0, 0);
         foreach (var (x, y, _) in PlateSources.Find(GalaxyNuclei.Luminance(plate), w, h, absent, fwhm, sourceSigma))
@@ -271,7 +336,7 @@ public static class PlateSpotRepair
             ? new Image(planes, BitDepth.Float32, max, min, plate.Pedestal, plate.ImageMeta)
             : new Image(planes, BitDepth.Float32, plate.MaxValue, plate.MinValue, plate.Pedestal, plate.ImageMeta);
         return new Outcome(repaired, flagged, flaggedProtected, leftovers, leftoversProtected, spots.Count, spotPixels,
-            (double)spotPixels / n, whitePixels, unfilled);
+            (double)spotPixels / n, whitePixels, unfilled, spot, w);
     }
 
     private static bool InsideAny(IReadOnlyList<GalaxyNuclei.Ellipse> galaxies, double x, double y)

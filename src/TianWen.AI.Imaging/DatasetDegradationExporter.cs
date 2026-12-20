@@ -442,10 +442,14 @@ namespace TianWen.AI.Imaging
         /// <param name="Steering">With <paramref name="SyntheticBackground"/>: R2e's steered texture
         /// (<see cref="TianWen.Lib.Imaging.StarRemoval.SyntheticBackground.Steering"/>); null for arm B's isotropic one.</param>
         /// <param name="RepairedPlate">With <paramref name="SyntheticBackground"/> (#2288): the background is the plate itself, every
-        /// scale kept, repaired only at the spots its builder left trouble at and at the point sources it still holds
+        /// scale kept, repaired only at the stars its builder subtracted (each as far as its light reaches) and at the point
+        /// sources it still holds
         /// (<see cref="TianWen.Lib.Imaging.StarRemoval.PlateSpotRepair"/>), never inside a catalogued galaxy; nothing is redrawn,
         /// and a cell adds noise only for the light drawn onto it. Everything the synthetic background carries (galaxies,
         /// reflection nebulae, burnt and kept cores, a context) is drawn onto it as onto that; its texture options are refused.</param>
+        /// <param name="RepairedMaxFill">With <paramref name="RepairedPlate"/>: a cell more of whose truth than this share was
+        /// filled is never picked (a crowded field's cell is mostly fill, which a truth must not be); the session's cells are
+        /// picked again from the rest, and a listed extra cell stays. Null picks as before.</param>
         /// <param name="StarLobes">Stars mode: a real star is drawn whole, its second-pass rows carried beside it
         /// (<see cref="TianWen.Lib.Imaging.StarRemoval.InjectionPopulation.LobeReachFwhm"/>, R2k); off, every row is a star of
         /// its own.</param>
@@ -773,6 +777,7 @@ namespace TianWen.AI.Imaging
             bool NebulaKnots = false,
             TianWen.Lib.Imaging.StarRemoval.SyntheticBackground.Steering? Steering = null,
             bool RepairedPlate = false,
+            double? RepairedMaxFill = null,
             bool StarLobes = false,
             bool StarSubs = false,
             IReadOnlyList<string>? ChannelRelationSessions = null,

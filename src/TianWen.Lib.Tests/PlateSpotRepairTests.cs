@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using Shouldly;
 using TianWen.AI.Imaging;
 using TianWen.Lib.Imaging;
@@ -175,6 +176,65 @@ public sealed class PlateSpotRepairTests
         var edge = RingMean(repaired, 80, 80, 13, 15);
         var middle = RingMean(repaired, 80, 80, 0, 4);
         middle.ShouldBeGreaterThan(edge - 1.0, $"the spot's middle ({middle:F1} sigma over the sky) is filled from its edge ({edge:F1})");
+    }
+
+    [Fact]
+    public void ABrightStarsSpotReachesAsFarAsItsLightAndAFaintOnesStaysAtTwoWidths()
+    {
+        static FittedStar Star(float peakOverNoise, float widthScale = 1f, bool saturated = false)
+            => new(80, 80, Significance: 50f, Amplitude: peakOverNoise * Noise, WidthScale: widthScale, Sky: Sky, LocalSigma: Noise,
+                StarFitOutcome.Subtracted, Saturated: saturated, Inpainted: false, CoreResidual: 0f, CoreBias: 0f, SecondPass: false, HoleDepth: 0f);
+        // Where a tenth of a beta-3 Moffat of this peak falls to half the noise, worked here apart from the code.
+        static double Expected(double peakOverNoise, double width)
+        {
+            var alpha = width / (2 * Math.Sqrt(Math.Pow(2, 1 / 3.0) - 1));
+            return alpha * Math.Sqrt(Math.Pow(0.1 * peakOverNoise / 0.5, 1 / 3.0) - 1);
+        }
+
+        PlateSpotRepair.ReachPx(Star(20), Fwhm).ShouldBe(PlateSpotRepair.SpotRadiusFwhm * Fwhm, 1e-9, "a faint star keeps the least spot");
+        PlateSpotRepair.ReachPx(Star(1e5f), Fwhm).ShouldBe(Expected(1e5, Fwhm), 1e-6);
+        PlateSpotRepair.ReachPx(Star(1e5f, widthScale: 2f), Fwhm).ShouldBe(Expected(1e5, 2 * Fwhm), 1e-6, "a wider star reaches as much further");
+        PlateSpotRepair.ReachPx(Star(1e12f), Fwhm).ShouldBe(PlateSpotRepair.MaxRadiusFwhm * Fwhm, 1e-9, "an extrapolated peak is capped");
+        PlateSpotRepair.ReachPx(Star(20, saturated: true), Fwhm)
+            .ShouldBe(PlateSpotRepair.SpotRadiusFwhm * PlateSpotRepair.SaturatedRadiusScale * Fwhm, 1e-9, "a saturated star's least spot is wider");
+    }
+
+    [Fact]
+    public void EverySubtractedStarIsFilledAsFarAsItsLightReachesAndAKnotIsKept()
+    {
+        // A bright star the builder subtracted with no trouble flagged, whose subtraction left a faint ring 6 to 9 px out (too
+        // faint and too wide for the finder), and a broad knot it left in the plate as structure.
+        const int StarX = 40, StarY = 40, KnotAtX = 120, KnotAtY = 40;
+        var plate = Scene(seed: 11);
+        for (var y = 0; y < Size; y++)
+        {
+            for (var x = 0; x < Size; x++)
+            {
+                var r = Math.Sqrt(((x - StarX) * (x - StarX)) + ((y - StarY) * (y - StarY)));
+                if (r is >= 6 and <= 9)
+                {
+                    plate[y, x] += 2 * Noise;
+                }
+                var k = ((x - KnotAtX) * (x - KnotAtX)) + ((y - KnotAtY) * (y - KnotAtY));
+                plate[y, x] += (float)(4 * Noise * Math.Exp(-k / (2 * 8.0 * 8.0)));
+            }
+        }
+        var subtracted = new FittedStar(StarX, StarY, Significance: 5000f, Amplitude: 1e5f * Noise, WidthScale: 1f, Sky: Sky, LocalSigma: Noise,
+            StarFitOutcome.Subtracted, Saturated: false, Inpainted: false, CoreResidual: 0f, CoreBias: 0f, SecondPass: false, HoleDepth: 0f);
+        var knot = new FittedStar(KnotAtX, KnotAtY, Significance: 40f, Amplitude: 4 * Noise, WidthScale: 7.5f, Sky: Sky, LocalSigma: Noise,
+            StarFitOutcome.Knot, Saturated: false, Inpainted: false, CoreResidual: 0f, CoreBias: 0f, SecondPass: false, HoleDepth: 0f);
+        PlateSpotRepair.IsTrouble(subtracted).ShouldBeFalse("the star carries no trouble flag: only its subtraction makes it a spot");
+
+        var outcome = PlateSpotRepair.Repair(ImageOf(plate), absent: null, Fwhm, [subtracted, knot], [], seed: 1);
+        var repaired = PlaneOf(outcome.Plate);
+
+        RingMean(plate, StarX, StarY, 6, 9).ShouldBeGreaterThan(1.5, "the scene's ring is there");
+        RingMean(repaired, StarX, StarY, 6, 9).ShouldBeInRange(-0.6, 0.6, "the ring a bright star's subtraction left is filled");
+        outcome.Flagged.ShouldBe(1, "the subtracted star is a spot; the knot the builder left is the plate's structure");
+        outcome.Filled[(StarY * Size) + StarX + 11].ShouldBeTrue("the spot reaches 11 px out");
+        outcome.FilledShare(StarX - 8, StarY - 8, 16).ShouldBe(1.0, "a cell inside the spot is all fill");
+        outcome.FilledShare(StarX + 20, StarY - 8, 16).ShouldBe(0.0, "a cell of plain sky beyond the spot has none");
+        outcome.FilledShare(0, 0, Size).ShouldBe((double)outcome.Filled.Count(static f => f) / (Size * Size), 1e-12);
     }
 
     private static double RingMean(float[,] plane, int cx, int cy, double inner, double outer)
