@@ -202,6 +202,32 @@ class SplitByScene(unittest.TestCase):
         self.assertEqual(len(train_keys), 4 * 4)
 
 
+class OnlyConfirmedCells(unittest.TestCase):
+    """The training board's review (2026-12-20): with --only-cells no cell off the confirmed list is picked, an empty list
+    picks nothing, and without the option the pick is what it always was."""
+
+    def setUp(self):
+        self.sessions = ["A|night", "B|night"]
+        self.cells = {(s, x, y): {"subs": ["t"], "master": "m", "half_a": None, "half_b": None} for s in self.sessions
+                      for x in (0, 256, 512) for y in (0, 256)}
+
+    def test_only_confirmed_cells_are_picked(self):
+        only = frozenset({("A|night", 0, 0), ("A|night", 512, 256), ("B|night", 256, 0)})
+        train_keys, val_keys, _, _ = S.choose(self.cells, 0, 0, 16, train_names=self.sessions, only=only)
+        self.assertEqual(sorted(train_keys), sorted(only))
+        self.assertEqual(val_keys, [])
+
+    def test_an_empty_list_trains_on_nothing(self):
+        train_keys, _, _, _ = S.choose(self.cells, 0, 0, 16, train_names=self.sessions, only=frozenset())
+        self.assertEqual(train_keys, [])
+
+    def test_without_the_option_the_pick_is_unchanged(self):
+        plain, _, _, _ = S.choose(self.cells, 0, 0, 4, train_names=self.sessions)
+        unlisted, _, _, _ = S.choose(self.cells, 0, 0, 4, train_names=self.sessions, only=None)
+        self.assertEqual(plain, unlisted)
+        self.assertEqual(len(plain), 8)
+
+
 class ThreePartObjective(unittest.TestCase):
     """The schedule stops on synth4's and the clusters' held-out objectives weighed by their share of the training draw."""
 

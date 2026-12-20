@@ -1617,7 +1617,7 @@ def read_train_names(path):
 
 def choose(cells, n_train_sessions, n_val_sessions, cells_per_session, seed=42,
            require_halves=False, val_names=None, val_cells_per_session=None,
-           train_names=None, exclude=frozenset()):
+           train_names=None, exclude=frozenset(), only=None):
     by_session = defaultdict(list)
     for key, entry in cells.items():
         if require_halves and not has_halves(entry):
@@ -1661,7 +1661,8 @@ def choose(cells, n_train_sessions, n_val_sessions, cells_per_session, seed=42,
         for s in session_list:
             # An excluded cell never enters the shuffle, so a session whose export also holds listed cells picks
             # exactly what it would without them; one whose cells are ALL listed picks none and stays nameable.
-            keys = sorted(k for k in by_session[s] if k not in exclude)
+            # With --only-cells (a review's confirmed-clean list) a cell off the list never enters it either.
+            keys = sorted(k for k in by_session[s] if k not in exclude and (only is None or k in only))
             # Seeded per session name so the same cells are chosen on a re-run, independent
             # of how many sessions were requested.
             random.Random(f"{seed}:{s}").shuffle(keys)
@@ -1891,13 +1892,21 @@ def prepare(args):
     cells = drop_foreign_channel_sessions(args.root, cells, keep=mono)
     exclude = read_cell_list(args.exclude_cells)
     extra = read_cell_list(args.extra_cells)
+    # The training board's review (the owner, 2026-12-20): every truth is unclean until confirmed, so with --only-cells
+    # nothing off the confirmed list enters the pick or the extra cells. An empty list trains on nothing, never on all.
+    only = frozenset(read_cell_list(args.only_cells)) if args.only_cells else None
+    if only is not None:
+        dropped = sorted(k for k in extra if k not in only)
+        extra = {k for k in extra if k in only}
+        print(f"only cells: {sum(1 for k in only if k in cells)} of {len(cells)} cells in this root are on the confirmed list "
+              f"({args.only_cells})" + (f"; {len(dropped)} extra cells off it left out" if dropped else ""))
     train_keys, val_keys, train_s, val_s = choose(
         cells, args.train_sessions, args.val_sessions, args.cells_per_session,
         require_halves=args.require_halves,
         val_names=read_val_list(args.val_from_list) or read_val_names(args.val_from_meta),
         val_cells_per_session=args.val_cells_per_session,
         train_names=read_train_names(args.train_from_list),
-        exclude=frozenset(exclude))
+        exclude=frozenset(exclude), only=only)
     if exclude:
         print(f"excluded {sum(1 for k in exclude if k in cells)} listed cells from the pick ({args.exclude_cells})")
     if extra:
@@ -2180,7 +2189,7 @@ def prepare(args):
         "draws": draws, "channels": CH,
         "train_cells": len(train_keys), "val_cells": len(val_keys),
         "train_sessions": train_s, "val_sessions": val_s,
-        "extra_cells": args.extra_cells, "exclude_cells": args.exclude_cells,
+        "extra_cells": args.extra_cells, "exclude_cells": args.exclude_cells, "only_cells": args.only_cells,
         "has_halves": halves,
         "psf01_labels": labelled,
         "kernel_labels": kernel_labelled,
@@ -4595,6 +4604,10 @@ if __name__ == "__main__":
                    help="a cell list (tianwen dataset bright-cells: x TAB y TAB session id) whose cells "
                         "never enter the seeded per-session pick, so an export that holds them picks the "
                         "cells an export without them would (E16b's control from the arm's export)")
+    p.add_argument("--only-cells", default=None,
+                   help="a cell list (the training board's clean list: x TAB y TAB session id) outside which no cell enters "
+                        "the pick or the extra cells: a review's confirmed-clean truths and nothing else. An empty list "
+                        "picks nothing")
     p.add_argument("--extra-cells", default=None,
                    help="a cell list added AFTER the seeded pick, each cell to the split its session is "
                         "in and never twice; the pick itself is unchanged, so every earlier cell stays")

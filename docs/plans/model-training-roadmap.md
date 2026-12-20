@@ -232,6 +232,38 @@ data. Its first version has three views:
   a live run has not been watched end to end (none trained while it was built), `--lan` has not been run and there is no fixed
   publish folder, and the teacher view is tested only on a synthetic cache.
 
+#### Reviewing the truths (#2870)
+
+**Every training truth is unclean until a person marks it clean on the board** (the owner, 2026-12-20, after finding
+star residue, black pits, painted texture and drawn galaxies in R26's truths). An export's page has **Review the truths**:
+one cell at a time, its truth as stored, the same truth with its contrast raised (its 1st to 99.7th percentile over every
+channel, gamma 0.8) and its first draw, all at one size so the verdict's buttons stay put from cell to cell. **C** marks
+it clean, **U** unclean with the faults chosen (keys 1 to 6: star residue, black speckles, odd colour, drawn galaxy,
+painted texture, other) and a note; either moves to the next cell. It shows the cells to review, the unclean, the clean
+or all of them.
+
+- **A verdict is kept against the truth's bytes** (`TileReviews.Digest`, the first 16 hex of the SHA-256 of the tile
+  file): a re-export that changes a truth makes its cell unclean again ("changed since it was marked") until it is looked
+  at. The verdicts are one JSON document per export under the TianWen data tree (`TrainingBoard/reviews/`, written
+  through `SharedFile.UpdateJsonAsync`), never beside the export: the board still writes nothing under the roots it
+  reads. Only a page of this board on this machine writes one (a loopback address, the page's own origin, a JSON body);
+  under `--lan` other machines read.
+- **Training takes the clean list and nothing else.** The page's **Download the clean list** (`/api/review/<id>/clean.tsv`)
+  is a cell list (`x TAB y TAB session id`, as `DatasetCellList` reads it) of the cells marked clean whose truth is still
+  the one marked, and the trainer's `--only-cells <list>` leaves every cell off it out of the pick and the extra cells. An
+  empty list trains on nothing.
+- **A vision screen orders the review and decides nothing.** `tools/training-board/screen_tiles.py <export>` shows Claude
+  (`claude-opus-5-5`) each truth both ways and asks for a 0 to 1 score per fault with where it saw it, through the
+  Message Batches API (half the price; a stopped run resumes its batches), and appends `tile-screen.jsonl` beside the
+  export, each line against the tile's digest. The board orders the review by it (most suspect first, likely clean
+  first, or the export's order) and shows its scores, its words and whether the truth changed since. On the 36 truths of
+  rp/look whose faults were known by eye it separated M83's black pits (0.90 against 0.05), flagged every drawn galaxy
+  (0.55 to 0.95) and Cen A's green one, and found two faint real blobs nobody had noticed; it flags a burnt-out core's
+  white ball as residue. About 2,850 tokens in and 350 out a tile, about $0.018 at the list price and half that batched.
+  A TypeSafe probe of the same tiles could not tell them apart (pits 0.62 against 0.57, grey sky called odd-coloured).
+  Claude is no star finder: on six draws it found about 85 % of the stars 20 times the grain or more, a quarter of those
+  10 to 20 times, none fainter, and its widths ran against the drawn ones.
+
 ## 3. Compute, measured
 
 - **GTX 1070, 8 GB, Pascal `sm_61`.** fp32 4.91 TFLOPS; fp16 SLOWER (4.35), so AMP is gated OFF on

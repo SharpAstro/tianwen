@@ -1,0 +1,167 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Threading.Tasks;
+using Shouldly;
+using TianWen.AI.Imaging;
+using TianWen.Lib.Imaging.Dataset.Training;
+using Xunit;
+
+namespace TianWen.Lib.Tests;
+
+/// <summary>
+/// The training board's review of truth tiles (the owner, 2026-12-20: every training tile is unclean until confirmed):
+/// a verdict holds only for the bytes it was given on, only clean cells reach the trainer's list, two pages marking at once
+/// both land, and the vision screen orders the review without deciding anything.
+/// </summary>
+public sealed class TileReviewsTests : IDisposable
+{
+    private readonly TempFolders _temp = new();
+
+    public void Dispose() => _temp.Dispose();
+
+    private static readonly TileExportCellKey First = new("ZWO-ASI533MC-Pro/IDAS-LPS-D3/M83/2023-05-15|M83 OSC 135mm", 1297, 1203);
+    private static readonly TileExportCellKey Second = new("QHYCCD-QHY294C/IDAS-LPS-D3/Omega-Cen/2026-02-20|ome Cen", 2063, 2313);
+    private static readonly TileExportCellKey Third = new("QHYCCD-QHY294C/IDAS-LPS-D3/Omega-Cen/2026-02-20|ome Cen", 399, 905);
+
+    private static string WriteTile(string folder, string name, byte fill)
+    {
+        var path = Path.Combine(folder, name);
+        File.WriteAllBytes(path, Enumerable.Repeat(fill, 4096).ToArray());
+        return path;
+    }
+
+    private static TileVerdict Verdict(string digest, bool clean, params string[] faults)
+        => new() { Digest = digest, Clean = clean, Faults = faults, At = new DateTimeOffset(2026, 12, 20, 18, 0, 0, TimeSpan.FromHours(10)) };
+
+    [Fact]
+    public async Task OnlyACleanVerdictOnTheSameBytesReachesTheTrainersList()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var data = _temp.Create("review-data");
+        var export = _temp.Create("review-export").FullName;
+        var tiles = new Dictionary<TileExportCellKey, string>
+        {
+            [First] = WriteTile(export, "a_master.f16", 1),
+            [Second] = WriteTile(export, "b_master.f16", 2),
+            [Third] = WriteTile(export, "c_master.f16", 3),
+        };
+        var store = TileReviews.StorePath(data, export);
+
+        await TileReviews.RecordAsync(store, export, TileReviews.CellKey(First), Verdict(TileReviews.Digest(tiles[First]), clean: true), cancellationToken: ct);
+        await TileReviews.RecordAsync(store, export, TileReviews.CellKey(Second),
+            Verdict(TileReviews.Digest(tiles[Second]), clean: false, TileFault.Residue, TileFault.Speckles), cancellationToken: ct);
+
+        var read = await TileReviews.ReadAsync(store, export, cancellationToken: ct);
+        read.Export.ShouldBe(export);
+        read.Verdicts[TileReviews.CellKey(Second)].Faults.ShouldBe([TileFault.Residue, TileFault.Speckles]);
+        string? DigestNow(TileExportCellKey cell) => File.Exists(tiles[cell]) ? TileReviews.Digest(tiles[cell]) : null;
+        TileReviews.CleanCells(read, [First, Second, Third], DigestNow).ShouldBe([First]);
+        TileReviews.StateOf(read.Verdicts.GetValueOrDefault(TileReviews.CellKey(Third)), DigestNow(Third)!).ShouldBe(TileReviewState.NotReviewed);
+
+        // A new export of the first cell: its truth changed, so the verdict no longer holds and nothing reaches training.
+        WriteTile(export, "a_master.f16", 9);
+        TileReviews.StateOf(read.Verdicts[TileReviews.CellKey(First)], DigestNow(First)!).ShouldBe(TileReviewState.Changed);
+        TileReviews.CleanCells(read, [First, Second, Third], DigestNow).ShouldBeEmpty();
+
+        // A truth that is gone is left out too.
+        File.Delete(tiles[First]);
+        TileReviews.CleanCells(read, [First], DigestNow).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task VerdictsGivenAtOnceAllLand()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var data = _temp.Create("review-data");
+        var export = _temp.Create("review-export").FullName;
+        var store = TileReviews.StorePath(data, export);
+
+        var cells = Enumerable.Range(0, 24).Select(i => new TileExportCellKey("S|night", i * 256, 0)).ToArray();
+        await Task.WhenAll(cells.Select(cell => Task.Run(() => TileReviews.RecordAsync(store, export, TileReviews.CellKey(cell),
+            Verdict("d" + cell.CellX, clean: cell.CellX % 512 == 0), cancellationToken: ct), ct)));
+
+        var read = await TileReviews.ReadAsync(store, export, cancellationToken: ct);
+        read.Verdicts.Count.ShouldBe(cells.Length);
+        read.Verdicts[TileReviews.CellKey(cells[2])].Clean.ShouldBeTrue();
+        read.Verdicts[TileReviews.CellKey(cells[3])].Clean.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task AnUnreadableDocumentIsAnEmptyReviewNotAnError()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var data = _temp.Create("review-data");
+        var export = _temp.Create("review-export").FullName;
+        var store = TileReviews.StorePath(data, export);
+        Directory.CreateDirectory(Path.GetDirectoryName(store)!);
+        await File.WriteAllTextAsync(store, "{ not json", ct);
+
+        var read = await TileReviews.ReadAsync(store, export, cancellationToken: ct);
+        read.Verdicts.ShouldBeEmpty();
+        read.Export.ShouldBe(export);
+    }
+
+    [Fact]
+    public void TwoExportsOfOneNameKeepTheirOwnDocuments()
+    {
+        var data = _temp.Create("review-data");
+        var a = Path.Combine(_temp.Create("review-a").FullName, "look rep|x");
+        var b = Path.Combine(_temp.Create("review-b").FullName, "look rep|x");
+
+        var storeA = TileReviews.StorePath(data, a);
+        var storeB = TileReviews.StorePath(data, b);
+        storeA.ShouldNotBe(storeB);
+        Path.GetDirectoryName(storeA).ShouldBe(TileReviews.FolderUnder(data));
+        Path.GetFileName(storeA).ShouldStartWith("look_rep_x-");
+        TileReviews.StorePath(data, a + Path.DirectorySeparatorChar).ShouldBe(storeA);
+    }
+
+    [Fact]
+    public void TheCleanListReadsBackAsTheTrainersCellList()
+    {
+        var path = Path.Combine(_temp.Create("review-list").FullName, "clean.tsv");
+        File.WriteAllText(path, TileReviews.CellList(["confirmed clean on the board", "two lines\nof header"], [First, Third]));
+
+        var read = DatasetCellList.Read(path);
+        read.Keys.ShouldBe([First.SessionId, Third.SessionId], ignoreOrder: true);
+        read[First.SessionId].ShouldBe([(First.CellX, First.CellY)]);
+        read[Third.SessionId].ShouldBe([(Third.CellX, Third.CellY)]);
+    }
+
+    [Fact]
+    public void TheScreenIsReadLineByLineAndABadLineIsCountedNotTrusted()
+    {
+        var export = _temp.Create("review-screen").FullName;
+        File.WriteAllLines(Path.Combine(export, TileScreen.FileName),
+        [
+            """{"tile":"tiles/s/x1_y1_master.f16","digest":"aa","model":"m","scores":{"residue":0.2,"speckles":0.9},"where":{"speckles":"lower left"},"summary":"pits"}""",
+            """{"tile":"tiles/s/x2_y2_master.f16","digest":"bb","model":"m","scores":{"residue":0.1}}""",
+            """{"tile":"tiles/s/x2_y2_master.f16","digest":"cc","model":"m","scores":{"residue":0.3}}""",
+            """{"tile":"tiles/s/x3_y3_master.f16","scores":{"residue":1.5}}""",
+            """{"scores":{"residue":0.5}}""",
+            """not json""",
+            "",
+        ]);
+
+        var (entries, unreadable) = TileScreen.Read(export);
+        unreadable.ShouldBe(3);
+        entries.Count.ShouldBe(2);
+        entries["tiles/s/x1_y1_master.f16"].Worst.ShouldBe(0.9);
+        entries["tiles/s/x1_y1_master.f16"].Where[TileFault.Speckles].ShouldBe("lower left");
+        entries["tiles/s/x2_y2_master.f16"].Digest.ShouldBe("cc");
+
+        TileScreen.Read(_temp.Create("review-noscreen").FullName).Entries.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void ScreenedCellsComeFirstInTheChosenOrderAndTheRestKeepTheExportsOrder()
+    {
+        double?[] worst = [null, 0.2, 0.9, null, 0.5, 0.9];
+
+        TileReviews.Order(worst, TileReviewOrder.MostSuspectFirst).ShouldBe([2, 5, 4, 1, 0, 3]);
+        TileReviews.Order(worst, TileReviewOrder.LikelyCleanFirst).ShouldBe([1, 4, 2, 5, 0, 3]);
+        TileReviews.Order(worst, TileReviewOrder.ExportOrder).ShouldBe([0, 1, 2, 3, 4, 5]);
+    }
+}
