@@ -16188,6 +16188,11 @@ structure into that share of the synthetic cells' noise-free level, so the truth
 - **Sizes:** 40 to 300 px across, an axis ratio of 0.2 to 1, 50 to 2,000 noise sigma at the centre. They come from the
   investigators' measurements (NGC 1365's nucleus 414 sigma, its profile, its half-light radius of 29 px), never from a
   held-out master's pixels.
+- **A brighter centre, `--galaxy-peak-max <sigma>`** (`GalaxyPeakMax`, #2207): the centre is log-uniform from 50 to this
+  instead of 2,000. Up to a kept core's 6,000, a core as bright as M31's nucleus (6,127) is drawn inside a galaxy's body
+  rather than alone. The same stream draws the same galaxy with only its centre moved, so unset, every export is what it
+  was (`TheBrightestCentreIsAnOptionThatChangesOnlyHowBrightTheCentreIs`). Why: `r26kc` (the 10.5 line without kept cores)
+  took up to 11 % of M31's nucleus on one seed, while the lone kept cores teach keeping a clipped star's halo.
 - **Colour:** the body in one of the master's redder stars' colours (as a kept core), the knots in a bluer star's, the arms
   between the two.
 - **Brightness:** held under 0.8 of the ceiling as a whole, as a kept core's top; a pixel the level already holds at or over that share gets no galaxy light.

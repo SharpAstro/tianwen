@@ -47,8 +47,8 @@ public sealed record SyntheticGalaxy(
 /// (<see cref="SyntheticBackground.BrightKnotsWide"/>), so a knot here always has its arm and disc round it.
 /// </para>
 /// <para>
-/// The peak is log-uniform from <see cref="MinPeakSigma"/> to <see cref="MaxPeakSigma"/> noise sigma in the channel the body
-/// stands highest in; the body in one of the master's redder stars' colours (<see cref="KeptCores.RedderColours"/>), the knots
+/// The peak is log-uniform from <see cref="MinPeakSigma"/> to <see cref="PeakSigmaTop"/> (by default <see cref="MaxPeakSigma"/>)
+/// noise sigma in the channel the body stands highest in; the body in one of the master's redder stars' colours (<see cref="KeptCores.RedderColours"/>), the knots
 /// in one of its bluer stars' (<see cref="BluerColours"/>) and the arms between the two. The whole galaxy is drawn fainter as a
 /// whole where it would raise a pixel the level holds under <see cref="CeilingShare"/> of its ceiling past it (a pixel the level already holds at or over the share gets nothing), as
 /// <see cref="KeptCores"/> holds its top. Every number comes from the caller's stream, a stream of its own, so with the galaxies
@@ -119,8 +119,11 @@ public sealed class SyntheticGalaxies
     /// <param name="knotColours">The colours its knots draw from (<see cref="BluerColours"/>).</param>
     /// <param name="ceilings">Per channel the level the galaxy stays under a share of, on the master's unit scale (the
     /// population's fallback clip, as a kept core's); empty for none.</param>
+    /// <param name="peakSigmaTop">The brightest centre, in noise sigma, over <see cref="MinPeakSigma"/> (#2207: up to a kept
+    /// core's <see cref="KeptCores.MaxPeakSigma"/>, so a core as bright as M31's nucleus is drawn inside a galaxy, never alone).
+    /// The default, <see cref="MaxPeakSigma"/>, draws every galaxy as before.</param>
     public SyntheticGalaxies(double share, double psfFwhm, ImmutableArray<ImmutableArray<double>> bodyColours,
-        ImmutableArray<ImmutableArray<double>> knotColours, ImmutableArray<double> ceilings)
+        ImmutableArray<ImmutableArray<double>> knotColours, ImmutableArray<double> ceilings, double peakSigmaTop = MaxPeakSigma)
     {
         if (!IsShare(share))
         {
@@ -130,8 +133,14 @@ public sealed class SyntheticGalaxies
         {
             throw new ArgumentOutOfRangeException(nameof(psfFwhm), psfFwhm, "a PSF width is positive");
         }
+        if (!IsPeakSigmaTop(peakSigmaTop))
+        {
+            throw new ArgumentOutOfRangeException(nameof(peakSigmaTop), peakSigmaTop,
+                $"the brightest centre is finite and over the faintest, {MinPeakSigma} sigma");
+        }
         Share = share;
         PsfFwhm = psfFwhm;
+        PeakSigmaTop = peakSigmaTop;
         BodyColours = bodyColours.IsDefault ? [] : bodyColours;
         KnotColours = knotColours.IsDefault ? [] : knotColours;
         Ceilings = ceilings.IsDefault ? [] : ceilings;
@@ -140,8 +149,15 @@ public sealed class SyntheticGalaxies
     /// <summary>Whether <paramref name="share"/> is a share of cells this draws at: in (0, 1].</summary>
     public static bool IsShare(double share) => share > 0.0 && share <= 1.0;
 
+    /// <summary>Whether <paramref name="sigma"/> can be the brightest centre: finite and over <see cref="MinPeakSigma"/>.</summary>
+    public static bool IsPeakSigmaTop(double sigma) => double.IsFinite(sigma) && sigma > MinPeakSigma;
+
     /// <summary>The share of cells that hold a galaxy.</summary>
     public double Share { get; }
+
+    /// <summary>The brightest centre a galaxy draws, in noise sigma: the centre is log-uniform from <see cref="MinPeakSigma"/>
+    /// to this.</summary>
+    public double PeakSigmaTop { get; }
 
     /// <summary>The master's PSF width in pixels.</summary>
     public double PsfFwhm { get; }
@@ -220,7 +236,7 @@ public sealed class SyntheticGalaxies
         var laneDepth = MinLaneDepth + ((MaxLaneDepth - MinLaneDepth) * random.NextDouble());
         var laneOffset = MinLaneOffset + ((MaxLaneOffset - MinLaneOffset) * random.NextDouble());
         var nucleusShare = MinNucleusShare + ((MaxNucleusShare - MinNucleusShare) * random.NextDouble());
-        var drawnSigma = MinPeakSigma * Math.Pow(MaxPeakSigma / MinPeakSigma, random.NextDouble());
+        var drawnSigma = MinPeakSigma * Math.Pow(PeakSigmaTop / MinPeakSigma, random.NextDouble());
         var bodyColour = BodyColours.Length > 0 ? BodyColours[random.Next(BodyColours.Length)] : [];
         var knotColour = KnotColours.Length > 0 ? KnotColours[random.Next(KnotColours.Length)] : [];
         if (!hasBar)
