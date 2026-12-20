@@ -16,7 +16,10 @@ Catalogued galaxies (--galaxies, the file `tianwen dataset galaxy-nuclei --ellip
 each truth is told the galaxies whose extent reaches it, where they are and how big, and that they are real. At 135 mm a
 galaxy of an arcminute or two is a compact point with a soft halo, which the screen otherwise scores as residue: on
 #2288's rep4c export, 7 of 12 residue flags were NGC 5292, IC 4251, NGC 5150 and NGC 5153, each on its catalogued
-centre (2026-12-20). The line records which galaxies it was told of. A tile screened without them is not screened again.
+centre (2026-12-20). The line records which galaxies it was told of. A tile is screened again when its bytes changed, and,
+when --galaxies is given, when the galaxies it was told of (the line's `galaxies`; none before this
+was recorded) differ from the ones it would be told now; its new line then replaces the old one on the board (the last line wins). Without --galaxies
+a tile is screened again only when its bytes changed. A galaxy is told of when its ellipse (axes and angle) meets the tile.
 
 usage: python -I screen_tiles.py <export folder> [--limit N] [--direct] [--key-file PATH] [--model claude-opus-5-5]
                                  [--max-wait HOURS] [--galaxies ELLIPSES.tsv]
@@ -32,6 +35,7 @@ import base64
 import hashlib
 import io
 import json
+import math
 import os
 import sys
 import time
@@ -91,25 +95,53 @@ def views(path, channels, size):
 
 
 def read_galaxies(path):
-    """session id -> [(name, x, y, semi-major px, semi-minor px)] from galaxy-nuclei's --ellipses-out file."""
+    """session id -> [(name, x, y, semi-major px, semi-minor px, angle rad)] from galaxy-nuclei's --ellipses-out file (the
+    angle is the major axis's, in degrees in the file, from +x towards +y as GalaxyNuclei.Inside reads it)."""
     out = {}
     with open(path, encoding="utf-8") as fh:
         for line in fh:
             if line.startswith("#") or not line.strip():
                 continue
-            f = line.rstrip("\n").split("\t")
-            out.setdefault(f[0], []).append((f[1], float(f[2]), float(f[3]), float(f[4]), float(f[5])))
+            f = line.rstrip("\r\n").split("\t")
+            out.setdefault(f[0], []).append((f[1], float(f[2]), float(f[3]), float(f[4]), float(f[5]), math.radians(float(f[6]))))
     return out
 
 
+def _segment_reaches(ellipse_frame, p, q):
+    """Whether the segment p-q passes through the ellipse: the least of u^2 + v^2 along it, a quadratic, clamped to [0, 1]."""
+    (cx, cy, a, b, sin, cos) = ellipse_frame
+
+    def uv(x, y):
+        dx, dy = x - cx, y - cy
+        return (dx * cos + dy * sin) / a, (-dx * sin + dy * cos) / b
+
+    u0, v0 = uv(*p)
+    u1, v1 = uv(*q)
+    du, dv = u1 - u0, v1 - v0
+    span = du * du + dv * dv
+    t = 0.0 if span == 0 else min(max(-(u0 * du + v0 * dv) / span, 0.0), 1.0)
+    return (u0 + t * du) ** 2 + (v0 + t * dv) ** 2 <= 1.0
+
+
+def ellipse_reaches_tile(x, y, a, b, angle, size):
+    """Whether the filled ellipse centred (x, y) in the tile's pixels meets the tile [0, size] x [0, size]. The centre in the
+    tile, or else a tile edge through the ellipse (an ellipse that meets a tile its centre is outside must cross its edge)."""
+    if 0 <= x <= size and 0 <= y <= size:
+        return True
+    a, b = max(a, 1e-6), max(b, 1e-6)
+    sin, cos = math.sin(angle), math.cos(angle)
+    frame = (x, y, a, b, sin, cos)
+    corners = [(0, 0), (size, 0), (size, size), (0, size)]
+    return any(_segment_reaches(frame, corners[i], corners[(i + 1) % 4]) for i in range(4))
+
+
 def galaxies_on(galaxies, session, cell_x, cell_y, size):
-    """The catalogued galaxies whose extent (a circle of the semi-major axis) reaches the tile at (cell_x, cell_y), each as
+    """The catalogued galaxies whose ellipse (its axes and angle) meets the tile at (cell_x, cell_y), each as
     (name, x, y in the tile's pixels, semi-major px)."""
     on = []
-    for name, x, y, a, _ in galaxies.get(session, []):
+    for name, x, y, a, b, angle in galaxies.get(session, []):
         tx, ty = x - cell_x, y - cell_y
-        nx, ny = min(max(tx, 0), size), min(max(ty, 0), size)
-        if (tx - nx) ** 2 + (ty - ny) ** 2 <= a * a:
+        if ellipse_reaches_tile(tx, ty, a, b, angle, size):
             on.append((name, tx, ty, a))
     return on
 
@@ -121,10 +153,12 @@ def galaxy_note(on, size):
     parts = []
     for name, tx, ty, a in on:
         where = (f"centred {tx / size:.0%} from the left and {ty / size:.0%} from the top" if 0 <= tx <= size and 0 <= ty <= size
-                 else "centred off the target, reaching onto it")
-        parts.append(f"{name}, {where}, about {2 * a:.0f} px across in a {size} px target")
-    return ("Catalogued galaxies in this target, real and kept on purpose: " + "; ".join(parts) + ". At this scale a small "
-            "galaxy is a compact point of light with a soft halo; do not score it as residue. Judge it only as a galaxy.")
+                 else "centred off the target, its outer part reaching onto it")
+        parts.append(f"{name}, {where}, its long axis about {2 * a:.0f} px in a {size} px target")
+    return ("Catalogued galaxies in this target, real and kept on purpose: " + "; ".join(parts) + ". A small one "
+            "is a compact point of light with a soft halo and a large one a faint broad glow: neither is residue, so do not score "
+            "them as residue. Score the galaxy fault as you would for any galaxy, these included: a catalogued galaxy "
+            "can still be drawn badly (geometric spiral, round blobs on its arms), and a galaxy not listed here can be drawn.")
 
 
 def request_params(model, path, channels, size, note=None):
@@ -171,7 +205,8 @@ def truths(root):
 
 
 def screened(root):
-    """tile -> digest of every tile the screen already holds an answer for."""
+    """tile -> (digest, the galaxies it was told of) of every tile the screen already holds an answer for (the last line wins,
+    as the board reads it; a line from before --galaxies was recorded was told of none)."""
     path = os.path.join(root, SCREEN)
     done = {}
     if os.path.exists(path):
@@ -179,7 +214,7 @@ def screened(root):
             for line in fh:
                 try:
                     row = json.loads(line)
-                    done[row["tile"]] = row.get("digest", "")
+                    done[row["tile"]] = (row.get("digest", ""), sorted(row.get("galaxies") or []))
                 except (json.JSONDecodeError, KeyError):
                     continue
     return done
@@ -229,9 +264,12 @@ def main():
         if tile in waiting:
             continue
         d = digest(os.path.join(root, tile))
-        if done.get(tile) != d:
-            on = galaxies_on(galaxies, session, cell_x, cell_y, size)
-            todo.append((tile, channels, size, d, galaxy_note(on, size), [name for name, *_ in on]))
+        on = galaxies_on(galaxies, session, cell_x, cell_y, size)
+        told = [name for name, *_ in on]
+        before = done.get(tile)
+        # Stale: its bytes changed, or (only when --galaxies is given) it was told of other galaxies than it would be now.
+        if before is None or before[0] != d or (args.galaxies and before[1] != sorted(told)):
+            todo.append((tile, channels, size, d, galaxy_note(on, size), told))
     if args.limit is not None:
         todo = todo[:args.limit]
     print(f"{len(todo)} truths to screen, {len(waiting)} in batches already sent, {len(done)} screened before"

@@ -276,8 +276,8 @@ or all of them.
   10 to 20 times, none fainter, and its widths ran against the drawn ones. A small catalogued galaxy is its worst false alarm: at 135 mm a
   galaxy of an arcminute or two is a point with a soft halo, and on the M83 truths of #2288's rep4c export 7 of its 12
   residue flags were NGC 5292, IC 4251, NGC 5150 and NGC 5153, each on its catalogued centre. `--galaxies` (the file
-  `tianwen dataset galaxy-nuclei --ellipses-out` writes) tells each truth the galaxies whose extent reaches it, where and
-  how big; on those 16 truths it took the clean share from 8 to 15, the one left flagged for a point it said was not the
+  `tianwen dataset galaxy-nuclei --ellipses-out` writes) tells each truth the galaxies whose ellipse (axes and angle) meets it, where and
+  how big, and still asks for the galaxy score; a truth screened before is screened again when the galaxies it would be told of differ from the ones on its line; on those 16 truths it took the clean share from 8 to 15, the one left flagged for a point it said was not the
   galaxy, and left the residue scores of truths with no galaxy where they were.
 
 ## 3. Compute, measured
