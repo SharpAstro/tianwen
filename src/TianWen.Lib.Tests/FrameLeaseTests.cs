@@ -26,8 +26,8 @@ public sealed class FrameLeaseTests
         using (lease)
         {
             outcome.ShouldBe(FrameEndpoints.LeaseOutcome.Leased, "the source is read again and its newer frame leased");
-            shown.Number.ShouldBe(6);
-            lease.Image.Width.ShouldBe(newer.Width);
+            shown.Number.ShouldBe(6, "the newer frame's token, so the newer frame was the one leased");
+            shown.Frame.ShouldBeSameAs(newer);
         }
         reads.ShouldBeEmpty("one more read finds it");
     }

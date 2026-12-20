@@ -266,7 +266,9 @@ public class NodeGuidingTests(ITestOutputHelper outputHelper)
         locked.RecentSteps.Any(step => step.RaError is not null && step.DecError is not null).ShouldBeTrue();
 
         // The guide frames are served as a session's are.
-        (await client.GetLatestFrameAsync(FrameSources.Guider, after: null, new FrameReader(), ct)).Image.ShouldNotBeNull().Release();
+        // A failure names the node's answer, so a next one says which 404 it was (no frame yet, or replaced while read).
+        var served = await client.GetLatestFrameAsync(FrameSources.Guider, after: null, new FrameReader(), ct);
+        served.Image.ShouldNotBeNull($"the guide frame was not served: {served.Error ?? "no error given"}").Release();
 
         // A stop ends the run and returns to looping; guiding's calibration stays.
         var stopped = await client.StopGuidingAsync(ct);

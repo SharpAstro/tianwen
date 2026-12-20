@@ -41,7 +41,7 @@ namespace TianWen.Hosting.Api
                 CancellationToken ct) =>
             {
                 var render = await FramePreview.RenderAsync(
-                    frames.Ota(otaIndex),
+                    () => frames.Ota(otaIndex),
                     $"OTA {otaIndex}",
                     quality ?? PreviewEncoder.DefaultQuality,
                     scale ?? 1.0,
@@ -64,7 +64,7 @@ namespace TianWen.Hosting.Api
                 CancellationToken ct) =>
             {
                 var render = await FramePreview.RenderAsync(
-                    frames.Guider(),
+                    frames.Guider,
                     "The guider",
                     quality ?? PreviewEncoder.DefaultQuality,
                     scale ?? 1.0,
