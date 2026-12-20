@@ -594,6 +594,8 @@ light group register (star-quad match) -> integrate (strategy auto-picked: Bayer
 separate from**, the Planetary stacker below. **Full flowcharts, the render model, the two opt-in
 display stages and the parity notes: `docs/architecture/stacking-render-pipeline.md`.**
 
+When its standard output is redirected (a pilot job's is a file), `tianwen stack` also writes `pilot: progress <done>/<total> <unit>: <group>: <phase>` and `pilot: state <group>: <phase>` lines from `StackProgressWords.Of`, worded and throttled by `PilotJobProgress` (#2875); a terminal gets none.
+
 **AHD equalises the CFA gains before interpolating (#1991).** Each AHD channel is interpolated from
 photosites at different positions, so on a mosaic with a colour cast (a 3:1 red to green gain) an
 undersampled star or a 2 px point source got its red and blue peaks displaced and its colour ratio

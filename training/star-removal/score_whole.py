@@ -48,6 +48,8 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))        # the arm driver runs this with -I, which leaves the script's folder off sys.path
 from nebula_stars_parse import parse_row
 import judge_band_parse
+sys.path.insert(0, str(HERE.parent / 'denoise'))
+from pilot_progress import progress as pilot_progress, state as pilot_state
 
 NAMES = ('andromeda', 'tarantula', 'sag')
 p = argparse.ArgumentParser()
@@ -87,16 +89,36 @@ out.mkdir(parents=True, exist_ok=True)
 log = open(out / 'score.log', 'a', encoding='utf-8')
 
 
+given = dict(x.split('=', 1) for x in a.plates)
+# Every run() below is one piece of work: a plate still to be made (`image remove-stars`, one per master with no plate yet) or one
+# check of one master. Pilot reads "<finished>/<N> pieces" off stdout, so the total is counted up front: the plates to make plus
+# the 19 checks, and a number is printed before a piece starts that counts only the pieces already finished (0/N first, N/N never
+# before the last has ended). The row print stays the last line.
+CHECKS = 19
+PLATES_TO_MAKE = sum(1 for k in NAMES if k not in given and not (out / f'{k}_starless.fits').exists())
+TOTAL = PLATES_TO_MAKE + CHECKS
+pieces_finished = 0
+
+
 def run(args, cwd=None):
+    global pieces_finished
+    words = [Path(str(x)).stem if str(x).endswith('.py') else str(x) for x in args[1:]]
+    what = ' '.join(w for w in words if not w.startswith('-'))[:80]
+    master = next((Path(str(x)).name for x in args[2:] if '=' not in str(x) and not str(x).startswith('-') and Path(str(x)).suffix), '')
+    label = f'{what} on {master}' if master else what
+    if pieces_finished < TOTAL:
+        pilot_progress(pieces_finished, TOTAL, 'pieces', label)
+    else:
+        pilot_state(f'piece {pieces_finished + 1}: {label}')      # a piece added beyond TOTAL is named, never a done above the total
     r = subprocess.run([str(x) for x in args], cwd=cwd or out, capture_output=True, text=True)
     log.write(f'$ {" ".join(map(str, args))}\n{r.stdout}\n{r.stderr}\n'); log.flush()
     if r.returncode != 0:
         raise SystemExit(f'{args[0]} {args[1] if len(args) > 1 else ""} exited {r.returncode}; see {out / "score.log"}')
+    pieces_finished += 1
     return r.stdout
 
 
 plates = {}
-given = dict(x.split('=', 1) for x in a.plates)
 for k in NAMES:
     src = MASTERS[k]
     dst = out / f'{k}_starless.fits'
@@ -235,4 +257,5 @@ row = (f"{a.tag:>10} | And dark flat {A['dark_flat']:5.1f} dug {A['dark_dug']:5.
        f" | {nebula['andromeda']} | {nebula['tarantula']} | {nebula['sag']} | {nebstars['sag']} | {nebstars['tarantula']}"
        f" | {nebstars['andromeda']} | {judged['sag']} | {judged['tarantula']} | {judged['andromeda']}")
 (out / 'row.txt').write_text(row + '\n')
+pilot_progress(min(pieces_finished, TOTAL), TOTAL, 'pieces', 'scored')
 print(row)

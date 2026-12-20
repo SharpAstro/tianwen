@@ -84,12 +84,15 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
+. "$PSScriptRoot/pilot-progress.ps1"
 
 $status = Join-Path $LogDir "$Tag.status"
 $log = Join-Path $LogDir "$Tag.log"
 $stopFile = Join-Path $LogDir "$Tag.stop"
 $PID | Out-File (Join-Path $LogDir "$Tag.pid") -Encoding ascii
-function Set-Status([string]$what) { "running $(Get-Date -Format o): $what" | Out-File $status -Encoding utf8 }
+# The status file and a pilot state line: state lines only here, since the trainer's own lines (passed through from its log by
+# Invoke-PilotLogged) carry the numbers, and a reading is one line, the last wins.
+function Set-Status([string]$what) { "running $(Get-Date -Format o): $what" | Out-File $status -Encoding utf8; if ($what -ne 'starting') { Write-PilotState $what } }
 function Stop-Requested([string]$before) {
     if (Test-Path $stopFile) {
         "stop file present before $before; ending here" | Tee-Object -FilePath $log -Append
@@ -139,8 +142,8 @@ try {
                 $free = (Get-PSDrive ((Resolve-Path $Scratch).Drive.Name)).Free / 1GB
                 if ($free -lt 27 + $ReserveGb) { throw "prepare ${arm}: $([int]$free) GB free on the cache's drive, under the 27 GB a cache takes plus the $ReserveGb kept" }
                 Set-Status "prepare $arm"
-                & python n2n_smoke.py --prepare --root (Join-Path $Export $arm) --cache $cache --train-from-list arms\r2-train.txt `
-                    --val-from-list arms\r2-val.txt --cells-per-session 40 --val-cells-per-session 40 *>> $log
+                Invoke-PilotLogged -Log $log { & python n2n_smoke.py --prepare --root (Join-Path $Export $arm) --cache $cache --train-from-list arms\r2-train.txt `
+                    --val-from-list arms\r2-val.txt --cells-per-session 40 --val-cells-per-session 40 }
                 if ($LASTEXITCODE -ne 0) { throw "prepare $arm failed (exit $LASTEXITCODE)" }
                 $meta = Get-Content (Join-Path $cache 'meta.json') -Raw | ConvertFrom-Json
                 if ($meta.draws -ne 4 -or -not $meta.injected) { throw "the $arm cache holds $($meta.draws) draws, injected=$($meta.injected); expected 4 injected" }
@@ -175,10 +178,10 @@ try {
                 $mask.Add('--oversample-sessions'); $mask.Add($OversampleSessions)
                 $mask.Add('--oversample-factor'); $mask.Add($OversampleFactor.ToString([cultureinfo]::InvariantCulture))
             }
-            & python n2n_smoke.py --train --cache $cache --synthetic --loss l2 --upsample --cond-map `
+            Invoke-PilotLogged -Log $log { & python n2n_smoke.py --train --cache $cache --synthetic --loss l2 --upsample --cond-map `
                 --band-loss 3 --band-scales "2,4 4,8" --base 32 --schedule plateau --steps $Steps `
                 --val-every 500 --patience $Patience --max-decays 4 --min-improve 0.001 --gate-every 0 `
-                --seed $seed --out "$name.pt" @mask *>> $log
+                --seed $seed --out "$name.pt" @mask }
             if ($LASTEXITCODE -ne 0) { throw "train $name failed (exit $LASTEXITCODE)" }
             "train $name done $(Get-Date -Format o)" | Tee-Object -FilePath $log -Append
         }
