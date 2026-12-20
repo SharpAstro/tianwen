@@ -126,6 +126,10 @@ public static class PlateSpotRepair
     /// <summary>The step, in pixels, of the blocks the spread is measured round and read between.</summary>
     public const int SpreadBlockPx = 16;
 
+    /// <summary>The largest share of the frame a catalogued galaxy's ellipse may cover and still protect what lies inside it
+    /// (<see cref="Protecting"/>): a small galaxy's core is kept whole, a galaxy the frame lies inside is repaired as field.</summary>
+    public const double MaxProtectingFrameShare = 0.5;
+
     /// <summary>The reach, in pixels (a Gaussian's sigma), of the light whose curvature a fill carries in from round its spot.
     /// The smoothest surface through a spot's edge cannot rise to a dome's top: on a bright nebula every fill sat 0.8 to 1.5
     /// of the nebula's own grain below it, a dark disc under each star (#2288, 2026-12-20), what a model learns as a dig.
@@ -227,6 +231,7 @@ public static class PlateSpotRepair
         var w = plate.Width;
         var h = plate.Height;
         var n = w * h;
+        galaxies = Protecting(galaxies, w, h);
         var channels = plate.ChannelCount;
 
         // Clean: in the frame, not absent, finite in every channel. A spot is never on an unclean pixel.
@@ -458,6 +463,16 @@ public static class PlateSpotRepair
     }
 
     // No pixel of a catalogued galaxy, and none within the radius of a knot the finder did not see, is a spot.
+    /// <summary>
+    /// The catalogued galaxies that protect what lies inside them: those whose ellipse is no larger than
+    /// <see cref="MaxProtectingFrameShare"/> of the frame. A galaxy the frame lies inside is the field itself, its points
+    /// are its resolved stars, and protecting them left a whole frame unrepaired: the Large Magellanic Cloud's ellipse
+    /// (ESO 56-115, 3,239 by 2,757 px on a 135 mm frame) kept every subtracted star and leftover of its frame, and the
+    /// screen flagged 37 of its 40 cells (2026-12-21).
+    /// </summary>
+    internal static IReadOnlyList<GalaxyNuclei.Ellipse> Protecting(IReadOnlyList<GalaxyNuclei.Ellipse> galaxies, int w, int h)
+        => [.. galaxies.Where(galaxy => Math.PI * galaxy.SemiMajorPx * galaxy.SemiMinorPx <= MaxProtectingFrameShare * w * h)];
+
     private static void Protect(bool[] spot, int w, int h, IReadOnlyList<GalaxyNuclei.Ellipse> galaxies, List<(double X, double Y, double Radius)> knots)
     {
         foreach (var galaxy in galaxies)

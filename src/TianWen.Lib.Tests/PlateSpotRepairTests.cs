@@ -180,6 +180,19 @@ public sealed class PlateSpotRepairTests
     }
 
     [Fact]
+    public void AGalaxyTheFrameLiesInsideProtectsNothing()
+    {
+        // The frame inside a catalogued galaxy (the Large Magellanic Cloud on a 135 mm frame): its points are its stars, and
+        // a star the builder subtracted there is filled as on plain sky. A small galaxy on the same frame still keeps its own.
+        var plate = Scene();
+        var frame = new GalaxyNuclei.Ellipse("ESO 56-115", Size / 2.0, Size / 2.0, 4 * Size, 3 * Size, 0.2, Shaped: true);
+        var outcome = PlateSpotRepair.Repair(ImageOf(plate), absent: null, Fwhm, [new FittedStar(MissedX, MissedY, Significance: 12f, Amplitude: 12 * Noise, WidthScale: 1f, Sky: Sky, LocalSigma: Noise,
+            StarFitOutcome.Subtracted, Saturated: false, Inpainted: false, CoreResidual: 0f, CoreBias: 0f, SecondPass: false, HoleDepth: 0f)], [frame], seed: 1);
+        outcome.Filled[(MissedY * Size) + MissedX].ShouldBeTrue("a subtracted star inside a galaxy the frame lies inside is filled");
+        PlateSpotRepair.Protecting([frame, TheGalaxy], Size, Size).ShouldBe([TheGalaxy]);
+    }
+
+    [Fact]
     public void FillsAmongCrowdedSpotsTakeTheSkysGrain()
     {
         // Plain sky whose grain is correlated between neighbours as a stack's is (lag 1 about 0.3), crowded with subtracted
