@@ -773,7 +773,7 @@ public static partial class DatasetDegradationExporter
 
             // The well-covered stretch (Options.StretchWellCovered): its area, and only the cells inside it.
             (wellCoverage, var wellArea, var wellCells, var wellExtra) = WellCoveredCells(options, sessionId, master, cells, extraCells, logger);
-            var selected = SelectCells(options, sessionId, wellCells, wellExtra);
+            var selected = SelectCells(options, sessionId, wellCells, wellExtra, static c => (c.X, c.Y));
             var slug = DatasetTileExporter.Sanitize(sessionId);
             var tilesDir = Path.Combine(options.OutDir, "tiles", slug);
             Directory.CreateDirectory(tilesDir);
@@ -979,7 +979,7 @@ public static partial class DatasetDegradationExporter
                     if (crowded.Count > 0)
                     {
                         var before = selected.Count;
-                        selected = SelectCells(options, sessionId, [.. wellCells.Except(crowded)], wellExtra);
+                        selected = SelectCells(options, sessionId, wellCells, wellExtra, static c => (c.X, c.Y), sampleFrom: [.. wellCells.Except(crowded)]);
                         logger?.LogInformation("[degrade] {Session}: {Crowded} of {Cells} cells more than {Max:P0} filled are never picked; {Selected} picked (was {Before})",
                             sessionId, crowded.Count, wellCells.Count, maxFill, selected.Count, before);
                     }

@@ -504,6 +504,27 @@ namespace TianWen.Lib.Tests
             ReadDegradationRows(outDir).Select(static r => (r.CellX, r.CellY)).Distinct().ShouldBe([(W - TileSize, H - TileSize)]);
         }
 
+        /// <summary>
+        /// A rule that narrows the sample (the repaired plate's crowded cells, <c>--repaired-max-fill</c>, #2288) never refuses a
+        /// listed cell: the sample leaves the cell out, the list still takes it. A listed Lagoon cell that the repair had filled
+        /// past the share failed its whole session as "not a cell of the bake".
+        /// </summary>
+        [Fact]
+        public void ACellARuleLeavesOutOfTheSampleIsStillTakenWhenListed()
+        {
+            List<(int X, int Y)> cells = [(0, 0), (256, 0), (512, 0), (0, 256), (256, 256)];
+            var crowded = (256, 0);
+            List<(int X, int Y)> pickable = [.. cells.Where(c => c != crowded)];
+            var options = new DatasetDegradationExporter.Options("bake", "out", CellsPerSession: 0, Seed: 5);
+
+            DatasetDegradationExporter.SelectCells(options, SessionId, cells, null, static c => c, sampleFrom: pickable)
+                .ShouldNotContain(crowded, "the sample is drawn from the pickable cells");
+            DatasetDegradationExporter.SelectCells(options, SessionId, cells, [crowded], static c => c, sampleFrom: pickable)
+                .ShouldBe(cells, "the listed cell joins the sample, in row-major order");
+            DatasetDegradationExporter.SelectCells(options with { ListedCellsOnly = true }, SessionId, cells, [crowded], static c => c, sampleFrom: pickable)
+                .ShouldBe([crowded]);
+        }
+
         /// <summary>A cell the bake does not have fails its session rather than being silently dropped.</summary>
         [Fact]
         public async Task AListedCellTheBakeDoesNotHaveFailsItsSession()

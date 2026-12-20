@@ -1114,7 +1114,7 @@ namespace TianWen.AI.Imaging
             }
 
             var (coverage, wellCovered, wellCells, wellExtra) = WellCoveredCells(options, sessionId, master, cells, extraCells, logger);
-            var selected = SelectCells(options, sessionId, wellCells, wellExtra);
+            var selected = SelectCells(options, sessionId, wellCells, wellExtra, static c => (c.X, c.Y));
 
             var slug = DatasetTileExporter.Sanitize(sessionId);
             var tilesDir = Path.Combine(options.OutDir, "tiles", slug);
@@ -1369,35 +1369,43 @@ namespace TianWen.AI.Imaging
 
         /// <summary>
         /// The cells a session exports: its seeded sample and then its listed cells, in canonical row-major order. One rule
-        /// for every mode.
+        /// for every mode. The sample is drawn from <paramref name="sampleFrom"/> where given (the cells a rule left pickable,
+        /// such as <see cref="Options.RepairedMaxFill"/>'s), and a listed cell is any of <paramref name="cells"/>, so a rule
+        /// that narrows the sample never refuses a cell someone listed.
         /// </summary>
-        private static List<CellSpec> SelectCells(Options options, string sessionId, IReadOnlyList<CellSpec> cells, HashSet<(int X, int Y)>? extraCells)
+        internal static List<T> SelectCells<T>(Options options, string sessionId, IReadOnlyList<T> cells, HashSet<(int X, int Y)>? extraCells,
+            Func<T, (int X, int Y)> position, IReadOnlyList<T>? sampleFrom = null)
         {
             // Subsetting is a seeded SAMPLE, not a prefix. The P0 cells arrive sorted row-major, so
             // taking the first N would take the top of the canvas: a training set drawn only from the
             // top of every frame, with the field-radius covariate the deconvolver's H7 needs collapsed
             // onto one edge. Seeded on the session id so a re-run picks the same cells, and re-sorted
             // afterwards so the manifest order stays canonical.
-            var selected = options.ListedCellsOnly ? [] : SampleCells(cells, options.CellsPerSession, options.Seed, sessionId, static c => (c.X, c.Y));
+            var selected = options.ListedCellsOnly ? [] : SampleCells(sampleFrom ?? cells, options.CellsPerSession, options.Seed, sessionId, position);
 
             // Listed cells join AFTER the sample is drawn, so the sample, and every draw's seed (a function of the
             // cell alone), is the one an export without the list makes.
             if (extraCells is { Count: > 0 })
             {
-                var byPosition = cells.ToDictionary(static c => (c.X, c.Y));
-                var have = selected.Select(static c => (c.X, c.Y)).ToHashSet();
-                foreach (var position in extraCells)
+                var byPosition = cells.ToDictionary(position);
+                var have = selected.Select(position).ToHashSet();
+                foreach (var listed in extraCells)
                 {
-                    if (!byPosition.TryGetValue(position, out var extra))
+                    if (!byPosition.TryGetValue(listed, out var extra))
                     {
-                        throw new InvalidOperationException($"{sessionId}: listed cell x{position.X} y{position.Y} is not a cell of the bake");
+                        throw new InvalidOperationException($"{sessionId}: listed cell x{listed.X} y{listed.Y} is not a cell of the bake");
                     }
-                    if (have.Add(position))
+                    if (have.Add(listed))
                     {
                         selected.Add(extra);
                     }
                 }
-                selected.Sort(static (a, b) => a.Y != b.Y ? a.Y.CompareTo(b.Y) : a.X.CompareTo(b.X));
+                selected.Sort((a, b) =>
+                {
+                    var (ax, ay) = position(a);
+                    var (bx, by) = position(b);
+                    return ay != by ? ay.CompareTo(by) : ax.CompareTo(bx);
+                });
             }
             return selected;
         }
