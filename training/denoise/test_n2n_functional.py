@@ -21,6 +21,7 @@ import torch
 
 import n2n_smoke as S
 from script_run import run_script
+from test_pilot_progress import COUNT
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SMOKE, EXPORT = os.path.join(HERE, "n2n_smoke.py"), os.path.join(HERE, "n2n_export.py")
@@ -267,6 +268,37 @@ class Functional(unittest.TestCase):
         whole = self.write_mask("whole", None)
         self.assertFalse(same(self.trained("bare.pt", 3, mask=whole),
                               self.trained("bare-in.pt", 3, mask=whole, teach=self.teacher("bare", 1, SPOT))))
+
+    # ---- pilot's progress lines (#2875). Needs torch, so it runs on CI only (test-training), not on SE1.
+
+    @staticmethod
+    def pilot_steps(text):
+        """(done, total, unit) of every line of `text` that pilot reads as a progress count."""
+        got = (COUNT.match(line) for line in text.splitlines())
+        return [(float(m["d"]), float(m["t"]), m["u"]) for m in got if m and m["t"]]
+
+    def check_pilot_steps(self, text, steps):
+        """Every count line states the steps' total, the done rises and ends on the last step."""
+        counts = self.pilot_steps(text)
+        self.assertTrue(counts, "the run printed no pilot progress line")
+        self.assertTrue(all(t == steps and u == "steps" for _, t, u in counts), counts)
+        done = [d for d, _, _ in counts]
+        self.assertEqual(sorted(done), done)
+        self.assertEqual(steps, done[-1])
+        self.assertTrue(all(d <= t for d, t, _ in counts), "a done above its total")
+
+    def test_a_run_reports_its_steps_to_pilot(self):
+        text = self.script(*self.line("reported.pt", 3, "--log-every", "1"))
+        self.check_pilot_steps(text, 3)
+
+    def test_that_check_sees_lines_dropped_or_a_done_above_its_total(self):
+        text = self.script(*self.line("reported2.pt", 3, "--log-every", "1"))
+        dropped = "\n".join(x for x in text.splitlines() if "pilot:" not in x)
+        with self.assertRaises(AssertionError):
+            self.check_pilot_steps(dropped, 3)
+        above = text + "\npilot: progress 9/3 steps: training x\n"
+        with self.assertRaises(AssertionError):
+            self.check_pilot_steps(above, 3)
 
     # ---- where a run begins, and a run that was stopped
 

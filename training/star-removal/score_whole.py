@@ -48,6 +48,8 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))        # the arm driver runs this with -I, which leaves the script's folder off sys.path
 from nebula_stars_parse import parse_row
 import judge_band_parse
+sys.path.insert(0, str(HERE.parent / 'denoise'))
+from pilot_progress import progress as pilot_progress, state as pilot_state
 
 NAMES = ('andromeda', 'tarantula', 'sag')
 p = argparse.ArgumentParser()
@@ -87,7 +89,22 @@ out.mkdir(parents=True, exist_ok=True)
 log = open(out / 'score.log', 'a', encoding='utf-8')
 
 
+# Every run() below is one check of one master; pilot reads "<k>/<N> checks" off stdout. The row print stays the last line.
+CHECKS = 19
+checks_run = 0
+
+
 def run(args, cwd=None):
+    global checks_run
+    checks_run += 1
+    words = [Path(str(x)).stem if str(x).endswith('.py') else str(x) for x in args[1:]]
+    what = ' '.join(w for w in words if not w.startswith('-'))[:80]
+    master = next((Path(str(x)).name for x in args[2:] if '=' not in str(x) and not str(x).startswith('-') and Path(str(x)).suffix), '')
+    label = f'{what} on {master}' if master else what
+    if checks_run <= CHECKS:
+        pilot_progress(checks_run, CHECKS, 'checks', label)
+    else:
+        pilot_state(f'check {checks_run}: {label}')      # a check added beyond CHECKS is named, never a done above the total
     r = subprocess.run([str(x) for x in args], cwd=cwd or out, capture_output=True, text=True)
     log.write(f'$ {" ".join(map(str, args))}\n{r.stdout}\n{r.stderr}\n'); log.flush()
     if r.returncode != 0:

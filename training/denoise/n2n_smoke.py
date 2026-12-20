@@ -31,6 +31,8 @@ from collections import defaultdict, deque
 
 import numpy as np
 
+from pilot_progress import progress as pilot_progress, state as pilot_state
+
 TILE, CH = 256, 3
 BORDER = 16          # AiNafnetInputs.StitchBorderPx: no output pixel ever comes from a chunk edge
 BYTES = CH * TILE * TILE * 2
@@ -188,7 +190,9 @@ def prepare_keep(args):
             dropped += int((~m[BORDER:-BORDER, BORDER:-BORDER]).sum())
         if (i + 1) % 500 == 0:
             print(f"  {i + 1}/{len(keys)} cells", flush=True)
+            pilot_progress(i + 1, len(keys), "cells", f"preparing {os.path.basename(os.path.normpath(args.cache))}")
     keep.flush()
+    pilot_progress(len(keys), len(keys), "cells", f"preparing {os.path.basename(os.path.normpath(args.cache))}")
     inside = len(keys) * draws * (TILE - 2 * BORDER) ** 2
     meta["keep_planes"] = len(keys) * draws
     meta["keep_draws"] = draws
@@ -2120,7 +2124,9 @@ def prepare(args):
             rate = done / (time.perf_counter() - t0)
             print(f"  {done}/{n} cells  {rate:5.1f} cells/s  "
                   f"eta {(n - done) / rate / 60:5.1f} min", flush=True)
+            pilot_progress(done, n, "cells", f"preparing {os.path.basename(os.path.normpath(args.cache))}")
     mm.flush()
+    pilot_progress(n, n, "cells", f"preparing {os.path.basename(os.path.normpath(args.cache))}")
     sigma_planes = 0
     if sigma is not None:
         sigma.flush()
@@ -4177,6 +4183,9 @@ def train(args):
                 star_note += f"  coarse {np.mean(running_coarse[-args.log_every:]):.4e}"
             print(f"  step {step:6d}/{steps}  loss {np.mean(running[-args.log_every:]):.5f}{star_note}  "
                   f"{step*args.batch/el:5.1f} tiles/s  elapsed {el/60:5.1f} min", flush=True)
+            pilot_progress(step, steps, "steps", f"training {os.path.basename(args.out)}")
+            if stop_now:
+                pilot_state(f"converged at step {step}")
 
         if gate is not None and (step % args.gate_every == 0 or step == steps or stop_now):
             m = gate.evaluate(model) if psf01_labels is not None else gate.evaluate(model, cond_planes)

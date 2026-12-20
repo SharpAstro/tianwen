@@ -309,6 +309,14 @@ parameters, so each runs alone as a pilot job and the task and a job run the sam
 without starting a child; a failure exits non-zero and writes `<tag>-chain.stop`, which a step also refuses to run past; exit
 3 (train only) is "another trainer holds the GPU", nothing done, nothing failed; exit 4 (train only) is "resumable", below.
 
+**Progress lines for pilot jobs.** `denoise/pilot_progress.py` (torch-free) is the one place a pilot line is worded in
+Python: `progress(done, total, unit, state)` prints `pilot: progress <done>/<total> <unit>: <state>` and `state(words)` prints
+`pilot: state <words>`, flushed, so a GPU job reads as moving while its CPU idles (#2875). `n2n_smoke.py --train` prints one
+at each log line (`steps`, `training <out>`) and a state when the plateau stops the run; `--prepare` prints `cells`
+(`preparing <cache>`); `star-removal/score_whole.py` prints `<k>/<N> checks` before each check, and its row stays the last
+line. The grammar is pilot's: its README, "A job progress" (Jobs), and `ReportedProgress` in `JobProgressReaders.cs`;
+`denoise/test_pilot_progress.py` holds a copy of its three patterns.
+
 **An arm as pilot jobs, one line per step.** `<common>` is the arm's own `-Tag r3a -Name r3a_s0 -TrainDir <the training
 cache> -Cache <the scoring cache> -Config <scorecard.local.json> -Runs <the runs folder>`, the same for every step. Every
 line carries `--timeout 8h`, because pilot run's default is 2 h and ends a job at it. A job killed at its timeout loses
