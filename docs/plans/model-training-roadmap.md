@@ -273,7 +273,12 @@ or all of them.
   white ball as residue. About 2,850 tokens in and 350 out a tile, about $0.018 at the list price and half that batched.
   A TypeSafe probe of the same tiles could not tell them apart (pits 0.62 against 0.57, grey sky called odd-coloured).
   Claude is no star finder: on six draws it found about 85 % of the stars 20 times the grain or more, a quarter of those
-  10 to 20 times, none fainter, and its widths ran against the drawn ones.
+  10 to 20 times, none fainter, and its widths ran against the drawn ones. A small catalogued galaxy is its worst false alarm: at 135 mm a
+  galaxy of an arcminute or two is a point with a soft halo, and on the M83 truths of #2288's rep4c export 7 of its 12
+  residue flags were NGC 5292, IC 4251, NGC 5150 and NGC 5153, each on its catalogued centre. `--galaxies` (the file
+  `tianwen dataset galaxy-nuclei --ellipses-out` writes) tells each truth the galaxies whose extent reaches it, where and
+  how big; on those 16 truths it took the clean share from 8 to 15, the one left flagged for a point it said was not the
+  galaxy, and left the residue scores of truths with no galaxy where they were.
 
 ## 3. Compute, measured
 
