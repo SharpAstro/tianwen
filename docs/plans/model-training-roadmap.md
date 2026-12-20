@@ -260,7 +260,8 @@ or all of them.
   the one marked, and the trainer's `--only-cells <list>` leaves every cell off it out of the pick and the extra cells. An
   empty list trains on nothing, and `prepare` stops with a message naming the train split, or a val split that chose
   sessions, when the list leaves it with no cell, after saying per split how many cells and sessions it left. A prepare
-  with `--val-sessions 0` has no val split to leave empty, so a train-only cache of the confirmed cells passes.
+  with `--val-sessions 0` has no val sessions chosen, so a train-only cache of the confirmed cells passes (sessions named
+  by `--val-from-list` or `--val-from-meta` are chosen: a named session with no confirmed cell still stops the run).
 - **A vision screen orders the review and decides nothing.** `tools/training-board/screen_tiles.py <export>` shows Claude
   (`claude-opus-5-5`) each truth both ways and asks for a 0 to 1 score per fault with where it saw it, through the
   Message Batches API (half the price; a stopped run resumes its batches; `--max-wait` hours ends the wait the way the

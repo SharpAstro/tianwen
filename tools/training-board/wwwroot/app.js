@@ -1112,6 +1112,7 @@ async function reviewView(ctx, id) {
   let cell = null;
   const chosen = new Set();
   let busy = false;
+  let loading = false;
 
   const counts = el("p", { class: "small", style: "margin:4px 0 0" });
   const screenLine = el("p", { class: "small muted", style: "margin:2px 0 0" });
@@ -1211,9 +1212,14 @@ async function reviewView(ctx, id) {
     at = next;
     positionText();
     const item = list.items[at];
-    const detail = await api(`/api/review/${encodeURIComponent(id)}/${item.index}`, ctx.abort.signal);
-    if (list.items[at]?.index !== item.index) return;
-    showCell(detail);
+    loading = true;
+    try {
+      const detail = await api(`/api/review/${encodeURIComponent(id)}/${item.index}`, ctx.abort.signal);
+      if (list.items[at]?.index !== item.index) return;
+      showCell(detail);
+    } finally {
+      loading = false;
+    }
   }
 
   function positionText() {
@@ -1294,11 +1300,14 @@ async function reviewView(ctx, id) {
   const SHOWN = { todo: ["not-reviewed", "changed"], unclean: ["unclean"], clean: ["clean"], all: ["clean", "unclean", "changed", "not-reviewed"] };
 
   async function mark(clean) {
-    if (!cell || busy) return;
+    if (!cell || busy || loading) return;
     busy = true;
     cleanButton.disabled = uncleanButton.disabled = true;
+    // What was shown, taken before any await: `at` and `cell` move while the next cell loads.
+    const index = cell.cell.index;
+    const was = cell.state;
     try {
-      const response = await fetch(`/api/review/${encodeURIComponent(id)}/${cell.cell.index}`, {
+      const response = await fetch(`/api/review/${encodeURIComponent(id)}/${index}`, {
         method: "POST", headers: { "Content-Type": "application/json" }, signal: ctx.abort.signal,
         body: JSON.stringify({ clean, faults: clean ? [] : [...chosen], note: note.value,
           session: cell.cell.session, x: cell.cell.x, y: cell.cell.y, digest: cell.digest }),
@@ -1307,22 +1316,28 @@ async function reviewView(ctx, id) {
         // The truth or the cell moved since this page loaded it: nothing was kept; show what is there now.
         const message = (await response.json().catch(() => ({}))).error ?? "this cell changed";
         busy = false;
-        await reload(cell.cell.index);
+        await reload(index);
         status.textContent = `Not marked: ${message}`;
         return;
       }
       if (!response.ok) throw new Error((await response.json().catch(() => ({}))).error ?? `${response.status} ${response.statusText}`);
       const marked = await response.json();
-      const item = list.items[at];
-      list.counts[COUNT_OF[item.state]]--;
+      const pos = list.items.findIndex(i => i.index === index);
+      if (pos < 0) {
+        // The list was replaced while the verdict was in flight: it is fresh, so take it again and stay on this cell.
+        busy = false;
+        await reload(index);
+        return;
+      }
+      list.counts[COUNT_OF[was]]--;
       list.counts[COUNT_OF[marked.state]]++;
-      item.state = marked.state;
+      list.items[pos].state = marked.state;
       showCounts();
       busy = false;
-      if (SHOWN[show].includes(marked.state)) await go(at + 1, true);
+      if (SHOWN[show].includes(marked.state)) await go(pos + 1, true);
       else {
-        list.items.splice(at, 1);
-        await go(Math.min(at, list.items.length - 1), true);
+        list.items.splice(pos, 1);
+        await go(Math.min(pos, list.items.length - 1), true);
       }
     } catch (error) {
       if (error.name !== "AbortError") status.textContent = `Could not mark it: ${error.message}`;
