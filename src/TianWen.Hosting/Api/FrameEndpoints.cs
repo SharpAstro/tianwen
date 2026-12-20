@@ -41,7 +41,8 @@ internal sealed record FrameStreamOptions(TimeSpan CloseBudget)
 /// with, whoever produced it: a session's sub, or a preview the node took outside one (P5 part 2). Compare for
 /// difference, not order.</para>
 /// <para><b>The frame is LEASED for the write</b> and released once it is on the wire: the slot keeps it for whoever asks
-/// next, and a refused lease means it was replaced mid-read, so the next ask finds its successor.</para>
+/// next. A refused lease means it was replaced mid-read, so the source is read again (<see cref="LeaseLatest"/>) and the
+/// successor is leased; only <see cref="LeaseTries"/> refusals in a row answer 404, with the reason in the envelope.</para>
 /// <para><b>Over this machine's socket a client may take the frame through shared memory</b> (P4b, #932): asked with
 /// <c>?carrier=</c><see cref="FrameStreamWire.SharedMemory"/>, the node writes it into one of the source's two slots
 /// (<see cref="NodeFrameSlots"/>) and answers with the slot (<see cref="FrameSlotDto"/>, JSON) instead of its bytes. A node

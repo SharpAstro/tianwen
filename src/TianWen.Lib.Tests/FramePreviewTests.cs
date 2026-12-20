@@ -133,7 +133,7 @@ public class FramePreviewTests
         var render = await RenderAsync(frame, number: 4);
 
         render.Jpeg.ShouldBeNull();
-        render.StatusCode.ShouldBe(404, "replaced mid-read: the next poll finds its successor");
+        render.StatusCode.ShouldBe(404, "a source that keeps yielding a released frame is read again and, still refused, answers 404");
     }
 
     [Fact]
