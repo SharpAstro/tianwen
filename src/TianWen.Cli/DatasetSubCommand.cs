@@ -2868,9 +2868,10 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
                 consoleHost.WriteError("--bright-measured draws injected stars; it needs --mode stars");
                 return 1;
             }
-            if (placement == InjectionPlacement.Anywhere && (mode != DatasetDegradationExporter.DegradationMode.Stars || parseResult.GetValue(backgroundOpt) != "synthetic"))
+            // A repaired plate (#2288) holds none of its builder's patches either: every inpainted star is refilled with the plate's grain.
+            if (placement == InjectionPlacement.Anywhere && (mode != DatasetDegradationExporter.DegradationMode.Stars || parseResult.GetValue(backgroundOpt) is not ("synthetic" or "repaired")))
             {
-                consoleHost.WriteError("--placement anywhere puts stars where the plate was repaired; it needs --mode stars --background synthetic");
+                consoleHost.WriteError("--placement anywhere puts stars where the plate was repaired; it needs --mode stars --background synthetic or repaired");
                 return 1;
             }
             if (parseResult.GetValue(saturatedByLevelOpt) && mode != DatasetDegradationExporter.DegradationMode.Stars)
