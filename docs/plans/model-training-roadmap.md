@@ -145,8 +145,9 @@ hand or a Python contact sheet: a run's progress exists only as the trainer's st
 C# code rendered, and the arms' results are files in score folders. The owner asked for a UI (2026-12-19), in .NET as a
 small web server. It was built on the training machine, DE1, where the data is, and run against the real roots there.
 
-**What it is:** `tools/training-board`, an ASP.NET Core app with one page on the machine that holds the
-data. It reads the roots and writes the reviewers' verdicts on an export's truths (into the data tree) and nothing under the roots. Its first version has three views:
+**What it is:** `tools/training-board`, an ASP.NET Core app with one page on the machine that holds the data. It reads
+the roots and writes the reviewers' verdicts on an export's truths (into the data tree) and nothing under the roots. Its
+first version has three views:
 
 - **Runs:** every trainer log under the `experiments` and `rounds` roots, found by its step lines and not by its name;
   per run its state (live or ended), step of total, loss, best held-out, tiles/s and time left, and loss and held-out
@@ -251,7 +252,9 @@ or all of them.
   **A verdict is on what the reviewer was shown**: the cell's page carries the truth's digest, and the verdict sends it
   back with the cell's session, x and y; the board answers 409 (and the page loads the cell again) when the truth was
   exported again or the cell at that index moved in between. A verdicts file that cannot be read is kept beside the new one
-  (`<name>.json.unreadable`) before the next verdict replaces it, and the page says so.
+  (`<name>.json.unreadable`) before the next verdict replaces it, and the page says so. A verdict updates the page's list
+  in place: on the 60,675-cell bake `2026-09-29-full` the whole list is 0.4 s and 11.6 MB, one cell 8 ms (0.26 s the
+  first time, for its truth's digest) and a verdict 30 to 46 ms.
 - **Training takes the clean list and nothing else.** The page's **Download the clean list** (`/api/review/<id>/clean.tsv`)
   is a cell list (`x TAB y TAB session id`, as `DatasetCellList` reads it) of the cells marked clean whose truth is still
   the one marked, and the trainer's `--only-cells <list>` leaves every cell off it out of the pick and the extra cells. An
@@ -260,7 +263,8 @@ or all of them.
   with `--val-sessions 0` has no val split to leave empty, so a train-only cache of the confirmed cells passes.
 - **A vision screen orders the review and decides nothing.** `tools/training-board/screen_tiles.py <export>` shows Claude
   (`claude-opus-5-5`) each truth both ways and asks for a 0 to 1 score per fault with where it saw it, through the
-  Message Batches API (half the price; a stopped run resumes its batches; `--max-wait` hours ends the wait the way the stop file does, and the stop file is removed when the next run starts), and appends `tile-screen.jsonl` beside the
+  Message Batches API (half the price; a stopped run resumes its batches; `--max-wait` hours ends the wait the way the
+  stop file does, and the stop file is removed when the next run starts), and appends `tile-screen.jsonl` beside the
   export, each line against the tile's digest. The board orders the review by it (most suspect first, likely clean
   first, or the export's order) and shows its scores, its words and whether the truth changed since. On the 36 truths of
   rp/look whose faults were known by eye it separated M83's black pits (0.90 against 0.05), flagged every drawn galaxy

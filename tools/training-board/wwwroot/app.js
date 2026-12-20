@@ -1288,6 +1288,11 @@ async function reviewView(ctx, id) {
     ].filter(Boolean));
   }
 
+  // The counts each state adds to, and which states each "Show" choice lists: a verdict updates the list in place, never
+  // fetches it again (on a bake of 60,675 cells that is 11.6 MB for every keypress).
+  const COUNT_OF = { clean: "clean", unclean: "unclean", changed: "changed", "not-reviewed": "notReviewed" };
+  const SHOWN = { todo: ["not-reviewed", "changed"], unclean: ["unclean"], clean: ["clean"], all: ["clean", "unclean", "changed", "not-reviewed"] };
+
   async function mark(clean) {
     if (!cell || busy) return;
     busy = true;
@@ -1307,10 +1312,18 @@ async function reviewView(ctx, id) {
         return;
       }
       if (!response.ok) throw new Error((await response.json().catch(() => ({}))).error ?? `${response.status} ${response.statusText}`);
-      const following = list.items[at + 1]?.index ?? null;
+      const marked = await response.json();
+      const item = list.items[at];
+      list.counts[COUNT_OF[item.state]]--;
+      list.counts[COUNT_OF[marked.state]]++;
+      item.state = marked.state;
+      showCounts();
       busy = false;
-      await reload(show === "todo" || show === (clean ? "unclean" : "clean") ? following : cell.cell.index);
-      if (!(show === "todo" || show === (clean ? "unclean" : "clean"))) await go(at + 1);
+      if (SHOWN[show].includes(marked.state)) await go(at + 1, true);
+      else {
+        list.items.splice(at, 1);
+        await go(Math.min(at, list.items.length - 1), true);
+      }
     } catch (error) {
       if (error.name !== "AbortError") status.textContent = `Could not mark it: ${error.message}`;
     } finally {
