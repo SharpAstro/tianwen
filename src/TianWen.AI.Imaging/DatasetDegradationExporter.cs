@@ -1048,6 +1048,10 @@ namespace TianWen.AI.Imaging
                 index++;
                 if (alreadyDone.Contains(sessionId))
                 {
+                    if (options.PhotoTiles)
+                    {
+                        logger?.LogInformation("[degrade] {Index}/{Total} {Session}: already exported, skipped; --photo-tiles writes no photo for it (use --force to re-export)", index, sessions.Count, sessionId);
+                    }
                     skipped++;
                     continue;
                 }

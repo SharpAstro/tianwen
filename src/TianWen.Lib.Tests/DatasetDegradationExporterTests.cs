@@ -2788,7 +2788,8 @@ namespace TianWen.Lib.Tests
                                 if (m[at] > q[at])
                                 {
                                     photoChannels[c][i].ShouldBeGreaterThanOrEqualTo(truthChannels[c][i] - 1e-3f, $"{truth} channel {c} pixel {i}: master above plate");
-                                    if (m[at] > q[at] + 0.02f && photoChannels[c][i] > truthChannels[c][i] + 0.01f)
+                                    // The margin is on the photo over the truth, both in stretched [0, 1] units; the master and plate are in ADU.
+                                    if (photoChannels[c][i] > truthChannels[c][i] + 0.01f)
                                     {
                                         clearlyAbove++;
                                     }
@@ -2805,7 +2806,7 @@ namespace TianWen.Lib.Tests
                 }
                 compared.ShouldBeGreaterThan(0);
                 // Equality satisfies the order checks above, so a photo that is a copy of the truth would pass them: where the master
-                // clearly stands above the plate (its stars) the photo must stand clearly above the truth.
+                // stands above the plate (its stars) the photo must stand clearly (0.01 stretched) above the truth.
                 clearlyAbove.ShouldBeGreaterThan(0, "the photo is the master, stars and all, not a copy of the truth");
             }
             finally
