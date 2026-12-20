@@ -180,6 +180,78 @@ public sealed class PlateSpotRepairTests
     }
 
     [Fact]
+    public void FillsAmongCrowdedSpotsTakeTheSkysGrain()
+    {
+        // Plain sky whose grain is correlated between neighbours as a stack's is (lag 1 about 0.3), crowded with subtracted
+        // stars, so the clean pixels between their spots are thin slivers. A fill borrows grain as the plate less the light
+        // fitted near the pixel it borrows from, a plane through those slivers; every fill here is still in the sky's grain
+        // (#2288), neither louder for the slivers' fits nor quieter for a neighbour departure that reads correlated grain low.
+        var random = new Random(11);
+        var white = new float[Size, Size];
+        for (var y = 0; y < Size; y++)
+        {
+            for (var x = 0; x < Size; x++)
+            {
+                white[y, x] = (float)Gaussian(random);
+            }
+        }
+        const float Side = 0.15f;
+        var plate = new float[Size, Size];
+        for (var y = 1; y < Size - 1; y++)
+        {
+            for (var x = 1; x < Size - 1; x++)
+            {
+                var sum = 0f;
+                for (var dy = -1; dy <= 1; dy++)
+                {
+                    for (var dx = -1; dx <= 1; dx++)
+                    {
+                        sum += (dy == 0 ? 1f : Side) * (dx == 0 ? 1f : Side) * white[y + dy, x + dx];
+                    }
+                }
+                plate[y, x] = sum;
+            }
+        }
+        var scale = (float)(Noise / Math.Sqrt(Math.Pow(1 + (2 * Side * Side), 2)));
+        for (var y = 0; y < Size; y++)
+        {
+            for (var x = 0; x < Size; x++)
+            {
+                plate[y, x] = Sky + (plate[y, x] * scale);
+            }
+        }
+        var stars = new List<FittedStar>();
+        for (var y = 16; y < Size - 12; y += 11)
+        {
+            for (var x = 16 + (y % 2 * 5); x < Size - 12; x += 11)
+            {
+                stars.Add(new FittedStar(x, y, Significance: 60f, Amplitude: 60 * Noise, WidthScale: 1f, Sky: Sky, LocalSigma: Noise,
+                    StarFitOutcome.Subtracted, Saturated: false, Inpainted: false, CoreResidual: 0f, CoreBias: 0f, SecondPass: false,
+                    HoleDepth: 0f));
+            }
+        }
+        var outcome = PlateSpotRepair.Repair(ImageOf(plate), absent: null, Fwhm, [.. stars], [], seed: 1);
+        var repaired = PlaneOf(outcome.Plate);
+        var (sum2, count, worst) = (0.0, 0, 0.0);
+        for (var y = 0; y < Size; y++)
+        {
+            for (var x = 0; x < Size; x++)
+            {
+                if (outcome.Filled[(y * Size) + x])
+                {
+                    var z = (repaired[y, x] - Sky) / Noise;
+                    sum2 += z * z;
+                    count++;
+                    worst = Math.Max(worst, Math.Abs(z));
+                }
+            }
+        }
+        var rms = Math.Sqrt(sum2 / Math.Max(count, 1));
+        count.ShouldBeGreaterThan(1000);
+        rms.ShouldBeInRange(0.75, 1.3, $"the fills' grain against the sky's, over {count} filled pixels (the worst at {worst:F1} of it)");
+    }
+
+    [Fact]
     public void AFillOnBrightNebulaTakesTheNebulasLevelAndItsOwnGrain()
     {
         // A bright nebula (400 sky sigma at its peak, 30 px sigma) whose grain grows with its light, as shot noise does (about 4

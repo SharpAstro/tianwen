@@ -118,6 +118,14 @@ public static class PlateSpotRepair
     /// four times the reach.</summary>
     public const double LocalGrainSigmaPx = 6.0;
 
+    /// <summary>The side, in pixels, of the window whose median departure from the light fitted near it is the spread a
+    /// source must stand out of (<see cref="SpreadNear"/>): wide enough that a bright star's leftover ring is a small share
+    /// of it, so a median does not take it for spread, while a nebula's texture, which fills it, is.</summary>
+    public const int SpreadWindowPx = 48;
+
+    /// <summary>The step, in pixels, of the blocks the spread is measured round and read between.</summary>
+    public const int SpreadBlockPx = 16;
+
     /// <summary>The reach, in pixels (a Gaussian's sigma), of the light whose curvature a fill carries in from round its spot.
     /// The smoothest surface through a spot's edge cannot rise to a dome's top: on a bright nebula every fill sat 0.8 to 1.5
     /// of the nebula's own grain below it, a dark disc under each star (#2288, 2026-12-20), what a model learns as a dig.
@@ -316,7 +324,7 @@ public static class PlateSpotRepair
         }
         var (_, first) = LightNear(plate, keep, w, h);
         var grains = GrainNear(plate, keep, first, sigmas, w, h);
-        var loud = Loud(plate, keep, first, SpreadNear(plate, keep, first, sigmas, w, h));
+        var loud = Loud(plate, keep, first, SpreadNear(plate, keep, first, grains, w, h));
         var sourceCore = Dilate(loud, w, h, 1);
         var sourceNear = Dilate(loud, w, h, GrainGuardPx);
         for (var i = 0; i < n; i++)
@@ -588,32 +596,122 @@ public static class PlateSpotRepair
     }
 
     /// <summary>
-    /// Each channel's spread round each pixel (<see cref="LocalGrainSigmaPx"/>), what a source must stand out of: the mean
-    /// absolute departure of the kept pixels near it from the light fitted near them (<paramref name="fines"/>), as a sigma for
-    /// Gaussian grain, never under the channel's sky sigma. It holds the light's fine texture as well as its grain, which is
-    /// what it is for: on a bright nebula, judged against the grain alone, its texture passed for sources nearly everywhere,
-    /// no clean pixel was left near a spot to take its level or its grain from, and the fills came out flat discs (the
-    /// Lagoon 2025-05-25, 2026-12-20). It is not the grain a fill draws: beside a star the curve of its wing reads as spread.
+    /// Each channel's spread round each pixel, what a source must stand out of: the median absolute departure of the kept
+    /// pixels from the light fitted near them, over a window <see cref="SpreadWindowPx"/> on a side round each block of
+    /// <see cref="SpreadBlockPx"/> (read between blocks bilinearly), as a Gaussian's sigma, never under the grain there
+    /// (<paramref name="grains"/>). It holds the light's fine texture as well as its grain, which is what it is for: on a bright
+    /// nebula, judged against the grain alone, its texture passed for sources nearly everywhere, no clean pixel was left near
+    /// a spot to take its level or its grain from, and the fills came out flat discs (the Lagoon 2025-05-25, 2026-12-20).
+    /// A median over a wide window, because what is left round a bright star is a small ring a mean over its neighbourhood
+    /// takes for spread: it then never stood out, and a fill copied it as grain (M83 2023-05-15, a fill 1.5 times as loud as
+    /// the sky round it, beside a star of significance 3,900). Texture fills the window; a star's ring does not.
     /// </summary>
-    private static float[][] SpreadNear(Image plate, float[] keep, float[][] fines, double[] sigmas, int w, int h)
+    private static float[][] SpreadNear(Image plate, float[] keep, float[][] fines, float[][] grains, int w, int h)
     {
         var n = keep.Length;
+        var (bw, bh) = (((w - 1) / SpreadBlockPx) + 1, ((h - 1) / SpreadBlockPx) + 1);
+        var half = SpreadWindowPx / 2;
         var spreads = new float[fines.Length][];
         for (var c = 0; c < fines.Length; c++)
         {
-            var p = plate.GetChannelSpan(c);
+            var p = plate.GetChannelArray(c);
             var fine = fines[c];
-            var (absolute, counted) = (new float[n], new float[n]);
-            for (var i = 0; i < n; i++)
+            var grid = new float[bw * bh];
+            ParallelFor.Run(bh, by =>
             {
-                if (keep[i] > 0f && float.IsFinite(fine[i]))
+                var buffer = new float[SpreadWindowPx * SpreadWindowPx];
+                for (var bx = 0; bx < bw; bx++)
                 {
-                    (absolute[i], counted[i]) = (Math.Abs(p[i] - fine[i]), 1f);
+                    var (cx, cy) = ((bx * SpreadBlockPx) + (SpreadBlockPx / 2), (by * SpreadBlockPx) + (SpreadBlockPx / 2));
+                    var count = 0;
+                    for (var y = Math.Max(0, cy - half); y < Math.Min(h, cy + half); y++)
+                    {
+                        for (var x = Math.Max(0, cx - half); x < Math.Min(w, cx + half); x++)
+                        {
+                            var i = (y * w) + x;
+                            if (keep[i] > 0f && float.IsFinite(fine[i]) && float.IsFinite(p[y, x]))
+                            {
+                                buffer[count++] = Math.Abs(p[y, x] - fine[i]);
+                            }
+                        }
+                    }
+                    grid[(by * bw) + bx] = count >= buffer.Length / 8
+                        ? 1.4826f * StatisticsHelper.NthSmallest(buffer.AsSpan(0, count), count / 2)
+                        : float.NaN;
+                }
+            });
+            FillUnmeasured(grid, bw, bh);
+            var grain = grains[c];
+            var spread = new float[n];
+            for (var y = 0; y < h; y++)
+            {
+                var gy = Math.Clamp((y - (SpreadBlockPx / 2f)) / SpreadBlockPx, 0f, bh - 1f);
+                var (y0, fy) = ((int)gy, gy - (int)gy);
+                var y1 = Math.Min(y0 + 1, bh - 1);
+                for (var x = 0; x < w; x++)
+                {
+                    var gx = Math.Clamp((x - (SpreadBlockPx / 2f)) / SpreadBlockPx, 0f, bw - 1f);
+                    var (x0, fx) = ((int)gx, gx - (int)gx);
+                    var x1 = Math.Min(x0 + 1, bw - 1);
+                    var top = grid[(y0 * bw) + x0] + (fx * (grid[(y0 * bw) + x1] - grid[(y0 * bw) + x0]));
+                    var bottom = grid[(y1 * bw) + x0] + (fx * (grid[(y1 * bw) + x1] - grid[(y1 * bw) + x0]));
+                    var i = (y * w) + x;
+                    var read = top + (fy * (bottom - top));
+                    spread[i] = float.IsFinite(read) ? Math.Max(grain[i], read) : grain[i];
                 }
             }
-            spreads[c] = LocalMean(absolute, counted, MathF.Sqrt(MathF.PI / 2f), (float)sigmas[c], w, h);
+            spreads[c] = spread;
         }
         return spreads;
+    }
+
+    // A block too few of whose window's pixels were kept takes the mean of its measured neighbours, ring by ring; past
+    // that, the median of the measured blocks. NaN stays only where nothing was measured.
+    private static void FillUnmeasured(float[] grid, int bw, int bh)
+    {
+        for (var pass = 0; pass < 16 && Array.Exists(grid, static v => float.IsNaN(v)); pass++)
+        {
+            float[] next = [.. grid];
+            for (var by = 0; by < bh; by++)
+            {
+                for (var bx = 0; bx < bw; bx++)
+                {
+                    if (!float.IsNaN(grid[(by * bw) + bx]))
+                    {
+                        continue;
+                    }
+                    var (sum, count) = (0f, 0);
+                    for (var dy = -1; dy <= 1; dy++)
+                    {
+                        for (var dx = -1; dx <= 1; dx++)
+                        {
+                            var (x, y) = (bx + dx, by + dy);
+                            if (x >= 0 && y >= 0 && x < bw && y < bh && float.IsFinite(grid[(y * bw) + x]))
+                            {
+                                (sum, count) = (sum + grid[(y * bw) + x], count + 1);
+                            }
+                        }
+                    }
+                    if (count > 0)
+                    {
+                        next[(by * bw) + bx] = sum / count;
+                    }
+                }
+            }
+            Array.Copy(next, grid, grid.Length);
+        }
+        var measured = Array.FindAll(grid, float.IsFinite);
+        if (measured.Length > 0)
+        {
+            var median = StatisticsHelper.NthSmallest(measured.AsSpan(), measured.Length / 2);
+            for (var i = 0; i < grid.Length; i++)
+            {
+                if (float.IsNaN(grid[i]))
+                {
+                    grid[i] = median;
+                }
+            }
+        }
     }
 
     /// <summary>
