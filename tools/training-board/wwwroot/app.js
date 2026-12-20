@@ -379,8 +379,9 @@ async function runView(ctx, id) {
   function drawHead() {
     const key = headKey();
     if (key === drawnHead) {
-      // "Last line: N min ago" counts with the clock, not with the data: refresh that one element in place.
-      if (lastLine) lastLine.replaceWith(lastLine = timeCell(run.lastWrite));
+      // "Last line: N min ago" counts with the clock, not with the data: the key holds the run, so its time is the same and
+      // only the words move. Set the text alone: replacing the element would drop its hover title under the pointer.
+      if (lastLine) lastLine.textContent = sinceText(run.lastWrite);
       return;
     }
     drawnHead = key;
