@@ -146,6 +146,7 @@ public class NodeFrameTests(ITestOutputHelper output) : IAsyncLifetime
         var got = await Client.GetLatestFrameAsync(FrameSources.Ota(0), after: null, new FrameReader(), TestContext.Current.CancellationToken);
 
         (got.HasImage, got.Error, got.IsUnchanged).ShouldBe((false, null, false));
+        got.NotFoundReason.ShouldNotBeNull().ShouldContain("no frame to show yet");
     }
 
     [Fact(Timeout = 30_000)]

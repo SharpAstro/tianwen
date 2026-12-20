@@ -1081,6 +1081,11 @@ namespace TianWen.RemoteClient
             {
                 return null;
             }
+            catch (Exception ex) when (ex is HttpRequestException or IOException)
+            {
+                // A 404 is the no-frame answer whatever its body does.
+                return null;
+            }
         }
 
         private static long? TryReadFrameNumber(HttpResponseMessage response)
