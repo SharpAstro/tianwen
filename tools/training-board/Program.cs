@@ -1,5 +1,5 @@
-// The training board (#2853; docs/plans/model-training-roadmap.md, "The training board"): one read-only page on the
-// training machine over its runs, tiles and scored arms.
+// The training board (#2853; docs/plans/model-training-roadmap.md, "The training board"): one page on the training
+// machine over its runs, tiles and scored arms. It reads the roots and writes only the reviewers' verdicts (below).
 //
 //   training-board [--port 5180] [--lan]
 //   then open http://127.0.0.1:5180
@@ -7,7 +7,9 @@
 // The roots are machine-paths.json's (MachinePaths: a TIANWEN_<KEY> variable first, then the file, never a guessed
 // default). It binds 127.0.0.1 unless started with --lan, which a local-only process (TIANWEN_LOCAL_ONLY) refuses. It
 // writes nothing under any root: every file it reads is opened with every share (SharedRead), so a trainer appending to
-// a log or preparing a cache is never refused, and every file it serves resolves inside a root. It answers 421 to a
+// a log or preparing a cache is never refused, and every file it serves resolves inside a root. The one thing it writes
+// is a review's verdicts on an export's truths (TileReviews), into the TianWen data tree, and only for a page of this
+// board on this machine (BoardWriteGuard): under --lan the other machines read, never write. It answers 421 to a
 // Host header that is not localhost or a loopback address (under --lan also an IP literal or this machine's name), so a
 // page in the owner's browser cannot read it by DNS rebinding (BoardHostGuard).
 
@@ -66,6 +68,7 @@ builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton(services => new BoardIndex(roots, services.GetRequiredService<TimeProvider>(), services.GetRequiredService<ILogger<BoardIndex>>()));
 builder.Services.AddSingleton(services => new OpenedSources(roots, services.GetRequiredService<TimeProvider>(), services.GetRequiredService<ILogger<OpenedSources>>()));
 builder.Services.AddHostedService<IndexRefresher>();
+builder.Services.AddSingleton<Reviews>();
 
 var app = builder.Build();
 foreach (var root in roots)
@@ -107,6 +110,14 @@ api.MapGet("/tile/{source}/{cell:int}/{frame}", (string source, int cell, string
     => BoardApi.Tile(index.Snapshot, opened, source, cell, frame));
 api.MapGet("/thumb/{source}/{cell}", (string source, string cell, BoardIndex index, OpenedSources opened)
     => BoardApi.Thumb(index.Snapshot, opened, source, cell));
+api.MapGet("/review/{id}", (string id, string? order, string? show, BoardIndex index, OpenedSources opened, Reviews reviews, CancellationToken ct)
+    => reviews.ListAsync(index.Snapshot, opened, id, order, show, ct));
+api.MapGet("/review/{id}/clean.tsv", (string id, BoardIndex index, OpenedSources opened, Reviews reviews, TimeProvider time, CancellationToken ct)
+    => reviews.CleanListAsync(index.Snapshot, opened, time, id, ct));
+api.MapGet("/review/{id}/{cell:int}", (string id, int cell, BoardIndex index, OpenedSources opened, Reviews reviews, CancellationToken ct)
+    => reviews.CellAsync(index.Snapshot, opened, id, cell, ct));
+api.MapPost("/review/{id}/{cell:int}", (HttpContext http, string id, int cell, ReviewVerdictRequest request, BoardIndex index, OpenedSources opened,
+    Reviews reviews, TimeProvider time, CancellationToken ct) => reviews.MarkAsync(http, index.Snapshot, opened, time, id, cell, request, ct));
 api.MapGet("/arms", (BoardIndex index) => BoardApi.Arms(index.Snapshot));
 api.MapGet("/arms/{id}", (string id, BoardIndex index) => BoardApi.Arm(index.Snapshot, id));
 api.MapGet("/arms/{id}/reports/{report:int}", (string id, int report, BoardIndex index) => BoardApi.Report(index.Snapshot, id, report));
