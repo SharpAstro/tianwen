@@ -2233,7 +2233,7 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
         {
             Description = "--mode stars: plate (default; inject into the starless plate), synthetic (R2d's background: the plate's " +
                           "coarse scales, synthetic fine ones to its own local signal, the master's noise, and knots the target keeps) " +
-                          "or real (real pairs: nothing is drawn; a cell's one draw is the master's own cell with its real stars, the " +
+                          "repaired (#2288: the plate itself, every scale kept, repaired only at the spots its builder left trouble at and at the point sources it still holds, never inside a catalogued galaxy (read with --catalogue); takes everything synthetic draws onto its background, not its texture or knots) or real (real pairs: nothing is drawn; a cell's one draw is the master's own cell with its real stars, the " +
                           "target the plate's, and beside the draw its loss mask, 1 inside the plate builder's subtracted footprint away " +
                           "from the sources it kept and from its saturated stars. A trainer reads it with --extra-cache and " +
                           "--extra-loss-mask. --draws is 1, and no option that shapes a drawn star, a background or the noise is taken).",
@@ -2696,12 +2696,15 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
                 return 1;
             }
             var backgroundText = parseResult.GetValue(backgroundOpt) ?? "plate";
-            if (backgroundText is not ("plate" or "synthetic" or "real"))
+            if (backgroundText is not ("plate" or "synthetic" or "repaired" or "real"))
             {
-                consoleHost.WriteError($"--background must be plate, synthetic or real, got '{backgroundText}'");
+                consoleHost.WriteError($"--background must be plate, synthetic, repaired or real, got '{backgroundText}'");
                 return 1;
             }
             var realPairs = backgroundText == "real";
+            // What is drawn onto R2d's background (cores, nebulae, galaxies, faint stars, a context) is drawn onto a repaired
+            // plate alike (#2288); only the texture and its knots are the synthetic background's own.
+            var drawnOnto = backgroundText is "synthetic" or "repaired";
             if (realPairs && mode != DatasetDegradationExporter.DegradationMode.Stars)
             {
                 consoleHost.WriteError("--background real exports real pairs against starless plates; it needs --mode stars");
@@ -2717,17 +2720,17 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
                 return 1;
             }
             var keptCores = parseResult.GetValue(keptCoresOpt);
-            if (keptCores && backgroundText != "synthetic")
+            if (keptCores && !drawnOnto)
             {
-                consoleHost.WriteError("--kept-cores draws into the synthetic background; it needs --background synthetic");
+                consoleHost.WriteError("--kept-cores draws into the synthetic background; it needs --background synthetic or repaired");
                 return 1;
             }
             var burntCores = parseResult.GetValue(burntCoresOpt);
             if (burntCores is { } burntShare)
             {
-                if (backgroundText != "synthetic")
+                if (!drawnOnto)
                 {
-                    consoleHost.WriteError("--burnt-cores raises the synthetic background's own nebula; it needs --background synthetic");
+                    consoleHost.WriteError("--burnt-cores raises the synthetic background's own nebula; it needs --background synthetic or repaired");
                     return 1;
                 }
                 if (!BurntCores.IsShare(burntShare))
@@ -3129,9 +3132,9 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
             }
             if (reflectionNebulae is { } reflectionShare)
             {
-                if (backgroundText != "synthetic" || giantStars is null)
+                if (!drawnOnto || giantStars is null)
                 {
-                    consoleHost.WriteError("--reflection-nebulae draws a nebula into the synthetic background round a giant; it needs --background synthetic and --giant-stars");
+                    consoleHost.WriteError("--reflection-nebulae draws a nebula into the synthetic background round a giant; it needs --background synthetic or repaired, and --giant-stars");
                     return 1;
                 }
                 if (!ReflectionNebulae.IsShare(reflectionShare))
@@ -3143,9 +3146,9 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
             var syntheticGalaxies = parseResult.GetValue(syntheticGalaxiesOpt);
             if (syntheticGalaxies is { } galaxyShare)
             {
-                if (backgroundText != "synthetic")
+                if (!drawnOnto)
                 {
-                    consoleHost.WriteError("--synthetic-galaxies draws into the synthetic background; it needs --background synthetic");
+                    consoleHost.WriteError("--synthetic-galaxies draws into the synthetic background; it needs --background synthetic or repaired");
                     return 1;
                 }
                 if (!SyntheticGalaxies.IsShare(galaxyShare))
@@ -3231,9 +3234,9 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
             }
             if (faintStars is { } faintFloor)
             {
-                if (mode != DatasetDegradationExporter.DegradationMode.Stars || backgroundText != "synthetic")
+                if (mode != DatasetDegradationExporter.DegradationMode.Stars || !drawnOnto)
                 {
-                    consoleHost.WriteError("--faint-stars fills a synthetic background with the stars its catalogue lacks; it needs --mode stars --background synthetic");
+                    consoleHost.WriteError("--faint-stars fills a synthetic background with the stars its catalogue lacks; it needs --mode stars --background synthetic or repaired");
                     return 1;
                 }
                 if (placement == InjectionPlacement.AtSite)
@@ -3317,7 +3320,8 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
                 PsfStorePath: parseResult.GetValue(psfStoreOpt),
                 MeasureInjection: parseResult.GetValue(measureInjectionOpt),
                 MonoWarpResampleSigma: parseResult.GetValue(warpSigmaMonoOpt),
-                SyntheticBackground: backgroundText == "synthetic",
+                SyntheticBackground: drawnOnto,
+                RepairedPlate: backgroundText == "repaired",
                 BrightKnotsWide: brightKnotsWide,
                 NebulaKnots: nebulaKnots,
                 Steering: degradeSteering,

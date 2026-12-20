@@ -1,0 +1,409 @@
+using System;
+using System.Collections.Generic;
+
+namespace TianWen.Lib.Imaging.StarRemoval;
+
+/// <summary>
+/// A starless plate repaired where its builder left trouble, and nowhere else (#2288): the training truth that keeps the real
+/// sky. <see cref="SyntheticBackground"/> keeps a plate only from <see cref="SyntheticBackground.KeepFromFwhm"/> PSF widths up
+/// and redraws every finer scale as a texture; on a galaxy's disc that texture does not follow the real structure (M83 at
+/// 135 mm: correlation +0.14, and a quarter of the disc's bright pixels below half the plate's light), so the truth turns a
+/// real galaxy into camouflage. R2d redrew the fine scales because a plate keeps faint stars its builder missed (R2c: about
+/// 29 a 256 px tile; R25's plates still keep 27.9). This repair removes those instead, spot by spot, and keeps every other
+/// pixel of the plate as it is.
+/// </summary>
+/// <remarks>
+/// <para><b>The spots.</b> A disc of <see cref="SpotRadiusFwhm"/> PSF widths (<see cref="SaturatedRadiusScale"/> times that
+/// for a saturated star) round every star the builder left trouble at (<see cref="IsTrouble"/>: inpainted, saturated, a hole
+/// or light left over its core), and round every point source the plate still holds (<see cref="PlateSources"/>, the eval's
+/// own finder, at <see cref="PlateSources.DefaultThresholdSigma"/>, or lower: an export that draws faint stars from a
+/// floor under it (<see cref="LuminosityFunction"/>) clears the plate's own down to that floor, so no real star between
+/// the floor and the threshold stays in the truth beside a drawn one of its brightness that is taken).</para>
+/// <para><b>Never inside a catalogued galaxy.</b> A point source on a galaxy's disc is as likely its knot as a star, and a
+/// nucleus the builder took for a saturated star is the galaxy's (#2868): a spot whose centre lies inside a catalogued
+/// galaxy's ellipse is left as the plate has it.</para>
+/// <para><b>The fill.</b> Each spot pixel takes the plate's own light round it (a normalised convolution over the pixels
+/// that are not spots, at <see cref="EstimateSigmaPx"/>, wider where a spot is too large for it), plus the plate's own
+/// grain borrowed from a clean place nearby: one offset per spot, so the grain keeps the master's spatial correlation (a
+/// drizzled stack's is not white). A pixel no clean offset serves takes white noise at the channel's pixel sigma.</para>
+/// </remarks>
+public static class PlateSpotRepair
+{
+    /// <summary>A spot's radius, in PSF widths (FWHM): about all of a faint star's light.</summary>
+    public const double SpotRadiusFwhm = 2.0;
+
+    /// <summary>How much wider a saturated star's spot is than a plain one's.</summary>
+    public const double SaturatedRadiusScale = 2.5;
+
+    /// <summary>A hole or light left over a star's core this many sigma over root n (<see cref="FittedStar.HoleDepth"/>,
+    /// <see cref="FittedStar.CoreBias"/>) makes it a spot: the builder's own line for a hole.</summary>
+    public const float TroubleSigma = 3f;
+
+    /// <summary>The light round a spot, the normalised convolution's Gaussian sigma in pixels.</summary>
+    public const float EstimateSigmaPx = 2f;
+
+    /// <summary>The wider sigmas a pixel falls back to when too few clean pixels lie within <see cref="EstimateSigmaPx"/>.</summary>
+    private static readonly float[] WiderSigmaPx = [6f, 18f];
+
+    /// <summary>The least share of clean weight an estimate takes a pixel's light from.</summary>
+    public const float MinWeight = 0.1f;
+
+    /// <summary>The directions a spot's grain is borrowed from, tried in turn.</summary>
+    public const int Directions = 16;
+
+    /// <summary>What one plate's repair did.</summary>
+    /// <param name="Plate">The repaired plate (the caller owns it).</param>
+    /// <param name="Flagged">The builder's stars with trouble whose spots were filled.</param>
+    /// <param name="FlaggedProtected">The builder's stars with trouble left alone inside a catalogued galaxy.</param>
+    /// <param name="Leftovers">The plate's own point sources whose spots were filled.</param>
+    /// <param name="LeftoversProtected">The plate's own point sources left alone inside a catalogued galaxy.</param>
+    /// <param name="Spots">The connected spots filled.</param>
+    /// <param name="SpotPixels">The pixels filled.</param>
+    /// <param name="SpotShare">The share of the frame's pixels filled.</param>
+    /// <param name="WhitePixels">The filled pixels no clean offset served, which took white noise.</param>
+    /// <param name="Unfilled">The spot pixels with no clean light near enough even at the widest sigma, left as they were.</param>
+    public sealed record Outcome(Image Plate, int Flagged, int FlaggedProtected, int Leftovers, int LeftoversProtected, int Spots,
+        long SpotPixels, double SpotShare, long WhitePixels, long Unfilled);
+
+    /// <summary>Whether the builder left trouble at <paramref name="star"/>: inpainted, saturated, a hole under its core or light
+    /// left over it.</summary>
+    public static bool IsTrouble(in FittedStar star)
+        => star.Inpainted || star.Saturated || star.HoleDepth < -TroubleSigma || Math.Abs(star.CoreBias) > TroubleSigma;
+
+    /// <summary>
+    /// Repairs <paramref name="plate"/> (any scale; the fill is linear in it) at the spots its builder's list
+    /// <paramref name="builderStars"/> and its own point sources give, outside <paramref name="galaxies"/>.
+    /// </summary>
+    /// <param name="plate">The starless plate.</param>
+    /// <param name="absent">The frame's absent pixels (a canvas ring), never a spot and never a source of grain.</param>
+    /// <param name="fwhm">The frame's PSF width in pixels.</param>
+    /// <param name="builderStars">The builder's list (<see cref="StarlessCatalogue"/>).</param>
+    /// <param name="galaxies">The catalogued galaxies on the frame (<see cref="CatalogueScene.Galaxies"/>); empty for none.</param>
+    /// <param name="seed">Where each spot's search for clean grain starts.</param>
+    /// <param name="sourceSigma">The significance the plate's own point sources are found at, in the finder's noise.</param>
+    public static Outcome Repair(Image plate, BitMatrix? absent, double fwhm, IReadOnlyList<FittedStar> builderStars,
+        IReadOnlyList<GalaxyNuclei.Ellipse> galaxies, int seed, float sourceSigma = PlateSources.DefaultThresholdSigma)
+    {
+        ArgumentNullException.ThrowIfNull(plate);
+        ArgumentNullException.ThrowIfNull(builderStars);
+        ArgumentNullException.ThrowIfNull(galaxies);
+        var w = plate.Width;
+        var h = plate.Height;
+        var n = w * h;
+        var channels = plate.ChannelCount;
+
+        // Clean: in the frame, not absent, finite in every channel. A spot is never on an unclean pixel.
+        var clean = new bool[n];
+        Array.Fill(clean, true);
+        if (absent is { } ring)
+        {
+            for (var y = 0; y < h; y++)
+            {
+                for (var x = 0; x < w; x++)
+                {
+                    clean[(y * w) + x] = !ring[y, x];
+                }
+            }
+        }
+        for (var c = 0; c < channels; c++)
+        {
+            var p = plate.GetChannelSpan(c);
+            for (var i = 0; i < n; i++)
+            {
+                clean[i] &= float.IsFinite(p[i]);
+            }
+        }
+
+        var spot = new bool[n];
+        var radius = SpotRadiusFwhm * fwhm;
+        var (flagged, flaggedProtected) = (0, 0);
+        foreach (var star in builderStars)
+        {
+            if (!IsTrouble(star))
+            {
+                continue;
+            }
+            if (InsideAny(galaxies, star.X, star.Y))
+            {
+                flaggedProtected++;
+                continue;
+            }
+            flagged++;
+            Disc(spot, clean, w, h, star.X, star.Y, star.Saturated ? radius * SaturatedRadiusScale : radius);
+        }
+        var (leftovers, leftoversProtected) = (0, 0);
+        foreach (var (x, y, _) in PlateSources.Find(GalaxyNuclei.Luminance(plate), w, h, absent, fwhm, sourceSigma))
+        {
+            if (InsideAny(galaxies, x, y))
+            {
+                leftoversProtected++;
+                continue;
+            }
+            leftovers++;
+            Disc(spot, clean, w, h, x, y, radius);
+        }
+
+        // The weight of clean, non-spot pixels at each sigma, shared by the channels.
+        var keep = new float[n];
+        for (var i = 0; i < n; i++)
+        {
+            keep[i] = clean[i] && !spot[i] ? 1f : 0f;
+        }
+        var weights = new List<float[]> { Image.SeparableGaussianBlur(keep, w, h, EstimateSigmaPx) };
+        var sigmas = new List<float> { EstimateSigmaPx };
+        foreach (var wider in WiderSigmaPx)
+        {
+            if (!NeedsWider(spot, weights[^1]))
+            {
+                break;
+            }
+            weights.Add(Image.SeparableGaussianBlur(keep, w, h, wider));
+            sigmas.Add(wider);
+        }
+
+        var (spots, offsets) = SpotsAndTheirGrain(spot, keep, w, h, fwhm, seed);
+        var random = new Random(seed ^ 0x3c6ef372);
+        var planes = new float[channels][,];
+        var (spotPixels, whitePixels, unfilled) = (0L, 0L, 0L);
+        for (var c = 0; c < channels; c++)
+        {
+            var p = plate.GetChannelSpan(c).ToArray();
+            var masked = new float[n];
+            for (var i = 0; i < n; i++)
+            {
+                masked[i] = keep[i] > 0f ? p[i] : 0f;
+            }
+            var estimates = new float[sigmas.Count][];
+            for (var k = 0; k < sigmas.Count; k++)
+            {
+                var sum = Image.SeparableGaussianBlur(masked, w, h, sigmas[k]);
+                var weight = weights[k];
+                for (var i = 0; i < n; i++)
+                {
+                    sum[i] = weight[i] >= MinWeight ? sum[i] / weight[i] : float.NaN;
+                }
+                estimates[k] = sum;
+            }
+            // The grain at a clean pixel: the plate less its own light at the finest sigma.
+            var fine = estimates[0];
+            var pixelSigma = GalaxyNuclei.PixelSigma(p, w, h);
+
+            var outPlane = new float[h, w];
+            for (var y = 0; y < h; y++)
+            {
+                for (var x = 0; x < w; x++)
+                {
+                    outPlane[y, x] = p[(y * w) + x];
+                }
+            }
+            for (var s = 0; s < spots.Count; s++)
+            {
+                foreach (var i in spots[s])
+                {
+                    var level = float.NaN;
+                    foreach (var estimate in estimates)
+                    {
+                        if (float.IsFinite(estimate[i]))
+                        {
+                            level = estimate[i];
+                            break;
+                        }
+                    }
+                    if (!float.IsFinite(level))
+                    {
+                        if (c == 0)
+                        {
+                            unfilled++;
+                        }
+                        continue;
+                    }
+                    var (x, y) = (i % w, i / w);
+                    var grain = float.NaN;
+                    foreach (var (dx, dy) in offsets[s])
+                    {
+                        var (sx, sy) = (x + dx, y + dy);
+                        if (sx < 0 || sy < 0 || sx >= w || sy >= h)
+                        {
+                            continue;
+                        }
+                        var j = (sy * w) + sx;
+                        if (keep[j] > 0f && float.IsFinite(fine[j]))
+                        {
+                            grain = p[j] - fine[j];
+                            break;
+                        }
+                    }
+                    if (!float.IsFinite(grain))
+                    {
+                        grain = (float)(pixelSigma * Gaussian(random));
+                        if (c == 0)
+                        {
+                            whitePixels++;
+                        }
+                    }
+                    outPlane[y, x] = level + grain;
+                    if (c == 0)
+                    {
+                        spotPixels++;
+                    }
+                }
+            }
+            planes[c] = outPlane;
+        }
+
+        var max = float.NegativeInfinity;
+        var min = float.PositiveInfinity;
+        foreach (var plane in planes)
+        {
+            foreach (var v in plane)
+            {
+                if (float.IsFinite(v))
+                {
+                    max = MathF.Max(max, v);
+                    min = MathF.Min(min, v);
+                }
+            }
+        }
+        var repaired = float.IsFinite(max)
+            ? new Image(planes, BitDepth.Float32, max, min, plate.Pedestal, plate.ImageMeta)
+            : new Image(planes, BitDepth.Float32, plate.MaxValue, plate.MinValue, plate.Pedestal, plate.ImageMeta);
+        return new Outcome(repaired, flagged, flaggedProtected, leftovers, leftoversProtected, spots.Count, spotPixels,
+            (double)spotPixels / n, whitePixels, unfilled);
+    }
+
+    private static bool InsideAny(IReadOnlyList<GalaxyNuclei.Ellipse> galaxies, double x, double y)
+    {
+        foreach (var galaxy in galaxies)
+        {
+            if (GalaxyNuclei.Inside(galaxy, x, y))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static void Disc(bool[] spot, bool[] clean, int w, int h, double cx, double cy, double radius)
+    {
+        var r2 = radius * radius;
+        var (x0, x1) = (Math.Max(0, (int)Math.Floor(cx - radius)), Math.Min(w - 1, (int)Math.Ceiling(cx + radius)));
+        var (y0, y1) = (Math.Max(0, (int)Math.Floor(cy - radius)), Math.Min(h - 1, (int)Math.Ceiling(cy + radius)));
+        for (var y = y0; y <= y1; y++)
+        {
+            for (var x = x0; x <= x1; x++)
+            {
+                var i = (y * w) + x;
+                if (clean[i] && ((x - cx) * (x - cx)) + ((y - cy) * (y - cy)) <= r2)
+                {
+                    spot[i] = true;
+                }
+            }
+        }
+    }
+
+    private static bool NeedsWider(bool[] spot, float[] weight)
+    {
+        for (var i = 0; i < spot.Length; i++)
+        {
+            if (spot[i] && weight[i] < MinWeight)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// The connected spots (4-neighbours), each its pixel indices, and for each the offsets its grain is borrowed from, best
+    /// first: the <see cref="Directions"/> directions at two distances past the spot's own extent, ordered by how many of the
+    /// spot's pixels each lands on clean sky, the search starting at a direction drawn from <paramref name="seed"/>.
+    /// </summary>
+    private static (List<int[]> Spots, List<(int Dx, int Dy)[]> Offsets) SpotsAndTheirGrain(bool[] spot, float[] keep, int w, int h,
+        double fwhm, int seed)
+    {
+        var random = new Random(seed);
+        var seen = new bool[spot.Length];
+        var spots = new List<int[]>();
+        var offsets = new List<(int Dx, int Dy)[]>();
+        var stack = new Stack<int>();
+        var pixels = new List<int>();
+        var margin = (int)Math.Ceiling(2.0 * fwhm) + 2;
+        for (var start = 0; start < spot.Length; start++)
+        {
+            if (!spot[start] || seen[start])
+            {
+                continue;
+            }
+            pixels.Clear();
+            seen[start] = true;
+            stack.Push(start);
+            var (minX, minY, maxX, maxY) = (int.MaxValue, int.MaxValue, int.MinValue, int.MinValue);
+            while (stack.Count > 0)
+            {
+                var i = stack.Pop();
+                pixels.Add(i);
+                var (x, y) = (i % w, i / w);
+                (minX, minY, maxX, maxY) = (Math.Min(minX, x), Math.Min(minY, y), Math.Max(maxX, x), Math.Max(maxY, y));
+                Visit(x > 0, i - 1);
+                Visit(x < w - 1, i + 1);
+                Visit(y > 0, i - w);
+                Visit(y < h - 1, i + w);
+            }
+            var extent = Math.Max(maxX - minX, maxY - minY) + 1;
+            var first = random.Next(Directions);
+            var candidates = new List<(int Dx, int Dy, int Clean)>(2 * Directions);
+            foreach (var distance in (ReadOnlySpan<int>)[extent + margin, (2 * extent) + margin])
+            {
+                for (var k = 0; k < Directions; k++)
+                {
+                    var angle = 2.0 * Math.PI * ((first + k) % Directions) / Directions;
+                    var (dx, dy) = ((int)Math.Round(distance * Math.Cos(angle)), (int)Math.Round(distance * Math.Sin(angle)));
+                    var cleanCount = 0;
+                    foreach (var i in pixels)
+                    {
+                        var (sx, sy) = ((i % w) + dx, (i / w) + dy);
+                        if (sx >= 0 && sy >= 0 && sx < w && sy < h && keep[(sy * w) + sx] > 0f)
+                        {
+                            cleanCount++;
+                        }
+                    }
+                    if (cleanCount > 0)
+                    {
+                        candidates.Add((dx, dy, cleanCount));
+                    }
+                }
+            }
+            // Stable: among equally clean offsets the nearer and the earlier-drawn direction comes first.
+            var ordered = new (int Dx, int Dy)[candidates.Count];
+            var order = new int[candidates.Count];
+            for (var k = 0; k < order.Length; k++)
+            {
+                order[k] = k;
+            }
+            Array.Sort(order, (a, b) => candidates[b].Clean != candidates[a].Clean ? candidates[b].Clean.CompareTo(candidates[a].Clean) : a.CompareTo(b));
+            for (var k = 0; k < order.Length; k++)
+            {
+                ordered[k] = (candidates[order[k]].Dx, candidates[order[k]].Dy);
+            }
+            spots.Add([.. pixels]);
+            offsets.Add(ordered);
+        }
+        return (spots, offsets);
+
+        void Visit(bool inFrame, int j)
+        {
+            if (inFrame && spot[j] && !seen[j])
+            {
+                seen[j] = true;
+                stack.Push(j);
+            }
+        }
+    }
+
+    private static double Gaussian(Random random)
+    {
+        var u1 = 1.0 - random.NextDouble();
+        var u2 = random.NextDouble();
+        return Math.Sqrt(-2.0 * Math.Log(u1)) * Math.Cos(2.0 * Math.PI * u2);
+    }
+}

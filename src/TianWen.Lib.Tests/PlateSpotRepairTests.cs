@@ -1,0 +1,222 @@
+using System;
+using Shouldly;
+using TianWen.AI.Imaging;
+using TianWen.Lib.Imaging;
+using TianWen.Lib.Imaging.Degradation;
+using TianWen.Lib.Imaging.StarRemoval;
+using Xunit;
+using static TianWen.Lib.Tests.CoreStarsTests;
+
+namespace TianWen.Lib.Tests;
+
+/// <summary>
+/// <see cref="PlateSpotRepair"/> and the repaired plate as a background (#2288): a training truth that keeps the plate's real
+/// sky and removes only what its builder left behind. A faint star the builder missed is filled from the sky round it with
+/// the plate's own grain; a pit at a star it took is filled; the same faint source inside a catalogued galaxy is left as the
+/// plate has it; every other pixel is the plate's.
+/// </summary>
+[Collection("Imaging")]
+public sealed class PlateSpotRepairTests
+{
+    private const int Size = 160;
+    private const float Sky = 0.1f, Noise = 1e-3f, Fwhm = 2.5f;
+
+    // A star the builder never listed, on plain sky; the same star inside a catalogued galaxy; a pit where the builder took one.
+    private const int MissedX = 40, MissedY = 40, KnotX = 110, KnotY = 110, PitX = 40, PitY = 110;
+
+    private static readonly GalaxyNuclei.Ellipse TheGalaxy = new("NGC 9999", KnotX, KnotY, 20, 12, 0.3, Shaped: true);
+
+    private static float[,] Scene(int seed = 7)
+    {
+        var random = new Random(seed);
+        var plate = new float[Size, Size];
+        var psfSigma = Fwhm / 2.3548;
+        for (var y = 0; y < Size; y++)
+        {
+            for (var x = 0; x < Size; x++)
+            {
+                var light = Sky;
+                foreach (var (sx, sy) in new[] { (MissedX, MissedY), (KnotX, KnotY) })
+                {
+                    var r2 = ((x - sx) * (x - sx)) + ((y - sy) * (y - sy));
+                    light += (float)(12 * Noise * Math.Exp(-r2 / (2 * psfSigma * psfSigma)));
+                }
+                if (((x - PitX) * (x - PitX)) + ((y - PitY) * (y - PitY)) <= 9)
+                {
+                    light -= 8 * Noise;
+                }
+                plate[y, x] = light + (float)(Noise * Gaussian(random));
+            }
+        }
+        return plate;
+    }
+
+    private static float[,] PlaneOf(Image image)
+    {
+        var span = image.GetChannelSpan(0);
+        var plane = new float[image.Height, image.Width];
+        for (var y = 0; y < image.Height; y++)
+        {
+            for (var x = 0; x < image.Width; x++)
+            {
+                plane[y, x] = span[(y * image.Width) + x];
+            }
+        }
+        return plane;
+    }
+
+    private static FittedStar TakenWithAPit => new(PitX, PitY, Significance: 60f, Amplitude: 0.05f, WidthScale: 1f, Sky: Sky,
+        LocalSigma: Noise, StarFitOutcome.Subtracted, Saturated: false, Inpainted: false, CoreResidual: 1f, CoreBias: -6f,
+        SecondPass: false, HoleDepth: -8f);
+
+    private static double MeanExcess(float[,] plane, int cx, int cy, double radius)
+    {
+        var (sum, n) = (0.0, 0);
+        for (var y = 0; y < Size; y++)
+        {
+            for (var x = 0; x < Size; x++)
+            {
+                if (((x - cx) * (x - cx)) + ((y - cy) * (y - cy)) <= radius * radius)
+                {
+                    sum += plane[y, x] - Sky;
+                    n++;
+                }
+            }
+        }
+        return sum / n / Noise;
+    }
+
+    [Fact]
+    public void AMissedStarAndAPitAreFilledAndAGalaxysKnotIsKept()
+    {
+        var plate = Scene();
+
+        var outcome = PlateSpotRepair.Repair(ImageOf(plate), absent: null, Fwhm, [TakenWithAPit], [TheGalaxy], seed: 1);
+        var repaired = PlaneOf(outcome.Plate);
+
+        MeanExcess(plate, MissedX, MissedY, 2).ShouldBeGreaterThan(5.0, "the scene's missed star is bright in the plate");
+        MeanExcess(repaired, MissedX, MissedY, 2).ShouldBeInRange(-1.0, 1.0, "a star the builder missed is filled to its sky");
+        MeanExcess(plate, PitX, PitY, 2).ShouldBeLessThan(-5.0, "the scene's pit is deep in the plate");
+        MeanExcess(repaired, PitX, PitY, 2).ShouldBeInRange(-1.0, 1.0, "a pit at a star the builder took is filled to its sky");
+        outcome.Flagged.ShouldBe(1);
+        outcome.Leftovers.ShouldBeGreaterThanOrEqualTo(1);
+        outcome.LeftoversProtected.ShouldBeGreaterThanOrEqualTo(1, "the knot inside the galaxy is found, and left alone");
+        for (var y = KnotY - 8; y <= KnotY + 8; y++)
+        {
+            for (var x = KnotX - 8; x <= KnotX + 8; x++)
+            {
+                repaired[y, x].ShouldBe(plate[y, x], $"inside the catalogued galaxy at ({x}, {y}) the plate is kept as it is");
+            }
+        }
+    }
+
+    [Fact]
+    public void TheFillCarriesThePlatesGrainAndNothingElseMoves()
+    {
+        var plate = Scene();
+
+        var outcome = PlateSpotRepair.Repair(ImageOf(plate), absent: null, Fwhm, [TakenWithAPit], [TheGalaxy], seed: 1);
+        var repaired = PlaneOf(outcome.Plate);
+
+        // The filled star's disc is not smooth: its scatter about the sky is the plate's grain, not an inpaint's flat patch.
+        var (sum, sum2, n) = (0.0, 0.0, 0);
+        for (var y = MissedY - 4; y <= MissedY + 4; y++)
+        {
+            for (var x = MissedX - 4; x <= MissedX + 4; x++)
+            {
+                if (((x - MissedX) * (x - MissedX)) + ((y - MissedY) * (y - MissedY)) <= 16)
+                {
+                    var v = (repaired[y, x] - Sky) / Noise;
+                    (sum, sum2, n) = (sum + v, sum2 + (v * v), n + 1);
+                }
+            }
+        }
+        var scatter = Math.Sqrt((sum2 / n) - ((sum / n) * (sum / n)));
+        scatter.ShouldBeInRange(0.6, 1.5, "the fill's grain is the plate's own, about one noise sigma");
+
+        // Every pixel the repair changed lies in a spot: the few the finder may take for a source in pure noise, the star, the pit.
+        var changed = 0;
+        for (var y = 0; y < Size; y++)
+        {
+            for (var x = 0; x < Size; x++)
+            {
+                if (repaired[y, x] != plate[y, x])
+                {
+                    changed++;
+                }
+            }
+        }
+        ((double)changed / (Size * Size)).ShouldBeLessThan(0.02, "the repair touches the spots and nothing else");
+        outcome.SpotPixels.ShouldBe(changed);
+    }
+
+    [Fact]
+    public void AnAbsentRingIsNeitherFilledNorAGrainSource()
+    {
+        var plate = Scene();
+        var absent = new BitMatrix(Size, Size);
+        for (var y = 0; y < Size; y++)
+        {
+            for (var x = 0; x < 12; x++)
+            {
+                absent[y, x] = true;
+                plate[y, x] = 0f;
+            }
+        }
+
+        var outcome = PlateSpotRepair.Repair(ImageOf(plate), absent, Fwhm, [TakenWithAPit], [TheGalaxy], seed: 1);
+        var repaired = PlaneOf(outcome.Plate);
+
+        for (var y = 0; y < Size; y++)
+        {
+            for (var x = 0; x < 12; x++)
+            {
+                repaired[y, x].ShouldBe(0f);
+            }
+        }
+        MeanExcess(repaired, MissedX, MissedY, 2).ShouldBeInRange(-1.0, 1.0, "no grain or light is borrowed from the ring's zeros");
+    }
+
+    [Fact]
+    public void ARepairedPlateIsALevelThatCarriesItsGrainAndDrawsNothing()
+    {
+        var plate = Scene();
+        var background = SyntheticBackground.FromPlate(ImageOf(plate), Fwhm);
+
+        var cell = background.Cell(30, 50, 64, [Noise], new Random(3), out var knots);
+
+        background.CarriesGrain.ShouldBeTrue();
+        knots.ShouldBeEmpty();
+        for (var y = 0; y < 64; y++)
+        {
+            for (var x = 0; x < 64; x++)
+            {
+                cell[0][(y * 64) + x].ShouldBe(plate[50 + y, 30 + x]);
+            }
+        }
+        var preview = background.Preview(62, 82, 64, [Noise], noisy: true, new Random(3));
+        preview[0][0].ShouldBe(plate[50, 30], "a level with its own grain gets no preview noise on top");
+    }
+
+    [Fact]
+    public void OverALevelWithItsGrainOnlyTheDrawnLightAddsNoise()
+    {
+        var calibration = new LinearDegradation.NoiseCalibration(0.0, 0.1, 0.01, 16);
+        var bare = calibration.SigmaAt(0.3, 1.0);
+
+        DatasetDegradationExporter.NoiseOver(calibration, 0.3, grainLevel: null, 1.0).ShouldBe(bare);
+        DatasetDegradationExporter.NoiseOver(calibration, 0.3, grainLevel: 0.3f, 1.0).ShouldBe(0.0, 1e-12);
+        var added = DatasetDegradationExporter.NoiseOver(calibration, 0.3, grainLevel: 0.1f, 1.0);
+        // The level a repaired plate carries is a float pixel, as the cell holds it.
+        var under = calibration.SigmaAt(0.1f, 1.0);
+        added.ShouldBe(Math.Sqrt((bare * bare) - (under * under)), 1e-12);
+        added.ShouldBeLessThan(bare);
+    }
+
+    private static double Gaussian(Random random)
+    {
+        var u1 = 1.0 - random.NextDouble();
+        var u2 = random.NextDouble();
+        return Math.Sqrt(-2.0 * Math.Log(u1)) * Math.Cos(2.0 * Math.PI * u2);
+    }
+}

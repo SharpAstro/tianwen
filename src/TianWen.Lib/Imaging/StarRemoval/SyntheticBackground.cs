@@ -148,6 +148,32 @@ public sealed class SyntheticBackground
         _amplitude = amplitude;
     }
 
+    /// <summary>
+    /// A level that is a repaired plate itself (#2288, <see cref="PlateSpotRepair"/>), every scale kept: <see cref="Cell"/>
+    /// cuts it and draws no texture and no knots, and <see cref="CarriesGrain"/> tells the exporter the level holds the
+    /// master's own grain already, so a cell adds noise only for the light drawn onto it.
+    /// </summary>
+    /// <param name="level">The repaired plate on the exporter's unit scale.</param>
+    /// <param name="fwhm">The frame's PSF width in pixels.</param>
+    public static SyntheticBackground FromPlate(Image level, double fwhm)
+    {
+        ArgumentNullException.ThrowIfNull(level);
+        var planes = new float[level.ChannelCount][];
+        for (var c = 0; c < planes.Length; c++)
+        {
+            planes[c] = level.GetChannelSpan(c).ToArray();
+        }
+        return new SyntheticBackground(level.Width, level.Height, firstKept: 0, fwhm, brightKnotsWide: false, nebulaKnots: false,
+            steering: null, orientation: null, logNormalWidth: null, planes, amplitude: [])
+        {
+            CarriesGrain = true,
+        };
+    }
+
+    /// <summary>Whether the level is a plate with its own grain (<see cref="FromPlate"/>): nothing is redrawn, and a cell's
+    /// noise is only what the light drawn onto it adds.</summary>
+    public bool CarriesGrain { get; private init; }
+
     /// <summary>Whether a knot under <see cref="BrightKnotMinWidths"/> PSF widths across peaks under
     /// <see cref="BrightKnotSigma"/> (only the wide knots reach <see cref="KnotMaxSigma"/>).</summary>
     public bool BrightKnotsWide { get; }
@@ -852,7 +878,7 @@ public sealed class SyntheticBackground
         int energyInset = 0)
     {
         var planes = Cell(centreX - (size / 2), centreY - (size / 2), size, noiseSigma, random, out _, withKnots, energyInset);
-        if (noisy)
+        if (noisy && !CarriesGrain)
         {
             for (var c = 0; c < planes.Length; c++)
             {
@@ -873,6 +899,10 @@ public sealed class SyntheticBackground
     /// </summary>
     internal float[][] TextureOnly(int x0, int y0, int size, Random random)
     {
+        if (CarriesGrain)
+        {
+            return [.. Enumerable.Range(0, Channels).Select(_ => new float[size * size])];
+        }
         var texture = TextureScales(x0, y0, size, random);
         var planes = new float[Channels][];
         for (var c = 0; c < Channels; c++)
@@ -900,6 +930,11 @@ public sealed class SyntheticBackground
     public float[][] Cell(int x0, int y0, int size, ReadOnlySpan<double> noiseSigma, Random random, out ImmutableArray<Knot> knots,
         bool withKnots = true, int energyInset = 0, bool knotsByArea = false)
     {
+        if (CarriesGrain)
+        {
+            knots = [];
+            return Cut(x0, y0, size);
+        }
         var texture = TextureScales(x0, y0, size, random);
         var planes = new float[Channels][];
         for (var c = 0; c < Channels; c++)
@@ -916,6 +951,27 @@ public sealed class SyntheticBackground
             planes[c] = plane;
         }
         knots = withKnots ? DrawKnots(planes, x0, y0, size, noiseSigma, random, knotsByArea) : [];
+        return planes;
+    }
+
+    /// <summary>The kept part over the cut at (<paramref name="x0"/>, <paramref name="y0"/>), clamped at the frame's edge as
+    /// <see cref="Cell"/> clamps it.</summary>
+    private float[][] Cut(int x0, int y0, int size)
+    {
+        var planes = new float[Channels][];
+        for (var c = 0; c < Channels; c++)
+        {
+            var plane = new float[size * size];
+            for (var y = 0; y < size; y++)
+            {
+                var fy = Math.Clamp(y0 + y, 0, Height - 1);
+                for (var x = 0; x < size; x++)
+                {
+                    plane[(y * size) + x] = _coarse[c][(fy * Width) + Math.Clamp(x0 + x, 0, Width - 1)];
+                }
+            }
+            planes[c] = plane;
+        }
         return planes;
     }
 

@@ -441,6 +441,11 @@ namespace TianWen.AI.Imaging
         /// (<see cref="TianWen.Lib.Imaging.StarRemoval.SyntheticBackground.NebulaKnots"/>).</param>
         /// <param name="Steering">With <paramref name="SyntheticBackground"/>: R2e's steered texture
         /// (<see cref="TianWen.Lib.Imaging.StarRemoval.SyntheticBackground.Steering"/>); null for arm B's isotropic one.</param>
+        /// <param name="RepairedPlate">With <paramref name="SyntheticBackground"/> (#2288): the background is the plate itself, every
+        /// scale kept, repaired only at the spots its builder left trouble at and at the point sources it still holds
+        /// (<see cref="TianWen.Lib.Imaging.StarRemoval.PlateSpotRepair"/>), never inside a catalogued galaxy; nothing is redrawn,
+        /// and a cell adds noise only for the light drawn onto it. Everything the synthetic background carries (galaxies,
+        /// reflection nebulae, burnt and kept cores, a context) is drawn onto it as onto that; its texture options are refused.</param>
         /// <param name="StarLobes">Stars mode: a real star is drawn whole, its second-pass rows carried beside it
         /// (<see cref="TianWen.Lib.Imaging.StarRemoval.InjectionPopulation.LobeReachFwhm"/>, R2k); off, every row is a star of
         /// its own.</param>
@@ -762,6 +767,7 @@ namespace TianWen.AI.Imaging
             bool BrightKnotsWide = false,
             bool NebulaKnots = false,
             TianWen.Lib.Imaging.StarRemoval.SyntheticBackground.Steering? Steering = null,
+            bool RepairedPlate = false,
             bool StarLobes = false,
             bool StarSubs = false,
             IReadOnlyList<string>? ChannelRelationSessions = null,
