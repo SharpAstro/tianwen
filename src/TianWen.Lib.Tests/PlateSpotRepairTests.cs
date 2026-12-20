@@ -252,6 +252,53 @@ public sealed class PlateSpotRepairTests
     }
 
     [Fact]
+    public void AFillBesideANoisierEdgeKeepsItsOwnSkysGrain()
+    {
+        // A stack's edge, where fewer frames overlap, is noisier than its middle (M83 2023-05-15: 7 frames against 21, the grain
+        // 1.6 times). Spots just inside it may take their grain from the edge; each fill is in the grain of the sky round it
+        // (#2288, 2026-12-20).
+        const int Edge = 112;
+        const double EdgeNoise = 2.5;
+        var random = new Random(5);
+        var plate = new float[Size, Size];
+        for (var y = 0; y < Size; y++)
+        {
+            for (var x = 0; x < Size; x++)
+            {
+                plate[y, x] = Sky + (float)((y >= Edge ? EdgeNoise : 1.0) * Noise * Gaussian(random));
+            }
+        }
+        var stars = new List<FittedStar>();
+        for (var x = 14; x < Size - 12; x += 13)
+        {
+            foreach (var y in new[] { 88, 100 })
+            {
+                stars.Add(new FittedStar(x + (y == 100 ? 6 : 0), y, Significance: 200f, Amplitude: 200 * Noise, WidthScale: 1f, Sky: Sky,
+                    LocalSigma: Noise, StarFitOutcome.Subtracted, Saturated: false, Inpainted: false, CoreResidual: 0f, CoreBias: 0f,
+                    SecondPass: false, HoleDepth: 0f));
+            }
+        }
+        var outcome = PlateSpotRepair.Repair(ImageOf(plate), absent: null, Fwhm, [.. stars], [], seed: 1);
+        var repaired = PlaneOf(outcome.Plate);
+        var (sum2, count) = (0.0, 0);
+        for (var y = 0; y < Edge - 4; y++)
+        {
+            for (var x = 0; x < Size; x++)
+            {
+                if (outcome.Filled[(y * Size) + x])
+                {
+                    var z = (repaired[y, x] - Sky) / Noise;
+                    sum2 += z * z;
+                    count++;
+                }
+            }
+        }
+        var rms = Math.Sqrt(sum2 / Math.Max(count, 1));
+        count.ShouldBeGreaterThan(500);
+        rms.ShouldBeInRange(0.75, 1.3, $"the fills inside the edge against their own sky's grain, over {count} filled pixels");
+    }
+
+    [Fact]
     public void AFillOnBrightNebulaTakesTheNebulasLevelAndItsOwnGrain()
     {
         // A bright nebula (400 sky sigma at its peak, 30 px sigma) whose grain grows with its light, as shot noise does (about 4

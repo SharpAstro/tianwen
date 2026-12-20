@@ -399,8 +399,12 @@ public static class PlateSpotRepair
                         var j = (sy * w) + sx;
                         if (grainSource[j])
                         {
-                            var maxGrain = (float)(MaxGrainSigma * grainHere[j]);
-                            grain = Math.Clamp(p[j] - fine[j], -maxGrain, maxGrain);
+                            // The grain where it is taken, brought to the grain where it goes: a stack's thinly covered edge
+                            // is noisier than its middle, and a fill must not carry that in (M83 2023-05-15: a spot took
+                            // grain 88 px off, where 7 frames covered the stack against 21, and was 1.7 times the sky).
+                            var maxGrain = (float)(MaxGrainSigma * grainHere[i]);
+                            var toHere = grainHere[j] > 0f ? grainHere[i] / grainHere[j] : 1f;
+                            grain = Math.Clamp((p[j] - fine[j]) * toHere, -maxGrain, maxGrain);
                             break;
                         }
                     }
@@ -602,9 +606,9 @@ public static class PlateSpotRepair
     /// (<paramref name="grains"/>). It holds the light's fine texture as well as its grain, which is what it is for: on a bright
     /// nebula, judged against the grain alone, its texture passed for sources nearly everywhere, no clean pixel was left near
     /// a spot to take its level or its grain from, and the fills came out flat discs (the Lagoon 2025-05-25, 2026-12-20).
-    /// A median over a wide window, because what is left round a bright star is a small ring a mean over its neighbourhood
-    /// takes for spread: it then never stood out, and a fill copied it as grain (M83 2023-05-15, a fill 1.5 times as loud as
-    /// the sky round it, beside a star of significance 3,900). Texture fills the window; a star's ring does not.
+    /// A median over a wide window, because a mean is raised by the very sources it is to judge: a cluster of faint stars or
+    /// a bright star's leftovers would lift the spread round them until none of them stood out. Texture fills the window;
+    /// sources are a small share of it.
     /// </summary>
     private static float[][] SpreadNear(Image plate, float[] keep, float[][] fines, float[][] grains, int w, int h)
     {
