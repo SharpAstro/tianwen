@@ -28,7 +28,7 @@ internal sealed record RunLinkDto(string Id, string Name, string Folder, string 
 internal sealed record SegmentLinksDto(int Segment, ImmutableArray<RunLinkDto> Copies, ImmutableArray<RunLinkDto> CopyOf);
 
 internal sealed record RunDetailDto(RunDto Run, ImmutableArray<StepDto> Steps, ImmutableArray<HeldOutDto> HeldOut, int After, int HeldAfter,
-    int LogSegments, ImmutableArray<int> Segments, ImmutableArray<SegmentLinksDto> Links);
+    int LogSegments, ImmutableArray<int> Segments, ImmutableArray<SegmentLinksDto> Links, ImmutableArray<ArmDto> Arms);
 
 internal sealed record SourceDto(string Id, string Kind, string Root, string Name, string Folder, int? Cells, int? Channels, string? Detail,
     string Goal, string GoalWhy);
@@ -146,8 +146,10 @@ internal static class BoardApi
         ImmutableArray<int> offered = own.IsEmpty ? [.. Enumerable.Range(0, Math.Max(1, log.Segments))] : own;
         var links = offered.Select(segment => new SegmentLinksDto(segment, [.. fold.CopiesOf(run, segment).Select(LinkOf)],
             [.. fold.CopyOf(run, segment).Select(LinkOf)]));
+        // Where its scores are: the arms of its name (a score step's folder, a full step's row), which the Arms view lists.
+        var arms = snapshot.ArmsOf(run).Select(a => ToDto(snapshot, a));
         return Results.Ok(new RunDetailDto(ToDto(snapshot, run, data, time, offered[^1], own.Length), [.. steps], [.. held], log.Steps.Length, log.HeldOut.Length,
-            log.Segments, offered, [.. links]));
+            log.Segments, offered, [.. links], [.. arms]));
     }
 
     public static ImmutableArray<SourceDto> Sources(IndexSnapshot snapshot, OpenedSources opened)

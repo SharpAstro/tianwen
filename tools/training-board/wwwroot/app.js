@@ -312,7 +312,8 @@ async function runView(ctx, id) {
   const tableArea = el("div", { class: "table-wrap", hidden: true });
   const heldNote = el("p", { class: "held-note" });
   const termGrid = el("div", { class: "chart-grid" });
-  view.append(crumbs({ href: "#/runs", text: "Runs" }, { text: "run" }), head, segmentRow,
+  const scores = el("div", { class: "card" });
+  view.append(crumbs({ href: "#/runs", text: "Runs" }, { text: "run" }), head, scores, segmentRow,
     el("div", { class: "card" },
       el("div", { class: "card-head" }, chartTitle, el("span", { class: "muted small", text: "log scale" }), el("div", { class: "spacer" }), tableToggle),
       legend, heldNote, mainChart, tableArea),
@@ -327,9 +328,14 @@ async function runView(ctx, id) {
   let offered = [];   // the log's runs of their own (all of them when it only copies others)
   let logSegments = 1;
   let links = [];
+  let arms = [];
+  let drawnArms = "";
+  let drawnHead = "";
+  let lastLine = null; // the head's "Last line" time element
   const linkLine = el("dl", { class: "kv links" });
   let hovering = false;
   let pendingDraw = false;
+  let overScores = false;
 
   tableToggle.addEventListener("click", () => {
     const on = tableToggle.getAttribute("aria-pressed") !== "true";
@@ -338,11 +344,13 @@ async function runView(ctx, id) {
     tableArea.hidden = !on;
     if (on) drawTable();
   });
-  for (const region of [mainChart, termGrid]) {
-    region.addEventListener("pointerenter", () => { hovering = true; });
+  // The Scores card sits above the charts and grows when a score arrives, so a pointer on the card or on a chart holds it too.
+  for (const region of [mainChart, termGrid, scores]) {
+    region.addEventListener("pointerenter", () => { if (region !== scores) hovering = true; else overScores = true; });
     region.addEventListener("pointerleave", () => {
-      hovering = false;
-      if (pendingDraw) { pendingDraw = false; heldNote.textContent = ""; draw(); }
+      if (region !== scores) hovering = false; else overScores = false;
+      if (pendingDraw && !hovering) { pendingDraw = false; heldNote.textContent = ""; draw(); }
+      drawScores();
     });
   }
 
@@ -363,8 +371,21 @@ async function runView(ctx, id) {
     linkLine.hidden = !own || (own.copies.length === 0 && own.copyOf.length === 0);
   }
 
+  // Drawn again only when what it shows changed, so an ended run's poll never closes an open dropdown or drops focus.
+  function headKey() {
+    return JSON.stringify([run, links, offered, logSegments, chosenSegment()]);
+  }
+
   function drawHead() {
+    const key = headKey();
+    if (key === drawnHead) {
+      // "Last line: N min ago" counts with the clock, not with the data: refresh that one element in place.
+      if (lastLine) lastLine.replaceWith(lastLine = timeCell(run.lastWrite));
+      return;
+    }
+    drawnHead = key;
     const r = run;
+    lastLine = timeCell(r.lastWrite);
     const live = r.state === "live";
     head.replaceChildren(
       el("div", { class: "card-head" }, el("h1", { class: "session-name", text: r.name }),
@@ -376,7 +397,7 @@ async function runView(ctx, id) {
         el("dt", { text: "Best held-out" }), el("dd", { text: r.bestHeldOut === null ? "none logged" : `${fmt(r.bestHeldOut)} at step ${INTEGER.format(r.bestHeldOutStep)}` }),
         el("dt", { text: "Tiles per second" }), el("dd", { text: r.tilesPerSecond === null ? "–" : NUMBER.format(r.tilesPerSecond) }),
         el("dt", { text: "Time left" }), el("dd", { text: live ? fmtMinutes(r.minutesLeft) : "–" }),
-        el("dt", { text: "Last line" }), el("dd", {}, timeCell(r.lastWrite)),
+        el("dt", { text: "Last line" }), el("dd", {}, lastLine),
         el("dt", { text: "Goal" }), el("dd", {}, GOAL_WORDS[r.goal] ?? r.goal, el("span", { class: "muted small", text: ` (${r.goalWhy})` })),
         r.status ? [el("dt", { text: "Status file" }), el("dd", { text: r.status })] : null),
       linkLine);
@@ -385,13 +406,40 @@ async function runView(ctx, id) {
       const select = el("select", { "aria-label": "Which run in this log" },
         offered.map(i => el("option", { value: String(i), text: `Run ${i + 1} of ${logSegments} in this log${i === logSegments - 1 ? " (the last)" : ""}` })));
       select.value = String(chosenSegment());
-      select.addEventListener("change", () => { segment = Number(select.value); drawLinks(); draw(); });
+      select.addEventListener("change", () => { segment = Number(select.value); drawnHead = headKey(); drawLinks(); draw(); });
       segmentRow.replaceChildren(el("label", {}, "This log holds several runs:"), select);
       segmentRow.hidden = false;
     } else {
       segmentRow.replaceChildren();
       segmentRow.hidden = true;
     }
+  }
+
+  // Where the run's scores are: the Arms view's entries of its model's name (a score step's folder, a full step's row).
+  // Drawn again only when they change, so a poll never rebuilds what the pointer is on.
+  function drawScores() {
+    // The key holds the readings themselves, so a score rewritten under the same labels is drawn again.
+    const key = JSON.stringify(arms);
+    if (key === drawnArms || hovering || overScores) return;
+    drawnArms = key;
+    const model = run.name.replace(/\.train$/i, "");
+    scores.replaceChildren(
+      el("div", { class: "card-head" }, el("h2", { text: "Scores" }), el("span", { class: "muted small", text: `the Arms view's entries named ${model}` })),
+      ...(arms.length === 0
+        ? [message(`No score of ${model} yet. A scoring step adds one under Arms when it writes its first report.`)]
+        : arms.map(scoreEntry)));
+  }
+
+  // One entry: a link to its page, and its row.txt's readings as that page shows them; score.json's numbers stay there.
+  function scoreEntry(a) {
+    const fields = Object.entries(a.fields);
+    const leaves = Object.keys(a.leaves).length;
+    const counts = [a.set, a.reports ? `${INTEGER.format(a.reports)} reports` : null, leaves ? `${INTEGER.format(leaves)} numbers in score.json` : null].filter(Boolean).join(" · ");
+    return el("div", { class: "score-entry" },
+      el("h3", {}, el("a", { href: `#/arms/${a.id}` }, breakable(a.folder.split(/[\\/]/).pop() || a.name)), el("span", { class: "muted small", text: ` ${counts}` })),
+      fields.length
+        ? el("dl", { class: "kv" }, fields.map(([label, f]) => [el("dt", { text: label }), el("dd", { title: f.text, text: f.values })]))
+        : el("p", { class: "muted small", text: "No row.txt beside it: its reports are on its page." }));
   }
 
   function draw() {
@@ -451,6 +499,7 @@ async function runView(ctx, id) {
     offered = detail.segments;
     logSegments = detail.logSegments;
     links = detail.links;
+    arms = detail.arms;
     // A run that stopped being offered (it turned out to copy another) gives way to the log's last run of its own.
     if (segment !== null && !offered.includes(segment)) segment = null;
     return detail.steps.length + detail.heldOut.length;
@@ -459,6 +508,7 @@ async function runView(ctx, id) {
   await load();
   view.querySelector("nav span:last-child").textContent = run.name;
   drawHead();
+  drawScores();
   draw();
   let drawnWidth = mainChart.clientWidth;
   const resize = new ResizeObserver(() => {
@@ -469,10 +519,11 @@ async function runView(ctx, id) {
   resize.observe(mainChart);
   ctx.observers.push(resize);
   ctx.timers.push(setInterval(async () => {
-    if (run.state !== "live") return;
     try {
+      // An ended run is still asked after: its scores arrive once its training is over, and a stalled run may write again.
       const added = await load();
       drawHead();
+      drawScores();
       if (added === 0) return;
       if (hovering) { pendingDraw = true; heldNote.textContent = "New steps arrived; the charts redraw when the pointer leaves them."; }
       else draw();
