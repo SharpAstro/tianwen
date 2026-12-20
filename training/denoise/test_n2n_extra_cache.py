@@ -229,6 +229,11 @@ class OnlyConfirmedCells(unittest.TestCase):
             S.report_only_cells("clean.tsv", [], ["A|night"], [("B|night", 0, 0)], ["B|night"])
         self.assertIn("train split with no cell", str(stopped.exception))
 
+    def test_a_val_split_that_chose_no_sessions_may_be_empty(self):
+        S.report_only_cells("clean.tsv", [("A|night", 0, 0)], ["A|night"], [], [])
+        with self.assertRaises(SystemExit):
+            S.report_only_cells("clean.tsv", [], ["A|night"], [], [])
+
     def test_without_the_option_an_empty_split_is_not_this_checks_to_stop(self):
         S.report_only_cells(None, [], ["A|night"], [], [])
         S.report_only_cells("clean.tsv", [("A|night", 0, 0)], ["A|night"], [("B|night", 0, 0)], ["B|night"])

@@ -1674,13 +1674,14 @@ def choose(cells, n_train_sessions, n_val_sessions, cells_per_session, seed=42,
 
 def report_only_cells(only_path, train_keys, train_s, val_keys, val_s):
     """With --only-cells, say per split how many cells and sessions the confirmed list left; a split left with no cell
-    stops the run, never a cache of nothing (np.memmap takes a zero-cell shape) nor a validation set quietly empty."""
+    stops the run, never a cache of nothing (np.memmap takes a zero-cell shape) nor a validation set quietly empty.
+    A split that chose no sessions (--val-sessions 0) was never asked for and may be empty."""
     if only_path is None:
         return
     for split, split_keys, split_s in (("train", train_keys, train_s), ("val", val_keys, val_s)):
         left = len({k[0] for k in split_keys})
         print(f"only cells, {split}: {len(split_keys)} cells in {left} of {len(split_s)} sessions left by the confirmed list")
-        if not split_keys:
+        if not split_keys and (split == "train" or split_s):
             raise SystemExit(f"--only-cells {only_path} leaves the {split} split with no cell ({len(split_s)} {split} "
                              f"sessions chosen, none with a cell confirmed clean): review more truths on the training board "
                              f"or name other sessions")
