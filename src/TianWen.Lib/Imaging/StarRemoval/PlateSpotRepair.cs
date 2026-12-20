@@ -462,7 +462,6 @@ public static class PlateSpotRepair
         return fwhm * Math.Max(1.0, scale);
     }
 
-    // No pixel of a catalogued galaxy, and none within the radius of a knot the finder did not see, is a spot.
     /// <summary>
     /// The catalogued galaxies that protect what lies inside them: those whose ellipse is no larger than
     /// <see cref="MaxProtectingFrameShare"/> of the frame. A galaxy the frame lies inside is the field itself, its points
@@ -470,9 +469,10 @@ public static class PlateSpotRepair
     /// (ESO 56-115, 3,239 by 2,757 px on a 135 mm frame) kept every subtracted star and leftover of its frame, and the
     /// screen flagged 37 of its 40 cells (2026-12-21).
     /// </summary>
-    internal static IReadOnlyList<GalaxyNuclei.Ellipse> Protecting(IReadOnlyList<GalaxyNuclei.Ellipse> galaxies, int w, int h)
+    public static IReadOnlyList<GalaxyNuclei.Ellipse> Protecting(IReadOnlyList<GalaxyNuclei.Ellipse> galaxies, int w, int h)
         => [.. galaxies.Where(galaxy => Math.PI * galaxy.SemiMajorPx * galaxy.SemiMinorPx <= MaxProtectingFrameShare * w * h)];
 
+    // No pixel of a catalogued galaxy, and none within the radius of a knot the finder did not see, is a spot.
     private static void Protect(bool[] spot, int w, int h, IReadOnlyList<GalaxyNuclei.Ellipse> galaxies, List<(double X, double Y, double Radius)> knots)
     {
         foreach (var galaxy in galaxies)

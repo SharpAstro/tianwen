@@ -985,9 +985,9 @@ public static partial class DatasetDegradationExporter
                     }
                 }
                 logger?.LogInformation(
-                    "[degrade] {Session}: repaired plate as the background, {Share:P1} of it filled in {Spots} spots ({Flagged} of the builder's stars, each as far as its light reaches, {Leftovers} sources it left over {Sigma} sigma), {Protected} inside {Galaxies} catalogued galaxies left alone{Scene}; {White} pixels took white grain, {Unfilled} left unfilled",
+                    "[degrade] {Session}: repaired plate as the background, {Share:P1} of it filled in {Spots} spots ({Flagged} of the builder's stars, each as far as its light reaches, {Leftovers} sources it left over {Sigma} sigma), {Protected} inside {Galaxies} of {Catalogued} catalogued galaxies left alone (one over half the frame protects nothing){Scene}; {White} pixels took white grain, {Unfilled} left unfilled",
                     sessionId, repair.SpotShare, repair.Spots, repair.Flagged, repair.Leftovers, sourceSigma, repair.FlaggedProtected + repair.LeftoversProtected,
-                    catalogued.Length, catalogueDraw is null ? " (no catalogue read, so no galaxy protected)" : catalogueDraw.Master.Solved ? "" : " (no plate solution, so no galaxy protected)",
+                    PlateSpotRepair.Protecting(catalogued, unitPlate.Width, unitPlate.Height).Count, catalogued.Length, catalogueDraw is null ? " (no catalogue read, so no galaxy protected)" : catalogueDraw.Master.Solved ? "" : " (no plate solution, so no galaxy protected)",
                     repair.WhitePixels, repair.Unfilled);
             }
             else if (options.SyntheticBackground)

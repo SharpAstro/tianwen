@@ -444,7 +444,7 @@ namespace TianWen.AI.Imaging
         /// <param name="RepairedPlate">With <paramref name="SyntheticBackground"/> (#2288): the background is the plate itself, every
         /// scale kept, repaired only at the stars its builder subtracted (each as far as its light reaches) and at the point
         /// sources it still holds
-        /// (<see cref="TianWen.Lib.Imaging.StarRemoval.PlateSpotRepair"/>), never inside a catalogued galaxy; nothing is redrawn,
+        /// (<see cref="TianWen.Lib.Imaging.StarRemoval.PlateSpotRepair"/>), never inside a catalogued galaxy that covers no more than half the frame (a larger one, the Magellanic Clouds, is the field itself and protects nothing); nothing is redrawn,
         /// and a cell adds noise only for the light drawn onto it. Everything the synthetic background carries (galaxies,
         /// reflection nebulae, burnt and kept cores, a context) is drawn onto it as onto that; its texture options are refused.</param>
         /// <param name="RepairedMaxFill">With <paramref name="RepairedPlate"/>: a cell more of whose truth than this share was

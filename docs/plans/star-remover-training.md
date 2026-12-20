@@ -16021,9 +16021,14 @@ filled than the share given.
 
 **What is filled.** Every star the plate's builder subtracted, as far as its light reaches (`ReachPx`), and every point
 source the plate still holds down to the faint-star floor (`PlateSources`). A knot the plate's own finder sees is filled
-whole, out to twice its radius; one it does not see is kept whole. A catalogued galaxy's ellipse is never filled, so a
-small galaxy is kept with its core (on M83's frame NGC 5292, IC 4251, NGC 5150 and NGC 5153 are kept, each on its
-catalogued centre).
+whole, out to twice its radius; one it does not see is kept whole. A catalogued galaxy's ellipse is never filled
+when it covers no more than half the frame (`MaxProtectingFrameShare`), so a small galaxy is kept with its core (on M83's
+frame NGC 5292, IC 4251, NGC 5150 and NGC 5153 are kept, each on its catalogued centre). A galaxy over half the frame
+protects nothing: it is the field itself and its points are its resolved stars. The Large Magellanic Cloud's ellipse
+(ESO 56-115, 3,239 by 2,757 px on a 135 mm frame) kept every subtracted star and leftover of its frame and the screen
+flagged 37 of its 40 cells; the Small Magellanic Cloud's (NGC 292) is the same case (2026-12-21). A long focal length
+can push M31 or M33 over the half too, and their nuclei are then filled; `GalaxyNuclei`'s own cut (past 1,000 px
+semi-major axis) does not depend on the frame.
 
 **How a spot is filled**, each rule from a fault the screen or a 1:1 look found, and each cause measured, two of them on
 the real plate through the repair itself:
