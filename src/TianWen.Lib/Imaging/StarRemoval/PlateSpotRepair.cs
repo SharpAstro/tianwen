@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.InteropServices;
+using TianWen.Lib.Stat;
 
 namespace TianWen.Lib.Imaging.StarRemoval;
 
@@ -103,8 +105,8 @@ public static class PlateSpotRepair
     /// <summary>The directions a spot's grain is borrowed from, tried in turn.</summary>
     public const int Directions = 16;
 
-    /// <summary>A clean pixel whose fine detail (the plate less its light near it) passes this many of the grain there
-    /// (<see cref="LocalGrainSigmaPx"/>), in any channel, holds a source, not grain: real grain passes 4 sigmas at about 6 in
+    /// <summary>A clean pixel whose fine detail (the plate less its light near it) passes this many of the spread there
+    /// (the grain and the light's fine texture, <see cref="LocalGrainSigmaPx"/>), in any channel, holds a source, not grain: real grain passes 4 sigmas at about 6 in
     /// 100,000 pixels.</summary>
     public const double GrainSourceSigma = 4.0;
 
@@ -313,8 +315,8 @@ public static class PlateSpotRepair
             sigmas[c] = GalaxyNuclei.PixelSigma(plate.GetChannelSpan(c), w, h);
         }
         var (_, first) = LightNear(plate, keep, w, h);
-        var grains = GrainNear(plate, keep, sigmas, w, h);
-        var loud = Loud(plate, keep, first, grains);
+        var grains = GrainNear(plate, keep, first, sigmas, w, h);
+        var loud = Loud(plate, keep, first, SpreadNear(plate, keep, first, sigmas, w, h));
         var sourceCore = Dilate(loud, w, h, 1);
         var sourceNear = Dilate(loud, w, h, GrainGuardPx);
         for (var i = 0; i < n; i++)
@@ -586,18 +588,47 @@ public static class PlateSpotRepair
     }
 
     /// <summary>
-    /// Each channel's grain round each pixel (<see cref="LocalGrainSigmaPx"/>): the mean absolute departure of a kept pixel from
-    /// the mean of its four kept neighbours, over the kept pixels near it, made a sigma for Gaussian grain (times
-    /// sqrt(pi / 2) / sqrt(1.25)), and never under the channel's sky sigma (<see cref="GalaxyNuclei.PixelSigma"/>, a neighbour
-    /// difference too). A slope cancels in it and it needs nothing from past the frame: measured as the spread from the light
-    /// near it, it read high near the frame's edge, where that light is a one-sided fit, and printed patches of loud white
-    /// grain there (M83 2023-05-15, 2026-12-20). A mean of absolute values, so a small source among the kept pixels raises it
-    /// little.
+    /// Each channel's spread round each pixel (<see cref="LocalGrainSigmaPx"/>), what a source must stand out of: the mean
+    /// absolute departure of the kept pixels near it from the light fitted near them (<paramref name="fines"/>), as a sigma for
+    /// Gaussian grain, never under the channel's sky sigma. It holds the light's fine texture as well as its grain, which is
+    /// what it is for: on a bright nebula, judged against the grain alone, its texture passed for sources nearly everywhere,
+    /// no clean pixel was left near a spot to take its level or its grain from, and the fills came out flat discs (the
+    /// Lagoon 2025-05-25, 2026-12-20). It is not the grain a fill draws: beside a star the curve of its wing reads as spread.
     /// </summary>
-    private static float[][] GrainNear(Image plate, float[] keep, double[] sigmas, int w, int h)
+    private static float[][] SpreadNear(Image plate, float[] keep, float[][] fines, double[] sigmas, int w, int h)
     {
         var n = keep.Length;
-        var toSigma = MathF.Sqrt(MathF.PI / 2f) / MathF.Sqrt(1.25f);
+        var spreads = new float[fines.Length][];
+        for (var c = 0; c < fines.Length; c++)
+        {
+            var p = plate.GetChannelSpan(c);
+            var fine = fines[c];
+            var (absolute, counted) = (new float[n], new float[n]);
+            for (var i = 0; i < n; i++)
+            {
+                if (keep[i] > 0f && float.IsFinite(fine[i]))
+                {
+                    (absolute[i], counted[i]) = (Math.Abs(p[i] - fine[i]), 1f);
+                }
+            }
+            spreads[c] = LocalMean(absolute, counted, MathF.Sqrt(MathF.PI / 2f), (float)sigmas[c], w, h);
+        }
+        return spreads;
+    }
+
+    /// <summary>
+    /// Each channel's grain round each pixel (<see cref="LocalGrainSigmaPx"/>), the grain a fill draws and clamps what it
+    /// borrows at: the mean absolute departure of a kept pixel from the mean of its four kept neighbours, over the kept pixels
+    /// near it, made a sigma. A slope cancels in it and a star's wing beside a spot barely moves it; measured as the spread
+    /// about the fitted light, the wing's curve read as grain and a fill printed it, 40 % louder than the sky round it (M83
+    /// 2023-05-15, 2026-12-20). A stack's grain is correlated between neighbours (a drizzle's most of all), so a neighbour
+    /// departure reads it low (by 1.1 to 1.4 on four sessions' truths); each channel's grain is raised by the plate's own
+    /// ratio of the departure from the fitted light to the neighbour departure (<see cref="CorrelationOf"/>). Never under the
+    /// channel's sky sigma raised the same way.
+    /// </summary>
+    private static float[][] GrainNear(Image plate, float[] keep, float[][] fines, double[] sigmas, int w, int h)
+    {
+        var n = keep.Length;
         var grains = new float[plate.ChannelCount][];
         for (var c = 0; c < grains.Length; c++)
         {
@@ -618,24 +649,65 @@ public static class PlateSpotRepair
                     }
                 }
             }
-            var near = (Sum: Image.SeparableGaussianBlur(absolute, w, h, (float)LocalGrainSigmaPx), Weight: Image.SeparableGaussianBlur(counted, w, h, (float)LocalGrainSigmaPx));
-            var far = (Sum: Image.SeparableGaussianBlur(absolute, w, h, (float)(4 * LocalGrainSigmaPx)), Weight: Image.SeparableGaussianBlur(counted, w, h, (float)(4 * LocalGrainSigmaPx)));
-            var floor = (float)sigmas[c];
-            var grain = new float[n];
-            for (var i = 0; i < n; i++)
-            {
-                var mean = near.Weight[i] >= MinWeight ? near.Sum[i] / near.Weight[i]
-                    : far.Weight[i] >= MinWeight ? far.Sum[i] / far.Weight[i] : 0f;
-                grain[i] = Math.Max(floor, mean * toSigma);
-            }
-            grains[c] = grain;
+            var correlation = CorrelationOf(p, keep, fines[c], w, h);
+            grains[c] = LocalMean(absolute, counted, correlation * MathF.Sqrt(MathF.PI / 2f) / MathF.Sqrt(1.25f), (float)(correlation * sigmas[c]), w, h);
         }
         return grains;
     }
 
     /// <summary>
+    /// How much a neighbour departure reads a channel's grain low: the median absolute departure of the kept pixels from the
+    /// light fitted near them over that of their four-neighbour departure (made the same sigma), every fourth row, clamped
+    /// to 1 to 2. Plain white grain gives about 0.97, so 1.
+    /// </summary>
+    private static float CorrelationOf(ReadOnlySpan<float> p, float[] keep, float[] fine, int w, int h)
+    {
+        var (fromFit, fromNeighbours) = (new List<float>(), new List<float>());
+        for (var y = 1; y < h - 1; y += 4)
+        {
+            for (var x = 1; x < w - 1; x++)
+            {
+                var i = (y * w) + x;
+                if (keep[i] > 0f && keep[i - 1] > 0f && keep[i + 1] > 0f && keep[i - w] > 0f && keep[i + w] > 0f && float.IsFinite(fine[i]))
+                {
+                    var r = p[i] - ((p[i - 1] + p[i + 1] + p[i - w] + p[i + w]) / 4f);
+                    if (float.IsFinite(r) && float.IsFinite(p[i]))
+                    {
+                        fromFit.Add(Math.Abs(p[i] - fine[i]));
+                        fromNeighbours.Add(Math.Abs(r));
+                    }
+                }
+            }
+        }
+        if (fromFit.Count < 100)
+        {
+            return 1f;
+        }
+        var fit = StatisticsHelper.NthSmallest(CollectionsMarshal.AsSpan(fromFit), fromFit.Count / 2);
+        var neighbours = StatisticsHelper.NthSmallest(CollectionsMarshal.AsSpan(fromNeighbours), fromNeighbours.Count / 2) / MathF.Sqrt(1.25f);
+        return neighbours > 0f ? Math.Clamp(fit / neighbours, 1f, 2f) : 1f;
+    }
+
+    // The Gaussian-weighted mean of the counted values round each pixel (LocalGrainSigmaPx, then four times that where too
+    // little is counted), times the scale, never under the floor.
+    private static float[] LocalMean(float[] values, float[] counted, float scale, float floor, int w, int h)
+    {
+        var n = values.Length;
+        var near = (Sum: Image.SeparableGaussianBlur(values, w, h, (float)LocalGrainSigmaPx), Weight: Image.SeparableGaussianBlur(counted, w, h, (float)LocalGrainSigmaPx));
+        var far = (Sum: Image.SeparableGaussianBlur(values, w, h, (float)(4 * LocalGrainSigmaPx)), Weight: Image.SeparableGaussianBlur(counted, w, h, (float)(4 * LocalGrainSigmaPx)));
+        var result = new float[n];
+        for (var i = 0; i < n; i++)
+        {
+            var mean = near.Weight[i] >= MinWeight ? near.Sum[i] / near.Weight[i]
+                : far.Weight[i] >= MinWeight ? far.Sum[i] / far.Weight[i] : 0f;
+            result[i] = Math.Max(floor, mean * scale);
+        }
+        return result;
+    }
+
+    /// <summary>
     /// The kept pixels that hold a source, not grain: fine detail (the plate less its light near it) past
-    /// <see cref="GrainSourceSigma"/> times the grain there (<see cref="GrainNear"/>) in any channel. A kept source (a knot, a small galaxy's core, a star under
+    /// <see cref="GrainSourceSigma"/> times the spread there (<see cref="SpreadNear"/>) in any channel. A kept source (a knot, a small galaxy's core, a star under
     /// the finder's line) borrowed as grain printed a high-passed copy of itself into the fill, a bright side and a dark side,
     /// and on a spot's edge it raised the level round it (#2288, Cen A 2023-04-02).
     /// </summary>
