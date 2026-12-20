@@ -41,8 +41,9 @@ namespace TianWen.Lib.Imaging.StarRemoval;
 /// <see cref="MaxGrainSigma"/> pixel sigmas, so a source that lands in a dig the builder did not flag prints no hole. Plain
 /// sky is a clean pixel with no source near it (<see cref="GrainSourceSigma"/>, <see cref="GrainGuardPx"/>): grain borrowed
 /// from beside a kept knot or a small galaxy's core was that source high-passed, a bright side and a dark side, and printed
-/// pairs of them into the fills on Cen A 2023-04-02 (2026-12-20). A pixel no plain-sky offset serves takes white noise at
-/// the channel's pixel sigma.</para>
+/// pairs of them into the fills on Cen A 2023-04-02 (2026-12-20). A source is judged against the grain where it stands
+/// (<see cref="LocalGrainSigmaPx"/>), a bright nebula's shot noise as much as the sky's: against the sky's alone the Lagoon's
+/// core was all source and its fills flat discs. A pixel no plain-sky offset serves takes white noise at the grain there.</para>
 /// </remarks>
 public static class PlateSpotRepair
 {
@@ -102,9 +103,29 @@ public static class PlateSpotRepair
     /// <summary>The directions a spot's grain is borrowed from, tried in turn.</summary>
     public const int Directions = 16;
 
-    /// <summary>A clean pixel whose fine detail (the plate less its light near it) passes this many of the channel's pixel
-    /// sigmas, in any channel, holds a source, not grain: real grain passes 4 sigmas at about 6 in 100,000 pixels.</summary>
+    /// <summary>A clean pixel whose fine detail (the plate less its light near it) passes this many of the grain there
+    /// (<see cref="LocalGrainSigmaPx"/>), in any channel, holds a source, not grain: real grain passes 4 sigmas at about 6 in
+    /// 100,000 pixels.</summary>
     public const double GrainSourceSigma = 4.0;
+
+    /// <summary>The reach, in pixels (a Gaussian's sigma), of the grain measured round each pixel: the mean absolute fine
+    /// detail over the clean pixels near it, as a sigma, and never under the channel's sky sigma. A bright nebula's grain is
+    /// its shot noise, several times the sky's: measured against the sky's alone, nearly every pixel of the Lagoon's core
+    /// passed for a source, and its fills took their level from far off and white grain at the sky's sigma, flat beige discs
+    /// (152,000 white-grain pixels in one master, #2288, 2026-12-20). Where too little is clean this near, it is measured at
+    /// four times the reach.</summary>
+    public const double LocalGrainSigmaPx = 6.0;
+
+    /// <summary>The reach, in pixels (a Gaussian's sigma), of the light whose curvature a fill carries in from round its spot.
+    /// The smoothest surface through a spot's edge cannot rise to a dome's top: on a bright nebula every fill sat 0.8 to 1.5
+    /// of the nebula's own grain below it, a dark disc under each star (#2288, 2026-12-20), what a model learns as a dig.
+    /// The curvature (the Laplacian of the light near the spot, over the clean pixels at this reach) is carried into the spot
+    /// as the level is, and the fill is solved with it, so a dome's fill rises with the dome and flat sky's gains nothing.</summary>
+    public const float CurvatureSigmaPx = 4f;
+
+    /// <summary>The share of its Gaussian weight a pixel's light must have kept round it for its curvature to be read there:
+    /// beside a hole a fit's curvature is the hole's, so the curvature is measured off the holes and carried in.</summary>
+    public const float CurvatureWeight = 0.9f;
 
     /// <summary>How far round such a pixel no grain is borrowed, in pixels each way: twice <see cref="EstimateSigmaPx"/>, so a
     /// source's dark skirt (its light near it raised by the source) is left out with its core.</summary>
@@ -292,7 +313,8 @@ public static class PlateSpotRepair
             sigmas[c] = GalaxyNuclei.PixelSigma(plate.GetChannelSpan(c), w, h);
         }
         var (_, first) = LightNear(plate, keep, w, h);
-        var loud = Loud(plate, keep, first, sigmas);
+        var grains = GrainNear(plate, keep, first, sigmas, w, h);
+        var loud = Loud(plate, keep, first, grains);
         var sourceCore = Dilate(loud, w, h, 1);
         var sourceNear = Dilate(loud, w, h, GrainGuardPx);
         for (var i = 0; i < n; i++)
@@ -303,6 +325,7 @@ public static class PlateSpotRepair
             }
         }
         var (weight, fines) = LightNear(plate, keep, w, h);
+        var (broadWeight, broad) = LightNear(plate, keep, w, h, CurvatureSigmaPx);
         var grainSource = new bool[n];
         for (var i = 0; i < n; i++)
         {
@@ -323,8 +346,16 @@ public static class PlateSpotRepair
             var p = plate.GetChannelSpan(c).ToArray();
             var fine = fines[c];
             var pixelSigma = sigmas[c];
+            var grainHere = grains[c];
             var level = FillInward(fine, spot, clean, weight, w, h, pixelSigma);
-            var maxGrain = (float)(MaxGrainSigma * pixelSigma);
+            var curved = CurvatureIn(broad[c], broadWeight, spot, clean, w, h, pixelSigma);
+            for (var i = 0; i < n; i++)
+            {
+                if (spot[i] && float.IsFinite(level[i]) && float.IsFinite(curved[i]))
+                {
+                    level[i] += curved[i];
+                }
+            }
 
             var outPlane = new float[h, w];
             for (var y = 0; y < h; y++)
@@ -358,13 +389,14 @@ public static class PlateSpotRepair
                         var j = (sy * w) + sx;
                         if (grainSource[j])
                         {
+                            var maxGrain = (float)(MaxGrainSigma * grainHere[j]);
                             grain = Math.Clamp(p[j] - fine[j], -maxGrain, maxGrain);
                             break;
                         }
                     }
                     if (!float.IsFinite(grain))
                     {
-                        grain = (float)(pixelSigma * Gaussian(random));
+                        grain = (float)(grainHere[i] * Gaussian(random));
                         if (c == 0)
                         {
                             whitePixels++;
@@ -441,39 +473,160 @@ public static class PlateSpotRepair
         }
     }
 
-    /// <summary>Each channel's light near each pixel, over the pixels <paramref name="keep"/> holds alone (a normalised
-    /// convolution at <see cref="EstimateSigmaPx"/>; NaN where under <see cref="MinWeight"/> of the weight is kept), and that
-    /// weight.</summary>
-    private static (float[] Weight, float[][] Fines) LightNear(Image plate, float[] keep, int w, int h)
+    /// <summary>
+    /// Each channel's light near each pixel, over the pixels <paramref name="keep"/> holds alone, and the weight kept (the
+    /// Gaussian share at <paramref name="sigmaPx"/>; the light is NaN under <see cref="MinWeight"/>). The light is a local
+    /// plane fitted to the kept pixels round the pixel (a level and a slope, Gaussian weights at <paramref name="sigmaPx"/>),
+    /// read at the pixel: exact on a slope however one-sided the kept pixels are. A plain weighted mean was not: beside a spot
+    /// it saw one side only and read the slope's lower or upper light, so every fill on a gradient was tilted the wrong way,
+    /// a nebula's slope at 6.7 noise sigmas a pixel by 13 sigmas at the spot's edge, a dark side and a bright rim (the
+    /// Lagoon's dark ovals, #2288, 2026-12-20). Where the kept pixels do not pin a slope (a line of them, or too few) it is
+    /// the weighted mean.
+    /// </summary>
+    private static (float[] Weight, float[][] Fines) LightNear(Image plate, float[] keep, int w, int h, float sigmaPx = EstimateSigmaPx)
     {
         var n = w * h;
-        var weight = Image.SeparableGaussianBlur(keep, w, h, EstimateSigmaPx);
+        var radius = (int)Math.Ceiling(3 * sigmaPx);
+        var (g, dg, ddg) = (new double[(2 * radius) + 1], new double[(2 * radius) + 1], new double[(2 * radius) + 1]);
+        for (var d = -radius; d <= radius; d++)
+        {
+            g[d + radius] = Math.Exp(-(d * d) / (2.0 * sigmaPx * sigmaPx));
+            dg[d + radius] = d * g[d + radius];
+            ddg[d + radius] = d * d * g[d + radius];
+        }
+        var k = Array.ConvertAll(keep, static v => (double)v);
+        var m0 = Correlate(k, w, h, g, g, radius);
+        var mx = Correlate(k, w, h, dg, g, radius);
+        var my = Correlate(k, w, h, g, dg, radius);
+        var mxx = Correlate(k, w, h, ddg, g, radius);
+        var mxy = Correlate(k, w, h, dg, dg, radius);
+        var myy = Correlate(k, w, h, g, ddg, radius);
+        var total = 0.0;
+        foreach (var v in g)
+        {
+            total += v;
+        }
+        total *= total;
+        var weight = new float[n];
+        for (var i = 0; i < n; i++)
+        {
+            weight[i] = (float)(m0[i] / total);
+        }
         var fines = new float[plate.ChannelCount][];
         for (var c = 0; c < fines.Length; c++)
         {
             var p = plate.GetChannelSpan(c);
-            var masked = new float[n];
+            var kp = new double[n];
             for (var i = 0; i < n; i++)
             {
-                masked[i] = keep[i] > 0f ? p[i] : 0f;
+                kp[i] = keep[i] > 0f ? p[i] : 0.0;
             }
-            var fine = Image.SeparableGaussianBlur(masked, w, h, EstimateSigmaPx);
+            var v0 = Correlate(kp, w, h, g, g, radius);
+            var vx = Correlate(kp, w, h, dg, g, radius);
+            var vy = Correlate(kp, w, h, g, dg, radius);
+            var fine = new float[n];
             for (var i = 0; i < n; i++)
             {
-                fine[i] = weight[i] >= MinWeight ? fine[i] / weight[i] : float.NaN;
+                if (weight[i] < MinWeight)
+                {
+                    fine[i] = float.NaN;
+                    continue;
+                }
+                // The plane a + b dx + c dy through the kept pixels, by weighted least squares: a is the light at the pixel.
+                var (a00, a01, a02, a11, a12, a22) = (m0[i], mx[i], my[i], mxx[i], mxy[i], myy[i]);
+                var c00 = (a11 * a22) - (a12 * a12);
+                var c01 = (a02 * a12) - (a01 * a22);
+                var c02 = (a01 * a12) - (a02 * a11);
+                var det = (a00 * c00) + (a01 * c01) + (a02 * c02);
+                fine[i] = det > 1e-6 * a00 * a11 * a22 && a11 > 0 && a22 > 0
+                    ? (float)(((c00 * v0[i]) + (c01 * vx[i]) + (c02 * vy[i])) / det)
+                    : (float)(v0[i] / a00);
             }
             fines[c] = fine;
         }
         return (weight, fines);
     }
 
+    // A separable correlation: out[y, x] = sum over (dx, dy) of kernelX[dx] kernelY[dy] in[y + dy, x + dx], nought past the frame.
+    private static double[] Correlate(double[] input, int w, int h, double[] kernelX, double[] kernelY, int radius)
+    {
+        var rows = new double[input.Length];
+        for (var y = 0; y < h; y++)
+        {
+            var row = y * w;
+            for (var x = 0; x < w; x++)
+            {
+                var sum = 0.0;
+                var from = Math.Max(-radius, -x);
+                var to = Math.Min(radius, w - 1 - x);
+                for (var d = from; d <= to; d++)
+                {
+                    sum += kernelX[d + radius] * input[row + x + d];
+                }
+                rows[row + x] = sum;
+            }
+        }
+        var output = new double[input.Length];
+        for (var y = 0; y < h; y++)
+        {
+            var from = Math.Max(-radius, -y);
+            var to = Math.Min(radius, h - 1 - y);
+            for (var x = 0; x < w; x++)
+            {
+                var sum = 0.0;
+                for (var d = from; d <= to; d++)
+                {
+                    sum += kernelY[d + radius] * rows[((y + d) * w) + x];
+                }
+                output[(y * w) + x] = sum;
+            }
+        }
+        return output;
+    }
+
+    /// <summary>
+    /// Each channel's grain round each pixel (<see cref="LocalGrainSigmaPx"/>): the mean absolute fine detail over the kept
+    /// pixels near it, times the sqrt(pi / 2) that makes it a sigma for Gaussian grain, and never under the channel's sky sigma.
+    /// A mean of absolute values, not of squares, so a small source among the kept pixels raises it little.
+    /// </summary>
+    private static float[][] GrainNear(Image plate, float[] keep, float[][] fines, double[] sigmas, int w, int h)
+    {
+        var n = keep.Length;
+        var grains = new float[fines.Length][];
+        for (var c = 0; c < fines.Length; c++)
+        {
+            var p = plate.GetChannelSpan(c);
+            var fine = fines[c];
+            var (absolute, counted) = (new float[n], new float[n]);
+            for (var i = 0; i < n; i++)
+            {
+                if (keep[i] > 0f && float.IsFinite(fine[i]))
+                {
+                    (absolute[i], counted[i]) = (Math.Abs(p[i] - fine[i]), 1f);
+                }
+            }
+            var near = (Sum: Image.SeparableGaussianBlur(absolute, w, h, (float)LocalGrainSigmaPx), Weight: Image.SeparableGaussianBlur(counted, w, h, (float)LocalGrainSigmaPx));
+            var far = (Sum: Image.SeparableGaussianBlur(absolute, w, h, (float)(4 * LocalGrainSigmaPx)), Weight: Image.SeparableGaussianBlur(counted, w, h, (float)(4 * LocalGrainSigmaPx)));
+            var floor = (float)sigmas[c];
+            var grain = new float[n];
+            for (var i = 0; i < n; i++)
+            {
+                var mean = near.Weight[i] >= MinWeight ? near.Sum[i] / near.Weight[i]
+                    : far.Weight[i] >= MinWeight ? far.Sum[i] / far.Weight[i] : 0f;
+                grain[i] = Math.Max(floor, mean * MathF.Sqrt(MathF.PI / 2f));
+            }
+            grains[c] = grain;
+        }
+        return grains;
+    }
+
     /// <summary>
     /// The kept pixels that hold a source, not grain: fine detail (the plate less its light near it) past
-    /// <see cref="GrainSourceSigma"/> pixel sigmas in any channel. A kept source (a knot, a small galaxy's core, a star under
+    /// <see cref="GrainSourceSigma"/> times the grain there (<see cref="GrainNear"/>) in any channel. A kept source (a knot, a small galaxy's core, a star under
     /// the finder's line) borrowed as grain printed a high-passed copy of itself into the fill, a bright side and a dark side,
     /// and on a spot's edge it raised the level round it (#2288, Cen A 2023-04-02).
     /// </summary>
-    private static bool[] Loud(Image plate, float[] keep, float[][] fines, double[] sigmas)
+    private static bool[] Loud(Image plate, float[] keep, float[][] fines, float[][] grains)
     {
         var n = keep.Length;
         var loud = new bool[n];
@@ -481,10 +634,10 @@ public static class PlateSpotRepair
         {
             var p = plate.GetChannelSpan(c);
             var fine = fines[c];
-            var line = GrainSourceSigma * sigmas[c];
+            var grain = grains[c];
             for (var i = 0; i < n; i++)
             {
-                if (keep[i] > 0f && float.IsFinite(fine[i]) && Math.Abs(p[i] - fine[i]) > line)
+                if (keep[i] > 0f && float.IsFinite(fine[i]) && Math.Abs(p[i] - fine[i]) > GrainSourceSigma * grain[i])
                 {
                     loud[i] = true;
                 }
@@ -699,6 +852,95 @@ public static class PlateSpotRepair
             }
         }
         return level;
+    }
+
+    /// <summary>
+    /// What a spot's fill gains from the curvature round it (<see cref="CurvatureSigmaPx"/>): the Laplacian of
+    /// <paramref name="broad"/> (the light near each pixel over the clean ones) wherever its five points are defined off the
+    /// spots, carried into the spots as a level is (<see cref="FillInward"/>), then the surface with that Laplacian and nought
+    /// at the spot's edge, swept as the harmonic one is. On a dome it rises to the top the smoothest surface misses; on flat or
+    /// evenly sloping light it is nought. NaN where nothing reaches.
+    /// </summary>
+    private static float[] CurvatureIn(float[] broad, float[] broadWeight, bool[] spot, bool[] clean, int w, int h, double pixelSigma)
+    {
+        var n = broad.Length;
+        var laplacian = new float[n];
+        Array.Fill(laplacian, float.NaN);
+        for (var y = 1; y < h - 1; y++)
+        {
+            for (var x = 1; x < w - 1; x++)
+            {
+                var i = (y * w) + x;
+                // Only where the light near it sees all round (CurvatureWeight): beside a hole a fit's curvature is the hole's.
+                if (spot[i] || !clean[i] || broadWeight[i] < CurvatureWeight || broadWeight[i - 1] < CurvatureWeight
+                    || broadWeight[i + 1] < CurvatureWeight || broadWeight[i - w] < CurvatureWeight || broadWeight[i + w] < CurvatureWeight)
+                {
+                    continue;
+                }
+                var (l, r, u, d, m) = (broad[i - 1], broad[i + 1], broad[i - w], broad[i + w], broad[i]);
+                if (float.IsFinite(l) && float.IsFinite(r) && float.IsFinite(u) && float.IsFinite(d) && float.IsFinite(m))
+                {
+                    laplacian[i] = l + r + u + d - (4 * m);
+                }
+            }
+        }
+        // Carried in over the spots and the band round them where it was not measured, from where it was.
+        var unmeasured = new bool[n];
+        for (var i = 0; i < n; i++)
+        {
+            unmeasured[i] = spot[i] || (clean[i] && !float.IsFinite(laplacian[i]));
+        }
+        var carried = FillInward(laplacian, unmeasured, clean, new float[n], w, h, 0.01 * pixelSigma);
+
+        // The correction: nought off the spots, and inside them the surface whose Laplacian is the carried one.
+        var correction = new float[n];
+        var inside = new List<int>();
+        for (var i = 0; i < n; i++)
+        {
+            if (spot[i] && float.IsFinite(carried[i]))
+            {
+                inside.Add(i);
+            }
+            else if (spot[i])
+            {
+                correction[i] = float.NaN;
+            }
+        }
+        var tolerance = SweepTolerance * Math.Max(pixelSigma, 1e-12);
+        for (var sweep = 0; sweep < MaxSweeps; sweep++)
+        {
+            var moved = 0.0;
+            foreach (var i in inside)
+            {
+                var (x, y) = (i % w, i / w);
+                var (sum, count) = (0.0, 0);
+                Add(x > 0, i - 1);
+                Add(x < w - 1, i + 1);
+                Add(y > 0, i - w);
+                Add(y < h - 1, i + w);
+                if (count < 4)
+                {
+                    continue;
+                }
+                var change = Relaxation * (((sum - carried[i]) / 4) - correction[i]);
+                correction[i] += (float)change;
+                moved = Math.Max(moved, Math.Abs(change));
+
+                void Add(bool inFrame, int j)
+                {
+                    if (inFrame && float.IsFinite(correction[j]))
+                    {
+                        sum += correction[j];
+                        count++;
+                    }
+                }
+            }
+            if (moved < tolerance)
+            {
+                break;
+            }
+        }
+        return correction;
     }
 
     /// <summary>

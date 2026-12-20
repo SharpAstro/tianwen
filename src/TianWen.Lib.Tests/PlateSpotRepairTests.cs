@@ -180,6 +180,60 @@ public sealed class PlateSpotRepairTests
     }
 
     [Fact]
+    public void AFillOnBrightNebulaTakesTheNebulasLevelAndItsOwnGrain()
+    {
+        // A bright nebula (400 sky sigma at its peak, 30 px sigma) whose grain grows with its light, as shot noise does (about 4
+        // sky sigma at the top), with stars the builder subtracted on its slopes. Measured against the sky's noise alone, nearly
+        // every pixel of the nebula passed for a source, so its fills took their level from far off and white grain at the sky's
+        // sigma: flat beige discs round the Lagoon's core (#2288, 2026-12-20, 152,000 white-grain pixels in one master).
+        const double Peak = 400, GlowSigmaPx = 30, ShotScale = 25;
+        var random = new Random(13);
+        var plate = new float[Size, Size];
+        var light = new float[Size, Size];
+        var grainAt = new float[Size, Size];
+        for (var y = 0; y < Size; y++)
+        {
+            for (var x = 0; x < Size; x++)
+            {
+                var r2 = ((x - 80) * (x - 80)) + ((y - 80) * (y - 80));
+                var above = Peak * Math.Exp(-r2 / (2 * GlowSigmaPx * GlowSigmaPx));
+                light[y, x] = Sky + (float)(above * Noise);
+                grainAt[y, x] = (float)(Noise * Math.Sqrt(1 + (above / ShotScale)));
+                plate[y, x] = light[y, x] + (float)(grainAt[y, x] * Gaussian(random));
+            }
+        }
+        (int X, int Y)[] at = [(62, 80), (98, 80), (80, 60), (80, 101), (66, 66), (95, 95)];
+        var stars = at.Select(static p => new FittedStar(p.X, p.Y, Significance: 60f, Amplitude: 60 * Noise, WidthScale: 1f, Sky: Sky,
+            LocalSigma: Noise, StarFitOutcome.Subtracted, Saturated: false, Inpainted: false, CoreResidual: 0f, CoreBias: 0f,
+            SecondPass: false, HoleDepth: 0f)).ToArray();
+
+        var outcome = PlateSpotRepair.Repair(ImageOf(plate), absent: null, Fwhm, stars, [], seed: 1);
+        var repaired = PlaneOf(outcome.Plate);
+
+        // Each spot apart: its level (the mean, in the nebula's own grain there) and its grain (the spread inside it).
+        var spots = at.Select(star =>
+        {
+            var z = new List<double>();
+            for (var y = star.Y - 6; y <= star.Y + 6; y++)
+            {
+                for (var x = star.X - 6; x <= star.X + 6; x++)
+                {
+                    if (outcome.Filled[(y * Size) + x] && (((x - star.X) * (x - star.X)) + ((y - star.Y) * (y - star.Y))) <= 25)
+                    {
+                        z.Add((repaired[y, x] - light[y, x]) / grainAt[y, x]);
+                    }
+                }
+            }
+            var mean = z.Average();
+            return (star, z.Count, Mean: mean, Spread: Math.Sqrt(z.Sum(v => (v - mean) * (v - mean)) / z.Count));
+        }).ToArray();
+        var said = string.Join("; ", spots.Select(static q => $"({q.star.X},{q.star.Y}) n {q.Count} level {q.Mean:F2} grain {q.Spread:F2}"));
+        spots.ShouldAllBe(q => q.Count >= 60, said);
+        spots.ShouldAllBe(q => Math.Abs(q.Mean) < 1.0, $"each fill is at the nebula's level, in its own grain's units: {said}");
+        spots.ShouldAllBe(q => q.Spread > 0.6 && q.Spread < 1.5, $"each fill carries grain as strong as the nebula's own, never the sky's: {said}");
+    }
+
+    [Fact]
     public void ABrightStarsSpotReachesAsFarAsItsLightAndAFaintOnesStaysAtTwoWidths()
     {
         static FittedStar Star(float peakOverNoise, float widthScale = 1f, bool saturated = false)
