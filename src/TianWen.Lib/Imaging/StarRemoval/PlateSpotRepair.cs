@@ -23,10 +23,12 @@ namespace TianWen.Lib.Imaging.StarRemoval;
 /// nucleus the builder took for a saturated star is the galaxy's (#2868): a spot whose centre lies inside a catalogued
 /// galaxy's ellipse is left as the plate has it.</para>
 /// <para><b>The fill.</b> Each spot pixel takes the plate's own light round it: a normalised convolution over the pixels
-/// that are not spots, at <see cref="EstimateSigmaPx"/>, where enough of them lie near it; deeper inside a large spot, layer
-/// by layer from the filled pixels beside it, so the level continues the spot's own edge. A wider average does not: on the
-/// Lagoon's bright core it took in the darker sky round the core and filled two saturated stars' spots as dark blobs
-/// (2026-12-20). On the level goes the plate's own grain, borrowed from a clean place nearby: one offset per spot, so the
+/// that are not spots, at <see cref="EstimateSigmaPx"/>, where at least <see cref="HarmonicWeight"/> of its weight is clean;
+/// deeper inside a spot, the smoothest surface through that edge (a harmonic fill: each pixel the mean of its four
+/// neighbours), so the level continues the spot's own edge. A wider average does not: on the Lagoon's bright core it took in
+/// the darker sky round the core and filled two saturated stars' spots as dark blobs; and the edge carried inward layer by
+/// layer alone left each spot a flat facet of its edge's level, which joined spots showed as stained glass (2026-12-20). On
+/// the level goes the plate's own grain, borrowed from a clean place nearby: one offset per spot, so the
 /// grain keeps the master's spatial correlation (a drizzled stack's is not white), and never more than
 /// <see cref="MaxGrainSigma"/> pixel sigmas, so a source that lands in a dig the builder did not flag prints no hole. A pixel
 /// no clean offset serves takes white noise at the channel's pixel sigma.</para>
@@ -46,9 +48,21 @@ public static class PlateSpotRepair
     /// <summary>The light round a spot, the normalised convolution's Gaussian sigma in pixels.</summary>
     public const float EstimateSigmaPx = 2f;
 
-    /// <summary>The least share of clean weight the estimate takes a pixel's light from; a pixel with less is filled from its
-    /// filled neighbours, layer by layer.</summary>
+    /// <summary>The least share of clean weight the estimate takes a pixel's light from.</summary>
     public const float MinWeight = 0.1f;
+
+    /// <summary>A spot pixel with less clean weight than this near it is filled by the harmonic fill, not the estimate.</summary>
+    public const float HarmonicWeight = 0.5f;
+
+    /// <summary>The over-relaxation of the harmonic fill's sweeps.</summary>
+    public const double Relaxation = 1.9;
+
+    /// <summary>The most sweeps the harmonic fill takes; it stops sooner once no pixel moves more than
+    /// <see cref="SweepTolerance"/> of the channel's pixel sigma.</summary>
+    public const int MaxSweeps = 400;
+
+    /// <summary>The largest change in a sweep, in the channel's pixel sigmas, at which the harmonic fill has converged.</summary>
+    public const double SweepTolerance = 0.01;
 
     /// <summary>The Gaussian sigma, in pixels, of the weights a layer's pixel takes its filled neighbours' light with (the
     /// neighbours within <see cref="LayerReachPx"/>).</summary>
@@ -182,8 +196,8 @@ public static class PlateSpotRepair
             {
                 fine[i] = weight[i] >= MinWeight ? fine[i] / weight[i] : float.NaN;
             }
-            var level = FillInward(fine, spot, clean, w, h);
             var pixelSigma = GalaxyNuclei.PixelSigma(p, w, h);
+            var level = FillInward(fine, spot, clean, weight, w, h, pixelSigma);
             var maxGrain = (float)(MaxGrainSigma * pixelSigma);
 
             var outPlane = new float[h, w];
@@ -291,12 +305,13 @@ public static class PlateSpotRepair
     }
 
     /// <summary>
-    /// The level of every spot pixel: <paramref name="fine"/> where it is defined (enough clean sky near), and inside a spot
-    /// too large for it, filled layer by layer from the defined pixels within <see cref="LayerReachPx"/> (Gaussian weights of
-    /// <see cref="LayerSigmaPx"/>), each layer from the ones before it only. NaN where no layer reaches (a spot walled in by
-    /// absent pixels). A pixel that is not a spot keeps <paramref name="fine"/>.
+    /// The level of every spot pixel: <paramref name="fine"/> where at least <see cref="HarmonicWeight"/> of its weight is
+    /// clean, and inside a spot the harmonic surface through that edge: started layer by layer from the defined pixels within
+    /// <see cref="LayerReachPx"/> (Gaussian weights of <see cref="LayerSigmaPx"/>), then relaxed (<see cref="Relaxation"/>)
+    /// until it holds. NaN where nothing reaches (a spot walled in by absent pixels). A pixel that is not a spot keeps
+    /// <paramref name="fine"/>.
     /// </summary>
-    private static float[] FillInward(float[] fine, bool[] spot, bool[] clean, int w, int h)
+    private static float[] FillInward(float[] fine, bool[] spot, bool[] clean, float[] weight, int w, int h, double pixelSigma)
     {
         float[] level = [.. fine];
         var pending = new List<int>();
@@ -306,11 +321,13 @@ public static class PlateSpotRepair
             {
                 level[i] = float.NaN;
             }
-            else if (spot[i] && !float.IsFinite(level[i]))
+            else if (spot[i] && (!float.IsFinite(level[i]) || weight[i] < HarmonicWeight))
             {
+                level[i] = float.NaN;
                 pending.Add(i);
             }
         }
+        var inner = pending.ToArray();
         var reach = LayerReachPx;
         var weights = new double[((2 * reach) + 1) * ((2 * reach) + 1)];
         for (var dy = -reach; dy <= reach; dy++)
@@ -371,6 +388,47 @@ public static class PlateSpotRepair
                 level[i] = v;
             }
             (pending, still) = (still, pending);
+        }
+
+        // The harmonic surface: each inner pixel the mean of its defined four neighbours, swept in place with over-relaxation
+        // from the layered start, which is already near it.
+        var tolerance = SweepTolerance * Math.Max(pixelSigma, 1e-12);
+        for (var sweep = 0; sweep < MaxSweeps; sweep++)
+        {
+            var moved = 0.0;
+            foreach (var i in inner)
+            {
+                if (!float.IsFinite(level[i]))
+                {
+                    continue;
+                }
+                var (x, y) = (i % w, i / w);
+                var (sum, count) = (0.0, 0);
+                Add(x > 0, i - 1);
+                Add(x < w - 1, i + 1);
+                Add(y > 0, i - w);
+                Add(y < h - 1, i + w);
+                if (count == 0)
+                {
+                    continue;
+                }
+                var change = Relaxation * ((sum / count) - level[i]);
+                level[i] += (float)change;
+                moved = Math.Max(moved, Math.Abs(change));
+
+                void Add(bool inFrame, int j)
+                {
+                    if (inFrame && float.IsFinite(level[j]))
+                    {
+                        sum += level[j];
+                        count++;
+                    }
+                }
+            }
+            if (moved < tolerance)
+            {
+                break;
+            }
         }
         return level;
     }
