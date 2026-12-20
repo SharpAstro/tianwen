@@ -22,10 +22,14 @@ namespace TianWen.Lib.Imaging.StarRemoval;
 /// <para><b>Never inside a catalogued galaxy.</b> A point source on a galaxy's disc is as likely its knot as a star, and a
 /// nucleus the builder took for a saturated star is the galaxy's (#2868): a spot whose centre lies inside a catalogued
 /// galaxy's ellipse is left as the plate has it.</para>
-/// <para><b>The fill.</b> Each spot pixel takes the plate's own light round it (a normalised convolution over the pixels
-/// that are not spots, at <see cref="EstimateSigmaPx"/>, wider where a spot is too large for it), plus the plate's own
-/// grain borrowed from a clean place nearby: one offset per spot, so the grain keeps the master's spatial correlation (a
-/// drizzled stack's is not white). A pixel no clean offset serves takes white noise at the channel's pixel sigma.</para>
+/// <para><b>The fill.</b> Each spot pixel takes the plate's own light round it: a normalised convolution over the pixels
+/// that are not spots, at <see cref="EstimateSigmaPx"/>, where enough of them lie near it; deeper inside a large spot, layer
+/// by layer from the filled pixels beside it, so the level continues the spot's own edge. A wider average does not: on the
+/// Lagoon's bright core it took in the darker sky round the core and filled two saturated stars' spots as dark blobs
+/// (2026-12-20). On the level goes the plate's own grain, borrowed from a clean place nearby: one offset per spot, so the
+/// grain keeps the master's spatial correlation (a drizzled stack's is not white), and never more than
+/// <see cref="MaxGrainSigma"/> pixel sigmas, so a source that lands in a dig the builder did not flag prints no hole. A pixel
+/// no clean offset serves takes white noise at the channel's pixel sigma.</para>
 /// </remarks>
 public static class PlateSpotRepair
 {
@@ -42,11 +46,19 @@ public static class PlateSpotRepair
     /// <summary>The light round a spot, the normalised convolution's Gaussian sigma in pixels.</summary>
     public const float EstimateSigmaPx = 2f;
 
-    /// <summary>The wider sigmas a pixel falls back to when too few clean pixels lie within <see cref="EstimateSigmaPx"/>.</summary>
-    private static readonly float[] WiderSigmaPx = [6f, 18f];
-
-    /// <summary>The least share of clean weight an estimate takes a pixel's light from.</summary>
+    /// <summary>The least share of clean weight the estimate takes a pixel's light from; a pixel with less is filled from its
+    /// filled neighbours, layer by layer.</summary>
     public const float MinWeight = 0.1f;
+
+    /// <summary>The Gaussian sigma, in pixels, of the weights a layer's pixel takes its filled neighbours' light with (the
+    /// neighbours within <see cref="LayerReachPx"/>).</summary>
+    public const double LayerSigmaPx = 1.5;
+
+    /// <summary>How far a layer's pixel looks for filled neighbours, in pixels each way.</summary>
+    public const int LayerReachPx = 2;
+
+    /// <summary>The largest borrowed grain, in the channel's pixel sigmas.</summary>
+    public const double MaxGrainSigma = 6.0;
 
     /// <summary>The directions a spot's grain is borrowed from, tried in turn.</summary>
     public const int Directions = 16;
@@ -143,23 +155,13 @@ public static class PlateSpotRepair
             Disc(spot, clean, w, h, x, y, radius);
         }
 
-        // The weight of clean, non-spot pixels at each sigma, shared by the channels.
+        // The weight of clean, non-spot pixels near each pixel, shared by the channels.
         var keep = new float[n];
         for (var i = 0; i < n; i++)
         {
             keep[i] = clean[i] && !spot[i] ? 1f : 0f;
         }
-        var weights = new List<float[]> { Image.SeparableGaussianBlur(keep, w, h, EstimateSigmaPx) };
-        var sigmas = new List<float> { EstimateSigmaPx };
-        foreach (var wider in WiderSigmaPx)
-        {
-            if (!NeedsWider(spot, weights[^1]))
-            {
-                break;
-            }
-            weights.Add(Image.SeparableGaussianBlur(keep, w, h, wider));
-            sigmas.Add(wider);
-        }
+        var weight = Image.SeparableGaussianBlur(keep, w, h, EstimateSigmaPx);
 
         var (spots, offsets) = SpotsAndTheirGrain(spot, keep, w, h, fwhm, seed);
         var random = new Random(seed ^ 0x3c6ef372);
@@ -173,20 +175,16 @@ public static class PlateSpotRepair
             {
                 masked[i] = keep[i] > 0f ? p[i] : 0f;
             }
-            var estimates = new float[sigmas.Count][];
-            for (var k = 0; k < sigmas.Count; k++)
+            // The plate's light near each pixel, over the clean pixels alone: the grain at a clean pixel is the plate less it,
+            // and a spot pixel near enough to clean sky takes it as its level.
+            var fine = Image.SeparableGaussianBlur(masked, w, h, EstimateSigmaPx);
+            for (var i = 0; i < n; i++)
             {
-                var sum = Image.SeparableGaussianBlur(masked, w, h, sigmas[k]);
-                var weight = weights[k];
-                for (var i = 0; i < n; i++)
-                {
-                    sum[i] = weight[i] >= MinWeight ? sum[i] / weight[i] : float.NaN;
-                }
-                estimates[k] = sum;
+                fine[i] = weight[i] >= MinWeight ? fine[i] / weight[i] : float.NaN;
             }
-            // The grain at a clean pixel: the plate less its own light at the finest sigma.
-            var fine = estimates[0];
+            var level = FillInward(fine, spot, clean, w, h);
             var pixelSigma = GalaxyNuclei.PixelSigma(p, w, h);
+            var maxGrain = (float)(MaxGrainSigma * pixelSigma);
 
             var outPlane = new float[h, w];
             for (var y = 0; y < h; y++)
@@ -200,16 +198,7 @@ public static class PlateSpotRepair
             {
                 foreach (var i in spots[s])
                 {
-                    var level = float.NaN;
-                    foreach (var estimate in estimates)
-                    {
-                        if (float.IsFinite(estimate[i]))
-                        {
-                            level = estimate[i];
-                            break;
-                        }
-                    }
-                    if (!float.IsFinite(level))
+                    if (!float.IsFinite(level[i]))
                     {
                         if (c == 0)
                         {
@@ -229,7 +218,7 @@ public static class PlateSpotRepair
                         var j = (sy * w) + sx;
                         if (keep[j] > 0f && float.IsFinite(fine[j]))
                         {
-                            grain = p[j] - fine[j];
+                            grain = Math.Clamp(p[j] - fine[j], -maxGrain, maxGrain);
                             break;
                         }
                     }
@@ -241,7 +230,7 @@ public static class PlateSpotRepair
                             whitePixels++;
                         }
                     }
-                    outPlane[y, x] = level + grain;
+                    outPlane[y, x] = level[i] + grain;
                     if (c == 0)
                     {
                         spotPixels++;
@@ -301,16 +290,89 @@ public static class PlateSpotRepair
         }
     }
 
-    private static bool NeedsWider(bool[] spot, float[] weight)
+    /// <summary>
+    /// The level of every spot pixel: <paramref name="fine"/> where it is defined (enough clean sky near), and inside a spot
+    /// too large for it, filled layer by layer from the defined pixels within <see cref="LayerReachPx"/> (Gaussian weights of
+    /// <see cref="LayerSigmaPx"/>), each layer from the ones before it only. NaN where no layer reaches (a spot walled in by
+    /// absent pixels). A pixel that is not a spot keeps <paramref name="fine"/>.
+    /// </summary>
+    private static float[] FillInward(float[] fine, bool[] spot, bool[] clean, int w, int h)
     {
-        for (var i = 0; i < spot.Length; i++)
+        float[] level = [.. fine];
+        var pending = new List<int>();
+        for (var i = 0; i < level.Length; i++)
         {
-            if (spot[i] && weight[i] < MinWeight)
+            if (!clean[i])
             {
-                return true;
+                level[i] = float.NaN;
+            }
+            else if (spot[i] && !float.IsFinite(level[i]))
+            {
+                pending.Add(i);
             }
         }
-        return false;
+        var reach = LayerReachPx;
+        var weights = new double[((2 * reach) + 1) * ((2 * reach) + 1)];
+        for (var dy = -reach; dy <= reach; dy++)
+        {
+            for (var dx = -reach; dx <= reach; dx++)
+            {
+                weights[((dy + reach) * ((2 * reach) + 1)) + dx + reach] = Math.Exp(-((dx * dx) + (dy * dy)) / (2 * LayerSigmaPx * LayerSigmaPx));
+            }
+        }
+        var layer = new List<(int I, float V)>();
+        var still = new List<int>();
+        while (pending.Count > 0)
+        {
+            layer.Clear();
+            still.Clear();
+            foreach (var i in pending)
+            {
+                var (x, y) = (i % w, i / w);
+                var (sum, total) = (0.0, 0.0);
+                for (var dy = -reach; dy <= reach; dy++)
+                {
+                    var yy = y + dy;
+                    if (yy < 0 || yy >= h)
+                    {
+                        continue;
+                    }
+                    for (var dx = -reach; dx <= reach; dx++)
+                    {
+                        var xx = x + dx;
+                        if (xx < 0 || xx >= w)
+                        {
+                            continue;
+                        }
+                        var v = level[(yy * w) + xx];
+                        if (float.IsFinite(v))
+                        {
+                            var k = weights[((dy + reach) * ((2 * reach) + 1)) + dx + reach];
+                            sum += k * v;
+                            total += k;
+                        }
+                    }
+                }
+                if (total > 0)
+                {
+                    layer.Add((i, (float)(sum / total)));
+                }
+                else
+                {
+                    still.Add(i);
+                }
+            }
+            if (layer.Count == 0)
+            {
+                break;
+            }
+            foreach (var (i, v) in layer)
+            {
+                level[i] = v;
+            }
+            (pending, still) = (still, pending);
+        }
+        return level;
     }
 
     /// <summary>

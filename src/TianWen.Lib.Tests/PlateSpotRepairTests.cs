@@ -151,6 +151,51 @@ public sealed class PlateSpotRepairTests
     }
 
     [Fact]
+    public void ALargeSpotOnABrightCoreIsFilledFromItsOwnEdgeNotTheDarkerSkyRoundIt()
+    {
+        // A nebula's bright core (50 noise sigma, 20 px sigma) with a saturated star on its peak: the star's spot is 12.5 px
+        // across, too wide for the fine estimate at its middle. A wide average there takes in the core's fainter outskirts and
+        // fills the spot darker than its edge, a dark blob on the brightest nebula (the Lagoon's core, 2026-12-20).
+        var random = new Random(11);
+        var plate = new float[Size, Size];
+        for (var y = 0; y < Size; y++)
+        {
+            for (var x = 0; x < Size; x++)
+            {
+                var r2 = ((x - 80) * (x - 80)) + ((y - 80) * (y - 80));
+                plate[y, x] = Sky + (float)(50 * Noise * Math.Exp(-r2 / (2.0 * 20 * 20))) + (float)(Noise * Gaussian(random));
+            }
+        }
+        var star = new FittedStar(80, 80, Significance: 900f, Amplitude: 1f, WidthScale: 1f, Sky: Sky, LocalSigma: Noise,
+            StarFitOutcome.Subtracted, Saturated: true, Inpainted: true, CoreResidual: float.NaN, CoreBias: float.NaN,
+            SecondPass: false, HoleDepth: 0f);
+
+        var repaired = PlaneOf(PlateSpotRepair.Repair(ImageOf(plate), absent: null, Fwhm, [star], [], seed: 1).Plate);
+
+        var edge = RingMean(repaired, 80, 80, 13, 15);
+        var middle = RingMean(repaired, 80, 80, 0, 4);
+        middle.ShouldBeGreaterThan(edge - 1.0, $"the spot's middle ({middle:F1} sigma over the sky) is filled from its edge ({edge:F1})");
+    }
+
+    private static double RingMean(float[,] plane, int cx, int cy, double inner, double outer)
+    {
+        var (sum, n) = (0.0, 0);
+        for (var y = 0; y < Size; y++)
+        {
+            for (var x = 0; x < Size; x++)
+            {
+                var r = Math.Sqrt(((x - cx) * (x - cx)) + ((y - cy) * (y - cy)));
+                if (r >= inner && r <= outer)
+                {
+                    sum += plane[y, x] - Sky;
+                    n++;
+                }
+            }
+        }
+        return sum / n / Noise;
+    }
+
+    [Fact]
     public void AnAbsentRingIsNeitherFilledNorAGrainSource()
     {
         var plate = Scene();
