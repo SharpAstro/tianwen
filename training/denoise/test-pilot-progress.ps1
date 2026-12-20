@@ -50,13 +50,10 @@ New-Item -ItemType Directory -Force $tmp | Out-Null
 try {
     $log = Join-Path $tmp 'out.log'
     $stub = @'
-import sys, time
-# stdout and stderr are two pipes, so a pause on each side of the stderr line fixes their order for the check.
+import sys
 print("plain one", flush=True)
 print("pilot: progress 3/10 steps: training x", flush=True)
-time.sleep(0.3)
 sys.stderr.write("an stderr line\n"); sys.stderr.flush()
-time.sleep(0.3)
 print("  pilot: state converged", flush=True)
 print("pilot: progressive is not a report", flush=True)
 print("plain two", flush=True)
@@ -67,8 +64,11 @@ sys.exit(3)
     $hostLines = @(& { Invoke-PilotLogged -Log $log { & python $stubFile } } 6>&1 | ForEach-Object { "$_" })
     Check ($LASTEXITCODE -eq 3) "exit code was $LASTEXITCODE"
     $logged = @(Get-Content $log)
-    $wantLog = @('plain one', 'pilot: progress 3/10 steps: training x', 'an stderr line', '  pilot: state converged', 'pilot: progressive is not a report', 'plain two')
-    Check (($logged -join "`n") -eq ($wantLog -join "`n")) "the log was: $($logged -join ' | ')"
+    # Two pipes have no order between them: the stderr line is in the log, and the stdout lines keep their own order.
+    Check ($logged -contains 'an stderr line') "the stderr line is not in the log: $($logged -join ' | ')"
+    $wantLog = @('plain one', 'pilot: progress 3/10 steps: training x', '  pilot: state converged', 'pilot: progressive is not a report', 'plain two')
+    $stdoutOnly = @($logged | Where-Object { $_ -ne 'an stderr line' })
+    Check (($stdoutOnly -join "`n") -eq ($wantLog -join "`n")) "the log was: $($logged -join ' | ')"
     $wantHost = @('pilot: progress 3/10 steps: training x', '  pilot: state converged')
     Check (($hostLines -join "`n") -eq ($wantHost -join "`n")) "the host got: $($hostLines -join ' | ')"
     # A second call appends, as *>> does.

@@ -313,7 +313,7 @@ without starting a child; a failure exits non-zero and writes `<tag>-chain.stop`
 Python: `progress(done, total, unit, state)` prints `pilot: progress <done>/<total> <unit>: <state>` and `state(words)` prints
 `pilot: state <words>`, flushed, so a GPU job reads as moving while its CPU idles (#2875). `n2n_smoke.py --train` prints one
 at each log line (`steps`, `training <out>`) and a state when the plateau stops the run; `--prepare` prints `cells`
-(`preparing <cache>`); `star-removal/score_whole.py` prints `<k>/<N> checks` before each check, and its row stays the last
+(`preparing <cache>`); `star-removal/score_whole.py` counts its total up front (the plates still to be made plus the 19 checks) and prints `<finished>/<N> pieces` before each piece starts, so `0/N` comes first and `N/N` only once the last has ended, and its row stays the last
 line. The grammar is pilot's: its README, "A job progress" (Jobs), and `ReportedProgress` in `JobProgressReaders.cs`;
 `denoise/test_pilot_progress.py` holds a copy of its three patterns.
 

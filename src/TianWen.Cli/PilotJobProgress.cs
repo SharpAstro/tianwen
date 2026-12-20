@@ -24,14 +24,21 @@ internal sealed class PilotJobProgress
         ArgumentNullException.ThrowIfNull(progress);
         var percent = progress.Total > 0 ? (int)(100L * Math.Clamp(progress.Done, 0, progress.Total) / progress.Total) : 0;
         var key = ((long)HashCode.Combine(progress.Phase, progress.Group) << 8) | (uint)percent;
+        // The new value is built before the call. A thread that loses the swap rereads and tries again, giving up only when
+        // the key is already the one said, so the newest tick (a phase's last line included) is never dropped to a racing one.
         var said = Volatile.Read(ref _lastKey);
-        if (said == key)
+        while (said != key)
         {
-            return null;
+            var seen = Interlocked.CompareExchange(ref _lastKey, key, said);
+            if (seen == said)
+            {
+                return Words(progress);
+            }
+
+            said = seen;
         }
 
-        // The new value is built before the call; a thread that loses the swap leaves the line to the winner.
-        return Interlocked.CompareExchange(ref _lastKey, key, said) == said ? Words(progress) : null;
+        return null;
     }
 
     /// <summary>The line for a tick, with no throttle.</summary>

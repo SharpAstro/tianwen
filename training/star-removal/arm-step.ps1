@@ -94,7 +94,6 @@ try {
             }).Count -gt 0
             if ($busy) {
                 Say 'waiting: another trainer holds the GPU'
-                Write-PilotState 'waiting: another trainer holds the GPU'
                 'arm-step train: waiting (another trainer holds the GPU)'
                 exit 3
             }

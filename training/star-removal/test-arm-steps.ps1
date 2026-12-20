@@ -265,7 +265,8 @@ try {
         try {
             $r = Call $step (@('-Step', 'train', '-GpuTrainerPattern', [regex]::Escape($marker)) + $m.Args)
             Assert ($r.Code -eq 3) "a train step over a busy GPU exits 3 (exit $($r.Code): $($r.Out.Trim()))"
-            Assert ($r.Out -match '(?m)^pilot: state waiting: another trainer holds the GPU\s*$') 'it states the GPU wait to pilot'
+            Assert ($r.Out -match '(?m)^pilot: state train: waiting: another trainer holds the GPU\s*$') 'it states the GPU wait to pilot, once'
+            Assert (@($r.Out -split "`n" | Where-Object { $_ -match 'pilot: state .*another trainer holds the GPU' }).Count -eq 1) 'the GPU wait is stated once'
             Assert ((Starts $m.Dir 'train') -eq 0 -and -not (Test-Path "$($m.Dir)/runs/r3m-chain.stop")) 'it started no trainer and wrote no stop file'
         }
         finally { Stop-Process -Id $holder.Id -Force -ErrorAction SilentlyContinue }

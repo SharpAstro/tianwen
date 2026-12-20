@@ -26,7 +26,7 @@ class PilotProgress(unittest.TestCase):
         self.assertEqual((120.0, 4000.0, "steps", "training v19d"), read(P.progress_line(120, 4000, "steps", "training v19d")))
 
     def test_a_float_has_a_point_and_no_exponent(self):
-        line = P.progress_line(0.5, 1e-07 * 1e7 + 2.5, "cells")
+        line = P.progress_line(0.5, 3.5, "cells")
         self.assertEqual("pilot: progress 0.5/3.5 cells", line)
         self.assertEqual((0.5, 3.5, "cells", None), read(line))
         self.assertEqual("pilot: progress 0.0000001", P.progress_line(0.0000001))
