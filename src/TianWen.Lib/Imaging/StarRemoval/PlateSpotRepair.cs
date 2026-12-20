@@ -26,7 +26,9 @@ namespace TianWen.Lib.Imaging.StarRemoval;
 /// <para><b>Never inside a catalogued galaxy; a knot whole or not at all.</b> A point source on a galaxy's disc is as likely
 /// its knot as a star, and a nucleus the builder took for a saturated star is the galaxy's (#2868): a spot whose centre lies
 /// inside a catalogued galaxy's ellipse is left as the plate has it, and no pixel inside one is filled for a neighbour's spot
-/// either. A knot the builder kept (wider than a star) that the plate's own finder still sees is a star left as the eval
+/// either. A galaxy whose ellipse covers more than half the frame (<see cref="MaxProtectingFrameShare"/>) protects nothing
+/// (<see cref="Protecting"/>): the frame lies inside it, its points are its resolved stars, and the whole frame is repaired
+/// as field (the Large Magellanic Cloud, ESO 56-115, and the Small Magellanic Cloud, NGC 292). A knot the builder kept (wider than a star) that the plate's own finder still sees is a star left as the eval
 /// counts it, and is filled whole, out to twice its width (<see cref="KnotRadiusPx"/>); one the finder does not see is the
 /// plate's structure, to its own width, and no neighbour's spot fills part of it: one that did left a bright side beside a
 /// filled one (Cen A 2023-04-02, 2026-12-20).</para>
