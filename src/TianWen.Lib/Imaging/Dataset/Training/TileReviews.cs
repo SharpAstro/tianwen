@@ -89,6 +89,11 @@ public sealed class TileReviewDocument
 
     /// <summary>The verdicts by cell.</summary>
     public Dictionary<string, TileVerdict> Verdicts { get; set; } = new(StringComparer.Ordinal);
+
+    /// <summary>Set by <see cref="TileReviews.ReadAsync"/> when the file exists but could not be read: this document is
+    /// empty, and the next verdict keeps the file beside it (<see cref="TileReviews.UnreadablePath"/>) before replacing it.</summary>
+    [JsonIgnore]
+    public bool Unreadable { get; set; }
 }
 
 /// <summary>One line of a vision screen (<see cref="TileScreen.FileName"/>): what a model scored one truth tile.</summary>
@@ -169,7 +174,65 @@ public static class TileReviews
             : !string.Equals(verdict.Digest, digestNow, StringComparison.Ordinal) ? TileReviewState.Changed
             : verdict.Clean ? TileReviewState.Clean : TileReviewState.Unclean;
 
-    /// <summary>The export's document, or an empty one when it has none yet (or it cannot be read, which is logged).</summary>
+    /// <summary>The longest note a verdict carries.</summary>
+    public const int MaxNoteLength = 2000;
+
+    /// <summary>Where a store that could not be read is kept before a verdict replaces it.</summary>
+    public static string UnreadablePath(string storePath) => storePath + ".unreadable";
+
+    /// <summary>The first <see cref="UnreadablePath"/> (then <c>.unreadable.1</c>, <c>.2</c>, ...) that is not taken yet.</summary>
+    private static string FreeUnreadablePath(string storePath)
+    {
+        var path = UnreadablePath(storePath);
+        for (var n = 1; File.Exists(path); n++)
+        {
+            path = $"{UnreadablePath(storePath)}.{n}";
+        }
+        return path;
+    }
+
+    /// <summary>
+    /// Why a verdict as sent is not one (an unknown fault, a fault named on a clean truth, a note too long), or null when it
+    /// is. <paramref name="note"/> comes back trimmed.
+    /// </summary>
+    public static string? CheckVerdict(bool clean, IReadOnlyCollection<string> faults, string? note, out string trimmedNote)
+    {
+        trimmedNote = (note ?? "").Trim();
+        if (faults.FirstOrDefault(f => !TileFault.All.Contains(f)) is { } unknown)
+        {
+            return $"no fault called '{unknown}'; the faults are {string.Join(", ", TileFault.All)}";
+        }
+        if (clean && faults.Count > 0)
+        {
+            return "a clean truth names no fault";
+        }
+        return trimmedNote.Length > MaxNoteLength ? $"a note is at most {MaxNoteLength} characters" : null;
+    }
+
+    /// <summary>
+    /// Whether a cell is shown under the review's <paramref name="show"/> filter: <c>clean</c>, <c>unclean</c>, <c>all</c>,
+    /// and anything else (the default, <c>todo</c>) the cells still to look at: not reviewed, or changed since.
+    /// </summary>
+    public static bool Shown(TileReviewState state, string? show) => show switch
+    {
+        "clean" => state == TileReviewState.Clean,
+        "unclean" => state == TileReviewState.Unclean,
+        "all" => true,
+        _ => state is TileReviewState.NotReviewed or TileReviewState.Changed,
+    };
+
+    /// <summary>
+    /// Whether a verdict is on what the reviewer was shown: the cell at the index is still the one the page described
+    /// (<paramref name="session"/>, <paramref name="x"/>, <paramref name="y"/>) and its truth is still the bytes whose
+    /// <paramref name="digest"/> the page was given. A request that names none of them was shown nothing.
+    /// </summary>
+    public static bool IsWhatWasShown(TileExportCellKey cellNow, string digestNow, string? session, int? x, int? y, string? digest)
+        => session is not null && x is not null && y is not null && !string.IsNullOrEmpty(digest)
+            && string.Equals(cellNow.SessionId, session, StringComparison.Ordinal) && cellNow.CellX == x && cellNow.CellY == y
+            && string.Equals(digestNow, digest, StringComparison.Ordinal);
+
+    /// <summary>The export's document, or an empty one when it has none yet (or it cannot be read: logged, and
+    /// <see cref="TileReviewDocument.Unreadable"/> says so).</summary>
     public static async Task<TileReviewDocument> ReadAsync(string storePath, string exportRoot, ILogger? logger = null,
         CancellationToken cancellationToken = default)
     {
@@ -186,21 +249,30 @@ public static class TileReviews
         catch (JsonException ex)
         {
             logger?.LogWarning(ex, "The review {Path} cannot be read; every cell counts as not reviewed", storePath);
-            return new TileReviewDocument { Export = exportRoot };
+            return new TileReviewDocument { Export = exportRoot, Unreadable = true };
         }
     }
 
     /// <summary>Records <paramref name="verdict"/> for <paramref name="cellKey"/>, replacing any earlier one, under the
-    /// folder's lock (<see cref="SharedFile.UpdateJsonAsync"/>), so two pages marking at once both land.</summary>
-    public static Task RecordAsync(string storePath, string exportRoot, string cellKey, TileVerdict verdict, ILogger? logger = null,
+    /// folder's lock (<see cref="SharedFile.UpdateJsonAsync"/>), so two pages marking at once both land. A store that cannot
+    /// be read is copied to <see cref="UnreadablePath"/> first, so the verdicts in it are never lost to the next keypress.</summary>
+    public static async Task RecordAsync(string storePath, string exportRoot, string cellKey, TileVerdict verdict, ILogger? logger = null,
         CancellationToken cancellationToken = default)
-        => SharedFile.UpdateJsonAsync(storePath, TileReviewJsonContext.Default.TileReviewDocument, current =>
+    {
+        if (File.Exists(storePath) && (await ReadAsync(storePath, exportRoot, null, cancellationToken)).Unreadable)
+        {
+            var kept = FreeUnreadablePath(storePath);
+            File.Copy(storePath, kept);
+            logger?.LogWarning("The review {Path} could not be read; kept as {Kept} before a new one is started", storePath, kept);
+        }
+        await SharedFile.UpdateJsonAsync(storePath, TileReviewJsonContext.Default.TileReviewDocument, current =>
         {
             var document = current ?? new TileReviewDocument();
             document.Export = exportRoot;
             document.Verdicts[cellKey] = verdict;
             return document;
         }, logger, cancellationToken);
+    }
 
     /// <summary>
     /// The cells to train on: every cell marked clean whose truth is still the one that was marked. <paramref name="digestOf"/>

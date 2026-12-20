@@ -13,8 +13,13 @@ ids are kept in <export>/tile-screen.batches.json, so a run that is stopped or d
 paying twice. --direct asks one tile at a time instead, for a handful.
 
 usage: python -I screen_tiles.py <export folder> [--limit N] [--direct] [--key-file PATH] [--model claude-opus-5-5]
+                                 [--max-wait HOURS]
 Credentials: the SDK's own (ANTHROPIC_API_KEY, or an `ant auth login` profile), or a file holding a key (--key-file).
-Stop: create <export>/tile-screen.stop; the run ends at its next poll and its batches stay resumable.
+Stop: create <export>/tile-screen.stop; the run ends at its next poll and its batches stay resumable. The stop file is
+removed when the next run starts (it stops the run that finds it at the end, not every run after), and a stop file that
+exists at the start is the one the previous run left, so it is cleared and never ends the new run at once.
+Deadline: the wait for the batches ends after --max-wait hours (default 26: the Batches API ends a batch within 24 hours),
+the same way the stop file ends it, with the batches kept in tile-screen.batches.json for the next run to pick up.
 """
 import argparse
 import base64
@@ -157,8 +162,15 @@ def main():
     p.add_argument("--direct", action="store_true", help="one request at a time instead of a batch")
     p.add_argument("--key-file", default=None, help="a file holding an API key (else the SDK's own credentials)")
     p.add_argument("--model", default="claude-opus-5-5")
+    p.add_argument("--max-wait", type=float, default=26.0, metavar="HOURS",
+                   help="stop waiting for the batches after this many hours (they stay resumable)")
     args = p.parse_args()
     root = os.path.abspath(args.export)
+    stop_path = os.path.join(root, STOP)
+    if os.path.exists(stop_path):
+        os.remove(stop_path)
+        print("removed the stop file the previous run was ended by", flush=True)
+    deadline = time.monotonic() + args.max_wait * 3600
     client = client_of(args.key_file)
 
     pending_path = os.path.join(root, BATCHES)
@@ -178,7 +190,7 @@ def main():
 
     if args.direct:
         for tile, channels, size, d in todo:
-            if os.path.exists(os.path.join(root, STOP)):
+            if os.path.exists(stop_path):
                 print("stopped", flush=True)
                 return 4
             message = client.messages.create(**request_params(args.model, os.path.join(root, tile), channels, size))
@@ -201,9 +213,12 @@ def main():
         print(f"batch {batch.id}: {len(chunk)} tiles sent", flush=True)
 
     while pending["batches"]:
-        if os.path.exists(os.path.join(root, STOP)):
+        if os.path.exists(stop_path):
             print("stopped; the batches stay in", BATCHES, flush=True)
             return 4
+        if time.monotonic() >= deadline:
+            print(f"waited {args.max_wait:g} hours; the batches stay in {BATCHES}, run this again to collect them", flush=True)
+            return 5
         for entry in list(pending["batches"]):
             batch = client.messages.batches.retrieve(entry["id"])
             if batch.processing_status != "ended":

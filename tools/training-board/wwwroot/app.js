@@ -1117,12 +1117,13 @@ async function reviewView(ctx, id) {
   const screenLine = el("p", { class: "small muted", style: "margin:2px 0 0" });
   const cleanLink = el("a", { class: "button-link", href: `/api/review/${encodeURIComponent(id)}/clean.tsv`, download: "" }, "Download the clean list");
   const storeLine = el("span", { class: "path" });
+  const problemLine = el("p", { class: "small warn", style: "margin:6px 0 0", hidden: true });
   view.append(crumbs({ href: "#/tiles", text: "Tiles" }, { href: `#/tiles/${id}`, text: source?.name ?? id }, { text: "Review" }),
     el("div", { class: "card" },
       el("h1", { text: "Review the truths" }),
       el("p", { class: "path", text: source?.folder ?? "" }),
       el("p", { class: "small muted", style: "margin:4px 0 0", text: "Every truth counts as unclean until it is marked clean here; only the clean list goes to training." }),
-      counts, screenLine,
+      counts, screenLine, problemLine,
       el("div", { class: "toolbar", style: "margin:8px 0 0" }, cleanLink, storeLine)));
 
   const showButtons = REVIEW_SHOWS.map(([value, text]) => el("button", { type: "button", "aria-pressed": String(value === show), text,
@@ -1183,6 +1184,8 @@ async function reviewView(ctx, id) {
         + (list.screenUnreadable ? ` ${INTEGER.format(list.screenUnreadable)} screen lines could not be read.` : "");
     cleanLink.textContent = `Download the clean list (${INTEGER.format(c.clean)} cell${c.clean === 1 ? "" : "s"})`;
     storeLine.textContent = `Verdicts kept in ${list.store}`;
+    problemLine.hidden = !list.storeProblem;
+    problemLine.textContent = list.storeProblem ?? "";
   }
 
   async function reload(keepCell) {
@@ -1292,8 +1295,17 @@ async function reviewView(ctx, id) {
     try {
       const response = await fetch(`/api/review/${encodeURIComponent(id)}/${cell.cell.index}`, {
         method: "POST", headers: { "Content-Type": "application/json" }, signal: ctx.abort.signal,
-        body: JSON.stringify({ clean, faults: clean ? [] : [...chosen], note: note.value }),
+        body: JSON.stringify({ clean, faults: clean ? [] : [...chosen], note: note.value,
+          session: cell.cell.session, x: cell.cell.x, y: cell.cell.y, digest: cell.digest }),
       });
+      if (response.status === 409) {
+        // The truth or the cell moved since this page loaded it: nothing was kept; show what is there now.
+        const message = (await response.json().catch(() => ({}))).error ?? "this cell changed";
+        busy = false;
+        await reload(cell.cell.index);
+        status.textContent = `Not marked: ${message}`;
+        return;
+      }
       if (!response.ok) throw new Error((await response.json().catch(() => ({}))).error ?? `${response.status} ${response.statusText}`);
       const following = list.items[at + 1]?.index ?? null;
       busy = false;

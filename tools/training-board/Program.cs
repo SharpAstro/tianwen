@@ -1,5 +1,5 @@
-// The training board (#2853; docs/plans/model-training-roadmap.md, "The training board"): one read-only page on the
-// training machine over its runs, tiles and scored arms.
+// The training board (#2853; docs/plans/model-training-roadmap.md, "The training board"): one page on the training
+// machine over its runs, tiles and scored arms. It reads the roots and writes only the reviewers' verdicts (below).
 //
 //   training-board [--port 5180] [--lan]
 //   then open http://127.0.0.1:5180
@@ -9,7 +9,7 @@
 // writes nothing under any root: every file it reads is opened with every share (SharedRead), so a trainer appending to
 // a log or preparing a cache is never refused, and every file it serves resolves inside a root. The one thing it writes
 // is a review's verdicts on an export's truths (TileReviews), into the TianWen data tree, and only for a page of this
-// board on this machine (Reviews.MayWrite): under --lan the other machines read, never write. It answers 421 to a
+// board on this machine (BoardWriteGuard): under --lan the other machines read, never write. It answers 421 to a
 // Host header that is not localhost or a loopback address (under --lan also an IP literal or this machine's name), so a
 // page in the owner's browser cannot read it by DNS rebinding (BoardHostGuard).
 

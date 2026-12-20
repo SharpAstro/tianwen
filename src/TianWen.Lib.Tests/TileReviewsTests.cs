@@ -164,4 +164,81 @@ public sealed class TileReviewsTests : IDisposable
         TileReviews.Order(worst, TileReviewOrder.LikelyCleanFirst).ShouldBe([1, 4, 2, 5, 0, 3]);
         TileReviews.Order(worst, TileReviewOrder.ExportOrder).ShouldBe([0, 1, 2, 3, 4, 5]);
     }
+
+    [Fact]
+    public void AVerdictIsOnlyOnWhatTheReviewerWasShown()
+    {
+        var now = Second;
+        TileReviews.IsWhatWasShown(now, "abc", now.SessionId, now.CellX, now.CellY, "abc").ShouldBeTrue();
+
+        // The truth was re-exported between the page loading the cell and the keypress.
+        TileReviews.IsWhatWasShown(now, "def", now.SessionId, now.CellX, now.CellY, "abc").ShouldBeFalse();
+        // The manifest was reordered: the index now names another cell.
+        TileReviews.IsWhatWasShown(now, "abc", Third.SessionId, Third.CellX, Third.CellY, "abc").ShouldBeFalse();
+        TileReviews.IsWhatWasShown(now, "abc", now.SessionId, now.CellX + 1, now.CellY, "abc").ShouldBeFalse();
+        TileReviews.IsWhatWasShown(now, "abc", now.SessionId, now.CellX, now.CellY + 1, "abc").ShouldBeFalse();
+        // A request that was shown nothing.
+        TileReviews.IsWhatWasShown(now, "abc", null, null, null, null).ShouldBeFalse();
+        TileReviews.IsWhatWasShown(now, "abc", now.SessionId, now.CellX, now.CellY, "").ShouldBeFalse();
+    }
+
+    [Fact]
+    public void AVerdictIsCheckedBeforeItIsKept()
+    {
+        TileReviews.CheckVerdict(true, [], "  looks real  ", out var note).ShouldBeNull();
+        note.ShouldBe("looks real");
+        TileReviews.CheckVerdict(false, [TileFault.Residue, TileFault.Other], null, out _).ShouldBeNull();
+        TileReviews.CheckVerdict(false, ["halo"], "", out _).ShouldNotBeNull().ShouldContain("'halo'");
+        TileReviews.CheckVerdict(true, [TileFault.Colour], "", out _).ShouldBe("a clean truth names no fault");
+        TileReviews.CheckVerdict(true, [], new string('x', TileReviews.MaxNoteLength), out _).ShouldBeNull();
+        TileReviews.CheckVerdict(true, [], new string('x', TileReviews.MaxNoteLength + 1), out _).ShouldNotBeNull();
+        TileReviews.CheckVerdict(true, [], new string(' ', TileReviews.MaxNoteLength + 5) + "ok", out var padded).ShouldBeNull();
+        padded.ShouldBe("ok");
+    }
+
+    [Theory]
+    [InlineData(null, TileReviewState.NotReviewed, true)]
+    [InlineData(null, TileReviewState.Changed, true)]
+    [InlineData(null, TileReviewState.Clean, false)]
+    [InlineData(null, TileReviewState.Unclean, false)]
+    [InlineData("todo", TileReviewState.NotReviewed, true)]
+    [InlineData("whatever", TileReviewState.Changed, true)]
+    [InlineData("clean", TileReviewState.Clean, true)]
+    [InlineData("clean", TileReviewState.Changed, false)]
+    [InlineData("clean", TileReviewState.NotReviewed, false)]
+    [InlineData("unclean", TileReviewState.Unclean, true)]
+    [InlineData("unclean", TileReviewState.Clean, false)]
+    [InlineData("all", TileReviewState.NotReviewed, true)]
+    [InlineData("all", TileReviewState.Clean, true)]
+    [InlineData("all", TileReviewState.Unclean, true)]
+    [InlineData("all", TileReviewState.Changed, true)]
+    public void TheShownFilterKeepsTheStatesItNames(string? show, TileReviewState state, bool shown)
+        => TileReviews.Shown(state, show).ShouldBe(shown);
+
+    [Fact]
+    public async Task AnUnreadableStoreIsKeptBesideTheNewOneAndSaidSo()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var data = _temp.Create("review-data");
+        var export = _temp.Create("review-export").FullName;
+        var tile = WriteTile(export, "a_master.f16", 1);
+        var store = TileReviews.StorePath(data, export);
+        Directory.CreateDirectory(Path.GetDirectoryName(store)!);
+        File.WriteAllText(store, "{ \"verdicts\": { \"1\\t2\\tS\": ");
+
+        (await TileReviews.ReadAsync(store, export, cancellationToken: ct)).Unreadable.ShouldBeTrue();
+
+        await TileReviews.RecordAsync(store, export, TileReviews.CellKey(First), Verdict(TileReviews.Digest(tile), clean: true), cancellationToken: ct);
+
+        File.ReadAllText(TileReviews.UnreadablePath(store)).ShouldContain("verdicts");
+        var read = await TileReviews.ReadAsync(store, export, cancellationToken: ct);
+        read.Unreadable.ShouldBeFalse();
+        read.Verdicts.Keys.ShouldBe([TileReviews.CellKey(First)]);
+
+        // A second unreadable store does not overwrite the first one kept.
+        File.WriteAllText(store, "not json");
+        await TileReviews.RecordAsync(store, export, TileReviews.CellKey(Second), Verdict("d", clean: false, TileFault.Other), cancellationToken: ct);
+        File.ReadAllText(TileReviews.UnreadablePath(store)).ShouldContain("verdicts");
+        File.ReadAllText(TileReviews.UnreadablePath(store) + ".1").ShouldBe("not json");
+    }
 }

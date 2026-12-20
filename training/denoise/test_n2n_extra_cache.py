@@ -221,6 +221,18 @@ class OnlyConfirmedCells(unittest.TestCase):
         train_keys, _, _, _ = S.choose(self.cells, 0, 0, 16, train_names=self.sessions, only=frozenset())
         self.assertEqual(train_keys, [])
 
+    def test_a_split_the_list_leaves_empty_stops_the_run_and_says_which(self):
+        with self.assertRaises(SystemExit) as stopped:
+            S.report_only_cells("clean.tsv", [("A|night", 0, 0)], ["A|night"], [], ["B|night"])
+        self.assertIn("val split with no cell", str(stopped.exception))
+        with self.assertRaises(SystemExit) as stopped:
+            S.report_only_cells("clean.tsv", [], ["A|night"], [("B|night", 0, 0)], ["B|night"])
+        self.assertIn("train split with no cell", str(stopped.exception))
+
+    def test_without_the_option_an_empty_split_is_not_this_checks_to_stop(self):
+        S.report_only_cells(None, [], ["A|night"], [], [])
+        S.report_only_cells("clean.tsv", [("A|night", 0, 0)], ["A|night"], [("B|night", 0, 0)], ["B|night"])
+
     def test_without_the_option_the_pick_is_unchanged(self):
         plain, _, _, _ = S.choose(self.cells, 0, 0, 4, train_names=self.sessions)
         unlisted, _, _, _ = S.choose(self.cells, 0, 0, 4, train_names=self.sessions, only=None)

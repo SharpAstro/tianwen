@@ -21,13 +21,14 @@ internal sealed record ReviewItemDto(int Index, string Session, int X, int Y, st
 internal sealed record ReviewCountsDto(int Clean, int Unclean, int Changed, int NotReviewed);
 
 internal sealed record ReviewListDto(string Export, string Store, int Cells, int Screened, string? ScreenModel, int ScreenUnreadable,
-    ReviewCountsDto Counts, ImmutableArray<ReviewItemDto> Items);
+    ReviewCountsDto Counts, ImmutableArray<ReviewItemDto> Items, string? StoreProblem);
 
+/// <param name="Digest">The truth's digest (TileReviews.Digest) the page was shown, which a verdict must send back.</param>
 internal sealed record ReviewCellDto(CellDto Cell, string? Truth, string? Input, string? InputLabel, string State, ReviewVerdictDto? Verdict,
-    ReviewScreenDto? Screen);
+    ReviewScreenDto? Screen, string? Digest);
 
-/// <summary>A verdict as the page sends it.</summary>
-internal sealed record ReviewVerdictRequest(bool Clean, string[]? Faults, string? Note);
+/// <summary>A verdict as the page sends it, with the cell and the truth's digest it was shown (409 when they are not the ones now).</summary>
+internal sealed record ReviewVerdictRequest(bool Clean, string[]? Faults, string? Note, string? Session, int? X, int? Y, string? Digest);
 
 /// <summary>
 /// The review routes' state: each truth's digest, kept until its file's length or write time moves (a review page asks for
@@ -35,9 +36,30 @@ internal sealed record ReviewVerdictRequest(bool Clean, string[]? Faults, string
 /// </summary>
 internal sealed class Reviews(ILogger<Reviews> logger)
 {
-    private const int MaxNoteLength = 2000;
-
     private readonly ConcurrentDictionary<string, (long Length, DateTime WriteUtc, string Digest)> _digests = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, (long Length, DateTime WriteUtc, ImmutableDictionary<string, TileScreenEntry> Entries, int Unreadable)> _screens
+        = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// The export's vision screen, kept until its file's length or write time moves: a cell's GET and every verdict ask for it,
+    /// and a bake's screen is one JSON line per truth.
+    /// </summary>
+    private (ImmutableDictionary<string, TileScreenEntry> Entries, int Unreadable) ScreenOf(string exportRoot)
+    {
+        var info = new FileInfo(Path.Combine(exportRoot, TileScreen.FileName));
+        if (!info.Exists)
+        {
+            _screens.TryRemove(exportRoot, out _);
+            return TileScreen.Read(exportRoot);
+        }
+        if (_screens.TryGetValue(exportRoot, out var known) && known.Length == info.Length && known.WriteUtc == info.LastWriteTimeUtc)
+        {
+            return (known.Entries, known.Unreadable);
+        }
+        var (entries, unreadable) = TileScreen.Read(exportRoot);
+        _screens[exportRoot] = (info.Length, info.LastWriteTimeUtc, entries, unreadable);
+        return (entries, unreadable);
+    }
 
     /// <summary>The truth's digest now, or null when it is gone.</summary>
     private string? DigestOf(string? path)
@@ -105,7 +127,7 @@ internal sealed class Reviews(ILogger<Reviews> logger)
         var export = found ?? throw new InvalidOperationException("an open export");
         var store = TileReviews.StorePath(TianWenDataRoot.Directory, export.Root);
         var document = await TileReviews.ReadAsync(store, export.Root, logger, cancellationToken);
-        var (screen, unreadable) = TileScreen.Read(export.Root);
+        var (screen, unreadable) = ScreenOf(export.Root);
 
         var count = export.CellCount;
         var states = new TileReviewState[count];
@@ -121,15 +143,8 @@ internal sealed class Reviews(ILogger<Reviews> logger)
             "export" => TileReviewOrder.ExportOrder,
             _ => TileReviewOrder.MostSuspectFirst,
         };
-        bool Shown(TileReviewState state) => show switch
-        {
-            "clean" => state == TileReviewState.Clean,
-            "unclean" => state == TileReviewState.Unclean,
-            "all" => true,
-            _ => state is TileReviewState.NotReviewed or TileReviewState.Changed,
-        };
         var items = TileReviews.Order(worst, reviewOrder)
-            .Where(cell => Shown(states[cell]))
+            .Where(cell => TileReviews.Shown(states[cell], show))
             .Select(cell =>
             {
                 var key = export.KeyOf(cell);
@@ -139,7 +154,7 @@ internal sealed class Reviews(ILogger<Reviews> logger)
             states.Count(s => s == TileReviewState.Changed), states.Count(s => s == TileReviewState.NotReviewed));
         var models = screen.Values.Select(e => e.Model).Where(m => m.Length > 0).Distinct().ToArray();
         return Results.Ok(new ReviewListDto(export.Root, store, count, worst.Count(w => w is not null), models.Length == 0 ? null : string.Join(", ", models),
-            unreadable, counts, [.. items]));
+            unreadable, counts, [.. items], StoreProblemOf(document, store)));
     }
 
     public async Task<IResult> CellAsync(IndexSnapshot snapshot, OpenedSources opened, string id, int cell, CancellationToken cancellationToken)
@@ -154,7 +169,7 @@ internal sealed class Reviews(ILogger<Reviews> logger)
             return Results.NotFound(new ErrorDto($"no cell {cell} of {export.CellCount}"));
         }
         var document = await TileReviews.ReadAsync(TileReviews.StorePath(TianWenDataRoot.Directory, export.Root), export.Root, logger, cancellationToken);
-        return Results.Ok(Describe(export, cell, document, TileScreen.Read(export.Root).Entries));
+        return Results.Ok(Describe(export, cell, document, ScreenOf(export.Root).Entries));
     }
 
     private ReviewCellDto Describe(ExportSource export, int cell, TileReviewDocument document, ImmutableDictionary<string, TileScreenEntry> screen)
@@ -173,29 +188,23 @@ internal sealed class Reviews(ILogger<Reviews> logger)
             master is { } m ? $"f{m}" : null, input is { } d ? $"f{d}" : null, inputLabel,
             StateName(StateOf(export, cell, verdict)),
             verdict is null ? null : new ReviewVerdictDto(verdict.Clean, [.. verdict.Faults], verdict.Note, verdict.At),
-            screenDto);
+            screenDto, DigestOf(export.TruthPath(cell)));
     }
 
-    /// <summary>
-    /// Whether a request that writes comes from a page of this board on this machine: from a loopback address (under
-    /// --lan the board is read from other machines, never written), and, when the browser says where the page is, from a
-    /// page of this very origin. Together with the JSON body a form cannot send, a page of another site cannot mark a tile.
-    /// </summary>
-    private static bool MayWrite(HttpContext http)
+    private static string? StoreProblemOf(TileReviewDocument document, string store)
     {
-        if (http.Connection.RemoteIpAddress is not { } remote || !IPAddress.IsLoopback(remote))
+        if (document.Unreadable)
         {
-            return false;
+            return $"The verdicts file {store} could not be read, so every cell shows as not reviewed. It is left as it is; the next verdict keeps it as {TileReviews.UnreadablePath(store)} (or a numbered copy) and starts a new file.";
         }
-        var site = http.Request.Headers["Sec-Fetch-Site"].ToString();
-        if (site.Length > 0 && site is not ("same-origin" or "none"))
-        {
-            return false;
-        }
-        var origin = http.Request.Headers.Origin.ToString();
-        return origin.Length == 0
-            || (Uri.TryCreate(origin, UriKind.Absolute, out var page) && string.Equals(page.Authority, http.Request.Host.Value, StringComparison.OrdinalIgnoreCase));
+        return File.Exists(TileReviews.UnreadablePath(store))
+            ? $"An earlier verdicts file that could not be read is kept as {TileReviews.UnreadablePath(store)}."
+            : null;
     }
+
+    private static bool MayWrite(HttpContext http)
+        => BoardWriteGuard.Allows(http.Connection.RemoteIpAddress, http.Request.Headers["Sec-Fetch-Site"].ToString(), http.Request.Headers.Origin.ToString(),
+            http.Request.Host.Value);
 
     public async Task<IResult> MarkAsync(HttpContext http, IndexSnapshot snapshot, OpenedSources opened, TimeProvider time, string id, int cell,
         ReviewVerdictRequest request, CancellationToken cancellationToken)
@@ -214,28 +223,26 @@ internal sealed class Reviews(ILogger<Reviews> logger)
             return Results.NotFound(new ErrorDto($"no cell {cell} of {export.CellCount}"));
         }
         var faults = request.Faults ?? [];
-        if (faults.FirstOrDefault(f => !TileFault.All.Contains(f)) is { } unknown)
+        if (TileReviews.CheckVerdict(request.Clean, faults, request.Note, out var note) is { } invalid)
         {
-            return Results.BadRequest(new ErrorDto($"no fault called '{unknown}'; the faults are {string.Join(", ", TileFault.All)}"));
-        }
-        if (request.Clean && faults.Length > 0)
-        {
-            return Results.BadRequest(new ErrorDto("a clean truth names no fault"));
-        }
-        var note = (request.Note ?? "").Trim();
-        if (note.Length > MaxNoteLength)
-        {
-            return Results.BadRequest(new ErrorDto($"a note is at most {MaxNoteLength} characters"));
+            return Results.BadRequest(new ErrorDto(invalid));
         }
         if (DigestOf(export.TruthPath(cell)) is not { } digest)
         {
             return Results.NotFound(new ErrorDto($"cell {cell} has no truth tile to give a verdict on"));
         }
+        // A verdict is on what the reviewer was shown: a re-export or a reordered manifest since the page loaded the cell is a 409,
+        // and the page loads the cell again.
+        if (!TileReviews.IsWhatWasShown(export.KeyOf(cell), digest, request.Session, request.X, request.Y, request.Digest))
+        {
+            return Results.Json(new ErrorDto("this cell's truth is not the one you were shown (it was exported again, or the export's cells moved): it is loaded again, look at it and mark it again"),
+                statusCode: StatusCodes.Status409Conflict);
+        }
         var store = TileReviews.StorePath(TianWenDataRoot.Directory, export.Root);
         var verdict = new TileVerdict { Digest = digest, Clean = request.Clean, Faults = [.. faults.Distinct()], Note = note, At = time.GetLocalNow() };
         await TileReviews.RecordAsync(store, export.Root, TileReviews.CellKey(export.KeyOf(cell)), verdict, logger, cancellationToken);
         var document = await TileReviews.ReadAsync(store, export.Root, logger, cancellationToken);
-        return Results.Ok(Describe(export, cell, document, TileScreen.Read(export.Root).Entries));
+        return Results.Ok(Describe(export, cell, document, ScreenOf(export.Root).Entries));
     }
 
     /// <summary>The trainer's <c>--only-cells</c> list: every cell confirmed clean whose truth is still the one confirmed.</summary>
