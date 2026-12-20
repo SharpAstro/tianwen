@@ -351,6 +351,7 @@ public static class PlateSpotRepair
         var random = new Random(seed ^ 0x3c6ef372);
         var planes = new float[channels][,];
         var (spotPixels, whitePixels, unfilled) = (0L, 0L, 0L);
+        var filledMask = new bool[n];
         for (var c = 0; c < channels; c++)
         {
             var p = plate.GetChannelSpan(c).ToArray();
@@ -420,6 +421,7 @@ public static class PlateSpotRepair
                     if (c == 0)
                     {
                         spotPixels++;
+                        filledMask[i] = true;
                     }
                 }
             }
@@ -443,7 +445,7 @@ public static class PlateSpotRepair
             ? new Image(planes, BitDepth.Float32, max, min, plate.Pedestal, plate.ImageMeta)
             : new Image(planes, BitDepth.Float32, plate.MaxValue, plate.MinValue, plate.Pedestal, plate.ImageMeta);
         return new Outcome(repaired, flagged, flaggedProtected, leftovers, leftoversProtected, spots.Count, spotPixels,
-            (double)spotPixels / n, whitePixels, unfilled, spot, w);
+            (double)spotPixels / n, whitePixels, unfilled, filledMask, w);
     }
 
     /// <summary>How far round a knot the builder kept nothing is filled, in pixels: its own width (the field's

@@ -2208,7 +2208,7 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
         var placementOpt = new Option<string>("--placement")
         {
             Description = "--mode stars: random (default; uniform, at least 3 FWHM from every subtracted site), anywhere (#1241, with " +
-                          "--background synthetic: uniform with no distance kept, so a crowded field's stars stand as evenly as the " +
+                          "--background synthetic or repaired: uniform with no distance kept, so a crowded field's stars stand as evenly as the " +
                           "photo's and are not squeezed into the gaps between its sites) or at-site (on the plate's subtracted sites: " +
                           "H3's control, run once).",
             DefaultValueFactory = _ => "random",
@@ -2261,7 +2261,7 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
         };
         var keptCoresOpt = new Option<bool>("--kept-cores")
         {
-            Description = "--background synthetic: 15 % of the cells hold a bright galaxy-like core, 200 to 6,000 noise sigma and 2.5 to 6 " +
+            Description = "--background synthetic or repaired: 15 % of the cells hold a bright galaxy-like core, 200 to 6,000 noise sigma and 2.5 to 6 " +
                           "PSF widths across over a broad bulge, in a redder star's colour, kept in the target so a remover learns to keep " +
                           "it (#1658, sized from M31's nucleus), from a stream of its own.",
         };
@@ -2275,7 +2275,7 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
         };
         var burntCoresOpt = new Option<double?>("--burnt-cores")
         {
-            Description = "--background synthetic (#2642): this share of the cells, in (0, 1], holds a burnt-out emission core: the cell's " +
+            Description = "--background synthetic or repaired (#2642): this share of the cells, in (0, 1], holds a burnt-out emission core: the cell's " +
                           "own nebula, smoothed at 2 PSF widths, added back inside a window of 3 to 12 PSF widths about its brightest " +
                           "pixel (5 noise sigma or more, else no core) until its first channel stands 0.5 to 3 times that channel's clip " +
                           "(each channel's brightest master pixel), then the whole cell clipped per channel as a stack clips it, so the " +
@@ -2555,13 +2555,13 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
         };
         var reflectionNebulaeOpt = new Option<double?>("--reflection-nebulae")
         {
-            Description = "With --background synthetic and --giant-stars (M45): this share of the cells, in (0, 1], has a nebula lit " +
+            Description = "With --background synthetic or repaired and --giant-stars (M45): this share of the cells, in (0, 1], has a nebula lit " +
                           "by a star added round a centre, kept in the target, and every draw of the cell a giant at that centre: " +
                           "a bright star whose glow is taken while the nebula round it stays. From a stream of its own; off by default.",
         };
         var syntheticGalaxiesOpt = new Option<double?>("--synthetic-galaxies")
         {
-            Description = "With --background synthetic (R14): this share of the cells, in (0, 1], holds a galaxy 40 to 300 px across " +
+            Description = "With --background synthetic or repaired (R14): this share of the cells, in (0, 1], holds a galaxy 40 to 300 px across " +
                           "with structure (a nucleus 2 to 4 PSF widths across, a bulge, a disc with spiral arms and dust lanes, an optional " +
                           "bar, and knots 1.5 to 4 PSF widths across along the arms only), 50 to 2,000 noise sigma at its centre in a " +
                           "redder star's colour, kept whole in the target so a remover learns that a structured source wider than a star " +
@@ -2630,7 +2630,7 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
 
         var faintStarsOpt = new Option<string?>("--faint-stars")
         {
-            Description = "<floor>[,<cap>]: --mode stars on --background synthetic: fit each master's luminosity function to its own " +
+            Description = "<floor>[,<cap>]: --mode stars on --background synthetic or repaired: fit each master's luminosity function to its own " +
                           "catalogue from 10 to 300 sigma and add, from a stream of its own, the stars the catalogue lacks under its " +
                           "detection limit down to the floor's significance (S2; 3 is the reviewed floor, at least 2), each a point " +
                           "source of its own, until a tile's light under 5 sigma, the catalogue's own included, reaches the cap in " +
@@ -3315,6 +3315,19 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
                 }
             }
             var stretchWellCovered = parseResult.GetValue(stretchWellCoveredOpt);
+            if (parseResult.GetValue(repairedMaxFillOpt) is { } repairedMaxFillValue)
+            {
+                if (backgroundText != "repaired")
+                {
+                    consoleHost.WriteError("--repaired-max-fill narrows a repaired plate's cells; it needs --background repaired");
+                    return 1;
+                }
+                if (!(repairedMaxFillValue is > 0 and <= 1))
+                {
+                    consoleHost.WriteError($"--repaired-max-fill {repairedMaxFillValue}: a share of a cell, in (0, 1]");
+                    return 1;
+                }
+            }
 
             var options = new DatasetDegradationExporter.Options(
                 BakeRoot: parseResult.Required(bakeOpt),
