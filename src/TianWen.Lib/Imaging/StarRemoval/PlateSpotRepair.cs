@@ -108,8 +108,8 @@ public static class PlateSpotRepair
     /// 100,000 pixels.</summary>
     public const double GrainSourceSigma = 4.0;
 
-    /// <summary>The reach, in pixels (a Gaussian's sigma), of the grain measured round each pixel: the mean absolute fine
-    /// detail over the clean pixels near it, as a sigma, and never under the channel's sky sigma. A bright nebula's grain is
+    /// <summary>The reach, in pixels (a Gaussian's sigma), of the grain measured round each pixel: the mean absolute departure
+    /// from its four neighbours over the clean pixels near it, as a sigma, and never under the channel's sky sigma. A bright nebula's grain is
     /// its shot noise, several times the sky's: measured against the sky's alone, nearly every pixel of the Lagoon's core
     /// passed for a source, and its fills took their level from far off and white grain at the sky's sigma, flat beige discs
     /// (152,000 white-grain pixels in one master, #2288, 2026-12-20). Where too little is clean this near, it is measured at
@@ -313,7 +313,7 @@ public static class PlateSpotRepair
             sigmas[c] = GalaxyNuclei.PixelSigma(plate.GetChannelSpan(c), w, h);
         }
         var (_, first) = LightNear(plate, keep, w, h);
-        var grains = GrainNear(plate, keep, first, sigmas, w, h);
+        var grains = GrainNear(plate, keep, sigmas, w, h);
         var loud = Loud(plate, keep, first, grains);
         var sourceCore = Dilate(loud, w, h, 1);
         var sourceNear = Dilate(loud, w, h, GrainGuardPx);
@@ -547,11 +547,12 @@ public static class PlateSpotRepair
         return (weight, fines);
     }
 
-    // A separable correlation: out[y, x] = sum over (dx, dy) of kernelX[dx] kernelY[dy] in[y + dy, x + dx], nought past the frame.
+    // A separable correlation: out[y, x] = sum over (dx, dy) of kernelX[dx] kernelY[dy] in[y + dy, x + dx], nought past the frame
+    // (the kept weight is correlated the same way, so a frame's edge is missing light, not dark light). Rows run in parallel.
     private static double[] Correlate(double[] input, int w, int h, double[] kernelX, double[] kernelY, int radius)
     {
         var rows = new double[input.Length];
-        for (var y = 0; y < h; y++)
+        ParallelFor.Run(h, y =>
         {
             var row = y * w;
             for (var x = 0; x < w; x++)
@@ -565,9 +566,9 @@ public static class PlateSpotRepair
                 }
                 rows[row + x] = sum;
             }
-        }
+        });
         var output = new double[input.Length];
-        for (var y = 0; y < h; y++)
+        ParallelFor.Run(h, y =>
         {
             var from = Math.Max(-radius, -y);
             var to = Math.Min(radius, h - 1 - y);
@@ -580,29 +581,41 @@ public static class PlateSpotRepair
                 }
                 output[(y * w) + x] = sum;
             }
-        }
+        });
         return output;
     }
 
     /// <summary>
-    /// Each channel's grain round each pixel (<see cref="LocalGrainSigmaPx"/>): the mean absolute fine detail over the kept
-    /// pixels near it, times the sqrt(pi / 2) that makes it a sigma for Gaussian grain, and never under the channel's sky sigma.
-    /// A mean of absolute values, not of squares, so a small source among the kept pixels raises it little.
+    /// Each channel's grain round each pixel (<see cref="LocalGrainSigmaPx"/>): the mean absolute departure of a kept pixel from
+    /// the mean of its four kept neighbours, over the kept pixels near it, made a sigma for Gaussian grain (times
+    /// sqrt(pi / 2) / sqrt(1.25)), and never under the channel's sky sigma (<see cref="GalaxyNuclei.PixelSigma"/>, a neighbour
+    /// difference too). A slope cancels in it and it needs nothing from past the frame: measured as the spread from the light
+    /// near it, it read high near the frame's edge, where that light is a one-sided fit, and printed patches of loud white
+    /// grain there (M83 2023-05-15, 2026-12-20). A mean of absolute values, so a small source among the kept pixels raises it
+    /// little.
     /// </summary>
-    private static float[][] GrainNear(Image plate, float[] keep, float[][] fines, double[] sigmas, int w, int h)
+    private static float[][] GrainNear(Image plate, float[] keep, double[] sigmas, int w, int h)
     {
         var n = keep.Length;
-        var grains = new float[fines.Length][];
-        for (var c = 0; c < fines.Length; c++)
+        var toSigma = MathF.Sqrt(MathF.PI / 2f) / MathF.Sqrt(1.25f);
+        var grains = new float[plate.ChannelCount][];
+        for (var c = 0; c < grains.Length; c++)
         {
             var p = plate.GetChannelSpan(c);
-            var fine = fines[c];
             var (absolute, counted) = (new float[n], new float[n]);
-            for (var i = 0; i < n; i++)
+            for (var y = 1; y < h - 1; y++)
             {
-                if (keep[i] > 0f && float.IsFinite(fine[i]))
+                for (var x = 1; x < w - 1; x++)
                 {
-                    (absolute[i], counted[i]) = (Math.Abs(p[i] - fine[i]), 1f);
+                    var i = (y * w) + x;
+                    if (keep[i] > 0f && keep[i - 1] > 0f && keep[i + 1] > 0f && keep[i - w] > 0f && keep[i + w] > 0f)
+                    {
+                        var r = p[i] - ((p[i - 1] + p[i + 1] + p[i - w] + p[i + w]) / 4f);
+                        if (float.IsFinite(r))
+                        {
+                            (absolute[i], counted[i]) = (Math.Abs(r), 1f);
+                        }
+                    }
                 }
             }
             var near = (Sum: Image.SeparableGaussianBlur(absolute, w, h, (float)LocalGrainSigmaPx), Weight: Image.SeparableGaussianBlur(counted, w, h, (float)LocalGrainSigmaPx));
@@ -613,7 +626,7 @@ public static class PlateSpotRepair
             {
                 var mean = near.Weight[i] >= MinWeight ? near.Sum[i] / near.Weight[i]
                     : far.Weight[i] >= MinWeight ? far.Sum[i] / far.Weight[i] : 0f;
-                grain[i] = Math.Max(floor, mean * MathF.Sqrt(MathF.PI / 2f));
+                grain[i] = Math.Max(floor, mean * toSigma);
             }
             grains[c] = grain;
         }
