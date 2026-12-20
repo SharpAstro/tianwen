@@ -24,7 +24,8 @@ namespace TianWen.Hosting;
 /// N too. The frame last seen is held WEAKLY, only to tell a new frame from the one on show, so a replaced frame is
 /// never kept alive by this. A token of 0 is a source that has never shown a frame.</para>
 /// <para>The frame and its token come as one pair, the token naming exactly that frame, which the caller leases before
-/// reading it: a refused lease means it was replaced in between, and the next ask finds its successor.</para>
+/// reading it: a refused lease means it was replaced in between, so the caller reads again and finds its successor
+/// (<c>FrameEndpoints.LeaseLatest</c>, used by the frame routes and the previews alike).</para>
 /// </remarks>
 internal sealed class NodeFrames(IHostedSession hosted)
 {

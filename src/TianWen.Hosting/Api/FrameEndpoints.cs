@@ -41,7 +41,8 @@ internal sealed record FrameStreamOptions(TimeSpan CloseBudget)
 /// with, whoever produced it: a session's sub, or a preview the node took outside one (P5 part 2). Compare for
 /// difference, not order.</para>
 /// <para><b>The frame is LEASED for the write</b> and released once it is on the wire: the slot keeps it for whoever asks
-/// next, and a refused lease means it was replaced mid-read, so the next ask finds its successor.</para>
+/// next. A refused lease means it was replaced mid-read, so the source is read again (<see cref="LeaseLatest"/>) and the
+/// successor is leased; only <see cref="LeaseTries"/> refusals in a row answer 404, with the reason in the envelope.</para>
 /// <para><b>Over this machine's socket a client may take the frame through shared memory</b> (P4b, #932): asked with
 /// <c>?carrier=</c><see cref="FrameStreamWire.SharedMemory"/>, the node writes it into one of the source's two slots
 /// (<see cref="NodeFrameSlots"/>) and answers with the slot (<see cref="FrameSlotDto"/>, JSON) instead of its bytes. A node
@@ -58,26 +59,26 @@ internal static class FrameEndpoints
         var group = routes.MapGroup("/api/v1/frames");
 
         group.MapGet("/ota/{index:int}/latest", (int index, int? after, NodeFrames frames, HttpContext context) =>
-            Serve(frames.Ota(index), after, $"OTA {index}", FrameSources.Ota(index), context));
+            Serve(() => frames.Ota(index), after, $"OTA {index}", FrameSources.Ota(index), context));
 
         // One guider serves the whole rig, at guiding cadence, so it is its own source rather than an OTA index.
         group.MapGet("/guider/latest", (int? after, NodeFrames frames, HttpContext context) =>
-            Serve(frames.Guider(), after, "The guider", FrameSources.Guider, context));
+            Serve(frames.Guider, after, "The guider", FrameSources.Guider, context));
 
         // A planetary capture's own (P5 part 5, #934): the live frame as the camera gave it, and the rolling master.
         group.MapGet("/planetary/live/latest", (int? after, NodeFrames frames, HttpContext context) =>
-            Serve(frames.Named(FrameSources.PlanetaryLive), after, "The planetary live view", FrameSources.PlanetaryLive, context));
+            Serve(() => frames.Named(FrameSources.PlanetaryLive), after, "The planetary live view", FrameSources.PlanetaryLive, context));
 
         group.MapGet("/planetary/master/latest", (int? after, NodeFrames frames, HttpContext context) =>
-            Serve(frames.Named(FrameSources.PlanetaryMaster), after, "The planetary stack", FrameSources.PlanetaryMaster, context));
+            Serve(() => frames.Named(FrameSources.PlanetaryMaster), after, "The planetary stack", FrameSources.PlanetaryMaster, context));
 
         // A planetary capture's full-sensor still (#1033), taken on asking, which the operator reframes on.
         group.MapGet("/planetary/fullframe/latest", (int? after, NodeFrames frames, HttpContext context) =>
-            Serve(frames.Named(FrameSources.PlanetaryFullFrame), after, "The planetary full frame", FrameSources.PlanetaryFullFrame, context));
+            Serve(() => frames.Named(FrameSources.PlanetaryFullFrame), after, "The planetary full frame", FrameSources.PlanetaryFullFrame, context));
 
         // A live view's (#1111): the camera's frame as it gave it.
         group.MapGet("/live/latest", (int? after, NodeFrames frames, HttpContext context) =>
-            Serve(frames.Named(FrameSources.LiveView), after, "The live view", FrameSources.LiveView, context));
+            Serve(() => frames.Named(FrameSources.LiveView), after, "The live view", FrameSources.LiveView, context));
 
         // The same two as streams (P5 part 5c): drop-to-latest over a WebSocket, a live view at the rate its client takes.
         routes.Map(FrameStreamWire.PathOf(FrameSources.PlanetaryLive), (HttpContext context, NodeFrames frames, IHostApplicationLifetime lifetime, ITimeProvider timeProvider) =>
@@ -251,19 +252,66 @@ internal static class FrameEndpoints
         }
     }
 
-    private static IResult Serve(NodeFrames.Shown shown, int? after, string what, string source, HttpContext context)
+    /// <summary>How many times <see cref="LeaseLatest"/> reads a source whose frame was replaced between the read and the lease.</summary>
+    internal const int LeaseTries = 4;
+
+    /// <summary>What <see cref="LeaseLatest"/> found.</summary>
+    internal enum LeaseOutcome
     {
-        if (after == shown.Number && shown.Number != 0)
+        /// <summary>The source's frame, leased.</summary>
+        Leased,
+
+        /// <summary>The client already holds the frame the source shows.</summary>
+        Held,
+
+        /// <summary>The source shows no frame.</summary>
+        NoFrame,
+
+        /// <summary>Every read's frame was released before it could be leased.</summary>
+        Replaced,
+    }
+
+    /// <summary>
+    /// Reads the source and leases the frame it shows. A publisher swaps its pointer before it releases the frame it replaces
+    /// (<see cref="Image.TryLease"/>), so a lease refused because the frame was released after the read is answered by reading
+    /// the source again, where the newer frame already is, up to <see cref="LeaseTries"/> reads. A single read used to answer
+    /// 404 there, which a client reads as "no frame", so a frame asked for once was missed (#2864, NodeGuidingTests).
+    /// </summary>
+    internal static LeaseOutcome LeaseLatest(Func<NodeFrames.Shown> read, int? after, out NodeFrames.Shown shown, out ImageLease lease)
+    {
+        lease = default;
+        for (var attempt = 1; ; attempt++)
         {
-            return new FrameResult(shown.Number, null);
+            shown = read();
+            if (after == shown.Number && shown.Number != 0)
+            {
+                return LeaseOutcome.Held;
+            }
+            if (shown.Frame is not { } published)
+            {
+                return LeaseOutcome.NoFrame;
+            }
+            if (published.TryLease(out lease))
+            {
+                return LeaseOutcome.Leased;
+            }
+            if (attempt == LeaseTries)
+            {
+                return LeaseOutcome.Replaced;
+            }
         }
-        if (shown.Frame is not { } published)
+    }
+
+    private static IResult Serve(Func<NodeFrames.Shown> read, int? after, string what, string source, HttpContext context)
+    {
+        switch (LeaseLatest(read, after, out var shown, out var lease))
         {
-            return Missing($"{what} has no frame to show yet", 404);
-        }
-        if (!published.TryLease(out var lease))
-        {
-            return Missing($"{what}'s frame was replaced while it was read; ask again", 404);
+            case LeaseOutcome.Held:
+                return new FrameResult(shown.Number, null);
+            case LeaseOutcome.NoFrame:
+                return Missing($"{what} has no frame to show yet", 404);
+            case LeaseOutcome.Replaced:
+                return Missing($"{what}'s frame was replaced {LeaseTries} times while it was read; ask again", 404);
         }
         if (WantsSharedMemory(context) && context.RequestServices.GetService<NodeFrameSlots>() is { } slots)
         {

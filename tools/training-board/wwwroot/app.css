@@ -117,17 +117,21 @@ h3 { font-size: 14px; }
 .segmented > :first-child { border-left: 0; }
 .segmented > :hover { background: var(--control-hover); }
 .segmented > [aria-current="page"], .segmented > [aria-pressed="true"] { background: var(--accent); color: var(--on-accent); }
-button.control, select, .button-link, input[type="search"] {
+button.control, select, .button-link, input[type="search"], input.review-note {
   height: var(--control-height); padding: 0 10px; border: 1px solid var(--edge); border-radius: var(--radius);
   background: var(--control); color: var(--ink); font: inherit; display: inline-flex; align-items: center; gap: 6px; cursor: pointer;
   text-decoration: none; vertical-align: middle;
 }
 input[type="search"] { cursor: text; width: 16em; }
+input.review-note { cursor: text; width: min(100%, 48em); }
 button.control:hover, select:hover, .button-link:hover { background: var(--control-hover); }
 button.control:active { background: var(--control-pressed); }
 button.control:disabled { opacity: 0.5; cursor: default; background: var(--control); }
 .toolbar[hidden] { display: none; }
 .kv.links { margin-top: 8px; }
+.score-entry + .score-entry { margin-top: 16px; }
+.score-entry h3 { margin: 0 0 6px; }
+.score-entry h3 .muted { font-weight: normal; }
 .kv.links[hidden] { display: none; }
 .toolbar { display: flex; align-items: center; gap: var(--gap); flex-wrap: wrap; margin: 0 0 var(--gap); min-height: var(--control-height); }
 .toolbar label { display: inline-flex; align-items: center; gap: 6px; height: var(--control-height); color: var(--ink-2); font-size: 13px; }
@@ -230,6 +234,31 @@ tbody tr.clickable:hover th.sticky { background: var(--row-hover); }
 .viewport canvas { position: absolute; left: 0; top: 0; image-rendering: pixelated; transform-origin: 0 0; }
 .viewport .loading { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: var(--ink-2); font-size: 12px; }
 .session-name { overflow-wrap: anywhere; }
+
+/* Review: three frames of one size, the verdict right under them so its buttons stay put from cell to cell, the screen
+   below. The verdict's row holds controls of one height: its buttons, the fault toggles and nothing shorter. */
+.review-head { flex-wrap: nowrap; }
+.review-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.review-frames { display: grid; grid-template-columns: repeat(auto-fit, minmax(256px, 1fr)); gap: var(--gap); max-width: calc(3 * 512px + 2 * var(--gap)); }
+.review-frame { margin: 0; min-width: 0; }
+.review-frame .label { font-size: 12px; margin: 0 0 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.review-viewport { position: relative; aspect-ratio: 1; background: var(--tile-backdrop); border-radius: var(--radius); overflow: hidden; }
+.review-viewport canvas { width: 100%; height: 100%; display: block; image-rendering: pixelated; }
+.review-viewport .loading { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: var(--ink-2); font-size: 12px; }
+.review-viewport .loading[hidden] { display: none; }
+.review-verdict { margin: 12px 0 0; }
+.review-row { display: flex; align-items: center; gap: var(--gap); flex-wrap: wrap; margin-bottom: 8px; }
+.review-row .frame-chips { margin: 0; gap: 6px; }
+.review-row .chip { height: var(--control-height); border-radius: calc(var(--control-height) / 2); }
+button.control.verdict { min-width: 7.5em; justify-content: center; gap: 8px; }
+button.control.verdict kbd { font: inherit; font-size: 11px; color: var(--ink-2); border: 1px solid var(--hairline); border-radius: 3px; padding: 0 4px; line-height: 16px; }
+.review-status { margin: 0; min-height: 1.45em; font-size: 13px; }
+.review-status.state-clean, .good { color: var(--good); }
+.review-status.state-unclean, .bad { color: var(--bad); }
+.review-status.state-changed, .warn { color: var(--warn-ink); background: var(--warn-bg); border-radius: var(--radius); padding: 2px 6px; width: fit-content; }
+.review-screen { border-top: 1px solid var(--hairline); margin-top: 12px; padding-top: 10px; }
+.review-screen h3 { margin-bottom: 6px; }
+.review-scores dt { font-variant-numeric: tabular-nums; }
 
 /* Arms. */
 .col-picker { display: inline-flex; gap: 6px; align-items: center; }

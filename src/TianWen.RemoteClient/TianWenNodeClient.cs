@@ -83,6 +83,15 @@ namespace TianWen.RemoteClient
         /// <summary>The source has no frame to show (no run, or none captured yet): the endpoint's 404.</summary>
         public static FrameResult None => new FrameResult(null, null, false, null);
 
+        /// <summary>
+        /// The 404 with the reason the node gave in its envelope (no frame yet, or replaced while it was read). Kept apart from
+        /// <see cref="Error"/>, which a mirror treats as a fault: a 404 is still the ordinary "no frame" answer.
+        /// </summary>
+        public static FrameResult NoneBecause(string? reason) => new FrameResult(null, null, false, null) { NotFoundReason = reason };
+
+        /// <summary>Why the node answered 404, when it said; null for any other answer.</summary>
+        public string? NotFoundReason { get; init; }
+
         /// <summary>The fetch failed.</summary>
         public static FrameResult Fail(string error) => new FrameResult(null, null, false, error);
 
@@ -1012,7 +1021,7 @@ namespace TianWen.RemoteClient
                     {
                         // 404 is the ordinary "no frame to show" answer, not a fault to report.
                         return response.StatusCode is HttpStatusCode.NotFound
-                            ? FrameResult.None
+                            ? FrameResult.NoneBecause(await ReadNotFoundReasonAsync(response, budgeted.Token).ConfigureAwait(false))
                             : FrameResult.Fail($"{(int)response.StatusCode} {response.ReasonPhrase}");
                     }
 
@@ -1053,6 +1062,29 @@ namespace TianWen.RemoteClient
             catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or IOException or InvalidDataException)
             {
                 return FrameResult.Fail(ex is OperationCanceledException ? TimedOut(_timeouts.Preview) : ex.Message);
+            }
+        }
+
+        /// <summary>The reason in a 404's envelope, or null when the body is not one (a proxy's page, an empty body).</summary>
+        private static async Task<string?> ReadNotFoundReasonAsync(HttpResponseMessage response, CancellationToken cancellationToken)
+        {
+            try
+            {
+                var envelope = await response.Content.ReadFromJsonAsync(HostingJsonContext.Default.ResponseEnvelopeString, cancellationToken).ConfigureAwait(false);
+                return string.IsNullOrEmpty(envelope?.Error) ? null : envelope.Error;
+            }
+            catch (System.Text.Json.JsonException)
+            {
+                return null;
+            }
+            catch (NotSupportedException)
+            {
+                return null;
+            }
+            catch (Exception ex) when (ex is HttpRequestException or IOException)
+            {
+                // A 404 is the no-frame answer whatever its body does.
+                return null;
             }
         }
 

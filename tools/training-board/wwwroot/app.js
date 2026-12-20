@@ -1,5 +1,6 @@
-// The training board's page: three views over the board's API, no framework. Every name that came from a file goes into
-// the page as text (textContent), never as markup. Nothing here starts, stops or writes anything.
+// The training board's page: its views over the board's API, no framework. Every name that came from a file goes into
+// the page as text (textContent), never as markup. Nothing here starts or stops anything; the one thing it writes is a
+// review's verdict on a truth (the review view).
 
 const view = document.getElementById("view");
 const tooltip = document.getElementById("tooltip");
@@ -211,6 +212,7 @@ function route() {
     if (name === "tiles" && parts[2] !== undefined) return cellView(ctx, parts[1], Number(parts[2]));
     if (name === "tiles" && parts[1]) return sourceView(ctx, parts[1]);
     if (name === "tiles") return sourcesView(ctx);
+    if (name === "review" && parts[1]) return reviewView(ctx, parts[1]);
     if (name === "arms" && parts[1]) return armView(ctx, parts[1]);
     if (name === "arms") return armsView(ctx);
     view.append(message(`There is no view called "${name}".`));
@@ -312,7 +314,8 @@ async function runView(ctx, id) {
   const tableArea = el("div", { class: "table-wrap", hidden: true });
   const heldNote = el("p", { class: "held-note" });
   const termGrid = el("div", { class: "chart-grid" });
-  view.append(crumbs({ href: "#/runs", text: "Runs" }, { text: "run" }), head, segmentRow,
+  const scores = el("div", { class: "card" });
+  view.append(crumbs({ href: "#/runs", text: "Runs" }, { text: "run" }), head, scores, segmentRow,
     el("div", { class: "card" },
       el("div", { class: "card-head" }, chartTitle, el("span", { class: "muted small", text: "log scale" }), el("div", { class: "spacer" }), tableToggle),
       legend, heldNote, mainChart, tableArea),
@@ -327,9 +330,14 @@ async function runView(ctx, id) {
   let offered = [];   // the log's runs of their own (all of them when it only copies others)
   let logSegments = 1;
   let links = [];
+  let arms = [];
+  let drawnArms = "";
+  let drawnHead = "";
+  let lastLine = null; // the head's "Last line" time element
   const linkLine = el("dl", { class: "kv links" });
   let hovering = false;
   let pendingDraw = false;
+  let overScores = false;
 
   tableToggle.addEventListener("click", () => {
     const on = tableToggle.getAttribute("aria-pressed") !== "true";
@@ -338,11 +346,13 @@ async function runView(ctx, id) {
     tableArea.hidden = !on;
     if (on) drawTable();
   });
-  for (const region of [mainChart, termGrid]) {
-    region.addEventListener("pointerenter", () => { hovering = true; });
+  // The Scores card sits above the charts and grows when a score arrives, so a pointer on the card or on a chart holds it too.
+  for (const region of [mainChart, termGrid, scores]) {
+    region.addEventListener("pointerenter", () => { if (region !== scores) hovering = true; else overScores = true; });
     region.addEventListener("pointerleave", () => {
-      hovering = false;
-      if (pendingDraw) { pendingDraw = false; heldNote.textContent = ""; draw(); }
+      if (region !== scores) hovering = false; else overScores = false;
+      if (pendingDraw && !hovering) { pendingDraw = false; heldNote.textContent = ""; draw(); }
+      drawScores();
     });
   }
 
@@ -363,8 +373,22 @@ async function runView(ctx, id) {
     linkLine.hidden = !own || (own.copies.length === 0 && own.copyOf.length === 0);
   }
 
+  // Drawn again only when what it shows changed, so an ended run's poll never closes an open dropdown or drops focus.
+  function headKey() {
+    return JSON.stringify([run, links, offered, logSegments, chosenSegment()]);
+  }
+
   function drawHead() {
+    const key = headKey();
+    if (key === drawnHead) {
+      // "Last line: N min ago" counts with the clock, not with the data: the key holds the run, so its time is the same and
+      // only the words move. Set the text alone: replacing the element would drop its hover title under the pointer.
+      if (lastLine) lastLine.textContent = sinceText(run.lastWrite);
+      return;
+    }
+    drawnHead = key;
     const r = run;
+    lastLine = timeCell(r.lastWrite);
     const live = r.state === "live";
     head.replaceChildren(
       el("div", { class: "card-head" }, el("h1", { class: "session-name", text: r.name }),
@@ -376,7 +400,7 @@ async function runView(ctx, id) {
         el("dt", { text: "Best held-out" }), el("dd", { text: r.bestHeldOut === null ? "none logged" : `${fmt(r.bestHeldOut)} at step ${INTEGER.format(r.bestHeldOutStep)}` }),
         el("dt", { text: "Tiles per second" }), el("dd", { text: r.tilesPerSecond === null ? "–" : NUMBER.format(r.tilesPerSecond) }),
         el("dt", { text: "Time left" }), el("dd", { text: live ? fmtMinutes(r.minutesLeft) : "–" }),
-        el("dt", { text: "Last line" }), el("dd", {}, timeCell(r.lastWrite)),
+        el("dt", { text: "Last line" }), el("dd", {}, lastLine),
         el("dt", { text: "Goal" }), el("dd", {}, GOAL_WORDS[r.goal] ?? r.goal, el("span", { class: "muted small", text: ` (${r.goalWhy})` })),
         r.status ? [el("dt", { text: "Status file" }), el("dd", { text: r.status })] : null),
       linkLine);
@@ -385,13 +409,40 @@ async function runView(ctx, id) {
       const select = el("select", { "aria-label": "Which run in this log" },
         offered.map(i => el("option", { value: String(i), text: `Run ${i + 1} of ${logSegments} in this log${i === logSegments - 1 ? " (the last)" : ""}` })));
       select.value = String(chosenSegment());
-      select.addEventListener("change", () => { segment = Number(select.value); drawLinks(); draw(); });
+      select.addEventListener("change", () => { segment = Number(select.value); drawnHead = headKey(); drawLinks(); draw(); });
       segmentRow.replaceChildren(el("label", {}, "This log holds several runs:"), select);
       segmentRow.hidden = false;
     } else {
       segmentRow.replaceChildren();
       segmentRow.hidden = true;
     }
+  }
+
+  // Where the run's scores are: the Arms view's entries of its model's name (a score step's folder, a full step's row).
+  // Drawn again only when they change, so a poll never rebuilds what the pointer is on.
+  function drawScores() {
+    // The key holds the readings themselves, so a score rewritten under the same labels is drawn again.
+    const key = JSON.stringify(arms);
+    if (key === drawnArms || hovering || overScores) return;
+    drawnArms = key;
+    const model = run.name.replace(/\.train$/i, "");
+    scores.replaceChildren(
+      el("div", { class: "card-head" }, el("h2", { text: "Scores" }), el("span", { class: "muted small", text: `the Arms view's entries named ${model}` })),
+      ...(arms.length === 0
+        ? [message(`No score of ${model} yet. A scoring step adds one under Arms when it writes its first report.`)]
+        : arms.map(scoreEntry)));
+  }
+
+  // One entry: a link to its page, and its row.txt's readings as that page shows them; score.json's numbers stay there.
+  function scoreEntry(a) {
+    const fields = Object.entries(a.fields);
+    const leaves = Object.keys(a.leaves).length;
+    const counts = [a.set, a.reports ? `${INTEGER.format(a.reports)} reports` : null, leaves ? `${INTEGER.format(leaves)} numbers in score.json` : null].filter(Boolean).join(" · ");
+    return el("div", { class: "score-entry" },
+      el("h3", {}, el("a", { href: `#/arms/${a.id}` }, breakable(a.folder.split(/[\\/]/).pop() || a.name)), el("span", { class: "muted small", text: ` ${counts}` })),
+      fields.length
+        ? el("dl", { class: "kv" }, fields.map(([label, f]) => [el("dt", { text: label }), el("dd", { title: f.text, text: f.values })]))
+        : el("p", { class: "muted small", text: "No row.txt beside it: its reports are on its page." }));
   }
 
   function draw() {
@@ -451,6 +502,7 @@ async function runView(ctx, id) {
     offered = detail.segments;
     logSegments = detail.logSegments;
     links = detail.links;
+    arms = detail.arms;
     // A run that stopped being offered (it turned out to copy another) gives way to the log's last run of its own.
     if (segment !== null && !offered.includes(segment)) segment = null;
     return detail.steps.length + detail.heldOut.length;
@@ -459,6 +511,7 @@ async function runView(ctx, id) {
   await load();
   view.querySelector("nav span:last-child").textContent = run.name;
   drawHead();
+  drawScores();
   draw();
   let drawnWidth = mainChart.clientWidth;
   const resize = new ResizeObserver(() => {
@@ -469,10 +522,11 @@ async function runView(ctx, id) {
   resize.observe(mainChart);
   ctx.observers.push(resize);
   ctx.timers.push(setInterval(async () => {
-    if (run.state !== "live") return;
     try {
+      // An ended run is still asked after: its scores arrive once its training is over, and a stalled run may write again.
       const added = await load();
       drawHead();
+      drawScores();
       if (added === 0) return;
       if (hovering) { pendingDraw = true; heldNote.textContent = "New steps arrived; the charts redraw when the pointer leaves them."; }
       else draw();
@@ -671,7 +725,8 @@ async function sourceView(ctx, id) {
   view.append(crumbs({ href: "#/tiles", text: "Tiles" }, { text: source?.name ?? id }),
     el("div", { class: "card" }, el("h1", { class: "session-name", text: source?.name ?? id }), el("p", { class: "path", text: source ? `${KIND_NAMES[source.kind]}, ${source.folder}` : "" }),
       source?.detail ? el("p", { class: "small muted", style: "margin:0", text: source.detail }) : null,
-      source ? el("p", { class: "small", style: "margin:4px 0 0" }, GOAL_WORDS[source.goal] ?? source.goal, el("span", { class: "muted", text: ` (${source.goalWhy})` })) : null),
+      source ? el("p", { class: "small", style: "margin:4px 0 0" }, GOAL_WORDS[source.goal] ?? source.goal, el("span", { class: "muted", text: ` (${source.goalWhy})` })) : null,
+      source?.kind === "export" ? el("div", { class: "toolbar", style: "margin:8px 0 0" }, el("a", { class: "button-link", href: `#/review/${id}`, text: "Review the truths" })) : null),
     pagerTop, grid, pagerBottom);
   grid.replaceChildren(message(source?.kind === "export" ? "Reading the export's manifest; a bake's can take a while." : "Loading cells"));
 
@@ -1006,6 +1061,308 @@ function percentiles(values, p, q) {
   const lo = sample[Math.floor(p * (sample.length - 1))];
   const hi = sample[Math.ceil(q * (sample.length - 1))];
   return hi > lo ? [lo, hi] : [lo, lo + 1];
+}
+
+// ---------------------------------------------------------------- review
+
+// The faults a reviewer names, by their stored names (TileFault), in the order the page offers them and with their keys.
+const FAULTS = [
+  ["residue", "Star residue"], ["speckles", "Black speckles"], ["colour", "Odd colour"],
+  ["galaxy", "Drawn galaxy"], ["texture", "Painted texture"], ["other", "Other"],
+];
+const FAULT_WORDS = Object.fromEntries(FAULTS);
+const REVIEW_STATE_WORDS = { clean: "Clean", unclean: "Unclean", changed: "Changed since it was marked", "not-reviewed": "Not reviewed" };
+const REVIEW_SHOWS = [["todo", "To review"], ["unclean", "Unclean"], ["clean", "Clean"], ["all", "All"]];
+const REVIEW_ORDERS = [["suspect", "Most suspect first"], ["clean", "Likely clean first"], ["export", "Export order"]];
+
+async function fetchTile(id, cell, frame, signal) {
+  const response = await fetch(`/api/tile/${id}/${cell}/${encodeURIComponent(frame)}`, { signal });
+  if (!response.ok) throw new Error(`${response.status}: ${(await response.json().catch(() => ({}))).error ?? response.statusText}`);
+  return { values: new Float32Array(await response.arrayBuffer()), channels: Number(response.headers.get("X-Tile-Channels")),
+    width: Number(response.headers.get("X-Tile-Width")), height: Number(response.headers.get("X-Tile-Height")) };
+}
+
+// A tile as stored (the values the trainer sees, clipped to [0, 1]) or with its contrast raised: its 1st to 99.7th
+// percentile over every channel spread over the whole range, under a gamma of 0.8, as the vision screen was shown it.
+function tileImage(tile, raised) {
+  const { width, height, channels, values } = tile;
+  const plane = width * height;
+  let lo = 0, hi = 1;
+  if (raised) [lo, hi] = percentiles(values, 0.01, 0.997);
+  const image = new ImageData(width, height);
+  for (let i = 0; i < plane; i++) {
+    for (let c = 0; c < 3; c++) {
+      let v = (values[(channels >= 3 ? c : 0) * plane + i] - lo) / (hi - lo);
+      v = Math.max(0, Math.min(1, v));
+      if (raised) v = v ** 0.8;
+      image.data[i * 4 + c] = Math.round(v * 255);
+    }
+    image.data[i * 4 + 3] = 255;
+  }
+  return image;
+}
+
+async function reviewView(ctx, id) {
+  const sources = await api("/api/sources", ctx.abort.signal);
+  const source = sources.find(s => s.id === id);
+  let show = REVIEW_SHOWS.some(([v]) => v === ctx.query.get("show")) ? ctx.query.get("show") : "todo";
+  let order = REVIEW_ORDERS.some(([v]) => v === ctx.query.get("order")) ? ctx.query.get("order") : (localStorage.getItem("board-review-order") ?? "suspect");
+  let list = null;
+  let at = 0;
+  let cell = null;
+  const chosen = new Set();
+  let busy = false;
+  let loading = false;
+
+  const counts = el("p", { class: "small", style: "margin:4px 0 0" });
+  const screenLine = el("p", { class: "small muted", style: "margin:2px 0 0" });
+  const cleanLink = el("a", { class: "button-link", href: `/api/review/${encodeURIComponent(id)}/clean.tsv`, download: "" }, "Download the clean list");
+  const storeLine = el("span", { class: "path" });
+  const problemLine = el("p", { class: "small warn", style: "margin:6px 0 0", hidden: true });
+  view.append(crumbs({ href: "#/tiles", text: "Tiles" }, { href: `#/tiles/${id}`, text: source?.name ?? id }, { text: "Review" }),
+    el("div", { class: "card" },
+      el("h1", { text: "Review the truths" }),
+      el("p", { class: "path", text: source?.folder ?? "" }),
+      el("p", { class: "small muted", style: "margin:4px 0 0", text: "Every truth counts as unclean until it is marked clean here; only the clean list goes to training." }),
+      counts, screenLine, problemLine,
+      el("div", { class: "toolbar", style: "margin:8px 0 0" }, cleanLink, storeLine)));
+
+  const showButtons = REVIEW_SHOWS.map(([value, text]) => el("button", { type: "button", "aria-pressed": String(value === show), text,
+    onclick: () => { show = value; showButtons.forEach((b, i) => b.setAttribute("aria-pressed", String(REVIEW_SHOWS[i][0] === value))); reload(null); } }));
+  const orderSelect = el("select", { "aria-label": "Order" }, REVIEW_ORDERS.map(([value, text]) => el("option", { value, text })));
+  orderSelect.value = order;
+  orderSelect.addEventListener("change", () => { order = orderSelect.value; localStorage.setItem("board-review-order", order); reload(null); });
+  const position = el("span", { class: "muted small", style: "min-width:9em" });
+  const prevButton = el("button", { type: "button", class: "control", text: "Previous", onclick: () => go(at - 1) });
+  const nextButton = el("button", { type: "button", class: "control", text: "Next", onclick: () => go(at + 1) });
+  view.append(el("div", { class: "toolbar" },
+    el("div", { class: "segmented", role: "group", "aria-label": "Show" }, showButtons),
+    el("label", {}, "Order", orderSelect), prevButton, nextButton, position));
+
+  // The cell: its name, its three frames, the verdict, then the screen. The verdict sits right under the frames, which keep
+  // one size, so its buttons stay where they are from one cell to the next whatever the screen says.
+  const title = el("h2", { class: "review-title" });
+  const openLink = el("a", { class: "small", text: "Open the cell" });
+  const frameBoxes = ["Truth as stored", "Truth, contrast raised", "First draw"].map(label => {
+    const canvas = el("canvas", { width: 256, height: 256 });
+    const note = el("div", { class: "loading", text: "Loading" });
+    const caption = el("figcaption", { class: "label", text: label, title: label });
+    return { canvas, note, caption, figure: el("figure", { class: "review-frame" }, caption, el("div", { class: "review-viewport" }, canvas, note)) };
+  });
+  const cleanButton = el("button", { type: "button", class: "control verdict clean", onclick: () => mark(true) }, "Clean", el("kbd", { text: "C" }));
+  const uncleanButton = el("button", { type: "button", class: "control verdict unclean", onclick: () => mark(false) }, "Unclean", el("kbd", { text: "U" }));
+  const faultChips = FAULTS.map(([value, text], i) => el("button", { type: "button", class: "chip", "aria-pressed": "false", title: `${text} (key ${i + 1})`,
+    onclick: () => toggle(value) }, `${i + 1}  ${text}`));
+  const note = el("input", { type: "text", class: "review-note", placeholder: "Note (optional)", "aria-label": "Note", maxlength: "2000" });
+  const status = el("p", { class: "review-status" });
+  const screenBox = el("div", { class: "review-screen" });
+  const reviewCard = el("div", { class: "card" },
+    el("div", { class: "card-head review-head" }, title, openLink),
+    el("div", { class: "review-frames" }, frameBoxes.map(f => f.figure)),
+    el("div", { class: "review-verdict" },
+      el("div", { class: "review-row" }, cleanButton, uncleanButton, el("div", { class: "frame-chips", role: "group", "aria-label": "Faults" }, faultChips)),
+      el("div", { class: "review-row" }, note),
+      status),
+    screenBox,
+    el("p", { class: "hint", text: "C marks the truth clean and U unclean with the faults chosen, each moving to the next cell; 1 to 6 choose faults; J and K or the arrow keys move without marking." }));
+  const empty = el("div", { class: "card" });
+  view.append(reviewCard, empty);
+
+  function toggle(fault) {
+    if (chosen.has(fault)) chosen.delete(fault); else chosen.add(fault);
+    faultChips.forEach((chip, i) => chip.setAttribute("aria-pressed", String(chosen.has(FAULTS[i][0]))));
+  }
+
+  function showCounts() {
+    const c = list.counts;
+    counts.replaceChildren(
+      el("span", { class: "good", text: `${INTEGER.format(c.clean)} clean` }), " · ",
+      el("span", { class: "bad", text: `${INTEGER.format(c.unclean)} unclean` }), " · ",
+      `${INTEGER.format(c.changed)} changed since marked · ${INTEGER.format(c.notReviewed)} not reviewed, of ${INTEGER.format(list.cells)} cells`);
+    screenLine.textContent = list.screened === 0
+      ? "Not screened: the review keeps the export's order."
+      : `Screened by ${list.screenModel ?? "a vision model"}: ${INTEGER.format(list.screened)} of ${INTEGER.format(list.cells)} cells. The screen only orders the review.`
+        + (list.screenUnreadable ? ` ${INTEGER.format(list.screenUnreadable)} screen lines could not be read.` : "");
+    cleanLink.textContent = `Download the clean list (${INTEGER.format(c.clean)} cell${c.clean === 1 ? "" : "s"})`;
+    storeLine.textContent = `Verdicts kept in ${list.store}`;
+    problemLine.hidden = !list.storeProblem;
+    problemLine.textContent = list.storeProblem ?? "";
+  }
+
+  async function reload(keepCell) {
+    list = await api(`/api/review/${encodeURIComponent(id)}?order=${order}&show=${show}`, ctx.abort.signal);
+    showCounts();
+    const found = keepCell === null ? -1 : list.items.findIndex(item => item.index === keepCell);
+    await go(found >= 0 ? found : Math.min(at, Math.max(0, list.items.length - 1)), true);
+  }
+
+  async function go(position, force = false) {
+    if (!list || busy) return;
+    if (list.items.length === 0) {
+      reviewCard.hidden = true;
+      empty.hidden = false;
+      empty.replaceChildren(message(show === "todo" ? "Nothing left to review in this export." : "No cell is in this state."));
+      positionText();
+      return;
+    }
+    reviewCard.hidden = false;
+    empty.hidden = true;
+    const next = Math.max(0, Math.min(list.items.length - 1, position));
+    if (next === at && !force && cell) return;
+    at = next;
+    positionText();
+    const item = list.items[at];
+    loading = true;
+    try {
+      const detail = await api(`/api/review/${encodeURIComponent(id)}/${item.index}`, ctx.abort.signal);
+      if (list.items[at]?.index !== item.index) return;
+      showCell(detail);
+    } finally {
+      loading = false;
+    }
+  }
+
+  function positionText() {
+    const total = list?.items.length ?? 0;
+    position.textContent = total === 0 ? "" : `Cell ${INTEGER.format(at + 1)} of ${INTEGER.format(total)}`;
+    prevButton.disabled = at <= 0;
+    nextButton.disabled = at >= total - 1;
+  }
+
+  function showCell(detail) {
+    cell = detail;
+    const name = `${shortSession(detail.cell.session)}, x ${detail.cell.x}, y ${detail.cell.y}`;
+    title.textContent = name;
+    title.title = `${detail.cell.session}\nx ${detail.cell.x}, y ${detail.cell.y} · cell ${detail.cell.index}`;
+    openLink.href = `#/tiles/${id}/${detail.cell.index}`;
+    chosen.clear();
+    for (const fault of detail.verdict?.faults ?? []) chosen.add(fault);
+    faultChips.forEach((chip, i) => chip.setAttribute("aria-pressed", String(chosen.has(FAULTS[i][0]))));
+    note.value = detail.verdict?.note ?? "";
+    showStatus(detail);
+    showScreen(detail.screen);
+    const frames = [detail.truth, detail.truth, detail.input];
+    frameBoxes[2].caption.textContent = detail.inputLabel ? `First draw (${detail.inputLabel})` : "First draw";
+    frameBoxes[2].caption.title = frameBoxes[2].caption.textContent;
+    frameBoxes.forEach((box, i) => {
+      box.note.hidden = false;
+      box.note.textContent = frames[i] ? "Loading" : "This cell has no such frame";
+      box.canvas.getContext("2d").clearRect(0, 0, box.canvas.width, box.canvas.height);
+    });
+    const truth = detail.truth ? fetchTile(id, detail.cell.index, detail.truth, ctx.abort.signal) : null;
+    const input = detail.input ? fetchTile(id, detail.cell.index, detail.input, ctx.abort.signal) : null;
+    [truth, truth, input].forEach((pending, i) => {
+      if (!pending) return;
+      pending.then(tile => {
+        if (cell !== detail) return;
+        const box = frameBoxes[i];
+        box.canvas.width = tile.width;
+        box.canvas.height = tile.height;
+        box.canvas.getContext("2d").putImageData(tileImage(tile, i === 1), 0, 0);
+        box.note.hidden = true;
+      }).catch(error => {
+        if (error.name !== "AbortError" && cell === detail) frameBoxes[i].note.textContent = `Could not read: ${error.message}`;
+      });
+    });
+  }
+
+  function showStatus(detail) {
+    const v = detail.verdict;
+    const when = v ? ` on ${fullTime(v.at)}` : "";
+    const faults = v && v.faults.length ? ` (${v.faults.map(f => FAULT_WORDS[f] ?? f).join(", ").toLowerCase()})` : "";
+    status.className = `review-status state-${detail.state}`;
+    status.textContent = detail.state === "changed"
+      ? `Marked ${v.clean ? "clean" : "unclean"}${when}, but the truth has changed since: unclean until it is looked at again.`
+      : detail.state === "not-reviewed" ? "Not reviewed: unclean until it is marked clean."
+      : `Marked ${detail.state}${faults}${when}.`;
+  }
+
+  function showScreen(screen) {
+    if (!screen) {
+      screenBox.replaceChildren(el("p", { class: "small muted", style: "margin:0", text: "Not screened." }));
+      return;
+    }
+    const rows = Object.entries(screen.scores).sort((a, b) => b[1] - a[1]);
+    screenBox.replaceChildren(...[
+      el("h3", { text: `What ${screen.model || "the screen"} saw` }),
+      screen.changed ? el("p", { class: "small warn", text: "Screened before the truth changed: these scores are of an earlier export." }) : null,
+      el("dl", { class: "kv review-scores" }, rows.map(([fault, score]) => [
+        el("dt", { text: `${FAULT_WORDS[fault] ?? fault} ${NUMBER.format(score * 100)} %` }),
+        el("dd", { text: screen.where[fault] ?? "" }),
+      ])),
+      screen.summary ? el("p", { class: "small", style: "margin:6px 0 0", text: screen.summary }) : null,
+    ].filter(Boolean));
+  }
+
+  // The counts each state adds to, and which states each "Show" choice lists: a verdict updates the list in place, never
+  // fetches it again (on a bake of 60,675 cells that is 11.6 MB for every keypress).
+  const COUNT_OF = { clean: "clean", unclean: "unclean", changed: "changed", "not-reviewed": "notReviewed" };
+  const SHOWN = { todo: ["not-reviewed", "changed"], unclean: ["unclean"], clean: ["clean"], all: ["clean", "unclean", "changed", "not-reviewed"] };
+
+  async function mark(clean) {
+    if (!cell || busy || loading) return;
+    busy = true;
+    cleanButton.disabled = uncleanButton.disabled = true;
+    // What was shown, taken before any await: `at` and `cell` move while the next cell loads.
+    const index = cell.cell.index;
+    const was = cell.state;
+    try {
+      const response = await fetch(`/api/review/${encodeURIComponent(id)}/${index}`, {
+        method: "POST", headers: { "Content-Type": "application/json" }, signal: ctx.abort.signal,
+        body: JSON.stringify({ clean, faults: clean ? [] : [...chosen], note: note.value,
+          session: cell.cell.session, x: cell.cell.x, y: cell.cell.y, digest: cell.digest }),
+      });
+      if (response.status === 409) {
+        // The truth or the cell moved since this page loaded it: nothing was kept; show what is there now.
+        const message = (await response.json().catch(() => ({}))).error ?? "this cell changed";
+        busy = false;
+        await reload(index);
+        status.textContent = `Not marked: ${message}`;
+        return;
+      }
+      if (!response.ok) throw new Error((await response.json().catch(() => ({}))).error ?? `${response.status} ${response.statusText}`);
+      const marked = await response.json();
+      const pos = list.items.findIndex(i => i.index === index);
+      if (pos < 0) {
+        // The list was replaced while the verdict was in flight: it is fresh, so take it again and stay on this cell.
+        busy = false;
+        await reload(index);
+        return;
+      }
+      list.counts[COUNT_OF[was]]--;
+      list.counts[COUNT_OF[marked.state]]++;
+      list.items[pos].state = marked.state;
+      showCounts();
+      busy = false;
+      if (SHOWN[show].includes(marked.state)) await go(pos + 1, true);
+      else {
+        list.items.splice(pos, 1);
+        await go(Math.min(pos, list.items.length - 1), true);
+      }
+    } catch (error) {
+      if (error.name !== "AbortError") status.textContent = `Could not mark it: ${error.message}`;
+    } finally {
+      busy = false;
+      cleanButton.disabled = uncleanButton.disabled = false;
+    }
+  }
+
+  const onKey = e => {
+    if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement || e.target instanceof HTMLTextAreaElement) {
+      if (e.key === "Escape") e.target.blur();
+      return;
+    }
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    const k = e.key.toLowerCase();
+    if (k === "c") { e.preventDefault(); mark(true); }
+    else if (k === "u") { e.preventDefault(); mark(false); }
+    else if (k === "j" || e.key === "ArrowRight") { e.preventDefault(); go(at + 1); }
+    else if (k === "k" || e.key === "ArrowLeft") { e.preventDefault(); go(at - 1); }
+    else if (/^[1-6]$/.test(e.key)) { e.preventDefault(); toggle(FAULTS[Number(e.key) - 1][0]); }
+  };
+  document.addEventListener("keydown", onKey);
+  ctx.abort.signal.addEventListener("abort", () => document.removeEventListener("keydown", onKey));
+  await reload(null);
 }
 
 // ---------------------------------------------------------------- arms

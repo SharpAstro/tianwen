@@ -18,7 +18,7 @@ namespace TianWen.Lib.Tests;
 public class FramePreviewTests
 {
     private static Task<PreviewRender> RenderAsync(Image? frame, int number, double scale = 1.0, int? ifNoneMatch = null)
-        => FramePreview.RenderAsync(new NodeFrames.Shown(frame, number), "OTA 1", PreviewEncoder.DefaultQuality, scale, ifNoneMatch,
+        => FramePreview.RenderAsync(() => new NodeFrames.Shown(frame, number), "OTA 1", PreviewEncoder.DefaultQuality, scale, ifNoneMatch,
             TestContext.Current.CancellationToken);
 
     [Fact]
@@ -98,6 +98,21 @@ public class FramePreviewTests
     }
 
     [Fact]
+    public async Task AFrameReplacedBetweenTheReadAndTheLeaseIsRenderedFromTheNewerOne()
+    {
+        var old = TestFrames.BufferedMono(out _);
+        var newer = TestFrames.BufferedMono(out _);
+        old.Release();
+        var reads = new System.Collections.Generic.Queue<NodeFrames.Shown>([new(old, 5), new(newer, 6)]);
+
+        var render = await FramePreview.RenderAsync(reads.Dequeue, "OTA 1", PreviewEncoder.DefaultQuality, 1.0, null,
+            TestContext.Current.CancellationToken);
+
+        render.Jpeg.ShouldNotBeNull("the source is read again and the newer frame encoded, not a 404 (#2864)");
+        render.FrameNumber.ShouldBe(6);
+    }
+
+    [Fact]
     public async Task NoFrameIsAMissNotAFault()
     {
         var render = await RenderAsync(null, number: 0);
@@ -118,7 +133,7 @@ public class FramePreviewTests
         var render = await RenderAsync(frame, number: 4);
 
         render.Jpeg.ShouldBeNull();
-        render.StatusCode.ShouldBe(404, "replaced mid-read: the next poll finds its successor");
+        render.StatusCode.ShouldBe(404, "a source that keeps yielding a released frame is read again and, still refused, answers 404");
     }
 
     [Fact]
