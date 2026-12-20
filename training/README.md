@@ -321,7 +321,7 @@ The pwsh half is `denoise/pilot-progress.ps1`, dot-sourced beside `machine-paths
 and `Write-PilotState <words>` word the same lines (invariant numbers, a one-word unit, a one-line state) and `Invoke-PilotLogged -Log
 <file> { & python ... }` is the pass-through: it appends every stdout and stderr line of the command to the log, in order, as `*>>`
 did, and also writes the pilot lines to the host, leaving `$LASTEXITCODE` as the command set it. `denoise/test-pilot-progress.ps1`
-checks the grammar and the pass-through. `star-removal/arm-step.ps1` states each step (`<step>: <what>`) and says `pilot: state
+checks the grammar and the pass-through. `tianwen stack` words the same lines in C# (`src/TianWen.Cli/PilotJobProgress.cs`): when its standard output is redirected it writes a progress line (frames or strips of a total) or a state line per phase, at most one per whole percent. `star-removal/arm-step.ps1` states each step (`<step>: <what>`) and says `pilot: state
 waiting: another trainer holds the GPU` before its exit 3; the trainer and export children it starts inherit the job's stdout, so their
 lines reach the job unredirected (a step that did work prints no line with the word "skipped", which `arm-driver.ps1` reads as a skip).
 `denoise/run-r2.ps1` states its waits (a pid, an export), `prepare <arm>` and `train <name>` and passes the trainer's lines from its

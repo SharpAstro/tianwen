@@ -801,8 +801,16 @@ internal sealed class StackSubCommand(
             // stage times 1000 plus its percent, -1 before the first.
             var lastIntegration = -1;
             var verbose = parseResult.GetValue(verboseOpt);
+            // A pilot job's output is a file: only then are the "pilot: progress" lines written, a person at a terminal gets none.
+            var reportsToJob = consoleHost.Terminal.IsOutputRedirected;
+            var jobProgress = new PilotJobProgress();
             var progress = new TianWen.Lib.SynchronousProgress<StackingProgress>(p =>
             {
+                if (reportsToJob && StackProgressWords.Of(p) is { } jobWords && jobProgress.LineFor(jobWords) is { } jobLine)
+                {
+                    consoleHost.WriteScrollable(jobLine);
+                }
+
                 // --verbose: what each item did, worded once (the processing app's Detailed log level).
                 if (verbose && StackProgressWords.ItemLine(p) is { Length: > 0 } item)
                 {
