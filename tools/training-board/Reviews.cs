@@ -24,8 +24,9 @@ internal sealed record ReviewListDto(string Export, string Store, int Cells, int
     ReviewCountsDto Counts, ImmutableArray<ReviewItemDto> Items, string? StoreProblem);
 
 /// <param name="Digest">The truth's digest (TileReviews.Digest) the page was shown, which a verdict must send back.</param>
+/// <param name="Photo">The frame id of the stacked master at the cell through the same stretch, when the export wrote one.</param>
 internal sealed record ReviewCellDto(CellDto Cell, string? Truth, string? Input, string? InputLabel, string State, ReviewVerdictDto? Verdict,
-    ReviewScreenDto? Screen, string? Digest);
+    ReviewScreenDto? Screen, string? Digest, string? Photo);
 
 /// <summary>A verdict as the page sends it, with the cell and the truth's digest it was shown (409 when they are not the ones now).</summary>
 internal sealed record ReviewVerdictRequest(bool Clean, string[]? Faults, string? Note, string? Session, int? X, int? Y, string? Digest);
@@ -188,7 +189,7 @@ internal sealed class Reviews(ILogger<Reviews> logger)
             master is { } m ? $"f{m}" : null, input is { } d ? $"f{d}" : null, inputLabel,
             StateName(StateOf(export, cell, verdict)),
             verdict is null ? null : new ReviewVerdictDto(verdict.Clean, [.. verdict.Faults], verdict.Note, verdict.At),
-            screenDto, DigestOf(export.TruthPath(cell)));
+            screenDto, DigestOf(export.TruthPath(cell)), export.PhotoFrame(cell));
     }
 
     private static string? StoreProblemOf(TileReviewDocument document, string store)

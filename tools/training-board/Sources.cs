@@ -231,7 +231,11 @@ internal sealed class ExportSource(TileExportIndex index, ImmutableArray<BoardRo
             foreach (var sidecar in TileExportIndex.SidecarsOf(index.Root, tiles[i].Tile))
             {
                 var size = tiles[i].TileSize;
-                if (sidecar.Kind == "catalogue")
+                if (sidecar.Kind == "photo")
+                {
+                    frames.Add(new FrameInfo($"f{i}-photo", $"photo: {tiles[i].Name}", "frames", tiles[i].Channels, size, size, FrameDisplay.Image));
+                }
+                else if (sidecar.Kind == "catalogue")
                 {
                     for (var plane = 0; plane < CataloguePlanes.Channels; plane++)
                     {
@@ -273,6 +277,10 @@ internal sealed class ExportSource(TileExportIndex index, ImmutableArray<BoardRo
             return null;
         }
         var path = Path.Combine(index.Root, sidecar.Tile);
+        if (kind == "photo")
+        {
+            return TileFiles.Read(roots, path, tile.Channels, size);
+        }
         if (kind == "catalogue")
         {
             return parts.Length == 3 && int.TryParse(parts[2], out var plane) && plane is >= 0 and < CataloguePlanes.Channels
@@ -311,6 +319,13 @@ internal sealed class ExportSource(TileExportIndex index, ImmutableArray<BoardRo
     /// <summary>The truth tile's path relative to the export (forward slashes), as a screen line names it; null with no
     /// master.</summary>
     public string? TruthTile(int cell) => TruthAndInput(cell).Master is { } m ? index.FramesOf(cell)[m].Tile : null;
+
+    /// <summary>The frame id of the truth's photo (the stacked master at the cell, <c>--photo-tiles</c>), or null when the
+    /// export wrote none.</summary>
+    public string? PhotoFrame(int cell)
+        => TruthAndInput(cell).Master is { } m && TileExportIndex.SidecarsOf(index.Root, index.FramesOf(cell)[m].Tile).Any(s => s.Kind == "photo")
+            ? $"f{m}-photo"
+            : null;
 
     /// <summary>The truth tile's full path, when it lies inside a root; null with no master or one outside them.</summary>
     public string? TruthPath(int cell) => TruthTile(cell) is { } tile ? BoardRoots.Inside(roots, Path.Combine(index.Root, tile)) : null;
