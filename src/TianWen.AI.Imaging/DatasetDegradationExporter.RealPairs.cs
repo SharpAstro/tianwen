@@ -252,7 +252,7 @@ public static partial class DatasetDegradationExporter
 
             // The well-covered stretch (Options.StretchWellCovered): its area, and only the cells inside it.
             (wellCoverage, var wellArea, var wellCells, var wellExtra) = WellCoveredCells(options, sessionId, master, cells, extraCells, logger);
-            var selected = SelectCells(options, sessionId, wellCells, wellExtra);
+            var selected = SelectCells(options, sessionId, wellCells, wellExtra, static c => (c.X, c.Y));
             var tilesDir = Path.Combine(options.OutDir, "tiles", slug);
             Directory.CreateDirectory(tilesDir);
             var stackedFrames = ReadStackCount(RetainedMasterStore.PathFor(options.BakeRoot, sessionId));

@@ -504,6 +504,27 @@ namespace TianWen.Lib.Tests
             ReadDegradationRows(outDir).Select(static r => (r.CellX, r.CellY)).Distinct().ShouldBe([(W - TileSize, H - TileSize)]);
         }
 
+        /// <summary>
+        /// A rule that narrows the sample (the repaired plate's crowded cells, <c>--repaired-max-fill</c>, #2288) never refuses a
+        /// listed cell: the sample leaves the cell out, the list still takes it. A listed Lagoon cell that the repair had filled
+        /// past the share failed its whole session as "not a cell of the bake".
+        /// </summary>
+        [Fact]
+        public void ACellARuleLeavesOutOfTheSampleIsStillTakenWhenListed()
+        {
+            List<(int X, int Y)> cells = [(0, 0), (256, 0), (512, 0), (0, 256), (256, 256)];
+            var crowded = (256, 0);
+            List<(int X, int Y)> pickable = [.. cells.Where(c => c != crowded)];
+            var options = new DatasetDegradationExporter.Options("bake", "out", CellsPerSession: 0, Seed: 5);
+
+            DatasetDegradationExporter.SelectCells(options, SessionId, cells, null, static c => c, sampleFrom: pickable)
+                .ShouldNotContain(crowded, "the sample is drawn from the pickable cells");
+            DatasetDegradationExporter.SelectCells(options, SessionId, cells, [crowded], static c => c, sampleFrom: pickable)
+                .ShouldBe(cells, "the listed cell joins the sample, in row-major order");
+            DatasetDegradationExporter.SelectCells(options with { ListedCellsOnly = true }, SessionId, cells, [crowded], static c => c, sampleFrom: pickable)
+                .ShouldBe([crowded]);
+        }
+
         /// <summary>A cell the bake does not have fails its session rather than being silently dropped.</summary>
         [Fact]
         public async Task AListedCellTheBakeDoesNotHaveFailsItsSession()
@@ -2660,6 +2681,50 @@ namespace TianWen.Lib.Tests
             var rows = ReadInjectionRows(options.OutDir);
             rows.ShouldNotBeEmpty();
             rows.ShouldAllBe(static r => r.Placement == nameof(InjectionPlacement.Anywhere));
+        }
+
+        /// <summary>
+        /// #2288 end to end: the repaired plate runs through <c>RunAsync</c> (repair, background from the plate, release of the
+        /// repaired copy), its options are refused where they mean nothing, and a listed cell survives a <c>RepairedMaxFill</c> that
+        /// would leave it out of the sample.
+        /// </summary>
+        [Fact]
+        public async Task ARepairedPlateRunsEndToEndAndAListedCellSurvivesItsMaxFill()
+        {
+            var bake = BuildBakeWithHalves();
+            var (platesRoot, _) = await BuildPlatesStoreAsync(bake);
+            var options = new DatasetDegradationExporter.Options(bake, Path.Combine(_root, "repaired"),
+                Mode: DatasetDegradationExporter.DegradationMode.Stars, Draws: 2, CellsPerSession: 0, Seed: 5,
+                NoiseAnchor: DatasetDegradationExporter.NoiseAnchorKind.MasterCalibration, PlatesRoot: platesRoot,
+                SyntheticBackground: true, RepairedPlate: true);
+
+            // The option validation: a max fill needs the repaired plate and lies in (0, 1]; the repaired plate has no knots of its own.
+            await Should.ThrowAsync<ArgumentException>(async () => await DatasetDegradationExporter.RunAsync(
+                options with { RepairedPlate = false, RepairedMaxFill = 0.5, OutDir = Path.Combine(_root, "repaired-a") }, logger: null, TestContext.Current.CancellationToken));
+            await Should.ThrowAsync<ArgumentException>(async () => await DatasetDegradationExporter.RunAsync(
+                options with { RepairedMaxFill = 0.0, OutDir = Path.Combine(_root, "repaired-b") }, logger: null, TestContext.Current.CancellationToken));
+            await Should.ThrowAsync<ArgumentException>(async () => await DatasetDegradationExporter.RunAsync(
+                options with { RepairedMaxFill = 1.5, OutDir = Path.Combine(_root, "repaired-c") }, logger: null, TestContext.Current.CancellationToken));
+            await Should.ThrowAsync<ArgumentException>(async () => await DatasetDegradationExporter.RunAsync(
+                options with { NebulaKnots = true, OutDir = Path.Combine(_root, "repaired-d") }, logger: null, TestContext.Current.CancellationToken));
+            await Should.ThrowAsync<ArgumentException>(async () => await DatasetDegradationExporter.RunAsync(
+                options with { SyntheticBackground = false, OutDir = Path.Combine(_root, "repaired-e") }, logger: null, TestContext.Current.CancellationToken));
+
+            (await DatasetDegradationExporter.RunAsync(options, logger: null, TestContext.Current.CancellationToken)).Failed.ShouldBe(0);
+            ReadInjectionRows(options.OutDir).ShouldNotBeEmpty();
+
+            // A share no cell can stay under leaves every cell out of the sample, and the listed one is still taken.
+            var list = Path.Combine(_root, "repaired-cells.txt");
+            var listed = (W - TileSize, H - TileSize);
+            DatasetCellList.Write(list, [], [(SessionId, listed.Item1, listed.Item2)]);
+            var narrowed = options with
+            {
+                OutDir = Path.Combine(_root, "repaired-narrowed"), CellsPerSession = 1, RepairedMaxFill = 1e-12,
+                ExtraCellsPath = list, ListedCellsOnly = true,
+            };
+            var result = await DatasetDegradationExporter.RunAsync(narrowed, logger: null, TestContext.Current.CancellationToken);
+            result.Failed.ShouldBe(0);
+            ReadDegradationRows(narrowed.OutDir).Select(static r => (r.CellX, r.CellY)).Distinct().ShouldBe([listed]);
         }
 
         /// <summary>

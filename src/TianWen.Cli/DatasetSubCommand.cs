@@ -2208,7 +2208,7 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
         var placementOpt = new Option<string>("--placement")
         {
             Description = "--mode stars: random (default; uniform, at least 3 FWHM from every subtracted site), anywhere (#1241, with " +
-                          "--background synthetic: uniform with no distance kept, so a crowded field's stars stand as evenly as the " +
+                          "--background synthetic or repaired: uniform with no distance kept, so a crowded field's stars stand as evenly as the " +
                           "photo's and are not squeezed into the gaps between its sites) or at-site (on the plate's subtracted sites: " +
                           "H3's control, run once).",
             DefaultValueFactory = _ => "random",
@@ -2229,11 +2229,16 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
         {
             Description = "--mode stars: the PSF store the per-channel profiles come from; default the bake's stats/psf-sessions.jsonl.",
         };
+        var repairedMaxFillOpt = new Option<double?>("--repaired-max-fill")
+        {
+            Description = "--background repaired: a cell more of whose truth than this share (0 to 1) was filled is never picked; " +
+                          "the session's cells are picked again from the rest (a crowded field's cell is mostly fill). Default: no limit.",
+        };
         var backgroundOpt = new Option<string>("--background")
         {
             Description = "--mode stars: plate (default; inject into the starless plate), synthetic (R2d's background: the plate's " +
                           "coarse scales, synthetic fine ones to its own local signal, the master's noise, and knots the target keeps) " +
-                          "or real (real pairs: nothing is drawn; a cell's one draw is the master's own cell with its real stars, the " +
+                          "repaired (#2288: the plate itself, every scale kept, repaired only at the stars its builder subtracted, each as far as its light reaches, and at the point sources it still holds, never inside a catalogued galaxy (read with --catalogue) that covers no more than half the frame (a larger one, the Magellanic Clouds, protects nothing); takes everything synthetic draws onto its background, not its texture or knots) or real (real pairs: nothing is drawn; a cell's one draw is the master's own cell with its real stars, the " +
                           "target the plate's, and beside the draw its loss mask, 1 inside the plate builder's subtracted footprint away " +
                           "from the sources it kept and from its saturated stars. A trainer reads it with --extra-cache and " +
                           "--extra-loss-mask. --draws is 1, and no option that shapes a drawn star, a background or the noise is taken).",
@@ -2256,7 +2261,7 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
         };
         var keptCoresOpt = new Option<bool>("--kept-cores")
         {
-            Description = "--background synthetic: 15 % of the cells hold a bright galaxy-like core, 200 to 6,000 noise sigma and 2.5 to 6 " +
+            Description = "--background synthetic or repaired: 15 % of the cells hold a bright galaxy-like core, 200 to 6,000 noise sigma and 2.5 to 6 " +
                           "PSF widths across over a broad bulge, in a redder star's colour, kept in the target so a remover learns to keep " +
                           "it (#1658, sized from M31's nucleus), from a stream of its own.",
         };
@@ -2270,7 +2275,7 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
         };
         var burntCoresOpt = new Option<double?>("--burnt-cores")
         {
-            Description = "--background synthetic (#2642): this share of the cells, in (0, 1], holds a burnt-out emission core: the cell's " +
+            Description = "--background synthetic or repaired (#2642): this share of the cells, in (0, 1], holds a burnt-out emission core: the cell's " +
                           "own nebula, smoothed at 2 PSF widths, added back inside a window of 3 to 12 PSF widths about its brightest " +
                           "pixel (5 noise sigma or more, else no core) until its first channel stands 0.5 to 3 times that channel's clip " +
                           "(each channel's brightest master pixel), then the whole cell clipped per channel as a stack clips it, so the " +
@@ -2550,13 +2555,13 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
         };
         var reflectionNebulaeOpt = new Option<double?>("--reflection-nebulae")
         {
-            Description = "With --background synthetic and --giant-stars (M45): this share of the cells, in (0, 1], has a nebula lit " +
+            Description = "With --background synthetic or repaired and --giant-stars (M45): this share of the cells, in (0, 1], has a nebula lit " +
                           "by a star added round a centre, kept in the target, and every draw of the cell a giant at that centre: " +
                           "a bright star whose glow is taken while the nebula round it stays. From a stream of its own; off by default.",
         };
         var syntheticGalaxiesOpt = new Option<double?>("--synthetic-galaxies")
         {
-            Description = "With --background synthetic (R14): this share of the cells, in (0, 1], holds a galaxy 40 to 300 px across " +
+            Description = "With --background synthetic or repaired (R14): this share of the cells, in (0, 1], holds a galaxy 40 to 300 px across " +
                           "with structure (a nucleus 2 to 4 PSF widths across, a bulge, a disc with spiral arms and dust lanes, an optional " +
                           "bar, and knots 1.5 to 4 PSF widths across along the arms only), 50 to 2,000 noise sigma at its centre in a " +
                           "redder star's colour, kept whole in the target so a remover learns that a structured source wider than a star " +
@@ -2625,7 +2630,7 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
 
         var faintStarsOpt = new Option<string?>("--faint-stars")
         {
-            Description = "<floor>[,<cap>]: --mode stars on --background synthetic: fit each master's luminosity function to its own " +
+            Description = "<floor>[,<cap>]: --mode stars on --background synthetic or repaired: fit each master's luminosity function to its own " +
                           "catalogue from 10 to 300 sigma and add, from a stream of its own, the stars the catalogue lacks under its " +
                           "detection limit down to the floor's significance (S2; 3 is the reviewed floor, at least 2), each a point " +
                           "source of its own, until a tile's light under 5 sigma, the catalogue's own included, reaches the cap in " +
@@ -2672,7 +2677,7 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
             "Export degraded/clean training pairs from a bake's retained linear masters: inject noise " +
             "(denoiser) or blur then noise (deconvolver), through the P0 export path so both sides share one domain.")
         {
-            Options = { bakeOpt, outOpt, modeOpt, shapeOpt, drawsOpt, cellsOpt, sessionsOpt, sessionFilterOpt, seedOpt, warpSigmaOpt, warpSigmaDrizzleOpt, warpSigmaMonoOpt, warpSigmaMaxOpt, whiteFractionOpt, minBlurRatioOpt, maxBlurRatioOpt, estimateKernelsOpt, estimateWindowOpt, perChannelOpt, forceOpt, measureOpt, noiseAnchorOpt, extraCellsOpt, listedOnlyOpt, platesOpt, bigStarPlatesOpt, bigStarCoreShareOpt, bigStarHaloShareOpt, placementOpt, profileOpt, saturatedFractionOpt, psfStoreOpt, measureInjectionOpt, backgroundOpt, brightKnotsWideOpt, nebulaKnotsOpt, degradeSteerOpt, starLobesOpt, starSubsOpt, channelRelationsOpt, starShapesOpt, clampWingRelationsOpt, outerHaloOpt, saturatedOwnShareOpt, saturatedMeasuredOpt, brightMeasuredOpt, saturatedByLevelOpt, haloOverPlateOpt, noiseAsRecordedOpt, channelWingCutOpt, chromaticWidthOpt, starBetaOpt, starBetaDrawOpt, starBetaFromPhotosOpt, coloursFromBrightOpt, giantStarsOpt, giantAureoleOpt, giantOnNebulaOpt, giantChromaticOpt, giantPedestalOpt, giantOnPlainOpt, starSpikesOpt, starSpikeAngleOpt, spikesByOpticsOpt, giantsListedBySizeOpt, burntCoreStarOpt, opticsOpt, spikesAsMeasuredOpt, spikeShareOpt, reflectionNebulaeOpt, reflectionOffsetOpt, reflectionWideColourOpt, reflectionThroughPsfOpt, maxFieldSwellingOpt, starWidthSpreadOpt, syntheticGalaxiesOpt, galaxyPeakMaxOpt, noiseScaleOpt, keptCoresOpt, burntCoresOpt, keepNucleiOpt, channelNoiseCorrelationOpt, channelNoiseStructureOpt, faintStarsOpt, stretchFromOpt, blackPointSigmaOpt, blackPointQuantileOpt, stretchWellCoveredOpt, cellsAtOnceOpt, contextPxOpt, contextDownOpt, catalogueOpt, measureZeroPointOpt },
+            Options = { bakeOpt, outOpt, modeOpt, shapeOpt, drawsOpt, cellsOpt, sessionsOpt, sessionFilterOpt, seedOpt, warpSigmaOpt, warpSigmaDrizzleOpt, warpSigmaMonoOpt, warpSigmaMaxOpt, whiteFractionOpt, minBlurRatioOpt, maxBlurRatioOpt, estimateKernelsOpt, estimateWindowOpt, perChannelOpt, forceOpt, measureOpt, noiseAnchorOpt, extraCellsOpt, listedOnlyOpt, platesOpt, bigStarPlatesOpt, bigStarCoreShareOpt, bigStarHaloShareOpt, placementOpt, profileOpt, saturatedFractionOpt, psfStoreOpt, measureInjectionOpt, backgroundOpt, repairedMaxFillOpt, brightKnotsWideOpt, nebulaKnotsOpt, degradeSteerOpt, starLobesOpt, starSubsOpt, channelRelationsOpt, starShapesOpt, clampWingRelationsOpt, outerHaloOpt, saturatedOwnShareOpt, saturatedMeasuredOpt, brightMeasuredOpt, saturatedByLevelOpt, haloOverPlateOpt, noiseAsRecordedOpt, channelWingCutOpt, chromaticWidthOpt, starBetaOpt, starBetaDrawOpt, starBetaFromPhotosOpt, coloursFromBrightOpt, giantStarsOpt, giantAureoleOpt, giantOnNebulaOpt, giantChromaticOpt, giantPedestalOpt, giantOnPlainOpt, starSpikesOpt, starSpikeAngleOpt, spikesByOpticsOpt, giantsListedBySizeOpt, burntCoreStarOpt, opticsOpt, spikesAsMeasuredOpt, spikeShareOpt, reflectionNebulaeOpt, reflectionOffsetOpt, reflectionWideColourOpt, reflectionThroughPsfOpt, maxFieldSwellingOpt, starWidthSpreadOpt, syntheticGalaxiesOpt, galaxyPeakMaxOpt, noiseScaleOpt, keptCoresOpt, burntCoresOpt, keepNucleiOpt, channelNoiseCorrelationOpt, channelNoiseStructureOpt, faintStarsOpt, stretchFromOpt, blackPointSigmaOpt, blackPointQuantileOpt, stretchWellCoveredOpt, cellsAtOnceOpt, contextPxOpt, contextDownOpt, catalogueOpt, measureZeroPointOpt },
         };
 
         command.SetAction(async (parseResult, ct) =>
@@ -2702,12 +2707,15 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
                 return 1;
             }
             var backgroundText = parseResult.GetValue(backgroundOpt) ?? "plate";
-            if (backgroundText is not ("plate" or "synthetic" or "real"))
+            if (backgroundText is not ("plate" or "synthetic" or "repaired" or "real"))
             {
-                consoleHost.WriteError($"--background must be plate, synthetic or real, got '{backgroundText}'");
+                consoleHost.WriteError($"--background must be plate, synthetic, repaired or real, got '{backgroundText}'");
                 return 1;
             }
             var realPairs = backgroundText == "real";
+            // What is drawn onto R2d's background (cores, nebulae, galaxies, faint stars, a context) is drawn onto a repaired
+            // plate alike (#2288); only the texture and its knots are the synthetic background's own.
+            var drawnOnto = backgroundText is "synthetic" or "repaired";
             if (realPairs && mode != DatasetDegradationExporter.DegradationMode.Stars)
             {
                 consoleHost.WriteError("--background real exports real pairs against starless plates; it needs --mode stars");
@@ -2723,17 +2731,17 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
                 return 1;
             }
             var keptCores = parseResult.GetValue(keptCoresOpt);
-            if (keptCores && backgroundText != "synthetic")
+            if (keptCores && !drawnOnto)
             {
-                consoleHost.WriteError("--kept-cores draws into the synthetic background; it needs --background synthetic");
+                consoleHost.WriteError("--kept-cores draws into the synthetic background; it needs --background synthetic or repaired");
                 return 1;
             }
             var burntCores = parseResult.GetValue(burntCoresOpt);
             if (burntCores is { } burntShare)
             {
-                if (backgroundText != "synthetic")
+                if (!drawnOnto)
                 {
-                    consoleHost.WriteError("--burnt-cores raises the synthetic background's own nebula; it needs --background synthetic");
+                    consoleHost.WriteError("--burnt-cores raises the synthetic background's own nebula; it needs --background synthetic or repaired");
                     return 1;
                 }
                 if (!BurntCores.IsShare(burntShare))
@@ -2865,9 +2873,10 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
                 consoleHost.WriteError("--bright-measured draws injected stars; it needs --mode stars");
                 return 1;
             }
-            if (placement == InjectionPlacement.Anywhere && (mode != DatasetDegradationExporter.DegradationMode.Stars || parseResult.GetValue(backgroundOpt) != "synthetic"))
+            // A repaired plate (#2288) holds none of its builder's patches either: every inpainted star is refilled with the plate's grain.
+            if (placement == InjectionPlacement.Anywhere && (mode != DatasetDegradationExporter.DegradationMode.Stars || parseResult.GetValue(backgroundOpt) is not ("synthetic" or "repaired")))
             {
-                consoleHost.WriteError("--placement anywhere puts stars where the plate was repaired; it needs --mode stars --background synthetic");
+                consoleHost.WriteError("--placement anywhere puts stars where the plate was repaired; it needs --mode stars --background synthetic or repaired");
                 return 1;
             }
             if (parseResult.GetValue(saturatedByLevelOpt) && mode != DatasetDegradationExporter.DegradationMode.Stars)
@@ -3135,9 +3144,9 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
             }
             if (reflectionNebulae is { } reflectionShare)
             {
-                if (backgroundText != "synthetic" || giantStars is null)
+                if (!drawnOnto || giantStars is null)
                 {
-                    consoleHost.WriteError("--reflection-nebulae draws a nebula into the synthetic background round a giant; it needs --background synthetic and --giant-stars");
+                    consoleHost.WriteError("--reflection-nebulae draws a nebula into the synthetic background round a giant; it needs --background synthetic or repaired, and --giant-stars");
                     return 1;
                 }
                 if (!ReflectionNebulae.IsShare(reflectionShare))
@@ -3149,9 +3158,9 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
             var syntheticGalaxies = parseResult.GetValue(syntheticGalaxiesOpt);
             if (syntheticGalaxies is { } galaxyShare)
             {
-                if (backgroundText != "synthetic")
+                if (!drawnOnto)
                 {
-                    consoleHost.WriteError("--synthetic-galaxies draws into the synthetic background; it needs --background synthetic");
+                    consoleHost.WriteError("--synthetic-galaxies draws into the synthetic background; it needs --background synthetic or repaired");
                     return 1;
                 }
                 if (!SyntheticGalaxies.IsShare(galaxyShare))
@@ -3251,9 +3260,9 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
             }
             if (faintStars is { } faintFloor)
             {
-                if (mode != DatasetDegradationExporter.DegradationMode.Stars || backgroundText != "synthetic")
+                if (mode != DatasetDegradationExporter.DegradationMode.Stars || !drawnOnto)
                 {
-                    consoleHost.WriteError("--faint-stars fills a synthetic background with the stars its catalogue lacks; it needs --mode stars --background synthetic");
+                    consoleHost.WriteError("--faint-stars fills a synthetic background with the stars its catalogue lacks; it needs --mode stars --background synthetic or repaired");
                     return 1;
                 }
                 if (placement == InjectionPlacement.AtSite)
@@ -3306,6 +3315,19 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
                 }
             }
             var stretchWellCovered = parseResult.GetValue(stretchWellCoveredOpt);
+            if (parseResult.GetValue(repairedMaxFillOpt) is { } repairedMaxFillValue)
+            {
+                if (backgroundText != "repaired")
+                {
+                    consoleHost.WriteError("--repaired-max-fill narrows a repaired plate's cells; it needs --background repaired");
+                    return 1;
+                }
+                if (!(repairedMaxFillValue is > 0 and <= 1))
+                {
+                    consoleHost.WriteError($"--repaired-max-fill {repairedMaxFillValue}: a share of a cell, in (0, 1]");
+                    return 1;
+                }
+            }
 
             var options = new DatasetDegradationExporter.Options(
                 BakeRoot: parseResult.Required(bakeOpt),
@@ -3337,7 +3359,9 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
                 PsfStorePath: parseResult.GetValue(psfStoreOpt),
                 MeasureInjection: parseResult.GetValue(measureInjectionOpt),
                 MonoWarpResampleSigma: parseResult.GetValue(warpSigmaMonoOpt),
-                SyntheticBackground: backgroundText == "synthetic",
+                SyntheticBackground: drawnOnto,
+                RepairedPlate: backgroundText == "repaired",
+                RepairedMaxFill: parseResult.GetValue(repairedMaxFillOpt),
                 BrightKnotsWide: brightKnotsWide,
                 NebulaKnots: nebulaKnots,
                 Steering: degradeSteering,

@@ -515,6 +515,16 @@ public static partial class DatasetDegradationExporter
                 logger?.LogInformation("[degrade] star beta draw: {Share:P0} of the cells at one beta in [{Low}, {High}], on any plate, red and blue within {Spread}x of green",
                     betaDraw.Share, betaDraw.Low, betaDraw.High, betaDraw.ChannelSpread);
             }
+            if (options.RepairedMaxFill is { } maxFill && (!options.RepairedPlate || !(maxFill is > 0 and <= 1)))
+            {
+                throw new ArgumentException($"RepairedMaxFill {maxFill} is a share in (0, 1] of a repaired plate's cell (RepairedPlate)");
+            }
+            if (options.RepairedPlate && (!options.SyntheticBackground || options.BrightKnotsWide || options.NebulaKnots || options.Steering is not null))
+            {
+                throw new ArgumentException(
+                    "a repaired plate is drawn onto as the synthetic background is, and has no texture or knots of its own; give SyntheticBackground, and no BrightKnotsWide, NebulaKnots or Steering",
+                    nameof(options));
+            }
             if (options.NoiseScale is { } noiseScale)
             {
                 if (options.SyntheticBackground)
@@ -763,7 +773,7 @@ public static partial class DatasetDegradationExporter
 
             // The well-covered stretch (Options.StretchWellCovered): its area, and only the cells inside it.
             (wellCoverage, var wellArea, var wellCells, var wellExtra) = WellCoveredCells(options, sessionId, master, cells, extraCells, logger);
-            var selected = SelectCells(options, sessionId, wellCells, wellExtra);
+            var selected = SelectCells(options, sessionId, wellCells, wellExtra, static c => (c.X, c.Y));
             var slug = DatasetTileExporter.Sanitize(sessionId);
             var tilesDir = Path.Combine(options.OutDir, "tiles", slug);
             Directory.CreateDirectory(tilesDir);
@@ -939,21 +949,55 @@ public static partial class DatasetDegradationExporter
                 logger?.LogInformation("[degrade] {Session}: {Lobes} lobes carried with their stars; {Counted} of {Sites} subtracted sites counted",
                     sessionId, population.CarriedLobes, population.CountedSites, population.Sites);
             }
-            // R2d's D2: in place of the plate, a starless background from its coarse scales up (SyntheticBackground).
-            var synthetic = options.SyntheticBackground
-                ? SyntheticBackground.Build(unitPlate, absent, field?.Luminance.Fwhm ?? psf.Average(static p => p.Fwhm), options.BrightKnotsWide,
-                    steering: options.Steering, nebulaKnots: options.NebulaKnots)
+            // R16: the master's catalogue scene and its zero point, which every draw's catalogue planes are made from. Read before
+            // the background, whose repair (#2288) leaves the scene's galaxies alone.
+            var catalogueDraw = options.Catalogue
+                ? await SessionCatalogueAsync(options, sessionId, master, divisor, field?.Luminance.Fwhm ?? psf.Average(static p => p.Fwhm), absent, logger, cancellationToken)
                 : null;
-            if (synthetic is not null)
+            // R2d's D2: in place of the plate, a starless background from its coarse scales up (SyntheticBackground); or, with
+            // RepairedPlate (#2288), the plate itself, repaired at its spots and nowhere else.
+            SyntheticBackground? synthetic = null;
+            if (options.SyntheticBackground && options.RepairedPlate)
             {
+                var fwhm = field?.Luminance.Fwhm ?? psf.Average(static p => p.Fwhm);
+                var catalogued = catalogueDraw?.Master.Galaxies ?? [];
+                // The plate's own sources are cleared down to the floor the faint stars are drawn from, where that is lower.
+                var sourceSigma = (float)Math.Min(PlateSources.DefaultThresholdSigma, options.FaintStarFloor ?? double.PositiveInfinity);
+                var repair = PlateSpotRepair.Repair(unitPlate, absent, fwhm, catalogue, catalogued, DrawSeed(options.Seed, sessionId, 0, 0, -3), sourceSigma);
+                try
+                {
+                    synthetic = SyntheticBackground.FromPlate(repair.Plate, fwhm);
+                }
+                finally
+                {
+                    repair.Plate.Release();
+                }
+                if (options.RepairedMaxFill is { } maxFill)
+                {
+                    // A crowded field's cell is mostly fill: picked again from the cells that are not, a listed one kept.
+                    var crowded = wellCells.Where(c => repair.FilledShare(c.X, c.Y, c.TileSize) > maxFill).ToList();
+                    if (crowded.Count > 0)
+                    {
+                        var before = selected.Count;
+                        selected = SelectCells(options, sessionId, wellCells, wellExtra, static c => (c.X, c.Y), sampleFrom: [.. wellCells.Except(crowded)]);
+                        logger?.LogInformation("[degrade] {Session}: {Crowded} of {Cells} cells more than {Max:P0} filled are never picked; {Selected} picked (was {Before})",
+                            sessionId, crowded.Count, wellCells.Count, maxFill, selected.Count, before);
+                    }
+                }
+                logger?.LogInformation(
+                    "[degrade] {Session}: repaired plate as the background, {Share:P1} of it filled in {Spots} spots ({Flagged} of the builder's stars, each as far as its light reaches, {Leftovers} sources it left over {Sigma} sigma), {Protected} inside {Galaxies} of {Catalogued} catalogued galaxies left alone (one over half the frame protects nothing){Scene}; {White} pixels took white grain, {Unfilled} left unfilled",
+                    sessionId, repair.SpotShare, repair.Spots, repair.Flagged, repair.Leftovers, sourceSigma, repair.FlaggedProtected + repair.LeftoversProtected,
+                    PlateSpotRepair.Protecting(catalogued, unitPlate.Width, unitPlate.Height).Count, catalogued.Length, catalogueDraw is null ? " (no catalogue read, so no galaxy protected)" : catalogueDraw.Master.Solved ? "" : " (no plate solution, so no galaxy protected)",
+                    repair.WhitePixels, repair.Unfilled);
+            }
+            else if (options.SyntheticBackground)
+            {
+                synthetic = SyntheticBackground.Build(unitPlate, absent, field?.Luminance.Fwhm ?? psf.Average(static p => p.Fwhm), options.BrightKnotsWide,
+                    steering: options.Steering, nebulaKnots: options.NebulaKnots);
                 logger?.LogInformation("[degrade] {Session}: synthetic background, the plate's scales from {Kept} px kept{Knots}", sessionId, 1 << synthetic.FirstKept,
                     (synthetic.BrightKnotsWide ? ", compact knots kept faint" : "") + (synthetic.NebulaKnots ? ", knots drawn as the nebula's" : "")
                     + (synthetic.Steered is { } st ? string.Create(CultureInfo.InvariantCulture, $", steered {st.Strength},{st.Exponent},{st.Wander},{st.Fine}") : ""));
             }
-            // R16: the master's catalogue scene and its zero point, which every draw's catalogue planes are made from.
-            var catalogueDraw = options.Catalogue
-                ? await SessionCatalogueAsync(options, sessionId, master, divisor, field?.Luminance.Fwhm ?? psf.Average(static p => p.Fwhm), absent, logger, cancellationToken)
-                : null;
             // #2739: a giant is listed at the V a real star of its clipped top has on this session.
             if (options.GiantsListedBySize && catalogueDraw is { Master.Solved: true } listedDraw)
             {
@@ -2049,6 +2093,22 @@ public static partial class DatasetDegradationExporter
     }
 
     /// <summary>
+    /// The noise a synthetic cell's pixel at <paramref name="level"/> is drawn with: the master's own at that level, or, over a
+    /// level that already carries the master's grain (<paramref name="grainLevel"/>, a repaired plate's, #2288), only what the
+    /// light drawn onto it adds, as a draw adds its stars' (zero where nothing was drawn).
+    /// </summary>
+    internal static double NoiseOver(LinearDegradation.NoiseCalibration calibration, double level, float? grainLevel, double masterDepth)
+    {
+        var sigma = calibration.SigmaAt(level, masterDepth);
+        if (grainLevel is not { } carried)
+        {
+            return sigma;
+        }
+        var under = calibration.SigmaAt(carried, masterDepth);
+        return Math.Sqrt(Math.Max(0.0, (sigma * sigma) - (under * under)));
+    }
+
+    /// <summary>
     /// R2d's D2: one cell's synthetic background (<see cref="SyntheticBackground.Cell"/>) with the master's own noise in its
     /// own shape at the master's depth, written as the clean tile with its conditioning plane (the noise-free level's, as an
     /// injected draw's is). Returns the noisy linear planes the cell's draws inject into, the knots, the kept core (#1658,
@@ -2083,6 +2143,9 @@ public static partial class DatasetDegradationExporter
         var noiseSigma = (sceneCalibrations ?? calibrations).Select(k => k.SigmaAt(k.BackgroundAdu, masterDepth)).ToArray();
         // A window's knots are as many a tile's area as a tile's own (a 256 px square counts one), so the tile in it holds as many.
         var level = synthetic.Cell(cell.X, cell.Y, size, noiseSigma, new Random(seed), out var knots, knotsByArea: context is not null);
+        // #2288: a repaired plate holds the master's own grain, so the noise below is only what the light drawn onto it adds;
+        // its level before anything is drawn is kept to say how much that is.
+        var grainLevel = synthetic.CarriesGrain ? Array.ConvertAll<float[], float[]>(level, static p => [.. p]) : null;
         var core = keptCores?.AddTo(level, size, noiseSigma, new Random(seed ^ 0x7f4a7c15), tile);
         // R14: a galaxy with structure, kept whole in the truth, in a cell without a kept core (a kept core is R13's lesson and is
         // left as R13 drew it). Its stream is its own, so every cell without a galaxy is as before.
@@ -2140,7 +2203,7 @@ public static partial class DatasetDegradationExporter
                     var fy = cell.Y + y;
                     var ring = fx < 0 || fy < 0 || fx >= unitPlate.Width || fy >= unitPlate.Height || (absent is { } a && a[fy, fx]);
                     var l = ring ? plate[i] : level[c][i];
-                    var v = ring ? plate[i] : (float)(l + (calibrations[c].SigmaAt(l, masterDepth) * field[i]));
+                    var v = ring ? plate[i] : (float)(l + (NoiseOver(calibrations[c], l, grainLevel?[c][i], masterDepth) * field[i]));
                     if (burnt is not null && !ring)
                     {
                         var clip = (float)burnt.Clip[c];
