@@ -515,6 +515,10 @@ public static partial class DatasetDegradationExporter
                 logger?.LogInformation("[degrade] star beta draw: {Share:P0} of the cells at one beta in [{Low}, {High}], on any plate, red and blue within {Spread}x of green",
                     betaDraw.Share, betaDraw.Low, betaDraw.High, betaDraw.ChannelSpread);
             }
+            if (options.GiantTopFromSession is { } topFactor && (options.GiantStars is null || !(topFactor >= 1.0)))
+            {
+                throw new ArgumentException($"GiantTopFromSession {topFactor} holds each session's giants to its own largest top, at least 1 times it; give GiantStars too");
+            }
             if (options.RepairedMaxFill is { } maxFill && (!options.RepairedPlate || !(maxFill is > 0 and <= 1)))
             {
                 throw new ArgumentException($"RepairedMaxFill {maxFill} is a share in (0, 1] of a repaired plate's cell (RepairedPlate)");
@@ -786,6 +790,18 @@ public static partial class DatasetDegradationExporter
             if (!stars.PhotoBetas.IsDefaultOrEmpty && sessionOptions.StarBetaDraw is { } heldBetas)
             {
                 sessionOptions = sessionOptions with { StarBetaDraw = heldBetas with { Photos = stars.PhotoBetas } };
+            }
+            // The giants held to this session's own biggest stars (Options.GiantTopFromSession): every cell's draw, its giant's
+            // keep-outs and the star beside a burnt core read the session's draw. A session with no saturated star that has a top
+            // draws them at the least top a giant takes.
+            if (options.GiantTopFromSession is { } topFactor && sessionOptions.GiantStars is { } sessionGiants)
+            {
+                var topPlanes = Enumerable.Range(0, channels).Select(c => master.GetChannelSpan(c).ToArray()).ToArray();
+                var largestTop = ClippedTopMagnitude.LargestTopPx(topPlanes, master.Width, master.Height, catalogue);
+                var held = sessionGiants.WithinSession(largestTop ?? 2.0, topFactor);
+                sessionOptions = sessionOptions with { GiantStars = held };
+                logger?.LogInformation("[degrade] {Session}: giants held to the session's largest real top {Top}: tops {Min:F1} to {Max:F1} px",
+                    sessionId, largestTop is { } t ? t.ToString("F1", CultureInfo.InvariantCulture) + " px" : "(none read)", held.MinTopPx, held.MaxTopPx);
             }
 
             // The plate on its MASTER's scale, and both sides stretched with one set of parameters: the master's own by default
@@ -1210,7 +1226,7 @@ public static partial class DatasetDegradationExporter
                         Path.Combine(tilesDir, cleanFile), Path.Combine(tilesDir, SigmaPathFor(cleanFile)), sessionId, keptCores, noiseCorrelation, noiseStructure,
                         sceneCalibrations: recorded, nuclei: putNuclei, burntCores: holdsNucleus ? null : burntCores,
                         reflections: holdsNucleus ? null : reflections,
-                        reflectionKeepOut: options.GiantStars is { } giantsForNebula
+                        reflectionKeepOut: sessionOptions.GiantStars is { } giantsForNebula
                             ? (b, k) => GiantKeepOuts(giantsForNebula, b, k, keptNuclei, cell.X, cell.Y, cell.TileSize)
                             : null,
                         galaxies: holdsNucleus ? null : galaxies, context: context);
@@ -1246,7 +1262,7 @@ public static partial class DatasetDegradationExporter
                     var (row, injection, catalogueSolved) = InjectCell(sessionOptions, unitPlate, absent, population, drawn, draw, seed, stackedFrames, fieldRadius,
                         origMin, balances, calibrations, tilesDir, slug, sessionId, measures, stars.Variation, background, knots, stars.WingCut, core,
                         noiseCorrelation, noiseStructure, plateCell, options.NoiseScale ?? 1.0, sceneCalibrations: recorded, burnt: burnt,
-                        giantKeepOut: options.GiantStars is { } giantOptions ? GiantKeepOuts(giantOptions, burnt, core, keptNuclei, cell.X, cell.Y, cell.TileSize, galaxy) : null,
+                        giantKeepOut: sessionOptions.GiantStars is { } giantOptions ? GiantKeepOuts(giantOptions, burnt, core, keptNuclei, cell.X, cell.Y, cell.TileSize, galaxy) : null,
                         reflection: reflection, galaxy: galaxy, spikes: spikeDraw, context: context, catalogue: catalogueDraw);
                     cellDegradations.Add(row with
                     {

@@ -58,6 +58,24 @@ public class ClippedTopMagnitudeTests
         return (planes, [.. plate], [.. scene]);
     }
 
+    /// <summary>A session's largest top is its biggest saturated first-pass star's, read as one top is read: an unsaturated row, a
+    /// second pass or a Knot row (a burnt nebula core) on the biggest star counts for nothing, and a session with no saturated star
+    /// has none.</summary>
+    [Fact]
+    public void ASessionsLargestTopIsItsBiggestSaturatedStars()
+    {
+        var (planes, plate, _) = Field();
+        ClippedTopMagnitude.LargestTopPx(planes, Width, Height, plate).ShouldNotBeNull().ShouldBe(20.0, 1.0);
+        var biggest = plate.Single(static s => s.X > 1150);
+        ClippedTopMagnitude.LargestTopPx(planes, Width, Height, [.. plate.Select(s => s == biggest ? s with { Saturated = false } : s)])
+            .ShouldNotBeNull().ShouldBe(18.0, 1.0, "the 20 px star unsaturated in the catalogue");
+        ClippedTopMagnitude.LargestTopPx(planes, Width, Height, [.. plate.Select(s => s == biggest ? s with { SecondPass = true } : s)])
+            .ShouldNotBeNull().ShouldBe(18.0, 1.0, "a second-pass row is no star of its own");
+        ClippedTopMagnitude.LargestTopPx(planes, Width, Height, [.. plate.Select(s => s == biggest ? s with { Outcome = StarFitOutcome.Knot } : s)])
+            .ShouldNotBeNull().ShouldBe(18.0, 1.0, "a Knot row's plateau is a nebula's, not a star's top");
+        ClippedTopMagnitude.LargestTopPx(planes, Width, Height, [.. plate.Select(static s => s with { Saturated = false })]).ShouldBeNull();
+    }
+
     [Theory]
     [InlineData(6.0)]
     [InlineData(8.0)]

@@ -15,6 +15,75 @@ namespace TianWen.Lib.Tests;
 [Collection("Imaging")]
 public class GiantStarTests
 {
+    /// <summary>
+    /// The owner, 2026-12-21, of board draws whose giants were up to 15 times wider than any star of their frame: "row 2 and 4
+    /// look like supernovas". Held to a session, a giant's tops run from the session's largest real top to the factor times it,
+    /// never under the 2 px a giant takes nor over 64; every other setting of the draw is kept; and every top drawn lies inside.
+    /// </summary>
+    [Theory]
+    [InlineData(2.4, 1.5, 2.4, 3.6)]
+    [InlineData(1.5, 1.5, 2.0, 2.25)]
+    [InlineData(7.1, 1.0, 7.1, 7.1)]
+    [InlineData(50.0, 1.5, 50.0, 64.0)]
+    public void HeldToASessionAGiantsTopsAreThatSessionsOwn(double sessionTop, double factor, double min, double max)
+    {
+        var draw = new GiantStarDraw(0.03)
+        {
+            AureoleBetaRange = (1.0, 1.8), AureoleAt3TopRange = (0.001, 0.02), OnFaintestBackground = true, Chromatic = true, Pedestal = true,
+        };
+        var held = draw.WithinSession(sessionTop, factor);
+        held.MinTopPx.ShouldBe(min, 1e-12);
+        held.MaxTopPx.ShouldBe(max, 1e-12);
+        held.Share.ShouldBe(draw.Share);
+        held.AureoleBetaRange.ShouldBe(draw.AureoleBetaRange);
+        held.AureoleAt3TopRange.ShouldBe(draw.AureoleAt3TopRange);
+        (held.OnFaintestBackground, held.OnBrightestBackground, held.BesideBurnt, held.Chromatic, held.Pedestal).ShouldBe((true, false, false, true, true));
+        var rng = new Random(7);
+        for (var i = 0; i < 2000; i++)
+        {
+            held.DrawShape(rng).TopPx.ShouldBeInRange(min - 1e-9, max + 1e-9);
+        }
+        Should.Throw<ArgumentOutOfRangeException>(() => draw.WithinSession(sessionTop, 0.9));
+        Should.Throw<ArgumentOutOfRangeException>(() => draw.WithinSession(0.0, factor));
+        held.SpikesFromTheirTop.ShouldBeTrue();
+        draw.SpikesFromTheirTop.ShouldBeFalse();
+    }
+
+    /// <summary>
+    /// #2879: a giant held to a session of small stars carries the session's spikes only as a drawn saturated star of its top
+    /// would, from <see cref="StarSpikeDraw.MinTopPx"/>: on HD 76358 2026-01-05 the held giants (2.0 to 2.4 px tops) threw 18-ray
+    /// starbursts 3 to 14 times the real target star's. The same numbers on a giant not held, or held to a big star's top, carry
+    /// them as before.
+    /// </summary>
+    [Fact]
+    public void AGiantHeldUnderTheSpikedTopCarriesNoSpikes()
+    {
+        var spikes = new StarSpikeDraw(0.3, PsfFwhmPx: 2.5) { LineCount = 9 };
+        ReadOnlySpan<double> u = [0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.0];
+        var plain = new GiantStarDraw(1.0);
+        var small = plain.WithinSession(2.0);
+        var big = plain.WithinSession(7.1);
+        var rng = new Random(11);
+        for (var i = 0; i < 50; i++)
+        {
+            var smallShape = small.DrawShape(rng);
+            smallShape.TopPx.ShouldBeLessThan(StarSpikeDraw.MinTopPx);
+            small.LookedProfiles(smallShape, 3, 1, 0.01, spikes, u).ShouldAllBe(static p => p.Spikes.IsNone, "a 2 to 3 px top carries no spikes");
+            plain.LookedProfiles(smallShape, 3, 1, 0.01, spikes, u).ShouldAllBe(static p => !p.Spikes.IsNone, "the same top on a draw not held carries them");
+            var bigShape = big.DrawShape(rng);
+            big.LookedProfiles(bigShape, 3, 1, 0.01, spikes, u).ShouldAllBe(static p => !p.Spikes.IsNone, "a big star's top carries them");
+
+            var besideSmall = small.ForBurntCore();
+            besideSmall.SpikesFromTheirTop.ShouldBeTrue();
+            var besideSmallShape = besideSmall.DrawShape(rng);
+            besideSmallShape.TopPx.ShouldBeLessThan(StarSpikeDraw.MinTopPx);
+            besideSmall.LookedProfiles(besideSmallShape, 3, 1, 0.01, spikes, u).ShouldAllBe(static p => p.Spikes.IsNone, "the star beside a burnt core on a held small session carries no spikes");
+            var besideBig = big.ForBurntCore();
+            besideBig.LookedProfiles(besideBig.DrawShape(rng), 3, 1, 0.01, spikes, u).ShouldAllBe(static p => !p.Spikes.IsNone, "beside a burnt core at a big top it carries them");
+        }
+        plain.ForBurntCore().SpikesFromTheirTop.ShouldBeFalse();
+    }
+
     private const int Size = 256;
     private const float Sky = 0.05f;
 

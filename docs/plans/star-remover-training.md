@@ -15330,6 +15330,50 @@ changes these stars.
 `proof_look.py` and `arm/` there. The option trains in R10 below, with the burnt cores: each alone teaches the other's
 opposite (a giant's flat top is taken, a burnt core's is kept).
 
+#### Giants held to their session (2026-12-21, #2870)
+
+**The finding.** On the training board, with the stacked master beside each truth (`--photo-tiles`), the owner said of the
+brightest drawn stars of the board set: "row 2 and 4 look like supernovas" (rows 2 and 4 were Ophiuchus 2024-05-28 and
+HD 76358 2026-01-05). Every one of them was a giant, drawn with a flat top of 6 to 24 px on every session alike. Each master's
+largest top, read as `ClippedTopMagnitude.TopRadiusPx` reads one over every saturated first-pass row (the author's one-off
+read, by a scratch script that mirrors it; the export's own `injections.jsonl` records each giant's `TopPx`, the last column), is a Subtracted star's on all six board sessions, and per MASTER, not per tile, on the master the board
+export reads (the first three from the 2026-10-12 bake, the last three from the 2026-12-16 drizzle bake). The last column is
+what the export drew with `--giant-top-from-session 1.5` (`board9g`), against 6.05 to 21.93 px with the default range:
+
+| session | largest top, px | the star | giants at a factor of 1.5, px | drawn |
+|---|---|---|---|---|
+| Ophiuchus 2024-05-28 (lens) | 7.1 | Antares | 7.1 to 10.7 | 7.8 to 9.9 |
+| HD 76358 2026-01-05 (3 nm dual band) | 1.6 | | 2.0 to 2.4 | 2.0 to 2.4 |
+| Vela SNR 2025-12-17 | 2.5 | | 2.5 to 3.8 | 2.5 to 3.4 |
+| Omega Cen 2026-02-20 (drizzle) | 3.9 | | 3.9 to 5.9 | 4.1 to 5.7 |
+| Running Chicken 2026-02-20 (drizzle) | 9.1 | lambda Cen | 9.1 to 13.7 | 11.4 |
+| M83 2023-05-15 (drizzle) | 2.5 | | 2.5 to 3.8 | 2.5 to 3.4 |
+
+So on four of the six a giant's 6 to 24 px top was up to 15 times the largest the frame holds; on the two that hold a really
+bright star the default range is near its size. A drizzled master's clipped tops read wider than the debayered bake's of
+the same night (Omega Cen 3.9 against 1.4 px, M83 2.5 against 1.3), so a session's top is read off the master it trains on. Through HD 76358's 3 nm filter the target star itself, ten times the next star's
+light, reads a 1.1 px top and wears the filter's halo out to about 30 px; drawn copies of it carry that halo, as the photo
+does (stretched light 0.63 at 16 to 18 px on the copy, 0.58 on the photo), and are not a fault. By number the drawn bright
+stars match the real ones (above amplitude 0.3: 727 real, 741 drawn over the six sessions' cells); it was the giants' size.
+The catalogue's `significance` ranks saturated stars badly (HD 76358 itself is 19th of 552), so a brightest-star read ranks
+by measured light, never by significance.
+
+**The option.** `--giant-top-from-session <factor>` (`Options.GiantTopFromSession`, `GiantStarDraw.WithinSession`): each
+session's giants draw their tops log-uniform from its own largest real top (`ClippedTopMagnitude.LargestTopPx` over its
+Subtracted saturated first-pass rows; a Knot row is left out, since a burnt nebula core reads its whole plateau as a top) to
+the factor times it, kept in [2, 64] px; the giant's keep-outs and the star beside a burnt core take the session's range too.
+On the table's sessions it shrinks the giants of four and keeps those of Ophiuchus and Running Chicken about Antares' and
+lambda Cen's size, where the frame really holds such a star: Ophiuchus, the owner's row 2, draws giants of 7.1 to 10.7 px,
+near the default's low end and spiked as before, so that row is not expected to look much different; HD 76358, row 4, is. A session
+with no Subtracted saturated star (`LargestTopPx` null, which includes one whose only saturated rows are a burnt Knot core)
+draws its giants at the floor, 2.0 to 2.0 x factor px (2.0 to 3.0 px at 1.5). A held giant carries the session's spikes only where its top is
+`StarSpikeDraw.MinTopPx` (4 px) or wider, as a drawn saturated star does (`GiantStarDraw.SpikesFromTheirTop`, kept by `ForBurntCore`, so the star beside a burnt core follows the same rule): seen beside
+the photo, the held giants of HD 76358 (2.0 to 2.4 px tops) still threw the lens's 18 rays, measured 40 to 62 px out at 17 to
+74 times the noise of the angular pattern where the real target star shows 5 (#2879). How strong a session's rays are where its
+stars are big enough to carry them is still drawn from the lens's whole range, not read from the session: #2879. The risk is the one this section opened with: if no training
+session holds a star the Pleiades' size (13 to 16 px), the model sees none again, so the next round reads M45's listed stars
+beside its control.
+
 #### A burnt-out emission core kept in the training truth (#2642, 2026-12-07)
 
 The Orion Nebula's core in C/2025 R3's frame of 2026-05-11 (held out; red clipped at the master's ceiling) is taken as a
