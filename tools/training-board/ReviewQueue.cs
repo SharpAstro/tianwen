@@ -196,7 +196,8 @@ internal sealed class SourcePlates(ILogger<SourcePlates> logger)
     /// <summary>
     /// A session's object in words: the third part of its path (<c>camera/filter/Object-Name/date|camera|target|filter</c>), its
     /// dashes read as spaces; else, for an id with no such path, its target (the third field); else the third part of its
-    /// folder name, whose parts <see cref="TrainingTruths.SessionStem"/> joined with <c>_</c>.
+    /// folder name, whose parts <see cref="TrainingTruths.SessionStem"/> joined with <c>_</c> (when the date comes before
+    /// the fourth part, the part two after the date).
     /// </summary>
     internal static string ObjectOf(string sessionOrStem)
     {
@@ -211,10 +212,15 @@ internal sealed class SourcePlates(ILogger<SourcePlates> logger)
             return fields[2];
         }
         var parts = sessionOrStem.Split('_');
-        // A stem is <path parts>_<date>_<camera>_<target>_<filter>: the target sits two parts after the date, however many
-        // parts (or underscores) the path before it has.
+        // A stem is <camera>_<filter>_<Object-Name>_<date>_<camera>_<target>_<filter>: the object is the third part. Only a
+        // folder whose date comes earlier (a path with fewer parts, so the third part is already past the date) is read
+        // from the date: its object is two parts after it.
         var dateAt = Array.FindIndex(parts, IsDatePart);
-        if (dateAt >= 0 && dateAt + 2 < parts.Length)
+        if (dateAt >= 3)
+        {
+            return parts[2].Replace('-', ' ');
+        }
+        if (dateAt >= 1 && dateAt + 2 < parts.Length)
         {
             return parts[dateAt + 2].Replace('-', ' ');
         }

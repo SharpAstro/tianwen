@@ -742,13 +742,18 @@ async function sourcesView(ctx) {
   const sources = await api("/api/sources", ctx.abort.signal);
   // The review column fills in after the table is drawn: opening every export's manifest is slow, and its failure costs only that column.
   let progress = new Map();
+  let progressState = "loading";
   const plateCells = new Map();
   search.addEventListener("input", render);
   render();
   api("/api/review-progress", ctx.abort.signal).then(rows => {
     progress = new Map(rows.map(p => [p.id, p]));
+    progressState = "loaded";
     render();
-  }).catch(() => {});
+  }).catch(() => {
+    progressState = "failed";
+    render();
+  });
   // The banner's counts take the queue's walk, which may still be counting exports: it comes after the table.
   api("/api/review-tiles?take=1", ctx.abort.signal).then(page => {
     const t = page.totals;
@@ -777,7 +782,11 @@ async function sourcesView(ctx) {
   function reviewCell(s) {
     if (s.kind !== "export") return el("td", { class: "muted small", title: "A cache's or eval set's tiles are reviewed on the export they were cut from", text: "\u2013" });
     const p = progress.get(s.id);
-    if (!p) return el("td", { class: "small muted", text: s.cells === null ? "none reviewed" : `${INTEGER.format(s.cells)} open, none reviewed` });
+    if (!p) {
+      if (progressState === "loading") return el("td", { class: "small muted", text: "reading" });
+      if (progressState === "failed") return el("td", { class: "small muted", title: "The review progress could not be read", text: "reviews unavailable" });
+      return el("td", { class: "small muted", text: s.cells === null ? "none reviewed" : `${INTEGER.format(s.cells)} open, none reviewed` });
+    }
     const open = p.counts.notReviewed + p.counts.changed;
     const words = `${INTEGER.format(open)} open, ${INTEGER.format(p.counts.clean)} clean, ${INTEGER.format(p.counts.unclean)} rejected`;
     const share = n => `${p.cells > 0 ? n / p.cells * 100 : 0}%`;
@@ -941,7 +950,7 @@ function countText(totals, key) {
 
 function countingNote(totals) {
   const approximate = totals.exportsApproximate > 0
-    ? ` ${INTEGER.format(totals.exportsApproximate)} unstarted exports are counted by their manifest rows, about 2% above their cells, until each is opened.`
+    ? ` ${INTEGER.format(totals.exportsApproximate)} unstarted exports are counted by their manifest rows, up to about 2% above their cells, until each is opened.`
     : "";
   return (totals.exportsCounting > 0
     ? `${INTEGER.format(totals.exportsCounting)} of ${INTEGER.format(totals.exports)} exports are still being counted; the open count grows until they are.`
