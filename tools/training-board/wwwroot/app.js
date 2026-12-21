@@ -1263,6 +1263,7 @@ async function reviewTilesView(ctx) {
       return;
     }
     if (items[at] !== item) return;
+    if (unreadable) status.textContent = "";
     unreadable = null;
     showTile(item, shown);
   }
