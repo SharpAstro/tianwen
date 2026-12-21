@@ -1158,18 +1158,7 @@ public static class DatasetTileExporter
     /// <see cref="DatasetBuildRunner"/> names retained session masters with it: a master and its tile
     /// directory must carry the SAME slug, or tracing one to the other means re-deriving the mapping.
     /// </summary>
-    public static string Sanitize(string id)
-    {
-        var buf = id.ToCharArray();
-        for (var i = 0; i < buf.Length; i++)
-        {
-            if (buf[i] is '/' or '\\' or '|' or ':' or '*' or '?' or '"' or '<' or '>')
-            {
-                buf[i] = '_';
-            }
-        }
-        return new string(buf);
-    }
+    public static string Sanitize(string id) => TianWen.Lib.Imaging.Dataset.Training.TrainingTruths.SessionStem(id);
 }
 
 [JsonSerializable(typeof(DatasetTileExporter.TileManifestRow))]

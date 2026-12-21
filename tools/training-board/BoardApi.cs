@@ -30,8 +30,11 @@ internal sealed record SegmentLinksDto(int Segment, ImmutableArray<RunLinkDto> C
 internal sealed record RunDetailDto(RunDto Run, ImmutableArray<StepDto> Steps, ImmutableArray<HeldOutDto> HeldOut, int After, int HeldAfter,
     int LogSegments, ImmutableArray<int> Segments, ImmutableArray<SegmentLinksDto> Links, ImmutableArray<ArmDto> Arms);
 
+/// <param name="Made">When the file that dates it (a cache's meta.json, an export's manifest, an eval's outputs) was last written.</param>
+/// <param name="Truth">What its truth is: photo, plate (the photo less its stars), synthetic, or not-recorded.</param>
+/// <param name="TruthWords">The same in words for the page, with its draws.</param>
 internal sealed record SourceDto(string Id, string Kind, string Root, string Name, string Folder, int? Cells, int? Channels, string? Detail,
-    string Goal, string GoalWhy);
+    string Goal, string GoalWhy, DateTimeOffset Made, string Truth, string TruthWords);
 
 internal sealed record CellDto(int Index, string Session, int X, int Y, string? Label);
 
@@ -154,7 +157,31 @@ internal static class BoardApi
 
     public static ImmutableArray<SourceDto> Sources(IndexSnapshot snapshot, OpenedSources opened)
         => [.. snapshot.Sources.Select(s => new SourceDto(s.Id, s.Kind.ToString().ToLowerInvariant(), s.RootKey, s.Name, s.Folder,
-            s.Cells ?? opened.KnownCells(s.Id), s.Channels, s.Detail, GoalId(s.Goal.Goal), s.Goal.Why ?? ""))];
+            s.Cells ?? opened.KnownCells(s.Id), s.Channels, s.Detail, GoalId(s.Goal.Goal), s.Goal.Why ?? "", Utc(s.Stamp.LastWriteUtc),
+            TruthId(s.Truth.Sky), TruthWords(s.Truth)))];
+
+    /// <summary>A truth's id on the wire: photo, plate, synthetic or not-recorded.</summary>
+    public static string TruthId(TruthSky sky) => sky switch
+    {
+        TruthSky.Photo => "photo",
+        TruthSky.StarlessPlate => "plate",
+        TruthSky.SyntheticSky => "synthetic",
+        _ => "not-recorded",
+    };
+
+    // "starless plate of the photo; draws: drawn stars on the truth (synthetic)", the draws' words without their number.
+    private static string TruthWords(TruthFinding truth)
+    {
+        var draws = truth.DrawLabel(1);
+        var colon = draws.IndexOf(": ", StringComparison.Ordinal);
+        var drawWords = truth.Draws switch
+        {
+            DrawKind.NotRecorded => null,
+            DrawKind.RealSubs => "real subs",
+            _ => colon < 0 ? null : draws[(colon + 2)..],
+        };
+        return drawWords is null ? truth.SkyWords : $"{truth.SkyWords}; draws: {drawWords}";
+    }
 
     private static IResult? TryOpen(IndexSnapshot snapshot, OpenedSources opened, string id, out OpenedSource? source)
     {
@@ -190,7 +217,10 @@ internal static class BoardApi
         return Results.Ok(new CellsDto(open.CellCount, skip, [.. cells], pair.LeftLabel, pair.RightLabel));
     }
 
-    public static IResult Cell(IndexSnapshot snapshot, OpenedSources opened, string id, int cell)
+    /// <summary>The id of the photo frame the board cuts from a bake (<see cref="SessionPhotos"/>).</summary>
+    public const string BakePhotoFrame = "photo";
+
+    public static IResult Cell(IndexSnapshot snapshot, OpenedSources opened, SessionPhotos photos, string id, int cell)
     {
         if (TryOpen(snapshot, opened, id, out var source) is { } failed)
         {
@@ -201,8 +231,66 @@ internal static class BoardApi
         {
             return Results.NotFound(new ErrorDto($"no cell {cell} of {open.CellCount}"));
         }
-        var frames = open.Frames(cell).Select(f => new FrameDto(f.Id, f.Label, f.Group, f.Channels, f.Width, f.Height, f.Display.ToString().ToLowerInvariant()));
-        return Results.Ok(new CellDetailDto(ToDto(open.Cell(cell)), [.. frames]));
+        var info = open.Cell(cell);
+        return Results.Ok(new CellDetailDto(ToDto(info), [.. WithPhotoFirst(snapshot, photos, info, open.Frames(cell)).Select(f =>
+            new FrameDto(f.Id, f.Label, f.Group, f.Channels, f.Width, f.Height, f.Display.ToString().ToLowerInvariant()))]));
+    }
+
+    /// <summary>
+    /// A cell's frames with the photo first, so it is the page's first choice beside the truth: the photo the source wrote,
+    /// else the session's master from a bake (<see cref="BakePhotoFrame"/>), else none.
+    /// </summary>
+    internal static IEnumerable<FrameInfo> WithPhotoFirst(IndexSnapshot snapshot, SessionPhotos photos, CellInfo cell, ImmutableArray<FrameInfo> frames)
+    {
+        var written = frames.Where(f => f.Id.EndsWith("-photo", StringComparison.Ordinal)).ToArray();
+        if (written.Length == 0 && frames.FirstOrDefault(f => f.Group == "frames") is { } first && photos.Find(snapshot, cell.Session) is { } master)
+        {
+            written = [new FrameInfo(BakePhotoFrame, FrameLabels.PhotoFromBake(master.BakeName), "frames", first.Channels, first.Width, first.Height, FrameDisplay.Image)];
+        }
+        return written.Concat(frames.Where(f => !f.Id.EndsWith("-photo", StringComparison.Ordinal)));
+    }
+
+    /// <summary>The cell's photo cut from a bake's master (<see cref="SessionPhotos"/>); the same read cuts the source's
+    /// nearby cells of the session too.</summary>
+    public static async Task<IResult> PhotoAsync(IndexSnapshot snapshot, OpenedSources opened, SessionPhotos photos, string id, int cell,
+        CancellationToken cancellationToken)
+    {
+        if (TryOpen(snapshot, opened, id, out var source) is { } failed)
+        {
+            return failed;
+        }
+        var open = source ?? throw new InvalidOperationException("an open source");
+        if ((uint)cell >= (uint)open.CellCount || snapshot.Source(id) is not { } entry)
+        {
+            return Results.NotFound(new ErrorDto($"no cell {cell} of {open.CellCount}"));
+        }
+        var info = open.Cell(cell);
+        if (photos.Find(snapshot, info.Session) is not { } master || open.Frames(cell).FirstOrDefault(f => f.Group == "frames") is not { } first)
+        {
+            return Results.NotFound(new ErrorDto($"no bake the board indexes holds the stacked master of {info.Session}"));
+        }
+        // The source's other cells of the session, nearest first, are cut by the same read.
+        var near = new List<(int X, int Y)>();
+        for (var step = 1; step <= 400 && near.Count < 96; step++)
+        {
+            foreach (var other in new[] { cell - step, cell + step })
+            {
+                if ((uint)other < (uint)open.CellCount && open.Cell(other) is { } o && o.Session == info.Session)
+                {
+                    near.Add((o.X, o.Y));
+                }
+            }
+        }
+        try
+        {
+            return await photos.CutAsync(master, photos.QuantileOf(entry), info.X, info.Y, first.Width, near, cancellationToken) is { } tile
+                ? new TileResult(tile)
+                : Results.Json(new ErrorDto($"{master.Path} could not be read as a FITS image"), statusCode: StatusCodes.Status503ServiceUnavailable);
+        }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
+        {
+            return Results.Json(new ErrorDto($"{master.Path} could not be read: {ex.Message}"), statusCode: StatusCodes.Status503ServiceUnavailable);
+        }
     }
 
     public static IResult Tile(IndexSnapshot snapshot, OpenedSources opened, string id, int cell, string frame)

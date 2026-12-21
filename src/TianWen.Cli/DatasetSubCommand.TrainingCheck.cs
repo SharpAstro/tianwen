@@ -20,7 +20,7 @@ namespace TianWen.Cli;
 internal sealed partial class DatasetSubCommand
 {
     /// <summary>The file the degrade verb leaves in its export: each run's arguments, a JSON list a line.</summary>
-    internal const string DegradeCommandFileName = "degrade-commands.jsonl";
+    internal const string DegradeCommandFileName = TianWen.Lib.Imaging.Dataset.Training.TrainingTruths.DegradeCommandsFileName;
 
     private Command BuildCheckTrainingCommand()
     {

@@ -323,13 +323,15 @@ internal sealed partial class BoardIndex(ImmutableArray<BoardRoot> roots, TimePr
             using var cache = TeacherCache.Open(dir, withTiles: false);
             var kind = cache.Injected ? (cache.Draws == 1 ? "draw" : "draws") : (cache.Draws == 1 ? "sub" : "subs");
             var detail = $"{cache.Slots} slots, {cache.Draws} {kind}, {cache.TrainCells:N0} train cells";
+            // A cache records no background, only whether its draws were drawn (injected) or real subs.
             _sources[dir] = new SourceEntry(BoardIds.Of(dir), SourceKind.Cache, root.Key, dir, relative, stamp, cache.Cells, cache.Channels, detail, null,
-                CacheGoal(dir, meta.Path, cache.Cells, cache.Slots, cache.Draws));
+                CacheGoal(dir, meta.Path, cache.Cells, cache.Slots, cache.Draws),
+                new TruthFinding(TruthSky.NotRecorded, cache.Injected ? DrawKind.DrawnStars : DrawKind.RealSubs));
         }
         catch (Exception ex) when (ex is IOException or JsonException or InvalidDataException or KeyNotFoundException or InvalidOperationException or UnauthorizedAccessException)
         {
             _sources[dir] = new SourceEntry(BoardIds.Of(dir), SourceKind.Cache, root.Key, dir, relative, stamp, null, null, $"meta.json unreadable: {ex.Message}", null,
-                TrainingGoalFinding.Unknown("its meta.json could not be read"));
+                TrainingGoalFinding.Unknown("its meta.json could not be read"), TruthFinding.NotRecorded);
         }
     }
 
@@ -399,6 +401,30 @@ internal sealed partial class BoardIndex(ImmutableArray<BoardRoot> roots, TimePr
         }
     }
 
+    // What an export's truth is, by the newest line of its degrade-commands.jsonl (read from the file's tail, the file being a
+    // line per run); a folder with a manifest and no degradations.jsonl is a bake, whose frames are the night's own.
+    private static TruthFinding ExportTruth(string dir)
+    {
+        var path = Path.Combine(dir, TrainingTruths.DegradeCommandsFileName);
+        if (!File.Exists(path))
+        {
+            return File.Exists(Path.Combine(dir, "degradations.jsonl")) ? TruthFinding.NotRecorded : new TruthFinding(TruthSky.Photo, DrawKind.RealSubs);
+        }
+        try
+        {
+            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            var take = (int)Math.Min(stream.Length, 64 * 1024);
+            stream.Seek(-take, SeekOrigin.End);
+            var tail = new byte[take];
+            var read = stream.ReadAtLeast(tail, take, throwOnEndOfStream: false);
+            return TrainingTruths.FromDegradeCommandLine(TrainingTruths.LastLine(tail.AsSpan(0, read)));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return TruthFinding.NotRecorded;
+        }
+    }
+
     private void AddExport(BoardRoot root, string dir, string relative, FileEntry manifest, Found found)
     {
         found.Sources.Add(dir);
@@ -409,7 +435,7 @@ internal sealed partial class BoardIndex(ImmutableArray<BoardRoot> roots, TimePr
         }
         // The cells are counted when the export is first opened: a bake's manifest is half a gigabyte.
         _sources[dir] = new SourceEntry(BoardIds.Of(dir), SourceKind.Export, root.Key, dir, relative, stamp, null, null,
-            $"manifest {manifest.Length / 1048576.0:F1} MB", null, ExportGoal(dir));
+            $"manifest {manifest.Length / 1048576.0:F1} MB", null, ExportGoal(dir), ExportTruth(dir));
     }
 
     private void AddEval(BoardRoot root, string dir, string relative, FileEntry outputs, FileEntry report, Found found)
@@ -447,7 +473,8 @@ internal sealed partial class BoardIndex(ImmutableArray<BoardRoot> roots, TimePr
             goal = exportGoal.Goal == TrainingGoal.Unknown ? exportGoal : exportGoal with { Why = $"its inputs' export: {exportGoal.Why}" };
         }
         _sources[dir] = new SourceEntry(BoardIds.Of(dir), SourceKind.Eval, root.Key, dir, relative, stamp, cells, null,
-            exportRoot is null ? "no export root in its report" : $"inputs from {exportRoot}", exportRoot, goal);
+            exportRoot is null ? "no export root in its report" : $"inputs from {exportRoot}", exportRoot, goal,
+            exportRoot is not null && BoardRoots.Inside(Roots, exportRoot) is { } truthRoot ? ExportTruth(truthRoot) : TruthFinding.NotRecorded);
     }
 
     // A starless-eval report names its inputs' export first (ExportRoot); its first few KiB hold it, the rest is per star.
