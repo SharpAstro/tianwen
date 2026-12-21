@@ -8,7 +8,7 @@ using TianWen.Lib.Imaging.Dataset.Training;
 
 namespace TrainingBoard;
 
-// The review of an export's truths (the owner, 2026-12-20: every training tile is unclean until confirmed on the board).
+// The review of an export's truths (the owner, 2026-12-20; 2026-12-21: every tile trains, the review is for finding faults to fix).
 // The reading, the verdicts' store and the clean list are TianWen.Lib's (TileReviews, TileScreen); this file routes.
 
 internal sealed record ReviewScreenDto(string Model, Dictionary<string, double> Scores, Dictionary<string, string> Where, string Summary,

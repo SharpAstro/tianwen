@@ -1911,8 +1911,8 @@ def prepare(args):
     cells = drop_foreign_channel_sessions(args.root, cells, keep=mono)
     exclude = read_cell_list(args.exclude_cells)
     extra = read_cell_list(args.extra_cells)
-    # The training board's review (the owner, 2026-12-20): every truth is unclean until confirmed, so with --only-cells
-    # nothing off the confirmed list enters the pick or the extra cells. An empty list trains on nothing, never on all.
+    # The training board's review (the owner, 2026-12-21: every tile trains): the clean list is an opt-in filter, so only a run
+    # that passes --only-cells is held to the confirmed list: nothing off it enters the pick or the extra cells. An empty list trains on nothing, never on all.
     only = frozenset(read_cell_list(args.only_cells)) if args.only_cells else None
     if only is not None:
         dropped = sorted(k for k in extra if k not in only)

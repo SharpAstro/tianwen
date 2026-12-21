@@ -235,8 +235,10 @@ first version has three views:
 
 #### Reviewing the truths (#2870)
 
-**Every training truth is unclean until a person marks it clean on the board** (the owner, 2026-12-20, after finding
-star residue, black pits, painted texture and drawn galaxies in R26's truths). An export's page has **Review the truths**:
+**Every truth is open until a reviewer has looked at it on the board** (the owner, 2026-12-20, after finding
+star residue, black pits, painted texture and drawn galaxies in R26's truths; his first wording, that a truth is unclean
+until marked clean and only the clean ones train, was superseded on 2026-12-21: every tile trains, and the review is for
+finding faults to fix). An export's page has **Review the truths**:
 one cell at a time, its truth as stored, the same truth with its contrast raised (its 1st to 99.7th percentile over every
 channel, gamma 0.8), its first draw and, where the export was made with `--photo-tiles`, the photo: the stacked master
 itself at the cell, stars and all, through the same stretch (`x<X>_y<Y>_master.photo.f16`, a sidecar of the truth the
