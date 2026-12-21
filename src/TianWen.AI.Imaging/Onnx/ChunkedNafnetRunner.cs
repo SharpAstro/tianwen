@@ -440,7 +440,8 @@ public static class ChunkedNafnetRunner
             // The depth bounded by the quantile: a channel whose quantile lies under the depth's black point takes the
             // quantile's black point and the balance that goes with it.
             var (boundMin, boundBalances) = input.MtfStretchParametersFromQuantile(AiNafnetInputs.TargetMedian, bound, absent);
-            var (min, bal) = (origMin.ToArray(), balances.ToArray());
+            float[] min = [.. origMin];
+            double[] bal = [.. balances];
             for (var c = 0; c < min.Length; c++)
             {
                 if (boundMin[c] < min[c])
