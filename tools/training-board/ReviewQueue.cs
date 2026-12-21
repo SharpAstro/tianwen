@@ -23,9 +23,10 @@ internal sealed record ReviewTileDto(string Export, string ExportName, DateTimeO
 /// <summary>
 /// The queue's counts over every export it would walk: <paramref name="Open"/> counts an export nobody has started by its cells,
 /// which a background read of its manifest gives (<see cref="ExportCellCounts"/>); <paramref name="ExportsCounting"/> are still
-/// being read, so <paramref name="Open"/> is a floor until it is 0.
+/// being read, so <paramref name="Open"/> is a floor until it is 0; <paramref name="ExportsApproximate"/> are counted by master
+/// rows, which can exceed their cells by a couple of percent (57,675 rows for 56,476 cells on 2026-09-25-full), until one is opened.
 /// </summary>
-internal sealed record ReviewTotalsDto(int Open, int Clean, int Unclean, int Exports, int ExportsCounting);
+internal sealed record ReviewTotalsDto(int Open, int Clean, int Unclean, int Exports, int ExportsCounting, int ExportsApproximate);
 
 /// <param name="Next">Where the next page starts (an export id and a position in its order), or null at the end.</param>
 internal sealed record ReviewTilesDto(ImmutableArray<ReviewTileDto> Items, string? Next, ReviewTotalsDto Totals);
@@ -51,7 +52,7 @@ internal sealed record ReviewReopenRequest(string? Session, int? X, int? Y);
 /// </summary>
 internal sealed class ExportCellCounts(ILogger<ExportCellCounts> logger)
 {
-    private readonly ConcurrentDictionary<string, (Stamp Stamp, int Cells)> _known = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, (Stamp Stamp, int Cells, bool Exact)> _known = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, byte> _pending = new(StringComparer.OrdinalIgnoreCase);
     private readonly SemaphoreSlim _oneAtATime = new(1, 1);
 
@@ -70,14 +71,17 @@ internal sealed class ExportCellCounts(ILogger<ExportCellCounts> logger)
     }
 
     /// <summary>The exact count, from an export the board opened.</summary>
-    public void Know(SourceEntry entry, int cells) => _known[entry.Folder] = (entry.Stamp, cells);
+    public void Know(SourceEntry entry, int cells) => _known[entry.Folder] = (entry.Stamp, cells, true);
+
+    /// <summary>The count is the index's own cell count, not the master-row count of the background read.</summary>
+    public bool IsExact(SourceEntry entry) => _known.TryGetValue(entry.Folder, out var known) && known.Stamp == entry.Stamp && known.Exact;
 
     private async Task CountAsync(SourceEntry entry)
     {
         await _oneAtATime.WaitAsync();
         try
         {
-            _known[entry.Folder] = (entry.Stamp, TileExportIndex.CountMasterRows(entry.Folder));
+            _known[entry.Folder] = (entry.Stamp, TileExportIndex.CountMasterRows(entry.Folder), false);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -207,8 +211,17 @@ internal sealed class SourcePlates(ILogger<SourcePlates> logger)
             return fields[2];
         }
         var parts = sessionOrStem.Split('_');
-        return (parts.Length >= 3 ? parts[2] : sessionOrStem).Replace('-', ' ');
+        // A stem is <path parts>_<date>_<camera>_<target>_<filter>: the target sits two parts after the date, however many
+        // parts (or underscores) the path before it has.
+        var dateAt = Array.FindIndex(parts, IsDatePart);
+        if (dateAt >= 0 && dateAt + 2 < parts.Length)
+        {
+            return parts[dateAt + 2].Replace('-', ' ');
+        }
+        return (parts.Length >= 3 && !IsDatePart(parts[2]) ? parts[2] : sessionOrStem).Replace('-', ' ');
     }
+
+    private static bool IsDatePart(string part) => DateOnly.TryParseExact(part, "yyyy-MM-dd", out _);
 }
 
 internal sealed partial class Reviews
@@ -345,7 +358,7 @@ internal sealed partial class Reviews
     private async Task<ReviewTotalsDto> TotalsAsync(IndexSnapshot snapshot, OpenedSources opened, ExportCellCounts counts, List<SourceEntry> exports,
         CancellationToken cancellationToken)
     {
-        int open = 0, clean = 0, unclean = 0, counting = 0;
+        int open = 0, clean = 0, unclean = 0, counting = 0, approximate = 0;
         foreach (var entry in exports)
         {
             if (HasStore(entry) && TryOpenExport(snapshot, opened, entry.Id, out var export) is null && export is not null)
@@ -368,16 +381,24 @@ internal sealed partial class Reviews
                     }
                 }
             }
-            else if ((opened.KnownCells(entry.Id) ?? counts.Get(entry)) is { } cells)
+            else if (opened.KnownCells(entry.Id) is { } openedCells)
+            {
+                open += openedCells;
+            }
+            else if (counts.Get(entry) is { } cells)
             {
                 open += cells;
+                if (!counts.IsExact(entry))
+                {
+                    approximate++;
+                }
             }
             else
             {
                 counting++;
             }
         }
-        return new ReviewTotalsDto(open, clean, unclean, exports.Count, counting);
+        return new ReviewTotalsDto(open, clean, unclean, exports.Count, counting, approximate);
     }
 
     /// <summary>

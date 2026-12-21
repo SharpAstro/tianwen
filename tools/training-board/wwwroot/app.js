@@ -739,11 +739,16 @@ async function sourcesView(ctx) {
   const banner = el("div", { class: "card queue-banner", hidden: true });
   view.append(el("div", { class: "toolbar" }, search, goalSelect(() => render()), el("div", { class: "segmented", role: "group", "aria-label": "Kind" }, kindButtons),
     el("div", { class: "segmented", role: "group", "aria-label": "Truth" }, truthButtons), count), banner, el("div", { class: "card" }, body));
-  const [sources, progressRows] = await Promise.all([api("/api/sources", ctx.abort.signal), api("/api/review-progress", ctx.abort.signal)]);
-  const progress = new Map(progressRows.map(p => [p.id, p]));
+  const sources = await api("/api/sources", ctx.abort.signal);
+  // The review column fills in after the table is drawn: opening every export's manifest is slow, and its failure costs only that column.
+  let progress = new Map();
   const plateCells = new Map();
   search.addEventListener("input", render);
   render();
+  api("/api/review-progress", ctx.abort.signal).then(rows => {
+    progress = new Map(rows.map(p => [p.id, p]));
+    render();
+  }).catch(() => {});
   // The banner's counts take the queue's walk, which may still be counting exports: it comes after the table.
   api("/api/review-tiles?take=1", ctx.abort.signal).then(page => {
     const t = page.totals;
@@ -930,13 +935,17 @@ function totalKey(state) {
 
 // A count that is a floor while exports are still being counted: "1,284+", and why on hover (countingNote).
 function countText(totals, key) {
-  return `${INTEGER.format(totals[key])}${key === "open" && totals.exportsCounting > 0 ? "+" : ""}`;
+  const approximate = key === "open" && totals.exportsApproximate > 0 ? "~" : "";
+  return `${approximate}${INTEGER.format(totals[key])}${key === "open" && totals.exportsCounting > 0 ? "+" : ""}`;
 }
 
 function countingNote(totals) {
-  return totals.exportsCounting > 0
+  const approximate = totals.exportsApproximate > 0
+    ? ` ${INTEGER.format(totals.exportsApproximate)} unstarted exports are counted by their manifest rows, about 2% above their cells, until each is opened.`
+    : "";
+  return (totals.exportsCounting > 0
     ? `${INTEGER.format(totals.exportsCounting)} of ${INTEGER.format(totals.exports)} exports are still being counted; the open count grows until they are.`
-    : `Over the ${INTEGER.format(totals.exports)} exports with truths to review.`;
+    : `Over the ${INTEGER.format(totals.exports)} exports with truths to review.`) + approximate;
 }
 
 // The header's Review link carries the open count, as the design's bar does.

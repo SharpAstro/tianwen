@@ -521,7 +521,6 @@ internal static class BoardApi
     }
 }
 
-/// <summary>A tile as little-endian float32, <c>[channel, row, column]</c>, its shape in headers.</summary>
 /// <summary>A plate thumbnail as a PNG, the cell's square on it and its label in headers (ASCII: a bake's folder name is).</summary>
 internal sealed class PlateResult(PlateThumb plate, int cellX, int cellY, int cellSide, string label) : IResult
 {
@@ -539,6 +538,7 @@ internal sealed class PlateResult(PlateThumb plate, int cellX, int cellY, int ce
     }
 }
 
+/// <summary>A tile as little-endian float32, <c>[channel, row, column]</c>, its shape in headers.</summary>
 internal sealed class TileResult(TileData tile) : IResult
 {
     public async Task ExecuteAsync(HttpContext httpContext)
