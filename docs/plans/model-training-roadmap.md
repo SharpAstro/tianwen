@@ -299,8 +299,8 @@ design TIA-DSN2 (#2882); these are the four asks it starts from.
   manifest and no degradations) is the photo and its real subs. An export made before it kept its commands is named by its degradation rows'
   `Mode` (noise and blur: the photo; stars: drawn stars, on a sky its rows do not name). A cache records no background, only whether its draws
   were drawn. The Tiles list has a Truth column (a REAL or SYNTHETIC badge, as TIA-DSN2 draws them, and which real) and a filter, the cell view names the
-  truth under its session, and every frame says what it is made of: "truth: starless plate of the photo (master)",
-  "draw 1: drawn stars on the truth (synthetic) (deg000)", "photo (stacked master)". The frame labels are one place in
+  truth under its session, and every frame says what it is made of: "truth: starless plate of the photo [master]",
+  "draw 1: drawn stars on the truth (synthetic) [deg000]", "photo (stacked master)". The frame labels are one place in
   the board (`FrameLabels`); the session file-name rule is one place in Lib (`TrainingTruths.SessionStem`), which the
   exporter's `Sanitize` and the master store now call.
 - **The photo beside every cell where the board can find it.** A cell whose source wrote no photo (a cache, an export

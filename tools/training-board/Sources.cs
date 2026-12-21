@@ -493,8 +493,8 @@ internal static class FrameLabels
     public static string PhotoFromBake(string bakeName) => $"photo (stacked master, the board's own stretch; from {bakeName})";
 
     /// <summary>
-    /// An export's frame by its manifest name: its truth (master) and draws (deg000, ...) in words, the name kept after it;
-    /// a bake's master is the photo itself. A name this does not know is shown as it is.
+    /// An export's frame by its manifest name: its truth (master) and draws (deg000, ...) in words, the name kept after it in
+    /// brackets; a bake's master is the photo itself. A name this does not know is shown as it is.
     /// </summary>
     public static string OfExportFrame(string name, TruthFinding truth)
     {
@@ -504,13 +504,13 @@ internal static class FrameLabels
             {
                 TruthSky.Photo when truth.Draws == DrawKind.RealSubs => Photo,
                 TruthSky.NotRecorded => name,
-                _ => $"{truth.TruthLabel} ({name})",
+                _ => $"{truth.TruthLabel} [{name}]",
             };
         }
         if (truth.Draws is not (DrawKind.NotRecorded or DrawKind.RealSubs) && name.StartsWith("deg", StringComparison.Ordinal)
             && int.TryParse(name.AsSpan(3), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var draw))
         {
-            return $"{truth.DrawLabel(draw + 1)} ({name})";
+            return $"{truth.DrawLabel(draw + 1)} [{name}]";
         }
         return truth.Draws == DrawKind.RealSubs ? $"{name} (real frame)" : name;
     }

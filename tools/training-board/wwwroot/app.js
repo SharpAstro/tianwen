@@ -693,6 +693,11 @@ function truthPasses(item, filter) {
   if (filter === "real") return item.truth === "photo" || item.truth === "plate";
   return item.truth === filter;
 }
+// The draws' part of a source's truth words ("drawn stars on the truth (synthetic)"), or null.
+function drawWords(item) {
+  const at = item.truthWords?.indexOf("; draws: ") ?? -1;
+  return at < 0 ? null : item.truthWords.slice(at + "; draws: ".length);
+}
 function truthTag(item) {
   const real = item.truth === "photo" || item.truth === "plate";
   const detail = TRUTH_DETAIL[item.truth];
@@ -893,7 +898,7 @@ async function cellView(ctx, id, cellIndex) {
     el("div", { class: "card" },
       el("div", { class: "card-head" }, el("h1", { class: "session-name" }, breakable(cell.session))),
       el("p", { class: "small muted", style: "margin:0", text: `Origin x ${cell.x}, y ${cell.y}${cell.label ? ` · ${cell.label}` : ""} · cell ${cellIndex}` }),
-      source ? el("p", { class: "small", style: "margin:4px 0 0" }, truthTag(source), " ", el("span", { class: "muted", text: source.truthWords })) : null));
+      source ? el("p", { class: "small", style: "margin:4px 0 0" }, "Truth: ", truthTag(source), drawWords(source) ? el("span", { class: "muted", text: ` \u00b7 draws: ${drawWords(source)}` }) : null) : null));
 
   const zoomButtons = [1, 2, 4].map(z => el("button", { type: "button", "aria-pressed": String(z === state.zoom), text: `${z}:1`,
     onclick: () => setZoom(z) }));
@@ -1227,7 +1232,7 @@ async function reviewView(ctx, id) {
   const cleanLink = el("a", { class: "button-link", href: `/api/review/${encodeURIComponent(id)}/clean.tsv`, download: "" }, "Download the clean list");
   const storeLine = el("span", { class: "path" });
   const problemLine = el("p", { class: "small warn", style: "margin:6px 0 0", hidden: true });
-  view.append(crumbs({ href: "#/tiles", text: "Tiles" }, { href: `#/tiles/${id}`, text: source?.name ?? id }, { text: "Review" }),
+  view.append(crumbs({ href: "#/review", text: "Review" }, { href: `#/tiles/${id}`, text: source?.name ?? id }, { text: "Review the truths" }),
     el("div", { class: "card" },
       el("h1", { text: "Review the truths" }),
       el("p", { class: "path", text: source?.folder ?? "" }),
