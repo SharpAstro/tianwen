@@ -14,9 +14,11 @@ namespace TrainingBoard;
 /// <summary>One tile in the queue or the rejected list: its export, cell and review state, and what its truth and draws are.</summary>
 /// <param name="TruthBadge">The truth's badge (<see cref="TruthFinding.SkyBadge"/>): real sky unless the exporter made it.</param>
 /// <param name="TruthWords">The truth frame's label (<see cref="TruthFinding.TruthLabel"/>).</param>
+/// <param name="ExportCells">How many cells its export has, for the link to all of them.</param>
+/// <param name="PhotoBadge">The photo's badge (the photo truth's <see cref="TruthFinding.SkyBadge"/>), for the Input frame.</param>
 internal sealed record ReviewTileDto(string Export, string ExportName, DateTimeOffset Made, string Goal, string TruthBadge, bool TruthSynthetic,
     string TruthWords, string DrawBadge, int Cell, string Session, int X, int Y, string State, ImmutableArray<string> Faults, string Note,
-    DateTimeOffset? At);
+    DateTimeOffset? At, int ExportCells, string PhotoBadge);
 
 /// <summary>
 /// The queue's counts over every export it would walk: <paramref name="Open"/> counts an export nobody has started by its cells,
@@ -163,12 +165,15 @@ internal sealed partial class Reviews
     /// <summary>The most rejected tiles the rejected list sends; its counts cover them all.</summary>
     internal const int MaxRejectedShown = 500;
 
-    /// <summary>An export's review as the queue reads it: each cell's state and verdict, and the order it is reviewed in (the
-    /// vision screen's most suspect first, else the export's), kept until the export, its verdicts or its screen move.</summary>
+    /// <summary>An export's review as the queue reads it: each cell's state and verdict, and the two orders it is reviewed in
+    /// (the vision screen's most suspect first, else the export's; and by place on the plate: session, then row, then column),
+    /// kept until the export, its verdicts or its screen move.</summary>
     private sealed record ExportReview(Stamp Export, long StoreLength, DateTime StoreWrite, DateTime ScreenWrite, TileReviewState[] States,
-        TileVerdict?[] Verdicts, ImmutableArray<int> Order);
+        TileVerdict?[] Verdicts, ImmutableArray<int> Order, ImmutableArray<int> PlateOrder);
 
     private readonly ConcurrentDictionary<string, ExportReview> _exportReviews = new(StringComparer.OrdinalIgnoreCase);
+
+    private static readonly string PhotoBadge = new TruthFinding(TruthSky.Photo, DrawKind.RealSubs).SkyBadge;
 
     private async Task<ExportReview> ReviewOfAsync(SourceEntry entry, ExportSource export, CancellationToken cancellationToken)
     {
@@ -194,7 +199,10 @@ internal sealed partial class Reviews
             states[cell] = StateOf(export, cell, verdicts[cell]);
             worst[cell] = export.TruthTile(cell) is { } tile && screen.TryGetValue(tile, out var line) ? line.Worst : null;
         }
-        var review = new ExportReview(entry.Stamp, length, written, screened, states, verdicts, TileReviews.Order(worst, TileReviewOrder.MostSuspectFirst));
+        var plateOrder = Enumerable.Range(0, count).Select(c => (Cell: c, Key: export.KeyOf(c)))
+            .OrderBy(c => c.Key.SessionId, StringComparer.Ordinal).ThenBy(c => c.Key.CellY).ThenBy(c => c.Key.CellX).Select(c => c.Cell);
+        var review = new ExportReview(entry.Stamp, length, written, screened, states, verdicts, TileReviews.Order(worst, TileReviewOrder.MostSuspectFirst),
+            [.. plateOrder]);
         _exportReviews[export.Root] = review;
         return review;
     }
@@ -223,12 +231,13 @@ internal sealed partial class Reviews
         return new ReviewTileDto(entry.Id, entry.Name, BoardApi.Utc(entry.Stamp.LastWriteUtc), BoardApi.GoalId(entry.Goal.Goal),
             entry.Truth.SkyBadge, entry.Truth.SkyIsSynthetic, entry.Truth.TruthLabel, entry.Truth.DrawBadge,
             cell, key.SessionId, key.CellX, key.CellY, StateName(review.States[cell]),
-            verdict is null ? [] : [.. verdict.Faults], verdict?.Note ?? "", verdict?.At);
+            verdict is null ? [] : [.. verdict.Faults], verdict?.Note ?? "", verdict?.At, export.CellCount, PhotoBadge);
     }
 
     /// <summary>
-    /// A page of the queue: <paramref name="show"/> (open, unclean or clean) tiles across the exports newest first, each export
-    /// in its own review order, from <paramref name="cursor"/>. An export is opened only when the page reaches it; one with no
+    /// A page of the queue: <paramref name="show"/> (open, unclean or clean) tiles across the exports newest first (oldest for
+    /// <paramref name="order"/> oldest), each export in its own review order (by place on the plate for plate), from
+    /// <paramref name="cursor"/>. An export is opened only when the page reaches it; one with no
     /// verdicts is not opened for unclean or clean.
     /// </summary>
     public async Task<IResult> TilesAsync(IndexSnapshot snapshot, OpenedSources opened, ExportCellCounts counts, string? show, string? goal,
@@ -254,9 +263,10 @@ internal sealed partial class Reviews
             }
             counts.Know(entry, export.CellCount);
             var review = await ReviewOfAsync(entry, export, cancellationToken);
-            for (var k = i == start && fromExport is not null ? fromPosition : 0; k < review.Order.Length; k++)
+            var within = order == "plate" ? review.PlateOrder : review.Order;
+            for (var k = i == start && fromExport is not null ? fromPosition : 0; k < within.Length; k++)
             {
-                var cell = review.Order[k];
+                var cell = within[k];
                 if (!Matches(review.States[cell], show))
                 {
                     continue;

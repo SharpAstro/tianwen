@@ -65,14 +65,14 @@ public readonly record struct TruthFinding(TruthSky Sky, DrawKind Draws)
     };
 
     /// <summary>
-    /// The truth's badge, a word or two a page sets beside its picture: "real" for the photo, "real sky, stars out" for our
-    /// starless plate of the photo (real sky, not synthetic: the design's first draft called it synthetic), "synthetic" for a
-    /// sky the exporter made, "not recorded" where its files do not say.
+    /// The truth's badge, a word or two a page sets beside its picture (<see cref="TruthLabel"/> says the rest): "real" for the
+    /// photo, "real sky" for our starless plate of the photo (real sky with its stars taken out, never synthetic: the review
+    /// design's first draft called it so), "synthetic" for a sky the exporter made, "not recorded" where its files do not say.
     /// </summary>
     public string SkyBadge => Sky switch
     {
         TruthSky.Photo => "real",
-        TruthSky.StarlessPlate => "real sky, stars out",
+        TruthSky.StarlessPlate => "real sky",
         TruthSky.SyntheticSky => "synthetic",
         _ => "not recorded",
     };

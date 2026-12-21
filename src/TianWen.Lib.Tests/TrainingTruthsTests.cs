@@ -104,8 +104,8 @@ public sealed class TrainingTruthsTests
     /// </summary>
     [Theory]
     [InlineData(TruthSky.Photo, DrawKind.RealSubs, "real", false, "real")]
-    [InlineData(TruthSky.StarlessPlate, DrawKind.DrawnStars, "real sky, stars out", false, "synthetic")]
-    [InlineData(TruthSky.StarlessPlate, DrawKind.RealStars, "real sky, stars out", false, "real")]
+    [InlineData(TruthSky.StarlessPlate, DrawKind.DrawnStars, "real sky", false, "synthetic")]
+    [InlineData(TruthSky.StarlessPlate, DrawKind.RealStars, "real sky", false, "real")]
     [InlineData(TruthSky.SyntheticSky, DrawKind.DrawnStars, "synthetic", true, "synthetic")]
     [InlineData(TruthSky.Photo, DrawKind.Noise, "real", false, "synthetic")]
     [InlineData(TruthSky.Photo, DrawKind.Blur, "real", false, "synthetic")]
