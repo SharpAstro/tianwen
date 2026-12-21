@@ -165,6 +165,19 @@ public static class TrainingTruths
         };
     }
 
+    /// <summary>
+    /// What an export made before it kept its degrade commands says by the <c>Mode</c> of its degradation rows
+    /// (<see cref="TrainingGoals.ModeOfDegradationRow"/>): noise and blur train against the photo itself; stars were drawn,
+    /// on a sky the rows do not name.
+    /// </summary>
+    public static TruthFinding FromDegradationMode(string? mode) => mode switch
+    {
+        "Noise" => new TruthFinding(TruthSky.Photo, DrawKind.Noise),
+        "Blur" => new TruthFinding(TruthSky.Photo, DrawKind.Blur),
+        "Stars" => new TruthFinding(TruthSky.NotRecorded, DrawKind.DrawnStars),
+        _ => TruthFinding.NotRecorded,
+    };
+
     /// <summary>The last non-empty line of a small UTF-8 text, as bytes (a JSONL file's newest record).</summary>
     public static ReadOnlySpan<byte> LastLine(ReadOnlySpan<byte> text)
     {

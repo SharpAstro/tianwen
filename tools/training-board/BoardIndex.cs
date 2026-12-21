@@ -408,7 +408,8 @@ internal sealed partial class BoardIndex(ImmutableArray<BoardRoot> roots, TimePr
         var path = Path.Combine(dir, TrainingTruths.DegradeCommandsFileName);
         if (!File.Exists(path))
         {
-            return File.Exists(Path.Combine(dir, "degradations.jsonl")) ? TruthFinding.NotRecorded : new TruthFinding(TruthSky.Photo, DrawKind.RealSubs);
+            var rows = Path.Combine(dir, "degradations.jsonl");
+            return File.Exists(rows) ? TrainingTruths.FromDegradationMode(FirstRowMode(rows)) : new TruthFinding(TruthSky.Photo, DrawKind.RealSubs);
         }
         try
         {
@@ -422,6 +423,24 @@ internal sealed partial class BoardIndex(ImmutableArray<BoardRoot> roots, TimePr
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             return TruthFinding.NotRecorded;
+        }
+    }
+
+    // The Mode of a degradations.jsonl's first row, from the file's head.
+    private static string? FirstRowMode(string path)
+    {
+        try
+        {
+            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            var head = new byte[(int)Math.Min(stream.Length, 64 * 1024)];
+            var read = stream.ReadAtLeast(head, head.Length, throwOnEndOfStream: false);
+            var span = head.AsSpan(0, read);
+            var end = span.IndexOf((byte)'\n');
+            return TrainingGoals.ModeOfDegradationRow(end < 0 ? span : span[..end]);
+        }
+        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
+        {
+            return null;
         }
     }
 

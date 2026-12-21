@@ -54,6 +54,15 @@ public sealed class TrainingTruthsTests
         found.DrawLabel(2).ShouldBe("draw 2");
     }
 
+    [Theory]
+    [InlineData("Noise", TruthSky.Photo, DrawKind.Noise)]
+    [InlineData("Blur", TruthSky.Photo, DrawKind.Blur)]
+    [InlineData("Stars", TruthSky.NotRecorded, DrawKind.DrawnStars)]
+    [InlineData(null, TruthSky.NotRecorded, DrawKind.NotRecorded)]
+    [InlineData("Sideways", TruthSky.NotRecorded, DrawKind.NotRecorded)]
+    public void AnOlderExportSaysWhatItsRowsModeSays(string? mode, TruthSky sky, DrawKind draws)
+        => TrainingTruths.FromDegradationMode(mode).ShouldBe(new TruthFinding(sky, draws));
+
     [Fact]
     public void TheNewestLineOfAFileIsItsLast()
     {

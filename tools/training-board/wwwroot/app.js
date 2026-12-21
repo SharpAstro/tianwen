@@ -684,7 +684,9 @@ const KIND_NAMES = { cache: "Cache", export: "Export", eval: "Eval set" };
 
 // What a source's truth is, as the server names it (SourceDto.truth): real sky (the photo, or the photo less its stars),
 // a synthetic sky, or not recorded. One place for the words and the filter, so every view says it the same way.
-const TRUTH_NAMES = { photo: "Real: photo", plate: "Real: starless plate", synthetic: "Synthetic sky", "not-recorded": "Not recorded" };
+// The badge says real or synthetic (the words of design TIA-DSN2); the words beside it say which real.
+const TRUTH_NAMES = { photo: "Real", plate: "Real", synthetic: "Synthetic", "not-recorded": "Not recorded" };
+const TRUTH_DETAIL = { photo: "photo", plate: "starless plate", synthetic: "sky", "not-recorded": "" };
 const TRUTH_FILTERS = [["all", "All"], ["real", "Real"], ["synthetic", "Synthetic"], ["not-recorded", "Not recorded"]];
 function truthPasses(item, filter) {
   if (filter === "all") return true;
@@ -692,7 +694,11 @@ function truthPasses(item, filter) {
   return item.truth === filter;
 }
 function truthTag(item) {
-  return el("span", { class: `truth-tag truth-${item.truth}`, title: item.truthWords, text: TRUTH_NAMES[item.truth] ?? item.truth });
+  const real = item.truth === "photo" || item.truth === "plate";
+  const detail = TRUTH_DETAIL[item.truth];
+  return el("span", { class: "truth-tag", title: item.truthWords },
+    el("span", { class: `truth-badge ${real ? "truth-real" : `truth-${item.truth}`}`, text: TRUTH_NAMES[item.truth] ?? item.truth }),
+    detail ? el("span", { class: "muted small", text: ` ${detail}` }) : null);
 }
 
 // A column header that sorts its table: one sort state ({ key, dir }) per table; a click on the active column turns it round.
