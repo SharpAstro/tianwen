@@ -2448,6 +2448,12 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
                           "so the giant's halo grows bluer outward as a real star's does (shifts measured on the training sessions' " +
                           "listed saturated stars, Antares 2024-05-28 and lambda Cen 2026-02-20). From a stream of its own.",
         };
+        var giantTopFromSessionOpt = new Option<double?>("--giant-top-from-session")
+        {
+            Description = "With --giant-stars: each session's giants take their flat tops from its own largest real top (read off the master " +
+                          "over its catalogued saturated stars) up to this factor (at least 1; 1.5 is the default suggestion) times it, in " +
+                          "place of one 6 to 24 px range for every session, whose giants were up to 15 times wider than anything most frames hold.",
+        };
         var giantPedestalOpt = new Option<bool>("--giant-pedestal")
         {
             Description = "With --giant-stars (R14): a pedestal under the giant's far wing, a flat skirt of 0.001 to 0.006 of the clip out " +
@@ -2685,7 +2691,7 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
             "Export degraded/clean training pairs from a bake's retained linear masters: inject noise " +
             "(denoiser) or blur then noise (deconvolver), through the P0 export path so both sides share one domain.")
         {
-            Options = { bakeOpt, outOpt, modeOpt, shapeOpt, drawsOpt, cellsOpt, sessionsOpt, sessionFilterOpt, seedOpt, warpSigmaOpt, warpSigmaDrizzleOpt, warpSigmaMonoOpt, warpSigmaMaxOpt, whiteFractionOpt, minBlurRatioOpt, maxBlurRatioOpt, estimateKernelsOpt, estimateWindowOpt, perChannelOpt, forceOpt, measureOpt, noiseAnchorOpt, extraCellsOpt, listedOnlyOpt, platesOpt, bigStarPlatesOpt, bigStarCoreShareOpt, bigStarHaloShareOpt, placementOpt, profileOpt, saturatedFractionOpt, psfStoreOpt, measureInjectionOpt, backgroundOpt, repairedMaxFillOpt, photoTilesOpt, brightKnotsWideOpt, nebulaKnotsOpt, degradeSteerOpt, starLobesOpt, starSubsOpt, channelRelationsOpt, starShapesOpt, clampWingRelationsOpt, outerHaloOpt, saturatedOwnShareOpt, saturatedMeasuredOpt, brightMeasuredOpt, saturatedByLevelOpt, haloOverPlateOpt, noiseAsRecordedOpt, channelWingCutOpt, chromaticWidthOpt, starBetaOpt, starBetaDrawOpt, starBetaFromPhotosOpt, coloursFromBrightOpt, giantStarsOpt, giantAureoleOpt, giantOnNebulaOpt, giantChromaticOpt, giantPedestalOpt, giantOnPlainOpt, starSpikesOpt, starSpikeAngleOpt, spikesByOpticsOpt, giantsListedBySizeOpt, burntCoreStarOpt, opticsOpt, spikesAsMeasuredOpt, spikeShareOpt, reflectionNebulaeOpt, reflectionOffsetOpt, reflectionWideColourOpt, reflectionThroughPsfOpt, maxFieldSwellingOpt, starWidthSpreadOpt, syntheticGalaxiesOpt, galaxyPeakMaxOpt, noiseScaleOpt, keptCoresOpt, burntCoresOpt, keepNucleiOpt, channelNoiseCorrelationOpt, channelNoiseStructureOpt, faintStarsOpt, stretchFromOpt, blackPointSigmaOpt, blackPointQuantileOpt, stretchWellCoveredOpt, cellsAtOnceOpt, contextPxOpt, contextDownOpt, catalogueOpt, measureZeroPointOpt },
+            Options = { bakeOpt, outOpt, modeOpt, shapeOpt, drawsOpt, cellsOpt, sessionsOpt, sessionFilterOpt, seedOpt, warpSigmaOpt, warpSigmaDrizzleOpt, warpSigmaMonoOpt, warpSigmaMaxOpt, whiteFractionOpt, minBlurRatioOpt, maxBlurRatioOpt, estimateKernelsOpt, estimateWindowOpt, perChannelOpt, forceOpt, measureOpt, noiseAnchorOpt, extraCellsOpt, listedOnlyOpt, platesOpt, bigStarPlatesOpt, bigStarCoreShareOpt, bigStarHaloShareOpt, placementOpt, profileOpt, saturatedFractionOpt, psfStoreOpt, measureInjectionOpt, backgroundOpt, repairedMaxFillOpt, giantTopFromSessionOpt, photoTilesOpt, brightKnotsWideOpt, nebulaKnotsOpt, degradeSteerOpt, starLobesOpt, starSubsOpt, channelRelationsOpt, starShapesOpt, clampWingRelationsOpt, outerHaloOpt, saturatedOwnShareOpt, saturatedMeasuredOpt, brightMeasuredOpt, saturatedByLevelOpt, haloOverPlateOpt, noiseAsRecordedOpt, channelWingCutOpt, chromaticWidthOpt, starBetaOpt, starBetaDrawOpt, starBetaFromPhotosOpt, coloursFromBrightOpt, giantStarsOpt, giantAureoleOpt, giantOnNebulaOpt, giantChromaticOpt, giantPedestalOpt, giantOnPlainOpt, starSpikesOpt, starSpikeAngleOpt, spikesByOpticsOpt, giantsListedBySizeOpt, burntCoreStarOpt, opticsOpt, spikesAsMeasuredOpt, spikeShareOpt, reflectionNebulaeOpt, reflectionOffsetOpt, reflectionWideColourOpt, reflectionThroughPsfOpt, maxFieldSwellingOpt, starWidthSpreadOpt, syntheticGalaxiesOpt, galaxyPeakMaxOpt, noiseScaleOpt, keptCoresOpt, burntCoresOpt, keepNucleiOpt, channelNoiseCorrelationOpt, channelNoiseStructureOpt, faintStarsOpt, stretchFromOpt, blackPointSigmaOpt, blackPointQuantileOpt, stretchWellCoveredOpt, cellsAtOnceOpt, contextPxOpt, contextDownOpt, catalogueOpt, measureZeroPointOpt },
         };
 
         command.SetAction(async (parseResult, ct) =>
@@ -3324,6 +3330,11 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
                 }
             }
             var stretchWellCovered = parseResult.GetValue(stretchWellCoveredOpt);
+            if (parseResult.GetValue(giantTopFromSessionOpt) is { } giantTopFactor && (parseResult.GetValue(giantStarsOpt) is null || !(giantTopFactor >= 1.0)))
+            {
+                consoleHost.WriteError($"--giant-top-from-session {giantTopFactor}: a factor of at least 1 over each session's largest top, with --giant-stars");
+                return 1;
+            }
             if (parseResult.GetValue(repairedMaxFillOpt) is { } repairedMaxFillValue)
             {
                 if (backgroundText != "repaired")
@@ -3371,6 +3382,7 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
                 SyntheticBackground: drawnOnto,
                 RepairedPlate: backgroundText == "repaired",
                 RepairedMaxFill: parseResult.GetValue(repairedMaxFillOpt),
+                GiantTopFromSession: parseResult.GetValue(giantTopFromSessionOpt),
                 PhotoTiles: photoTiles,
                 BrightKnotsWide: brightKnotsWide,
                 NebulaKnots: nebulaKnots,

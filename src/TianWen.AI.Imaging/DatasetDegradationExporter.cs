@@ -460,6 +460,10 @@ namespace TianWen.AI.Imaging
         /// <param name="RepairedMaxFill">With <paramref name="RepairedPlate"/>: a cell more of whose truth than this share was
         /// filled is never picked (a crowded field's cell is mostly fill, which a truth must not be); the session's cells are
         /// picked again from the rest, and a listed extra cell stays. Null picks as before.</param>
+        /// <param name="GiantTopFromSession">With <paramref name="GiantStars"/>: each session's giants take their tops from its own
+        /// largest real top (<see cref="TianWen.Lib.Imaging.StarRemoval.ClippedTopMagnitude.LargestTopPx"/>, read off the master)
+        /// up to this factor, at least 1, times it (<see cref="TianWen.Lib.Imaging.StarRemoval.GiantStarDraw.WithinSession"/>),
+        /// in place of the draw's one range for every session. Null draws as before.</param>
         /// <param name="PhotoTiles">Stars mode: beside each truth, the stacked master itself at the cell, stars and all, through
         /// the same stretch (<see cref="PhotoPathFor"/>), so a review sets the drawn stars against the photo's own. The trainer
         /// reads no photo; it is for the eye.</param>
@@ -792,6 +796,7 @@ namespace TianWen.AI.Imaging
             TianWen.Lib.Imaging.StarRemoval.SyntheticBackground.Steering? Steering = null,
             bool RepairedPlate = false,
             double? RepairedMaxFill = null,
+            double? GiantTopFromSession = null,
             bool PhotoTiles = false,
             bool StarLobes = false,
             bool StarSubs = false,
