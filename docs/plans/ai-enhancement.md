@@ -504,7 +504,9 @@ per rule and points here.
     `Image.MtfStretchParametersFromQuantile`, 1e-5 in R11). It is the minimum's rule with a frame's few darkest pixels
     left out, so one pit in a star no longer sets a channel's stretch. A depth stretches a frame whose minimum lies near
     its sky far more gently than any training frame, which took the Tarantula's peaks in R4i and R10.
-  - A contract states at most one of the depth and the quantile; both are checked against the runner both ways. The
+  - A contract may state both the depth and the quantile (#2870): the quantile then bounds the depth, each channel's black
+    point being the lower of the two, and `ModelContract.Validate` and the runner (`ChunkedNafnetRunner.InputStretchParameters`)
+    use both. Each is checked against the runner both ways. The
     quantile travels the same way as the depth: the rows (`StretchBlackPointQuantile`), the cache's `meta.json`
     (`stretch_black_point_quantile`) and the contract. A depth given at `Open` to measure with replaces the models' rule
     whole.
