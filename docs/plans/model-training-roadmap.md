@@ -242,8 +242,8 @@ channel, gamma 0.8), its first draw and, where the export was made with `--photo
 itself at the cell, stars and all, through the same stretch (`x<X>_y<Y>_master.photo.f16`, a sidecar of the truth the
 trainer never reads), so the drawn stars are judged against the real ones (the owner, 2026-12-21: "we really need to put
 this next to our stacked and stretched input plates"). All are at one size so the verdict's buttons stay put from cell to cell. **C** marks
-it clean, **U** unclean with the faults chosen (keys 1 to 6: star residue, black speckles, odd colour, drawn galaxy,
-painted texture, other) and a note; either moves to the next cell. It shows the cells to review, the unclean, the clean
+it as looking clean, **U** to fix with the faults chosen (keys 1 to 6: star residue, black speckles, odd colour, drawn galaxy,
+painted texture, other) and a note; either moves to the next cell. It shows the cells to review, the to fix, the clean
 or all of them.
 
 - **A verdict is kept against the truth's bytes** (`TileReviews.Digest`, the first 16 hex of the SHA-256 of the tile
