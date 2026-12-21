@@ -300,6 +300,16 @@ namespace TianWen.AI.Imaging
         /// <summary>The extension of a tile's conditioning-plane sidecar, beside the tile.</summary>
         public const string SigmaTileExtension = ".sigma.f16";
 
+        /// <summary>The extension of a truth's photo sidecar (<see cref="Options.PhotoTiles"/>): the stacked master itself at the
+        /// cell, through the stretch the truth and its draws went through, beside the truth.</summary>
+        public const string PhotoTileExtension = ".photo.f16";
+
+        /// <summary>A truth's photo sidecar: beside it, its extension replaced by <see cref="PhotoTileExtension"/>.</summary>
+        public static string PhotoPathFor(string tilePath)
+            => tilePath.EndsWith(DatasetTileExporter.TileExtension, StringComparison.Ordinal)
+                ? string.Concat(tilePath.AsSpan(0, tilePath.Length - DatasetTileExporter.TileExtension.Length), PhotoTileExtension)
+                : throw new ArgumentException($"{tilePath} is not a {DatasetTileExporter.TileExtension} tile", nameof(tilePath));
+
         /// <summary>
         /// The one naming rule for a conditioning plane: beside its tile, the tile's extension replaced by
         /// <see cref="SigmaTileExtension"/>. The trainer's <c>--prepare</c> finds every slot's plane (master, draws,
@@ -454,6 +464,9 @@ namespace TianWen.AI.Imaging
         /// largest real top (<see cref="TianWen.Lib.Imaging.StarRemoval.ClippedTopMagnitude.LargestTopPx"/>, read off the master)
         /// up to this factor, at least 1, times it (<see cref="TianWen.Lib.Imaging.StarRemoval.GiantStarDraw.WithinSession"/>),
         /// in place of the draw's one range for every session. Null draws as before.</param>
+        /// <param name="PhotoTiles">Stars mode: beside each truth, the stacked master itself at the cell, stars and all, through
+        /// the same stretch (<see cref="PhotoPathFor"/>), so a review sets the drawn stars against the photo's own. The trainer
+        /// reads no photo; it is for the eye.</param>
         /// <param name="StarLobes">Stars mode: a real star is drawn whole, its second-pass rows carried beside it
         /// (<see cref="TianWen.Lib.Imaging.StarRemoval.InjectionPopulation.LobeReachFwhm"/>, R2k); off, every row is a star of
         /// its own.</param>
@@ -783,6 +796,7 @@ namespace TianWen.AI.Imaging
             bool RepairedPlate = false,
             double? RepairedMaxFill = null,
             double? GiantTopFromSession = null,
+            bool PhotoTiles = false,
             bool StarLobes = false,
             bool StarSubs = false,
             IReadOnlyList<string>? ChannelRelationSessions = null,
@@ -1039,6 +1053,10 @@ namespace TianWen.AI.Imaging
                 index++;
                 if (alreadyDone.Contains(sessionId))
                 {
+                    if (options.PhotoTiles)
+                    {
+                        logger?.LogInformation("[degrade] {Index}/{Total} {Session}: already exported, skipped; --photo-tiles writes no photo for it (use --force to re-export)", index, sessions.Count, sessionId);
+                    }
                     skipped++;
                     continue;
                 }
