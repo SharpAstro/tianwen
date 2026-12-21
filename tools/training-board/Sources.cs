@@ -489,10 +489,10 @@ internal static class FrameLabels
     public const string Photo = "photo (stacked master)";
 
     /// <summary>The stacked master at the cell as the board cut it from the bake, through a stretch of the board's own.</summary>
-    public static string PhotoFromBake(string bakeName) => $"photo (stacked master, the board's own stretch; from {bakeName})";
+    public static string PhotoFromBake(BakeMaster master) => $"photo (stacked master, the board's own stretch; {master.Origin})";
 
     /// <summary>The plate thumbnail's caption: the whole stacked master, small, with the cell marked.</summary>
-    public static string PlateFromBake(string bakeName) => $"the whole stacked master, the board's own stretch (from {bakeName})";
+    public static string PlateFromBake(BakeMaster master) => $"the whole stacked master, the board's own stretch ({master.Origin})";
 
     /// <summary>
     /// An export's frame by its manifest name: its truth (master) and draws (deg000, ...) in words, the name kept after it in

@@ -8,8 +8,10 @@ using TianWen.Lib.IO;
 
 namespace TrainingBoard;
 
-/// <summary>A session's stacked master in a bake the board indexes, and that bake's folder name.</summary>
-internal sealed record BakeMaster(string Path, string BakeName);
+/// <summary>A session's stacked master in a bake.</summary>
+/// <param name="Origin">Which bake, for the photo's and the plate's labels: "from X" for the bake the source was cut from; for
+/// another, that it may not line up with the cell, and why it was taken.</param>
+internal sealed record BakeMaster(string Path, string Origin);
 
 /// <summary>A whole master, small and stretched as the cuts are, as an RGB PNG of <paramref name="Width"/> by
 /// <paramref name="Height"/>; one of its pixels is <paramref name="Scale"/> of the master's, which is
@@ -19,14 +21,17 @@ internal sealed record PlateThumb(byte[] Png, int Width, int Height, double Scal
 /// <summary>
 /// The photo beside every cell where the board can find it (owner, 2026-12-21: "always show the original input, where
 /// possible"): a cell whose source wrote no photo (a cache, an export made without <c>--photo-tiles</c>) is shown the
-/// session's stacked master from a bake the index found, cut at the cell. It is stretched by the board, not as the truth
+/// session's stacked master from the bake it was cut from, cut at the cell; where that is not known or not there, from the
+/// newest bake the index found, said so in the frame's label (<see cref="Find"/>). It is stretched by the board, not as the truth
 /// was: one stretch per master (each channel's black point at a low quantile of its pixels, its median mapped to
 /// <see cref="TargetMedian"/>), which the frame's label says. The bake is read and never written.
 /// </summary>
 /// <remarks>
 /// A master is read whole (Lib has no FITS region read), so one read cuts the requested cell and the source's other cells
 /// of the same session nearby, then releases the master; the cuts are kept within <see cref="TileBudgetBytes"/>, the
-/// oldest dropped first. One read per master at a time (<see cref="_gates"/>): a page asks for a cell's frames together.
+/// oldest dropped first. One read per master at a time (<see cref="_gates"/>), because a page asks for a cell's frames
+/// together, and <see cref="MastersAtOnce"/> over all of them, because the to-fix list asks for a photo of every row in view and
+/// a master is over 100 MB of floats.
 /// </remarks>
 internal sealed class SessionPhotos(ILogger<SessionPhotos> logger)
 {
@@ -42,32 +47,55 @@ internal sealed class SessionPhotos(ILogger<SessionPhotos> logger)
     private const int PlatesKept = 32;
     private const long TileBudgetBytes = 96L << 20;
     private const int CutsPerRead = 96;
-    private static readonly TimeSpan NotFoundFor = TimeSpan.FromMinutes(2);
+
+    /// <summary>How many masters are read into memory at once, whoever asks.</summary>
+    internal const int MastersAtOnce = 2;
+
+    /// <summary>How long a session's master, or that it has none, is taken as found before the bakes are looked at again: a bake
+    /// made since is then seen without a restart.</summary>
+    private static readonly TimeSpan FoundFor = TimeSpan.FromMinutes(2);
 
     private sealed record Stretch(float Divisor, float[] Black, double[] Balance);
 
     private readonly ConcurrentDictionary<string, DateTime> _hasMasters = new(StringComparer.OrdinalIgnoreCase);
-    private readonly ConcurrentDictionary<string, (BakeMaster? Master, DateTime CheckedUtc)> _found = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<(string? Bake, string Session), (BakeMaster? Master, DateTime CheckedUtc)> _found = new();
     private readonly ConcurrentDictionary<string, double> _quantiles = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<(string Path, double Quantile), Stretch> _stretches = new();
     private readonly ConcurrentDictionary<string, SemaphoreSlim> _gates = new(StringComparer.OrdinalIgnoreCase);
+    private readonly SemaphoreSlim _reads = new(MastersAtOnce, MastersAtOnce);
     private readonly ConcurrentDictionary<(string Path, double Quantile, int X, int Y, int Size), (TileData Tile, long Touched)> _tiles = new();
     private readonly ConcurrentDictionary<(string Path, double Quantile), (PlateThumb Thumb, long Touched)> _plates = new();
     private long _bytes;
     private long _clock;
 
     /// <summary>
-    /// The newest bake (by its manifest's date) whose <c>session-masters</c> folder holds this session's master, or null. A
-    /// bake is an export the index found whose frames are the night's own (no degrade command, no degradations).
+    /// This session's master in the bake the source was cut from (<see cref="SourceEntry.Bake"/>), whose pixels its cells'
+    /// origins are. Where the source does not name its bake, or that bake holds no such master or lies outside the roots, the
+    /// newest bake (by its manifest's date) whose <c>session-masters</c> folder holds one, its
+    /// <see cref="BakeMaster.Origin"/> saying that it may not line up; else null. A bake is an export the index found whose
+    /// frames are the night's own (no degrade command, no degradations).
     /// </summary>
-    public BakeMaster? Find(IndexSnapshot snapshot, string sessionId)
+    public BakeMaster? Find(IndexSnapshot snapshot, SourceEntry? source, string sessionId)
     {
-        if (_found.TryGetValue(sessionId, out var known)
-            && (known.Master is { } m ? File.Exists(m.Path) : DateTime.UtcNow - known.CheckedUtc < NotFoundFor))
+        var key = (source?.Bake, sessionId);
+        if (_found.TryGetValue(key, out var known) && DateTime.UtcNow - known.CheckedUtc < FoundFor
+            && (known.Master is not { } m || File.Exists(m.Path)))
         {
             return known.Master;
         }
-        BakeMaster? found = null;
+        var found = InOwnBake(snapshot, source?.Bake, sessionId) ?? InNewestBake(snapshot, source?.Bake, sessionId);
+        _found[key] = (found, DateTime.UtcNow);
+        return found;
+    }
+
+    private static BakeMaster? InOwnBake(IndexSnapshot snapshot, string? ownBake, string sessionId)
+        => ownBake is not null && BoardRoots.Inside(snapshot.Roots, ownBake) is { } folder
+            && TrainingTruths.SessionMasterPath(folder, sessionId) is var path && File.Exists(path)
+                ? new BakeMaster(path, $"from {NameOf(folder)}")
+                : null;
+
+    private BakeMaster? InNewestBake(IndexSnapshot snapshot, string? ownBake, string sessionId)
+    {
         foreach (var bake in snapshot.Sources
             .Where(s => s.Kind == SourceKind.Export && s.Truth is { Sky: TruthSky.Photo, Draws: DrawKind.RealSubs })
             .OrderByDescending(s => s.Stamp.LastWriteUtc))
@@ -79,15 +107,17 @@ internal sealed class SessionPhotos(ILogger<SessionPhotos> logger)
             var path = TrainingTruths.SessionMasterPath(bake.Folder, sessionId);
             if (File.Exists(path))
             {
-                found = new BakeMaster(path, Path.GetFileName(Path.TrimEndingDirectorySeparator(bake.Folder)));
-                break;
+                return new BakeMaster(path, ownBake is null
+                    ? $"from {NameOf(bake.Folder)}, the newest bake with this session: may not line up with the cell"
+                    : $"from {NameOf(bake.Folder)}, not the tile's own {NameOf(ownBake)}: may not line up with the cell");
             }
         }
-        _found[sessionId] = (found, DateTime.UtcNow);
-        return found;
+        return null;
     }
 
-    // The folder's existence is remembered once it is there; a bake still running has none yet, so "absent" is asked again after NotFoundFor.
+    private static string NameOf(string bakeFolder) => Path.GetFileName(Path.TrimEndingDirectorySeparator(bakeFolder));
+
+    // The folder's existence is remembered once it is there; a bake still running has none yet, so "absent" is asked again after FoundFor.
     private bool HasMasters(string bakeFolder)
     {
         if (_hasMasters.ContainsKey(bakeFolder))
@@ -113,7 +143,8 @@ internal sealed class SessionPhotos(ILogger<SessionPhotos> logger)
                 return doc.RootElement.TryGetProperty("stretch_black_point_quantile", out var q) && q.ValueKind == JsonValueKind.Number
                     && q.GetDouble() is var value && value > 0 && value < 0.5 ? value : DefaultQuantile;
             }
-            catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
+            // InvalidOperationException: JSON whose root is not an object.
+            catch (Exception ex) when (ex is IOException or JsonException or InvalidOperationException or UnauthorizedAccessException)
             {
                 return DefaultQuantile;
             }
@@ -123,11 +154,16 @@ internal sealed class SessionPhotos(ILogger<SessionPhotos> logger)
     /// The master cut at <paramref name="x"/>, <paramref name="y"/>, <paramref name="size"/> square, stretched; a pixel past
     /// the master's edge is NaN. <paramref name="alsoCut"/> are other origins of the same session the same read cuts too.
     /// </summary>
-    public async Task<TileData?> CutAsync(BakeMaster master, double quantile, int x, int y, int size, IReadOnlyList<(int X, int Y)> alsoCut,
+    public Task<TileData?> CutAsync(BakeMaster master, double quantile, int x, int y, int size, IReadOnlyList<(int X, int Y)> alsoCut,
         CancellationToken cancellationToken)
+        => KeptOrReadAsync(master, () => Touch((master.Path, quantile, x, y, size)), () => ReadAndCut(master, quantile, x, y, size, alsoCut), cancellationToken);
+
+    // What is kept, else what a read of the master makes: one read of a master at a time, so the second of two that ask together
+    // finds what the first kept, and MastersAtOnce over all masters. A read waits for its master first and for its turn second,
+    // and holds a turn only while it reads, so the two never wait on each other.
+    private async Task<T?> KeptOrReadAsync<T>(BakeMaster master, Func<T?> kept, Func<T?> read, CancellationToken cancellationToken) where T : class
     {
-        var key = (master.Path, quantile, x, y, size);
-        if (Touch(key) is { } cached)
+        if (kept() is { } cached)
         {
             return cached;
         }
@@ -135,11 +171,19 @@ internal sealed class SessionPhotos(ILogger<SessionPhotos> logger)
         await gate.WaitAsync(cancellationToken);
         try
         {
-            if (Touch(key) is { } readMeanwhile)
+            if (kept() is { } readMeanwhile)
             {
                 return readMeanwhile;
             }
-            return await Task.Run(() => ReadAndCut(master, quantile, x, y, size, alsoCut), cancellationToken);
+            await _reads.WaitAsync(cancellationToken);
+            try
+            {
+                return await Task.Run(read, cancellationToken);
+            }
+            finally
+            {
+                _reads.Release();
+            }
         }
         finally
         {
@@ -152,42 +196,25 @@ internal sealed class SessionPhotos(ILogger<SessionPhotos> logger)
     /// cuts are: made by the same read as a cut, or by a read of its own. The <see cref="PlatesKept"/> most recently asked are
     /// kept. Null when the master cannot be read.
     /// </summary>
-    public async Task<PlateThumb?> PlateAsync(BakeMaster master, double quantile, CancellationToken cancellationToken)
+    public Task<PlateThumb?> PlateAsync(BakeMaster master, double quantile, CancellationToken cancellationToken)
+        => KeptOrReadAsync(master, () => TouchPlate((master.Path, quantile)), () => ReadPlate(master, quantile), cancellationToken);
+
+    private PlateThumb? ReadPlate(BakeMaster master, double quantile)
     {
         var key = (master.Path, quantile);
-        if (TouchPlate(key) is { } cached)
+        if (!Image.TryReadFitsFile(master.Path, out var image))
         {
-            return cached;
+            logger.LogWarning("{Master}: could not be read as a FITS image", master.Path);
+            return null;
         }
-        var gate = _gates.GetOrAdd(master.Path, _ => new SemaphoreSlim(1, 1));
-        await gate.WaitAsync(cancellationToken);
         try
         {
-            if (TouchPlate(key) is { } madeMeanwhile)
-            {
-                return madeMeanwhile;
-            }
-            return await Task.Run(() =>
-            {
-                if (!Image.TryReadFitsFile(master.Path, out var image))
-                {
-                    logger.LogWarning("{Master}: could not be read as a FITS image", master.Path);
-                    return null;
-                }
-                try
-                {
-                    var stretch = _stretches.GetOrAdd(key, _ => StretchOf(image, quantile));
-                    return KeepPlate(key, Plate(image, stretch.Divisor, stretch.Black, stretch.Balance, PlateSide));
-                }
-                finally
-                {
-                    image.Release();
-                }
-            }, cancellationToken);
+            var stretch = _stretches.GetOrAdd(key, _ => StretchOf(image, quantile));
+            return KeepPlate(key, Plate(image, stretch.Divisor, stretch.Black, stretch.Balance, PlateSide));
         }
         finally
         {
-            gate.Release();
+            image.Release();
         }
     }
 
@@ -355,5 +382,5 @@ internal sealed class SessionPhotos(ILogger<SessionPhotos> logger)
 
     /// <summary>The words a page shows for where the photo came from, for a log line or a tooltip.</summary>
     public static string Describe(BakeMaster master, double quantile)
-        => $"{master.BakeName}, black point at the {quantile.ToString("G3", CultureInfo.InvariantCulture)} quantile, median to {TargetMedian.ToString(CultureInfo.InvariantCulture)}";
+        => $"{master.Origin}, black point at the {quantile.ToString("G3", CultureInfo.InvariantCulture)} quantile, median to {TargetMedian.ToString(CultureInfo.InvariantCulture)}";
 }

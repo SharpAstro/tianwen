@@ -282,7 +282,7 @@ a.count-chip:hover { background: var(--control-hover); }
 .queue-panel { width: 430px; flex: none; position: sticky; top: 72px; max-height: calc(100vh - 88px); display: flex; flex-direction: column; margin-bottom: 0; }
 .queue-list { list-style: none; margin: 0; padding: 0; overflow-y: auto; flex: 1; min-height: 0; border-top: 1px solid var(--hairline); }
 .queue-list li { border-bottom: 1px solid var(--hairline); }
-.queue-row { all: unset; box-sizing: border-box; display: grid; grid-template-columns: 40px minmax(0, 1fr) 7.5em 4.5em; gap: 10px; align-items: center;
+.queue-row { all: unset; box-sizing: border-box; display: grid; grid-template-columns: 40px minmax(0, 1fr) 7.5em 5.5em; gap: 10px; align-items: center;
   width: 100%; height: 54px; padding: 0 8px; cursor: pointer; }
 .queue-row:hover { background: var(--row-hover); }
 .queue-row[aria-current="true"] { background: var(--row-hover); box-shadow: inset 3px 0 0 var(--accent); }
@@ -318,6 +318,7 @@ a.count-chip:hover { background: var(--control-hover); }
 .frame-caption > * + * { margin-top: 2px; }
 .hh { position: relative; width: 256px; height: 256px; cursor: ew-resize; touch-action: none; }
 .hh canvas { position: absolute; left: 0; top: 0; }
+.hh [hidden] { display: none; }
 /* The line between draw 1 and the truth: light with a dark edge, so it shows on any sky; a wider grip to take hold of. */
 .hh-line { position: absolute; top: 0; bottom: 0; width: 16px; margin-left: -8px; cursor: ew-resize; }
 .hh-line::before { content: ""; position: absolute; top: 0; bottom: 0; left: 7.5px; width: 1px; background: rgba(255, 255, 255, 0.85); box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.55); }
@@ -332,9 +333,12 @@ a.count-chip:hover { background: var(--control-hover); }
 .queue-verdict .review-row { margin-bottom: 4px; }
 .verdict-ask { font-weight: 600; }
 .queue-banner { display: flex; align-items: center; gap: var(--gap); background: var(--warn-bg); color: var(--warn-ink); border-color: transparent; }
-.queue-banner .button-link { color: var(--ink); }
-.queue-banner[hidden] { display: none; }
+.queue-banner .button-link { color: var(--ink); flex: none; }
+.queue-banner-count { font-weight: 600; white-space: nowrap; }
 .review-bar { display: flex; width: 100%; min-width: 120px; max-width: 300px; height: 8px; border-radius: 4px; background: var(--grid); overflow: hidden; margin: 4px 0; }
+/* The Tiles list's Review cell: one width and one height in every state, a bar over a line of words, or over up to three where
+   the window is narrow (there the source's name takes more lines than that). */
+.review-cell-room { width: 270px; min-height: calc(16px + 1.45em); }
 .review-bar-clean { background: var(--good); }
 .review-bar-unclean { background: var(--bad); }
 .tofix-reasons { width: 380px; flex: none; }
@@ -351,9 +355,10 @@ td.plates-cell { width: 13em; max-width: 13em; }
 /* Narrower, the list gives the frames room, so the plate stays beside them and the verdict where it was. */
 @media (max-width: 1500px) {
   .queue-panel { width: 340px; }
-  .queue-row { grid-template-columns: 40px minmax(0, 1fr) 6.5em 4em; gap: 8px; }
+  .queue-row { grid-template-columns: 40px minmax(0, 1fr) 6.5em 5.5em; gap: 8px; }
 }
 @media (max-width: 1200px) {
+  .review-cell-room { width: 120px; min-height: calc(16px + 3 * 1.45em); }
   .queue-layout { flex-direction: column; }
   .queue-panel, .tofix-reasons { width: 100%; position: static; max-height: 360px; }
 }

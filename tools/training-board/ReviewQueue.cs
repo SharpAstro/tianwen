@@ -28,7 +28,7 @@ internal sealed record ReviewTileDto(string Export, string ExportName, DateTimeO
 /// </summary>
 internal sealed record ReviewTotalsDto(int Open, int Clean, int Unclean, int Exports, int ExportsCounting, int ExportsApproximate);
 
-/// <param name="Next">Where the next page starts (an export id and a position in its order), or null at the end.</param>
+/// <param name="Next">Where the next page starts (a <see cref="TileQueuePlace"/>), or null at the end.</param>
 internal sealed record ReviewTilesDto(ImmutableArray<ReviewTileDto> Items, string? Next, ReviewTotalsDto Totals);
 
 internal sealed record ReasonCountDto(string Fault, int Count);
@@ -131,39 +131,49 @@ internal sealed class SourcePlates(ILogger<SourcePlates> logger)
         return new(null, [], true);
     }
 
-    // One reader drains the queue; a source queued as it stops is picked up by whichever call wins the flag next.
+    // One reader drains the queue; a source queued as it stops is picked up by whichever call wins the flag next. The flag is
+    // given back however the reader ends: left set, no source would be read again until a restart.
     private void Work()
     {
-        while (true)
+        do
         {
-            while (_queue.TryDequeue(out var entry))
+            try
             {
-                try
+                while (_queue.TryDequeue(out var entry))
                 {
-                    int? count = null;
-                    var objects = ImmutableArray<string>.Empty;
-                    if (SessionsOf(entry) is { } sessions)
-                    {
-                        count = sessions.Count;
-                        objects = [.. sessions.GroupBy(TrainingTruths.SessionObject).OrderByDescending(g => g.Count()).ThenBy(g => g.Key, StringComparer.Ordinal).Select(g => g.Key)];
-                    }
-                    _known[entry.Folder] = (entry.Stamp, count, objects);
-                }
-                catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
-                {
-                    logger.LogWarning(ex, "{Source}: its plates could not be read", entry.Folder);
-                    _known[entry.Folder] = (entry.Stamp, null, []);
-                }
-                finally
-                {
-                    _queued.TryRemove(entry.Folder, out _);
+                    ReadPlates(entry);
                 }
             }
-            Volatile.Write(ref _working, 0);
-            if (_queue.IsEmpty || Interlocked.CompareExchange(ref _working, 1, 0) != 0)
+            finally
             {
-                return;
+                Volatile.Write(ref _working, 0);
             }
+        }
+        while (!_queue.IsEmpty && Interlocked.CompareExchange(ref _working, 1, 0) == 0);
+    }
+
+    private void ReadPlates(SourceEntry entry)
+    {
+        try
+        {
+            int? count = null;
+            var objects = ImmutableArray<string>.Empty;
+            if (SessionsOf(entry) is { } sessions)
+            {
+                count = sessions.Count;
+                objects = [.. sessions.GroupBy(TrainingTruths.SessionObject).OrderByDescending(g => g.Count()).ThenBy(g => g.Key, StringComparer.Ordinal).Select(g => g.Key)];
+            }
+            _known[entry.Folder] = (entry.Stamp, count, objects);
+        }
+        // InvalidOperationException: a meta.json whose root is not an object, which the index lists as a cache it could not read.
+        catch (Exception ex) when (ex is IOException or JsonException or InvalidOperationException or UnauthorizedAccessException)
+        {
+            logger.LogWarning(ex, "{Source}: its plates could not be read", entry.Folder);
+            _known[entry.Folder] = (entry.Stamp, null, []);
+        }
+        finally
+        {
+            _queued.TryRemove(entry.Folder, out _);
         }
     }
 
@@ -272,7 +282,7 @@ internal sealed partial class Reviews
     /// <summary>
     /// A page of the queue: <paramref name="show"/> (open, unclean or clean) tiles across the exports newest first (oldest for
     /// <paramref name="order"/> oldest), each export in its own review order (by place on the plate for plate), from
-    /// <paramref name="cursor"/>. An export is opened only when the page reaches it; one with no
+    /// <paramref name="cursor"/> (a <see cref="TileQueuePlace"/>). An export is opened only when the page reaches it; one with no
     /// verdicts is not opened for unclean or clean.
     /// A first page (no <paramref name="cursor"/>) with <paramref name="at"/> (an export id and a cell, <c>id:cell</c>) is a link to
     /// one tile: that tile comes first, whatever its state, and the page goes on after it in its export's order, so a link opens
@@ -284,11 +294,12 @@ internal sealed partial class Reviews
         show = show is "unclean" or "clean" ? show : "open";
         var want = Math.Clamp(take ?? 40, 1, 200);
         var exports = QueueExports(snapshot, goal, folder, order);
-        var (fromExport, fromPosition) = ParseCursor(cursor);
-        var start = fromExport is null ? 0 : Math.Max(0, exports.FindIndex(e => e.Id == fromExport));
+        var (start, startPosition) = TileQueuePlace.Parse(cursor) is { } place
+            ? place.ResumeIn([.. exports.Select(e => (e.Id, e.Stamp.LastWriteUtc))], order == "oldest")
+            : (0, 0);
         var items = new List<ReviewTileDto>(want);
         string? next = null;
-        var (linkedExport, linkedCell) = cursor is null ? ParseCursor(at) : (null, 0);
+        var (linkedExport, linkedCell) = cursor is null ? ParseLink(at) : (null, 0);
         if (linkedExport is not null && snapshot.Sources.FirstOrDefault(s => s.Id == linkedExport && s.Kind == SourceKind.Export) is { } linkedEntry
             && TryOpenExport(snapshot, opened, linkedEntry.Id, out var linked) is null && linked is not null && linkedCell < linked.CellCount)
         {
@@ -299,7 +310,7 @@ internal sealed partial class Reviews
             if (exports.FindIndex(e => e.Id == linkedEntry.Id) is var index and >= 0)
             {
                 var within = order == "plate" ? review.PlateOrder : review.Order;
-                (fromExport, fromPosition, start) = (linkedEntry.Id, within.IndexOf(linkedCell) + 1, index);
+                (start, startPosition) = (index, within.IndexOf(linkedCell) + 1);
             }
         }
         else
@@ -320,7 +331,7 @@ internal sealed partial class Reviews
             counts.Know(entry, export.CellCount);
             var review = await ReviewOfAsync(entry, export, cancellationToken);
             var within = order == "plate" ? review.PlateOrder : review.Order;
-            for (var k = i == start && fromExport is not null ? fromPosition : 0; k < within.Length; k++)
+            for (var k = i == start ? startPosition : 0; k < within.Length; k++)
             {
                 var cell = within[k];
                 if (!Matches(review.States[cell], show) || (entry.Id == linkedExport && cell == linkedCell))
@@ -329,7 +340,7 @@ internal sealed partial class Reviews
                 }
                 if (items.Count == want)
                 {
-                    next = $"{entry.Id}:{k}";
+                    next = new TileQueuePlace(entry.Id, entry.Stamp.LastWriteUtc, k).ToString();
                     break;
                 }
                 items.Add(TileOf(entry, export, cell, review));
@@ -338,11 +349,11 @@ internal sealed partial class Reviews
         return Results.Ok(new ReviewTilesDto([.. items], next, await TotalsAsync(snapshot, opened, counts, exports, cancellationToken)));
     }
 
-    private static (string? Export, int Position) ParseCursor(string? cursor)
+    private static (string? Export, int Cell) ParseLink(string? link)
     {
-        var colon = cursor?.LastIndexOf(':') ?? -1;
-        return cursor is not null && colon > 0 && int.TryParse(cursor.AsSpan(colon + 1), out var position) && position >= 0
-            ? (cursor[..colon], position)
+        var colon = link?.LastIndexOf(':') ?? -1;
+        return link is not null && colon > 0 && int.TryParse(link.AsSpan(colon + 1), out var cell) && cell >= 0
+            ? (link[..colon], cell)
             : (null, 0);
     }
 
@@ -466,7 +477,7 @@ internal sealed partial class Reviews
         var store = TileReviews.StorePath(TianWenDataRoot.Directory, export.Root);
         await TileReviews.ReopenAsync(store, export.Root, TileReviews.CellKey(key), logger, cancellationToken);
         var document = await TileReviews.ReadAsync(store, export.Root, logger, cancellationToken);
-        return Results.Ok(Describe(snapshot, export, cell, document, ScreenOf(export.Root).Entries));
+        return Results.Ok(Describe(snapshot, id, export, cell, document, ScreenOf(export.Root).Entries));
     }
 
     /// <summary>Each export with verdicts: its cells and counts, for the Tiles list's progress bar (the rest have none begun).</summary>

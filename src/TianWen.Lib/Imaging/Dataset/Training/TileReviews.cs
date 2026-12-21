@@ -127,6 +127,49 @@ public enum TileReviewOrder
 }
 
 /// <summary>
+/// Where a page of the training board's review queue ended: the export it was in, when that export was made, and the next
+/// position in its order. The time is carried so the queue can go on when the export has left the list since (deleted, or
+/// no longer kept by a filter): from the export that came after it, never from the top with another export's position.
+/// </summary>
+public readonly record struct TileQueuePlace(string Export, DateTime MadeUtc, int Position)
+{
+    /// <summary>The place as a page sends it back: <c>export:ticks:position</c>.</summary>
+    public override string ToString() => string.Create(CultureInfo.InvariantCulture, $"{Export}:{MadeUtc.Ticks}:{Position}");
+
+    /// <summary>The place <paramref name="text"/> says, or null when it is not one.</summary>
+    public static TileQueuePlace? Parse(string? text)
+        => text?.Split(':') is [{ Length: > 0 } export, var ticks, var position]
+            && long.TryParse(ticks, NumberStyles.None, CultureInfo.InvariantCulture, out var made) && made <= DateTime.MaxValue.Ticks
+            && int.TryParse(position, NumberStyles.None, CultureInfo.InvariantCulture, out var at)
+                ? new TileQueuePlace(export, new DateTime(made, DateTimeKind.Utc), at)
+                : null;
+
+    /// <summary>
+    /// Where to go on in <paramref name="exports"/>, sorted by when they were made (<paramref name="oldestFirst"/>, else
+    /// newest first): this place while its export is in the list; else the start of the first export that sorts at or after
+    /// it, or past the end when none does.
+    /// </summary>
+    public (int Index, int Position) ResumeIn(IReadOnlyList<(string Export, DateTime MadeUtc)> exports, bool oldestFirst)
+    {
+        for (var i = 0; i < exports.Count; i++)
+        {
+            if (string.Equals(exports[i].Export, Export, StringComparison.Ordinal))
+            {
+                return (i, Position);
+            }
+        }
+        for (var i = 0; i < exports.Count; i++)
+        {
+            if (oldestFirst ? exports[i].MadeUtc >= MadeUtc : exports[i].MadeUtc <= MadeUtc)
+            {
+                return (i, 0);
+            }
+        }
+        return (exports.Count, 0);
+    }
+}
+
+/// <summary>
 /// The training board's review of an export's truth tiles (the owner, 2026-12-20; 2026-12-21: every tile trains, the review
 /// is for finding faults to fix). A verdict is kept against the digest of the truth's bytes, so a new export of the
 /// same cell is open again until it is looked at; the clean list (<see cref="CleanCells"/>) is an opt-in filter: the

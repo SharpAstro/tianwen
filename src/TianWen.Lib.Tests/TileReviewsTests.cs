@@ -244,6 +244,46 @@ public sealed class TileReviewsTests : IDisposable
 
     /// <summary>The to-fix list's Reopen: the cell's verdict is taken back, so it is open again, and the others keep theirs; a
     /// cell with no verdict, or a store that does not exist, answers false and writes nothing.</summary>
+    private static DateTime Made(int day) => new(2026, 12, day, 9, 30, 0, DateTimeKind.Utc);
+
+    private static readonly (string Export, DateTime MadeUtc)[] NewestFirst = [("d", Made(20)), ("c", Made(15)), ("b", Made(10)), ("a", Made(5))];
+
+    /// <summary>
+    /// A page of the queue goes on where the last one ended. When the export it ended in has left the list, it goes on at the start
+    /// of the next one: the position is that export's own, so on another it skips tiles, and a restart from the top repeats them.
+    /// </summary>
+    [Theory]
+    [InlineData("b", 10, false, 2, 40)] // Still listed: the same place.
+    [InlineData("gone", 12, false, 2, 0)] // Gone between c and b: b from its start.
+    [InlineData("gone", 25, false, 0, 0)] // Gone from the top: the newest left, from its start.
+    [InlineData("gone", 1, false, 4, 0)] // Gone from the end: nothing is left.
+    [InlineData("gone", 12, true, 2, 0)] // Oldest first, gone between b and c: c from its start.
+    [InlineData("gone", 25, true, 4, 0)]
+    public void APageGoesOnWhereTheLastOneEndedThoughItsExportIsGone(string export, int day, bool oldestFirst, int index, int position)
+    {
+        var exports = oldestFirst ? NewestFirst.Reverse().ToArray() : NewestFirst;
+
+        new TileQueuePlace(export, Made(day), 40).ResumeIn(exports, oldestFirst).ShouldBe((index, position));
+    }
+
+    [Fact]
+    public void AQueuePlaceComesBackFromThePageAsItWasSent()
+    {
+        var place = new TileQueuePlace("0a1b2c3d4e5f", Made(12), 40);
+
+        TileQueuePlace.Parse(place.ToString()).ShouldBe(place);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("0a1b2c3d4e5f:40")]
+    [InlineData(":638000000000000000:40")]
+    [InlineData("0a1b2c3d4e5f:now:40")]
+    [InlineData("0a1b2c3d4e5f:638000000000000000:-1")]
+    [InlineData("0a1b2c3d4e5f:9223372036854775807:40")]
+    public void WhatIsNotAQueuePlaceIsNone(string? text) => TileQueuePlace.Parse(text).ShouldBeNull();
+
     [Fact]
     public async Task AReopenedCellIsOpenAgainAndTheOthersKeepTheirVerdicts()
     {

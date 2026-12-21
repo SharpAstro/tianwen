@@ -228,10 +228,10 @@ internal sealed partial class Reviews(ILogger<Reviews> logger, SessionPhotos pho
             return Results.NotFound(new ErrorDto($"no cell {cell} of {export.CellCount}"));
         }
         var document = await TileReviews.ReadAsync(TileReviews.StorePath(TianWenDataRoot.Directory, export.Root), export.Root, logger, cancellationToken);
-        return Results.Ok(Describe(snapshot, export, cell, document, ScreenOf(export.Root).Entries));
+        return Results.Ok(Describe(snapshot, id, export, cell, document, ScreenOf(export.Root).Entries));
     }
 
-    private ReviewCellDto Describe(IndexSnapshot snapshot, ExportSource export, int cell, TileReviewDocument document,
+    private ReviewCellDto Describe(IndexSnapshot snapshot, string id, ExportSource export, int cell, TileReviewDocument document,
         ImmutableDictionary<string, TileScreenEntry> screen)
     {
         var info = export.Cell(cell);
@@ -239,7 +239,8 @@ internal sealed partial class Reviews(ILogger<Reviews> logger, SessionPhotos pho
         var (master, input) = export.TruthAndInput(cell);
         var inputLabel = input is { } i ? export.Frames(cell).FirstOrDefault(f => f.Id == $"f{i}")?.Label : null;
         var (photo, photoLabel) = export.PhotoFrame(cell) is { } written ? (written, "Photo: the stacked master, same stretch as the truth")
-            : photos.Find(snapshot, info.Session) is { } bake ? (BoardApi.BakePhotoFrame, $"Photo: the stacked master, the board's own stretch (from {bake.BakeName})")
+            : photos.Find(snapshot, snapshot.Source(id), info.Session) is { } bake
+                ? (BoardApi.BakePhotoFrame, $"Photo: the stacked master, the board's own stretch ({bake.Origin})")
             : ((string?)null, (string?)null);
         ReviewScreenDto? screenDto = null;
         if (export.TruthTile(cell) is { } tile && screen.TryGetValue(tile, out var entry))
@@ -305,7 +306,7 @@ internal sealed partial class Reviews(ILogger<Reviews> logger, SessionPhotos pho
         var verdict = new TileVerdict { Digest = digest, Clean = request.Clean, Faults = [.. faults.Distinct()], Note = note, At = time.GetLocalNow() };
         await TileReviews.RecordAsync(store, export.Root, TileReviews.CellKey(export.KeyOf(cell)), verdict, logger, cancellationToken);
         var document = await TileReviews.ReadAsync(store, export.Root, logger, cancellationToken);
-        return Results.Ok(Describe(snapshot, export, cell, document, ScreenOf(export.Root).Entries));
+        return Results.Ok(Describe(snapshot, id, export, cell, document, ScreenOf(export.Root).Entries));
     }
 
     /// <summary>The trainer's <c>--only-cells</c> list: every cell confirmed clean whose truth is still the one confirmed.</summary>

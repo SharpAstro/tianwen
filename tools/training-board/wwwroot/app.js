@@ -736,7 +736,11 @@ async function sourcesView(ctx) {
     onclick: () => { truth = value; truthButtons.forEach((b, i) => b.setAttribute("aria-pressed", String(TRUTH_FILTERS[i][0] === value))); render(); } }));
   const count = el("span", { class: "muted small" });
   const body = el("div", { class: "table-wrap" });
-  const banner = el("div", { class: "card queue-banner", hidden: true });
+  // The banner stands from the start with its count still to come, on a line of its own, so nothing below it moves when it does.
+  const bannerCount = el("div", { class: "queue-banner-count", text: "Counting the open tiles" });
+  const banner = el("div", { class: "card queue-banner" },
+    el("div", {}, bannerCount, el("div", { text: "Every tile trains; the review is for finding faults, each fixed at its source and the tile re-made." })),
+    el("div", { class: "spacer" }), el("a", { class: "button-link", href: "#/review", text: "Open the review queue" }));
   view.append(el("div", { class: "toolbar" }, search, goalSelect(() => render()), el("div", { class: "segmented", role: "group", "aria-label": "Kind" }, kindButtons),
     el("div", { class: "segmented", role: "group", "aria-label": "Truth" }, truthButtons), count), banner, el("div", { class: "card" }, body));
   const sources = await api("/api/sources", ctx.abort.signal);
@@ -758,11 +762,9 @@ async function sourcesView(ctx) {
   api("/api/review-tiles?take=1", ctx.abort.signal).then(page => {
     const t = page.totals;
     showOpenCount(t);
-    banner.hidden = false;
-    banner.replaceChildren(el("span", { title: countingNote(t) },
-      `${countText(t, "open")} tiles in ${INTEGER.format(t.exports)} exports are open. Every tile trains; the review is for finding faults, each fixed at its source and the tile re-made.`),
-      el("div", { class: "spacer" }), el("a", { class: "button-link", href: "#/review", text: "Open the review queue" }));
-  }).catch(() => {});
+    bannerCount.textContent = `${countText(t, "open")} tiles in ${INTEGER.format(t.exports)} exports are open.`;
+    bannerCount.title = countingNote(t);
+  }).catch(() => { bannerCount.textContent = "The open tiles could not be counted."; });
 
   // How many of an export's tiles are still open: every cell where no review has begun.
   function left(s) {
@@ -779,20 +781,23 @@ async function sourcesView(ctx) {
     return s.name;
   }
 
+  // Every state of the cell takes the room of the fullest, a bar over one line of words, so a row keeps its height when they come.
   function reviewCell(s) {
-    if (s.kind !== "export") return el("td", { class: "muted small", title: "A cache's or eval set's tiles are reviewed on the export they were cut from", text: "\u2013" });
+    const cell = (attrs, ...children) => el("td", { class: "review-cell", ...attrs }, el("div", { class: "review-cell-room small" }, ...children));
+    const note = text => el("div", { class: "muted", text });
+    if (s.kind !== "export") return cell({ title: "A cache's or eval set's tiles are reviewed on the export they were cut from" }, note("\u2013"));
     const p = progress.get(s.id);
     if (!p) {
-      if (progressState === "loading") return el("td", { class: "small muted", text: "reading" });
-      if (progressState === "failed") return el("td", { class: "small muted", title: "The review progress could not be read", text: "reviews unavailable" });
-      return el("td", { class: "small muted", text: s.cells === null ? "none reviewed" : `${INTEGER.format(s.cells)} open, none reviewed` });
+      if (progressState === "loading") return cell({}, note("reading"));
+      if (progressState === "failed") return cell({ title: "The review progress could not be read" }, note("reviews unavailable"));
+      return cell({}, note(s.cells === null ? "none reviewed" : `${INTEGER.format(s.cells)} open, none reviewed`));
     }
     const open = p.counts.notReviewed + p.counts.changed;
     const words = `${INTEGER.format(open)} open, ${INTEGER.format(p.counts.clean)} look clean, ${INTEGER.format(p.counts.unclean)} to fix`;
     const share = n => `${p.cells > 0 ? n / p.cells * 100 : 0}%`;
-    return el("td", {}, el("div", { class: "review-bar", role: "img", "aria-label": words },
+    return cell({}, el("div", { class: "review-bar", role: "img", "aria-label": words },
       el("span", { class: "review-bar-clean", style: `width:${share(p.counts.clean)}` }), el("span", { class: "review-bar-unclean", style: `width:${share(p.counts.unclean)}` })),
-      el("div", { class: "small", text: words }));
+      el("div", { text: words }));
   }
 
   // The plates a source was cut from and their objects, on two lines of one width, so a cell filled in later moves no row;
@@ -974,8 +979,16 @@ function verdictWords(state, faults, at) {
   return "Open: not looked at yet";
 }
 
+// A verdict is on a truth the reviewer can see: both review pages hold where their tile's truth is ("loading", "shown" or
+// "missing") and ask here first. Null when a verdict counts, else why it was not kept.
+const STILL_LOADING = "Not marked: the truth is still loading.";
+function whyNotJudged(truth) {
+  return truth === "shown" ? null : truth === "missing" ? "Not marked: the truth is not on screen, so there is nothing to judge." : STILL_LOADING;
+}
+
 // Draw 1 and the truth in one view: the draw left of a line the reviewer drags (or moves with the arrow keys), the truth right
-// of it, both as stored and on one scale, so what differs across the line is what the draw adds.
+// of it, both as stored and on one scale, so what differs across the line is what the draw adds. A tile with no draw to set
+// beside its truth shows the truth whole.
 function halfHalf() {
   const truth = el("canvas", { width: "256", height: "256" });
   const draw = el("canvas", { width: "256", height: "256", class: "hh-draw" });
@@ -1005,7 +1018,7 @@ function halfHalf() {
     else if (e.key === "Home" || e.key === "End") { e.preventDefault(); e.stopPropagation(); set(e.key === "Home" ? 0 : 100); }
   });
   set(50);
-  return { box, truth, draw };
+  return { box, truth, draw, showWhole: on => { draw.hidden = line.hidden = on; } };
 }
 
 // A frame of the queue: its heading (name and badge), a view of one tile pixel to one screen pixel at 100 %, and a caption
@@ -1019,13 +1032,16 @@ function queueFrame(className = "") {
 }
 
 // The plate thumbnail: the session's whole master, small, with the cell's square on it (the server's X-Plate-Box, in the
-// thumbnail's pixels). Resolves to its label, or throws with why there is none.
-async function loadPlate(exportId, cell, img, square, signal) {
+// thumbnail's pixels). Resolves to its label, or throws with why there is none. A plate can take seconds, so one that arrives
+// after the reviewer has moved on (isCurrent) resolves to null and leaves the picture to the tile on screen.
+async function loadPlate(exportId, cell, img, square, signal, isCurrent) {
   const response = await fetch(`/api/plate/${encodeURIComponent(exportId)}/${cell}`, { signal });
   if (!response.ok) throw new Error((await response.json().catch(() => ({}))).error ?? `${response.status} ${response.statusText}`);
   const [bx, by, bs] = (response.headers.get("X-Plate-Box") ?? "0,0,0").split(",").map(Number);
   const [w, h] = (response.headers.get("X-Plate-Size") ?? "1,1").split(",").map(Number);
-  const url = URL.createObjectURL(await response.blob());
+  const picture = await response.blob();
+  if (!isCurrent()) return null;
+  const url = URL.createObjectURL(picture);
   if (img.dataset.url) URL.revokeObjectURL(img.dataset.url);
   img.dataset.url = url;
   img.src = url;
@@ -1046,10 +1062,13 @@ async function reviewTilesView(ctx) {
   let detail = null;
   let unreadable = null;
   let busy = false;
-  let loadingMore = false;
+  // The next page while it is read, so that all who need it wait for the one read: go() asks ahead, advance() runs into it.
+  let reading = null;
   let generation = 0;
   // A link to one tile (#/review?tile=<export>/<cell>, the address the queue keeps as it moves): the first page opens at it.
   let linkedTile = (ctx.query.get("tile") ?? "").replace("/", ":") || null;
+  // Whether this list began at a linked tile (a reload does too): the tiles before it are not in it, so its end is not the queue's.
+  let beganAtLink = false;
   // Verdicts kept since the page loaded. A count read from the server is taken only when no verdict was given or in flight
   // while it was read: a verdict counts itself on the page, so a count that already holds it would count it twice.
   let marks = 0;
@@ -1177,7 +1196,9 @@ async function reviewTilesView(ctx) {
 
   function listNoteText() {
     more.hidden = !next;
-    listNote.textContent = items.length === 0 ? "" : next ? `${INTEGER.format(items.length)} tiles listed; more load as you go.` : `${INTEGER.format(items.length)} tiles: the end of the list.`;
+    listNote.textContent = items.length === 0 ? "" : next ? `${INTEGER.format(items.length)} tiles listed; more load as you go.`
+      : beganAtLink ? `${INTEGER.format(items.length)} tiles; after them, those before the tile this page opened at.`
+      : `${INTEGER.format(items.length)} tiles: the end of the list.`;
   }
 
   function renderRow(i) {
@@ -1210,7 +1231,7 @@ async function reviewTilesView(ctx) {
 
   async function reload() {
     const gen = ++generation;
-    items = []; next = null; at = -1; detail = null;
+    items = []; next = null; at = -1; detail = null; reading = null; beganAtLink = false;
     listHeadText();
     list.replaceChildren();
     more.hidden = true;
@@ -1223,10 +1244,11 @@ async function reviewTilesView(ctx) {
     const page = await fetchPage(null, linkAt);
     if (gen !== generation) return;
     ({ items, next, totals } = page);
+    const stale = linkAt && !(items[0] && `${items[0].export}:${items[0].cell}` === linkAt);
+    beganAtLink = Boolean(linkAt) && !stale;
     list.replaceChildren(...items.map(rowOf));
     listNoteText();
     showTotals();
-    const stale = linkAt && !(items[0] && `${items[0].export}:${items[0].cell}` === linkAt);
     const staleText = "The linked tile is not on the board any more, so the queue starts at the top.";
     if (items.length > 0) {
       await go(0);
@@ -1239,22 +1261,32 @@ async function reviewTilesView(ctx) {
     }
   }
 
-  async function loadMore() {
-    if (!next || loadingMore) return;
-    loadingMore = true;
+  // Reads the next page, or waits for the read already under way. Resolves to whether the list grew.
+  function loadMore() {
+    if (!next) return Promise.resolve(false);
+    if (!reading) {
+      const mine = readMore().finally(() => { if (reading === mine) reading = null; });
+      reading = mine;
+    }
+    return reading;
+  }
+
+  async function readMore() {
     const gen = generation;
     const marksWhenAsked = busy ? -1 : marks;
     try {
       const page = await fetchPage(next);
-      if (gen !== generation) return;
+      if (gen !== generation) return false;
       const from = items.length;
       items.push(...page.items);
       next = page.next;
       list.append(...page.items.map((item, k) => rowOf(item, from + k)));
       listNoteText();
       takeTotals(page.totals, marksWhenAsked);
-    } finally {
-      loadingMore = false;
+      return true;
+    } catch (error) {
+      if (error.name !== "AbortError" && gen === generation) listNote.textContent = `More tiles could not be read: ${error.message}`;
+      return false;
     }
   }
 
@@ -1299,7 +1331,11 @@ async function reviewTilesView(ctx) {
   }
 
   function showTile(item, shown) {
-    detail = { item, cell: shown };
+    // truth: where the picture a verdict is on stands (whyNotJudged). A read that ends after the reviewer has moved on is not
+    // this tile's any more, and touches nothing.
+    const mine = { item, cell: shown, truth: "loading" };
+    detail = mine;
+    const isCurrent = () => detail === mine;
     goalBox.replaceChildren(goalTag(item));
     stateLine.className = `small state-${shown.state}`;
     stateLine.textContent = verdictWords(shown.state, shown.verdict?.faults, shown.verdict?.at);
@@ -1325,70 +1361,113 @@ async function reviewTilesView(ctx) {
       canvas.getContext("2d").clearRect(0, 0, canvas.width, canvas.height);
       if (!frame) return Promise.resolve(false);
       return fetchTile(item.export, item.cell, frame, ctx.abort.signal).then(tile => {
-        if (detail?.item !== item) return false;
+        if (!isCurrent()) return false;
         canvas.width = tile.width;
         canvas.height = tile.height;
         canvas.getContext("2d").putImageData(tileImage(tile, false), 0, 0);
         return true;
       });
     };
-    const settle = (note, promise, missing) => {
-      note.hidden = false;
-      note.textContent = "Loading";
-      promise.then(painted => {
-        if (detail?.item !== item) return;
-        if (painted) note.hidden = true; else note.textContent = missing;
-      }).catch(error => {
-        if (error.name !== "AbortError" && detail?.item === item) note.textContent = `Could not read it: ${error.message}`;
-      });
-    };
-    settle(input.note, paint(inputCanvas, shown.photo),
-      "No photo: this export wrote none (dataset degrade --photo-tiles) and no bake the board indexes holds the session's master.");
-    settle(pair.note, Promise.all([paint(halves.draw, shown.input), paint(halves.truth, shown.truth)]).then(([d, t]) => d && t),
-      shown.truth ? "This cell has no first draw" : "This cell has no truth tile");
+    input.note.hidden = false;
+    input.note.textContent = "Loading";
+    paint(inputCanvas, shown.photo).then(painted => {
+      if (!isCurrent()) return;
+      if (painted) input.note.hidden = true;
+      else input.note.textContent = "No photo: this export wrote none (dataset degrade --photo-tiles) and no bake the board indexes holds the session's master.";
+    }).catch(error => {
+      if (error.name !== "AbortError" && isCurrent()) input.note.textContent = `Could not read it: ${error.message}`;
+    });
+
+    // The truth is what is judged, so a draw that is missing or cannot be read takes only its own half with it.
+    pair.note.hidden = false;
+    pair.note.textContent = "Loading";
+    halves.showWhole(false);
+    const withoutDraw = paint(halves.draw, shown.input).then(painted => painted ? null : "This cell has no first draw",
+      error => `Draw 1 could not be read (${error.message})`);
+    Promise.all([paint(halves.truth, shown.truth), withoutDraw]).then(([painted, why]) => {
+      if (!isCurrent()) return;
+      if (!painted) {
+        mine.truth = "missing";
+        pair.note.textContent = "This cell has no truth tile";
+        return;
+      }
+      if (why) {
+        halves.showWhole(true);
+        pair.head.replaceChildren(el("span", { class: "frame-name", text: "truth" }), badge(item.truthBadge));
+        pair.caption.replaceChildren(el("div", { text: `${why}, so the truth is shown whole.` }), el("div", { text: `${item.truthWords}, what the network must give back.` }));
+      }
+      pair.note.hidden = true;
+      mine.truth = "shown";
+      if (status.textContent === STILL_LOADING) status.textContent = "";
+    }).catch(error => {
+      if (error.name === "AbortError" || !isCurrent()) return;
+      mine.truth = "missing";
+      pair.note.textContent = `Could not read the truth: ${error.message}`;
+    });
 
     plateSquare.hidden = true;
     plateImg.removeAttribute("src");
     plate.note.hidden = false;
     plate.note.textContent = "Loading";
-    loadPlate(item.export, item.cell, plateImg, plateSquare, ctx.abort.signal).then(label => {
-      if (detail?.item !== item) return;
+    loadPlate(item.export, item.cell, plateImg, plateSquare, ctx.abort.signal, isCurrent).then(label => {
+      if (label === null || !isCurrent()) return;
       plate.note.hidden = true;
       plate.caption.replaceChildren(el("div", { text: label }),
         el("div", { class: "row-tight" }, el("span", { class: "plate-legend" }), el("span", { text: `cell ${item.cell}, x ${shown.cell.x}, y ${shown.cell.y}` })),
         plateLink);
     }).catch(error => {
-      if (error.name === "AbortError" || detail?.item !== item) return;
+      if (error.name === "AbortError" || !isCurrent()) return;
       plate.note.textContent = `No plate: ${error.message}`;
       plate.caption.replaceChildren(plateLink);
     });
   }
 
-  // The next tile after the shown one still to judge under this Show; more are read when the list runs out.
+  // The next tile after the shown one still to judge under this Show; more are read when the list runs out. A list that began at
+  // a linked tile goes on from the top at its end, where the tiles before that one are.
   async function advance() {
     if (busy) return;
-    const after = () => items.findIndex((item, k) => k > at && totalKey(item.state) === show);
+    const from = at;
+    const gen = generation;
+    const after = () => items.findIndex((item, k) => k > from && totalKey(item.state) === show);
     let j = after();
     if (j < 0 && next) {
-      await loadMore();
+      const said = status.textContent;
+      status.textContent = "Reading the next tiles";
+      const grew = await loadMore();
+      // The reviewer went elsewhere, or changed the filters, while they were read.
+      if (gen !== generation || at !== from) return;
+      if (!grew) { status.textContent = "The next tiles could not be read; Space tries again."; return; }
+      status.textContent = said;
       j = after();
     }
-    if (j >= 0) await go(j);
-    else status.textContent = items.some(item => totalKey(item.state) === show)
+    if (j >= 0) { await go(j); return; }
+    if (beganAtLink) {
+      try {
+        await reload();
+      } catch (error) {
+        if (error.name !== "AbortError") listNote.textContent = `The queue could not be read: ${error.message}`;
+        return;
+      }
+      if (gen + 1 === generation && items.length > 0 && !unreadable) status.textContent = "On from the top of the queue, for the tiles before the one this page opened at.";
+      return;
+    }
+    status.textContent = items.some(item => totalKey(item.state) === show)
       ? "That was the last one in the list; some above it are still to judge."
       : "Nothing left to judge with these filters.";
   }
 
-  // A verdict is on the tile on screen and only once it is the selected one: a key pressed after J, K or a click, before the
-  // next tile has loaded, would otherwise land on the tile still showing.
+  // A verdict is on the tile on screen, only once it is the selected one and its truth is drawn: a key pressed after J, K, a click
+  // or the last verdict, before the next tile has loaded, would otherwise land on the tile still showing, or on none.
   async function mark(clean, fault) {
     if (!detail || busy) return;
     if (detail.item !== items[at]) {
       status.textContent = unreadable === items[at]
         ? "Not marked: this tile could not be read, so there is nothing on screen to judge."
-        : "Not marked: the next tile is still loading.";
+        : STILL_LOADING;
       return;
     }
+    const why = whyNotJudged(detail.truth);
+    if (why) { status.textContent = why; return; }
     const { item, cell } = detail;
     busy = true;
     for (const b of [cleanButton, ...faultButtons]) b.disabled = true;
@@ -1436,8 +1515,9 @@ async function reviewTilesView(ctx) {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     const k = e.key.toLowerCase();
     const faultKey = VERDICT_KEYS.find(v => v.keys.includes(k));
-    if (k === "c") { e.preventDefault(); mark(true, null); }
-    else if (faultKey) { e.preventDefault(); mark(false, faultKey.fault); }
+    // A verdict is one press: a key held down repeats, and would run through the tiles.
+    if (k === "c") { e.preventDefault(); if (!e.repeat) mark(true, null); }
+    else if (faultKey) { e.preventDefault(); if (!e.repeat) mark(false, faultKey.fault); }
     else if (e.key === " ") { e.preventDefault(); advance(); }
     else if (k === "j" || e.key === "ArrowDown") { e.preventDefault(); go(at + 1); }
     else if (k === "k" || e.key === "ArrowUp") { e.preventDefault(); go(at - 1); }
@@ -1992,6 +2072,8 @@ async function reviewView(ctx, id) {
   let list = null;
   let at = 0;
   let cell = null;
+  // Where the shown cell's truth stands (whyNotJudged).
+  let truthState = "loading";
   const chosen = new Set();
   let busy = false;
   let loading = false;
@@ -2113,6 +2195,7 @@ async function reviewView(ctx, id) {
 
   function showCell(detail) {
     cell = detail;
+    truthState = detail.truth ? "loading" : "missing";
     const name = `${shortSession(detail.cell.session)}, x ${detail.cell.x}, y ${detail.cell.y}`;
     title.textContent = name;
     title.title = `${detail.cell.session}\nx ${detail.cell.x}, y ${detail.cell.y} · cell ${detail.cell.index}`;
@@ -2145,8 +2228,14 @@ async function reviewView(ctx, id) {
         box.canvas.height = tile.height;
         box.canvas.getContext("2d").putImageData(tileImage(tile, i === 1), 0, 0);
         box.note.hidden = true;
+        if (i === 0) {
+          truthState = "shown";
+          if (status.textContent === STILL_LOADING) showStatus(detail);
+        }
       }).catch(error => {
-        if (error.name !== "AbortError" && cell === detail) frameBoxes[i].note.textContent = `Could not read: ${error.message}`;
+        if (error.name === "AbortError" || cell !== detail) return;
+        frameBoxes[i].note.textContent = `Could not read: ${error.message}`;
+        if (i === 0) truthState = "missing";
       });
     });
   }
@@ -2185,7 +2274,9 @@ async function reviewView(ctx, id) {
   const SHOWN = { todo: ["not-reviewed", "changed"], unclean: ["unclean"], clean: ["clean"], all: ["clean", "unclean", "changed", "not-reviewed"] };
 
   async function mark(clean) {
-    if (!cell || busy || loading) return;
+    if (!cell || busy) return;
+    const why = loading ? STILL_LOADING : whyNotJudged(truthState);
+    if (why) { status.textContent = why; return; }
     busy = true;
     cleanButton.disabled = uncleanButton.disabled = true;
     // What was shown, taken before any await: `at` and `cell` move while the next cell loads.
@@ -2239,8 +2330,9 @@ async function reviewView(ctx, id) {
     }
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     const k = e.key.toLowerCase();
-    if (k === "c") { e.preventDefault(); mark(true); }
-    else if (k === "u") { e.preventDefault(); mark(false); }
+    // A verdict is one press: a key held down repeats, and would run through the cells.
+    if (k === "c") { e.preventDefault(); if (!e.repeat) mark(true); }
+    else if (k === "u") { e.preventDefault(); if (!e.repeat) mark(false); }
     else if (k === "j" || e.key === "ArrowRight") { e.preventDefault(); go(at + 1); }
     else if (k === "k" || e.key === "ArrowLeft") { e.preventDefault(); go(at - 1); }
     else if (/^[1-6]$/.test(e.key)) { e.preventDefault(); toggle(FAULTS[Number(e.key) - 1][0]); }
