@@ -163,9 +163,10 @@ internal sealed record ModelContract
 
     /// <summary>For <see cref="ModelDomain.MtfStretched"/>, the quantile of each channel's measured pixels its black point
     /// lay at in every training tile (<c>Image.MtfStretchParametersFromQuantile</c>, #2309, R11): the minimum's rule with
-    /// a frame's few darkest pixels left out. Absent where the black point was the channel's minimum or a depth
-    /// (<see cref="StretchBlackPointSigma"/>). Beside a depth it bounds the depth (#2870: each channel's black point is
-    /// the lower of the two); the runner must use the same rule, the same quantile and, where stated, the same depth.</summary>
+    /// a frame's few darkest pixels left out. Absent where the black point was the channel's minimum or a depth alone
+    /// (<see cref="StretchBlackPointSigma"/>). Beside a depth it bounds the depth (#2870: each channel's black point is the
+    /// lower of the depth's and the quantile less <c>ChunkedNafnetRunner.BlackPointBoundMarginSigma</c> sky sigma); the
+    /// runner must use the same rule, the same quantile and, where stated, the same depth.</summary>
     public double? StretchBlackPointQuantile { get; init; }
 
     /// <summary>For <see cref="ModelDomain.MtfStretched"/>, whether every training frame's stretch statistics (black point,
