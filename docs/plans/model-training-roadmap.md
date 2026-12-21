@@ -258,7 +258,10 @@ or all of them.
   (`<name>.json.unreadable`) before the next verdict replaces it, and the page says so. A verdict updates the page's list
   in place: on the 60,675-cell bake `2026-09-29-full` the whole list is 0.4 s and 11.6 MB, one cell 8 ms (0.26 s the
   first time, for its truth's digest) and a verdict 30 to 46 ms.
-- **Training takes the clean list and nothing else.** The page's **Download the clean list** (`/api/review/<id>/clean.tsv`)
+- **The clean list is there for a run that asks for it; every tile trains.** The owner, 2026-12-21: "we always use all
+  the tiles for training, the review system is more for us to identify issues". The review finds faults to fix at their
+  source; a run does not leave tiles out by their verdicts unless it is an experiment that says so. The page's
+  **Download the clean list** (`/api/review/<id>/clean.tsv`)
   is a cell list (`x TAB y TAB session id`, as `DatasetCellList` reads it) of the cells marked clean whose truth is still
   the one marked, and the trainer's `--only-cells <list>` leaves every cell off it out of the pick and the extra cells. An
   empty list trains on nothing, and `prepare` stops with a message naming the train split, or a val split that chose
@@ -335,6 +338,8 @@ The build of design TIA-DSN2 v1 (#2882). The owner approved its screens; this is
   fault (faint stars left, dug cores) still counts against a tile that looks clean. "To fix" is work, not a filter:
   "mark things unclean means we try to fix the unclean bits not to not use it". The fault is fixed at its source (the
   stack, the plate builder or the exporter) and the tile re-made and judged again; the board never words it as rejected.
+  And no verdict decides what trains: "we always use all the tiles for training, the review system is more for us to
+  identify issues", so the board never says a tile is out of training.
 - **One key per verdict, through the store that was there.** C looks clean; S, R and X to fix, for speckles, residue
   and other; Space skips; each moves on to the next tile still to judge, and J, K or the arrows move without marking. A
   verdict is the export's `TileReviews` record with the digest of the truth it was given on, as on the per-export page.
@@ -352,7 +357,7 @@ The build of design TIA-DSN2 v1 (#2882). The owner approved its screens; this is
   cut from and their objects (an export's session folders, a cache's `train_sessions` and `val_sessions`), read in the
   background because listing 353 exports' folders took 16 s on DE1's D: (80 s while the board walked it). A banner
   over the list counts the open tiles and leads to the queue. The per-export review stays under the queue's "By
-  export", with each export's clean list for training.
+  export", with each export's clean list.
 
 ## 3. Compute, measured
 

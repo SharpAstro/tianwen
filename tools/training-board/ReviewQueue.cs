@@ -420,8 +420,7 @@ internal sealed partial class Reviews
             await TotalsAsync(snapshot, opened, counts, all, cancellationToken)));
     }
 
-    /// <summary>Takes a mistaken verdict back (the to-fix list's Reopen): the cell is open again, out of training until it is
-    /// marked as looking clean.</summary>
+    /// <summary>Takes a mistaken verdict back (the to-fix list's Reopen): the cell is open in the queue again.</summary>
     public async Task<IResult> ReopenAsync(HttpContext http, IndexSnapshot snapshot, OpenedSources opened, string id, int cell,
         ReviewReopenRequest request, CancellationToken cancellationToken)
     {

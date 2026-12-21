@@ -760,7 +760,7 @@ async function sourcesView(ctx) {
     showOpenCount(t);
     banner.hidden = false;
     banner.replaceChildren(el("span", { title: countingNote(t) },
-      `${countText(t, "open")} tiles in ${INTEGER.format(t.exports)} exports are open. A tile stays out of training until a reviewer finds it looks clean; a fault marked is fixed at its source and the tile re-made.`),
+      `${countText(t, "open")} tiles in ${INTEGER.format(t.exports)} exports are open. Every tile trains; the review is for finding faults, each fixed at its source and the tile re-made.`),
       el("div", { class: "spacer" }), el("a", { class: "button-link", href: "#/review", text: "Open the review queue" }));
   }).catch(() => {});
 
@@ -868,7 +868,7 @@ async function reviewQueueView(ctx) {
   const body = el("div", { class: "table-wrap" });
   view.append(el("div", { class: "card" },
       el("div", { class: "card-head" }, el("h1", { text: "Review by export" }), el("a", { class: "small", href: "#/review", text: "Back to the queue" })),
-      el("p", { class: "small muted", style: "margin:0", text: "A truth stays out of training until it is marked as looking clean, in the queue or on its export's review: only an export's clean list goes to training. Looking clean means no fault was seen, not that none is there; a fault marked is fixed at its source and the tile re-made. Counts appear once a review or a vision screen has begun." })),
+      el("p", { class: "small muted", style: "margin:0", text: "The review is for finding faults, in the queue or on an export's review: every tile trains, and an export's clean list is there for a run that asks for it. Looking clean means no fault was seen, not that none is there; a fault marked is fixed at its source and the tile re-made. Counts appear once a review or a vision screen has begun." })),
     el("div", { class: "toolbar" }, el("div", { class: "segmented", role: "group", "aria-label": "Truth" }, truthButtons), count),
     el("div", { class: "card" }, body));
   body.replaceChildren(message("Reading the exports' reviews", "empty"));
@@ -1074,7 +1074,7 @@ async function reviewTilesView(ctx) {
     el("span", { class: "toolbar-label", text: "Show" }), el("div", { class: "segmented", role: "group", "aria-label": "Show" }, showButtons),
     el("label", {}, "Order", orderSelect), folder,
     el("div", { class: "spacer" }), openChip, cleanChip, toFixChip,
-    el("a", { class: "small", href: "#/review/exports", title: "Every export with its counts, and each one's clean list for training", text: "By export" })));
+    el("a", { class: "small", href: "#/review/exports", title: "Every export with its counts, and each one's clean list", text: "By export" })));
 
   // The list on the left: one row height; an export's name cut short shows whole on hover.
   const listHead = el("span", { class: "small muted" });
@@ -1084,7 +1084,7 @@ async function reviewTilesView(ctx) {
   const listPanel = el("div", { class: "card queue-panel" },
     el("div", { class: "card-head" }, el("h2", { text: "Queue" }), listHead),
     list, el("div", { class: "pager" }, more), listNote,
-    el("p", { class: "small muted", style: "margin:6px 0 0", text: "Only tiles that look clean go to training for now. Looks clean means no fault was seen, not that none is there. A fault marked is fixed at its source and the tile re-made, then judged again." }));
+    el("p", { class: "small muted", style: "margin:6px 0 0", text: "The review is for finding faults; every tile trains. Looks clean means no fault was seen, not that none is there. A fault marked is fixed at its source and the tile re-made, then judged again." }));
 
   // The tile: what it is, then its three frames, then the verdict.
   const goalBox = el("span");
@@ -1440,7 +1440,7 @@ async function toFixView(ctx) {
   view.append(el("div", { class: "toolbar" },
     el("a", { href: "#/review", text: "Queue" }), el("span", { class: "muted", text: "/" }), heading,
     el("label", {}, "Goal", goalSelect(() => load())), el("label", {}, "Reason", reasonSelect), el("label", {}, "Order", orderSelect),
-    el("div", { class: "spacer" }), el("span", { class: "muted small", text: "Each fault is fixed at its source and the tile re-made; until then the tile stays out of training." })));
+    el("div", { class: "spacer" }), el("span", { class: "muted small", text: "Each fault is fixed at its source and the tile re-made, then judged again." })));
   const reasons = el("div", { class: "card tofix-reasons" });
   const body = el("div", { class: "card tofix-list" });
   view.append(el("div", { class: "queue-layout" }, reasons, body));
@@ -1976,7 +1976,7 @@ async function reviewView(ctx, id) {
     el("div", { class: "card" },
       el("h1", { text: "Review the truths" }),
       el("p", { class: "path", text: source?.folder ?? "" }),
-      el("p", { class: "small muted", style: "margin:4px 0 0", text: "Only truths marked as looking clean go to training. Looking clean means no fault was seen, not that none is there; a fault marked is fixed at its source and the tile re-made." }),
+      el("p", { class: "small muted", style: "margin:4px 0 0", text: "The review is for finding faults; every tile trains. Looking clean means no fault was seen, not that none is there; a fault marked is fixed at its source and the tile re-made." }),
       counts, screenLine, problemLine,
       el("div", { class: "toolbar", style: "margin:8px 0 0" }, cleanLink, storeLine)));
 
@@ -2128,8 +2128,8 @@ async function reviewView(ctx, id) {
     const faults = v && v.faults.length ? ` (${v.faults.map(f => FAULT_WORDS[f] ?? f).join(", ").toLowerCase()})` : "";
     status.className = `review-status state-${detail.state}`;
     status.textContent = detail.state === "changed"
-      ? `Marked ${v.clean ? "as looking clean" : "to fix"}${when}, but the truth has changed since: out of training until it is looked at again.`
-      : detail.state === "not-reviewed" ? "Not reviewed: out of training until it is marked as looking clean."
+      ? `Marked ${v.clean ? "as looking clean" : "to fix"}${when}, but the truth has changed since: open again until it is looked at.`
+      : detail.state === "not-reviewed" ? "Not reviewed yet."
       : `Marked ${detail.state === "clean" ? "as looking clean" : "to fix"}${faults}${when}.`;
   }
 
