@@ -95,16 +95,19 @@ public static class ClippedTopMagnitude
     }
 
     /// <summary>
-    /// The largest clipped top among a session's catalogued saturated stars (every first-pass row the builder flagged saturated,
-    /// whatever its outcome, so a burnt core or a merged star counts), each read as <see cref="TopRadiusPx"/> reads one; null
-    /// where none has a top. What a giant drawn on that session may reach (<see cref="GiantStarDraw.WithinSession"/>).
+    /// The largest clipped top among a session's catalogued saturated stars (the first-pass rows the builder subtracted as stars and
+    /// flagged saturated, as <see cref="Match"/> takes them), each read as <see cref="TopRadiusPx"/> reads one; null where none has
+    /// a top. What a giant drawn on that session may reach (<see cref="GiantStarDraw.WithinSession"/>). A Knot row is left out: a
+    /// burnt nebula core is wider than the field's stars and reads its whole plateau as a top (up to the 48 px window), which would
+    /// raise the giants above the default range, the opposite of what the option is for. On the board set's six sessions every
+    /// largest top is a Subtracted star's (Antares, lambda Cen and four of 1.3 to 2.5 px), so the rule changes none of them.
     /// </summary>
     public static double? LargestTopPx(IReadOnlyList<float[]> planes, int width, int height, ImmutableArray<FittedStar> stars)
     {
         double? largest = null;
         foreach (var star in stars)
         {
-            if (star.Saturated && !star.SecondPass && TopRadiusPx(planes, width, height, star.X, star.Y) is { } top && (largest is null || top > largest))
+            if (star.Outcome == StarFitOutcome.Subtracted && star.Saturated && !star.SecondPass && TopRadiusPx(planes, width, height, star.X, star.Y) is { } top && (largest is null || top > largest))
             {
                 largest = top;
             }

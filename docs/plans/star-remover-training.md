@@ -15333,23 +15333,36 @@ opposite (a giant's flat top is taken, a burnt core's is kept).
 #### Giants held to their session (2026-12-21, #2870)
 
 **The finding.** On the training board, with the stacked master beside each truth (`--photo-tiles`), the owner of the
-brightest drawn stars of the board set: "row 2 and 4 look like supernovas". Every one of them was a giant. Read through the
-exporter's own stretch on the photo tiles, each session's three brightest real stars reach 4 to 7 px (half way from the sky
-to white) and its drawn giants 14 to 28 px; their flat tops, read off the masters as `ClippedTopMagnitude.TopRadiusPx` reads
-one, are 1.5 to 3.0 px on the six board sessions (Ophiuchus 2024-05-28, HD 76358 2026-01-05, Vela SNR 2025-12-17, Omega Cen,
-Running Chicken 2026-02-20, M83 2023-05-15) against a giant's 6 to 24 px, the same range on every session, and with
-`--giants-listed-by-size` they were listed at V -0.7 to +1.6. Through HD 76358's 3 nm dual-band filter its V 2.7 star has a
-1.8 px top, which the pooled line (`ClippedTopMagnitude.PooledSlope`) puts at V 6.7: a narrowband session's stars stay small
-for their light. By number the drawn bright stars match the real ones (above amplitude 0.3: 727 real, 741 drawn over the six
-sessions' cells); it is their size.
+brightest drawn stars of the board set: "row 2 and 4 look like supernovas" (rows 2 and 4 were Ophiuchus 2024-05-28 and
+HD 76358 2026-01-05). Every one of them was a giant, drawn with a flat top of 6 to 24 px on every session alike. Each master's
+largest top, read as `ClippedTopMagnitude.TopRadiusPx` reads one over every saturated first-pass row (`tops.py` in the
+scratch notes), is a Subtracted star's on all six board sessions, and per MASTER, not per tile:
+
+| session | largest top, px | the star | giants at a factor of 1.5, px |
+|---|---|---|---|
+| Ophiuchus 2024-05-28 (lens) | 7.1 | Antares | 7.1 to 10.7 |
+| Running Chicken 2026-02-20 | 9.3 | lambda Cen | 9.3 to 14.0 |
+| Vela SNR 2025-12-17 | 2.5 | | 2.5 to 3.8 |
+| HD 76358 2026-01-05 (3 nm dual band) | 1.6 | | 2.0 to 2.4 |
+| Omega Cen 2026-02-20 | 1.4 | | 2.0 to 2.1 |
+| M83 2023-05-15 | 1.3 | | 2.0 |
+
+So on four of the six a giant's 6 to 24 px top was 3 to 18 times the largest the frame holds; on the two that hold a really
+bright star the default range is near its size. Through HD 76358's 3 nm filter the target star itself, ten times the next star's
+light, reads a 1.1 px top and wears the filter's halo out to about 30 px; drawn copies of it carry that halo, as the photo
+does (stretched light 0.63 at 16 to 18 px on the copy, 0.58 on the photo), and are not a fault. By number the drawn bright
+stars match the real ones (above amplitude 0.3: 727 real, 741 drawn over the six sessions' cells); it was the giants' size.
+The catalogue's `significance` ranks saturated stars badly (HD 76358 itself is 19th of 552), so a brightest-star read ranks
+by measured light, never by significance.
 
 **The option.** `--giant-top-from-session <factor>` (`Options.GiantTopFromSession`, `GiantStarDraw.WithinSession`): each
 session's giants draw their tops log-uniform from its own largest real top (`ClippedTopMagnitude.LargestTopPx` over its
-catalogued saturated first-pass rows, any outcome, so a burnt core counts) to the factor times it, kept in [2, 64] px; the
-giant's keep-outs and the star beside a burnt core take the session's range too. A session that really holds a big star
-(Antares, 7.1 px on the Ophiuchus lens session; the Pleiades' 13 to 16 px) still draws giants that big; a session of small
-stars draws giants the size of its own brightest. The risk is the one this section opened with: if no training session holds
-a star the Pleiades' size, the model sees none again, so the next round reads M45's listed stars beside its control.
+Subtracted saturated first-pass rows; a Knot row is left out, since a burnt nebula core reads its whole plateau as a top) to
+the factor times it, kept in [2, 64] px; the giant's keep-outs and the star beside a burnt core take the session's range too.
+On the table's sessions it shrinks the giants of four and keeps those of Ophiuchus and Running Chicken about Antares' and
+lambda Cen's size, where the frame really holds such a star. The risk is the one this section opened with: if no training
+session holds a star the Pleiades' size (13 to 16 px), the model sees none again, so the next round reads M45's listed stars
+beside its control.
 
 #### A burnt-out emission core kept in the training truth (#2642, 2026-12-07)
 
