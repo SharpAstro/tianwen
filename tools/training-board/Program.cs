@@ -120,8 +120,8 @@ api.MapGet("/plate/{source}/{cell:int}", (string source, int cell, BoardIndex in
 api.MapGet("/review", (BoardIndex index, OpenedSources opened, Reviews reviews, CancellationToken ct) => reviews.QueueAsync(index.Snapshot, opened, ct));
 api.MapGet("/review-tiles", (string? show, string? goal, string? folder, string? order, string? cursor, int? take, BoardIndex index, OpenedSources opened,
     ExportCellCounts counts, Reviews reviews, CancellationToken ct) => reviews.TilesAsync(index.Snapshot, opened, counts, show, goal, folder, order, cursor, take, ct));
-api.MapGet("/review-rejected", (string? goal, string? fault, string? order, BoardIndex index, OpenedSources opened, ExportCellCounts counts, Reviews reviews,
-    CancellationToken ct) => reviews.RejectedAsync(index.Snapshot, opened, counts, goal, fault, order, ct));
+api.MapGet("/review-to-fix", (string? goal, string? fault, string? order, BoardIndex index, OpenedSources opened, ExportCellCounts counts, Reviews reviews,
+    CancellationToken ct) => reviews.ToFixAsync(index.Snapshot, opened, counts, goal, fault, order, ct));
 api.MapGet("/review-progress", (BoardIndex index, OpenedSources opened, Reviews reviews, CancellationToken ct) => reviews.ProgressAsync(index.Snapshot, opened, ct));
 api.MapPost("/review/{id}/{cell:int}/reopen", (HttpContext http, string id, int cell, ReviewReopenRequest request, BoardIndex index, OpenedSources opened,
     Reviews reviews, CancellationToken ct) => reviews.ReopenAsync(http, index.Snapshot, opened, id, cell, request, ct));

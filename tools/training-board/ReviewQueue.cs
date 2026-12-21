@@ -8,10 +8,10 @@ using TianWen.Lib.IO;
 namespace TrainingBoard;
 
 // The review that works (design TIA-DSN2, #2882): one queue of open tiles across every export, newest export first, a tile
-// at a time; the tiles found unclean with their reasons; and each source's progress for the Tiles list. The verdicts stay
+// at a time; the tiles marked to fix with their reasons; and each source's progress for the Tiles list. The verdicts stay
 // TianWen.Lib's (TileReviews), on an export's truths; this file walks the exports and routes.
 
-/// <summary>One tile in the queue or the rejected list: its export, cell and review state, and what its truth and draws are.</summary>
+/// <summary>One tile in the queue or the to-fix list: its export, cell and review state, and what its truth and draws are.</summary>
 /// <param name="TruthBadge">The truth's badge (<see cref="TruthFinding.SkyBadge"/>): real sky unless the exporter made it.</param>
 /// <param name="TruthWords">The truth frame's label (<see cref="TruthFinding.TruthLabel"/>).</param>
 /// <param name="ExportCells">How many cells its export has, for the link to all of them.</param>
@@ -33,11 +33,12 @@ internal sealed record ReviewTilesDto(ImmutableArray<ReviewTileDto> Items, strin
 
 internal sealed record ReasonCountDto(string Fault, int Count);
 
-/// <summary>One goal's rejected tiles and how often each fault was named on them (a tile can name more than one).</summary>
-internal sealed record GoalReasonsDto(string Goal, int Rejected, ImmutableArray<ReasonCountDto> Reasons);
+/// <summary>One goal's tiles to fix and how often each fault was named on them (a tile can name more than one). A fault is
+/// work, fixed at its source and the tile re-made, not a reason to drop the tile (the owner, 2026-12-21).</summary>
+internal sealed record GoalReasonsDto(string Goal, int ToFix, ImmutableArray<ReasonCountDto> Reasons);
 
-/// <param name="Shown">How many tiles the filters keep; <paramref name="Items"/> holds at most <see cref="Reviews.MaxRejectedShown"/> of them.</param>
-internal sealed record ReviewRejectedDto(ImmutableArray<ReviewTileDto> Items, int Shown, ImmutableArray<GoalReasonsDto> Reasons, ReviewTotalsDto Totals);
+/// <param name="Shown">How many tiles the filters keep; <paramref name="Items"/> holds at most <see cref="Reviews.MaxToFixShown"/> of them.</param>
+internal sealed record ReviewToFixDto(ImmutableArray<ReviewTileDto> Items, int Shown, ImmutableArray<GoalReasonsDto> Reasons, ReviewTotalsDto Totals);
 
 /// <summary>A started export's review for the Tiles list's progress bar.</summary>
 internal sealed record ReviewProgressDto(string Id, int Cells, ReviewCountsDto Counts);
@@ -196,8 +197,8 @@ internal sealed class SourcePlates(ILogger<SourcePlates> logger)
 
 internal sealed partial class Reviews
 {
-    /// <summary>The most rejected tiles the rejected list sends; its counts cover them all.</summary>
-    internal const int MaxRejectedShown = 500;
+    /// <summary>The most tiles the to-fix list sends; its counts cover them all.</summary>
+    internal const int MaxToFixShown = 500;
 
     /// <summary>An export's review as the queue reads it: each cell's state and verdict, and the two orders it is reviewed in
     /// (the vision screen's most suspect first, else the export's; and by place on the plate: session, then row, then column),
@@ -372,15 +373,15 @@ internal sealed partial class Reviews
     }
 
     /// <summary>
-    /// The tiles found unclean across every export with verdicts, newest verdict first (or oldest), kept by goal and fault, and
-    /// each goal's faults counted over all of its unclean tiles whatever the filters.
+    /// The tiles marked to fix across every export with verdicts, newest verdict first (or oldest), kept by goal and fault, and
+    /// each goal's faults counted over all of its tiles to fix whatever the filters.
     /// </summary>
-    public async Task<IResult> RejectedAsync(IndexSnapshot snapshot, OpenedSources opened, ExportCellCounts counts, string? goal, string? fault,
+    public async Task<IResult> ToFixAsync(IndexSnapshot snapshot, OpenedSources opened, ExportCellCounts counts, string? goal, string? fault,
         string? order, CancellationToken cancellationToken)
     {
         var all = QueueExports(snapshot, null, null, null);
         var items = new List<ReviewTileDto>();
-        var perGoal = new Dictionary<string, (int Rejected, Dictionary<string, int> Faults)>(StringComparer.Ordinal);
+        var perGoal = new Dictionary<string, (int ToFix, Dictionary<string, int> Faults)>(StringComparer.Ordinal);
         foreach (var entry in all.Where(HasStore))
         {
             if (TryOpenExport(snapshot, opened, entry.Id, out var export) is not null || export is null)
@@ -403,7 +404,7 @@ internal sealed partial class Reviews
                 {
                     tally.Faults[named] = tally.Faults.GetValueOrDefault(named) + 1;
                 }
-                perGoal[goalId] = (tally.Rejected + 1, tally.Faults);
+                perGoal[goalId] = (tally.ToFix + 1, tally.Faults);
                 if ((string.IsNullOrEmpty(goal) || goal == "all" || goal == goalId)
                     && (string.IsNullOrEmpty(fault) || fault == "all" || verdict.Faults.Contains(fault, StringComparer.Ordinal)))
                 {
@@ -412,14 +413,14 @@ internal sealed partial class Reviews
             }
         }
         var sorted = order == "oldest" ? items.OrderBy(t => t.At) : items.OrderByDescending(t => t.At);
-        var reasons = perGoal.OrderByDescending(kv => kv.Value.Rejected).ThenBy(kv => kv.Key, StringComparer.Ordinal)
-            .Select(kv => new GoalReasonsDto(kv.Key, kv.Value.Rejected,
+        var reasons = perGoal.OrderByDescending(kv => kv.Value.ToFix).ThenBy(kv => kv.Key, StringComparer.Ordinal)
+            .Select(kv => new GoalReasonsDto(kv.Key, kv.Value.ToFix,
                 [.. kv.Value.Faults.OrderByDescending(f => f.Value).ThenBy(f => f.Key, StringComparer.Ordinal).Select(f => new ReasonCountDto(f.Key, f.Value))]));
-        return Results.Ok(new ReviewRejectedDto([.. sorted.Take(MaxRejectedShown)], items.Count, [.. reasons],
+        return Results.Ok(new ReviewToFixDto([.. sorted.Take(MaxToFixShown)], items.Count, [.. reasons],
             await TotalsAsync(snapshot, opened, counts, all, cancellationToken)));
     }
 
-    /// <summary>Takes a cell's verdict back (the rejected list's Reopen): it is open again, unclean until marked clean.</summary>
+    /// <summary>Takes a mistaken verdict back (the to-fix list's Reopen): the cell is open in the queue again.</summary>
     public async Task<IResult> ReopenAsync(HttpContext http, IndexSnapshot snapshot, OpenedSources opened, string id, int cell,
         ReviewReopenRequest request, CancellationToken cancellationToken)
     {

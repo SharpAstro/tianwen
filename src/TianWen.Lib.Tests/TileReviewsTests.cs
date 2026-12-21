@@ -11,7 +11,7 @@ using Xunit;
 namespace TianWen.Lib.Tests;
 
 /// <summary>
-/// The training board's review of truth tiles (the owner, 2026-12-20: every training tile is unclean until confirmed):
+/// The training board's review of truth tiles (the owner, 2026-12-20; 2026-12-21: every tile trains, the review is for finding faults to fix):
 /// a verdict holds only for the bytes it was given on, only clean cells reach the trainer's list, two pages marking at once
 /// both land, and the vision screen orders the review without deciding anything.
 /// </summary>
@@ -242,7 +242,7 @@ public sealed class TileReviewsTests : IDisposable
         File.ReadAllText(TileReviews.UnreadablePath(store) + ".1").ShouldBe("not json");
     }
 
-    /// <summary>The rejected list's Reopen: the cell's verdict is taken back, so it is open again, and the others keep theirs; a
+    /// <summary>The to-fix list's Reopen: the cell's verdict is taken back, so it is open again, and the others keep theirs; a
     /// cell with no verdict, or a store that does not exist, answers false and writes nothing.</summary>
     [Fact]
     public async Task AReopenedCellIsOpenAgainAndTheOthersKeepTheirVerdicts()

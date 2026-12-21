@@ -337,14 +337,14 @@ a.count-chip:hover { background: var(--control-hover); }
 .review-bar { display: flex; width: 100%; min-width: 120px; max-width: 300px; height: 8px; border-radius: 4px; background: var(--grid); overflow: hidden; margin: 4px 0; }
 .review-bar-clean { background: var(--good); }
 .review-bar-unclean { background: var(--bad); }
-.rejected-reasons { width: 380px; flex: none; }
-.rejected-list { flex: 1; min-width: 0; }
+.tofix-reasons { width: 380px; flex: none; }
+.tofix-list { flex: 1; min-width: 0; }
 .reason-goal { margin: 12px 0 4px; font-weight: 600; font-size: 13px; }
 .reason-row { display: grid; grid-template-columns: 11em 150px 3em; gap: 10px; align-items: center; min-height: 24px; font-size: 13px; }
 .reason-name { overflow-wrap: anywhere; }
 .reason-row .bar { margin: 0; }
 .bar.bad > span { background: var(--bad); }
-.rejected-photo, .rejected-thumb { width: 64px; height: 64px; border-radius: var(--radius); background: var(--tile-backdrop); image-rendering: pixelated; flex: none; }
+.tofix-photo, .tofix-thumb { width: 64px; height: 64px; border-radius: var(--radius); background: var(--tile-backdrop); image-rendering: pixelated; flex: none; }
 tr.reopened { opacity: 0.6; }
 td.plates-cell { width: 13em; max-width: 13em; }
 .plates-objects { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -355,7 +355,7 @@ td.plates-cell { width: 13em; max-width: 13em; }
 }
 @media (max-width: 1200px) {
   .queue-layout { flex-direction: column; }
-  .queue-panel, .rejected-reasons { width: 100%; position: static; max-height: 360px; }
+  .queue-panel, .tofix-reasons { width: 100%; position: static; max-height: 360px; }
 }
 
 /* Arms. */

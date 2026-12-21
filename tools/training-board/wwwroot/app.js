@@ -212,7 +212,7 @@ function route() {
     if (name === "tiles" && parts[2] !== undefined) return cellView(ctx, parts[1], Number(parts[2]));
     if (name === "tiles" && parts[1]) return sourceView(ctx, parts[1]);
     if (name === "tiles") return sourcesView(ctx);
-    if (name === "review" && parts[1] === "rejected") return rejectedView(ctx);
+    if (name === "review" && (parts[1] === "to-fix" || parts[1] === "rejected")) return toFixView(ctx);
     if (name === "review" && parts[1] === "exports") return reviewQueueView(ctx);
     if (name === "review" && parts[1]) return reviewView(ctx, parts[1]);
     if (name === "review") return reviewTilesView(ctx);
@@ -760,7 +760,7 @@ async function sourcesView(ctx) {
     showOpenCount(t);
     banner.hidden = false;
     banner.replaceChildren(el("span", { title: countingNote(t) },
-      `${countText(t, "open")} tiles in ${INTEGER.format(t.exports)} exports are open. Every tile counts as unclean, and stays out of training, until someone confirms it clean.`),
+      `${countText(t, "open")} tiles in ${INTEGER.format(t.exports)} exports are open. Every tile trains; the review is for finding faults, each fixed at its source and the tile re-made.`),
       el("div", { class: "spacer" }), el("a", { class: "button-link", href: "#/review", text: "Open the review queue" }));
   }).catch(() => {});
 
@@ -788,7 +788,7 @@ async function sourcesView(ctx) {
       return el("td", { class: "small muted", text: s.cells === null ? "none reviewed" : `${INTEGER.format(s.cells)} open, none reviewed` });
     }
     const open = p.counts.notReviewed + p.counts.changed;
-    const words = `${INTEGER.format(open)} open, ${INTEGER.format(p.counts.clean)} clean, ${INTEGER.format(p.counts.unclean)} rejected`;
+    const words = `${INTEGER.format(open)} open, ${INTEGER.format(p.counts.clean)} look clean, ${INTEGER.format(p.counts.unclean)} to fix`;
     const share = n => `${p.cells > 0 ? n / p.cells * 100 : 0}%`;
     return el("td", {}, el("div", { class: "review-bar", role: "img", "aria-label": words },
       el("span", { class: "review-bar-clean", style: `width:${share(p.counts.clean)}` }), el("span", { class: "review-bar-unclean", style: `width:${share(p.counts.unclean)}` })),
@@ -868,7 +868,7 @@ async function reviewQueueView(ctx) {
   const body = el("div", { class: "table-wrap" });
   view.append(el("div", { class: "card" },
       el("div", { class: "card-head" }, el("h1", { text: "Review by export" }), el("a", { class: "small", href: "#/review", text: "Back to the queue" })),
-      el("p", { class: "small muted", style: "margin:0", text: "Every truth counts as unclean until it is marked clean, in the queue or on its export's review; only an export's clean list goes to training. Counts appear once a review or a vision screen has begun." })),
+      el("p", { class: "small muted", style: "margin:0", text: "The review is for finding faults, in the queue or on an export's review: every tile trains, and an export's clean list is there for a run that asks for it. Looking clean means no fault was seen, not that none is there; a fault marked is fixed at its source and the tile re-made. Counts appear once a review or a vision screen has begun." })),
     el("div", { class: "toolbar" }, el("div", { class: "segmented", role: "group", "aria-label": "Truth" }, truthButtons), count),
     el("div", { class: "card" }, body));
   body.replaceChildren(message("Reading the exports' reviews", "empty"));
@@ -894,8 +894,8 @@ async function reviewQueueView(ctx) {
     const onSort = next => { sort = next; render(); };
     body.replaceChildren(el("table", {},
       el("thead", {}, el("tr", {}, sortHeader("Export", "name", sort, { onSort }), sortHeader("Made", "made", sort, { onSort }), el("th", {}, "Truth"),
-        sortHeader("Cells", "cells", sort, { numeric: true, onSort }), sortHeader("Clean", "clean", sort, { numeric: true, onSort }),
-        sortHeader("Unclean", "unclean", sort, { numeric: true, onSort }), sortHeader("Changed since", "changed", sort, { numeric: true, onSort }),
+        sortHeader("Cells", "cells", sort, { numeric: true, onSort }), sortHeader("Look clean", "clean", sort, { numeric: true, onSort }),
+        sortHeader("To fix", "unclean", sort, { numeric: true, onSort }), sortHeader("Changed since", "changed", sort, { numeric: true, onSort }),
         sortHeader("Not reviewed", "notReviewed", sort, { numeric: true, onSort }), sortHeader("Screened", "screened", sort, { numeric: true, onSort }))),
       el("tbody", {}, shown.map(item => {
         const href = `#/review/${item.id}`;
@@ -918,7 +918,7 @@ async function reviewQueueView(ctx) {
 // its photo, its first draw against its truth, and where it sits on its plate. One key per verdict, each moving on to the next
 // tile still to judge. Every verdict goes to the export's own review (TileReviews), checked against the truth it was given on.
 
-const QUEUE_SHOWS = [["open", "Open"], ["unclean", "Rejected"], ["clean", "Clean"]];
+const QUEUE_SHOWS = [["open", "Open"], ["unclean", "To fix"], ["clean", "Looks clean"]];
 const QUEUE_ORDERS = [["newest", "Newest first"], ["oldest", "Oldest first"], ["plate", "Plate position"]];
 const QUEUE_PAGE = 40;
 // When an export was cut, short: "21 Dec, 05:12"; the whole time is on hover (fullTime).
@@ -968,10 +968,10 @@ function showOpenCount(totals) {
 // What a tile's verdict says, in words; when, short (the whole time is the caller's hover).
 function verdictWords(state, faults, at) {
   const when = at ? `, ${SHORT_TIME.format(new Date(at))}` : "";
-  if (state === "clean") return `Marked clean${when}`;
-  if (state === "unclean") return `Marked unclean${faults?.length ? `: ${faults.map(f => FAULT_WORDS[f] ?? f).join(", ").toLowerCase()}` : ""}${when}`;
-  if (state === "changed") return "Changed since it was marked: open again, counts as unclean";
-  return "Open: counts as unclean";
+  if (state === "clean") return `Marked as looking clean${when}`;
+  if (state === "unclean") return `Marked to fix${faults?.length ? `: ${faults.map(f => FAULT_WORDS[f] ?? f).join(", ").toLowerCase()}` : ""}${when}`;
+  if (state === "changed") return "Changed since it was marked: open again, to be looked at";
+  return "Open: not looked at yet";
 }
 
 // Draw 1 and the truth in one view: the draw left of a line the reviewer drags (or moves with the arrow keys), the truth right
@@ -1057,7 +1057,7 @@ async function reviewTilesView(ctx) {
     showTotals();
   }
 
-  // The filters, then the counts; the Rejected chip leads to the rejected tiles.
+  // The filters, then the counts; the To fix chip leads to the tiles marked with a fault, grouped by what to fix.
   const folder = el("input", { type: "search", placeholder: "Filter by folder", "aria-label": "Filter by folder" });
   let folderTimer = 0;
   folder.addEventListener("input", () => { clearTimeout(folderTimer); folderTimer = setTimeout(reload, 300); });
@@ -1068,13 +1068,13 @@ async function reviewTilesView(ctx) {
   orderSelect.addEventListener("change", () => { order = orderSelect.value; localStorage.setItem("board-queue-order", order); reload(); });
   const openChip = el("span", { class: "count-chip" });
   const cleanChip = el("span", { class: "count-chip good" });
-  const rejectedChip = el("a", { class: "count-chip bad", href: "#/review/rejected", title: "The tiles found unclean, with their reasons" });
+  const toFixChip = el("a", { class: "count-chip bad", href: "#/review/to-fix", title: "The tiles marked with a fault: what to fix at its source, so the tile can be re-made" });
   view.append(el("div", { class: "toolbar" },
     el("label", {}, "Goal", goalSelect(() => reload())),
     el("span", { class: "toolbar-label", text: "Show" }), el("div", { class: "segmented", role: "group", "aria-label": "Show" }, showButtons),
     el("label", {}, "Order", orderSelect), folder,
-    el("div", { class: "spacer" }), openChip, cleanChip, rejectedChip,
-    el("a", { class: "small", href: "#/review/exports", title: "Every export with its counts, and each one's clean list for training", text: "By export" })));
+    el("div", { class: "spacer" }), openChip, cleanChip, toFixChip,
+    el("a", { class: "small", href: "#/review/exports", title: "Every export with its counts, and each one's clean list", text: "By export" })));
 
   // The list on the left: one row height; an export's name cut short shows whole on hover.
   const listHead = el("span", { class: "small muted" });
@@ -1084,7 +1084,7 @@ async function reviewTilesView(ctx) {
   const listPanel = el("div", { class: "card queue-panel" },
     el("div", { class: "card-head" }, el("h2", { text: "Queue" }), listHead),
     list, el("div", { class: "pager" }, more), listNote,
-    el("p", { class: "small muted", style: "margin:6px 0 0", text: "A tile is unclean until someone confirms it clean. Only clean tiles go to training." }));
+    el("p", { class: "small muted", style: "margin:6px 0 0", text: "The review is for finding faults; every tile trains. Looks clean means no fault was seen, not that none is there. A fault marked is fixed at its source and the tile re-made, then judged again." }));
 
   // The tile: what it is, then its three frames, then the verdict.
   const goalBox = el("span");
@@ -1112,18 +1112,19 @@ async function reviewTilesView(ctx) {
   const plateLink = el("a", { class: "small" });
   const frames = el("div", { class: "queue-frames" }, input.figure, pair.figure, plate.figure);
 
-  const cleanButton = el("button", { type: "button", class: "control verdict", onclick: () => mark(true, null) }, "Clean", el("kbd", { text: "C" }));
+  const cleanButton = el("button", { type: "button", class: "control verdict", onclick: () => mark(true, null),
+    title: "No fault seen: key C. It does not say none is there, only that none showed at this stretch" }, "Looks clean", el("kbd", { text: "C" }));
   const faultButtons = VERDICT_KEYS.map(v => el("button", { type: "button", class: "control verdict", onclick: () => mark(false, v.fault),
-    title: `Unclean, ${FAULT_WORDS[v.fault].toLowerCase()}: key ${v.keys.map(k => k.toUpperCase()).join(" or ")}` },
+    title: `To fix, ${FAULT_WORDS[v.fault].toLowerCase()}: key ${v.keys.map(k => k.toUpperCase()).join(" or ")}` },
     FAULT_WORDS[v.fault], el("kbd", { text: v.keys.map(k => k.toUpperCase()).join(" ") })));
   const skipButton = el("button", { type: "button", class: "control verdict", onclick: () => advance() }, "Skip", el("kbd", { text: "Space" }));
   const compare = el("a", { class: "button-link", text: "Compare in depth" });
   const status = el("p", { class: "review-status", role: "status" });
   const verdict = el("div", { class: "card queue-verdict" },
-    el("div", { class: "review-row" }, el("span", { class: "verdict-ask", text: "Is the truth clean?" }), cleanButton,
-      el("span", { class: "muted", text: "Unclean:" }), faultButtons, el("div", { class: "spacer" }), skipButton, compare),
+    el("div", { class: "review-row" }, el("span", { class: "verdict-ask", text: "Does the truth look clean?" }), cleanButton,
+      el("span", { class: "muted", text: "To fix:" }), faultButtons, el("div", { class: "spacer" }), skipButton, compare),
     status,
-    el("p", { class: "hint", text: "C marks the truth clean; S, R (or H) and X mark it unclean with that fault; Space skips. Each moves on to the next tile still to judge. J and K, or the down and up arrows, move without marking; the left and right arrows move the line between draw 1 and the truth while it has the focus." }));
+    el("p", { class: "hint", text: "C marks the truth as looking clean; S, R (or H) and X mark it to fix with that fault; Space skips. Each moves on to the next tile still to judge. J and K, or the down and up arrows, move without marking; the left and right arrows move the line between draw 1 and the truth while it has the focus." }));
   const empty = el("div", { class: "card", hidden: true });
   const main = el("div", { class: "queue-main" }, head, frames, verdict, empty);
   view.append(el("div", { class: "queue-layout" }, listPanel, main));
@@ -1132,12 +1133,12 @@ async function reviewTilesView(ctx) {
     if (!totals) return;
     openChip.textContent = `${countText(totals, "open")} open`;
     openChip.title = countingNote(totals);
-    cleanChip.textContent = `${INTEGER.format(totals.clean)} clean`;
-    rejectedChip.textContent = `${INTEGER.format(totals.unclean)} rejected`;
+    cleanChip.textContent = `${INTEGER.format(totals.clean)} look clean`;
+    toFixChip.textContent = `${INTEGER.format(totals.unclean)} to fix`;
     const all = totals.open + totals.clean + totals.unclean;
     progress.max = String(Math.max(1, all));
     progress.value = String(totals.clean);
-    progressText.textContent = `${INTEGER.format(totals.clean)} of ${countText({ ...totals, open: all }, "open")} tiles confirmed clean`;
+    progressText.textContent = `${INTEGER.format(totals.clean)} of ${countText({ ...totals, open: all }, "open")} tiles look clean`;
     progressText.title = countingNote(totals);
     showOpenCount(totals);
     positionText();
@@ -1151,7 +1152,7 @@ async function reviewTilesView(ctx) {
   }
 
   function listHeadText() {
-    const which = { open: "open tiles", unclean: "rejected tiles", clean: "clean tiles" }[show];
+    const which = { open: "open tiles", unclean: "tiles to fix", clean: "tiles that look clean" }[show];
     listHead.textContent = `${which}, ${QUEUE_ORDERS.find(([v]) => v === order)[1].toLowerCase()}`;
   }
 
@@ -1162,7 +1163,7 @@ async function reviewTilesView(ctx) {
       el("img", { src: `/api/thumb/${encodeURIComponent(item.export)}/${item.cell}.png`, alt: "", width: "40", height: "40", loading: "lazy" }),
       el("span", { class: "queue-row-text" },
         el("span", { class: "queue-row-name" }, `cell ${item.cell}`,
-          marked ? el("span", { class: `small ${item.state === "clean" ? "good" : "bad"}`, text: ` ${item.state === "clean" ? "clean" : item.state === "unclean" ? "unclean" : "open"}` }) : null),
+          marked ? el("span", { class: `small ${item.state === "clean" ? "good" : "bad"}`, text: ` ${item.state === "clean" ? "looks clean" : item.state === "unclean" ? "to fix" : "open"}` }) : null),
         el("span", { class: "small muted queue-row-export", text: item.exportName, title: `${item.exportName}\n${item.session}` })),
       el("span", { class: "small queue-row-goal", text: GOAL_WORDS[item.goal] ?? item.goal }),
       el("time", { class: "small muted queue-row-age", datetime: item.made, title: fullTime(item.made), text: sinceText(item.made) }));
@@ -1241,7 +1242,7 @@ async function reviewTilesView(ctx) {
     head.hidden = frames.hidden = verdict.hidden = true;
     empty.hidden = false;
     empty.replaceChildren(message({ open: "Nothing left to review with these filters: every tile they keep has a verdict.",
-      unclean: "No tile has been found unclean with these filters.", clean: "No tile has been confirmed clean with these filters yet." }[show]));
+      unclean: "No tile is marked to fix with these filters.", clean: "No tile has been marked as looking clean with these filters yet." }[show]));
   }
 
   async function go(i) {
@@ -1424,9 +1425,10 @@ async function reviewTilesView(ctx) {
   await reload();
 }
 
-// The rejected tiles (the design's home screen): why tiles were found unclean, per goal, then each one with its reasons,
-// newest verdict first. Reopen takes a verdict back, so the tile is open in the queue again.
-async function rejectedView(ctx) {
+// The tiles to fix (the design's home screen): the faults marked, per goal, then each tile with its faults, newest verdict
+// first. A fault is work: it is fixed at its source (the stack, the plate builder or the exporter) and the tile re-made and
+// judged again, never a reason to drop the tile (the owner, 2026-12-21). Reopen takes a mistaken verdict back.
+async function toFixView(ctx) {
   let fault = "all";
   let order = "newest";
   let data = null;
@@ -1438,9 +1440,9 @@ async function rejectedView(ctx) {
   view.append(el("div", { class: "toolbar" },
     el("a", { href: "#/review", text: "Queue" }), el("span", { class: "muted", text: "/" }), heading,
     el("label", {}, "Goal", goalSelect(() => load())), el("label", {}, "Reason", reasonSelect), el("label", {}, "Order", orderSelect),
-    el("div", { class: "spacer" }), el("span", { class: "muted small", text: "Rejected tiles stay out of every training run." })));
-  const reasons = el("div", { class: "card rejected-reasons" });
-  const body = el("div", { class: "card rejected-list" });
+    el("div", { class: "spacer" }), el("span", { class: "muted small", text: "Each fault is fixed at its source and the tile re-made, then judged again." })));
+  const reasons = el("div", { class: "card tofix-reasons" });
+  const body = el("div", { class: "card tofix-list" });
   view.append(el("div", { class: "queue-layout" }, reasons, body));
   body.replaceChildren(message("Reading the reviews", "empty"));
   await load();
@@ -1450,16 +1452,16 @@ async function rejectedView(ctx) {
     const goal = currentGoal();
     if (goal !== "all") q.set("goal", goal);
     if (fault !== "all") q.set("fault", fault);
-    data = await api(`/api/review-rejected?${q}`, ctx.abort.signal);
+    data = await api(`/api/review-to-fix?${q}`, ctx.abort.signal);
     showOpenCount(data.totals);
     render();
   }
 
   function render() {
-    heading.textContent = `Rejected ${INTEGER.format(data.totals.unclean)}`;
+    heading.textContent = `To fix ${INTEGER.format(data.totals.unclean)}`;
     renderReasons();
     if (data.items.length === 0) {
-      body.replaceChildren(message(data.totals.unclean === 0 ? "No tile has been found unclean yet." : "No rejected tile with these filters."));
+      body.replaceChildren(message(data.totals.unclean === 0 ? "No tile is marked with a fault yet." : "No tile to fix with these filters."));
       return;
     }
     // Each row's photo is read when the row comes into view: a photo is a whole tile of floats.
@@ -1472,13 +1474,13 @@ async function rejectedView(ctx) {
     });
     ctx.observers.push(photos);
     const rows = data.items.map(item => {
-      const canvas = el("canvas", { width: "64", height: "64", class: "rejected-photo", title: "The photo, cropped to the cell" });
+      const canvas = el("canvas", { width: "64", height: "64", class: "tofix-photo", title: "The photo, cropped to the cell" });
       canvas.item = item;
       photos.observe(canvas);
       const reopen = el("button", { type: "button", class: "control", text: "Reopen", title: "Take the verdict back: the tile is open in the queue again" });
       const tr = el("tr", { class: "clickable", onclick: e => { if (e.target.closest("button, a")) return; location.hash = `#/tiles/${item.export}/${item.cell}`; } },
         el("td", {}, el("div", { class: "row-tight" }, canvas,
-          el("img", { src: `/api/thumb/${encodeURIComponent(item.export)}/${item.cell}.png`, alt: "", width: "64", height: "64", loading: "lazy", class: "rejected-thumb", title: "draw 1 | truth" }),
+          el("img", { src: `/api/thumb/${encodeURIComponent(item.export)}/${item.cell}.png`, alt: "", width: "64", height: "64", loading: "lazy", class: "tofix-thumb", title: "draw 1 | truth" }),
           el("div", {}, el("div", { text: `cell ${item.cell}` }), el("div", { class: "path" }, breakable(item.exportName))))),
         el("td", {}, goalTag(item)),
         el("td", { class: "small" }, item.faults.map(f => FAULT_WORDS[f] ?? f).join(", "), item.note ? el("div", { class: "muted", text: item.note }) : null),
@@ -1499,15 +1501,15 @@ async function rejectedView(ctx) {
   function renderReasons() {
     const byGoal = new Map(data.reasons.map(r => [r.goal, r]));
     const goals = GOALS.filter(([value]) => value !== "all" && (value !== "unknown" || byGoal.has("unknown")));
-    reasons.replaceChildren(el("h2", { text: "Why tiles were rejected" }), ...goals.flatMap(([value, text]) => {
+    reasons.replaceChildren(el("h2", { text: "What to fix, by fault" }), ...goals.flatMap(([value, text]) => {
       const r = byGoal.get(value);
-      if (!r || r.rejected === 0) return [el("p", { class: "reason-goal", text: `${text}: none` })];
-      return [el("p", { class: "reason-goal", text: `${text}: ${INTEGER.format(r.rejected)}` }),
+      if (!r || r.toFix === 0) return [el("p", { class: "reason-goal", text: `${text}: none` })];
+      return [el("p", { class: "reason-goal", text: `${text}: ${INTEGER.format(r.toFix)}` }),
         ...r.reasons.map(f => el("div", { class: "reason-row" },
           el("span", { class: "reason-name", text: FAULT_WORDS[f.fault] ?? f.fault }),
-          el("span", { class: "bar bad", role: "img", "aria-label": `${f.count} of ${r.rejected}` }, el("span", { style: `width:${f.count / r.rejected * 100}%` })),
+          el("span", { class: "bar bad", role: "img", "aria-label": `${f.count} of ${r.toFix}` }, el("span", { style: `width:${f.count / r.toFix * 100}%` })),
           el("span", { class: "muted small num", text: INTEGER.format(f.count) })))];
-    }), el("p", { class: "small muted", text: "A tile can be rejected for more than one reason. The counts are over every rejected tile, whatever the filters." }));
+    }), el("p", { class: "small muted", text: "A tile can have more than one fault. The counts are over every tile to fix, whatever the filters." }));
   }
 
   async function paintPhoto(canvas) {
@@ -1539,14 +1541,14 @@ async function rejectedView(ctx) {
       data.totals.open++;
       const r = data.reasons.find(g => g.goal === item.goal);
       if (r) {
-        r.rejected--;
+        r.toFix--;
         for (const f of item.faults) {
           const c = r.reasons.find(x => x.fault === f);
           if (c) c.count--;
         }
         r.reasons = r.reasons.filter(c => c.count > 0);
       }
-      heading.textContent = `Rejected ${INTEGER.format(data.totals.unclean)}`;
+      heading.textContent = `To fix ${INTEGER.format(data.totals.unclean)}`;
       renderReasons();
       showOpenCount(data.totals);
     } catch (error) {
@@ -1922,8 +1924,8 @@ const FAULTS = [
   ["galaxy", "Drawn galaxy"], ["texture", "Painted texture"], ["other", "Other"],
 ];
 const FAULT_WORDS = Object.fromEntries(FAULTS);
-const REVIEW_STATE_WORDS = { clean: "Clean", unclean: "Unclean", changed: "Changed since it was marked", "not-reviewed": "Not reviewed" };
-const REVIEW_SHOWS = [["todo", "To review"], ["unclean", "Unclean"], ["clean", "Clean"], ["all", "All"]];
+const REVIEW_STATE_WORDS = { clean: "Looks clean", unclean: "To fix", changed: "Changed since it was marked", "not-reviewed": "Not reviewed" };
+const REVIEW_SHOWS = [["todo", "To review"], ["unclean", "To fix"], ["clean", "Looks clean"], ["all", "All"]];
 const REVIEW_ORDERS = [["suspect", "Most suspect first"], ["clean", "Likely clean first"], ["export", "Export order"]];
 
 async function fetchTile(id, cell, frame, signal) {
@@ -1974,7 +1976,7 @@ async function reviewView(ctx, id) {
     el("div", { class: "card" },
       el("h1", { text: "Review the truths" }),
       el("p", { class: "path", text: source?.folder ?? "" }),
-      el("p", { class: "small muted", style: "margin:4px 0 0", text: "Every truth counts as unclean until it is marked clean here; only the clean list goes to training." }),
+      el("p", { class: "small muted", style: "margin:4px 0 0", text: "The review is for finding faults; every tile trains. Looking clean means no fault was seen, not that none is there; a fault marked is fixed at its source and the tile re-made." }),
       counts, screenLine, problemLine,
       el("div", { class: "toolbar", style: "margin:8px 0 0" }, cleanLink, storeLine)));
 
@@ -2000,8 +2002,8 @@ async function reviewView(ctx, id) {
     const caption = el("figcaption", { class: "label", text: label, title: label });
     return { canvas, note, caption, figure: el("figure", { class: "review-frame" }, caption, el("div", { class: "review-viewport" }, canvas, note)) };
   });
-  const cleanButton = el("button", { type: "button", class: "control verdict clean", onclick: () => mark(true) }, "Clean", el("kbd", { text: "C" }));
-  const uncleanButton = el("button", { type: "button", class: "control verdict unclean", onclick: () => mark(false) }, "Unclean", el("kbd", { text: "U" }));
+  const cleanButton = el("button", { type: "button", class: "control verdict clean", onclick: () => mark(true), title: "No fault seen: key C" }, "Looks clean", el("kbd", { text: "C" }));
+  const uncleanButton = el("button", { type: "button", class: "control verdict unclean", onclick: () => mark(false), title: "A fault to fix at its source: key U" }, "To fix", el("kbd", { text: "U" }));
   const faultChips = FAULTS.map(([value, text], i) => el("button", { type: "button", class: "chip", "aria-pressed": "false", title: `${text} (key ${i + 1})`,
     onclick: () => toggle(value) }, `${i + 1}  ${text}`));
   const note = el("input", { type: "text", class: "review-note", placeholder: "Note (optional)", "aria-label": "Note", maxlength: "2000" });
@@ -2015,7 +2017,7 @@ async function reviewView(ctx, id) {
       el("div", { class: "review-row" }, note),
       status),
     screenBox,
-    el("p", { class: "hint", text: "C marks the truth clean and U unclean with the faults chosen, each moving to the next cell; 1 to 6 choose faults; J and K or the arrow keys move without marking." }));
+    el("p", { class: "hint", text: "C marks the truth as looking clean and U marks it to fix with the faults chosen, each moving to the next cell; 1 to 6 choose faults; J and K or the arrow keys move without marking." }));
   const empty = el("div", { class: "card" });
   view.append(reviewCard, empty);
 
@@ -2027,8 +2029,8 @@ async function reviewView(ctx, id) {
   function showCounts() {
     const c = list.counts;
     counts.replaceChildren(
-      el("span", { class: "good", text: `${INTEGER.format(c.clean)} clean` }), " · ",
-      el("span", { class: "bad", text: `${INTEGER.format(c.unclean)} unclean` }), " · ",
+      el("span", { class: "good", text: `${INTEGER.format(c.clean)} look clean` }), " · ",
+      el("span", { class: "bad", text: `${INTEGER.format(c.unclean)} to fix` }), " · ",
       `${INTEGER.format(c.changed)} changed since marked · ${INTEGER.format(c.notReviewed)} not reviewed, of ${INTEGER.format(list.cells)} cells`);
     screenLine.textContent = list.screened === 0
       ? "Not screened: the review keeps the export's order."
@@ -2126,9 +2128,9 @@ async function reviewView(ctx, id) {
     const faults = v && v.faults.length ? ` (${v.faults.map(f => FAULT_WORDS[f] ?? f).join(", ").toLowerCase()})` : "";
     status.className = `review-status state-${detail.state}`;
     status.textContent = detail.state === "changed"
-      ? `Marked ${v.clean ? "clean" : "unclean"}${when}, but the truth has changed since: unclean until it is looked at again.`
-      : detail.state === "not-reviewed" ? "Not reviewed: unclean until it is marked clean."
-      : `Marked ${detail.state}${faults}${when}.`;
+      ? `Marked ${v.clean ? "as looking clean" : "to fix"}${when}, but the truth has changed since: open again until it is looked at.`
+      : detail.state === "not-reviewed" ? "Not reviewed yet."
+      : `Marked ${detail.state === "clean" ? "as looking clean" : "to fix"}${faults}${when}.`;
   }
 
   function showScreen(screen) {
