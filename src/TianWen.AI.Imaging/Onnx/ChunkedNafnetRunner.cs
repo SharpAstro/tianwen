@@ -465,7 +465,7 @@ public static class ChunkedNafnetRunner
                 if (floor < min[c])
                 {
                     var median = min[c] + (boundedDepth * sigma);
-                    (min[c], bal[c]) = (floor, Image.MidtonesBalanceFor(median - floor, AiNafnetInputs.TargetMedian));
+                    (min[c], bal[c]) = ((float)floor, Image.MidtonesBalanceFor(median - floor, AiNafnetInputs.TargetMedian));
                 }
             }
             return (true, min, bal);
