@@ -400,6 +400,12 @@ public static class ChunkedNafnetRunner
     internal static (bool Applied, float[]? OrigMin, double[]? Balances) InputStretchParameters(Image input, BitMatrix? absent, double? blackPointSigma)
         => InputStretchParameters(input, absent, blackPointSigma, blackPointQuantile: null);
 
+    /// <summary>How far under the quantile, in sky sigma (<see cref="Image.TryEstimateSkyNoise"/>), a bounded depth's black
+    /// point may go (#2870): the darkest region's own noise stands above it rather than across it. Part of the bounded rule
+    /// as a contract states it (a depth and a quantile together), so another value is another rule and needs a contract
+    /// field of its own before it changes.</summary>
+    internal const double BlackPointBoundMarginSigma = 3.0;
+
     /// <summary>
     /// <see cref="InputStretchParameters(Image, BitMatrix?, double?)"/> with the third rule beside the depth and the
     /// minimum: with <paramref name="blackPointQuantile"/> each channel's black point is that quantile of its measured
@@ -423,12 +429,6 @@ public static class ChunkedNafnetRunner
     /// </summary>
     /// <remarks>The quantile's linearity test is the minimum's with the quantile in the minimum's place: channel 0's median
     /// above it, held against <see cref="AiNafnetInputs.StretchAutoDetectMedianThreshold"/>.</remarks>
-    /// <summary>How far under the quantile, in sky sigma (<see cref="Image.TryEstimateSkyNoise"/>), a bounded depth's black
-    /// point may go (#2870): the darkest region's own noise stands above it rather than across it. Part of the bounded rule
-    /// as a contract states it (a depth and a quantile together), so another value is another rule and needs a contract
-    /// field of its own before it changes.</summary>
-    internal const double BlackPointBoundMarginSigma = 3.0;
-
     internal static (bool Applied, float[]? OrigMin, double[]? Balances) InputStretchParameters(Image input, BitMatrix? absent, double? blackPointSigma,
         double? blackPointQuantile)
     {
