@@ -126,8 +126,8 @@ internal sealed class Reviews(ILogger<Reviews> logger, SessionPhotos photos)
             : TileReviewState.Changed;
 
     /// <summary>
-    /// Every export with truths to review (its degrade command names its truth, or a review or screen has begun on it),
-    /// newest first; the counts of each one begun, read as its own page reads them.
+    /// Every export with truths to review (its degrade command names its truth, its rows name drawn stars, or a review or
+    /// screen has begun on it), newest first; the counts of each one begun, read as its own page reads them.
     /// </summary>
     public async Task<IResult> QueueAsync(IndexSnapshot snapshot, OpenedSources opened, CancellationToken cancellationToken)
     {
@@ -136,7 +136,9 @@ internal sealed class Reviews(ILogger<Reviews> logger, SessionPhotos photos)
         {
             var store = TileReviews.StorePath(TianWenDataRoot.Directory, entry.Folder);
             var started = File.Exists(store) || File.Exists(Path.Combine(entry.Folder, TileScreen.FileName));
-            if (!started && entry.Truth.Sky is not (TruthSky.StarlessPlate or TruthSky.SyntheticSky))
+            // A truth to review: a plate or synthetic sky its degrade command names, or drawn stars its rows name (an export
+            // made before the command file existed), or one whose review or screen has begun.
+            if (!started && entry.Truth.Sky is not (TruthSky.StarlessPlate or TruthSky.SyntheticSky) && entry.Truth.Draws != DrawKind.DrawnStars)
             {
                 continue;
             }

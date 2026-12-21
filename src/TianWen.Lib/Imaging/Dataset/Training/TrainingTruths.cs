@@ -150,7 +150,8 @@ public static class TrainingTruths
         {
             return TruthFinding.NotRecorded;
         }
-        return (mode ?? "noise") switch
+        // The CLI reads --mode without regard to case (Enum.TryParse, ignoreCase); --background is exact.
+        return (mode ?? "noise").ToLowerInvariant() switch
         {
             "noise" => new TruthFinding(TruthSky.Photo, DrawKind.Noise),
             "blur" => new TruthFinding(TruthSky.Photo, DrawKind.Blur),
@@ -177,6 +178,20 @@ public static class TrainingTruths
         "Stars" => new TruthFinding(TruthSky.NotRecorded, DrawKind.DrawnStars),
         _ => TruthFinding.NotRecorded,
     };
+
+    /// <summary>
+    /// What a cache's draws are: real subs when it was prepared from a bake's subs (not injected); otherwise its slots are
+    /// an export's deg* draws in any of the three modes, so the cache's goal says which (star removal: drawn stars;
+    /// denoise: drawn noise; deconvolution: drawn blur), and an unknown goal says nothing.
+    /// </summary>
+    public static TruthFinding OfCache(bool injected, TrainingGoal goal)
+        => !injected ? new TruthFinding(TruthSky.NotRecorded, DrawKind.RealSubs) : goal switch
+        {
+            TrainingGoal.StarRemoval => new TruthFinding(TruthSky.NotRecorded, DrawKind.DrawnStars),
+            TrainingGoal.Denoise => new TruthFinding(TruthSky.NotRecorded, DrawKind.Noise),
+            TrainingGoal.Deconvolution => new TruthFinding(TruthSky.NotRecorded, DrawKind.Blur),
+            _ => TruthFinding.NotRecorded,
+        };
 
     /// <summary>The last non-empty line of a small UTF-8 text, as bytes (a JSONL file's newest record).</summary>
     public static ReadOnlySpan<byte> LastLine(ReadOnlySpan<byte> text)

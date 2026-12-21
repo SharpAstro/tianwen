@@ -293,12 +293,13 @@ design TIA-DSN2 (#2882); these are the four asks it starts from.
 - **Made, newest first.** Every source carries the time its dating file was last written (a cache's `meta.json`, an
   export's manifest, an eval's outputs); the Tiles list shows it and sorts by it newest first, or by source or cells.
 - **Real or synthetic, in words.** `TrainingTruths.FromDegradeCommandLine` reads the newest line of an export's
-  `degrade-commands.jsonl` (the index reads the file's tail when its manifest's stamp moves): `--mode noise` or `blur`
-  train against the photo itself; `--mode stars` against our starless plate of the photo (`--background plate`, the
+  `degrade-commands.jsonl` (the index reads the file's tail when its manifest's stamp moves): `--mode noise` or `blur` (any case, as
+  the CLI reads it) train against the photo itself; `--mode stars` against our starless plate of the photo (`--background plate`, the
   default, `repaired`, or `real`, whose draw is the photo's own stars) or a synthetic sky (`synthetic`). A bake (a
   manifest and no degradations) is the photo and its real subs. An export made before it kept its commands is named by its degradation rows'
-  `Mode` (noise and blur: the photo; stars: drawn stars, on a sky its rows do not name). A cache records no background, only whether its draws
-  were drawn. The Tiles list has a Truth column (a REAL or SYNTHETIC badge, as TIA-DSN2 draws them, and which real) and a filter, the cell view names the
+  `Mode` (noise and blur: the photo; stars: drawn stars, on a sky its rows do not name). A cache records no background; its draws are what its
+  goal says (`TrainingTruths.OfCache`: a cache's slots are `deg*` draws in every mode, so star removal reads as drawn
+  stars, denoise as drawn noise, deconvolution as drawn blur, real subs when it was not injected). The Tiles list has a Truth column (a REAL or SYNTHETIC badge, as TIA-DSN2 draws them, and which real) and a filter, the cell view names the
   truth under its session, and every frame says what it is made of: "truth: starless plate of the photo [master]",
   "draw 1: drawn stars on the truth (synthetic) [deg000]", "photo (stacked master)". The frame labels are one place in
   the board (`FrameLabels`); the session file-name rule is one place in Lib (`TrainingTruths.SessionStem`), which the
@@ -311,8 +312,8 @@ design TIA-DSN2 (#2882); these are the four asks it starts from.
   read also cuts the source's nearby cells of the same session; the cuts are kept within 96 MB and the master released.
   The photo is the first frame, so a cell opens as photo against truth. The review page's photo panel takes the same
   cut when the export wrote none, and its caption says which stretch it is.
-- **A review queue.** The Review tab lists every export whose degrade command names a truth, or on which a review or a
-  vision screen has begun, newest first, with its cells and, once begun, its clean, unclean, changed-since and
+- **A review queue.** The Review tab lists every export whose degrade command names a truth, whose rows name drawn
+  stars (an export made before the command file existed), or on which a review or a vision screen has begun, newest first, with its cells and, once begun, its clean, unclean, changed-since and
   not-reviewed counts and how many truths the screen scored; a row opens that export's review. An export nobody has
   started is not opened (a bake's manifest is half a gigabyte), and says "not started".
 

@@ -775,7 +775,7 @@ async function sourcesView(ctx) {
 async function reviewQueueView(ctx) {
   let sort = { key: "made", dir: -1 };
   let truth = "all";
-  const truthButtons = TRUTH_FILTERS.filter(([value]) => value !== "not-recorded").map(([value, text]) => el("button", { type: "button", "aria-pressed": String(value === truth), text,
+  const truthButtons = TRUTH_FILTERS.map(([value, text]) => el("button", { type: "button", "aria-pressed": String(value === truth), text,
     onclick: () => { truth = value; truthButtons.forEach(b => b.setAttribute("aria-pressed", String(b.textContent === text))); render(); } }));
   const count = el("span", { class: "muted small" });
   const body = el("div", { class: "table-wrap" });
