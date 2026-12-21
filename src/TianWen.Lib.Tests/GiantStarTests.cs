@@ -72,7 +72,16 @@ public class GiantStarTests
             plain.LookedProfiles(smallShape, 3, 1, 0.01, spikes, u).ShouldAllBe(static p => !p.Spikes.IsNone, "the same top on a draw not held carries them");
             var bigShape = big.DrawShape(rng);
             big.LookedProfiles(bigShape, 3, 1, 0.01, spikes, u).ShouldAllBe(static p => !p.Spikes.IsNone, "a big star's top carries them");
+
+            var besideSmall = small.ForBurntCore();
+            besideSmall.SpikesFromTheirTop.ShouldBeTrue();
+            var besideSmallShape = besideSmall.DrawShape(rng);
+            besideSmallShape.TopPx.ShouldBeLessThan(StarSpikeDraw.MinTopPx);
+            besideSmall.LookedProfiles(besideSmallShape, 3, 1, 0.01, spikes, u).ShouldAllBe(static p => p.Spikes.IsNone, "the star beside a burnt core on a held small session carries no spikes");
+            var besideBig = big.ForBurntCore();
+            besideBig.LookedProfiles(besideBig.DrawShape(rng), 3, 1, 0.01, spikes, u).ShouldAllBe(static p => !p.Spikes.IsNone, "beside a burnt core at a big top it carries them");
         }
+        plain.ForBurntCore().SpikesFromTheirTop.ShouldBeFalse();
     }
 
     private const int Size = 256;

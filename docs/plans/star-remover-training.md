@@ -15366,8 +15366,8 @@ On the table's sessions it shrinks the giants of four and keeps those of Ophiuch
 lambda Cen's size, where the frame really holds such a star: Ophiuchus, the owner's row 2, draws giants of 7.1 to 10.7 px,
 near the default's low end and spiked as before, so that row is not expected to look much different; HD 76358, row 4, is. A session
 with no Subtracted saturated star (`LargestTopPx` null, which includes one whose only saturated rows are a burnt Knot core)
-draws its giants at the floor, 2.0 to 2.0 times the factor px. A held giant carries the session's spikes only where its top is
-`StarSpikeDraw.MinTopPx` (4 px) or wider, as a drawn saturated star does (`GiantStarDraw.SpikesFromTheirTop`): seen beside
+draws its giants at the floor, 2.0 to 2.0 x factor px (2.0 to 3.0 px at 1.5). A held giant carries the session's spikes only where its top is
+`StarSpikeDraw.MinTopPx` (4 px) or wider, as a drawn saturated star does (`GiantStarDraw.SpikesFromTheirTop`, kept by `ForBurntCore`, so the star beside a burnt core follows the same rule): seen beside
 the photo, the held giants of HD 76358 (2.0 to 2.4 px tops) still threw the lens's 18 rays, measured 40 to 62 px out at 17 to
 74 times the noise of the angular pattern where the real target star shows 5 (#2879). How strong a session's rays are where its
 stars are big enough to carry them is still drawn from the lens's whole range, not read from the session: #2879. The risk is the one this section opened with: if no training

@@ -168,6 +168,7 @@ public sealed record GiantStarDraw
         Chromatic = Chromatic,
         Pedestal = Pedestal,
         BesideBurnt = true,
+        SpikesFromTheirTop = SpikesFromTheirTop,
     };
 
     /// <summary>How far past its session's largest real top a giant's top reaches by default with <see cref="WithinSession"/>.</summary>
