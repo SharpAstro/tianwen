@@ -126,6 +126,7 @@ public sealed class TileExportIndexTests(ITestOutputHelper output) : IDisposable
             ("keep", StarRemovalMasks.KeepTileExtension),
             ("bigstar", StarRemovalMasks.BigStarTileExtension),
             ("catalogue", DatasetDegradationExporter.CatalogueTileExtension),
+            ("photo", DatasetDegradationExporter.PhotoTileExtension),
         ]);
         TileExportIndex.ManifestFileName.ShouldBe(DatasetTileExporter.ManifestFileName);
     }

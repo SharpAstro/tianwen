@@ -239,7 +239,7 @@ tbody tr.clickable:hover th.sticky { background: var(--row-hover); }
    below. The verdict's row holds controls of one height: its buttons, the fault toggles and nothing shorter. */
 .review-head { flex-wrap: nowrap; }
 .review-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.review-frames { display: grid; grid-template-columns: repeat(auto-fit, minmax(256px, 1fr)); gap: var(--gap); max-width: calc(3 * 512px + 2 * var(--gap)); }
+.review-frames { display: grid; grid-template-columns: repeat(auto-fit, minmax(256px, 1fr)); gap: var(--gap); max-width: calc(4 * 512px + 3 * var(--gap)); }
 .review-frame { margin: 0; min-width: 0; }
 .review-frame .label { font-size: 12px; margin: 0 0 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .review-viewport { position: relative; aspect-ratio: 1; background: var(--tile-backdrop); border-radius: var(--radius); overflow: hidden; }

@@ -12,6 +12,7 @@ using TianWen.AI.Imaging;
 using TianWen.AI.Imaging.Onnx;
 using TianWen.Lib.Imaging;
 using TianWen.Lib.Imaging.Dataset;
+using TianWen.Lib.Imaging.Dataset.Training;
 using TianWen.Lib.Imaging.Degradation;
 using TianWen.Lib.Imaging.Sources;
 using TianWen.Lib.Imaging.Stacking;
@@ -2725,6 +2726,94 @@ namespace TianWen.Lib.Tests
             var result = await DatasetDegradationExporter.RunAsync(narrowed, logger: null, TestContext.Current.CancellationToken);
             result.Failed.ShouldBe(0);
             ReadDegradationRows(narrowed.OutDir).Select(static r => (r.CellX, r.CellY)).Distinct().ShouldBe([listed]);
+        }
+
+        /// <summary>
+        /// The training board's review sets the drawn stars against the photo's own (#2870): with <c>PhotoTiles</c> each truth
+        /// gets the stacked master beside it through the same stretch, which the board's index finds as the truth's sidecar,
+        /// and nothing else an export writes changes by a byte.
+        /// </summary>
+        [Fact]
+        public async Task PhotoTilesPutTheStackedMasterBesideEachTruthAndChangeNothingElse()
+        {
+            var bake = BuildBakeWithHalves();
+            var (platesRoot, _) = await BuildPlatesStoreAsync(bake);
+            var off = new DatasetDegradationExporter.Options(bake, Path.Combine(_root, "photo-off"),
+                Mode: DatasetDegradationExporter.DegradationMode.Stars, Draws: 2, CellsPerSession: 0, Seed: 5,
+                NoiseAnchor: DatasetDegradationExporter.NoiseAnchorKind.MasterCalibration, PlatesRoot: platesRoot);
+            var on = off with { OutDir = Path.Combine(_root, "photo-on"), PhotoTiles = true };
+            (await DatasetDegradationExporter.RunAsync(off, logger: null, TestContext.Current.CancellationToken)).Failed.ShouldBe(0);
+            (await DatasetDegradationExporter.RunAsync(on, logger: null, TestContext.Current.CancellationToken)).Failed.ShouldBe(0);
+
+            var offFiles = Directory.GetFiles(off.OutDir, "*", SearchOption.AllDirectories).Select(f => Path.GetRelativePath(off.OutDir, f)).ToHashSet();
+            var onFiles = Directory.GetFiles(on.OutDir, "*", SearchOption.AllDirectories).Select(f => Path.GetRelativePath(on.OutDir, f)).ToHashSet();
+            offFiles.ShouldNotContain(static f => f.EndsWith(DatasetDegradationExporter.PhotoTileExtension, StringComparison.Ordinal));
+            foreach (var rel in offFiles)
+            {
+                File.ReadAllBytes(Path.Combine(on.OutDir, rel)).ShouldBeTheSameBytesAs(File.ReadAllBytes(Path.Combine(off.OutDir, rel)), $"the photo changes nothing else: {rel}");
+            }
+            var truths = offFiles.Where(static f => f.EndsWith($"_{DatasetDegradationExporter.FrameClean}{DatasetTileExporter.TileExtension}", StringComparison.Ordinal)).ToArray();
+            truths.ShouldNotBeEmpty();
+            onFiles.Except(offFiles).ShouldBe(truths.Select(DatasetDegradationExporter.PhotoPathFor), ignoreOrder: true, "one photo per truth and nothing more");
+
+            // The photo is the master and the truth the plate, through ONE stretch per channel, which is monotone: wherever the master
+            // stands above the plate the photo stands at least as high as the truth, and the other way round, to fp16's rounding. A
+            // photo through any other stretch (its own black point, its own midtone) breaks the order somewhere.
+            RetainedMasterStore.TryRead(bake, SessionId, out var master, logger: null).ShouldBeTrue();
+            Image.TryReadFitsFile(Path.Combine(platesRoot, "plates", DatasetTileExporter.Sanitize(SessionId) + "_plate.fits"), out var plate).ShouldBeTrue();
+            try
+            {
+                var compared = 0;
+                var clearlyAbove = 0;
+                foreach (var truth in truths)
+                {
+                    var relative = truth.Replace(Path.DirectorySeparatorChar, '/');
+                    TileExportIndex.SidecarsOf(on.OutDir, relative).ShouldContain(new TileSidecar("photo", DatasetDegradationExporter.PhotoPathFor(relative)));
+                    var name = Path.GetFileName(relative);
+                    var origin = name.Split('_');
+                    var x0 = int.Parse(origin[0].AsSpan(1), CultureInfo.InvariantCulture);
+                    var y0 = int.Parse(origin[1].AsSpan(1), CultureInfo.InvariantCulture);
+                    var truthChannels = ReadTileChannels(on.OutDir, relative);
+                    var photoChannels = ReadTileChannels(on.OutDir, DatasetDegradationExporter.PhotoPathFor(relative));
+                    for (var c = 0; c < 3; c++)
+                    {
+                        var m = master.GetChannelSpan(c);
+                        var q = plate.GetChannelSpan(c);
+                        for (var y = 0; y < TileSize; y++)
+                        {
+                            for (var x = 0; x < TileSize; x++)
+                            {
+                                var at = ((y0 + y) * W) + x0 + x;
+                                var i = (y * TileSize) + x;
+                                if (m[at] > q[at])
+                                {
+                                    photoChannels[c][i].ShouldBeGreaterThanOrEqualTo(truthChannels[c][i] - 1e-3f, $"{truth} channel {c} pixel {i}: master above plate");
+                                    // The margin is on the photo over the truth, both in stretched [0, 1] units; the master and plate are in ADU.
+                                    if (photoChannels[c][i] > truthChannels[c][i] + 0.01f)
+                                    {
+                                        clearlyAbove++;
+                                    }
+                                }
+                                else if (m[at] < q[at])
+                                {
+                                    photoChannels[c][i].ShouldBeLessThanOrEqualTo(truthChannels[c][i] + 1e-3f, $"{truth} channel {c} pixel {i}: master below plate");
+                                }
+                                compared++;
+                            }
+                        }
+                    }
+                    photoChannels.SelectMany(static p => p).ShouldContain(static v => v > 0f && v < 1f, "the photo is a picture, not a clipped plane");
+                }
+                compared.ShouldBeGreaterThan(0);
+                // Equality satisfies the order checks above, so a photo that is a copy of the truth would pass them: where the master
+                // stands above the plate (its stars) the photo must stand clearly (0.01 stretched) above the truth.
+                clearlyAbove.ShouldBeGreaterThan(0, "the photo is the master, stars and all, not a copy of the truth");
+            }
+            finally
+            {
+                master.Release();
+                plate.Release();
+            }
         }
 
         /// <summary>
