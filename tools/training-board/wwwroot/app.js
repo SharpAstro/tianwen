@@ -970,8 +970,8 @@ function verdictWords(state, faults, at) {
   const when = at ? `, ${SHORT_TIME.format(new Date(at))}` : "";
   if (state === "clean") return `Marked as looking clean${when}`;
   if (state === "unclean") return `Marked to fix${faults?.length ? `: ${faults.map(f => FAULT_WORDS[f] ?? f).join(", ").toLowerCase()}` : ""}${when}`;
-  if (state === "changed") return "Changed since it was marked: open again, out of training until it looks clean";
-  return "Open: out of training until it looks clean";
+  if (state === "changed") return "Changed since it was marked: open again, to be looked at";
+  return "Open: not looked at yet";
 }
 
 // Draw 1 and the truth in one view: the draw left of a line the reviewer drags (or moves with the arrow keys), the truth right
