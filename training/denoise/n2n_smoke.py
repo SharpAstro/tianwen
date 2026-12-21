@@ -1760,7 +1760,7 @@ BLACK_POINT_QUANTILE_KEY = "stretch_black_point_quantile"
 def load_black_point_quantile(root):
     """The quantile of each channel's pixels an export's stretch set every black point at (R11, #2309):
     `StretchBlackPointQuantile` of `degradations.jsonl`, or None where the rows carry none, which is every export before
-    it. One value for a whole export, as the depth is, and never beside a depth."""
+    it. One value for a whole export, as the depth is; beside a depth it bounds it (#2870)."""
     path = os.path.join(root, "degradations.jsonl")
     if not os.path.exists(path):
         return None
@@ -2234,13 +2234,15 @@ def prepare(args):
     black_point = load_black_point_sigma(args.root)
     if black_point is not None:
         meta[BLACK_POINT_KEY] = black_point
-    # R11: the black point at a quantile, likewise kept only when set, and never beside a depth.
+    # R11: the black point at a quantile, likewise kept only when set. Beside a depth it bounds it (#2870): the export
+    # stated both on every row, and the cache keeps both keys for the contract to state.
     black_quantile = load_black_point_quantile(args.root)
     if black_quantile is not None:
-        if black_point is not None:
-            raise SystemExit(f"{args.root}: its rows state a black point both as a depth and as a quantile; one cache is one domain")
         meta[BLACK_POINT_QUANTILE_KEY] = black_quantile
-        print(f"  stretched from {describe_black_point_quantile(black_quantile)}")
+        if black_point is not None:
+            print(f"  stretched from {describe_black_point(black_point)}, bounded by {describe_black_point_quantile(black_quantile)}")
+        else:
+            print(f"  stretched from {describe_black_point_quantile(black_quantile)}")
     else:
         print(f"  stretched from {describe_black_point(black_point)}")
     # The well-covered stretch (2026-12-07), likewise only when on, so an older cache is the file it always was.
