@@ -150,6 +150,15 @@ public sealed record GiantStarDraw
     /// always (never the share's chance). Its numbers are read as before.</summary>
     public bool BesideBurnt { get; init; }
 
+    /// <summary>
+    /// A giant carries the session's spikes only where its top is <see cref="StarSpikeDraw.MinTopPx"/> or wider, as a drawn
+    /// saturated star carries them only from that top, the narrowest on which real stars' spikes were read: set by
+    /// <see cref="WithinSession"/>. Held to a session of small stars (HD 76358 2026-01-05: tops 2.0 to 2.4 px) a giant kept the
+    /// rays its default 6 to 24 px top was drawn for, and threw 18-ray starbursts 3 to 14 times the real target star's (#2879).
+    /// The spikes' numbers are taken all the same, so every other look is as it was.
+    /// </summary>
+    public bool SpikesFromTheirTop { get; init; }
+
     /// <summary>The draw of the star beside a burnt core (#2739): this shape's ranges and looks, held in every draw
     /// (<see cref="BesideBurnt"/>), whatever <see cref="Share"/> and placement the giants have.</summary>
     public GiantStarDraw ForBurntCore() => new(1.0, MinTopPx, MaxTopPx)
@@ -169,11 +178,11 @@ public sealed record GiantStarDraw
     /// <paramref name="sessionTopPx"/> (<see cref="ClippedTopMagnitude.TopRadiusPx"/> over its catalogued saturated stars), to
     /// <paramref name="factor"/> times it, each kept in [2, 64] px; every other setting as this draw's. The default 6 to 24 px
     /// (<see cref="DefaultMinTopPx"/>) is the Pleiades' and Antares' range, drawn on every session alike. On four of the board
-    /// set's six sessions the master's largest top is 1.3 to 2.5 px (<see cref="ClippedTopMagnitude.LargestTopPx"/>; HD 76358
-    /// through a 3 nm dual-band filter 1.6), so a giant was 2 to 18 times wider than anything its frame holds, and the owner,
+    /// set's six sessions the master's largest top is 1.6 to 3.9 px (<see cref="ClippedTopMagnitude.LargestTopPx"/>; HD 76358
+    /// through a 3 nm dual-band filter 1.6), so a giant was up to 15 times wider than anything its frame holds, and the owner,
     /// looking at them beside the photo (2026-12-21): "row 2 and 4 look like supernovas". A session that really holds a big star
-    /// still draws giants that big: Antares' 7.1 px on the Ophiuchus lens session, lambda Cen's 9.3 px on Running Chicken
-    /// 2026-02-20.
+    /// still draws giants that big: Antares' 7.1 px on the Ophiuchus lens session, lambda Cen's 9.1 px on Running Chicken
+    /// 2026-02-20 (its drizzled master).
     /// </summary>
     public GiantStarDraw WithinSession(double sessionTopPx, double factor = DefaultSessionTopFactor)
     {
@@ -192,6 +201,7 @@ public sealed record GiantStarDraw
             BesideBurnt = BesideBurnt,
             Chromatic = Chromatic,
             Pedestal = Pedestal,
+            SpikesFromTheirTop = true,
         };
     }
 
@@ -502,7 +512,9 @@ public sealed record GiantStarDraw
                 shape.TopPx * (MinPedestalTops + ((MaxPedestalTops - MinPedestalTops) * u[2])))
             : default;
         // u[6] is the giant's chance of carrying them where the session gives a share (#2739); the last number, so every other one is as it was.
-        var spikeSet = spikes is null || (!BesideBurnt && !spikes.Carries(u[3 + StarSpikeDraw.Numbers])) ? default : spikes.For(shape.TopPx, lightAtTop, u[3], u[4], u[5]);
+        var spikeSet = spikes is null || (!BesideBurnt && !spikes.Carries(u[3 + StarSpikeDraw.Numbers])) || (SpikesFromTheirTop && shape.TopPx < StarSpikeDraw.MinTopPx)
+            ? default
+            : spikes.For(shape.TopPx, lightAtTop, u[3], u[4], u[5]);
         var profiles = new StarProfile[channels];
         for (var c = 0; c < channels; c++)
         {
