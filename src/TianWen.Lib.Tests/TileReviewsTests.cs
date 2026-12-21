@@ -242,7 +242,7 @@ public sealed class TileReviewsTests : IDisposable
         File.ReadAllText(TileReviews.UnreadablePath(store) + ".1").ShouldBe("not json");
     }
 
-    /// <summary>The rejected list's Reopen: the cell's verdict is taken back, so it is open again, and the others keep theirs; a
+    /// <summary>The to-fix list's Reopen: the cell's verdict is taken back, so it is open again, and the others keep theirs; a
     /// cell with no verdict, or a store that does not exist, answers false and writes nothing.</summary>
     [Fact]
     public async Task AReopenedCellIsOpenAgainAndTheOthersKeepTheirVerdicts()
