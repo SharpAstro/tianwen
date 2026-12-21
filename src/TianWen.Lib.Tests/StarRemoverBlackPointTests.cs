@@ -413,7 +413,7 @@ public sealed class StarRemoverBlackPointTests : IDisposable
         using var bounded = OnnxTianWenStarRemover.Open([CopyWithQuantile(modelPath, 1e-3, 10.5)], views: 1);
         bounded.BlackPointSigma.ShouldBe(10.5);
         bounded.BlackPointQuantile.ShouldBe(1e-3);
-        OnnxTianWenStarRemover.DescribeBlackPoint(10.5, 1e-3).ShouldContain("never above its 0.001 quantile");
+        StarRemoverRunner.DescribeBlackPoint(10.5, 1e-3).ShouldContain("never above its 0.001 quantile");
     }
 
     /// <summary>
