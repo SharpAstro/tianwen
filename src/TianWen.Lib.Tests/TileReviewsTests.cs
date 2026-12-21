@@ -241,4 +241,30 @@ public sealed class TileReviewsTests : IDisposable
         File.ReadAllText(TileReviews.UnreadablePath(store)).ShouldContain("verdicts");
         File.ReadAllText(TileReviews.UnreadablePath(store) + ".1").ShouldBe("not json");
     }
+
+    /// <summary>The rejected list's Reopen: the cell's verdict is taken back, so it is open again, and the others keep theirs; a
+    /// cell with no verdict, or a store that does not exist, answers false and writes nothing.</summary>
+    [Fact]
+    public async Task AReopenedCellIsOpenAgainAndTheOthersKeepTheirVerdicts()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var data = _temp.Create("reopen-data");
+        var export = _temp.Create("reopen-export").FullName;
+        var first = WriteTile(export, "a_master.f16", 1);
+        var second = WriteTile(export, "b_master.f16", 2);
+        var store = TileReviews.StorePath(data, export);
+
+        (await TileReviews.ReopenAsync(store, export, TileReviews.CellKey(First), cancellationToken: ct)).ShouldBeFalse();
+        File.Exists(store).ShouldBeFalse();
+
+        await TileReviews.RecordAsync(store, export, TileReviews.CellKey(First), Verdict(TileReviews.Digest(first), clean: false, TileFault.Speckles), cancellationToken: ct);
+        await TileReviews.RecordAsync(store, export, TileReviews.CellKey(Second), Verdict(TileReviews.Digest(second), clean: true), cancellationToken: ct);
+
+        (await TileReviews.ReopenAsync(store, export, TileReviews.CellKey(First), cancellationToken: ct)).ShouldBeTrue();
+        (await TileReviews.ReopenAsync(store, export, TileReviews.CellKey(First), cancellationToken: ct)).ShouldBeFalse();
+
+        var read = await TileReviews.ReadAsync(store, export, cancellationToken: ct);
+        TileReviews.StateOf(read.Verdicts.GetValueOrDefault(TileReviews.CellKey(First)), TileReviews.Digest(first)).ShouldBe(TileReviewState.NotReviewed);
+        TileReviews.StateOf(read.Verdicts[TileReviews.CellKey(Second)], TileReviews.Digest(second)).ShouldBe(TileReviewState.Clean);
+    }
 }

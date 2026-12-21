@@ -491,6 +491,9 @@ internal static class FrameLabels
     /// <summary>The stacked master at the cell as the board cut it from the bake, through a stretch of the board's own.</summary>
     public static string PhotoFromBake(string bakeName) => $"photo (stacked master, the board's own stretch; from {bakeName})";
 
+    /// <summary>The plate thumbnail's caption: the whole stacked master, small, with the cell marked.</summary>
+    public static string PlateFromBake(string bakeName) => $"the whole stacked master, the board's own stretch (from {bakeName})";
+
     /// <summary>
     /// An export's frame by its manifest name: its truth (master) and draws (deg000, ...) in words, the name kept after it in
     /// brackets; a bake's master is the photo itself. A name this does not know is shown as it is.

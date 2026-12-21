@@ -317,6 +317,38 @@ design TIA-DSN2 (#2882); these are the four asks it starts from.
   not-reviewed counts and how many truths the screen scored; a row opens that export's review. An export nobody has
   started is not opened (a bake's manifest is half a gigabyte), and says "not started".
 
+#### The review that works: a queue of tiles (#2886)
+
+The build of design TIA-DSN2 v1 (#2882). The owner approved its screens; this is what the board does with them.
+
+- **The Review view is a queue of tiles.** One list across every export the review queue above walks, newest export
+  first (or oldest, or by place on the plate), each export in its screen's most suspect order, filtered by goal, folder
+  and Show (Open, Rejected, Clean), 40 tiles a page with more read as the reviewer nears the end. An export is opened only
+  when a page reaches it; the open count covers the exports nobody has started by counting their manifests' master rows
+  in the background, one at a time (`TileExportIndex.CountMasterRows`), and says "+" until every one is counted. The
+  tile in hand is shown three ways, each one tile pixel to one screen pixel: the photo, draw 1 and the truth as one
+  half-and-half with a line the reviewer drags (or moves with the arrow keys), and the cell's place on its plate: the
+  session's whole master, 480 pixels on its longer side, stretched as the photo is and made by the same read
+  (`SessionPhotos.PlateAsync`), with the cell's square and a link to all the source's tiles.
+- **One key per verdict, through the store that was there.** C clean; S, R and X unclean for speckles, residue and
+  other; Space skips; each moves on to the next tile still to judge, and J, K or the arrows move without marking. A
+  verdict is the export's `TileReviews` record with the digest of the truth it was given on, as on the per-export page.
+  The design's "Halo or ring" (H) is the store's residue, which already covers a ring or a halo, so H gives the same
+  verdict as R and the fault's words say "Star residue or ring". A marked row keeps its place and says what it was
+  marked, so nothing moves under the pointer.
+- **Every picture says what it is, from one source.** The badges are `TruthFinding.SkyBadge` and `DrawBadge`: the photo
+  is real, our starless plate of the photo is "real sky" (the design's first draft called every truth synthetic; a
+  plate is the photo with its stars taken out), a sky the exporter made is synthetic, and so are the draws.
+- **The rejected tiles, with their reasons** (the design's home screen, from the queue's Rejected chip): per goal how
+  many were found unclean and for which faults, then each tile with its photo, its draw 1 | truth thumbnail, its
+  reasons and when, and Reopen, which takes the verdict back (`TileReviews.ReopenAsync`) so the tile is open again.
+- **The Tiles list's review bar and input plates.** Each export with verdicts shows a bar of clean and rejected over its
+  cells and "N open, N clean, N rejected"; one without says how many are open. Each source says how many plates it was
+  cut from and their objects (an export's session folders, a cache's `train_sessions` and `val_sessions`), read in the
+  background because listing 353 exports' folders took 16 s on DE1's D: (80 s while the board walked it). A banner
+  over the list counts the open tiles and leads to the queue. The per-export review stays under the queue's "By
+  export", with each export's clean list for training.
+
 ## 3. Compute, measured
 
 - **GTX 1070, 8 GB, Pascal `sm_61`.** fp32 4.91 TFLOPS; fp16 SLOWER (4.35), so AMP is gated OFF on

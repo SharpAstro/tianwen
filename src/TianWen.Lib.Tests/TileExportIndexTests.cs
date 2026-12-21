@@ -111,11 +111,13 @@ public sealed class TileExportIndexTests(ITestOutputHelper output) : IDisposable
     {
         var ct = TestContext.Current.CancellationToken;
         var (outDir, result) = await ExportFixtureAsync(ct);
-        await File.AppendAllTextAsync(Path.Combine(outDir, TileExportIndex.ManifestFileName), "{\"Tile\":\"tiles/half-written", ct);
+        await File.AppendAllTextAsync(Path.Combine(outDir, TileExportIndex.ManifestFileName), "{\"Tile\":\"tiles/half-written\",\"Frame\":\"master\"", ct);
 
         var index = TileExportIndex.Read(outDir, ct);
 
         index.RowCount.ShouldBe(result.Rows.Length);
+        // The board's cheap count (every whole master row) agrees with the index's cells, the half-written row left out.
+        TileExportIndex.CountMasterRows(outDir, ct).ShouldBe(index.CellCount);
     }
 
     [Fact]

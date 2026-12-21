@@ -212,8 +212,10 @@ function route() {
     if (name === "tiles" && parts[2] !== undefined) return cellView(ctx, parts[1], Number(parts[2]));
     if (name === "tiles" && parts[1]) return sourceView(ctx, parts[1]);
     if (name === "tiles") return sourcesView(ctx);
+    if (name === "review" && parts[1] === "rejected") return rejectedView(ctx);
+    if (name === "review" && parts[1] === "exports") return reviewQueueView(ctx);
     if (name === "review" && parts[1]) return reviewView(ctx, parts[1]);
-    if (name === "review") return reviewQueueView(ctx);
+    if (name === "review") return reviewTilesView(ctx);
     if (name === "arms" && parts[1]) return armView(ctx, parts[1]);
     if (name === "arms") return armsView(ctx);
     view.append(message(`There is no view called "${name}".`));
@@ -699,10 +701,9 @@ function drawWords(item) {
   return at < 0 ? null : item.truthWords.slice(at + "; draws: ".length);
 }
 function truthTag(item) {
-  const real = item.truth === "photo" || item.truth === "plate";
   const detail = TRUTH_DETAIL[item.truth];
   return el("span", { class: "truth-tag", title: item.truthWords },
-    el("span", { class: `truth-badge ${real ? "truth-real" : `truth-${item.truth}`}`, text: TRUTH_NAMES[item.truth] ?? item.truth }),
+    badge(item.truthBadge ?? TRUTH_NAMES[item.truth] ?? item.truth),
     detail ? el("span", { class: "muted small", text: ` ${detail}` }) : null);
 }
 
@@ -735,17 +736,99 @@ async function sourcesView(ctx) {
     onclick: () => { truth = value; truthButtons.forEach((b, i) => b.setAttribute("aria-pressed", String(TRUTH_FILTERS[i][0] === value))); render(); } }));
   const count = el("span", { class: "muted small" });
   const body = el("div", { class: "table-wrap" });
+  const banner = el("div", { class: "card queue-banner", hidden: true });
   view.append(el("div", { class: "toolbar" }, search, goalSelect(() => render()), el("div", { class: "segmented", role: "group", "aria-label": "Kind" }, kindButtons),
-    el("div", { class: "segmented", role: "group", "aria-label": "Truth" }, truthButtons), count), el("div", { class: "card" }, body));
+    el("div", { class: "segmented", role: "group", "aria-label": "Truth" }, truthButtons), count), banner, el("div", { class: "card" }, body));
   const sources = await api("/api/sources", ctx.abort.signal);
+  // The review column fills in after the table is drawn: opening every export's manifest is slow, and its failure costs only that column.
+  let progress = new Map();
+  let progressState = "loading";
+  const plateCells = new Map();
   search.addEventListener("input", render);
   render();
+  api("/api/review-progress", ctx.abort.signal).then(rows => {
+    progress = new Map(rows.map(p => [p.id, p]));
+    progressState = "loaded";
+    render();
+  }).catch(() => {
+    progressState = "failed";
+    render();
+  });
+  // The banner's counts take the queue's walk, which may still be counting exports: it comes after the table.
+  api("/api/review-tiles?take=1", ctx.abort.signal).then(page => {
+    const t = page.totals;
+    showOpenCount(t);
+    banner.hidden = false;
+    banner.replaceChildren(el("span", { title: countingNote(t) },
+      `${countText(t, "open")} tiles in ${INTEGER.format(t.exports)} exports are open. Every tile counts as unclean, and stays out of training, until someone confirms it clean.`),
+      el("div", { class: "spacer" }), el("a", { class: "button-link", href: "#/review", text: "Open the review queue" }));
+  }).catch(() => {});
+
+  // How many of an export's tiles are still open: every cell where no review has begun.
+  function left(s) {
+    if (s.kind !== "export") return null;
+    const p = progress.get(s.id);
+    return p ? p.counts.notReviewed + p.counts.changed : s.cells;
+  }
 
   function value(s, key) {
     if (key === "made") return new Date(s.made).getTime();
     if (key === "cells") return s.cells;
+    if (key === "left") return left(s);
+    if (key === "plates") return s.plates;
     return s.name;
   }
+
+  function reviewCell(s) {
+    if (s.kind !== "export") return el("td", { class: "muted small", title: "A cache's or eval set's tiles are reviewed on the export they were cut from", text: "\u2013" });
+    const p = progress.get(s.id);
+    if (!p) {
+      if (progressState === "loading") return el("td", { class: "small muted", text: "reading" });
+      if (progressState === "failed") return el("td", { class: "small muted", title: "The review progress could not be read", text: "reviews unavailable" });
+      return el("td", { class: "small muted", text: s.cells === null ? "none reviewed" : `${INTEGER.format(s.cells)} open, none reviewed` });
+    }
+    const open = p.counts.notReviewed + p.counts.changed;
+    const words = `${INTEGER.format(open)} open, ${INTEGER.format(p.counts.clean)} clean, ${INTEGER.format(p.counts.unclean)} rejected`;
+    const share = n => `${p.cells > 0 ? n / p.cells * 100 : 0}%`;
+    return el("td", {}, el("div", { class: "review-bar", role: "img", "aria-label": words },
+      el("span", { class: "review-bar-clean", style: `width:${share(p.counts.clean)}` }), el("span", { class: "review-bar-unclean", style: `width:${share(p.counts.unclean)}` })),
+      el("div", { class: "small", text: words }));
+  }
+
+  // The plates a source was cut from and their objects, on two lines of one width, so a cell filled in later moves no row;
+  // objects that do not fit are cut with every one of them named on hover. The server reads them in the background.
+  function platesCell(s) {
+    const td = el("td", { class: "small plates-cell" });
+    fillPlates(td, s);
+    plateCells.set(s.id, td);
+    return td;
+  }
+  function fillPlates(td, s) {
+    if (s.platesPending) {
+      td.title = "";
+      td.replaceChildren(el("div", { class: "muted", text: "reading" }), el("div", { text: "\u00a0" }));
+    } else if (s.plates === null || s.plates === undefined) {
+      td.title = "Its files do not say which plates it was cut from";
+      td.replaceChildren(el("div", { class: "muted", text: "\u2013" }), el("div", { text: "\u00a0" }));
+    } else {
+      td.title = s.plateObjects.join("\n");
+      td.replaceChildren(el("div", { text: `${INTEGER.format(s.plates)} plate${s.plates === 1 ? "" : "s"}` }),
+        el("div", { class: "muted plates-objects", text: s.plateObjects.join(", ") }));
+    }
+  }
+  ctx.timers.push(setInterval(async () => {
+    if (!sources.some(s => s.platesPending)) return;
+    const fresh = await api("/api/sources", ctx.abort.signal).catch(() => null);
+    if (!fresh) return;
+    const byId = new Map(fresh.map(s => [s.id, s]));
+    for (const s of sources) {
+      const now = byId.get(s.id);
+      if (!now || !s.platesPending || now.platesPending) continue;
+      Object.assign(s, { plates: now.plates, plateObjects: now.plateObjects, platesPending: false });
+      const td = plateCells.get(s.id);
+      if (td) fillPlates(td, s);
+    }
+  }, 4000));
 
   function render() {
     const text = search.value.trim().toLowerCase();
@@ -753,9 +836,11 @@ async function sourcesView(ctx) {
     count.textContent = `${shown.length} of ${sources.length} sources`;
     if (sources.length === 0) { body.replaceChildren(message("No cache, export or eval set found yet.")); return; }
     const onSort = next => { sort = next; render(); };
+    plateCells.clear();
     body.replaceChildren(el("table", {},
       el("thead", {}, el("tr", {}, sortHeader("Source", "name", sort, { onSort }), sortHeader("Made", "made", sort, { onSort }), el("th", {}, "Truth"), el("th", {}, "Kind"),
-        sortHeader("Cells", "cells", sort, { numeric: true, onSort }), el("th", { class: "num" }, "Channels"), el("th", {}, "About"))),
+        sortHeader("Cells", "cells", sort, { numeric: true, onSort }), sortHeader("Review", "left", sort, { numeric: true, onSort }),
+        sortHeader("Input plates", "plates", sort, { numeric: true, onSort }), el("th", { class: "num" }, "Channels"), el("th", {}, "About"))),
       el("tbody", {}, shown.map(s => {
         const href = `#/tiles/${s.id}`;
         return el("tr", { class: "clickable", onclick: e => { if (e.target.tagName !== "A") location.hash = href; } },
@@ -764,6 +849,8 @@ async function sourcesView(ctx) {
           el("td", {}, truthTag(s)),
           el("td", { text: KIND_NAMES[s.kind] ?? s.kind }),
           el("td", { class: "num", text: s.cells === null ? "on opening" : INTEGER.format(s.cells) }),
+          reviewCell(s),
+          platesCell(s),
           el("td", { class: "num", text: s.channels ?? "\u2013" }),
           el("td", { class: "small muted", style: "overflow-wrap:anywhere", text: s.detail ?? "" }));
       }))));
@@ -780,8 +867,8 @@ async function reviewQueueView(ctx) {
   const count = el("span", { class: "muted small" });
   const body = el("div", { class: "table-wrap" });
   view.append(el("div", { class: "card" },
-      el("div", { class: "card-head" }, el("h1", { text: "Review queue" })),
-      el("p", { class: "small muted", style: "margin:0", text: "Every truth counts as unclean until it is marked clean on its export's review; only the clean list goes to training. Counts appear once a review or a vision screen has begun." })),
+      el("div", { class: "card-head" }, el("h1", { text: "Review by export" }), el("a", { class: "small", href: "#/review", text: "Back to the queue" })),
+      el("p", { class: "small muted", style: "margin:0", text: "Every truth counts as unclean until it is marked clean, in the queue or on its export's review; only an export's clean list goes to training. Counts appear once a review or a vision screen has begun." })),
     el("div", { class: "toolbar" }, el("div", { class: "segmented", role: "group", "aria-label": "Truth" }, truthButtons), count),
     el("div", { class: "card" }, body));
   body.replaceChildren(message("Reading the exports' reviews", "empty"));
@@ -822,6 +909,657 @@ async function reviewQueueView(ctx) {
             ? [number(item.counts.clean), number(item.counts.unclean), number(item.counts.changed), number(item.counts.notReviewed), number(item.screened)]
             : [el("td", { class: "muted small", colspan: "5", text: "not started" })]));
       }))));
+  }
+}
+
+// ---------------------------------------------------------------- the review that works (design TIA-DSN2, #2882)
+
+// The queue: one list of tiles across every export with truths to review, newest export first, one tile shown at a time with
+// its photo, its first draw against its truth, and where it sits on its plate. One key per verdict, each moving on to the next
+// tile still to judge. Every verdict goes to the export's own review (TileReviews), checked against the truth it was given on.
+
+const QUEUE_SHOWS = [["open", "Open"], ["unclean", "Rejected"], ["clean", "Clean"]];
+const QUEUE_ORDERS = [["newest", "Newest first"], ["oldest", "Oldest first"], ["plate", "Plate position"]];
+const QUEUE_PAGE = 40;
+// When an export was cut, short: "21 Dec, 05:12"; the whole time is on hover (fullTime).
+const SHORT_TIME = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+// One key per stored fault (TileFault on the server). H is the design's "halo or ring": the store keeps it as residue, whose
+// words say so, so R and H give the same verdict.
+const VERDICT_KEYS = [
+  { keys: ["s"], fault: "speckles" },
+  { keys: ["r", "h"], fault: "residue" },
+  { keys: ["x"], fault: "other" },
+];
+
+// A picture's badge in the server's words (TruthFinding.SkyBadge, DrawBadge); synthetic stands apart from real sky.
+function badge(text) {
+  const kind = text === "synthetic" ? "truth-synthetic" : text === "not recorded" ? "truth-not-recorded" : "truth-real";
+  return el("span", { class: `truth-badge ${kind}`, text });
+}
+
+// Where a state counts in the queue's totals: open is not reviewed, or changed since it was marked.
+function totalKey(state) {
+  return state === "clean" ? "clean" : state === "unclean" ? "unclean" : "open";
+}
+
+// A count that is a floor while exports are still being counted: "1,284+", and why on hover (countingNote).
+function countText(totals, key) {
+  const approximate = key === "open" && totals.exportsApproximate > 0 ? "~" : "";
+  return `${approximate}${INTEGER.format(totals[key])}${key === "open" && totals.exportsCounting > 0 ? "+" : ""}`;
+}
+
+function countingNote(totals) {
+  const approximate = totals.exportsApproximate > 0
+    ? ` ${INTEGER.format(totals.exportsApproximate)} unstarted exports are counted by their manifest rows, up to about 2% above their cells, until each is opened.`
+    : "";
+  return (totals.exportsCounting > 0
+    ? `${INTEGER.format(totals.exportsCounting)} of ${INTEGER.format(totals.exports)} exports are still being counted; the open count grows until they are.`
+    : `Over the ${INTEGER.format(totals.exports)} exports with truths to review.`) + approximate;
+}
+
+// The header's Review link carries the open count, as the design's bar does.
+function showOpenCount(totals) {
+  const link = document.querySelector('nav [data-view="review"]');
+  if (!link || !totals) return;
+  link.textContent = `Review ${countText(totals, "open")}`;
+  link.title = countingNote(totals);
+}
+
+// What a tile's verdict says, in words; when, short (the whole time is the caller's hover).
+function verdictWords(state, faults, at) {
+  const when = at ? `, ${SHORT_TIME.format(new Date(at))}` : "";
+  if (state === "clean") return `Marked clean${when}`;
+  if (state === "unclean") return `Marked unclean${faults?.length ? `: ${faults.map(f => FAULT_WORDS[f] ?? f).join(", ").toLowerCase()}` : ""}${when}`;
+  if (state === "changed") return "Changed since it was marked: open again, counts as unclean";
+  return "Open: counts as unclean";
+}
+
+// Draw 1 and the truth in one view: the draw left of a line the reviewer drags (or moves with the arrow keys), the truth right
+// of it, both as stored and on one scale, so what differs across the line is what the draw adds.
+function halfHalf() {
+  const truth = el("canvas", { width: "256", height: "256" });
+  const draw = el("canvas", { width: "256", height: "256", class: "hh-draw" });
+  const line = el("div", { class: "hh-line", role: "slider", tabindex: "0", "aria-label": "Where draw 1 ends and the truth begins",
+    "aria-valuemin": "0", "aria-valuemax": "100" });
+  const box = el("div", { class: "hh" }, truth, draw, line);
+  let at = 50;
+  let dragging = false;
+  const set = percent => {
+    at = Math.max(0, Math.min(100, percent));
+    draw.style.clipPath = `inset(0 ${100 - at}% 0 0)`;
+    line.style.left = `${at}%`;
+    line.setAttribute("aria-valuenow", String(Math.round(at)));
+    line.setAttribute("aria-valuetext", `draw 1 on the left ${Math.round(at)} %`);
+  };
+  const follow = e => {
+    const r = box.getBoundingClientRect();
+    set((e.clientX - r.left) / r.width * 100);
+  };
+  box.addEventListener("pointerdown", e => { dragging = true; box.setPointerCapture(e.pointerId); follow(e); e.preventDefault(); });
+  box.addEventListener("pointermove", e => { if (dragging) follow(e); });
+  box.addEventListener("pointerup", () => { dragging = false; });
+  box.addEventListener("pointercancel", () => { dragging = false; });
+  line.addEventListener("keydown", e => {
+    const step = { ArrowLeft: -5, ArrowRight: 5 }[e.key];
+    if (step !== undefined) { e.preventDefault(); e.stopPropagation(); set(at + step); }
+    else if (e.key === "Home" || e.key === "End") { e.preventDefault(); e.stopPropagation(); set(e.key === "Home" ? 0 : 100); }
+  });
+  set(50);
+  return { box, truth, draw };
+}
+
+// A frame of the queue: its heading (name and badge), a view of one tile pixel to one screen pixel at 100 %, and a caption
+// that wraps.
+function queueFrame(className = "") {
+  const head = el("div", { class: "frame-head" });
+  const body = el("div", { class: `queue-view ${className}` });
+  const note = el("div", { class: "loading", text: "Loading" });
+  const caption = el("div", { class: "small muted frame-caption" });
+  return { head, body, note, caption, figure: el("figure", { class: "card queue-frame" }, head, body, caption) };
+}
+
+// The plate thumbnail: the session's whole master, small, with the cell's square on it (the server's X-Plate-Box, in the
+// thumbnail's pixels). Resolves to its label, or throws with why there is none.
+async function loadPlate(exportId, cell, img, square, signal) {
+  const response = await fetch(`/api/plate/${encodeURIComponent(exportId)}/${cell}`, { signal });
+  if (!response.ok) throw new Error((await response.json().catch(() => ({}))).error ?? `${response.status} ${response.statusText}`);
+  const [bx, by, bs] = (response.headers.get("X-Plate-Box") ?? "0,0,0").split(",").map(Number);
+  const [w, h] = (response.headers.get("X-Plate-Size") ?? "1,1").split(",").map(Number);
+  const url = URL.createObjectURL(await response.blob());
+  if (img.dataset.url) URL.revokeObjectURL(img.dataset.url);
+  img.dataset.url = url;
+  img.src = url;
+  img.style.aspectRatio = `${w} / ${h}`;
+  Object.assign(square.style, { left: `${bx / w * 100}%`, top: `${by / h * 100}%`, width: `${bs / w * 100}%`, height: `${bs / h * 100}%` });
+  square.hidden = false;
+  return response.headers.get("X-Plate-Label") ?? "";
+}
+
+async function reviewTilesView(ctx) {
+  let show = QUEUE_SHOWS.some(([v]) => v === ctx.query.get("show")) ? ctx.query.get("show") : "open";
+  const stored = localStorage.getItem("board-queue-order");
+  let order = QUEUE_ORDERS.some(([v]) => v === stored) ? stored : "newest";
+  let items = [];
+  let next = null;
+  let totals = null;
+  let at = -1;
+  let detail = null;
+  let unreadable = null;
+  let busy = false;
+  let loadingMore = false;
+  let generation = 0;
+  // Verdicts kept since the page loaded. A count read from the server is taken only when no verdict was given or in flight
+  // while it was read: a verdict counts itself on the page, so a count that already holds it would count it twice.
+  let marks = 0;
+  function takeTotals(fresh, marksWhenAsked) {
+    if (marksWhenAsked !== marks || busy) return;
+    totals = fresh;
+    showTotals();
+  }
+
+  // The filters, then the counts; the Rejected chip leads to the rejected tiles.
+  const folder = el("input", { type: "search", placeholder: "Filter by folder", "aria-label": "Filter by folder" });
+  let folderTimer = 0;
+  folder.addEventListener("input", () => { clearTimeout(folderTimer); folderTimer = setTimeout(reload, 300); });
+  const showButtons = QUEUE_SHOWS.map(([value, text]) => el("button", { type: "button", "aria-pressed": String(value === show), text,
+    onclick: () => { show = value; showButtons.forEach((b, i) => b.setAttribute("aria-pressed", String(QUEUE_SHOWS[i][0] === value))); reload(); } }));
+  const orderSelect = el("select", { "aria-label": "Order" }, QUEUE_ORDERS.map(([value, text]) => el("option", { value, text })));
+  orderSelect.value = order;
+  orderSelect.addEventListener("change", () => { order = orderSelect.value; localStorage.setItem("board-queue-order", order); reload(); });
+  const openChip = el("span", { class: "count-chip" });
+  const cleanChip = el("span", { class: "count-chip good" });
+  const rejectedChip = el("a", { class: "count-chip bad", href: "#/review/rejected", title: "The tiles found unclean, with their reasons" });
+  view.append(el("div", { class: "toolbar" },
+    el("label", {}, "Goal", goalSelect(() => reload())),
+    el("span", { class: "toolbar-label", text: "Show" }), el("div", { class: "segmented", role: "group", "aria-label": "Show" }, showButtons),
+    el("label", {}, "Order", orderSelect), folder,
+    el("div", { class: "spacer" }), openChip, cleanChip, rejectedChip,
+    el("a", { class: "small", href: "#/review/exports", title: "Every export with its counts, and each one's clean list for training", text: "By export" })));
+
+  // The list on the left: one row height; an export's name cut short shows whole on hover.
+  const listHead = el("span", { class: "small muted" });
+  const list = el("ol", { class: "queue-list", "aria-label": "Tiles" });
+  const more = el("button", { type: "button", class: "control", text: "Show more", hidden: true, onclick: () => loadMore() });
+  const listNote = el("p", { class: "small muted", style: "margin:6px 0 0" });
+  const listPanel = el("div", { class: "card queue-panel" },
+    el("div", { class: "card-head" }, el("h2", { text: "Queue" }), listHead),
+    list, el("div", { class: "pager" }, more), listNote,
+    el("p", { class: "small muted", style: "margin:6px 0 0", text: "A tile is unclean until someone confirms it clean. Only clean tiles go to training." }));
+
+  // The tile: what it is, then its three frames, then the verdict.
+  const goalBox = el("span");
+  const stateLine = el("span", { class: "small" });
+  const madeLine = el("span", { class: "small muted" });
+  const title = el("h2", { class: "queue-title" });
+  const sessionLine = el("p", { class: "small muted session-name", style: "margin:2px 0 0" });
+  const position = el("span", { class: "small muted" });
+  const progress = el("progress", { max: "1", value: "0", class: "queue-progress" });
+  const progressText = el("span", { class: "small muted" });
+  const head = el("div", { class: "card queue-head" },
+    el("div", { class: "queue-head-main" }, el("div", { class: "row-tight" }, goalBox, stateLine, madeLine), title, sessionLine),
+    el("div", { class: "queue-head-side" }, position, progress, progressText));
+
+  const input = queueFrame();
+  const inputCanvas = el("canvas", { width: "256", height: "256" });
+  input.body.append(inputCanvas, input.note);
+  const pair = queueFrame();
+  const halves = halfHalf();
+  pair.body.append(halves.box, pair.note);
+  const plate = queueFrame("plate-view");
+  const plateImg = el("img", { alt: "The whole plate, small, with the cell marked" });
+  const plateSquare = el("div", { class: "plate-square", hidden: true });
+  plate.body.append(el("div", { class: "plate-wrap" }, plateImg, plateSquare), plate.note);
+  const plateLink = el("a", { class: "small" });
+  const frames = el("div", { class: "queue-frames" }, input.figure, pair.figure, plate.figure);
+
+  const cleanButton = el("button", { type: "button", class: "control verdict", onclick: () => mark(true, null) }, "Clean", el("kbd", { text: "C" }));
+  const faultButtons = VERDICT_KEYS.map(v => el("button", { type: "button", class: "control verdict", onclick: () => mark(false, v.fault),
+    title: `Unclean, ${FAULT_WORDS[v.fault].toLowerCase()}: key ${v.keys.map(k => k.toUpperCase()).join(" or ")}` },
+    FAULT_WORDS[v.fault], el("kbd", { text: v.keys.map(k => k.toUpperCase()).join(" ") })));
+  const skipButton = el("button", { type: "button", class: "control verdict", onclick: () => advance() }, "Skip", el("kbd", { text: "Space" }));
+  const compare = el("a", { class: "button-link", text: "Compare in depth" });
+  const status = el("p", { class: "review-status", role: "status" });
+  const verdict = el("div", { class: "card queue-verdict" },
+    el("div", { class: "review-row" }, el("span", { class: "verdict-ask", text: "Is the truth clean?" }), cleanButton,
+      el("span", { class: "muted", text: "Unclean:" }), faultButtons, el("div", { class: "spacer" }), skipButton, compare),
+    status,
+    el("p", { class: "hint", text: "C marks the truth clean; S, R (or H) and X mark it unclean with that fault; Space skips. Each moves on to the next tile still to judge. J and K, or the down and up arrows, move without marking; the left and right arrows move the line between draw 1 and the truth while it has the focus." }));
+  const empty = el("div", { class: "card", hidden: true });
+  const main = el("div", { class: "queue-main" }, head, frames, verdict, empty);
+  view.append(el("div", { class: "queue-layout" }, listPanel, main));
+
+  function showTotals() {
+    if (!totals) return;
+    openChip.textContent = `${countText(totals, "open")} open`;
+    openChip.title = countingNote(totals);
+    cleanChip.textContent = `${INTEGER.format(totals.clean)} clean`;
+    rejectedChip.textContent = `${INTEGER.format(totals.unclean)} rejected`;
+    const all = totals.open + totals.clean + totals.unclean;
+    progress.max = String(Math.max(1, all));
+    progress.value = String(totals.clean);
+    progressText.textContent = `${INTEGER.format(totals.clean)} of ${countText({ ...totals, open: all }, "open")} tiles confirmed clean`;
+    progressText.title = countingNote(totals);
+    showOpenCount(totals);
+    positionText();
+  }
+
+  function positionText() {
+    if (!totals || at < 0) { position.textContent = ""; return; }
+    const label = QUEUE_SHOWS.find(([v]) => v === show)[1].toLowerCase();
+    const before = items.slice(0, at).filter(i => totalKey(i.listedState) === show).length;
+    position.textContent = `${INTEGER.format(before + 1)} of ${countText(totals, show)} ${label}`;
+  }
+
+  function listHeadText() {
+    const which = { open: "open tiles", unclean: "rejected tiles", clean: "clean tiles" }[show];
+    listHead.textContent = `${which}, ${QUEUE_ORDERS.find(([v]) => v === order)[1].toLowerCase()}`;
+  }
+
+  // A row keeps its place when its tile is marked (nothing moves under the pointer); it says what it was marked.
+  function rowOf(item, i) {
+    const marked = item.state !== item.listedState;
+    const button = el("button", { type: "button", class: "queue-row", "aria-current": i === at ? "true" : null, onclick: () => go(i) },
+      el("img", { src: `/api/thumb/${encodeURIComponent(item.export)}/${item.cell}.png`, alt: "", width: "40", height: "40", loading: "lazy" }),
+      el("span", { class: "queue-row-text" },
+        el("span", { class: "queue-row-name" }, `cell ${item.cell}`,
+          marked ? el("span", { class: `small ${item.state === "clean" ? "good" : "bad"}`, text: ` ${item.state === "clean" ? "clean" : item.state === "unclean" ? "unclean" : "open"}` }) : null),
+        el("span", { class: "small muted queue-row-export", text: item.exportName, title: `${item.exportName}\n${item.session}` })),
+      el("span", { class: "small queue-row-goal", text: GOAL_WORDS[item.goal] ?? item.goal }),
+      el("time", { class: "small muted queue-row-age", datetime: item.made, title: fullTime(item.made), text: sinceText(item.made) }));
+    return el("li", {}, button);
+  }
+
+  function listNoteText() {
+    more.hidden = !next;
+    listNote.textContent = items.length === 0 ? "" : next ? `${INTEGER.format(items.length)} tiles listed; more load as you go.` : `${INTEGER.format(items.length)} tiles: the end of the list.`;
+  }
+
+  function renderRow(i) {
+    const li = list.children[i];
+    if (li) li.replaceWith(rowOf(items[i], i));
+  }
+
+  function select(i) {
+    for (const old of list.querySelectorAll('[aria-current="true"]')) old.removeAttribute("aria-current");
+    const row = list.children[i]?.firstChild;
+    if (row) { row.setAttribute("aria-current", "true"); row.scrollIntoView({ block: "nearest" }); }
+  }
+
+  function query(take, cursor) {
+    const q = new URLSearchParams({ show, order, take: String(take) });
+    const goal = currentGoal();
+    if (goal !== "all") q.set("goal", goal);
+    if (folder.value.trim()) q.set("folder", folder.value.trim());
+    if (cursor) q.set("cursor", cursor);
+    return `/api/review-tiles?${q}`;
+  }
+
+  async function fetchPage(cursor) {
+    const page = await api(query(QUEUE_PAGE, cursor), ctx.abort.signal);
+    // The state each tile had when it was listed: a verdict changes its state, never its place in the list.
+    for (const item of page.items) item.listedState = item.state;
+    return page;
+  }
+
+  async function reload() {
+    const gen = ++generation;
+    items = []; next = null; at = -1; detail = null;
+    listHeadText();
+    list.replaceChildren();
+    more.hidden = true;
+    listNote.textContent = "Reading the queue";
+    const page = await fetchPage(null);
+    if (gen !== generation) return;
+    ({ items, next, totals } = page);
+    list.replaceChildren(...items.map(rowOf));
+    listNoteText();
+    showTotals();
+    if (items.length > 0) await go(0);
+    else showEmpty();
+  }
+
+  async function loadMore() {
+    if (!next || loadingMore) return;
+    loadingMore = true;
+    const gen = generation;
+    const marksWhenAsked = busy ? -1 : marks;
+    try {
+      const page = await fetchPage(next);
+      if (gen !== generation) return;
+      const from = items.length;
+      items.push(...page.items);
+      next = page.next;
+      list.append(...page.items.map((item, k) => rowOf(item, from + k)));
+      listNoteText();
+      takeTotals(page.totals, marksWhenAsked);
+    } finally {
+      loadingMore = false;
+    }
+  }
+
+  function showEmpty() {
+    head.hidden = frames.hidden = verdict.hidden = true;
+    empty.hidden = false;
+    empty.replaceChildren(message({ open: "Nothing left to review with these filters: every tile they keep has a verdict.",
+      unclean: "No tile has been found unclean with these filters.", clean: "No tile has been confirmed clean with these filters yet." }[show]));
+  }
+
+  async function go(i) {
+    if (i < 0 || i >= items.length) return;
+    at = i;
+    select(i);
+    positionText();
+    head.hidden = frames.hidden = verdict.hidden = false;
+    empty.hidden = true;
+    const item = items[i];
+    if (i >= items.length - 5) loadMore();
+    let shown;
+    try {
+      shown = await api(`/api/review/${encodeURIComponent(item.export)}/${item.cell}`, ctx.abort.signal);
+    } catch (error) {
+      if (error.name === "AbortError" || items[at] !== item) return;
+      unreadable = item;
+      status.textContent = `This tile could not be read: ${error.message}`;
+      return;
+    }
+    if (items[at] !== item) return;
+    if (unreadable) status.textContent = "";
+    unreadable = null;
+    showTile(item, shown);
+  }
+
+  function showTile(item, shown) {
+    detail = { item, cell: shown };
+    goalBox.replaceChildren(goalTag(item));
+    stateLine.className = `small state-${shown.state}`;
+    stateLine.textContent = verdictWords(shown.state, shown.verdict?.faults, shown.verdict?.at);
+    stateLine.title = shown.verdict?.at ? `Marked ${fullTime(shown.verdict.at)}` : "";
+    madeLine.textContent = `cut ${SHORT_TIME.format(new Date(item.made))}, ${sinceText(item.made)}`;
+    madeLine.title = fullTime(item.made);
+    title.replaceChildren(breakable(`${item.exportName}, cell ${item.cell}`));
+    sessionLine.textContent = `${shown.cell.session} | origin x ${shown.cell.x}, y ${shown.cell.y}`;
+    compare.href = `#/tiles/${item.export}/${item.cell}`;
+
+    input.head.replaceChildren(el("span", { class: "frame-name", text: "Input" }), badge(item.photoBadge));
+    input.caption.textContent = shown.photo ? (shown.photoLabel ?? "") : "";
+    pair.head.replaceChildren(el("span", { class: "frame-name", text: "draw 1" }), badge(item.drawBadge),
+      el("span", { class: "muted", text: "|" }), el("span", { class: "frame-name", text: "truth" }), badge(item.truthBadge));
+    pair.caption.replaceChildren(el("div", { text: `Left of the line: ${shown.inputLabel ?? "draw 1"}, what the network sees.` }),
+      el("div", { text: `Right: ${item.truthWords}, what it must give back.` }));
+    plate.head.replaceChildren(el("span", { class: "frame-name", text: "On the plate" }), badge(item.photoBadge));
+    plate.caption.replaceChildren(el("div", { text: "Reading the plate" }));
+    plateLink.href = `#/tiles/${item.export}`;
+    plateLink.textContent = `All ${INTEGER.format(item.exportCells)} tiles of this source`;
+
+    const paint = (canvas, frame) => {
+      canvas.getContext("2d").clearRect(0, 0, canvas.width, canvas.height);
+      if (!frame) return Promise.resolve(false);
+      return fetchTile(item.export, item.cell, frame, ctx.abort.signal).then(tile => {
+        if (detail?.item !== item) return false;
+        canvas.width = tile.width;
+        canvas.height = tile.height;
+        canvas.getContext("2d").putImageData(tileImage(tile, false), 0, 0);
+        return true;
+      });
+    };
+    const settle = (note, promise, missing) => {
+      note.hidden = false;
+      note.textContent = "Loading";
+      promise.then(painted => {
+        if (detail?.item !== item) return;
+        if (painted) note.hidden = true; else note.textContent = missing;
+      }).catch(error => {
+        if (error.name !== "AbortError" && detail?.item === item) note.textContent = `Could not read it: ${error.message}`;
+      });
+    };
+    settle(input.note, paint(inputCanvas, shown.photo),
+      "No photo: this export wrote none (dataset degrade --photo-tiles) and no bake the board indexes holds the session's master.");
+    settle(pair.note, Promise.all([paint(halves.draw, shown.input), paint(halves.truth, shown.truth)]).then(([d, t]) => d && t),
+      shown.truth ? "This cell has no first draw" : "This cell has no truth tile");
+
+    plateSquare.hidden = true;
+    plateImg.removeAttribute("src");
+    plate.note.hidden = false;
+    plate.note.textContent = "Loading";
+    loadPlate(item.export, item.cell, plateImg, plateSquare, ctx.abort.signal).then(label => {
+      if (detail?.item !== item) return;
+      plate.note.hidden = true;
+      plate.caption.replaceChildren(el("div", { text: label }),
+        el("div", { class: "row-tight" }, el("span", { class: "plate-legend" }), el("span", { text: `cell ${item.cell}, x ${shown.cell.x}, y ${shown.cell.y}` })),
+        plateLink);
+    }).catch(error => {
+      if (error.name === "AbortError" || detail?.item !== item) return;
+      plate.note.textContent = `No plate: ${error.message}`;
+      plate.caption.replaceChildren(plateLink);
+    });
+  }
+
+  // The next tile after the shown one still to judge under this Show; more are read when the list runs out.
+  async function advance() {
+    if (busy) return;
+    const after = () => items.findIndex((item, k) => k > at && totalKey(item.state) === show);
+    let j = after();
+    if (j < 0 && next) {
+      await loadMore();
+      j = after();
+    }
+    if (j >= 0) await go(j);
+    else status.textContent = items.some(item => totalKey(item.state) === show)
+      ? "That was the last one in the list; some above it are still to judge."
+      : "Nothing left to judge with these filters.";
+  }
+
+  // A verdict is on the tile on screen and only once it is the selected one: a key pressed after J, K or a click, before the
+  // next tile has loaded, would otherwise land on the tile still showing.
+  async function mark(clean, fault) {
+    if (!detail || busy) return;
+    if (detail.item !== items[at]) {
+      status.textContent = unreadable === items[at]
+        ? "Not marked: this tile could not be read, so there is nothing on screen to judge."
+        : "Not marked: the next tile is still loading.";
+      return;
+    }
+    const { item, cell } = detail;
+    busy = true;
+    for (const b of [cleanButton, ...faultButtons]) b.disabled = true;
+    try {
+      const response = await fetch(`/api/review/${encodeURIComponent(item.export)}/${item.cell}`, {
+        method: "POST", headers: { "Content-Type": "application/json" }, signal: ctx.abort.signal,
+        body: JSON.stringify({ clean, faults: clean ? [] : [fault], note: cell.verdict?.note ?? "",
+          session: cell.cell.session, x: cell.cell.x, y: cell.cell.y, digest: cell.digest }),
+      });
+      if (response.status === 409) {
+        // The truth or the cell moved since it was shown: nothing was kept. Show what is there now.
+        const why = (await response.json().catch(() => ({}))).error ?? "this tile changed";
+        busy = false;
+        await go(items.indexOf(item));
+        status.textContent = `Not marked: ${why}`;
+        return;
+      }
+      if (!response.ok) throw new Error((await response.json().catch(() => ({}))).error ?? `${response.status} ${response.statusText}`);
+      const marked = await response.json();
+      marks++;
+      totals[totalKey(item.state)]--;
+      totals[totalKey(marked.state)]++;
+      item.state = marked.state;
+      item.faults = marked.verdict?.faults ?? [];
+      item.at = marked.verdict?.at ?? null;
+      renderRow(items.indexOf(item));
+      showTotals();
+      status.textContent = `Cell ${item.cell} of ${item.exportName}: ${verdictWords(marked.state, item.faults, null).toLowerCase()}.`;
+      busy = false;
+      // On to the next tile, unless the reviewer has moved elsewhere while the verdict was being kept.
+      if (items[at] === item) await advance();
+    } catch (error) {
+      if (error.name !== "AbortError") status.textContent = `Could not mark it: ${error.message}`;
+    } finally {
+      busy = false;
+      for (const b of [cleanButton, ...faultButtons]) b.disabled = false;
+    }
+  }
+
+  const onKey = e => {
+    if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement || e.target instanceof HTMLTextAreaElement) {
+      if (e.key === "Escape") e.target.blur();
+      return;
+    }
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    const k = e.key.toLowerCase();
+    const faultKey = VERDICT_KEYS.find(v => v.keys.includes(k));
+    if (k === "c") { e.preventDefault(); mark(true, null); }
+    else if (faultKey) { e.preventDefault(); mark(false, faultKey.fault); }
+    else if (e.key === " ") { e.preventDefault(); advance(); }
+    else if (k === "j" || e.key === "ArrowDown") { e.preventDefault(); go(at + 1); }
+    else if (k === "k" || e.key === "ArrowUp") { e.preventDefault(); go(at - 1); }
+  };
+  document.addEventListener("keydown", onKey);
+  ctx.abort.signal.addEventListener("abort", () => document.removeEventListener("keydown", onKey));
+  // While exports are still being counted, the totals are read again now and then; the list stays as it is.
+  ctx.timers.push(setInterval(async () => {
+    if (!totals || totals.exportsCounting === 0 || busy) return;
+    const marksWhenAsked = marks;
+    const page = await api(query(1, null), ctx.abort.signal).catch(() => null);
+    if (page) takeTotals(page.totals, marksWhenAsked);
+  }, 5000));
+  await reload();
+}
+
+// The rejected tiles (the design's home screen): why tiles were found unclean, per goal, then each one with its reasons,
+// newest verdict first. Reopen takes a verdict back, so the tile is open in the queue again.
+async function rejectedView(ctx) {
+  let fault = "all";
+  let order = "newest";
+  let data = null;
+  const heading = el("span", { class: "toolbar-title" });
+  const reasonSelect = el("select", { "aria-label": "Reason" }, [["all", "All reasons"], ...FAULTS].map(([value, text]) => el("option", { value, text })));
+  reasonSelect.addEventListener("change", () => { fault = reasonSelect.value; load(); });
+  const orderSelect = el("select", { "aria-label": "Order" }, [["newest", "Newest first"], ["oldest", "Oldest first"]].map(([value, text]) => el("option", { value, text })));
+  orderSelect.addEventListener("change", () => { order = orderSelect.value; load(); });
+  view.append(el("div", { class: "toolbar" },
+    el("a", { href: "#/review", text: "Queue" }), el("span", { class: "muted", text: "/" }), heading,
+    el("label", {}, "Goal", goalSelect(() => load())), el("label", {}, "Reason", reasonSelect), el("label", {}, "Order", orderSelect),
+    el("div", { class: "spacer" }), el("span", { class: "muted small", text: "Rejected tiles stay out of every training run." })));
+  const reasons = el("div", { class: "card rejected-reasons" });
+  const body = el("div", { class: "card rejected-list" });
+  view.append(el("div", { class: "queue-layout" }, reasons, body));
+  body.replaceChildren(message("Reading the reviews", "empty"));
+  await load();
+
+  async function load() {
+    const q = new URLSearchParams({ order });
+    const goal = currentGoal();
+    if (goal !== "all") q.set("goal", goal);
+    if (fault !== "all") q.set("fault", fault);
+    data = await api(`/api/review-rejected?${q}`, ctx.abort.signal);
+    showOpenCount(data.totals);
+    render();
+  }
+
+  function render() {
+    heading.textContent = `Rejected ${INTEGER.format(data.totals.unclean)}`;
+    renderReasons();
+    if (data.items.length === 0) {
+      body.replaceChildren(message(data.totals.unclean === 0 ? "No tile has been found unclean yet." : "No rejected tile with these filters."));
+      return;
+    }
+    // Each row's photo is read when the row comes into view: a photo is a whole tile of floats.
+    const photos = new IntersectionObserver(entries => {
+      for (const entry of entries) {
+        if (!entry.isIntersecting) continue;
+        photos.unobserve(entry.target);
+        paintPhoto(entry.target);
+      }
+    });
+    ctx.observers.push(photos);
+    const rows = data.items.map(item => {
+      const canvas = el("canvas", { width: "64", height: "64", class: "rejected-photo", title: "The photo, cropped to the cell" });
+      canvas.item = item;
+      photos.observe(canvas);
+      const reopen = el("button", { type: "button", class: "control", text: "Reopen", title: "Take the verdict back: the tile is open in the queue again" });
+      const tr = el("tr", { class: "clickable", onclick: e => { if (e.target.closest("button, a")) return; location.hash = `#/tiles/${item.export}/${item.cell}`; } },
+        el("td", {}, el("div", { class: "row-tight" }, canvas,
+          el("img", { src: `/api/thumb/${encodeURIComponent(item.export)}/${item.cell}.png`, alt: "", width: "64", height: "64", loading: "lazy", class: "rejected-thumb", title: "draw 1 | truth" }),
+          el("div", {}, el("div", { text: `cell ${item.cell}` }), el("div", { class: "path" }, breakable(item.exportName))))),
+        el("td", {}, goalTag(item)),
+        el("td", { class: "small" }, item.faults.map(f => FAULT_WORDS[f] ?? f).join(", "), item.note ? el("div", { class: "muted", text: item.note }) : null),
+        el("td", { class: "nowrap small" }, item.at ? timeCell(item.at) : "\u2013"),
+        el("td", { class: "nowrap" }, reopen, " ", el("a", { class: "small", href: `#/tiles/${item.export}/${item.cell}`, text: "Compare in depth" })));
+      reopen.addEventListener("click", () => reopenTile(item, tr, reopen));
+      return tr;
+    });
+    body.replaceChildren(...[
+      el("div", { class: "table-wrap" }, el("table", {},
+        el("thead", {}, el("tr", {}, el("th", {}, "Tile"), el("th", {}, "Goal"), el("th", {}, "Reasons"), el("th", {}, "Marked"), el("th", {}, el("span", { class: "visually-hidden", text: "Actions" })))),
+        el("tbody", {}, rows))),
+      data.shown > data.items.length ? el("p", { class: "small muted", text: `The ${INTEGER.format(data.items.length)} ${order === "newest" ? "newest" : "oldest"} of ${INTEGER.format(data.shown)}; narrow the goal or the reason to see the rest.` }) : null,
+      el("p", { class: "small muted", text: "Each row: the photo cropped to the cell, then draw 1 | truth. Click a row to compare it in depth; Reopen puts it back in the queue." }),
+    ].filter(Boolean));
+  }
+
+  function renderReasons() {
+    const byGoal = new Map(data.reasons.map(r => [r.goal, r]));
+    const goals = GOALS.filter(([value]) => value !== "all" && (value !== "unknown" || byGoal.has("unknown")));
+    reasons.replaceChildren(el("h2", { text: "Why tiles were rejected" }), ...goals.flatMap(([value, text]) => {
+      const r = byGoal.get(value);
+      if (!r || r.rejected === 0) return [el("p", { class: "reason-goal", text: `${text}: none` })];
+      return [el("p", { class: "reason-goal", text: `${text}: ${INTEGER.format(r.rejected)}` }),
+        ...r.reasons.map(f => el("div", { class: "reason-row" },
+          el("span", { class: "reason-name", text: FAULT_WORDS[f.fault] ?? f.fault }),
+          el("span", { class: "bar bad", role: "img", "aria-label": `${f.count} of ${r.rejected}` }, el("span", { style: `width:${f.count / r.rejected * 100}%` })),
+          el("span", { class: "muted small num", text: INTEGER.format(f.count) })))];
+    }), el("p", { class: "small muted", text: "A tile can be rejected for more than one reason. The counts are over every rejected tile, whatever the filters." }));
+  }
+
+  async function paintPhoto(canvas) {
+    const item = canvas.item;
+    try {
+      const shown = await api(`/api/review/${encodeURIComponent(item.export)}/${item.cell}`, ctx.abort.signal);
+      if (!shown.photo) { canvas.title = "No photo for this cell"; return; }
+      const tile = await fetchTile(item.export, item.cell, shown.photo, ctx.abort.signal);
+      const full = el("canvas", { width: String(tile.width), height: String(tile.height) });
+      full.getContext("2d").putImageData(tileImage(tile, false), 0, 0);
+      canvas.getContext("2d").drawImage(full, 0, 0, canvas.width, canvas.height);
+    } catch (error) {
+      if (error.name !== "AbortError") canvas.title = `The photo could not be read: ${error.message}`;
+    }
+  }
+
+  async function reopenTile(item, tr, button) {
+    button.disabled = true;
+    try {
+      const response = await fetch(`/api/review/${encodeURIComponent(item.export)}/${item.cell}/reopen`, {
+        method: "POST", headers: { "Content-Type": "application/json" }, signal: ctx.abort.signal,
+        body: JSON.stringify({ session: item.session, x: item.x, y: item.y }),
+      });
+      if (!response.ok) throw new Error((await response.json().catch(() => ({}))).error ?? `${response.status} ${response.statusText}`);
+      // The row stays where it is, so nothing moves under the pointer, and says what happened.
+      button.replaceWith(el("span", { class: "small good", text: "Reopened: in the queue again" }));
+      tr.classList.add("reopened");
+      data.totals.unclean--;
+      data.totals.open++;
+      const r = data.reasons.find(g => g.goal === item.goal);
+      if (r) {
+        r.rejected--;
+        for (const f of item.faults) {
+          const c = r.reasons.find(x => x.fault === f);
+          if (c) c.count--;
+        }
+        r.reasons = r.reasons.filter(c => c.count > 0);
+      }
+      heading.textContent = `Rejected ${INTEGER.format(data.totals.unclean)}`;
+      renderReasons();
+      showOpenCount(data.totals);
+    } catch (error) {
+      if (error.name === "AbortError") return;
+      button.disabled = false;
+      status(tr, `Could not reopen it: ${error.message}`);
+    }
+  }
+
+  function status(tr, text) {
+    const cell = tr.lastElementChild;
+    cell.querySelector(".error")?.remove();
+    cell.append(el("div", { class: "small error", text }));
   }
 }
 
@@ -1180,7 +1918,7 @@ function percentiles(values, p, q) {
 
 // The faults a reviewer names, by their stored names (TileFault), in the order the page offers them and with their keys.
 const FAULTS = [
-  ["residue", "Star residue"], ["speckles", "Black speckles"], ["colour", "Odd colour"],
+  ["residue", "Star residue or ring"], ["speckles", "Black speckles"], ["colour", "Odd colour"],
   ["galaxy", "Drawn galaxy"], ["texture", "Painted texture"], ["other", "Other"],
 ];
 const FAULT_WORDS = Object.fromEntries(FAULTS);
@@ -1232,7 +1970,7 @@ async function reviewView(ctx, id) {
   const cleanLink = el("a", { class: "button-link", href: `/api/review/${encodeURIComponent(id)}/clean.tsv`, download: "" }, "Download the clean list");
   const storeLine = el("span", { class: "path" });
   const problemLine = el("p", { class: "small warn", style: "margin:6px 0 0", hidden: true });
-  view.append(crumbs({ href: "#/review", text: "Review" }, { href: `#/tiles/${id}`, text: source?.name ?? id }, { text: "Review the truths" }),
+  view.append(crumbs({ href: "#/review", text: "Review" }, { href: "#/review/exports", text: "By export" }, { href: `#/tiles/${id}`, text: source?.name ?? id }, { text: "Review the truths" }),
     el("div", { class: "card" },
       el("h1", { text: "Review the truths" }),
       el("p", { class: "path", text: source?.folder ?? "" }),

@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Globalization;
 using System.Text.Json;
+using SharpAstro.Png;
 using TianWen.Lib.Imaging;
 using TianWen.Lib.Imaging.Dataset.Training;
 using TianWen.Lib.IO;
@@ -9,6 +10,11 @@ namespace TrainingBoard;
 
 /// <summary>A session's stacked master in a bake the board indexes, and that bake's folder name.</summary>
 internal sealed record BakeMaster(string Path, string BakeName);
+
+/// <summary>A whole master, small and stretched as the cuts are, as an RGB PNG of <paramref name="Width"/> by
+/// <paramref name="Height"/>; one of its pixels is <paramref name="Scale"/> of the master's, which is
+/// <paramref name="MasterWidth"/> by <paramref name="MasterHeight"/>.</summary>
+internal sealed record PlateThumb(byte[] Png, int Width, int Height, double Scale, int MasterWidth, int MasterHeight);
 
 /// <summary>
 /// The photo beside every cell where the board can find it (owner, 2026-12-21: "always show the original input, where
@@ -30,6 +36,10 @@ internal sealed class SessionPhotos(ILogger<SessionPhotos> logger)
     /// <summary>The black point's quantile when the source records none (the shipped star remover's).</summary>
     internal const double DefaultQuantile = 1e-5;
 
+    /// <summary>The plate thumbnail's longer side, in pixels: the review shows where a cell sits on its plate, not detail.</summary>
+    internal const int PlateSide = 480;
+
+    private const int PlatesKept = 32;
     private const long TileBudgetBytes = 96L << 20;
     private const int CutsPerRead = 96;
     private static readonly TimeSpan NotFoundFor = TimeSpan.FromMinutes(2);
@@ -42,6 +52,7 @@ internal sealed class SessionPhotos(ILogger<SessionPhotos> logger)
     private readonly ConcurrentDictionary<(string Path, double Quantile), Stretch> _stretches = new();
     private readonly ConcurrentDictionary<string, SemaphoreSlim> _gates = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<(string Path, double Quantile, int X, int Y, int Size), (TileData Tile, long Touched)> _tiles = new();
+    private readonly ConcurrentDictionary<(string Path, double Quantile), (PlateThumb Thumb, long Touched)> _plates = new();
     private long _bytes;
     private long _clock;
 
@@ -136,6 +147,110 @@ internal sealed class SessionPhotos(ILogger<SessionPhotos> logger)
         }
     }
 
+    /// <summary>
+    /// The whole master small (<see cref="PlateSide"/> on its longer side), each pixel the mean of its block, stretched as the
+    /// cuts are: made by the same read as a cut, or by a read of its own. The <see cref="PlatesKept"/> most recently asked are
+    /// kept. Null when the master cannot be read.
+    /// </summary>
+    public async Task<PlateThumb?> PlateAsync(BakeMaster master, double quantile, CancellationToken cancellationToken)
+    {
+        var key = (master.Path, quantile);
+        if (TouchPlate(key) is { } cached)
+        {
+            return cached;
+        }
+        var gate = _gates.GetOrAdd(master.Path, _ => new SemaphoreSlim(1, 1));
+        await gate.WaitAsync(cancellationToken);
+        try
+        {
+            if (TouchPlate(key) is { } madeMeanwhile)
+            {
+                return madeMeanwhile;
+            }
+            return await Task.Run(() =>
+            {
+                if (!Image.TryReadFitsFile(master.Path, out var image))
+                {
+                    logger.LogWarning("{Master}: could not be read as a FITS image", master.Path);
+                    return null;
+                }
+                try
+                {
+                    var stretch = _stretches.GetOrAdd(key, _ => StretchOf(image, quantile));
+                    return KeepPlate(key, Plate(image, stretch.Divisor, stretch.Black, stretch.Balance, PlateSide));
+                }
+                finally
+                {
+                    image.Release();
+                }
+            }, cancellationToken);
+        }
+        finally
+        {
+            gate.Release();
+        }
+    }
+
+    private PlateThumb? TouchPlate((string, double) key)
+    {
+        if (_plates.TryGetValue(key, out var entry))
+        {
+            _plates[key] = (entry.Thumb, Interlocked.Increment(ref _clock));
+            return entry.Thumb;
+        }
+        return null;
+    }
+
+    private PlateThumb KeepPlate((string, double) key, PlateThumb thumb)
+    {
+        _plates[key] = (thumb, Interlocked.Increment(ref _clock));
+        while (_plates.Count > PlatesKept && _plates.MinBy(kv => kv.Value.Touched).Key is var oldest)
+        {
+            _plates.TryRemove(oldest, out _);
+        }
+        return thumb;
+    }
+
+    /// <summary>
+    /// The master shrunk to <paramref name="side"/> on its longer side: each pixel the mean of the block's finite pixels, then
+    /// the stretch (a grey master is grey in all three), clipped to [0, 1], as an RGB PNG. A block with no finite pixel is black.
+    /// </summary>
+    internal static PlateThumb Plate(Image image, float divisor, ReadOnlySpan<float> black, ReadOnlySpan<double> balance, int side)
+    {
+        var (width, height) = (image.Width, image.Height);
+        var block = Math.Max(1, (int)Math.Ceiling(Math.Max(width, height) / (double)side));
+        var (tw, th) = ((width + block - 1) / block, (height + block - 1) / block);
+        var rgb = new byte[tw * th * 3];
+        for (var c = 0; c < 3; c++)
+        {
+            var channel = Math.Min(c, image.ChannelCount - 1);
+            var plane = image.GetChannelSpan(channel);
+            for (var ty = 0; ty < th; ty++)
+            {
+                for (var tx = 0; tx < tw; tx++)
+                {
+                    double sum = 0;
+                    var n = 0;
+                    for (var y = ty * block; y < Math.Min(height, (ty + 1) * block); y++)
+                    {
+                        for (var x = tx * block; x < Math.Min(width, (tx + 1) * block); x++)
+                        {
+                            var v = plane[y * width + x];
+                            if (float.IsFinite(v))
+                            {
+                                sum += v;
+                                n++;
+                            }
+                        }
+                    }
+                    var stretched = n == 0 ? 0.0 : Image.MidtonesTransferFunction(balance[channel], Math.Max(0f, (float)(sum / n) / divisor - black[channel]));
+                    rgb[(ty * tw + tx) * 3 + c] = (byte)Math.Round(Math.Clamp(stretched, 0.0, 1.0) * 255.0);
+                }
+            }
+        }
+        return new PlateThumb(PngWriter.EncodeRgb8(rgb, tw, th), tw, th, 1.0 / block, width, height);
+    }
+
     private TileData? Touch((string, double, int, int, int) key)
     {
         if (_tiles.TryGetValue(key, out var entry))
@@ -156,6 +271,10 @@ internal sealed class SessionPhotos(ILogger<SessionPhotos> logger)
         try
         {
             var stretch = _stretches.GetOrAdd((master.Path, quantile), _ => StretchOf(image, quantile));
+            if (!_plates.ContainsKey((master.Path, quantile)))
+            {
+                KeepPlate((master.Path, quantile), Plate(image, stretch.Divisor, stretch.Black, stretch.Balance, PlateSide));
+            }
             var wanted = Cut(image, stretch, x, y, size);
             Keep((master.Path, quantile, x, y, size), wanted);
             foreach (var (ox, oy) in alsoCut.Take(CutsPerRead))

@@ -22,7 +22,7 @@ internal sealed record ReviewCountsDto(int Clean, int Unclean, int Changed, int 
 
 /// <summary>One export in the review queue: <paramref name="Counts"/> and <paramref name="Screened"/> are null until a review or
 /// a vision screen has started on it (<paramref name="Started"/>), so the queue never opens an untouched export.</summary>
-internal sealed record ReviewQueueItemDto(string Id, string Name, string Folder, DateTimeOffset Made, string Truth, string TruthWords, bool Started,
+internal sealed record ReviewQueueItemDto(string Id, string Name, string Folder, DateTimeOffset Made, string Truth, string TruthWords, string TruthBadge, bool Started,
     int? Cells, ReviewCountsDto? Counts, int? Screened, string? Problem);
 
 internal sealed record ReviewListDto(string Export, string Store, int Cells, int Screened, string? ScreenModel, int ScreenUnreadable,
@@ -42,7 +42,7 @@ internal sealed record ReviewVerdictRequest(bool Clean, string[]? Faults, string
 /// The review routes' state: each truth's digest, kept until its file's length or write time moves (a review page asks for
 /// the same truths again and again, and a bake's truth is 0.4 MB).
 /// </summary>
-internal sealed class Reviews(ILogger<Reviews> logger, SessionPhotos photos)
+internal sealed partial class Reviews(ILogger<Reviews> logger, SessionPhotos photos)
 {
     private readonly ConcurrentDictionary<string, (long Length, DateTime WriteUtc, string Digest)> _digests = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, (long Length, DateTime WriteUtc, ImmutableDictionary<string, TileScreenEntry> Entries, int Unreadable)> _screens
@@ -147,12 +147,12 @@ internal sealed class Reviews(ILogger<Reviews> logger, SessionPhotos photos)
             var words = entry.Truth.TruthLabel;
             if (!started)
             {
-                items.Add(new ReviewQueueItemDto(entry.Id, entry.Name, entry.Folder, made, truth, words, false, entry.Cells ?? opened.KnownCells(entry.Id), null, null, null));
+                items.Add(new ReviewQueueItemDto(entry.Id, entry.Name, entry.Folder, made, truth, words, entry.Truth.SkyBadge, false, entry.Cells ?? opened.KnownCells(entry.Id), null, null, null));
                 continue;
             }
             if (TryOpenExport(snapshot, opened, entry.Id, out var export) is not null || export is null)
             {
-                items.Add(new ReviewQueueItemDto(entry.Id, entry.Name, entry.Folder, made, truth, words, true, null, null, null, "it could not be read"));
+                items.Add(new ReviewQueueItemDto(entry.Id, entry.Name, entry.Folder, made, truth, words, entry.Truth.SkyBadge, true, null, null, null, "it could not be read"));
                 continue;
             }
             var document = await TileReviews.ReadAsync(store, export.Root, logger, cancellationToken);
@@ -167,7 +167,7 @@ internal sealed class Reviews(ILogger<Reviews> logger, SessionPhotos photos)
                     screened++;
                 }
             }
-            items.Add(new ReviewQueueItemDto(entry.Id, entry.Name, entry.Folder, made, truth, words, true, export.CellCount, CountsOf(states), screened,
+            items.Add(new ReviewQueueItemDto(entry.Id, entry.Name, entry.Folder, made, truth, words, entry.Truth.SkyBadge, true, export.CellCount, CountsOf(states), screened,
                 StoreProblemOf(document, store)));
         }
         return Results.Ok(items);

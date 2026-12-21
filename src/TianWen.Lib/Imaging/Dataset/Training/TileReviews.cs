@@ -275,6 +275,29 @@ public static class TileReviews
     }
 
     /// <summary>
+    /// Takes <paramref name="cellKey"/>'s verdict back, so the cell is open again (not reviewed: unclean until marked clean);
+    /// false when it had none. Under the folder's lock, as <see cref="RecordAsync"/>; a store that cannot be read is left as it
+    /// is (there is no verdict in it to take back).
+    /// </summary>
+    public static async Task<bool> ReopenAsync(string storePath, string exportRoot, string cellKey, ILogger? logger = null,
+        CancellationToken cancellationToken = default)
+    {
+        if (!File.Exists(storePath) || (await ReadAsync(storePath, exportRoot, null, cancellationToken)).Unreadable)
+        {
+            return false;
+        }
+        var removed = false;
+        await SharedFile.UpdateJsonAsync(storePath, TileReviewJsonContext.Default.TileReviewDocument, current =>
+        {
+            var document = current ?? new TileReviewDocument();
+            document.Export = exportRoot;
+            removed = document.Verdicts.Remove(cellKey);
+            return document;
+        }, logger, cancellationToken);
+        return removed;
+    }
+
+    /// <summary>
     /// The cells to train on: every cell marked clean whose truth is still the one that was marked. <paramref name="digestOf"/>
     /// answers a cell's truth digest now, or null when the cell or its truth is gone (then it is left out).
     /// </summary>

@@ -170,6 +170,59 @@ public sealed class TileExportIndex
         return new TileExportIndex(root, sessions.ToArray(), strings.ToArray(), [.. cells], cellStart, rows);
     }
 
+    /// <summary>
+    /// How many cells <paramref name="root"/>'s manifest has truths for, counted without building the index: the whole rows whose
+    /// frame is <c>master</c> (each cell's truth; <c>halfmaster_a</c> is not one). For a page that lists many exports and
+    /// opens none (the training board's review totals); <see cref="Read"/>'s <see cref="CellCount"/> is the exact count where
+    /// a cell has more than one master row or none.
+    /// </summary>
+    public static int CountMasterRows(string root, CancellationToken cancellationToken = default)
+    {
+        ReadOnlySpan<byte> master = "\"Frame\":\"master\""u8;
+        using var stream = new FileStream(Path.Combine(root, ManifestFileName), FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete,
+            1, FileOptions.SequentialScan);
+        var buffer = new byte[1 << 20];
+        var carried = 0;
+        var count = 0;
+        int read;
+        while ((read = stream.Read(buffer, carried, buffer.Length - carried)) > 0)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var filled = carried + read;
+            var span = buffer.AsSpan(0, filled);
+            var lastEnd = span.LastIndexOf((byte)'\n');
+            if (lastEnd < 0)
+            {
+                if (filled == buffer.Length)
+                {
+                    Array.Resize(ref buffer, buffer.Length * 2);
+                }
+                carried = filled;
+                continue;
+            }
+            // Only whole lines count: what follows the last line end is a row still being written.
+            var lines = span[..lastEnd];
+            while (true)
+            {
+                var end = lines.IndexOf((byte)'\n');
+                var line = end < 0 ? lines : lines[..end];
+                if (line.IndexOf(master) >= 0)
+                {
+                    count++;
+                }
+                if (end < 0)
+                {
+                    break;
+                }
+                lines = lines[(end + 1)..];
+            }
+            var rest = filled - (lastEnd + 1);
+            buffer.AsSpan(lastEnd + 1, rest).CopyTo(buffer);
+            carried = rest;
+        }
+        return count;
+    }
+
     private readonly record struct ParsedRow(string Tile, string SessionId, string Frame, int CellX, int CellY, int TileSize, int Channels);
 
     // Reads the fields a viewer needs and skips the rest (stretch and noise arrays among them) without building them.

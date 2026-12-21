@@ -1,4 +1,5 @@
 using System;
+using System.Globalization;
 using System.IO;
 using System.Text.Json;
 
@@ -64,6 +65,31 @@ public readonly record struct TruthFinding(TruthSky Sky, DrawKind Draws)
         _ => "not recorded",
     };
 
+    /// <summary>
+    /// The truth's badge, a word or two a page sets beside its picture (<see cref="TruthLabel"/> says the rest): "real" for the
+    /// photo, "real sky" for our starless plate of the photo (real sky with its stars taken out, never synthetic: the review
+    /// design's first draft called it so), "synthetic" for a sky the exporter made, "not recorded" where its files do not say.
+    /// </summary>
+    public string SkyBadge => Sky switch
+    {
+        TruthSky.Photo => "real",
+        TruthSky.StarlessPlate => "real sky",
+        TruthSky.SyntheticSky => "synthetic",
+        _ => "not recorded",
+    };
+
+    /// <summary>Whether the truth's badge is the synthetic kind (a page colours it so).</summary>
+    public bool SkyIsSynthetic => Sky == TruthSky.SyntheticSky;
+
+    /// <summary>The draws' badge: "synthetic" for anything the exporter drew, "real" for the photo's own stars or a night's subs,
+    /// "not recorded" where its files do not say.</summary>
+    public string DrawBadge => Draws switch
+    {
+        DrawKind.DrawnStars or DrawKind.Noise or DrawKind.Blur => "synthetic",
+        DrawKind.RealStars or DrawKind.RealSubs => "real",
+        _ => "not recorded",
+    };
+
     /// <summary>A truth frame's label: "truth: starless plate of the photo", or "truth" where nothing is recorded.</summary>
     public string TruthLabel => Sky == TruthSky.NotRecorded ? "truth" : $"truth: {SkyWords}";
 
@@ -103,6 +129,32 @@ public static class TrainingTruths
             }
         }
         return new string(buf);
+    }
+
+    /// <summary>
+    /// A session's object in words, from its id (<c>camera/filter/Object-Name/date|camera|target|filter</c>) or from its folder
+    /// name (<see cref="SessionStem"/>, every <c>/</c> and <c>|</c> made <c>_</c>), its dashes read as spaces: the third part of
+    /// the path when the date comes after it (the archive's layout), the first when the path is shorter (<c>Vela SNR/2024-02-03</c>,
+    /// <c>Vela SNR/Vela SNR P6 120s/2024-02-10</c>, <c>Eta Car SII NB/2024-03-02</c>). The date anchors it, so an underscore in
+    /// a camera, target or filter after the date moves nothing. An id with no date in its path is named by its target (the
+    /// third field), else by its third part. The target is the capture's own OBJECT card ("M83 OSC 135mm ASI533mc", a camera
+    /// serial on one QSI), so the archive's folder name comes first: on the three full exports of 2026-09 and 2026-10 this
+    /// gives 64 to 65 objects over about 200 folders and no date, camera or serial.
+    /// </summary>
+    public static string SessionObject(string sessionOrStem)
+    {
+        var fields = sessionOrStem.Split('|');
+        var parts = fields.Length > 1 || fields[0].Contains('/') ? fields[0].Split('/') : sessionOrStem.Split('_');
+        var dateAt = Array.FindIndex(parts, p => DateOnly.TryParseExact(p, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out _));
+        if (dateAt >= 1)
+        {
+            return parts[dateAt >= 3 ? 2 : 0].Replace('-', ' ');
+        }
+        if (fields.Length >= 3)
+        {
+            return fields[2];
+        }
+        return (parts.Length >= 3 ? parts[2] : sessionOrStem).Replace('-', ' ');
     }
 
     /// <summary>Where a bake keeps a session's stacked master.</summary>
