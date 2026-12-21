@@ -907,6 +907,8 @@ async function reviewQueueView(ctx) {
 const QUEUE_SHOWS = [["open", "Open"], ["unclean", "Rejected"], ["clean", "Clean"]];
 const QUEUE_ORDERS = [["newest", "Newest first"], ["oldest", "Oldest first"], ["plate", "Plate position"]];
 const QUEUE_PAGE = 40;
+// When an export was cut, short: "21 Dec, 05:12"; the whole time is on hover (fullTime).
+const SHORT_TIME = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 // One key per stored fault (TileFault on the server). H is the design's "halo or ring": the store keeps it as residue, whose
 // words say so, so R and H give the same verdict.
 const VERDICT_KEYS = [
@@ -945,9 +947,9 @@ function showOpenCount(totals) {
   link.title = countingNote(totals);
 }
 
-// What a tile's verdict says, in words.
+// What a tile's verdict says, in words; when, short (the whole time is the caller's hover).
 function verdictWords(state, faults, at) {
-  const when = at ? ` on ${fullTime(at)}` : "";
+  const when = at ? `, ${SHORT_TIME.format(new Date(at))}` : "";
   if (state === "clean") return `Marked clean${when}`;
   if (state === "unclean") return `Marked unclean${faults?.length ? `: ${faults.map(f => FAULT_WORDS[f] ?? f).join(", ").toLowerCase()}` : ""}${when}`;
   if (state === "changed") return "Changed since it was marked: open again, counts as unclean";
@@ -1234,7 +1236,9 @@ async function reviewTilesView(ctx) {
     goalBox.replaceChildren(goalTag(item));
     stateLine.className = `small state-${shown.state}`;
     stateLine.textContent = verdictWords(shown.state, shown.verdict?.faults, shown.verdict?.at);
-    madeLine.textContent = `cut ${fullTime(item.made)}, ${sinceText(item.made)}`;
+    stateLine.title = shown.verdict?.at ? `Marked ${fullTime(shown.verdict.at)}` : "";
+    madeLine.textContent = `cut ${SHORT_TIME.format(new Date(item.made))}, ${sinceText(item.made)}`;
+    madeLine.title = fullTime(item.made);
     title.replaceChildren(breakable(`${item.exportName}, cell ${item.cell}`));
     sessionLine.textContent = `${shown.cell.session} | origin x ${shown.cell.x}, y ${shown.cell.y}`;
     compare.href = `#/tiles/${item.export}/${item.cell}`;
@@ -1430,17 +1434,18 @@ async function rejectedView(ctx) {
           el("div", {}, el("div", { text: `cell ${item.cell}` }), el("div", { class: "path" }, breakable(item.exportName))))),
         el("td", {}, goalTag(item)),
         el("td", { class: "small" }, item.faults.map(f => FAULT_WORDS[f] ?? f).join(", "), item.note ? el("div", { class: "muted", text: item.note }) : null),
-        el("td", { class: "nowrap small" }, item.at ? timeCell(item.at) : "–"),
+        el("td", { class: "nowrap small" }, item.at ? timeCell(item.at) : "\u2013"),
         el("td", { class: "nowrap" }, reopen, " ", el("a", { class: "small", href: `#/tiles/${item.export}/${item.cell}`, text: "Compare in depth" })));
       reopen.addEventListener("click", () => reopenTile(item, tr, reopen));
       return tr;
     });
-    body.replaceChildren(
+    body.replaceChildren(...[
       el("div", { class: "table-wrap" }, el("table", {},
         el("thead", {}, el("tr", {}, el("th", {}, "Tile"), el("th", {}, "Goal"), el("th", {}, "Reasons"), el("th", {}, "Marked"), el("th", {}, el("span", { class: "visually-hidden", text: "Actions" })))),
         el("tbody", {}, rows))),
       data.shown > data.items.length ? el("p", { class: "small muted", text: `The ${INTEGER.format(data.items.length)} ${order === "newest" ? "newest" : "oldest"} of ${INTEGER.format(data.shown)}; narrow the goal or the reason to see the rest.` }) : null,
-      el("p", { class: "small muted", text: "Each row: the photo cropped to the cell, then draw 1 | truth. Click a row to compare it in depth; Reopen puts it back in the queue." }));
+      el("p", { class: "small muted", text: "Each row: the photo cropped to the cell, then draw 1 | truth. Click a row to compare it in depth; Reopen puts it back in the queue." }),
+    ].filter(Boolean));
   }
 
   function renderReasons() {
