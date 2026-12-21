@@ -2961,6 +2961,70 @@ namespace TianWen.Lib.Tests
         }
 
         /// <summary>
+        /// <c>GiantTopFromSession</c>: a session's giants take their tops from its own largest real top, read off the master over its
+        /// catalogued saturated stars, not from the draw's one range: asked for 10 px giants at a factor of 1, every giant comes out
+        /// at the fixture session's own top, read back off the draw tile as the giant test reads one. Without GiantStars, or under a
+        /// factor of 1, it is refused.
+        /// </summary>
+        [Fact]
+        public async Task GiantsHeldToTheirSessionTakeItsOwnLargestTop()
+        {
+            var bake = BuildBakeWithHalves();
+            var (platesRoot, _) = await BuildPlatesStoreAsync(bake);
+            var options = new DatasetDegradationExporter.Options(bake, Path.Combine(_root, "giant-session"),
+                Mode: DatasetDegradationExporter.DegradationMode.Stars, Draws: 2, CellsPerSession: 0, Seed: 5,
+                NoiseAnchor: DatasetDegradationExporter.NoiseAnchorKind.MasterCalibration, PlatesRoot: platesRoot, SaturatedFraction: 1.0,
+                GiantStars: new GiantStarDraw(1.0, 10.0, 10.0), GiantTopFromSession: 1.0);
+            await Should.ThrowAsync<ArgumentException>(async () => await DatasetDegradationExporter.RunAsync(
+                options with { GiantStars = null, OutDir = Path.Combine(_root, "giant-session-a") }, logger: null, TestContext.Current.CancellationToken));
+            await Should.ThrowAsync<ArgumentException>(async () => await DatasetDegradationExporter.RunAsync(
+                options with { GiantTopFromSession = 0.5, OutDir = Path.Combine(_root, "giant-session-b") }, logger: null, TestContext.Current.CancellationToken));
+            (await DatasetDegradationExporter.RunAsync(options, logger: null, TestContext.Current.CancellationToken)).Failed.ShouldBe(0);
+
+            // The fixture session's own largest top, as the exporter reads it.
+            RetainedMasterStore.TryRead(bake, SessionId, out var master, logger: null).ShouldBeTrue();
+            double expected;
+            try
+            {
+                var planes = Enumerable.Range(0, master.ChannelCount).Select(c => master.GetChannelSpan(c).ToArray()).ToArray();
+                var catalogue = await StarlessCatalogue.ReadAsync(StarlessCatalogue.PathFor(Path.Combine(platesRoot, "plates"), DatasetTileExporter.Sanitize(SessionId)),
+                    TestContext.Current.CancellationToken);
+                expected = Math.Max(2.0, ClippedTopMagnitude.LargestTopPx(planes, master.Width, master.Height, catalogue) ?? 2.0);
+            }
+            finally
+            {
+                master.Release();
+            }
+            expected.ShouldBeLessThan(6.0, "the fixture's saturated star is a small one, so the test tells 10 px from the session's own");
+
+            var tops = new System.Collections.Generic.List<double>();
+            foreach (var row in ReadInjectionRows(options.OutDir))
+            {
+                var giant = row.Stars.Single(static s => s.Giant);
+                var draw = ReadTileChannels(options.OutDir, row.Tile);
+                var size = (int)Math.Round(Math.Sqrt(draw[0].Length));
+                var c = Array.IndexOf(giant.Amplitude, giant.Amplitude.Max());
+                var peak = draw[c][((int)Math.Round(giant.Y) * size) + (int)Math.Round(giant.X)];
+                var flat = 0;
+                for (var y = 0; y < size; y++)
+                {
+                    for (var x = 0; x < size; x++)
+                    {
+                        if (Math.Abs(x - giant.X) <= 20 && Math.Abs(y - giant.Y) <= 20 && draw[c][(y * size) + x] >= peak - 0.002f)
+                        {
+                            flat++;
+                        }
+                    }
+                }
+                tops.Add(Math.Sqrt(flat / Math.PI));
+            }
+            tops.ShouldNotBeEmpty();
+            // The stretched tile holds a top a little wider than the linear one (the 10 px giant reads 8.5 to 16 px there), so the
+            // session's top read back stays well under the 10 px the draw asked for.
+            tops.ShouldAllBe(t => t <= (1.6 * expected) + 1.5, $"expected about {expected:F1} px: {string.Join(", ", tops.Select(static t => t.ToString("F1", CultureInfo.InvariantCulture)))}");
+        }
+
+        /// <summary>
         /// A plate store from before profiles were kept has no field profile, and its amplitudes mean nothing with another
         /// profile: the default (field) refuses the session and names the fix; the PSF store's Moffat still draws from it.
         /// </summary>

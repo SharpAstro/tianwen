@@ -15,6 +15,38 @@ namespace TianWen.Lib.Tests;
 [Collection("Imaging")]
 public class GiantStarTests
 {
+    /// <summary>
+    /// The owner, 2026-12-21, of board draws whose giants were 3 to 10 times wider than any star of their frame: "row 2 and 4
+    /// look like supernovas". Held to a session, a giant's tops run from the session's largest real top to the factor times it,
+    /// never under the 2 px a giant takes nor over 64; every other setting of the draw is kept; and every top drawn lies inside.
+    /// </summary>
+    [Theory]
+    [InlineData(2.4, 1.5, 2.4, 3.6)]
+    [InlineData(1.5, 1.5, 2.0, 2.25)]
+    [InlineData(7.1, 1.0, 7.1, 7.1)]
+    [InlineData(50.0, 1.5, 50.0, 64.0)]
+    public void HeldToASessionAGiantsTopsAreThatSessionsOwn(double sessionTop, double factor, double min, double max)
+    {
+        var draw = new GiantStarDraw(0.03)
+        {
+            AureoleBetaRange = (1.0, 1.8), AureoleAt3TopRange = (0.001, 0.02), OnFaintestBackground = true, Chromatic = true, Pedestal = true,
+        };
+        var held = draw.WithinSession(sessionTop, factor);
+        held.MinTopPx.ShouldBe(min, 1e-12);
+        held.MaxTopPx.ShouldBe(max, 1e-12);
+        held.Share.ShouldBe(draw.Share);
+        held.AureoleBetaRange.ShouldBe(draw.AureoleBetaRange);
+        held.AureoleAt3TopRange.ShouldBe(draw.AureoleAt3TopRange);
+        (held.OnFaintestBackground, held.OnBrightestBackground, held.BesideBurnt, held.Chromatic, held.Pedestal).ShouldBe((true, false, false, true, true));
+        var rng = new Random(7);
+        for (var i = 0; i < 2000; i++)
+        {
+            held.DrawShape(rng).TopPx.ShouldBeInRange(min - 1e-9, max + 1e-9);
+        }
+        Should.Throw<ArgumentOutOfRangeException>(() => draw.WithinSession(sessionTop, 0.9));
+        Should.Throw<ArgumentOutOfRangeException>(() => draw.WithinSession(0.0, factor));
+    }
+
     private const int Size = 256;
     private const float Sky = 0.05f;
 

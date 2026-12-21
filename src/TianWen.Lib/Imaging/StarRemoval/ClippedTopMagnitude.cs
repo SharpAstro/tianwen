@@ -94,6 +94,24 @@ public static class ClippedTopMagnitude
                 $"{(FromFallback ? "fallback (" + Why + ")" : "fit")}: V = {A:F2} {(B < 0 ? "-" : "+")} {Math.Abs(B):F2} log10(top), {Stars} stars, scatter {Scatter:F2} mag; V {VAt(8):F1} at 8 px, {VAt(12):F1} at 12, {VAt(17):F1} at 17, {VAt(24):F1} at 24");
     }
 
+    /// <summary>
+    /// The largest clipped top among a session's catalogued saturated stars (every first-pass row the builder flagged saturated,
+    /// whatever its outcome, so a burnt core or a merged star counts), each read as <see cref="TopRadiusPx"/> reads one; null
+    /// where none has a top. What a giant drawn on that session may reach (<see cref="GiantStarDraw.WithinSession"/>).
+    /// </summary>
+    public static double? LargestTopPx(IReadOnlyList<float[]> planes, int width, int height, ImmutableArray<FittedStar> stars)
+    {
+        double? largest = null;
+        foreach (var star in stars)
+        {
+            if (star.Saturated && !star.SecondPass && TopRadiusPx(planes, width, height, star.X, star.Y) is { } top && (largest is null || top > largest))
+            {
+                largest = top;
+            }
+        }
+        return largest;
+    }
+
     /// <summary>One matched star: the top read off the master and the catalogue's V.</summary>
     public readonly record struct Pair(double X, double Y, double TopPx, double V);
 

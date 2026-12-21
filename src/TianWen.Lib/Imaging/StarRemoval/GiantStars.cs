@@ -161,6 +161,39 @@ public sealed record GiantStarDraw
         BesideBurnt = true,
     };
 
+    /// <summary>How far past its session's largest real top a giant's top reaches by default with <see cref="WithinSession"/>.</summary>
+    public const double DefaultSessionTopFactor = 1.5;
+
+    /// <summary>
+    /// This draw with its tops held to what its own session's stars reach: log-uniform from the session's largest real top,
+    /// <paramref name="sessionTopPx"/> (<see cref="ClippedTopMagnitude.TopRadiusPx"/> over its catalogued saturated stars), to
+    /// <paramref name="factor"/> times it, each kept in [2, 64] px; every other setting as this draw's. The default 6 to 24 px
+    /// (<see cref="DefaultMinTopPx"/>) is the Pleiades' and Antares' range, drawn on every session alike: on the board set's six
+    /// sessions, whose biggest real tops are 1.5 to 3.0 px (HD 76358 through a 3 nm dual-band filter, its V 2.7 star's top 1.8
+    /// px), a giant was 3 to 10 times wider than anything its frame holds, listed at V -0.7 to +1.6, and the owner, looking at
+    /// them beside the photo's own brightest stars (2026-12-21): "row 2 and 4 look like supernovas". A session that really holds
+    /// a big star (Antares' 7 px on the Ophiuchus lens session) still draws giants that big.
+    /// </summary>
+    public GiantStarDraw WithinSession(double sessionTopPx, double factor = DefaultSessionTopFactor)
+    {
+        if (!(double.IsFinite(sessionTopPx) && sessionTopPx > 0) || !(factor >= 1.0))
+        {
+            throw new ArgumentOutOfRangeException(nameof(sessionTopPx), (sessionTopPx, factor), "a session's top is a positive radius and the factor at least 1");
+        }
+        var min = Math.Clamp(sessionTopPx, 2.0, 64.0);
+        var max = Math.Clamp(sessionTopPx * factor, min, 64.0);
+        return new GiantStarDraw(Share, min, max)
+        {
+            AureoleBetaRange = AureoleBetaRange,
+            AureoleAt3TopRange = AureoleAt3TopRange,
+            OnBrightestBackground = OnBrightestBackground,
+            OnFaintestBackground = OnFaintestBackground,
+            BesideBurnt = BesideBurnt,
+            Chromatic = Chromatic,
+            Pedestal = Pedestal,
+        };
+    }
+
     /// <summary>R14: each channel's aureole falls at its own exponent, the blue and green ones slower than the red, so the far
     /// wing grows bluer outward as a real star's does (<see cref="MaxGreenBetaShift"/>). From the looks' stream.</summary>
     public bool Chromatic { get; init; }
