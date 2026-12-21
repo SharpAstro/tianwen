@@ -34,7 +34,7 @@ namespace TianWen.AI.Imaging
     public static class RetainedMasterStore
     {
         /// <summary>Subdirectory of the dataset output root holding one FITS per session.</summary>
-        public const string DirectoryName = "session-masters";
+        public const string DirectoryName = TianWen.Lib.Imaging.Dataset.Training.TrainingTruths.SessionMastersDirectoryName;
 
         /// <summary>Suffix used while a master is being written, so a kill mid-write cannot leave a
         /// truncated FITS that a later run mistakes for a complete one.</summary>

@@ -69,6 +69,7 @@ builder.Services.AddSingleton(services => new BoardIndex(roots, services.GetRequ
 builder.Services.AddSingleton(services => new OpenedSources(roots, services.GetRequiredService<TimeProvider>(), services.GetRequiredService<ILogger<OpenedSources>>()));
 builder.Services.AddHostedService<IndexRefresher>();
 builder.Services.AddSingleton<Reviews>();
+builder.Services.AddSingleton<SessionPhotos>();
 
 var app = builder.Build();
 foreach (var root in roots)
@@ -104,12 +105,15 @@ api.MapGet("/runs/{id}", (string id, int? after, int? heldAfter, BoardIndex inde
 api.MapGet("/sources", (BoardIndex index, OpenedSources opened) => BoardApi.Sources(index.Snapshot, opened));
 api.MapGet("/sources/{id}/cells", (string id, int? skip, int? take, BoardIndex index, OpenedSources opened)
     => BoardApi.Cells(index.Snapshot, opened, id, skip ?? 0, take ?? 120));
-api.MapGet("/sources/{id}/cells/{cell:int}", (string id, int cell, BoardIndex index, OpenedSources opened)
-    => BoardApi.Cell(index.Snapshot, opened, id, cell));
-api.MapGet("/tile/{source}/{cell:int}/{frame}", (string source, int cell, string frame, BoardIndex index, OpenedSources opened)
-    => BoardApi.Tile(index.Snapshot, opened, source, cell, frame));
+api.MapGet("/sources/{id}/cells/{cell:int}", (string id, int cell, BoardIndex index, OpenedSources opened, SessionPhotos photos)
+    => BoardApi.Cell(index.Snapshot, opened, photos, id, cell));
+api.MapGet("/tile/{source}/{cell:int}/{frame}", (string source, int cell, string frame, BoardIndex index, OpenedSources opened, SessionPhotos photos,
+    CancellationToken ct) => frame == BoardApi.BakePhotoFrame
+        ? BoardApi.PhotoAsync(index.Snapshot, opened, photos, source, cell, ct)
+        : Task.FromResult(BoardApi.Tile(index.Snapshot, opened, source, cell, frame)));
 api.MapGet("/thumb/{source}/{cell}", (string source, string cell, BoardIndex index, OpenedSources opened)
     => BoardApi.Thumb(index.Snapshot, opened, source, cell));
+api.MapGet("/review", (BoardIndex index, OpenedSources opened, Reviews reviews, CancellationToken ct) => reviews.QueueAsync(index.Snapshot, opened, ct));
 api.MapGet("/review/{id}", (string id, string? order, string? show, BoardIndex index, OpenedSources opened, Reviews reviews, CancellationToken ct)
     => reviews.ListAsync(index.Snapshot, opened, id, order, show, ct));
 api.MapGet("/review/{id}/clean.tsv", (string id, BoardIndex index, OpenedSources opened, Reviews reviews, TimeProvider time, CancellationToken ct)

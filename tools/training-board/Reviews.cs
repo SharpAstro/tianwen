@@ -20,13 +20,20 @@ internal sealed record ReviewItemDto(int Index, string Session, int X, int Y, st
 
 internal sealed record ReviewCountsDto(int Clean, int Unclean, int Changed, int NotReviewed);
 
+/// <summary>One export in the review queue: <paramref name="Counts"/> and <paramref name="Screened"/> are null until a review or
+/// a vision screen has started on it (<paramref name="Started"/>), so the queue never opens an untouched export.</summary>
+internal sealed record ReviewQueueItemDto(string Id, string Name, string Folder, DateTimeOffset Made, string Truth, string TruthWords, bool Started,
+    int? Cells, ReviewCountsDto? Counts, int? Screened, string? Problem);
+
 internal sealed record ReviewListDto(string Export, string Store, int Cells, int Screened, string? ScreenModel, int ScreenUnreadable,
     ReviewCountsDto Counts, ImmutableArray<ReviewItemDto> Items, string? StoreProblem);
 
 /// <param name="Digest">The truth's digest (TileReviews.Digest) the page was shown, which a verdict must send back.</param>
-/// <param name="Photo">The frame id of the stacked master at the cell through the same stretch, when the export wrote one.</param>
+/// <param name="Photo">The frame id of the stacked master at the cell: the export's own (through the same stretch), else the
+/// board's cut from a bake (<see cref="SessionPhotos"/>), else null.</param>
+/// <param name="PhotoLabel">What that photo is, for its panel's caption.</param>
 internal sealed record ReviewCellDto(CellDto Cell, string? Truth, string? Input, string? InputLabel, string State, ReviewVerdictDto? Verdict,
-    ReviewScreenDto? Screen, string? Digest, string? Photo);
+    ReviewScreenDto? Screen, string? Digest, string? Photo, string? PhotoLabel);
 
 /// <summary>A verdict as the page sends it, with the cell and the truth's digest it was shown (409 when they are not the ones now).</summary>
 internal sealed record ReviewVerdictRequest(bool Clean, string[]? Faults, string? Note, string? Session, int? X, int? Y, string? Digest);
@@ -35,7 +42,7 @@ internal sealed record ReviewVerdictRequest(bool Clean, string[]? Faults, string
 /// The review routes' state: each truth's digest, kept until its file's length or write time moves (a review page asks for
 /// the same truths again and again, and a bake's truth is 0.4 MB).
 /// </summary>
-internal sealed class Reviews(ILogger<Reviews> logger)
+internal sealed class Reviews(ILogger<Reviews> logger, SessionPhotos photos)
 {
     private readonly ConcurrentDictionary<string, (long Length, DateTime WriteUtc, string Digest)> _digests = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, (long Length, DateTime WriteUtc, ImmutableDictionary<string, TileScreenEntry> Entries, int Unreadable)> _screens
@@ -118,6 +125,58 @@ internal sealed class Reviews(ILogger<Reviews> logger)
             : DigestOf(export.TruthPath(cell)) is { } digest ? TileReviews.StateOf(verdict, digest)
             : TileReviewState.Changed;
 
+    /// <summary>
+    /// Every export with truths to review (its degrade command names its truth, its rows name drawn stars, or a review or
+    /// screen has begun on it), newest first; the counts of each one begun, read as its own page reads them.
+    /// </summary>
+    public async Task<IResult> QueueAsync(IndexSnapshot snapshot, OpenedSources opened, CancellationToken cancellationToken)
+    {
+        var items = new List<ReviewQueueItemDto>();
+        foreach (var entry in snapshot.Sources.Where(s => s.Kind == SourceKind.Export).OrderByDescending(s => s.Stamp.LastWriteUtc))
+        {
+            var store = TileReviews.StorePath(TianWenDataRoot.Directory, entry.Folder);
+            var started = File.Exists(store) || File.Exists(Path.Combine(entry.Folder, TileScreen.FileName));
+            // A truth to review: a plate or synthetic sky its degrade command names, or drawn stars its rows name (an export
+            // made before the command file existed), or one whose review or screen has begun.
+            if (!started && entry.Truth.Sky is not (TruthSky.StarlessPlate or TruthSky.SyntheticSky) && entry.Truth.Draws != DrawKind.DrawnStars)
+            {
+                continue;
+            }
+            var made = new DateTimeOffset(DateTime.SpecifyKind(entry.Stamp.LastWriteUtc, DateTimeKind.Utc));
+            var truth = BoardApi.TruthId(entry.Truth.Sky);
+            var words = entry.Truth.TruthLabel;
+            if (!started)
+            {
+                items.Add(new ReviewQueueItemDto(entry.Id, entry.Name, entry.Folder, made, truth, words, false, entry.Cells ?? opened.KnownCells(entry.Id), null, null, null));
+                continue;
+            }
+            if (TryOpenExport(snapshot, opened, entry.Id, out var export) is not null || export is null)
+            {
+                items.Add(new ReviewQueueItemDto(entry.Id, entry.Name, entry.Folder, made, truth, words, true, null, null, null, "it could not be read"));
+                continue;
+            }
+            var document = await TileReviews.ReadAsync(store, export.Root, logger, cancellationToken);
+            var (screen, _) = ScreenOf(export.Root);
+            var states = new TileReviewState[export.CellCount];
+            var screened = 0;
+            for (var cell = 0; cell < states.Length; cell++)
+            {
+                states[cell] = StateOf(export, cell, document.Verdicts.GetValueOrDefault(TileReviews.CellKey(export.KeyOf(cell))));
+                if (export.TruthTile(cell) is { } tile && screen.ContainsKey(tile))
+                {
+                    screened++;
+                }
+            }
+            items.Add(new ReviewQueueItemDto(entry.Id, entry.Name, entry.Folder, made, truth, words, true, export.CellCount, CountsOf(states), screened,
+                StoreProblemOf(document, store)));
+        }
+        return Results.Ok(items);
+    }
+
+    private static ReviewCountsDto CountsOf(TileReviewState[] states)
+        => new(states.Count(s => s == TileReviewState.Clean), states.Count(s => s == TileReviewState.Unclean),
+            states.Count(s => s == TileReviewState.Changed), states.Count(s => s == TileReviewState.NotReviewed));
+
     public async Task<IResult> ListAsync(IndexSnapshot snapshot, OpenedSources opened, string id, string? order, string? show,
         CancellationToken cancellationToken)
     {
@@ -151,8 +210,7 @@ internal sealed class Reviews(ILogger<Reviews> logger)
                 var key = export.KeyOf(cell);
                 return new ReviewItemDto(cell, key.SessionId, key.CellX, key.CellY, StateName(states[cell]), worst[cell]);
             });
-        var counts = new ReviewCountsDto(states.Count(s => s == TileReviewState.Clean), states.Count(s => s == TileReviewState.Unclean),
-            states.Count(s => s == TileReviewState.Changed), states.Count(s => s == TileReviewState.NotReviewed));
+        var counts = CountsOf(states);
         var models = screen.Values.Select(e => e.Model).Where(m => m.Length > 0).Distinct().ToArray();
         return Results.Ok(new ReviewListDto(export.Root, store, count, worst.Count(w => w is not null), models.Length == 0 ? null : string.Join(", ", models),
             unreadable, counts, [.. items], StoreProblemOf(document, store)));
@@ -170,15 +228,19 @@ internal sealed class Reviews(ILogger<Reviews> logger)
             return Results.NotFound(new ErrorDto($"no cell {cell} of {export.CellCount}"));
         }
         var document = await TileReviews.ReadAsync(TileReviews.StorePath(TianWenDataRoot.Directory, export.Root), export.Root, logger, cancellationToken);
-        return Results.Ok(Describe(export, cell, document, ScreenOf(export.Root).Entries));
+        return Results.Ok(Describe(snapshot, export, cell, document, ScreenOf(export.Root).Entries));
     }
 
-    private ReviewCellDto Describe(ExportSource export, int cell, TileReviewDocument document, ImmutableDictionary<string, TileScreenEntry> screen)
+    private ReviewCellDto Describe(IndexSnapshot snapshot, ExportSource export, int cell, TileReviewDocument document,
+        ImmutableDictionary<string, TileScreenEntry> screen)
     {
         var info = export.Cell(cell);
         var verdict = document.Verdicts.GetValueOrDefault(TileReviews.CellKey(export.KeyOf(cell)));
         var (master, input) = export.TruthAndInput(cell);
         var inputLabel = input is { } i ? export.Frames(cell).FirstOrDefault(f => f.Id == $"f{i}")?.Label : null;
+        var (photo, photoLabel) = export.PhotoFrame(cell) is { } written ? (written, "Photo: the stacked master, same stretch as the truth")
+            : photos.Find(snapshot, info.Session) is { } bake ? (BoardApi.BakePhotoFrame, $"Photo: the stacked master, the board's own stretch (from {bake.BakeName})")
+            : ((string?)null, (string?)null);
         ReviewScreenDto? screenDto = null;
         if (export.TruthTile(cell) is { } tile && screen.TryGetValue(tile, out var entry))
         {
@@ -189,7 +251,7 @@ internal sealed class Reviews(ILogger<Reviews> logger)
             master is { } m ? $"f{m}" : null, input is { } d ? $"f{d}" : null, inputLabel,
             StateName(StateOf(export, cell, verdict)),
             verdict is null ? null : new ReviewVerdictDto(verdict.Clean, [.. verdict.Faults], verdict.Note, verdict.At),
-            screenDto, DigestOf(export.TruthPath(cell)), export.PhotoFrame(cell));
+            screenDto, DigestOf(export.TruthPath(cell)), photo, photoLabel);
     }
 
     private static string? StoreProblemOf(TileReviewDocument document, string store)
@@ -243,7 +305,7 @@ internal sealed class Reviews(ILogger<Reviews> logger)
         var verdict = new TileVerdict { Digest = digest, Clean = request.Clean, Faults = [.. faults.Distinct()], Note = note, At = time.GetLocalNow() };
         await TileReviews.RecordAsync(store, export.Root, TileReviews.CellKey(export.KeyOf(cell)), verdict, logger, cancellationToken);
         var document = await TileReviews.ReadAsync(store, export.Root, logger, cancellationToken);
-        return Results.Ok(Describe(export, cell, document, ScreenOf(export.Root).Entries));
+        return Results.Ok(Describe(snapshot, export, cell, document, ScreenOf(export.Root).Entries));
     }
 
     /// <summary>The trainer's <c>--only-cells</c> list: every cell confirmed clean whose truth is still the one confirmed.</summary>

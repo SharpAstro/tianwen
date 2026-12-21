@@ -213,6 +213,7 @@ function route() {
     if (name === "tiles" && parts[1]) return sourceView(ctx, parts[1]);
     if (name === "tiles") return sourcesView(ctx);
     if (name === "review" && parts[1]) return reviewView(ctx, parts[1]);
+    if (name === "review") return reviewQueueView(ctx);
     if (name === "arms" && parts[1]) return armView(ctx, parts[1]);
     if (name === "arms") return armsView(ctx);
     view.append(message(`There is no view called "${name}".`));
@@ -681,34 +682,145 @@ function tickLabel(value, logY) {
 
 const KIND_NAMES = { cache: "Cache", export: "Export", eval: "Eval set" };
 
+// What a source's truth is, as the server names it (SourceDto.truth): real sky (the photo, or the photo less its stars),
+// a synthetic sky, or not recorded. One place for the words and the filter, so every view says it the same way.
+// The badge says real or synthetic (the words of design TIA-DSN2); the words beside it say which real.
+const TRUTH_NAMES = { photo: "Real", plate: "Real", synthetic: "Synthetic", "not-recorded": "Not recorded" };
+const TRUTH_DETAIL = { photo: "photo", plate: "starless plate", synthetic: "sky", "not-recorded": "" };
+const TRUTH_FILTERS = [["all", "All"], ["real", "Real"], ["synthetic", "Synthetic"], ["not-recorded", "Not recorded"]];
+function truthPasses(item, filter) {
+  if (filter === "all") return true;
+  if (filter === "real") return item.truth === "photo" || item.truth === "plate";
+  return item.truth === filter;
+}
+// The draws' part of a source's truth words ("drawn stars on the truth (synthetic)"), or null.
+function drawWords(item) {
+  const at = item.truthWords?.indexOf("; draws: ") ?? -1;
+  return at < 0 ? null : item.truthWords.slice(at + "; draws: ".length);
+}
+function truthTag(item) {
+  const real = item.truth === "photo" || item.truth === "plate";
+  const detail = TRUTH_DETAIL[item.truth];
+  return el("span", { class: "truth-tag", title: item.truthWords },
+    el("span", { class: `truth-badge ${real ? "truth-real" : `truth-${item.truth}`}`, text: TRUTH_NAMES[item.truth] ?? item.truth }),
+    detail ? el("span", { class: "muted small", text: ` ${detail}` }) : null);
+}
+
+// A column header that sorts its table: one sort state ({ key, dir }) per table; a click on the active column turns it round.
+function sortHeader(label, key, sort, { numeric = false, onSort }) {
+  const active = sort.key === key;
+  return el("th", { scope: "col", class: numeric ? "num" : "", "aria-sort": active ? (sort.dir > 0 ? "ascending" : "descending") : "none" },
+    el("button", { type: "button", class: "sort", title: `Sort by ${label}`, onclick: () => onSort({ key, dir: active ? -sort.dir : (numeric || key === "made" ? -1 : 1) }) },
+      label, active ? (sort.dir > 0 ? " \u25B2" : " \u25BC") : ""));
+}
+function sortRows(rows, sort, value) {
+  return [...rows].sort((x, y) => {
+    const a = value(x, sort.key), b = value(y, sort.key);
+    if (a === null && b === null) return 0;
+    if (a === null) return 1;
+    if (b === null) return -1;
+    return (typeof a === "number" ? a - b : String(a).localeCompare(String(b))) * sort.dir;
+  });
+}
+
 async function sourcesView(ctx) {
   const search = el("input", { type: "search", placeholder: "Filter by folder", "aria-label": "Filter sources" });
   const kinds = ["all", "cache", "export", "eval"];
   let kind = "all";
+  let truth = "all";
+  let sort = { key: "made", dir: -1 };
   const kindButtons = kinds.map(k => el("button", { type: "button", "aria-pressed": String(k === kind), text: k === "all" ? "All" : `${KIND_NAMES[k]}s`,
     onclick: () => { kind = k; kindButtons.forEach((b, i) => b.setAttribute("aria-pressed", String(kinds[i] === k))); render(); } }));
+  const truthButtons = TRUTH_FILTERS.map(([value, text]) => el("button", { type: "button", "aria-pressed": String(value === truth), text,
+    onclick: () => { truth = value; truthButtons.forEach((b, i) => b.setAttribute("aria-pressed", String(TRUTH_FILTERS[i][0] === value))); render(); } }));
   const count = el("span", { class: "muted small" });
   const body = el("div", { class: "table-wrap" });
-  view.append(el("div", { class: "toolbar" }, search, goalSelect(() => render()), el("div", { class: "segmented", role: "group", "aria-label": "Kind" }, kindButtons), count), el("div", { class: "card" }, body));
+  view.append(el("div", { class: "toolbar" }, search, goalSelect(() => render()), el("div", { class: "segmented", role: "group", "aria-label": "Kind" }, kindButtons),
+    el("div", { class: "segmented", role: "group", "aria-label": "Truth" }, truthButtons), count), el("div", { class: "card" }, body));
   const sources = await api("/api/sources", ctx.abort.signal);
   search.addEventListener("input", render);
   render();
 
+  function value(s, key) {
+    if (key === "made") return new Date(s.made).getTime();
+    if (key === "cells") return s.cells;
+    return s.name;
+  }
+
   function render() {
     const text = search.value.trim().toLowerCase();
-    const shown = sources.filter(s => (kind === "all" || s.kind === kind) && goalPasses(s) && (!text || s.folder.toLowerCase().includes(text)));
+    const shown = sortRows(sources.filter(s => (kind === "all" || s.kind === kind) && truthPasses(s, truth) && goalPasses(s) && (!text || s.folder.toLowerCase().includes(text))), sort, value);
     count.textContent = `${shown.length} of ${sources.length} sources`;
     if (sources.length === 0) { body.replaceChildren(message("No cache, export or eval set found yet.")); return; }
+    const onSort = next => { sort = next; render(); };
     body.replaceChildren(el("table", {},
-      el("thead", {}, el("tr", {}, el("th", {}, "Source"), el("th", {}, "Kind"), el("th", { class: "num" }, "Cells"), el("th", { class: "num" }, "Channels"), el("th", {}, "About"))),
+      el("thead", {}, el("tr", {}, sortHeader("Source", "name", sort, { onSort }), sortHeader("Made", "made", sort, { onSort }), el("th", {}, "Truth"), el("th", {}, "Kind"),
+        sortHeader("Cells", "cells", sort, { numeric: true, onSort }), el("th", { class: "num" }, "Channels"), el("th", {}, "About"))),
       el("tbody", {}, shown.map(s => {
         const href = `#/tiles/${s.id}`;
         return el("tr", { class: "clickable", onclick: e => { if (e.target.tagName !== "A") location.hash = href; } },
           el("td", { class: "name-cell" }, el("a", { href }, breakable(s.name)), el("div", { class: "path" }, breakable(s.folder), " · ", goalTag(s))),
+          el("td", { class: "nowrap" }, timeCell(s.made)),
+          el("td", {}, truthTag(s)),
           el("td", { text: KIND_NAMES[s.kind] ?? s.kind }),
           el("td", { class: "num", text: s.cells === null ? "on opening" : INTEGER.format(s.cells) }),
-          el("td", { class: "num", text: s.channels ?? "–" }),
+          el("td", { class: "num", text: s.channels ?? "\u2013" }),
           el("td", { class: "small muted", style: "overflow-wrap:anywhere", text: s.detail ?? "" }));
+      }))));
+  }
+}
+
+// The review queue: every export with truths to review, newest first, with how far its review has come. A row opens that
+// export's review (reviewView); counts are read only for exports a review or a vision screen has begun on.
+async function reviewQueueView(ctx) {
+  let sort = { key: "made", dir: -1 };
+  let truth = "all";
+  const truthButtons = TRUTH_FILTERS.map(([value, text]) => el("button", { type: "button", "aria-pressed": String(value === truth), text,
+    onclick: () => { truth = value; truthButtons.forEach(b => b.setAttribute("aria-pressed", String(b.textContent === text))); render(); } }));
+  const count = el("span", { class: "muted small" });
+  const body = el("div", { class: "table-wrap" });
+  view.append(el("div", { class: "card" },
+      el("div", { class: "card-head" }, el("h1", { text: "Review queue" })),
+      el("p", { class: "small muted", style: "margin:0", text: "Every truth counts as unclean until it is marked clean on its export's review; only the clean list goes to training. Counts appear once a review or a vision screen has begun." })),
+    el("div", { class: "toolbar" }, el("div", { class: "segmented", role: "group", "aria-label": "Truth" }, truthButtons), count),
+    el("div", { class: "card" }, body));
+  body.replaceChildren(message("Reading the exports' reviews", "empty"));
+  const items = await api("/api/review", ctx.abort.signal);
+  render();
+
+  function value(item, key) {
+    if (key === "made") return new Date(item.made).getTime();
+    if (key === "name") return item.name;
+    if (key === "cells") return item.cells;
+    if (key === "screened") return item.screened;
+    return item.counts ? item.counts[key] : null;
+  }
+
+  function number(value) {
+    return el("td", { class: "num", text: value === null || value === undefined ? "\u2013" : INTEGER.format(value) });
+  }
+
+  function render() {
+    const shown = sortRows(items.filter(item => truthPasses(item, truth)), sort, value);
+    count.textContent = `${shown.length} of ${items.length} exports`;
+    if (items.length === 0) { body.replaceChildren(message("No export with truths to review: none names its truth in degrade-commands.jsonl, and no review has begun.")); return; }
+    const onSort = next => { sort = next; render(); };
+    body.replaceChildren(el("table", {},
+      el("thead", {}, el("tr", {}, sortHeader("Export", "name", sort, { onSort }), sortHeader("Made", "made", sort, { onSort }), el("th", {}, "Truth"),
+        sortHeader("Cells", "cells", sort, { numeric: true, onSort }), sortHeader("Clean", "clean", sort, { numeric: true, onSort }),
+        sortHeader("Unclean", "unclean", sort, { numeric: true, onSort }), sortHeader("Changed since", "changed", sort, { numeric: true, onSort }),
+        sortHeader("Not reviewed", "notReviewed", sort, { numeric: true, onSort }), sortHeader("Screened", "screened", sort, { numeric: true, onSort }))),
+      el("tbody", {}, shown.map(item => {
+        const href = `#/review/${item.id}`;
+        return el("tr", { class: "clickable", onclick: e => { if (e.target.tagName !== "A") location.hash = href; } },
+          el("td", { class: "name-cell" }, el("a", { href }, breakable(item.name)), el("div", { class: "path" }, breakable(item.folder)),
+            item.problem ? el("div", { class: "small warn", text: item.problem }) : null),
+          el("td", { class: "nowrap" }, timeCell(item.made)),
+          el("td", {}, truthTag(item)),
+          number(item.cells),
+          ...(item.started && item.counts
+            ? [number(item.counts.clean), number(item.counts.unclean), number(item.counts.changed), number(item.counts.notReviewed), number(item.screened)]
+            : [el("td", { class: "muted small", colspan: "5", text: "not started" })]));
       }))));
   }
 }
@@ -785,7 +897,8 @@ async function cellView(ctx, id, cellIndex) {
   view.append(crumbs({ href: "#/tiles", text: "Tiles" }, { href: `#/tiles/${id}${page ? `?skip=${page}` : ""}`, text: source?.name ?? id }, { text: `cell ${cellIndex}` }),
     el("div", { class: "card" },
       el("div", { class: "card-head" }, el("h1", { class: "session-name" }, breakable(cell.session))),
-      el("p", { class: "small muted", style: "margin:0", text: `Origin x ${cell.x}, y ${cell.y}${cell.label ? ` · ${cell.label}` : ""} · cell ${cellIndex}` })));
+      el("p", { class: "small muted", style: "margin:0", text: `Origin x ${cell.x}, y ${cell.y}${cell.label ? ` · ${cell.label}` : ""} · cell ${cellIndex}` }),
+      source ? el("p", { class: "small", style: "margin:4px 0 0" }, "Truth: ", truthTag(source), drawWords(source) ? el("span", { class: "muted", text: ` \u00b7 draws: ${drawWords(source)}` }) : null) : null));
 
   const zoomButtons = [1, 2, 4].map(z => el("button", { type: "button", "aria-pressed": String(z === state.zoom), text: `${z}:1`,
     onclick: () => setZoom(z) }));
@@ -1119,7 +1232,7 @@ async function reviewView(ctx, id) {
   const cleanLink = el("a", { class: "button-link", href: `/api/review/${encodeURIComponent(id)}/clean.tsv`, download: "" }, "Download the clean list");
   const storeLine = el("span", { class: "path" });
   const problemLine = el("p", { class: "small warn", style: "margin:6px 0 0", hidden: true });
-  view.append(crumbs({ href: "#/tiles", text: "Tiles" }, { href: `#/tiles/${id}`, text: source?.name ?? id }, { text: "Review" }),
+  view.append(crumbs({ href: "#/review", text: "Review" }, { href: `#/tiles/${id}`, text: source?.name ?? id }, { text: "Review the truths" }),
     el("div", { class: "card" },
       el("h1", { text: "Review the truths" }),
       el("p", { class: "path", text: source?.folder ?? "" }),
@@ -1242,11 +1355,13 @@ async function reviewView(ctx, id) {
     showStatus(detail);
     showScreen(detail.screen);
     const frames = [detail.truth, detail.truth, detail.input, detail.photo];
-    frameBoxes[2].caption.textContent = detail.inputLabel ? `First draw (${detail.inputLabel})` : "First draw";
+    frameBoxes[2].caption.textContent = detail.inputLabel ?? "First draw";
     frameBoxes[2].caption.title = frameBoxes[2].caption.textContent;
+    frameBoxes[3].caption.textContent = detail.photoLabel ?? "Photo: the stacked master";
+    frameBoxes[3].caption.title = frameBoxes[3].caption.textContent;
     frameBoxes.forEach((box, i) => {
       box.note.hidden = false;
-      box.note.textContent = frames[i] ? "Loading" : i === 3 ? "This export wrote no photo (dataset degrade --photo-tiles)" : "This cell has no such frame";
+      box.note.textContent = frames[i] ? "Loading" : i === 3 ? "No photo: this export wrote none (dataset degrade --photo-tiles) and no bake the board indexes holds the session's master" : "This cell has no such frame";
       box.canvas.getContext("2d").clearRect(0, 0, box.canvas.width, box.canvas.height);
     });
     const truth = detail.truth ? fetchTile(id, detail.cell.index, detail.truth, ctx.abort.signal) : null;

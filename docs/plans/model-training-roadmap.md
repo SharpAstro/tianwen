@@ -283,6 +283,40 @@ or all of them.
   how big, and still asks for the galaxy score; a truth screened before is screened again when the galaxies it would be told of differ from the ones on its line; on those 16 truths it took the clean share from 8 to 15, the one left flagged for a point it said was not the
   galaxy, and left the residue scores of truths with no galaxy where they were.
 
+#### Dates, a review queue, real or synthetic, and the photo beside every cell (#2883)
+
+The owner, 2026-12-21, looking at an old cache cell whose truth had M4's core dug into dark pits: "there's no age
+ordering/created date/ and i cant see a dedicated review queue", "its hard to tell which tiles are synthetic and which
+are not", and "hence I asked you to always show the original input, where possible". The wider review flow is the
+design TIA-DSN2 (#2882); these are the four asks it starts from.
+
+- **Made, newest first.** Every source carries the time its dating file was last written (a cache's `meta.json`, an
+  export's manifest, an eval's outputs); the Tiles list shows it and sorts by it newest first, or by source or cells.
+- **Real or synthetic, in words.** `TrainingTruths.FromDegradeCommandLine` reads the newest line of an export's
+  `degrade-commands.jsonl` (the index reads the file's tail when its manifest's stamp moves): `--mode noise` or `blur` (any case, as
+  the CLI reads it) train against the photo itself; `--mode stars` against our starless plate of the photo (`--background plate`, the
+  default, `repaired`, or `real`, whose draw is the photo's own stars) or a synthetic sky (`synthetic`). A bake (a
+  manifest and no degradations) is the photo and its real subs. An export made before it kept its commands is named by its degradation rows'
+  `Mode` (noise and blur: the photo; stars: drawn stars, on a sky its rows do not name). A cache records no background; its draws are what its
+  goal says (`TrainingTruths.FromCache`: a cache's slots are `deg*` draws in every mode, so star removal reads as drawn
+  stars, denoise as drawn noise, deconvolution as drawn blur, real subs when it was not injected). The Tiles list has a Truth column (a REAL or SYNTHETIC badge, as TIA-DSN2 draws them, and which real) and a filter, the cell view names the
+  truth under its session, and every frame says what it is made of: "truth: starless plate of the photo [master]",
+  "draw 1: drawn stars on the truth (synthetic) [deg000]", "photo (stacked master)". The frame labels are one place in
+  the board (`FrameLabels`); the session file-name rule is one place in Lib (`TrainingTruths.SessionStem`), which the
+  exporter's `Sanitize` and the master store now call.
+- **The photo beside every cell where the board can find it.** A cell whose source wrote no photo (a cache, an export
+  made without `--photo-tiles`) is shown the session's stacked master from the newest bake the index found whose
+  `session-masters/` holds it, cut at the cell (`SessionPhotos`). It is stretched by the board, not as the truth was:
+  each channel's black point at the source's recorded quantile (a cache's `stretch_black_point_quantile`, else 1e-5) and
+  its median to 0.25, and its label says so ("the board's own stretch; from <bake>"). A master is read whole, so one
+  read also cuts the source's nearby cells of the same session; the cuts are kept within 96 MB and the master released.
+  The photo is the first frame, so a cell opens as photo against truth. The review page's photo panel takes the same
+  cut when the export wrote none, and its caption says which stretch it is.
+- **A review queue.** The Review tab lists every export whose degrade command names a truth, whose rows name drawn
+  stars (an export made before the command file existed), or on which a review or a vision screen has begun, newest first, with its cells and, once begun, its clean, unclean, changed-since and
+  not-reviewed counts and how many truths the screen scored; a row opens that export's review. An export nobody has
+  started is not opened (a bake's manifest is half a gigabyte), and says "not started".
+
 ## 3. Compute, measured
 
 - **GTX 1070, 8 GB, Pascal `sm_61`.** fp32 4.91 TFLOPS; fp16 SLOWER (4.35), so AMP is gated OFF on

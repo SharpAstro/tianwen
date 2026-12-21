@@ -81,7 +81,7 @@ internal abstract class OpenedSource : IDisposable
 }
 
 /// <summary>A trainer's cache with what lies beside it: its noise planes and masks, packed masks and teachers made over it.</summary>
-internal sealed class CacheSource(TeacherCache cache, ImmutableArray<PackedKeepMasks> keeps, ImmutableArray<TeacherOutputs> teachers) : OpenedSource
+internal sealed class CacheSource(TeacherCache cache, ImmutableArray<PackedKeepMasks> keeps, ImmutableArray<TeacherOutputs> teachers, TruthFinding truth) : OpenedSource
 {
     private const int Tile = TeacherCache.Tile;
     private const int SubSlots = 8;
@@ -108,6 +108,7 @@ internal sealed class CacheSource(TeacherCache cache, ImmutableArray<PackedKeepM
         }
     }
 
+    // The short name, for a mask's label ("sigma: draw 1").
     private string SlotLabel(int slot) => slot switch
     {
         0 => cache.Injected ? "truth (slot 0)" : "master (slot 0)",
@@ -116,13 +117,22 @@ internal sealed class CacheSource(TeacherCache cache, ImmutableArray<PackedKeepM
         _ => cache.Injected ? $"draw {slot}" : $"sub {slot}",
     };
 
+    // A frame's label says what it is made of (TruthFinding): a cache records its draws, not its truth's sky.
+    private string FrameLabel(int slot) => slot switch
+    {
+        0 when cache.Injected => $"{truth.TruthLabel} (slot 0)",
+        > 0 and <= SubSlots when cache.Injected => truth.DrawLabel(slot),
+        > 0 and <= SubSlots => $"sub {slot} (real frame)",
+        _ => SlotLabel(slot),
+    };
+
     public override ImmutableArray<FrameInfo> Frames(int cell)
     {
         var frames = ImmutableArray.CreateBuilder<FrameInfo>();
         var slots = SlotsOf(cell).ToArray();
         foreach (var slot in slots)
         {
-            frames.Add(new FrameInfo($"s{slot}", SlotLabel(slot), "frames", cache.Channels, Tile, Tile, FrameDisplay.Image));
+            frames.Add(new FrameInfo($"s{slot}", FrameLabel(slot), "frames", cache.Channels, Tile, Tile, FrameDisplay.Image));
         }
         for (var t = 0; t < teachers.Length; t++)
         {
@@ -208,7 +218,7 @@ internal sealed class CacheSource(TeacherCache cache, ImmutableArray<PackedKeepM
 }
 
 /// <summary>An export read through its manifest; each tile and sidecar is its own file, read when asked for.</summary>
-internal sealed class ExportSource(TileExportIndex index, ImmutableArray<BoardRoot> roots) : OpenedSource
+internal sealed class ExportSource(TileExportIndex index, ImmutableArray<BoardRoot> roots, TruthFinding truth) : OpenedSource
 {
     public override int CellCount => index.CellCount;
 
@@ -224,7 +234,7 @@ internal sealed class ExportSource(TileExportIndex index, ImmutableArray<BoardRo
         var tiles = index.FramesOf(cell);
         for (var i = 0; i < tiles.Length; i++)
         {
-            frames.Add(new FrameInfo($"f{i}", tiles[i].Name, "frames", tiles[i].Channels, tiles[i].TileSize, tiles[i].TileSize, FrameDisplay.Image));
+            frames.Add(new FrameInfo($"f{i}", FrameLabels.OfExportFrame(tiles[i].Name, truth), "frames", tiles[i].Channels, tiles[i].TileSize, tiles[i].TileSize, FrameDisplay.Image));
         }
         for (var i = 0; i < tiles.Length; i++)
         {
@@ -233,7 +243,7 @@ internal sealed class ExportSource(TileExportIndex index, ImmutableArray<BoardRo
                 var size = tiles[i].TileSize;
                 if (sidecar.Kind == "photo")
                 {
-                    frames.Add(new FrameInfo($"f{i}-photo", $"photo: {tiles[i].Name}", "frames", tiles[i].Channels, size, size, FrameDisplay.Image));
+                    frames.Add(new FrameInfo($"f{i}-photo", FrameLabels.Photo, "frames", tiles[i].Channels, size, size, FrameDisplay.Image));
                 }
                 else if (sidecar.Kind == "catalogue")
                 {
@@ -472,6 +482,39 @@ internal sealed class EvalSource(string folder, string exportRoot, ImmutableArra
             : new(null, null, "out", "output");
 }
 
+/// <summary>The frame labels every view shares: what each frame is made of, in words (owner, 2026-12-21).</summary>
+internal static class FrameLabels
+{
+    /// <summary>The stacked master at the cell, as the export wrote it beside the truth (<c>--photo-tiles</c>).</summary>
+    public const string Photo = "photo (stacked master)";
+
+    /// <summary>The stacked master at the cell as the board cut it from the bake, through a stretch of the board's own.</summary>
+    public static string PhotoFromBake(string bakeName) => $"photo (stacked master, the board's own stretch; from {bakeName})";
+
+    /// <summary>
+    /// An export's frame by its manifest name: its truth (master) and draws (deg000, ...) in words, the name kept after it in
+    /// brackets; a bake's master is the photo itself. A name this does not know is shown as it is.
+    /// </summary>
+    public static string OfExportFrame(string name, TruthFinding truth)
+    {
+        if (name == "master")
+        {
+            return truth.Sky switch
+            {
+                TruthSky.Photo when truth.Draws == DrawKind.RealSubs => Photo,
+                TruthSky.NotRecorded => name,
+                _ => $"{truth.TruthLabel} [{name}]",
+            };
+        }
+        if (truth.Draws is not (DrawKind.NotRecorded or DrawKind.RealSubs) && name.StartsWith("deg", StringComparison.Ordinal)
+            && int.TryParse(name.AsSpan(3), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var draw))
+        {
+            return $"{truth.DrawLabel(draw + 1)} [{name}]";
+        }
+        return truth.Draws == DrawKind.RealSubs ? $"{name} (real frame)" : name;
+    }
+}
+
 /// <summary>Reads a tile file: raw little-endian fp16, <c>[channel, row, column]</c>, only inside a root, only whole.</summary>
 internal static class TileFiles
 {
@@ -595,13 +638,13 @@ internal sealed class OpenedSources(ImmutableArray<BoardRoot> roots, TimeProvide
                         logger.LogWarning("{Teacher}: {Message}", teacher.Folder, ex.Message);
                     }
                 }
-                return new CacheSource(cache, keeps.ToImmutable(), teachers.ToImmutable());
+                return new CacheSource(cache, keeps.ToImmutable(), teachers.ToImmutable(), entry.Truth);
             case SourceKind.Export:
                 var started = time.GetTimestamp();
                 var index = TileExportIndex.Read(entry.Folder);
                 logger.LogInformation("read {Manifest}: {Rows} rows in {Cells} cells in {Seconds:F1} s", entry.Folder, index.RowCount, index.CellCount,
                     time.GetElapsedTime(started).TotalSeconds);
-                return new ExportSource(index, roots);
+                return new ExportSource(index, roots, entry.Truth);
             case SourceKind.Eval when entry.ExportRoot is { } exportRoot:
                 return EvalSource.Open(entry.Folder, exportRoot, roots);
             default:
