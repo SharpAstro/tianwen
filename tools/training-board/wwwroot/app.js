@@ -1225,10 +1225,16 @@ async function reviewTilesView(ctx) {
     list.replaceChildren(...items.map(rowOf));
     listNoteText();
     showTotals();
-    if (linkAt && !(items[0] && `${items[0].export}:${items[0].cell}` === linkAt))
-      status.textContent = "The linked tile is not on the board any more, so the queue starts at the top.";
-    if (items.length > 0) await go(0);
-    else showEmpty();
+    const stale = linkAt && !(items[0] && `${items[0].export}:${items[0].cell}` === linkAt);
+    const staleText = "The linked tile is not on the board any more, so the queue starts at the top.";
+    if (items.length > 0) {
+      await go(0);
+      if (stale) status.textContent = staleText;
+    } else {
+      showEmpty();
+      // The verdict card is hidden when the queue is empty, so the note goes where it still shows.
+      if (stale) empty.append(" ", staleText);
+    }
   }
 
   async function loadMore() {
