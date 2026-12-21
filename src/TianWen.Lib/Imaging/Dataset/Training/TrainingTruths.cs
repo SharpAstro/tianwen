@@ -139,7 +139,7 @@ public static class TrainingTruths
     /// a camera, target or filter after the date moves nothing. An id with no date in its path is named by its target (the
     /// third field), else by its third part. The target is the capture's own OBJECT card ("M83 OSC 135mm ASI533mc", a camera
     /// serial on one QSI), so the archive's folder name comes first: on the three full exports of 2026-09 and 2026-10 this
-    /// gives 68 to 69 objects over about 200 folders and no date, camera or serial.
+    /// gives 64 to 65 objects over about 200 folders and no date, camera or serial.
     /// </summary>
     public static string SessionObject(string sessionOrStem)
     {

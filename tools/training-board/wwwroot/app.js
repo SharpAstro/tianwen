@@ -1044,6 +1044,7 @@ async function reviewTilesView(ctx) {
   let totals = null;
   let at = -1;
   let detail = null;
+  let unreadable = null;
   let busy = false;
   let loadingMore = false;
   let generation = 0;
@@ -1252,8 +1253,17 @@ async function reviewTilesView(ctx) {
     empty.hidden = true;
     const item = items[i];
     if (i >= items.length - 5) loadMore();
-    const shown = await api(`/api/review/${encodeURIComponent(item.export)}/${item.cell}`, ctx.abort.signal);
+    let shown;
+    try {
+      shown = await api(`/api/review/${encodeURIComponent(item.export)}/${item.cell}`, ctx.abort.signal);
+    } catch (error) {
+      if (error.name === "AbortError" || items[at] !== item) return;
+      unreadable = item;
+      status.textContent = `This tile could not be read: ${error.message}`;
+      return;
+    }
     if (items[at] !== item) return;
+    unreadable = null;
     showTile(item, shown);
   }
 
@@ -1343,7 +1353,9 @@ async function reviewTilesView(ctx) {
   async function mark(clean, fault) {
     if (!detail || busy) return;
     if (detail.item !== items[at]) {
-      status.textContent = "Not marked: the next tile is still loading.";
+      status.textContent = unreadable === items[at]
+        ? "Not marked: this tile could not be read, so there is nothing on screen to judge."
+        : "Not marked: the next tile is still loading.";
       return;
     }
     const { item, cell } = detail;
