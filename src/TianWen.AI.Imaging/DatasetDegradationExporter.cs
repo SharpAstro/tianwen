@@ -559,7 +559,7 @@ namespace TianWen.AI.Imaging
         /// pixels (<c>Image.MtfStretchParametersFromQuantile</c>, 1e-5 in R11): the minimum's rule with the frame's few darkest
         /// pixels left out, so one pit in a star no longer decides a channel's stretch, and a frame with no such pixel is
         /// stretched almost as before. With <see cref="BlackPointSigma"/> it bounds the depth (#2870): each channel's black point
-        /// is the depth's unless this quantile lies lower (<c>ChunkedNafnetRunner.InputStretchParameters</c>). A model trained on it states it in its contract
+        /// is the depth's unless this quantile less three sky sigma lies lower (<c>ChunkedNafnetRunner.InputStretchParameters</c>). A model trained on it states it in its contract
         /// (<c>ModelContract.StretchBlackPointQuantile</c>). Draws no random number.</param>
         /// <param name="OuterHaloPath">Stars mode (#1870): a <c>halo-profiles.json</c> (training/star-removal/domain/halo_profile.py); every
         /// injected star is drawn with a second, wide, faint Moffat under its profile

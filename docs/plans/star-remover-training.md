@@ -15345,10 +15345,20 @@ black point at inference. The shipped `r22h_s0` states the quantile rule (1e-5) 
 and models are.
 
 **The rule.** `--black-point-sigma` with `--black-point-quantile` (refused together before): each channel's black point is the
-depth's unless that quantile of the channel's measured pixels lies lower, and then the quantile's, each with its own balance
-(`ChunkedNafnetRunner.InputStretchParameters`, the one place the exporter and the runner stretch). At most the quantile's
-share of a channel's pixels falls under its black point, and a frame whose sky reaches no deeper than the depth keeps the
-depth's stretch to the bit (`ADepthBoundedByAQuantileClipsNoRealDarkSky`). A contract stating both is the bounded rule
+depth's unless that quantile of the channel's measured pixels, less three sky sigma (`BlackPointBoundMarginSigma`), lies
+lower, and then that, each with its own balance (`ChunkedNafnetRunner.InputStretchParameters`, the one place the exporter and
+the runner stretch). Fewer than the quantile's share of a channel's pixels fall under its black point, and a frame whose sky
+reaches no deeper than the depth keeps the depth's stretch to the bit (`ADepthBoundedByAQuantileClipsNoRealDarkSky`).
+
+**Why the margin, measured on the board's eleven sessions** (per channel, the share of the frame under each candidate black
+point; the sky sigma as `TryEstimateSkyNoise` reads it). The quantile alone puts its whole share under the black point, and
+on a frame with one dark corner that share is all there: exported at 1e-3, the 2026-02-20 masters' bottom-right corner (5 to
+7 noise darker than their sky on both Running Chicken and Omega Cen, the same night and rig, so instrumental) kept 3.9 % and
+1.8 % of one truth's green at zero. A deeper quantile reaches the pits instead: Centaurus A's darkest 1e-5 lies 27 to 54 sky
+sigma down against 5 at 1e-3, so at 1e-4 its blue black point would stand at 21 sigma beside red's and green's 11, the very
+mismatch between colours the depth rule exists to prevent. At 1e-3 less three sky sigma: Running Chicken's green clips 2e-7,
+Omega Cen's 9e-8, the LMC 1e-5 or less, the Tarantula 4e-5 or less, Rim under 1e-4, Ophiuchus (a long dark tail) 3e-4;
+Centaurus A, HD-76358, Lagoon and M83 keep the depth in every colour. A contract stating both is the bounded rule
 (`AContractWithADepthAndAQuantileOpensAsTheBoundedDepth`); no contract could state both before. The quantile's own depth
 on the archive is 6.6 to 75 sky sigma (mostly 11 to 24 at 1e-5), so the bound moves the black point on the frames with dark
 sky and leaves the others. What it costs or gains in training is an arm's to say, registered on #2207 first.

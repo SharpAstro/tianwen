@@ -2628,9 +2628,9 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
                           "green black point 209 sky sigma under its sky where red's lay at 34, and at 1e-5 the three lie at 25. " +
                           "Every row records it, and a model trained on the export states it in its contract " +
                           "(stretchBlackPointQuantile). With --black-point-sigma it bounds the depth (#2870): each channel's black " +
-                          "point is the depth's unless this quantile lies lower, so at most this share of a channel's pixels clips " +
-                          "(the depth alone clipped real dark sky to zero on deep stacks with a gradient: 94 % of Running Chicken " +
-                          "2026-02-20's truths held zeros); 1e-3 clips at most a thousandth.",
+                          "point is the depth's unless this quantile less three sky sigma lies lower, so fewer than this share of a " +
+                          "channel's pixels clip (the depth alone clipped real dark sky to zero on deep stacks with a gradient: 94 % " +
+                          "of Running Chicken 2026-02-20's truths held zeros); at 1e-3 the board's eleven sessions clip 2e-7 to 3e-4.",
         };
         var stretchWellCoveredOpt = new Option<bool>("--stretch-well-covered")
         {

@@ -420,7 +420,8 @@ public sealed class StarRemoverBlackPointTests : IDisposable
     /// #2870: the depth alone clips a frame's real dark sky; bounded by a quantile it clips no more than the quantile's share.
     /// A noisy sky at 0.05 with its left third 30 sky sigma darker (a deep stack's dark corner, a dust lane, the edge of a
     /// frame-filling galaxy): at 10.5 sigma under the median the dark third stretches to zero in every channel; bounded at
-    /// 1e-3, under a thousandth of a channel's pixels does, and the bright sky's median still lands on the target. A flat
+    /// 1e-3 less three sky sigma, next to none does (the quantile alone would leave its thousandth, all in the dark third),
+    /// and the bright sky's median still lands on the target. A flat
     /// frame, whose sky reaches nowhere near 10.5 sigma under its median, is stretched by the bounded rule exactly as by
     /// the depth.
     /// </summary>
@@ -473,7 +474,7 @@ public sealed class StarRemoverBlackPointTests : IDisposable
         for (var c = 0; c < 3; c++)
         {
             ZeroShare(byDepth, c, 0, width / 3).ShouldBeGreaterThan(0.99, $"channel {c}: the depth alone clips the dark third");
-            ZeroShare(byBound, c, 0, width).ShouldBeLessThan(2e-3, $"channel {c}: bounded, about a thousandth at most");
+            ZeroShare(byBound, c, 0, width).ShouldBeLessThan(1e-4, $"channel {c}: bounded with the margin, next to nothing");
             boundMin[c].ShouldBeLessThan(depthMin[c]);
             // The bright sky's median lands on the target either way.
             var bright = new List<float>();
