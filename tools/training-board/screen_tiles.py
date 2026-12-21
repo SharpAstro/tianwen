@@ -1,5 +1,5 @@
-"""Screen an export's truth tiles with Claude's vision, to ORDER the training board's review (the owner, 2026-12-20: every
-training tile is unclean until someone confirms it on the board; the screen decides nothing).
+"""Screen an export's truth tiles with Claude's vision, to ORDER the training board's review (the owner, 2026-12-21: every
+tile trains and the review is for finding faults to fix; the screen only orders it and decides nothing).
 
 Each truth (a manifest row whose Frame is "master") is shown as stored and with its contrast raised, and Claude scores the
 five faults the board names (TileFault: residue, speckles, colour, galaxy, texture) from 0 to 1 with where it saw each.
