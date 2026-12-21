@@ -235,15 +235,17 @@ first version has three views:
 
 #### Reviewing the truths (#2870)
 
-**Every training truth is unclean until a person marks it clean on the board** (the owner, 2026-12-20, after finding
-star residue, black pits, painted texture and drawn galaxies in R26's truths). An export's page has **Review the truths**:
+**Every truth is open until a reviewer has looked at it on the board** (the owner, 2026-12-20, after finding
+star residue, black pits, painted texture and drawn galaxies in R26's truths; his first wording, that a truth is unclean
+until marked clean and only the clean ones train, was superseded on 2026-12-21: every tile trains, and the review is for
+finding faults to fix). An export's page has **Review the truths**:
 one cell at a time, its truth as stored, the same truth with its contrast raised (its 1st to 99.7th percentile over every
 channel, gamma 0.8), its first draw and, where the export was made with `--photo-tiles`, the photo: the stacked master
 itself at the cell, stars and all, through the same stretch (`x<X>_y<Y>_master.photo.f16`, a sidecar of the truth the
 trainer never reads), so the drawn stars are judged against the real ones (the owner, 2026-12-21: "we really need to put
 this next to our stacked and stretched input plates"). All are at one size so the verdict's buttons stay put from cell to cell. **C** marks
-it clean, **U** unclean with the faults chosen (keys 1 to 6: star residue, black speckles, odd colour, drawn galaxy,
-painted texture, other) and a note; either moves to the next cell. It shows the cells to review, the unclean, the clean
+it as looking clean, **U** to fix with the faults chosen (keys 1 to 6: star residue, black speckles, odd colour, drawn galaxy,
+painted texture, other) and a note; either moves to the next cell. It shows the cells to review, the to fix, the clean
 or all of them.
 
 - **A verdict is kept against the truth's bytes** (`TileReviews.Digest`, the first 16 hex of the SHA-256 of the tile
@@ -258,7 +260,10 @@ or all of them.
   (`<name>.json.unreadable`) before the next verdict replaces it, and the page says so. A verdict updates the page's list
   in place: on the 60,675-cell bake `2026-09-29-full` the whole list is 0.4 s and 11.6 MB, one cell 8 ms (0.26 s the
   first time, for its truth's digest) and a verdict 30 to 46 ms.
-- **Training takes the clean list and nothing else.** The page's **Download the clean list** (`/api/review/<id>/clean.tsv`)
+- **The clean list is there for a run that asks for it; every tile trains.** The owner, 2026-12-21: "we always use all
+  the tiles for training, the review system is more for us to identify issues". The review finds faults to fix at their
+  source; a run does not leave tiles out by their verdicts unless it is an experiment that says so. The page's
+  **Download the clean list** (`/api/review/<id>/clean.tsv`)
   is a cell list (`x TAB y TAB session id`, as `DatasetCellList` reads it) of the cells marked clean whose truth is still
   the one marked, and the trainer's `--only-cells <list>` leaves every cell off it out of the pick and the extra cells. An
   empty list trains on nothing, and `prepare` stops with a message naming the train split, or a val split that chose
@@ -323,15 +328,22 @@ The build of design TIA-DSN2 v1 (#2882). The owner approved its screens; this is
 
 - **The Review view is a queue of tiles.** One list across every export the review queue above walks, newest export
   first (or oldest, or by place on the plate), each export in its screen's most suspect order, filtered by goal, folder
-  and Show (Open, Rejected, Clean), 40 tiles a page with more read as the reviewer nears the end. An export is opened only
+  and Show (Open, To fix, Looks clean), 40 tiles a page with more read as the reviewer nears the end. An export is opened only
   when a page reaches it; the open count covers the exports nobody has started by counting their manifests' master rows
   in the background, one at a time (`TileExportIndex.CountMasterRows`), and says "+" until every one is counted. The
   tile in hand is shown three ways, each one tile pixel to one screen pixel: the photo, draw 1 and the truth as one
   half-and-half with a line the reviewer drags (or moves with the arrow keys), and the cell's place on its plate: the
   session's whole master, 480 pixels on its longer side, stretched as the photo is and made by the same read
   (`SessionPhotos.PlateAsync`), with the cell's square and a link to all the source's tiles.
-- **One key per verdict, through the store that was there.** C clean; S, R and X unclean for speckles, residue and
-  other; Space skips; each moves on to the next tile still to judge, and J, K or the arrows move without marking. A
+- **What a verdict means (the owner, 2026-12-21).** "Looks clean" is that the reviewer saw no fault at the board's
+  stretch, not that none is there ("clean most likely means i couldn't see it not that its not there"), so a measured
+  fault (faint stars left, dug cores) still counts against a tile that looks clean. "To fix" is work, not a filter:
+  "mark things unclean means we try to fix the unclean bits not to not use it". The fault is fixed at its source (the
+  stack, the plate builder or the exporter) and the tile re-made and judged again; the board never words it as rejected.
+  And no verdict decides what trains: "we always use all the tiles for training, the review system is more for us to
+  identify issues", so the board never says a tile is out of training.
+- **One key per verdict, through the store that was there.** C looks clean; S, R and X to fix, for speckles, residue
+  and other; Space skips; each moves on to the next tile still to judge, and J, K or the arrows move without marking. A
   verdict is the export's `TileReviews` record with the digest of the truth it was given on, as on the per-export page.
   The design's "Halo or ring" (H) is the store's residue, which already covers a ring or a halo, so H gives the same
   verdict as R and the fault's words say "Star residue or ring". A marked row keeps its place and says what it was
@@ -344,15 +356,15 @@ The build of design TIA-DSN2 v1 (#2882). The owner approved its screens; this is
 - **Every picture says what it is, from one source.** The badges are `TruthFinding.SkyBadge` and `DrawBadge`: the photo
   is real, our starless plate of the photo is "real sky" (the design's first draft called every truth synthetic; a
   plate is the photo with its stars taken out), a sky the exporter made is synthetic, and so are the draws.
-- **The rejected tiles, with their reasons** (the design's home screen, from the queue's Rejected chip): per goal how
-  many were found unclean and for which faults, then each tile with its photo, its draw 1 | truth thumbnail, its
-  reasons and when, and Reopen, which takes the verdict back (`TileReviews.ReopenAsync`) so the tile is open again.
-- **The Tiles list's review bar and input plates.** Each export with verdicts shows a bar of clean and rejected over its
-  cells and "N open, N clean, N rejected"; one without says how many are open. Each source says how many plates it was
+- **The tiles to fix, by fault** (the design's home screen, from the queue's To fix chip): per goal how many were
+  marked and for which faults, then each tile with its photo, its draw 1 | truth thumbnail, its faults and when, and
+  Reopen, which takes a mistaken verdict back (`TileReviews.ReopenAsync`) so the tile is open again.
+- **The Tiles list's review bar and input plates.** Each export with verdicts shows a bar of look-clean and to-fix over
+  its cells and "N open, N look clean, N to fix"; one without says how many are open. Each source says how many plates it was
   cut from and their objects (an export's session folders, a cache's `train_sessions` and `val_sessions`), read in the
   background because listing 353 exports' folders took 16 s on DE1's D: (80 s while the board walked it). A banner
   over the list counts the open tiles and leads to the queue. The per-export review stays under the queue's "By
-  export", with each export's clean list for training.
+  export", with each export's clean list.
 
 ## 3. Compute, measured
 

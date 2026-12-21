@@ -46,19 +46,19 @@ public static class TileFault
     public static ImmutableArray<string> Screened { get; } = [Residue, Speckles, Colour, Galaxy, Texture];
 }
 
-/// <summary>Where a cell's truth stands in review. Only <see cref="Clean"/> lets it into training.</summary>
+/// <summary>Where a cell's truth stands in review. Every tile trains; the clean list only filters a run that asks for it.</summary>
 public enum TileReviewState
 {
-    /// <summary>Nobody has looked at it: unclean until someone says otherwise.</summary>
+    /// <summary>Nobody has looked at it yet.</summary>
     NotReviewed,
 
     /// <summary>Marked clean, and the truth is still the one that was marked.</summary>
     Clean,
 
-    /// <summary>Marked unclean.</summary>
+    /// <summary>Marked to fix.</summary>
     Unclean,
 
-    /// <summary>Marked, but the truth's bytes have changed since (a new export): unclean until looked at again.</summary>
+    /// <summary>Marked, but the truth's bytes have changed since (a new export): open again, to be looked at.</summary>
     Changed,
 }
 
@@ -127,10 +127,10 @@ public enum TileReviewOrder
 }
 
 /// <summary>
-/// The training board's review of an export's truth tiles (the owner, 2026-12-20: every training tile is unclean until
-/// someone confirms it on the board). A verdict is kept against the digest of the truth's bytes, so a new export of the
-/// same cell is unclean again until it is looked at; the trainer's <c>--only-cells</c> takes the confirmed list
-/// (<see cref="CleanCells"/>) and nothing else. The verdicts live in the TianWen data tree, never beside the export: the
+/// The training board's review of an export's truth tiles (the owner, 2026-12-20; 2026-12-21: every tile trains, the review
+/// is for finding faults to fix). A verdict is kept against the digest of the truth's bytes, so a new export of the
+/// same cell is open again until it is looked at; the clean list (<see cref="CleanCells"/>) is an opt-in filter: the
+/// trainer's <c>--only-cells</c> takes it when a run passes it, and with no such option every tile trains. The verdicts live in the TianWen data tree, never beside the export: the
 /// board writes nothing under the roots it reads.
 /// </summary>
 public static class TileReviews
@@ -275,7 +275,7 @@ public static class TileReviews
     }
 
     /// <summary>
-    /// Takes <paramref name="cellKey"/>'s verdict back, so the cell is open again (not reviewed: unclean until marked clean);
+    /// Takes <paramref name="cellKey"/>'s verdict back, so the cell is open again (not reviewed);
     /// false when it had none. Under the folder's lock, as <see cref="RecordAsync"/>; a store that cannot be read is left as it
     /// is (there is no verdict in it to take back).
     /// </summary>
