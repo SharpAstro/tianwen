@@ -97,4 +97,24 @@ public sealed class TrainingTruthsTests
         DatasetTileExporter.Sanitize(id).ShouldBe(stem);
         RetainedMasterStore.PathFor("bake", id).ShouldBe(TrainingTruths.SessionMasterPath("bake", id));
     }
+
+    /// <summary>
+    /// The badge a page sets beside a truth and a draw: our starless plate of the photo is real sky, never "synthetic" (the
+    /// review design's first draft called it so); only a sky the exporter made, or what it drew, is.
+    /// </summary>
+    [Theory]
+    [InlineData(TruthSky.Photo, DrawKind.RealSubs, "real", false, "real")]
+    [InlineData(TruthSky.StarlessPlate, DrawKind.DrawnStars, "real sky, stars out", false, "synthetic")]
+    [InlineData(TruthSky.StarlessPlate, DrawKind.RealStars, "real sky, stars out", false, "real")]
+    [InlineData(TruthSky.SyntheticSky, DrawKind.DrawnStars, "synthetic", true, "synthetic")]
+    [InlineData(TruthSky.Photo, DrawKind.Noise, "real", false, "synthetic")]
+    [InlineData(TruthSky.Photo, DrawKind.Blur, "real", false, "synthetic")]
+    [InlineData(TruthSky.NotRecorded, DrawKind.NotRecorded, "not recorded", false, "not recorded")]
+    public void ATruthsBadgeSaysWhetherItsSkyIsReal(TruthSky sky, DrawKind draws, string skyBadge, bool synthetic, string drawBadge)
+    {
+        var found = new TruthFinding(sky, draws);
+        found.SkyBadge.ShouldBe(skyBadge);
+        found.SkyIsSynthetic.ShouldBe(synthetic);
+        found.DrawBadge.ShouldBe(drawBadge);
+    }
 }

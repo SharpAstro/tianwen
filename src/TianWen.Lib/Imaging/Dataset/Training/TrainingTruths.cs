@@ -64,6 +64,31 @@ public readonly record struct TruthFinding(TruthSky Sky, DrawKind Draws)
         _ => "not recorded",
     };
 
+    /// <summary>
+    /// The truth's badge, a word or two a page sets beside its picture: "real" for the photo, "real sky, stars out" for our
+    /// starless plate of the photo (real sky, not synthetic: the design's first draft called it synthetic), "synthetic" for a
+    /// sky the exporter made, "not recorded" where its files do not say.
+    /// </summary>
+    public string SkyBadge => Sky switch
+    {
+        TruthSky.Photo => "real",
+        TruthSky.StarlessPlate => "real sky, stars out",
+        TruthSky.SyntheticSky => "synthetic",
+        _ => "not recorded",
+    };
+
+    /// <summary>Whether the truth's badge is the synthetic kind (a page colours it so).</summary>
+    public bool SkyIsSynthetic => Sky == TruthSky.SyntheticSky;
+
+    /// <summary>The draws' badge: "synthetic" for anything the exporter drew, "real" for the photo's own stars or a night's subs,
+    /// "not recorded" where its files do not say.</summary>
+    public string DrawBadge => Draws switch
+    {
+        DrawKind.DrawnStars or DrawKind.Noise or DrawKind.Blur => "synthetic",
+        DrawKind.RealStars or DrawKind.RealSubs => "real",
+        _ => "not recorded",
+    };
+
     /// <summary>A truth frame's label: "truth: starless plate of the photo", or "truth" where nothing is recorded.</summary>
     public string TruthLabel => Sky == TruthSky.NotRecorded ? "truth" : $"truth: {SkyWords}";
 

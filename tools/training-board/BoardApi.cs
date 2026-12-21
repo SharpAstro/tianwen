@@ -33,8 +33,12 @@ internal sealed record RunDetailDto(RunDto Run, ImmutableArray<StepDto> Steps, I
 /// <param name="Made">When the file that dates it (a cache's meta.json, an export's manifest, an eval's outputs) was last written.</param>
 /// <param name="Truth">What its truth is: photo, plate (the photo less its stars), synthetic, or not-recorded.</param>
 /// <param name="TruthWords">The same in words for the page, with its draws.</param>
+/// <param name="TruthBadge">The truth's badge (<see cref="TruthFinding.SkyBadge"/>) and whether it is the synthetic kind.</param>
+/// <param name="Plates">How many plates (sessions) it was cut from, or null where its files do not say (<see cref="InputPlates"/>).</param>
+/// <param name="PlateObjects">Those plates' objects, most plates first.</param>
 internal sealed record SourceDto(string Id, string Kind, string Root, string Name, string Folder, int? Cells, int? Channels, string? Detail,
-    string Goal, string GoalWhy, DateTimeOffset Made, string Truth, string TruthWords);
+    string Goal, string GoalWhy, DateTimeOffset Made, string Truth, string TruthWords, string TruthBadge, bool TruthSynthetic, string DrawBadge,
+    int? Plates, ImmutableArray<string> PlateObjects);
 
 internal sealed record CellDto(int Index, string Session, int X, int Y, string? Label);
 
@@ -69,7 +73,7 @@ internal static class BoardApi
     private static double? Finite(double value) => double.IsFinite(value) ? value : null;
 
     // A goal as the page's filter knows it.
-    private static string GoalId(TrainingGoal goal) => goal switch
+    internal static string GoalId(TrainingGoal goal) => goal switch
     {
         TrainingGoal.StarRemoval => "star-removal",
         TrainingGoal.Denoise => "denoise",
@@ -79,7 +83,7 @@ internal static class BoardApi
 
     private static double? Finite(double? value) => value is { } v && double.IsFinite(v) ? v : null;
 
-    private static DateTimeOffset Utc(DateTime value) => new(DateTime.SpecifyKind(value, DateTimeKind.Utc));
+    internal static DateTimeOffset Utc(DateTime value) => new(DateTime.SpecifyKind(value, DateTimeKind.Utc));
 
     public static StatusDto Status(IndexSnapshot snapshot, TimeProvider time)
     {
@@ -156,9 +160,13 @@ internal static class BoardApi
     }
 
     public static ImmutableArray<SourceDto> Sources(IndexSnapshot snapshot, OpenedSources opened)
-        => [.. snapshot.Sources.Select(s => new SourceDto(s.Id, s.Kind.ToString().ToLowerInvariant(), s.RootKey, s.Name, s.Folder,
-            s.Cells ?? opened.KnownCells(s.Id), s.Channels, s.Detail, GoalId(s.Goal.Goal), s.Goal.Why ?? "", Utc(s.Stamp.LastWriteUtc),
-            TruthId(s.Truth.Sky), TruthWords(s.Truth)))];
+        => [.. snapshot.Sources.Select(s =>
+        {
+            var (plates, objects) = InputPlates.Of(s);
+            return new SourceDto(s.Id, s.Kind.ToString().ToLowerInvariant(), s.RootKey, s.Name, s.Folder,
+                s.Cells ?? opened.KnownCells(s.Id), s.Channels, s.Detail, GoalId(s.Goal.Goal), s.Goal.Why ?? "", Utc(s.Stamp.LastWriteUtc),
+                TruthId(s.Truth.Sky), TruthWords(s.Truth), s.Truth.SkyBadge, s.Truth.SkyIsSynthetic, s.Truth.DrawBadge, plates, objects);
+        })];
 
     /// <summary>A truth's id on the wire: photo, plate, synthetic or not-recorded.</summary>
     public static string TruthId(TruthSky sky) => sky switch
@@ -285,6 +293,41 @@ internal static class BoardApi
         {
             return await photos.CutAsync(master, photos.QuantileOf(entry), info.X, info.Y, first.Width, near, cancellationToken) is { } tile
                 ? new TileResult(tile)
+                : Results.Json(new ErrorDto($"{master.Path} could not be read as a FITS image"), statusCode: StatusCodes.Status503ServiceUnavailable);
+        }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
+        {
+            return Results.Json(new ErrorDto($"{master.Path} could not be read: {ex.Message}"), statusCode: StatusCodes.Status503ServiceUnavailable);
+        }
+    }
+
+    /// <summary>
+    /// The cell's whole plate, small (<see cref="SessionPhotos.PlateAsync"/>), as a PNG, with the cell's square on it in the
+    /// plate's pixels (<c>X-Plate-Box</c>: x, y, side) and what it is (<c>X-Plate-Label</c>); 404 where no bake the board
+    /// indexes holds the session's master.
+    /// </summary>
+    public static async Task<IResult> PlateAsync(IndexSnapshot snapshot, OpenedSources opened, SessionPhotos photos, string id, int cell,
+        CancellationToken cancellationToken)
+    {
+        if (TryOpen(snapshot, opened, id, out var source) is { } failed)
+        {
+            return failed;
+        }
+        var open = source ?? throw new InvalidOperationException("an open source");
+        if ((uint)cell >= (uint)open.CellCount || snapshot.Source(id) is not { } entry)
+        {
+            return Results.NotFound(new ErrorDto($"no cell {cell} of {open.CellCount}"));
+        }
+        var info = open.Cell(cell);
+        if (photos.Find(snapshot, info.Session) is not { } master)
+        {
+            return Results.NotFound(new ErrorDto($"no bake the board indexes holds the stacked master of {info.Session}"));
+        }
+        var side = open.Frames(cell).FirstOrDefault(f => f.Group == "frames")?.Width ?? 256;
+        try
+        {
+            return await photos.PlateAsync(master, photos.QuantileOf(entry), cancellationToken) is { } plate
+                ? new PlateResult(plate, info.X, info.Y, side, FrameLabels.PlateFromBake(master.BakeName))
                 : Results.Json(new ErrorDto($"{master.Path} could not be read as a FITS image"), statusCode: StatusCodes.Status503ServiceUnavailable);
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
@@ -477,6 +520,23 @@ internal static class BoardApi
 }
 
 /// <summary>A tile as little-endian float32, <c>[channel, row, column]</c>, its shape in headers.</summary>
+/// <summary>A plate thumbnail as a PNG, the cell's square on it and its label in headers (ASCII: a bake's folder name is).</summary>
+internal sealed class PlateResult(PlateThumb plate, int cellX, int cellY, int cellSide, string label) : IResult
+{
+    public async Task ExecuteAsync(HttpContext httpContext)
+    {
+        var response = httpContext.Response;
+        var inv = System.Globalization.CultureInfo.InvariantCulture;
+        response.ContentType = "image/png";
+        response.Headers["X-Plate-Box"] = string.Create(inv, $"{cellX * plate.Scale:F1},{cellY * plate.Scale:F1},{cellSide * plate.Scale:F1}");
+        response.Headers["X-Plate-Size"] = string.Create(inv, $"{plate.Width},{plate.Height},{plate.MasterWidth},{plate.MasterHeight}");
+        response.Headers["X-Plate-Label"] = new string([.. label.Select(c => c is >= ' ' and <= '~' ? c : '?')]);
+        response.Headers.CacheControl = "no-cache";
+        response.ContentLength = plate.Png.Length;
+        await response.Body.WriteAsync(plate.Png, httpContext.RequestAborted);
+    }
+}
+
 internal sealed class TileResult(TileData tile) : IResult
 {
     public async Task ExecuteAsync(HttpContext httpContext)

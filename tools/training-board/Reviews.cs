@@ -42,7 +42,7 @@ internal sealed record ReviewVerdictRequest(bool Clean, string[]? Faults, string
 /// The review routes' state: each truth's digest, kept until its file's length or write time moves (a review page asks for
 /// the same truths again and again, and a bake's truth is 0.4 MB).
 /// </summary>
-internal sealed class Reviews(ILogger<Reviews> logger, SessionPhotos photos)
+internal sealed partial class Reviews(ILogger<Reviews> logger, SessionPhotos photos)
 {
     private readonly ConcurrentDictionary<string, (long Length, DateTime WriteUtc, string Digest)> _digests = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, (long Length, DateTime WriteUtc, ImmutableDictionary<string, TileScreenEntry> Entries, int Unreadable)> _screens

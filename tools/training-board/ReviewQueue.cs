@@ -1,0 +1,413 @@
+using System.Collections.Concurrent;
+using System.Collections.Immutable;
+using System.Text.Json;
+using TianWen.Lib;
+using TianWen.Lib.Imaging.Dataset.Training;
+using TianWen.Lib.IO;
+
+namespace TrainingBoard;
+
+// The review that works (design TIA-DSN2, #2882): one queue of open tiles across every export, newest export first, a tile
+// at a time; the tiles found unclean with their reasons; and each source's progress for the Tiles list. The verdicts stay
+// TianWen.Lib's (TileReviews), on an export's truths; this file walks the exports and routes.
+
+/// <summary>One tile in the queue or the rejected list: its export, cell and review state, and what its truth and draws are.</summary>
+/// <param name="TruthBadge">The truth's badge (<see cref="TruthFinding.SkyBadge"/>): real sky unless the exporter made it.</param>
+/// <param name="TruthWords">The truth frame's label (<see cref="TruthFinding.TruthLabel"/>).</param>
+internal sealed record ReviewTileDto(string Export, string ExportName, DateTimeOffset Made, string Goal, string TruthBadge, bool TruthSynthetic,
+    string TruthWords, string DrawBadge, int Cell, string Session, int X, int Y, string State, ImmutableArray<string> Faults, string Note,
+    DateTimeOffset? At);
+
+/// <summary>
+/// The queue's counts over every export it would walk: <paramref name="Open"/> counts an export nobody has started by its cells,
+/// which a background read of its manifest gives (<see cref="ExportCellCounts"/>); <paramref name="ExportsCounting"/> are still
+/// being read, so <paramref name="Open"/> is a floor until it is 0.
+/// </summary>
+internal sealed record ReviewTotalsDto(int Open, int Clean, int Unclean, int Exports, int ExportsCounting);
+
+/// <param name="Next">Where the next page starts (an export id and a position in its order), or null at the end.</param>
+internal sealed record ReviewTilesDto(ImmutableArray<ReviewTileDto> Items, string? Next, ReviewTotalsDto Totals);
+
+internal sealed record ReasonCountDto(string Fault, int Count);
+
+/// <summary>One goal's rejected tiles and how often each fault was named on them (a tile can name more than one).</summary>
+internal sealed record GoalReasonsDto(string Goal, int Rejected, ImmutableArray<ReasonCountDto> Reasons);
+
+/// <param name="Shown">How many tiles the filters keep; <paramref name="Items"/> holds at most <see cref="Reviews.MaxRejectedShown"/> of them.</param>
+internal sealed record ReviewRejectedDto(ImmutableArray<ReviewTileDto> Items, int Shown, ImmutableArray<GoalReasonsDto> Reasons, ReviewTotalsDto Totals);
+
+/// <summary>A started export's review for the Tiles list's progress bar.</summary>
+internal sealed record ReviewProgressDto(string Id, int Cells, ReviewCountsDto Counts);
+
+/// <summary>A reopen as the page sends it: the cell it was shown, which must still be the cell at that index.</summary>
+internal sealed record ReviewReopenRequest(string? Session, int? X, int? Y);
+
+/// <summary>
+/// How many cells each export has, for the queue's totals without opening every export (290 of them, 613 MB of manifests on
+/// DE1, 2026-12-21): one background read at a time counts an export's master rows (<see cref="TileExportIndex.CountMasterRows"/>),
+/// kept until its manifest's stamp moves; an export the board opens anyway gives its exact count instead.
+/// </summary>
+internal sealed class ExportCellCounts(ILogger<ExportCellCounts> logger)
+{
+    private readonly ConcurrentDictionary<string, (Stamp Stamp, int Cells)> _known = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, byte> _pending = new(StringComparer.OrdinalIgnoreCase);
+    private readonly SemaphoreSlim _oneAtATime = new(1, 1);
+
+    /// <summary>The export's cells, or null while they are being counted (a count is started if none is).</summary>
+    public int? Get(SourceEntry entry)
+    {
+        if (_known.TryGetValue(entry.Folder, out var known) && known.Stamp == entry.Stamp)
+        {
+            return known.Cells;
+        }
+        if (_pending.TryAdd(entry.Folder, 0))
+        {
+            _ = Task.Run(() => CountAsync(entry));
+        }
+        return null;
+    }
+
+    /// <summary>The exact count, from an export the board opened.</summary>
+    public void Know(SourceEntry entry, int cells) => _known[entry.Folder] = (entry.Stamp, cells);
+
+    private async Task CountAsync(SourceEntry entry)
+    {
+        await _oneAtATime.WaitAsync();
+        try
+        {
+            _known[entry.Folder] = (entry.Stamp, TileExportIndex.CountMasterRows(entry.Folder));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            logger.LogWarning(ex, "{Export}: its manifest could not be counted", entry.Folder);
+        }
+        finally
+        {
+            _oneAtATime.Release();
+            _pending.TryRemove(entry.Folder, out _);
+        }
+    }
+}
+
+/// <summary>
+/// The plates a source was cut from, for the Tiles list's Input plates column: an export's session folders under
+/// <c>tiles/</c>, a cache's sessions in its <c>meta.json</c>; each named by its object. Kept until the source's stamp moves.
+/// </summary>
+internal static class InputPlates
+{
+    private static readonly ConcurrentDictionary<string, (Stamp Stamp, int? Count, ImmutableArray<string> Objects)> Known = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>How many plates, and their objects, most plates first; null and empty where its files do not say.</summary>
+    public static (int? Count, ImmutableArray<string> Objects) Of(SourceEntry entry)
+    {
+        if (Known.TryGetValue(entry.Folder, out var known) && known.Stamp == entry.Stamp)
+        {
+            return (known.Count, known.Objects);
+        }
+        int? count = null;
+        var objects = ImmutableArray<string>.Empty;
+        if (SessionsOf(entry) is { } sessions)
+        {
+            count = sessions.Count;
+            objects = [.. sessions.GroupBy(ObjectOf).OrderByDescending(g => g.Count()).ThenBy(g => g.Key, StringComparer.Ordinal).Select(g => g.Key)];
+        }
+        Known[entry.Folder] = (entry.Stamp, count, objects);
+        return (count, objects);
+    }
+
+    private static List<string>? SessionsOf(SourceEntry entry)
+    {
+        try
+        {
+            switch (entry.Kind)
+            {
+                case SourceKind.Export:
+                    var tiles = Path.Combine(entry.Folder, "tiles");
+                    return Directory.Exists(tiles) ? [.. Directory.EnumerateDirectories(tiles).Select(d => Path.GetFileName(d))] : null;
+                case SourceKind.Cache:
+                    using (var doc = JsonDocument.Parse(SharedRead.AllBytes(Path.Combine(entry.Folder, "meta.json"))))
+                    {
+                        var list = new List<string>();
+                        foreach (var name in (string[])["train_sessions", "val_sessions"])
+                        {
+                            if (doc.RootElement.TryGetProperty(name, out var array) && array.ValueKind == JsonValueKind.Array)
+                            {
+                                list.AddRange(array.EnumerateArray().Where(e => e.ValueKind == JsonValueKind.String).Select(e => e.GetString() ?? ""));
+                            }
+                        }
+                        return list.Count == 0 ? null : list;
+                    }
+                default:
+                    return null;
+            }
+        }
+        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// A session's object in words: the third part of its id (<c>camera/filter/Object-Name/date|...</c>), or of its folder name,
+    /// whose parts <see cref="TrainingTruths.SessionStem"/> joined with <c>_</c>; dashes read as spaces.
+    /// </summary>
+    internal static string ObjectOf(string sessionOrStem)
+    {
+        var parts = sessionOrStem.Contains('/') ? sessionOrStem.Split('|')[0].Split('/') : sessionOrStem.Split('_');
+        return (parts.Length >= 3 ? parts[2] : sessionOrStem).Replace('-', ' ');
+    }
+}
+
+internal sealed partial class Reviews
+{
+    /// <summary>The most rejected tiles the rejected list sends; its counts cover them all.</summary>
+    internal const int MaxRejectedShown = 500;
+
+    /// <summary>An export's review as the queue reads it: each cell's state and verdict, and the order it is reviewed in (the
+    /// vision screen's most suspect first, else the export's), kept until the export, its verdicts or its screen move.</summary>
+    private sealed record ExportReview(Stamp Export, long StoreLength, DateTime StoreWrite, DateTime ScreenWrite, TileReviewState[] States,
+        TileVerdict?[] Verdicts, ImmutableArray<int> Order);
+
+    private readonly ConcurrentDictionary<string, ExportReview> _exportReviews = new(StringComparer.OrdinalIgnoreCase);
+
+    private async Task<ExportReview> ReviewOfAsync(SourceEntry entry, ExportSource export, CancellationToken cancellationToken)
+    {
+        var store = new FileInfo(TileReviews.StorePath(TianWenDataRoot.Directory, export.Root));
+        var screenFile = new FileInfo(Path.Combine(export.Root, TileScreen.FileName));
+        var (length, written) = store.Exists ? (store.Length, store.LastWriteTimeUtc) : (-1L, DateTime.MinValue);
+        var screened = screenFile.Exists ? screenFile.LastWriteTimeUtc : DateTime.MinValue;
+        if (_exportReviews.TryGetValue(export.Root, out var known) && known.Export == entry.Stamp && known.StoreLength == length
+            && known.StoreWrite == written && known.ScreenWrite == screened)
+        {
+            return known;
+        }
+        var document = store.Exists ? await TileReviews.ReadAsync(store.FullName, export.Root, logger, cancellationToken)
+            : new TileReviewDocument { Export = export.Root };
+        var (screen, _) = ScreenOf(export.Root);
+        var count = export.CellCount;
+        var states = new TileReviewState[count];
+        var verdicts = new TileVerdict?[count];
+        var worst = new double?[count];
+        for (var cell = 0; cell < count; cell++)
+        {
+            verdicts[cell] = document.Verdicts.GetValueOrDefault(TileReviews.CellKey(export.KeyOf(cell)));
+            states[cell] = StateOf(export, cell, verdicts[cell]);
+            worst[cell] = export.TruthTile(cell) is { } tile && screen.TryGetValue(tile, out var line) ? line.Worst : null;
+        }
+        var review = new ExportReview(entry.Stamp, length, written, screened, states, verdicts, TileReviews.Order(worst, TileReviewOrder.MostSuspectFirst));
+        _exportReviews[export.Root] = review;
+        return review;
+    }
+
+    private static bool HasStore(SourceEntry entry) => File.Exists(TileReviews.StorePath(TianWenDataRoot.Directory, entry.Folder));
+
+    // The exports the queue walks (QueueAsync's rule: a truth its degrade command names, drawn stars its rows name, or a review
+    // or screen begun on it), filtered by goal and folder, newest first (or oldest).
+    private static List<SourceEntry> QueueExports(IndexSnapshot snapshot, string? goal, string? folder, string? order)
+    {
+        var exports = snapshot.Sources.Where(s => s.Kind == SourceKind.Export
+            && (s.Truth.Sky is TruthSky.StarlessPlate or TruthSky.SyntheticSky || s.Truth.Draws == DrawKind.DrawnStars
+                || HasStore(s) || File.Exists(Path.Combine(s.Folder, TileScreen.FileName)))
+            && (string.IsNullOrEmpty(goal) || goal == "all" || BoardApi.GoalId(s.Goal.Goal) == goal)
+            && (string.IsNullOrWhiteSpace(folder) || s.Folder.Contains(folder.Trim(), StringComparison.OrdinalIgnoreCase)));
+        return order == "oldest" ? [.. exports.OrderBy(s => s.Stamp.LastWriteUtc)] : [.. exports.OrderByDescending(s => s.Stamp.LastWriteUtc)];
+    }
+
+    // A cell's place in the queue's Show: open is what TileReviews.Shown calls still to look at (not reviewed, or changed since).
+    private static bool Matches(TileReviewState state, string show) => TileReviews.Shown(state, show == "open" ? "todo" : show);
+
+    private ReviewTileDto TileOf(SourceEntry entry, ExportSource export, int cell, ExportReview review)
+    {
+        var key = export.KeyOf(cell);
+        var verdict = review.Verdicts[cell];
+        return new ReviewTileDto(entry.Id, entry.Name, BoardApi.Utc(entry.Stamp.LastWriteUtc), BoardApi.GoalId(entry.Goal.Goal),
+            entry.Truth.SkyBadge, entry.Truth.SkyIsSynthetic, entry.Truth.TruthLabel, entry.Truth.DrawBadge,
+            cell, key.SessionId, key.CellX, key.CellY, StateName(review.States[cell]),
+            verdict is null ? [] : [.. verdict.Faults], verdict?.Note ?? "", verdict?.At);
+    }
+
+    /// <summary>
+    /// A page of the queue: <paramref name="show"/> (open, unclean or clean) tiles across the exports newest first, each export
+    /// in its own review order, from <paramref name="cursor"/>. An export is opened only when the page reaches it; one with no
+    /// verdicts is not opened for unclean or clean.
+    /// </summary>
+    public async Task<IResult> TilesAsync(IndexSnapshot snapshot, OpenedSources opened, ExportCellCounts counts, string? show, string? goal,
+        string? folder, string? order, string? cursor, int? take, CancellationToken cancellationToken)
+    {
+        show = show is "unclean" or "clean" ? show : "open";
+        var want = Math.Clamp(take ?? 40, 1, 200);
+        var exports = QueueExports(snapshot, goal, folder, order);
+        var (fromExport, fromPosition) = ParseCursor(cursor);
+        var start = fromExport is null ? 0 : Math.Max(0, exports.FindIndex(e => e.Id == fromExport));
+        var items = new List<ReviewTileDto>(want);
+        string? next = null;
+        for (var i = start; i < exports.Count && next is null; i++)
+        {
+            var entry = exports[i];
+            if (show != "open" && !HasStore(entry))
+            {
+                continue;
+            }
+            if (TryOpenExport(snapshot, opened, entry.Id, out var export) is not null || export is null)
+            {
+                continue;
+            }
+            counts.Know(entry, export.CellCount);
+            var review = await ReviewOfAsync(entry, export, cancellationToken);
+            for (var k = i == start && fromExport is not null ? fromPosition : 0; k < review.Order.Length; k++)
+            {
+                var cell = review.Order[k];
+                if (!Matches(review.States[cell], show))
+                {
+                    continue;
+                }
+                if (items.Count == want)
+                {
+                    next = $"{entry.Id}:{k}";
+                    break;
+                }
+                items.Add(TileOf(entry, export, cell, review));
+            }
+        }
+        return Results.Ok(new ReviewTilesDto([.. items], next, await TotalsAsync(snapshot, opened, counts, exports, cancellationToken)));
+    }
+
+    private static (string? Export, int Position) ParseCursor(string? cursor)
+    {
+        var colon = cursor?.LastIndexOf(':') ?? -1;
+        return cursor is not null && colon > 0 && int.TryParse(cursor.AsSpan(colon + 1), out var position) && position >= 0
+            ? (cursor[..colon], position)
+            : (null, 0);
+    }
+
+    // Every export the queue walks: one with verdicts by its review, one without by its cells (open, every one of them).
+    private async Task<ReviewTotalsDto> TotalsAsync(IndexSnapshot snapshot, OpenedSources opened, ExportCellCounts counts, List<SourceEntry> exports,
+        CancellationToken cancellationToken)
+    {
+        int open = 0, clean = 0, unclean = 0, counting = 0;
+        foreach (var entry in exports)
+        {
+            if (HasStore(entry) && TryOpenExport(snapshot, opened, entry.Id, out var export) is null && export is not null)
+            {
+                counts.Know(entry, export.CellCount);
+                var review = await ReviewOfAsync(entry, export, cancellationToken);
+                foreach (var state in review.States)
+                {
+                    if (state == TileReviewState.Clean)
+                    {
+                        clean++;
+                    }
+                    else if (state == TileReviewState.Unclean)
+                    {
+                        unclean++;
+                    }
+                    else
+                    {
+                        open++;
+                    }
+                }
+            }
+            else if ((opened.KnownCells(entry.Id) ?? counts.Get(entry)) is { } cells)
+            {
+                open += cells;
+            }
+            else
+            {
+                counting++;
+            }
+        }
+        return new ReviewTotalsDto(open, clean, unclean, exports.Count, counting);
+    }
+
+    /// <summary>
+    /// The tiles found unclean across every export with verdicts, newest verdict first (or oldest), kept by goal and fault, and
+    /// each goal's faults counted over all of its unclean tiles whatever the filters.
+    /// </summary>
+    public async Task<IResult> RejectedAsync(IndexSnapshot snapshot, OpenedSources opened, ExportCellCounts counts, string? goal, string? fault,
+        string? order, CancellationToken cancellationToken)
+    {
+        var all = QueueExports(snapshot, null, null, null);
+        var items = new List<ReviewTileDto>();
+        var perGoal = new Dictionary<string, (int Rejected, Dictionary<string, int> Faults)>(StringComparer.Ordinal);
+        foreach (var entry in all.Where(HasStore))
+        {
+            if (TryOpenExport(snapshot, opened, entry.Id, out var export) is not null || export is null)
+            {
+                continue;
+            }
+            var review = await ReviewOfAsync(entry, export, cancellationToken);
+            var goalId = BoardApi.GoalId(entry.Goal.Goal);
+            for (var cell = 0; cell < review.States.Length; cell++)
+            {
+                if (review.States[cell] != TileReviewState.Unclean || review.Verdicts[cell] is not { } verdict)
+                {
+                    continue;
+                }
+                if (!perGoal.TryGetValue(goalId, out var tally))
+                {
+                    tally = (0, new Dictionary<string, int>(StringComparer.Ordinal));
+                }
+                foreach (var named in verdict.Faults)
+                {
+                    tally.Faults[named] = tally.Faults.GetValueOrDefault(named) + 1;
+                }
+                perGoal[goalId] = (tally.Rejected + 1, tally.Faults);
+                if ((string.IsNullOrEmpty(goal) || goal == "all" || goal == goalId)
+                    && (string.IsNullOrEmpty(fault) || fault == "all" || verdict.Faults.Contains(fault, StringComparer.Ordinal)))
+                {
+                    items.Add(TileOf(entry, export, cell, review));
+                }
+            }
+        }
+        var sorted = order == "oldest" ? items.OrderBy(t => t.At) : items.OrderByDescending(t => t.At);
+        var reasons = perGoal.OrderByDescending(kv => kv.Value.Rejected).ThenBy(kv => kv.Key, StringComparer.Ordinal)
+            .Select(kv => new GoalReasonsDto(kv.Key, kv.Value.Rejected,
+                [.. kv.Value.Faults.OrderByDescending(f => f.Value).ThenBy(f => f.Key, StringComparer.Ordinal).Select(f => new ReasonCountDto(f.Key, f.Value))]));
+        return Results.Ok(new ReviewRejectedDto([.. sorted.Take(MaxRejectedShown)], items.Count, [.. reasons],
+            await TotalsAsync(snapshot, opened, counts, all, cancellationToken)));
+    }
+
+    /// <summary>Takes a cell's verdict back (the rejected list's Reopen): it is open again, unclean until marked clean.</summary>
+    public async Task<IResult> ReopenAsync(HttpContext http, IndexSnapshot snapshot, OpenedSources opened, string id, int cell,
+        ReviewReopenRequest request, CancellationToken cancellationToken)
+    {
+        if (!MayWrite(http))
+        {
+            return Results.Json(new ErrorDto("a tile is reopened from a page of this board on this machine"), statusCode: StatusCodes.Status403Forbidden);
+        }
+        if (TryOpenExport(snapshot, opened, id, out var found) is { } failed)
+        {
+            return failed;
+        }
+        var export = found ?? throw new InvalidOperationException("an open export");
+        if ((uint)cell >= (uint)export.CellCount)
+        {
+            return Results.NotFound(new ErrorDto($"no cell {cell} of {export.CellCount}"));
+        }
+        var key = export.KeyOf(cell);
+        if (request.Session != key.SessionId || request.X != key.CellX || request.Y != key.CellY)
+        {
+            return Results.Json(new ErrorDto("the export's cells moved since this page loaded it: it is loaded again"), statusCode: StatusCodes.Status409Conflict);
+        }
+        var store = TileReviews.StorePath(TianWenDataRoot.Directory, export.Root);
+        await TileReviews.ReopenAsync(store, export.Root, TileReviews.CellKey(key), logger, cancellationToken);
+        var document = await TileReviews.ReadAsync(store, export.Root, logger, cancellationToken);
+        return Results.Ok(Describe(snapshot, export, cell, document, ScreenOf(export.Root).Entries));
+    }
+
+    /// <summary>Each export with verdicts: its cells and counts, for the Tiles list's progress bar (the rest have none begun).</summary>
+    public async Task<IResult> ProgressAsync(IndexSnapshot snapshot, OpenedSources opened, CancellationToken cancellationToken)
+    {
+        var rows = new List<ReviewProgressDto>();
+        foreach (var entry in snapshot.Sources.Where(s => s.Kind == SourceKind.Export && HasStore(s)))
+        {
+            if (TryOpenExport(snapshot, opened, entry.Id, out var export) is not null || export is null)
+            {
+                continue;
+            }
+            var review = await ReviewOfAsync(entry, export, cancellationToken);
+            rows.Add(new ReviewProgressDto(entry.Id, export.CellCount, CountsOf(review.States)));
+        }
+        return Results.Ok(rows);
+    }
+}
