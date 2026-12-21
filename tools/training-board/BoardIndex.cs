@@ -324,9 +324,9 @@ internal sealed partial class BoardIndex(ImmutableArray<BoardRoot> roots, TimePr
             var kind = cache.Injected ? (cache.Draws == 1 ? "draw" : "draws") : (cache.Draws == 1 ? "sub" : "subs");
             var detail = $"{cache.Slots} slots, {cache.Draws} {kind}, {cache.TrainCells:N0} train cells";
             // A cache records no background, only whether its draws were drawn (injected) or real subs.
+            var goal = CacheGoal(dir, meta.Path, cache.Cells, cache.Slots, cache.Draws);
             _sources[dir] = new SourceEntry(BoardIds.Of(dir), SourceKind.Cache, root.Key, dir, relative, stamp, cache.Cells, cache.Channels, detail, null,
-                CacheGoal(dir, meta.Path, cache.Cells, cache.Slots, cache.Draws),
-                new TruthFinding(TruthSky.NotRecorded, cache.Injected ? DrawKind.DrawnStars : DrawKind.RealSubs));
+                goal, TrainingTruths.FromCache(cache.Injected, goal.Goal));
         }
         catch (Exception ex) when (ex is IOException or JsonException or InvalidDataException or KeyNotFoundException or InvalidOperationException or UnauthorizedAccessException)
         {

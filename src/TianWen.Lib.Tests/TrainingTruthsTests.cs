@@ -35,8 +35,19 @@ public sealed class TrainingTruthsTests
     [InlineData("""["dataset","degrade","--bake","bake"]""", TruthSky.Photo, DrawKind.Noise)]
     [InlineData("""["dataset","degrade","--mode","noise"]""", TruthSky.Photo, DrawKind.Noise)]
     [InlineData("""["dataset","degrade","--mode","blur"]""", TruthSky.Photo, DrawKind.Blur)]
+    [InlineData("""["dataset","degrade","--mode","Stars"]""", TruthSky.StarlessPlate, DrawKind.DrawnStars)]
+    [InlineData("""["dataset","degrade","--mode","BLUR"]""", TruthSky.Photo, DrawKind.Blur)]
     public void EachModeAndBackgroundNamesItsTruthAndDraws(string line, TruthSky sky, DrawKind draws)
         => Read(line).ShouldBe(new TruthFinding(sky, draws));
+
+    [Theory]
+    [InlineData(true, TrainingGoal.StarRemoval, DrawKind.DrawnStars)]
+    [InlineData(true, TrainingGoal.Denoise, DrawKind.Noise)]
+    [InlineData(true, TrainingGoal.Deconvolution, DrawKind.Blur)]
+    [InlineData(true, TrainingGoal.Unknown, DrawKind.NotRecorded)]
+    [InlineData(false, TrainingGoal.StarRemoval, DrawKind.RealSubs)]
+    public void ACacheNamesItsDrawsByItsGoal(bool injected, TrainingGoal goal, DrawKind draws)
+        => TrainingTruths.FromCache(injected, goal).ShouldBe(new TruthFinding(TruthSky.NotRecorded, draws));
 
     [Theory]
     [InlineData("""["dataset","degrade","--mode","stars","--background","mystery"]""")]

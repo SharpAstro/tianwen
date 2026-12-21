@@ -482,7 +482,6 @@ internal sealed class EvalSource(string folder, string exportRoot, ImmutableArra
             : new(null, null, "out", "output");
 }
 
-/// <summary>Reads a tile file: raw little-endian fp16, <c>[channel, row, column]</c>, only inside a root, only whole.</summary>
 /// <summary>The frame labels every view shares: what each frame is made of, in words (owner, 2026-12-21).</summary>
 internal static class FrameLabels
 {
@@ -516,6 +515,7 @@ internal static class FrameLabels
     }
 }
 
+/// <summary>Reads a tile file: raw little-endian fp16, <c>[channel, row, column]</c>, only inside a root, only whole.</summary>
 internal static class TileFiles
 {
     public static TileData? Read(ImmutableArray<BoardRoot> roots, string path, int channels, int size)

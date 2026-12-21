@@ -150,7 +150,7 @@ public static class TrainingTruths
         {
             return TruthFinding.NotRecorded;
         }
-        return (mode ?? "noise") switch
+        return (mode?.ToLowerInvariant() ?? "noise") switch
         {
             "noise" => new TruthFinding(TruthSky.Photo, DrawKind.Noise),
             "blur" => new TruthFinding(TruthSky.Photo, DrawKind.Blur),
@@ -164,6 +164,18 @@ public static class TrainingTruths
             _ => TruthFinding.NotRecorded,
         };
     }
+
+    /// <summary>
+    /// What a teacher cache's draws are: real subs when it is not injected; else by its goal, the stars drawn for a star
+    /// remover, noise for a denoiser, blur for a deconvolver, and not recorded where the goal is unknown.
+    /// </summary>
+    public static TruthFinding FromCache(bool injected, TrainingGoal goal) => new(TruthSky.NotRecorded, !injected ? DrawKind.RealSubs : goal switch
+    {
+        TrainingGoal.StarRemoval => DrawKind.DrawnStars,
+        TrainingGoal.Denoise => DrawKind.Noise,
+        TrainingGoal.Deconvolution => DrawKind.Blur,
+        _ => DrawKind.NotRecorded,
+    });
 
     /// <summary>
     /// What an export made before it kept its degrade commands says by the <c>Mode</c> of its degradation rows
