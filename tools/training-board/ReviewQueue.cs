@@ -144,7 +144,7 @@ internal sealed class SourcePlates(ILogger<SourcePlates> logger)
                     if (SessionsOf(entry) is { } sessions)
                     {
                         count = sessions.Count;
-                        objects = [.. sessions.GroupBy(ObjectOf).OrderByDescending(g => g.Count()).ThenBy(g => g.Key, StringComparer.Ordinal).Select(g => g.Key)];
+                        objects = [.. sessions.GroupBy(TrainingTruths.SessionObject).OrderByDescending(g => g.Count()).ThenBy(g => g.Key, StringComparer.Ordinal).Select(g => g.Key)];
                     }
                     _known[entry.Folder] = (entry.Stamp, count, objects);
                 }
@@ -192,36 +192,6 @@ internal sealed class SourcePlates(ILogger<SourcePlates> logger)
             }
         }
     }
-
-    /// <summary>
-    /// A session's object in words: the third part of its path (<c>camera/filter/Object-Name/date|camera|target|filter</c>), its
-    /// dashes read as spaces; else, for an id with no such path, its target (the third field); else the third part of its
-    /// folder name, whose parts <see cref="TrainingTruths.SessionStem"/> joined with <c>_</c>.
-    /// </summary>
-    internal static string ObjectOf(string sessionOrStem)
-    {
-        var fields = sessionOrStem.Split('|');
-        var path = fields[0].Split('/');
-        if (path.Length >= 3)
-        {
-            return path[2].Replace('-', ' ');
-        }
-        if (fields.Length >= 3)
-        {
-            return fields[2];
-        }
-        var parts = sessionOrStem.Split('_');
-        // A stem is <path parts>_<date>_<camera>_<target>_<filter>: the target sits two parts after the date, however many
-        // parts (or underscores) the path before it has.
-        var dateAt = Array.FindIndex(parts, IsDatePart);
-        if (dateAt >= 0 && dateAt + 2 < parts.Length)
-        {
-            return parts[dateAt + 2].Replace('-', ' ');
-        }
-        return (parts.Length >= 3 && !IsDatePart(parts[2]) ? parts[2] : sessionOrStem).Replace('-', ' ');
-    }
-
-    private static bool IsDatePart(string part) => DateOnly.TryParseExact(part, "yyyy-MM-dd", out _);
 }
 
 internal sealed partial class Reviews

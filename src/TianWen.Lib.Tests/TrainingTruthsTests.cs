@@ -117,4 +117,21 @@ public sealed class TrainingTruthsTests
         found.SkyIsSynthetic.ShouldBe(synthetic);
         found.DrawBadge.ShouldBe(drawBadge);
     }
+
+    /// <summary>
+    /// A session's object, for the training board's Input plates: the part before the date, in an id and in a folder name, whatever
+    /// the camera, filter and target say. The cases are real sessions (2026-09-29-full, 2026-09-25-full, r10's cache): a short
+    /// path ("Vela SNR/2024-02-03"), a capture tool in the camera's place, and a target card that names the lens.
+    /// </summary>
+    [Theory]
+    [InlineData("ZWO-ASI533MC-Pro/IDAS-LPS-D3/Large-Magellanic-Cloud/2023-09-15|ZWO ASI533MC Pro|LMCSamyang RGB ASI533mc|IDAS LPS D3", "Large Magellanic Cloud")]
+    [InlineData("ZWO-ASI533MC-Pro_IDAS-LPS-D3_Large-Magellanic-Cloud_2023-09-15_ZWO ASI533MC Pro_LMCSamyang RGB ASI533mc_IDAS LPS D3", "Large Magellanic Cloud")]
+    [InlineData("ZWO-ASI294MC_UV-IR-Cut_Great-Orion-Nebula_2021-11-28_ZWO ASI294MC_Orion M42 RGB 4min_UV_IR Cut", "Great Orion Nebula")]
+    [InlineData("Vela SNR/2024-02-03|ZWO ASI533MC Pro|Vela SNR|Optolong L-eXtreme", "Vela SNR")]
+    [InlineData("Vela SNR_2024-02-03_ZWO ASI533MC Pro_Vela SNR_Optolong L-eXtreme", "Vela SNR")]
+    [InlineData("Eta Car SII NB_2024-03-02_QHYCCD-Cameras-Capture_Eta Car_SulphurII", "Eta Car SII NB")]
+    [InlineData("2025-03-07|QHY294PROC|M83|IDAS D3 LPS", "M83")]
+    [InlineData("2025-03-07_QHY294PROC_M83_IDAS D3 LPS", "M83")]
+    public void ASessionIsNamedByThePartBeforeItsDate(string sessionOrStem, string expected)
+        => TrainingTruths.SessionObject(sessionOrStem).ShouldBe(expected);
 }

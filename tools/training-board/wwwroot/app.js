@@ -1038,6 +1038,14 @@ async function reviewTilesView(ctx) {
   let busy = false;
   let loadingMore = false;
   let generation = 0;
+  // Verdicts kept since the page loaded. A count read from the server is taken only when no verdict was given or in flight
+  // while it was read: a verdict counts itself on the page, so a count that already holds it would count it twice.
+  let marks = 0;
+  function takeTotals(fresh, marksWhenAsked) {
+    if (marksWhenAsked !== marks || busy) return;
+    totals = fresh;
+    showTotals();
+  }
 
   // The filters, then the counts; the Rejected chip leads to the rejected tiles.
   const folder = el("input", { type: "search", placeholder: "Filter by folder", "aria-label": "Filter by folder" });
@@ -1204,16 +1212,16 @@ async function reviewTilesView(ctx) {
     if (!next || loadingMore) return;
     loadingMore = true;
     const gen = generation;
+    const marksWhenAsked = busy ? -1 : marks;
     try {
       const page = await fetchPage(next);
       if (gen !== generation) return;
       const from = items.length;
       items.push(...page.items);
       next = page.next;
-      totals = page.totals;
       list.append(...page.items.map((item, k) => rowOf(item, from + k)));
       listNoteText();
-      showTotals();
+      takeTotals(page.totals, marksWhenAsked);
     } finally {
       loadingMore = false;
     }
@@ -1321,8 +1329,14 @@ async function reviewTilesView(ctx) {
       : "Nothing left to judge with these filters.";
   }
 
+  // A verdict is on the tile on screen and only once it is the selected one: a key pressed after J, K or a click, before the
+  // next tile has loaded, would otherwise land on the tile still showing.
   async function mark(clean, fault) {
     if (!detail || busy) return;
+    if (detail.item !== items[at]) {
+      status.textContent = "Not marked: the next tile is still loading.";
+      return;
+    }
     const { item, cell } = detail;
     busy = true;
     for (const b of [cleanButton, ...faultButtons]) b.disabled = true;
@@ -1342,6 +1356,7 @@ async function reviewTilesView(ctx) {
       }
       if (!response.ok) throw new Error((await response.json().catch(() => ({}))).error ?? `${response.status} ${response.statusText}`);
       const marked = await response.json();
+      marks++;
       totals[totalKey(item.state)]--;
       totals[totalKey(marked.state)]++;
       item.state = marked.state;
@@ -1351,7 +1366,8 @@ async function reviewTilesView(ctx) {
       showTotals();
       status.textContent = `Cell ${item.cell} of ${item.exportName}: ${verdictWords(marked.state, item.faults, null).toLowerCase()}.`;
       busy = false;
-      await advance();
+      // On to the next tile, unless the reviewer has moved elsewhere while the verdict was being kept.
+      if (items[at] === item) await advance();
     } catch (error) {
       if (error.name !== "AbortError") status.textContent = `Could not mark it: ${error.message}`;
     } finally {
@@ -1378,9 +1394,10 @@ async function reviewTilesView(ctx) {
   ctx.abort.signal.addEventListener("abort", () => document.removeEventListener("keydown", onKey));
   // While exports are still being counted, the totals are read again now and then; the list stays as it is.
   ctx.timers.push(setInterval(async () => {
-    if (!totals || totals.exportsCounting === 0) return;
+    if (!totals || totals.exportsCounting === 0 || busy) return;
+    const marksWhenAsked = marks;
     const page = await api(query(1, null), ctx.abort.signal).catch(() => null);
-    if (page) { totals = page.totals; showTotals(); }
+    if (page) takeTotals(page.totals, marksWhenAsked);
   }, 5000));
   await reload();
 }

@@ -1,4 +1,5 @@
 using System;
+using System.Globalization;
 using System.IO;
 using System.Text.Json;
 
@@ -128,6 +129,29 @@ public static class TrainingTruths
             }
         }
         return new string(buf);
+    }
+
+    /// <summary>
+    /// A session's object in words, from its id (<c>camera/filter/Object-Name/date|camera|target|filter</c>, or a short path
+    /// such as <c>Vela SNR/2024-02-03|...</c>) or from its folder name (<see cref="SessionStem"/>, every <c>/</c> and <c>|</c>
+    /// made <c>_</c>): the part just before the date, however many parts (or underscores) the camera and filter have, its
+    /// dashes read as spaces. An id with no date in its path is named by its target (the third field); else the third part.
+    /// The target is the capture's own OBJECT card ("M83 OSC 135mm ASI533mc"), so the archive's folder name comes first.
+    /// </summary>
+    public static string SessionObject(string sessionOrStem)
+    {
+        var fields = sessionOrStem.Split('|');
+        var parts = fields.Length > 1 || fields[0].Contains('/') ? fields[0].Split('/') : sessionOrStem.Split('_');
+        var dateAt = Array.FindIndex(parts, p => DateOnly.TryParseExact(p, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out _));
+        if (dateAt >= 1)
+        {
+            return parts[dateAt - 1].Replace('-', ' ');
+        }
+        if (fields.Length >= 3)
+        {
+            return fields[2];
+        }
+        return (parts.Length >= 3 ? parts[2] : sessionOrStem).Replace('-', ' ');
     }
 
     /// <summary>Where a bake keeps a session's stacked master.</summary>
