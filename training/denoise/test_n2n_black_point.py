@@ -156,6 +156,68 @@ class WhatTheContractSays(unittest.TestCase):
             self.assertEqual({k: v for k, v in stated.items() if k != "stretchBlackPointQuantile"}, silent)
 
 
+class TheBoundedDepth(unittest.TestCase):
+    """#2870: an export states a depth and a quantile on every row; one cache keeps both, and its contract states both."""
+
+    def test_rows_with_both_are_read_as_both(self):
+        with tempfile.TemporaryDirectory() as root:
+            with open(os.path.join(root, "degradations.jsonl"), "w", encoding="utf-8") as fh:
+                for i in range(2):
+                    row = {"Tile": f"tiles/t{i}.f16", "SessionId": "s",
+                           "StretchBlackPointSigma": 10.5, "StretchBlackPointQuantile": 1e-5}
+                    fh.write(json.dumps(row) + "\n")
+            self.assertEqual(S.load_black_point_sigma(root), 10.5)
+            self.assertEqual(S.load_black_point_quantile(root), 1e-5)
+
+    def test_an_extra_cache_with_both_joins_a_main_cache_with_both(self):
+        with tempfile.TemporaryDirectory() as cache:
+            write_cache(cache, black_point=10.5, quantile=1e-5)
+            extra = S.ExtraCache.open(cache, 3, need_sigma=False, need_keep=False, black_point=10.5, black_point_quantile=1e-5)
+            self.assertEqual(extra.n_train, 1)
+            del extra
+
+    @unittest.skipUnless(importlib.util.find_spec("torch"), "the contract's writer imports the operator module, which needs torch")
+    def test_a_model_of_a_cache_with_both_states_both(self):
+        with tempfile.TemporaryDirectory() as folder:
+            model = os.path.join(folder, "model.onnx")
+            with open(model, "wb") as fh:
+                fh.write(b"weights")
+            both = os.path.join(folder, "both")
+            os.mkdir(both)
+            write_cache(both, black_point=10.5, quantile=1e-5)
+            with open(E.write_contract(model, both), encoding="utf-8") as fh:
+                stated = json.load(fh)
+            self.assertEqual(stated["stretchBlackPointSigma"], 10.5)
+            self.assertEqual(stated["stretchBlackPointQuantile"], 1e-5)
+
+
+@unittest.skipUnless(importlib.util.find_spec("torch"), "building the export and the trainer need torch")
+class PrepareOfABoundedExport(unittest.TestCase):
+    """#2870: a real `--prepare` of an export whose rows state both a depth and a quantile must exit 0 and keep both."""
+
+    def test_an_export_with_both_prepares_and_meta_keeps_both(self):
+        import subprocess
+        import sys
+        import test_n2n_functional as F
+        with tempfile.TemporaryDirectory() as folder:
+            root, cache = os.path.join(folder, "export"), os.path.join(folder, "cache")
+            F.build_export(root, {(F.COLOUR[0], 0, 0)}, 1, seed=3)
+            with open(os.path.join(root, "tiles-manifest.jsonl"), encoding="utf-8") as fh:
+                tiles = [json.loads(line)["Tile"] for line in fh]
+            with open(os.path.join(root, "degradations.jsonl"), "w", encoding="utf-8") as fh:
+                for tile in tiles:
+                    fh.write(json.dumps({"Tile": tile, "SessionId": F.COLOUR[0], "StretchBlackPointSigma": 10.5,
+                                         "StretchBlackPointQuantile": 1e-5}) + "\n")
+            done = subprocess.run([sys.executable, F.SMOKE, "--prepare", "--root", root, "--cache", cache, "--train-from-list",
+                                   os.path.join(root, "train.txt"), "--val-sessions", "0", "--cells-per-session", "40"],
+                                  cwd=F.HERE, capture_output=True, text=True, env=dict(os.environ, CUDA_VISIBLE_DEVICES="-1"))
+            self.assertEqual(done.returncode, 0, done.stdout[-2000:] + done.stderr[-2000:])
+            with open(os.path.join(cache, "meta.json"), encoding="utf-8") as fh:
+                meta = json.load(fh)
+            self.assertEqual(meta[S.BLACK_POINT_KEY], 10.5)
+            self.assertEqual(meta[S.BLACK_POINT_QUANTILE_KEY], 1e-5)
+
+
 def write_quantile_rows(root, values):
     """A degradations.jsonl whose rows carry these StretchBlackPointQuantile values; ... leaves the field out."""
     with open(os.path.join(root, "degradations.jsonl"), "w", encoding="utf-8") as fh:

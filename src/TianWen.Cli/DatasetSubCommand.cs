@@ -2627,7 +2627,10 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
                           "the minimum's rule with the frame's few darkest pixels left out: one pit in a star set the comet frame's " +
                           "green black point 209 sky sigma under its sky where red's lay at 34, and at 1e-5 the three lie at 25. " +
                           "Every row records it, and a model trained on the export states it in its contract " +
-                          "(stretchBlackPointQuantile). Never with --black-point-sigma.",
+                          "(stretchBlackPointQuantile). With --black-point-sigma it bounds the depth (#2870): each channel's black " +
+                          "point is the depth's unless this quantile less three sky sigma lies lower, so fewer than this share of a " +
+                          "channel's pixels clip (the depth alone clipped real dark sky to zero on deep stacks with a gradient: 94 % " +
+                          "of Running Chicken 2026-02-20's truths held zeros); at 1e-3 the board's eleven sessions clip 2e-7 to 3e-4.",
         };
         var stretchWellCoveredOpt = new Option<bool>("--stretch-well-covered")
         {
@@ -3323,11 +3326,6 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
                 if (!(quantile > 0 && quantile < 0.5))
                 {
                     consoleHost.WriteError($"--black-point-quantile {quantile}: a black point's quantile lies in (0, 0.5)");
-                    return 1;
-                }
-                if (blackPointSigma is not null)
-                {
-                    consoleHost.WriteError("--black-point-quantile and --black-point-sigma are two rules for one black point; give one");
                     return 1;
                 }
             }
