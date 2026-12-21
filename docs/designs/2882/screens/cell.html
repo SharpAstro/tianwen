@@ -1,0 +1,101 @@
+<!doctype html>
+<html>
+<head><title>Tile compare</title><link rel="stylesheet" href="style.css"></head>
+<body style="display:flex; flex-direction:column; gap:0">
+  <div class="topbar">
+    <span class="brand">Training board</span>
+    <div class="pages">
+      <span class="page" data-action="goto:queue">Review 1,284</span>
+      <span class="page-on">Tiles</span>
+      <span class="page" data-action="call:open_runs">Runs</span>
+      <span class="page" data-action="call:open_arms">Arms</span>
+    </div>
+    <div class="grow"></div>
+    <span class="dim small">Indexed 4:26 pm in 2.1 s: 337 runs, 414 tile sources, 413 arms</span>
+  </div>
+
+  <div style="display:flex; flex-direction:column; gap:12px; padding:16px; flex-grow:1">
+    <div class="panel" style="display:flex; gap:16px">
+      <div class="col-tight" style="flex-grow:1">
+        <div class="row-tight"><a href="#tiles">Tiles</a><span class="dim">/</span><a href="#source">r25/cache-short-qc</a><span class="dim">/</span><span class="dim">cell 231</span></div>
+        <h2>Ophiuchus Molecular Cloud, cell 231</h2>
+        <span class="dim">2024-05-28 | ZWO ASI533MC Pro | IDAS LPS D3 | 120 s F2.8 | origin x 2302, y 912</span>
+        <div class="row-tight">
+          <span class="goal">Star removal</span>
+          <span class="st-open">Open: counts as unclean</span>
+          <span class="dim small">cut 21 Dec 05:12, 34 min ago</span>
+        </div>
+      </div>
+      <img src="art/plate.svg" width="180" height="120">
+    </div>
+
+    <div class="row" style="gap:14px">
+      <button onclick="prev_cell">Previous cell</button>
+      <button onclick="next_cell">Next cell</button>
+      <span class="flabel">View</span>
+      <div role="radiogroup" data-style="segmented">
+        <label><input type="radio" name="view" value="Side by side"> Side by side</label>
+        <label><input type="radio" name="view" value="Half-half"> Half-half</label>
+        <label><input type="radio" name="view" value="Flip A and B"> Flip A and B</label>
+        <label><input type="radio" name="view" value="Difference"> Difference</label>
+      </div>
+      <span class="flabel">Zoom</span>
+      <div role="radiogroup">
+        <label><input type="radio" name="zoom" value="1:1"> 1:1</label>
+        <label><input type="radio" name="zoom" value="2:1"> 2:1</label>
+        <label><input type="radio" name="zoom" value="4:1"> 4:1</label>
+      </div>
+      <span class="flabel">Brightness</span>
+      <input type="range" name="brightness" min="1" max="8" value="1">
+      <div class="grow"></div>
+      <span class="dim small">F flips A and B; drag any frame to pan them all.</span>
+    </div>
+
+    <div style="display:flex; gap:12px; align-items:start">
+      <div class="frame-key">
+        <div class="row-tight"><span class="cap">Input</span><span class="real">REAL</span></div>
+        <img src="art/input-231.svg" width="300" height="300">
+        <span class="dim small">Stacked, stretched plate at this tile.</span>
+        <span class="dim small">Always shown first, whatever A and B are.</span>
+      </div>
+      <div class="frame">
+        <div class="row-tight"><span class="cap">truth (slot 0)</span><span class="synth">SYNTHETIC</span></div>
+        <img src="art/truth-231.svg" width="300" height="300">
+        <span class="dim small">Starless target. The speckle near the core</span>
+        <span class="dim small">is not in the input: this truth is unclean.</span>
+      </div>
+      <div class="frame">
+        <div class="row-tight"><span class="cap">draw 1</span><span class="synth">SYNTHETIC</span></div>
+        <img src="art/draw1-231.svg" width="300" height="300">
+        <span class="dim small">Rendered stars and noise on the truth.</span>
+        <select name="draw_b">
+          <option>draw 1</option>
+          <option>draw 2</option>
+          <option>draw 3</option>
+          <option>draw 4</option>
+        </select>
+      </div>
+      <div class="frame" style="flex-grow:1">
+        <div class="row-tight"><span class="cap">draw 1 | truth</span><span class="synth">SYNTHETIC</span></div>
+        <img src="art/half-231.svg" width="300" height="300">
+        <span class="dim small">One picture, split at the line.</span>
+        <span class="dim small">Difference is a view above, off by default.</span>
+      </div>
+    </div>
+
+    <div class="verdict">
+      <span class="cap">Is the truth clean?</span>
+      <i data-icon="Check" style="color:#4cc96f; font-size:18px"></i>
+      <button onclick="mark_clean">Clean (C)</button>
+      <i data-icon="Close" style="color:#e5484d; font-size:16px"></i>
+      <span class="dim">Unclean:</span>
+      <button onclick="mark_speckle">Speckle (S)</button>
+      <button onclick="mark_residue">Star residue (R)</button>
+      <button onclick="mark_halo">Halo or ring (H)</button>
+      <button onclick="mark_other">Other (X)</button>
+      <div class="grow"></div>
+      <a href="#queue">Back to the queue</a>
+    </div>
+  </div>
+</body>
+</html>
