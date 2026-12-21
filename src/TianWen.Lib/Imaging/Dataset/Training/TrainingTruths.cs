@@ -150,8 +150,7 @@ public static class TrainingTruths
         {
             return TruthFinding.NotRecorded;
         }
-        // The CLI reads --mode without regard to case (Enum.TryParse, ignoreCase); --background is exact.
-        return (mode ?? "noise").ToLowerInvariant() switch
+        return (mode?.ToLowerInvariant() ?? "noise") switch
         {
             "noise" => new TruthFinding(TruthSky.Photo, DrawKind.Noise),
             "blur" => new TruthFinding(TruthSky.Photo, DrawKind.Blur),
@@ -167,6 +166,18 @@ public static class TrainingTruths
     }
 
     /// <summary>
+    /// What a teacher cache's draws are: real subs when it is not injected; else by its goal, the stars drawn for a star
+    /// remover, noise for a denoiser, blur for a deconvolver, and not recorded where the goal is unknown.
+    /// </summary>
+    public static TruthFinding FromCache(bool injected, TrainingGoal goal) => new(TruthSky.NotRecorded, !injected ? DrawKind.RealSubs : goal switch
+    {
+        TrainingGoal.StarRemoval => DrawKind.DrawnStars,
+        TrainingGoal.Denoise => DrawKind.Noise,
+        TrainingGoal.Deconvolution => DrawKind.Blur,
+        _ => DrawKind.NotRecorded,
+    });
+
+    /// <summary>
     /// What an export made before it kept its degrade commands says by the <c>Mode</c> of its degradation rows
     /// (<see cref="TrainingGoals.ModeOfDegradationRow"/>): noise and blur train against the photo itself; stars were drawn,
     /// on a sky the rows do not name.
@@ -178,20 +189,6 @@ public static class TrainingTruths
         "Stars" => new TruthFinding(TruthSky.NotRecorded, DrawKind.DrawnStars),
         _ => TruthFinding.NotRecorded,
     };
-
-    /// <summary>
-    /// What a cache's draws are: real subs when it was prepared from a bake's subs (not injected); otherwise its slots are
-    /// an export's deg* draws in any of the three modes, so the cache's goal says which (star removal: drawn stars;
-    /// denoise: drawn noise; deconvolution: drawn blur), and an unknown goal says nothing.
-    /// </summary>
-    public static TruthFinding OfCache(bool injected, TrainingGoal goal)
-        => !injected ? new TruthFinding(TruthSky.NotRecorded, DrawKind.RealSubs) : goal switch
-        {
-            TrainingGoal.StarRemoval => new TruthFinding(TruthSky.NotRecorded, DrawKind.DrawnStars),
-            TrainingGoal.Denoise => new TruthFinding(TruthSky.NotRecorded, DrawKind.Noise),
-            TrainingGoal.Deconvolution => new TruthFinding(TruthSky.NotRecorded, DrawKind.Blur),
-            _ => TruthFinding.NotRecorded,
-        };
 
     /// <summary>The last non-empty line of a small UTF-8 text, as bytes (a JSONL file's newest record).</summary>
     public static ReadOnlySpan<byte> LastLine(ReadOnlySpan<byte> text)

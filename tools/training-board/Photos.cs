@@ -36,8 +36,7 @@ internal sealed class SessionPhotos(ILogger<SessionPhotos> logger)
 
     private sealed record Stretch(float Divisor, float[] Black, double[] Balance);
 
-    // Bakes found holding a session-masters folder; a bake without one is asked again (a running bake writes its manifest first).
-    private readonly ConcurrentDictionary<string, bool> _hasMasters = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, DateTime> _hasMasters = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, (BakeMaster? Master, DateTime CheckedUtc)> _found = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, double> _quantiles = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<(string Path, double Quantile), Stretch> _stretches = new();
@@ -62,13 +61,9 @@ internal sealed class SessionPhotos(ILogger<SessionPhotos> logger)
             .Where(s => s.Kind == SourceKind.Export && s.Truth is { Sky: TruthSky.Photo, Draws: DrawKind.RealSubs })
             .OrderByDescending(s => s.Stamp.LastWriteUtc))
         {
-            if (!_hasMasters.ContainsKey(bake.Folder))
+            if (!HasMasters(bake.Folder))
             {
-                if (!Directory.Exists(Path.Combine(bake.Folder, TrainingTruths.SessionMastersDirectoryName)))
-                {
-                    continue;
-                }
-                _hasMasters[bake.Folder] = true;
+                continue;
             }
             var path = TrainingTruths.SessionMasterPath(bake.Folder, sessionId);
             if (File.Exists(path))
@@ -79,6 +74,21 @@ internal sealed class SessionPhotos(ILogger<SessionPhotos> logger)
         }
         _found[sessionId] = (found, DateTime.UtcNow);
         return found;
+    }
+
+    // The folder's existence is remembered once it is there; a bake still running has none yet, so "absent" is asked again after NotFoundFor.
+    private bool HasMasters(string bakeFolder)
+    {
+        if (_hasMasters.ContainsKey(bakeFolder))
+        {
+            return true;
+        }
+        if (Directory.Exists(Path.Combine(bakeFolder, TrainingTruths.SessionMastersDirectoryName)))
+        {
+            _hasMasters[bakeFolder] = DateTime.UtcNow;
+            return true;
+        }
+        return false;
     }
 
     /// <summary>The black point's quantile a source's own record states (a cache's <c>stretch_black_point_quantile</c>), else

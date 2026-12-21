@@ -35,10 +35,19 @@ public sealed class TrainingTruthsTests
     [InlineData("""["dataset","degrade","--bake","bake"]""", TruthSky.Photo, DrawKind.Noise)]
     [InlineData("""["dataset","degrade","--mode","noise"]""", TruthSky.Photo, DrawKind.Noise)]
     [InlineData("""["dataset","degrade","--mode","blur"]""", TruthSky.Photo, DrawKind.Blur)]
-    [InlineData("""["dataset","degrade","--mode","Stars","--background","synthetic"]""", TruthSky.SyntheticSky, DrawKind.DrawnStars)]
-    [InlineData("""["dataset","degrade","--mode","NOISE"]""", TruthSky.Photo, DrawKind.Noise)]
+    [InlineData("""["dataset","degrade","--mode","Stars"]""", TruthSky.StarlessPlate, DrawKind.DrawnStars)]
+    [InlineData("""["dataset","degrade","--mode","BLUR"]""", TruthSky.Photo, DrawKind.Blur)]
     public void EachModeAndBackgroundNamesItsTruthAndDraws(string line, TruthSky sky, DrawKind draws)
         => Read(line).ShouldBe(new TruthFinding(sky, draws));
+
+    [Theory]
+    [InlineData(true, TrainingGoal.StarRemoval, DrawKind.DrawnStars)]
+    [InlineData(true, TrainingGoal.Denoise, DrawKind.Noise)]
+    [InlineData(true, TrainingGoal.Deconvolution, DrawKind.Blur)]
+    [InlineData(true, TrainingGoal.Unknown, DrawKind.NotRecorded)]
+    [InlineData(false, TrainingGoal.StarRemoval, DrawKind.RealSubs)]
+    public void ACacheNamesItsDrawsByItsGoal(bool injected, TrainingGoal goal, DrawKind draws)
+        => TrainingTruths.FromCache(injected, goal).ShouldBe(new TruthFinding(TruthSky.NotRecorded, draws));
 
     [Theory]
     [InlineData("""["dataset","degrade","--mode","stars","--background","mystery"]""")]
@@ -64,21 +73,6 @@ public sealed class TrainingTruthsTests
     [InlineData("Sideways", TruthSky.NotRecorded, DrawKind.NotRecorded)]
     public void AnOlderExportSaysWhatItsRowsModeSays(string? mode, TruthSky sky, DrawKind draws)
         => TrainingTruths.FromDegradationMode(mode).ShouldBe(new TruthFinding(sky, draws));
-
-    [Theory]
-    [InlineData(true, TrainingGoal.StarRemoval, DrawKind.DrawnStars)]
-    [InlineData(true, TrainingGoal.Denoise, DrawKind.Noise)]
-    [InlineData(true, TrainingGoal.Deconvolution, DrawKind.Blur)]
-    [InlineData(true, TrainingGoal.Unknown, DrawKind.NotRecorded)]
-    [InlineData(false, TrainingGoal.Denoise, DrawKind.RealSubs)]
-    public void ACachesDrawsAreWhatItsGoalSays(bool injected, TrainingGoal goal, DrawKind draws)
-    {
-        // A cache's slots are deg* draws in every mode, so only its goal tells drawn stars from drawn noise or blur.
-        var found = TrainingTruths.OfCache(injected, goal);
-
-        found.Draws.ShouldBe(draws);
-        found.Sky.ShouldBe(TruthSky.NotRecorded);
-    }
 
     [Fact]
     public void TheNewestLineOfAFileIsItsLast()

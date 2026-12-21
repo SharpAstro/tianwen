@@ -298,7 +298,7 @@ design TIA-DSN2 (#2882); these are the four asks it starts from.
   default, `repaired`, or `real`, whose draw is the photo's own stars) or a synthetic sky (`synthetic`). A bake (a
   manifest and no degradations) is the photo and its real subs. An export made before it kept its commands is named by its degradation rows'
   `Mode` (noise and blur: the photo; stars: drawn stars, on a sky its rows do not name). A cache records no background; its draws are what its
-  goal says (`TrainingTruths.OfCache`: a cache's slots are `deg*` draws in every mode, so star removal reads as drawn
+  goal says (`TrainingTruths.FromCache`: a cache's slots are `deg*` draws in every mode, so star removal reads as drawn
   stars, denoise as drawn noise, deconvolution as drawn blur, real subs when it was not injected). The Tiles list has a Truth column (a REAL or SYNTHETIC badge, as TIA-DSN2 draws them, and which real) and a filter, the cell view names the
   truth under its session, and every frame says what it is made of: "truth: starless plate of the photo [master]",
   "draw 1: drawn stars on the truth (synthetic) [deg000]", "photo (stacked master)". The frame labels are one place in
