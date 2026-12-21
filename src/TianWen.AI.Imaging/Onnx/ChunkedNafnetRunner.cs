@@ -403,18 +403,23 @@ public static class ChunkedNafnetRunner
     /// <summary>
     /// <see cref="InputStretchParameters(Image, BitMatrix?, double?)"/> with the third rule beside the depth and the
     /// minimum: with <paramref name="blackPointQuantile"/> each channel's black point is that quantile of its measured
-    /// pixels (<see cref="Image.MtfStretchParametersFromQuantile"/>, #2309, R11). One rule at a time: a depth and a
-    /// quantile together are refused.
+    /// pixels (<see cref="Image.MtfStretchParametersFromQuantile"/>, #2309, R11).
+    /// <para><b>Both together: the depth, bounded by the quantile</b> (#2870). Each channel's black point is the depth's,
+    /// unless the quantile's lies lower, and then the quantile's, each with its own balance, so the sky's median lands on
+    /// <see cref="AiNafnetInputs.TargetMedian"/> either way. The depth alone puts the black point
+    /// <paramref name="blackPointSigma"/> sky sigma under the median whatever the frame holds below it: on a deep stack
+    /// with a large gradient (a nebula field, a frame-filling galaxy, a vignetted corner) real dark sky lies further under
+    /// the median than that and clips to zero, one channel at a time (green first, the quietest): on the training board's
+    /// truths of 2026-12-21, 94 % of Running Chicken 2026-02-20's held zeros (the worst 95 % of its green), an LMC
+    /// 2023-09-15 corner 83 %, Lagoon 2025-05-25 21 truths over 1 %, and the stretched photo under the same black point
+    /// clipped as much. Bounded, no more than the quantile's share of a channel's measured pixels falls under its black
+    /// point, and a frame whose sky reaches no deeper than the depth keeps the depth's stretch to the bit.</para>
     /// </summary>
     /// <remarks>The quantile's linearity test is the minimum's with the quantile in the minimum's place: channel 0's median
     /// above it, held against <see cref="AiNafnetInputs.StretchAutoDetectMedianThreshold"/>.</remarks>
     internal static (bool Applied, float[]? OrigMin, double[]? Balances) InputStretchParameters(Image input, BitMatrix? absent, double? blackPointSigma,
         double? blackPointQuantile)
     {
-        if (blackPointSigma is not null && blackPointQuantile is not null)
-        {
-            throw new ArgumentException("a black point is set by a depth in sky-noise sigma or by a quantile, not both");
-        }
         var needs = blackPointSigma is { } gateDepth ? NeedsStretch(input, absent, gateDepth)
             : blackPointQuantile is { } gateQuantile ? input.QuantileAndShiftedMedian(0, gateQuantile, absent).ShiftedMedian < AiNafnetInputs.StretchAutoDetectMedianThreshold
             : NeedsStretch(input, absent);
@@ -430,6 +435,21 @@ public static class ChunkedNafnetRunner
             : blackPointQuantile is { } quantile
                 ? input.MtfStretchParametersFromQuantile(AiNafnetInputs.TargetMedian, quantile, absent)
                 : input.MtfStretchParameters(AiNafnetInputs.TargetMedian, absent);
+        if (blackPointSigma is not null && blackPointQuantile is { } bound)
+        {
+            // The depth bounded by the quantile: a channel whose quantile lies under the depth's black point takes the
+            // quantile's black point and the balance that goes with it.
+            var (boundMin, boundBalances) = input.MtfStretchParametersFromQuantile(AiNafnetInputs.TargetMedian, bound, absent);
+            var (min, bal) = (origMin.ToArray(), balances.ToArray());
+            for (var c = 0; c < min.Length; c++)
+            {
+                if (boundMin[c] < min[c])
+                {
+                    (min[c], bal[c]) = (boundMin[c], boundBalances[c]);
+                }
+            }
+            return (true, min, bal);
+        }
         return (true, origMin, balances);
     }
 

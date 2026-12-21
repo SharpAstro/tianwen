@@ -613,7 +613,9 @@ internal static class StarRemoverRunner
     /// <summary>A black point's rule in words, for a log line.</summary>
     internal static string DescribeBlackPoint(double? sigma, double? quantile = null)
         => sigma is { } depth
-            ? FormattableString.Invariant($"{depth:0.###} sky-noise sigma under each channel's median")
+            ? quantile is { } bound
+                ? FormattableString.Invariant($"{depth:0.###} sky-noise sigma under each channel's median, never above its {bound:G3} quantile")
+                : FormattableString.Invariant($"{depth:0.###} sky-noise sigma under each channel's median")
             : quantile is { } q
                 ? FormattableString.Invariant($"at the {q:G3} quantile of each channel's pixels")
                 : "at each channel's minimum";

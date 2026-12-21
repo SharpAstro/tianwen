@@ -554,7 +554,8 @@ namespace TianWen.AI.Imaging
         /// <param name="BlackPointQuantile">Stars mode (R11, #2309): set each channel's black point at this quantile of its
         /// pixels (<c>Image.MtfStretchParametersFromQuantile</c>, 1e-5 in R11): the minimum's rule with the frame's few darkest
         /// pixels left out, so one pit in a star no longer decides a channel's stretch, and a frame with no such pixel is
-        /// stretched almost as before. Never with <see cref="BlackPointSigma"/>. A model trained on it states it in its contract
+        /// stretched almost as before. With <see cref="BlackPointSigma"/> it bounds the depth (#2870): each channel's black point
+        /// is the depth's unless this quantile lies lower (<c>ChunkedNafnetRunner.InputStretchParameters</c>). A model trained on it states it in its contract
         /// (<c>ModelContract.StretchBlackPointQuantile</c>). Draws no random number.</param>
         /// <param name="OuterHaloPath">Stars mode (#1870): a <c>halo-profiles.json</c> (training/star-removal/domain/halo_profile.py); every
         /// injected star is drawn with a second, wide, faint Moffat under its profile
@@ -985,10 +986,6 @@ namespace TianWen.AI.Imaging
             var exportedBlackPoints = new HashSet<double?>();
             var exportedQuantiles = new HashSet<double?>();
             var exported = await ReadExportedSessionsAsync(outDegManifest, exportedBlackPoints, exportedQuantiles, cancellationToken);
-            if (options.BlackPointSigma is not null && options.BlackPointQuantile is not null)
-            {
-                throw new ArgumentException("a black point is set by a depth in sky-noise sigma or by a quantile, not both", nameof(options));
-            }
             if (options.Mode == DegradationMode.Stars
                 && (AnotherBlackPointRefusal(exportedBlackPoints, options.BlackPointSigma)
                     ?? AnotherBlackPointQuantileRefusal(exportedQuantiles, options.BlackPointQuantile)) is { } refusal)

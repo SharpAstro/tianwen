@@ -1497,8 +1497,8 @@ namespace TianWen.Lib.Tests
             atDepthAgain.Skipped.ShouldBe(atDepthRun.Skipped + atDepthRun.Sessions.Length, "the first run's sessions are skipped, beside what it skipped itself");
             ReadDegradationRows(atDepth.OutDir).Length.ShouldBe(depthRows.Length);
 
-            // A black point by quantile (R11) says its quantile on every row and no depth; a depth beside it is refused; one folder
-            // holds one quantile; the same quantile again skips its sessions.
+            // A black point by quantile (R11) says its quantile on every row and no depth; a depth beside it is the depth bounded by
+            // the quantile (#2870), whose rows say both; one folder holds one quantile; the same quantile again skips its sessions.
             var atQuantile = options with { OutDir = Path.Combine(_root, "stars-black-point-quantile"), BlackPointQuantile = 1e-3 };
             var atQuantileRun = await DatasetDegradationExporter.RunAsync(atQuantile, logger: null, TestContext.Current.CancellationToken);
             atQuantileRun.Failed.ShouldBe(0);
@@ -1507,9 +1507,9 @@ namespace TianWen.Lib.Tests
             quantileRows.Length.ShouldBe(rows.Length);
             quantileRows.ShouldAllBe(static r => r.StretchBlackPointQuantile == 1e-3 && r.StretchBlackPointSigma == null);
             rows.ShouldAllBe(static r => r.StretchBlackPointQuantile == null);
-            (await Should.ThrowAsync<ArgumentException>(async () => await DatasetDegradationExporter.RunAsync(
-                atQuantile with { OutDir = Path.Combine(_root, "stars-both"), BlackPointSigma = 40 }, logger: null, TestContext.Current.CancellationToken)))
-                .Message.ShouldContain("not both");
+            var bounded = atQuantile with { OutDir = Path.Combine(_root, "stars-both"), BlackPointSigma = 40 };
+            (await DatasetDegradationExporter.RunAsync(bounded, logger: null, TestContext.Current.CancellationToken)).Failed.ShouldBe(0);
+            ReadDegradationRows(bounded.OutDir).ShouldAllBe(static r => r.StretchBlackPointQuantile == 1e-3 && r.StretchBlackPointSigma == 40);
             foreach (var force in new[] { false, true })
             {
                 var otherQuantile = await Should.ThrowAsync<InvalidOperationException>(async () => await DatasetDegradationExporter.RunAsync(

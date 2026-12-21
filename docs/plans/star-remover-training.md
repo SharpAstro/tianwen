@@ -15330,6 +15330,29 @@ changes these stars.
 `proof_look.py` and `arm/` there. The option trains in R10 below, with the burnt cores: each alone teaches the other's
 opposite (a giant's flat top is taken, a burnt core's is kept).
 
+#### The black point clipped real dark sky in the truths: the depth bounded by a quantile (2026-12-21, #2870)
+
+**The finding.** On the training board the owner asked for truths with "no weird colours if possible, no speckled black stuff".
+Counted over the board's truths, pixels a channel holds at exactly zero: Running Chicken 2026-02-20 has them in 94 % of its
+truths, 7 over 1 % and the worst 95 % of its green; an LMC 2023-09-15 corner 83 %, black speckle; Lagoon 2025-05-25 21
+truths over 1 %; and the re-baked LMC (MHC held, no drizzle, 110 frames) gave a cell whose truth was zero throughout, which the
+exporter refused as a poisoned input. The stacked photo of the same cells, under the same stretch, holds as many zeros
+(Running Chicken's green 83 %): it is the stretch, not the plate. `--black-point-sigma 10.5` (#2309) puts each channel's black
+point 10.5 sky-noise sigma under its median; a deep stack with a large gradient (a nebula field, a frame-filling galaxy, a
+vignetted corner) holds real dark sky further under its median than that, and it clips, one channel at a time (green first,
+the quietest, so the colour shifts as well as darkens). A model with that depth in its contract floors the same pixels at the
+black point at inference. The shipped `r22h_s0` states the quantile rule (1e-5) and is not affected; the 10.5 line's truths
+and models are.
+
+**The rule.** `--black-point-sigma` with `--black-point-quantile` (refused together before): each channel's black point is the
+depth's unless that quantile of the channel's measured pixels lies lower, and then the quantile's, each with its own balance
+(`ChunkedNafnetRunner.InputStretchParameters`, the one place the exporter and the runner stretch). At most the quantile's
+share of a channel's pixels falls under its black point, and a frame whose sky reaches no deeper than the depth keeps the
+depth's stretch to the bit (`ADepthBoundedByAQuantileClipsNoRealDarkSky`). A contract stating both is the bounded rule
+(`AContractWithADepthAndAQuantileOpensAsTheBoundedDepth`); no contract could state both before. The quantile's own depth
+on the archive is 6.6 to 75 sky sigma (mostly 11 to 24 at 1e-5), so the bound moves the black point on the frames with dark
+sky and leaves the others. What it costs or gains in training is an arm's to say, registered on #2207 first.
+
 #### A burnt-out emission core kept in the training truth (#2642, 2026-12-07)
 
 The Orion Nebula's core in C/2025 R3's frame of 2026-05-11 (held out; red clipped at the master's ceiling) is taken as a

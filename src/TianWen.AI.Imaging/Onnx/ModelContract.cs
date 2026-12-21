@@ -433,10 +433,6 @@ internal sealed record ModelContract
         {
             problems.Add($"it states a black point at the {quantile} quantile, and a quantile for a black point lies in (0, 0.5)");
         }
-        if (StretchBlackPointSigma is not null && StretchBlackPointQuantile is not null)
-        {
-            problems.Add("it states a black point both as a depth in sky-noise sigma and as a quantile; a model was trained under one rule");
-        }
 
         var described = Inputs.IsDefault ? [] : Inputs;
         foreach (var role in described.GroupBy(i => i.Role, StringComparer.Ordinal).Where(g => g.Count() > 1).Select(g => g.Key))

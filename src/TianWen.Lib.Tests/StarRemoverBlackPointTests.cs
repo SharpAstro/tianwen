@@ -381,11 +381,11 @@ public sealed class StarRemoverBlackPointTests : IDisposable
         asked.BlackPointQuantile.ShouldBeNull();
     }
 
-    /// <summary>A contract's quantile outside (0, 0.5), or a quantile with a depth beside it, is refused with the contract.</summary>
+    /// <summary>A contract's quantile outside (0, 0.5) is refused with the contract, beside a depth or alone.</summary>
     [Theory]
     [InlineData(0.0, null, "a quantile for a black point lies in (0, 0.5)")]
     [InlineData(0.5, null, "a quantile for a black point lies in (0, 0.5)")]
-    [InlineData(1e-5, 40.0, "both as a depth in sky-noise sigma and as a quantile")]
+    [InlineData(0.5, 10.5, "a quantile for a black point lies in (0, 0.5)")]
     public void AContractWhoseQuantileCannotBeUsedIsRefusedAtOpen(double quantile, double? depth, string why)
     {
         if (!TryStandIn(out var modelPath))
@@ -398,6 +398,102 @@ public sealed class StarRemoverBlackPointTests : IDisposable
         var refused = Should.Throw<Exception>(() => OnnxTianWenStarRemover.Open([stated], views: 1));
 
         refused.Message.ShouldContain(why);
+    }
+
+    /// <summary>#2870: a contract stating a depth and a quantile is the depth bounded by the quantile: it opens, and the remover
+    /// stretches by both.</summary>
+    [Fact]
+    public void AContractWithADepthAndAQuantileOpensAsTheBoundedDepth()
+    {
+        if (!TryStandIn(out var modelPath))
+        {
+            Assert.Skip($"{N2nDenoiser.ModelFileName} not found (or is an LFS pointer); run 'git lfs pull' to enable this test.");
+            return;
+        }
+        using var bounded = OnnxTianWenStarRemover.Open([CopyWithQuantile(modelPath, 1e-3, 10.5)], views: 1);
+        bounded.BlackPointSigma.ShouldBe(10.5);
+        bounded.BlackPointQuantile.ShouldBe(1e-3);
+        OnnxTianWenStarRemover.DescribeBlackPoint(10.5, 1e-3).ShouldContain("never above its 0.001 quantile");
+    }
+
+    /// <summary>
+    /// #2870: the depth alone clips a frame's real dark sky; bounded by a quantile it clips no more than the quantile's share.
+    /// A noisy sky at 0.05 with its left third 30 sky sigma darker (a deep stack's dark corner, a dust lane, the edge of a
+    /// frame-filling galaxy): at 10.5 sigma under the median the dark third stretches to zero in every channel; bounded at
+    /// 1e-3, under a thousandth of a channel's pixels does, and the bright sky's median still lands on the target. A flat
+    /// frame, whose sky reaches nowhere near 10.5 sigma under its median, is stretched by the bounded rule exactly as by
+    /// the depth.
+    /// </summary>
+    [Fact]
+    public void ADepthBoundedByAQuantileClipsNoRealDarkSky()
+    {
+        const int width = 300, height = 240;
+        const float sky = 0.05f, sigma = 0.0005f;
+        Image Frame(bool darkThird)
+        {
+            var rng = new Random(11);
+            var data = new float[3][,];
+            for (var c = 0; c < 3; c++)
+            {
+                data[c] = new float[height, width];
+                for (var y = 0; y < height; y++)
+                {
+                    for (var x = 0; x < width; x++)
+                    {
+                        // Box-Muller: a Gaussian sky.
+                        var g = Math.Sqrt(-2.0 * Math.Log(1.0 - rng.NextDouble())) * Math.Cos(2.0 * Math.PI * rng.NextDouble());
+                        data[c][y, x] = (float)(sky - (darkThird && x < width / 3 ? 30.0 * sigma : 0.0) + (sigma * g));
+                    }
+                }
+            }
+            return new Image(data, BitDepth.Float32, 1f, 0f, 0f, default);
+        }
+        static double ZeroShare(Image stretched, int channel, int x0, int x1)
+        {
+            var (_, w, h) = stretched.Shape;
+            var span = stretched.GetChannelSpan(channel);
+            var zeros = 0;
+            for (var y = 0; y < h; y++)
+            {
+                for (var x = x0; x < x1; x++)
+                {
+                    zeros += span[(y * w) + x] <= 0f ? 1 : 0;
+                }
+            }
+            return zeros / (double)(h * (x1 - x0));
+        }
+
+        var dark = Frame(darkThird: true);
+        var (depthApplied, depthMin, depthBalances) = ChunkedNafnetRunner.InputStretchParameters(dark, absent: null, blackPointSigma: 10.5);
+        var (boundApplied, boundMin, boundBalances) = ChunkedNafnetRunner.InputStretchParameters(dark, absent: null, blackPointSigma: 10.5, blackPointQuantile: 1e-3);
+        depthApplied.ShouldBeTrue();
+        boundApplied.ShouldBeTrue();
+        var byDepth = dark.MtfStretchWith(depthMin.ShouldNotBeNull(), depthBalances.ShouldNotBeNull());
+        var byBound = dark.MtfStretchWith(boundMin.ShouldNotBeNull(), boundBalances.ShouldNotBeNull());
+        for (var c = 0; c < 3; c++)
+        {
+            ZeroShare(byDepth, c, 0, width / 3).ShouldBeGreaterThan(0.99, $"channel {c}: the depth alone clips the dark third");
+            ZeroShare(byBound, c, 0, width).ShouldBeLessThan(2e-3, $"channel {c}: bounded, about a thousandth at most");
+            boundMin[c].ShouldBeLessThan(depthMin[c]);
+            // The bright sky's median lands on the target either way.
+            var bright = new List<float>();
+            var span = byBound.GetChannelSpan(c);
+            for (var y = 0; y < height; y++)
+            {
+                for (var x = width / 2; x < width; x++)
+                {
+                    bright.Add(span[(y * width) + x]);
+                }
+            }
+            bright.Sort();
+            ((double)bright[bright.Count / 2]).ShouldBeInRange(AiNafnetInputs.TargetMedian - 0.08, AiNafnetInputs.TargetMedian + 0.08);
+        }
+
+        var flat = Frame(darkThird: false);
+        var flatDepth = ChunkedNafnetRunner.InputStretchParameters(flat, absent: null, blackPointSigma: 10.5);
+        var flatBound = ChunkedNafnetRunner.InputStretchParameters(flat, absent: null, blackPointSigma: 10.5, blackPointQuantile: 1e-3);
+        flatBound.OrigMin.ShouldBe(flatDepth.OrigMin, "a flat sky keeps the depth's black point");
+        flatBound.Balances.ShouldBe(flatDepth.Balances);
     }
 
     /// <summary>A folder of stars tiles holds one quantile, or none: the rule's own refusal beside the depth's.</summary>
