@@ -100,7 +100,7 @@ public static class ClippedTopMagnitude
     /// a top. What a giant drawn on that session may reach (<see cref="GiantStarDraw.WithinSession"/>). A Knot row is left out: a
     /// burnt nebula core is wider than the field's stars and reads its whole plateau as a top (up to the 48 px window), which would
     /// raise the giants above the default range, the opposite of what the option is for. On the board set's six sessions every
-    /// largest top is a Subtracted star's (Antares, lambda Cen and four of 1.3 to 2.5 px), so the rule changes none of them.
+    /// largest top is a Subtracted star's (Antares, lambda Cen and four of 1.6 to 3.9 px), so the rule changes none of them.
     /// </summary>
     public static double? LargestTopPx(IReadOnlyList<float[]> planes, int width, int height, ImmutableArray<FittedStar> stars)
     {
