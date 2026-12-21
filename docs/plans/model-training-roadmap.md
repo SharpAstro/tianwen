@@ -348,6 +348,11 @@ The build of design TIA-DSN2 v1 (#2882). The owner approved its screens; this is
   The design's "Halo or ring" (H) is the store's residue, which already covers a ring or a halo, so H gives the same
   verdict as R and the fault's words say "Star residue or ring". A marked row keeps its place and says what it was
   marked, so nothing moves under the pointer.
+- **A tile in the queue has an address** (the owner, 2026-12-21: "we need deep linking"). The page's address follows the
+  tile shown (`#/review?tile=<export>/<cell>`, with `show=` when the Show is not open), so it can be copied, bookmarked or
+  reloaded. A first page asked for with `at=<export>:<cell>` puts that tile first whatever its state and goes on after it
+  in its export's order; changing the Show or a filter starts at the top again, and "From the top" leads there. A link to a
+  tile the board no longer has is said and ignored.
 - **Every picture says what it is, from one source.** The badges are `TruthFinding.SkyBadge` and `DrawBadge`: the photo
   is real, our starless plate of the photo is "real sky" (the design's first draft called every truth synthetic; a
   plate is the photo with its stars taken out), a sky the exporter made is synthetic, and so are the draws.

@@ -274,9 +274,12 @@ internal sealed partial class Reviews
     /// <paramref name="order"/> oldest), each export in its own review order (by place on the plate for plate), from
     /// <paramref name="cursor"/>. An export is opened only when the page reaches it; one with no
     /// verdicts is not opened for unclean or clean.
+    /// A first page (no <paramref name="cursor"/>) with <paramref name="at"/> (an export id and a cell, <c>id:cell</c>) is a link to
+    /// one tile: that tile comes first, whatever its state, and the page goes on after it in its export's order, so a link opens
+    /// the queue where it points. A link to a tile the board cannot find is ignored and the page starts at the top.
     /// </summary>
     public async Task<IResult> TilesAsync(IndexSnapshot snapshot, OpenedSources opened, ExportCellCounts counts, string? show, string? goal,
-        string? folder, string? order, string? cursor, int? take, CancellationToken cancellationToken)
+        string? folder, string? order, string? cursor, string? at, int? take, CancellationToken cancellationToken)
     {
         show = show is "unclean" or "clean" ? show : "open";
         var want = Math.Clamp(take ?? 40, 1, 200);
@@ -285,6 +288,24 @@ internal sealed partial class Reviews
         var start = fromExport is null ? 0 : Math.Max(0, exports.FindIndex(e => e.Id == fromExport));
         var items = new List<ReviewTileDto>(want);
         string? next = null;
+        var (linkedExport, linkedCell) = cursor is null ? ParseCursor(at) : (null, 0);
+        if (linkedExport is not null && snapshot.Sources.FirstOrDefault(s => s.Id == linkedExport && s.Kind == SourceKind.Export) is { } linkedEntry
+            && TryOpenExport(snapshot, opened, linkedEntry.Id, out var linked) is null && linked is not null && linkedCell < linked.CellCount)
+        {
+            counts.Know(linkedEntry, linked.CellCount);
+            var review = await ReviewOfAsync(linkedEntry, linked, cancellationToken);
+            items.Add(TileOf(linkedEntry, linked, linkedCell, review));
+            // Go on after it in its export's order when the filters keep that export; otherwise from the top, without it again.
+            if (exports.FindIndex(e => e.Id == linkedEntry.Id) is var index and >= 0)
+            {
+                var within = order == "plate" ? review.PlateOrder : review.Order;
+                (fromExport, fromPosition, start) = (linkedEntry.Id, within.IndexOf(linkedCell) + 1, index);
+            }
+        }
+        else
+        {
+            linkedExport = null;
+        }
         for (var i = start; i < exports.Count && next is null; i++)
         {
             var entry = exports[i];
@@ -302,7 +323,7 @@ internal sealed partial class Reviews
             for (var k = i == start && fromExport is not null ? fromPosition : 0; k < within.Length; k++)
             {
                 var cell = within[k];
-                if (!Matches(review.States[cell], show))
+                if (!Matches(review.States[cell], show) || (entry.Id == linkedExport && cell == linkedCell))
                 {
                     continue;
                 }

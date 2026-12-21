@@ -118,8 +118,9 @@ api.MapGet("/thumb/{source}/{cell}", (string source, string cell, BoardIndex ind
 api.MapGet("/plate/{source}/{cell:int}", (string source, int cell, BoardIndex index, OpenedSources opened, SessionPhotos photos, CancellationToken ct)
     => BoardApi.PlateAsync(index.Snapshot, opened, photos, source, cell, ct));
 api.MapGet("/review", (BoardIndex index, OpenedSources opened, Reviews reviews, CancellationToken ct) => reviews.QueueAsync(index.Snapshot, opened, ct));
-api.MapGet("/review-tiles", (string? show, string? goal, string? folder, string? order, string? cursor, int? take, BoardIndex index, OpenedSources opened,
-    ExportCellCounts counts, Reviews reviews, CancellationToken ct) => reviews.TilesAsync(index.Snapshot, opened, counts, show, goal, folder, order, cursor, take, ct));
+api.MapGet("/review-tiles", (string? show, string? goal, string? folder, string? order, string? cursor, string? at, int? take, BoardIndex index,
+    OpenedSources opened, ExportCellCounts counts, Reviews reviews, CancellationToken ct)
+    => reviews.TilesAsync(index.Snapshot, opened, counts, show, goal, folder, order, cursor, at, take, ct));
 api.MapGet("/review-to-fix", (string? goal, string? fault, string? order, BoardIndex index, OpenedSources opened, ExportCellCounts counts, Reviews reviews,
     CancellationToken ct) => reviews.ToFixAsync(index.Snapshot, opened, counts, goal, fault, order, ct));
 api.MapGet("/review-progress", (BoardIndex index, OpenedSources opened, Reviews reviews, CancellationToken ct) => reviews.ProgressAsync(index.Snapshot, opened, ct));
