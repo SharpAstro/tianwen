@@ -119,9 +119,10 @@ public sealed class TrainingTruthsTests
     }
 
     /// <summary>
-    /// A session's object, for the training board's Input plates: the part before the date, in an id and in a folder name, whatever
-    /// the camera, filter and target say. The cases are real sessions (2026-09-29-full, 2026-09-25-full, r10's cache): a short
-    /// path ("Vela SNR/2024-02-03"), a capture tool in the camera's place, and a target card that names the lens.
+    /// A session's object, for the training board's Input plates: the archive's object part, found from the date, in an id and in a
+    /// folder name, whatever the camera, filter and target say. The cases are real sessions (2026-09-29-full, 2026-09-25-full,
+    /// r10's cache): short paths ("Vela SNR/2024-02-03", a Vela panel folder), a capture tool in the camera's place, a target
+    /// card that names the lens, and underscores after the date.
     /// </summary>
     [Theory]
     [InlineData("ZWO-ASI533MC-Pro/IDAS-LPS-D3/Large-Magellanic-Cloud/2023-09-15|ZWO ASI533MC Pro|LMCSamyang RGB ASI533mc|IDAS LPS D3", "Large Magellanic Cloud")]
@@ -130,6 +131,9 @@ public sealed class TrainingTruthsTests
     [InlineData("Vela SNR/2024-02-03|ZWO ASI533MC Pro|Vela SNR|Optolong L-eXtreme", "Vela SNR")]
     [InlineData("Vela SNR_2024-02-03_ZWO ASI533MC Pro_Vela SNR_Optolong L-eXtreme", "Vela SNR")]
     [InlineData("Eta Car SII NB_2024-03-02_QHYCCD-Cameras-Capture_Eta Car_SulphurII", "Eta Car SII NB")]
+    [InlineData("Vela SNR_Vela SNR P6 120s_2024-02-10_ZWO ASI533MC Pro_Vela SNR 120s P6", "Vela SNR")]
+    [InlineData("QHYCCD-QHY294C_IDAS-LPS-D3_10P-Tempel_2026-08-16_QHY294PROC_10P_Tempel 2_IDAS LPS-D3", "10P Tempel")]
+    [InlineData("QSI-683ws_Blue_LDN-1622_2015-12-09_QSI 683ws S_N 00602201 HW 00.00.00 FW 06.03.01 PI 6.4.962.4_LDN 1622_Blue", "LDN 1622")]
     [InlineData("2025-03-07|QHY294PROC|M83|IDAS D3 LPS", "M83")]
     [InlineData("2025-03-07_QHY294PROC_M83_IDAS D3 LPS", "M83")]
     public void ASessionIsNamedByThePartBeforeItsDate(string sessionOrStem, string expected)
