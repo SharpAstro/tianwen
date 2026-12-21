@@ -8,7 +8,7 @@ using TianWen.Lib.IO;
 namespace TrainingBoard;
 
 // The review that works (design TIA-DSN2, #2882): one queue of open tiles across every export, newest export first, a tile
-// at a time; the tiles found unclean with their reasons; and each source's progress for the Tiles list. The verdicts stay
+// at a time; the tiles marked to fix with their reasons; and each source's progress for the Tiles list. The verdicts stay
 // TianWen.Lib's (TileReviews), on an export's truths; this file walks the exports and routes.
 
 /// <summary>One tile in the queue or the to-fix list: its export, cell and review state, and what its truth and draws are.</summary>

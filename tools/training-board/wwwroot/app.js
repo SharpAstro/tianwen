@@ -970,8 +970,8 @@ function verdictWords(state, faults, at) {
   const when = at ? `, ${SHORT_TIME.format(new Date(at))}` : "";
   if (state === "clean") return `Marked as looking clean${when}`;
   if (state === "unclean") return `Marked to fix${faults?.length ? `: ${faults.map(f => FAULT_WORDS[f] ?? f).join(", ").toLowerCase()}` : ""}${when}`;
-  if (state === "changed") return "Changed since it was marked: open again, counts as unclean";
-  return "Open: counts as unclean";
+  if (state === "changed") return "Changed since it was marked: open again, out of training until it looks clean";
+  return "Open: out of training until it looks clean";
 }
 
 // Draw 1 and the truth in one view: the draw left of a line the reviewer drags (or moves with the arrow keys), the truth right
@@ -1121,10 +1121,10 @@ async function reviewTilesView(ctx) {
   const compare = el("a", { class: "button-link", text: "Compare in depth" });
   const status = el("p", { class: "review-status", role: "status" });
   const verdict = el("div", { class: "card queue-verdict" },
-    el("div", { class: "review-row" }, el("span", { class: "verdict-ask", text: "Is the truth clean?" }), cleanButton,
-      el("span", { class: "muted", text: "Unclean:" }), faultButtons, el("div", { class: "spacer" }), skipButton, compare),
+    el("div", { class: "review-row" }, el("span", { class: "verdict-ask", text: "Does the truth look clean?" }), cleanButton,
+      el("span", { class: "muted", text: "To fix:" }), faultButtons, el("div", { class: "spacer" }), skipButton, compare),
     status,
-    el("p", { class: "hint", text: "C marks the truth clean; S, R (or H) and X mark it unclean with that fault; Space skips. Each moves on to the next tile still to judge. J and K, or the down and up arrows, move without marking; the left and right arrows move the line between draw 1 and the truth while it has the focus." }));
+    el("p", { class: "hint", text: "C marks the truth as looking clean; S, R (or H) and X mark it to fix with that fault; Space skips. Each moves on to the next tile still to judge. J and K, or the down and up arrows, move without marking; the left and right arrows move the line between draw 1 and the truth while it has the focus." }));
   const empty = el("div", { class: "card", hidden: true });
   const main = el("div", { class: "queue-main" }, head, frames, verdict, empty);
   view.append(el("div", { class: "queue-layout" }, listPanel, main));
@@ -2017,7 +2017,7 @@ async function reviewView(ctx, id) {
       el("div", { class: "review-row" }, note),
       status),
     screenBox,
-    el("p", { class: "hint", text: "C marks the truth clean and U unclean with the faults chosen, each moving to the next cell; 1 to 6 choose faults; J and K or the arrow keys move without marking." }));
+    el("p", { class: "hint", text: "C marks the truth as looking clean and U marks it to fix with the faults chosen, each moving to the next cell; 1 to 6 choose faults; J and K or the arrow keys move without marking." }));
   const empty = el("div", { class: "card" });
   view.append(reviewCard, empty);
 
