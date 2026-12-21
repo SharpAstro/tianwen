@@ -2962,46 +2962,66 @@ namespace TianWen.Lib.Tests
 
         /// <summary>
         /// <c>GiantTopFromSession</c>: a session's giants take their tops from its own largest real top, read off the master over its
-        /// catalogued saturated stars, not from the draw's one range: asked for 10 px giants at a factor of 1, every giant comes out
-        /// at the fixture session's own top, read back off the draw tile as the giant test reads one. Without GiantStars, or under a
-        /// factor of 1, it is refused.
+        /// catalogued saturated stars, not from the draw's one range. The fixture's session holds a flat disc of radius 5 at the
+        /// ceiling (clear of the 48 px edge window) with the saturated catalogue star on it, so its top reads about 5 px. Giants
+        /// asked at 12 px read back near 12 or more without the option, and with it (factor 1.3) inside the session's top and 1.3 times
+        /// it, read back off the draw tile as the giant test reads one, never at 12 px and never at the 2 px floor. Without
+        /// GiantStars, or under a factor of 1, it is refused, and the message names the option.
         /// </summary>
         [Fact]
         public async Task GiantsHeldToTheirSessionTakeItsOwnLargestTop()
         {
-            var bake = BuildBakeWithHalves();
+            var bake = BuildBakeWithHalves(clippedTop: (100f, 100f, 5f));
             var (platesRoot, _) = await BuildPlatesStoreAsync(bake);
             var options = new DatasetDegradationExporter.Options(bake, Path.Combine(_root, "giant-session"),
                 Mode: DatasetDegradationExporter.DegradationMode.Stars, Draws: 2, CellsPerSession: 0, Seed: 5,
                 NoiseAnchor: DatasetDegradationExporter.NoiseAnchorKind.MasterCalibration, PlatesRoot: platesRoot, SaturatedFraction: 1.0,
-                GiantStars: new GiantStarDraw(1.0, 10.0, 10.0), GiantTopFromSession: 1.0);
-            await Should.ThrowAsync<ArgumentException>(async () => await DatasetDegradationExporter.RunAsync(
+                GiantStars: new GiantStarDraw(1.0, 12.0, 12.0), GiantTopFromSession: 1.3);
+            var noGiants = await Should.ThrowAsync<ArgumentException>(async () => await DatasetDegradationExporter.RunAsync(
                 options with { GiantStars = null, OutDir = Path.Combine(_root, "giant-session-a") }, logger: null, TestContext.Current.CancellationToken));
-            await Should.ThrowAsync<ArgumentException>(async () => await DatasetDegradationExporter.RunAsync(
+            noGiants.Message.ShouldContain(nameof(DatasetDegradationExporter.Options.GiantTopFromSession));
+            var underOne = await Should.ThrowAsync<ArgumentException>(async () => await DatasetDegradationExporter.RunAsync(
                 options with { GiantTopFromSession = 0.5, OutDir = Path.Combine(_root, "giant-session-b") }, logger: null, TestContext.Current.CancellationToken));
-            (await DatasetDegradationExporter.RunAsync(options, logger: null, TestContext.Current.CancellationToken)).Failed.ShouldBe(0);
+            underOne.Message.ShouldContain(nameof(DatasetDegradationExporter.Options.GiantTopFromSession));
 
-            // The fixture session's own largest top, as the exporter reads it.
+            // The fixture session's own largest top, as the exporter reads it: the disc's, not the floor and not the draw's 12 px.
             RetainedMasterStore.TryRead(bake, SessionId, out var master, logger: null).ShouldBeTrue();
-            double expected;
+            double top;
             try
             {
                 var planes = Enumerable.Range(0, master.ChannelCount).Select(c => master.GetChannelSpan(c).ToArray()).ToArray();
                 var catalogue = await StarlessCatalogue.ReadAsync(StarlessCatalogue.PathFor(Path.Combine(platesRoot, "plates"), DatasetTileExporter.Sanitize(SessionId)),
                     TestContext.Current.CancellationToken);
-                expected = Math.Max(2.0, ClippedTopMagnitude.LargestTopPx(planes, master.Width, master.Height, catalogue) ?? 2.0);
+                top = ClippedTopMagnitude.LargestTopPx(planes, master.Width, master.Height, catalogue).ShouldNotBeNull();
             }
             finally
             {
                 master.Release();
             }
-            expected.ShouldBeLessThan(6.0, "the fixture's saturated star is a small one, so the test tells 10 px from the session's own");
+            top.ShouldBeInRange(4.0, 6.5);
 
+            var withoutOptions = options with { GiantTopFromSession = null, OutDir = Path.Combine(_root, "giant-session-plain") };
+            (await DatasetDegradationExporter.RunAsync(withoutOptions, logger: null, TestContext.Current.CancellationToken)).Failed.ShouldBe(0);
+            (await DatasetDegradationExporter.RunAsync(options, logger: null, TestContext.Current.CancellationToken)).Failed.ShouldBe(0);
+
+            var plain = GiantTopsRead(withoutOptions.OutDir);
+            var held = GiantTopsRead(options.OutDir);
+            plain.ShouldNotBeEmpty();
+            held.ShouldNotBeEmpty();
+            // The stretched tile holds a top a little wider than the linear one (a 10 px giant reads 8.5 to 16 px there).
+            plain.ShouldAllBe(static t => t >= 10.0, string.Join(", ", plain.Select(static t => t.ToString("F1", CultureInfo.InvariantCulture))));
+            held.ShouldAllBe(t => t >= 0.8 * top && t <= (1.6 * 1.3 * top) + 1.5,
+                $"session top {top:F1} px: {string.Join(", ", held.Select(static t => t.ToString("F1", CultureInfo.InvariantCulture)))}");
+        }
+
+        // The top each draw's giant reads at on its tile: the flat patch round its peak, as a circle's radius.
+        private System.Collections.Generic.List<double> GiantTopsRead(string outDir)
+        {
             var tops = new System.Collections.Generic.List<double>();
-            foreach (var row in ReadInjectionRows(options.OutDir))
+            foreach (var row in ReadInjectionRows(outDir))
             {
                 var giant = row.Stars.Single(static s => s.Giant);
-                var draw = ReadTileChannels(options.OutDir, row.Tile);
+                var draw = ReadTileChannels(outDir, row.Tile);
                 var size = (int)Math.Round(Math.Sqrt(draw[0].Length));
                 var c = Array.IndexOf(giant.Amplitude, giant.Amplitude.Max());
                 var peak = draw[c][((int)Math.Round(giant.Y) * size) + (int)Math.Round(giant.X)];
@@ -3018,10 +3038,7 @@ namespace TianWen.Lib.Tests
                 }
                 tops.Add(Math.Sqrt(flat / Math.PI));
             }
-            tops.ShouldNotBeEmpty();
-            // The stretched tile holds a top a little wider than the linear one (the 10 px giant reads 8.5 to 16 px there), so the
-            // session's top read back stays well under the 10 px the draw asked for.
-            tops.ShouldAllBe(t => t <= (1.6 * expected) + 1.5, $"expected about {expected:F1} px: {string.Join(", ", tops.Select(static t => t.ToString("F1", CultureInfo.InvariantCulture)))}");
+            return tops;
         }
 
         /// <summary>
