@@ -15333,10 +15333,12 @@ opposite (a giant's flat top is taken, a burnt core's is kept).
 #### Giants held to their session (2026-12-21, #2870)
 
 **The finding.** On the training board, with the stacked master beside each truth (`--photo-tiles`), the owner of the
-brightest drawn stars of the board set: "row 2 and 4 look like supernovas" (rows 2 and 4 were Ophiuchus 2024-05-28 and
-HD 76358 2026-01-05). Every one of them was a giant, drawn with a flat top of 6 to 24 px on every session alike. Each master's
-largest top, read as `ClippedTopMagnitude.TopRadiusPx` reads one over every saturated first-pass row (`tops.py` in the
-scratch notes), is a Subtracted star's on all six board sessions, and per MASTER, not per tile:
+brightest drawn stars of the board set said of them that "row 2 and 4 look like supernovas" (rows 2 and 4 were Ophiuchus
+2024-05-28 and HD 76358 2026-01-05). Every one of them was a giant, drawn with a flat top of 6 to 24 px on every session
+alike. Each master's largest top, read as `ClippedTopMagnitude.LargestTopPx` reads one over every Subtracted saturated
+first-pass row, is a Subtracted star's on all six board sessions, and per MASTER, not per tile. The table and the 727 real
+against 741 drawn count are the author's one-off read with a scratch script (`tops.py`, not in the tree); the tool that
+reads the listed stars the same way is `star_tops.py` (above), and `LargestTopPx` is the in-tree routine:
 
 | session | largest top, px | the star | giants at a factor of 1.5, px |
 |---|---|---|---|
@@ -15347,7 +15349,7 @@ scratch notes), is a Subtracted star's on all six board sessions, and per MASTER
 | Omega Cen 2026-02-20 | 1.4 | | 2.0 to 2.1 |
 | M83 2023-05-15 | 1.3 | | 2.0 |
 
-So on four of the six a giant's 6 to 24 px top was 3 to 18 times the largest the frame holds; on the two that hold a really
+So on four of the six a giant's 6 to 24 px top was 2 to 18 times the largest the frame holds; on the two that hold a really
 bright star the default range is near its size. Through HD 76358's 3 nm filter the target star itself, ten times the next star's
 light, reads a 1.1 px top and wears the filter's halo out to about 30 px; drawn copies of it carry that halo, as the photo
 does (stretched light 0.63 at 16 to 18 px on the copy, 0.58 on the photo), and are not a fault. By number the drawn bright
@@ -15360,7 +15362,10 @@ session's giants draw their tops log-uniform from its own largest real top (`Cli
 Subtracted saturated first-pass rows; a Knot row is left out, since a burnt nebula core reads its whole plateau as a top) to
 the factor times it, kept in [2, 64] px; the giant's keep-outs and the star beside a burnt core take the session's range too.
 On the table's sessions it shrinks the giants of four and keeps those of Ophiuchus and Running Chicken about Antares' and
-lambda Cen's size, where the frame really holds such a star. The risk is the one this section opened with: if no training
+lambda Cen's size, where the frame really holds such a star. Two consequences to expect on the next board read, neither a
+failure of the option: a session with no Subtracted saturated star (`LargestTopPx` null, which includes one whose only
+saturated rows are a burnt Knot core) draws its giants at 2.0 to 2.0 x factor px; and on Ophiuchus (the owner's row 2) the
+giants stay 7.1 to 10.7 px, so that row is not expected to look different from before. The risk is the one this section opened with: if no training
 session holds a star the Pleiades' size (13 to 16 px), the model sees none again, so the next round reads M45's listed stars
 beside its control.
 

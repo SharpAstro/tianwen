@@ -170,7 +170,7 @@ public sealed record GiantStarDraw
     /// <paramref name="factor"/> times it, each kept in [2, 64] px; every other setting as this draw's. The default 6 to 24 px
     /// (<see cref="DefaultMinTopPx"/>) is the Pleiades' and Antares' range, drawn on every session alike. On four of the board
     /// set's six sessions the master's largest top is 1.3 to 2.5 px (<see cref="ClippedTopMagnitude.LargestTopPx"/>; HD 76358
-    /// through a 3 nm dual-band filter 1.6), so a giant was 3 to 18 times wider than anything its frame holds, and the owner,
+    /// through a 3 nm dual-band filter 1.6), so a giant was 2 to 18 times wider than anything its frame holds, and the owner,
     /// looking at them beside the photo (2026-12-21): "row 2 and 4 look like supernovas". A session that really holds a big star
     /// still draws giants that big: Antares' 7.1 px on the Ophiuchus lens session, lambda Cen's 9.3 px on Running Chicken
     /// 2026-02-20.

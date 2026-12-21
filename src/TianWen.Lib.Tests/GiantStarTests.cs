@@ -16,7 +16,7 @@ namespace TianWen.Lib.Tests;
 public class GiantStarTests
 {
     /// <summary>
-    /// The owner, 2026-12-21, of board draws whose giants were 3 to 10 times wider than any star of their frame: "row 2 and 4
+    /// The owner, 2026-12-21, of board draws whose giants were 2 to 18 times wider than any star of their frame: "row 2 and 4
     /// look like supernovas". Held to a session, a giant's tops run from the session's largest real top to the factor times it,
     /// never under the 2 px a giant takes nor over 64; every other setting of the draw is kept; and every top drawn lies inside.
     /// </summary>

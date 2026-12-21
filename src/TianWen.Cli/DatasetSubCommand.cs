@@ -2452,7 +2452,7 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
         {
             Description = "With --giant-stars: each session's giants take their flat tops from its own largest real top (read off the master " +
                           "over its catalogued saturated stars) up to this factor (at least 1; 1.5 is the default suggestion) times it, in " +
-                          "place of one 6 to 24 px range for every session, whose giants were 3 to 10 times wider than anything most frames hold.",
+                          "place of one 6 to 24 px range for every session, whose giants were 2 to 18 times wider than anything most frames hold.",
         };
         var giantPedestalOpt = new Option<bool>("--giant-pedestal")
         {
