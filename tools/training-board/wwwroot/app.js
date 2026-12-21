@@ -1048,6 +1048,8 @@ async function reviewTilesView(ctx) {
   let busy = false;
   let loadingMore = false;
   let generation = 0;
+  // A link to one tile (#/review?tile=<export>/<cell>, the address the queue keeps as it moves): the first page opens at it.
+  let linkedTile = (ctx.query.get("tile") ?? "").replace("/", ":") || null;
   // Verdicts kept since the page loaded. A count read from the server is taken only when no verdict was given or in flight
   // while it was read: a verdict counts itself on the page, so a count that already holds it would count it twice.
   let marks = 0;
@@ -1078,11 +1080,12 @@ async function reviewTilesView(ctx) {
 
   // The list on the left: one row height; an export's name cut short shows whole on hover.
   const listHead = el("span", { class: "small muted" });
+  const fromTop = el("a", { class: "small", hidden: true, text: "From the top", title: "The queue opened at a linked tile; this goes to the top of the queue" });
   const list = el("ol", { class: "queue-list", "aria-label": "Tiles" });
   const more = el("button", { type: "button", class: "control", text: "Show more", hidden: true, onclick: () => loadMore() });
   const listNote = el("p", { class: "small muted", style: "margin:6px 0 0" });
   const listPanel = el("div", { class: "card queue-panel" },
-    el("div", { class: "card-head" }, el("h2", { text: "Queue" }), listHead),
+    el("div", { class: "card-head" }, el("h2", { text: "Queue" }), listHead, fromTop),
     list, el("div", { class: "pager" }, more), listNote,
     el("p", { class: "small muted", style: "margin:6px 0 0", text: "A tile is unclean until someone confirms it clean. Only clean tiles go to training." }));
 
@@ -1146,6 +1149,8 @@ async function reviewTilesView(ctx) {
   function positionText() {
     if (!totals || at < 0) { position.textContent = ""; return; }
     const label = QUEUE_SHOWS.find(([v]) => v === show)[1].toLowerCase();
+    // A linked tile comes first whatever its state; one outside this Show is not counted in it.
+    if (totalKey(items[at].listedState) !== show) { position.textContent = `From a link, not one of the ${countText(totals, show)} ${label}`; return; }
     const before = items.slice(0, at).filter(i => totalKey(i.listedState) === show).length;
     position.textContent = `${INTEGER.format(before + 1)} of ${countText(totals, show)} ${label}`;
   }
@@ -1185,17 +1190,18 @@ async function reviewTilesView(ctx) {
     if (row) { row.setAttribute("aria-current", "true"); row.scrollIntoView({ block: "nearest" }); }
   }
 
-  function query(take, cursor) {
+  function query(take, cursor, linkAt) {
     const q = new URLSearchParams({ show, order, take: String(take) });
     const goal = currentGoal();
     if (goal !== "all") q.set("goal", goal);
     if (folder.value.trim()) q.set("folder", folder.value.trim());
     if (cursor) q.set("cursor", cursor);
+    else if (linkAt) q.set("at", linkAt);
     return `/api/review-tiles?${q}`;
   }
 
-  async function fetchPage(cursor) {
-    const page = await api(query(QUEUE_PAGE, cursor), ctx.abort.signal);
+  async function fetchPage(cursor, linkAt) {
+    const page = await api(query(QUEUE_PAGE, cursor, linkAt), ctx.abort.signal);
     // The state each tile had when it was listed: a verdict changes its state, never its place in the list.
     for (const item of page.items) item.listedState = item.state;
     return page;
@@ -1208,12 +1214,19 @@ async function reviewTilesView(ctx) {
     list.replaceChildren();
     more.hidden = true;
     listNote.textContent = "Reading the queue";
-    const page = await fetchPage(null);
+    // A link is used once: changing the show or a filter starts at the top.
+    const linkAt = linkedTile;
+    linkedTile = null;
+    fromTop.hidden = !linkAt;
+    fromTop.href = show === "open" ? "#/review" : `#/review?show=${show}`;
+    const page = await fetchPage(null, linkAt);
     if (gen !== generation) return;
     ({ items, next, totals } = page);
     list.replaceChildren(...items.map(rowOf));
     listNoteText();
     showTotals();
+    if (linkAt && !(items[0] && `${items[0].export}:${items[0].cell}` === linkAt))
+      status.textContent = "The linked tile is not on the board any more, so the queue starts at the top.";
     if (items.length > 0) await go(0);
     else showEmpty();
   }
@@ -1237,7 +1250,15 @@ async function reviewTilesView(ctx) {
     }
   }
 
+  // The address follows the tile shown, so it can be copied, bookmarked or reloaded. replaceState fires no hashchange, so nothing
+  // routes again; the theme's re-route reads it and opens at the same tile.
+  function keepAddress(item) {
+    const showPart = show === "open" ? "" : `show=${show}&`;
+    history.replaceState(null, "", `${location.pathname}${location.search}#/review?${showPart}tile=${encodeURIComponent(item.export)}/${item.cell}`);
+  }
+
   function showEmpty() {
+    history.replaceState(null, "", `${location.pathname}${location.search}#/review${show === "open" ? "" : `?show=${show}`}`);
     head.hidden = frames.hidden = verdict.hidden = true;
     empty.hidden = false;
     empty.replaceChildren(message({ open: "Nothing left to review with these filters: every tile they keep has a verdict.",
@@ -1252,6 +1273,7 @@ async function reviewTilesView(ctx) {
     head.hidden = frames.hidden = verdict.hidden = false;
     empty.hidden = true;
     const item = items[i];
+    keepAddress(item);
     if (i >= items.length - 5) loadMore();
     let shown;
     try {
