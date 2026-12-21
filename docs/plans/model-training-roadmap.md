@@ -296,8 +296,9 @@ design TIA-DSN2 (#2882); these are the four asks it starts from.
   `degrade-commands.jsonl` (the index reads the file's tail when its manifest's stamp moves): `--mode noise` or `blur`
   train against the photo itself; `--mode stars` against our starless plate of the photo (`--background plate`, the
   default, `repaired`, or `real`, whose draw is the photo's own stars) or a synthetic sky (`synthetic`). A bake (a
-  manifest and no degradations) is the photo and its real subs. A cache records no background, only whether its draws
-  were drawn. The Tiles list has a Truth column and filter (real, synthetic, not recorded), the cell view names the
+  manifest and no degradations) is the photo and its real subs. An export made before it kept its commands is named by its degradation rows'
+  `Mode` (noise and blur: the photo; stars: drawn stars, on a sky its rows do not name). A cache records no background, only whether its draws
+  were drawn. The Tiles list has a Truth column (a REAL or SYNTHETIC badge, as TIA-DSN2 draws them, and which real) and a filter, the cell view names the
   truth under its session, and every frame says what it is made of: "truth: starless plate of the photo (master)",
   "draw 1: drawn stars on the truth (synthetic) (deg000)", "photo (stacked master)". The frame labels are one place in
   the board (`FrameLabels`); the session file-name rule is one place in Lib (`TrainingTruths.SessionStem`), which the
