@@ -1229,7 +1229,8 @@ async function reviewTilesView(ctx) {
     const staleText = "The linked tile is not on the board any more, so the queue starts at the top.";
     if (items.length > 0) {
       await go(0);
-      if (stale) status.textContent = staleText;
+      // go() may have left "could not be read" in the status, and a newer reload may have started meanwhile: neither is overwritten.
+      if (stale && !unreadable && gen === generation) status.textContent = staleText;
     } else {
       showEmpty();
       // The verdict card is hidden when the queue is empty, so the note goes where it still shows.
