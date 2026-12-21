@@ -34,11 +34,12 @@ internal sealed record RunDetailDto(RunDto Run, ImmutableArray<StepDto> Steps, I
 /// <param name="Truth">What its truth is: photo, plate (the photo less its stars), synthetic, or not-recorded.</param>
 /// <param name="TruthWords">The same in words for the page, with its draws.</param>
 /// <param name="TruthBadge">The truth's badge (<see cref="TruthFinding.SkyBadge"/>) and whether it is the synthetic kind.</param>
-/// <param name="Plates">How many plates (sessions) it was cut from, or null where its files do not say (<see cref="InputPlates"/>).</param>
+/// <param name="Plates">How many plates (sessions) it was cut from, or null where its files do not say (<see cref="SourcePlates"/>).</param>
 /// <param name="PlateObjects">Those plates' objects, most plates first.</param>
+/// <param name="PlatesPending">Its plates are still being read; ask again.</param>
 internal sealed record SourceDto(string Id, string Kind, string Root, string Name, string Folder, int? Cells, int? Channels, string? Detail,
     string Goal, string GoalWhy, DateTimeOffset Made, string Truth, string TruthWords, string TruthBadge, bool TruthSynthetic, string DrawBadge,
-    int? Plates, ImmutableArray<string> PlateObjects);
+    int? Plates, ImmutableArray<string> PlateObjects, bool PlatesPending);
 
 internal sealed record CellDto(int Index, string Session, int X, int Y, string? Label);
 
@@ -159,13 +160,14 @@ internal static class BoardApi
             log.Segments, offered, [.. links], [.. arms]));
     }
 
-    public static ImmutableArray<SourceDto> Sources(IndexSnapshot snapshot, OpenedSources opened)
+    public static ImmutableArray<SourceDto> Sources(IndexSnapshot snapshot, OpenedSources opened, SourcePlates sourcePlates)
         => [.. snapshot.Sources.Select(s =>
         {
-            var (plates, objects) = InputPlates.Of(s);
+            var plates = sourcePlates.Of(s);
             return new SourceDto(s.Id, s.Kind.ToString().ToLowerInvariant(), s.RootKey, s.Name, s.Folder,
                 s.Cells ?? opened.KnownCells(s.Id), s.Channels, s.Detail, GoalId(s.Goal.Goal), s.Goal.Why ?? "", Utc(s.Stamp.LastWriteUtc),
-                TruthId(s.Truth.Sky), TruthWords(s.Truth), s.Truth.SkyBadge, s.Truth.SkyIsSynthetic, s.Truth.DrawBadge, plates, objects);
+                TruthId(s.Truth.Sky), TruthWords(s.Truth), s.Truth.SkyBadge, s.Truth.SkyIsSynthetic, s.Truth.DrawBadge, plates.Count, plates.Objects,
+                plates.Pending);
         })];
 
     /// <summary>A truth's id on the wire: photo, plate, synthetic or not-recorded.</summary>

@@ -91,35 +91,79 @@ internal sealed class ExportCellCounts(ILogger<ExportCellCounts> logger)
     }
 }
 
+/// <summary>How many plates a source was cut from and their objects, most plates first; <paramref name="Pending"/> while they
+/// are still being read, null and empty where its files do not say.</summary>
+internal readonly record struct SourcePlatesFinding(int? Count, ImmutableArray<string> Objects, bool Pending);
+
 /// <summary>
 /// The plates a source was cut from, for the Tiles list's Input plates column: an export's session folders under
-/// <c>tiles/</c>, a cache's sessions in its <c>meta.json</c>; each named by its object. Kept until the source's stamp moves.
+/// <c>tiles/</c>, a cache's sessions in its <c>meta.json</c>; each named by its object. Read in the background, one source at
+/// a time (listing 353 exports' folders took 16 s on DE1's D:, 80 s while the board walked it, 2026-12-21), and kept until
+/// the source's stamp moves.
 /// </summary>
-internal static class InputPlates
+internal sealed class SourcePlates(ILogger<SourcePlates> logger)
 {
-    private static readonly ConcurrentDictionary<string, (Stamp Stamp, int? Count, ImmutableArray<string> Objects)> Known = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, (Stamp Stamp, int? Count, ImmutableArray<string> Objects)> _known = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentQueue<SourceEntry> _queue = new();
+    private readonly ConcurrentDictionary<string, byte> _queued = new(StringComparer.OrdinalIgnoreCase);
+    private int _working;
 
-    /// <summary>How many plates, and their objects, most plates first; null and empty where its files do not say.</summary>
-    public static (int? Count, ImmutableArray<string> Objects) Of(SourceEntry entry)
+    /// <summary>What is known of <paramref name="entry"/>'s plates; one not known yet is read in the background.</summary>
+    public SourcePlatesFinding Of(SourceEntry entry)
     {
-        if (Known.TryGetValue(entry.Folder, out var known) && known.Stamp == entry.Stamp)
+        if (_known.TryGetValue(entry.Folder, out var known) && known.Stamp == entry.Stamp)
         {
-            return (known.Count, known.Objects);
+            return new(known.Count, known.Objects, false);
         }
-        int? count = null;
-        var objects = ImmutableArray<string>.Empty;
-        if (SessionsOf(entry) is { } sessions)
+        if (_queued.TryAdd(entry.Folder, 0))
         {
-            count = sessions.Count;
-            objects = [.. sessions.GroupBy(ObjectOf).OrderByDescending(g => g.Count()).ThenBy(g => g.Key, StringComparer.Ordinal).Select(g => g.Key)];
+            _queue.Enqueue(entry);
+            if (Interlocked.CompareExchange(ref _working, 1, 0) == 0)
+            {
+                _ = Task.Run(Work);
+            }
         }
-        Known[entry.Folder] = (entry.Stamp, count, objects);
-        return (count, objects);
+        return new(null, [], true);
+    }
+
+    // One reader drains the queue; a source queued as it stops is picked up by whichever call wins the flag next.
+    private void Work()
+    {
+        while (true)
+        {
+            while (_queue.TryDequeue(out var entry))
+            {
+                try
+                {
+                    int? count = null;
+                    var objects = ImmutableArray<string>.Empty;
+                    if (SessionsOf(entry) is { } sessions)
+                    {
+                        count = sessions.Count;
+                        objects = [.. sessions.GroupBy(ObjectOf).OrderByDescending(g => g.Count()).ThenBy(g => g.Key, StringComparer.Ordinal).Select(g => g.Key)];
+                    }
+                    _known[entry.Folder] = (entry.Stamp, count, objects);
+                }
+                catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
+                {
+                    logger.LogWarning(ex, "{Source}: its plates could not be read", entry.Folder);
+                    _known[entry.Folder] = (entry.Stamp, null, []);
+                }
+                finally
+                {
+                    _queued.TryRemove(entry.Folder, out _);
+                }
+            }
+            Volatile.Write(ref _working, 0);
+            if (_queue.IsEmpty || Interlocked.CompareExchange(ref _working, 1, 0) != 0)
+            {
+                return;
+            }
+        }
     }
 
     private static List<string>? SessionsOf(SourceEntry entry)
     {
-        try
         {
             switch (entry.Kind)
             {
@@ -143,19 +187,26 @@ internal static class InputPlates
                     return null;
             }
         }
-        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
-        {
-            return null;
-        }
     }
 
     /// <summary>
-    /// A session's object in words: the third part of its id (<c>camera/filter/Object-Name/date|...</c>), or of its folder name,
-    /// whose parts <see cref="TrainingTruths.SessionStem"/> joined with <c>_</c>; dashes read as spaces.
+    /// A session's object in words: the third part of its path (<c>camera/filter/Object-Name/date|camera|target|filter</c>), its
+    /// dashes read as spaces; else, for an id with no such path, its target (the third field); else the third part of its
+    /// folder name, whose parts <see cref="TrainingTruths.SessionStem"/> joined with <c>_</c>.
     /// </summary>
     internal static string ObjectOf(string sessionOrStem)
     {
-        var parts = sessionOrStem.Contains('/') ? sessionOrStem.Split('|')[0].Split('/') : sessionOrStem.Split('_');
+        var fields = sessionOrStem.Split('|');
+        var path = fields[0].Split('/');
+        if (path.Length >= 3)
+        {
+            return path[2].Replace('-', ' ');
+        }
+        if (fields.Length >= 3)
+        {
+            return fields[2];
+        }
+        var parts = sessionOrStem.Split('_');
         return (parts.Length >= 3 ? parts[2] : sessionOrStem).Replace('-', ' ');
     }
 }

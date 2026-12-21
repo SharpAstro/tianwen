@@ -342,6 +342,8 @@ a.count-chip:hover { background: var(--control-hover); }
 .bar.bad > span { background: var(--bad); }
 .rejected-photo, .rejected-thumb { width: 64px; height: 64px; border-radius: var(--radius); background: var(--tile-backdrop); image-rendering: pixelated; flex: none; }
 tr.reopened { opacity: 0.6; }
+td.plates-cell { width: 13em; max-width: 13em; }
+.plates-objects { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (max-width: 1200px) {
   .queue-layout { flex-direction: column; }
   .queue-panel, .rejected-reasons { width: 100%; position: static; max-height: 360px; }

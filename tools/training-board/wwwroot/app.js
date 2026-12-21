@@ -741,6 +741,7 @@ async function sourcesView(ctx) {
     el("div", { class: "segmented", role: "group", "aria-label": "Truth" }, truthButtons), count), banner, el("div", { class: "card" }, body));
   const [sources, progressRows] = await Promise.all([api("/api/sources", ctx.abort.signal), api("/api/review-progress", ctx.abort.signal)]);
   const progress = new Map(progressRows.map(p => [p.id, p]));
+  const plateCells = new Map();
   search.addEventListener("input", render);
   render();
   // The banner's counts take the queue's walk, which may still be counting exports: it comes after the table.
@@ -780,15 +781,40 @@ async function sourcesView(ctx) {
       el("div", { class: "small", text: words }));
   }
 
-  // The plates a source was cut from and their objects; past three, the rest are counted and named on hover.
+  // The plates a source was cut from and their objects, on two lines of one width, so a cell filled in later moves no row;
+  // objects that do not fit are cut with every one of them named on hover. The server reads them in the background.
   function platesCell(s) {
-    if (s.plates === null || s.plates === undefined) return el("td", { class: "muted small", title: "Its files do not say which plates it was cut from", text: "\u2013" });
-    const named = s.plateObjects.slice(0, 3);
-    const rest = s.plateObjects.length - named.length;
-    return el("td", { class: "small", title: s.plateObjects.join("\n") },
-      el("div", { text: `${INTEGER.format(s.plates)} plate${s.plates === 1 ? "" : "s"}` }),
-      el("div", { class: "muted", text: named.join(", ") + (rest > 0 ? `, and ${rest} more` : "") }));
+    const td = el("td", { class: "small plates-cell" });
+    fillPlates(td, s);
+    plateCells.set(s.id, td);
+    return td;
   }
+  function fillPlates(td, s) {
+    if (s.platesPending) {
+      td.title = "";
+      td.replaceChildren(el("div", { class: "muted", text: "reading" }), el("div", { text: "\u00a0" }));
+    } else if (s.plates === null || s.plates === undefined) {
+      td.title = "Its files do not say which plates it was cut from";
+      td.replaceChildren(el("div", { class: "muted", text: "\u2013" }), el("div", { text: "\u00a0" }));
+    } else {
+      td.title = s.plateObjects.join("\n");
+      td.replaceChildren(el("div", { text: `${INTEGER.format(s.plates)} plate${s.plates === 1 ? "" : "s"}` }),
+        el("div", { class: "muted plates-objects", text: s.plateObjects.join(", ") }));
+    }
+  }
+  ctx.timers.push(setInterval(async () => {
+    if (!sources.some(s => s.platesPending)) return;
+    const fresh = await api("/api/sources", ctx.abort.signal).catch(() => null);
+    if (!fresh) return;
+    const byId = new Map(fresh.map(s => [s.id, s]));
+    for (const s of sources) {
+      const now = byId.get(s.id);
+      if (!now || !s.platesPending || now.platesPending) continue;
+      Object.assign(s, { plates: now.plates, plateObjects: now.plateObjects, platesPending: false });
+      const td = plateCells.get(s.id);
+      if (td) fillPlates(td, s);
+    }
+  }, 4000));
 
   function render() {
     const text = search.value.trim().toLowerCase();
@@ -796,6 +822,7 @@ async function sourcesView(ctx) {
     count.textContent = `${shown.length} of ${sources.length} sources`;
     if (sources.length === 0) { body.replaceChildren(message("No cache, export or eval set found yet.")); return; }
     const onSort = next => { sort = next; render(); };
+    plateCells.clear();
     body.replaceChildren(el("table", {},
       el("thead", {}, el("tr", {}, sortHeader("Source", "name", sort, { onSort }), sortHeader("Made", "made", sort, { onSort }), el("th", {}, "Truth"), el("th", {}, "Kind"),
         sortHeader("Cells", "cells", sort, { numeric: true, onSort }), sortHeader("Review", "left", sort, { numeric: true, onSort }),

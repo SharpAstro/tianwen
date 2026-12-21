@@ -71,6 +71,7 @@ builder.Services.AddHostedService<IndexRefresher>();
 builder.Services.AddSingleton<Reviews>();
 builder.Services.AddSingleton<SessionPhotos>();
 builder.Services.AddSingleton<ExportCellCounts>();
+builder.Services.AddSingleton<SourcePlates>();
 
 var app = builder.Build();
 foreach (var root in roots)
@@ -103,7 +104,7 @@ api.MapGet("/status", (BoardIndex index, TimeProvider time) => BoardApi.Status(i
 api.MapGet("/runs", (BoardIndex index, TimeProvider time) => BoardApi.Runs(index.Snapshot, time));
 api.MapGet("/runs/{id}", (string id, int? after, int? heldAfter, BoardIndex index, TimeProvider time)
     => BoardApi.Run(index.Snapshot, id, after ?? 0, heldAfter ?? 0, time));
-api.MapGet("/sources", (BoardIndex index, OpenedSources opened) => BoardApi.Sources(index.Snapshot, opened));
+api.MapGet("/sources", (BoardIndex index, OpenedSources opened, SourcePlates plates) => BoardApi.Sources(index.Snapshot, opened, plates));
 api.MapGet("/sources/{id}/cells", (string id, int? skip, int? take, BoardIndex index, OpenedSources opened)
     => BoardApi.Cells(index.Snapshot, opened, id, skip ?? 0, take ?? 120));
 api.MapGet("/sources/{id}/cells/{cell:int}", (string id, int cell, BoardIndex index, OpenedSources opened, SessionPhotos photos)
