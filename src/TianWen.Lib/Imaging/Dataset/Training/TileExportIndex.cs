@@ -37,10 +37,10 @@ public sealed class TileExportIndex
 
     /// <summary>The kinds of sidecar a tile may have beside it, each with its extension (the exporters' own
     /// <c>SigmaTileExtension</c>, <c>KeepTileExtension</c>, <c>BigStarTileExtension</c>, <c>CatalogueTileExtension</c>,
-    /// a test holds them equal). The draw's context (<c>.ctx.f16</c>) is a wider window, not the tile's footprint, and
+    /// <c>PhotoTileExtension</c>, a test holds them equal). A photo has the tile's own channels; the others are one plane. The draw's context (<c>.ctx.f16</c>) is a wider window, not the tile's footprint, and
     /// is not listed.</summary>
     public static ImmutableArray<(string Kind, string Extension)> SidecarKinds { get; } =
-        [("sigma", ".sigma.f16"), ("keep", ".keep.f16"), ("bigstar", ".bigstar.f16"), ("catalogue", ".cat.f16")];
+        [("sigma", ".sigma.f16"), ("keep", ".keep.f16"), ("bigstar", ".bigstar.f16"), ("catalogue", ".cat.f16"), ("photo", ".photo.f16")];
 
     // One row, as small as a half-gigabyte manifest needs: the tile's folder and name are indices into tables (a tile
     // that is "<folder>/x{X}_y{Y}_<name>.f16" is rebuilt from them; any other keeps its path whole).

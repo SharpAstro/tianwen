@@ -1143,7 +1143,7 @@ async function reviewView(ctx, id) {
   // one size, so its buttons stay where they are from one cell to the next whatever the screen says.
   const title = el("h2", { class: "review-title" });
   const openLink = el("a", { class: "small", text: "Open the cell" });
-  const frameBoxes = ["Truth as stored", "Truth, contrast raised", "First draw"].map(label => {
+  const frameBoxes = ["Truth as stored", "Truth, contrast raised", "First draw", "Photo: the stacked master, same stretch"].map(label => {
     const canvas = el("canvas", { width: 256, height: 256 });
     const note = el("div", { class: "loading", text: "Loading" });
     const caption = el("figcaption", { class: "label", text: label, title: label });
@@ -1241,17 +1241,18 @@ async function reviewView(ctx, id) {
     note.value = detail.verdict?.note ?? "";
     showStatus(detail);
     showScreen(detail.screen);
-    const frames = [detail.truth, detail.truth, detail.input];
+    const frames = [detail.truth, detail.truth, detail.input, detail.photo];
     frameBoxes[2].caption.textContent = detail.inputLabel ? `First draw (${detail.inputLabel})` : "First draw";
     frameBoxes[2].caption.title = frameBoxes[2].caption.textContent;
     frameBoxes.forEach((box, i) => {
       box.note.hidden = false;
-      box.note.textContent = frames[i] ? "Loading" : "This cell has no such frame";
+      box.note.textContent = frames[i] ? "Loading" : i === 3 ? "This export wrote no photo (dataset degrade --photo-tiles)" : "This cell has no such frame";
       box.canvas.getContext("2d").clearRect(0, 0, box.canvas.width, box.canvas.height);
     });
     const truth = detail.truth ? fetchTile(id, detail.cell.index, detail.truth, ctx.abort.signal) : null;
     const input = detail.input ? fetchTile(id, detail.cell.index, detail.input, ctx.abort.signal) : null;
-    [truth, truth, input].forEach((pending, i) => {
+    const photo = detail.photo ? fetchTile(id, detail.cell.index, detail.photo, ctx.abort.signal) : null;
+    [truth, truth, input, photo].forEach((pending, i) => {
       if (!pending) return;
       pending.then(tile => {
         if (cell !== detail) return;

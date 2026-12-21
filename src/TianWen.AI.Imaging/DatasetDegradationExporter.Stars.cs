@@ -756,6 +756,7 @@ public static partial class DatasetDegradationExporter
         Image? plate = null;
         Image? unitPlate = null;
         Image? plateStretched = null;
+        Image? masterStretched = null;
         Image? wellCoverage = null;
         try
         {
@@ -814,6 +815,16 @@ public static partial class DatasetDegradationExporter
                 StarRemoverRunner.DescribeBlackPoint(options.BlackPointSigma, options.BlackPointQuantile),
                 string.Join(" / ", skySlopeRatio.Select(static r => r.ToString("F2", CultureInfo.InvariantCulture))));
             plateStretched = unitPlate.MtfStretchWith(origMin, balances);
+            // The photo beside each truth (Options.PhotoTiles): the master through the very stretch the truth and its draws take.
+            if (options.PhotoTiles)
+            {
+                var unitMaster = DatasetTileExporter.ToUnitRange(master, divisor);
+                masterStretched = unitMaster.MtfStretchWith(origMin, balances);
+                if (!ReferenceEquals(unitMaster, master))
+                {
+                    unitMaster.Release();
+                }
+            }
 
             var absent = plate.AbsentPixels();
             // #1786: the master's recorded noise is read with its stars in; the plate's own reading bounds it from above too.
@@ -1237,6 +1248,10 @@ public static partial class DatasetDegradationExporter
                     Tile: $"tiles/{slug}/{cleanFile}", SessionId: sessionId, Camera: cell.Camera, Frame: FrameClean,
                     SourceFile: "", CellX: cell.X, CellY: cell.Y, TileSize: cell.TileSize, Channels: channels,
                     Gain: cell.Gain, ExposureSeconds: cell.ExposureSeconds, NoiseMad: cleanMad));
+                if (masterStretched is not null)
+                {
+                    DatasetTileExporter.WriteTile(masterStretched, origin, cell.TileSize, Path.Combine(tilesDir, PhotoPathFor(cleanFile)), sessionId);
+                }
 
                 var fieldRadius = halfDiagonal > 0
                     ? Math.Sqrt(Math.Pow(cell.X + (cell.TileSize / 2.0) - (master.Width / 2.0), 2) + Math.Pow(cell.Y + (cell.TileSize / 2.0) - (master.Height / 2.0), 2)) / halfDiagonal
@@ -1373,8 +1388,9 @@ public static partial class DatasetDegradationExporter
         }
         finally
         {
-            // Always a stretch of its own (MtfStretchWith), never the plate it was made from.
+            // Always a stretch of its own (MtfStretchWith), never the plate it was made from; the photo's likewise.
             plateStretched?.Release();
+            masterStretched?.Release();
             if (!ReferenceEquals(unitPlate, plate))
             {
                 unitPlate?.Release();

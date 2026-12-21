@@ -238,7 +238,10 @@ first version has three views:
 **Every training truth is unclean until a person marks it clean on the board** (the owner, 2026-12-20, after finding
 star residue, black pits, painted texture and drawn galaxies in R26's truths). An export's page has **Review the truths**:
 one cell at a time, its truth as stored, the same truth with its contrast raised (its 1st to 99.7th percentile over every
-channel, gamma 0.8) and its first draw, all at one size so the verdict's buttons stay put from cell to cell. **C** marks
+channel, gamma 0.8), its first draw and, where the export was made with `--photo-tiles`, the photo: the stacked master
+itself at the cell, stars and all, through the same stretch (`x<X>_y<Y>_master.photo.f16`, a sidecar of the truth the
+trainer never reads), so the drawn stars are judged against the real ones (the owner, 2026-12-21: "we really need to put
+this next to our stacked and stretched input plates"). All are at one size so the verdict's buttons stay put from cell to cell. **C** marks
 it clean, **U** unclean with the faults chosen (keys 1 to 6: star residue, black speckles, odd colour, drawn galaxy,
 painted texture, other) and a note; either moves to the next cell. It shows the cells to review, the unclean, the clean
 or all of them.
