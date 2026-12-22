@@ -974,14 +974,15 @@ public static class DatasetTileExporter
     }
 
     /// <summary>
-    /// Drops one session's rows from the manifest, for a resume that has decided to re-do the session:
+    /// Drops the rows of the sessions named from the manifest, for a resume that has decided to re-do a session:
     /// its tiles are about to be written again under the same deterministic names, and appending a
-    /// second block of rows beside the first would count every tile twice. The manifest is rewritten
+    /// second block of rows beside the first would count every tile twice. A night and its flip sides
+    /// are named together, so one rewrite serves all three. The manifest is rewritten
     /// through a temp file and a rename, the old one rotated aside like a fresh run's, so a kill in
     /// the middle leaves either the old manifest or the new one and never half of each.
     /// </summary>
     /// <returns>How many rows were dropped.</returns>
-    internal static async Task<int> RemoveSessionRowsAsync(string manifestPath, string sessionId, CancellationToken ct)
+    internal static async Task<int> RemoveSessionRowsAsync(string manifestPath, ImmutableArray<string> sessionIds, CancellationToken ct)
     {
         if (!File.Exists(manifestPath))
         {
@@ -1006,7 +1007,7 @@ public static class DatasetTileExporter
                 // A torn tail from a killed run: dropped here as the append path would drop it.
                 continue;
             }
-            if (row is not null && string.Equals(row.SessionId, sessionId, StringComparison.Ordinal))
+            if (row is not null && sessionIds.Contains(row.SessionId, StringComparer.Ordinal))
             {
                 dropped++;
                 continue;
