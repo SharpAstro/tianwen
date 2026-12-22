@@ -356,7 +356,8 @@ The build of design TIA-DSN2 v1 (#2882). The owner approved its screens; this is
   press is one verdict (a held key's repeats are ignored); both review pages ask the one rule, `whyNotJudged` in `app.js`. A
   tile with no first draw, or one that cannot be read, shows its truth whole and can be judged.
 - **"Nothing left to judge" is said only at the true end.** The end of the list waits for a page being read, and says when one
-  could not be. A page goes on by `TileQueuePlace` (the export, when it was made, the position in its order), so an
+  could not be. While the queue's first page is being read, Space says it is still reading; after a failed read it asks
+  again. A page goes on by `TileQueuePlace` (the export, when it was made, the position in its order), so an
   export that leaves the list between two pages does not send the reviewer back to the top.
 - **A tile in the queue has an address** (the owner, 2026-12-21: "we need deep linking"). The page's address follows the
   tile shown (`#/review?tile=<export>/<cell>`, with `show=` when the Show is not open), so it can be copied, bookmarked or

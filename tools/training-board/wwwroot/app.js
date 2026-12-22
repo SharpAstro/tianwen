@@ -1069,6 +1069,14 @@ async function reviewTilesView(ctx) {
   let linkedTile = (ctx.query.get("tile") ?? "").replace("/", ":") || null;
   // Whether this list began at a linked tile (a reload does too): the tiles before it are not in it, so its end is not the queue's.
   let beganAtLink = false;
+  // Where the first page reload() asks for stands: "reading", "read" or "failed". Until it is read an empty list says nothing
+  // about the queue. A failed read is asked for again by Space, at the same linked tile.
+  let listed = "reading";
+  let failedLink = null;
+  let failedNote = "";
+  const STILL_READING = "Still reading the queue.";
+  const READING_NEXT = "Reading the next tiles";
+  const NEXT_UNREAD = "The next tiles could not be read; Space tries again.";
   // Verdicts kept since the page loaded. A count read from the server is taken only when no verdict was given or in flight
   // while it was read: a verdict counts itself on the page, so a count that already holds it would count it twice.
   let marks = 0;
@@ -1231,7 +1239,7 @@ async function reviewTilesView(ctx) {
 
   async function reload() {
     const gen = ++generation;
-    items = []; next = null; at = -1; detail = null; reading = null; beganAtLink = false;
+    items = []; next = null; at = -1; detail = null; reading = null; beganAtLink = false; listed = "reading";
     listHeadText();
     list.replaceChildren();
     more.hidden = true;
@@ -1241,8 +1249,20 @@ async function reviewTilesView(ctx) {
     linkedTile = null;
     fromTop.hidden = !linkAt;
     fromTop.href = show === "open" ? "#/review" : `#/review?show=${show}`;
-    const page = await fetchPage(null, linkAt);
+    let page;
+    try {
+      page = await fetchPage(null, linkAt);
+    } catch (error) {
+      if (error.name === "AbortError" || gen !== generation) return;
+      listed = "failed";
+      failedLink = linkAt;
+      failedNote = `The queue could not be read (${error.message}); Space tries again.`;
+      listNote.textContent = status.textContent = failedNote;
+      return;
+    }
     if (gen !== generation) return;
+    listed = "read";
+    if (status.textContent === STILL_READING || status.textContent === failedNote) status.textContent = "";
     ({ items, next, totals } = page);
     const stale = linkAt && !(items[0] && `${items[0].export}:${items[0].cell}` === linkAt);
     beganAtLink = Boolean(linkAt) && !stale;
@@ -1426,29 +1446,32 @@ async function reviewTilesView(ctx) {
   // a linked tile goes on from the top at its end, where the tiles before that one are.
   async function advance() {
     if (busy) return;
+    if (listed === "reading") { status.textContent = STILL_READING; return; }
+    if (listed === "failed") {
+      status.textContent = STILL_READING;
+      linkedTile = failedLink;
+      await reload();
+      return;
+    }
     const from = at;
     const gen = generation;
     const after = () => items.findIndex((item, k) => k > from && totalKey(item.state) === show);
     let j = after();
     if (j < 0 && next) {
-      const said = status.textContent;
-      status.textContent = "Reading the next tiles";
+      // What a read said of itself is not put back once it is over.
+      const said = [READING_NEXT, NEXT_UNREAD].includes(status.textContent) ? "" : status.textContent;
+      status.textContent = READING_NEXT;
       const grew = await loadMore();
-      // The reviewer went elsewhere, or changed the filters, while they were read.
+      // The reviewer went elsewhere, or changed the filters, while they were read: the read is over all the same.
+      if (status.textContent === READING_NEXT) status.textContent = said;
       if (gen !== generation || at !== from) return;
-      if (!grew) { status.textContent = "The next tiles could not be read; Space tries again."; return; }
-      status.textContent = said;
+      if (!grew) { status.textContent = NEXT_UNREAD; return; }
       j = after();
     }
     if (j >= 0) { await go(j); return; }
     if (beganAtLink) {
-      try {
-        await reload();
-      } catch (error) {
-        if (error.name !== "AbortError") listNote.textContent = `The queue could not be read: ${error.message}`;
-        return;
-      }
-      if (gen + 1 === generation && items.length > 0 && !unreadable) status.textContent = "On from the top of the queue, for the tiles before the one this page opened at.";
+      await reload();
+      if (gen + 1 === generation && listed === "read" && items.length > 0 && !unreadable) status.textContent = "On from the top of the queue, for the tiles before the one this page opened at.";
       return;
     }
     status.textContent = items.some(item => totalKey(item.state) === show)

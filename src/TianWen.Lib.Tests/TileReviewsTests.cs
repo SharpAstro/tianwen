@@ -242,8 +242,6 @@ public sealed class TileReviewsTests : IDisposable
         File.ReadAllText(TileReviews.UnreadablePath(store) + ".1").ShouldBe("not json");
     }
 
-    /// <summary>The to-fix list's Reopen: the cell's verdict is taken back, so it is open again, and the others keep theirs; a
-    /// cell with no verdict, or a store that does not exist, answers false and writes nothing.</summary>
     private static DateTime Made(int day) => new(2026, 12, day, 9, 30, 0, DateTimeKind.Utc);
 
     private static readonly (string Export, DateTime MadeUtc)[] NewestFirst = [("d", Made(20)), ("c", Made(15)), ("b", Made(10)), ("a", Made(5))];
@@ -284,6 +282,8 @@ public sealed class TileReviewsTests : IDisposable
     [InlineData("0a1b2c3d4e5f:9223372036854775807:40")]
     public void WhatIsNotAQueuePlaceIsNone(string? text) => TileQueuePlace.Parse(text).ShouldBeNull();
 
+    /// <summary>The to-fix list's Reopen: the cell's verdict is taken back, so it is open again, and the others keep theirs; a
+    /// cell with no verdict, or a store that does not exist, answers false and writes nothing.</summary>
     [Fact]
     public async Task AReopenedCellIsOpenAgainAndTheOthersKeepTheirVerdicts()
     {
