@@ -265,9 +265,9 @@ able to set the rectangle by hand.
 - **Its output is derived, not stored.** The edit holds the rectangle; `Image.Crop` on its input takes milliseconds and no file
   is written. Widening the crop later is a changed setting, as DSN-1 v6 draws it. Built as `CropOperation` (#1641): the
   rule is its `auto` setting, resolved by `MasterAutoCrop.Scan` each time the step is made. Handed to the next step it is
-  the pixels and the moved plate solution; the cards and the map sidecars `image crop` carries go with it only when it is
-  written as a file from a file. An operation that reads a map sidecar after a crop (SPCC's saturation map, #2284) has to
-  settle how the maps travel first.
+  the pixels, the moved plate solution and the master's maps, each cut with the same rectangle when a step asks for it
+  (`OperationInput.ReadMap`, 2026-12-22, which #2284's saturation map needed); the cards `image crop` carries go with it only when it is
+  written as a file from a file.
 - **While the frame is dragged the display clip draws it**, over the uncropped texture, so nothing is uploaded again. The clip
   and `Image.Crop` are given the same rectangle from one place; that they agree to the pixel is a test.
 - **The rectangle solver is in Lib** (rule 1, and the repo's rule that pure math lives in `TianWen.Lib`): the viewer and
@@ -449,7 +449,7 @@ that name. Every non-empty Missing cell names the open issue that carries it.
 | Geometry | Align to a reference | `FrameRegistration` | `image align` | |
 | Astrometry | Plate solve | the solver | `tianwen solve` | |
 | Background | Gradient | `ClassicalBackgroundExtractor`, the GraXpert backend | `image flatten` | |
-| Colour | White balance by SPCC | `Tycho2ColorCalibration.ComputeWhiteBalance`, `Image.WithWhiteBalanceApplied`, the `ColourCalibration` record, `WhiteBalanceStep` | inside `stack`, `image sharpen` and `image render` (which prints the triple); `--white-balance R,G,B` hands one back | Settled by reading the code: no verb solves it and writes a FITS (#2284) |
+| Colour | White balance by SPCC | `Tycho2ColorCalibration.ComputeWhiteBalance`, `Image.WithWhiteBalanceApplied`, the `ColourCalibration` record, `WhiteBalanceStep`, through `WhiteBalanceOperation` | `image white-balance` (solves it and writes a FITS, #2284); inside `stack`, `image sharpen` and `image render` (which prints the triple); `--white-balance R,G,B` hands one back | |
 | Colour | Linear fit, LRGB, combine, continuum | `ColourComposition` and its steps, `NarrowbandCombination.AddLineFrom` | `image linear-fit`, `lrgb`, `combine`, `continuum`, `luminance`, `add-line` | |
 | Colour | Saturation, SCNR, highlight compression, background reduction | `Image.SaturateSignal` and `Saturate`, `SubtractiveChromaticNoise`, `CompressHighlights`, `ReduceBackground` | `image saturate`, `scnr`, `compress-highlights`, `reduce-background` | |
 | Restoration | Deblur, denoise, PSF match | the enhancer roles | `image deblur`, `denoise`, `match-psf`, `sharpen` | |
@@ -844,8 +844,9 @@ calls the routine since #2291 (see Crop and auto-crop).
 Done since: resample and bin (#2281) is `image resize`, since 2026-12-16. Rotate and flip (#2280) is `image rotate`, which also turns
 north up; saturation, highlight compression and background reduction (#2282) are `image saturate`, `image compress-highlights` and
 `image reduce-background`, one verb each as each has settings of its own (SCNR went first, `image scnr`, 2026-11-26); the fixed-form
-blend (#2283) is `image mix`, since `image blend` is the comet's. The stretch that writes a FITS (#2285) is `image stretch`. What is
-left is the other half of #2284.
+blend (#2283) is `image mix`, since `image blend` is the comet's. The stretch that writes a FITS (#2285) is `image stretch`. The
+SPCC white balance (#2284) is `image white-balance`, which since 2026-12-22 measures the balance of a master that states none from
+its stars, after a plate solve of its own where it needs one, so a stacked master goes through the colour workflow to its end.
 
 ### W11 Memory, GPU and disk for many open images
 

@@ -61,6 +61,30 @@ original subs, so the `STACK_N` check alone misses them, and they silently
 re-stack into a ghost master). The `ScanSummary` is reported on the progress
 channel -- silent re-ingestion was the footgun this closes.
 
+**What kind a frame is: its own word, else its folder's (2026-12-22).** The scan
+(`StackingPipeline.ScanFramesAsync`, the one the stack, the workbench's import page, its inspections and the grade read)
+takes `FRAMETYP` or `IMAGETYP` where the file states one it knows. A file that states none takes the kind the name of its folder
+says (`FolderFrameKind`: whole words, the deepest folder that names a kind, a dark flat before a dark; a name with two kinds in it,
+an offset with a number and a dark nebula say none), and `FrameInfo.KindFolder` keeps which folder said it. The run says how many
+there were and from where. A file that states a word nobody knows (`ImageMeta.UnknownFrameType`) is left out and says so: its
+folder does not overrule its own word. Until then only the import page read the folders, so it showed darks the stack never took.
+
+**A master says what it was built from, and a stale one is built again (2026-12-22).** A master's file name says which
+configuration it serves, never which frames built it, so a cache asks the file (`MasterFrameBuilder.IsBuiltFrom`; `MasterSet.IsBuiltIn`):
+
+- `DSETFPR`, `DSETNIN`: the frames, by name and date, and how many (`InputSetFingerprint`, which holds the flat recipe too).
+- **A flat's fingerprint holds the pedestal's.** The bias or dark flat taken out of each flat before it is normalised changes the
+  master's pixels and not its own frames, so a flat built on last week's bias was served after this week's bias was added. Which
+  pedestal a flat takes is planned with the flat (`StackCalibration.PlanFlats`), before anything is built, against the flat's own key and date.
+- `DSETCON`: what is in the frames, from each one's name, size and first 128 KiB (`InputContentDigest`). Frames put in the place of
+  others under the same names and dates are other frames. A master without the card is trusted on the first two, as it was before.
+
+**Two cameras never share a master (2026-12-22).** `MasterGroupKey.Camera` is the camera by the name its frames state (`INSTRUME`).
+Two bodies of one sensor model agree on size, gain and offset and share neither amp glow nor dust, so one's darks were averaged
+into the other's master. The sets are split by it, and `CalibrationResolver.CameraCompatible` refuses a master of another camera
+to a group of lights (an unknown camera on either side is no difference), as the dataset bake already did. The camera is in a file's or a group's name
+only where two would otherwise share one, so a folder of one camera keeps the names it always had.
+
 **Registration, and what a master's width is made of (2026-09-07).** Detection runs once per light on
 the pre-debayer mosaic (`FrameRegistration.DetectAsync`), where a single warm photosite is refused by
 its peak-photosite share of the 3 by 3 flux (`Image.SinglePhotositeFractionMax`, measured 0.92 to 0.99
