@@ -66,7 +66,7 @@ public sealed class UnitReferredCardTests(ITestOutputHelper output) : IDisposabl
     }
 
     [Fact]
-    public async Task TheDeblurStepWritesTheCardAndIsVersionThree()
+    public async Task TheDeblurStepWritesTheCardAndIsVersionFour()
     {
         var ct = TestContext.Current.CancellationToken;
         var folder = _folders.Create("unitref-deblur-").FullName;
@@ -78,8 +78,9 @@ public sealed class UnitReferredCardTests(ITestOutputHelper output) : IDisposabl
         var outcome = await deblur.RunJointAsync(new DeblurSettings(), [OperationInput.FromFile(master)], [new StepOutputs(result)], output.WriteLine, ct);
 
         outcome.Failure.ShouldBe(OperationFailure.None, outcome.Message);
-        deblur.Description.Version.ShouldBe(3, "a version 1 result, which every reader took for ADU, runs again; "
-            + "version 3: a BOTTOM-UP photo no longer comes back upside down (#2820)");
+        deblur.Description.Version.ShouldBe(4, "a version 1 result, which every reader took for ADU, runs again; "
+            + "version 3: a BOTTOM-UP photo no longer comes back upside down (#2820); "
+            + "version 4: the master's coverage and saturation go on with the result");
         Image.TryReadFitsFile(result, out var read).ShouldBeTrue();
         read.ShouldNotBeNull();
         read.MaxValue.ShouldBeGreaterThan(2f, "premise: the lifted star stands above where the peak alone says unit scale");

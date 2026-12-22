@@ -471,6 +471,8 @@ public sealed class WorkbenchStepProgressCaptureTests : IDisposable
             e2e.Actions.ChooseView(WorkbenchViewKind.Log);
             e2e.Frame();
             NoWordLeavesTheCanvas(e2e);
+            // The log goes to its newest line on the two frames after it changed; then it stays where it is put.
+            e2e.Frame();
             e2e.Host.Screen.ScrollLogToStart();
             e2e.Frame();
             NoWordLeavesTheCanvas(e2e).ShouldContain("Astro-Organized", Case.Sensitive, "premise: the line with the path is on show");

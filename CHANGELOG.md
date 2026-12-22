@@ -53,6 +53,28 @@ green, a purple rim round each star in the master; `MHCHeld` stays near what the
 the option keeps its sessions' keys; a resume with another demosaic rebuilds every session, Bayer-drizzled ones included,
 since the recipe is in each session's fingerprint. `--remeasure-subs` measures on the same demosaic.
 
+**The workbench runs its workflows to their end, and keeps the right results.** What a review of the whole program found:
+
+- `image white-balance`, and the workbench's White balance step, measure the balance from the image's own stars where neither the
+  command nor the master states one (#2284). The colour workflow stopped there on every stacked master. `--optional` goes on without one.
+- A built-in workflow leaves out a step this computer has nothing to run with (Deblur or Denoise without RC-Astro) and says so. The colour
+  and the comet workflow waited for it for ever.
+- A comet's track that could not be fetched is fetched again from the project, by **Fetch the track**.
+- A master flat is built again when its bias changed, and any calibration master when its frames were replaced under the same names. Two
+  cameras never share a master.
+- A step's copied command line writes beside the project's results, never over them. A stored result that was cut short is made again.
+- A capture folder can be moved, renamed or copied with the project inside it.
+- A frame's kind read off its folder's name is one answer for the import, `stack` and `dataset`, and it is said where it came from.
+- On the screen a second press during a change does nothing, a refusal is said beside what was asked for, and the Files view says which frames
+  the stack leaves out and why.
+
+A project made before this runs most of its steps again once, since their pixels, or what is kept beside them, changed.
+
+A consumer of the package that uses the workbench's engine or the master builder changes with it: `OperationInput.ReadCoverage` and
+`WithCoverage` are `ReadMap` and `WithMaps`; `StepPlan.CommandLine` is asked for when it is wanted (a function); the step edits of
+`WorkbenchWorkflows` take the image as it was shown, not its name; `ApplyAsync` takes the operation catalog; `StepStore.FolderOf` is gone;
+`MasterFrameBuilder.InputSetFingerprint` and `AddInputSetCards` take the pedestal's frames and the contents' digest too.
+
 ## 11.0
 
 **The packages move under the `SharpAstro.` prefix** (SharpAstro/.github#20): `TianWen.Lib` is now
