@@ -1,16 +1,15 @@
 using System;
-using TianWen.Lib;
 using TianWen.Lib.Geometry;
-using TianWen.Lib.Imaging;
 using TianWen.Lib.Imaging.Stacking;
 using TianWen.Lib.Imaging.Workbench;
 
-namespace TianWen.AI.Imaging.Onnx;
+namespace TianWen.Lib.Imaging;
 
 /// <summary>
 /// A model's stretch statistics (each channel's black point and median, and a training frame's unit range, <see cref="Image.ModelInputDivisorWithin"/>) measured over
 /// the frame's WELL-COVERED area only: one option for every model that takes the exporter's stretch, stated in its contract
-/// (<see cref="ModelContract.StretchWellCovered"/>), off for every model trained before it.
+/// (<c>ModelContract.StretchWellCovered</c>), off for every model trained before it. The training board reads it too, for the
+/// photo beside a truth whose stretch was measured this way.
 /// </summary>
 /// <remarks>
 /// <para><b>Why.</b> The owner's rule (2026-12-07): models are fed only well-covered pixels, in training and at inference.
@@ -25,10 +24,10 @@ namespace TianWen.AI.Imaging.Onnx;
 /// already cropped to it measures as it did. Only the STATISTICS move: every pixel is still stretched, and one under the new
 /// black point clips to it, as any pixel under a black point does.</para>
 /// </remarks>
-internal static class WellCoveredStretch
+public static class WellCoveredStretch
 {
     /// <summary>The well-covered rectangle of <paramref name="image"/>: its coverage plane's crop, or the autocrop estimate.</summary>
-    internal static PixelRect Area(Image image, Image? coverage)
+    public static PixelRect Area(Image image, Image? coverage)
         => coverage is not null
             ? image.CoverageCropRectangle(coverage)
             : MasterAutoCrop.Scan(image, filePath: null, MasterAutoCropRule.ForModel(CropOperation.DefaultTrimDeclined)).Rect;
@@ -38,7 +37,7 @@ internal static class WellCoveredStretch
     /// <paramref name="area"/>. The ring alone where the area is the whole frame, or empty (a frame with nothing covered,
     /// whose statistics then stay what they were).
     /// </summary>
-    internal static BitMatrix? Excluding(int width, int height, BitMatrix? absent, PixelRect area)
+    public static BitMatrix? Excluding(int width, int height, BitMatrix? absent, PixelRect area)
     {
         if (area.IsEmpty || (area.X <= 0 && area.Y <= 0 && area.Right >= width && area.Bottom >= height))
         {
@@ -71,6 +70,6 @@ internal static class WellCoveredStretch
     /// <summary>The statistics mask for <paramref name="image"/> under the option: <see cref="Excluding"/> over
     /// <see cref="Area"/>, or over <paramref name="area"/> where the caller has found it already (a pair's plate is read over
     /// its master's area, never its own estimate).</summary>
-    internal static BitMatrix? Excluding(Image image, BitMatrix? absent, Image? coverage, PixelRect? area = null)
+    public static BitMatrix? Excluding(Image image, BitMatrix? absent, Image? coverage, PixelRect? area = null)
         => Excluding(image.Width, image.Height, absent, area ?? Area(image, coverage));
 }

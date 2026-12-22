@@ -1385,7 +1385,7 @@ public partial class Image(ImmutableArray<Channel> initialChannels, BitDepth bit
 
     /// <summary>
     /// <see cref="ModelInputDivisor"/> where the unit range's peak is read over <paramref name="area"/> alone: the
-    /// well-covered stretch's unit range (<c>WellCoveredStretch</c>, the owner's rule of 2026-12-07), so a pixel of the thin
+    /// well-covered stretch's unit range (<see cref="WellCoveredStretch"/>, the owner's rule of 2026-12-07), so a pixel of the thin
     /// border, which on eta Car 2026-02-20 stands 8 times the well-covered peak, does not decide where 1.0 lands. Asked only
     /// under <c>StretchWellCovered</c>; the whole frame's answer is <see cref="ModelInputDivisor"/>. 1 where the frame needs
     /// no division (<see cref="ModelInputDivisor"/> is 1) or nothing inside the area reaches past 1; a declared sensor full

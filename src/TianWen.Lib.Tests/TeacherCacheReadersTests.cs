@@ -173,4 +173,19 @@ public sealed class TeacherCacheReadersTests : IDisposable
         output.Length.ShouldBe(Channels * Tile * Tile);
         output.Distinct().ShouldBe([(Half)11]);
     }
+
+    /// <summary>The black point's rule a cache's tiles were stretched by, from its <c>meta.json</c>: both settings, one, or none,
+    /// and whether it was measured over the well-covered area. A value that is no depth or no quantile is not a rule.</summary>
+    [Theory]
+    [InlineData("""{"cells": 2, "stretch_black_point_sigma": 10.5, "stretch_black_point_quantile": 0.001, "stretch_well_covered": true}""", 10.5, 0.001, true)]
+    [InlineData("""{"cells": 2, "stretch_black_point_sigma": 10.5, "stretch_black_point_quantile": 0.001}""", 10.5, 0.001, false)]
+    [InlineData("""{"cells": 2, "stretch_black_point_sigma": 40, "stretch_well_covered": false}""", 40.0, null, false)]
+    [InlineData("""{"cells": 2, "stretch_black_point_quantile": 1e-05}""", null, 1e-5, false)]
+    [InlineData("""{"cells": 2}""", null, null, false)]
+    [InlineData("""{"stretch_black_point_sigma": null, "stretch_black_point_quantile": "0.001", "stretch_well_covered": 1}""", null, null, false)]
+    [InlineData("""{"stretch_black_point_sigma": 0, "stretch_black_point_quantile": 0.5}""", null, null, false)]
+    [InlineData("""{"stretch_black_point_sigma": -3, "stretch_black_point_quantile": 0}""", null, null, false)]
+    [InlineData("""[10.5, 0.001]""", null, null, false)]
+    public void ACachesBlackPointRuleIsReadFromItsMeta(string meta, double? depth, double? quantile, bool wellCovered)
+        => CacheBlackPoint.Read(Encoding.UTF8.GetBytes(meta)).ShouldBe(new CacheBlackPoint(depth, quantile, wellCovered));
 }
