@@ -798,7 +798,9 @@ public class SessionLifecycleTests(ITestOutputHelper output)
     {
         var ct = TestContext.Current.CancellationToken;
         await using var ctx = await ReadyForRoughFocusAsync(WinterNight, ct);
-List<(TimeSpan At, TimeSpan Asked, double Ra)>();
+        ctx.Camera.CloudCoverage = 1.0;
+        var began = ctx.TimeProvider.GetUtcNow();
+        var exposures = new List<(TimeSpan At, TimeSpan Asked, double Ra)>();
         var cleared = default(TimeSpan?);
 
         var found = await RoughFocusAsync(ctx, () =>

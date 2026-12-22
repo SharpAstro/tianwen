@@ -872,7 +872,6 @@ internal partial record Session
                 }
             }
 
-
             // Check if scheduled observation duration has elapsed (tick-based to avoid clock drift)
             if (tickCount >= maxTicks)
             {
@@ -2045,8 +2044,6 @@ internal partial record Session
             : await FetchFrameAsync(camera, telescopeIndex, TimeSpan.FromSeconds(2), SlowReadoutPatience, isLight: false, cancellationToken);
     }
 
-    /// <summary>
-    /// Computes spectrophotometric white balance for an image using its metadata
     /// <summary>
     /// Computes spectrophotometric white balance for an image using its metadata
     /// to build per-channel system throughput curves (sensor QE + CFA + filters),
