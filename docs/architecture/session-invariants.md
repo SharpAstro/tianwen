@@ -85,7 +85,8 @@ worst, so the session asks of every light, as it lands, whether it was shot thro
 **One judge, the viewer's.** `LiveCloudJudge` (`TianWen.Lib.Imaging.Grading`) grades each light on the stars the imaging loop
 already found on it (`LightGrading.Grade`) and answers through `LightGrading.Verdict`, the one place the viewer's file list
 and Grade section judge a frame too, so the session and the viewer cannot disagree. One judge per OTA per observation (a new
-target starts with none). It is handed the rig's clear nights the viewer recorded (`LightGradeReferenceStore`,
+target starts with none; one whose loop starts again, after a guider that would not restart, say, goes on with its own and with its clearest
+light, `Session.SkyOfAsync`). It is handed the rig's clear nights the viewer recorded (`LightGradeReferenceStore`,
 `Viewer/clear-sky.json`, #1976), so a target cloudy from its first light is judged against another night rather than being
 its own clear baseline; with none on file the run's own frames decide, exactly as before. A light with no grade (no usable score) is
 NOT JUDGED, which leaves the state as it was: never read it as clear. On by default,

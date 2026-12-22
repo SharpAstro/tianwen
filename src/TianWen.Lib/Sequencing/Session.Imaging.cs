@@ -367,6 +367,45 @@ internal partial record Session
     /// <summary>Failed fetches of an idle camera's ready picture after which its frame is given up as lost (#2706).</summary>
     internal const int MaxFailedFetches = 3;
 
+    /// <summary>
+    /// What the run knows of the sky over <paramref name="observation"/>: one cloud judge per OTA (#1977) and the light each took through the clearest sky.
+    /// A new target starts with none. The loop starts again for the same one when a guider would not restart, a flip did not finish or the mount was
+    /// put back where it was, and goes on with what it knew. With no clear light left to wait for, cloud over its first light would give the target up
+    /// without a look at the sky.
+    /// </summary>
+    private async ValueTask<ObservationSky> SkyOfAsync(ScheduledObservation observation, CancellationToken cancellationToken)
+    {
+        if (Sky is { } known)
+        {
+            if (known.Observation == observation)
+            {
+                return known;
+            }
+            if (known.Index == ActiveObservationIndex)
+            {
+                // A spare stood in for this target, or this one does. The stars of the one field are no measure of the other's.
+                for (var i = 0; i < Setup.Telescopes.Length; i++)
+                {
+                    ForgetDriftBaselines(i);
+                    _frameMetricsHistory[i].Clear();
+                }
+            }
+        }
+
+        // The rig's clear nights the viewer recorded (#1976) let a target cloudy from its first light be judged against one;
+        // an absent or unreadable file is none, and the run's own frames decide.
+        var clearNights = Configuration.DetectCloudWhileImaging
+            ? await LightGradeReferenceStore.LoadAsync(External, cancellationToken)
+            : [];
+        var storedSky = Configuration.DetectCloudWhileImaging
+            ? await ExpectedSkyStore.LoadAsync(External, cancellationToken)
+            : [];
+        _cloudySince = new DateTimeOffset?[Setup.Telescopes.Length];
+        return Sky = new ObservationSky(observation, ActiveObservationIndex,
+            [.. Setup.Telescopes.Select(_ => new LiveCloudJudge(clearNights, storedSky))],
+            [.. Setup.Telescopes.Select(static _ => new ClearSky())]);
+    }
+
     internal async ValueTask<ImageLoopNextAction> ImagingLoopAsync(ScheduledObservation observation, double hourAngleAtSlewTime, PointingState pierSideAtSlewTime = PointingState.Unknown, CancellationToken cancellationToken = default)
     {
         var guider = Setup.Guider;
@@ -390,24 +429,9 @@ internal partial record Session
         }
         var frameNumbers = new int[scopes];
 
-        // Live cloud judgement (#1977): one judge per OTA for this observation, so a new target starts with none, and the light each
-        // OTA took through the clearest sky, which is what a pause for cloud waits to see again.
-        // The rig's clear nights the viewer recorded (#1976) let a target cloudy from its first light be judged against one;
-        // an absent or unreadable file is none, and the run's own frames decide.
-        var clearNights = Configuration.DetectCloudWhileImaging
-            ? await LightGradeReferenceStore.LoadAsync(External, cancellationToken)
-            : [];
-        var storedSky = Configuration.DetectCloudWhileImaging
-            ? await ExpectedSkyStore.LoadAsync(External, cancellationToken)
-            : [];
-        var cloudJudges = new LiveCloudJudge[scopes];
-        var clearSky = new ClearSky[scopes];
-        for (var i = 0; i < scopes; i++)
-        {
-            cloudJudges[i] = new LiveCloudJudge(clearNights, storedSky);
-            clearSky[i] = new ClearSky();
-        }
-        _cloudySince = new DateTimeOffset?[scopes];
+        // Live cloud judgement (#1977): one judge per OTA for this observation, and the light each OTA took through the clearest sky, which is what a
+        // pause for cloud waits to see again.
+        var (_, _, cloudJudges, clearSky) = await SkyOfAsync(observation, cancellationToken);
 
         // Per-telescope filter plan state
         // The plan is an altitude ladder: narrowband first (index 0), broadband last.
@@ -1410,8 +1434,9 @@ internal partial record Session
         // be judged leaves the state as it was.
         void JudgeCloud(int telescopeIndex, int frameNo, Image image, StarList stars, QueuedImageWrite write)
         {
+            // Named by when it began: a loop that starts again for the same target counts its frames from one again.
             if (!Configuration.DetectCloudWhileImaging
-                || cloudJudges[telescopeIndex].Add($"ota{telescopeIndex + 1}_{frameNo}", image, stars) is not { } verdict)
+                || cloudJudges[telescopeIndex].Add($"ota{telescopeIndex + 1}_{write.ExpStartTime:O}", image, stars) is not { } verdict)
             {
                 return;
             }

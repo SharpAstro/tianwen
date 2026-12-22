@@ -257,9 +257,15 @@ internal partial record Session(
 
     /// <summary>
     /// Per OTA, when the run of cloud lights that is going on began, or null while its latest judged light was clear (#1977).
-    /// Set and read on the imaging loop's thread only; replaced for each observation.
+    /// Set and read on the imaging loop's thread only; replaced for each observation, and kept when the loop starts again for the same one.
     /// </summary>
     private DateTimeOffset?[] _cloudySince = [];
+
+    /// <summary>
+    /// What the run knows of the sky over the observation its imaging loop last ran for (<see cref="SkyOfAsync"/>). Set and read on that loop's thread;
+    /// internal so a test can see what the judge went by.
+    /// </summary>
+    internal ObservationSky? Sky { get; private set; }
 
     /// <summary>Whether the latest judged light of an OTA was cloud: what a plate solve outside the loop's own frames asks first.</summary>
     private bool IsCloudy(int telescopeIndex) => (uint)telescopeIndex < (uint)_cloudySince.Length && _cloudySince[telescopeIndex] is not null;

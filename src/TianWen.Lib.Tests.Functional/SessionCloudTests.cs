@@ -111,8 +111,12 @@ public class SessionCloudTests(ITestOutputHelper output)
         CloudWaitTimeout = cloudWait,
     };
 
-    private async Task<ImageLoopNextAction> RunAsync(SessionTestContext ctx, Func<int, ValueTask> onIteration, System.Threading.CancellationToken ct)
+    /// <summary>Runs the imaging loop for the active observation, or for the spare that stands in for it. A second call is what the run does when it repeats one.</summary>
+    private async Task<ImageLoopNextAction> RunAsync(SessionTestContext ctx, Func<int, ValueTask> onIteration, System.Threading.CancellationToken ct,
+        ScheduledObservation? spare = null)
     {
+        // Nothing pumps the clock until the loop runs, so the waits below turn it themselves, after an earlier run too.
+        ctx.TimeProvider.ExternalTimePump = false;
         IMountDriver mount = ctx.Mount;
         await mount.EnsureTrackingAsync(cancellationToken: ct);
 
@@ -120,7 +124,7 @@ public class SessionCloudTests(ITestOutputHelper output)
         await guider.GuideAsync(0.3, 3, 30, ct);
         await ctx.TimeProvider.SleepAsync(TimeSpan.FromSeconds(4), ct);
 
-        var observation = ctx.Session.ActiveObservation.ShouldNotBeNull();
+        var observation = spare ?? ctx.Session.ActiveObservation.ShouldNotBeNull();
         var hourAngle = await mount.GetHourAngleAsync(ct);
 
         ctx.TimeProvider.ExternalTimePump = true;
@@ -342,7 +346,7 @@ public class SessionCloudTests(ITestOutputHelper output)
         var ct = TestContext.Current.CancellationToken;
         // The fake's faintest star is a bright one, so the lights are short here, and the run is one that pauses early by the number of its stars.
         await using var ctx = await CreateAsync(Config() with { DetectCloudWhileImaging = false, ConditionDeteriorationThreshold = 0.8f },
-            TimeSpan.FromMinutes(6), ct, subExposure: TimeSpan.FromSeconds(8));
+            TimeSpan.FromMinutes(9), ct, subExposure: TimeSpan.FromSeconds(8));
         var lights = 0;
 
         await RunAsync(ctx, _ =>
@@ -363,9 +367,70 @@ public class SessionCloudTests(ITestOutputHelper output)
         int[] stars = [.. ctx.Session.ExposureLog.Select(static entry => entry.StarCount)];
         var pausesBelow = stars[0] * ctx.Session.Configuration.ConditionDeteriorationThreshold;
         output.WriteLine($"stars: {string.Join(", ", stars)}; by their number alone the run pauses below {pausesBelow:0}; the sky {ctx.Camera.SkyBrightness:0} times as bright, {ctx.Session.DriftRefocusCount} refocuses");
-        stars[^3..].ShouldAllBe(count => count > 3 && count < pausesBelow, "premise: the count alone is under the threshold");
+        stars.Count(count => count > 3 && count < pausesBelow).ShouldBeGreaterThanOrEqualTo(4, "premise: the count alone is under the threshold");
         ctx.Session.ConditionDeteriorationCount.ShouldBe(0);
-        stars.Length.ShouldBeGreaterThan(18, "the run went on");
+        var first = Array.FindIndex(stars, count => count < pausesBelow);
+        (stars.Length - first).ShouldBeGreaterThan(4, "the run went on after the first light under it");
+    }
+
+    /// <summary>
+    /// A guider that would not restart, a flip that did not finish and a mount put back where it was all have the loop start again for the same target. It had
+    /// then forgotten every clear light it took of it, so cloud over its first light gave the target up without a look at the sky.
+    /// </summary>
+    [Theory(Timeout = 240_000)]
+    [InlineData(0.5)]
+    [InlineData(1.0)]
+    public async Task CloudOverTheFirstLightOfARepeatedObservationIsWaitedOut(double coverage)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var ctx = await CreateAsync(Config(cloudWait: TimeSpan.FromMinutes(2)), TimeSpan.FromMinutes(8), ct);
+        await RunAsync(ctx, static _ => ValueTask.CompletedTask, ct);
+        var clear = ctx.Session.ExposureLog.Length;
+        (ctx.Session.CloudFrameCount, ctx.Session.ConditionDeteriorationCount).ShouldBe((0, 0), "premise: the sky was clear until the repeat");
+
+        ctx.Camera.CloudCoverage = coverage;
+        await RunAsync(ctx, _ =>
+        {
+            if (ctx.Session.ConditionDeteriorationCount > 0)
+            {
+                ctx.Camera.CloudCoverage = 0;
+            }
+            return ValueTask.CompletedTask;
+        }, ct);
+
+        var (cloud, all) = (ctx.Session.CloudFrameCount, ctx.Session.ExposureLog.Length);
+        var judged = ctx.Session.Sky.ShouldNotBeNull().Judges[0].Grades.Count;
+        output.WriteLine($"{clear} clear lights, then {cloud} of cloud, {all} in all; the judge goes by {judged}");
+        cloud.ShouldBeGreaterThanOrEqualTo(3, "each light until the pause is known for cloud by the clear ones before the repeat");
+        ctx.Session.ConditionDeteriorationCount.ShouldBe(1);
+        ctx.Session.ConditionRecoveryCount.ShouldBe(1);
+        all.ShouldBeGreaterThan(clear + cloud + 4, "the run went on once the sky had cleared");
+        judged.ShouldBeGreaterThan(clear + 4, "a light of the repeat stands beside those before it, though its number has been used");
+    }
+
+    /// <summary>
+    /// A spare stands in under the index of the target that is not up yet, and a repeat asks for that target again. Its first light was then compared with the
+    /// stars of the spare's field, and a poorer one looked as if the sky had closed.
+    /// </summary>
+    [Fact(Timeout = 240_000)]
+    public async Task ATargetIsNotComparedWithTheFieldOfTheSpareThatStoodInForIt()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var ctx = await CreateAsync(Config() with { DetectCloudWhileImaging = false }, TimeSpan.FromMinutes(3), ct, subExposure: TimeSpan.FromSeconds(8));
+        var target = ctx.Session.ActiveObservation.ShouldNotBeNull();
+        await RunAsync(ctx, static _ => ValueTask.CompletedTask, ct, spare: target with { Target = target.Target with { Name = "a richer field" } });
+        int[] rich = [.. ctx.Session.ExposureLog.Select(static entry => entry.StarCount)];
+
+        // The fake draws the same number of stars wherever it points. Under a sky this bright it shows as few of them as a poorer field has.
+        ctx.Camera.SkyBrightness = 3_000;
+        await RunAsync(ctx, static _ => ValueTask.CompletedTask, ct);
+
+        int[] poor = [.. ctx.Session.ExposureLog.Skip(rich.Length).Select(static entry => entry.StarCount)];
+        output.WriteLine($"the spare's field: {string.Join(", ", rich)}; the target's: {string.Join(", ", poor)}");
+        rich.Length.ShouldBeGreaterThan(5);
+        ((float)poor[0]).ShouldBeInRange(4, rich.Min() * ctx.Session.Configuration.ConditionDeteriorationThreshold, "premise: against the spare's field the target's looks closed");
+        ctx.Session.ConditionDeteriorationCount.ShouldBe(0);
+        poor.Length.ShouldBeGreaterThan(5, "the target was imaged");
     }
 
     /// <summary>

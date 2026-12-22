@@ -68,11 +68,16 @@ With it:
 - an overcast that closes within one exposure is cloud, where its lights used to be saved as good ones and the run never paused;
 - telescopes whose exposures are out of step are dithered, refocused and paused for cloud, where they got none of the three;
 - a target given up for cloud keeps every light it took, where the last ones could be missing on disk;
+- a target whose spare was imaged first is no longer compared with the stars of the spare's field, which could end it at its first light;
 - the hold for cloud before the first target ends when any telescope sees a clear sky, where only the first one was asked.
 
 **Rough focus goes on when the sky clears.** After a quarter of an hour without stars it took no new frame, so a run that began under cloud
 stayed there for good, covers open into the day. It now looks on until the night ends and then says so, and always gives the camera its own gain
 back. Its gain for looking is three quarters up the camera's range; on a camera whose gain starts at 0 it was 0.
+
+**The session settings page shows its words whole.** Its longest descriptions ended in an ellipsis however wide the window was; now only a narrow
+window cuts them, and the row says the whole of them on hover. The focus filter's value can be read at night (it stood at 1.8:1 on its fill, now at
+5.8:1) and is named in words: Auto, Luminance or Scheduled.
 
 What breaks: `LightGradeVerdict` and `LightGradeReference` have new optional members, so a program built against an older TianWen.Lib
 that constructs them has to be built again. `BitVectorExtensions` is gone; nothing used it any more.
