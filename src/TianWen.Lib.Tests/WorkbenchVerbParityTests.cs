@@ -90,6 +90,7 @@ public sealed class WorkbenchVerbParityTests(ITestOutputHelper output) : IDispos
         new LuminanceOperation(),
         new LrgbOperation(),
         new AddStarsOperation(),
+        new RemoveGiantsOperation(),
         new FillDigsOperation(),
         new ProtectCoresOperation(),
         new ScnrOperation(),
@@ -307,6 +308,7 @@ public sealed class WorkbenchVerbParityTests(ITestOutputHelper output) : IDispos
             WorkbenchFixtures.Picture("luminance", green, WorkbenchFixtures.Edit(LuminanceOperation.Id, null, "red", "blue")),
             WorkbenchFixtures.Picture("red-lrgb", red, WorkbenchFixtures.Edit(LrgbOperation.Id, new JsonObject { ["colourSigma"] = 2 }, "luminance")),
             WorkbenchFixtures.Picture("red-with-stars", red, WorkbenchFixtures.Edit(AddStarsOperation.Id, null, "blue")),
+            WorkbenchFixtures.Picture("red-nogiants", red, WorkbenchFixtures.Edit(RemoveGiantsOperation.Id)),
             WorkbenchFixtures.Picture("red-filled", red, WorkbenchFixtures.Edit(FillDigsOperation.Id, new JsonObject { ["keepOvershoot"] = true }, "green")),
             WorkbenchFixtures.Picture("red-cores", red, WorkbenchFixtures.Edit(ProtectCoresOperation.Id, new JsonObject { ["catalogue"] = "none" }, "green")),
             WorkbenchFixtures.Picture("stars-scnr", stated,
@@ -351,7 +353,7 @@ public sealed class WorkbenchVerbParityTests(ITestOutputHelper output) : IDispos
         compared.ShouldBe(
         [
             AlignOperation.Id, ContinuumOperation.Id, AddLineOperation.Id, LuminanceOperation.Id, LrgbOperation.Id, AddStarsOperation.Id,
-            FillDigsOperation.Id, ProtectCoresOperation.Id, WhiteBalanceOperation.Id, ScnrOperation.Id, StretchOperation.Id,
+            RemoveGiantsOperation.Id, FillDigsOperation.Id, ProtectCoresOperation.Id, WhiteBalanceOperation.Id, ScnrOperation.Id, StretchOperation.Id,
             ResizeOperation.Id, ResizeOperation.Id, ResizeOperation.Id, ResizeOperation.Id, RotateOperation.Id, RotateOperation.Id,
             StretchOperation.Id, SaturateOperation.Id, SaturateOperation.Id, CompressHighlightsOperation.Id, ReduceBackgroundOperation.Id, ReduceBackgroundOperation.Id,
             MixOperation.Id, MixOperation.Id, BlendOperation.Id,

@@ -37,6 +37,7 @@ public static class WorkbenchServiceCollectionExtensions
         services.AddSingleton<IOperation, LuminanceOperation>();
         services.AddSingleton<IOperation, LrgbOperation>();
         services.AddSingleton<IOperation, AddStarsOperation>();
+        services.AddSingleton<IOperation, RemoveGiantsOperation>();
         services.AddSingleton<IOperation, FillDigsOperation>();
         services.AddSingleton<IOperation, ScnrOperation>();
         services.AddSingleton<IOperation, ResizeOperation>();

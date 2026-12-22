@@ -25,6 +25,9 @@ commit out and publish it again to rebuild the binary. The publish command itsel
 | `D:/temp/tianwen-scratch/bin-floor5` | 10.1.0 from "Merge remote-tracking branch 'origin/main' into fix/dig-fill-level-gate" of 2026-11-19, on the branch of #2263 (not its squash on main; the hash is in the build's version string) | the build's version string; on GitHub (checked 2026-12-03), no note beside it | protect-cores in the chain rows |
 | `C:/temp/e2/sr-cli` | 9.0.0 from "feat(training): R2n pre-registered, a U-Net four levels deep (`--levels`, `--max-ch`)", on the branch of #1660 (not its squash on main; the hash is in the build's version string), built 2026-10-18 | the build's version string; on GitHub (checked 2026-12-03), no note beside it | `image sources` inside `score_whole.py`'s source check |
 
+**A build newer than these does more around the model.** For a plate as trained, `image remove-stars` needs `--no-giant-step` (since
+2026-12-22 the giant stars are taken out by measurement first), `--no-protect-cores`, `--no-fill-digs` and `--keep-overshoot`.
+
 The trainer, the exporter and the scorers are Python. Locally they run in the environment of
 `training/requirements.txt`; on Azure Batch `training/azure/batch/task.sh` pins torch 2.5.1 with CUDA 12.4 and leaves
 numpy and scipy unpinned.

@@ -25,11 +25,11 @@ os.makedirs(OUT, exist_ok=True)
 
 @functools.cache  # lazily, once per run: a run whose outputs all exist never needs the CLI
 def as_trained_flags():
-    """The options that switch off the dig-fill and core protection, where this build has them: every row this script
+    """The options that switch off the giant step, the dig-fill and core protection, where this build has them: every row this script
     gives is the model AS TRAINED. A build from before those steps has neither option and needs neither. The same
     question transplant.py asks; asked of the build once, where it used to be asked once per flag for every plate."""
     text = subprocess.run([CLI, "image", "remove-stars", "--help"], capture_output=True, text=True, creationflags=subprocess.CREATE_NO_WINDOW).stdout
-    return [f for f in ("--no-fill-digs", "--no-protect-cores", "--keep-overshoot") if f in text]
+    return [f for f in ("--no-giant-step", "--no-fill-digs", "--no-protect-cores", "--keep-overshoot") if f in text]
 
 
 

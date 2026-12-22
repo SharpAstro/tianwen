@@ -572,8 +572,10 @@ public sealed class WorkbenchEnhanceParityTests(ITestOutputHelper output) : IDis
         // the denoise's bound (#2652). Version 5 has version 4's program, step for step; what changed is the star split's
         // hold, floored at the sky where the input is itself a hole (#2701 R1.7). Version 6 has version 5's program, step for step;
         // what changed is the scale the result is written on, its input's (#2804). Version 7 has version 6's program, step for step;
-        // what changed is that an RC-Astro tool no longer gives a photo marked BOTTOM-UP back upside down (#2820).
-        new EnhanceOperation(new SharpenPipeline()).Description.Version.ShouldBe(7, "this test pins version 7's program: pin the new one with the new number");
+        // what changed is that an RC-Astro tool no longer gives a photo marked BOTTOM-UP back upside down (#2820). Version 8 has
+        // version 7's program, step for step; what changed is that a giant star is measured and taken out before our own remover
+        // sees the photo (docs/plans/star-remover-training.md, "Giant stars by measurement").
+        new EnhanceOperation(new SharpenPipeline()).Description.Version.ShouldBe(8, "this test pins version 8's program: pin the new one with the new number");
 
         (await ProgramAsync(EnhanceCapabilities.AllRoles(deblur: false), new EnhanceSettings())).Program.ToSteps().ToArray().ShouldBe(
         [
@@ -599,6 +601,7 @@ public sealed class WorkbenchEnhanceParityTests(ITestOutputHelper output) : IDis
         // a new Version of both operations. The catalogue is not pinned: the enhance asks no catalogue.
         const string splitWhy = "remove-stars' defaults changed: raise the Version of EnhanceOperation and of RemoveStarsOperation with them";
         var split = new RemoveStarsSettings();
+        split.RemoveGiants.ShouldBeTrue(splitWhy);
         split.ProtectCores.ShouldBeTrue(splitWhy);
         split.FillDigs.ShouldBeTrue(splitWhy);
         split.KeepOvershoot.ShouldBeFalse(splitWhy);

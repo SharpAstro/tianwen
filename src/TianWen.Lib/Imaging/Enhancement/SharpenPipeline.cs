@@ -607,7 +607,8 @@ public sealed class SharpenPipeline(
                         // Pixel split:
                         //   Additive (default): the one star removal, image remove-stars' (the owner's choice,
                         //     2026-11-26): on one scale, each galaxy's and nebula's core kept out of the stars
-                        //     (#1658), the holes TianWen's own models dig filled (#2204), and the plate held at or
+                        //     (#1658), a giant star taken out by measurement before TianWen's own model
+                        //     (GiantStarRemoval), the holes that model digs filled (#2204), and the plate held at or
                         //     under its input (#2433), so the stars are the input less the plate and never negative,
                         //     but at a hole of the input's own, where the plate is held at the sky instead (#2701).
                         //     Physically correct in linear-light photon space.
@@ -625,9 +626,13 @@ public sealed class SharpenPipeline(
                         else
                         {
                             var split = new Workbench.RemoveStarsSettings();
-                            var (plates, stars, _, _) = await NarrowbandCombination.SplitStarsAsync([starsInput], chosenRemover,
-                                split.ProtectCores ? ExtendedCoreMask.Options.Default : null, split.FillDigs, catalogStars: null,
-                                holdAtOrUnderPlane: !split.KeepOvershoot, removeOptions, stepProgress, cancellationToken);
+                            var (plates, stars, _, _, giants) = await NarrowbandCombination.SplitStarsAsync([starsInput], chosenRemover,
+                                split.RemoveGiants, split.ProtectCores ? ExtendedCoreMask.Options.Default : null, split.FillDigs, catalogStars: null,
+                                holdAtOrUnderPlane: !split.KeepOvershoot, removeOptions, standardErrors: null, stepProgress, cancellationToken);
+                            foreach (var giant in giants?[0] ?? [])
+                            {
+                                logger?.LogInformation("SharpenPipeline: giant star taken out by measurement {Giant}", giant.Describe());
+                            }
                             starless = HoldRing(plates[0], starsInput);
                             starsOnly = HoldRing(stars[0], starsInput);
                         }

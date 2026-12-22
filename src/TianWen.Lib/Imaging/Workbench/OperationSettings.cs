@@ -223,6 +223,12 @@ public sealed record RemoveStarsSettings
     /// <summary>The star catalogue asked for the stars inside a protected core (<c>--core-catalogue</c>).</summary>
     public CoreCatalogueChoice Catalogue { get; set; } = CoreCatalogueChoice.Auto;
 
+    /// <summary>
+    /// Take the giant stars out by measurement before TianWen's own model sees the photo (<see cref="StarRemoval.GiantStarRemoval"/>;
+    /// off: <c>--no-giant-step</c>). The model leaves a stump of a star as bright as Antares.
+    /// </summary>
+    public bool RemoveGiants { get; set; } = true;
+
     /// <summary>Fill the holes TianWen's own models dig under the stars they take (off: <c>--no-fill-digs</c>).</summary>
     public bool FillDigs { get; set; } = true;
 

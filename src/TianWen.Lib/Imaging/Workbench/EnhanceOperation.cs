@@ -124,10 +124,11 @@ public sealed class EnhanceOperation(SharpenPipeline pipeline, ILogger<EnhanceOp
     /// (<see cref="NarrowbandCombination.AtOrUnderPlane"/>), so a clipped core's own hole is no longer copied into the plate.
     /// Version 6 (2026-12-17, #2804): the result is on its input's scale, where an input in ADU came back on [0, 1]. Version 7 (2026-12-17,
     /// #2820): a photo marked <c>BOTTOM-UP</c> no longer comes back from an RC-Astro tool upside down; the same settings give
-    /// other pixels on such a photo.</remarks>
+    /// other pixels on such a photo. Version 8 (2026-12-22): a giant star is taken out by measurement before TianWen's own star
+    /// remover sees the photo (<see cref="StarRemoval.GiantStarRemoval"/>); the same settings give other pixels on a photo with one.</remarks>
     public override OperationDescription Description { get; } = new(
         Id,
-        Version: 7,
+        Version: 8,
         Title: "Enhance",
         Verb: "image sharpen",
         OperationOutputKind.Stored,

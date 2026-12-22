@@ -496,15 +496,19 @@ public sealed class RemoveStarsOperation(IStarRemover? starRemover = null, ICele
     /// #2820): a photo marked <c>BOTTOM-UP</c> no longer comes back from an RC-Astro tool upside down; the same settings give
     /// other pixels on such a photo. Version 6 (2026-12-18, #2831, the owner's word): TianWen's own model reads its noise plane
     /// from the standard error the stack measured beside each master by default (<see cref="RemoveStarsSettings.MeasuredNoise"/>);
-    /// the same settings give other pixels on a master with that sidecar.</remarks>
+    /// the same settings give other pixels on a master with that sidecar. Version 7 (2026-12-22): a giant star is taken out by
+    /// measurement before TianWen's own model sees the photo (<see cref="RemoveStarsSettings.RemoveGiants"/>); the same settings
+    /// give other pixels on a photo with one.</remarks>
     public override OperationDescription Description { get; } = new(
-        Id, Version: 6, Title: "Remove stars", Verb: "image remove-stars", OperationOutputKind.Stored, ExtraInputs: [],
+        Id, Version: 7, Title: "Remove stars", Verb: "image remove-stars", OperationOutputKind.Stored, ExtraInputs: [],
         Settings:
         [
             new OperationSetting("protectCores", "Keep the brightest part of each galaxy or nebula out of the stars, whichever remover runs: a nucleus "
                 + "or a bright knot a remover takes as a star stays in the starless plate (#1658).") { Label = "Protect bright cores", Everyday = true },
             new OperationSetting("catalogue", "The star catalogue asked for the stars inside a protected core, which then stay removed (a plate-solved "
                 + "master only): auto, embedded or none."),
+            new OperationSetting("removeGiants", "Take the giant stars out by measurement first: a star as bright as Antares is far larger than anything TianWen's "
+                + "own model knows, and it leaves a stump of it. StarXTerminator is handed the photo as it is.") { Label = "Giant stars first", Everyday = true },
             new OperationSetting("fillDigs", "Fill the holes TianWen's own models dig under the stars they take (#2204). RC-Astro's plate is never touched.") { Label = "Fill digs", Everyday = true },
             new OperationSetting("keepOvershoot", "Leave the plate as the remover wrote it. By default it is held at or under its input, so the stars are "
                 + "never negative and plate plus stars is the input (#2433); where the input is itself a hole under the sky about a removed "
@@ -558,6 +562,11 @@ public sealed class RemoveStarsOperation(IStarRemover? starRemover = null, ICele
         {
             line.Add("--core-catalogue");
             line.Add(CoreCatalogue.Word(settings.Catalogue));
+        }
+
+        if (!settings.RemoveGiants)
+        {
+            line.Add("--no-giant-step");
         }
 
         if (!settings.FillDigs)
@@ -649,10 +658,11 @@ public sealed class RemoveStarsOperation(IStarRemover? starRemover = null, ICele
         Image[] starless, stars;
         ExtendedCoreMask[]? cores;
         double[]? filled;
+        ImmutableArray<RemovedGiant>[]? giants;
         try
         {
-            (starless, stars, cores, filled) = await NarrowbandCombination.SplitStarsAsync(
-                masters, chosen, coreOptions, fillDigs: settings.FillDigs, catalogStars, holdAtOrUnderPlane: !settings.KeepOvershoot, options, measured,
+            (starless, stars, cores, filled, giants) = await NarrowbandCombination.SplitStarsAsync(
+                masters, chosen, settings.RemoveGiants, coreOptions, fillDigs: settings.FillDigs, catalogStars, holdAtOrUnderPlane: !settings.KeepOvershoot, options, measured,
                 progress: null, cancellationToken);
         }
         finally
@@ -664,6 +674,11 @@ public sealed class RemoveStarsOperation(IStarRemover? starRemover = null, ICele
         }
         for (var i = 0; i < starless.Length; i++)
         {
+            foreach (var giant in giants?[i] ?? [])
+            {
+                say?.Invoke($"{members[i].Name}: giant star taken out by measurement {giant.Describe()}");
+            }
+
             if (filled is not null)
             {
                 say?.Invoke(string.Create(CultureInfo.InvariantCulture, $"{members[i].Name}: dig-fill step covered {filled[i]:P1} of the pixels"));

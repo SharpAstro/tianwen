@@ -5,7 +5,7 @@
         --any <plate> [...] --pair <plate> <plate> --trusted <plate> [...] [--mask-out <fits>]
 
 Every plate is a member's starless plate of the SAME master, on its grid and scale (`image remove-stars --model ...
---no-protect-cores --no-fill-digs --keep-overshoot`). The members are `--any`, `--pair` and `--trusted` together.
+--no-giant-step --no-protect-cores --no-fill-digs --keep-overshoot`). The members are `--any`, `--pair` and `--trusted` together.
 
 The MEDIAN PLATE is the per-pixel median of all the members' plates: the typical member, with its broad light, its
 halos and its knots. A member's EXTRA is what it takes beyond the median plate (the median plate less its own, where
