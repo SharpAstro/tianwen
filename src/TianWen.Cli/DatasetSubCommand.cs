@@ -2923,6 +2923,13 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
                 consoleHost.WriteError("--grain-from-sensor draws the noise of injected stars and synthetic backgrounds; it needs --mode stars");
                 return 1;
             }
+            if (parseResult.GetValue(grainFromSensorOpt) && (shape != DatasetDegradationExporter.NoiseShape.Warped
+                || parseResult.GetValue(channelNoiseCorrelationOpt) || parseResult.GetValue(channelNoiseStructureOpt)))
+            {
+                consoleHost.WriteError("--grain-from-sensor takes the warped shape's place and already carries what its colours share; " +
+                    "it needs --shape warped, without --channel-noise-correlation or --channel-noise-structure");
+                return 1;
+            }
             if (parseResult.GetValue(coloursFromBrightOpt) && parseResult.GetValue(starLobesOpt))
             {
                 consoleHost.WriteError("--star-colours-from-bright recolours the second-pass stars --star-lobes draws as part of their bright star; give one");

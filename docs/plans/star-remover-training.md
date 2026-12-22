@@ -17843,10 +17843,12 @@ on squares of empty sky the classifier tells drawn from real at 0.820 +- 0.008, 
 likeness of neighbouring pixels are taken out of both, so the likeness of neighbours is a large part of the tell. The recipe draws all
 three colours with one smoothing; a demosaiced master's red and blue are smoother than its green, because more of their pixels are filled
 in. Read on empty sky of five masters a pixel is like the next one by 0.47, 0.36 and 0.47 (red, green, blue). White noise on an RGGB mosaic
-through the stacker's own demosaic, shift and average reads 0.47, 0.36 and 0.48 with no number fitted; the one smoothing reads 0.43 in all three.
+through the stacker's own demosaic, shift and average reads 0.46, 0.35 and 0.47 with no number fitted; the one smoothing reads 0.43 in all three.
+The masters' figures are medians (0.40 to 0.52, 0.28 to 0.40 and 0.40 to 0.48 from one to the next). Photos and drawn grain are read one way:
+squares of 16 px, each colour less its own plane and over its own scatter, the median of the squares; a whole field read at once gives more.
 
 - **It copies VNG as it was before #2785**, when the sky's noise picked the directions, because that made the masters it was read on. It is drawn
-  only for a colour master the bake's ledger puts before recipe 5. A Bayer drizzle, a mono master, a later session and one the ledger does not
+  only for a colour master the bake's ledger puts before recipe 5 (a flip side goes by its night's entry). A Bayer drizzle, a mono master, a later session and one the ledger does not
   hold keep `--warp-sigma`, and the log says which a session got.
 - **What it is worth now:** the training truths are Bayer drizzles since 2026-12-21, where it does nothing. It reaches the sessions still
   drawn from the 2026-10-12 store's demosaiced masters.

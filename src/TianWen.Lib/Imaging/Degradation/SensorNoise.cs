@@ -10,9 +10,13 @@ namespace TianWen.Lib.Imaging.Degradation
     /// <see cref="NoiseField.Warped"/> draws each channel alone and alike. A demosaiced master is neither: red and blue have a
     /// photosite in four where green has two, so more of them is filled in and their grain is smoother, and the demosaic
     /// picks its directions by one colour for another, so the channels share a little of it. Read on empty sky of five
-    /// masters, a pixel against its neighbour is 0.47, 0.36 and 0.47 in red, green and blue; this reads 0.47, 0.36 and 0.48
-    /// with no number fitted, and <see cref="NoiseField.Warped"/> at 0.5 reads 0.43 in all three. A Bayer drizzle is never
-    /// demosaiced, so its noise is not this.
+    /// masters, a pixel against its neighbour is 0.47, 0.36 and 0.47 in red, green and blue (medians; 0.40 to 0.52, 0.28 to
+    /// 0.40 and 0.40 to 0.48 from one master to the next); this reads 0.46, 0.35 and 0.47 with no number fitted, and
+    /// <see cref="NoiseField.Warped"/> at 0.5 reads 0.43 in all three. A Bayer drizzle is never demosaiced, so its noise is
+    /// not this.
+    /// <para>All of these are read one way: in squares of 16 px, each colour less its own plane there and over its own
+    /// scatter, the median of the squares. Read over a whole field at once this gives more (about 0.50, 0.37 and 0.50), which
+    /// no photo's sloping sky can be read as, so the two are not to be compared.</para>
     /// <para><b>The demosaic is the one those masters had, not today's.</b> Until #2785 VNG's noise floor was nothing on a frame in ADU, so
     /// the sky's noise picked the directions it averaged; with the floor every direction is taken and the grain is smoother.
     /// A bake's ledger says which a session had (<see cref="Dataset.DatasetSessionLedger.VngFloorOnFrameScaleRecipe"/>).</para>

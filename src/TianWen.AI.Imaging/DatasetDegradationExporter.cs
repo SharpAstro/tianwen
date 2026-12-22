@@ -872,7 +872,7 @@ namespace TianWen.AI.Imaging
         /// <see cref="Options.MonoWarpResampleSigma"/>, and a demosaiced colour master keeps
         /// <see cref="Options.WarpResampleSigma"/>; an unset one falls back to it. ONE rule for every mode.
         /// <para><see cref="Options.GrainFromSensor"/> stays on only for a colour master demosaiced under a
-        /// <paramref name="bakeRecipe"/> whose demosaic <see cref="SensorNoise"/> draws; null is a session the bake's ledger does not hold.</para>
+        /// <paramref name="bakeRecipe"/> whose demosaic <see cref="SensorNoise"/> draws; null is a session whose night the bake's ledger does not hold.</para>
         /// </summary>
         internal static Options SessionOptions(Options options, string strategy, int channelCount, int? bakeRecipe = null)
         {

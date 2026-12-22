@@ -798,7 +798,8 @@ public static partial class DatasetDegradationExporter
             var masterPath = RetainedMasterStore.PathFor(options.BakeRoot, sessionId);
             var stackedFrames = ReadStackCount(masterPath);
             var strategy = DatasetGradientReport.ReadMasterCards(masterPath).Strategy;
-            var bakeRecipe = stars.Ledger?.GetValueOrDefault(sessionId)?.RecipeVersion;
+            // The ledger has one entry a night; a night's flip sides were stacked with it, by the same recipe.
+            var bakeRecipe = stars.Ledger?.GetValueOrDefault(DatasetSplitWriter.GroupIdOf(sessionId))?.RecipeVersion;
             var sessionOptions = SessionOptions(options, strategy, channels, bakeRecipe);
             if (options.GrainFromSensor)
             {
