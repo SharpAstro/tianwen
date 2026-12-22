@@ -258,7 +258,8 @@ public sealed class WorkbenchCaptureTests(ITestOutputHelper output) : IDisposabl
     {
         var ct = TestContext.Current.CancellationToken;
         var folder = await ProjectAsync(ct);
-        await using var e2e = WorkbenchE2E.Start(1f, Runner(), Catalog(), 1280, 600);
+        // So low that the fourteen steps do not fit.
+        await using var e2e = WorkbenchE2E.Start(1f, Runner(), Catalog(), 1280, 400);
         await e2e.OpenProjectAsync(folder, ct);
         await e2e.PumpUntilAsync(() => e2e.Actions.RunWaits is null, "a run on offer", ct);
         var slot = e2e.Region(WorkbenchScreen<RgbaImage>.PlayHitPrefix + "m:0");
