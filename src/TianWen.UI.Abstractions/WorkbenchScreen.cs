@@ -78,7 +78,8 @@ public sealed partial class WorkbenchScreen<TSurface> : CompositeWidget<TSurface
 
     /// <summary>
     /// Every text the last frame drew shorter than it is: the whole text, what the painter's own fit shows of it in its arranged
-    /// width, and where it was arranged. The capture tests ask that each of these carries its whole text on hover.
+    /// width, and where it was drawn: of a row at the edge of a scrolled list, the part the list shows, which is the part the pointer
+    /// can reach. The capture tests ask that each of these carries its whole text on hover.
     /// </summary>
     internal ImmutableArray<(string Full, string Shown, RectF32 Bounds)> CutTexts()
     {
@@ -86,14 +87,33 @@ public sealed partial class WorkbenchScreen<TSurface> : CompositeWidget<TSurface
         CollectPaintedNodes(nodes);
         var ctx = MeasureContext();
         var cut = ImmutableArray.CreateBuilder<(string, string, RectF32)>();
+        var lists = new Stack<(int Depth, RectF32 Shows)>();
         foreach (var node in nodes)
         {
+            while (lists.TryPeek(out var ended) && ended.Depth >= node.Depth)
+            {
+                lists.Pop();
+            }
+
+            var drawn = new RectF32(node.Bounds.X, node.Bounds.Y, node.Bounds.Width, node.Bounds.Height);
+            if (lists.TryPeek(out var list))
+            {
+                var (left, top) = (MathF.Max(drawn.X, list.Shows.X), MathF.Max(drawn.Y, list.Shows.Y));
+                drawn = new RectF32(left, top, MathF.Min(drawn.X + drawn.Width, list.Shows.X + list.Shows.Width) - left,
+                    MathF.Min(drawn.Y + drawn.Height, list.Shows.Y + list.Shows.Height) - top);
+            }
+
+            if (node.Node.Scroll is not null)
+            {
+                lists.Push((node.Depth, drawn));
+            }
+
             if (node.Node is Layout.Node.Leaf { Content: Layout.Content.Text text } && text.Value.Length > 0)
             {
                 var shown = TextFit.ForWidth(Renderer, text.Value, ctx.FontPath, ctx.Fallback, text.FontSize * ctx.FontScale, node.Bounds.Width, text.Trim).Text;
                 if (shown != text.Value)
                 {
-                    cut.Add((text.Value, shown, new RectF32(node.Bounds.X, node.Bounds.Y, node.Bounds.Width, node.Bounds.Height)));
+                    cut.Add((text.Value, shown, drawn));
                 }
             }
         }
@@ -156,10 +176,6 @@ public sealed partial class WorkbenchScreen<TSurface> : CompositeWidget<TSurface
         // The second build's flows are never looked up (the next frame's build fills the map afresh), so say they are done with.
         _flows.Clear();
         PaintLayout(arranged, drawFill: onHome ? (fill, rect) => DrawHomeFill(fill, rect, actions) : null);
-        if (!onPages)
-        {
-            DrawHoveredPlayMarks(arranged);
-        }
 
         if (onPages)
         {
@@ -191,27 +207,30 @@ public sealed partial class WorkbenchScreen<TSurface> : CompositeWidget<TSurface
             }
             else if (state.SelectedFrames is not null && state.PreviewFrame is null)
             {
-                RenderLayout(Layout.Builder.VStack(
-                        Layout.Builder.Text("Click a file in the list to see it here.", BaseFontSize, palette.DimText, TextAlign.Center, TextAlign.Center, trim: TextTrim.End)
-                            .WStar().HStar().WithTooltip("Click a file in the list to see it here."))
-                    .Pad(Gap * 2).Bg(palette.ContentBg), CanvasRect);
+                RenderCanvas(() => CanvasWords("Click a file in the list to see it here.").Bg(palette.ContentBg));
             }
             else if (actions.EffectiveView() is WorkbenchViewKind.Log)
             {
                 // The list views carry their own header, so no caption or zoom tag is laid over them.
-                RenderLayout(LogView(state, actions), CanvasRect);
+                var log = actions.Log();
+                FollowLog(state, log);
+                RenderCanvas(() => LogView(state, actions, log));
                 listView = true;
             }
             else if (actions.EffectiveView() is WorkbenchViewKind.Files)
             {
-                RenderLayout(FilesView(actions), CanvasRect);
+                RenderCanvas(() => FilesView(actions));
                 listView = true;
             }
             else if (state.SelectedFrames is null && state.OriginalNote is { } note && actions.EffectiveView() is WorkbenchViewKind.Original)
             {
-                RenderLayout(Layout.Builder.VStack(
-                        Layout.Builder.Text(note, BaseFontSize, palette.DimText, TextAlign.Center, TextAlign.Center).WStar().HStar())
-                    .Pad(Gap * 2).Bg(palette.PanelBg), CanvasRect);
+                RenderCanvas(() => CanvasWords(note).Bg(palette.PanelBg));
+            }
+            else if (actions.Wanted() is { Input: null, File: null })
+            {
+                // Nothing to draw (a project that could not be read, an image with no steps and no file): the viewer still holds the last
+                // picture it was given, which is another project's or another step's, so it is not drawn under this one's name.
+                RenderCanvas(() => CanvasWords(NoPictureWords).Bg(palette.ContentBg));
             }
             else
             {
@@ -241,6 +260,35 @@ public sealed partial class WorkbenchScreen<TSurface> : CompositeWidget<TSurface
 
         RenderKindMenu(arranged, width, height);
     }
+
+    // What stands on the canvas in place of a picture. The screen arranges the canvas, and what stands on it is a tree of its own, arranged after
+    // it: the width the engine gives its flows is read back here as the screen's are (TookRooms), and it is built again in the same frame only
+    // when that width changed. Until it was read, a long path in a line of the log was as wide as it liked and cut at the canvas's edge.
+    private void RenderCanvas(Func<Layout.Node> build)
+    {
+        var arranged = ArrangeLayout(build(), CanvasRect);
+        if (TookRooms(arranged))
+        {
+            arranged = ArrangeLayout(build(), CanvasRect);
+        }
+
+        _flows.Clear();
+        PaintLayout(arranged);
+    }
+
+    // A sentence in the middle of the canvas in place of a picture, on as many lines as it needs. A note that names a file was one line, cut at the
+    // canvas's edge with nothing to say the rest. The words hug their longest line, so a short sentence stands in the middle across as well, and
+    // it is the row around them that has the width they may use.
+    private Layout.Node CanvasWords(string text)
+    {
+        var row = Layout.Builder.HStack(Layout.Builder.Spacer().WStar(), Words(text, ReadableDim(GuiTheme.Palette), FlowRoom.Canvas).WAuto(), Layout.Builder.Spacer().WStar())
+            .WStar();
+        _flows[row] = FlowRoom.Canvas;
+        return Layout.Builder.VStack(Layout.Builder.Spacer().HStar(), row, Layout.Builder.Spacer().HStar()).Pad(Gap * 2).WStar().HStar();
+    }
+
+    /// <summary>What the canvas says where the project on show has no picture to draw.</summary>
+    internal const string NoPictureWords = "There is no picture to show here.";
 
     // Top left what the canvas shows ("Output of Remove stars (stale)", "Light · 60 s · −5 °C · good"), top right the zoom ("Fit · 22 %"); on a
     // before/after split a tag at each side says which half is which. Each text sits on a small tag of its own, as the mockup's tags do, and
@@ -376,7 +424,8 @@ public sealed partial class WorkbenchScreen<TSurface> : CompositeWidget<TSurface
             parts.Add(Layout.Builder.Text(where, BaseFontSize * 0.9f, palette.DimText, trim: TextTrim.Start)
                 .WStar().HStar().WithTooltip(where));
         }
-        if (view is { ImageName: { } name } && view.ImageNames.Length > 1 && HasImagesOfTheirOwn(view))
+        // While a project is being opened the images on hand are the old one's, and a choice of one would open that project again.
+        if (actions.Opening is null && view is { ImageName: { } name } && view.ImageNames.Length > 1 && HasImagesOfTheirOwn(view))
         {
             parts.Add(ImageChoice(view, actions, waits));
         }
@@ -393,17 +442,17 @@ public sealed partial class WorkbenchScreen<TSurface> : CompositeWidget<TSurface
         // Both are subtle, as the mockup draws them: the toolbar's Run is the one accent of the view.
         var kind = Layout.ButtonKind.Subtle;
         var open = Layout.Builder.Button("Open… ›", kind, actions.ChooseProject, GuiTheme.Theme,
-            tooltip: waits ?? "Open a workbench project folder");
+            tooltip: "Open a workbench project folder");
         var fresh = Layout.Builder.Button("New project", kind, actions.NewProject, GuiTheme.Theme,
-            tooltip: waits ?? "Make a project from a folder of captured frames, with the steps of the workflow you choose");
-        parts.Add(waits is not null ? fresh.Disabled(waits) : fresh);
-        parts.Add(waits is not null ? open.Disabled(waits) : open);
+            tooltip: "Make a project from a folder of captured frames, with the steps of the workflow you choose");
+        parts.Add(DimmedFor(waits, fresh));
+        parts.Add(DimmedFor(waits, open));
         if (view is not null)
         {
             // Close project: back to Home with the project let go. Refused, with its reason on hover, while a run holds the project.
             var close = Layout.Builder.Button("Close project", kind, () => actions.CloseProject(), GuiTheme.Theme,
-                tooltip: waits ?? "Close this project and go back to Home; its results are kept");
-            parts.Add(waits is not null ? close.Disabled(waits) : close);
+                tooltip: "Close this project and go back to Home; its results are kept");
+            parts.Add(DimmedFor(waits, close));
         }
         return Layout.Builder.HStack([.. parts]).WithGap(Gap).CrossCenter().Pad(Gap, 0f).Bg(palette.HeaderBg);
     }
@@ -450,14 +499,16 @@ public sealed partial class WorkbenchScreen<TSurface> : CompositeWidget<TSurface
 
         if (actions.Panel() is not { } panel)
         {
-            rows.Add(Words(state.View is { Refusal: { } refusal } ? refusal : "Select a step to see what it does.", palette.DimText));
+            // While a project is being opened neither the old one's refusal nor "select a step" is true of it.
+            rows.Add(Words(actions.Opening is { } opening ? $"The steps of {opening.Name} can be set when the project is open."
+                : state.View is { Refusal: { } refusal } ? refusal : "Select a step to see what it does.", ReadableDim(palette)));
             return Column(rows);
         }
 
         var step = panel.Step;
         // The title wraps in the room it has: a sentence is never cut mid-word. Beside it the step's switch.
         // The mockup's switch (DSN-1's on/off control); the slider with a numeric field still waits on DIR.Lib#330.
-        var waits = actions.Jobs.IsRunning ? "A run is going: the step can be switched when it ends" : null;
+        var waits = actions.Jobs.IsRunning ? WorkbenchActions.StepsWaitForTheRun : null;
         var isOn = step.State is not StepState.Off;
         var on = Layout.Builder.Switch(isOn, actions.SetStepEnabled, GuiTheme.Theme, disabledReason: waits,
                 tooltip: isOn ? "The step is on: switch it off and the steps after it take its input" : "The step is off: switch it on to run it",
@@ -594,7 +645,6 @@ public sealed partial class WorkbenchScreen<TSurface> : CompositeWidget<TSurface
         var name = field.Name;
         var key = $"{state.View?.ImageName}:{state.SelectedStep}:{name}";
         live.Add(key);
-        Layout.Node Held(Layout.Node node) => waits is null ? node : node.Disabled(waits);
         // What a setting does is said on hover, never as a paragraph under each control: the panel stays a column of controls.
         var hover = control.Summary.Length > 0 ? $"{control.Label}: {control.Summary}" : control.Label;
         Layout.Node Said(Layout.Node edit) => edit.WithTooltip(hover);
@@ -634,7 +684,8 @@ public sealed partial class WorkbenchScreen<TSurface> : CompositeWidget<TSurface
                     menu.Close();
                 }
 
-                return Labelled(Held(MenuBox(control.Value, palette.BodyText, menu, SettingHitPrefix + key, $"{control.Label}: {control.Value}. Press to choose another")));
+                return Labelled(MenuBox(control.Value, palette.BodyText, menu, SettingHitPrefix + key,
+                    $"{control.Label}: {control.Value}. {waits ?? "Press to choose another"}", waits));
             }
 
             case OperationSettingKind.Integer or OperationSettingKind.Number or OperationSettingKind.Text:
@@ -657,7 +708,7 @@ public sealed partial class WorkbenchScreen<TSurface> : CompositeWidget<TSurface
                     input.Text = control.Value;
                 }
 
-                return Labelled(Held(Layout.Builder.TextInput(input, BaseFontSize).WStar().HFixed(GuiTheme.Metrics.ButtonHeight)
+                return Labelled(DimmedFor(waits, Layout.Builder.TextInput(input, BaseFontSize).WStar().HFixed(GuiTheme.Metrics.ButtonHeight)
                     .WithTooltip($"{control.Label}: press Enter to save. Empty is {(field.Nullable ? "left out" : "not allowed")}")));
             }
 
@@ -700,10 +751,10 @@ public sealed partial class WorkbenchScreen<TSurface> : CompositeWidget<TSurface
         {
             var name = group;
             var process = Layout.Builder.Button("Process this master", Layout.ButtonKind.Standard, () => actions.ProcessMaster(name), GuiTheme.Theme,
-                tooltip: waits ?? $"Add {name}'s enhance as its chain of single steps, then open the result");
+                tooltip: $"Add {name}'s enhance as its chain of single steps, then open the result");
             rows.Add(Layout.Builder.HStack(
                     Layout.Builder.Text(name, BaseFontSize, palette.BodyText, trim: TextTrim.End).WStar().WithTooltip(name),
-                    (waits is null ? process : process.Disabled(waits)).WAuto())
+                    DimmedFor(waits, process).WAuto())
                 .WithGap(Gap).CrossCenter().WStar());
         }
 
@@ -734,6 +785,13 @@ public sealed partial class WorkbenchScreen<TSurface> : CompositeWidget<TSurface
     internal static RGBAColor32 ReadableDim(UiPalette palette)
         => GuiTheme.State == UiThemeState.Night ? palette.BodyText : palette.DimText;
 
+    /// <summary>
+    /// A control that cannot be used now: dimmed, and its hover text says why. The control as it is where <paramref name="why"/> is null.
+    /// A node's own hover text stands before the reason it is disabled for, so a control that was only disabled still said what it would do
+    /// and never why it does not.
+    /// </summary>
+    private static Layout.Node DimmedFor(string? why, Layout.Node control) => why is null ? control : control.WithTooltip(why).Disabled(why);
+
     private static Layout.Node Heading(string text)
         => Layout.Builder.Text(text.ToUpperInvariant(), BaseFontSize * 0.8f, GuiTheme.Palette.DimText).WStar();
 
@@ -747,9 +805,9 @@ public sealed partial class WorkbenchScreen<TSurface> : CompositeWidget<TSurface
     private Layout.Node CommandLineText(WorkbenchStepPanel panel, RGBAColor32 color)
         => Flow([.. panel.CommandLine.Select(static raw => StepCommandLine.Display([raw]))], color, tooltip: static word => word, FlowRoom.Panel);
 
-    // Where a flow of words stands: straight in the panel's column, or in the job's list of lines (narrower by its own padding
-    // and scroll bar). Each has one width the engine arranges, read back by TookRooms.
-    private enum FlowRoom { Panel, JobLines, Groups, Cards, Preview, Tree, Footer, Home }
+    // Where a flow of words stands: straight in the panel's column, on the canvas (the log, the files, a sentence in place of a picture), in a
+    // list of a page. Each has one width the engine arranges, read back by TookRooms.
+    private enum FlowRoom { Panel, Canvas, Groups, Cards, Preview, Tree, Footer, Home }
 
     // The width, in surface units, the last arrange gave each kind of flow; infinite until a frame has arranged one.
     private readonly float[] _rooms = [float.PositiveInfinity, float.PositiveInfinity, float.PositiveInfinity, float.PositiveInfinity, float.PositiveInfinity, float.PositiveInfinity, float.PositiveInfinity, float.PositiveInfinity];

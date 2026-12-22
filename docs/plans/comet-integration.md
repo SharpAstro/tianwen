@@ -601,7 +601,7 @@ anyone using the standard CMOS dark-flat workflow, not just for this one derived
 **`FILTER = 'IDAS LPS-D3'`, on the flats as well as the lights.** The flat panel's light went through
 the same glass, and `MasterGroupKey` compares lights to flat masters on filter, so tagging only the
 lights would leave the pair disagreeing about the optical train. It would not have *broken* anything
-here -- a filter mismatch is a 1000-point penalty in `MatchMaster`, not a gate, and this dataset has
+here -- a filter mismatch is a 1000-point penalty in `StackCalibration.Match`, not a gate, and this dataset has
 exactly one flat group, so it would still have won on being the only candidate -- but the agreement
 should be true rather than merely harmless. Bias, darks and dark-flats were left alone: no light
 passes, and `MasterGroupKey` documents the filter as empty for them.

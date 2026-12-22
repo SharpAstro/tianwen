@@ -140,6 +140,13 @@ public sealed record CometTrack(
     }
 
     /// <summary>
+    /// Whether a project's original is a comet's track, by its name: a <c>.json</c> file, the one original that is positions and no
+    /// picture. For a choice of what to show, which reads no file (<see cref="TryRead"/> does).
+    /// </summary>
+    public static bool IsTrackFile([NotNullWhen(true)] string? path)
+        => string.Equals(Path.GetExtension(path), ".json", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
     /// The track in <paramref name="path"/>; false with the reason in words when the file is missing, is no track, is of
     /// another shape, or holds fewer than two samples at two instants (a rate needs two).
     /// </summary>

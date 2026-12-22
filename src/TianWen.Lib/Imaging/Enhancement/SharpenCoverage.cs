@@ -5,39 +5,40 @@ namespace TianWen.Lib.Imaging.Enhancement;
 
 /// <summary>
 /// The master's coverage plane for an enhance's input (#2652, <see cref="SharpenRequest.Coverage"/>), one rule for every host
-/// that enhances a file: the sidecar beside the master (<see cref="IntegrationFitsWriter.TryReadCoverageMap"/>), cropped as the
-/// input was cropped from it, and only where it then lies on the input's grid.
+/// that enhances a file: the sidecar beside the master (<see cref="IntegrationFitsWriter.TryReadCoverageMap"/>), only where it lies on
+/// the master's own grid, then cropped as the input was cropped from it.
 /// </summary>
 public static class SharpenCoverage
 {
     /// <summary>
-    /// The coverage plane for an input of <paramref name="width"/> by <paramref name="height"/> made from the master at
-    /// <paramref name="masterPath"/>, cut by <paramref name="crop"/> where the input is that rectangle of the master; null
-    /// where the master has no sidecar, the rectangle does not lie inside it, or the plane is on another grid (an autocropped
-    /// copy written without its own sidecar). The caller owns, and releases, what it is handed.
+    /// The coverage plane for an input made from the master at <paramref name="masterPath"/>, cut by <paramref name="crop"/> where the
+    /// input is that rectangle of the master; null where the master has no sidecar, the plane is on another grid than the master (an
+    /// autocropped copy written without its own sidecar), or the rectangle does not lie inside it. The caller owns, and releases, what it is
+    /// handed.
     /// </summary>
+    /// <param name="masterPath">The file; null or empty for an image that came from none.</param>
+    /// <param name="width">The width of the MASTER, not of the crop: a rectangle fits inside a larger plane of other pixels too, and what is
+    /// cut out of that has the crop's size and passes for the crop's own.</param>
+    /// <param name="height">The height of the master.</param>
+    /// <param name="crop">The rectangle of the master the input is; null for the whole of it.</param>
     public static Image? For(string? masterPath, int width, int height, PixelRect? crop = null)
     {
         if (string.IsNullOrEmpty(masterPath) || !IntegrationFitsWriter.TryReadCoverageMap(masterPath, out var plane))
         {
             return null;
         }
-        var placed = plane;
-        if (crop is { } rect)
+        if (plane.Width != width || plane.Height != height
+            || crop is { } asked && (asked.IsEmpty || asked.X < 0 || asked.Y < 0 || asked.Right > width || asked.Bottom > height))
         {
-            if (rect.IsEmpty || rect.X < 0 || rect.Y < 0 || rect.Right > plane.Width || rect.Bottom > plane.Height)
-            {
-                plane.Release();
-                return null;
-            }
-            placed = plane.Crop(rect);
             plane.Release();
+            return null;
         }
-        if (placed.Width == width && placed.Height == height)
+        if (crop is not { } rect)
         {
-            return placed;
+            return plane;
         }
-        placed.Release();
-        return null;
+        var cut = plane.Crop(rect);
+        plane.Release();
+        return cut;
     }
 }

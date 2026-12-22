@@ -174,9 +174,10 @@ namespace TianWen.Lib.Imaging.Stacking
     {
         public const int CurrentSchemaVersion = 1;
 
-        /// <summary>Sidecar path for a master: <c>master_foo.fits</c> -&gt; <c>master_foo.manifest.json</c>.</summary>
+        /// <summary>Sidecar path for a master: <c>master_foo.fits</c> -&gt; <c>master_foo.manifest.json</c>, named as its maps are
+        /// (<see cref="IntegrationFitsWriter.SidecarBaseOf"/>).</summary>
         public static string PathFor(string masterFitsPath)
-            => Path.ChangeExtension(masterFitsPath, null) + ".manifest.json";
+            => IntegrationFitsWriter.SidecarBaseOf(masterFitsPath) + ".manifest.json";
 
         /// <summary>
         /// Digest over the first image HDU's DATA section, via <see cref="ContentDigest"/> (which

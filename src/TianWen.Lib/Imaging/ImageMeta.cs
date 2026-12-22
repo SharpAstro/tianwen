@@ -271,6 +271,14 @@ public record struct ImageMeta(
     public bool IsMaster { get; init; } = false;
 
     /// <summary>
+    /// What the file's frame-type card (<c>FRAMETYP</c>, <c>IMAGETYP</c> or <c>FRAME</c>) says, where that names no kind of frame known here
+    /// (<c>BADPIXELMAP</c>, <c>SNAPSHOT</c>): <see cref="FrameType"/> is then <see cref="Imaging.FrameType.None"/>, as it is for a file with no
+    /// such card, and this tells the two apart. A file that has said it is something else is never taken for what its folder is called.
+    /// Null where the card is absent, empty, or was understood.
+    /// </summary>
+    public string? UnknownFrameType { get; init; } = null;
+
+    /// <summary>
     /// The corrections this frame's own header says were already applied to it (<c>CALSTAT</c>, read by
     /// <see cref="Calibration.PreCalibration.Parse"/>): a light that carries them is never calibrated
     /// again for them, by the dataset bake or by <c>tianwen stack</c> (#466). Default none.

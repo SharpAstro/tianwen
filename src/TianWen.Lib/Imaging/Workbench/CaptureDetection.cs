@@ -195,7 +195,7 @@ public sealed record CaptureDetectionOptions
 /// <remarks>
 /// <para><b>One scan, one matcher.</b> The files are the stack's own scan (<see cref="StackingPipeline.ScanFramesAsync"/>, which
 /// leaves out <c>workdir</c>, maps, masters and integrations), the kinds are the scan's frame types
-/// (<see cref="FrameTypeEx.FromFITSValue"/> read them), the calibration sets are
+/// (<see cref="FrameTypeEx.FromFITSValue"/> read them, and <see cref="FolderFrameKind"/> where a file states none), the calibration sets are
 /// <see cref="CalibrationResolver.GroupCalibration"/>'s, and a light has a dark when <see cref="CalibrationResolver.BestDark"/>
 /// finds one. There is no second classifier: what this says a frame is, is what the stack will take it for, except where
 /// the person reassigned it, which the stack takes too.</para>
@@ -216,16 +216,6 @@ public static class CaptureDetection
 
     /// <summary>A pixel is a star's when it stands this many noise widths above the median; a frame is "with stars" when more than <see cref="StarShare"/> of its pixels do.</summary>
     internal const double StarSigmas = 20, StarShare = 0.0005;
-
-    // Words in a folder's name that say what the frames in it are. The deepest folder that holds one decides.
-    private static readonly (string Word, FrameType Kind)[] FolderWords =
-    [
-        ("lights", FrameType.Light), ("light", FrameType.Light),
-        ("darkflats", FrameType.DarkFlat), ("darkflat", FrameType.DarkFlat), ("flatdarks", FrameType.DarkFlat), ("flatdark", FrameType.DarkFlat),
-        ("darks", FrameType.Dark), ("dark", FrameType.Dark),
-        ("flats", FrameType.Flat), ("flat", FrameType.Flat), ("flatfield", FrameType.Flat), ("flatfields", FrameType.Flat),
-        ("biases", FrameType.Bias), ("bias", FrameType.Bias), ("offsets", FrameType.Bias), ("offset", FrameType.Bias),
-    ];
 
     /// <summary>
     /// What <paramref name="folder"/> holds. Refuses (throws) a folder that is not there.
@@ -252,7 +242,7 @@ public static class CaptureDetection
         {
             cancellationToken.ThrowIfCancellationRequested();
             var place = FrameReassignment.PlaceOf(root, frame.Path) ?? Path.GetFileName(frame.Path);
-            var (detected, why, unsure) = await KindOfAsync(frame, place, options, cancellationToken);
+            var (detected, why, unsure) = await KindOfAsync(frame, options, cancellationToken);
             var kind = detected;
             var reassigned = kinds.TryGetValue(place, out var set);
             if (reassigned)
@@ -505,18 +495,22 @@ public static class CaptureDetection
         return tracks.ToImmutable();
     }
 
-    // The kind a file is taken for, and why: the cards, then the folder's names, then the pixels.
-    private static async Task<(FrameType Kind, string Why, bool Unsure)> KindOfAsync(FrameInfo frame, string place, CaptureDetectionOptions options, CancellationToken cancellationToken)
+    // The kind a file is taken for, and why: the cards, then the folder's name (both as the scan read them), then the pixels.
+    private static async Task<(FrameType Kind, string Why, bool Unsure)> KindOfAsync(FrameInfo frame, CaptureDetectionOptions options, CancellationToken cancellationToken)
     {
-        if (frame.Meta.FrameType != FrameType.None)
+        if (frame.KindFolder is { } folder)
         {
-            return (frame.Meta.FrameType, $"IMAGETYP = {frame.Meta.FrameType.ToFITSValue()}", false);
+            return (frame.FrameType, $"no IMAGETYP; folder named {folder}", false);
         }
 
-        var directory = Path.GetDirectoryName(place.Replace('/', Path.DirectorySeparatorChar)) ?? string.Empty;
-        if (KindOfFolder(directory) is { } named)
+        if (frame.FrameType != FrameType.None)
         {
-            return (named.Kind, $"no IMAGETYP; folder named {named.Folder}", false);
+            return (frame.FrameType, $"IMAGETYP = {frame.FrameType.ToFITSValue()}", false);
+        }
+
+        if (frame.Meta.UnknownFrameType is { } word)
+        {
+            return (FrameType.None, $"IMAGETYP = {word}, which is no kind of frame known here (set it if it is one)", true);
         }
 
         if (!options.GuessKindFromPixels)
@@ -526,33 +520,6 @@ public static class CaptureDetection
 
         var (kind, why) = await Task.Run(() => KindOfPixels(frame, options.PixelReader), cancellationToken);
         return (kind, why, true);
-    }
-
-    // The deepest folder of the place whose name says what its frames are.
-    private static (FrameType Kind, string Folder)? KindOfFolder(string directory)
-    {
-        foreach (var folder in directory.Split([Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar], StringSplitOptions.RemoveEmptyEntries).Reverse())
-        {
-            // Whole words: "Darks_2026" says darks, "Flatland" says nothing.
-            var words = folder.Split([' ', '_', '-', '.', '(', ')', '[', ']'], StringSplitOptions.RemoveEmptyEntries)
-                .Select(static word => word.ToLowerInvariant()).ToArray();
-            var joined = string.Concat(words);
-            foreach (var (word, kind) in FolderWords)
-            {
-                if (words.Contains(word) || joined == word)
-                {
-                    return (kind, folder);
-                }
-            }
-
-            // "Flat Darks" and "Dark Flats" are two words.
-            if (words.Length >= 2 && (words.Contains("dark") && words.Contains("flat") || words.Contains("darks") && words.Contains("flats")))
-            {
-                return (FrameType.DarkFlat, folder);
-            }
-        }
-
-        return null;
     }
 
     // The pixels of a file the cards and the folder leave open: the rule is in the class's remarks.

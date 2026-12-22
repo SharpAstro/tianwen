@@ -359,9 +359,8 @@ internal sealed partial class ImageSubCommand
     private static readonly StretchUniforms AsTheyAre = new(StretchMode.None, NormFactor: 1f, Pedestal: default, Shadows: default,
         Midtones: (0.5f, 0.5f, 0.5f), Highlights: (1f, 1f, 1f), Rescale: (1f, 1f, 1f));
 
-    private static string? FormatOf(string path) => Path.GetExtension(path).ToLowerInvariant() switch
+    private static string? FormatOf(string path) => Image.IsFitsOutputPath(path) ? "fits" : Path.GetExtension(path).ToLowerInvariant() switch
     {
-        ".fits" or ".fit" or ".fts" => "fits",
         ".tif" or ".tiff" => "tiff",
         ".png" => "png",
         ".jpg" or ".jpeg" => "jpg",

@@ -48,12 +48,28 @@ namespace TianWen.Lib.Imaging
             }
         }
 
+        /// <summary>Digest of a file's length and its first <paramref name="byteCount"/> bytes: tells one captured frame from another
+        /// for one short read each. Two files that differ only further in digest alike, so a key is made of <see cref="OfFile"/>. Empty
+        /// when the file cannot be read.</summary>
+        public static string OfStart(string path, int byteCount)
+        {
+            try
+            {
+                using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 1);
+                return $"{fs.Length}:{OfStream(fs, byteCount)}";
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                return "";
+            }
+        }
+
         /// <summary>Digest of at most <paramref name="byteCount"/> bytes from the stream's current
         /// position. Streams in 1 MiB chunks so a multi-gigabyte data unit never lands on the LOH.</summary>
         public static string OfStream(Stream stream, long byteCount)
         {
             var hash = new XxHash128();
-            var buffer = new byte[1 << 20];
+            var buffer = new byte[(int)Math.Min(1 << 20, Math.Max(1, byteCount))];
             var remaining = byteCount;
             while (remaining > 0)
             {

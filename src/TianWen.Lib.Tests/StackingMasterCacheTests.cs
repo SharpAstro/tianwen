@@ -82,9 +82,10 @@ public sealed class StackingMasterCacheTests(ITestOutputHelper output) : IDispos
         // RunAsync creates the folder before building any master; this calls the stage directly.
         Directory.CreateDirectory(mastersDir);
         var masters = await pipeline.BuildMastersAsync(
-            frames, (_, list, loaded, combined, token) => MasterFrameBuilder.BuildDarkMasterAsync(list, token, loaded, combined), mastersDir,
+            StackCalibration.PlanMasters(frames), static (set, loaded, combined, token) => MasterFrameBuilder.BuildDarkMasterAsync(set.Frames, token, loaded, combined), mastersDir,
             TestContext.Current.CancellationToken);
-        return masters.ShouldHaveSingleItem();
+        var (built, master) = masters.ShouldHaveSingleItem();
+        return (built.Key, master);
     }
 
     [Fact]

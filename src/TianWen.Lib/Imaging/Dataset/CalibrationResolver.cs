@@ -1008,7 +1008,7 @@ public static class CalibrationResolver
         || light.TemperatureC is not { } lt
         || Math.Abs(gt - lt) <= max;
 
-    // Internal rather than private: StackingPipeline.MatchMaster consumes the same gates and
+    // Internal rather than private: StackCalibration.Match consumes the same gates and
     // penalties, so the two paths' matching arithmetic cannot drift (the registrar collapse's
     // lesson applied to calibration matching).
     /// <summary>
@@ -1024,6 +1024,16 @@ public static class CalibrationResolver
         && g.Width == light.Width
         && g.Height == light.Height
         && ReadoutModeCompatible(g, light);
+
+    /// <summary>
+    /// Whether a calibration group is of the light's own camera: two cameras the frames name, and name differently, are never
+    /// interchangeable (<see cref="CalTrain.CameraCompatibleWith"/>, the resolver's gate, asked of two keys: what the stack matches by).
+    /// An unnamed camera on either side stays a wildcard, as an unknown gain does.
+    /// </summary>
+    internal static bool CameraCompatible(MasterGroupKey g, MasterGroupKey light) =>
+        g.Camera is not { Length: > 0 } calibrationCamera
+        || light.Camera is not { Length: > 0 } lightCamera
+        || string.Equals(calibrationCamera, lightCamera, StringComparison.OrdinalIgnoreCase);
 
     internal static bool ReadoutModeCompatible(MasterGroupKey g, MasterGroupKey light) =>
         g.ReadoutMode is not { Length: > 0 } calibrationMode

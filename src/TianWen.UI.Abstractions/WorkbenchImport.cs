@@ -25,6 +25,9 @@ public sealed record WorkflowChoice(WorkflowAnswer Answer, ImmutableArray<Workfl
     /// <summary>The workflow's id.</summary>
     public string Id => Answer.Template.Id;
 
+    /// <summary>One sentence for each step <see cref="Tree"/> goes without because nothing on this computer serves it (<see cref="WorkflowSteps.LeftOut"/>).</summary>
+    public ImmutableArray<string> LeftOut { get; init; } = [];
+
     /// <summary>How many steps it writes, for the card.</summary>
     public int StepCount => Tree.Count(static row => row.Kind is not (WorkflowRowKind.Source or WorkflowRowKind.Image or WorkflowRowKind.Branch));
 }

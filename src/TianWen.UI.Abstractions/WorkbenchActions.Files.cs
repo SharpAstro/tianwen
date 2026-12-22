@@ -47,9 +47,9 @@ public static class WorkbenchFileRoles
 
 public sealed partial class WorkbenchActions
 {
-    // The frames are held by reference beside the key, never by a hash code of them: two captures' frames whose hash codes
-    // collide must never share rows.
-    private (string Key, object? Frames, WorkbenchFilesList List)? _filesCache;
+    // The frames and the Lib's answers about them are held by reference beside the key, never by a hash code of them: two captures' frames
+    // whose hash codes collide must never share rows.
+    private (string Key, object? Frames, ImmutableArray<LightInspection> Lights, CalibrationInspection? Calibration, WorkbenchFilesList List)? _filesCache;
     private WorkbenchFilesList? _sizesFor;
     private ImmutableDictionary<string, long> _fileSizes = ImmutableDictionary<string, long>.Empty;
 
@@ -57,9 +57,13 @@ public sealed partial class WorkbenchActions
     public Action<string>? RevealFile { get; set; }
 
     /// <summary>
-    /// The files of the selected step, or null with no step selected. Rows are built once for a step, its answer and the capture's
-    /// frames, never per frame; sizes are read off the render thread and arrive as they are known (<see cref="FileSize"/>).
+    /// The files of the selected step, or null with no step selected. Rows are built once for a step, its answer, the capture's
+    /// frames and what the Lib says of them, never per frame; sizes are read off the render thread and arrive as they are known (<see cref="FileSize"/>).
     /// </summary>
+    /// <remarks>
+    /// Which frames a stack leaves out is the Lib's answer, the one the Lights panel shows (<see cref="InspectedLight.LeftOutWhy"/>: by hand, by
+    /// the quality cut, for too few stars) and Calibrate's (a dark no lights group takes): a light left out by hand was once listed here as taken.
+    /// </remarks>
     public WorkbenchFilesList? Files()
     {
         if (state.SelectedFrames is not null || !TrySelected(out var view, out var image, out var index))
@@ -69,15 +73,29 @@ public sealed partial class WorkbenchActions
 
         var step = StepAnswer(image.Steps[index]);
         var frames = state.Frames;
+        var isStack = IsStack(step);
+        var lights = isStack ? state.Inspection : [];
+        var calibration = isStack ? state.Calibration : null;
         var key = string.Join('|', view.Folder, view.ImageName, index, step.Key, step.State, step.Output, step.Results.Length);
-        if (_filesCache is { } cached && cached.Key == key && ReferenceEquals(cached.Frames, frames))
+        if (_filesCache is { } cached && cached.Key == key && ReferenceEquals(cached.Frames, frames) && cached.Lights == lights
+            && ReferenceEquals(cached.Calibration, calibration))
         {
             return cached.List;
         }
 
         var rows = new List<WorkbenchFileRow>();
-        if (step.Operation == StackOperation.Id && frames is not null)
+        if (isStack && frames is not null)
         {
+            var inspected = lights.SelectMany(static group => group.Rows).ToLookup(static row => row.Place, StringComparer.OrdinalIgnoreCase);
+            var taken = calibration?.Taken();
+            // Why the stack leaves out a frame of a kind it takes; null for one it takes, and until the answer is in (the header says so).
+            string? LeftOutWhy(DetectedFile file) => file.Kind switch
+            {
+                FrameType.Light => inspected[file.Place].FirstOrDefault()?.LeftOutWhy,
+                FrameType.Dark or FrameType.Flat or FrameType.Bias or FrameType.DarkFlat when taken is not null && !taken.Contains(file.FullPath)
+                    => "no group of lights takes it",
+                _ => null,
+            };
             foreach (var group in frames.Groups)
             {
                 // "Needs a look" is a second view of files that sit in another group (a light with no dark, a file of unknown kind
@@ -98,8 +116,9 @@ public sealed partial class WorkbenchActions
 
                 foreach (var file in group.Details)
                 {
-                    var left = notStacked || (file.Kind == FrameType.None && !file.IsCometTrack);
-                    var why = left ? (file.KindUnknown ? "its kind is unknown: set it in the frames panel" : file.Why) : null;
+                    var unstacked = notStacked || (file.Kind == FrameType.None && !file.IsCometTrack);
+                    var why = unstacked ? (file.KindUnknown ? "its kind is unknown: set it in the frames panel" : file.Why) : LeftOutWhy(file);
+                    var left = unstacked || why is not null;
                     var kind = file.IsCometTrack ? "Comet track" : file.Kind == FrameType.None ? group.Name : file.Kind.ToString();
                     rows.Add(new WorkbenchFileRow(left ? WorkbenchFileRoles.LeftOut : WorkbenchFileRoles.Input, file.Place, file.FullPath,
                         kind, left ? "left out" : "taken", why, false));
@@ -119,10 +138,10 @@ public sealed partial class WorkbenchActions
         // A step the run names its results for keeps a record of them in Output (a .results.json), which is not a master: its rows follow.
         if (step.Output is { Length: > 0 } output && step.Results.Length == 0)
         {
-            rows.Add(new WorkbenchFileRow(WorkbenchFileRoles.Result, output, output, step.Operation == StackOperation.Id ? "Master" : "Image",
+            rows.Add(new WorkbenchFileRow(WorkbenchFileRoles.Result, output, output, isStack ? "Master" : IsFinding(step) ? "Finding" : "Image",
                 step.State is StepState.Kept or StepState.Ran ? (step.ChangedSinceLastRun ? "stale" : "up to date") : words, null,
-                output.EndsWith(".fits", StringComparison.OrdinalIgnoreCase) || output.EndsWith(".fit", StringComparison.OrdinalIgnoreCase)
-                    || output.EndsWith(".fz", StringComparison.OrdinalIgnoreCase)));
+                !IsFinding(step) && (output.EndsWith(".fits", StringComparison.OrdinalIgnoreCase) || output.EndsWith(".fit", StringComparison.OrdinalIgnoreCase)
+                    || output.EndsWith(".fz", StringComparison.OrdinalIgnoreCase))));
         }
 
         foreach (var name in step.Results)
@@ -131,16 +150,49 @@ public sealed partial class WorkbenchActions
         }
 
         var list = new WorkbenchFilesList([.. rows]);
-        _filesCache = (key, frames, list);
+        _filesCache = (key, frames, lights, calibration, list);
         StartSizes(list);
         return list;
     }
 
-    // Sizes are stats of files: asked off the render thread, and the frame draws what has arrived.
+    // A step that takes the capture's frames themselves.
+    private static bool IsStack(StepReport step) => step.Operation is StackOperation.Id or CometStackOperation.Id;
+
+    // The Files view of a stack is on show, or about to be: what the Lib says of its frames is asked for, as the Lights panel asks it.
+    // Called where the view, the step or the answer under it changes, never by the drawing.
+    private void RequestFilesAnswers()
+    {
+        if (state.ChosenView is not WorkbenchViewKind.Files || state.SelectedFrames is not null
+            || !TrySelected(out var view, out var image, out var index) || !IsStack(image.Steps[index]))
+        {
+            return;
+        }
+
+        // The grades are read where the Grade step is made; none is run for a look at a list of files.
+        if (GradeStepOf(view) is { Step: { State: StepState.Kept or StepState.Ran, Output: { } finding } })
+        {
+            AdoptGradeFinding(finding);
+        }
+
+        RequestInspection();
+        RequestCalibration();
+    }
+
+    /// <summary>
+    /// What the Files view says of the frames it cannot answer for yet: that it is being read which of them the stack leaves out, or why that is not
+    /// known. Null where the list is whole, and for a step that takes no frames.
+    /// </summary>
+    public string? FilesNote
+        => state.SelectedFrames is not null || !TrySelected(out _, out var image, out var index) || !IsStack(image.Steps[index]) ? null
+            : state.Inspecting || state.Calibrating ? "Reading which frames the stack leaves out."
+            : (state.InspectRefusal ?? state.CalibrationRefusal) is { } why ? $"Which frames the stack leaves out is not known. {why}"
+            : null;
+
+    // Sizes are stats of files: asked off the render thread, and the frame draws what has arrived. What is known of a path stays until the
+    // new answer is in: the same files come in a new list when the Lib's word on one of them changes.
     private void StartSizes(WorkbenchFilesList list)
     {
         _sizesFor = list;
-        _fileSizes = ImmutableDictionary<string, long>.Empty;
         var paths = list.Rows.Select(static r => r.FullPath).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
         tracker.RunExclusive<ImmutableDictionary<string, long>>("workbench-file-sizes", ct =>
             {

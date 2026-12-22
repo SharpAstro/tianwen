@@ -865,7 +865,7 @@ public sealed class WorkbenchImportScreenTests : IDisposable
             .Where(static g => g.Kind == DetectedGroupKind.Lights).SelectMany(static g => g.Files)
             .ToImmutableDictionary(static f => f.Place, _ => marked, StringComparer.OrdinalIgnoreCase);
         e2e.State.PendingSwitch = new WorkbenchSwitch("quick-look", 1);
-        e2e.State.RunAfterStatus = true;
+        e2e.State.Asked = new WorkbenchAsked(e2e.State.View.ShouldNotBeNull().Folder, null, Select: 0, Run: true);
 
         e2e.Click(e2e.RegionOfLabel("Close project"));
         await e2e.PumpUntilAsync(() => e2e.Actions.OnHome, "Home", ct);
@@ -874,7 +874,7 @@ public sealed class WorkbenchImportScreenTests : IDisposable
         e2e.State.LightGrades.ShouldBeEmpty("A's verdicts are gone");
         e2e.State.Grading.ShouldBe((0, 0));
         e2e.State.PendingSwitch.ShouldBeNull("a switch A asked about is not applied to B");
-        e2e.State.RunAfterStatus.ShouldBeFalse();
+        e2e.State.Asked.ShouldBeNull("neither is the run a ▶ asked for");
 
         e2e.FakeFolderPicks(b);
         e2e.Click(e2e.Region(WorkbenchScreen<RgbaImage>.HomeNewHit));

@@ -497,11 +497,16 @@ public sealed class WorkbenchCometStackTests(ITestOutputHelper output) : IDispos
         var runner = new WorkbenchRunner(new OperationCatalog([new CometStackOperation(log, db)]));
         var store = Path.Combine(project, StepStore.FolderName);
 
-        var first = await runner.RunAsync(project, new WorkbenchRunOptions { Say = output.WriteLine }, ct);
+        var told = new Fractions();
+        var first = await runner.RunAsync(project, new WorkbenchRunOptions { Say = output.WriteLine, Progress = told }, ct);
 
         var step = Of(first, "night").Steps[0];
         step.State.ShouldBe(StepState.Ran, Said(first));
         first.Succeeded.ShouldBeTrue(Said(first));
+        // It says how far it is, as the stack does: the bar of a comet's stack stood still for its whole length.
+        told.Told.Length.ShouldBeGreaterThan(5);
+        told.Told.ShouldBe([.. told.Told.Order()], "it never goes back");
+        told.Told.ShouldAllBe(static fraction => fraction >= 0 && fraction <= 1);
         StepResultsList.TryRead(step.Output.ShouldNotBeNull(), out var names).ShouldBeTrue();
         var group = names.Single(static name => !name.EndsWith(CometStackOperation.StarsEnding, StringComparison.Ordinal));
         names.Order(StringComparer.Ordinal).ToArray().ShouldBe([group, group + CometStackOperation.StarsEnding],
@@ -579,6 +584,22 @@ public sealed class WorkbenchCometStackTests(ITestOutputHelper output) : IDispos
 
         var chainedLayer = Path.Combine(chained, StepStore.FolderName, StepStore.FileNameOf(StepKey.OfResult(chainStep.Key, group)));
         ShouldBeTheSameFile(chainedLayer, Path.Combine(chainInto, $"master_{group}.fits"), $"the starless comet layer of '{group}' that follows the stored master");
+    }
+
+    // How far a run said it was, in the order it said it.
+    private sealed class Fractions : IProgress<WorkbenchProgress>
+    {
+        private readonly ConcurrentQueue<double> _told = new();
+
+        public double[] Told => [.. _told];
+
+        public void Report(WorkbenchProgress value)
+        {
+            if (value.Kind == WorkbenchProgressKind.Fraction)
+            {
+                _told.Enqueue(value.Fraction);
+            }
+        }
     }
 
     // The ASCII header blocks of a FITS file, up to and with its END card.

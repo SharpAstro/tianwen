@@ -225,7 +225,8 @@ public sealed record WorkbenchRunOptions
     /// <summary>Only this image, with whatever its edits take; null for every image of the project.</summary>
     public string? Image { get; init; }
 
-    /// <summary>Also write <see cref="Image"/>'s final result as this file. A derived result (a crop) has no file of
+    /// <summary>Also write <see cref="Image"/>'s final result as this file, compressed where the name ends in <c>.fits.gz</c>, and with
+    /// <c>.fits</c> after a name that is not a FITS file's (<see cref="Image.FitsOutputPath"/>). A derived result (a crop) has no file of
     /// its own, so this is how one is had: the operation's own routine writes it, as its verb would. A step that
     /// writes no pixels (the plate solve) keeps only its finding, a header-only FITS file with no image, so the
     /// image to have is this export.</summary>
@@ -235,7 +236,7 @@ public sealed record WorkbenchRunOptions
     public Action<string>? Say { get; init; }
 
     /// <summary>Hand <see cref="Say"/> each line as the step said it, with no label in front: for a screen that names the running step
-    /// itself (the workbench's log, whose "Step 2, Gradient: ran" lines bracket them), where "[m 2 gradient]" is the runner's own shorthand.</summary>
+    /// itself (the workbench's log, whose "Gradient: ran" lines bracket them), where "[m 2 gradient]" is the runner's own shorthand.</summary>
     public bool SayUnnamed { get; init; }
 
     /// <summary>Read every frame of every set of frames to know its key, whatever the digest index holds
@@ -346,6 +347,11 @@ public sealed class WorkbenchRunner(OperationCatalog operations, Microsoft.Exten
             return new WorkbenchReport([], "an export needs the image to write named");
         }
 
+        if (options.ExportPath is { } named && string.IsNullOrWhiteSpace(Path.GetFileName(named)))
+        {
+            return new WorkbenchReport([], "an export needs the name of the file to write");
+        }
+
         // Where a read's time goes, said in the log (the first open of a night reads every frame once): store, index, planning, save.
         var phases = System.Diagnostics.Stopwatch.StartNew();
         var store = await StepStore.OpenAsync(Path.Combine(folder, StepStore.FolderName), cancellationToken);
@@ -406,16 +412,17 @@ public sealed class WorkbenchRunner(OperationCatalog operations, Microsoft.Exten
             }
         }
 
-        if (options.ExportPath is { } wanted)
+        // Always named as a FITS file is, so never the project file or anything else that is no image.
+        var export = options.ExportPath is { } wanted ? Path.GetFullPath(Image.FitsOutputPath(wanted)) : null;
+        if (export is { } target)
         {
             // No original is ever written, and the store holds only what it wrote itself.
-            var target = Path.GetFullPath(wanted);
             if (images.Any(image => planner.Plan(image.Name).Path is { Length: > 0 } original && SamePath(original, target)))
             {
                 return new WorkbenchReport([], $"an export never writes over an original: {target} is an image of the project");
             }
 
-            if (images.Any(image => planner.Plan(image.Name).Path is { Length: > 0 } original && Directory.Exists(original) && HoldsOrIs(original, target)))
+            if (images.Any(image => planner.Plan(image.Name).Path is { Length: > 0 } original && Directory.Exists(original) && LiesAmongFrames(original, target)))
             {
                 return new WorkbenchReport([], $"an export never writes among an original's frames: {target}");
             }
@@ -423,11 +430,6 @@ public sealed class WorkbenchRunner(OperationCatalog operations, Microsoft.Exten
             if (target.StartsWith(store.Folder + Path.DirectorySeparatorChar, PathComparison))
             {
                 return new WorkbenchReport([], $"an export never writes into the step store: {target}");
-            }
-
-            if (SamePath(WorkbenchProjectFile.PathIn(folder), target))
-            {
-                return new WorkbenchReport([], $"an export never writes over the project file: {target}");
             }
         }
 
@@ -468,10 +470,10 @@ public sealed class WorkbenchRunner(OperationCatalog operations, Microsoft.Exten
                 }
             }
 
-            if (options is { ExportPath: { } exportPath, Image: { } exportImage })
+            if (export is not null && options.Image is { } exportImage)
             {
-                refusal = await ExportAsync(planner.Plan(exportImage), Path.GetFullPath(exportPath), store, VoiceOf(options), cancellationToken);
-                exported = refusal is null ? Path.GetFullPath(exportPath) : null;
+                refusal = await ExportAsync(planner.Plan(exportImage), export, store, VoiceOf(options), cancellationToken);
+                exported = refusal is null ? export : null;
             }
         }
 
@@ -525,7 +527,7 @@ public sealed class WorkbenchRunner(OperationCatalog operations, Microsoft.Exten
 
     // What a step can be handed for this node: its file, a derivation of its inputs, or (a stored step not in the
     // store) the file it has just been run into. Null when it, or something before it, gave no result.
-    private static async ValueTask<OperationInput?> EnsureAsync(Node node, StepStore store, Action<Node, string>? say, CancellationToken cancellationToken)
+    private async ValueTask<OperationInput?> EnsureAsync(Node node, StepStore store, Action<Node, string>? say, CancellationToken cancellationToken)
     {
         var handed = await MakeAsync(node, store, say, cancellationToken);
         if (node is { Step.State: StepState.Ran, Reported: false })
@@ -554,7 +556,7 @@ public sealed class WorkbenchRunner(OperationCatalog operations, Microsoft.Exten
         return handed;
     }
 
-    private static async ValueTask<OperationInput?> MakeAsync(Node node, StepStore store, Action<Node, string>? say, CancellationToken cancellationToken)
+    private async ValueTask<OperationInput?> MakeAsync(Node node, StepStore store, Action<Node, string>? say, CancellationToken cancellationToken)
     {
         if (node.File is { } file)
         {
@@ -606,7 +608,7 @@ public sealed class WorkbenchRunner(OperationCatalog operations, Microsoft.Exten
 
         if (operation is IDerivedOperation derived)
         {
-            return derived.Derive(node.Settings, inputs);
+            return HandOn(node, step, () => derived.Derive(node.Settings, inputs), cancellationToken);
         }
 
         if (operation is IFindingOperation finder)
@@ -654,7 +656,7 @@ public sealed class WorkbenchRunner(OperationCatalog operations, Microsoft.Exten
 
     // The call of an operation for a step: in this process, or in a worker when the run is set so. Staging and commit stay with the caller,
     // so a step makes the same store entries either way.
-    private static ValueTask<StepRunResult> RunStepAsync(Node node, IOperation operation, string settings, IReadOnlyList<OperationInput> inputs,
+    private async ValueTask<StepRunResult> RunStepAsync(Node node, IOperation operation, string settings, IReadOnlyList<OperationInput> inputs,
         IReadOnlyList<StepOutputs> outputs, Action<string>? say, IProgress<double>? progress, CancellationToken cancellationToken)
     {
         // What the step says while it runs is kept with its result (StepStore.LogPathOf), so its log is there to read on a later run that
@@ -666,13 +668,48 @@ public sealed class WorkbenchRunner(OperationCatalog operations, Microsoft.Exten
             say?.Invoke(line);
         };
         var reports = progress is FractionReport fractions ? fractions.KeepingLinesIn(lines) : progress;
-        return node.Worker is { } worker
-            ? worker.RunAsync(operation, settings, inputs, outputs, kept, reports, cancellationToken)
-            : StepExecution.RunAsync(operation, settings, inputs, outputs, kept, reports, cancellationToken);
+        try
+        {
+            return node.Worker is { } worker
+                ? await worker.RunAsync(operation, settings, inputs, outputs, kept, reports, cancellationToken)
+                : await StepExecution.RunAsync(operation, settings, inputs, outputs, kept, reports, cancellationToken);
+        }
+        catch (Exception ex) when (IsAFailure(ex, cancellationToken))
+        {
+            return StepRunResult.Of(Threw(node, ex));
+        }
+    }
+
+    // What a step throws (a full disk, most often) is that step's refusal, in the words a worker process gives for the same (StepWorker), and never
+    // the end of the run: the images that do not take its result are still made. The stack trace goes to the log.
+    private OperationOutcome Threw(Node node, Exception ex)
+    {
+        logger?.LogError(ex, "The step {Step} threw", node.Label);
+        return OperationOutcome.Failed(ex.Message);
+    }
+
+    // True for anything thrown but the caller's own cancellation, which ends the run.
+    private static bool IsAFailure(Exception ex, CancellationToken cancellationToken)
+        => ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested;
+
+    // What a step hands on that runs nothing for it; null, with the step refused, where that threw.
+    private OperationInput? HandOn(Node node, StepPlan step, Func<OperationInput> result, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return result();
+        }
+        catch (Exception ex) when (IsAFailure(ex, cancellationToken))
+        {
+            step.State = StepState.Refused;
+            step.Message = Threw(node, ex).Message;
+            return null;
+        }
     }
 
     // The log of a step this call ran, written beside its result. The log is a help to read, never part of the result: a write that
-    // fails leaves the step as it is.
+    // fails leaves the step as it is. A step several images went through in one run is looked at under each of them, so each member's
+    // result gets the run's log.
     private static async ValueTask KeepLogAsync(Node node, StepStore store, CancellationToken cancellationToken)
     {
         if (node.Lines is not { } lines || node.Key.Length == 0)
@@ -687,12 +724,16 @@ public sealed class WorkbenchRunner(OperationCatalog operations, Microsoft.Exten
         }
 
         var text = string.Join('\n', kept.Select(static line => (line.Level == StepLogLevel.Detailed ? "D " : "N ") + line.Text.ReplaceLineEndings(" ")));
+        ImmutableArray<string> keys = node.RunKey.Length == 0 ? [node.Key] : [.. node.Inputs.Select(member => StepKey.OfMember(node.RunKey, member.Key))];
         try
         {
-            var path = store.LogPathOf(node.Key);
-            var temp = path + ".tmp";
-            await File.WriteAllTextAsync(temp, text, cancellationToken);
-            File.Move(temp, path, overwrite: true);
+            foreach (var key in keys)
+            {
+                var path = store.LogPathOf(key);
+                var temp = path + ".tmp";
+                await File.WriteAllTextAsync(temp, text, cancellationToken);
+                File.Move(temp, path, overwrite: true);
+            }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -722,7 +763,7 @@ public sealed class WorkbenchRunner(OperationCatalog operations, Microsoft.Exten
 
     // A step that writes no pixels: its finding is taken from the store or made into it, and what is handed on is the
     // step's input with the finding applied.
-    private static async ValueTask<OperationInput?> FindAsync(Node node, StepPlan step, IFindingOperation finder, List<OperationInput> inputs, StepStore store,
+    private async ValueTask<OperationInput?> FindAsync(Node node, StepPlan step, IFindingOperation finder, List<OperationInput> inputs, StepStore store,
         Action<Node, string>? say, CancellationToken cancellationToken)
     {
         var finding = node.Finding;
@@ -758,12 +799,12 @@ public sealed class WorkbenchRunner(OperationCatalog operations, Microsoft.Exten
             node.Finding = finding;
         }
 
-        return finder.Apply(node.Settings, inputs, finding);
+        return HandOn(node, step, () => finder.Apply(node.Settings, inputs, finding), cancellationToken);
     }
 
     // One run for every image of it: each image's results are staged, the operation writes them all, and all are taken
     // into the store, each under its own key. The other images' edit lists then find theirs there.
-    private static async ValueTask<OperationInput?> RunJointAsync(Node node, StepPlan step, IJointOperation joint, List<OperationInput> members, StepStore store,
+    private async ValueTask<OperationInput?> RunJointAsync(Node node, StepPlan step, IJointOperation joint, List<OperationInput> members, StepStore store,
         Action<Node, string>? say, CancellationToken cancellationToken)
     {
         var stagings = new List<StepStaging>();
@@ -819,7 +860,7 @@ public sealed class WorkbenchRunner(OperationCatalog operations, Microsoft.Exten
 
     // One run with fixed inputs that gives several results: the main one and each extra one are staged, the operation
     // writes them all, and all are taken into the store, each under its own key.
-    private static async ValueTask<OperationInput?> RunSeveralAsync(Node node, StepPlan step, IMultiResultOperation several, List<OperationInput> inputs, StepStore store,
+    private async ValueTask<OperationInput?> RunSeveralAsync(Node node, StepPlan step, IMultiResultOperation several, List<OperationInput> inputs, StepStore store,
         Action<Node, string>? say, CancellationToken cancellationToken)
     {
         var stagings = new List<StepStaging>();
@@ -885,7 +926,7 @@ public sealed class WorkbenchRunner(OperationCatalog operations, Microsoft.Exten
     // One run whose results are named by the run itself (a stack's masters): it writes into a folder of its own, each
     // result it names is taken into the store under its own key with the files that belong beside it, and the list of
     // the names last, under the step's key. The step is kept only when the list is there and every result it names.
-    private static async ValueTask<OperationInput?> RunNamedAsync(Node node, StepPlan step, IRunNamedOperation named, List<OperationInput> inputs, StepStore store,
+    private async ValueTask<OperationInput?> RunNamedAsync(Node node, StepPlan step, IRunNamedOperation named, List<OperationInput> inputs, StepStore store,
         Action<Node, string>? say, CancellationToken cancellationToken)
     {
         var id = named.Description.Id;
@@ -961,7 +1002,7 @@ public sealed class WorkbenchRunner(OperationCatalog operations, Microsoft.Exten
             ? names
             : null;
 
-    private static async ValueTask<List<OperationInput>?> EnsureInputsAsync(Node node, StepPlan step, StepStore store, Action<Node, string>? say, CancellationToken cancellationToken)
+    private async ValueTask<List<OperationInput>?> EnsureInputsAsync(Node node, StepPlan step, StepStore store, Action<Node, string>? say, CancellationToken cancellationToken)
     {
         var inputs = new List<OperationInput>(node.Inputs.Length);
         foreach (var input in node.Inputs)
@@ -983,7 +1024,7 @@ public sealed class WorkbenchRunner(OperationCatalog operations, Microsoft.Exten
     }
 
     // Writes an image's final result as a file; null when written, else why not.
-    private static async ValueTask<string?> ExportAsync(ImagePlan plan, string exportPath, StepStore store, Action<Node, string>? say, CancellationToken cancellationToken)
+    private async ValueTask<string?> ExportAsync(ImagePlan plan, string exportPath, StepStore store, Action<Node, string>? say, CancellationToken cancellationToken)
     {
         var name = plan.Image.Name;
         if (plan.Head is not { } head)
@@ -1008,11 +1049,10 @@ public sealed class WorkbenchRunner(OperationCatalog operations, Microsoft.Exten
                 Directory.CreateDirectory(directory);
             }
 
-            if (head.File is { } stored)
+            if (head.File is not null)
             {
-                // A stored result is already the file its verb writes.
-                File.Copy(stored, exportPath, overwrite: true);
-                return null;
+                // A stored result is already the file its verb writes, and so is what the verb writes beside it.
+                return store.TryCopy(head.Key, exportPath) ? null : $"'{name}' gave no result, so there is nothing to export";
             }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -1054,6 +1094,10 @@ public sealed class WorkbenchRunner(OperationCatalog operations, Microsoft.Exten
         {
             return $"{exportPath} cannot be written: {ex.Message}";
         }
+        catch (Exception ex) when (IsAFailure(ex, cancellationToken))
+        {
+            return $"'{name}' could not be exported: {Threw(head, ex).Message}";
+        }
     }
 
     // The project file with this run's keys and results in it, written only when one of them changed. A run can last
@@ -1070,9 +1114,8 @@ public sealed class WorkbenchRunner(OperationCatalog operations, Microsoft.Exten
         }
 
         // A null from the callback leaves the file as the person left it: nothing is staged, so nothing is overwritten.
-        var written = await SharedFile.UpdateJsonIfAsync(
-            WorkbenchProjectFile.PathIn(folder),
-            WorkbenchJsonContext.Default.WorkbenchProject,
+        var written = await WorkbenchProjectFile.UpdateAsync(
+            folder,
             onDisk =>
             {
                 if (onDisk is null)
@@ -1083,7 +1126,6 @@ public sealed class WorkbenchRunner(OperationCatalog operations, Microsoft.Exten
                 TryRecord(folder, onDisk, planner, out var recorded);
                 return recorded;
             },
-            logger: null,
             cancellationToken);
         return written
             ? null
@@ -1234,6 +1276,11 @@ public sealed class WorkbenchRunner(OperationCatalog operations, Microsoft.Exten
             || FrameDigestIndex.IsUnder(within, outer);
     }
 
+    // Whether a path lies among a capture's frames. The capture's own workdir is the one place inside its folder that is not among
+    // them: the frames' key and the stack's scan leave it out (#2553), so a project there keeps its store and its exports in it.
+    private static bool LiesAmongFrames(string capture, string path)
+        => HoldsOrIs(capture, path) && !HoldsOrIs(Path.Combine(capture, StackingPipeline.WorkdirName), path);
+
     /// <summary>Something a step can take: an original file, or a step's result.</summary>
     private sealed class Node
     {
@@ -1321,7 +1368,9 @@ public sealed class WorkbenchRunner(OperationCatalog operations, Microsoft.Exten
 
         public string? Message { get; set; }
 
-        public ImmutableArray<string> CommandLine { get; set; } = [];
+        /// <summary>The command that does this step from a terminal, put together when a report asks for it: an input that is made by then is named by
+        /// its file in the store, and one that is not by the file its own step's line writes. Null where the step has no key.</summary>
+        public Func<ImmutableArray<string>>? CommandLine { get; set; }
 
         /// <summary>What serves the step, as its key holds it (<see cref="StepReport.ServedBy"/>).</summary>
         public string ServedBy { get; set; } = string.Empty;
@@ -1386,7 +1435,7 @@ public sealed class WorkbenchRunner(OperationCatalog operations, Microsoft.Exten
                 step.State,
                 step.Node?.Key ?? string.Empty,
                 step.Node?.File ?? step.Node?.Finding,
-                step.CommandLine,
+                step.CommandLine?.Invoke() ?? [],
                 step.Message,
                 step is { Node: { } node, Edit.Key: { } recorded } && !string.Equals(recorded, node.Key, StringComparison.Ordinal))
             {
@@ -1479,9 +1528,7 @@ public sealed class WorkbenchRunner(OperationCatalog operations, Microsoft.Exten
                 {
                     // A set of frames (a night's lights and its calibration frames): its key is every frame's place
                     // and digest, a digest taken from the index where the frame's size and time have not moved.
-                    // The capture's own workdir is the one place a store may be inside it: the frames' key and the stack's scan
-                    // leave workdir out (#2553).
-                    if (HoldsOrIs(plan.Path, store.Folder) && !HoldsOrIs(Path.Combine(plan.Path, StackingPipeline.WorkdirName), store.Folder))
+                    if (LiesAmongFrames(plan.Path, store.Folder))
                     {
                         plan.Refusal = "its folder holds this project's store, so a result would be one of its frames: keep the project's folder outside the frames";
                     }
@@ -1701,9 +1748,9 @@ public sealed class WorkbenchRunner(OperationCatalog operations, Microsoft.Exten
             {
                 foreach (var input in inputs)
                 {
-                    if (input.File is { Length: > 0 } file && Directory.Exists(file))
+                    if (FramesOf(input) is { } frameFolder)
                     {
-                        return Refuse(step, $"{file} is a folder of frames, and '{id}' takes an image");
+                        return Refuse(step, $"{frameFolder} is a folder of frames, and '{id}' takes an image");
                     }
                 }
             }
@@ -1740,9 +1787,9 @@ public sealed class WorkbenchRunner(OperationCatalog operations, Microsoft.Exten
                     Attempt = AttemptOf(runKey),
                     ExtraKeys = [.. operation.Description.ExtraResults.Select(result => StepKey.OfResult(memberKey, result.Name))],
                 };
-                step.CommandLine = joint.CommandLine(
+                step.CommandLine = () => joint.CommandLine(
                     settings,
-                    [.. members.Select(member => member.File ?? store.PathOf(member.Key))],
+                    [.. members.Select(NameInALine)],
                     [.. members.Select(member => OutputsOf(operation.Description, StepKey.OfMember(runKey, member.Key)))]);
             }
             else
@@ -1780,14 +1827,14 @@ public sealed class WorkbenchRunner(OperationCatalog operations, Microsoft.Exten
                     ExtraKeys = [.. operation.Description.ExtraResults.Where(static result => !result.Optional).Select(result => StepKey.OfResult(key, result.Name))],
                     OptionalResults = [.. operation.Description.ExtraResults.Where(static result => result.Optional).Select(static result => result.Name)],
                 };
-                // A step's command line names files: an original, a result in the store, or where in the store a result
-                // would be. A derived step has no file, and neither has a step that writes no pixels, so run by hand it
-                // writes one there, which the store does not take for a result (its index does not name it).
-                ImmutableArray<string> files = [.. node.Inputs.Select(input => input.File ?? store.PathOf(input.Key))];
-                step.CommandLine = operation is IMultiResultOperation withResults
-                    ? withResults.CommandLine(settings, files, OutputsOf(operation.Description, key))
-                    // Results named by the run have no file to name beforehand: the line names the folder they go into.
-                    : operation.CommandLine(settings, files, operation is IRunNamedOperation ? store.FolderOf(key) : store.PathOf(key));
+                step.CommandLine = () =>
+                {
+                    ImmutableArray<string> files = [.. node.Inputs.Select(NameInALine)];
+                    return operation is IMultiResultOperation withResults
+                        ? withResults.CommandLine(settings, files, OutputsOf(operation.Description, key))
+                        // Results named by the run have no file to name beforehand: the line names the folder they go into.
+                        : operation.CommandLine(settings, files, ByHand(operation.Description, key, operation is IRunNamedOperation ? string.Empty : operation.Description.FileEnding));
+                };
             }
 
             step.Node = node;
@@ -1827,12 +1874,40 @@ public sealed class WorkbenchRunner(OperationCatalog operations, Microsoft.Exten
             return attempt;
         }
 
-        // Where in the store the results under this key would be: what a step's command line names for them.
+        // The folder of frames a node hands on: a capture's own, or the one a step that writes no pixels went over (a calibration, a
+        // grade), which hands on what it was handed. Null for an image.
+        private static string? FramesOf(Node node) => node switch
+        {
+            { Operation: IFindingOperation, Inputs: [var first, ..] } => FramesOf(first),
+            { Operation: null, Producer: null, File: { Length: > 0 } file } when Directory.Exists(file) => file,
+            _ => null,
+        };
+
+        // Where a step's command line, run from a terminal, puts a result: the project's own folder, which is there, as the operation's name and
+        // then the name the store gives the result. Never the store itself. What is in the store is taken for what its key names, so a copied line
+        // run with one number changed would have replaced the step's result, and every later step would have taken it.
+        private string ByHand(OperationDescription description, string key, string ending)
+            => System.IO.Path.Combine(folder, $"{description.Id}-{StepStore.FileNameOf(key, ending)}");
+
+        // What a command line names for an input: its file (an original, or a result in the store); the folder of frames that went through
+        // a calibration or a grade; and for a result that has no file (a crop, a plate solve, a step not made yet) the one its own line writes.
+        private string NameInALine(Node input) => input switch
+        {
+            { File: { } file } => file,
+            _ when FramesOf(input) is { } frameFolder => frameFolder,
+            { Operation: { } operation } => ByHand(operation.Description, input.Key, operation.Description.FileEnding),
+            { Producer: { Operation: IRunNamedOperation named } run, ResultName: { Length: > 0 } result }
+                => System.IO.Path.Combine(ByHand(named.Description, run.Key, string.Empty), named.FileNameOf(result)),
+            { Producer.Operation: { } gives } => ByHand(gives.Description, input.Key, gives.Description.FileEnding),
+            _ => store.PathOf(input.Key),
+        };
+
+        // Where a step's command line puts the results under this key, its extra ones beside its main one.
         private StepOutputs OutputsOf(OperationDescription description, string key)
-            => new(store.PathOf(key))
+            => new(ByHand(description, key, description.FileEnding))
             {
                 Extra = description.ExtraResults.ToImmutableDictionary(
-                    static result => result.Name, result => store.PathOf(StepKey.OfResult(key, result.Name)), StringComparer.Ordinal),
+                    static result => result.Name, result => ByHand(description, StepKey.OfResult(key, result.Name), description.FileEnding), StringComparer.Ordinal),
             };
 
         // What serves the step, into its plan: the text its key holds, and the short word for whose models they are.

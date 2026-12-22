@@ -203,6 +203,8 @@ public sealed class WorkbenchStepProgressTests : IDisposable
             steps.Line(StepLogLevel.Normal, "Building the calibration masters");
             if (realistic)
             {
+                // One word wider than the canvas of a narrow window, as a path is.
+                steps.Line(StepLogLevel.Normal, "Calibration frames: D:/Astro-Organized/2026-11-02/10P_Tempel_2/SkyWatcher-Esprit-100ED_ASI2600MC-Pro_IDAS-LPS-D3_gain100_offset30_-5C/calibration-library-of-the-winter-season/darks-flats-and-bias");
                 steps.Line(StepLogLevel.Detailed, "master_dark_60s.fits: built from 120 frames in 21.4 s");
                 steps.Line(StepLogLevel.Detailed, "master_flat_L.fits: built from 51 frames in 9.8 s");
             }
@@ -437,6 +439,59 @@ public sealed class WorkbenchStepProgressCaptureTests : IDisposable
         {
             GuiTheme.Apply(UiThemeState.Dark, desktopIsDark: true);
         }
+    }
+
+    // A path in a line of the log is broken where the canvas ends, never drawn past it, on the first frame the log is on show and at every scale:
+    // a width scaled twice, or not at all, reads the same as the right one at 1.
+    [Theory(Timeout = 120_000)]
+    [InlineData(1f, 1280u, 800u)]
+    [InlineData(1.5f, 1920u, 1200u)]
+    [InlineData(1.5f, 1280u, 800u)]
+    public async Task ALongPathInTheLogIsBrokenWhereTheCanvasEnds(float dpiScale, uint width, uint height)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var step = new WorkbenchStepProgressTests.ReportingOperation(items: 36, group: "10P/Tempel 2 (60 s)", realistic: true);
+        var catalog = new OperationCatalog([step]);
+        var folder = _folders.Create("workbench-log-path-").FullName;
+        var master = WorkbenchFixtures.WriteMaster(folder, "master", WorkbenchFixtures.Master(seed: 1));
+        await WorkbenchProjectFile.WriteAsync(folder,
+            WorkbenchFixtures.Project(WorkbenchFixtures.Picture("m", master, WorkbenchFixtures.Edit("report"))), ct);
+        await using var e2e = WorkbenchE2E.Start(dpiScale, new WorkbenchRunner(catalog), catalog, width, height);
+        await e2e.OpenProjectAsync(folder, ct);
+        e2e.Click(e2e.StepCells()[0]);
+        await e2e.PumpUntilAsync(() => e2e.Texts().Any(static t => t.Text.StartsWith("▶ Run", StringComparison.Ordinal)), "the run button", ct);
+        e2e.ClickRun();
+        try
+        {
+            await e2e.PumpFramesUntilAsync(() => step.Started.Task.IsCompleted && e2e.Actions.Jobs.State.Detail is not null, "the step reporting where it stands", ct);
+            // From the files to the log: the first frame of the log breaks its lines at the log's own width.
+            e2e.Actions.ChooseView(WorkbenchViewKind.Files);
+            e2e.Frame();
+            e2e.Actions.SetLogLevel(StepLogLevel.Detailed);
+            e2e.Actions.ChooseView(WorkbenchViewKind.Log);
+            e2e.Frame();
+            NoWordLeavesTheCanvas(e2e);
+            // The log goes to its newest line on the two frames after it changed; then it stays where it is put.
+            e2e.Frame();
+            e2e.Host.Screen.ScrollLogToStart();
+            e2e.Frame();
+            NoWordLeavesTheCanvas(e2e).ShouldContain("Astro-Organized", Case.Sensitive, "premise: the line with the path is on show");
+        }
+        finally
+        {
+            step.Release.TrySetResult();
+        }
+    }
+
+    // What the canvas says, once every word of it is seen to end inside the canvas.
+    private static string NoWordLeavesTheCanvas(WorkbenchE2E e2e)
+    {
+        var canvas = e2e.Host.Screen.CanvasRect;
+        var words = e2e.Texts().Where(each => each.Bounds.X >= canvas.X && each.Bounds.Y >= canvas.Y && each.Bounds.Y < canvas.Y + canvas.Height).ToArray();
+        words.ShouldNotBeEmpty("premise: the log says something");
+        words.Where(each => each.Bounds.X + each.Bounds.Width > canvas.X + canvas.Width + 0.5f).Select(static each => each.Text).ShouldBeEmpty();
+        e2e.TextsPastTheirFlow().ShouldBeEmpty("a word ends before the scroll bar, not under it");
+        return string.Concat(words.Select(static each => each.Text));
     }
 
     // A step with nothing yet (its Log, the dimmed views) and the same step finished, on the Files view; kept like the others.

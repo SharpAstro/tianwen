@@ -231,7 +231,7 @@ public sealed class WorkbenchNewProjectTests : IDisposable
     }
 
     [Fact(Timeout = 60_000)]
-    public async Task ANewProjectHoldsTheCaptureAndItsStackAtTheDefaults()
+    public async Task ANewProjectOutsideItsCaptureHoldsTheCapturesPathAndItsStackAtTheDefaults()
     {
         var ct = TestContext.Current.CancellationToken;
         var frames = Capture("a");

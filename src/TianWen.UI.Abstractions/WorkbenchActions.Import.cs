@@ -169,8 +169,15 @@ public sealed partial class WorkbenchActions
 
     // The workflows with their answer for the facts and the tree each becomes, worked out with the detection so no frame does it.
     private ImmutableArray<WorkflowChoice> ChoicesFor(WorkflowFacts facts)
-        => [.. BuiltInWorkflows.Answer(facts).Select(answer => new WorkflowChoice(answer,
-            WorkbenchWorkflows.Tree(new WorkbenchProject { Images = answer.Template.Build(facts) }, catalog, branchHeadings: true)))];
+        => [.. BuiltInWorkflows.Answer(facts).Select(answer =>
+        {
+            // The steps this computer can run, as the project will be written: a preview of steps the project then lacks would be a lie.
+            var steps = answer.Template.StepsFor(facts, catalog);
+            return new WorkflowChoice(answer, WorkbenchWorkflows.Tree(new WorkbenchProject { Images = steps.Images }, catalog, branchHeadings: true))
+            {
+                LeftOut = steps.LeftOut,
+            };
+        })];
 
     // Replaces the page's value whole, when it is still the folder's. The frame is the only writer of the Import page's state (#2616):
     // a change asked from a pool thread is queued, so the frame reads the value that is current when it applies it and a stale copy
@@ -351,6 +358,7 @@ public sealed partial class WorkbenchActions
             {
                 var options = new WorkflowApplyOptions
                 {
+                    FetchTrack = FetchTrack,
                     Logger = logger,
                     Progress = new Progress<string>(note =>
                     {
@@ -358,7 +366,7 @@ public sealed partial class WorkbenchActions
                         state.NeedsRedraw = true;
                     }),
                 };
-                applied = await WorkbenchWorkflows.ApplyAsync(folder, chosen, facts, options, ct);
+                applied = await WorkbenchWorkflows.ApplyAsync(folder, chosen, facts, catalog, options, ct);
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
@@ -382,10 +390,11 @@ public sealed partial class WorkbenchActions
                 {
                     state.NewProjectRefusal = $"The project was created in {WorkbenchProjects.WorkdirOf(folder)}. Use Open project to show it.";
                 }
-                else if (applied.Notice is { } notice)
+                else
                 {
-                    // The project is open; the comet's track could not be fetched, so the top bar says what happened and what to do.
-                    state.NewProjectRefusal = notice;
+                    // The project is open. A comet's track that could not be fetched and the steps the workflow was written without are said
+                    // under the tree they are missing from, as after a switch.
+                    state.TreeNote = Joined(applied.Unfetched?.Words, applied.LeftOut);
                 }
 
                 state.NeedsRedraw = true;

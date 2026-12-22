@@ -40,10 +40,11 @@ public sealed class GradientOperation(
     /// <remarks>Version 2 (2026-11-26, the enhance retrofit): the background stage the enhance runs, the gradient and then, on a
     /// colour frame, the sky levelled in the pixels, so a chain of single steps is the enhance (the one-step enhance's, on the input's scale); the same settings give other
     /// pixels on a colour frame. Version 3 (2026-12-17, #2202): an input in ADU comes back in ADU, where it came back on [0, 1];
-    /// one on a unit scale is as it was.</remarks>
+    /// one on a unit scale is as it was. Version 4 (2026-12-22, #2284): its input's coverage and saturation go with the result, for the
+    /// white balance, the crop and the denoise after it; its own pixels are as they were.</remarks>
     public override OperationDescription Description { get; } = new(
         Id,
-        Version: 3,
+        Version: 4,
         Title: "Gradient",
         Verb: "image flatten",
         OperationOutputKind.Stored,
@@ -162,7 +163,7 @@ public sealed class GradientOperation(
             return outcome;
         }
 
-        OperationOutput.Write(result.Flattened, outputPath, wcs);
+        OperationOutput.WriteWithCounts(result.Flattened, outputPath, wcs, inputs[0]);
         result.Flattened.Release();
         say?.Invoke($"wrote {outputPath}");
         return OperationOutcome.Done;
