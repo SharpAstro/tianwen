@@ -896,6 +896,9 @@ internal sealed class FakeCameraDriver : FakeDeviceDriverBase, ICameraDriver, IV
     /// </summary>
     internal double SkyBrightness { get; set; } = 1.0;
 
+    /// <summary>Test seam: how many stars the field holds that is drawn where no catalogue is bound. A smaller number leaves out the last of the same stars.</summary>
+    internal int FieldStarCount { get; set; } = 50;
+
     /// <summary>The sky's level per second and the width of the band its noise is drawn from, for the renderers: <see cref="SkyBrightness"/> times the dark sky's.</summary>
     private (double Level, double NoiseWidth) SkyOf(double exposureSeconds)
     {
@@ -1620,14 +1623,14 @@ internal sealed class FakeCameraDriver : FakeDeviceDriverBase, ICameraDriver, IV
                         // session/polar-align flow that *should* have wired up
                         // a catalog.
                         Logger.LogDebug(
-                            "FakeCamera synth: no catalog binding (catalogDb={HasDb} target={HasTarget} focalLen={FocalLength}) -- rendering 50 random stars",
-                            CelestialObjectDB is not null, Target is not null, FocalLength);
+                            "FakeCamera synth: no catalog binding (catalogDb={HasDb} target={HasTarget} focalLen={FocalLength}) -- rendering {StarCount} random stars",
+                            CelestialObjectDB is not null, Target is not null, FocalLength, FieldStarCount);
                         var cloudSeed = _frameRng.Next();
                         var sky = SkyOf(exposureSec);
                         array = SyntheticStarFieldRenderer.Render(imgWidth, imgHeight, defocusSteps: defocus,
                             offsetX: TotalStarOffset.X, offsetY: TotalStarOffset.Y,
                             exposureSeconds: exposureSec, noiseSeed: _frameRng.Next(),
-                            skyBackground: sky.Level, readNoise: sky.NoiseWidth,
+                            skyBackground: sky.Level, readNoise: sky.NoiseWidth, starCount: FieldStarCount,
                             cloudCoverage: CloudCoverage, cloudSeed: cloudSeed, cloudLayer: CloudLayer, dest: dest);
                     }
 

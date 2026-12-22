@@ -304,11 +304,19 @@ public class SessionCloudTests(ITestOutputHelper output)
     {
         var ct = TestContext.Current.CancellationToken;
         await using var ctx = await CreateAsync(Config(cloudWait: TimeSpan.FromMinutes(2)), TimeSpan.FromMinutes(20), ct);
+        var untilThePause = CloudUntilThePause(ctx, coverage: 1.0);
+        var saidWhatItWaitsFor = false;
 
-        await RunAsync(ctx, CloudUntilThePause(ctx, coverage: 1.0), ct);
+        await RunAsync(ctx, step =>
+        {
+            saidWhatItWaitsFor |= ctx.Session is { CurrentActivity: Session.WaitingForSky, CameraStates: [{ State: CameraState.Idle }] };
+            return untilThePause(step);
+        }, ct);
 
         var files = FramesOf(ctx);
         output.WriteLine($"{ctx.Session.CloudFrameCount} cloud lights, {MaybeCloudAmong(files)} saved as MAYBE_CLOUD_, of {files.Length}");
+        saidWhatItWaitsFor.ShouldBeTrue("the status line said \"Imaging\" and the camera \"Downloading\" for the whole wait");
+        ctx.Session.CurrentActivity.ShouldBeNull("and the wait is over");
         ctx.Session.CloudFrameCount.ShouldBeGreaterThanOrEqualTo(4, "each light of the overcast, for the two minutes it is waited out");
         MaybeCloudAmong(files).ShouldBe(ctx.Session.CloudFrameCount);
         files.Length.ShouldBe(ctx.Session.TotalFramesWritten);
@@ -347,26 +355,19 @@ public class SessionCloudTests(ITestOutputHelper output)
         // The fake's faintest star is a bright one, so the lights are short here, and the run is one that pauses early by the number of its stars.
         await using var ctx = await CreateAsync(Config() with { DetectCloudWhileImaging = false, ConditionDeteriorationThreshold = 0.8f },
             TimeSpan.FromMinutes(9), ct, subExposure: TimeSpan.FromSeconds(8));
-        var lights = 0;
 
         await RunAsync(ctx, _ =>
         {
-            // Brighter from light to light until they are gone: how bright a sky that takes is the star detection's to say.
-            var log = ctx.Session.ExposureLog;
-            if (log.Length > lights)
+            if (ctx.Session.ExposureLog.Length >= 6)
             {
-                lights = log.Length;
-                if (lights >= 6 && log[^1].StarCount > 0.7 * log[0].StarCount)
-                {
-                    ctx.Camera.SkyBrightness *= 1.5;
-                }
+                ctx.Camera.SkyBrightness = 50; // from 80 on it saturates a light of eight seconds, and there is no starlight left to measure
             }
             return ValueTask.CompletedTask;
         }, ct);
 
         int[] stars = [.. ctx.Session.ExposureLog.Select(static entry => entry.StarCount)];
         var pausesBelow = stars[0] * ctx.Session.Configuration.ConditionDeteriorationThreshold;
-        output.WriteLine($"stars: {string.Join(", ", stars)}; by their number alone the run pauses below {pausesBelow:0}; the sky {ctx.Camera.SkyBrightness:0} times as bright, {ctx.Session.DriftRefocusCount} refocuses");
+        output.WriteLine($"stars: {string.Join(", ", stars)}; by their number alone the run pauses below {pausesBelow:0.0}; {ctx.Session.DriftRefocusCount} refocuses");
         stars.Count(count => count > 3 && count < pausesBelow).ShouldBeGreaterThanOrEqualTo(4, "premise: the count alone is under the threshold");
         ctx.Session.ConditionDeteriorationCount.ShouldBe(0);
         var first = Array.FindIndex(stars, count => count < pausesBelow);
@@ -421,8 +422,7 @@ public class SessionCloudTests(ITestOutputHelper output)
         await RunAsync(ctx, static _ => ValueTask.CompletedTask, ct, spare: target with { Target = target.Target with { Name = "a richer field" } });
         int[] rich = [.. ctx.Session.ExposureLog.Select(static entry => entry.StarCount)];
 
-        // The fake draws the same number of stars wherever it points. Under a sky this bright it shows as few of them as a poorer field has.
-        ctx.Camera.SkyBrightness = 3_000;
+        ctx.Camera.FieldStarCount = 20;
         await RunAsync(ctx, static _ => ValueTask.CompletedTask, ct);
 
         int[] poor = [.. ctx.Session.ExposureLog.Skip(rich.Length).Select(static entry => entry.StarCount)];

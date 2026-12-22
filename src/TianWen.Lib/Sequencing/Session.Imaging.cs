@@ -367,6 +367,15 @@ internal partial record Session
     /// <summary>Failed fetches of an idle camera's ready picture after which its frame is given up as lost (#2706).</summary>
     internal const int MaxFailedFetches = 3;
 
+    /// <summary>The countdown of a camera with no frame to fetch: one held back from its next exposure is asked for no picture meanwhile.</summary>
+    private const int NothingToFetch = int.MaxValue;
+
+    /// <summary>What <see cref="CurrentActivity"/> says while no exposure starts until the meridian flip.</summary>
+    internal const string WaitingForFlip = "Paused: waiting for the meridian flip…";
+
+    /// <summary>What <see cref="CurrentActivity"/> says while imaging waits for the sky.</summary>
+    internal const string WaitingForSky = "Paused: waiting for the sky to clear…";
+
     /// <summary>
     /// What the run knows of the sky over <paramref name="observation"/>: one cloud judge per OTA (#1977) and the light each took through the clearest sky.
     /// A new target starts with none. The loop starts again for the same one when a guider would not restart, a flip did not finish or the mount was
@@ -500,6 +509,7 @@ internal partial record Session
         var tickDuration = TimeSpan.FromSeconds(tickSec);
         var framesSinceDither = new int[scopes];
         var expStartTimes = new DateTimeOffset[scopes];
+        // Ticks to the fetch of each camera's frame, NothingToFetch from when it is in or lost to the next exposure.
         var expTicks = new int[scopes];
         // An exposure started whose frame is neither fetched, saved nor given up: the next one would clear it in the camera (#2706).
         var framePending = new bool[scopes];
@@ -509,8 +519,11 @@ internal partial record Session
         // The starlight of each OTA's newest light, and whether that light is still to be looked at (the looks at the end of a tick).
         var newestLight = new Starlight?[scopes];
         var toLookAt = new bool[scopes];
-        // A pause for cloud, a refocus or a dither is due, and waits for the frames still under way: no exposure starts meanwhile.
+        // A pause for cloud, a refocus or a dither is due, and waits for the frames still under way; or the run waits for the flip. No exposure starts
+        // meanwhile.
         var holdExposures = false;
+        // The run is in the pause the user asked for before the meridian (MeridianFlipObstructionZoneMinutesBefore), which lasts to the flip.
+        var pausedForFlip = false;
         var tickCount = 0;
 
         var imageWriteQueue = new Queue<QueuedImageWrite>();
@@ -661,6 +674,7 @@ internal partial record Session
 
                     if (holdExposures)
                     {
+                        ShowIdle(i);
                         continue;
                     }
 
@@ -815,6 +829,7 @@ internal partial record Session
                         toLookAt[i] = true;
                         framesSinceDither[i]++;
                         framePending[i] = false;
+                        expTicks[i] = NothingToFetch;
                         failedFetches[i] = 0;
                         _cameraStates[i] = _cameraStates[i] with { State = Devices.CameraState.Download };
 
@@ -890,6 +905,10 @@ internal partial record Session
                         {
                             failedFetches[i] = 0;
                         }
+                        if (!framePending[i] && state is CameraState.Idle)
+                        {
+                            expTicks[i] = NothingToFetch;
+                        }
                         _logger.LogError("Failed fetching camera #{CameraNumber)} {CameraName} {ExposureStartTime} exposure of frame #{FrameNo}, camera state: {CameraState}",
                             i + 1, camDriver.Name, frameExpTime, frameNo, state);
                     }
@@ -925,7 +944,8 @@ internal partial record Session
             //   trust observed state so a firmware auto-flip / handbox / track-past-meridian all work.
             // For non-AcrossMeridian targets: keep the legacy HA-jump detection, if the pier side
             //   changes unexpectedly, abort the target.
-            var flipAction = FlipAction.Continue;
+            // A tick that cannot tell (the hour angle does not read, the mount is slewing) leaves the pause before the flip as it is.
+            var flipAction = pausedForFlip ? FlipAction.WaitForObstructionClear : FlipAction.Continue;
             if (isGermanEquatorial && !await CatchAsync(mount.Driver.IsSlewingAsync, cancellationToken))
             {
                 if (observation.AcrossMeridian)
@@ -976,12 +996,24 @@ internal partial record Session
 
             if (flipAction is FlipAction.WaitForObstructionClear)
             {
-                _logger.LogInformation(
-                    "Obstruction zone entered for {Target}: pausing exposure starts until HA clears the {ObsMin:F1}-min pre-meridian zone.",
-                    observation.Target, Configuration.MeridianFlipObstructionZoneMinutesBefore);
-                // Skip the exposure-start block by short-circuiting to the next tick.
+                if (!pausedForFlip)
+                {
+                    pausedForFlip = true;
+                    _currentActivity = WaitingForFlip;
+                    _logger.LogInformation(
+                        "{Target} is within {ObsMin:F1} min of the meridian: no exposure starts until the flip.",
+                        observation.Target, Configuration.MeridianFlipObstructionZoneMinutesBefore);
+                }
+                // Exposures start at the top of the loop, so skipping the rest of this tick holds none of them back: the hold does. A frame under way
+                // is fetched and saved as ever.
                 ForgetLooks();
+                holdExposures = true;
                 continue;
+            }
+            if (pausedForFlip)
+            {
+                pausedForFlip = false;
+                _currentActivity = null;
             }
 
             if (flipAction is FlipAction.CommandFlip or FlipAction.AlreadyFlipped)
@@ -1348,6 +1380,15 @@ internal partial record Session
             Array.Clear(toLookAt);
         }
 
+        // A landed frame leaves its camera shown as downloading until the next exposure starts, which is at once unless something holds it back.
+        void ShowIdle(int telescopeIndex)
+        {
+            if (_cameraStates[telescopeIndex] is { State: not CameraState.Idle } shown)
+            {
+                _cameraStates[telescopeIndex] = shown with { State = CameraState.Idle };
+            }
+        }
+
         // A dither is due once an OTA has landed its frames and none is still on its first one since the last dither. With subs of equal length
         // that is every Nth frame of all of them; beside a camera on longer subs it is each of that camera's frames, as the wait for a dither is
         // then the short sub's and not the long one's.
@@ -1396,6 +1437,11 @@ internal partial record Session
                 return false;
             }
 
+            for (var i = 0; i < scopes; i++)
+            {
+                ShowIdle(i);
+            }
+            _currentActivity = WaitingForSky;
             await guider.Driver.PauseAsync(cancellationToken).ConfigureAwait(false);
             try
             {
@@ -1425,6 +1471,7 @@ internal partial record Session
             }
             finally
             {
+                _currentActivity = null;
                 await guider.Driver.UnpauseAsync(cancellationToken).ConfigureAwait(false);
             }
         }

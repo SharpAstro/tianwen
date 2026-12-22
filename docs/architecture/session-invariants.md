@@ -57,6 +57,14 @@ the state it was slewed in and a naive "flip when HA > 0" is trivially true fore
 zero exposures. **Never re-introduce an HA-only flip check**; gate on the *destination* side + the
 `hasFlipped` memory. Pinned by `MeridianFlipDecisionTests` + a `mountPort:"SkyWatcher"` loop test.
 
+**What keeps exposures from starting is `holdExposures`, never leaving a pass early.** Exposures start at the top of the imaging loop's pass, so
+a `continue` at its foot only skips the looks. The pause before the meridian (`MeridianFlipObstructionZoneMinutesBefore`, "Pause before the
+meridian") was such a `continue`: the log said on every tick that exposures were paused, and each went on starting. A configured pause now holds
+them from there to the flip; a frame under way is fetched and saved, and the status line says what the run waits for. With none, the default, the
+run images on up to the flip. The mount tracks on through the pause: what stops it is its limits. A camera held back is asked for no picture
+(`NothingToFetch`; each tick logged a failed fetch) and is shown as idle, not as downloading its last frame. Pinned by
+`SessionObservationLoopTests.GivenAPauseBeforeTheMeridianThenNoExposureStartsFromThereToTheFlip`.
+
 **A started exposure's frame is pending until it is fetched, saved or lost (#2706):** `ImagingLoopAsync` starts an exposure on a camera
 that reads `Idle`, and fetches when the tick countdown runs out. The ticker drops the ticks a late pass missed, so after a hold-up (a
 settle, a guider recovery) a shutter can have closed with the countdown still running, and `StartExposureAsync` clears the picture in the

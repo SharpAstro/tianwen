@@ -253,6 +253,7 @@ Full rules: `docs/architecture/session-invariants.md`, `docs/architecture/driver
 - **Whether the sky is clear again is asked of starlight, never of a count of stars** (`Starlight`), against the target's clearest light
   (`ClearSky`), never its newest. What stops the guiding waits for the frames under way (`WaitsForFramesUnderWay`).
 - **A wait of more than seconds over a tracking mount sleeps through `SleepWatchingTheRigAsync`**: the poll is what keeps the mount's limits.
+- **What keeps exposures from starting is `holdExposures`**: they start at the top of the imaging loop's pass, so leaving a pass early holds none back.
 - **Mount limits are not the meridian flip** (`MountLimits.Evaluate`): horizon keys on hour angle; only a measured or
   session-verified pointing state may drive the meridian test; `alreadyActed` latches; config is on
   `ProfileData.MountLimits`; a limit routes to `ImageLoopNextAction.LimitReached`; a mount that stops tracking unasked is

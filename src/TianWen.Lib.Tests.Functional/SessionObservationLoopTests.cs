@@ -1,6 +1,7 @@
 using Shouldly;
 using System;
 using System.Collections.Concurrent;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -495,6 +496,67 @@ public class SessionObservationLoopTests(ITestOutputHelper output)
     }
 
     /// <summary>
+    /// "Pause before the meridian" starts no exposure from that many minutes before it to the flip, and without one the run images on up to the flip.
+    /// The pause was decided and logged on every tick while exposures started all the same: the loop starts them at its top, and the pause skipped only
+    /// the rest of the tick.
+    /// </summary>
+    [Theory(Timeout = 120_000)]
+    [InlineData(5)]
+    [InlineData(0)]
+    public async Task GivenAPauseBeforeTheMeridianThenNoExposureStartsFromThereToTheFlip(double pauseBefore)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var subExposure = TimeSpan.FromSeconds(30);
+        ScheduledObservation[] observations =
+        [
+            new ScheduledObservation(
+                new Target(4.99, 20.0, "FlipTarget", null), // a quarter of an hour east of the meridian at the start
+                WinterNightStart,
+                TimeSpan.FromMinutes(35),
+                AcrossMeridian: true,
+                FilterPlan: FilterPlanBuilder.BuildSingleFilterPlan(subExposure),
+                Gain: 0,
+                Offset: 0
+            )
+        ];
+        var config = SessionTestHelper.DefaultConfiguration with { MeridianFlipObstructionZoneMinutesBefore = pauseBefore };
+        await using var ctx = await CreateWinterSessionAsync(observations, config, cancellationToken: ct);
+        var frames = CaptureFrames(ctx);
+
+        ctx.TimeProvider.ExternalTimePump = true;
+        var loopTask = ctx.Track(Task.Run(async () => await ctx.Session.ObservationLoopAsync(ctx.Token), ctx.Token));
+        var samples = new List<(DateTimeOffset At, double Minutes, string? Activity, CameraState Camera)>();
+        await ctx.TimeProvider.PumpUntilCompletedAsync(loopTask, TimeSpan.FromHours(24),
+            onIteration: async _ => samples.Add((ctx.TimeProvider.GetUtcNow(), await ctx.Mount.GetHourAngleAsync(ct) * 60, ctx.Session.CurrentActivity, ctx.Session.CameraStates[0].State)),
+            progress: () => ctx.Session.ImagingLoopTicks, cancellationToken: ct);
+        await loopTask;
+
+        // Each exposure's start in the unit of the setting, read off the mount as the run went along.
+        double[] starts = [.. frames.Select(frame => samples.MinBy(sample => (sample.At - frame.Timestamp).Duration()).Minutes)];
+        output.WriteLine($"exposures started at {string.Join(", ", starts.Select(static minutes => $"{minutes:F1}"))} min past the meridian");
+        ctx.Session.MeridianFlipCount.ShouldBe(1, "premise: the mount flipped");
+        starts.ShouldContain(static minutes => minutes < -5.5, "the run imaged before the pause");
+        starts.ShouldContain(static minutes => minutes > 5, "and after the flip");
+        // Half a minute at each end is the tick the pause begins on, and how finely the hour angle was read.
+        var beforeTheFlip = starts.Count(static minutes => minutes is > -4.5 and < 4.5);
+        // From a minute into the pause: the exposure it found under way has been fetched by then.
+        var waiting = samples.Where(static sample => sample.Activity == Session.WaitingForFlip && sample.Minutes > -4).ToArray();
+        if (pauseBefore > 0)
+        {
+            beforeTheFlip.ShouldBe(0);
+            waiting.ShouldNotBeEmpty("the status line says what the run waits for");
+            waiting.ShouldAllBe(static sample => sample.Camera == CameraState.Idle, "and the camera is not shown as downloading its last frame");
+            samples[^1].Activity.ShouldNotBe(Session.WaitingForFlip);
+        }
+        else
+        {
+            beforeTheFlip.ShouldBeGreaterThan(8, "nothing to keep clear of: nine minutes of 30 s exposures");
+            waiting.ShouldBeEmpty();
+        }
+        ctx.Session.FetchesGivenUp.ShouldBe(0, "a camera held back has no picture to give, and is asked for none");
+    }
+
+    /// <summary>
     /// The loop comes back late just as the flip is due, its last shutter closed and the frame not fetched yet: the flip saves that frame,
     /// as it saves one about to close. It asked only whether the camera was still exposing, and lost it (#2706).
     /// </summary>
@@ -799,8 +861,8 @@ public class SessionObservationLoopTests(ITestOutputHelper output)
 
     /// <summary>
     /// The limit is the ULTIMATE clamp, end to end: the user has set the flip LATER than the mechanical limit
-    /// (earliest 60 min, action at 20 min), so the flip window collapses and the imaging loop sits in the
-    /// pre-flip obstruction pause while the mount tracks on -- through the pole, counterweight rising --
+    /// (earliest 60 min, action at 20 min), so the flip window collapses and the imaging loop
+    /// images on while the mount tracks on -- through the pole, counterweight rising --
     /// until the limit acts. The run must end as a LIMIT (tracking stopped, no advance, verdict measured on
     /// the RA axis since this driver models it), not as a fault and not by quietly moving to the next target.
     /// </summary>

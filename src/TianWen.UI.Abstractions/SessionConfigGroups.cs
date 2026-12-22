@@ -249,7 +249,7 @@ namespace TianWen.UI.Abstractions
                         c => c with { MeridianFlipObstructionZoneMinutesBefore = Math.Min(c.MeridianFlipObstructionZoneMinutesBefore + 5, 60) },
                         c => c with { MeridianFlipObstructionZoneMinutesBefore = Math.Max(c.MeridianFlipObstructionZoneMinutesBefore - 5, 0) },
                         name: "Pause before the meridian",
-                        description: "Minutes before the meridian that imaging pauses"),
+                        description: "Minutes before the meridian from which imaging pauses until the flip"),
                     new ConfigFieldDescriptor(
                         "Flip Earliest", ConfigFieldKind.IntStepper, "min",
                         c => $"{c.MeridianFlipEarliestMinutesAfter:F0}",

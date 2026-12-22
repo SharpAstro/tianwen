@@ -71,6 +71,11 @@ With it:
 - a target whose spare was imaged first is no longer compared with the stars of the spare's field, which could end it at its first light;
 - the hold for cloud before the first target ends when any telescope sees a clear sky, where only the first one was asked.
 
+**"Pause before the meridian" pauses.** The log said that it did, on every tick, while exposures went on starting. With the setting on, none now
+starts from that many minutes before the meridian until the flip. Without it a run images on up to the flip as before, and no longer goes without
+its dithers and its look for cloud in the minutes between the meridian and the flip. While a run waits for the flip or for the sky, the status
+line says so and the camera is shown as idle, where it was shown as downloading its last frame.
+
 **Rough focus goes on when the sky clears.** After a quarter of an hour without stars it took no new frame, so a run that began under cloud
 stayed there for good, covers open into the day. It now looks on until the night ends and then says so, and always gives the camera its own gain
 back. Its gain for looking is three quarters up the camera's range; on a camera whose gain starts at 0 it was 0.

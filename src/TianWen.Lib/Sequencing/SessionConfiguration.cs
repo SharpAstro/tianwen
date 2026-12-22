@@ -86,9 +86,10 @@ public record struct SessionConfiguration(
     float ObstructionClearFractionOfRemaining = 0.2f,
     /// <summary>
     /// Minutes <em>before</em> meridian crossing where the OTA / cables / focuser physically
-    /// risk hitting the pier. Tracking is paused on entry and resumed only after the obstruction
-    /// has cleared (HA &gt;= <see cref="MeridianFlipEarliestMinutesAfter"/>). Default <c>0</c>
-    /// = no obstruction zone (refractor-on-tripod, side-by-side rigs with clean clearance).
+    /// risk hitting the pier. For a target whose slot crosses the meridian no exposure starts from there to the flip, which is due at
+    /// HA &gt;= <see cref="MeridianFlipEarliestMinutesAfter"/>; one under way is finished and saved. The mount tracks
+    /// on: what stops it is its limits (<see cref="MountLimits"/>). Default <c>0</c>
+    /// = no obstruction zone (refractor-on-tripod, side-by-side rigs with clean clearance): imaging goes on up to the flip.
     /// Typical SCT-on-pier values: 5-10 min.
     /// </summary>
     double MeridianFlipObstructionZoneMinutesBefore = 0,
