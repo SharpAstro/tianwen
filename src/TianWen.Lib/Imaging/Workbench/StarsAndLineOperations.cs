@@ -148,7 +148,8 @@ public sealed class AddLineOperation : Operation<AddLineSettings>
 /// reflection, and taken out, with the small stars near it left where they are. <c>image remove-giants</c> calls this.
 /// </summary>
 /// <remarks>No model runs. A photo with no giant star comes out as it went in, and the step says so. On a plate-solved photo a
-/// giant must be a star of the embedded catalogue, as it must in <c>image remove-stars</c>.</remarks>
+/// giant must be a star of the embedded catalogue, as it must in <c>image remove-stars</c> with a model that reads catalogue
+/// planes (the shipped one does; with one that reads none that verb hands no catalogue on, and the shape alone decides).</remarks>
 public sealed class RemoveGiantsOperation(ICelestialObjectDB? objectDb = null) : Operation<NoSettings>
 {
     /// <summary>The operation's id.</summary>
@@ -200,7 +201,7 @@ public sealed class RemoveGiantsOperation(ICelestialObjectDB? objectDb = null) :
             say?.Invoke($"{inputs[0].Name}: no giant star, so nothing was taken out");
         }
 
-        OperationOutput.Write(plate, outputPath, wcs);
+        OperationOutput.WriteWithCounts(plate, outputPath, wcs, inputs[0]);
         say?.Invoke($"wrote {outputPath}");
         return OperationOutcome.Done;
     }

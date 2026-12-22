@@ -155,6 +155,26 @@ internal sealed class RoundLight
         return best;
     }
 
+    // The cells the far ground's level is read off: all past FarPx, and the outermost where a photo cut close about the giant ends before.
+    private List<int> FarCells()
+    {
+        const int enough = 100;
+        if (_r.Length == 0)
+        {
+            return [];
+        }
+        var outermost = StatisticsHelper.NthSmallest(_r.AsSpan().ToArray(), Math.Max(_r.Length - enough, 0));
+        var far = new List<int>();
+        for (var i = 0; i < _r.Length; i++)
+        {
+            if (_r[i] > FarPx || _r[i] >= outermost)
+            {
+                far.Add(i);
+            }
+        }
+        return far;
+    }
+
     // Every law fitted to one colour; none where the window shows nothing far out or a law cannot be told from the ground.
     private (HaloLaw Law, double[] Ground, double Cost)?[] FitLaws(float[] plane, double sigma)
     {
@@ -178,19 +198,11 @@ internal sealed class RoundLight
         }
 
         // A cell's error: a quarter of the noise, and more where the light stands high over the far ground.
-        var far = new List<double>();
-        for (var i = 0; i < values.Length; i++)
-        {
-            if (_r[i] > FarPx)
-            {
-                far.Add(values[i]);
-            }
-        }
-        if (far.Count == 0)
+        if (FarCells() is not { Count: > 0 } far)
         {
             return new (HaloLaw Law, double[] Ground, double Cost)?[Laws.Length];
         }
-        var level = GiantMath.Median(far);
+        var level = GiantMath.Median(far.ConvertAll(i => values[i]));
         var inverseError = new double[values.Length];
         for (var i = 0; i < values.Length; i++)
         {
@@ -198,7 +210,10 @@ internal sealed class RoundLight
             inverseError[i] = 1 / Math.Sqrt((floor * floor) + (share * share));
         }
 
-        return Array.ConvertAll(Laws, law => FitLaw(values, inverseError, law.Cube, law.HazePx));
+        // A photo cut close about the giant says too little for the plainest law to be chosen by it, and near a strong giant what the first
+        // pass gets wrong stays: the rings and the ground under them trade light freely there. The fuller law holds the plainer one.
+        var cutClose = !Array.Exists(_r, static r => r > FarPx);
+        return Array.ConvertAll(Laws, law => cutClose && !law.Cube ? null : FitLaw(values, inverseError, law.Cube, law.HazePx));
     }
 
     // One law: its parts fitted with the ground, a part that comes out below zero left out and the rest fitted again.

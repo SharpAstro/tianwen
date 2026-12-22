@@ -53,7 +53,8 @@ round light, rays, reflection and spider spikes are read off the photo itself, a
 filled in. It is on for `image remove-stars`, `sharpen`, `combine` and the apps' Enhance where our remover serves (RC-Astro's gets
 the photo as before); `image remove-stars --no-giant-step` leaves it out and `image remove-giants` is the step alone. Each giant
 costs 10 to 35 seconds of processor time, shared by all cores, and a photo without one is untouched. A giant in bright, uneven
-nebula, one that lights a nebula of its own (Merope), an equal pair and a cluster are still left to the remover.
+nebula, one that lights a nebula of its own (Merope), one on a photo cut closer than 230 pixels about it, an equal pair and a cluster
+are still left to the remover.
 
 **A training store chooses its demosaic** (#2787): `dataset build --debayer` sets how a colour session it does not
 Bayer-drizzle is demosaiced, VNG by default as before. On small stars VNG makes red and blue about a fifth wider than

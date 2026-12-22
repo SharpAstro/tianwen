@@ -42,6 +42,8 @@ public sealed class WorkbenchEnhanceParityTests(ITestOutputHelper output) : IDis
     {
         public string Name => name;
 
+        public bool TakesGiantStep { get; init; }
+
         public Task<Image> EnhanceAsync(Image input, CancellationToken cancellationToken = default)
         {
             var (channels, width, height) = input.Shape;
@@ -235,6 +237,42 @@ public sealed class WorkbenchEnhanceParityTests(ITestOutputHelper output) : IDis
         var tuned = WorkbenchFixtures.Read(report.Images[2].Steps[0].Output.ShouldNotBeNull());
         plain[0, 100, 100].ShouldNotBe(pared[0, 100, 100]);
         plain[0, 100, 100].ShouldNotBe(tuned[0, 100, 100]);
+    }
+
+    /// <summary>
+    /// A giant star is taken out by measurement before our own remover sees the photo (#2892), by the enhance step as by
+    /// <c>image sharpen</c>: one file, and the denoise after it worked on a plate without the giant.
+    /// </summary>
+    [Fact(Timeout = 600_000)]
+    public async Task AGiantStarIsTakenOutAlikeByTheEnhanceStepAndByImageSharpen()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var folder = _folders.Create("parity-enhance-giant-").FullName;
+        var master = Path.Combine(folder, "master.fits");
+        var scene = GiantStarScene.Draw(size: 320, channels: 1, spikes: false, reflection: false, stars: 60, nebula: 0, seed: 23);
+        scene.PhotoImage.WriteToFitsFile(master);
+        var pipeline = new SharpenPipeline(starRemover: new Scaling("Test/Remover", 0.5f) { TakesGiantStep = true }, denoiser: new Scaling("Test/Denoiser", 0.8f));
+        await WorkbenchProjectFile.WriteAsync(folder, WorkbenchFixtures.Project(
+            WorkbenchFixtures.Picture("photo", master, WorkbenchFixtures.Edit(EnhanceOperation.Id, new JsonObject { ["gradient"] = false, ["denoiseIterations"] = 1 }))), ct);
+
+        var report = await new WorkbenchRunner(new OperationCatalog([new EnhanceOperation(pipeline)])).RunAsync(folder, new WorkbenchRunOptions { Say = output.WriteLine }, ct);
+
+        var step = report.Images.ShouldHaveSingleItem().Steps.ShouldHaveSingleItem();
+        report.Succeeded.ShouldBeTrue(step.Message);
+        var said = new List<string>();
+        var host = Substitute.For<IConsoleHost>();
+        host.When(h => h.WriteError(Arg.Any<string>())).Do(call => said.Add(call.Arg<string>()));
+        var image = new ImageSubCommand(host, pipeline, Substitute.For<IStarRemover>(), Substitute.For<IGradientCorrector>(), Substitute.For<IBackgroundExtractor>(),
+            new MasterPreviewRenderer(catalogDb: null, NullLogger.Instance)).Build();
+        var line = step.CommandLine.ToArray();
+        var byHand = Path.Combine(folder, "verb.fits");
+        line[Array.IndexOf(line, "-o") + 1] = byHand;
+        (await image.Parse(line[2..]).InvokeAsync(cancellationToken: ct)).ShouldBe(0, string.Join(Environment.NewLine, said));
+        ShouldBeTheSameFile(step.Output.ShouldNotBeNull(), byHand, "the photo with a giant star");
+
+        // The photo less a tenth of what the remover was handed: the remover leaves half of it, the denoise takes a fifth of that.
+        // With the giant (.9) still on it, a tenth of the giant's own light would be missing from the giant.
+        WorkbenchFixtures.Read(byHand)[0, (int)scene.Y, (int)scene.X].ShouldBe(GiantStarScene.Ceiling - .005f, .01f);
     }
 
     /// <summary>

@@ -121,12 +121,25 @@ internal sealed class SpiderSpikes
             {
                 break;
             }
-            if (found.TrueForAll(b => Math.Min(Math.Abs(a - b), both.Length - Math.Abs(a - b)) > apart))
+            if (found.TrueForAll(b => Math.Min(Math.Abs(a - b), both.Length - Math.Abs(a - b)) > apart) && IsPeak(a))
             {
                 found.Add(a);
             }
         }
         return [.. found.ConvertAll(a => (PeakBy(a), PeakBy(a + both.Length)))];
+
+        // Beside a strong line on a photo cut close about its star a direction is still half on it: a slope, and no line of its own.
+        bool IsPeak(int at)
+        {
+            for (var k = -apart; k <= apart; k++)
+            {
+                if (both[(at + k + both.Length) % both.Length] > both[at])
+                {
+                    return false;
+                }
+            }
+            return true;
+        }
 
         double Highest(int at, int reach)
         {

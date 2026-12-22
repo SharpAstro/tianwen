@@ -75,7 +75,7 @@ public class GiantStarRemovalTests(GiantStarRemovalFixture measured, ITestOutput
     // No light left round a giant and none too much taken (the middle value), neither rays nor holes (the spread), and a filled
     // middle at the ground's level. `often` is how many times the sure bounds these are, for a nebula the measurement has to share
     // its light with.
-    private void ShouldLeaveTheRest(GiantStarScene scene, Image plate, RemovedGiant giant, double often = 1, (double X, double Y)? butNot = null)
+    private void ShouldLeaveTheRest(GiantStarScene scene, Image plate, RemovedGiant giant, double often = 1, (double X, double Y)? butNot = null, double? level = null)
     {
         (double From, double To, double Middle, double Spread)[] rings = [(giant.FilledPx + 2, 45, .3, .8), (45, 90, .3, .4), (90, 180, .25, .2), (180, 440, .12, .07)];
         var wrong = new List<string>();
@@ -84,9 +84,15 @@ public class GiantStarRemovalTests(GiantStarRemovalFixture measured, ITestOutput
             foreach (var (from, to, middle, spread) in rings)
             {
                 var left = LeftBetween(scene, plate, c, giant.X, giant.Y, from, to, butNot);
-                var says = string.Create(CultureInfo.InvariantCulture, $"colour {c}, {from:0} to {to:0} px: middle {Middle(left):+0.000;-0.000} (at most {often * middle:0.00}), spread {Spread(left):0.000} (at most {often * spread:0.00}), all {left[0]:0.0} to {left[^1]:0.0} of the sky's noise");
+                if (left.Length < 1000)
+                {
+                    // A small photo has none of it but its corners' ends.
+                    continue;
+                }
+                var most = level ?? (often * middle);
+                var says = string.Create(CultureInfo.InvariantCulture, $"colour {c}, {from:0} to {to:0} px: middle {Middle(left):+0.000;-0.000} (at most {most:0.00}), spread {Spread(left):0.000} (at most {often * spread:0.00}), all {left[0]:0.0} to {left[^1]:0.0} of the sky's noise");
                 output.WriteLine(says);
-                if (Math.Abs(Middle(left)) > often * middle || Spread(left) > often * spread)
+                if (Math.Abs(Middle(left)) > most || Spread(left) > often * spread)
                 {
                     wrong.Add(says);
                 }
@@ -115,6 +121,26 @@ public class GiantStarRemovalTests(GiantStarRemovalFixture measured, ITestOutput
         giant.Spikes.Length.ShouldBe(4, "a spider's cross is four arms");
         giant.ReflectionPx.ShouldBe(38, 4);
         ShouldLeaveTheRest(measured.Scene, measured.Plate, giant, often: 2.7);
+    }
+
+    [Theory]
+    [InlineData(400, false, 1, 23, .6)]
+    [InlineData(260, true, 1, 23, 1.5)]
+    [InlineData(236, false, 4, 4, 3)]
+    public void OfAPhotoCutCloseAboutItTheGiantIsTakenOutToo(int size, bool spikes, double strength, int seed, double level)
+    {
+        // With no sky 400 px from the giant its far light was not read at all: the halo stayed, a reflection of its own making went,
+        // and the giant was reported as taken out. On a small photo a direction beside a spike is half on it for as far as the photo
+        // goes, and passed for a spike of its own. And of a brighter giant 7 noises too much were taken, by the first pass's choice of law.
+        var scene = GiantStarScene.Draw(size, channels: 1, spikes, reflection: false, stars: size * size / 1500, nebula: 0, seed, strength: strength);
+
+        var (plate, giants) = GiantStarRemoval.Apply(scene.PhotoImage, catalogue: null, progress: null, TestContext.Current.CancellationToken);
+
+        var giant = giants.ShouldHaveSingleItem();
+        output.WriteLine(giant.Describe());
+        giant.ReflectionPx.ShouldBe(0);
+        giant.Spikes.Length.ShouldBe(spikes ? 4 : 0);
+        ShouldLeaveTheRest(scene, plate, giant, often: 2, level: level);
     }
 
     [Fact]
@@ -756,6 +782,16 @@ public class GiantStarRemovalTests(GiantStarRemovalFixture measured, ITestOutput
         // The empty border of a stack is an end of the photo as well.
         TakenOf(static (_, _, r) => Giant(r), dataFrom: 170).ShouldBe(1);
         TakenOf(static (_, _, r) => Giant(r), dataFrom: 210).ShouldBe(0, "half of its glow is where the stack has no data");
+    }
+
+    [Fact]
+    public void AGiantWithHardlyAnySkyFarFromItIsLeftToTheRemover()
+    {
+        // The star's glow and the ground under it are told apart by how they change with the distance.
+        TakenOf(static (_, _, r) => Giant(r), size: 240).ShouldBe(1);
+        TakenOf(static (_, _, r) => Giant(r), size: 216).ShouldBe(0, "too much would be taken, and a hole left");
+        TakenOf(static (_, _, r) => Giant(r), fromLeft: 65, size: 216).ShouldBe(1, "the sky on one side is enough");
+        TakenOf(static (_, _, r) => Giant(r), dataFrom: 180, size: 480).ShouldBe(1, "as it is where the stack has no data on the other");
     }
 
     [Fact]

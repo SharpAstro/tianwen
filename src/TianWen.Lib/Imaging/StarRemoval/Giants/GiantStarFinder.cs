@@ -25,7 +25,8 @@ internal readonly record struct GlowReading(double Light, double Kept);
 /// <param name="Uneven">How uneven the ground round it is, in units of the sky's noise: half of what the middle two thirds of
 /// sixteen directions span, 60 to 100 px out.</param>
 /// <param name="Beside">How big the tops of other stars nearer than <see cref="GiantStarFinder.ApartPx"/> are, all together, as a share of its own.</param>
-/// <param name="Inside">Whether the photo has data <see cref="GiantStarFinder.EdgePx"/> px out on every side of it.</param>
+/// <param name="Inside">Whether the photo has data <see cref="GiantStarFinder.EdgePx"/> px out on every side of it, and enough sky
+/// further than <see cref="GiantStarFinder.FarSkyPx"/> px.</param>
 /// <param name="Glow">Its glow in every colour at every one of <see cref="GiantStarFinder.GlowsPx"/>, colour by colour; null where the
 /// star is burnt there still, too weak to be read three times as far out, or lost in another star's glow. Empty until
 /// <see cref="GiantStarFinder.BrightStars"/> has found the others.</param>
@@ -78,6 +79,13 @@ internal static class GiantStarFinder
 
     /// <summary>Where the photo ends nearer to a giant than this, on any side, the giant is left to the remover.</summary>
     public const int EdgePx = 60;
+
+    /// <summary>
+    /// Where the photo shows hardly any sky further from a giant than this, on no side, the giant is left to the remover. Its glow and
+    /// the ground under it are told apart by how they change with the distance, and the less of it there is the more is taken: cut to
+    /// 300 px about a drawn giant up to .8 noises too much, at 240 px 1.1, and about one six times as bright 2.5 and 7.
+    /// </summary>
+    public const int FarSkyPx = 125;
 
     /// <summary>The most giants taken out of one photo, the strongest. It only bounds what a photo unlike any seen yet may cost, 10 to
     /// 35 s of processor time a giant: most photos have a few, two deep ones of the Pleiades some forty.</summary>
@@ -539,7 +547,7 @@ internal static class GiantStarFinder
                 continue;
             }
             best = light / sigma[c];
-            (around, noise, inside) = (ground, sigma[c], AllRound(Ring(planes[c], EdgePx - 2, EdgePx)));
+            (around, noise, inside) = (ground, sigma[c], AllRound(Ring(planes[c], EdgePx - 2, EdgePx)) && ShowsFarSky(planes[c], width, height, cx, cy));
             fall = (LightAt(planes[c], 2 * GlarePx) - level) / light;
             var full = TopLight(planes[c]) - level;
             top = full / sigma[c];
@@ -612,6 +620,23 @@ internal static class GiantStarFinder
             }
         }
         return true;
+    }
+
+    // Whether the photo has data at a hundred places further out than FarSkyPx, 8 px apart: some 6,400 pixels, on whichever side.
+    private static bool ShowsFarSky(float[] plane, int width, int height, double cx, double cy)
+    {
+        const int stepPx = 8, enough = 100;
+        const int reachPx = GiantStarMeasurement.WholeHalf;
+        var seen = 0;
+        for (var y = Math.Max(0, (int)cy - reachPx); y < Math.Min(height, (int)cy + reachPx) && seen < enough; y += stepPx)
+        {
+            for (var x = Math.Max(0, (int)cx - reachPx); x < Math.Min(width, (int)cx + reachPx); x += stepPx)
+            {
+                var (dx, dy, light) = (x - cx, y - cy, plane[(y * width) + x]);
+                seen += (dx * dx) + (dy * dy) > FarSkyPx * FarSkyPx && light != 0 && float.IsFinite(light) ? 1 : 0;
+            }
+        }
+        return seen >= enough;
     }
 
     // Half of what the middle two thirds of a ring's directions span, by the middle light of each: stars are not in it.

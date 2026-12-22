@@ -18543,7 +18543,12 @@ faint star. So it is measured, not learnt.
    (8 to 27 noises at Alcyone and 1 to 4 at Atlas, now at most 5 and 2). With rings only where there are 25 noises, a pale ring of
    half a noise stayed 60 px round Alnitak on the 61 mm photo; of the other strong giants none looks different. The law has the
    same parts in every colour. Chosen colour by colour, a haze taken out of two colours and not the third left a cast all over the
-   window: green round Antares on the hazy night of 2026, brown at sigma Scorpii, red at Alcyone.
+   window: green round Antares on the hazy night of 2026, brown at sigma Scorpii, red at Alcyone. How bright the ground is far from
+   the star is read past 400 px, and on a photo that ends before, off its hundred outermost places. Without those a photo cut to
+   560 px or less about its giant got no law at all: the halo stayed, 7 noises of it out to 90 px, a reflection was invented, and
+   the giant was reported as taken out (found by the review of #2894). Nor is the plainest law, light over distance squared alone,
+   offered on such a photo. The first pass chose it on too little sky, and what a first pass gets wrong about a strong giant stays,
+   for near the star its rings and the ground under them trade light freely: 5 to 12 noises too much were taken, now 1 to 7.
 3. Rays are what is brighter in one direction all along it: the coarse ones wide, the fine ones out to where they can be seen.
    Five bounds keep other light out of them:
    - The slow part (at most five turns round the star) stays inside what the ring itself shows within 30 degrees, or a single
@@ -18568,7 +18573,9 @@ faint star. So it is measured, not learnt.
      it was taken off inside the place as well, and a dark band stood there beside a giant of eta Carinae. What is left there
      instead is the other star's light, and goes with that star.
 4. A reflection (a filter's or the window's) is one disc, off the star's centre by a few pixels, looked for by its rim.
-5. Spider spikes are lines through the star, each with its own light along it and width across it.
+5. Spider spikes are lines through the star, each with its own light along it and width across it. A direction is one only where no
+   other within 2.5 degrees stands higher: on a photo of 300 px or less the directions beside a spike are half on it all the way to
+   the photo's edge, and two to four of them passed for spikes of their own.
 6. Nearer than 8 to 28 px (45 on a hazy night) nothing can be measured, because the star is burnt there. That middle is filled
    with the ground round it and grain like the photo's own.
 
@@ -18594,7 +18601,8 @@ settled on 92 stars of 15 of them, each scored with and without the step, and th
 | glare at least 50 times the unevenness of the ground 60 to 100 px out | in a nebula as uneven as the star is bright the star's glow cannot be told from the nebula's, and the step takes both. Every star it did badly stands at 41 or less; a few it did well do too, and are left to the remover with them |
 | no nebula of its own: 12 to 40 px out, in no colour, does it keep more of its light three times as far out than 1.7 times (from 24 px on, and on ground uneven by more than 5 noises, 1.3 times) what the photo's other stars keep there, and 6 noises | the glow is the telescope's, so it falls off alike beside every star. At 24 to 40 px ordinary stars keep up to 1.02 times the others' share and Alcyone 1.13, while the Pleiades that light the nebula they stand in begin at 1.48 (Electra) and go to 2.9 (Merope); at 12 and 18 px the two kinds end at 1.57 and begin at 1.84. It takes four other stars on the photo to say so, and has to hold with any one of them left out: beside a giant in Orion's sword the one other strong star stands in a hollow of the nebula, its glow seemed to end early, and on its word alone a giant was turned away that the step takes out cleanly and our model leaves as a green ring. The glow is read from 40 noises up, so that every giant's is: HD 37776, one of the weakest (55), has the nebula IC 432 round it, and at first the step took all of it. On uneven ground more is asked because a nebula is seen to stand there: eta Carinae in ionised sulphur, 1.35 times the others beside the Keyhole, came out as a dark hole |
 | data 60 px out on every side | cut off nearer, too little of the glow is left to read. With one side cut at 60 px the plate moves by at most 2.1 noises, and six giants 68 to 186 px from an edge came out clean |
-| a catalogued star there, on a photo with a plate solution | the shape alone cannot tell a far globular cluster |
+| some sky more than 125 px from it, at least as much as a square of 80 px | the glow and the ground under it are told apart by how they change with the distance, and the less of that a photo shows the more is taken. On a photo cut closer than 230 px about its giant the giant is left to the remover |
+| a catalogued star there, on a photo with a plate solution | the shape alone cannot tell a far globular cluster. `image remove-giants` always asks it, the star removal where its model reads catalogue planes, as the shipped one does |
 | one of the photo's 120 strongest | this only bounds the cost, 10 to 35 s of processor time a giant. Two deep photos of the Pleiades have 34 and 41 of them, every other photo at most nine |
 
 A star that fails one is left to the remover, as before. The glow of every other bright star is left out of a giant's rings
@@ -18673,8 +18681,10 @@ within 30 px of the star, against the same plate 110 px away, both blurred by 2 
   magnified on a deep photo what is left of it seems to lie in rings: too faint to be seen there, a ray is read off the grain
   itself. Leaving out every ray that does not stand twice over what plain noise makes brought the grain back, but left the faintest
   real rays standing (Alnitak 1.4, Alnilam 1.4 and sigma Scorpii 1.7 times the grain at 30 to 50 px), so it is not in.
-- A crop close about the star on all four sides (200 px) keeps a smooth rest of the glow, up to 10 noises for Antares: there is
-  no sky left to compare with.
+- On a photo cut close about its giant a little too much is taken, evenly all round. On drawn scenes that is .3 noises at 400 px, .8 at
+  300 and 1.1 at 240, and about a star six times as bright 1.5, 2.5 and 7. Beside a nebula 9 noises high up to 2.7 noises of the glow
+  stay instead. A strip 200 px wide is as good as a whole photo; in one 130 to 160 px wide two of four spider spikes are too short to
+  be found and stay, 14 to 21 noises along them.
 - The comet stack's removal of stars from every single frame does not run it (`StackingPipeline` calls the remover itself).
 
 **Where it runs.** `NarrowbandCombination.SplitStarsAsync(..., removeGiants)`, before the remover and only for one whose
@@ -18683,9 +18693,26 @@ giant's own entry leaves the catalogue planes with it (`CatalogueScene.WithoutGi
 no longer there (kept, the filled middle comes out 0.1 noise darker). The dig fill and the hold at the photo read the photo
 without its giants. **Which cores are protected is read off the photo as it came:** a giant's glow and the nebula round it are one
 source that peaks on a star, which gets no core, and with lambda Centauri gone the brightest hundredth of its nebula passed for
-one, so its small stars came back as white dots. A step's key moved with it: `remove-stars` is Version 7, the enhance Version 8,
+one, so its small stars came back as white dots. A step's key moved with it: `remove-stars` is Version 8, the enhance Version 9,
 `combine` Version 7. The scoring and training scripts pass `--no-giant-step`, so every number in this document is still the
 model's own.
+
+**Several masters of one sky** (`image remove-stars` with R, G, B and H-alpha, `combine`). Each master finds its own giants, so a star
+could be taken out of red and left in H-alpha, and `add-line` would then put its remnant into red. Measured on LDN 1622 (QSI 683, the
+star at 1988, 302 with a glare of 802 in red, 434, 456 and 241 in H-alpha), H-alpha less the continuum share of red, in H-alpha's own
+noise by the distance from the star, with the model run after:
+
+| the giant is taken out of | 0 to 8 px | 8 to 14 | 14 to 20 | 20 to 30 | 30 to 45 | 45 to 65 |
+|---|---|---|---|---|---|---|
+| both, as it is | -0.1 | -0.1 | -0.2 | -0.2 | -0.1 | -0.1 |
+| neither, as before this step | 3.4 | 2.5 | 1.6 | 1.7 | 2.0 | 1.8 |
+| red and not H-alpha | 4.9 | 3.4 | 2.1 | 1.9 | 2.1 | 1.9 |
+| H-alpha and not red | -1.6 | -0.9 | -0.7 | -0.4 | -0.2 | -0.2 |
+
+So a star taken in one filter alone costs 1.5 noises more than one taken in none, in the middle 8 px: red's remnant never cancelled
+H-alpha's before either (5.0 noises there, red's share of it 1.6). It takes a star over the limit in one filter and under it in another
+to happen, one far weaker than this. In the archive's two sets of several filters (this one, and M33 in L, R, G and B) every filter
+takes the giant. So no choice over all the masters at once is made.
 
 ## 7. Phasing
 

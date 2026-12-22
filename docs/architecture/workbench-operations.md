@@ -127,7 +127,8 @@ inside a larger map too, and the piece has the crop's size and passes for the cr
 **The frame counts go on with a result.** A step whose every pixel lies where its input's does writes its input's coverage and
 saturation beside its own result (`OperationOutput.WriteWithCounts`), for they say the same of it: SPCC leaves out the stars that
 were saturated in the frames, a crop finds where the master is whole, a denoise holds a thinly covered border to its own noise.
-The steps that do are `gradient`, `white-balance`, `deblur`, `denoise`, `denoise-colour` and `remove-stars` (its starless plate).
+The steps that do are `gradient`, `white-balance`, `deblur`, `denoise`, `denoise-colour`, `remove-giants` and `remove-stars` (its
+starless plate).
 The measured noise (the standard error) never goes on: a step that changes the values changes it. A step's verb writes the same
 maps (`AStepThatHandsItsMastersFrameCountsOnWritesTheMapsItsVerbWrites`), and the chain of single steps is the one-step enhance on
 a master with its counts beside it too (`TheChainOnAMasterWithItsFrameCountsIsTheOneStepEnhance`).

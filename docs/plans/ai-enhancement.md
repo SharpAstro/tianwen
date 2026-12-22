@@ -552,7 +552,8 @@ per rule and points here.
     peaks on a star, which gets no core. With the giant gone, the brightest hundredth of lambda Centauri's nebula passed for a
     core, and its small stars came back into the plate as white dots.
   - **The giant's catalogue entry leaves the catalogue planes with it** (`CatalogueScene.WithoutGiants`), so they point at no star
-    that is gone. On a photo with a plate solution a giant must be a catalogued star.
+    that is gone. On a photo with a plate solution a giant must be a catalogued star, where the remover reads catalogue planes (the
+    shipped one does); `image remove-giants` always asks it.
   - **A pixel without data stays exactly what it was**, zero or no number. A tiny number in a zero's place moves the black point
     the runner stretches with, and every small star then keeps a ring.
   - **Turning it off:** `image remove-stars --no-giant-step`; the scoring scripts pass it, so their rows stay the model alone.
