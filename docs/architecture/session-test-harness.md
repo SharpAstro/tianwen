@@ -182,12 +182,12 @@ failure. The pump **throws** with the counters on give-up, so do not read a down
 computes: with nothing parked the pump advances after 50 ms of real time, by up to its coarsest step, so a loop that
 finds stars or writes a file on a busy machine comes back minutes later by the clock. Measured on 2026-12-23 with four
 runs of the same tests at once: lights of 30 s began one to four minutes apart. Two minutes of cloud then held two
-lights where a test asked for three, and the nine minutes around the meridian four where another asked for more than
-eight; six more tests gave a wait a few minutes of room and had only not met such a machine yet. So a count is taken
-against the run's own record (every light until the pause is cloud; no exposure starts while the run says that it
-waits), and where a time has to be asked, it is that a wait ended long before it would have by itself (within half an
-hour, of an hour and a half), not that it took what it takes on a quiet machine. How many lights a whole observation
-has may be asked: the loop measures it in its own ticks.
+lights where a test asked for three, one minute two where another asked for three to five, and the nine minutes around
+the meridian four where a third asked for more than eight; six more tests gave a wait a few minutes of room and had
+only not met such a machine yet. So a count is taken against the run's own record (every light until the pause is
+cloud; no exposure starts while the run says that it waits), and where a time has to be asked, it is that a wait ended
+long before it would have by itself (within half an hour, of an hour and a half), not that it took what it takes on a
+quiet machine. How many lights a whole observation has may be asked: the loop measures it in its own ticks.
 
 **The pump advances on its own thread, so a fake device that reads the clock twice for one event can see it move
 in between.** The fake camera reported its start from one reading and armed the timer that ends the exposure from a
