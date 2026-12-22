@@ -106,7 +106,7 @@ public class QuestionCardTests
         }
     }
 
-    /// <summary>The equipment tab's notice let a press beside its card through to the rows under it, a device's switch among them.</summary>
+    /// <summary>The equipment tab's notice let a press beside its card through to the rows under it, a device's switch among them. The answers are still pressed.</summary>
     [Theory]
     [MemberData(nameof(Questions))]
     public void APressBesideTheCardReachesNothingUnderIt(string question)
@@ -118,6 +118,10 @@ public class QuestionCardTests
         {
             tab.HitTest(x, y).ShouldBeOfType<HitResult.ButtonHit>().Action.ShouldEndWith("Backdrop", customMessage: $"{question}: at {x}, {y}");
         }
-        answers.Length.ShouldBeInRange(1, 2);
+        foreach (var answer in answers)
+        {
+            var button = renderer.Frame.Regions.Single(r => r.Result is HitResult.ButtonHit hit && hit.Action == answer).Rect;
+            tab.HitTest(button.X + button.Width / 2f, button.Y + button.Height / 2f).ShouldBeOfType<HitResult.ButtonHit>().Action.ShouldBe(answer);
+        }
     }
 }
