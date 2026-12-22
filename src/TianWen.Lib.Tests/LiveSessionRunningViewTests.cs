@@ -20,6 +20,7 @@ public class LiveSessionRunningViewTests
     /// <summary>
     /// While a telescope is focused its curve stands under the telescopes' columns, once for both: they are focused one after the other, and the samples do not
     /// say whose they are. It had a place in each column, and no height to be drawn in there. A run in progress has no fit; the last one's was drawn over it.
+    /// Where the best focus is, here near the end of the scan, stands whole beside its line.
     /// </summary>
     [Theory]
     [InlineData(SessionPhase.AutoFocus, true)]
@@ -28,7 +29,7 @@ public class LiveSessionRunningViewTests
     {
         var state = LiveSessionSentencesTests.Observing();
         state.Phase = phase;
-        state.FocusHistory = [state.FocusHistory[^1] with { FitA = 2.1, FitB = 40 }];
+        state.FocusHistory = [state.FocusHistory[^1] with { BestPosition = 9880, FitA = 2.1, FitB = 40 }];
         state.ActiveFocusSamples = inProgress ? [(9650, 6.1f), (9700, 5.0f), (9750, 3.4f)] : [];
 
         foreach (var scale in new[] { 1f, 1.5f })
@@ -40,7 +41,7 @@ public class LiveSessionRunningViewTests
             LiveSessionSentencesTests.IsWhole(axis).ShouldBeTrue();
             axis.Box.Y.ShouldBeGreaterThan(Text(renderer, "40s left").Box.Y, "under the columns");
             axis.Box.Y.ShouldBeLessThan(Text(renderer, "Sky-Watcher EQ6-R Pro").Box.Y, "and above the mount");
-            var best = renderer.Frame.Texts.Where(static t => t.Text.Contains("9806 (HFD", StringComparison.Ordinal)).ToList();
+            var best = renderer.Frame.Texts.Where(static t => t.Text.Contains("9880 (HFD", StringComparison.Ordinal)).ToList();
             if (inProgress)
             {
                 best.ShouldBeEmpty("the last run's fit is not this one's");
@@ -65,6 +66,19 @@ public class LiveSessionRunningViewTests
         tab.CollectPaintedNodes(nodes);
         nodes.Single(static n => n.Node is Layout.Node.Leaf { Content: Layout.Content.Fill { Key: "otaSpark:0" } }).Bounds.Height.ShouldBeInRange(least, most);
         LiveSessionSentencesTests.IsWhole(Text(renderer, "40s left")).ShouldBeTrue();
+    }
+
+    /// <summary>What marks the time now stands over the bars alone. It ran on through the time under them, wherever the clock came near a full hour.</summary>
+    [Fact]
+    public void TheNeedleStopsAboveTheTimes()
+    {
+        // Twice the size: the frame keeps no fill as thin as the needle is at one.
+        using var renderer = new WireframeRenderer(2400, 1800);
+        Drawn(renderer, LiveSessionSentencesTests.Observing(), 2f);
+
+        var time = Text(renderer, "11:00");
+        var needle = renderer.Frame.Fills.Where(f => f.Rect.Width == 4f && f.Rect.X > time.Box.X && f.Rect.X < time.Box.X + time.Box.Width).ShouldHaveSingleItem();
+        LiveSessionSentencesTests.Meet(needle.Rect, time.Ink).ShouldBeFalse();
     }
 
     /// <summary>A name the log or a phase's bar has no room for ends in an ellipsis, and is whole on hover. They were cut after so many letters.</summary>

@@ -101,11 +101,10 @@ public static class SessionTimelineRenderer
             return rect.X + pad + frac * (rect.Width - pad * 2);
         }
 
-        // Now needle, over the bar alone as the twilight's is: down over the axis it ran through the time under it.
+        // The page's own ink: the needle stands where the last bar ends, half over the page, on which the sky's was white on white in Light.
         if (now >= timeStart && now <= sessionEnd)
         {
-            var nowX = TimeToX(now);
-            FillRect(renderer, nowX, barY - 2 * dpiScale, 2 * dpiScale, barH + 4 * dpiScale, NowNeedleColor);
+            RenderNeedle(renderer, TimeToX(now), barY, barH, dpiScale, GuiTheme.Palette.BodyText);
         }
 
         // Time axis ticks (adaptive interval)
@@ -118,6 +117,10 @@ public static class SessionTimelineRenderer
                 state.SiteTimeZone, dpiScale, fontPath, fontSize * 0.8f);
         }
     }
+
+    /// <summary>The time now, over the bars alone and a little above them: run on over the axis, it went through the time under it.</summary>
+    private static void RenderNeedle<TSurface>(Renderer<TSurface> renderer, float x, float barY, float barH, float dpiScale, RGBAColor32 color)
+        => FillRect(renderer, x, barY - 2 * dpiScale, 2 * dpiScale, barH + 2 * dpiScale, color);
 
     /// <summary>
     /// The axis under a timeline's bars: a tick at every step, and its time under it. A time is centred on its tick but stays on the axis, which a tick
@@ -236,8 +239,7 @@ public static class SessionTimelineRenderer
         // Now needle
         if (now >= tStart && now <= tEnd)
         {
-            var nowX = TimeToX(now);
-            FillRect(renderer, nowX, barY - 2, 2 * dpiScale, barH + 4, NowNeedleColor);
+            RenderNeedle(renderer, TimeToX(now), barY, barH, dpiScale, NowNeedleColor);
         }
 
         // Time axis ticks
