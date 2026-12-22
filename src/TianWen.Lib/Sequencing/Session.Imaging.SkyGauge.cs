@@ -314,7 +314,7 @@ internal partial record Session
             return; // clear sky
         }
 
-        var timeout = Configuration.ConditionRecoveryTimeout ?? TimeSpan.FromMinutes(10);
+        var timeout = Configuration.ConditionRecoveryTimeout ?? SessionConfiguration.DefaultConditionRecoveryTimeout;
         var deadline = await GetMountUtcNowAsync(cancellationToken) + timeout;
         _currentActivity = "Cloud gate: holding for transparency…";
         _logger.LogWarning(

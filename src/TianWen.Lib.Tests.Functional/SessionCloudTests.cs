@@ -41,7 +41,7 @@ public class SessionCloudTests(ITestOutputHelper output)
     private static readonly Filter RigFilter = Filter.FromName("Optolong L-Pro");
 
     private async Task<SessionTestContext> CreateAsync(SessionConfiguration config, TimeSpan duration, System.Threading.CancellationToken ct,
-        double latitude = 48.2, ImmutableArray<FilterExposure>? ladder = null, MountLimitConfiguration? mountLimits = null)
+        double latitude = 48.2, ImmutableArray<FilterExposure>? ladder = null, MountLimitConfiguration? mountLimits = null, TimeSpan? subExposure = null)
     {
         var observations = new[]
         {
@@ -50,7 +50,7 @@ public class SessionCloudTests(ITestOutputHelper output)
                 new DateTimeOffset(2025, 6, 15, 22, 0, 0, TimeSpan.Zero),
                 duration,
                 AcrossMeridian: false,
-                FilterPlan: ladder ?? FilterPlanBuilder.BuildSingleFilterPlan(SubExposure),
+                FilterPlan: ladder ?? FilterPlanBuilder.BuildSingleFilterPlan(subExposure ?? SubExposure),
                 Gain: 0,
                 Offset: 0)
         };
@@ -337,23 +337,32 @@ public class SessionCloudTests(ITestOutputHelper output)
     /// before. Nothing has closed, so the run does not pause; waiting would not bring them back either.
     /// </summary>
     [Fact(Timeout = 180_000)]
-    public async Task ABrighterSkyThatHidesHalfTheStarsPausesNothing()
+    public async Task ABrighterSkyThatHidesAThirdOfTheStarsPausesNothing()
     {
         var ct = TestContext.Current.CancellationToken;
-        await using var ctx = await CreateAsync(Config() with { DetectCloudWhileImaging = false }, TimeSpan.FromMinutes(12), ct);
+        // The fake's faintest star is a bright one, so the lights are short here, and the run is one that pauses early by the number of its stars.
+        await using var ctx = await CreateAsync(Config() with { DetectCloudWhileImaging = false, ConditionDeteriorationThreshold = 0.8f },
+            TimeSpan.FromMinutes(6), ct, subExposure: TimeSpan.FromSeconds(8));
+        var lights = 0;
 
         await RunAsync(ctx, _ =>
         {
-            if (ctx.Session.TotalFramesWritten >= 8)
+            // Brighter from light to light until they are gone: how bright a sky that takes is the star detection's to say.
+            var log = ctx.Session.ExposureLog;
+            if (log.Length > lights)
             {
-                ctx.Camera.SkyBrightness = 12;
+                lights = log.Length;
+                if (lights >= 6 && log[^1].StarCount > 0.7 * log[0].StarCount)
+                {
+                    ctx.Camera.SkyBrightness *= 1.5;
+                }
             }
             return ValueTask.CompletedTask;
         }, ct);
 
         int[] stars = [.. ctx.Session.ExposureLog.Select(static entry => entry.StarCount)];
         var pausesBelow = stars[0] * ctx.Session.Configuration.ConditionDeteriorationThreshold;
-        output.WriteLine($"stars: {string.Join(", ", stars)}; by their number alone the run pauses below {pausesBelow:0}");
+        output.WriteLine($"stars: {string.Join(", ", stars)}; by their number alone the run pauses below {pausesBelow:0}; the sky {ctx.Camera.SkyBrightness:0} times as bright, {ctx.Session.DriftRefocusCount} refocuses");
         stars[^3..].ShouldAllBe(count => count > 3 && count < pausesBelow, "premise: the count alone is under the threshold");
         ctx.Session.ConditionDeteriorationCount.ShouldBe(0);
         stars.Length.ShouldBeGreaterThan(18, "the run went on");
@@ -397,7 +406,8 @@ public class SessionCloudTests(ITestOutputHelper output)
         var ct = TestContext.Current.CancellationToken;
         var limits = new MountLimitConfiguration(Enabled: true, MeridianWarnMinutes: 600, HorizonActionDeg: 77.6, HorizonWarnExtraDeg: 0);
         await using var ctx = await CreateAsync(
-            Config(cloudWait: TimeSpan.FromMinutes(2)) with { ConditionRecoveryTimeout = TimeSpan.FromMinutes(90) },
+            // The limit is one of altitude, which takes the site a run's initialisation settles and this harness skips.
+            Config(cloudWait: TimeSpan.FromMinutes(2)) with { ConditionRecoveryTimeout = TimeSpan.FromMinutes(90), SiteLatitude = 48.2, SiteLongitude = 16.3 },
             TimeSpan.FromHours(2), ct, mountLimits: limits);
         IMountDriver mount = ctx.Mount;
         var pausedAt = default(DateTimeOffset?);

@@ -78,7 +78,7 @@ internal partial record Session
                 (var postCondition, hourAngleAtSlewTime) = await BeginSlewOrPointAsync(observation, observation.Target, cancellationToken).ConfigureAwait(false);
                 if (postCondition is SlewPostCondition.SlewNotPossible or SlewPostCondition.TargetBelowHorizonLimit)
                 {
-                    var maxWait = Configuration.MaxWaitForRisingTarget ?? TimeSpan.FromMinutes(15);
+                    var maxWait = Configuration.MaxWaitForRisingTarget ?? SessionConfiguration.DefaultMaxWaitForRisingTarget;
 
                     // If target is rising and will clear the horizon soon, wait for it
                     if (postCondition is SlewPostCondition.TargetBelowHorizonLimit
@@ -1381,7 +1381,7 @@ internal partial record Session
                     await SwitchFilterIfNeededAsync(telescopeIndex, filterWheelDriver, testThrough, cancellationToken);
                 }
 
-                var recoveryTimeout = Configuration.ConditionRecoveryTimeout ?? TimeSpan.FromMinutes(10);
+                var recoveryTimeout = Configuration.ConditionRecoveryTimeout ?? SessionConfiguration.DefaultConditionRecoveryTimeout;
                 switch (await WaitForConditionRecoveryAsync(telescopeIndex, clear, recoveryTimeout, cancellationToken))
                 {
                     case ConditionWaitOutcome.Recovered:
@@ -1905,9 +1905,8 @@ internal partial record Session
     /// of its starlight the sky has recovered.
     /// </summary>
     /// <remarks>
-    /// The stars used to be counted, on 5 s frames. A clear sky failed that on five of twelve real nights, since so short a frame shows few of the stars
-    /// of a light of minutes, and three magnitudes of cloud passed it on two of nine; and a camera that had not delivered its picture 2 s after
-    /// the exposure was never read at all.
+    /// The stars used to be counted, on 5 s frames. A clear sky failed that on five of nine real fields, since so short a frame shows few of the stars of a
+    /// light of minutes; and a camera that had not delivered its picture 2 s after the exposure was never read at all.
     /// </remarks>
     private async ValueTask<ConditionWaitOutcome> WaitForConditionRecoveryAsync(
         int telescopeIndex, Starlight clear, TimeSpan timeout, CancellationToken cancellationToken)

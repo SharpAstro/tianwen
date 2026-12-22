@@ -825,8 +825,8 @@ public class SessionLifecycleTests(ITestOutputHelper output)
         var again = exposures.FindIndex(static e => e.At > TimeSpan.FromMinutes(15));
         exposures[again - 1].Asked.ShouldBeGreaterThan(TimeSpan.FromSeconds(20), "longer and longer ones, for as long as there were no stars");
         exposures[again].Asked.ShouldBe(TimeSpan.FromSeconds(1), "and short ones first when it begins again");
-        // The gauge taken here asks the catalogue what the zenith should show, and the zenith has moved on by a quarter of an hour.
-        (exposures[^1].Ra - exposures[0].Ra).ShouldBeInRange(0.24, 0.35);
+        // The gauge taken here asks the catalogue what the zenith should show, and the zenith has moved on by the 14 minutes since the first frame.
+        (exposures[^1].Ra - exposures[0].Ra).ShouldBeInRange(0.2, 0.3);
     }
 
     /// <summary>A sky that never clears ends the look with the night. Nothing did, and the rig stood open under the day's sky until somebody came.</summary>

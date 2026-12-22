@@ -35,8 +35,8 @@ public record struct SessionConfiguration(
     /// </summary>
     float ConditionDeteriorationThreshold = 0.5f,
     /// <summary>
-    /// The longest a pause for cloud waits for the sky to clear before the run moves on to the next observation. <c>null</c> = 10 minutes. The cloud gate
-    /// before the first observation holds for as long.
+    /// The longest a pause for cloud waits for the sky to clear before the run moves on to the next observation. <c>null</c> =
+    /// <see cref="DefaultConditionRecoveryTimeout"/> (10 min). The cloud gate before the first observation holds for as long.
     /// </summary>
     TimeSpan? ConditionRecoveryTimeout = null,
     bool WarmCamerasOnSessionEnd = true,
@@ -333,6 +333,12 @@ public record struct SessionConfiguration(
 
     /// <summary>Effective default for <see cref="CloudWaitTimeout"/> when unset.</summary>
     public static readonly TimeSpan DefaultCloudWaitTimeout = TimeSpan.FromMinutes(15);
+
+    /// <summary>Effective default for <see cref="ConditionRecoveryTimeout"/> when unset.</summary>
+    public static readonly TimeSpan DefaultConditionRecoveryTimeout = TimeSpan.FromMinutes(10);
+
+    /// <summary>Effective default for <see cref="MaxWaitForRisingTarget"/> when unset.</summary>
+    public static readonly TimeSpan DefaultMaxWaitForRisingTarget = TimeSpan.FromMinutes(15);
 
     /// <summary>Effective default for <see cref="GuiderRecoveryGrace"/> when unset.</summary>
     public static readonly TimeSpan DefaultGuiderRecoveryGrace = TimeSpan.FromMinutes(3);

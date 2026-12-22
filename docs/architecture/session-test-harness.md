@@ -469,6 +469,13 @@ synth"), which needs no seam in the fake. A real camera was checked for the same
 it (`ToupTekHandBackProbe`: no early picture in 142 hand-backs on a G3M678M); what it has instead is in
 `docs/architecture/driver-resilience.md`, "A stop asks the camera first".
 
+**It hands each picture over once, as a native camera does** (2026-12). After a fetch `DALCameraDriver` still says that a
+picture is ready but has none to give, until the next exposure starts. The fake said that none was ready, so a loop that
+went on asking about a frame it had already fetched behaved here in a way no native camera does. Rough focus did that
+after a quarter of an hour without stars and never exposed again (`docs/architecture/session-invariants.md`, "Rough focus
+under a cloudy sky"). A loop that wants another picture starts another exposure; `GetImageReadyAsync` alone does not say
+that there is one to come.
+
 ## Moved from CLAUDE.md, 2026-11-15
 
 The text `CLAUDE.md` carried until 2026-11-15, where this document did not already hold it; `CLAUDE.md` keeps one line

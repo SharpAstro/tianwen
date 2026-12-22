@@ -60,9 +60,10 @@ cloud only past that. A rig's clear nights on file (`Viewer/clear-sky.json`) kee
 `docs/measurements/moonlit-sky-2026-12.md`, with what the rule still cannot tell.
 
 **A pause for cloud ends when the sky is clear.** The check that ends it counted the stars of one 5 s frame, which showed a clear sky as cloudy on
-five fields of twelve, so the run gave the target up, and heavy cloud as clear on two of nine. It now compares the light of the field's
+five fields of nine, so the run gave the target up, and a real cloud as clear on one of them. It now compares the light of the field's
 brightest stars with that of the target's clearest light (`docs/measurements/cloud-recovery-2026-12.md`), waits for a camera that reads out
-slowly, and keeps the mount's safety limits while it waits. The setting reads "Imaging pauses below this share of a clear sky's starlight".
+slowly, and keeps the mount's safety limits while it waits. The setting reads "Imaging pauses below this share of a clear sky's starlight",
+and a wait that nobody set says how long it is ("Auto (10min)"), where the settings page said "None".
 With it:
 - an overcast that closes within one exposure is cloud, where its lights used to be saved as good ones and the run never paused;
 - telescopes whose exposures are out of step are dithered, refocused and paused for cloud, where they got none of the three;

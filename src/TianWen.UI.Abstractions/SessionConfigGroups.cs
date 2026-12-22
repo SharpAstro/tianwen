@@ -95,9 +95,10 @@ namespace TianWen.UI.Abstractions
             return $"{ts.TotalSeconds:0}s";
         }
 
-        private static string FormatNullableTimeSpan(TimeSpan? ts)
+        // A wait that is not set is no wait of none: the run then waits for its default, so that is what the row says.
+        private static string FormatNullableTimeSpan(TimeSpan? ts, TimeSpan unset)
         {
-            return ts.HasValue ? FormatTimeSpan(ts.Value) : "None";
+            return ts.HasValue ? FormatTimeSpan(ts.Value) : $"Auto ({FormatTimeSpan(unset)})";
         }
 
         private static TimeSpan StepTimeSpan(TimeSpan ts, TimeSpan step, bool up)
@@ -202,9 +203,7 @@ namespace TianWen.UI.Abstractions
                         description: "How many times starting the guider is tried before giving up"),
                     new ConfigFieldDescriptor(
                         "Recovery Grace", ConfigFieldKind.NullableTimeSpanStepper, "",
-                        c => c.GuiderRecoveryGrace is { } grace
-                            ? FormatTimeSpan(grace)
-                            : $"Auto ({FormatTimeSpan(SessionConfiguration.DefaultGuiderRecoveryGrace)})",
+                        c => FormatNullableTimeSpan(c.GuiderRecoveryGrace, SessionConfiguration.DefaultGuiderRecoveryGrace),
                         c => c with { GuiderRecoveryGrace = StepNullableTimeSpan(c.GuiderRecoveryGrace, TimeSpan.FromMinutes(1), SessionConfiguration.DefaultGuiderRecoveryGrace, true) },
                         c => c with { GuiderRecoveryGrace = StepNullableTimeSpan(c.GuiderRecoveryGrace, TimeSpan.FromMinutes(1), SessionConfiguration.DefaultGuiderRecoveryGrace, false) },
                         name: "Guider recovery grace",
@@ -222,9 +221,9 @@ namespace TianWen.UI.Abstractions
                         description: "Targets below this are not started"),
                     new ConfigFieldDescriptor(
                         "Max Wait Rising", ConfigFieldKind.NullableTimeSpanStepper, "",
-                        c => FormatNullableTimeSpan(c.MaxWaitForRisingTarget),
-                        c => c with { MaxWaitForRisingTarget = StepNullableTimeSpan(c.MaxWaitForRisingTarget, TimeSpan.FromMinutes(15), TimeSpan.FromMinutes(15), true) },
-                        c => c with { MaxWaitForRisingTarget = StepNullableTimeSpan(c.MaxWaitForRisingTarget, TimeSpan.FromMinutes(15), TimeSpan.FromMinutes(15), false) },
+                        c => FormatNullableTimeSpan(c.MaxWaitForRisingTarget, SessionConfiguration.DefaultMaxWaitForRisingTarget),
+                        c => c with { MaxWaitForRisingTarget = StepNullableTimeSpan(c.MaxWaitForRisingTarget, TimeSpan.FromMinutes(15), SessionConfiguration.DefaultMaxWaitForRisingTarget, true) },
+                        c => c with { MaxWaitForRisingTarget = StepNullableTimeSpan(c.MaxWaitForRisingTarget, TimeSpan.FromMinutes(15), SessionConfiguration.DefaultMaxWaitForRisingTarget, false) },
                         name: "Wait for a rising target",
                         description: "Longest wait before moving on"),
                     // ON: the run unparks a parked mount once the wait for dark is over (N.I.N.A.'s sequence start); OFF: a
@@ -325,7 +324,7 @@ namespace TianWen.UI.Abstractions
                 [
                     new ConfigFieldDescriptor(
                         "Default Sub Exp", ConfigFieldKind.NullableTimeSpanStepper, "",
-                        c => FormatNullableTimeSpan(c.DefaultSubExposure),
+                        c => c.DefaultSubExposure is { } exposure ? FormatTimeSpan(exposure) : "Auto (f-ratio)",
                         c => c with { DefaultSubExposure = StepNullableTimeSpan(c.DefaultSubExposure, TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(60), true) },
                         c => c with { DefaultSubExposure = StepNullableTimeSpan(c.DefaultSubExposure, TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(60), false) },
                         name: "Default sub-exposure",
@@ -361,9 +360,9 @@ namespace TianWen.UI.Abstractions
                         description: "Imaging pauses below this share of a clear sky's starlight"),
                     new ConfigFieldDescriptor(
                         "Recovery Timeout", ConfigFieldKind.NullableTimeSpanStepper, "",
-                        c => FormatNullableTimeSpan(c.ConditionRecoveryTimeout),
-                        c => c with { ConditionRecoveryTimeout = StepNullableTimeSpan(c.ConditionRecoveryTimeout, TimeSpan.FromMinutes(5), TimeSpan.FromMinutes(15), true) },
-                        c => c with { ConditionRecoveryTimeout = StepNullableTimeSpan(c.ConditionRecoveryTimeout, TimeSpan.FromMinutes(5), TimeSpan.FromMinutes(15), false) },
+                        c => FormatNullableTimeSpan(c.ConditionRecoveryTimeout, SessionConfiguration.DefaultConditionRecoveryTimeout),
+                        c => c with { ConditionRecoveryTimeout = StepNullableTimeSpan(c.ConditionRecoveryTimeout, TimeSpan.FromMinutes(5), SessionConfiguration.DefaultConditionRecoveryTimeout, true) },
+                        c => c with { ConditionRecoveryTimeout = StepNullableTimeSpan(c.ConditionRecoveryTimeout, TimeSpan.FromMinutes(5), SessionConfiguration.DefaultConditionRecoveryTimeout, false) },
                         name: "Recovery timeout",
                         description: "Longest wait for conditions to recover before moving on"),
                 ]),

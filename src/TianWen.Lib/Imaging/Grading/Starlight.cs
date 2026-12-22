@@ -10,9 +10,9 @@ namespace TianWen.Lib.Imaging.Grading;
 /// <remarks>
 /// <para><b>Why the light, and not the number of stars.</b> The number says little about the sky. The detector starts at the level that the
 /// brightest thousandth of a frame lies above, so on a starry field a short frame shows many stars or few whatever the sky is like: 5 s of nine
-/// real skies showed between 3 and 97 % of the stars of the light they were compared with while it was clear, and up to 57 % under three
-/// magnitudes of cloud. The light of the brightest stars said what the sky was like on all nine: at least 0.80 of the light's when clear, 0.47 at
-/// most under one magnitude of cloud, which lets 0.40 through (<c>docs/measurements/cloud-recovery-2026-12.md</c>).</para>
+/// real skies showed between 3 and 97 % of the stars of the light they were compared with while it was clear, and between 1 and 100 % under a
+/// magnitude of cloud, which lets 0.40 of the light through. The light of the brightest stars said what the sky was like on all nine: 0.92 to 1.13
+/// of the light's when clear, 0.33 to 0.46 under that magnitude (<c>docs/measurements/cloud-recovery-2026-12.md</c>).</para>
 /// <para><b>How.</b> The stars of each frame are ranked by their light, and rank is compared with rank, so no star has to be found again by its
 /// place: a field that drifted, or that a meridian flip turned round, reads the same. The ranks start past the stars that are saturated in either
 /// frame, whose light is cut off, and a rank the later frame shows no star for counts as no light. The answer is the median of the first

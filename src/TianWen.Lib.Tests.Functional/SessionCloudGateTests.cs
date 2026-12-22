@@ -28,8 +28,9 @@ public class SessionCloudGateTests(ITestOutputHelper output)
     {
         var ct = TestContext.Current.CancellationToken;
         var pleiades = new Target(3.79, 24.1, "M45", null);
+        // A clear sky over the fake shows about a tenth of the stars the catalogue has for this field, so the floor lies under that and over the clouded gauge.
         await using var ctx = await SessionTestHelper.CreateDualOTASessionAsync(output,
-            SessionTestHelper.DefaultConfiguration with { ScoutExposure = TimeSpan.FromSeconds(5) },
+            SessionTestHelper.DefaultConfiguration with { ScoutExposure = TimeSpan.FromSeconds(5), CloudGateEfficiencyFloor = 0.06f },
             now: new DateTimeOffset(2025, 12, 15, 22, 0, 0, TimeSpan.Zero), cancellationToken: ct);
         ctx.External.CelestialObjectDB = await SharedCatalogDB.InitAsync(ct);
         foreach (var (camera, focuser, pixels) in new[] { (ctx.OSCCamera, ctx.OSCFocuser, 48), (ctx.MonoCamera, ctx.MonoFocuser, 1536) })
@@ -59,7 +60,11 @@ public class SessionCloudGateTests(ITestOutputHelper output)
     {
         var ct = TestContext.Current.CancellationToken;
         await using var ctx = await SessionTestHelper.CreateSessionAsync(output,
-            SessionTestHelper.DefaultConfiguration with { ScoutExposure = TimeSpan.FromSeconds(5), ConditionRecoveryTimeout = TimeSpan.FromMinutes(90) },
+            // The limit is one of altitude, which takes the site a run's initialisation settles and this harness skips.
+            SessionTestHelper.DefaultConfiguration with
+            {
+                ScoutExposure = TimeSpan.FromSeconds(5), ConditionRecoveryTimeout = TimeSpan.FromMinutes(90), SiteLatitude = 48.2, SiteLongitude = 16.3,
+            },
             mountLimits: new MountLimitConfiguration(Enabled: true, MeridianWarnMinutes: 600, HorizonActionDeg: 77.6, HorizonWarnExtraDeg: 0), cancellationToken: ct);
         await FocusAsync(ctx.TimeProvider, ctx.Camera, ctx.Focuser, ct);
         IMountDriver mount = ctx.Mount;

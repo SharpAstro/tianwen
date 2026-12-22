@@ -127,8 +127,8 @@ by turning the judge off; `SessionCloudTests` covers the cloud path.
 the pause takes a short frame, and the light of its brightest stars is compared with that of a light it took of the same target
 (`Starlight.ShareOf`): `ConditionDeteriorationThreshold` (0.5) of it, second for second, is a clear sky.
 - A count says little about the sky. 5 s of nine real skies showed between 3 and 97 % of the stars of their light while it was clear, and
-  up to 57 % under three magnitudes of cloud; the light of thirty stars told clear from cloud on all nine
-  (`docs/measurements/cloud-recovery-2026-12.md`). By the count a clear sky read as cloudy on five fields of twelve, so the run gave the target up.
+  between 1 and 100 % under a magnitude of cloud; the light of thirty stars told clear from cloud on all nine
+  (`docs/measurements/cloud-recovery-2026-12.md`). By the count a clear sky read as cloudy on five of them, so the run gave the target up.
 - The light it is held against is the one through the CLEAREST sky, by filter and gain (`ClearSky`), never the newest: fog or dew that thickens
   from light to light would take the newest along with it. Where the filter in place has seen no clear sky, the wheel goes to one that has.
 - The test frame is as long as the field needs (`Starlight.TestExposure`, 5 s to a minute) and is fetched however slowly the camera reads out
