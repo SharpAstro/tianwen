@@ -141,9 +141,10 @@ namespace TianWen.UI.Abstractions
             CollectStepperValues();
             // The tab's width in design units, the unit every node below is declared in.
             var tabW = contentRect.Width / dpiScale;
-            // What a row of the form holds beside its words and its value: the padding on both sides of its words and of its
-            // control, a stepper's two buttons, and the column the engine reserves for the form's scroll bar.
-            var rowRest = BasePadding * 4f + BaseStepperBtnW * 2f + ListScrollController.ScrollBarBaseWidthPx;
+            var style = ConfigStyle;
+            // What a row of the form holds beside its words and its value, as the engine measures one with nothing in the two,
+            // and the column it reserves for the form's scroll bar.
+            var rowRest = WidthOf(Layout.Builder.VStack(SessionConfigLayout.RowOfEmptyColumns(style)).WithScroll(_configScroll));
             // The value column is bounded by the whole tab, so even stacked (where the form has the tab's width) a
             // long value cannot push a row's steppers past its edge.
             _stepperValueW = MeasureValueColumnWidth(
@@ -155,7 +156,6 @@ namespace TianWen.UI.Abstractions
             // drawn at (a renderer rounds its glyphs' size, so a line measured in design units was drawn 3 % wider at 150 %
             // than its column). Bounded by what the tab leaves beside the widest control: there a longer line ends in an
             // ellipsis, and its row says the whole of it on hover.
-            var style = ConfigStyle;
             var widestWords = BaseLabelW;
             foreach (var group in SessionConfigGroups.Groups)
             {
@@ -178,9 +178,7 @@ namespace TianWen.UI.Abstractions
                 .WithScroll(_configScroll).Bg(ContentBg);
             // The form's floor is the measure of the SCROLLED node, so it holds the bar's column beside the widest
             // row (DIR.Lib 11.66; measured bare, the floor was one bar short of what the arrange then reserved).
-            // The engine measures in device px; the tree below is in design units.
-            var formNeed = MeasureLayout(
-                form, new Layout.Size<float>(float.MaxValue, float.MaxValue)).Width / dpiScale;
+            var formNeed = WidthOf(form);
             var panel = BuildRightPanel(plannerState);
             var rule = Layout.Builder.Spacer().Bg(SeparatorColor);
             // Each floor is stated once: the side-by-side tree declares them and the fit test below reads the same
@@ -707,9 +705,14 @@ namespace TianWen.UI.Abstractions
         /// <summary>The width of the name-and-description column in design units, measured with the value column.</summary>
         private float _labelColW = BaseLabelW;
 
-        /// <summary>How wide a field's words are drawn, in design units: the engine's measure of them at the size they are drawn at.</summary>
-        private float WidthOfWords(ConfigFieldDescriptor field, in SessionConfigStyle style)
-            => MeasureLayout(SessionConfigLayout.Words(field, style), new Layout.Size<float>(float.MaxValue, float.MaxValue)).Width / DpiScale;
+        /// <summary>How wide a field's words are drawn, in design units.</summary>
+        private float WidthOfWords(ConfigFieldDescriptor field, in SessionConfigStyle style) => WidthOf(SessionConfigLayout.Words(field, style));
+
+        /// <summary>
+        /// The width the engine measures a tree to need, in design units, the unit the tab's tree is declared in. The engine measures at the size the
+        /// tree is drawn at, in device px.
+        /// </summary>
+        private float WidthOf(Layout.Node node) => MeasureLayout(node, new Layout.Size<float>(float.MaxValue, float.MaxValue)).Width / DpiScale;
 
         private Layout.Node BuildConfigTree(Func<ConfigFieldDescriptor, bool>? wordsCut) => SessionConfigLayout.Build(
             SessionConfigGroups.Groups, State.Configuration, State.SelectedFieldIndex, State.IsSessionRunning,

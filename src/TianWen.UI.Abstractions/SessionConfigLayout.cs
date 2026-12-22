@@ -159,6 +159,17 @@ namespace TianWen.UI.Abstractions
                 : Layout.Builder.VStack(
                     Layout.Builder.Text(field.Name, style.FontSize, style.BodyText, TextAlign.Near, TextAlign.Center, trim: TextTrim.End));
 
+        private static readonly ConfigFieldDescriptor NoField =
+            new ConfigFieldDescriptor("", ConfigFieldKind.IntStepper, "", static _ => "", static c => c, static c => c);
+
+        /// <summary>
+        /// A row with nothing in its two columns, the words' and the value's: what the engine measures of it is what every row holds beside
+        /// them. The host asks that before it can say how wide the two may be.
+        /// </summary>
+        public static Layout.Node RowOfEmptyColumns(in SessionConfigStyle style)
+            => FieldRow(NoField, 0, style.RowBg, new SessionConfiguration(), valueWidth: 0f, style.Stepper.ButtonDesignW, running: false,
+                style with { LabelWidth = 0f }, onSelectField: null, onDecrement: null, onIncrement: null, profile: null, wordsCut: false);
+
         // One field row: [ name over description ]  [ caveat ]  [ control at the right edge ].
         private static Layout.Node FieldRow(
             ConfigFieldDescriptor field, int idx, RGBAColor32 rowBg,
