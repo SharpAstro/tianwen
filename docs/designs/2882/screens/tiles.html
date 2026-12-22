@@ -1,0 +1,133 @@
+<!doctype html>
+<html>
+<head><title>Tiles</title><link rel="stylesheet" href="style.css"></head>
+<body style="display:flex; flex-direction:column; gap:0">
+  <div class="topbar">
+    <span class="brand">Training board</span>
+    <div class="pages">
+      <span class="page" data-action="goto:queue">Review 1,284</span>
+      <span class="page-on">Tiles</span>
+      <span class="page" data-action="call:open_runs">Runs</span>
+      <span class="page" data-action="call:open_arms">Arms</span>
+    </div>
+    <div class="grow"></div>
+    <span class="dim small">Indexed 4:26 pm in 2.1 s: 337 runs, 414 tile sources, 413 arms</span>
+  </div>
+
+  <div class="filters">
+    <span class="flabel">Goal</span>
+    <div role="radiogroup" data-style="segmented">
+      <label><input type="radio" name="goal" value="All goals"> All goals</label>
+      <label><input type="radio" name="goal" value="Denoiser"> Denoiser</label>
+      <label><input type="radio" name="goal" value="Star removal"> Star removal</label>
+      <label><input type="radio" name="goal" value="Deconvolution"> Deconvolution</label>
+    </div>
+    <span class="flabel">Kind</span>
+    <div role="radiogroup" data-style="segmented">
+      <label><input type="radio" name="kind" value="All"> All</label>
+      <label><input type="radio" name="kind" value="Caches"> Caches</label>
+      <label><input type="radio" name="kind" value="Exports"> Exports</label>
+      <label><input type="radio" name="kind" value="Eval sets"> Eval sets</label>
+    </div>
+    <span class="flabel">Order</span>
+    <select name="order">
+      <option>Newest first</option>
+      <option>Oldest first</option>
+      <option>Most left to review</option>
+      <option>Name</option>
+    </select>
+    <input type="text" name="folder" placeholder="Filter by folder">
+    <div class="grow"></div>
+    <span class="dim">340 of 414 sources</span>
+  </div>
+
+  <div style="display:flex; flex-direction:column; gap:12px; padding:16px; flex-grow:1">
+    <div class="panel" style="display:flex; gap:12px">
+      <i data-icon="Warning" style="color:#ffd27a; font-size:18px"></i>
+      <span>1,284 tiles in 18 sources are open. Every tile counts as unclean, and stays out of training, until someone confirms it clean.</span>
+      <div class="grow"></div>
+      <a href="#queue">Open the review queue</a>
+    </div>
+
+    <table>
+      <thead>
+        <tr><th>Source</th><th style="width:130px">Goal</th><th style="width:120px">Kind</th><th style="width:150px">Created</th><th style="width:90px">Cells</th><th style="width:330px">Review</th><th style="width:130px">Input plates</th></tr>
+      </thead>
+      <tbody>
+        <tr style="height:56px" data-action="goto:source">
+          <td><div class="col-tight" style="gap:2px"><span style="font-weight:bold; font-size:15px">r25/cache-short-qc</span><span class="dim small">E:\tianwen-scratch\r25\cache-short-qc</span></div></td>
+          <td><span class="goal">Star removal</span></td>
+          <td><div class="col-tight" style="gap:2px"><span>Cache</span><span class="dim small">11 slots</span></div></td>
+          <td><div class="col-tight" style="gap:2px"><span>21 Dec 05:12</span><span class="dim small">34 min ago</span></div></td>
+          <td><div class="col-tight" style="gap:2px"><span>747</span><span class="dim small">4 draws</span></div></td>
+          <td><div class="col-tight" style="gap:4px"><progress value="49" max="747" style="width:300px; color:#4cc96f"></progress><span class="small">698 open, 37 clean, 12 rejected</span></div></td>
+          <td><div class="col-tight" style="gap:2px"><span>3 plates</span><span class="dim small">Ophiuchus</span></div></td>
+        </tr>
+        <tr style="height:56px" data-action="goto:source">
+          <td><div class="col-tight" style="gap:2px"><span style="font-weight:bold; font-size:15px">r25/cache-short-c</span><span class="dim small">E:\tianwen-scratch\r25\cache-short-c</span></div></td>
+          <td><span class="goal">Star removal</span></td>
+          <td><div class="col-tight" style="gap:2px"><span>Cache</span><span class="dim small">11 slots</span></div></td>
+          <td><div class="col-tight" style="gap:2px"><span>21 Dec 04:58</span><span class="dim small">48 min ago</span></div></td>
+          <td><div class="col-tight" style="gap:2px"><span>747</span><span class="dim small">4 draws</span></div></td>
+          <td><div class="col-tight" style="gap:4px"><progress value="0" max="747" style="width:300px; color:#4cc96f"></progress><span class="small">747 open, none reviewed yet</span></div></td>
+          <td><div class="col-tight" style="gap:2px"><span>3 plates</span><span class="dim small">Ophiuchus</span></div></td>
+        </tr>
+        <tr style="height:56px" data-action="goto:source">
+          <td><div class="col-tight" style="gap:2px"><span style="font-weight:bold; font-size:15px">dn-r7/export-osc</span><span class="dim small">E:\tianwen-scratch\dn-r7\export-osc</span></div></td>
+          <td><span class="goal">Denoiser</span></td>
+          <td><div class="col-tight" style="gap:2px"><span>Export</span><span class="dim small">OSC, 3 channels</span></div></td>
+          <td><div class="col-tight" style="gap:2px"><span>20 Dec 22:40</span><span class="dim small">7 h ago</span></div></td>
+          <td><div class="col-tight" style="gap:2px"><span>1,920</span><span class="dim small">2 draws</span></div></td>
+          <td><div class="col-tight" style="gap:4px"><progress value="241" max="1920" style="width:300px; color:#4cc96f"></progress><span class="small">1,679 open, 210 clean, 31 rejected</span></div></td>
+          <td><div class="col-tight" style="gap:2px"><span>6 plates</span><span class="dim small">NGC 7000, M42 +4</span></div></td>
+        </tr>
+        <tr style="height:56px" data-action="goto:source">
+          <td><div class="col-tight" style="gap:2px"><span style="font-weight:bold; font-size:15px">r16-smoke/cache</span><span class="dim small">C:\temp\e2\r16-smoke\cache</span></div></td>
+          <td><span class="goal">Star removal</span></td>
+          <td><div class="col-tight" style="gap:2px"><span>Cache</span><span class="dim small">11 slots</span></div></td>
+          <td><div class="col-tight" style="gap:2px"><span>20 Dec 18:03</span><span class="dim small">12 h ago</span></div></td>
+          <td><div class="col-tight" style="gap:2px"><span>57</span><span class="dim small">2 draws</span></div></td>
+          <td><div class="col-tight" style="gap:4px"><progress value="57" max="57" style="width:300px; color:#4cc96f"></progress><span class="small">All reviewed: 51 clean, 6 rejected</span></div></td>
+          <td><div class="col-tight" style="gap:2px"><span>1 plate</span><span class="dim small">M8</span></div></td>
+        </tr>
+        <tr style="height:56px" data-action="goto:source">
+          <td><div class="col-tight" style="gap:2px"><span style="font-weight:bold; font-size:15px">r16-smoke/cache-teach</span><span class="dim small">C:\temp\e2\r16-smoke\cache-teach</span></div></td>
+          <td><span class="goal">Star removal</span></td>
+          <td><div class="col-tight" style="gap:2px"><span>Cache</span><span class="dim small">11 slots</span></div></td>
+          <td><div class="col-tight" style="gap:2px"><span>20 Dec 17:55</span><span class="dim small">12 h ago</span></div></td>
+          <td><div class="col-tight" style="gap:2px"><span>34</span><span class="dim small">1 draw</span></div></td>
+          <td><div class="col-tight" style="gap:4px"><progress value="18" max="34" style="width:300px; color:#4cc96f"></progress><span class="small">16 open, 18 clean</span></div></td>
+          <td><div class="col-tight" style="gap:2px"><span>1 plate</span><span class="dim small">M8</span></div></td>
+        </tr>
+        <tr style="height:56px" data-action="goto:source">
+          <td><div class="col-tight" style="gap:2px"><span style="font-weight:bold; font-size:15px">dcv-r3/eval-m31</span><span class="dim small">E:\tianwen-scratch\dcv-r3\eval-m31</span></div></td>
+          <td><span class="goal">Deconvolution</span></td>
+          <td><div class="col-tight" style="gap:2px"><span>Eval set</span><span class="dim small">held out</span></div></td>
+          <td><div class="col-tight" style="gap:2px"><span>19 Dec 09:20</span><span class="dim small">2 days ago</span></div></td>
+          <td><div class="col-tight" style="gap:2px"><span>120</span><span class="dim small">1 draw</span></div></td>
+          <td><div class="col-tight" style="gap:4px"><progress value="120" max="120" style="width:300px; color:#4cc96f"></progress><span class="small">All reviewed: 120 clean</span></div></td>
+          <td><div class="col-tight" style="gap:2px"><span>2 plates</span><span class="dim small">M31</span></div></td>
+        </tr>
+        <tr style="height:56px" data-action="goto:source">
+          <td><div class="col-tight" style="gap:2px"><span style="font-weight:bold; font-size:15px">r10/prepcheck/cache</span><span class="dim small">C:\temp\e2\r10\prepcheck\cache</span></div></td>
+          <td><span class="goal">Star removal</span></td>
+          <td><div class="col-tight" style="gap:2px"><span>Cache</span><span class="dim small">11 slots</span></div></td>
+          <td><div class="col-tight" style="gap:2px"><span>17 Dec 14:11</span><span class="dim small">4 days ago</span></div></td>
+          <td><div class="col-tight" style="gap:2px"><span>120</span><span class="dim small">4 draws</span></div></td>
+          <td><div class="col-tight" style="gap:4px"><progress value="0" max="120" style="width:300px; color:#4cc96f"></progress><span class="small">120 open, none reviewed yet</span></div></td>
+          <td><div class="col-tight" style="gap:2px"><span>1 plate</span><span class="dim small">Rho Ophiuchi</span></div></td>
+        </tr>
+        <tr style="height:56px" data-action="goto:source">
+          <td><div class="col-tight" style="gap:2px"><span style="font-weight:bold; font-size:15px">from-c/tianwen-scratch-r2-synth32r14</span><span class="dim small">C:\tianwen-scratch\r2\synth32r14</span></div></td>
+          <td><span class="goal">Star removal</span></td>
+          <td><div class="col-tight" style="gap:2px"><span>Cache</span><span class="dim small">11 slots</span></div></td>
+          <td><div class="col-tight" style="gap:2px"><span>2 Dec 08:30</span><span class="dim small">19 days ago</span></div></td>
+          <td><div class="col-tight" style="gap:2px"><span>5,703</span><span class="dim small">4 draws</span></div></td>
+          <td><div class="col-tight" style="gap:4px"><progress value="320" max="5703" style="width:300px; color:#4cc96f"></progress><span class="small">5,383 open, 300 clean, 20 rejected</span></div></td>
+          <td><div class="col-tight" style="gap:2px"><span style="color:#ffd27a">none kept</span><span class="dim small">input not shown</span></div></td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+</body>
+</html>

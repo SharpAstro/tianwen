@@ -1,0 +1,51 @@
+* { box-sizing: border-box; }
+
+body { padding: 0; background-color: var(--ContentBg); color: var(--BodyText); font-size: 14px; }
+
+/* the board's own bar: name, pages, index line */
+.topbar { display: flex; gap: 16px; padding: 10px 20px; background-color: var(--HeaderBg); border: 1px solid var(--Separator); }
+.brand { font-size: 22px; font-weight: bold; }
+.pages { display: flex; gap: 0; }
+.page { padding: 6px 16px; border: 1px solid var(--SeparatorStrong); font-size: 15px; text-align: center; }
+.page:hover { background-color: var(--Selection); }
+.page-on { padding: 6px 16px; border: 1px solid var(--Accent); background-color: var(--Accent); color: #0b1a24; font-size: 15px; font-weight: bold; text-align: center; }
+.grow { flex-grow: 1; }
+.dim { color: var(--DimText); }
+.small { font-size: 12px; }
+.mono { font-family: monospace; }
+
+/* filter bar under the top bar */
+.filters { display: flex; gap: 14px; padding: 10px 20px; border: 1px solid var(--Separator); }
+.flabel { color: var(--DimText); font-size: 13px; }
+
+/* panels and frames */
+.panel { background-color: var(--PanelBg); border: 1px solid var(--Separator); border-radius: 6px; padding: 14px; }
+.col { display: flex; flex-direction: column; gap: 8px; }
+.col-tight { display: flex; flex-direction: column; gap: 4px; }
+.row { display: flex; gap: 12px; }
+.row-tight { display: flex; gap: 6px; }
+.frame { display: flex; flex-direction: column; gap: 8px; align-items: start; background-color: var(--PanelBg); border: 1px solid var(--Separator); border-radius: 6px; padding: 12px; }
+.frame-key { display: flex; flex-direction: column; gap: 8px; align-items: start; background-color: var(--PanelBg); border: 2px solid var(--Accent); border-radius: 6px; padding: 12px; }
+.cap { font-weight: bold; font-size: 15px; }
+
+/* provenance: where a picture came from */
+.real { background-color: #123a2c; color: #7fe0b4; padding: 2px 8px; border-radius: 9px; font-size: 12px; font-weight: bold; text-align: center; }
+.synth { background-color: #3a2352; color: #d7a8ff; padding: 2px 8px; border-radius: 9px; font-size: 12px; font-weight: bold; text-align: center; }
+
+/* review state: everything starts unreviewed, and unreviewed counts as unclean */
+.st-open { background-color: #3d3115; color: #ffd27a; padding: 2px 8px; border-radius: 9px; font-size: 12px; font-weight: bold; text-align: center; }
+.st-clean { background-color: #173d24; color: #7fe39a; padding: 2px 8px; border-radius: 9px; font-size: 12px; font-weight: bold; text-align: center; }
+.st-bad { background-color: #4a1c1f; color: #ff9a9a; padding: 2px 8px; border-radius: 9px; font-size: 12px; font-weight: bold; text-align: center; }
+.goal { background-color: var(--HeaderBg); color: var(--BodyText); border: 1px solid var(--SeparatorStrong); padding: 1px 8px; border-radius: 9px; font-size: 12px; text-align: center; }
+
+/* the review bar */
+.verdict { display: flex; gap: 10px; padding: 12px 14px; background-color: var(--HeaderBg); border: 1px solid var(--SeparatorStrong); border-radius: 6px; }
+.keyhint { color: var(--DimText); font-size: 12px; }
+
+/* tile cards on a source's grid */
+.card { display: flex; flex-direction: column; gap: 6px; align-items: start; background-color: var(--PanelBg); border: 1px solid var(--Separator); border-radius: 6px; padding: 8px; }
+.card:hover { background-color: var(--Selection); }
+.legend-clean { width: 12px; height: 12px; background-color: #4cc96f; border-radius: 2px; }
+.legend-bad { width: 12px; height: 12px; background-color: #e5484d; border-radius: 2px; }
+.legend-open { width: 12px; height: 12px; background-color: #6b6b6b; border-radius: 2px; }
+.legend-here { width: 12px; height: 12px; background-color: #4cc2ff; border-radius: 2px; }
