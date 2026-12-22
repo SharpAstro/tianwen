@@ -25,9 +25,9 @@
     <!-- The per-user node's socket location, lock and Kestrel hosting, lifted out of TianWen.Hosting (SharpAstro/Node.Lib). -->
     <PackageVersion Include="SharpAstro.Node" Version="2.2.*" />
     <PackageVersion Include="SharpAstro.Node.Hosting" Version="2.2.*" />
-    <!-- 1.9.491, SharpAstro.Console 6.0's floor: below it, TianWen.Cli (which takes SharpAstro.Console) and TianWen.Server
+    <!-- 1.9.511, SharpAstro.Console 7.3's floor: below it, TianWen.Cli (which takes SharpAstro.Console) and TianWen.Server
          restore two AppShell builds, and ExeBeside.targets refuses the pair. -->
-    <PackageVersion Include="SharpAstro.AppShell" Version="1.9.491" />
+    <PackageVersion Include="SharpAstro.AppShell" Version="1.9.511" />
     <PackageVersion Include="GeoTimeZone" Version="6.1.0" />
 
     <PackageVersion Include="Microsoft.Extensions.DependencyInjection" Version="10.0.12" />
