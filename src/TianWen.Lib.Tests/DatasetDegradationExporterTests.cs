@@ -243,9 +243,9 @@ namespace TianWen.Lib.Tests
         /// master's, as a real bake does when each frame is divided by its own unit divisor (1.08 to 8.3, E16b's D2).
         /// </summary>
         private string BuildBakeWithHalves(int stackedFrames = 64, double subScale = 1.0, (float X, float Y)[]? sharedStars = null, TianWen.Lib.Astrometry.WCS? wcs = null, string telescope = "",
-            (float X, float Y, float R)? clippedTop = null)
+            (float X, float Y, float R)? clippedTop = null, IntegrationStrategyKind? strategy = null, string name = "bake-halves")
         {
-            var bake = Path.Combine(_root, "bake-halves");
+            var bake = Path.Combine(_root, name);
             Directory.CreateDirectory(bake);
             var truth = SyntheticMaster(stackedFrames, withNoise: false, sharedStars, telescope, clippedTop);
             var rng = new Random(11);
@@ -292,7 +292,7 @@ namespace TianWen.Lib.Tests
             }
             var standardError = new Image(errorPlanes, BitDepth.Float32, 65535f, 0f, 0f, truth.ImageMeta);
             truth.Release();
-            RetainedMasterStore.Write(bake, SessionId, master, frameCount: stackedFrames, wcs: wcs, standardError: standardError);
+            RetainedMasterStore.Write(bake, SessionId, master, frameCount: stackedFrames, wcs: wcs, standardError: standardError, strategy: strategy);
 
             var slug = DatasetTileExporter.Sanitize(SessionId);
             var tilesDir = Path.Combine(bake, "tiles", slug);
@@ -1320,6 +1320,12 @@ namespace TianWen.Lib.Tests
                 WarpResampleSigma: 0.5, DrizzleWarpResampleSigma: 0.0, MonoWarpResampleSigma: 0.2);
 
             DatasetDegradationExporter.SessionOptions(options, strategy, channels).WarpResampleSigma.ShouldBe(expected);
+            var grain = options with { GrainFromSensor = true };
+            DatasetDegradationExporter.SessionOptions(grain, strategy, channels, DatasetSessionLedger.VngFloorOnFrameScaleRecipe - 1).GrainFromSensor
+                .ShouldBe(strategy == "" && channels == 3, "only a demosaic leaves a demosaic's grain");
+            DatasetDegradationExporter.SessionOptions(grain, strategy, channels, DatasetSessionLedger.VngFloorOnFrameScaleRecipe).GrainFromSensor
+                .ShouldBeFalse("another demosaic made it (#2785)");
+            DatasetDegradationExporter.SessionOptions(grain, strategy, channels, bakeRecipe: null).GrainFromSensor.ShouldBeFalse("nothing says which demosaic made it");
             DatasetDegradationExporter.SessionOptions(options with { MonoWarpResampleSigma = null }, "", 1).WarpResampleSigma.ShouldBe(0.5);
         }
 
@@ -2638,6 +2644,51 @@ namespace TianWen.Lib.Tests
             (await Should.ThrowAsync<ArgumentException>(async () => await DatasetDegradationExporter.RunAsync(
                 on with { StarLobes = true }, logger: null, TestContext.Current.CancellationToken)))
                 .Message.ShouldContain("lobe");
+        }
+
+        /// <summary>#1241: with <c>GrainFromSensor</c> a demosaiced colour master's draws take other noise over the same stars and say so in
+        /// their rows; a drizzled one's export, and one baked since VNG's floor was fixed (#2785), is the one without it to the byte; and it
+        /// is refused beside a measured correlation.</summary>
+        [Fact]
+        public async Task TheSensorsGrainIsDrawnOnlyForAMasterOfTheDemosaicItCopies()
+        {
+            foreach (var (name, drizzled, recipe) in new[]
+            {
+                ("grain-demosaiced", false, DatasetSessionLedger.VngFloorOnFrameScaleRecipe - 1),
+                ("grain-drizzled", true, DatasetSessionLedger.VngFloorOnFrameScaleRecipe - 1),
+                ("grain-since-the-floor", false, DatasetSessionLedger.VngFloorOnFrameScaleRecipe),
+            })
+            {
+                var bake = drizzled ? BuildBakeWithHalves(strategy: IntegrationStrategyKind.BayerDrizzle, name: name) : BuildBakeWithHalves(name: name);
+                var stats = Path.Combine(bake, "stats");
+                Directory.CreateDirectory(stats);
+                await DatasetSessionLedger.AppendAsync(Path.Combine(stats, DatasetSessionLedger.FileName),
+                    new DatasetSessionLedger.SessionLedgerEntry(SessionId, "test", recipe, DateTimeOffset.UnixEpoch, 1, "tiles"), TestContext.Current.CancellationToken);
+                var drawn = name == "grain-demosaiced";
+                var (platesRoot, _) = await BuildPlatesStoreAsync(bake);
+                var off = new DatasetDegradationExporter.Options(bake, Path.Combine(_root, name + "-off"),
+                    Mode: DatasetDegradationExporter.DegradationMode.Stars, Shape: DatasetDegradationExporter.NoiseShape.Warped, WarpResampleSigma: 0.5,
+                    Draws: 2, CellsPerSession: 0, Seed: 5, NoiseAnchor: DatasetDegradationExporter.NoiseAnchorKind.MasterCalibration, PlatesRoot: platesRoot);
+                var on = off with { OutDir = Path.Combine(_root, name + "-on"), GrainFromSensor = true };
+                foreach (var o in new[] { off, on })
+                {
+                    (await DatasetDegradationExporter.RunAsync(o, logger: null, TestContext.Current.CancellationToken)).Failed.ShouldBe(0);
+                }
+
+                var (before, after) = (ReadDegradationRows(off.OutDir), ReadDegradationRows(on.OutDir));
+                after.Length.ShouldBe(before.Length);
+                after.ShouldAllBe(r => drawn ? r.Shape == "Sensor" && r.WarpSigma == null : r.Shape == "Warped" && r.WarpSigma == 0.5, name);
+                File.ReadAllText(Path.Combine(on.OutDir, "injections.jsonl")).ShouldBe(File.ReadAllText(Path.Combine(off.OutDir, "injections.jsonl")), "the stars are the same ones");
+                var same = after.Count(r => File.ReadAllBytes(Path.Combine(on.OutDir, r.Tile)).AsSpan().SequenceEqual(File.ReadAllBytes(Path.Combine(off.OutDir, r.Tile))));
+                same.ShouldBe(drawn ? 0 : after.Length, name);
+
+                if (drawn)
+                {
+                    (await Should.ThrowAsync<ArgumentException>(async () => await DatasetDegradationExporter.RunAsync(
+                        on with { ChannelNoiseStructure = true }, logger: null, TestContext.Current.CancellationToken)))
+                        .Message.ShouldContain("GrainFromSensor");
+                }
+            }
         }
 
         /// <summary>#1241: a held cell's stars carry a photo's betas (the fixture's one master, 2.8 in every channel) and not the

@@ -130,7 +130,7 @@ namespace TianWen.Lib.Imaging.Degradation
             return Math.Sqrt(-2.0 * Math.Log(u1)) * Math.Cos(2.0 * Math.PI * u2);
         }
 
-        private static float[] Normalise(float[] field)
+        internal static float[] Normalise(float[] field)
         {
             var mean = 0.0;
             for (var i = 0; i < field.Length; i++)

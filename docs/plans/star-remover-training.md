@@ -17838,6 +17838,20 @@ pixels past 6 px 0.890, only those within 4.5 px 0.861, colour gone 0.846, noise
 green 0.02 to 0.26, in most sessions about 0.1) where the drawn one is 0.01 to 0.05 in most, and in half the sessions the drawn grain's
 neighbouring pixels are more alike than the photo's. Whether that is the tell is not shown: it is the next read.
 
+**The grain of a demosaiced master, drawn the way its stack made it: `--grain-from-sensor` (`SensorNoise`, opt-in, #1241).** That read:
+on squares of empty sky the classifier tells drawn from real at 0.820 +- 0.008, and at 0.681 +- 0.004 once the grain's strength and the
+likeness of neighbouring pixels are taken out of both, so the likeness of neighbours is a large part of the tell. The recipe draws all
+three colours with one smoothing; a demosaiced master's red and blue are smoother than its green, because more of their pixels are filled
+in. Read on empty sky of five masters a pixel is like the next one by 0.47, 0.36 and 0.47 (red, green, blue). White noise on an RGGB mosaic
+through the stacker's own demosaic, shift and average reads 0.47, 0.36 and 0.48 with no number fitted; the one smoothing reads 0.43 in all three.
+
+- **It copies VNG as it was before #2785**, when the sky's noise picked the directions, because that made the masters it was read on. It is drawn
+  only for a colour master the bake's ledger puts before recipe 5. A Bayer drizzle, a mono master, a later session and one the ledger does not
+  hold keep `--warp-sigma`, and the log says which a session got.
+- **What it is worth now:** the training truths are Bayer drizzles since 2026-12-21, where it does nothing. It reaches the sessions still
+  drawn from the 2026-10-12 store's demosaiced masters.
+- **Not shown:** that it lowers the classifier's number, or helps a remover. No training set has been drawn with it.
+
 #### Synthetics S2: the star population below the catalogue
 
 Tracked by #1737. The injected brightness follows a luminosity function fitted to the real tiles' star counts and

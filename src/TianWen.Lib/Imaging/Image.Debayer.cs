@@ -571,8 +571,14 @@ public partial class Image
     /// </summary>
     private const float VngNoiseFloor = 0.01f;
 
-    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     private async Task<Image> DebayerVNGAsync(float scale, CancellationToken cancellationToken)
+        // The thresholds' floor on this frame's own scale, so a frame in ADU picks the directions the same frame on [0, 1] does.
+        => DebayerVNG(scale, IsUnitReferred ? VngNoiseFloor : VngNoiseFloor * UnitScaleDivisor, cancellationToken);
+
+    /// <summary>The VNG demosaic itself, which waits on nothing, with its thresholds' floor stated in this frame's own units: for
+    /// <see cref="Degradation.SensorNoise"/>, which draws the grain of a stack made while that floor was nothing (#2785).</summary>
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
+    internal Image DebayerVNG(float scale, float noiseFloor, CancellationToken cancellationToken = default)
     {
         var width = Width;
         var height = Height;
@@ -591,9 +597,6 @@ public partial class Image
 
         const int R = 0, G = 1, B = 2;
         const int radius = 2;
-
-        // The thresholds' floor on this frame's own scale, so a frame in ADU picks the directions the same frame on [0, 1] does.
-        var noiseFloor = IsUnitReferred ? VngNoiseFloor : VngNoiseFloor * UnitScaleDivisor;
 
         var srcChannel = Planes[0].Data;
         var dstR = debayered[R];

@@ -225,8 +225,10 @@ public static partial class DatasetDegradationExporter
     {
         internal StarsContext(string platesDir, Dictionary<string, DatasetPsfNoiseReport.SessionPsf> psf, ChannelVariation? variation = null,
             Dictionary<string, StarShapeRow>? shapes = null, ChannelWingCut? wingCut = null, ChannelWingEnvelope? wingEnvelope = null,
-            OuterHaloFit? outerHalos = null, ImmutableArray<(double Red, double Green, double Blue)> photoBetas = default)
+            OuterHaloFit? outerHalos = null, ImmutableArray<(double Red, double Green, double Blue)> photoBetas = default,
+            Dictionary<string, DatasetSessionLedger.SessionLedgerEntry>? ledger = null)
         {
+            Ledger = ledger;
             PhotoBetas = photoBetas;
             OuterHalos = outerHalos;
             PlatesDir = platesDir;
@@ -265,6 +267,9 @@ public static partial class DatasetDegradationExporter
 
         /// <summary>The three betas of each colour master a held cell may take (<see cref="Options.StarBetaFromPhotos"/>), or the default array without it.</summary>
         public ImmutableArray<(double Red, double Green, double Blue)> PhotoBetas { get; }
+
+        /// <summary>The bake's session ledger (<see cref="Options.GrainFromSensor"/> asks it which demosaic a master had), or null without that option.</summary>
+        public Dictionary<string, DatasetSessionLedger.SessionLedgerEntry>? Ledger { get; }
 
         /// <summary>The wing cut every draw may take (<see cref="Options.ChannelWingCut"/>), or null for none.</summary>
         public ChannelWingCut? WingCut { get; }
@@ -588,6 +593,10 @@ public static partial class DatasetDegradationExporter
                 // A lobe IS a second-pass row, drawn as part of its bright star; a colour of its own would not be its star's.
                 throw new ArgumentException("the colours from bright stars recolour every second-pass star, which is what a lobe travels as; give ColoursFromBright or StarLobes", nameof(options));
             }
+            if (options.GrainFromSensor && (options.Shape != NoiseShape.Warped || options.ChannelNoiseCorrelation || options.ChannelNoiseStructure))
+            {
+                throw new ArgumentException("the grain of a demosaiced stack takes the warped shape's place and already carries what its colours share; give GrainFromSensor with Shape Warped and without ChannelNoiseCorrelation or ChannelNoiseStructure", nameof(options));
+            }
             ImmutableArray<(double Red, double Green, double Blue)> photoBetas = default;
             if (options.StarBetaFromPhotos)
             {
@@ -602,7 +611,10 @@ public static partial class DatasetDegradationExporter
                 }
                 logger?.LogInformation("[degrade] star beta draw: a held cell takes its three betas from one of {Photos} colour masters, the held-out ones left out", photoBetas.Length);
             }
-            return new StarsContext(platesDir, psf, variation, shapes, wingCut, wingEnvelope, outerHalos, photoBetas);
+            var ledger = options.GrainFromSensor
+                ? await DatasetSessionLedger.ReadAsync(Path.Combine(options.BakeRoot, "stats", DatasetSessionLedger.FileName), logger, cancellationToken)
+                : null;
+            return new StarsContext(platesDir, psf, variation, shapes, wingCut, wingEnvelope, outerHalos, photoBetas, ledger);
         }
 
         // Each colour master's fitted betas, in the sessions' order so a draw is the same on every run. A flip side is its night's
@@ -786,7 +798,14 @@ public static partial class DatasetDegradationExporter
             var masterPath = RetainedMasterStore.PathFor(options.BakeRoot, sessionId);
             var stackedFrames = ReadStackCount(masterPath);
             var strategy = DatasetGradientReport.ReadMasterCards(masterPath).Strategy;
-            var sessionOptions = SessionOptions(options, strategy, channels);
+            var bakeRecipe = stars.Ledger?.GetValueOrDefault(sessionId)?.RecipeVersion;
+            var sessionOptions = SessionOptions(options, strategy, channels, bakeRecipe);
+            if (options.GrainFromSensor)
+            {
+                logger?.LogInformation("[degrade] {Session}: grain {Grain} ({Strategy} master of {Channels} channels, bake recipe {Recipe})", sessionId,
+                    sessionOptions.GrainFromSensor ? "from the sensor's mosaic" : "from the warped shape, not the sensor's",
+                    strategy.Length > 0 ? strategy : "unlabelled", channels, bakeRecipe?.ToString(CultureInfo.InvariantCulture) ?? "unknown");
+            }
             if (!stars.PhotoBetas.IsDefaultOrEmpty && sessionOptions.StarBetaDraw is { } heldBetas)
             {
                 sessionOptions = sessionOptions with { StarBetaDraw = heldBetas with { Photos = stars.PhotoBetas } };
@@ -1445,7 +1464,7 @@ public static partial class DatasetDegradationExporter
         var channels = unitPlate.ChannelCount;
         var (shape, warpSigma) = DrawNoiseShape(options, seed);
         var fields = NoiseFieldsFor(shape, warpSigma, size, stackedFrames, new Random(seed ^ 0x68e31da4), channels, noiseCorrelation,
-            noiseStructure, noiseStructure is null ? null : new Random(seed ^ 0x1f83d9ab));
+            noiseStructure, noiseStructure is null ? null : new Random(seed ^ 0x1f83d9ab), SensorSigmasFor(options, calibrations));
         var gain = Math.Sqrt((scale * scale) - 1.0);
         var planes = new float[channels][];
         for (var c = 0; c < channels; c++)
@@ -1699,7 +1718,7 @@ public static partial class DatasetDegradationExporter
         // does, on a field of the master's shape, and only the share of a saturated star's subs that did not clip.
         var noiseRng = new Random(seed ^ 0x1b873593);
         var fields = NoiseFieldsFor(drawShape, drawSigma, size, stackedFrames, noiseRng, channels, noiseCorrelation,
-            noiseStructure, noiseStructure is null ? null : new Random(seed ^ 0x4f1bbcdc));
+            noiseStructure, noiseStructure is null ? null : new Random(seed ^ 0x4f1bbcdc), SensorSigmasFor(options, calibrations));
         var planes = new float[channels][,];
         var levelPlanes = new float[channels][,];
         for (var c = 0; c < channels; c++)
@@ -1809,7 +1828,7 @@ public static partial class DatasetDegradationExporter
             CellY: tileY,
             Draw: draw,
             Mode: options.Mode.ToString(),
-            Shape: drawShape.ToString(),
+            Shape: drawShape == NoiseShape.Warped && options.GrainFromSensor ? "Sensor" : drawShape.ToString(),
             StackedFrames: stackedFrames,
             DepthScale: masterDepth,
             OneSubSigma: calibrations[0].OneSubSigmaAdu,
@@ -1823,7 +1842,7 @@ public static partial class DatasetDegradationExporter
             NoiseAnchor: "master-calibration",
             MasterDepth: masterDepth,
             Seed: seed,
-            WarpSigma: drawShape == NoiseShape.Warped ? drawSigma : null,
+            WarpSigma: drawShape == NoiseShape.Warped && !options.GrainFromSensor ? drawSigma : null,
             SigmaTile: $"tiles/{slug}/{sigmaFile}",
             OneSubSigmaPerChannel: [.. calibrations.Select(static k => k.OneSubSigmaAdu)],
             BackgroundPerChannel: [.. calibrations.Select(static k => k.BackgroundAdu)],
@@ -2215,7 +2234,7 @@ public static partial class DatasetDegradationExporter
         var (shape, warpSigma) = DrawNoiseShape(options, seed);
         var noiseRng = new Random(seed ^ 0x5bd1e995);
         var fields = NoiseFieldsFor(shape, warpSigma, size, stackedFrames, noiseRng, channels, noiseCorrelation,
-            noiseStructure, noiseStructure is null ? null : new Random(seed ^ 0x2e8d1f6b));
+            noiseStructure, noiseStructure is null ? null : new Random(seed ^ 0x2e8d1f6b), SensorSigmasFor(options, calibrations));
         var noisy = new float[channels][];
         var noisyPlanes = new float[channels][,];
         var levelPlanes = new float[channels][,];

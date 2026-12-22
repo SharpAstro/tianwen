@@ -57,6 +57,10 @@ public static class DatasetSessionLedger
     /// </summary>
     public const int RecipeVersion = 5;
 
+    /// <summary>The first recipe whose VNG has its noise floor on the frame's own scale (#2785). In a session of an earlier one the sky's
+    /// noise picked the demosaic's directions, which is the grain <see cref="Degradation.SensorNoise"/> draws.</summary>
+    public const int VngFloorOnFrameScaleRecipe = 5;
+
     /// <summary>One completed session.</summary>
     /// <param name="Fingerprint">What the session was built from; see the class remarks.</param>
     /// <param name="TileCount">Tiles exported, for the summary a resumed session contributes.</param>
