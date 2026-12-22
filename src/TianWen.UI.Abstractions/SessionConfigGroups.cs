@@ -292,7 +292,12 @@ namespace TianWen.UI.Abstractions
                         description: "How far the stars may blur past the baseline before refocusing"),
                     new ConfigFieldDescriptor(
                         "Focus Filter", ConfigFieldKind.EnumCycle, "",
-                        c => c.FocusFilterStrategy.ToString(),
+                        c => c.FocusFilterStrategy switch
+                        {
+                            FocusFilterStrategy.UseLuminance => "Luminance",
+                            FocusFilterStrategy.UseScheduledFilter => "Scheduled",
+                            _ => "Auto",
+                        },
                         c => c with { FocusFilterStrategy = (FocusFilterStrategy)(((int)c.FocusFilterStrategy + 1) % 3) },
                         c => c with { FocusFilterStrategy = (FocusFilterStrategy)(((int)c.FocusFilterStrategy + 2) % 3) },
                         name: "Focus filter",

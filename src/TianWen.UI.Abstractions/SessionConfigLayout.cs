@@ -19,12 +19,10 @@ namespace TianWen.UI.Abstractions
         RGBAColor32 HeaderBg, RGBAColor32 HeaderText,
         RGBAColor32 BodyText, RGBAColor32 DimText,
         RGBAColor32 RowBg, RGBAColor32 RowAltBg, RGBAColor32 SelectedRowBg,
-        RGBAColor32 ToggleOnBg, RGBAColor32 ToggleOffBg, RGBAColor32 CycleBg,
         RGBAColor32 DisabledBg,
         RGBAColor32 WarnText,
         float FontSize, float HeaderHeight, float ItemHeight,
-        float LabelWidth, float Padding,
-        float ToggleButtonWidth, float CycleButtonWidth);
+        float LabelWidth, float Padding);
 
     /// <summary>
     /// Builds the entire <see cref="SessionConfiguration"/> form as ONE surface-agnostic
@@ -70,6 +68,8 @@ namespace TianWen.UI.Abstractions
         /// the builder stays unit-testable; the host wires them to mutate <c>SessionConfiguration</c> +
         /// request a redraw. When <paramref name="running"/> is true the controls keep their hit surface
         /// but drop their handlers (dimmed / inert), matching the rest of the tabs.
+        /// <paramref name="wordsCut"/> says of a field that its words are wider than the column the host gave them
+        /// (<see cref="SessionConfigStyle.LabelWidth"/>): its row then says the whole of them on hover.
         /// </summary>
         public static Layout.Node Build(
             ImmutableArray<ConfigGroup> groups,
@@ -81,7 +81,8 @@ namespace TianWen.UI.Abstractions
             Func<int, Action<InputModifier>?>? onSelectField = null,
             Func<ConfigFieldDescriptor, Action<InputModifier>?>? onDecrement = null,
             Func<ConfigFieldDescriptor, Action<InputModifier>?>? onIncrement = null,
-            ProfileData? profile = null)
+            ProfileData? profile = null,
+            Func<ConfigFieldDescriptor, bool>? wordsCut = null)
         {
             var btnW = style.Stepper.ButtonDesignW;
             var children = ImmutableArray.CreateBuilder<Layout.Node>();
@@ -105,7 +106,7 @@ namespace TianWen.UI.Abstractions
                     // Alternating background resets per group (matches the old fi % 2 walk).
                     var rowBg = isSelected ? style.SelectedRowBg : (fi % 2 == 0 ? style.RowBg : style.RowAltBg);
                     children.Add(FieldRow(field, idx, rowBg, config, valueWidth, btnW, running, style,
-                        onSelectField, onDecrement, onIncrement, profile));
+                        onSelectField, onDecrement, onIncrement, profile, wordsCut?.Invoke(field) is true));
                 }
 
                 // Small gap between groups (mirrors the old cursor += padding * 0.5 step).
@@ -146,6 +147,15 @@ namespace TianWen.UI.Abstractions
             .Pad(style.Padding, RowPadY).WStar()
             .Bg(RGBAColor32.Mix(style.RowBg, style.WarnText, 0.18f));
 
+        /// <summary>A field's words as its row draws them, the name over what it does. The host measures the words' column by these.</summary>
+        public static Layout.Node Words(ConfigFieldDescriptor field, in SessionConfigStyle style)
+            => field.Description.Length > 0
+                ? Layout.Builder.VStack(
+                    Layout.Builder.Text(field.Name, style.FontSize, style.BodyText, TextAlign.Near, TextAlign.Center, trim: TextTrim.End),
+                    Layout.Builder.Text(field.Description, style.FontSize * DescriptionScale, style.DimText, TextAlign.Near, TextAlign.Center, trim: TextTrim.End))
+                : Layout.Builder.VStack(
+                    Layout.Builder.Text(field.Name, style.FontSize, style.BodyText, TextAlign.Near, TextAlign.Center, trim: TextTrim.End));
+
         // One field row: [ name over description ]  [ caveat ]  [ control at the right edge ].
         private static Layout.Node FieldRow(
             ConfigFieldDescriptor field, int idx, RGBAColor32 rowBg,
@@ -153,22 +163,20 @@ namespace TianWen.UI.Abstractions
             Func<int, Action<InputModifier>?>? onSelectField,
             Func<ConfigFieldDescriptor, Action<InputModifier>?>? onDecrement,
             Func<ConfigFieldDescriptor, Action<InputModifier>?>? onIncrement,
-            ProfileData? profile)
+            ProfileData? profile, bool wordsCut)
         {
             // Name over description is the select-clickable region and takes the row's remaining width. The words
             // take the host's measured column (style.LabelWidth, the widest line the host found; an ellipsis where the
             // tab is narrower), so the form's floor holds them beside the control; the padding sits INSIDE the
-            // region, so the whole row height answers a press. The control registers later
+            // region, so the whole row height answers a press, and is added to the words' width. The control registers later
             // (children win), so a stepper button or a switch still gets its own press and a press on the row or its
             // words only moves the keyboard selection.
-            var lines = field.Description.Length > 0
-                ? Layout.Builder.VStack(
-                    Layout.Builder.Text(field.Name, style.FontSize, style.BodyText, TextAlign.Near, TextAlign.Center, trim: TextTrim.End),
-                    Layout.Builder.Text(field.Description, style.FontSize * DescriptionScale, style.DimText, TextAlign.Near, TextAlign.Center, trim: TextTrim.End))
-                : Layout.Builder.VStack(
-                    Layout.Builder.Text(field.Name, style.FontSize, style.BodyText, TextAlign.Near, TextAlign.Center, trim: TextTrim.End));
-            var selectCell = lines.WFixed(style.LabelWidth).Pad(style.Padding, RowPadY)
+            var selectCell = Words(field, style).WFixed(style.LabelWidth + style.Padding * 2f).Pad(style.Padding, RowPadY)
                 .Clickable(new HitResult.ListItemHit(FieldListId, idx), onSelectField?.Invoke(idx));
+            if (wordsCut)
+            {
+                selectCell = selectCell.WithTooltip(field.Description.Length > 0 ? $"{field.Name}: {field.Description}" : field.Name);
+            }
 
             var control = Control(field, config, valueWidth, btnW, running, style, onDecrement, onIncrement);
 
@@ -204,13 +212,24 @@ namespace TianWen.UI.Abstractions
 
                 case ConfigFieldKind.EnumCycle:
                 {
-                    var valueStr = field.FormatValue(config);
-                    var cycleFill = running ? style.DisabledBg : style.CycleBg;
-                    var cycleNode = Layout.Builder.Text($"{valueStr} \u25B6", style.FontSize * 0.9f, running ? style.DimText : style.BodyText, TextAlign.Center, TextAlign.Center)
-                        .WFixed(style.CycleButtonWidth).HStar()
-                        .Bg(cycleFill)
+                    // One cell is the whole control: a press anywhere on it steps the value on. It stands where the steppers do and is shaped
+                    // as they are, its value under their values and its mark under their [+]. Fill and ink are the palette's own for a control:
+                    // on a wash of the accent the value read at 1.8:1 at night.
+                    var palette = GuiTheme.Palette;
+                    var ink = running ? style.DimText : palette.ControlText;
+                    var cell = Layout.Builder.HStack(
+                            Pad(btnW),
+                            Layout.Builder.Text(field.FormatValue(config), style.FontSize, ink, TextAlign.Center, TextAlign.Center).Stretch(),
+                            FormRowLayout.StepMark("\u25B6", style.Stepper.ButtonFontSize, ink).WFixed(btnW).HStar())
+                        .WFixed(btnW * 2f + valueWidth).HFixed(style.ItemHeight)
+                        .Bg(running ? style.DisabledBg : palette.ControlFill).Radius(style.Stepper.ButtonRadius)
                         .Clickable(new HitResult.ButtonHit($"Cycle:{field.Label}"), running ? null : onIncrement?.Invoke(field));
-                    return running ? cycleNode : cycleNode.BgHover(GuiTheme.Hover(cycleFill));
+                    if (style.Stepper.ButtonEdge is { } edge)
+                    {
+                        cell = cell.Border(edge, GuiTheme.Metrics.ControlEdgeWidth, style.Stepper.ButtonRadius);
+                    }
+
+                    return running ? cell : cell.BgHover(palette.ControlFillHover);
                 }
 
                 default:

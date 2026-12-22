@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using DIR.Lib;
 using SharpAstro.Raster;
@@ -141,6 +142,143 @@ public class SessionSettingsSwitchTests
         texts.ShouldContain("Save intermediate frames");
         texts.ShouldNotContain("Save Intermed.");
         texts.ShouldNotContain("Refocus on New");
+    }
+
+    private static readonly ConfigFieldDescriptor[] Fields = [.. SessionConfigGroups.Groups.SelectMany(static g => g.Fields)];
+
+    /// <summary>The page in the app's own face, <paramref name="width"/> by <paramref name="height"/> design units large, and what was drawn on it.</summary>
+    private static (SessionTab<RgbaImage> Tab, WireframeFrame Frame) Drawn(float width, float height, float dpi, SessionConfiguration? config = null)
+    {
+        var (w, h) = ((uint)(width * dpi), (uint)(height * dpi));
+        using var renderer = new WireframeRenderer(w, h);
+        var tab = new SessionTab<RgbaImage>(renderer) { DpiScale = dpi, FontPath = AppFace.Text };
+        tab.State.Configuration = config ?? SessionTabState.DefaultConfiguration;
+        renderer.Begin();
+        tab.Render(new GuiAppState(), new PlannerState(), new RectF32(0, 0, w, h));
+        return (tab, renderer.Frame);
+    }
+
+    /// <summary>
+    /// A window with room shows every name and description whole. The words' column once lost its own padding, and was measured at a size
+    /// the renderer does not draw at, so the longest descriptions ended in an ellipsis however wide the window was.
+    /// </summary>
+    [Theory]
+    [InlineData(1f)]
+    [InlineData(1.25f)]
+    [InlineData(1.5f)]
+    public void EveryFieldsWordsAreDrawnWholeWhereThereIsRoom(float dpi)
+    {
+        var (_, frame) = Drawn(1500f, Height, dpi);
+
+        var drawn = frame.Texts.Select(static t => t.Text).ToHashSet(StringComparer.Ordinal);
+        Fields.SelectMany(static f => new[] { f.Name, f.Description }).Where(words => !drawn.Contains(words)).ShouldBeEmpty();
+    }
+
+    /// <summary>In a window too narrow for them words end in an ellipsis, and their row says the whole of them on hover. A row whose words are whole says nothing twice.</summary>
+    [Theory]
+    [InlineData(1f)]
+    [InlineData(1.5f)]
+    public void WordsCutInANarrowWindowAreWholeOnHover(float dpi)
+    {
+        var (tab, frame) = Drawn(480f, Height, dpi);
+
+        var drawn = frame.Texts.Select(static t => t.Text).ToHashSet(StringComparer.Ordinal);
+        var rows = tab.GetRegisteredRegions().Where(static r => r.Result is HitResult.ListItemHit { ListId: SessionConfigLayout.FieldListId }).ToList();
+        rows.Count.ShouldBe(Fields.Length, "premise: every row is on the surface");
+        var cut = 0;
+        foreach (var row in rows)
+        {
+            var field = Fields[((HitResult.ListItemHit)row.Result).Index];
+            var whole = drawn.Contains(field.Name) && drawn.Contains(field.Description);
+            row.Tooltip.ShouldBe(whole ? null : $"{field.Name}: {field.Description}");
+            cut += whole ? 0 : 1;
+        }
+
+        cut.ShouldBeInRange(1, Fields.Length - 1, "premise: the window is too narrow for some of the words and wide enough for others");
+    }
+
+    /// <summary>The words give way to the controls: these stand as far from the form's scroll bar in a narrow window as in a wide one.</summary>
+    [Theory]
+    [InlineData(1f)]
+    [InlineData(1.5f)]
+    public void TheWordsOfANarrowWindowPushNoControlTowardsTheScrollBar(float dpi)
+    {
+        ToTheBar(480f).ShouldBe(ToTheBar(1500f), 0.5f);
+
+        float ToTheBar(float width)
+        {
+            var (tab, frame) = Drawn(width, 700f, dpi);
+            var (viewport, content) = tab.FormArea;
+            content.Width.ShouldBeLessThan(viewport.Width, "premise: the form overflows, so its scroll bar is there");
+            return content.X + content.Width - frame.Regions
+                .Where(static r => r.Result is HitResult.ButtonHit h && (h.Action.StartsWith("Inc:") || h.Action.StartsWith("Toggle:") || h.Action.StartsWith("Cycle:")))
+                .Max(static r => r.Rect.X + r.Rect.Width);
+        }
+    }
+
+    /// <summary>
+    /// The focus filter's cell is a control like the steppers it stands among, as wide and as tall and in their column, and its value and its
+    /// mark are read on it in every theme, with the pointer on it and without. On its wash of the accent they were at 1.8:1 at night.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(Themes))]
+    public void TheFocusFiltersCellStandsAsASteppersAndIsReadInEveryTheme(UiThemeState state)
+    {
+        try
+        {
+            GuiTheme.Apply(state, desktopIsDark: state != UiThemeState.Light);
+            var (tab, _) = Drawn(1500f, Height, 1f);
+
+            var cell = Region(tab, "Cycle:Focus Filter");
+            var (dec, inc) = (Region(tab, "Dec:Dither Pixels"), Region(tab, "Inc:Dither Pixels"));
+            cell.X.ShouldBe(dec.X, 0.5f);
+            (cell.X + cell.Width).ShouldBe(inc.X + inc.Width, 0.5f);
+            cell.Height.ShouldBe(inc.Height, 0.5f);
+
+            var nodes = new List<Layout.ArrangedNode<float>>();
+            tab.CollectPaintedNodes(nodes);
+            var painted = nodes.Single(static n => n.Node.Hit is HitResult.ButtonHit { Action: "Cycle:Focus Filter" }).Node;
+            RGBAColor32[] fills = [painted.Background.ShouldNotBeNull(), painted.HoverBackground.ShouldNotBeNull()];
+            var inks = Flatten(painted).OfType<Layout.Node.Leaf>().Select(static l => l.Content switch
+            {
+                Layout.Content.Text text => text.Color,
+                Layout.Content.Icon icon => icon.Color,
+                _ => null as RGBAColor32?,
+            }).OfType<RGBAColor32>().ToList();
+            inks.Count.ShouldBe(2, "the value and the mark that steps it");
+            foreach (var ink in inks)
+            {
+                foreach (var fill in fills)
+                {
+                    RGBAColor32.ContrastRatio(ink, fill).ShouldBeGreaterThanOrEqualTo(4.5f, $"{state}: {ink} on {fill}");
+                }
+            }
+        }
+        finally
+        {
+            GuiTheme.Apply(UiThemeState.Dark, desktopIsDark: true);
+        }
+    }
+
+    /// <summary>The cell names its value in words, and stepping through the values moves nothing under the pointer.</summary>
+    [Fact]
+    public void SteppingTheFocusFilterNamesItInWordsAndMovesNothing()
+    {
+        (FocusFilterStrategy Strategy, string Words)[] values =
+        [
+            (FocusFilterStrategy.Auto, "Auto"),
+            (FocusFilterStrategy.UseLuminance, "Luminance"),
+            (FocusFilterStrategy.UseScheduledFilter, "Scheduled"),
+        ];
+        var places = new List<(float X, float Y, float Width, float Height)>();
+        foreach (var (strategy, words) in values)
+        {
+            var (tab, frame) = Drawn(1500f, Height, 1f, SessionTabState.DefaultConfiguration with { FocusFilterStrategy = strategy });
+            frame.Texts.Select(static t => t.Text).ShouldContain(words);
+            places.Add(Region(tab, "Cycle:Focus Filter"));
+        }
+
+        places.Distinct().Count().ShouldBe(1);
     }
 
     [Fact]
@@ -329,9 +467,7 @@ public class SessionSettingsSwitchTests
         BodyText: new RGBAColor32(0xff, 0xff, 0xff, 0xff), DimText: new RGBAColor32(0x80, 0x80, 0x80, 0xff),
         RowBg: new RGBAColor32(0x10, 0x10, 0x18, 0xff), RowAltBg: new RGBAColor32(0x1a, 0x1a, 0x24, 0xff),
         SelectedRowBg: new RGBAColor32(0x2a, 0x6b, 0xb8, 0xff),
-        ToggleOnBg: new RGBAColor32(0x30, 0x60, 0x40, 0xff), ToggleOffBg: new RGBAColor32(0x40, 0x30, 0x30, 0xff),
-        CycleBg: new RGBAColor32(0x30, 0x50, 0x80, 0xff), DisabledBg: new RGBAColor32(0x33, 0x33, 0x3a, 0xff),
+        DisabledBg: new RGBAColor32(0x33, 0x33, 0x3a, 0xff),
         WarnText: new RGBAColor32(0xff, 0xa0, 0x40, 0xff),
-        FontSize: 14f, HeaderHeight: 28f, ItemHeight: 26f, LabelWidth: 160f, Padding: 8f,
-        ToggleButtonWidth: 60f, CycleButtonWidth: 140f);
+        FontSize: 14f, HeaderHeight: 28f, ItemHeight: 26f, LabelWidth: 160f, Padding: 8f);
 }
