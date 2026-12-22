@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using DIR.Lib;
 using SharpAstro.Raster;
 using Shouldly;
@@ -397,6 +399,8 @@ namespace TianWen.Lib.Tests
                     ("AltRowBg", GuiTheme.AltRowBg),
                     ("NeutralButtonBg", GuiTheme.NeutralButtonBg),
                     ("PrimaryButtonBg", GuiTheme.PrimaryButtonBg),
+                    ("PrimaryButtonInk", GuiTheme.PrimaryButtonInk),
+                    ("PrimaryButtonHoverBg", GuiTheme.PrimaryButtonHoverBg),
                     ("GoButtonBg", GuiTheme.GoButtonBg),
                     ("CautionButtonBg", GuiTheme.CautionButtonBg),
                     ("DangerButtonBg", GuiTheme.DangerButtonBg),
@@ -422,6 +426,94 @@ namespace TianWen.Lib.Tests
             finally
             {
                 GuiTheme.Apply(UiThemeState.Dark, desktopIsDark: true);
+            }
+        }
+
+        // The selection's fill is a wash of the accent. The accent on it is 2.3:1 by day, and that is what the planetary panel wrote a chosen
+        // filter, planet and depth in. At night no ink of the palette reads well there; the ink is the better of the two it has.
+        [Theory]
+        [InlineData("Light")]
+        [InlineData("Dark")]
+        [InlineData("Night")]
+        public void TheInkOnTheSelectionsFillIsTheOneThatReadsOnIt(string state)
+        {
+            try
+            {
+                GuiTheme.Apply(ByState(state), desktopIsDark: state != "Light");
+                var (ink, rest, hovered) = (GuiTheme.PrimaryButtonInk, GuiTheme.PrimaryButtonBg, GuiTheme.PrimaryButtonHoverBg);
+
+                Contrast(ink, rest).ShouldBe(Math.Max(Contrast(GuiTheme.Palette.BodyText, rest), Contrast(GuiTheme.Palette.ContentBg, rest)));
+                Contrast(ink, rest).ShouldBeGreaterThan(Contrast(GuiTheme.Palette.HeaderText, rest), $"{state}: the accent on its own wash");
+                Contrast(ink, hovered).ShouldBeGreaterThan(Contrast(ink, rest), $"{state}: a hover takes nothing from the words");
+                if (state != "Night")
+                {
+                    Contrast(ink, rest).ShouldBeGreaterThanOrEqualTo(4.5, state);
+                }
+            }
+            finally
+            {
+                GuiTheme.Apply(UiThemeState.Dark, desktopIsDark: true);
+            }
+        }
+
+        // Everything the panel offers to choose, with something chosen of each: the filter in the beam, the planet, the stream's depth, and the
+        // high-speed switch on. Every word and mark of it is asked for its contrast with the fill it stands on, at rest and under the pointer.
+        [Theory]
+        [InlineData("Light")]
+        [InlineData("Dark")]
+        public void WhatIsChosenOnThePlanetaryPanelIsReadByDay(string state)
+        {
+            try
+            {
+                GuiTheme.Apply(ByState(state), desktopIsDark: state != "Light");
+                var telemetry = PlanetaryControlPanelTests.Rig with
+                {
+                    FilterWheelConnected = true,
+                    FilterName = "Green",
+                    FilterPosition = 2,
+                    FilterSlots = ["Luminance", "Red", "Green", "Blue"],
+                };
+                using var renderer = new RgbaImageRenderer((uint)PlanetaryControlPanel.BaseWidth, 1400);
+                var host = new PlanetaryControlPanelTests.Host(renderer) { DpiScale = 1f, FontPath = AppFace.Text };
+                var (panel, capture) = (new PlanetaryControlPanel(), new NodePlanetaryCapture());
+                var bounds = new RectF32(0f, 0f, PlanetaryControlPanel.BaseWidth, 1400f);
+                host.Paint(panel, capture, telemetry, bus: null, bounds);
+                host.Press("PlanetSaturn");
+                host.Paint(panel, capture, telemetry, bus: null, bounds);
+
+                var nodes = new List<Layout.ArrangedNode<float>>();
+                host.CollectPaintedNodes(nodes);
+                foreach (var chosen in new[] { "Filter2", "PlanetSaturn", "Depth16", "HighSpeed" })
+                {
+                    var control = nodes.Single(n => n.Node.Hit is HitResult.ButtonHit hit && hit.Action == chosen).Node;
+                    var inked = Inked(control, ground: []).ToList();
+                    inked.ShouldNotBeEmpty(chosen);
+                    foreach (var (content, ink, fills) in inked)
+                    {
+                        fills.ShouldNotBeEmpty($"{chosen}: {content} stands on a fill");
+                        foreach (var fill in fills)
+                        {
+                            Contrast(ink, fill).ShouldBeGreaterThanOrEqualTo(content is Layout.Content.Icon ? 3.0 : 4.5, $"{state}, {chosen}: {content} on {fill}");
+                        }
+                    }
+                }
+            }
+            finally
+            {
+                GuiTheme.Apply(UiThemeState.Dark, desktopIsDark: true);
+            }
+
+            // Every text and mark under a node, with its ink and the fills it is drawn on: those of the nearest node that has one.
+            static IEnumerable<(Layout.Content Content, RGBAColor32 Ink, RGBAColor32[] Fills)> Inked(Layout.Node node, RGBAColor32[] ground)
+            {
+                RGBAColor32[] fills = node.Background is { } rest ? node.HoverBackground is { } hovered ? [rest, hovered] : [rest] : ground;
+                return node switch
+                {
+                    Layout.Node.Leaf { Content: Layout.Content.Text text } => [(text, text.Color, fills)],
+                    Layout.Node.Leaf { Content: Layout.Content.Icon icon } => [(icon, icon.Color, fills)],
+                    Layout.Node.Stack stack => stack.Children.SelectMany(child => Inked(child, fills)),
+                    _ => [],
+                };
             }
         }
 

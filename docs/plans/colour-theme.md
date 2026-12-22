@@ -408,7 +408,13 @@ Tracked by #2125.
   one in every state, and which one differs: the dark ink in Dark and Night, white in Light.
 - Solid where `PrimaryButtonBg` (the selected segment) is a mix, so "start" outranks "selected".
 - Connect All and Start Session, which were a solid `Success`, ask `GoButtonBg`.
-- A choice that is ON (the planetary panel's checks, the planner's rating filter) is a selection: `PrimaryButtonBg`.
+- A choice that is ON (the planetary panel's checks, the planner's rating filter) is a selection: `PrimaryButtonBg`. Its words
+  are `GuiTheme.PrimaryButtonInk`, never the accent: on a wash of itself that is 2.3:1 in Light and 2.2:1 in Dark, and the
+  planetary panel wrote every chosen value in it. The ink is the body text by day (7.1:1 and 5.5:1). At night it is the ground,
+  2.9:1, the better of the two the palette has: the wash lies between them, so nothing the night can spend reads well on it.
+  Under the pointer the fill steps away from its ink (`PrimaryButtonHoverBg`), not toward it. What else stands on that fill (the
+  flats' and the alignment's source, the camera chooser, the atlas' Goto and View) still writes the body text there: the same by
+  day, 1.8:1 at night.
 - Kept green, as states: the status dots, the guide scatter and crosshair, a light's grade, the altitude chart, a pinned
   row and the atlas's Pin button, the session toggles' on and off pair.
 - Night's go buttons were the same 55 % mix (its `Success` falls back to the accent) under a `BodyText` label, about 1.8:1.

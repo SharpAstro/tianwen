@@ -390,21 +390,8 @@ namespace TianWen.UI.Abstractions
                 .CrossCenter()
                 .WStar();
 
-        /// <summary>
-        /// A sentence that wraps rather than clips: a word a node in a flow (as the profile panel's notice wraps), a third of the font
-        /// between words. Star in WIDTH only: its height is what the wrap measures, and a Star height shared a column's leftover between
-        /// its sentences, so one wrapped to two lines was laid over the next.
-        /// </summary>
-        private Layout.Node WrappedText(string text, RGBAColor32 color)
-        {
-            var words = text.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-            var nodes = new Layout.Node[words.Length];
-            for (var i = 0; i < words.Length; i++)
-            {
-                nodes[i] = Layout.Builder.Text(words[i], BaseFontSize, color);
-            }
-            return Layout.Builder.WrapH(nodes).WithGap(BaseFontSize / 3).WStar();
-        }
+        /// <summary>A sentence that wraps rather than clips (<see cref="FormRowLayout.Paragraph"/>), in the panel's own size.</summary>
+        private static Layout.Node WrappedText(string text, RGBAColor32 color) => FormRowLayout.Paragraph(text, BaseFontSize, color);
 
         /// <summary>
         /// The wavelet block as one tree: an action row over one row per band. Nothing here is

@@ -35,13 +35,13 @@ namespace TianWen.UI.Abstractions
                 return planetaryView.Widget.HandleInput(evt);
             }
 
-            // The polar setup's rows scroll where the panel is shorter than they are. The controller keeps wheel and drag to
+            // A side panel's rows scroll where the panel is shorter than they are. The controller keeps wheel and drag to
             // the rows' own rect, and a press on a stepper or a switch is a region the router dispatched first.
-            if (PolarSetupOnScreen(state)
+            if (SideScrollOnScreen(state) is { } sideRows
                 && evt is InputEvent.Scroll or InputEvent.MouseDown or InputEvent.MouseMove or InputEvent.MouseUp
-                && _polarSetupScroll.HandleInput(evt))
+                && sideRows.HandleInput(evt))
             {
-                _polarSetupScroll.TakeAtomTap(); // an empty-space tap on the rows selects nothing
+                sideRows.TakeAtomTap(); // an empty-space tap on the rows selects nothing
                 state.NeedsRedraw = true;
                 return true;
             }

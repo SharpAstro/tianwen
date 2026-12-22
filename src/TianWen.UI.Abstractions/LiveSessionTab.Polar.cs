@@ -89,7 +89,8 @@ namespace TianWen.UI.Abstractions
 
             if (state.PolarStatusMessage is { Length: > 0 } status)
             {
-                rows.Add(Layout.Builder.Text(status, BaseFontSize * 0.8f, BodyText, TextAlign.Near, TextAlign.Near).RowH(BaseRowHeight * 2f));
+                // Two rows are kept for it whatever it says, so what stands under it stays put while it changes; a reason for a failure takes more.
+                rows.Add(FormRowLayout.Paragraph(status, BaseFontSize * 0.8f, BodyText).HClamp(BaseRowHeight * 2f));
                 rows.Add(Layout.Builder.Spacer().RowH(BasePadding));
             }
 
@@ -113,7 +114,7 @@ namespace TianWen.UI.Abstractions
             // the remaining height above the docked buttons.
             if (state.LastPolarSolve is not null)
             {
-                rows.Add(Layout.Builder.Fill(key: "polarGauges").Stretch());
+                rows.Add(Layout.Builder.Fill(key: "polarGauges").WStar().HStar(min: PolarGaugesHeight));
             }
 
             var content = Layout.Builder.VStack([.. rows]);
@@ -142,7 +143,8 @@ namespace TianWen.UI.Abstractions
             var buttonRow = Layout.Builder.HStack(cancelBtn, doneBtn)
                 .WithGap(BasePadding);
 
-            var tree = Layout.Builder.Dock(content, Layout.Builder.Bottom(buttonRow, MathF.Max(BaseRowHeight * 1.5f, GuiTheme.Metrics.ButtonHeight) + BasePadding)).Pad(BasePadding);
+            var tree = Layout.Builder.Dock(InSideScroll(content, _polarRunScroll),
+                Layout.Builder.Bottom(buttonRow, MathF.Max(BaseRowHeight * 1.5f, GuiTheme.Metrics.ButtonHeight) + BasePadding)).Pad(BasePadding);
             RenderLayout(tree, rect, drawFill: (fill, r) =>
             {
                 if (fill.Key == "polarGauges" && state.LastPolarSolve is { } solve)
@@ -153,11 +155,31 @@ namespace TianWen.UI.Abstractions
         }
 
         /// <summary>
-        /// The setup panel's rows scroll where the panel is shorter than they are (a short window at 1.5): in a plain stack
-        /// they ran under the docked Cancel and Start. Its viewport is the rect the engine last arranged the rows to.
+        /// A side panel's rows scroll where the panel is shorter than they are (a short window at 1.5): in a plain stack
+        /// they ran under the docked Cancel and Start. Its viewport is the rect the engine last arranged the rows to. One a panel, so
+        /// none opens scrolled to where another was left.
         /// </summary>
-        private readonly ListScrollController _polarSetupScroll =
-            new ListScrollController { Mode = ScrollBarMode.Decorative, AtomDesignUnits = BaseRowHeight };
+        private readonly ListScrollController _polarSetupScroll = NewSideScroll();
+        private readonly ListScrollController _polarRunScroll = NewSideScroll();
+        private readonly ListScrollController _flatsSetupScroll = NewSideScroll();
+
+        private static ListScrollController NewSideScroll()
+            => new ListScrollController { Mode = ScrollBarMode.Decorative, AtomDesignUnits = BaseRowHeight };
+
+        private static Layout.Node InSideScroll(Layout.Node rows, ListScrollController scroll)
+        {
+            scroll.TrackColor = GuiTheme.Palette.Separator;
+            scroll.ThumbColor = GuiTheme.Palette.SeparatorStrong;
+            return rows.WithScroll(scroll);
+        }
+
+        /// <summary>The scroll of the rows the side panel shows, or null for a panel that has none.</summary>
+        private ListScrollController? SideScrollOnScreen(LiveSessionState state) => state.Mode switch
+        {
+            LiveSessionMode.PolarAlign when !state.IsRunning => PolarSetupOnScreen(state) ? _polarSetupScroll : _polarRunScroll,
+            LiveSessionMode.Flats when !state.IsFlatRunGoingOn => _flatsSetupScroll,
+            _ => null,
+        };
 
         /// <summary>Whether the side panel shows the setup panel (the routine not started), as <see cref="RenderPolarSidePanel"/> decides.</summary>
         private static bool PolarSetupOnScreen(LiveSessionState state)
@@ -283,9 +305,7 @@ namespace TianWen.UI.Abstractions
                 startBtn);
 
             var bottomH = buttonRowH * 2f + BasePadding;
-            _polarSetupScroll.TrackColor = GuiTheme.Palette.Separator;
-            _polarSetupScroll.ThumbColor = GuiTheme.Palette.SeparatorStrong;
-            var tree = Layout.Builder.Dock(content.WithScroll(_polarSetupScroll), Layout.Builder.Bottom(buttons, bottomH)).Pad(BasePadding);
+            var tree = Layout.Builder.Dock(InSideScroll(content, _polarSetupScroll), Layout.Builder.Bottom(buttons, bottomH)).Pad(BasePadding);
             RenderLayout(tree, rect);
         }
 
@@ -325,6 +345,9 @@ namespace TianWen.UI.Abstractions
                     guiderBtn)
                 .WithGap(2f).RowH(BaseRowHeight);
         }
+
+        /// <summary>The height <see cref="RenderPolarErrorGauges"/> draws in: two gauges under their labels, two hints, the exposure and two LEDs.</summary>
+        private const float PolarGaugesHeight = BaseRowHeight * 8.2f + BasePadding * 3f;
 
         private float RenderPolarErrorGauges(
             LiveSessionState state,

@@ -169,7 +169,6 @@ namespace TianWen.UI.Abstractions
         /// </summary>
         private void RenderProfileSwitchBlocked(RectF32 contentRect, string notice, float fontSize)
         {
-            var fontPath = FontPath;
             var dpiScale = DpiScale;
             var pad = BasePadding * dpiScale;
             var rowH = BaseItemHeight * dpiScale;
@@ -186,21 +185,12 @@ namespace TianWen.UI.Abstractions
             // Amber accent bar: a refusal to act, not a destructive confirm.
             RenderLayout(Layout.Builder.Spacer().Bg(ConfirmForceBg), new RectF32(cardX, cardY, cardW, 2f));
 
-            // The notice is a full sentence, so it has to wrap rather than clip. One Text node per word
-            // in a WrapH flow container does that with the layout engine's own measurement -- no
+            // The notice is a full sentence, so it has to wrap rather than clip, with the layout engine's own measurement: no
             // hand-rolled break-at-width loop, and no fixed line breaks baked into the message.
-            var words = notice.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-            var wordNodes = new Layout.Node[words.Length];
-            for (var i = 0; i < words.Length; i++)
-            {
-                wordNodes[i] = Layout.Builder.Text(words[i], fontSize / dpiScale, BodyText, TextAlign.Near, TextAlign.Center);
-            }
-            var spaceW = Renderer.MeasureText(" ".AsSpan(), fontPath, fontSize).Width / dpiScale;
-
             var card = Layout.Builder.VStack(
                     Layout.Builder.Text("Cannot switch profile", fontSize / dpiScale * 1.1f, HeaderText, TextAlign.Near, TextAlign.Center)
                         .RowH(BaseItemHeight),
-                    Layout.Builder.WrapH(wordNodes).WithGap(spaceW).Stretch(),
+                    FormRowLayout.Paragraph(notice, fontSize / dpiScale, BodyText).Stretch(),
                     Layout.Builder.HStack(
                             Layout.Builder.Spacer().WStar(),
                             TextButton("OK", Layout.ButtonKind.Standard, "ProfileSwitchBlockedOk", () => State.ProfileSwitchBlocked = null))

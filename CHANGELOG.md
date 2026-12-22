@@ -121,6 +121,13 @@ says the settings are locked, and nothing of the run changed. A target's name an
 **A button as wide as its row has its words in the middle again**: Start Session, the answers of a question, the flats', polar alignment's and
 planetary panel's own buttons, and the workbench's offer to read the unknown files. They had stood at the left edge since every text button got the engine's look.
 
+**The live session's sentences are whole.** What the flats' source does, what a flat run is at, and what a polar alignment says, the reason it failed
+among them, were each one line that ended in an ellipsis. They wrap now, and in a window too short for a panel's rows these scroll above its
+buttons, where an alignment's error gauges ran on over Cancel and Done. Why a live view ended is whole on hover.
+
+**What is chosen on the planetary panel can be read.** The filter in the beam, the planet, the stream's depth and a checkbox that is on were written in
+the accent on a wash of it, at 2.3:1 in the light theme and 2.2:1 in the dark one. They stand at 7.1:1 and 5.5:1 now, and the tick at 5.2:1 and 6.1:1.
+
 What breaks: `LightGradeVerdict` and `LightGradeReference` have new optional members, so a program built against an older TianWen.Lib
 that constructs them has to be built again. `BitVectorExtensions` is gone; nothing used it any more.
 

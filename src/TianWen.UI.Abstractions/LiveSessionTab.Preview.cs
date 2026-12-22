@@ -383,7 +383,13 @@ namespace TianWen.UI.Abstractions
                     ? $"{fps:0.#} fps, {live.ShownFps:0} shown  {s.Width}x{s.Height}"
                     : "Starting…"
                 : s.FailureReason ?? "";
-            return Layout.Builder.HStack(button, Layout.Builder.Text(status, BaseFontSize * 0.8f, DimText).WStar().HStar())
+            var words = Layout.Builder.Text(status, BaseFontSize * 0.8f, DimText).WStar().HStar();
+            // Why a live view ended is a sentence in the width the button leaves: the whole of it on hover, as for a mount's lost position.
+            if (!isLive && status.Length > 0)
+            {
+                words = words.WithTooltip(status);
+            }
+            return Layout.Builder.HStack(button, words)
                 .WithGap(4f).RowH(MathF.Max(BaseRowHeight, GuiTheme.Metrics.ButtonHeight));
         }
 

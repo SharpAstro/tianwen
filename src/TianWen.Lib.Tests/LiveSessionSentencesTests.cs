@@ -1,0 +1,138 @@
+using System;
+using System.Linq;
+using DIR.Lib;
+using NSubstitute;
+using SharpAstro.Raster;
+using Shouldly;
+using TianWen.Lib.Astrometry;
+using TianWen.Lib.Devices;
+using TianWen.Lib.Sequencing;
+using TianWen.Lib.Sequencing.PolarAlignment;
+using TianWen.UI.Abstractions;
+using Xunit;
+
+namespace TianWen.Lib.Tests;
+
+/// <summary>
+/// The sentences of the live session's side panel stand whole on it: what the flats' source does, what a flat run is at, and what a polar
+/// alignment says, the reason it failed among them. Each was one line in a box of two or three rows, so its end was an ellipsis. Where the
+/// window is too short for a panel's rows they scroll, and its buttons stay where they are.
+/// </summary>
+[Collection("UI")]
+public class LiveSessionSentencesTests
+{
+    private static readonly DateTimeOffset Now = new DateTimeOffset(2026, 12, 23, 11, 0, 0, TimeSpan.Zero);
+
+    /// <summary>The longest reason a polar alignment gives.</summary>
+    private const string WhyItFailed = "Frame 2 plate solve failed after 3 attempts at locked exposure 1500ms; check that the mount has settled and stars are still in frame.";
+
+    private const string AFlat = "OTA 1 · Hydrogen alpha 3 nm narrowband (Astrodon) · flat 12/25";
+
+    /// <summary>A panel in the state <paramref name="name"/> says, the sentence on it, and the button at its bottom that must stay where it is.</summary>
+    internal static (LiveSessionState State, string Sentence, string Button) Panel(string name)
+    {
+        switch (name)
+        {
+            case "flats by calibrator":
+                return Setup(FlatIlluminationChoice.Calibrator);
+            case "flats at dusk":
+                return Setup(FlatIlluminationChoice.SkyDusk);
+            case "flats at dawn":
+                return Setup(FlatIlluminationChoice.SkyDawn);
+            case "flat run":
+                var run = Substitute.For<ISessionTelemetry>();
+                run.Run.Returns(ReportedRun.Flats);
+                return (new LiveSessionState { Mode = LiveSessionMode.Flats, ActiveSession = run, Phase = SessionPhase.Flats, CurrentActivity = AFlat }, AFlat, "FlatsCancel");
+            case "polar alignment failed":
+                return (Polar(PolarAlignmentPhase.Failed, WhyItFailed), WhyItFailed, "PolarCancel");
+            case "polar alignment refining":
+                const string Refining = "Refining...";
+                var refining = Polar(PolarAlignmentPhase.Refining, Refining);
+                refining.PolarPhaseAResult = new TwoFrameSolveResult(Success: true, FailureReason: null, AxisJ2000: default, AzErrorRad: 0.002, AltErrorRad: -0.001,
+                    ChordAngleObservedRad: 0.0021, ChordAnglePredictedRad: 0.00211, LockedExposure: TimeSpan.FromMilliseconds(800), StarsMatchedFrame1: 42, StarsMatchedFrame2: 39);
+                refining.LastPolarSolve = new LiveSolveResult(StarsMatched: 42, ExposureUsed: TimeSpan.FromMilliseconds(800), FitsPath: null, AzErrorRad: 0.002, AltErrorRad: -0.001,
+                    SmoothedAzErrorRad: 0.002, SmoothedAltErrorRad: -0.001, IsSettled: true, IsAligned: false, ConsecutiveFailedSolves: 0, AxisJ2000: default, Overlay: null,
+                    Wcs: new WCS(2.5, 89.2));
+                return (refining, Refining, "PolarCancel");
+            default:
+                throw new ArgumentOutOfRangeException(nameof(name), name, "no such panel");
+        }
+
+        static (LiveSessionState, string, string) Setup(FlatIlluminationChoice source)
+            => (new LiveSessionState { Mode = LiveSessionMode.Flats, FlatSetupSource = source }, LiveSessionTab<RgbaImage>.FlatSourceHint(source), "FlatsSetupBack");
+
+        static LiveSessionState Polar(PolarAlignmentPhase phase, string status)
+            => new LiveSessionState { Mode = LiveSessionMode.PolarAlign, PolarPhase = phase, PolarStatusMessage = status };
+    }
+
+    public static TheoryData<string> Sentences => ["flats by calibrator", "flats at dusk", "flats at dawn", "flat run", "polar alignment failed"];
+
+    [Theory]
+    [MemberData(nameof(Sentences))]
+    public void ASentenceStandsWholeOnItsPanel(string panel)
+    {
+        var (state, sentence, _) = Panel(panel);
+        foreach (var (width, height, scale) in new[] { (1600u, 900u, 1f), (1600u, 900u, 1.5f), (1000u, 640u, 1f) })
+        {
+            using var renderer = new WireframeRenderer(width, height);
+            Drawn(renderer, state, scale);
+
+            // A text for a word, in the order they are read.
+            string.Join(' ', renderer.Frame.Texts.Where(IsWhole).Select(static t => t.Text)).ShouldContain(sentence, customMessage: $"{width}x{height} at {scale}");
+        }
+    }
+
+    /// <summary>
+    /// In a window too short for its rows a panel scrolls them, to the last word or gauge, and nothing of them is ever drawn on the buttons.
+    /// The error gauges fill what the rows leave, and were painted on over Cancel and Done where that was less than they need.
+    /// </summary>
+    [Theory]
+    [InlineData("flats by calibrator", 520, 1.5f, "shoot.")]
+    [InlineData("polar alignment failed", 480, 1.5f, "frame.")]
+    [InlineData("polar alignment refining", 520, 1f, "Aligned")]
+    [InlineData("polar alignment refining", 700, 1.5f, "Aligned")]
+    public void InAShortWindowThePanelsRowsScrollAboveItsButtons(string panel, int height, float scale, string last)
+    {
+        var (state, _, button) = Panel(panel);
+        using var renderer = new WireframeRenderer(1200, (uint)height);
+        var tab = Drawn(renderer, state, scale);
+        var atRest = Button(renderer, button);
+        renderer.Frame.Texts.Any(t => t.Text == last && IsWhole(t)).ShouldBeFalse("premise: the window is too short for all of the rows");
+        OnTheButtons(renderer).ShouldBeEmpty();
+
+        // The wheel, over the rows just above the buttons.
+        tab.HandleInput(new InputEvent.Scroll(-100f, atRest.X + 4f, atRest.Y - 20f * scale)).ShouldBeTrue();
+        renderer.Begin();
+        tab.Render(state, new RectF32(0f, 0f, 1200f, height), new FakeTimeProviderWrapper(Now));
+
+        renderer.Frame.Texts.Any(t => t.Text == last && IsWhole(t)).ShouldBeTrue($"\"{last}\" is scrolled into view");
+        Button(renderer, button).ShouldBe(atRest);
+        OnTheButtons(renderer).ShouldBeEmpty();
+
+        // Every text seen on one of the panel's buttons that is not that button's own.
+        static string[] OnTheButtons(WireframeRenderer renderer)
+        {
+            string[] own = ["Cancel", "Start", "Done"];
+            var buttons = renderer.Frame.Regions.Where(static r => r.Result is HitResult.ButtonHit { Action: "FlatsSetupBack" or "FlatsSetupStart" or "PolarCancel" or "PolarDone" }).ToList();
+            buttons.Count.ShouldBe(2);
+            return [.. renderer.Frame.Texts.Where(t => !own.Contains(t.Text) && buttons.Any(b => Meet(t.Visible, b.Rect))).Select(static t => t.Text)];
+        }
+    }
+
+    private static LiveSessionTab<RgbaImage> Drawn(WireframeRenderer renderer, LiveSessionState state, float scale)
+    {
+        var tab = new LiveSessionTab<RgbaImage>(renderer) { DpiScale = scale, FontPath = AppFace.Text };
+        renderer.Begin();
+        tab.Render(state, new RectF32(0f, 0f, renderer.Width, renderer.Height), new FakeTimeProviderWrapper(Now));
+        return tab;
+    }
+
+    private static RectF32 Button(WireframeRenderer renderer, string action)
+        => renderer.Frame.Regions.Single(r => r.Result is HitResult.ButtonHit hit && hit.Action == action).Rect;
+
+    private static bool IsWhole(WireframeText text)
+        => text.Visible.Width >= text.Ink.Width - 0.5f && text.Visible.Height >= text.Ink.Height - 0.5f;
+
+    private static bool Meet(RectF32 a, RectF32 b)
+        => MathF.Min(a.X + a.Width, b.X + b.Width) - MathF.Max(a.X, b.X) > 1f && MathF.Min(a.Y + a.Height, b.Y + b.Height) - MathF.Max(a.Y, b.Y) > 1f;
+}

@@ -43,6 +43,15 @@ namespace TianWen.UI.Abstractions
             _ => "?"
         };
 
+        /// <summary>What a run with this source does, for the setup panel.</summary>
+        internal static string FlatSourceHint(FlatIlluminationChoice choice) => choice switch
+        {
+            FlatIlluminationChoice.Calibrator => "Uses the OTA's cover/calibrator (flip-flat, panel, or manual light panel). Converge once, then shoot.",
+            FlatIlluminationChoice.SkyDusk => "Slews near the anti-solar zenith (tracking off) and re-meters each frame as the sky darkens.",
+            FlatIlluminationChoice.SkyDawn => "Slews near the anti-solar zenith (tracking off) and re-meters each frame as the sky brightens.",
+            _ => ""
+        };
+
         /// <summary>
         /// Side panel for Flats mode, replacing the exposure-log panel while
         /// <see cref="LiveSessionMode.Flats"/> is active. Setup form when idle, phase + status + Cancel
@@ -65,13 +74,6 @@ namespace TianWen.UI.Abstractions
             // x0/y cursor and no per-row `new RectF32`. Header + source + count + hint stack from the top
             // (the Dock fill); Cancel/Start pin to the bottom (Dock.Bottom). Every sub-rect the panel draws
             // comes from the arrangement, not hand-computed pixels; the only rect passed is the panel's own.
-            var hint = state.FlatSetupSource switch
-            {
-                FlatIlluminationChoice.Calibrator => "Uses the OTA's cover/calibrator (flip-flat, panel, or manual light panel). Converge once, then shoot.",
-                FlatIlluminationChoice.SkyDusk => "Slews near the anti-solar zenith (tracking off) and re-meters each frame as the sky darkens.",
-                FlatIlluminationChoice.SkyDawn => "Slews near the anti-solar zenith (tracking off) and re-meters each frame as the sky brightens.",
-                _ => ""
-            };
             var (canStart, reason) = EvaluateFlatsPreconditions(state);
 
             Layout.Node LabeledRow(string label, Layout.Node control) =>
@@ -109,7 +111,7 @@ namespace TianWen.UI.Abstractions
                         Layout.Builder.Text($"{state.FlatSetupPerFilter}", BaseFontSize * 0.78f, BrightText, TextAlign.Center, TextAlign.Center).Stretch(),
                         CountStep(Layout.IconKind.Plus, "FlatsSetupCountPlus", () => { state.FlatSetupPerFilter = Math.Min(100, state.FlatSetupPerFilter + 1); state.NeedsRedraw = true; }))),
                 Layout.Builder.Spacer().RowH(BasePadding),
-                Layout.Builder.Text(hint, BaseFontSize * 0.78f, DimText, TextAlign.Near, TextAlign.Near).RowH(BaseRowHeight * 3f));
+                FormRowLayout.Paragraph(FlatSourceHint(state.FlatSetupSource), BaseFontSize * 0.78f, DimText));
 
             var buttons = Layout.Builder.VStack(
                 Layout.Builder.Button("Cancel", Layout.ButtonKind.Standard,
@@ -121,7 +123,7 @@ namespace TianWen.UI.Abstractions
                     hit: new HitResult.ButtonHit("FlatsSetupStart"), fill: true).RowH(buttonRowH)).WithGap(BasePadding);
 
             var bottomH = buttonRowH * 2f + BasePadding;
-            var tree = Layout.Builder.Dock(content, Layout.Builder.Bottom(buttons, bottomH)).Pad(BasePadding);
+            var tree = Layout.Builder.Dock(InSideScroll(content, _flatsSetupScroll), Layout.Builder.Bottom(buttons, bottomH)).Pad(BasePadding);
             RenderLayout(tree, rect);
         }
 
@@ -163,15 +165,15 @@ namespace TianWen.UI.Abstractions
             var status = !string.IsNullOrEmpty(state.CurrentActivity)
                 ? state.CurrentActivity
                 : state.FlatStatusMessage;
-            if (!string.IsNullOrEmpty(status))
-            {
-                DrawText(status, fontPath, x0, y, w, rowH * 3, fontSize * 0.85f, BodyText, TextAlign.Near, TextAlign.Near);
-            }
-
-            // Cancel (bottom). A terminal phase disables it (nothing left to cancel).
             // The button's own height (the theme's, at the tab's scale): a rect taller than that stretches it.
             var buttonH = GuiTheme.Metrics.ButtonHeight * DpiScale;
             var buttonY = rect.Y + rect.Height - buttonH - pad * 2;
+            if (!string.IsNullOrEmpty(status))
+            {
+                RenderLayout(FormRowLayout.Paragraph(status, BaseFontSize * 0.85f, BodyText), new RectF32(x0, y, w, MathF.Max(0f, buttonY - pad - y)));
+            }
+
+            // Cancel (bottom). A terminal phase disables it (nothing left to cancel).
             var terminal = state.Phase is SessionPhase.Complete or SessionPhase.Aborted or SessionPhase.Failed;
             var cancelInFlight = state.FlatCancelRequested;
             var canCancel = !terminal && !cancelInFlight;

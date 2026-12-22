@@ -618,6 +618,28 @@ a job it depends on did not succeed). The annotation carries the job id (`test-f
 A second occurrence: comment on #2493 with the run id and job id, and file it upstream with GitHub as a hosted runner
 that stopped reporting after its last step.
 
+## A shard on a machine that is slow from its first second
+
+Run 51110346840, attempt 2, `test-windows (functional 2/3)` (job 157840313019) was cancelled at its 15 minute limit, and `gate`
+failed with it. The 91 tests that had ended by then took 1283 s of test time, against 373 s in the green run 51101477258. Of those
+over half a second the median was 8 times slower, from the first to the last, and one ran into its own 120 s limit (19.9 s in the
+green run). So no test did it, and no change either.
+
+The step "The machine as the tests start" tells such a machine before a single test has run, by the CPU seconds its processes have
+used so far:
+
+| | green run | this machine |
+|---|---:|---:|
+| `System` | 11 | 77 |
+| WindowsTerminal | 7 | 107 |
+| explorer | 4 | 37 |
+| Runner.Worker | 3 | 28 |
+
+Defender's real-time protection was off on both, with over 13 GB free. In the 268 pull request runs between 2026-12-16 and
+2026-12-22 that shard's tests took a median of 179 s, 90 % of them under 195 s and the longest 208 s, so the limit is four times
+what the slowest one needed: it is not to be raised for this, and the tests are not to be split. Look at that step first; where
+its numbers are several times the green run's, rerun the job, which gets another machine. Where they are not, it is a test.
+
 ## The trainer's tests (`test-training`)
 
 Run only for a change under `training/` or to `dotnet.yml` (`docs/architecture/testing.md`, "The trainer's tests"). Two runs of

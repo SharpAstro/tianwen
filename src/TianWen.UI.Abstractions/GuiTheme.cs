@@ -336,6 +336,19 @@ namespace TianWen.UI.Abstractions
         /// <summary>The selected segment or the emphasised-but-not-committing action.</summary>
         public static RGBAColor32 PrimaryButtonBg => Mix(Palette.PanelBg, Palette.Accent, 0.55f);
 
+        /// <summary>The words on a <see cref="PrimaryButtonBg"/> fill: the palette's body text or its ground, whichever measures better there.</summary>
+        /// <remarks>
+        /// Never the accent (<see cref="UiPalette.HeaderText"/>): on a wash of itself it is 2.3:1 by day, and the planetary panel wrote what was chosen
+        /// in it. By day this is the body text, 7.1:1 in Light and 5.5:1 in Dark. At night the wash lies between the two, so neither reads well on it:
+        /// the ground is 2.9:1 where the body text is 1.8:1. <see cref="InkOn"/> would answer white there, which Night cannot spend.
+        /// </remarks>
+        public static RGBAColor32 PrimaryButtonInk
+            => Contrast(Palette.BodyText, PrimaryButtonBg) >= Contrast(Palette.ContentBg, PrimaryButtonBg) ? Palette.BodyText : Palette.ContentBg;
+
+        /// <summary>A <see cref="PrimaryButtonBg"/> fill under the pointer: a step away from its ink, where <see cref="Hover(RGBAColor32)"/> steps toward it and takes Dark's words to 4.1:1.</summary>
+        public static RGBAColor32 PrimaryButtonHoverBg
+            => Hover(PrimaryButtonBg, PrimaryButtonInk == Palette.BodyText ? Palette.ContentBg : Palette.BodyText);
+
         /// <summary>
         /// The button that starts the thing: Start, Done, Confirm, Connect All. The accent at full strength (#2125): the
         /// brand's orange is the colour of the primary action, and green is left meaning a STATE that is good (online,

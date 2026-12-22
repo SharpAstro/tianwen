@@ -251,6 +251,14 @@ form of each rule; the reasoning is here.
   (DIR.Lib 7.23) are the drop-chip marks -- filled, not chevrons, because at the ten-or-fewer pixels
   a chip affords a stroked mark is two hairlines and the hole between them disappears first.
   Consumer: the Live Session mode pill.
+- **A sentence that may need more than one line is `FormRowLayout.Paragraph`, never a `Text` in a tall row.** A
+  `Layout.Content.Text` is ONE line however tall its box is, and ends in an ellipsis where it does not fit. The flats panel's
+  hint, a flat run's status and a polar alignment's were given two or three rows and lost their ends all the same, the reason
+  an alignment failed among them. `Paragraph` is a word a node in a `WrapH`, star in width only, so its height is what the
+  wrap measures. `.HClamp(min)` keeps what stands under it in place while the sentence changes, and a panel whose rows can
+  outgrow a short window has them in a scroll with its buttons docked outside it (`LiveSessionTab.InSideScroll`; a `Fill` in
+  there states the least height its painter needs, or it is squeezed and paints on over the buttons). Where there is room for
+  one line only, the text keeps its ellipsis and has the whole sentence as its tooltip. `LiveSessionSentencesTests`.
 - **`.PadX(u)` / `.Pad(across, down)` for a FIXED-height bar** (DIR.Lib 7.24; `PaddingY` null =
   "same as `Padding`", so every existing tree is unchanged). A bar with no vertical room to give
   away, padded symmetrically, loses its icon first: text overflows its rect and goes on looking
@@ -529,7 +537,8 @@ the Notifications tab, and the FITS viewer's chrome with its popovers open in tu
 scenarios of their own: the Sky Map with its search window open, its layer palette up and an object selected (the info
 panel), the Planner with its suggestion dropdown open, and the Equipment and Live Session tabs on a rig whose device names
 are what a vendor gives (model, serial number, port). DSN-1's stateful controls are swept in the states that open them: the
-Session tab running, the polar setup, and each question asked in place after the press a host routes (`PressThenRedraw`: a
+Session tab running, the polar setup, the flats' setup and a run of them, an alignment that failed and one being refined, and
+each question asked in place after the press a host routes (`PressThenRedraw`: a
 cooled camera's switch turned off, its device rows shown through the tab's `ReachabilityOverride`; an OTA's Remove; the
 Sun's Goto; Abort). `MustShow` names what a tab is opened for and must be on screen whole at every size: a row left
 undrawn overlaps nothing, so the overlap rules cannot see it go.

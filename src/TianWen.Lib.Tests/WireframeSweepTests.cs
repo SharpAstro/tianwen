@@ -195,6 +195,12 @@ public class WireframeSweepTests
             tab.Render(new LiveSessionState { Mode = LiveSessionMode.PolarAlign }, content, new FakeTimeProviderWrapper(Now));
             return Task.CompletedTask;
         },
+        // The flats' setup, a flat run with a filter of a long name, an alignment that failed with the longest reason it gives, and one being
+        // refined with its error gauges: the rows of each share the panel's height with its buttons.
+        ["live session, flats setup"] = SidePanel("flats by calibrator"),
+        ["live session, flat run"] = SidePanel("flat run"),
+        ["live session, polar alignment failed"] = SidePanel("polar alignment failed"),
+        ["live session, polar alignment refining"] = SidePanel("polar alignment refining"),
         // Abort pressed on a running session: the question in Abort's place.
         ["live session, abort asks"] = (renderer, content, scale) =>
         {
@@ -432,6 +438,13 @@ public class WireframeSweepTests
             .Where(part => !frame.Texts.Any(t => t.Text.Contains(part, StringComparison.Ordinal)
                 && t.Visible.Width > 0f && t.Visible.Height >= t.Ink.Height - 0.5f))
             .Select(part => $"no text holding \"{part}\" is shown whole");
+
+    private static Draw SidePanel(string name) => (renderer, content, scale) =>
+    {
+        var tab = new LiveSessionTab<RgbaImage>(renderer) { DpiScale = scale, FontPath = AppFace.Text };
+        tab.Render(LiveSessionSentencesTests.Panel(name).State, content, new FakeTimeProviderWrapper(Now));
+        return Task.CompletedTask;
+    };
 
     private static LiveSessionState RunningSession() => new LiveSessionState
     {
