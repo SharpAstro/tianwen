@@ -573,6 +573,28 @@ static, a cache, a fixture that outlives its class) is NOT looked up: the probe 
 holds it. They cost memory and nothing else measured here: a held plane of floats has no references for the collector
 to walk.
 
+## The shards restore nothing (#2896)
+
+A shard runs the test program that `build-linux` or `build-windows` handed it: `dotnet test --test-modules <program>`,
+which reads no project and so needs no package. It used to run `dotnet test <project> --no-build`, which reads the project
+first, and the project cannot be read without its packages. So each of the 19 shards restored them all:
+
+| median of six green runs | Linux, unit | Linux, functional | Windows |
+|---|---:|---:|---:|
+| the NuGet cache | | | 15 s |
+| `dotnet restore` | 19 s | 18 s | 11 s |
+
+That was about 7.5 minutes of runner time a run. The restore also looked the floating pins (`14.7.*`) up again, which could
+fail the whole run. nuget.org serves the packages of one release one by one, in no order: `SharpAstro.DIR` 14.7.16271 was
+there 4m12s before `SharpAstro.DIR.Html` 14.7.16271, which it depends on. A restore in between fails with NU1102 ("Unable
+to find package"). Run 51110346840 lost all 19 shards to it, while the five jobs that build had restored a few minutes
+earlier and were green. It is not rare: of the last 14 releases of `SharpAstro.Png`, 10 were served before a package of the
+same release that they depend on, the longest 3m40s before.
+
+The five jobs that build (`build`, `build-linux` twice, `build-windows`, `test-unit (debug)`) still restore, all in the
+run's first minute. One that meets such a gap fails at "Restore dependencies" with NU1102. Rerun the failed jobs once
+`https://api.nuget.org/v3-flatcontainer/<package id in lower case>/index.json` lists the version.
+
 ## A job cancelled after its steps finished (#2493)
 
 Run 45131970579, attempt 1, job 137551412713 (`test-functional (2/3)`): every step succeeded, `Complete job` included,

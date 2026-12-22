@@ -113,6 +113,7 @@ Full rules: `docs/architecture/testing.md`, `docs/architecture/session-test-harn
 - A fake-clock `SleepAsync` throws on a cancelled token; a guider's `StopCaptureAsync` returns only once its loop exited.
 - Every test project carries `xunit.runner.json` AND copies it to the output. Diagnose a slow suite from one TRX, not reruns;
   what a test allocates from `TIANWEN_TEST_COST_FILE` (`docs/architecture/ci-test-times.md`).
+- **A test shard in CI runs the program it was handed and restores nothing** (`dotnet test --test-modules`, #2896; same doc).
 - **Drive a session loop with `FakeTimeProviderWrapper.PumpUntilCompletedAsync` and its progress probe**; never choose a
   step, never `SleepAsync(subExposure)` in a pump loop. **A test that guides a SkyWatcher mount also passes `clockHeld`**,
   over a `ClockPerDevice` hub (#2330).
