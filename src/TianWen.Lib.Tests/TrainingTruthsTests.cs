@@ -84,6 +84,21 @@ public sealed class TrainingTruthsTests
         TrainingTruths.LastLine(""u8).Length.ShouldBe(0);
     }
 
+    /// <summary>
+    /// The training board cuts a cell's photo from the bake its export was cut from: the origin is a pixel of that bake's
+    /// masters, not of a newer bake's. A line that names none, or is no command, answers null, never a guess.
+    /// </summary>
+    [Theory]
+    [InlineData("""["dataset","degrade","--bake","D:/Astro-Dataset/2026-09-25-full","--mode","stars"]""", "D:/Astro-Dataset/2026-09-25-full")]
+    [InlineData("""["dataset","degrade","--mode","sideways","--bake","bake"]""", "bake")]
+    [InlineData("""["dataset","degrade","--mode","stars"]""", null)]
+    [InlineData("""["dataset","degrade","--bake"]""", null)]
+    [InlineData("""["dataset","degrade","--bake","bake",""", null)]
+    [InlineData("""{"bake":"bake"}""", null)]
+    [InlineData("", null)]
+    public void ACommandLineNamesTheBakeItsCellsWereCutFrom(string line, string? bake)
+        => TrainingTruths.BakeOfDegradeCommandLine(Encoding.UTF8.GetBytes(line)).ShouldBe(bake);
+
     [Fact]
     public void ASessionIdBecomesTheStemItsMasterIsNamedBy()
     {

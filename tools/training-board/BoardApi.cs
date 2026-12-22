@@ -242,7 +242,7 @@ internal static class BoardApi
             return Results.NotFound(new ErrorDto($"no cell {cell} of {open.CellCount}"));
         }
         var info = open.Cell(cell);
-        return Results.Ok(new CellDetailDto(ToDto(info), [.. WithPhotoFirst(snapshot, photos, info, open.Frames(cell)).Select(f =>
+        return Results.Ok(new CellDetailDto(ToDto(info), [.. WithPhotoFirst(snapshot, photos, snapshot.Source(id), info, open.Frames(cell)).Select(f =>
             new FrameDto(f.Id, f.Label, f.Group, f.Channels, f.Width, f.Height, f.Display.ToString().ToLowerInvariant()))]));
     }
 
@@ -250,12 +250,13 @@ internal static class BoardApi
     /// A cell's frames with the photo first, so it is the page's first choice beside the truth: the photo the source wrote,
     /// else the session's master from a bake (<see cref="BakePhotoFrame"/>), else none.
     /// </summary>
-    internal static IEnumerable<FrameInfo> WithPhotoFirst(IndexSnapshot snapshot, SessionPhotos photos, CellInfo cell, ImmutableArray<FrameInfo> frames)
+    internal static IEnumerable<FrameInfo> WithPhotoFirst(IndexSnapshot snapshot, SessionPhotos photos, SourceEntry? source, CellInfo cell,
+        ImmutableArray<FrameInfo> frames)
     {
         var written = frames.Where(f => f.Id.EndsWith("-photo", StringComparison.Ordinal)).ToArray();
-        if (written.Length == 0 && frames.FirstOrDefault(f => f.Group == "frames") is { } first && photos.Find(snapshot, cell.Session) is { } master)
+        if (written.Length == 0 && frames.FirstOrDefault(f => f.Group == "frames") is { } first && photos.Find(snapshot, source, cell.Session) is { } master)
         {
-            written = [new FrameInfo(BakePhotoFrame, FrameLabels.PhotoFromBake(master.BakeName), "frames", first.Channels, first.Width, first.Height, FrameDisplay.Image)];
+            written = [new FrameInfo(BakePhotoFrame, FrameLabels.PhotoFromBake(master), "frames", first.Channels, first.Width, first.Height, FrameDisplay.Image)];
         }
         return written.Concat(frames.Where(f => !f.Id.EndsWith("-photo", StringComparison.Ordinal)));
     }
@@ -275,7 +276,7 @@ internal static class BoardApi
             return Results.NotFound(new ErrorDto($"no cell {cell} of {open.CellCount}"));
         }
         var info = open.Cell(cell);
-        if (photos.Find(snapshot, info.Session) is not { } master || open.Frames(cell).FirstOrDefault(f => f.Group == "frames") is not { } first)
+        if (photos.Find(snapshot, entry, info.Session) is not { } master || open.Frames(cell).FirstOrDefault(f => f.Group == "frames") is not { } first)
         {
             return Results.NotFound(new ErrorDto($"no bake the board indexes holds the stacked master of {info.Session}"));
         }
@@ -321,7 +322,7 @@ internal static class BoardApi
             return Results.NotFound(new ErrorDto($"no cell {cell} of {open.CellCount}"));
         }
         var info = open.Cell(cell);
-        if (photos.Find(snapshot, info.Session) is not { } master)
+        if (photos.Find(snapshot, entry, info.Session) is not { } master)
         {
             return Results.NotFound(new ErrorDto($"no bake the board indexes holds the stacked master of {info.Session}"));
         }
@@ -329,7 +330,7 @@ internal static class BoardApi
         try
         {
             return await photos.PlateAsync(master, photos.QuantileOf(entry), cancellationToken) is { } plate
-                ? new PlateResult(plate, info.X, info.Y, side, FrameLabels.PlateFromBake(master.BakeName))
+                ? new PlateResult(plate, info.X, info.Y, side, FrameLabels.PlateFromBake(master))
                 : Results.Json(new ErrorDto($"{master.Path} could not be read as a FITS image"), statusCode: StatusCodes.Status503ServiceUnavailable);
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)

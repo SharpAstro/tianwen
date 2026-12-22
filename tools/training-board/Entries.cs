@@ -153,6 +153,8 @@ internal readonly record struct Stamp(long Length, DateTime LastWriteUtc);
 /// A tile source the index found: its folder and the file whose stamp says it changed (<c>meta.json</c>, the manifest,
 /// <c>outputs.jsonl</c>), and what the index read of it cheaply (a cache's meta, an eval's export root, what its truth is).
 /// </summary>
+/// <param name="Bake">The bake its cells were cut from, as its own files name it (its cells' origins are pixels of that bake's
+/// masters); itself for a bake; null where its files do not say.</param>
 internal sealed record SourceEntry(
     string Id,
     SourceKind Kind,
@@ -165,7 +167,8 @@ internal sealed record SourceEntry(
     string? Detail,
     string? ExportRoot,
     TrainingGoalFinding Goal,
-    TruthFinding Truth);
+    TruthFinding Truth,
+    string? Bake);
 
 /// <summary>A teacher's outputs folder (<c>teacher.json</c> + <c>teacher.f16</c>) and the cache meta it was made over.</summary>
 internal sealed record TeacherEntry(string Folder, string CacheMetaSha256, Stamp Stamp);

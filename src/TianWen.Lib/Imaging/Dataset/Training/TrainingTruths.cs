@@ -168,14 +168,44 @@ public static class TrainingTruths
     /// </summary>
     public static TruthFinding FromDegradeCommandLine(ReadOnlySpan<byte> jsonLine)
     {
+        if (OptionsOf(jsonLine) is not { } options)
+        {
+            return TruthFinding.NotRecorded;
+        }
+        return (options.Mode?.ToLowerInvariant() ?? "noise") switch
+        {
+            "noise" => new TruthFinding(TruthSky.Photo, DrawKind.Noise),
+            "blur" => new TruthFinding(TruthSky.Photo, DrawKind.Blur),
+            "stars" => (options.Background ?? "plate") switch
+            {
+                "plate" or "repaired" => new TruthFinding(TruthSky.StarlessPlate, DrawKind.DrawnStars),
+                "real" => new TruthFinding(TruthSky.StarlessPlate, DrawKind.RealStars),
+                "synthetic" => new TruthFinding(TruthSky.SyntheticSky, DrawKind.DrawnStars),
+                _ => TruthFinding.NotRecorded,
+            },
+            _ => TruthFinding.NotRecorded,
+        };
+    }
+
+    /// <summary>
+    /// The bake one <see cref="DegradeCommandsFileName"/> line cut its cells from: its <c>--bake</c> as the command was given
+    /// it, or null when the line names none. A cell's origin is a pixel of that bake's masters and of no other bake's: another
+    /// bake of the same session may have registered it onto another frame.
+    /// </summary>
+    public static string? BakeOfDegradeCommandLine(ReadOnlySpan<byte> jsonLine) => OptionsOf(jsonLine)?.Bake;
+
+    // The options read of a degrade command line (a JSON array of its arguments); null when the line is not such an array.
+    private static (string? Mode, string? Background, string? Bake)? OptionsOf(ReadOnlySpan<byte> jsonLine)
+    {
         string? mode = null;
         string? background = null;
+        string? bake = null;
         try
         {
             var reader = new Utf8JsonReader(jsonLine);
             if (!reader.Read() || reader.TokenType != JsonTokenType.StartArray)
             {
-                return TruthFinding.NotRecorded;
+                return null;
             }
             string? previous = null;
             while (reader.Read() && reader.TokenType != JsonTokenType.EndArray)
@@ -195,26 +225,18 @@ public static class TrainingTruths
                 {
                     background = value;
                 }
+                else if (previous == "--bake")
+                {
+                    bake = value;
+                }
                 previous = value;
             }
         }
         catch (JsonException)
         {
-            return TruthFinding.NotRecorded;
+            return null;
         }
-        return (mode?.ToLowerInvariant() ?? "noise") switch
-        {
-            "noise" => new TruthFinding(TruthSky.Photo, DrawKind.Noise),
-            "blur" => new TruthFinding(TruthSky.Photo, DrawKind.Blur),
-            "stars" => (background ?? "plate") switch
-            {
-                "plate" or "repaired" => new TruthFinding(TruthSky.StarlessPlate, DrawKind.DrawnStars),
-                "real" => new TruthFinding(TruthSky.StarlessPlate, DrawKind.RealStars),
-                "synthetic" => new TruthFinding(TruthSky.SyntheticSky, DrawKind.DrawnStars),
-                _ => TruthFinding.NotRecorded,
-            },
-            _ => TruthFinding.NotRecorded,
-        };
+        return (mode, background, bake);
     }
 
     /// <summary>

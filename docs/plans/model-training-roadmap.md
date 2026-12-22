@@ -310,11 +310,15 @@ design TIA-DSN2 (#2882); these are the four asks it starts from.
   the board (`FrameLabels`); the session file-name rule is one place in Lib (`TrainingTruths.SessionStem`), which the
   exporter's `Sanitize` and the master store now call.
 - **The photo beside every cell where the board can find it.** A cell whose source wrote no photo (a cache, an export
-  made without `--photo-tiles`) is shown the session's stacked master from the newest bake the index found whose
-  `session-masters/` holds it, cut at the cell (`SessionPhotos`). It is stretched by the board, not as the truth was:
-  each channel's black point at the source's recorded quantile (a cache's `stretch_black_point_quantile`, else 1e-5) and
-  its median to 0.25, and its label says so ("the board's own stretch; from <bake>"). A master is read whole, so one
-  read also cuts the source's nearby cells of the same session; the cuts are kept within 96 MB and the master released.
+  made without `--photo-tiles`) is shown the session's stacked master, cut at the cell (`SessionPhotos`). It comes from the
+  bake the source was cut from (`SourceEntry.Bake`: the `--bake` of an export's newest degrade command, a cache's `bake` in its
+  `meta.json`), because a cell's origin is in that bake's pixels and another bake of the session may be registered
+  differently. Where the source names no bake, or that bake holds no such master, it is the newest bake the index found
+  whose `session-masters/` holds one, and the label says that it may not line up with the cell. It is stretched by the
+  board, not as the truth was: each channel's black point at the source's recorded quantile (a cache's
+  `stretch_black_point_quantile`, else 1e-5) and its median to 0.25, and its label says so ("the board's own stretch; from
+  <bake>"). A master is read whole, so one read also cuts the source's nearby cells of the same session; the cuts are kept
+  within 96 MB and the master released, and at most two masters are read at once (`SessionPhotos.MastersAtOnce`).
   The photo is the first frame, so a cell opens as photo against truth. The review page's photo panel takes the same
   cut when the export wrote none, and its caption says which stretch it is.
 - **A review queue.** The Review tab lists every export whose degrade command names a truth, whose rows name drawn
@@ -348,11 +352,19 @@ The build of design TIA-DSN2 v1 (#2882). The owner approved its screens; this is
   The design's "Halo or ring" (H) is the store's residue, which already covers a ring or a halo, so H gives the same
   verdict as R and the fault's words say "Star residue or ring". A marked row keeps its place and says what it was
   marked, so nothing moves under the pointer.
+- **A verdict is on a truth that was seen.** It is refused, with the reason, until the tile's truth is drawn, and one
+  press is one verdict (a held key's repeats are ignored); both review pages ask the one rule, `whyNotJudged` in `app.js`. A
+  tile with no first draw, or one that cannot be read, shows its truth whole and can be judged.
+- **"Nothing left to judge" is said only at the true end.** The end of the list waits for a page being read, and says when one
+  could not be. While the queue's first page is being read, Space says it is still reading; after a failed read it asks
+  again. A page goes on by `TileQueuePlace` (the export, when it was made, the position in its order), so an
+  export that leaves the list between two pages does not send the reviewer back to the top.
 - **A tile in the queue has an address** (the owner, 2026-12-21: "we need deep linking"). The page's address follows the
   tile shown (`#/review?tile=<export>/<cell>`, with `show=` when the Show is not open), so it can be copied, bookmarked or
   reloaded. A first page asked for with `at=<export>:<cell>` puts that tile first whatever its state and goes on after it
-  in its export's order; changing the Show or a filter starts at the top again, and "From the top" leads there. A link to a
-  tile the board no longer has is said and ignored.
+  in its export's order; at the end of the list it goes on from the top, for the tiles before that one (a reload is a link
+  to the tile in hand, so the tiles skipped before it come round again). Changing the Show or a filter starts at the top
+  again, and "From the top" leads there. A link to a tile the board no longer has is said and ignored.
 - **Every picture says what it is, from one source.** The badges are `TruthFinding.SkyBadge` and `DrawBadge`: the photo
   is real, our starless plate of the photo is "real sky" (the design's first draft called every truth synthetic; a
   plate is the photo with its stars taken out), a sky the exporter made is synthetic, and so are the draws.
