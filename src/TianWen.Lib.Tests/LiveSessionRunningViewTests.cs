@@ -62,10 +62,36 @@ public class LiveSessionRunningViewTests
         using var renderer = new WireframeRenderer(1400, (uint)height);
         var tab = Drawn(renderer, LiveSessionSentencesTests.Observing(), 1f);
 
-        var nodes = new List<Layout.ArrangedNode<float>>();
-        tab.CollectPaintedNodes(nodes);
-        nodes.Single(static n => n.Node is Layout.Node.Leaf { Content: Layout.Content.Fill { Key: "otaSpark:0" } }).Bounds.Height.ShouldBeInRange(least, most);
+        Painted(tab, static n => IsFill(n, "otaSpark:0")).Height.ShouldBeInRange(least, most);
         LiveSessionSentencesTests.IsWhole(Text(renderer, "40s left")).ShouldBeTrue();
+    }
+
+    /// <summary>The focus curve takes what the telescopes' rows leave: in a window with little room it stands under the exposure's bar, not on it.</summary>
+    [Theory]
+    [InlineData(520)]
+    [InlineData(900)]
+    public void TheFocusCurveLeavesTheRowsTheirHeight(int height)
+    {
+        var state = LiveSessionSentencesTests.Observing();
+        state.Phase = SessionPhase.CalibratingGuider;
+        using var renderer = new WireframeRenderer(1400, (uint)height);
+        var tab = Drawn(renderer, state, 1f);
+
+        var track = Painted(tab, static n => n.Node.Background == GuiTheme.Palette.Separator && n.Bounds.Height == 14f);
+        Painted(tab, static n => IsFill(n, "focusCurve")).Y.ShouldBeGreaterThanOrEqualTo(track.Y + track.Height);
+    }
+
+    /// <summary>Between the panels the sentence that stands for the picture is whole or not there.</summary>
+    [Theory]
+    [InlineData(1400, true)]
+    [InlineData(1000, false)]
+    public void TheSentenceBetweenThePanelsIsWholeOrNotThere(int width, bool isThere)
+    {
+        using var renderer = new WireframeRenderer((uint)width, 900);
+        Drawn(renderer, LiveSessionSentencesTests.Observing(), 1f);
+
+        renderer.Frame.Texts.Count(static t => t.Text.StartsWith('W')).ShouldBe(isThere ? 1 : 0);
+        renderer.Frame.Texts.Count(static t => t.Text is "Waiting for first frame\u2026" && LiveSessionSentencesTests.IsWhole(t)).ShouldBe(isThere ? 1 : 0);
     }
 
     /// <summary>What marks the time now stands over the bars alone. It ran on through the time under them, wherever the clock came near a full hour.</summary>
@@ -99,24 +125,85 @@ public class LiveSessionRunningViewTests
     }
 
     /// <summary>
+    /// Before a session the strip shows the evening's twilights, the dark and the morning's, end to end. They differ by their colour alone, so each says on
+    /// hover what it is. A twilight the night does not know the time of leaves its place to the next.
+    /// </summary>
+    [Fact]
+    public void TheTwilightsSayWhatTheyAre()
+    {
+        var now = LiveSessionSentencesTests.Now;
+        var state = new LiveSessionState { AstroDark = now.AddMinutes(80), AstroTwilight = now.AddHours(7) };
+        Bars().ShouldBe(["Astronomical twilight, 11:05 to 12:20", "Dark, 12:20 to 18:00", "Astronomical twilight, 18:00 to 19:15"]);
+
+        (state.CivilSet, state.NauticalSet) = (now.AddMinutes(10), now.AddMinutes(45));
+        (state.NauticalRise, state.CivilRise) = (now.AddMinutes(455), now.AddMinutes(490));
+        Bars().ShouldBe(
+        [
+            "Civil twilight, 10:55 to 11:10", "Nautical twilight, 11:10 to 11:45", "Astronomical twilight, 11:45 to 12:20", "Dark, 12:20 to 18:00",
+            "Astronomical twilight, 18:00 to 18:35", "Nautical twilight, 18:35 to 19:10", "Civil twilight, 19:10 to 19:25",
+        ]);
+
+        List<string> Bars()
+        {
+            using var renderer = new WireframeRenderer(1400, 900);
+            var bars = Drawn(renderer, state, 1f).GetRegisteredRegions().Where(static r => r.Tooltip is { } tip && (tip.Contains("twilight, ") || tip.StartsWith("Dark, "))).ToList();
+            bars[0].X.ShouldBe(GuiTheme.Metrics.Padding);
+            (bars[^1].X + bars[^1].Width).ShouldBe(1400f - GuiTheme.Metrics.Padding, tolerance: 1f);
+            return [.. bars.Select(static r => r.Tooltip ?? "")];
+        }
+    }
+
+    /// <summary>On a bar with room for hardly a letter stands nothing, no ellipsis alone either; what it is, is its hover text still.</summary>
+    [Fact]
+    public void ABarTooShortForALetterHasNone()
+    {
+        using var renderer = new WireframeRenderer(600, 900);
+        var tab = Drawn(renderer, LiveSessionSentencesTests.Observing(), 1f);
+
+        var bar = tab.GetRegisteredRegions().Where(static r => r.Tooltip == "Auto-Focus, 09:50 to 09:55").ShouldHaveSingleItem();
+        bar.Width.ShouldBeLessThan(40f);
+        renderer.Frame.Texts.ShouldNotContain(t => t.Box.X >= bar.X && t.Box.X < bar.X + bar.Width && t.Box.Y >= bar.Y && t.Box.Y < bar.Y + bar.Height);
+    }
+
+    /// <summary>
     /// The telescopes' panels and the right one share a window too narrow for both: the panel with the buttons keeps its width, the other gives way and goes
     /// once nothing on it could be read. Each had its own width at every size, and the right one was painted over the telescopes'.
     /// </summary>
     [Theory]
-    [InlineData(1600, 2, true, false, 560, 325)]
-    [InlineData(800, 2, true, false, 475, 325)]
-    [InlineData(667, 2, true, false, 360, 307)]
-    [InlineData(500, 2, true, false, 500, 0)]
-    [InlineData(373, 2, true, false, 373, 0)]
+    [InlineData("a session with two telescopes", 1600, 560, 325)]
+    [InlineData("a session with two telescopes", 800, 475, 325)]
+    [InlineData("a session with two telescopes", 666, 360, 306)]
+    [InlineData("a session with two telescopes", 500, 500, 0)]
+    [InlineData("a session with two telescopes", 374, 374, 0)]
     // Before a session the telescopes' panels hold the capture buttons.
-    [InlineData(700, 1, false, false, 280, 325)]
-    [InlineData(420, 1, false, false, 280, 0)]
-    // A polar alignment's and the flats' buttons are on the right.
-    [InlineData(1000, 1, false, true, 280, 325)]
-    [InlineData(560, 1, false, true, 0, 325)]
-    [InlineData(300, 1, false, true, 0, 300)]
-    public void ANarrowWindowIsShared(int width, int telescopes, bool isRunning, bool rightHasTheButtons, int panels, int right)
-        => LiveSessionTab<RgbaImage>.PanelWidths(width, telescopes, isRunning, rightHasTheButtons).ShouldBe((panels, right));
+    [InlineData("the preview", 700, 280, 325)]
+    [InlineData("the preview", 420, 280, 0)]
+    // The flats' buttons are on the right, and so are a polar alignment's.
+    [InlineData("flats by calibrator", 1000, 280, 325)]
+    [InlineData("flats by calibrator", 560, 0, 325)]
+    [InlineData("polar alignment failed", 560, 0, 325)]
+    [InlineData("polar alignment failed", 300, 0, 300)]
+    public void ANarrowWindowIsShared(string view, int width, int telescopes, int right)
+    {
+        var state = view switch
+        {
+            "a session with two telescopes" => LiveSessionSentencesTests.Observing(),
+            "the preview" => new LiveSessionState(),
+            _ => LiveSessionSentencesTests.Panel(view).State,
+        };
+        foreach (var scale in new[] { 1f, 1.5f })
+        {
+            using var renderer = new WireframeRenderer((uint)(width * scale), (uint)(700 * scale));
+            var nodes = new List<Layout.ArrangedNode<float>>();
+            Drawn(renderer, state, scale).CollectPaintedNodes(nodes);
+
+            // Each panel begins with its own ground, from the timeline down to the strip at the bottom.
+            var grounds = nodes.Where(n => n.Node is Layout.Node.Leaf && n.Node.Background == GuiTheme.Palette.PanelBg && n.Bounds.Height == 524f * scale);
+            grounds.Select(n => $"{n.Bounds.X / scale:F0} to {(n.Bounds.X + n.Bounds.Width) / scale:F0}")
+                .ShouldBe(new[] { (From: 0, Width: telescopes), (From: width - right, Width: right) }.Where(static p => p.Width > 0).Select(static p => $"{p.From} to {p.From + p.Width}"),
+                    customMessage: $"at {scale}");
+        }
+    }
 
     private static LiveSessionTab<RgbaImage> Drawn(WireframeRenderer renderer, LiveSessionState state, float scale)
     {
@@ -125,6 +212,17 @@ public class LiveSessionRunningViewTests
         tab.Render(state, new RectF32(0f, 0f, renderer.Width, renderer.Height), new FakeTimeProviderWrapper(LiveSessionSentencesTests.Now));
         return tab;
     }
+
+    /// <summary>Where the one node that is it was painted.</summary>
+    private static Rect<float> Painted(LiveSessionTab<RgbaImage> tab, Func<Layout.ArrangedNode<float>, bool> isIt)
+    {
+        var nodes = new List<Layout.ArrangedNode<float>>();
+        tab.CollectPaintedNodes(nodes);
+        return nodes.Where(isIt).ShouldHaveSingleItem().Bounds;
+    }
+
+    private static bool IsFill(Layout.ArrangedNode<float> node, string key)
+        => node.Node is Layout.Node.Leaf { Content: Layout.Content.Fill fill } && fill.Key == key;
 
     private static WireframeText Text(WireframeRenderer renderer, string text)
         => renderer.Frame.Texts.Where(t => t.Text == text).ShouldHaveSingleItem();

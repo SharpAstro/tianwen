@@ -192,6 +192,21 @@ public class LiveSessionSentencesTests
             => renderer.Frame.Fills.Last(f => x >= f.Rect.X && x < f.Rect.X + f.Rect.Width && y >= f.Rect.Y && y < f.Rect.Y + f.Rect.Height).Color;
     }
 
+    /// <summary>The camera an alignment looks through is chosen before it starts. While it runs the choice says why it takes no press; a press did nothing.</summary>
+    [Fact]
+    public void AnAlignmentSaysWhyItsSourceIsFixed()
+    {
+        const string Why = "The source is fixed while an alignment runs.";
+        using var renderer = new WireframeRenderer(1600, 900);
+        Drawn(renderer, Panel("polar alignment refining").State, 1f).GetRegisteredRegions().Count(static r => r.Tooltip == Why).ShouldBe(2, "both choices");
+
+        var setup = new LiveSessionState { Mode = LiveSessionMode.PolarAlign };
+        var regions = Drawn(renderer, setup, 1f).GetRegisteredRegions();
+        regions.ShouldNotContain(static r => r.Tooltip == Why);
+        regions.Single(static r => r.Result is HitResult.ButtonHit { Action: "PolarSrcGuider" }).OnClick.ShouldNotBeNull()(InputModifier.None);
+        setup.PolarAlignUseGuider.ShouldBeTrue();
+    }
+
     private static LiveSessionTab<RgbaImage> Drawn(WireframeRenderer renderer, LiveSessionState state, float scale)
     {
         var tab = new LiveSessionTab<RgbaImage>(renderer) { DpiScale = scale, FontPath = AppFace.Text };

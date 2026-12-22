@@ -224,25 +224,12 @@ namespace TianWen.UI.Abstractions
         // Timeline: phase bars + now needle + time axis
         // -----------------------------------------------------------------------
 
-        /// <summary>
-        /// Session timeline strip. Delegates to the paint-owning <see cref="SessionTimelineRenderer"/>:
-        /// the running session shows phase bars, the pre-session preview shows twilight bands.
-        /// </summary>
+        /// <summary>The session timeline strip, <see cref="SessionTimelineRenderer"/>'s: a running session shows phase bars, the pre-session preview twilight bands.</summary>
         private void RenderTimeline(LiveSessionState state, RectF32 rect, float fontSize, ITimeProvider timeProvider)
         {
             var now = timeProvider.GetUtcNow();
-            if (state.IsRunning)
-            {
-                if (state.PhaseTimeline.Length > 0)
-                {
-                    RenderLayout(SessionTimelineRenderer.PhaseBars(state, now), rect);
-                }
-                SessionTimelineRenderer.RenderPhaseTimeline(Renderer, rect, state, now, DpiScale, FontPath, fontSize);
-            }
-            else
-            {
-                SessionTimelineRenderer.RenderTwilightTimeline(Renderer, rect, state, now, DpiScale, FontPath, fontSize);
-            }
+            RenderLayout(SessionTimelineRenderer.Strip(state, now), rect,
+                drawFill: (part, r) => SessionTimelineRenderer.PaintPart(Renderer, part, r, state, now, DpiScale, FontPath, fontSize));
         }
 
         private void RenderBottomStrip(LiveSessionState state, RectF32 rect)

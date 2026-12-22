@@ -91,9 +91,6 @@ namespace TianWen.UI.Abstractions
             RenderLayout(Layout.Builder.HStack([.. nodes]).WithGap(pad), inner, scale: DesignScale.One);
         }
 
-        // Preview-mode twilight timeline moved to the paint-owning SessionTimelineRenderer
-        // (RenderTwilightTimeline); RenderTimeline dispatches to it.
-
         // -----------------------------------------------------------------------
         // Bottom strip: per-OTA capture controls + mount section (ONE arranged tree)
         // -----------------------------------------------------------------------

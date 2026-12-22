@@ -130,8 +130,20 @@ line, so a window narrower than the longest cut it off: at 150 % that was one un
 allowing it gives. They wrap on a card now. The equipment tab's refusal to switch profiles stands on the same card. In a small window it had run
 over its own OK button, and a press beside it reached the devices' switches under it.
 
-**What is chosen on the planetary panel can be read.** The filter in the beam, the planet, the stream's depth and a checkbox that is on were written in
-the accent on a wash of it, at 2.3:1 in the light theme and 2.2:1 in the dark one. They stand at 7.1:1 and 5.5:1 now, and the tick at 5.2:1 and 6.1:1.
+**Every word can be read, in every theme.** What was chosen on the planetary panel was written in the accent on a wash of it, at 2.3:1. Measured on what
+each stands on, so were many more: the word for what a run is at (from 1.0:1), the atlas' time steps in the light theme, camera temperatures, guide
+numbers and target names in it, the slot being assigned and the devices offered for it, the names of the twilight zones on the planner's chart, and
+white words at night. All of them reach 4.5:1 by day now, and 3:1 in a control that takes no press. The night, red on black, has 3.4:1 for its floor, and keeps one gap: what is chosen stands
+at 2.9:1 there, as good as an ink gets on that fill. The seconds left of an exposure stand beside its bar, where its fill had run under them; "Settled"
+and "Aligned" are told by a filled light and an empty one, not by its colour alone; and an alignment's camera says why it cannot be changed while one runs.
+
+**A running session's view keeps its rows.** In a window under 885 units (with two telescopes) the right panel was painted over the second one's
+readouts, and before a session over the capture buttons; the panel with the buttons keeps its width now and the other gives way. In a short window the
+cooling chart gives way, where how far the exposure is had been pushed off. The focus curve is drawn at last: it had a place in each telescope's column
+and no height there. Names in the log and on the timeline end in an ellipsis and are whole on hover, where they were cut after so many letters or ran
+over each other; the timeline's first and last hour are whole, and its needle no longer runs through the time under it. Before a session the
+timeline's twilights say on hover which they are and when, where only their shade told them apart. At night the cooling chart and the temperatures
+spend no blue. A focus run whose fit fails no longer leaves its samples standing as a run in progress.
 
 What breaks: `LightGradeVerdict` and `LightGradeReference` have new optional members, so a program built against an older TianWen.Lib
 that constructs them has to be built again. `BitVectorExtensions` is gone; nothing used it any more.

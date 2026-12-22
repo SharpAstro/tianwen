@@ -549,8 +549,15 @@ are what a vendor gives (model, serial number, port). DSN-1's stateful controls 
 Session tab running, the polar setup, the flats' setup and a run of them, an alignment that failed and one being refined, the
 four questions that stand on a card, and each question asked in place after the press a host routes (`PressThenRedraw`: a
 cooled camera's switch turned off, its device rows shown through the tab's `ReachabilityOverride`; an OTA's Remove; the
-Sun's Goto; Abort). `MustShow` names what a tab is opened for and must be on screen whole at every size: a row left
+Sun's Goto; Abort). A session is swept at work with two telescopes, waiting for dark and just focused: until those three were
+added only its question was, and the right panel stood on the second telescope's readouts in a window under 885 units. `MustShow` names what a tab is opened for and must be on screen whole at every size: a row left
 undrawn overlaps nothing, so the overlap rules cannot see it go.
+
+**The words' colours.** `EveryWordIsReadOnWhatItStandsOn` draws each scenario once more in each theme, painted, and asks of every
+word whether it is read on the pixels behind it: `GuiTheme.WordContrast`, and 3:1 in a control that takes no press. What is
+painted over a word since does not count against it, and neither does the map's own text. The one word let off is one on a wash
+of Night's accent, which has to have the best ink there is. How to pick an ink, and what it found:
+`docs/plans/colour-theme.md`, "Every word is measured where it stands".
 
 **The Sky Map's own text.** The map draws where the sky puts things, so most of its text is not a layout: a constellation name
 runs off the edge, a grid number sits under the palette. `SkyChromeOnly` keeps everything painted before the first control
@@ -586,8 +593,9 @@ it cannot be swept beside other tests), and the planetary capture panel's recent
 (`PlanetaryControlPanelTests.TheChosenRecenterModeIsThePill`; the planetary panels are not swept).
 
 **What it cannot see.** Anything a GPU pipeline draws (the image quad, the histogram quad, the GPU atlas and its labels), the
-planetary panels, the help panel and the context menu, a colour (contrast is judged by eye and by `ui-changes.md`), and any
-state no scenario puts on screen. A sweep that is green says that the states it draws fit at the sizes it draws, no more.
+planetary panels, the help panel and the context menu, the contrast of an icon, a line or a control's edge (the words' is
+measured; `ui-changes.md` has the rest), a fill drawn over a chart or a bar that holds no text, and any state no scenario puts on
+screen. A sweep that is green says that the states it draws fit at the sizes it draws, no more.
 
 ### The face it measures in
 

@@ -146,6 +146,12 @@ public class WireframeSweepTests
             {
                 Mode = LiveSessionMode.Preview,
                 MountDisplayName = LongMount,
+                CivilSet = Now.AddMinutes(-50),
+                NauticalSet = Now.AddMinutes(-15),
+                AstroDark = Now.AddMinutes(20),
+                AstroTwilight = Now.AddHours(4),
+                NauticalRise = Now.AddMinutes(275),
+                CivilRise = Now.AddMinutes(310),
                 PreviewOTATelemetry =
                 [
                     PreviewOTATelemetry.Unknown with
@@ -210,6 +216,20 @@ public class WireframeSweepTests
             state.Phase = SessionPhase.CalibratingGuider;
             state.FocusHistory = [state.FocusHistory[^1] with { FitA = 2.1, FitB = 40 }];
             tab.Render(state, content, new FakeTimeProviderWrapper(LiveSessionSentencesTests.Now));
+            return Task.CompletedTask;
+        },
+        // A session started before the night, which stands like this for hours.
+        ["live session, waiting for dark"] = (renderer, content, scale) =>
+        {
+            var tab = new LiveSessionTab<RgbaImage>(renderer) { DpiScale = scale, FontPath = AppFace.Text };
+            var state = LiveSessionSentencesTests.Observing();
+            var now = LiveSessionSentencesTests.Now;
+            state.Phase = SessionPhase.WaitingForDark;
+            state.PhaseTimeline = [new PhaseTimestamp(SessionPhase.Initialising, now.AddMinutes(-50)), new PhaseTimestamp(SessionPhase.WaitingForDark, now.AddMinutes(-40))];
+            state.CameraStates = [.. state.CameraStates.Select(static c => c with { State = CameraState.Idle })];
+            state.ExposureLog = [];
+            state.FocusHistory = [];
+            tab.Render(state, content, new FakeTimeProviderWrapper(now));
             return Task.CompletedTask;
         },
         // The flats' setup, a flat run with a filter of a long name, an alignment that failed with the longest reason it gives, and one being

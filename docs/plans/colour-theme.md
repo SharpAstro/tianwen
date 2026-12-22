@@ -297,7 +297,10 @@ validating at the mount, so error should also carry a form cue (filled stripe ag
 outline) as cheap insurance.
 
 Anything that currently encodes meaning in hue needs the same treatment: cooling state, the flip
-countdown. In Night they take positions in the warm band plus a dash or weight difference.
+countdown. In Night they take positions in the warm band plus a dash or weight difference. Cooling
+has it since 2026-12-23: a camera's temperature is the accent and its cooler's power the accent's
+dim weight (`LiveSessionTab.CoolingColors`), and the temperature's line is the heavier one in every
+state. Which camera it is stands over its column, so Night loses nothing with the camera's hue.
 
 **The guide graph is the exception, by the user's call (2026-08-08): RA and Dec keep their blue and
 orange in every state.** The two traces are the one place where a Night-safe pair genuinely cannot
@@ -383,7 +386,7 @@ Tracked by #834, #835, and C6 below by #2125 and #2126.
 | C2b | **DONE 2026-08-08.** Window chrome (`VkGuiRenderer`) onto roles: 17 literals to 0. `GuiTheme.InkOn` for ink on a semantic fill. A 16-pair contrast matrix pinned in `GuiThemeTests`. | |
 | C2c | **DONE 2026-08-08.** The sweep proper: 300 literals to 98. Adds the derivations it needed (`Mix`, `AltRowBg`, five named button fills, `SkyBand`/`SkyInk`) so a tint stays derived instead of becoming a new literal. What remains is categorical series and the two-trace exemption, noted at each declaration. | C4 |
 | C3 | `SDL3.SDL.GetSystemTheme()`, title bar, desktop accent. Persist the choice; add the state cycle. **The keystroke half is done** (F12 toggles Night, restoring the state it came from). | |
-| C4 | Non-hue reinforcement wherever meaning was carried by hue: cooling, flip countdown, severity fill-vs-outline. **Guide RA/Dec is out of scope** (user, 2026-08-08: stays as is). | |
+| C4 | Non-hue reinforcement wherever meaning was carried by hue: cooling (**done 2026-12-23**, and a polar alignment's lights: filled once it is so, an empty outline until then), flip countdown, severity fill-vs-outline. **Guide RA/Dec is out of scope** (user, 2026-08-08: stays as is). | |
 | C5 | Field-validate Night at the mount, especially the warn/error pair, and tune. | C1 to C4 |
 
 `profile/README.md` needs no change. The site was said here to need none either; C6c below is the change it came to need
@@ -412,12 +415,12 @@ Tracked by #2125.
   are `GuiTheme.PrimaryButtonInk`, never the accent: on a wash of itself that is 2.3:1 in Light and 2.2:1 in Dark, and the
   planetary panel wrote every chosen value in it. The ink is the body text by day (7.1:1 and 5.5:1). At night it is the ground,
   2.9:1, the better of the two the palette has: the wash lies between them, so nothing the night can spend reads well on it.
-  Under the pointer the fill steps away from its ink (`PrimaryButtonHoverBg`), not toward it. What else stands on that fill (the
-  flats' and the alignment's source, the camera chooser, the atlas' Goto and View) still writes the body text there: the same by
-  day, 1.8:1 at night.
-- An ink of one's own is asked for with the one to fall back on, `GuiTheme.ReadableInk(fill, ink, otherwise)`: it stands where it
-  reaches 4.5:1 on that fill, in the palette on screen. So the dimmed text of a chosen settings row stays dimmed by day (5.1:1 and
-  4.7:1) and is body text at night, where dimmed is 2.9:1.
+  Under the pointer the fill steps away from its ink (`PrimaryButtonHoverBg`), not toward it. Whatever stands on that fill asks for
+  this ink. **2.9:1 is under Night's own floor of 3.4:1, and no ink mends it: the fill has to change**, which is the owner's to
+  choose. A quarter of the accent (`#491e00`) carries the body text at 3.5:1 but stands only 1.2:1 off an unchosen cell, where
+  today's wash stands 2.2:1 off it; the solid accent is read best and is then the go buttons' fill.
+- An ink of one's own is asked for with the fill it stands on, `GuiTheme.ReadableInk`: "Every word is measured where it stands"
+  below.
 - Kept green, as states: the status dots, the guide scatter and crosshair, a light's grade, the altitude chart, a pinned
   row and the atlas's Pin button, the session toggles' on and off pair.
 - Night's go buttons were the same 55 % mix (its `Success` falls back to the accent) under a `BodyText` label, about 1.8:1.
@@ -521,7 +524,9 @@ legible. Only the pairing is legible**, and nothing in the type system checks a 
   candidates* rather than branching on `RGBAColor32.Luminance`. That property is a gamma-encoded
   NTSC approximation, which is not the quantity a contrast ratio is defined on, and it guessed the
   crossover wrong. Any *fixed* ink is wrong too, because a semantic fill's lightness flips between
-  states.
+  states. Night has no white to answer with: there it is the palette's text or its black ground, and a
+  fill half way between the two carries neither (2.5:1), so a fill of one's own is near the panel or near
+  its full colour (`DangerButtonBg`, `LiveSessionActions.PhaseColor` and `ModeColor`).
 
 Two things deliberately sit outside the matrix. The locked-tab icon is around 1.5:1, because WCAG
 exempts inactive components and a locked tab should read as unavailable. And a selection fill is
@@ -563,6 +568,32 @@ did not. **Anything caching a projection of the palette owes that generation in 
 Three tests added, all pinning things a role lookup cannot guarantee on its own: every derived
 button fill can carry its `InkOn` label in all three states, the twilight ramp keeps its ordering,
 and an alternate row is visible against the panel but quieter than a selection.
+
+## Every word is measured where it stands (2026-12-23)
+
+The matrix above asks whether the palette's pairs can be read. It cannot say which pair a tab draws, and the tabs drew others:
+an ink made for the panel on a slot's fill, a role made for Light's white page on a chart that is dark in every state, a fixed
+hue for a camera. `WireframeSweepTests.EveryWordIsReadOnWhatItStandsOn` draws every scenario of the sweep in each state and
+compares each word's ink with the pixels behind it just before it was drawn, so a translucent panel or a band of a chart counts
+as the eye gets it. The floor is `GuiTheme.WordContrast` (4.5:1, Night 3.4:1), and 3:1 in a control that takes no press.
+
+What it found: the word on a state's or a mode's colour (from 1.0:1), the seconds left on an exposure's bar (1.8:1 once the fill
+had passed under them), white words at night, the atlas' time steps in Light (1.06:1), camera temperatures, guide numbers and
+target names in Light (from 1.9:1), the dim ink on the Equipment tab's slots, the slot and the device being assigned (2.2:1), and
+the names of the chart's twilight zones (1.5:1).
+
+The rule it leaves: **a word on anything but the panel or the page names what it stands on.**
+
+- The word has no colour of its own: `GuiTheme.InkOn(fill)`.
+- Its colour says something (a camera, an axis, a target, a warning, a lesser weight): `GuiTheme.ReadableInk(fill, ink)`, the ink
+  itself where it is read and else the nearest step toward `InkOn` that is.
+- It has another role to fall back on: `GuiTheme.ReadableInk(fill, ink, otherwise)`. So the dimmed text of a chosen settings row
+  stays dimmed by day (5.1:1 and 4.7:1) and is body text at night, where dimmed is 2.9:1.
+- No word stands on a bar whose fill moves under it: no one ink is read on both halves. What it says stands beside the bar.
+- A control on a ground that is dark in every state (the atlas' strip) takes `GuiTheme.DarkTheme` by day.
+
+`ARunningSessionSpendsNoBlueAtNight` reads the pixels of a session's whole view in Night, which `NightSpendsNoBlue` (the palette
+alone) could not: a cooling chart on a ground of its own had kept its blue-black there, and was a black slab in Light.
 
 ## Decisions taken
 
