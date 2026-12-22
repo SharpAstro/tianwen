@@ -175,8 +175,8 @@ namespace TianWen.UI.Abstractions
         /// <summary>Format exposure log entry as a compact TUI row.</summary>
         public static string FormatExposureLogRow(ExposureLogEntry entry, TimeSpan siteTimeZone)
         {
-            var target = entry.TargetName.Length > 12 ? entry.TargetName[..12] : entry.TargetName;
-            var filter = entry.FilterName.Length > 6 ? entry.FilterName[..6] : entry.FilterName;
+            var target = ColumnText.Of(entry.TargetName, 12);
+            var filter = ColumnText.Of(entry.FilterName, 6);
             var hfd = entry.MedianHfd > 0 ? $"{entry.MedianHfd:F1}\"" : "--";
             var stars = entry.StarCount > 0 ? $"{entry.StarCount}" : "--";
             return $"{entry.Timestamp.ToOffset(siteTimeZone):HH:mm} {target,-12} {filter,-6} {hfd,5} {stars,4}\u2605";

@@ -73,6 +73,8 @@ public class WireframeSweepTests
 
     private delegate Task Draw(WireframeRenderer renderer, RectF32 content, float scale);
 
+    private const string PlannerNightScene = "planner, a night of pinned targets";
+
     private static readonly Dictionary<string, Draw> Scenarios = new Dictionary<string, Draw>(StringComparer.Ordinal)
     {
         ["guider"] = (renderer, content, scale) =>
@@ -94,6 +96,24 @@ public class WireframeSweepTests
                 new FakeTimeProviderWrapper(new DateTimeOffset(2025, 12, 15, 22, 0, 0, TimeSpan.Zero)));
             return Task.CompletedTask;
         },
+        // A night as the app computes one: five pinned targets, the handoffs between them and a forecast.
+        [PlannerNightScene] = (renderer, content, scale) =>
+        {
+            var tab = new PlannerTab<RgbaImage>(renderer) { DpiScale = scale, FontPath = AppFace.Text };
+            tab.Render(PlannerNight.Build(), content, new FakeTimeProviderWrapper(PlannerNight.Now));
+            return Task.CompletedTask;
+        },
+        // With the pointer on the name of the target that culminates highest, where the time under the pointer is written too, and on the forecast's first hour.
+        [$"{PlannerNightScene}, the pointer on a name"] = PlannerHover(static (chart, _, frame) =>
+        {
+            var at = frame.Texts.Where(static t => t.Text == "NGC 1365").Select(static t => t.Box).Append(chart).First();
+            return (at.X + at.Width / 2f, at.Y + at.Height / 2f);
+        }),
+        [$"{PlannerNightScene}, the pointer on the forecast"] = PlannerHover(static (chart, state, _) =>
+        {
+            var (x, y, _, _) = AltitudeChartRenderer.GetWeatherBandLayout(state, (int)chart.X, (int)chart.Y, (int)chart.Width, (int)chart.Height).ShouldNotBeNull();
+            return (x + 2f, y + 2f);
+        }),
         ["sky map"] = SkyMap((_, _, _) => { }),
         // The F3 search window open over the map with a query that has many rows (the palette gives way to it).
         ["sky map, search open"] = SkyMap((tab, planner, db) =>
@@ -498,6 +518,18 @@ public class WireframeSweepTests
                 && t.Visible.Width > 0f && t.Visible.Height >= t.Ink.Height - 0.5f))
             .Select(part => $"no text holding \"{part}\" is shown whole");
 
+    private static Draw PlannerHover(Func<RectF32, PlannerState, WireframeFrame, (float X, float Y)> pointer) => (renderer, content, scale) =>
+    {
+        var tab = new PlannerTab<RgbaImage>(renderer) { DpiScale = scale, FontPath = AppFace.Text };
+        var state = PlannerNight.Build();
+        var time = new FakeTimeProviderWrapper(PlannerNight.Now);
+        tab.Render(state, content, time);
+        var at = pointer(tab.ChartRect, state, renderer.Frame);
+        renderer.Begin();
+        tab.Render(state, content, time, at);
+        return Task.CompletedTask;
+    };
+
     private static Draw Asked(string question) => (renderer, _, scale) =>
     {
         QuestionCardTests.Ask(question, renderer, scale);
@@ -564,9 +596,13 @@ public class WireframeSweepTests
         var report = await Sweep(tab, (width, height, _) => (width, height), Scenarios[tab],
             frame => tab.StartsWith("sky map", StringComparison.Ordinal)
                 ? SkyChromeOnly(frame, _sky?.PlacedMapLabels ?? [], panelMayCoverTheBar: PanelTallerThanTheShortestMap.Contains(tab))
+                : tab.StartsWith(PlannerNightScene, StringComparison.Ordinal) ? new WireframeOptions { IgnoreRegion = IsHandoffGrip }
                 : null,
             MustShow.TryGetValue(tab, out var shown) ? shown : null);
         report.ShouldBeEmpty();
+
+        // A handoff's grip is a band as tall as the plot: what stands in the plot lies under it, and two handoffs a quarter of an hour apart share one.
+        static bool IsHandoffGrip(WireframeRegion r) => r.Result is HitResult.ButtonHit { Action: PlannerSliderInteraction.DividerRegion };
     }
 
     /// <summary>

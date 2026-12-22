@@ -156,7 +156,7 @@ public sealed partial class WorkbenchScreen<TSurface>
     private static Layout.Node Hover(Layout.Node node, string text) => text.Length == 0 ? node : node.WithTooltip(text);
 
     // A step's title can be a sentence: the buttons carry the start of it (short enough that the toolbar, with its five-way view switch, fits a 1280 window), the tooltip and the panel the whole.
-    private static string ShortTitle(string title) => title.Length > 18 ? title[..17] + "…" : title;
+    private static string ShortTitle(string title) => ColumnText.Of(title, 18);
 
     private static string StretchLabel(StretchMode mode) => mode switch
     {

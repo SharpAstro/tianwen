@@ -579,8 +579,9 @@ as the eye gets it. The floor is `GuiTheme.WordContrast` (4.5:1, Night 3.4:1), a
 
 What it found: the word on a state's or a mode's colour (from 1.0:1), the seconds left on an exposure's bar (1.8:1 once the fill
 had passed under them), white words at night, the atlas' time steps in Light (1.06:1), camera temperatures, guide numbers and
-target names in Light (from 1.9:1), the dim ink on the Equipment tab's slots, the slot and the device being assigned (2.2:1), and
-the names of the chart's twilight zones (1.5:1).
+target names in Light (from 1.9:1), the dim ink on the Equipment tab's slots, the slot and the device being assigned (2.2:1),
+the names of the chart's twilight zones (1.5:1), a pinned target's name on its row (3.6:1 in Light, its hour 2.5:1 at night), and the
+warning of a short window in the planner's details, a fixed gold that was 1.3:1 on Light's strip.
 
 The rule it leaves: **a word on anything but the panel or the page names what it stands on.**
 

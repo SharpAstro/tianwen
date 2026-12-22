@@ -396,7 +396,8 @@ namespace TianWen.UI.Abstractions
                 RenderLayout(LogLine(entry.Timestamp.ToOffset(state.SiteTimeZone).ToString("HH:mm"), entry.TargetName, filter,
                             entry.MedianHfd > 0 ? $"{entry.MedianHfd:F1}\"" : "--", entry.StarCount > 0 ? $"{entry.StarCount}" : "--",
                             BaseFontSize * 0.8f, BodyText, DimText)
-                        .Bg(i % 2 == 0 ? PanelBg : RowAltBg).WithTooltip($"{entry.TargetName}, {filter}"),
+                        .Bg(i % 2 == 0 ? PanelBg : RowAltBg).WithTooltip($"{entry.TargetName}, {filter}")
+                        .InScrolledRow(new HitResult.ListItemHit("ExposureLog", i), _logScroll, () => state.NeedsRedraw = true),
                     rowRect);
                 y = rowRect.Y + rowH;
             }

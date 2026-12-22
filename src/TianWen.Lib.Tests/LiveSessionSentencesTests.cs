@@ -192,6 +192,27 @@ public class LiveSessionSentencesTests
             => renderer.Frame.Fills.Last(f => x >= f.Rect.X && x < f.Rect.X + f.Rect.Width && y >= f.Rect.Y && y < f.Rect.Y + f.Rect.Height).Color;
     }
 
+    /// <summary>A line of the log says its names whole on hover, and a drag that begins on one scrolls the log all the same.</summary>
+    [Fact]
+    public void ADragOnALineOfTheLogScrollsIt()
+    {
+        var state = Observing();
+        state.ExposureLog = [.. Enumerable.Range(1, 80).Select(static i => new ExposureLogEntry(Now.AddMinutes(i - 81), $"Field {i}", "L", TimeSpan.FromSeconds(60), i, 2.3f, 800))];
+        using var renderer = new WireframeRenderer(1600, 900);
+        var tab = Drawn(renderer, state, 1f);
+        var newest = Lines()[^1];
+        newest.Text.ShouldBe("Field 80");
+
+        var (x, y) = (newest.Box.X + 5f, newest.Box.Y + newest.Box.Height / 2f);
+        UiRouting.Route(tab, new InputEvent.MouseDown(x, y), new InputEvent.MouseMove(x, y + 100f), new InputEvent.MouseUp(x, y + 100f));
+        renderer.Begin();
+        tab.Render(state, new RectF32(0f, 0f, renderer.Width, renderer.Height), new FakeTimeProviderWrapper(Now));
+
+        Lines().ShouldNotContain(static t => t.Text == "Field 80");
+
+        WireframeText[] Lines() => [.. renderer.Frame.Texts.Where(static t => t.Text.StartsWith("Field ", StringComparison.Ordinal)).OrderBy(static t => t.Box.Y)];
+    }
+
     /// <summary>The camera an alignment looks through is chosen before it starts. While it runs the choice says why it takes no press; a press did nothing.</summary>
     [Fact]
     public void AnAlignmentSaysWhyItsSourceIsFixed()

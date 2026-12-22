@@ -144,7 +144,7 @@ public sealed class VkPlannerTab : PlannerTab<VulkanContext>, IDisposable
                 _chartRenderer = new RgbaImageRenderer((uint)chartW, (uint)chartH);
             }
 
-            // Render chart to CPU pixel buffer at (0,0): no overlays. Output is RGBA;
+            // Render chart to CPU pixel buffer at (0,0): no overlays (the plot's words among them). Output is RGBA;
             // the GPU upload uses VkFormat.R8G8B8A8Unorm so no byte-swap is needed.
             // AltitudeChartRenderer is a static (non-widget) helper -- it keeps its font params, fed here
             // from the inherited FontPath / EmojiFontPath (host-set) properties.
@@ -152,7 +152,7 @@ public sealed class VkPlannerTab : PlannerTab<VulkanContext>, IDisposable
             AltitudeChartRenderer.Render(_chartRenderer, state, FontPath,
                 0, 0, chartW, chartH,
                 selectedIndex, currentTime: null, mouseScreenPosition: null,
-                EmojiFontPath, DpiScale);
+                EmojiFontPath, DpiScale, withPlotWords: false);
 
             // Copy to a detached buffer: the upload happens next frame, and by
             // then _chartRenderer.Surface.Pixels may have been overwritten.
@@ -177,6 +177,8 @@ public sealed class VkPlannerTab : PlannerTab<VulkanContext>, IDisposable
                     (int)chartRect.X, (int)chartRect.Y, chartW, chartH, DpiScale);
 
             DrawTimeOverlay(chartCurrentTime, tStart, tEnd, plotX, plotY, plotW, plotH);
+            // Over the shade, or an elapsed hour's words are dimmed with it past reading.
+            AltitudeChartRenderer.DrawPlotWords(_renderer, state, FontPath, selectedIndex, (int)chartRect.X, (int)chartRect.Y, chartW, chartH, DpiScale);
             // The follower and the weather band's hover, shared with every host that draws the chart (the web's included).
             if (mousePos is { } mouse)
             {

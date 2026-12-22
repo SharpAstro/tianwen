@@ -145,6 +145,15 @@ over each other; the timeline's first and last hour are whole, and its needle no
 timeline's twilights say on hover which they are and when, where only their shade told them apart. At night the cooling chart and the temperatures
 spend no blue. A focus run whose fit fails no longer leaves its samples standing as a run in progress.
 
+**The planner's chart can be read on a full night.** The names at the tops of the curves lay over each other, over the degree scale and past the
+window's edge, handoffs a quarter of an hour apart hid each other's hours, and the hours that had passed took their words with them into the shade.
+Each word has a place and a ground of its own now, over the shade. The row under the chart names a target whole where there is room, says how many
+more there are, and stands beside a line in each one's colour; it had cut names after eleven letters and left targets out without a word. A target's
+shaded window ends at its curve, where it had stood up to a quarter of an hour beside it, the forecast's first hour no longer lies over the names of
+its rows, and in a short or narrow window the scales name every second step. In the list a pinned target's name can be read on its green (3.6:1 in the
+light theme before) and in the details the warning of a short window on the light strip. A name that is cut is whole on hover in both, where a long one
+had run on under the button. The terminal's exposure log ends a name it cuts in an ellipsis.
+
 What breaks: `LightGradeVerdict` and `LightGradeReference` have new optional members, so a program built against an older TianWen.Lib
 that constructs them has to be built again. `BitVectorExtensions` is gone; nothing used it any more.
 

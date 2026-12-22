@@ -40,7 +40,7 @@ to be out of date: it counted inline scroll, drag and gesture math, and the hand
 
 | Widget | Project | Interactive surfaces | Hand-rolled logic left |
 |---|---|---|---|
-| `PlannerTab` | UI.Abstractions | target list, handoff sliders, search box + autocomplete, chart (display) | the details panel (lines at `rect.Height / lines.Count`, a hand `LinkHit`) and the list header strips placed by offset; sliders/search are controls |
+| `PlannerTab` | UI.Abstractions | target list, handoff sliders, search box + autocomplete, chart (display) | the details panel's rows (nodes, but their heights are shared out beside the tree) and the list header strips placed by offset; sliders/search are controls |
 | `EquipmentTab` | UI.Abstractions | device list, segment buttons, confirm strips | the device-list rows (badge, name, source and dot as hand columns) |
 | `SessionTab` | UI.Abstractions | config panel, text inputs | whether a row's words are cut, asked by a second measurement (`WidthOfWords`) for the tooltip that says them whole; the form and the observation list both scroll in the engine |
 | `LiveSessionTab` | UI.Abstractions | exposure log, preview pan/zoom, charts (display) | the solve readout, and the cursor the exposure log and the focus history stand by (`viewer-layout-engine.md` P3). Scroll is `ListScrollController` (P4), preview `PanZoomController` (P5) |
@@ -200,6 +200,12 @@ Two consequences worth knowing before building anything draggable:
   node can now declare `.Pressable(hit, onPress)` instead, which IS handed a `PointerPress` (position,
   button, modifiers, click count) and may return a `DragCapture` that owns every move until the button
   comes up. That is the seam a draggable control should use; `OnClick` stays the answer for a button.
+- **A hover text makes a region, and a press ends there.** In a list whose rows are taken by its `ListScrollController`
+  through the tab's `HandleInput` (a tap chooses, a drag scrolls), `.WithTooltip` on a part of a row takes the presses that
+  land on it: a tap on a target's name would have chosen nothing, and a drag begun on a line of the exposure log scrolled
+  nothing. Such a part is `.WithTooltip(...).InScrolledRow(hit, list, redraw)` (`ScrolledRows.cs`), which hands the press on to
+  the controller. Over a region of the same widget (a button's label, a clickable row) the router passes it on by itself. A test
+  presses ON the part, through the router: `PlannerTabScrollTests` pressed beside it and `HandleInput` never saw a region.
 
 ## The layout DSL: the engine features TianWen relies on
 
@@ -268,6 +274,17 @@ form of each rule; the reasoning is here.
   window under 1950 px cut off what allowing it gives. The refusal's was six rows high whatever it said, so in a window under
   about 740 units its notice ran over the OK button, and a press beside it reached the switches of the devices under it.
   `QuestionCardTests`.
+- **The words in a plot are placed by the engine, on a ground of their own, and painted last.** The altitude chart's
+  (`AltitudeChartRenderer.DrawPlotWords`: a target's name and its hour at the top of its curve, a handoff's hour on the
+  altitude limit's line) are `Anchored` leaves inside the plot, written in the order of what matters most. One whose place is
+  taken stands a row further off, or is left out, since the legend and the list name every target. They come after the shade
+  over the hours that have passed, which takes a word from 4.5:1 to about 2.2:1. So a host that keeps the chart as a picture and
+  lays the shade over it (`VkPlannerTab`) renders it with `withPlotWords: false` and calls `DrawPlotWords` after the shade. A
+  scale names every step, every second, every third, by the room its names need (`NameEvery`). `AltitudeChartPlotTests`,
+  `AltitudeChartLegendTests` and the sweep's night of pinned targets.
+- **A name cut to a column of letters says so**: `ColumnText.Of` (the terminal's exposure log, the `plan` table's types, the
+  workbench's step titles). On a pixel surface no name is cut by its letters at all: a `Text` in a star column ends in the
+  engine's ellipsis, with the whole of it on hover.
 - **`.PadX(u)` / `.Pad(across, down)` for a FIXED-height bar** (DIR.Lib 7.24; `PaddingY` null =
   "same as `Padding`", so every existing tree is unchanged). A bar with no vertical room to give
   away, padded symmetrically, loses its icon first: text overflows its rect and goes on looking
@@ -366,8 +383,8 @@ carries no handler. The Session config form runs on it now (`SessionTab.SyncFiel
 
 **Two of our lists still do not fit, for reasons that are theirs rather than the cursor's:**
 
-- **The GUI planner's target list registers NOTHING for a row body, on purpose.** An unclaimed press
-  falls through to `ListScrollController` for tap-on-release and drag-to-scroll, pinned by
+- **The GUI planner's target list registers NOTHING for a row body, on purpose**, but its name, a region
+  for its hover text that hands its press on (`InScrolledRow`). An unclaimed press falls through to `ListScrollController` for tap-on-release and drag-to-scroll, pinned by
   `PlannerTabScrollTests.RowBodyIsUnclaimed_ButPinButtonStaysRegistered`. A cursor cannot walk a list
   nothing painted, counted or not, and registering the rows to give it one would claim the press and
   take the scroll gesture away. What it needs is a row declaration that is reachable by the keyboard
@@ -544,13 +561,16 @@ one size can fail at the next, and nothing else in the suite looks.
 message, everything connected, a session running, a pinned date with a verdict, the night calendar open under the top bar),
 the Notifications tab, and the FITS viewer's chrome with its popovers open in turn. The states that stress a layout are
 scenarios of their own: the Sky Map with its search window open, its layer palette up and an object selected (the info
-panel), the Planner with its suggestion dropdown open, and the Equipment and Live Session tabs on a rig whose device names
+panel), the Planner with its suggestion dropdown open and with a night as the app computes one (`PlannerNight`: five targets
+pinned in Melbourne, two of them highest at either end of the chart and two at one time and height, and a forecast with an hour
+on the axis' first minutes) alone and with the pointer on a name and on the forecast, and the Equipment and Live Session tabs on a rig whose device names
 are what a vendor gives (model, serial number, port). DSN-1's stateful controls are swept in the states that open them: the
 Session tab running, the polar setup, the flats' setup and a run of them, an alignment that failed and one being refined, the
 four questions that stand on a card, and each question asked in place after the press a host routes (`PressThenRedraw`: a
 cooled camera's switch turned off, its device rows shown through the tab's `ReachabilityOverride`; an OTA's Remove; the
 Sun's Goto; Abort). A session is swept at work with two telescopes, waiting for dark and just focused: until those three were
-added only its question was, and the right panel stood on the second telescope's readouts in a window under 885 units. `MustShow` names what a tab is opened for and must be on screen whole at every size: a row left
+added only its question was, and the right panel stood on the second telescope's readouts in a window under 885 units. The
+Planner was swept with a chart that held no curve, and passed with names over each other and past the window's edge. `MustShow` names what a tab is opened for and must be on screen whole at every size: a row left
 undrawn overlaps nothing, so the overlap rules cannot see it go.
 
 **The words' colours.** `EveryWordIsReadOnWhatItStandsOn` draws each scenario once more in each theme, painted, and asks of every
