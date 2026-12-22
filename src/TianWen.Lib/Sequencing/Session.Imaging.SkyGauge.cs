@@ -1,6 +1,7 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using System;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using TianWen.Lib.Astrometry;
@@ -155,20 +156,11 @@ internal partial record Session
         }
     }
 
-    /// <summary>Highest valid zenith efficiency across all OTAs, or null when no gauge is valid.</summary>
-    private double? BestValidZenithEfficiency()
-    {
-        double? best = null;
-        for (var i = 0; i < _nightSkyGauges.Length; i++)
-        {
-            var g = _nightSkyGauges[i];
-            if (g.Valid && (best is null || g.Efficiency > best.Value))
-            {
-                best = g.Efficiency;
-            }
-        }
-        return best;
-    }
+    /// <summary>The OTAs with a valid zenith gauge, the one with the highest efficiency first; empty when no gauge is valid.</summary>
+    private int[] OtasByZenithEfficiency()
+        => [.. Enumerable.Range(0, _nightSkyGauges.Length)
+            .Where(i => _nightSkyGauges[i].Valid)
+            .OrderByDescending(i => _nightSkyGauges[i].Efficiency)];
 
     /// <summary>
     /// First-scout obstruction oracle (A). Calibrates an expected star count for the target from the
@@ -309,9 +301,17 @@ internal partial record Session
         }
         EnsureNightSkyGaugeArray();
 
-        if (BestValidZenithEfficiency() is not { } eff || eff >= Configuration.CloudGateEfficiencyFloor)
+        // Asked again below by the OTAs that could be gauged here, the best of them first: an OTA with no gauge (a narrow field, too few
+        // catalogue stars) has none a minute later either, and asking only the first OTA held such a rig for the whole timeout.
+        var gauged = OtasByZenithEfficiency();
+        if (gauged.Length == 0)
         {
-            return; // clear sky, or no valid gauge to judge
+            return; // no valid gauge to judge
+        }
+        var eff = _nightSkyGauges[gauged[0]].Efficiency;
+        if (eff >= Configuration.CloudGateEfficiencyFloor)
+        {
+            return; // clear sky
         }
 
         var timeout = Configuration.ConditionRecoveryTimeout ?? TimeSpan.FromMinutes(10);
@@ -324,19 +324,28 @@ internal partial record Session
         var reGaugeInterval = TimeSpan.FromMinutes(1);
         while (await GetMountUtcNowAsync(cancellationToken) < deadline)
         {
-            await _timeProvider.SleepAsync(reGaugeInterval, cancellationToken);
-
-            var live = await ReGaugeSkyAsync(0, cancellationToken);
-            if (!live.Valid)
+            await SleepWatchingTheRigAsync(reGaugeInterval, cancellationToken);
+            if (RunNeedsAttention)
             {
-                continue;
-            }
-            _nightSkyGauges[0] = live;
-            _logger.LogInformation("Cloud gate: re-gauge efficiency {Eff:P0} (effective limit V<={EffLimit:F1}).", live.Efficiency, live.EffectiveLimitMag);
-            if (live.Efficiency >= Configuration.CloudGateEfficiencyFloor)
-            {
-                _logger.LogInformation("Cloud gate: conditions recovered (efficiency {Eff:P0}); proceeding.", live.Efficiency);
+                _logger.LogWarning("Cloud gate: the hold ended early, the rig needs the run's attention.");
                 return;
+            }
+
+            foreach (var ota in gauged)
+            {
+                var live = await ReGaugeSkyAsync(ota, cancellationToken);
+                if (!live.Valid)
+                {
+                    continue;
+                }
+                _nightSkyGauges[ota] = live;
+                _logger.LogInformation("Cloud gate: re-gauge of OTA #{Ota}, efficiency {Eff:P0} (effective limit V<={EffLimit:F1}).",
+                    ota + 1, live.Efficiency, live.EffectiveLimitMag);
+                if (live.Efficiency >= Configuration.CloudGateEfficiencyFloor)
+                {
+                    _logger.LogInformation("Cloud gate: conditions recovered (efficiency {Eff:P0}); proceeding.", live.Efficiency);
+                    return;
+                }
             }
         }
 

@@ -13,11 +13,12 @@ public static partial class LightGrading
     /// </summary>
     /// <remarks>
     /// A night's darkest tenth is taken with the Moon down where it is down for part of the night, so a clear moonlit frame stands far over
-    /// it: under a dark sky the 1.8 alone called clear frames cloud on 24 of 60 simulated nights of a lunation. The Moon's share is read off
+    /// it: under a dark sky the 1.8 alone called clear frames cloud on 23 of 60 simulated nights of a lunation. The Moon's share is read off
     /// the night's own frames (<see cref="NightOfRig"/>), never off an absolute sky model: what a nanolambert adds in counts is the rig's.
-    /// Measured (2026-12-22, docs/measurements/moonlit-sky-2026-12.md): no clear frame is called on 60 lunation nights at sites of 19.5 to
-    /// 22 magnitudes judged as the frames land, 99 % of a passing bank is still caught and 86 to 91 % of cloud that stays, and of the 73
-    /// frames of the 2026-07-06 LMC run, the owner's cloud under a 60 % Moon, 66 are.
+    /// Measured (2026-12-22, docs/measurements/moonlit-sky-2026-12.md): no clear frame is called on 60 lunation nights at sites of 18.5 to
+    /// 22 magnitudes judged as the frames land. Of the cloud the 1.8 called, 90 to 95 % of a passing bank is still called and 81 to 91 % of
+    /// cloud that stays, nearly all of either once a clear night of the rig is on file, and 64 of the 73 frames of the 2026-07-06 LMC run, the
+    /// owner's cloud under a 60 % Moon.
     /// </remarks>
     public const float MoonlitSkyCloudFrom = 1.5f;
 

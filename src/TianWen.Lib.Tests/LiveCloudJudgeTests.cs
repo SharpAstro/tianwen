@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Immutable;
+using System.Linq;
 using Shouldly;
 using TianWen.Lib.Devices;
 using TianWen.Lib.Imaging;
@@ -187,10 +188,99 @@ public class LiveCloudJudgeTests
     public void AStarlessLightIsNotJudgedAndNotClear()
     {
         var judge = new LiveCloudJudge();
-        var verdict = judge.Add("dark", LightGrading.Grade(Frame(), StarList.Empty));
+        var verdict = judge.Add("dark", Frame(), StarList.Empty);
 
         verdict.ShouldBeNull();
         LiveCloudJudge.IsCloud(verdict).ShouldBeFalse();
         judge.Grades.ShouldBeEmpty();
+    }
+
+    private static StarList Stars(int count)
+        => new([.. Enumerable.Range(0, count).Select(static i => new ImagedStar(2f, 2.2f, 50f, 1000f, 1f, 1f, 0.1f))]);
+
+    /// <summary>Gives <paramref name="judge"/> a run of lights like <see cref="Frame"/>, each of which showed <paramref name="stars"/> stars.</summary>
+    private static LiveCloudJudge After(LiveCloudJudge judge, int lights, int stars, Func<LightGrade, LightGrade>? of = null)
+    {
+        for (var i = 0; i < lights; i++)
+        {
+            var light = Graded(1f) with { Metrics = new FrameMetrics(2f, 2.2f, 0.1f, stars), Rig = LightGrading.RigOf(Frame().ImageMeta) };
+            judge.Add($"{stars}_{i}", of is null ? light : of(light)).ShouldNotBeNull();
+        }
+        return judge;
+    }
+
+    /// <summary>
+    /// An overcast that closes within one exposure leaves a light with nothing to grade it by, which read as "not judged" for as long as it lasted:
+    /// 41 lights without one star were saved as good ones and the run never paused.
+    /// </summary>
+    [Theory]
+    [InlineData(0, "Cloud: 0 stars, where this run's lights had 312")]
+    [InlineData(1, "Cloud: 1 star, where this run's lights had 312")]
+    [InlineData(3, "Cloud: 3 stars, where this run's lights had 312")]
+    public void ALightThatLostItsStarsIsCloudAndSaysHowManyThereWere(int left, string words)
+    {
+        var judge = After(new LiveCloudJudge(), lights: 5, stars: 312);
+
+        var verdict = judge.Add("overcast", Frame(), Stars(left)).ShouldNotBeNull();
+
+        LiveCloudJudge.IsCloud(verdict).ShouldBeTrue();
+        LightGrading.CloudInWords(verdict).ShouldBe(words);
+        judge.Grades.Count.ShouldBe(5, "it is no light the next one is held against");
+    }
+
+    [Fact]
+    public void ALightWithAFewStarsMoreIsJudgedByThemAsBefore()
+    {
+        var judge = After(new LiveCloudJudge(), lights: 5, stars: 312);
+
+        var verdict = judge.Add("few", Frame(), Stars(4)).ShouldNotBeNull();
+
+        LiveCloudJudge.IsCloud(verdict).ShouldBeFalse();
+        judge.Grades.Count.ShouldBe(6);
+    }
+
+    /// <summary>A narrow filter on a sparse field shows a handful of stars under the clearest sky: one light without any has lost nothing.</summary>
+    [Fact]
+    public void AFieldThatNeverShowedManyStarsHasLostNone()
+        => After(new LiveCloudJudge(), lights: 20, stars: 12).Add("none", Frame(), StarList.Empty).ShouldBeNull();
+
+    [Fact]
+    public void TwoLightsAreNotYetARunToHaveLostStarsFrom()
+        => After(new LiveCloudJudge(), lights: 2, stars: 312).Add("none", Frame(), StarList.Empty).ShouldBeNull();
+
+    /// <summary>A cloud that thins the stars for hours before it closes does not make its own lights the standard: those that had stars are counted, not averaged.</summary>
+    [Fact]
+    public void ALongCloudDoesNotMakeItsOwnThinLightsTheStandard()
+    {
+        var judge = After(After(new LiveCloudJudge(), lights: 3, stars: 300), lights: 60, stars: 5);
+
+        LiveCloudJudge.IsCloud(judge.Add("closed", Frame(), StarList.Empty)).ShouldBeTrue();
+    }
+
+    /// <summary>Another exposure, filter or camera shows other stars, so a light is only held against its own kind.</summary>
+    [Fact]
+    public void StarsOfAnotherSettingAreNotMissed()
+    {
+        var otherExposure = After(new LiveCloudJudge(), 10, 300, static light => light with { Key = light.Key with { ExposureMs = 1_000 } });
+        var otherFilter = After(new LiveCloudJudge(), 10, 300, static light => light with { Key = light.Key with { FilterKey = "HA" } });
+        var otherRig = After(new LiveCloudJudge(), 10, 300, static light => light with { Rig = "another camera" });
+
+        otherExposure.Add("none", Frame(), StarList.Empty).ShouldBeNull();
+        otherFilter.Add("none", Frame(), StarList.Empty).ShouldBeNull();
+        otherRig.Add("none", Frame(), StarList.Empty).ShouldBeNull();
+    }
+
+    /// <summary>At dawn it is the Sun that takes the stars, and the light carries that cause, not cloud.</summary>
+    [Fact]
+    public void ALightThatLostItsStarsToTheDawnIsNotCloud()
+    {
+        // Melbourne, 2026-05-15 06:55 local: past astronomical dark, the Sun rising.
+        var dawn = new Image([new float[4, 4]], BitDepth.Int16, 65535f, 0f, 0f,
+            Frame().ImageMeta with { ExposureStartTime = new DateTimeOffset(2026, 5, 15, 6, 55, 0, TimeSpan.FromHours(10)), Latitude = -37.876f, Longitude = 145.178f });
+        var judge = After(new LiveCloudJudge(), lights: 5, stars: 312);
+
+        var verdict = judge.Add("dawn", dawn, StarList.Empty).ShouldNotBeNull();
+
+        verdict.Causes.ShouldBe(GradeCause.Sunrise);
     }
 }

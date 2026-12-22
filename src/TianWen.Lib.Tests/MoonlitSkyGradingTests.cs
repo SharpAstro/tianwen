@@ -104,13 +104,13 @@ public class MoonlitSkyGradingTests
     }
 
     /// <summary>
-    /// The sky's trend reads a rise a haze would make, and a rising Moon makes one too. On clear nights it alarms for the Moon no more, and on the same
-    /// nights a haze that comes on is still seen.
+    /// The sky's trend reads a rise a haze would make, and a Moon that rises or sets makes one too. On clear nights it alarms for the Moon no more, and on
+    /// the same nights a haze that comes on is still seen.
     /// </summary>
     [Theory]
     [InlineData(5, 0.35)]
     [InlineData(10, 0.25)]
-    public void ARisingMoonIsNoRiseOfTheSkyAndAHazeStillIs(int subMinutes, double share)
+    public void TheMoonIsNoRiseOfTheSkyAndAHazeStillIs(int subMinutes, double share)
     {
         var (alarms, before, seen, hazy) = (0, 0, 0, 0);
         foreach (var magnitude in new[] { 20.5, 21.5 })
@@ -130,6 +130,25 @@ public class MoonlitSkyGradingTests
         alarms.ShouldBeLessThanOrEqualTo(1);
         before.ShouldBeGreaterThan(20, "the same nights with the Moon left out of it");
         ((double)seen / hazy).ShouldBeGreaterThan(share, "of the lights in a haze's first hour");
+    }
+
+    /// <summary>
+    /// A setting Moon takes its light with it and then leaves the sky where it is, which is over the line the sky had been falling along. With the Moon's part
+    /// allowed for only while it was up, the lights after moonset were a rise of the sky, up to eight in a row, on 9 of 120 simulated clear nights at 21.5 mag.
+    /// </summary>
+    [Fact]
+    public void TheSkyThatStopsFallingWhenTheMoonHasSetIsNoRise()
+    {
+        LightGrade[] night = [.. Enumerable.Range(0, 60).Select(i => Light(5 * i, 40 - i))];
+        var set = Array.FindIndex(night, static g => !g.Covariates.MoonUp);
+        night[set - 12].SkyLevel.ShouldBeGreaterThan(2f * night[set].SkyLevel, "the sky fell with the Moon");
+
+        var landed = AsTheyLand(night);
+
+        landed.ShouldAllBe(static v => v.Causes == GradeCause.None);
+        landed.ShouldAllBe(static v => !v.SkyRising);
+        landed[set + 2].SkyOverTrend.ShouldBeGreaterThan(1 + LightGrading.SkyRiseFrom, "over its line it does stand");
+        AsTheyLand(WithoutItsMoon(night)).Count(static v => v.SkyRising).ShouldBeGreaterThanOrEqualTo(2, "the same lights with the Moon left out of it");
     }
 
     /// <summary>A clear light under a bright Moon is several times its night's darkest and about what its Moon makes it; one as far over that again is cloud, and says both.</summary>

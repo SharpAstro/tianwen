@@ -29,6 +29,14 @@ public sealed class LiveCloudJudge(ImmutableArray<LightGradeReference> reference
     public ImmutableDictionary<string, LightGrade> Grades => Volatile.Read(ref _grades);
 
     /// <summary>
+    /// The verdict of a light as it lands, from the stars found on it, against the run so far. A light that lost its stars has nothing to be
+    /// graded by, and is cloud where the run's lights like it had them (<see cref="LightGrading.StarsLostVerdict"/>): an overcast that closes
+    /// within one exposure leaves no star to say so. Null is "not judged", never "clear".
+    /// </summary>
+    public LightGradeVerdict? Add(string name, Image image, StarList stars)
+        => LightGrading.StarsLostVerdict(Grades, image, stars.Count) ?? Add(name, LightGrading.Grade(image, stars));
+
+    /// <summary>
     /// Records <paramref name="grade"/> under <paramref name="name"/> and returns the verdict of that newest frame against the
     /// run so far, or null when the frame has no grade (no stars and no twilight, or no usable score): that is "not judged", never "clear".
     /// </summary>

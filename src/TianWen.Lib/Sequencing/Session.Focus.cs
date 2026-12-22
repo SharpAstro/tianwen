@@ -269,21 +269,55 @@ internal partial record Session
             }
         }
 
-        var origGain = new short[count];
+        // What each camera's gain is put back to, null once it is or where it was never changed.
+        var gainBefore = new short?[count];
+        try
+        {
+            return await LookForStarsAtZenithAsync(gainBefore, slewTime, distMeridian, zenithJ2000.RaJ2000, zenithJ2000.DecJ2000, pointsWithoutGoto, cancellationToken);
+        }
+        finally
+        {
+            // A rough focus that fails or is stopped leaves no camera at the gain it looked for stars with: the next run would take its lights at it.
+            for (var i = 0; i < count; i++)
+            {
+                if (gainBefore[i] is { } gain)
+                {
+                    var camera = Setup.Telescopes[i].Camera.Driver;
+                    await CatchAsync(ct => camera.SetGainAsync(gain, ct), CancellationToken.None).ConfigureAwait(false);
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// The gain rough focus looks for stars at: three quarters of the way up the camera's range, or its present one where that is higher. Null where
+    /// the camera does not say its range or its present gain, since a gain that cannot be put back is not changed.
+    /// </summary>
+    internal static short? RoughFocusGain(short present, short lowest, short highest)
+        => present >= 0 && lowest > short.MinValue && highest > lowest
+            ? Math.Max(present, (short)(lowest + (highest - lowest) * 3 / 4))
+            : null;
+
+    /// <summary>
+    /// The part of <see cref="InitialRoughFocusAsync"/> that takes frames: longer and longer ones at a high gain, until every telescope shows 15 stars.
+    /// Each camera's own gain is kept in <paramref name="gainBefore"/> until it has it back.
+    /// </summary>
+    private async ValueTask<bool> LookForStarsAtZenithAsync(short?[] gainBefore, DateTime slewedAt, TimeSpan distMeridian,
+        double zenithRaHours, double zenithDecDeg, bool pointsWithoutGoto, CancellationToken cancellationToken)
+    {
+        var slewTime = slewedAt;
+        var mount = Setup.Mount;
+        var count = Setup.Telescopes.Length;
         for (var i = 0; i < count; i++)
         {
             var camDriver = Setup.Telescopes[i].Camera.Driver;
 
-            if (camDriver.UsesGainValue)
+            if (camDriver.UsesGainValue
+                && await camDriver.GetGainAsync(cancellationToken) is var present
+                && RoughFocusGain(present, camDriver.GainMin, camDriver.GainMax) is { } high)
             {
-                origGain[i] = await camDriver.GetGainAsync(cancellationToken);
-
-                // set high gain
-                await camDriver.SetGainAsync((short)MathF.Truncate((camDriver.GainMin + camDriver.GainMin) * 0.75f), cancellationToken);
-            }
-            else
-            {
-                origGain[i] = short.MinValue;
+                gainBefore[i] = present;
+                await camDriver.SetGainAsync(high, cancellationToken);
             }
 
             await camDriver.StartExposureAsync(TimeSpan.FromSeconds(1), cancellationToken: cancellationToken);
@@ -335,9 +369,10 @@ internal partial record Session
                     }
                     else
                     {
-                        if (camDriver.UsesGainValue && origGain[i] is >= 0)
+                        if (gainBefore[i] is { } gain)
                         {
-                            await camDriver.SetGainAsync(origGain[i], cancellationToken);
+                            await camDriver.SetGainAsync(gain, cancellationToken);
+                            gainBefore[i] = null;
                         }
 
                         // Capture the zenith night-sky gauge from this rough-focus frame (detected vs
@@ -347,7 +382,7 @@ internal partial record Session
                         // zenith the gauge is anchored to.
                         if (!hasRoughFocus[i] && !pointsWithoutGoto)
                         {
-                            await CaptureZenithGaugeAsync(i, stars.Count, expTimesSec[i], zenithJ2000.RaJ2000, zenithJ2000.DecJ2000, cancellationToken);
+                            await CaptureZenithGaugeAsync(i, stars.Count, expTimesSec[i], zenithRaHours, zenithDecDeg, cancellationToken);
                         }
 
                         hasRoughFocus[i] = true;

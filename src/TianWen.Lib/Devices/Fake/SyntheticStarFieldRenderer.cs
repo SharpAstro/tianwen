@@ -218,15 +218,7 @@ internal static class SyntheticStarFieldRenderer
         }
 
         // Apply cloud coverage: attenuate stars and add diffuse glow
-        if (cloudCoverage >= 1.0)
-        {
-            ApplyUniformOvercast(data, cloudGlow * exposureSeconds);
-        }
-        else if (cloudCoverage > 0)
-        {
-            var cloudMap = GenerateCloudMap(width, height, cloudCoverage, cloudSeed, cloudLayer);
-            ApplyCloudMap(data, cloudMap, cloudGlow * exposureSeconds, cloudSeed, cloudLayer);
-        }
+        ApplyCloud(data, cloudCoverage, cloudGlow * exposureSeconds, cloudSeed, cloudLayer);
 
         return data;
     }
@@ -266,7 +258,7 @@ internal static class SyntheticStarFieldRenderer
             return Render(width, height, defocusSteps, offsetX, offsetY,
                 hyperbolaA, hyperbolaB, exposureSeconds, skyBackground, readNoise,
                 starCount: 50, seed, hotPixelCount, maxADU, seeingArcsec, pixelScaleArcsec,
-                seeingJitterRng, noiseSeed, cloudCoverage, cloudSeed, cloudGlow, dest: dest);
+                seeingJitterRng, noiseSeed, cloudCoverage, cloudSeed, cloudGlow, cloudLayer: cloudLayer, dest: dest);
         }
 
         var data = dest ?? new float[height, width];
@@ -364,15 +356,7 @@ internal static class SyntheticStarFieldRenderer
         }
 
         // Apply cloud coverage
-        if (cloudCoverage >= 1.0)
-        {
-            ApplyUniformOvercast(data, cloudGlow * exposureSeconds);
-        }
-        else if (cloudCoverage > 0)
-        {
-            var cloudMap = GenerateCloudMap(width, height, cloudCoverage, cloudSeed, cloudLayer);
-            ApplyCloudMap(data, cloudMap, cloudGlow * exposureSeconds, cloudSeed, cloudLayer);
-        }
+        ApplyCloud(data, cloudCoverage, cloudGlow * exposureSeconds, cloudSeed, cloudLayer);
 
         return data;
     }
@@ -615,6 +599,22 @@ internal static class SyntheticStarFieldRenderer
         }
 
         return map;
+    }
+
+    /// <summary>
+    /// Puts the cloud <paramref name="coverage"/> asks for over a rendered image: none at 0, patches below 1, a featureless deck from 1 on.
+    /// The one place every renderer's cloud comes from.
+    /// </summary>
+    private static void ApplyCloud(float[,] data, double coverage, double glow, int seed, CloudLayer layer)
+    {
+        if (coverage >= 1.0)
+        {
+            ApplyUniformOvercast(data, glow);
+        }
+        else if (coverage > 0)
+        {
+            ApplyCloudMap(data, GenerateCloudMap(data.GetLength(1), data.GetLength(0), coverage, seed, layer), glow, seed, layer);
+        }
     }
 
     /// <summary>
@@ -883,6 +883,10 @@ internal static class SyntheticStarFieldRenderer
         int bayerOffsetX = 0,
         int bayerOffsetY = 0,
         double apertureScaleFactor = 1.0,
+        double cloudCoverage = 0.0,
+        int cloudSeed = 77,
+        double cloudGlow = 200.0,
+        CloudLayer cloudLayer = CloudLayer.Altocumulus,
         float[,]? dest = null)
     {
         var data = dest ?? new float[height, width];
@@ -920,10 +924,11 @@ internal static class SyntheticStarFieldRenderer
             }
         }
 
-        // Render stars with Bayer-modulated PSF
+        // Render stars with Bayer-modulated PSF. A full overcast (cloudCoverage >= 1.0) lets none through, as in Render.
         var shotRng = new Random(noiseSeed + 1);
+        var renderStarCount = cloudCoverage >= 1.0 ? 0 : stars.Length;
 
-        for (var s = 0; s < stars.Length; s++)
+        for (var s = 0; s < renderStarCount; s++)
         {
             var star = stars[s];
             var starX = star.PixelX + offsetX;
@@ -957,6 +962,9 @@ internal static class SyntheticStarFieldRenderer
                 }
             }
         }
+
+        // A deck scatters every colour alike, so the mosaic takes the same cloud a mono frame does.
+        ApplyCloud(data, cloudCoverage, cloudGlow * exposureSeconds, cloudSeed, cloudLayer);
 
         return data;
     }

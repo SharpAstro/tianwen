@@ -169,9 +169,8 @@ public class SessionScoutAndProbeTests(ITestOutputHelper output)
     {
         // ComputeSkyGaugeAsync turns a detected count + the real catalog into a NightSkyGauge (bridges
         // CatalogStarCounter and the NightSkyGauge inversion against the live DB), and WaitForCloudGateAsync
-        // is a fast no-op once a valid gauge reads at or above the cloud-gate floor. The crushed-gauge ->
-        // hold-and-re-gauge recovery loop is glue over TakeScoutFrameAsync (covered by the scout tests)
-        // and ComputeSkyGaugeAsync (covered here), so it is not separately driven end to end.
+        // is a fast no-op once a valid gauge reads at or above the cloud-gate floor. The hold and the
+        // re-gauges that end it are driven in SessionCloudGateTests.
         var ct = TestContext.Current.CancellationToken;
         var db = await SharedCatalogDB.InitAsync(ct);
         var observations = new[] { Obs(3.79, 24.1, "M45") };
@@ -268,9 +267,8 @@ public class SessionScoutAndProbeTests(ITestOutputHelper output)
     [Fact(Timeout = 60_000)]
     public async Task GivenZeroStarScoutAfterRealExposureWhenClassifyThenObstruction()
     {
-        // Bug fix regression: TakeScoutFrameAsync now preserves Exposure on 0-star results
-        // (FrameMetrics.FromStarList collapses to default(FrameMetrics) which the classifier
-        // would silently skip). With the fix, a fully-blocked target produces a metric with
+        // Bug fix regression: a frame without stars keeps its exposure (FrameMetrics.FromStarList), which the
+        // classifier would silently skip otherwise. With the fix, a fully-blocked target produces a metric with
         // Exposure > 0 and StarCount = 0, which the classifier flags as Obstruction (worst
         // ratio = 0). Without the fix, this would have been Healthy. The test exercises the
         // direct classifier path because driving the full ScoutAndProbeAsync to a 0-star

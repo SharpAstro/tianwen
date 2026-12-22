@@ -27,7 +27,17 @@ public record struct SessionConfiguration(
     FocusFilterStrategy FocusFilterStrategy = FocusFilterStrategy.Auto,
     double MosaicOverlap = 0.2,
     double MosaicMargin = 0.1,
+    /// <summary>
+    /// How much of a clear sky's starlight a telescope has to see for the run to go on imaging. Imaging pauses when a light shows less than this share
+    /// of its baseline's stars and of their light, and goes on once a test frame shows this share of the light again
+    /// (<see cref="Imaging.Grading.Starlight"/>). The default <c>0.5</c> is three quarters of a magnitude of cloud, more than the air
+    /// alone takes between 60 and 20 degrees of altitude.
+    /// </summary>
     float ConditionDeteriorationThreshold = 0.5f,
+    /// <summary>
+    /// The longest a pause for cloud waits for the sky to clear before the run moves on to the next observation. <c>null</c> = 10 minutes. The cloud gate
+    /// before the first observation holds for as long.
+    /// </summary>
     TimeSpan? ConditionRecoveryTimeout = null,
     bool WarmCamerasOnSessionEnd = true,
     /// <summary>

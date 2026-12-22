@@ -217,8 +217,9 @@ internal partial record Session(
     internal int MeridianFlipCount { get; private set; }
 
     /// <summary>
-    /// Times the imaging loop saw the star count fall through
-    /// <see cref="SessionConfiguration.ConditionDeteriorationThreshold"/> and paused for cloud. Test
+    /// Times the imaging loop paused for cloud: the star count and the starlight fell through
+    /// <see cref="SessionConfiguration.ConditionDeteriorationThreshold"/>, or the lights were judged cloud past
+    /// <see cref="SessionConfiguration.CloudWaitTimeout"/>. Test
     /// seam: a cloud test that only sets <c>CloudCoverage</c> and counts frames cannot tell "the
     /// deterioration branch ran" from "the sky never dimmed enough to notice", and the session-level
     /// outcome is the same either way -- which is how a test named for detecting a condition ran for
@@ -228,7 +229,7 @@ internal partial record Session(
 
     /// <summary>
     /// Times <see cref="WaitForConditionRecoveryAsync"/> answered that conditions came back, so
-    /// imaging resumed rather than the target being abandoned. Paired with
+    /// imaging resumed rather than the target being abandoned. A wait that the rig ended early counts as none. Paired with
     /// <see cref="ConditionDeteriorationCount"/> it pins the whole arc; on its own, neither half
     /// distinguishes a recovery from a give-up (both advance to the next observation).
     /// </summary>

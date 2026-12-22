@@ -129,6 +129,10 @@ public readonly record struct LightGradeObjectClearest(string ObjectKey, float C
 /// what each nanolambert more added to it in counts, read from the night's lit frames: what a night under another Moon needs to be compared with this one.
 /// Both are NaN in a file written before 2026-12-22, and the second on a night that had too few lit frames to say.
 /// </remarks>
+// Read through THIS constructor, so what an older file lacks takes the parameter's default (NaN, not known). Without the attribute a struct is
+// built by its implicit parameterless constructor and what is missing arrives as 0, which for the moonlight says that the Moon was down
+// (LightGradeReferenceStoreTests; HourlyWeatherForecast met the same).
+[method: System.Text.Json.Serialization.JsonConstructor]
 public readonly record struct LightGradeReference(LightGradeKey Key, string Rig, double SiteLatitude, double SiteLongitude, DateOnly Night,
     ImmutableArray<LightGradeObjectClearest> Objects, float NightDarkestSky, float Moonlight = float.NaN, float MoonResponse = float.NaN);
 
@@ -150,6 +154,12 @@ public enum GradeCause
 }
 
 /// <summary>
+/// The stars a light has <see cref="Left"/> of the many its run's lights had <see cref="Before"/> it (their median). The default, none before, is
+/// a light that was not judged by them.
+/// </summary>
+public readonly record struct StarsLost(int Left, int Before);
+
+/// <summary>
 /// What a graded frame reads as: its <see cref="Relative"/> sharpness against the best of its group, its
 /// <see cref="Patchiness"/> as a multiple of its group's clearest tenth (NaN where unread), the causes that hold it down,
 /// its <see cref="NightSky"/> as a multiple of its night's darkest tenth (NaN where unread), its <see cref="LocalPatchiness"/>
@@ -167,13 +177,14 @@ public enum GradeCause
 /// light the frame transmits (<see cref="ExpectedSkyModel.Transparency"/>), read only against the site's STORED model and only for a
 /// frame with a WCS; NaN otherwise. Below <see cref="LightGrading.TransparencyCloudBelow"/> the frame is Cloud, whatever its group.
 /// <see cref="OverMoonlight"/> is the frame's sky as a multiple of the clear sky the Moon makes expected, NaN where the Moon added nothing to it:
-/// <see cref="NightSky"/> alone reads a clear frame under a bright Moon as several times the night's darkest.
+/// <see cref="NightSky"/> alone reads a clear frame under a bright Moon as several times the night's darkest. <see cref="StarsLost"/> is set
+/// for a light of a live run that was judged by the stars it no longer has (<see cref="LightGrading.StarsLostVerdict"/>), and says no more than that.
 /// </remarks>
 public readonly record struct LightGradeVerdict(float Relative, float Patchiness, GradeCause Causes, float Shown, float NightSky = float.NaN,
     float LocalPatchiness = float.NaN, DateOnly ReferenceNight = default, bool CloudUnjudged = false, float LocalNoise = float.NaN,
     float StarRatio = float.NaN, bool InCloudRun = false,
     float LevelSigma = float.NaN, float GradientSigma = float.NaN, bool ExpectedFromStore = false, float Transparency = float.NaN,
-    float SkyOverTrend = float.NaN, bool SkyRising = false, float OverMoonlight = float.NaN)
+    float SkyOverTrend = float.NaN, bool SkyRising = false, float OverMoonlight = float.NaN, StarsLost StarsLost = default)
 {
     /// <summary>The summed level and gradient excess over the expected sky, NaN where either is unread.</summary>
     public float ExpectedSkySigma => LevelSigma + GradientSigma;
@@ -213,10 +224,7 @@ public static partial class LightGrading
     public static LightGrade? Grade(Image image, StarList stars, float? fullScaleAdu = null, WCS? wcs = null, ICelestialObjectDB? catalogue = null)
     {
         var meta = image.ImageMeta;
-        // A default time is a frame that never said when it was taken (an in-memory frame, a header with no DATE-OBS).
-        var twilight = meta.ExposureStartTime == default || !SiteKnown(meta)
-            ? null
-            : SolarAltitude.Twilight(meta.ExposureStartTime, meta.Latitude, meta.Longitude);
+        var twilight = TwilightOf(meta);
         if (stars.Count == 0)
         {
             return twilight is not null && meta.FrameType == FrameType.Light
@@ -329,6 +337,15 @@ public static partial class LightGrading
         var divisor = raw.IsUnitReferred ? 1f : raw.MaxValue;
         return median * divisor + raw.MinValue;
     }
+
+    /// <summary>
+    /// The twilight a frame was taken in, or null for a dark sky and for a frame that never said when (an in-memory frame, a header with no
+    /// DATE-OBS) or where it was taken.
+    /// </summary>
+    private static TwilightPeriod? TwilightOf(in ImageMeta meta)
+        => meta.ExposureStartTime == default || !SiteKnown(meta)
+            ? null
+            : SolarAltitude.Twilight(meta.ExposureStartTime, meta.Latitude, meta.Longitude);
 
     /// <summary>
     /// Whether the header names a site: a finite latitude and longitude that are not both exactly 0, which is what a capture
@@ -710,9 +727,59 @@ public static partial class LightGrading
     /// <summary>The share of its neighbours' stars (over <see cref="ScoredSnrFloor"/>) under which a frame has lost starlight, a second sign of cloud.</summary>
     public const float StarLossFrom = 0.9f;
 
+    /// <summary>The most stars a light may show and still count as having lost them.</summary>
+    internal const int StarsLostUpTo = 3;
+
+    /// <summary>The fewest lights of a run that must have shown <see cref="MinScoredStars"/> stars before one without any is cloud.</summary>
+    internal const int StarsLostMinLights = 3;
+
+    /// <summary>
+    /// The verdict on a light of a run that shows no stars (<see cref="StarsLostUpTo"/> at most) where the lights like it did: cloud. Null where it
+    /// has stars, was taken in twilight, or where fewer than <see cref="StarsLostMinLights"/> of <paramref name="run"/>'s lights of its group and
+    /// rig ever showed <see cref="MinScoredStars"/>, since a field that has none under a clear sky has lost nothing.
+    /// </summary>
+    /// <remarks>
+    /// For a run still arriving, never for a folder: such a light has no grade (<see cref="Grade"/>), so an overcast that closed within one exposure
+    /// was "not judged" for as long as it lasted, its lights were saved as good ones and the run never paused. What took the stars may as well be
+    /// dew, a closed cover or a dome, and the light is as lost: the name it gets is a suspicion, and the run looks again before it goes on. The lights
+    /// that had stars are counted, not averaged, so a long cloud does not make its own thin frames the standard.
+    /// </remarks>
+    internal static LightGradeVerdict? StarsLostVerdict(ImmutableDictionary<string, LightGrade> run, Image image, int stars)
+    {
+        if (stars > StarsLostUpTo)
+        {
+            return null;
+        }
+        var meta = image.ImageMeta;
+        if (TwilightOf(meta) is not null)
+        {
+            return null;
+        }
+        var (key, rig) = (LightGradeKey.Of(image), RigOf(meta));
+        var before = new List<int>();
+        foreach (var (_, light) in run)
+        {
+            if (light.Key == key && string.Equals(light.Rig, rig, StringComparison.Ordinal) && light.Metrics.StarCount >= MinScoredStars)
+            {
+                before.Add(light.Metrics.StarCount);
+            }
+        }
+        if (before.Count < StarsLostMinLights)
+        {
+            return null;
+        }
+        before.Sort();
+        return new LightGradeVerdict(0f, float.NaN, GradeCause.Cloud, 0f, StarsLost: new StarsLost(stars, before[before.Count / 2]));
+    }
+
     /// <summary>The cloud cause in words, saying which measure found it, for the Grade line and the file list's mark alike.</summary>
     public static string CloudInWords(in LightGradeVerdict verdict)
     {
+        if (verdict.StarsLost is { Before: > 0 } lost)
+        {
+            return string.Create(System.Globalization.CultureInfo.InvariantCulture,
+                $"Cloud: {lost.Left} {(lost.Left == 1 ? "star" : "stars")}, where this run's lights had {lost.Before}");
+        }
         // A frame that joined a run frame by frame is past the plain patchiness bar; one the bracket filled need not be, so it is
         // worded by the cloud around it, never by a patchiness that reads clear.
         var patchy = PatchyCloud(verdict.Patchiness, verdict.LocalPatchiness, verdict.LocalNoise, verdict.StarRatio)
@@ -1287,12 +1354,12 @@ public static partial class LightGrading
 
             // The most the Moon can have turned this frame's sky off its line: the light it holds over the line its OWN light followed on the
             // same earlier frames. A Moon that rises, or clears the thick air of the horizon, turns a sky up as a haze does, and what a
-            // nanolambert adds is not known before the night's frames have shown it, so the most it can add is allowed. Asked only where the sky
-            // has risen, so a clear night without a rise never pays for it.
+            // nanolambert adds is not known before the night's frames have shown it, so the most it can add is allowed. A Moon that SETS does it
+            // too: the sky had been falling with its light and stops where it is, over the line that goes on falling, so a frame taken with the
+            // Moon down is asked as any other. Asked only where the sky has risen, so a clear night without a rise never pays for it.
             double MostTheMoonAdded(in FrameMoon moon, DateOnly night, double meanMinutes, double spread)
             {
-                if (!(moon.Clean > 0) || night == default
-                    || !Nights.TryGetValue(new NightGroup(key.Key with { ObjectKey = string.Empty }, key.Rig, night), out var read))
+                if (night == default || !Nights.TryGetValue(new NightGroup(key.Key with { ObjectKey = string.Empty }, key.Rig, night), out var read))
                 {
                     return 0;
                 }

@@ -1572,6 +1572,7 @@ internal sealed class FakeCameraDriver : FakeDeviceDriverBase, ICameraDriver, IV
                             ? SyntheticStarFieldRenderer.RenderBayer(imgWidth, imgHeight, defocus, starSpan,
                                 offsetX: offsetX, offsetY: offsetY,
                                 exposureSeconds: exposureSec, noiseSeed: _frameRng.Next(),
+                                cloudCoverage: CloudCoverage, cloudSeed: cloudSeed, cloudLayer: CloudLayer,
                                 apertureScaleFactor: apertureScale, dest: dest)
                             : SyntheticStarFieldRenderer.Render(imgWidth, imgHeight, defocus,
                                 stars: starSpan, offsetX: offsetX, offsetY: offsetY,

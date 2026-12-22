@@ -358,7 +358,7 @@ namespace TianWen.UI.Abstractions
                         c => c with { ConditionDeteriorationThreshold = MathF.Min(c.ConditionDeteriorationThreshold + 0.05f, 1.0f) },
                         c => c with { ConditionDeteriorationThreshold = MathF.Max(c.ConditionDeteriorationThreshold - 0.05f, 0.1f) },
                         name: "Deterioration threshold",
-                        description: "How far conditions may fall before imaging pauses"),
+                        description: "Imaging pauses below this share of a clear sky's starlight"),
                     new ConfigFieldDescriptor(
                         "Recovery Timeout", ConfigFieldKind.NullableTimeSpanStepper, "",
                         c => FormatNullableTimeSpan(c.ConditionRecoveryTimeout),
