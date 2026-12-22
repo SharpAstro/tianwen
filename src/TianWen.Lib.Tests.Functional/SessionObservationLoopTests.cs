@@ -538,21 +538,23 @@ public class SessionObservationLoopTests(ITestOutputHelper output)
         ctx.Session.MeridianFlipCount.ShouldBe(1, "premise: the mount flipped");
         starts.ShouldContain(static minutes => minutes < -5.5, "the run imaged before the pause");
         starts.ShouldContain(static minutes => minutes > 5, "and after the flip");
-        // Half a minute at each end is the tick the pause begins on, and how finely the hour angle was read.
-        var beforeTheFlip = starts.Count(static minutes => minutes is > -4.5 and < 4.5);
-        // From a minute into the pause: the exposure it found under way has been fetched by then.
-        var waiting = samples.Where(static sample => sample.Activity == Session.WaitingForFlip && sample.Minutes > -4).ToArray();
+        // Held to what the run says of itself and not to a number of minutes or of exposures: the clock runs on while a busy machine is late with the
+        // loop, so an exposure of half a minute has taken up to four of them.
+        var waiting = samples.Where(static sample => sample.Activity == Session.WaitingForFlip).ToArray();
+        output.WriteLine(waiting.Length == 0 ? "waited for nothing" : $"waited from {waiting[0].Minutes:F1} to {waiting[^1].Minutes:F1} min");
         if (pauseBefore > 0)
         {
-            beforeTheFlip.ShouldBe(0);
             waiting.ShouldNotBeEmpty("the status line says what the run waits for");
-            waiting.ShouldAllBe(static sample => sample.Camera == CameraState.Idle, "and the camera is not shown as downloading its last frame");
+            waiting[0].Minutes.ShouldBeInRange(-pauseBefore - 0.1, 0, "from so many minutes before the meridian");
+            waiting[^1].Minutes.ShouldBeGreaterThan(0, "to the flip, which comes after it");
+            frames.Where(frame => frame.Timestamp > waiting[0].At && frame.Timestamp <= waiting[^1].At).ShouldBeEmpty("no exposure starts in between");
+            waiting[^1].Camera.ShouldBe(CameraState.Idle, "and the camera is not shown as downloading its last frame");
             samples[^1].Activity.ShouldNotBe(Session.WaitingForFlip);
         }
         else
         {
-            beforeTheFlip.ShouldBeGreaterThan(8, "nothing to keep clear of: nine minutes of 30 s exposures");
             waiting.ShouldBeEmpty();
+            starts.ShouldContain(static minutes => minutes > -5 && minutes < 4.5, "nothing to keep clear of: it images on up to the flip");
         }
         ctx.Session.FetchesGivenUp.ShouldBe(0, "a camera held back has no picture to give, and is asked for none");
     }

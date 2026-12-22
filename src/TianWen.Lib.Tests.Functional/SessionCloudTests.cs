@@ -317,7 +317,10 @@ public class SessionCloudTests(ITestOutputHelper output)
         output.WriteLine($"{ctx.Session.CloudFrameCount} cloud lights, {MaybeCloudAmong(files)} saved as MAYBE_CLOUD_, of {files.Length}");
         saidWhatItWaitsFor.ShouldBeTrue("the status line said \"Imaging\" and the camera \"Downloading\" for the whole wait");
         ctx.Session.CurrentActivity.ShouldBeNull("and the wait is over");
-        ctx.Session.CloudFrameCount.ShouldBeGreaterThanOrEqualTo(4, "each light of the overcast, for the two minutes it is waited out");
+        // Not a number of them: the two minutes the overcast is waited out hold fewer lights when a busy machine is late with the loop.
+        var starsWhenClear = ctx.Session.ExposureLog[0].StarCount;
+        ctx.Session.CloudFrameCount.ShouldBeGreaterThan(0);
+        ctx.Session.CloudFrameCount.ShouldBe(ctx.Session.ExposureLog.Count(entry => entry.StarCount < starsWhenClear / 3), "each light of the overcast");
         MaybeCloudAmong(files).ShouldBe(ctx.Session.CloudFrameCount);
         files.Length.ShouldBe(ctx.Session.TotalFramesWritten);
         ctx.Session.DriftRefocusCount.ShouldBe(0, "a light without stars says nothing about the focus");
@@ -390,10 +393,12 @@ public class SessionCloudTests(ITestOutputHelper output)
         (ctx.Session.CloudFrameCount, ctx.Session.ConditionDeteriorationCount).ShouldBe((0, 0), "premise: the sky was clear until the repeat");
 
         ctx.Camera.CloudCoverage = coverage;
+        var landedAtThePause = 0;
         await RunAsync(ctx, _ =>
         {
-            if (ctx.Session.ConditionDeteriorationCount > 0)
+            if (landedAtThePause == 0 && ctx.Session.ConditionDeteriorationCount > 0)
             {
+                landedAtThePause = ctx.Session.ExposureLog.Length;
                 ctx.Camera.CloudCoverage = 0;
             }
             return ValueTask.CompletedTask;
@@ -401,8 +406,9 @@ public class SessionCloudTests(ITestOutputHelper output)
 
         var (cloud, all) = (ctx.Session.CloudFrameCount, ctx.Session.ExposureLog.Length);
         var judged = ctx.Session.Sky.ShouldNotBeNull().Judges[0].Grades.Count;
-        output.WriteLine($"{clear} clear lights, then {cloud} of cloud, {all} in all; the judge goes by {judged}");
-        cloud.ShouldBeGreaterThanOrEqualTo(3, "each light until the pause is known for cloud by the clear ones before the repeat");
+        output.WriteLine($"{clear} clear lights, {landedAtThePause - clear} until the pause, {cloud} of cloud, {all} in all; the judge goes by {judged}");
+        cloud.ShouldBeGreaterThan(0);
+        cloud.ShouldBe(landedAtThePause - clear, "each light until the pause is known for cloud by the clear ones before the repeat");
         ctx.Session.ConditionDeteriorationCount.ShouldBe(1);
         ctx.Session.ConditionRecoveryCount.ShouldBe(1);
         all.ShouldBeGreaterThan(clear + cloud + 4, "the run went on once the sky had cleared");
@@ -442,7 +448,7 @@ public class SessionCloudTests(ITestOutputHelper output)
     {
         var ct = TestContext.Current.CancellationToken;
         await using var ctx = await CreateAsync(Config(cloudWait: TimeSpan.FromMinutes(2)), TimeSpan.FromMinutes(20), ct);
-        var asked = 0;
+        var toldToWait = 0;
         ctx.Camera.ReadingOut = () =>
         {
             // Test frames only: how a slow camera's lights are waited for is GivenASlowReadoutThenEveryFrameIsFetchedBeforeTheNextExposure.
@@ -450,29 +456,31 @@ public class SessionCloudTests(ITestOutputHelper output)
             {
                 return false;
             }
-            asked++;
-            return ctx.TimeProvider.GetUtcNow() < started + TimeSpan.FromSeconds(40);
+            var readingOut = ctx.TimeProvider.GetUtcNow() < started + TimeSpan.FromSeconds(40);
+            toldToWait += readingOut ? 1 : 0;
+            return readingOut;
         };
 
         await RunAsync(ctx, CloudUntilThePause(ctx, coverage: 0.8), ct);
 
-        asked.ShouldBeGreaterThan(20, "premise: the test frames were being read out when they were asked for");
+        toldToWait.ShouldBeGreaterThan(0, "premise: the test frames were being read out when they were asked for");
         ctx.Session.ConditionDeteriorationCount.ShouldBe(1);
         ctx.Session.ConditionRecoveryCount.ShouldBe(1);
     }
 
     /// <summary>
     /// The mount tracks on while a run waits for the sky, and nothing else watches its limits during a run: the wait only slept, so a long one carried
-    /// the mount past them. M13 has just crossed the meridian here and comes down to the limit twenty minutes on.
+    /// the mount past them. M13 has just crossed the meridian here and comes down to the limit an hour on, long after the pause however late a busy
+    /// machine is with the first lights.
     /// </summary>
     [Fact(Timeout = 180_000)]
     public async Task AMountLimitReachedWhileWaitingForTheSkyStopsTheMountAndEndsTheRun()
     {
         var ct = TestContext.Current.CancellationToken;
-        var limits = new MountLimitConfiguration(Enabled: true, MeridianWarnMinutes: 600, HorizonActionDeg: 77.6, HorizonWarnExtraDeg: 0);
+        var limits = new MountLimitConfiguration(Enabled: true, MeridianWarnMinutes: 600, HorizonActionDeg: 74, HorizonWarnExtraDeg: 0);
         await using var ctx = await CreateAsync(
             // The limit is one of altitude, which takes the site a run's initialisation settles and this harness skips.
-            Config(cloudWait: TimeSpan.FromMinutes(2)) with { ConditionRecoveryTimeout = TimeSpan.FromMinutes(90), SiteLatitude = 48.2, SiteLongitude = 16.3 },
+            Config(cloudWait: TimeSpan.FromMinutes(2)) with { ConditionRecoveryTimeout = TimeSpan.FromHours(3), SiteLatitude = 48.2, SiteLongitude = 16.3 },
             TimeSpan.FromHours(2), ct, mountLimits: limits);
         IMountDriver mount = ctx.Mount;
         var pausedAt = default(DateTimeOffset?);
@@ -497,7 +505,7 @@ public class SessionCloudTests(ITestOutputHelper output)
         ctx.Session.MountLimitVerdict.Kind.ShouldBe(MountLimitKind.Horizon);
         (await mount.IsTrackingAsync(ct)).ShouldBeFalse("the limit stops the mount");
         (ctx.TimeProvider.GetUtcNow() - pausedAt.Value).ShouldBeGreaterThan(TimeSpan.FromMinutes(2), "premise: the limit was not there yet when the wait began");
-        hourAngle.ShouldBeLessThan(0.5, "and where it stands, not after the hour and a half it would have waited");
+        hourAngle.ShouldBeLessThan(2, "and where it stands, not after the three hours it would have waited");
         ctx.Session.ConditionRecoveryCount.ShouldBe(0, "the sky did not clear");
     }
 

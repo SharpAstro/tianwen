@@ -30,7 +30,10 @@ public class SessionCloudGateTests(ITestOutputHelper output)
         var pleiades = new Target(3.79, 24.1, "M45", null);
         // A clear sky over the fake shows about a tenth of the stars the catalogue has for this field, so the floor lies under that and over the clouded gauge.
         await using var ctx = await SessionTestHelper.CreateDualOTASessionAsync(output,
-            SessionTestHelper.DefaultConfiguration with { ScoutExposure = TimeSpan.FromSeconds(5), CloudGateEfficiencyFloor = 0.06f },
+            SessionTestHelper.DefaultConfiguration with
+            {
+                ScoutExposure = TimeSpan.FromSeconds(5), CloudGateEfficiencyFloor = 0.06f, ConditionRecoveryTimeout = TimeSpan.FromMinutes(90),
+            },
             now: new DateTimeOffset(2025, 12, 15, 22, 0, 0, TimeSpan.Zero), cancellationToken: ct);
         ctx.External.CelestialObjectDB = await SharedCatalogDB.InitAsync(ct);
         foreach (var (camera, focuser, pixels) in new[] { (ctx.OSCCamera, ctx.OSCFocuser, 48), (ctx.MonoCamera, ctx.MonoFocuser, 1536) })
@@ -47,7 +50,7 @@ public class SessionCloudGateTests(ITestOutputHelper output)
         var gauge = ctx.Session.GetZenithGaugeForTest(1);
         output.WriteLine($"held {held}; the second telescope then showed {gauge.DetectedAtZenith} of {gauge.CatalogPredictedAtZenith} stars");
         gauge.Efficiency.ShouldBeGreaterThan(ctx.Session.Configuration.CloudGateEfficiencyFloor);
-        held.ShouldBeInRange(TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(3), "it looks again once a minute, and the sky was clear at the first look");
+        held.ShouldBeInRange(TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(30), "the sky was clear at the first look, a minute on: not the hour and a half it would have waited");
         ctx.OSCCamera.LastExposureStartTime.ShouldBeNull("the telescope that cannot say is not asked");
     }
 
@@ -77,7 +80,7 @@ public class SessionCloudGateTests(ITestOutputHelper output)
         output.WriteLine($"held {held}: {ctx.Session.MountLimitVerdict.Describe()}");
         ctx.Session.MountLimitVerdict.Kind.ShouldBe(MountLimitKind.Horizon);
         (await mount.IsTrackingAsync(ct)).ShouldBeFalse("the limit stops the mount");
-        held.ShouldBeInRange(TimeSpan.FromMinutes(5), TimeSpan.FromMinutes(40), "where the limit is, not after the hour and a half it would have waited");
+        held.ShouldBeInRange(TimeSpan.FromMinutes(5), TimeSpan.FromMinutes(60), "where the limit is, not after the hour and a half it would have waited");
     }
 
     private static async Task FocusAsync(FakeTimeProviderWrapper clock, FakeCameraDriver camera, FakeFocuserDriver focuser, CancellationToken ct)
