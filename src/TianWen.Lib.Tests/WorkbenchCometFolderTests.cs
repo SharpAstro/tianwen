@@ -43,7 +43,10 @@ public sealed class WorkbenchCometFolderTests : IDisposable
     }
 
     private static WorkflowFacts CometFacts(string folder, string? track = null)
-        => new(folder, 2, true, ["IDAS LPS-D3"], track, "10P_60s", "10P/Tempel 2", "RGGB", Comet: true);
+        => new(folder, 40, true, ["IDAS LPS-D3"], track, "10P_60s", "10P/Tempel 2", "RGGB", Comet: true);
+
+    // Nothing here runs a step: a workflow is written for a catalog, whose lack of a deblurrer or a denoiser leaves those steps out.
+    private static readonly OperationCatalog NoOperations = new([]);
 
     private static CometTrack Answer(CometTrackRequest request)
         => new(CometTrack.CurrentSchemaVersion, CometTrack.Horizons, request.Designation, request.SiteLatDeg, request.SiteLonDeg, request.SiteElevMetres,
@@ -133,7 +136,7 @@ public sealed class WorkbenchCometFolderTests : IDisposable
         var lines = new Lines();
         var before = Directory.EnumerateFileSystemEntries(folder).Order().ToArray();
 
-        var applied = await WorkbenchWorkflows.ApplyAsync(folder, BuiltInWorkflows.CometColour, CometFacts(folder),
+        var applied = await WorkbenchWorkflows.ApplyAsync(folder, BuiltInWorkflows.CometColour, CometFacts(folder), NoOperations,
             new WorkflowApplyOptions { FetchTrack = horizons.FetchAsync, Progress = lines }, ct);
 
         applied.Refusal.ShouldBeNull();
@@ -145,7 +148,8 @@ public sealed class WorkbenchCometFolderTests : IDisposable
         track.Designation.ShouldBe("10P");
         Directory.EnumerateFileSystemEntries(folder).Where(static path => !path.EndsWith("workdir", StringComparison.Ordinal)).Order().ToArray()
             .ShouldBe(before, "the capture folder holds the frames it held: the track went into the project's folder");
-        applied.Project.ShouldNotBeNull().Images.Single(static image => image.Name == "comet-track").Path.ShouldBe(applied.TrackFile);
+        applied.Project.ShouldNotBeNull().Images.Single(static image => image.Name == "comet-track").Path
+            .ShouldBe("10P_Tempel_2.track.json", "named from the project's folder, so the capture can be moved or copied with its project");
         lines.Seen.ShouldContain(static line => line.StartsWith("Asking JPL Horizons for the track of 10P"));
     }
 
@@ -158,7 +162,7 @@ public sealed class WorkbenchCometFolderTests : IDisposable
         await Answer(new CometTrackRequest("10P", 48.2, 16.3, 200, Night, Night.AddHours(1), TimeSpan.FromMinutes(20))).WriteAsync(held, ct);
         var horizons = new FakeHorizons(static _ => throw new InvalidOperationException("Horizons must not be asked"));
 
-        var applied = await WorkbenchWorkflows.ApplyAsync(folder, BuiltInWorkflows.CometColour, CometFacts(folder, held),
+        var applied = await WorkbenchWorkflows.ApplyAsync(folder, BuiltInWorkflows.CometColour, CometFacts(folder, held), NoOperations,
             new WorkflowApplyOptions { FetchTrack = horizons.FetchAsync }, ct);
 
         applied.Refusal.ShouldBeNull();
@@ -173,7 +177,7 @@ public sealed class WorkbenchCometFolderTests : IDisposable
         var folder = CaptureOf("10P/Tempel 2");
         var horizons = new FakeHorizons(static _ => (null, "Horizons answered 0 position(s) of 10P"));
 
-        var applied = await WorkbenchWorkflows.ApplyAsync(folder, BuiltInWorkflows.CometColour, CometFacts(folder),
+        var applied = await WorkbenchWorkflows.ApplyAsync(folder, BuiltInWorkflows.CometColour, CometFacts(folder), NoOperations,
             new WorkflowApplyOptions { FetchTrack = horizons.FetchAsync }, ct);
 
         applied.Refusal.ShouldBeNull("the project is made");
@@ -190,7 +194,7 @@ public sealed class WorkbenchCometFolderTests : IDisposable
         var ct = TestContext.Current.CancellationToken;
         var folder = CaptureOf("10P/Tempel 2");
 
-        var applied = await WorkbenchWorkflows.ApplyAsync(folder, BuiltInWorkflows.CometColour, CometFacts(folder),
+        var applied = await WorkbenchWorkflows.ApplyAsync(folder, BuiltInWorkflows.CometColour, CometFacts(folder), NoOperations,
             new WorkflowApplyOptions { FetchTrack = static (_, _) => throw new System.Net.Http.HttpRequestException("No such host is known") }, ct);
 
         applied.Project.ShouldNotBeNull();
@@ -213,7 +217,7 @@ public sealed class WorkbenchCometFolderTests : IDisposable
         };
 
         await Should.ThrowAsync<OperationCanceledException>(async () =>
-            await WorkbenchWorkflows.ApplyAsync(folder, BuiltInWorkflows.CometColour, CometFacts(folder), options, cancel.Token));
+            await WorkbenchWorkflows.ApplyAsync(folder, BuiltInWorkflows.CometColour, CometFacts(folder), NoOperations, options, cancel.Token));
 
         File.Exists(Path.Combine(WorkbenchProjects.WorkdirOf(folder), "project.json")).ShouldBeFalse("nothing was written");
     }

@@ -110,6 +110,13 @@ internal static class WorkbenchFixtures
         return image;
     }
 
+    /// <summary>
+    /// Where a step's own command line, run by hand, puts the result under <paramref name="key"/>: in the project's folder, named by the
+    /// operation and then as the store names that result. Never in the store, whose files are taken for what their keys name.
+    /// </summary>
+    public static string ByHand(string folder, string operation, string key, string ending = ".fits")
+        => Path.Combine(folder, $"{operation}-{StepStore.FileNameOf(key, ending)}");
+
     public static ProjectEdit Edit(string operation, JsonObject? settings = null, params string[] inputs)
         => new() { Operation = operation, Settings = settings, Inputs = [.. inputs] };
 

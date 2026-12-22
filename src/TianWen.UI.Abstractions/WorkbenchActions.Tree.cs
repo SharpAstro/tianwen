@@ -536,13 +536,14 @@ public sealed partial class WorkbenchActions
             return;
         }
 
+        var folder = view.Folder;
         var after = selectedStep ? selectedIndex : (view.Image?.Steps.Length ?? 0) - 1;
         var pressedOn = (state.SelectedStep, state.SelectedFrames);
         state.TreeRefusal = null;
         state.TreeNote = null;
-        ChangeProject(view.Folder, "Add a step to the workbench project", async ct =>
+        ChangeProject(folder, "Add a step to the workbench project", async ct =>
         {
-            var result = await WorkbenchWorkflows.AddStepAsync(view.Folder, catalog, image, after, operationId, null, ct);
+            var result = await WorkbenchWorkflows.AddStepAsync(folder, catalog, image, after, operationId, null, ct);
             return result.Refusal is { } refusal ? () => Refused(refusal) : Added;
         }, Refused);
 
@@ -554,18 +555,18 @@ public sealed partial class WorkbenchActions
             if ((state.SelectedStep, state.SelectedFrames) == pressedOn)
             {
                 LeaveTheFrames();
-                ReadAgain(view.Folder, by.At);
+                ReadAgain(folder, by.At);
                 return;
             }
 
-            ReadAgain(view.Folder, NumberNow(state.SelectedStep));
+            ReadAgain(folder, NumberNow(state.SelectedStep));
         }
 
         // The project is read again after a refusal too: what was refused may be steps that are others by now.
         void Refused(string why)
         {
             state.TreeRefusal = $"The step was not added: {why}";
-            ReadAgain(view.Folder);
+            ReadAgain(folder);
         }
     }
 
@@ -579,11 +580,12 @@ public sealed partial class WorkbenchActions
             return;
         }
 
+        var folder = view.Folder;
         state.TreeRefusal = null;
         state.TreeNote = null;
-        ChangeProject(view.Folder, "Remove a step from the workbench project", async ct =>
+        ChangeProject(folder, "Remove a step from the workbench project", async ct =>
         {
-            var result = await WorkbenchWorkflows.RemoveStepAsync(view.Folder, catalog, image, index, ct);
+            var result = await WorkbenchWorkflows.RemoveStepAsync(folder, catalog, image, index, ct);
             return result.Refusal is { } refusal ? () => Refused(refusal) : Removed;
         }, Refused);
 
@@ -591,13 +593,13 @@ public sealed partial class WorkbenchActions
         {
             Renumber(image, new WorkbenchRenumbering(index, Removed: true));
             // The step before it, or the one the person chose since the press, by the number it has now.
-            ReadAgain(view.Folder, NumberNow(state.SelectedStep));
+            ReadAgain(folder, NumberNow(state.SelectedStep));
         }
 
         void Refused(string why)
         {
             state.TreeRefusal = $"The step was not removed: {why}";
-            ReadAgain(view.Folder);
+            ReadAgain(folder);
         }
     }
 

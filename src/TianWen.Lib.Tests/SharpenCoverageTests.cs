@@ -16,7 +16,7 @@ namespace TianWen.Lib.Tests;
 /// <summary>
 /// #2652: every host hands the enhance the master's coverage on the input's grid. A file host reads the sidecar beside the
 /// master and cuts it as the input was (<see cref="SharpenCoverage.For"/>); a workbench crop derived in memory cuts its
-/// source's plane by its own rectangle (<see cref="OperationInput.ReadCoverage"/>).
+/// source's plane by its own rectangle (<see cref="OperationInput.ReadMap(MasterMap)"/>).
 /// </summary>
 public sealed class SharpenCoverageTests : IDisposable
 {
@@ -85,7 +85,7 @@ public sealed class SharpenCoverageTests : IDisposable
         var derived = crop.Derive(settings, [OperationInput.FromFile(path)]);
 
         derived.TryRead(out var image, out _, out var refusal).ShouldBeTrue(refusal);
-        var plane = derived.ReadCoverage();
+        var plane = derived.ReadMap(MasterMap.Coverage);
 
         plane.ShouldNotBeNull();
         (plane.Width, plane.Height).ShouldBe((image.Width, image.Height));
@@ -132,8 +132,8 @@ public sealed class SharpenCoverageTests : IDisposable
         var own = MasterWithSky();
         var withOwn = OperationInput.FromFile(own);
         var offGrid = OperationInput.FromFile(MasterWithSky())
-            .WithCoverage(() => Tracked(new Image([new float[H + 1, W]], BitDepth.Float32, 1f, 0f, 0f, new ImageMeta())));
-        var tracked = withOwn.WithCoverage(() => Tracked(withOwn.ReadCoverage()));
+            .WithMaps(_ => Tracked(new Image([new float[H + 1, W]], BitDepth.Float32, 1f, 0f, 0f, new ImageMeta())));
+        var tracked = withOwn.WithMaps(map => Tracked(withOwn.ReadMap(map)));
         var denoiser = new CoverageRecorder();
 
         var outcome = await new DenoiseOperation(denoiser).RunJointAsync(new DenoiseSettings(), [tracked, offGrid],

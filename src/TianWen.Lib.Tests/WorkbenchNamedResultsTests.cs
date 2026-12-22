@@ -135,11 +135,11 @@ public sealed class WorkbenchNamedResultsTests : IDisposable
         var night = Of(first, "night").Steps[0];
         night.State.ShouldBe(StepState.Ran, Said(first));
         split.Runs.ShouldBe(1);
-        // The step keeps the list of what its run named, and its line names the folder the results would go into.
+        // The step keeps the list of what its run named, and its line names a folder beside the project for the results.
         night.Output.ShouldNotBeNull().ShouldEndWith(StepResultsList.Ending);
         StepResultsList.TryRead(night.Output.ShouldNotBeNull(), out var names).ShouldBeTrue();
         names.ToArray().ShouldBe(["a", "b"]);
-        night.CommandLine[^1].ShouldBe(Path.Combine(store, Path.GetFileNameWithoutExtension(StepStore.FileNameOf(night.Key))));
+        night.CommandLine[^1].ShouldBe(WorkbenchFixtures.ByHand(project, "split-frames", night.Key, ending: ""));
 
         // Each result is in the store under its own key, as the store names a result, with what belongs beside it.
         var storedB = Path.Combine(store, StepStore.FileNameOf(StepKey.OfResult(night.Key, "b")));

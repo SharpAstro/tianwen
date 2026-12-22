@@ -373,8 +373,8 @@ public sealed class WorkbenchSolveTests(ITestOutputHelper output) : IDisposable
             line[..2].ShouldBe([StepCommandLine.Program, "solve"]);
             var at = Array.IndexOf(line, "-o") + 1;
             var named = line[at];
-            Path.GetFileName(named).ShouldBe(StepStore.FileNameOf(step.Key), "the line names where the solved image would be in the store");
-            File.Exists(named).ShouldBeFalse("and the store keeps no solved image");
+            named.ShouldBe(WorkbenchFixtures.ByHand(folder, SolveOperation.Id, step.Key), "the line names a file beside the project, never one in the store");
+            File.Exists(Path.Combine(folder, StepStore.FolderName, StepStore.FileNameOf(step.Key))).ShouldBeFalse("and the store keeps no solved image");
             var written = Path.Combine(folder, each.Name + "-solve-verb.fits");
             line[at] = written;
             output.WriteLine(StepCommandLine.Display(line));

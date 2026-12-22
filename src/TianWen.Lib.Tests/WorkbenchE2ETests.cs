@@ -355,14 +355,14 @@ public sealed class WorkbenchE2ETests : IDisposable
         e2e.StepWords(0).ShouldBe("kept", "step 1 is in the store");
         e2e.StepWords(1).ShouldBe("will run", "step 2 is not, and step 3 needs it");
         e2e.StepWords(2).ShouldBe("will run");
-        e2e.Actions.RunToHereOffer().Label.ShouldBe("Run to here (runs 2 first)", "the offer says what runs before");
+        e2e.Actions.RunToHereOffer().Label.ShouldBe("Runs Add pedestal, then Add pedestal. Step 1 is kept.", "the offer says what runs, by name, and what is kept");
         _add.Runs.ShouldBe(runs, "selecting ran nothing");
 
         await SelectAsync(e2e, 0, ct);
         e2e.Actions.RunToHereOffer().CanRun.ShouldBeFalse("nothing to run where the step is kept");
 
         await SelectAsync(e2e, 1, ct);
-        e2e.Actions.RunToHereOffer().Label.ShouldBe("Run to here", "a step that will run, with nothing before it to run first, says so plainly");
+        e2e.Actions.RunToHereOffer().Label.ShouldBe("Runs Add pedestal. Step 1 is kept.", "with nothing before it to run first it names the one step");
     }
 
     [Theory(Timeout = 120_000)]
@@ -425,50 +425,23 @@ public sealed class WorkbenchE2ETests : IDisposable
     [Theory(Timeout = 120_000)]
     [InlineData(1f)]
     [InlineData(1.5f)]
-    public async Task RunOnGoesToTheEndOfTheListAndStopsAtTheFirstRefusedStepAndSaysWhy(float dpi)
+    public async Task ARunToTheEndOfTheListStopsAtTheFirstRefusedStepAndSaysWhy(float dpi)
     {
         var ct = TestContext.Current.CancellationToken;
         var (folder, _) = await ProjectAsync("runon");
         await using var e2e = WorkbenchE2E.Start(dpi, Runner(), Catalog());
         await e2e.OpenProjectAsync(folder, ct);
-        e2e.State.RunOn.ShouldBeTrue("on by default");
         await e2e.PumpUntilAsync(() => e2e.State.Plan is not null, "the first plan", ct);
 
-        e2e.Actions.RunOn();
+        e2e.Actions.Jobs.TryStart(folder, "m", through: null).ShouldBeTrue();
         await SettleAsync(e2e, ct);
 
         _add.Runs.ShouldBe(2, "the adds before the refused step ran, and the one behind it did not");
-        var reason = Image(await Runner().StatusAsync(folder, "m", ct)).Steps[3].Message!;
+        var reason = Image(await Runner().StatusAsync(folder, "m", ct)).Steps[3].Message.ShouldNotBeNull();
         e2e.State.SelectedStep.ShouldBe(3, "the step that stopped the run is selected");
         var panel = Normalise(e2e.ScreenText());
-        panel.ShouldContain("Stopped at step 4", Case.Sensitive);
+        panel.ShouldContain("Stopped at ghost (refused): ", Case.Sensitive);
         panel.ShouldContain(Normalise(reason), Case.Insensitive, "and why");
-    }
-
-    [Theory(Timeout = 120_000)]
-    [InlineData(1f)]
-    [InlineData(1.5f)]
-    public async Task WithTheSwitchOffARunMakesOnlyTheNextStepThatIsNotKeptAndStopsThere(float dpi)
-    {
-        var ct = TestContext.Current.CancellationToken;
-        var (folder, _) = await ProjectAsync("runoff", refusedStep: false);
-        await using var e2e = WorkbenchE2E.Start(dpi, Runner(), Catalog());
-        await e2e.OpenProjectAsync(folder, ct);
-        await e2e.PumpUntilAsync(() => e2e.State.Plan is not null, "the first plan", ct);
-
-        e2e.Actions.SetRunOn(false);
-        e2e.State.RunOn.ShouldBeFalse();
-        e2e.Actions.RunOn();
-        await SettleAsync(e2e, ct);
-
-        _add.Runs.ShouldBe(1, "one step");
-        e2e.State.SelectedStep.ShouldBe(0, "stopped with that step selected");
-        e2e.Actions.RunOnOffer().Label.ShouldBe("Run step 2", "the next step is the one the offer now names");
-
-        e2e.Actions.RunOn();
-        await SettleAsync(e2e, ct);
-        _add.Runs.ShouldBe(2);
-        e2e.State.SelectedStep.ShouldBe(1);
     }
 
     [Theory(Timeout = 120_000)]
@@ -489,9 +462,9 @@ public sealed class WorkbenchE2ETests : IDisposable
         await e2e.PumpFramesUntilAsync(() => _gate.Started.Task.IsCompleted && e2e.Actions.Jobs.State.Fraction is not null, "the step at its gate", ct);
 
         var panel = Normalise(e2e.ScreenText());
-        panel.ShouldContain("Step 2, Remove hot pixels: 50 %", Case.Sensitive, "the running step, and its fraction in words");
+        panel.ShouldContain("Remove hot pixels: 50 %", Case.Sensitive, "the running step, and its fraction in words");
         Normalise(string.Join(' ', e2e.Texts().Select(static t => t.Text))).ShouldContain("at the gate", Case.Sensitive, "the run's line, in the Log view a step with no image shows");
-        // The step's line is as the step said it: the log names the step in its own "Step 2, ..." lines, never by the runner's "[m 2 gate]".
+        // The step's line is as the step said it: the log names the step in its own "Remove hot pixels: ..." lines, never by the runner's "[m 2 gate]".
         e2e.Actions.Jobs.State.Lines.ShouldContain("at the gate");
         e2e.Actions.Jobs.State.Lines.ShouldNotContain(static l => l.StartsWith('['));
         e2e.Texts().ShouldContain(t => t.Text == "■ Stop");
@@ -719,10 +692,9 @@ public sealed class WorkbenchE2ETests : IDisposable
         // The view on show is still a's while b is read: a run asked for now would make a's step, not the image the person chose.
         e2e.Actions.OpenProject(folder, "b").ShouldBeTrue();
         e2e.State.IsReading.ShouldBeTrue("premise: the read of b is in flight");
-        e2e.Actions.RunToHereOffer().CanRun.ShouldBeFalse();
-        e2e.Actions.RunOnOffer().CanRun.ShouldBeFalse();
+        e2e.Actions.RunToHereOffer().ShouldBe(new WorkbenchRunOffer(WorkbenchActions.RunWaitsForTheRead, false, 0), "and the dimmed button says so on hover");
         e2e.Actions.RunToHere();
-        e2e.Actions.RunOn();
+        e2e.Actions.RunToRow("a", 0);
         e2e.Actions.Jobs.IsRunning.ShouldBeFalse("no run started on the old image");
 
         await e2e.PumpUntilAsync(() => !e2e.State.IsReading && e2e.State.View?.ImageName == "b", "b on show", ct);
@@ -783,16 +755,18 @@ public sealed class WorkbenchE2ETests : IDisposable
         var ct = TestContext.Current.CancellationToken;
         var capture = CaptureFolder();
         var made = WorkbenchProjects.WorkdirOf(capture);
-        var reference = Path.Combine(_folders.Create("reference-").FullName, "project");
-        (await WorkbenchProjects.NewAsync(reference, capture, ct)).Refusal.ShouldBeNull();
+        // The same routine on the same capture, its file read and taken away again: a project names its capture from its own folder, so one
+        // made anywhere else would name it otherwise.
+        (await WorkbenchProjects.NewAsync(capture, ct)).Refusal.ShouldBeNull();
+        var reference = File.ReadAllText(WorkbenchProjectFile.PathIn(made));
+        Directory.Delete(made, recursive: true);
         await using var e2e = WorkbenchE2E.Start(dpi, new WorkbenchRunner(StackCatalog()), StackCatalog());
         e2e.FakeFolderPicks(capture);
 
         e2e.Click(e2e.RegionOfLabel("New project"));
         await e2e.PumpUntilAsync(() => e2e.State.Stage == WorkbenchStage.Import && e2e.State.Import is { Detecting: false }, "the Import page", ct);
 
-        File.ReadAllText(WorkbenchProjectFile.PathIn(made)).ShouldBe(File.ReadAllText(WorkbenchProjectFile.PathIn(reference)),
-            "the window writes what the Lib routine writes");
+        File.ReadAllText(WorkbenchProjectFile.PathIn(made)).ShouldBe(reference, "the window writes what the Lib routine writes");
         e2e.State.View.ShouldBeNull("the workbench opens after the workflow is chosen (WorkbenchImportScreenTests)");
         e2e.State.NewProjectRefusal.ShouldBeNull();
         e2e.Actions.Jobs.IsRunning.ShouldBeFalse("a press of New project starts no run");
@@ -817,6 +791,20 @@ public sealed class WorkbenchE2ETests : IDisposable
     private static OperationCatalog RenewalCatalog()
         => new([new CalibrateOperation(), new GradeOperation(), new StackOperation(), new CropOperation(), new StretchOperation()]);
 
+    // Frames until the renewal began to write (the capture's headers are read before that), and not one more: a frame applies the tails
+    // handed over, so another would apply the renewal's own. Then no frame until it has written the project and its tail waits for one. The
+    // file is not opened meanwhile, which could stand in the way of the write: its time says when it is another.
+    private static async Task UntilTheRenewalWaitsForAFrameAsync(WorkbenchE2E e2e, string workdir, CancellationToken ct)
+    {
+        var file = WorkbenchProjectFile.PathIn(workdir);
+        var outgrown = File.GetLastWriteTimeUtc(file);
+        await e2e.PumpFramesUntilFirstAsync(() => e2e.State.ChangesUnderWay > 0, "the renewal to begin writing the steps", ct);
+        while (File.GetLastWriteTimeUtc(file) == outgrown || !e2e.Actions.HasTailForFrame)
+        {
+            await Task.Delay(10, ct);
+        }
+    }
+
     [Fact(Timeout = 120_000)]
     public async Task ARenewalThatEndsAfterAnotherProjectWasOpenedLeavesTheOtherOnShow()
     {
@@ -826,17 +814,11 @@ public sealed class WorkbenchE2ETests : IDisposable
         var catalog = RenewalCatalog();
         // Settled first, so the Home load's hand-over is not the tail waited for below.
         await using var e2e = await WorkbenchE2E.StartSettledAsync(1f, new WorkbenchRunner(catalog), catalog, ct);
-        e2e.Actions.OpenProject(workdir).ShouldBeTrue();
-        // Frames only until the status is adopted (which starts the renewal), and not one more: a frame applies the tails handed over,
-        // so a pump that drew another would apply the renewal's tail once it ended quickly, and the wait below would never end.
-        await e2e.PumpFramesUntilFirstAsync(() => e2e.State.View is not null && !e2e.State.IsReading && e2e.Tracker.PendingCount > 0, "the project's status, which starts the renewal", ct);
         var (other, _) = await ProjectAsync();
-        // No frame from here: the renewal ends with its tail waiting for the next frame, and the person opens another project first.
-        while (!e2e.Actions.HasTailForFrame)
-        {
-            await Task.Delay(10, ct);
-        }
+        e2e.Actions.OpenProject(workdir).ShouldBeTrue();
+        await UntilTheRenewalWaitsForAFrameAsync(e2e, workdir, ct);
 
+        // The person opens another project before the frame that would have brought the renewed one.
         e2e.Actions.OpenProject(other).ShouldBeTrue();
         await e2e.PumpUntilAsync(() => e2e.Tracker.PendingCount == 0 && !e2e.State.IsReading, "the renewal and the open to end", ct);
         e2e.Frame();
@@ -874,11 +856,7 @@ public sealed class WorkbenchE2ETests : IDisposable
         var catalog = RenewalCatalog();
         await using var e2e = await WorkbenchE2E.StartSettledAsync(1f, new WorkbenchRunner(catalog), catalog, ct);
         e2e.Actions.OpenProject(workdir).ShouldBeTrue();
-        await e2e.PumpFramesUntilFirstAsync(() => e2e.State.View is not null && !e2e.State.IsReading && e2e.Tracker.PendingCount > 0, "the project's status, which starts the renewal", ct);
-        while (!e2e.Actions.HasTailForFrame)
-        {
-            await Task.Delay(10, ct);
-        }
+        await UntilTheRenewalWaitsForAFrameAsync(e2e, workdir, ct);
 
         e2e.Actions.CloseProject().ShouldBeTrue();
         await e2e.PumpUntilAsync(() => e2e.Tracker.PendingCount == 0 && !e2e.State.IsReading, "the renewal to end", ct);
@@ -890,26 +868,31 @@ public sealed class WorkbenchE2ETests : IDisposable
     [Fact(Timeout = 120_000)]
     public async Task AReadOfTheSameProjectWhileTheRenewalRunsEndsOnTheRenewedSteps()
     {
-        // Pilot's review of #2659 (R8.1, a question): a read of the same project begun while the renewal runs drops the renewal's own
-        // re-read, and may have read the steps from before the renewal wrote them; the project is looked at again, so the window does not
-        // keep the refused step until the next open.
+        // Pilot's review of #2659 (R8.1, a question): a read of the same project begun while the renewal runs may have read the steps from
+        // before the renewal wrote them. The renewal's own read comes after it and takes its place, so the window does not keep the refused
+        // step until the next open.
         var ct = TestContext.Current.CancellationToken;
         var workdir = await OutgrownQuickLookAsync(ct);
         var catalog = RenewalCatalog();
         await using var e2e = await WorkbenchE2E.StartSettledAsync(1f, new WorkbenchRunner(catalog), catalog, ct);
         // Nothing has touched the file since it was written: these are always the outgrown steps, before the renewal can write.
-        var outgrown = await File.ReadAllBytesAsync(WorkbenchProjectFile.PathIn(workdir), ct);
+        var file = WorkbenchProjectFile.PathIn(workdir);
+        var outgrown = await File.ReadAllBytesAsync(file, ct);
         e2e.Actions.OpenProject(workdir).ShouldBeTrue();
-        await e2e.PumpFramesUntilFirstAsync(() => e2e.State.View is not null && !e2e.State.IsReading && e2e.Tracker.PendingCount > 0, "the project's status, which starts the renewal", ct);
-        while (!e2e.Actions.HasTailForFrame)
+        await UntilTheRenewalWaitsForAFrameAsync(e2e, workdir, ct);
+
+        // The renewal has written the steps and its tail waits. A read that read the project before that write is staged by putting the
+        // old steps back until it has read them: it finds the refused step.
+        var renewed = await File.ReadAllBytesAsync(file, ct);
+        renewed.AsSpan().SequenceEqual(outgrown).ShouldBeFalse("the renewal wrote the project");
+        await File.WriteAllBytesAsync(file, outgrown, ct);
+        e2e.Actions.OpenProject(workdir).ShouldBeTrue();
+        while (e2e.Tracker.PendingDescriptions.Any(static each => each.StartsWith("Read the workbench project", StringComparison.Ordinal)))
         {
             await Task.Delay(10, ct);
         }
 
-        // The renewal has written the steps and its tail waits. A read that read the project before that write is staged by putting the
-        // old steps back for it: it finds the refused step, and its open drops the renewal's own re-read.
-        await File.WriteAllBytesAsync(WorkbenchProjectFile.PathIn(workdir), outgrown, ct);
-        e2e.Actions.OpenProject(workdir).ShouldBeTrue();
+        await File.WriteAllBytesAsync(file, renewed, ct);
         await e2e.PumpUntilAsync(() => e2e.Tracker.PendingCount == 0 && !e2e.State.IsReading, "the renewal and the read to end", ct);
 
         var view = e2e.State.View.ShouldNotBeNull();
@@ -966,7 +949,8 @@ public sealed class WorkbenchE2ETests : IDisposable
             "the renewed comet project", ct);
 
         e2e.State.TreeRefusal.ShouldBeNull();
-        e2e.State.TreeNote.ShouldBe(WorkbenchActions.RenewedWords(BuiltInWorkflows.Find(BuiltInWorkflows.CometColour).ShouldNotBeNull().Title));
+        // The catalog here has no deblurrer and no denoiser, which the comet workflow goes on without: the note says that too.
+        e2e.State.TreeNote.ShouldNotBeNull().ShouldStartWith(WorkbenchActions.RenewedWords(BuiltInWorkflows.Find(BuiltInWorkflows.CometColour).ShouldNotBeNull().Title));
         Volatile.Read(ref renewalAsked).ShouldBeGreaterThan(0, "the renewal reached the track question through its own seam");
         Volatile.Read(ref asked).ShouldBe(0, "a renewal never asks for the comet's track");
         var renewed = (await WorkbenchProjectFile.ReadAsync(workdir, ct)).Project.ShouldNotBeNull();

@@ -124,16 +124,16 @@ public sealed class WorkbenchVerbParityTests(ITestOutputHelper output) : IDispos
     }
 
     /// <summary>
-    /// Runs every step's command line, in order, through the real verbs: each writes a file of its own, and a later
-    /// line that names an earlier step's result is handed the file that step's verb wrote. So the chain is verbs only.
+    /// Runs every step's command line, in order and as it stands, through the real verbs: each writes the files its line names, beside
+    /// the project and outside its store, and a later line that takes an earlier step's stored result is handed the file that step's
+    /// verb wrote. So the chain is verbs only.
     /// </summary>
-    /// <returns>For each step's own result path as its command line names it, the file its verb wrote.</returns>
+    /// <returns>For the place each result has in the store (or would have, for one the store does not keep), the file its verb wrote.</returns>
     private async Task<Dictionary<string, string>> ReplayThroughTheVerbsAsync(WorkbenchReport report, string folder, CancellationToken ct)
     {
         var (image, said) = ImageCommand();
         var store = Path.Combine(folder, StepStore.FolderName) + Path.DirectorySeparatorChar;
         var written = new Dictionary<string, string>(StringComparer.Ordinal);
-        var count = 0;
         foreach (var step in report.Images.SelectMany(static each => each.Steps))
         {
             var line = step.CommandLine.ToArray();
@@ -141,17 +141,10 @@ public sealed class WorkbenchVerbParityTests(ITestOutputHelper output) : IDispos
             line.ShouldContain("-o", "every step's command line names its output with -o");
             for (var i = 2; i < line.Length; i++)
             {
-                if (written.TryGetValue(line[i], out var earlier))
+                if (line[i].StartsWith(store, StringComparison.Ordinal))
                 {
-                    // A result an earlier line wrote (or this same line, where several edit lists share one run).
-                    line[i] = earlier;
-                }
-                else if (line[i].StartsWith(store, StringComparison.Ordinal))
-                {
-                    // A file of the store no earlier line wrote is one this line writes: the verb gets a file of its own.
-                    var own = Path.Combine(folder, $"verb-{count++}.fits");
-                    written[line[i]] = own;
-                    line[i] = own;
+                    written.ShouldContainKey(line[i], "a line names a file of the store to read it, never to write it: a line run with another setting would replace a stored result");
+                    line[i] = written[line[i]];
                 }
             }
 
@@ -159,13 +152,29 @@ public sealed class WorkbenchVerbParityTests(ITestOutputHelper output) : IDispos
             said.Clear();
             var exit = await image.Parse(line[2..]).InvokeAsync(cancellationToken: ct);
             exit.ShouldBe(0, string.Join(Environment.NewLine, said));
+            // What it wrote is named by its operation. (A crop of a crop also reads such a file, which is in here already.)
+            var own = Path.Combine(folder, step.Operation + "-");
+            foreach (var word in line)
+            {
+                if (word.StartsWith(own, StringComparison.Ordinal))
+                {
+                    written[InTheStore(word)] = word;
+                }
+            }
         }
 
         return written;
     }
 
-    // The path a step's own command line writes to.
-    private static string NamedOutput(StepReport step) => step.CommandLine[step.CommandLine.IndexOf("-o") + 1];
+    // The place in the store of the result a file named by its operation holds.
+    private static string InTheStore(string byHand)
+    {
+        var name = Path.GetFileName(byHand);
+        return Path.Combine(Path.GetDirectoryName(byHand).ShouldNotBeNull(), StepStore.FolderName, name[(name.LastIndexOf('-') + 1)..]);
+    }
+
+    // The place in the store of what a step's own command line writes.
+    private static string NamedOutput(StepReport step) => InTheStore(step.CommandLine[step.CommandLine.IndexOf("-o") + 1]);
 
     private static void ShouldBeTheSameFile(string actual, string expected, string what)
     {

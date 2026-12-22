@@ -151,16 +151,17 @@ public sealed partial class WorkbenchActions
             return;
         }
 
-        ChangeProject(view.Folder, "Change a setting of a workbench step", async ct =>
+        var folder = view.Folder;
+        ChangeProject(folder, "Change a setting of a workbench step", async ct =>
         {
-            var result = await WorkbenchWorkflows.SetStepSettingAsync(view.Folder, catalog, image, index, name, value, ct);
-            return result.Refusal is { } why ? () => Refused(why) : () => ReadAgain(view.Folder);
+            var result = await WorkbenchWorkflows.SetStepSettingAsync(folder, catalog, image, index, name, value, ct);
+            return result.Refusal is { } why ? () => Refused(why) : () => ReadAgain(folder);
         }, Refused);
 
         void Refused(string why)
         {
             state.SettingRefusal = $"{name} was not changed: {why}";
-            ReadAgain(view.Folder);
+            ReadAgain(folder);
         }
     }
 
@@ -172,17 +173,18 @@ public sealed partial class WorkbenchActions
             return;
         }
 
+        var folder = view.Folder;
         state.SettingRefusal = null;
-        ChangeProject(view.Folder, "Switch a workbench step on or off", async ct =>
+        ChangeProject(folder, "Switch a workbench step on or off", async ct =>
         {
-            var result = await WorkbenchWorkflows.SetStepEnabledAsync(view.Folder, image, index, enabled, ct);
-            return result.Refusal is { } why ? () => Refused(why) : () => ReadAgain(view.Folder);
+            var result = await WorkbenchWorkflows.SetStepEnabledAsync(folder, image, index, enabled, ct);
+            return result.Refusal is { } why ? () => Refused(why) : () => ReadAgain(folder);
         }, Refused);
 
         void Refused(string why)
         {
             state.SettingRefusal = $"The step was not switched: {why}";
-            ReadAgain(view.Folder);
+            ReadAgain(folder);
         }
     }
 

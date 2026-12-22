@@ -104,8 +104,8 @@ public sealed class WorkbenchPlanetaryTests(ITestOutputHelper output) : IDisposa
             line.ShouldContain("--auto");
             line.ShouldContain("--no-telescope-memory", "a step never asks what telescope a camera was last said to be on");
             var (atMaster, atSharpened) = (Array.IndexOf(line, "--master") + 1, Array.IndexOf(line, "--sharpened") + 1);
-            line[atMaster].ShouldBe(step.Output.ShouldNotBeNull(), "the line names the step's own file");
-            line[atSharpened].ShouldBe(SharpenedOf(step));
+            line[atMaster].ShouldBe(WorkbenchFixtures.ByHand(folder, PlanetaryStackOperation.Id, step.Key), "the line names a file of the step's own beside the project, never the stored one");
+            line[atSharpened].ShouldBe(WorkbenchFixtures.ByHand(folder, PlanetaryStackOperation.Id, StepKey.OfResult(step.Key, PlanetaryStackOperation.Sharpened)));
             var (master, sharpened) = (Path.Combine(folder, name + "-verb.fits"), Path.Combine(folder, name + "-verb-sharpened.fits"));
             (line[atMaster], line[atSharpened]) = (master, sharpened);
             output.WriteLine(StepCommandLine.Display(line));
@@ -259,8 +259,8 @@ public sealed class WorkbenchPlanetaryTests(ITestOutputHelper output) : IDisposa
         var line = step.CommandLine.ToArray();
         line[..3].ShouldBe([StepCommandLine.Program, "planetary", "compose"]);
         var (atMaster, atLuminance) = (Array.IndexOf(line, "-o") + 1, Array.IndexOf(line, "--luminance-output") + 1);
-        line[atMaster].ShouldBe(master, "the line names the step's own file");
-        line[atLuminance].ShouldBe(luminance);
+        line[atMaster].ShouldBe(WorkbenchFixtures.ByHand(folder, PlanetaryComposeOperation.Id, step.Key), "the line names a file of the step's own beside the project, never the stored one");
+        line[atLuminance].ShouldBe(WorkbenchFixtures.ByHand(folder, PlanetaryComposeOperation.Id, StepKey.OfResult(step.Key, PlanetaryComposeOperation.Luminance)));
         // The stacks are the project's own files, every one of them once.
         line[3..(atMaster - 1)].Order(StringComparer.Ordinal).ToArray().ShouldBe(paths.Order(StringComparer.Ordinal).ToArray());
         var (verbMaster, verbLuminance) = (Path.Combine(folder, "verb.fits"), Path.Combine(folder, "verb-luminance.fits"));
@@ -377,7 +377,7 @@ public sealed class WorkbenchPlanetaryTests(ITestOutputHelper output) : IDisposa
             line.ShouldContain("--auto");
             line.ShouldContain("--no-telescope-memory", "a step never asks what telescope a camera was last said to be on");
             var at = Array.IndexOf(line, "--sharpened") + 1;
-            line[at].ShouldBe(each.Output.ShouldNotBeNull(), "the line names the step's own file");
+            line[at].ShouldBe(WorkbenchFixtures.ByHand(folder, PlanetarySharpenOperation.Id, each.Key), "the line names a file of the step's own beside the project, never the stored one");
             var written = Path.Combine(folder, name + "-verb.fits");
             line[at] = written;
             output.WriteLine(StepCommandLine.Display(line));
