@@ -418,7 +418,11 @@ public static class DatasetBuildRunner
             // first cut trusted such a session as it stood, to spare a store older than the ledger a
             // full re-bake, and that is a skip of processing that should have happened whenever the
             // inputs had moved in the meantime. Missing an edge case is tolerable; skipping is not.
-            string? staleBecause = null;
+            //
+            // Tiles that went missing are stale too: the session is registered again, and what is left of the old
+            // bake would stay beside the new one, its rows counted twice and its master kept by a store that never
+            // writes over a file.
+            var staleBecause = checkpoint is not null && !tilesReusable ? "tiles missing" : null;
             if (options.Resume && tilesReusable)
             {
                 var entry = ledger.GetValueOrDefault(session.Id);
@@ -465,18 +469,31 @@ public static class DatasetBuildRunner
             {
                 // Re-do from nothing: the tiles under their deterministic names, the manifest rows that
                 // counted them, the retained master and every sidecar. Leaving any of it is how a
-                // re-bake keeps the very file it was run to replace.
+                // re-bake keeps the very file it was run to replace. A night that crossed the meridian
+                // wrote as much again for each of its sides (SessionRegistrar.FlipSides), under ids of
+                // their own, so those go with it.
                 redone++;
                 progress?.Report($"[dataset] ({idx}/{sessions.Length}) {session.Id} STALE ({staleBecause}) -- re-doing");
                 logger?.LogInformation("  [{Session}] stale on resume ({Why}); tiles, manifest rows and retained master removed", session.Id, staleBecause);
-                var tileDir = Path.Combine(outDir, checkpoint.TileDirRelative.Replace('/', Path.DirectorySeparatorChar));
-                if (checkpoint.TileDirRelative.Length > 0 && Directory.Exists(tileDir))
+                ImmutableArray<string> written =
+                [
+                    session.Id,
+                    (session with { FlipSide = SessionRegistrar.FlipSideFirst }).Id,
+                    (session with { FlipSide = SessionRegistrar.FlipSideSecond }).Id,
+                ];
+                foreach (var id in written)
                 {
-                    Directory.Delete(tileDir, recursive: true);
+                    if (priorTiles.Remove(id, out var listedTiles) && listedTiles.TileDirRelative.Length > 0)
+                    {
+                        var tileDir = Path.Combine(outDir, listedTiles.TileDirRelative.Replace('/', Path.DirectorySeparatorChar));
+                        if (Directory.Exists(tileDir))
+                        {
+                            Directory.Delete(tileDir, recursive: true);
+                        }
+                    }
+                    RetainedMasterStore.Remove(outDir, id);
                 }
-                await DatasetTileExporter.RemoveSessionRowsAsync(manifestPath, session.Id, cancellationToken);
-                RetainedMasterStore.Remove(outDir, session.Id);
-                priorTiles.Remove(session.Id);
+                await DatasetTileExporter.RemoveSessionRowsAsync(manifestPath, written, cancellationToken);
                 checkpoint = null;
                 tilesReusable = false;
             }
@@ -1107,7 +1124,7 @@ public static class DatasetBuildRunner
         var dropped = ImmutableArray.CreateBuilder<string>();
         foreach (var id in checkpoints.Keys.Where(id => DatasetSplitWriter.NamesSession(excluded, id)).Order(StringComparer.Ordinal).ToList())
         {
-            var rows = await DatasetTileExporter.RemoveSessionRowsAsync(manifestPath, id, cancellationToken);
+            var rows = await DatasetTileExporter.RemoveSessionRowsAsync(manifestPath, [id], cancellationToken);
             checkpoints.Remove(id);
             dropped.Add(id);
             progress?.Report($"[dataset] excluded {id}: {rows} manifest row(s) removed; its tiles stay on disk, unlisted");

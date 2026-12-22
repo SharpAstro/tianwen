@@ -243,9 +243,9 @@ namespace TianWen.Lib.Tests
         /// master's, as a real bake does when each frame is divided by its own unit divisor (1.08 to 8.3, E16b's D2).
         /// </summary>
         private string BuildBakeWithHalves(int stackedFrames = 64, double subScale = 1.0, (float X, float Y)[]? sharedStars = null, TianWen.Lib.Astrometry.WCS? wcs = null, string telescope = "",
-            (float X, float Y, float R)? clippedTop = null)
+            (float X, float Y, float R)? clippedTop = null, IntegrationStrategyKind? strategy = null, string name = "bake-halves", string sessionId = SessionId)
         {
-            var bake = Path.Combine(_root, "bake-halves");
+            var bake = Path.Combine(_root, name);
             Directory.CreateDirectory(bake);
             var truth = SyntheticMaster(stackedFrames, withNoise: false, sharedStars, telescope, clippedTop);
             var rng = new Random(11);
@@ -292,9 +292,9 @@ namespace TianWen.Lib.Tests
             }
             var standardError = new Image(errorPlanes, BitDepth.Float32, 65535f, 0f, 0f, truth.ImageMeta);
             truth.Release();
-            RetainedMasterStore.Write(bake, SessionId, master, frameCount: stackedFrames, wcs: wcs, standardError: standardError);
+            RetainedMasterStore.Write(bake, sessionId, master, frameCount: stackedFrames, wcs: wcs, standardError: standardError, strategy: strategy);
 
-            var slug = DatasetTileExporter.Sanitize(SessionId);
+            var slug = DatasetTileExporter.Sanitize(sessionId);
             var tilesDir = Path.Combine(bake, "tiles", slug);
             Directory.CreateDirectory(tilesDir);
             var rows = ImmutableArray.CreateBuilder<DatasetTileExporter.TileManifestRow>();
@@ -321,9 +321,9 @@ namespace TianWen.Lib.Tests
                 foreach (var cell in new[] { new PixelPoint(0, 0), new PixelPoint(W - TileSize, H - TileSize) })
                 {
                     var file = $"x{cell.X}_y{cell.Y}_{frame}.f16";
-                    var mad = DatasetTileExporter.WriteTile(stretched, cell, TileSize, Path.Combine(tilesDir, file), SessionId);
+                    var mad = DatasetTileExporter.WriteTile(stretched, cell, TileSize, Path.Combine(tilesDir, file), sessionId);
                     rows.Add(new DatasetTileExporter.TileManifestRow(
-                        $"tiles/{slug}/{file}", SessionId, "TestCam", frame, "", cell.X, cell.Y, TileSize, 3, 100, 120.0, mad,
+                        $"tiles/{slug}/{file}", sessionId, "TestCam", frame, "", cell.X, cell.Y, TileSize, 3, 100, 120.0, mad,
                         StretchOrigMin: [.. origMin.Select(static v => (double)v)], StretchBalance: balances,
                         NoisePedestal: frameCalibrations[0].PedestalAdu,
                         NoiseBackground: [.. frameCalibrations.Select(static k => k.BackgroundAdu)],
@@ -367,9 +367,9 @@ namespace TianWen.Lib.Tests
                 foreach (var cell in new[] { new PixelPoint(0, 0), new PixelPoint(W - TileSize, H - TileSize) })
                 {
                     var subFile = $"x{cell.X}_y{cell.Y}_s{s:D3}.f16";
-                    var subMad = DatasetTileExporter.WriteTile(subStretched, cell, TileSize, Path.Combine(tilesDir, subFile), SessionId);
+                    var subMad = DatasetTileExporter.WriteTile(subStretched, cell, TileSize, Path.Combine(tilesDir, subFile), sessionId);
                     rows.Add(new DatasetTileExporter.TileManifestRow(
-                        $"tiles/{slug}/{subFile}", SessionId, "TestCam", DatasetTileExporter.FrameSub, $"sub{s}.fits",
+                        $"tiles/{slug}/{subFile}", sessionId, "TestCam", DatasetTileExporter.FrameSub, $"sub{s}.fits",
                         cell.X, cell.Y, TileSize, 3, 100, 120.0, subMad,
                         StretchOrigMin: [.. subMin.Select(static v => (double)v)], StretchBalance: subBalance,
                         NoisePedestal: subCalibrations[0].PedestalAdu,
@@ -1320,6 +1320,12 @@ namespace TianWen.Lib.Tests
                 WarpResampleSigma: 0.5, DrizzleWarpResampleSigma: 0.0, MonoWarpResampleSigma: 0.2);
 
             DatasetDegradationExporter.SessionOptions(options, strategy, channels).WarpResampleSigma.ShouldBe(expected);
+            var grain = options with { GrainFromSensor = true };
+            DatasetDegradationExporter.SessionOptions(grain, strategy, channels, DatasetSessionLedger.VngFloorOnFrameScaleRecipe - 1).GrainFromSensor
+                .ShouldBe(strategy == "" && channels == 3, "only a demosaic leaves a demosaic's grain");
+            DatasetDegradationExporter.SessionOptions(grain, strategy, channels, DatasetSessionLedger.VngFloorOnFrameScaleRecipe).GrainFromSensor
+                .ShouldBeFalse("another demosaic made it (#2785)");
+            DatasetDegradationExporter.SessionOptions(grain, strategy, channels, bakeRecipe: null).GrainFromSensor.ShouldBeFalse("nothing says which demosaic made it");
             DatasetDegradationExporter.SessionOptions(options with { MonoWarpResampleSigma = null }, "", 1).WarpResampleSigma.ShouldBe(0.5);
         }
 
@@ -2638,6 +2644,57 @@ namespace TianWen.Lib.Tests
             (await Should.ThrowAsync<ArgumentException>(async () => await DatasetDegradationExporter.RunAsync(
                 on with { StarLobes = true }, logger: null, TestContext.Current.CancellationToken)))
                 .Message.ShouldContain("lobe");
+        }
+
+        /// <summary>#1241: with <c>GrainFromSensor</c> a demosaiced colour master's draws take other noise over the same stars and say so in
+        /// their rows, a flip side's by its night's ledger entry; a drizzled one's export, and one baked since VNG's floor was fixed (#2785),
+        /// is the one without it to the byte; and it is refused beside a measured correlation.</summary>
+        [Fact]
+        public async Task TheSensorsGrainIsDrawnOnlyForAMasterOfTheDemosaicItCopies()
+        {
+            // A night's flip side is exported under an id of its own, and the bake writes the ledger's entry for the night alone.
+            const string side = SessionId + "|" + ImagingSession.FlipSideKey + "=a";
+            foreach (var (name, sessionId, drizzled, recipe) in new[]
+            {
+                ("grain-demosaiced", SessionId, false, DatasetSessionLedger.VngFloorOnFrameScaleRecipe - 1),
+                ("grain-demosaiced-side", side, false, DatasetSessionLedger.VngFloorOnFrameScaleRecipe - 1),
+                ("grain-drizzled", SessionId, true, DatasetSessionLedger.VngFloorOnFrameScaleRecipe - 1),
+                ("grain-since-the-floor", SessionId, false, DatasetSessionLedger.VngFloorOnFrameScaleRecipe),
+            })
+            {
+                var bake = drizzled ? BuildBakeWithHalves(strategy: IntegrationStrategyKind.BayerDrizzle, name: name, sessionId: sessionId)
+                    : BuildBakeWithHalves(name: name, sessionId: sessionId);
+                var stats = Path.Combine(bake, "stats");
+                Directory.CreateDirectory(stats);
+                await DatasetSessionLedger.AppendAsync(Path.Combine(stats, DatasetSessionLedger.FileName),
+                    new DatasetSessionLedger.SessionLedgerEntry(SessionId, "test", recipe, DateTimeOffset.UnixEpoch, 1, "tiles"), TestContext.Current.CancellationToken);
+                var drawn = name.StartsWith("grain-demosaiced", StringComparison.Ordinal);
+                var (platesRoot, _) = await BuildPlatesStoreAsync(bake, sessionId: sessionId);
+                var off = new DatasetDegradationExporter.Options(bake, Path.Combine(_root, name + "-off"),
+                    Mode: DatasetDegradationExporter.DegradationMode.Stars, Shape: DatasetDegradationExporter.NoiseShape.Warped, WarpResampleSigma: 0.5,
+                    Draws: 2, CellsPerSession: 0, Seed: 5, NoiseAnchor: DatasetDegradationExporter.NoiseAnchorKind.MasterCalibration, PlatesRoot: platesRoot);
+                var on = off with { OutDir = Path.Combine(_root, name + "-on"), GrainFromSensor = true };
+                foreach (var o in new[] { off, on })
+                {
+                    (await DatasetDegradationExporter.RunAsync(o, logger: null, TestContext.Current.CancellationToken)).Failed.ShouldBe(0);
+                }
+
+                var (before, after) = (ReadDegradationRows(off.OutDir), ReadDegradationRows(on.OutDir));
+                after.ShouldNotBeEmpty(name);
+                after.Length.ShouldBe(before.Length);
+                after.ShouldAllBe(r => r.SessionId == sessionId, name);
+                after.ShouldAllBe(r => drawn ? r.Shape == "Sensor" && r.WarpSigma == null : r.Shape == "Warped" && r.WarpSigma == 0.5, name);
+                File.ReadAllText(Path.Combine(on.OutDir, "injections.jsonl")).ShouldBe(File.ReadAllText(Path.Combine(off.OutDir, "injections.jsonl")), "the stars are the same ones");
+                var same = after.Count(r => File.ReadAllBytes(Path.Combine(on.OutDir, r.Tile)).AsSpan().SequenceEqual(File.ReadAllBytes(Path.Combine(off.OutDir, r.Tile))));
+                same.ShouldBe(drawn ? 0 : after.Length, name);
+
+                if (drawn)
+                {
+                    (await Should.ThrowAsync<ArgumentException>(async () => await DatasetDegradationExporter.RunAsync(
+                        on with { ChannelNoiseStructure = true }, logger: null, TestContext.Current.CancellationToken)))
+                        .Message.ShouldContain("GrainFromSensor");
+                }
+            }
         }
 
         /// <summary>#1241: a held cell's stars carry a photo's betas (the fixture's one master, 2.8 in every channel) and not the
@@ -4708,15 +4765,15 @@ namespace TianWen.Lib.Tests
         /// </summary>
         private async Task<(string Root, (double X, double Y)[] Sites)> BuildPlatesStoreAsync(
             string bake, PsfProfileFit.Result?[]? profiles = null, bool fieldProfile = true, (float X, float Y)[]? sharedStars = null,
-            (float X, float Y, float R)? plateKeepsTop = null)
+            (float X, float Y, float R)? plateKeepsTop = null, string sessionId = SessionId)
         {
             var root = Path.Combine(_root, "plates-store");
             var platesDir = Path.Combine(root, "plates");
             Directory.CreateDirectory(platesDir);
-            var slug = DatasetTileExporter.Sanitize(SessionId);
+            var slug = DatasetTileExporter.Sanitize(sessionId);
             WriteSkyPlate(Path.Combine(platesDir, slug + "_plate.fits"), plateKeepsTop);
 
-            RetainedMasterStore.TryRead(bake, SessionId, out var master, logger: null).ShouldBeTrue();
+            RetainedMasterStore.TryRead(bake, sessionId, out var master, logger: null).ShouldBeTrue();
             var red = master.GetChannelSpan(0);
             var brightest = 0;
             for (var i = 1; i < red.Length; i++)
@@ -4777,7 +4834,7 @@ namespace TianWen.Lib.Tests
             var profile = new PsfProfileFit.Result(PlateFwhm, 3.0, 0.01, 0.02, 10);
             Directory.CreateDirectory(Path.Combine(bake, "stats"));
             await DatasetPsfStore.AppendAsync(Path.Combine(bake, "stats", DatasetPsfStore.FileName),
-                new DatasetPsfNoiseReport.SessionPsf(SessionId, "TestCam", [], [], [], 0.0, null, MasterProfiles: profiles ?? [profile, profile, profile]),
+                new DatasetPsfNoiseReport.SessionPsf(sessionId, "TestCam", [], [], [], 0.0, null, MasterProfiles: profiles ?? [profile, profile, profile]),
                 TestContext.Current.CancellationToken);
             return (root, [.. sites]);
         }

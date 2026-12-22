@@ -206,7 +206,7 @@ namespace TianWen.AI.Imaging
         /// <param name="KernelEstimateRefusal">Which fit refused and why ("clean TooFewStacked", "observed
         /// PoorFit"), null when both returned.</param>
         /// <param name="WarpSigma">The extra smoothing THIS draw's warped noise carried, in pixels, or null for
-        /// a white draw. Recorded per draw because <see cref="Options.WarpResampleSigmaMax"/> and
+        /// a white draw and for one drawn from the sensor (<see cref="Options.GrainFromSensor"/>, its Shape "Sensor"). Recorded per draw because <see cref="Options.WarpResampleSigmaMax"/> and
         /// <see cref="Options.WhiteFraction"/> make the shape vary within one export, and a row that named
         /// only the export's setting would say nothing about the tile beside it.</param>
         /// <param name="SigmaTile">The draw's per-pixel conditioning plane (E16), relative to the output root:
@@ -522,6 +522,12 @@ namespace TianWen.AI.Imaging
         /// <param name="ColoursFromBright">Stars mode (#1241): a catalogued star too faint for its colour to be measured, or found only beside a brighter one, takes the channel
         /// balance of a well measured star of the same master (<see cref="TianWen.Lib.Imaging.StarRemoval.StarColours"/>), at its own light,
         /// in place of three fits' noise drawn as a colour. Not with <paramref name="StarLobes"/>, whose lobes are such rows. Off by default.</param>
+        /// <param name="GrainFromSensor">Stars mode (#1241): a demosaiced colour master's noise is drawn the way its stack made it
+        /// (<see cref="SensorNoise"/>): white on the sensor's mosaic at the session's own noise per colour, demosaiced, shifted and
+        /// averaged, in place of one smoothing for all three colours (<paramref name="WarpResampleSigma"/>). A Bayer drizzle and a
+        /// mono master, which no demosaic touched, keep theirs, and so does a master the bake's ledger does not put before recipe
+        /// <see cref="DatasetSessionLedger.VngFloorOnFrameScaleRecipe"/>: its demosaic is another one and nothing says which. Needs the warped shape; not with
+        /// <paramref name="ChannelNoiseCorrelation"/> or <paramref name="ChannelNoiseStructure"/>. Off by default.</param>
         /// <param name="NoiseAsRecorded">Stars mode (#1786): draw at each master's recorded noise level as it is, as every export
         /// before 2026-11-19 did. Without it (the default) the level is the recorded one held to what the session's starless plate
         /// reads (<see cref="StretchedNoise.BoundedByPlate"/>), per channel: the record is read off the master with its stars in,
@@ -857,16 +863,25 @@ namespace TianWen.AI.Imaging
             bool ReflectionThroughPsf = false,
             double? MaxFieldSwelling = null,
             TianWen.Lib.Imaging.StarRemoval.StarWidthSpread? StarWidthSpread = null,
-            double? GalaxyPeakMax = null);
+            double? GalaxyPeakMax = null,
+            bool GrainFromSensor = false);
 
         /// <summary>
         /// The options one session's draws are made with: the warped shape's smoothing chosen by what made the master's noise.
         /// A Bayer drizzle (its <c>STRATEGY</c> card) takes <see cref="Options.DrizzleWarpResampleSigma"/>, a mono master
         /// <see cref="Options.MonoWarpResampleSigma"/>, and a demosaiced colour master keeps
         /// <see cref="Options.WarpResampleSigma"/>; an unset one falls back to it. ONE rule for every mode.
+        /// <para><see cref="Options.GrainFromSensor"/> stays on only for a colour master demosaiced under a
+        /// <paramref name="bakeRecipe"/> whose demosaic <see cref="SensorNoise"/> draws; null is a session whose night the bake's ledger does not hold.</para>
         /// </summary>
-        internal static Options SessionOptions(Options options, string strategy, int channelCount)
+        internal static Options SessionOptions(Options options, string strategy, int channelCount, int? bakeRecipe = null)
         {
+            if (options.GrainFromSensor && (strategy == DrizzleStrategy || channelCount != 3
+                || bakeRecipe is not < DatasetSessionLedger.VngFloorOnFrameScaleRecipe))
+            {
+                // No demosaic made this master's noise, or not the one the drawn grain copies.
+                options = options with { GrainFromSensor = false };
+            }
             if (options.DrizzleWarpResampleSigma is { } drizzle && strategy == DrizzleStrategy)
             {
                 return options with { WarpResampleSigma = drizzle };
@@ -1314,7 +1329,14 @@ namespace TianWen.AI.Imaging
         private static float[] NoiseFieldFor(NoiseShape shape, double warpSigma, int size, int stackedFrames, Random rng)
             => shape == NoiseShape.White
                 ? NoiseField.White(size, size, rng)
-                : NoiseField.Warped(size, size, Math.Max(2, Math.Min(stackedFrames, 16)), rng, warpSigma);
+                : NoiseField.Warped(size, size, RealisationsFor(stackedFrames), rng, warpSigma);
+
+        /// <summary>The frames a drawn stack's noise is averaged over: the session's own, to sixteen, where its shape has settled.</summary>
+        private static int RealisationsFor(int stackedFrames) => Math.Max(2, Math.Min(stackedFrames, 16));
+
+        /// <summary>The noise a photosite of each colour carries, for <see cref="Options.GrainFromSensor"/>; null without it.</summary>
+        private static double[]? SensorSigmasFor(Options options, LinearDegradation.NoiseCalibration[] calibrations)
+            => options.GrainFromSensor ? [.. calibrations.Select(static k => k.OneSubSigmaAdu)] : null;
 
         /// <summary>
         /// One field of the draw's shape per channel, drawn in channel order from <paramref name="rng"/> as a field at a time
@@ -1326,11 +1348,21 @@ namespace TianWen.AI.Imaging
         /// shared field comes from <paramref name="sharedRng"/>, a stream of its own: the fields drawn from
         /// <paramref name="rng"/> are the ones drawn without it. Not with a <paramref name="correlation"/> as well.
         /// </para>
+        /// <para>With <paramref name="sensorSigmas"/> (#1241) a warped draw's fields are a demosaiced stack's instead
+        /// (<see cref="SensorNoise.Fields"/>), all three from <paramref name="rng"/>. Not with either of the others.</para>
         /// </summary>
         internal static float[][] NoiseFieldsFor(NoiseShape shape, double warpSigma, int size, int stackedFrames, Random rng, int channels,
             TianWen.Lib.Imaging.StarRemoval.ChannelNoiseCorrelation? correlation,
-            TianWen.Lib.Imaging.StarRemoval.ChannelNoiseStructure? structure = null, Random? sharedRng = null)
+            TianWen.Lib.Imaging.StarRemoval.ChannelNoiseStructure? structure = null, Random? sharedRng = null, double[]? sensorSigmas = null)
         {
+            if (sensorSigmas is not null && shape == NoiseShape.Warped)
+            {
+                if (structure is not null || correlation is not null)
+                {
+                    throw new ArgumentException("a demosaic's noise already carries what its colours share; give it or a measured correlation", nameof(sensorSigmas));
+                }
+                return SensorNoise.Fields(size, RealisationsFor(stackedFrames), rng, sensorSigmas);
+            }
             if (structure is not null && correlation is not null)
             {
                 throw new ArgumentException("the noise's cross-structure and its zero-lag correlation are two arms; give one", nameof(structure));

@@ -798,6 +798,73 @@ namespace TianWen.Lib.Tests
         }
 
         /// <summary>
+        /// A night that is re-done takes its two flip sides with it (#2891's review). A side is written under an id of
+        /// its own, so clearing the night's id alone kept the side's old master (the store never writes over a file that
+        /// is there) and put the side's new rows beside its old ones, every tile of it counted twice, while the ledger
+        /// said the night was baked by today's recipe.
+        /// </summary>
+        [Fact]
+        public async Task Run_Resume_ARedoneNightTakesItsFlipSidesWithIt()
+        {
+            var ct = TestContext.Current.CancellationToken;
+            var root = Path.Combine(_dir, "archive");
+            var m42 = Path.Combine(root, "M42", "LIGHT");
+            Directory.CreateDirectory(m42);
+            Directory.CreateDirectory(Path.Combine(root, "DARK"));
+            RgbBayerSyntheticFixture.WriteSyntheticLights(m42);
+            RgbBayerSyntheticFixture.WriteSyntheticDarks(Path.Combine(root, "DARK"));
+
+            var outDir = Path.Combine(_dir, "out");
+            var options = new DatasetBuildOptions
+            {
+                ArchiveRoots = [root],
+                OutputDir = outDir,
+                MinExposure = TimeSpan.FromSeconds(0.5),
+                MaxExposure = TimeSpan.FromMinutes(5),
+                MinSubsPerSession = 4,
+                TileSize = 64,
+                CellsPerSession = 20,
+                SubsPerCell = 3,
+            };
+            var first = await DatasetBuildRunner.RunAsync(options, cancellationToken: ct);
+            first.Registered.ShouldBe(1);
+
+            // What an earlier bake left of the night's two sides: a master, tiles and their rows. This archive's session
+            // crosses no meridian, so nothing writes a side again and whatever is found afterwards is a leftover.
+            var night = (await DatasetTileExporter.ReadManifestCheckpointsAsync(first.ManifestPath, ct)).Keys.ShouldHaveSingleItem();
+            var nightRow = JsonSerializer.Deserialize(
+                File.ReadLines(first.ManifestPath).First(), DatasetManifestJsonContext.Default.TileManifestRow).ShouldNotBeNull();
+            RetainedMasterStore.TryRead(outDir, night, out var master).ShouldBeTrue();
+            string[] sides = [.. new[] { SessionRegistrar.FlipSideFirst, SessionRegistrar.FlipSideSecond }
+                .Select(side => $"{night}|{ImagingSession.FlipSideKey}={side}")];
+            string SideTiles(string side) => Path.Combine(outDir, "tiles", DatasetTileExporter.Sanitize(side));
+            foreach (var side in sides)
+            {
+                RetainedMasterStore.Write(outDir, side, master!, frameCount: 4).ShouldBeTrue();
+                Directory.CreateDirectory(SideTiles(side));
+                File.WriteAllBytes(Path.Combine(SideTiles(side), "old" + DatasetTileExporter.TileExtension), [0, 0]);
+                await DatasetTileExporter.AppendManifestAsync(first.ManifestPath,
+                    [nightRow with { SessionId = side, Tile = $"tiles/{DatasetTileExporter.Sanitize(side)}/old{DatasetTileExporter.TileExtension}" }], ct);
+            }
+            master!.Release();
+            (await DatasetTileExporter.ReadManifestCheckpointsAsync(first.ManifestPath, ct)).Keys.ShouldBe([night, .. sides], ignoreOrder: true);
+
+            var redone = await DatasetBuildRunner.RunAsync(
+                options with { Resume = true, RebuildSessionPatterns = ["*M42*"] }, cancellationToken: ct);
+
+            redone.Redone.ShouldBe(1);
+            var after = await DatasetTileExporter.ReadManifestCheckpointsAsync(first.ManifestPath, ct);
+            after.Keys.ShouldHaveSingleItem("the sides' old rows went with the night's").ShouldBe(night);
+            after[night].TileCount.ShouldBe(first.TotalTiles);
+            RetainedMasterStore.Exists(outDir, night).ShouldBeTrue("the night has its new master");
+            foreach (var side in sides)
+            {
+                RetainedMasterStore.Exists(outDir, side).ShouldBeFalse($"{side}: the old master");
+                Directory.Exists(SideTiles(side)).ShouldBeFalse($"{side}: the old tiles");
+            }
+        }
+
+        /// <summary>
         /// A forced PSF re-measure must read the RETAINED master instead of re-registering the session.
         /// This is the payoff for retention and the whole reason it exists: re-registering every
         /// exported session costs a full re-read of the archive (measured at over seven hours on the
@@ -1251,6 +1318,8 @@ namespace TianWen.Lib.Tests
             resumed.Registered.ShouldBe(1);     // re-registered instead
             resumed.TotalTiles.ShouldBe(first.TotalTiles);
             TileFiles(tileDir).Length.ShouldBe(first.TotalTiles);
+            (await DatasetTileExporter.ReadManifestCheckpointsAsync(first.ManifestPath, ct)).Values.Sum(c => c.TileCount)
+                .ShouldBe(first.TotalTiles, "the new rows replace the old ones, never join them");
         }
 
         /// <summary>A fresh (non-resume) run over an output dir that already has a manifest rotates it
