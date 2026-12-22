@@ -69,7 +69,7 @@ namespace TianWen.UI.Abstractions
                 return;
             }
 
-            FillRect(r.X, r.Y, r.Width, r.Height, TransportBg);
+            FillRect(r.X, r.Y, r.Width, r.Height, ViewerTheme.StatusBarBg);
 
             var pad = PanelPadding;
             var fs = ToolbarFontSize;
@@ -83,7 +83,7 @@ namespace TianWen.UI.Abstractions
             var btnX = r.X + pad;
             var btnY = r.Y + pad;
             var btnSize = contentH;
-            var ink = RGBAColor32.FromFloat(0.92f, 0.92f, 0.95f, 1f);
+            var ink = ViewerTheme.Palette.BodyText;
 
             // The view switch (#1314 part 2, #1877): Raw, then a "Stack:" label and its two views, Live (the rolling stack about the playhead)
             // and Full (the whole capture identified and stacked once, A4 #1391, #817). "Auto" is left to the Enhance panel's choice rows.
@@ -178,7 +178,7 @@ namespace TianWen.UI.Abstractions
             var readout = $"{idx + 1}/{total}   {timestamp}{fps:F0} fps";
             var readoutW = MeasureText(readout, fs);
             var readoutX = r.X + r.Width - pad - readoutW;
-            DrawText(readout, readoutX, textY, fs, RGBAColor32.FromFloat(0.85f, 0.85f, 0.85f, 1f));
+            DrawText(readout, readoutX, textY, fs, ink);
 
             // Scrub track fills the gap between the buttons and the readout; none for a live capture, which has nothing to scrub (#1716).
             if (live)
@@ -200,7 +200,7 @@ namespace TianWen.UI.Abstractions
             scrub.Min = 0f;
             scrub.Max = MathF.Max(0f, total - 1);
             scrub.Value = Math.Clamp(idx, 0, Math.Max(0, total - 1));
-            RenderLayout(Layout.Builder.Slider(scrub, TransportTrackFill, TrackChrome),
+            RenderLayout(Layout.Builder.Slider(scrub, ViewerTheme.Palette.Accent, TrackChrome),
                 new RectF32(trackX, btnY, trackW, contentH));
         }
     }

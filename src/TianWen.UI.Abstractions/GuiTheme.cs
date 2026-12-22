@@ -317,13 +317,43 @@ namespace TianWen.UI.Abstractions
         /// or for one ground, and is not read on every ground it comes to (a camera's green is 2.1:1 on Light's panel, the dim ink 4.3:1 on Dark's slots). This
         /// keeps as much of it as can be read, where <see cref="ReadableInk(RGBAColor32, RGBAColor32, RGBAColor32)"/> gives it up for another.
         /// </remarks>
-        public static RGBAColor32 ReadableInk(RGBAColor32 fill, RGBAColor32 ink)
+        public static RGBAColor32 ReadableInk(RGBAColor32 fill, RGBAColor32 ink) => ReadableOnBoth(fill, fill, ink);
+
+        /// <summary>
+        /// <paramref name="ink"/> as a word or a mark on a control that lights under the pointer: <see cref="ReadableInk(RGBAColor32, RGBAColor32)"/> on
+        /// <paramref name="fill"/> and on its <see cref="Hover(RGBAColor32)"/> alike.
+        /// </summary>
+        /// <remarks>
+        /// The light takes a fill a step toward the ink on it, so a colour measured on the resting fill is not read on the lit one: Dark's accent on a section's
+        /// header went from 6.1:1 to 4.0:1 there, and the green mark that pins a target from 3.6:1 to 2.6:1 in Light.
+        /// </remarks>
+        public static RGBAColor32 ReadableInkWhenLit(RGBAColor32 fill, RGBAColor32 ink) => ReadableOnBoth(fill, Hover(fill), ink);
+
+        /// <summary><see cref="ReadableInkWhenLit(RGBAColor32, RGBAColor32)"/> for a control that lights in a fill of its own, <paramref name="lit"/>.</summary>
+        public static RGBAColor32 ReadableInkWhenLit(RGBAColor32 fill, RGBAColor32 lit, RGBAColor32 ink) => ReadableOnBoth(fill, lit, ink);
+
+        // The ink moved toward the one of the two fills' best inks that does better on the worse of them, to the first tenth that is read on both.
+        private static RGBAColor32 ReadableOnBoth(RGBAColor32 fill, RGBAColor32 lit, RGBAColor32 ink) => MovedUntilRead(fill, lit, ink, WordContrast);
+
+        /// <summary>The least contrast of a mark, and of a word that takes no press, with what it stands on (WCAG's 3:1 for what is not body text).</summary>
+        public const double MarkContrast = 3.0;
+
+        /// <summary>
+        /// The colour of a mark whose hue is what it says (a filter of the sensor, a channel) on a button that lights from <paramref name="fill"/> to
+        /// <paramref name="lit"/>: itself where it is seen on both (<see cref="MarkContrast"/>), else as much darker or lighter as that takes.
+        /// </summary>
+        public static RGBAColor32 SeenOn(RGBAColor32 fill, RGBAColor32 lit, RGBAColor32 mark) => MovedUntilRead(fill, lit, mark, MarkContrast);
+
+        private static RGBAColor32 MovedUntilRead(RGBAColor32 fill, RGBAColor32 lit, RGBAColor32 ink, double floor)
         {
-            var pole = InkOn(fill);
+            double Worst(RGBAColor32 color) => Math.Min(Contrast(color, fill), Contrast(color, lit));
+
+            var (atRest, whenLit) = (InkOn(fill), InkOn(lit));
+            var pole = Worst(atRest) >= Worst(whenLit) ? atRest : whenLit;
             for (var tenths = 0; tenths < 10; tenths++)
             {
                 var moved = Mix(ink, pole, tenths / 10f);
-                if (Contrast(moved, fill) >= WordContrast)
+                if (Worst(moved) >= floor)
                 {
                     return moved;
                 }
@@ -360,10 +390,27 @@ namespace TianWen.UI.Abstractions
         /// stays red at night. Raised 2026-09-18: no panel or popover button in the app lit under the pointer,
         /// while the hand-painted toolbar beside them always had.
         /// </remarks>
-        public static RGBAColor32 Hover(RGBAColor32 fill, RGBAColor32 ink) => Mix(fill, ink, HoverShare);
+        public static RGBAColor32 Hover(RGBAColor32 fill, RGBAColor32 ink) => Mix(fill, ink, HoverPercent / 100f);
 
         /// <inheritdoc cref="Hover(RGBAColor32, RGBAColor32)"/>
-        public static RGBAColor32 Hover(RGBAColor32 fill) => Hover(fill, Palette.BodyText);
+        /// <remarks>
+        /// Toward the body text, and no nearer than it can still be read (<see cref="WordContrast"/>): where the whole step would take it under that, the step is
+        /// up to a half shorter. The night's chosen card is such a fill. A fill that cannot keep it that way takes the whole step: its words have an ink of their own.
+        /// </remarks>
+        public static RGBAColor32 Hover(RGBAColor32 fill)
+        {
+            var text = Palette.BodyText;
+            for (var percent = HoverPercent; percent >= HoverPercent / 2; percent -= 2)
+            {
+                var lit = Mix(fill, text, percent / 100f);
+                if (Contrast(text, lit) >= WordContrast)
+                {
+                    return lit;
+                }
+            }
+
+            return Hover(fill, text);
+        }
 
         /// <summary>
         /// The hover of a fill that carries words in an <paramref name="ink"/> chosen for it: a step away from that ink, so the pointer takes nothing from
@@ -371,8 +418,8 @@ namespace TianWen.UI.Abstractions
         /// </summary>
         public static RGBAColor32 HoverAwayFrom(RGBAColor32 ink, RGBAColor32 fill) => Hover(fill, Palette.InkOn(ink));
 
-        /// <summary>How far toward its ink a hovered fill moves.</summary>
-        private const float HoverShare = 0.16f;
+        /// <summary>How far toward its ink a hovered fill moves, in hundredths.</summary>
+        private const int HoverPercent = 16;
 
         /// <summary>
         /// The banding colour for alternate rows in a list sitting on <see cref="UiPalette.PanelBg"/>.
@@ -427,7 +474,7 @@ namespace TianWen.UI.Abstractions
             get
             {
                 var p = Palette;
-                return Contrast(p.Accent, p.Selection) >= 3.0 && Contrast(p.Accent, p.PanelBg) >= 3.0
+                return Contrast(p.Accent, p.Selection) >= MarkContrast && Contrast(p.Accent, p.PanelBg) >= MarkContrast
                     ? p.Accent
                     : p.BodyText;
             }
@@ -436,6 +483,9 @@ namespace TianWen.UI.Abstractions
         /// <summary>An action that loses work or takes hardware away.</summary>
         /// <remarks>At night a shallower wash, as deep as the night's text is read on (3.6:1, where the day's depth leaves it 2.5:1).</remarks>
         public static RGBAColor32 DangerButtonBg => Mix(Palette.PanelBg, Palette.Error, State is UiThemeState.Night ? 0.3f : 0.5f);
+
+        /// <summary>A <see cref="DangerButtonBg"/> fill under the pointer: a step away from its ink, as <see cref="PrimaryButtonHoverBg"/> is, since a step toward it leaves the night's 3.0:1.</summary>
+        public static RGBAColor32 DangerButtonHoverBg => HoverAwayFrom(InkOn(DangerButtonBg), DangerButtonBg);
 
         /// <summary>
         /// A band of sky at brightness <paramref name="t"/>, 0 being full night and ~0.3 civil twilight.

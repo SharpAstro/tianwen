@@ -71,7 +71,10 @@ public class WireframeSweepTests
 
     public static TheoryData<string> Tabs => [.. Scenarios.Keys];
 
-    private delegate Task Draw(WireframeRenderer renderer, RectF32 content, float scale);
+    // Draws a frame and hands back what drew it.
+    private delegate Task<IPixelWidget> Draw(WireframeRenderer renderer, RectF32 content, float scale);
+
+    private static Task<IPixelWidget> Drawn(IPixelWidget widget) => Task.FromResult(widget);
 
     private const string PlannerNightScene = "planner, a night of pinned targets";
 
@@ -81,27 +84,27 @@ public class WireframeSweepTests
         {
             var tab = new GuiderTab<RgbaImage>(renderer) { DpiScale = scale, FontPath = AppFace.Text };
             tab.Render(RunningSession(), content, new FakeTimeProviderWrapper(Now));
-            return Task.CompletedTask;
+            return Drawn(tab);
         },
         ["live session"] = (renderer, content, scale) =>
         {
             var tab = new LiveSessionTab<RgbaImage>(renderer) { DpiScale = scale, FontPath = AppFace.Text };
             tab.Render(RunningSession(), content, new FakeTimeProviderWrapper(Now));
-            return Task.CompletedTask;
+            return Drawn(tab);
         },
         ["planner"] = (renderer, content, scale) =>
         {
             var tab = new PlannerTab<RgbaImage>(renderer) { DpiScale = scale, FontPath = AppFace.Text };
             tab.Render(PlannerTabLayoutTests.BuildState(), content,
                 new FakeTimeProviderWrapper(new DateTimeOffset(2025, 12, 15, 22, 0, 0, TimeSpan.Zero)));
-            return Task.CompletedTask;
+            return Drawn(tab);
         },
         // A night as the app computes one: five pinned targets, the handoffs between them and a forecast.
         [PlannerNightScene] = (renderer, content, scale) =>
         {
             var tab = new PlannerTab<RgbaImage>(renderer) { DpiScale = scale, FontPath = AppFace.Text };
             tab.Render(PlannerNight.Build(), content, new FakeTimeProviderWrapper(PlannerNight.Now));
-            return Task.CompletedTask;
+            return Drawn(tab);
         },
         // With the pointer on the name of the target that culminates highest, where the time under the pointer is written too, and on the forecast's first hour.
         [$"{PlannerNightScene}, the pointer on a name"] = PlannerHover(static (chart, _, frame) =>
@@ -150,14 +153,14 @@ public class WireframeSweepTests
                 ensureVisible: null, deactivate: () => { }, requestRedraw: () => { });
             state.SearchInput.OnTextChanged!("NGC");
             tab.Render(state, content, new FakeTimeProviderWrapper(new DateTimeOffset(2025, 12, 15, 22, 0, 0, TimeSpan.Zero)));
-            return Task.CompletedTask;
+            return Drawn(tab);
         },
         // A rig of devices whose names are what a vendor and a driver give them: a model, a serial number and a port.
         ["equipment, long device names"] = (renderer, content, scale) =>
         {
             var tab = new EquipmentTab<RgbaImage>(renderer) { DpiScale = scale, FontPath = AppFace.Text };
             tab.Render(LongNamedRig(), content);
-            return Task.CompletedTask;
+            return Drawn(tab);
         },
         ["live session, long device names"] = (renderer, content, scale) =>
         {
@@ -191,7 +194,7 @@ public class WireframeSweepTests
                 ],
             };
             tab.Render(state, content, new FakeTimeProviderWrapper(Now));
-            return Task.CompletedTask;
+            return Drawn(tab);
         },
         ["home"] = (renderer, content, scale) =>
         {
@@ -203,13 +206,13 @@ public class WireframeSweepTests
                 HomeTabLayoutTests.Card("Backyard"),
             ];
             tab.Render(new GuiAppState { HomeCards = cards }, content, Now);
-            return Task.CompletedTask;
+            return Drawn(tab);
         },
         ["equipment"] = (renderer, content, scale) =>
         {
             var tab = new EquipmentTab<RgbaImage>(renderer) { DpiScale = scale, FontPath = AppFace.Text };
             tab.Render(new GuiAppState(), content);
-            return Task.CompletedTask;
+            return Drawn(tab);
         },
         ["session"] = Session(running: false),
         // DSN-1 v4's locked page: the Warn banner over the form and every switch locked with its value kept.
@@ -219,14 +222,14 @@ public class WireframeSweepTests
         {
             var tab = new LiveSessionTab<RgbaImage>(renderer) { DpiScale = scale, FontPath = AppFace.Text };
             tab.Render(new LiveSessionState { Mode = LiveSessionMode.PolarAlign }, content, new FakeTimeProviderWrapper(Now));
-            return Task.CompletedTask;
+            return Drawn(tab);
         },
         // What the tab is open for all night: one camera two thirds through its exposure, the other fetching its last one.
         ["live session, observing"] = (renderer, content, scale) =>
         {
             var tab = new LiveSessionTab<RgbaImage>(renderer) { DpiScale = scale, FontPath = AppFace.Text };
             tab.Render(LiveSessionSentencesTests.Observing(), content, new FakeTimeProviderWrapper(LiveSessionSentencesTests.Now));
-            return Task.CompletedTask;
+            return Drawn(tab);
         },
         // The same session while its telescopes were focused: the last run's curve with its fit, before the guider is calibrated.
         ["live session, focused"] = (renderer, content, scale) =>
@@ -236,7 +239,7 @@ public class WireframeSweepTests
             state.Phase = SessionPhase.CalibratingGuider;
             state.FocusHistory = [state.FocusHistory[^1] with { FitA = 2.1, FitB = 40 }];
             tab.Render(state, content, new FakeTimeProviderWrapper(LiveSessionSentencesTests.Now));
-            return Task.CompletedTask;
+            return Drawn(tab);
         },
         // A session started before the night, which stands like this for hours.
         ["live session, waiting for dark"] = (renderer, content, scale) =>
@@ -250,7 +253,7 @@ public class WireframeSweepTests
             state.ExposureLog = [];
             state.FocusHistory = [];
             tab.Render(state, content, new FakeTimeProviderWrapper(now));
-            return Task.CompletedTask;
+            return Drawn(tab);
         },
         // The flats' setup, a flat run with a filter of a long name, an alignment that failed with the longest reason it gives, and one being
         // refined with its error gauges: the rows of each share the panel's height with its buttons.
@@ -271,7 +274,7 @@ public class WireframeSweepTests
             var state = RunningSession();
             var clock = new FakeTimeProviderWrapper(Now);
             PressThenRedraw(renderer, tab, r => r is HitResult.ButtonHit { Action: "AbortSession" }, () => tab.Render(state, content, clock));
-            return Task.CompletedTask;
+            return Drawn(tab);
         },
         // A connected, cooled camera's switch turned off: the switch rings and the choices open under its row.
         ["equipment, an unsafe off asks"] = (renderer, content, scale) =>
@@ -279,7 +282,7 @@ public class WireframeSweepTests
             var tab = new EquipmentTab<RgbaImage>(renderer) { DpiScale = scale, FontPath = AppFace.Text };
             var app = CooledCameraRig(tab);
             PressThenRedraw(renderer, tab, r => r is HitResult.ButtonHit { Action: "Disconnect" }, () => tab.Render(app, content));
-            return Task.CompletedTask;
+            return Drawn(tab);
         },
         // An OTA's Remove pressed: the question in its place, naming the OTA.
         ["equipment, remove asks"] = (renderer, content, scale) =>
@@ -287,7 +290,7 @@ public class WireframeSweepTests
             var tab = new EquipmentTab<RgbaImage>(renderer) { DpiScale = scale, FontPath = AppFace.Text };
             var app = LongNamedRig();
             PressThenRedraw(renderer, tab, r => r is HitResult.ButtonHit { Action: "RemoveOta0" }, () => tab.Render(app, content));
-            return Task.CompletedTask;
+            return Drawn(tab);
         },
         // An OTA being edited: Save in Edit's place, the property fields under the header.
         ["equipment, an OTA being edited"] = (renderer, content, scale) =>
@@ -298,7 +301,7 @@ public class WireframeSweepTests
             var app = CooledCameraRig(tab);
             tab.State.BeginEditingOta(0, app.ActiveProfile!.Data!.Value.OTAs[0]);
             tab.Render(app, content);
-            return Task.CompletedTask;
+            return Drawn(tab);
         },
         // An OTA with a device the node holds connected: Remove stays, dimmed, with its reason.
         ["equipment, an OTA with a device connected"] = (renderer, content, scale) =>
@@ -306,7 +309,7 @@ public class WireframeSweepTests
             var tab = new EquipmentTab<RgbaImage>(renderer) { DpiScale = scale, FontPath = AppFace.Text };
             var app = CooledCameraRig(tab);
             tab.Render(app, content);
-            return Task.CompletedTask;
+            return Drawn(tab);
         },
         // The camera's slot pressed: its row and the device in it are lit, and the devices of other kinds stand back.
         ["equipment, a slot being assigned"] = (renderer, content, scale) =>
@@ -315,7 +318,7 @@ public class WireframeSweepTests
             var app = CooledCameraRig(tab);
             tab.State.ActiveAssignment = new AssignTarget.OTALevel(0, "Camera");
             tab.Render(app, content);
-            return Task.CompletedTask;
+            return Drawn(tab);
         },
         // The Sun's Goto pressed: the question in the Goto row's place.
         ["sky map, the Sun's goto asks"] = SkyMap(
@@ -334,7 +337,7 @@ public class WireframeSweepTests
             new ProposedObservation(new Target(5.58, -5.39, "M42", null), SubExposure: TimeSpan.FromSeconds(120)),
         ];
         tab.Render(new GuiAppState(), planner, content, new FakeTimeProviderWrapper(Now));
-        return Task.CompletedTask;
+        return Drawn(tab);
     };
 
     /// <summary>
@@ -438,6 +441,7 @@ public class WireframeSweepTests
             PressThenRedraw(renderer, tab, press, () => tab.Render(planner, content, clock));
         }
         _sky = tab;
+        return tab;
     };
 
     // What a tab is opened for, which must be on screen whole at every size. A row left undrawn overlaps nothing, so
@@ -527,20 +531,19 @@ public class WireframeSweepTests
         var at = pointer(tab.ChartRect, state, renderer.Frame);
         renderer.Begin();
         tab.Render(state, content, time, at);
-        return Task.CompletedTask;
+        return Drawn(tab);
     };
 
     private static Draw Asked(string question) => (renderer, _, scale) =>
     {
-        QuestionCardTests.Ask(question, renderer, scale);
-        return Task.CompletedTask;
+        return Drawn(QuestionCardTests.Ask(question, renderer, scale).Tab);
     };
 
     private static Draw SidePanel(string name) => (renderer, content, scale) =>
     {
         var tab = new LiveSessionTab<RgbaImage>(renderer) { DpiScale = scale, FontPath = AppFace.Text };
         tab.Render(LiveSessionSentencesTests.Panel(name).State, content, new FakeTimeProviderWrapper(Now));
-        return Task.CompletedTask;
+        return Drawn(tab);
     };
 
     private static LiveSessionState RunningSession() => new LiveSessionState
@@ -605,6 +608,23 @@ public class WireframeSweepTests
         static bool IsHandoffGrip(WireframeRegion r) => r.Result is HitResult.ButtonHit { Action: PlannerSliderInteraction.DividerRegion };
     }
 
+    private const string OfTheChrome = "window chrome, ", OfTheNotifications = "notifications, ", OfTheViewer = "viewer, ";
+
+    /// <summary>Every frame the sweeps draw, by the name their reports use: the tabs, the window's chrome, the notifications and the viewer's chrome.</summary>
+    public static TheoryData<string> Frames =>
+        [.. Scenarios.Keys, .. ChromeStateNames.Select(static s => OfTheChrome + s), .. NotificationStateNames.Select(static s => OfTheNotifications + s),
+         .. ViewerStateNames.Select(static s => OfTheViewer + s)];
+
+    private static Draw DrawOf(string frame)
+        => Scenarios.TryGetValue(frame, out var tab) ? tab
+            : frame.StartsWith(OfTheChrome, StringComparison.Ordinal) ? ChromeScenario(frame[OfTheChrome.Length..])
+            : frame.StartsWith(OfTheNotifications, StringComparison.Ordinal) ? NotificationScenario(frame[OfTheNotifications.Length..])
+            : ViewerScenario(frame[OfTheViewer.Length..]);
+
+    /// <summary>The room a frame is drawn in on a surface of a size: the window's chrome is asked for by the content it leaves.</summary>
+    private static RectF32 ContentOf(string frame, uint width, uint height)
+        => frame.StartsWith(OfTheChrome, StringComparison.Ordinal) ? new RectF32(0, 0, width - 52, height - 28) : new RectF32(0, 0, width, height);
+
     /// <summary>
     /// Every word a tab writes is read on what it stands on, in each theme: at <see cref="GuiTheme.WordContrast"/>, the floor
     /// <c>GuiThemeTests</c> asks of the palette's own pairs without seeing which pair a tab draws, and at 3:1 in a control that says it takes
@@ -615,11 +635,12 @@ public class WireframeSweepTests
     /// word over two fills is read on both.
     /// </remarks>
     [Theory(Timeout = 120_000)]
-    [MemberData(nameof(Tabs))]
+    [MemberData(nameof(Frames))]
     public async Task EveryWordIsReadOnWhatItStandsOn(string tab)
     {
         const uint Width = 1280, Height = 900;
         var ofTheSky = tab.StartsWith("sky map", StringComparison.Ordinal);
+        var ofTheRail = tab.StartsWith(OfTheChrome, StringComparison.Ordinal);
         var unread = new StringBuilder();
         try
         {
@@ -628,7 +649,7 @@ public class WireframeSweepTests
                 GuiTheme.Apply(theme, true);
                 using var renderer = new InkedRenderer(Width, Height);
                 renderer.Begin();
-                await Scenarios[tab](renderer, new RectF32(0, 0, Width, Height), 1f);
+                await DrawOf(tab)(renderer, ContentOf(tab, Width, Height), 1f);
 
                 var frame = renderer.Frame;
                 var ofTheMap = ofTheSky ? SkyChromeOnly(frame).IgnoreText : null;
@@ -641,6 +662,8 @@ public class WireframeSweepTests
                 {
                     var text = word.Text;
                     if (text.Visible.Width <= 0f || text.Visible.Height <= 0f || ofTheMap?.Invoke(text) == true
+                        // A locked tab's sign on the rail is fainter than any word on purpose (GuiWindowChrome.LockedIcon says why).
+                        || (ofTheRail && word.Ink == GuiTheme.Palette.SeparatorStrong)
                         // Something opaque was painted over it since.
                         || frame.Fills.Any(f => f.Order > text.Order && HoldsTheMiddleOf(f.Rect, text.Visible)))
                     {
@@ -648,13 +671,10 @@ public class WireframeSweepTests
                     }
 
                     var takesNoPress = renderer.Disabled.Any(d => HoldsTheMiddleOf(d, text.Visible)) || greyed.Contains(text.Text);
-                    var floor = takesNoPress ? 3.0 : GuiTheme.WordContrast;
+                    var floor = takesNoPress ? GuiTheme.MarkContrast : GuiTheme.WordContrast;
                     foreach (var ground in word.Grounds())
                     {
-                        // No ink of the night's is read on a wash of its accent (2.9:1 is the best there is): a word there has that best.
-                        var least = theme is UiThemeState.Night && AccentWashes().Contains(ground)
-                            ? Math.Min(floor, RGBAColor32.ContrastRatio(GuiTheme.InkOn(ground), ground))
-                            : floor;
+                        var least = LeastOn(ground, floor);
                         var ratio = RGBAColor32.ContrastRatio(word.InkOn(ground), ground);
                         if (ratio < least && seen.Add((word.Ink, ground)))
                         {
@@ -671,17 +691,119 @@ public class WireframeSweepTests
 
         unread.ToString().ShouldBeEmpty(tab);
 
-        // What is chosen (GuiTheme.PrimaryButtonBg), and the Equipment tab's edit buttons.
-        static RGBAColor32[] AccentWashes()
-            => [GuiTheme.PrimaryButtonBg, GuiTheme.Mix(GuiTheme.Palette.PanelBg, GuiTheme.Palette.Accent, 0.45f)];
-
         static bool HoldsTheMiddleOf(RectF32 outer, RectF32 word)
         {
             var (x, y) = (word.X + word.Width / 2f, word.Y + word.Height / 2f);
             return x >= outer.X && x < outer.X + outer.Width && y >= outer.Y && y < outer.Y + outer.Height;
         }
+    }
 
-        static string Hex(RGBAColor32 c) => $"#{c.Red:x2}{c.Green:x2}{c.Blue:x2}{(c.Alpha == 0xff ? "" : $"{c.Alpha:x2}")}";
+    private static string Hex(RGBAColor32 c) => $"#{c.Red:x2}{c.Green:x2}{c.Blue:x2}{(c.Alpha == 0xff ? "" : $"{c.Alpha:x2}")}";
+
+    /// <summary>What is asked of an ink on <paramref name="fill"/>: <paramref name="floor"/>, or the best there is on a wash of Night's accent, where no ink reaches it.</summary>
+    private static double LeastOn(RGBAColor32 fill, double floor)
+    {
+        // What is chosen (GuiTheme.PrimaryButtonBg) and the Equipment tab's edit buttons, resting and under the pointer.
+        var edit = GuiTheme.Mix(GuiTheme.Palette.PanelBg, GuiTheme.Palette.Accent, 0.45f);
+        ReadOnlySpan<RGBAColor32> washes = [GuiTheme.PrimaryButtonBg, GuiTheme.PrimaryButtonHoverBg, edit, GuiTheme.Hover(edit)];
+        return GuiTheme.State is UiThemeState.Night && washes.Contains(fill) ? Math.Min(floor, RGBAColor32.ContrastRatio(GuiTheme.InkOn(fill), fill)) : floor;
+    }
+
+    /// <summary>
+    /// What stands on a control is read while the pointer lights it as well, and its marks as much as its words: a mark at 3:1, on the resting fill and the lit one.
+    /// </summary>
+    /// <remarks>
+    /// Read off the nodes the frame painted, so nothing has to be pointed at. <see cref="EveryWordIsReadOnWhatItStandsOn"/> sees neither: no pointer is in its
+    /// frames, and a mark is drawn as a shape.
+    /// </remarks>
+    [Theory(Timeout = 120_000)]
+    [MemberData(nameof(Frames))]
+    public async Task WhatStandsOnAControlIsReadWhenItIsLit(string tab)
+    {
+        const uint Width = 1280, Height = 900;
+        var unread = new StringBuilder();
+        try
+        {
+            foreach (var theme in new[] { UiThemeState.Light, UiThemeState.Dark, UiThemeState.Night })
+            {
+                GuiTheme.Apply(theme, true);
+                using var renderer = new WireframeRenderer(Width, Height);
+                renderer.Begin();
+                var widget = await DrawOf(tab)(renderer, ContentOf(tab, Width, Height), 1f);
+
+                var seen = new HashSet<(RGBAColor32, RGBAColor32)>();
+                foreach (var (what, ink, fill, lit, isMark, takesNoPress) in Inked(widget))
+                {
+                    // A locked tab's sign on the rail is fainter than any word on purpose (GuiWindowChrome.LockedIcon says why).
+                    if (tab.StartsWith(OfTheChrome, StringComparison.Ordinal) && ink == GuiTheme.Palette.SeparatorStrong)
+                    {
+                        continue;
+                    }
+
+                    // The words of DIR.Lib's segmented control that are not chosen: it states that it does not hold them to the floor on the pill that
+                    // lights under them (Segmented.cs), and they are 4.3:1 there in Dark.
+                    var ofASegment = lit && ink == GuiTheme.Palette.DimText && fill == GuiTheme.Palette.Separator;
+                    var least = LeastOn(fill, isMark || takesNoPress || ofASegment ? GuiTheme.MarkContrast : GuiTheme.WordContrast);
+                    var ratio = RGBAColor32.ContrastRatio(ink, fill);
+                    if (ratio < least && seen.Add((ink, fill)))
+                    {
+                        unread.AppendLine($"{theme}: {what} in {Hex(ink)} on {Hex(fill)}{(lit ? " under the pointer" : "")} is {ratio:F2}:1, not {least:F2}:1");
+                    }
+                }
+            }
+        }
+        finally
+        {
+            GuiTheme.Apply(UiThemeState.Dark, true);
+        }
+
+        unread.ToString().ShouldBeEmpty(tab);
+    }
+
+    /// <summary>The words and marks a widget painted, each with the fills it is seen on: those of the nearest node round it that has one, its own among them.</summary>
+    /// <remarks>What stands on no declared fill, or on one that lets through what is behind it, is left out.</remarks>
+    private static IEnumerable<(string What, RGBAColor32 Ink, RGBAColor32 Fill, bool Lit, bool IsMark, bool TakesNoPress)> Inked(IPixelWidget widget)
+    {
+        var nodes = new List<Layout.ArrangedNode<float>>();
+        widget.CollectPaintedNodes(nodes);
+        var round = new Stack<(int Depth, RGBAColor32? Fill, RGBAColor32? Lit)>();
+        foreach (var arranged in nodes)
+        {
+            while (round.TryPeek(out var before) && before.Depth >= arranged.Depth)
+            {
+                round.Pop();
+            }
+
+            var node = arranged.Node;
+            var (_, rest, lit) = round.TryPeek(out var outer) ? outer : (0, null, null);
+            if (node.Background is { } own)
+            {
+                // Its own fill covers the one that lights round it.
+                (rest, lit) = (own, null);
+            }
+
+            if (!arranged.IsDisabled && (node.HoverBackground ?? node.HitHoverBackground) is { } hovered)
+            {
+                lit = hovered;
+            }
+
+            round.Push((arranged.Depth, rest, lit));
+            if (node is Layout.Node.Leaf { Content: var content } && content switch
+                {
+                    Layout.Content.Text { Value: var words, Color: var ink } when !string.IsNullOrWhiteSpace(words) => ($"\"{words}\"", ink, IsMark: false),
+                    Layout.Content.Icon icon => ($"the {icon.Kind} mark", icon.Color, IsMark: true),
+                    _ => ((string, RGBAColor32, bool IsMark)?)null,
+                } is { } inked)
+            {
+                foreach (var (fill, isLit) in new[] { (rest, false), (lit, true) })
+                {
+                    if (fill is { Alpha: 0xff } opaque && inked.Item2.Alpha == 0xff)
+                    {
+                        yield return (inked.Item1, inked.Item2, opaque, isLit, inked.IsMark, arranged.IsDisabled);
+                    }
+                }
+            }
+        }
     }
 
     /// <summary>
@@ -873,7 +995,9 @@ public class WireframeSweepTests
     }
 
     // The window chrome's states that stress it.
-    public static TheoryData<string> ChromeStates =>
+    public static TheoryData<string> ChromeStates => [.. ChromeStateNames];
+
+    private static string[] ChromeStateNames =>
         ["no status message", "long status message", "connect all", "session running", "pinned date with verdict",
          "everything at once", "night calendar open"];
 
@@ -939,7 +1063,7 @@ public class WireframeSweepTests
                 new FakeTimeProviderWrapper(Now));
         }
 
-        return Task.CompletedTask;
+        return Drawn(chrome);
     };
 
     [Theory(Timeout = 120_000)]
@@ -959,7 +1083,9 @@ public class WireframeSweepTests
     }
 
     // The Notifications tab: empty, forty entries, and one of each severity with a message far longer than any window.
-    public static TheoryData<string> NotificationStates => ["empty", "forty entries", "very long, every severity"];
+    public static TheoryData<string> NotificationStates => [.. NotificationStateNames];
+
+    private static string[] NotificationStateNames => ["empty", "forty entries", "very long, every severity"];
 
     private static Draw NotificationScenario(string state) => (renderer, content, scale) =>
     {
@@ -988,7 +1114,7 @@ public class WireframeSweepTests
 
         var tab = new NotificationsTab<RgbaImage>(renderer) { DpiScale = scale, FontPath = AppFace.Text };
         tab.Render(app, new ViewContexts().Local, content);
-        return Task.CompletedTask;
+        return Drawn(tab);
     };
 
     [Theory(Timeout = 120_000)]
@@ -1002,7 +1128,9 @@ public class WireframeSweepTests
 
     // The viewer's chrome with an image loaded, the file list (long names) and the info panel shown, then each popover
     // open in turn. The viewer chrome has its own scale (InterfaceScale 1), so only the DPI is swept.
-    public static TheoryData<string> ViewerStates => ["chrome", "tone popover", "enhance popover", "white balance popover"];
+    public static TheoryData<string> ViewerStates => [.. ViewerStateNames];
+
+    private static string[] ViewerStateNames => ["chrome", "tone popover", "enhance popover", "white balance popover"];
 
     private static Draw ViewerScenario(string state) => async (renderer, content, scale) =>
     {
@@ -1040,9 +1168,12 @@ public class WireframeSweepTests
             case "white balance popover": viewerState.WhiteBalancePopover.Open(); break;
         }
 
-        // Twice, as a window does: the first frame uploads the histogram the second paints.
+        // Twice, as a window does: the first frame uploads the histogram the second paints. On a cleared surface, as a window's is: a word drawn over its own
+        // last frame would be judged against itself.
         viewer.Render(document, viewerState);
+        renderer.Begin();
         viewer.Render(document, viewerState);
+        return viewer;
     };
 
     [Theory(Timeout = 120_000)]

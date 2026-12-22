@@ -60,13 +60,19 @@ namespace TianWen.UI.Abstractions
         public static RGBAColor32 ToolbarBg => Palette.HeaderBg;
 
         /// <summary>Status bar background (slightly translucent).</summary>
-        public static RGBAColor32 StatusBarBg => WithAlpha(Palette.HeaderBg, 0xf2);
+        public static RGBAColor32 StatusBarBg => WithAlpha(Palette.HeaderBg, PanelAlpha);
 
         /// <summary>File-list sidebar background (translucent).</summary>
-        public static RGBAColor32 FileListBg => WithAlpha(Palette.PanelBg, 0xf2);
+        public static RGBAColor32 FileListBg => WithAlpha(Palette.PanelBg, PanelAlpha);
 
-        /// <summary>Info-panel background (translucent so the image shows faintly behind it).</summary>
-        public static RGBAColor32 InfoPanelBg => WithAlpha(Palette.PanelBg, 0xd9);
+        /// <summary>Background of the info panel, the popovers and the selected object's panel (translucent so the image shows faintly behind it).</summary>
+        public static RGBAColor32 InfoPanelBg => WithAlpha(Palette.PanelBg, PanelAlpha);
+
+        /// <summary>
+        /// How opaque a panel over the picture is. Its words have to be read whatever lies behind it, the black round a picture under Light's panel or a bright
+        /// picture under Dark's: with 15 % of that showing, the headings were 4.0:1 in Light and the dim words 3.5:1 in Dark.
+        /// </summary>
+        private const byte PanelAlpha = 0xf2;
 
         /// <summary>
         /// Histogram overlay background. Tints toward the extreme the image is NOT, so the plot

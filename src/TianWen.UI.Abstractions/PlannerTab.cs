@@ -64,8 +64,10 @@ namespace TianWen.UI.Abstractions
         // A pin is a positive state, so it borrows Success rather than a teal of its own.
         private static RGBAColor32 PinnedBg                 => GuiTheme.Mix(GuiTheme.Palette.PanelBg, GuiTheme.Palette.Success, 0.25f);
         private static RGBAColor32 PinnedText               => GuiTheme.Palette.Success;
-        private static RGBAColor32 RemoveBtnBg              => GuiTheme.Mix(GuiTheme.Palette.PanelBg, GuiTheme.Palette.Error, 0.4f);
-        private static RGBAColor32 RemoveBtnText            => GuiTheme.Palette.Error;
+        // Unpin on the map's panel does the same and wears the same.
+        private static RGBAColor32 RemoveBtnBg              => GuiTheme.DangerButtonBg;
+        private static RGBAColor32 RemoveMark               => GuiTheme.ReadableInkWhenLit(RemoveBtnBg, GuiTheme.DangerButtonHoverBg, GuiTheme.Palette.Error);
+        private static RGBAColor32 AddMark                  => GuiTheme.ReadableInkWhenLit(PinnedBg, PinnedText);
         private static RGBAColor32 DimText                  => GuiTheme.Palette.DimText;
         private static RGBAColor32 DetailsBg                => GuiTheme.Palette.ContentBg;
         private static RGBAColor32 DetailsNameText          => GuiTheme.Palette.BodyText;
@@ -518,7 +520,7 @@ namespace TianWen.UI.Abstractions
                 if (isPinned)
                 {
                     var capturedPinIdx = PlannerActions.FindProposalIndex(state.Proposals, scored.Target);
-                    pinLeaf = Layout.Builder.Icon(Layout.IconKind.Minus, BaseFontSize * Layout.Content.Icon.TextSizeRatio, RemoveBtnText)
+                    pinLeaf = Layout.Builder.Icon(Layout.IconKind.Minus, BaseFontSize * Layout.Content.Icon.TextSizeRatio, RemoveMark)
                         .WFixed(BaseFontSize * 1.5f).HStar().Bg(RemoveBtnBg)
                         .Clickable(
                             capturedPinIdx >= 0 ? new HitResult.ButtonHit("RemoveProposal") : null,
@@ -530,12 +532,12 @@ namespace TianWen.UI.Abstractions
                                     state.SelectedTargetIndex = Math.Max(0, state.SelectedTargetIndex - 1);
                                 }
                             }) : null);
-                    if (capturedPinIdx >= 0) pinLeaf = pinLeaf.BgHover(GuiTheme.Hover(RemoveBtnBg));
+                    if (capturedPinIdx >= 0) pinLeaf = pinLeaf.BgHover(GuiTheme.DangerButtonHoverBg);
                 }
                 else
                 {
                     var capturedTarget = scored.Target;
-                    pinLeaf = Layout.Builder.Icon(Layout.IconKind.Plus, BaseFontSize * Layout.Content.Icon.TextSizeRatio, PinnedText)
+                    pinLeaf = Layout.Builder.Icon(Layout.IconKind.Plus, BaseFontSize * Layout.Content.Icon.TextSizeRatio, AddMark)
                         .WFixed(BaseFontSize * 1.5f).HStar().Bg(PinnedBg).BgHover(GuiTheme.Hover(PinnedBg))
                         .Clickable(new HitResult.ButtonHit("AddProposal"), _ =>
                         {

@@ -46,8 +46,8 @@ namespace TianWen.UI.Abstractions
         // with the data-driven EquipmentPanelLayout); reference them here rather than re-declaring literals.
         private static RGBAColor32 SlotNormal                => EquipmentPanelStyle.Default.SlotNormal;
         private static RGBAColor32 SlotActive                => EquipmentPanelStyle.Default.SlotActive;
-        // The lesser words and marks on a slot row, which is a step off the panel the dim ink is made for.
-        private static RGBAColor32 SlotDimText               => GuiTheme.ReadableInk(SlotNormal, DimText);
+        // The lesser words and marks on a slot row, which is a step off the panel the dim ink is made for, and lights.
+        private static RGBAColor32 SlotDimText               => GuiTheme.ReadableInkWhenLit(SlotNormal, DimText);
         private static RGBAColor32 DeviceRowBg      => GuiTheme.Palette.PanelBg;
         private static RGBAColor32 DeviceRowBgAlt   => GuiTheme.AltRowBg;
         private static RGBAColor32 AssignedGreen    => GuiTheme.Palette.Success;
@@ -58,7 +58,8 @@ namespace TianWen.UI.Abstractions
         private static RGBAColor32 DimText                   => GuiTheme.Palette.DimText;
         private static RGBAColor32 SeparatorColor            => GuiTheme.Palette.Separator;
         private static RGBAColor32 BadgeBg          => GuiTheme.Palette.Separator;
-        private static RGBAColor32 SiteText         => GuiTheme.Palette.Info;
+        // The rows of the site, the mount's limits and the blind solve, which are slot rows and light as those do.
+        private static RGBAColor32 SiteText         => GuiTheme.ReadableInkWhenLit(SlotNormal, GuiTheme.Palette.Info);
         private static RGBAColor32 OtaHeaderBg               => EquipmentPanelStyle.Default.OtaHeaderBg;
         private static RGBAColor32 ContentBg                 => GuiTheme.Palette.ContentBg;
         private static RGBAColor32 BottomBarBg      => GuiTheme.Palette.HeaderBg;

@@ -573,9 +573,10 @@ and an alternate row is visible against the panel but quieter than a selection.
 
 The matrix above asks whether the palette's pairs can be read. It cannot say which pair a tab draws, and the tabs drew others:
 an ink made for the panel on a slot's fill, a role made for Light's white page on a chart that is dark in every state, a fixed
-hue for a camera. `WireframeSweepTests.EveryWordIsReadOnWhatItStandsOn` draws every scenario of the sweep in each state and
-compares each word's ink with the pixels behind it just before it was drawn, so a translucent panel or a band of a chart counts
-as the eye gets it. The floor is `GuiTheme.WordContrast` (4.5:1, Night 3.4:1), and 3:1 in a control that takes no press.
+hue for a camera. `WireframeSweepTests.EveryWordIsReadOnWhatItStandsOn` draws every scenario of the sweep in each state, the window's
+chrome, the notifications and the FITS viewer's chrome among them, and compares each word's ink with the pixels behind it just
+before it was drawn, so a translucent panel or a band of a chart counts as the eye gets it. The floor is `GuiTheme.WordContrast`
+(4.5:1, Night 3.4:1), and 3:1 in a control that takes no press.
 
 What it found: the word on a state's or a mode's colour (from 1.0:1), the seconds left on an exposure's bar (1.8:1 once the fill
 had passed under them), white words at night, the atlas' time steps in Light (1.06:1), camera temperatures, guide numbers and
@@ -592,6 +593,23 @@ The rule it leaves: **a word on anything but the panel or the page names what it
   stays dimmed by day (5.1:1 and 4.7:1) and is body text at night, where dimmed is 2.9:1.
 - No word stands on a bar whose fill moves under it: no one ink is read on both halves. What it says stands beside the bar.
 - A control on a ground that is dark in every state (the atlas' strip) takes `GuiTheme.DarkTheme` by day.
+- It stands on a control that lights under the pointer: `GuiTheme.ReadableInkWhenLit(fill, ink)`, read on the resting fill and on
+  the lit one. A mark whose hue is what it says (a channel's red, a Bayer tile): `GuiTheme.SeenOn(fill, lit, mark)`, 3:1 on both.
+
+**The light under the pointer takes contrast away.** `GuiTheme.Hover` steps a fill 16 % toward the body text, so a colour measured on
+the resting fill is not read on the lit one, just while someone is looking at it. `WhatStandsOnAControlIsReadWhenItIsLit` reads every
+painted node's ink, words and marks, against its fill and its lit fill. It found the marks that pin and unpin a target (2.3 to
+2.7:1), the date's arrows and "Tonight" in the window's bar (2.9 and 3.3:1), the night calendar's days at night (2.8:1), a section's
+`[+]` (3.7:1), a home card's dimmed words at night (3.1:1) and the map panel's "Pin" (4.1:1). `Hover(fill)` now takes a shorter
+step, down to half, where the whole one would lose the body text itself, as on the night's chosen card. One gap is the library's own
+and named in the test: a segmented control's unchosen words are 4.3:1 on the pill that lights under them, in Dark.
+
+**The viewer's chrome had colours of its own.** Its toolbar, sliders, file list and transport bar were fixed greys and blues with
+white words, from before there was a theme: in Light the words of a button that is on went to 1.0:1 under the pointer, "LOG" stood
+at 2.4:1 and the file names at 1.6:1, and at night they were white on blue. They are the palette's roles now. A button that is on
+is the app's accent wash (`GuiTheme.PrimaryButtonBg`), as a chosen control is everywhere else, where it was blue; the swatches keep
+their hues, moved until each is seen on its button. A panel over the picture is 95 % opaque where it was 85 %: with that much of a
+black or a white picture showing through, its headings were 4.0:1 in Light and its dimmed words 3.5:1 in Dark.
 
 `ARunningSessionSpendsNoBlueAtNight` reads the pixels of a session's whole view in Night, which `NightSpendsNoBlue` (the palette
 alone) could not: a cooling chart on a ground of its own had kept its blue-black there, and was a black slab in Light.

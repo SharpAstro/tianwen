@@ -576,7 +576,10 @@ undrawn overlaps nothing, so the overlap rules cannot see it go.
 **The words' colours.** `EveryWordIsReadOnWhatItStandsOn` draws each scenario once more in each theme, painted, and asks of every
 word whether it is read on the pixels behind it: `GuiTheme.WordContrast`, and 3:1 in a control that takes no press. What is
 painted over a word since does not count against it, and neither does the map's own text. The one word let off is one on a wash
-of Night's accent, which has to have the best ink there is. How to pick an ink, and what it found:
+of Night's accent, which has to have the best ink there is. `WhatStandsOnAControlIsReadWhenItIsLit` asks the same of what no pointer
+is there to light: it walks the nodes the frame painted (`IPixelWidget.CollectPaintedNodes`) and reads each word and each icon
+against the declared fill round it, resting and lit (`HoverBackground`, `HitHoverBackground`), a mark at 3:1. Both run over
+`Frames`: the tabs, the window's chrome, the notifications and the viewer's chrome. How to pick an ink, and what they found:
 `docs/plans/colour-theme.md`, "Every word is measured where it stands".
 
 **The Sky Map's own text.** The map draws where the sky puts things, so most of its text is not a layout: a constellation name
@@ -613,9 +616,10 @@ it cannot be swept beside other tests), and the planetary capture panel's recent
 (`PlanetaryControlPanelTests.TheChosenRecenterModeIsThePill`; the planetary panels are not swept).
 
 **What it cannot see.** Anything a GPU pipeline draws (the image quad, the histogram quad, the GPU atlas and its labels), the
-planetary panels, the help panel and the context menu, the contrast of an icon, a line or a control's edge (the words' is
-measured; `ui-changes.md` has the rest), a fill drawn over a chart or a bar that holds no text, and any state no scenario puts on
-screen. A sweep that is green says that the states it draws fit at the sizes it draws, no more.
+planetary panels, the help panel and the context menu, the contrast of a line, a control's edge or a mark drawn by hand (the
+words' is measured, and a declared icon's on a declared fill; `ui-changes.md` has the rest), what a word painted by hand stands on
+once the pointer lights it, a fill drawn over a chart or a bar that holds no text, and any state no scenario puts on screen. A sweep
+that is green says that the states it draws fit at the sizes it draws, no more.
 
 ### The face it measures in
 

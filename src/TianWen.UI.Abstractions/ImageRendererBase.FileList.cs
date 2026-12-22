@@ -304,7 +304,8 @@ namespace TianWen.UI.Abstractions
                 // and NOT a bespoke hit type: the inspector derives a region's label from the hit and only labels
                 // ButtonHit, ListItemHit and SliderHit, and a ButtonHit is out, since the press handler runs every
                 // one whose action parses as a ToolbarAction and a file can be named anything.
-                var nameColor = isSelected ? FileListItemTextSelected : FileListItemText;
+                // One ink on every ground the row has: the panel, a grade's tint, the pointer's step and the selection.
+                var nameColor = ViewerTheme.Palette.BodyText;
                 var name = Layout.Builder.Fill(key: FileRowNameKey);
                 var highlight = marks.IsEmpty
                     ? name.Stretch()
@@ -316,7 +317,7 @@ namespace TianWen.UI.Abstractions
                 }
                 else if (isHovered)
                 {
-                    highlight = highlight.Bg(FileListHoverBg);
+                    highlight = highlight.Bg(ChoiceFill);
                 }
                 else if (verdict is { } shownVerdict)
                 {

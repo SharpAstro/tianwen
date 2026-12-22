@@ -165,7 +165,7 @@ namespace TianWen.UI.Abstractions
             RGBAColor32 bg, RGBAColor32 textColor, float fontSize,
             HitResult hit, Action<InputModifier>? onClick)
         {
-            return Layout.Builder.Text(label, fontSize, textColor)
+            return Layout.Builder.Text(label, fontSize, GuiTheme.ReadableInkWhenLit(bg, textColor))
                 .RowH(rowH).Bg(bg).BgHover(GuiTheme.Hover(bg)).Clickable(hit, onClick);
         }
 

@@ -479,7 +479,8 @@ Full rules: `docs/architecture/widgets-and-controls.md`, `docs/architecture/view
   waits at least 1 ms and loops. `docs/plans/web-host-carve-out.md`.
 - **An idle window owes no frame**: a redraw question asks `ViewerController.TextureUploadWantsFrame`, never `NeedsTextureUpdate` alone
   (`RedrawAsksTheUploadTests`); measure idle with `SDLVK_FRAME_LOG=1` (`docs/plans/damage-based-repaint.md`).
-- **A word on anything but the panel or the page names what it stands on** (`GuiTheme.InkOn`, `ReadableInk`; `EveryWordIsReadOnWhatItStandsOn`).
+- **A word on anything but the panel or the page names what it stands on** (`GuiTheme.InkOn`, `ReadableInk`; `EveryWordIsReadOnWhatItStandsOn`), and on a
+  control its lit fill too (`ReadableInkWhenLit`, a mark `SeenOn`; `WhatStandsOnAControlIsReadWhenItIsLit`).
 - **Theme** (`GuiTheme`): a cache of palette colours keys on `GuiTheme.PaletteGeneration`; Night has zero blue and is
   judged at night; the accent is the colour of an action (`GoButtonBg`), and never the words on its own wash (`PrimaryButtonInk`); a TUI row asks `TuiRowPalette`. A colour glyph's night colours are the palette's `ColorGlyphTint`, handed over by `Renderer.UsePalette` where a frame picks its palette; never set a renderer's tint (`GlyphTintSourceTests`).
 - **Desktop shell:** the single-instance gate is `InstanceGate`; activation is `sdlWindow.Activate()`; an app's

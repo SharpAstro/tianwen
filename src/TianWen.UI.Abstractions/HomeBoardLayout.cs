@@ -981,6 +981,17 @@ namespace TianWen.UI.Abstractions
             SignalBus? bus = null)
         {
             var dot = !card.IsOnline ? style.OfflineDot : card.IsRunning ? style.RunningDot : style.OnlineDot;
+            var cardFill = card.IsViewed ? style.ViewedCardBg : style.CardBg;
+            var selectHandler = onSelect?.Invoke(card);
+            // The words of the card as they are read on its fill, and on the lit one where it lights.
+            RGBAColor32 Read(RGBAColor32 ink) => selectHandler is null ? GuiTheme.ReadableInk(cardFill, ink) : GuiTheme.ReadableInkWhenLit(cardFill, ink);
+            var words = style with
+            {
+                BodyText = Read(style.BodyText),
+                DimText = Read(style.DimText),
+                WarnText = Read(style.WarnText),
+                ErrorText = Read(style.ErrorText),
+            };
             var rows = ImmutableArray.CreateBuilder<Layout.Node>(12);
             var contentHeight = 0f;
 
@@ -991,17 +1002,17 @@ namespace TianWen.UI.Abstractions
             }
 
             Row(Layout.Builder.HStack(
-                    Layout.Builder.Text(card.Title, BaseFontSize * 1.05f, style.BodyText).WStar().HStar(),
+                    Layout.Builder.Text(card.Title, BaseFontSize * 1.05f, words.BodyText).WStar().HStar(),
                     Layout.Builder.Box(DotSize, DotSize, dot).WFixed(DotSize).HFixed(DotSize))
                 .WithGap(6f), TitleRowHeight);
 
             // Title is the rig, subtitle is the profile it runs -- the field that tells two similar rigs
             // apart. "Profile unknown" is stated rather than left blank, so an unlabelled card reads as a rig
             // we have not asked yet rather than a rig with no profile.
-            Row(Layout.Builder.Text(card.Subtitle ?? "profile unknown", BaseFontSize * 0.85f, style.DimText),
+            Row(Layout.Builder.Text(card.Subtitle ?? "profile unknown", BaseFontSize * 0.85f, words.DimText),
                 DetailRowHeight);
 
-            Row(Layout.Builder.Text(card.Status, BaseFontSize * 0.9f, style.BodyText), StatusRowHeight);
+            Row(Layout.Builder.Text(card.Status, BaseFontSize * 0.9f, words.BodyText), StatusRowHeight);
 
             // A limit is the other thing that ends a night while you sleep -- and unlike a flip it may already
             // have, which is why it sits directly under the status and is not gated on the rig running.
@@ -1013,7 +1024,7 @@ namespace TianWen.UI.Abstractions
             if (card.MountLimit is { } limit)
             {
                 var sentence = limit.Describe();
-                Row(Layout.Builder.Text(sentence, BaseFontSize * 0.85f, style.WarnText).WithTooltip(sentence), DetailRowHeight);
+                Row(Layout.Builder.Text(sentence, BaseFontSize * 0.85f, words.WarnText).WithTooltip(sentence), DetailRowHeight);
             }
 
             // Cooling sits directly under the status because during setup it IS the status, and it is the one
@@ -1023,20 +1034,20 @@ namespace TianWen.UI.Abstractions
             if (card.Cooling is { } cooling)
             {
                 Row(Layout.Builder.Text($"❄ {cooling.Describe()}", BaseFontSize * 0.85f,
-                    cooling.IsSettled ? style.BodyText : style.DimText), DetailRowHeight);
+                    cooling.IsSettled ? words.BodyText : words.DimText), DetailRowHeight);
             }
 
             if (card.IsRunning)
             {
                 if (card.Progress is { } progress)
                 {
-                    Row(Layout.Builder.Text(progress.Describe(), BaseFontSize * 0.85f, style.DimText),
+                    Row(Layout.Builder.Text(progress.Describe(), BaseFontSize * 0.85f, words.DimText),
                         DetailRowHeight);
                 }
 
                 if (card.Target is { Length: > 0 } target)
                 {
-                    Row(Layout.Builder.Text(target, BaseFontSize * 0.85f, style.DimText), DetailRowHeight);
+                    Row(Layout.Builder.Text(target, BaseFontSize * 0.85f, words.DimText), DetailRowHeight);
                 }
 
                 // A flip interrupts imaging, so knowing one is minutes away changes whether you go to bed.
@@ -1044,13 +1055,13 @@ namespace TianWen.UI.Abstractions
                 {
                     Row(Layout.Builder.Text(
                             $"flip in {LiveSessionActions.FormatDuration(untilFlip)}",
-                            BaseFontSize * 0.85f, style.DimText),
+                            BaseFontSize * 0.85f, words.DimText),
                         DetailRowHeight);
                 }
 
                 if (DescribeStats(card, detail) is { } stats)
                 {
-                    Row(Layout.Builder.Text(stats, BaseFontSize * 0.85f, style.DimText), DetailRowHeight);
+                    Row(Layout.Builder.Text(stats, BaseFontSize * 0.85f, words.DimText), DetailRowHeight);
                 }
             }
 
@@ -1059,7 +1070,7 @@ namespace TianWen.UI.Abstractions
             if (card.Devices is { } devices)
             {
                 Row(Layout.Builder.Text(devices.Describe(), BaseFontSize * 0.85f,
-                    devices.AllConnected ? style.BodyText : style.DimText), DetailRowHeight);
+                    devices.AllConnected ? words.BodyText : words.DimText), DetailRowHeight);
             }
 
             // Last thing the rig said. Coloured by severity, because the reason to keep a line for this is
@@ -1068,9 +1079,9 @@ namespace TianWen.UI.Abstractions
             {
                 var noteColor = note.Severity switch
                 {
-                    NotificationSeverity.Error => style.ErrorText,
-                    NotificationSeverity.Warning => style.WarnText,
-                    _ => style.DimText
+                    NotificationSeverity.Error => words.ErrorText,
+                    NotificationSeverity.Warning => words.WarnText,
+                    _ => words.DimText
                 };
                 Row(Layout.Builder.Text(note.Describe(), BaseFontSize * 0.8f, noteColor), DetailRowHeight);
             }
@@ -1079,7 +1090,7 @@ namespace TianWen.UI.Abstractions
             // card, registered after the card's own press, so it wins the press over it.
             if (card.Sharing is { } sharing)
             {
-                var line = Layout.Builder.Text(sharing.Describe(card.IsLocal), BaseFontSize * 0.85f, style.DimText).WStar().HStar();
+                var line = Layout.Builder.Text(sharing.Describe(card.IsLocal), BaseFontSize * 0.85f, words.DimText).WStar().HStar();
                 Row(bus is not null && !sharing.MayCommand && card.IsOnline
                     ? Layout.Builder.HStack(line, SharingButton(sharing.IsAsking ? "Stop asking" : "Ask to control",
                             $"HomeAsk:{card.Title}", style, sharing.IsAsking
@@ -1101,8 +1112,6 @@ namespace TianWen.UI.Abstractions
             }
 
             var gaps = RowGap * Math.Max(0, rows.Count - 1);
-            var cardFill = card.IsViewed ? style.ViewedCardBg : style.CardBg;
-            var selectHandler = onSelect?.Invoke(card);
             var node = Layout.Builder.VStack([.. rows])
                 .WithGap(RowGap)
                 .Pad(CardPadding)

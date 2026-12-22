@@ -424,7 +424,7 @@ namespace TianWen.UI.Abstractions
                         // Widest of the two labels, stated once on the node, so toggling it cannot move
                         // the Reset button beside it.
                         widthSample: "Sharpen: Off",
-                        background: state.WaveletSharpenEnabled ? ViewerTheme.Palette.Selection : ChoiceFill),
+                        on: state.WaveletSharpenEnabled),
                     PanelButton("Reset", "WaveletReset", enabled: true,
                         onPress: () =>
                         {
