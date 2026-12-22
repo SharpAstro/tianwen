@@ -42,6 +42,9 @@ public sealed class WorkbenchVerbParityTests(ITestOutputHelper output) : IDispos
     {
         public string Name => name;
 
+        /// <summary>As TianWen's own removers do: a giant star is taken out of what it is handed.</summary>
+        public bool TakesGiantStep => true;
+
         /// <summary>The channel count of every image this stand-in was handed: what tells one colour image from three mono planes.</summary>
         public ConcurrentQueue<int> ChannelsSeen { get; } = new();
 
@@ -90,6 +93,7 @@ public sealed class WorkbenchVerbParityTests(ITestOutputHelper output) : IDispos
         new LuminanceOperation(),
         new LrgbOperation(),
         new AddStarsOperation(),
+        new RemoveGiantsOperation(),
         new FillDigsOperation(),
         new ProtectCoresOperation(),
         new ScnrOperation(),
@@ -124,16 +128,18 @@ public sealed class WorkbenchVerbParityTests(ITestOutputHelper output) : IDispos
     }
 
     /// <summary>
-    /// Runs every step's command line, in order, through the real verbs: each writes a file of its own, and a later
-    /// line that names an earlier step's result is handed the file that step's verb wrote. So the chain is verbs only.
+    /// Runs every step's command line, in order, through the real verbs: each writes the files its line names, beside
+    /// the project and outside its store, and a later line that takes an earlier step's stored result is handed the file that step's
+    /// verb wrote. So the chain is verbs only. The name of a file a line writes is given without its ending, which every verb puts after it
+    /// (<see cref="Image.FitsOutputPath"/>); lines run as they stand in
+    /// <see cref="TheLinesAStatusGivesBeforeAnythingRanMakeTheRunsFilesWhenRunOneAfterAnother"/>.
     /// </summary>
-    /// <returns>For each step's own result path as its command line names it, the file its verb wrote.</returns>
+    /// <returns>For the place each result has in the store (or would have, for one the store does not keep), the file its verb wrote.</returns>
     private async Task<Dictionary<string, string>> ReplayThroughTheVerbsAsync(WorkbenchReport report, string folder, CancellationToken ct)
     {
         var (image, said) = ImageCommand();
         var store = Path.Combine(folder, StepStore.FolderName) + Path.DirectorySeparatorChar;
         var written = new Dictionary<string, string>(StringComparer.Ordinal);
-        var count = 0;
         foreach (var step in report.Images.SelectMany(static each => each.Steps))
         {
             var line = step.CommandLine.ToArray();
@@ -141,17 +147,23 @@ public sealed class WorkbenchVerbParityTests(ITestOutputHelper output) : IDispos
             line.ShouldContain("-o", "every step's command line names its output with -o");
             for (var i = 2; i < line.Length; i++)
             {
-                if (written.TryGetValue(line[i], out var earlier))
+                if (line[i].StartsWith(store, StringComparison.Ordinal))
                 {
-                    // A result an earlier line wrote (or this same line, where several edit lists share one run).
-                    line[i] = earlier;
+                    written.ShouldContainKey(line[i], "a line names a file of the store to read it, never to write it: a line run with another setting would replace a stored result");
+                    line[i] = written[line[i]];
                 }
-                else if (line[i].StartsWith(store, StringComparison.Ordinal))
+            }
+
+            // What it writes is named by its operation. (A crop of a crop also reads such a file, which is in here already.)
+            var own = Path.Combine(folder, step.Operation + "-");
+            var writes = new List<string>();
+            for (var i = 2; i < line.Length; i++)
+            {
+                if (line[i].StartsWith(own, StringComparison.Ordinal) && !written.ContainsKey(InTheStore(line[i])))
                 {
-                    // A file of the store no earlier line wrote is one this line writes: the verb gets a file of its own.
-                    var own = Path.Combine(folder, $"verb-{count++}.fits");
-                    written[line[i]] = own;
-                    line[i] = own;
+                    writes.Add(line[i]);
+                    // Without an ending image align takes the name for the folder its results go into, as its help says.
+                    line[i] = step.Operation == AlignOperation.Id ? line[i] : Path.ChangeExtension(line[i], null);
                 }
             }
 
@@ -159,13 +171,25 @@ public sealed class WorkbenchVerbParityTests(ITestOutputHelper output) : IDispos
             said.Clear();
             var exit = await image.Parse(line[2..]).InvokeAsync(cancellationToken: ct);
             exit.ShouldBe(0, string.Join(Environment.NewLine, said));
+            foreach (var file in writes)
+            {
+                File.Exists(file).ShouldBeTrue($"{step.Operation} writes a FITS file under a FITS file's name, whatever name it is given: {file}");
+                written[InTheStore(file)] = file;
+            }
         }
 
         return written;
     }
 
-    // The path a step's own command line writes to.
-    private static string NamedOutput(StepReport step) => step.CommandLine[step.CommandLine.IndexOf("-o") + 1];
+    // The place in the store of the result a file named by its operation holds.
+    private static string InTheStore(string byHand)
+    {
+        var name = Path.GetFileName(byHand);
+        return Path.Combine(Path.GetDirectoryName(byHand).ShouldNotBeNull(), StepStore.FolderName, name[(name.LastIndexOf('-') + 1)..]);
+    }
+
+    // The place in the store of what a step's own command line writes.
+    private static string NamedOutput(StepReport step) => InTheStore(step.CommandLine[step.CommandLine.IndexOf("-o") + 1]);
 
     private static void ShouldBeTheSameFile(string actual, string expected, string what)
     {
@@ -239,6 +263,49 @@ public sealed class WorkbenchVerbParityTests(ITestOutputHelper output) : IDispos
         ShouldBeTheSameFile(fit.Exported.ShouldNotBeNull(fit.Refusal), fit.Images.Single(static image => image.Name == "red").Steps[1].Output.ShouldNotBeNull(), "the exported fit");
     }
 
+    [Fact(Timeout = 300_000)]
+    public async Task TheLinesAStatusGivesBeforeAnythingRanMakeTheRunsFilesWhenRunOneAfterAnother()
+    {
+        // A person takes a project's lines into a terminal and runs them in order. Each later line has to name the file the one before it wrote: what the
+        // store will hold is not there, and a line that names it stops at "not a readable FITS image".
+        var ct = TestContext.Current.CancellationToken;
+        var folder = _folders.Create("parity-planned-").FullName;
+        var green = WorkbenchFixtures.WriteMaster(folder, "green", WorkbenchFixtures.Master(seed: 1));
+        var red = WorkbenchFixtures.WriteMaster(folder, "red", WorkbenchFixtures.Master(seed: 2, gain: 0.5f));
+        JsonObject Rectangle() => new() { ["x"] = 16, ["y"] = 8, ["width"] = 200, ["height"] = 160 };
+        JsonObject Classical() => new() { ["backend"] = "classical" };
+        await WorkbenchProjectFile.WriteAsync(folder, WorkbenchFixtures.Project(
+            WorkbenchFixtures.Picture("green", green, WorkbenchFixtures.Edit(CropOperation.Id, Rectangle()), WorkbenchFixtures.Edit(GradientOperation.Id, Classical())),
+            WorkbenchFixtures.Picture("red", red, WorkbenchFixtures.Edit(CropOperation.Id, Rectangle()), WorkbenchFixtures.Edit(GradientOperation.Id, Classical()),
+                WorkbenchFixtures.Edit(LinearFitOperation.Id, null, "green"))), ct);
+        var runner = new WorkbenchRunner(Catalog());
+        var planned = (await runner.StatusAsync(folder, cancellationToken: ct)).Images.SelectMany(static each => each.Steps).ToArray();
+        var (image, said) = ImageCommand();
+        foreach (var step in planned)
+        {
+            output.WriteLine(StepCommandLine.Display(step.CommandLine));
+            said.Clear();
+            (await image.Parse([.. step.CommandLine.Skip(2)]).InvokeAsync(cancellationToken: ct)).ShouldBe(0, string.Join(Environment.NewLine, said));
+        }
+
+        Directory.Exists(Path.Combine(folder, StepStore.FolderName)).ShouldBeFalse("nothing of the store was made by hand");
+        var report = await runner.RunAsync(folder, cancellationToken: ct);
+
+        var ran = report.Images.SelectMany(static each => each.Steps).ToArray();
+        ran.Select(static step => step.Key).ShouldBe(planned.Select(static step => step.Key));
+        var compared = 0;
+        foreach (var (before, after) in planned.Zip(ran))
+        {
+            if (after.Output is { } stored)
+            {
+                ShouldBeTheSameFile(stored, before.CommandLine[before.CommandLine.IndexOf("-o") + 1], $"step {after.Index + 1} ({after.Operation})");
+                compared++;
+            }
+        }
+
+        compared.ShouldBe(3, "two gradient fits and the linear fit");
+    }
+
     private const int FieldSize = 512;
 
     // One sky seen through another filter or on another night: the same stars, noise of its own.
@@ -307,6 +374,7 @@ public sealed class WorkbenchVerbParityTests(ITestOutputHelper output) : IDispos
             WorkbenchFixtures.Picture("luminance", green, WorkbenchFixtures.Edit(LuminanceOperation.Id, null, "red", "blue")),
             WorkbenchFixtures.Picture("red-lrgb", red, WorkbenchFixtures.Edit(LrgbOperation.Id, new JsonObject { ["colourSigma"] = 2 }, "luminance")),
             WorkbenchFixtures.Picture("red-with-stars", red, WorkbenchFixtures.Edit(AddStarsOperation.Id, null, "blue")),
+            WorkbenchFixtures.Picture("red-nogiants", red, WorkbenchFixtures.Edit(RemoveGiantsOperation.Id)),
             WorkbenchFixtures.Picture("red-filled", red, WorkbenchFixtures.Edit(FillDigsOperation.Id, new JsonObject { ["keepOvershoot"] = true }, "green")),
             WorkbenchFixtures.Picture("red-cores", red, WorkbenchFixtures.Edit(ProtectCoresOperation.Id, new JsonObject { ["catalogue"] = "none" }, "green")),
             WorkbenchFixtures.Picture("stars-scnr", stated,
@@ -351,7 +419,7 @@ public sealed class WorkbenchVerbParityTests(ITestOutputHelper output) : IDispos
         compared.ShouldBe(
         [
             AlignOperation.Id, ContinuumOperation.Id, AddLineOperation.Id, LuminanceOperation.Id, LrgbOperation.Id, AddStarsOperation.Id,
-            FillDigsOperation.Id, ProtectCoresOperation.Id, WhiteBalanceOperation.Id, ScnrOperation.Id, StretchOperation.Id,
+            RemoveGiantsOperation.Id, FillDigsOperation.Id, ProtectCoresOperation.Id, WhiteBalanceOperation.Id, ScnrOperation.Id, StretchOperation.Id,
             ResizeOperation.Id, ResizeOperation.Id, ResizeOperation.Id, ResizeOperation.Id, RotateOperation.Id, RotateOperation.Id,
             StretchOperation.Id, SaturateOperation.Id, SaturateOperation.Id, CompressHighlightsOperation.Id, ReduceBackgroundOperation.Id, ReduceBackgroundOperation.Id,
             MixOperation.Id, MixOperation.Id, BlendOperation.Id,
@@ -424,6 +492,43 @@ public sealed class WorkbenchVerbParityTests(ITestOutputHelper output) : IDispos
     }
 
     /// <summary>
+    /// A photo with a giant star (#2892) through the step that takes it out alone and through a star removal, with it and without:
+    /// each held to its verb's file, and each seen to have done its work. The other photos of this class have no giant on them.
+    /// </summary>
+    [Fact(Timeout = 600_000)]
+    public async Task AGiantStarIsTakenOutAlikeByAStepAndItsVerb()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var folder = _folders.Create("parity-giant-").FullName;
+        var scene = GiantStarScene.Draw(size: 320, channels: 1, spikes: false, reflection: false, stars: 60, nebula: 0, seed: 23);
+        var photo = WriteField(folder, "photo", scene.PhotoImage);
+        await WorkbenchProjectFile.WriteAsync(folder, WorkbenchFixtures.Project(
+            WorkbenchFixtures.Picture("alone", photo, WorkbenchFixtures.Edit(RemoveGiantsOperation.Id)),
+            WorkbenchFixtures.Picture("starless", photo, WorkbenchFixtures.Edit(RemoveStarsOperation.Id, new JsonObject { ["catalogue"] = "none" })),
+            WorkbenchFixtures.Picture("kept", photo, WorkbenchFixtures.Edit(RemoveStarsOperation.Id, new JsonObject { ["catalogue"] = "none", ["removeGiants"] = false }))), ct);
+        var said = new ConcurrentQueue<string>();
+        var runner = new WorkbenchRunner(Catalog());
+
+        var report = await runner.RunAsync(folder, new WorkbenchRunOptions { Say = said.Enqueue }, ct);
+
+        report.Succeeded.ShouldBeTrue(string.Join("; ", report.Images.SelectMany(static image => image.Steps).Select(static step => step.Message)));
+        var verbs = await ReplayThroughTheVerbsAsync(report, folder, ct);
+        float AtTheGiant(int k)
+        {
+            var result = report.Images[k].Steps[0].Output.ShouldNotBeNull();
+            ShouldBeTheSameFile(result, verbs[result], report.Images[k].Name);
+            return WorkbenchFixtures.Read(result)[0, (int)scene.Y, (int)scene.X];
+        }
+
+        // The sky stands at .05 and the giant is burnt at .9; the stand-in remover halves what it is handed.
+        AtTheGiant(0).ShouldBe(.05f, .01f, "the ground");
+        AtTheGiant(1).ShouldBe(.025f, .005f, "half of the ground: the remover never saw the giant");
+        AtTheGiant(2).ShouldBe(.45f, .05f, "half of the giant");
+        report.Images[2].Steps[0].CommandLine.ShouldContain("--no-giant-step");
+        said.Count(static line => line.Contains("giant star taken out by measurement", StringComparison.Ordinal)).ShouldBe(2);
+    }
+
+    /// <summary>
     /// Three planes denoised as ONE colour image (#2465): red's plane is the step's own result and green's and blue's
     /// are results beside it, each held to the file <c>image denoise --colour</c> writes for it.
     /// </summary>
@@ -482,6 +587,73 @@ public sealed class WorkbenchVerbParityTests(ITestOutputHelper output) : IDispos
             foreach (var (x, y) in new[] { (100, 100), (60, 140), (150, 90) })
             {
                 result[0, y, x].ShouldBe(source[0, y, x] * 0.8f, Math.Max(1f, MathF.Abs(source[0, y, x]) * 0.02f), Path.GetFileName(written));
+            }
+        }
+    }
+
+    // The frame counts a stack of 40 writes beside its master: thin along the left edge, and a few frames saturated in one corner.
+    private static void WriteCounts(string master)
+    {
+        var (covered, saturated) = (new float[FieldSize, FieldSize], new float[FieldSize, FieldSize]);
+        for (var y = 0; y < FieldSize; y++)
+        {
+            for (var x = 0; x < FieldSize; x++)
+            {
+                covered[y, x] = x < 32 ? 1 + x : 40;
+                saturated[y, x] = x < 8 && y < 8 ? 3 : 0;
+            }
+        }
+
+        IntegrationFitsWriter.WriteCoverageMap(master, new Image([covered], BitDepth.Float32, 40f, 1f, 0f, new ImageMeta()), frameCount: 40);
+        IntegrationFitsWriter.WriteSaturationMap(master, new Image([saturated], BitDepth.Float32, 3f, 0f, 0f, new ImageMeta()), frameCount: 40);
+    }
+
+    /// <summary>
+    /// A master's frame counts (how many frames reached each pixel, and how many were saturated there) go on with the result of a step that
+    /// keeps its grid, and the step's verb writes the same ones beside its own file: what comes after finds them whichever way it was made.
+    /// </summary>
+    [Fact(Timeout = 600_000)]
+    public async Task AStepThatHandsItsMastersFrameCountsOnWritesTheMapsItsVerbWrites()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var folder = _folders.Create("parity-counts-").FullName;
+        var red = WriteField(folder, "red", Field(noiseSeed: 1));
+        var green = WriteField(folder, "green", Field(noiseSeed: 2));
+        var blue = WriteField(folder, "blue", Field(noiseSeed: 3));
+        var stated = WriteField(folder, "stated", StatingABalance(Field(noiseSeed: 6), Field(noiseSeed: 7), Field(noiseSeed: 8)));
+        foreach (var master in new[] { red, green, blue, stated })
+        {
+            WriteCounts(master);
+        }
+
+        await WorkbenchProjectFile.WriteAsync(folder, WorkbenchFixtures.Project(
+            WorkbenchFixtures.Picture("green", green),
+            WorkbenchFixtures.Picture("blue", blue),
+            WorkbenchFixtures.Picture("flat", red, WorkbenchFixtures.Edit(GradientOperation.Id, new JsonObject { ["backend"] = "classical" })),
+            WorkbenchFixtures.Picture("sharp", red, WorkbenchFixtures.Edit(DeblurOperation.Id)),
+            WorkbenchFixtures.Picture("starless", red, WorkbenchFixtures.Edit(RemoveStarsOperation.Id, new JsonObject { ["catalogue"] = "none" })),
+            WorkbenchFixtures.Picture("no-giants", red, WorkbenchFixtures.Edit(RemoveGiantsOperation.Id)),
+            WorkbenchFixtures.Picture("smooth", red, WorkbenchFixtures.Edit(DenoiseOperation.Id)),
+            WorkbenchFixtures.Picture("smooth-colour", red, WorkbenchFixtures.Edit(DenoiseColourOperation.Id, null, "green", "blue")),
+            WorkbenchFixtures.Picture("balanced", stated, WorkbenchFixtures.Edit(WhiteBalanceOperation.Id))), ct);
+        var runner = new WorkbenchRunner(Catalog());
+
+        var report = await runner.RunAsync(folder, new WorkbenchRunOptions { Say = output.WriteLine }, ct);
+
+        report.Succeeded.ShouldBeTrue(string.Join("; ", report.Images.SelectMany(static image => image.Steps).Select(static step => step.Message)));
+        var verbs = await ReplayThroughTheVerbsAsync(report, folder, ct);
+        foreach (var step in report.Images.SelectMany(static image => image.Steps))
+        {
+            var result = step.Output.ShouldNotBeNull();
+            ShouldBeTheSameFile(result, verbs[result], step.Operation);
+            foreach (var map in new[] { MasterMap.Coverage, MasterMap.Saturation })
+            {
+                IntegrationFitsWriter.TryReadMap(result, map, out var stored).ShouldBeTrue($"{step.Operation} left its input's {map} behind");
+                IntegrationFitsWriter.TryReadMap(verbs[result], map, out var byHand).ShouldBeTrue($"the verb of {step.Operation} left its input's {map} behind");
+                IntegrationFitsWriter.TryReadMap(red, map, out var given).ShouldBeTrue();
+                var counts = stored.ShouldNotBeNull().GetChannelSpan(0);
+                counts.SequenceEqual(byHand.ShouldNotBeNull().GetChannelSpan(0)).ShouldBeTrue($"{step.Operation}: the step's {map} and the verb's");
+                counts.SequenceEqual(given.ShouldNotBeNull().GetChannelSpan(0)).ShouldBeTrue($"{step.Operation}: the {map} it was given");
             }
         }
     }
@@ -675,8 +847,8 @@ public sealed class WorkbenchVerbParityTests(ITestOutputHelper output) : IDispos
 
         var operations = await InvokeAsync("operations");
         operations.Exit.ShouldBe(0);
-        operations.Said.ShouldContain("crop (version 1)");
-        operations.Said.ShouldContain("gradient (version 3)");
+        operations.Said.ShouldContain("crop (version 2)");
+        operations.Said.ShouldContain("gradient (version 4)");
         operations.Said.ShouldContain("linear-fit (version 1)");
         operations.Said.ShouldContain("\"rejectHigh\":0.92");
 

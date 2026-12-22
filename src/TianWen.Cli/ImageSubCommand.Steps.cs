@@ -162,6 +162,12 @@ internal sealed partial class ImageSubCommand
         {
             Description = "Accepted and ignored: core protection is the default (see --no-protect-cores).",
         };
+        var noGiantStepOpt = new Option<bool>("--no-giant-step")
+        {
+            Description = "Do not take the giant stars out first. By default a star as bright as Antares is measured on the photo itself, its "
+                + "halo, rays, spikes and reflection, and taken out before TianWen's own models run, which leave a stump of it (image "
+                + "remove-giants is the step alone). StarXTerminator is handed the photo as it is. Give this to read the models' own output.",
+        };
         var noFillDigsOpt = new Option<bool>("--no-fill-digs")
         {
             Description = "Do not fill the digs. By default the holes TianWen's own models dig under the stars they take are "
@@ -173,7 +179,7 @@ internal sealed partial class ImageSubCommand
             Description = "Leave the plate as the remover wrote it. By default it is held at or under its input, so the stars layer is "
                 + "never negative and plate plus stars is the input (#2433); where the input is itself a hole under the sky about a "
                 + "removed star (a clipped core's), at or under that sky instead, so the hole is not copied (#2701). Give this, with "
-                + "--no-protect-cores and --no-fill-digs, "
+                + "--no-giant-step, --no-protect-cores and --no-fill-digs, "
                 + "to read the remover's own overshoot: a score of the light a plate added over its input needs it.",
         };
         var noMeasuredNoiseOpt = new Option<bool>("--no-measured-noise")
@@ -207,7 +213,7 @@ internal sealed partial class ImageSubCommand
             + "go through on one scale, so a scale measured between two of them still holds between their plates.")
         {
             Arguments = { mastersArg },
-            Options = { outputOpt, starsOutputOpt, noStarsOpt, modelOpt, viewsOpt, monoAsRgbOpt, noProtectCoresOpt, protectCoresOpt, coreCatalogueOpt, noFillDigsOpt, keepOvershootOpt, noMeasuredNoiseOpt, blackPointSigmaOpt, catalogueExtraOpt, noCatalogueOpt },
+            Options = { outputOpt, starsOutputOpt, noStarsOpt, modelOpt, viewsOpt, monoAsRgbOpt, noProtectCoresOpt, protectCoresOpt, coreCatalogueOpt, noGiantStepOpt, noFillDigsOpt, keepOvershootOpt, noMeasuredNoiseOpt, blackPointSigmaOpt, catalogueExtraOpt, noCatalogueOpt },
         };
         var removeStars = new RemoveStarsOperation(starRemover, objectDb);
         cmd.SetAction(async (parseResult, ct) =>
@@ -263,7 +269,7 @@ internal sealed partial class ImageSubCommand
             var written = new List<string>(starless);
             for (var i = 0; i < paths.Length; i++)
             {
-                var stars = starsGiven.Length > 0 ? EnsureFitsExtension(starsGiven[i]) : StarsOutput(starless[i]);
+                var stars = starsGiven.Length > 0 ? Image.FitsOutputPath(starsGiven[i]) : StarsOutput(starless[i]);
                 if (!noStars)
                 {
                     written.Add(stars);
@@ -284,6 +290,7 @@ internal sealed partial class ImageSubCommand
             {
                 ProtectCores = !noProtect,
                 Catalogue = CoreCatalogue.Parse(parseResult.GetValue(coreCatalogueOpt)),
+                RemoveGiants = !parseResult.GetValue(noGiantStepOpt),
                 FillDigs = !parseResult.GetValue(noFillDigsOpt),
                 KeepOvershoot = parseResult.GetValue(keepOvershootOpt),
                 MeasuredNoise = !parseResult.GetValue(noMeasuredNoiseOpt),
@@ -344,6 +351,29 @@ internal sealed partial class ImageSubCommand
         };
         option.AcceptOnlyFromAmong("auto", "embedded", "none");
         return option;
+    }
+
+    // -------- tianwen image remove-giants -------------------------------
+
+    private Command BuildRemoveGiantsCommand()
+    {
+        var inputArg = new Argument<string>("master") { Description = "The linear master to take the giant stars out of." };
+        var outputOpt = new Option<string?>("--output", "-o") { Description = "Output FITS. Default: <master>_nogiants.fits." };
+        var cmd = new Command("remove-giants", "The step image remove-stars runs before TianWen's own models, alone (GiantStarRemoval): the few "
+            + "stars so bright that they fill hundreds of pixels, as Antares does, are measured on the photo itself (halo, rays, spikes and "
+            + "reflection) and taken out; every other star stays. No model runs. A master with no such star is written as it is.")
+        {
+            Arguments = { inputArg },
+            Options = { outputOpt },
+        };
+        var removeGiants = new RemoveGiantsOperation(objectDb);
+        cmd.SetAction(async (parseResult, ct) =>
+        {
+            var input = parseResult.Required(inputArg);
+            return await RunStepAsync("remove-giants", removeGiants, new NoSettings(), [input],
+                StepOutput(input, "_nogiants", parseResult.GetValue(outputOpt), 1), ct);
+        });
+        return cmd;
     }
 
     // -------- tianwen image fill-digs ----------------------------------
@@ -485,16 +515,23 @@ internal sealed partial class ImageSubCommand
         var whiteBalanceOpt = new Option<string?>("--white-balance")
         {
             Description = "An SPCC white balance as 'R,G,B' (the triple image render prints with '(SPCC)'). Left out: the balance the master's "
-                + "own WB cards state. Only a broadband one is put into the pixels, as image sharpen and stack --enhance put theirs.",
+                + "own WB cards state, else one measured from its stars against the star catalogue, after a plate solve where the master has "
+                + "no solution. Only a broadband one is put into the pixels, as image sharpen and stack --enhance put theirs.",
+        };
+        var optionalOpt = new Option<bool>("--optional")
+        {
+            Description = "Where there is no balance to be had (a filter that passes only emission lines, an image that cannot be plate solved, "
+                + "too few stars the catalogue knows), write the master with its colours as they are and say why, rather than refuse it.",
         };
         var cmd = new Command("white-balance", "The step the enhance runs first, alone: a broadband SPCC white balance multiplied into the "
-            + "master's linear pixels, the one the master states or the one given, so its stars are neutral before SCNR. A master with no "
-            + "broadband balance to apply is refused.")
+            + "master's linear pixels, so its stars are neutral before SCNR. It is the one given, the one the master states, or one measured "
+            + "from its stars. The plate solution found on the way is written with it, and so are the coverage and saturation beside the "
+            + "master.")
         {
             Arguments = { inputArg },
-            Options = { outputOpt, whiteBalanceOpt },
+            Options = { outputOpt, whiteBalanceOpt, optionalOpt },
         };
-        var whiteBalance = new WhiteBalanceOperation();
+        var whiteBalance = new WhiteBalanceOperation(plateSolver, objectDb, logger);
         cmd.SetAction(async (parseResult, ct) =>
         {
             ImmutableArray<float> stated = [];
@@ -509,7 +546,7 @@ internal sealed partial class ImageSubCommand
             }
 
             var input = parseResult.Required(inputArg);
-            return await RunStepAsync("white-balance", whiteBalance, new WhiteBalanceSettings { WhiteBalance = stated },
+            return await RunStepAsync("white-balance", whiteBalance, new WhiteBalanceSettings { WhiteBalance = stated, Optional = parseResult.GetValue(optionalOpt) },
                 [input], StepOutput(input, "_wb", parseResult.GetValue(outputOpt), 1), ct);
         });
         return cmd;
@@ -630,7 +667,7 @@ internal sealed partial class ImageSubCommand
                 }
                 inputs.AddRange(measurePaths);
             }
-            return await RunStepAsync("luminance", luminance, new NoSettings(), inputs, EnsureFitsExtension(parseResult.Required(outputOpt)), ct);
+            return await RunStepAsync("luminance", luminance, new NoSettings(), inputs, Image.FitsOutputPath(parseResult.Required(outputOpt)), ct);
         });
         return cmd;
     }
@@ -826,7 +863,7 @@ internal sealed partial class ImageSubCommand
         }
         else
         {
-            outputs = [.. given.Select(EnsureFitsExtension)];
+            outputs = [.. given.Select(Image.FitsOutputPath)];
         }
 
         // Two masters' results in one file is one of them lost: the second written over the first without a word.
@@ -858,7 +895,7 @@ internal sealed partial class ImageSubCommand
 
     // -o names the output of a step with one input; with several each goes beside its input.
     private static string StepOutput(string input, string suffix, string? output, int inputs)
-        => output is not null && inputs == 1 ? EnsureFitsExtension(output) : DefaultOut(input, suffix);
+        => output is not null && inputs == 1 ? Image.FitsOutputPath(output) : DefaultOut(input, suffix);
 
     // Core protection is on unless --no-protect-cores; --protect-cores is a no-op kept for old command lines; both is an error.
     internal static bool TryResolveCoreProtection(bool noProtect, bool protect, out ExtendedCoreMask.Options? options)

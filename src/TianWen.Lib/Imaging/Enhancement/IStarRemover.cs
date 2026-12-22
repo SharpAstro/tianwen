@@ -44,6 +44,13 @@ public interface IStarRemover : IImageEnhancer
     bool TakesMeasuredNoise => false;
 
     /// <summary>
+    /// Whether the giant stars are taken out by measurement before this remover sees the photo
+    /// (<see cref="StarRemoval.GiantStarRemoval"/>): true only for TianWen's own remover, whose model leaves a stump of a star that
+    /// fills hundreds of pixels. RC-Astro is handed the photo as it is.
+    /// </summary>
+    bool TakesGiantStep => false;
+
+    /// <summary>
     /// The remover <paramref name="options"/> run, chosen ONCE: this one for a remover that is one model; for a dispatcher
     /// that chooses its backend per run (StarXTerminator where it serves, else TianWen's own), that backend. The split
     /// (<c>NarrowbandCombination.SplitStarsAsync</c>) runs what this returns and asks the same remover whether its plate

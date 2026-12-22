@@ -97,10 +97,9 @@ public sealed class WorkbenchJobTests : IDisposable
         state.StepIndex.ShouldBe(1, "the second step is the one running");
         state.Title.ShouldBe("Remove hot pixels");
         state.Fraction.ShouldBe(0.5);
-        state.Words.ShouldBe("Step 2, Remove hot pixels: 50 %", "the fraction in words");
+        state.Words.ShouldBe("Remove hot pixels: 50 %", "the fraction in words");
         state.Lines.ShouldContain(line => line.Contains("at the gate", StringComparison.Ordinal), "the run's own line");
-        state.Lines.ShouldContain(line => line.Contains("Step 1", StringComparison.Ordinal) && line.Contains("ran", StringComparison.Ordinal),
-            "the step that ran before it");
+        state.Lines.ShouldContain("Add pedestal: ran", "the step that ran before it, by its name: the tree carries no numbers to look one up by");
         _redraws.ShouldBeGreaterThan(0, "every change asks for a frame");
 
         _gate.Release.SetResult();
@@ -220,23 +219,23 @@ public sealed class WorkbenchJobTests : IDisposable
 
         var state = jobs.State;
         state.Outcome.ShouldBe(WorkbenchJobOutcome.Stopped);
-        state.Text.ShouldStartWith("Stopped at step 2", Case.Sensitive);
+        state.Text.ShouldStartWith("Stopped at ghost (refused): ", Case.Sensitive);
         state.Text.ShouldContain("ghost", Case.Insensitive, "the runner's reason");
         _settled.Single().SelectStep.ShouldBe(1, "the step that stopped the run is the one to look at");
         _add.Runs.ShouldBe(1, "the step behind the refused one did not run");
     }
 
     [Fact(Timeout = 120_000)]
-    public async Task ARunThroughAStepMakesNothingAfterItAndSelectsWhatTheCallerAsked()
+    public async Task ARunThroughAStepMakesNothingAfterItAndLeavesTheSelectionAlone()
     {
         var folder = await ProjectAsync(WorkbenchFixtures.Edit("add", Amount(1)), WorkbenchFixtures.Edit("add", Amount(2)), WorkbenchFixtures.Edit("add", Amount(3)));
         var jobs = Jobs();
 
-        jobs.TryStart(folder, "m", through: 1, selectAfter: 1).ShouldBeTrue();
+        jobs.TryStart(folder, "m", through: 1).ShouldBeTrue();
         await _tracker.DrainAsync();
 
         jobs.State.Outcome.ShouldBe(WorkbenchJobOutcome.Finished);
         _add.Runs.ShouldBe(2, "steps 1 and 2 only");
-        _settled.Single().SelectStep.ShouldBe(1);
+        _settled.Single().SelectStep.ShouldBe(-1);
     }
 }

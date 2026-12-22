@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Immutable;
 using System.IO;
 using System.Text.Json;
@@ -44,7 +45,8 @@ public sealed record ProjectImage
     public string Name { get; set; } = string.Empty;
 
     /// <summary>The original file, absolute or relative to the project's folder. Never written. Empty for an image
-    /// that starts from another (<see cref="From"/>).</summary>
+    /// that starts from another (<see cref="From"/>). A project in its capture's own workdir names the capture and what is in it
+    /// from there (<c>..</c>, <see cref="WorkbenchProjects.PathFor"/>), so the folder can be moved, renamed or copied whole.</summary>
     public string Path { get; set; } = string.Empty;
 
     /// <summary>In place of a file: the image of this project it starts from, as that image's own edits leave it. So
@@ -133,8 +135,20 @@ public static class WorkbenchProjectFile
 
         return project.SchemaVersion > WorkbenchProject.CurrentSchemaVersion
             ? new ProjectRead(null, $"{path} was written by a newer TianWen (layout {project.SchemaVersion}, this one reads up to {WorkbenchProject.CurrentSchemaVersion})")
-            : new ProjectRead(project, null);
+            : new ProjectRead(WorkbenchProjects.AsItStands(project, folder), null);
     }
+
+    /// <summary>
+    /// Changes the project in <paramref name="folder"/> as one write under the file's lock: <paramref name="change"/> is handed the project as
+    /// <see cref="ReadAsync"/> would read it now (null where there is none or it cannot be read) and answers it changed, or null to leave the
+    /// file as it is. Every change to a project goes through here, so what a change compares is what a read showed. True when it was written.
+    /// </summary>
+    public static Task<bool> UpdateAsync(string folder, Func<WorkbenchProject?, WorkbenchProject?> change, CancellationToken cancellationToken = default)
+        => SharedFile.UpdateJsonIfAsync(
+            PathIn(folder),
+            WorkbenchJsonContext.Default.WorkbenchProject,
+            current => change(current is null ? null : WorkbenchProjects.AsItStands(current, folder)),
+            cancellationToken: cancellationToken);
 
     /// <summary>Writes the project into <paramref name="folder"/>, all at once: a reader sees the old file or the new.</summary>
     public static Task WriteAsync(string folder, WorkbenchProject project, CancellationToken cancellationToken = default)
@@ -179,6 +193,10 @@ public sealed record StepStoreEntry
     /// <summary>The files that belong beside it, by their names inside the store's folder: a master's map sidecars
     /// and its manifest, each named as the result is with its own ending. The result is there only when they all are.</summary>
     public ImmutableArray<string> Companions { get; set; } = [];
+
+    /// <summary>Each companion's size when it was written, in the order of <see cref="Companions"/>; empty in an entry written
+    /// before this was kept.</summary>
+    public ImmutableArray<long> CompanionBytes { get; set; } = [];
 }
 
 /// <summary>The list a step whose results are named by its run keeps under its own key (<see cref="StepResultsList"/>).</summary>

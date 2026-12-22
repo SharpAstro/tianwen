@@ -238,7 +238,8 @@ internal sealed class PlanetaryComposeSubCommand(IConsoleHost consoleHost, Maste
             var best = parts.Min(p => p.ScaledNoise);
             consoleHost.WriteScrollable(string.Create(inv,
                 $"the luminance's noise {noise:G4} on the sky against the best single channel's {best:G4}: {best / noise:F2}x its signal to noise; sharpen it at {wavelengthNm:0} nm"));
-            var output = parseResult.GetValue(outputOpt) ?? Path.Combine(Path.GetDirectoryName(Path.GetFullPath(masterPath)) ?? ".", Path.GetFileNameWithoutExtension(masterPath) + "_luminance.fits");
+            var output = Image.FitsOutputPath(parseResult.GetValue(outputOpt)
+                ?? Path.Combine(Path.GetDirectoryName(Path.GetFullPath(masterPath)) ?? ".", Path.GetFileNameWithoutExtension(masterPath) + "_luminance.fits"));
             Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(output)) ?? ".");
             luminance.WriteToFitsFile(output);
             consoleHost.WriteScrollable($"wrote {output}");
@@ -505,13 +506,13 @@ internal sealed class PlanetaryComposeSubCommand(IConsoleHost consoleHost, Maste
     //
     // The files are written by the routine a project's compose step writes through (PlanetaryComposeOperation.WriteAsync),
     // so the two are one file; the preview is this verb's own, drawn from the image as it was written.
-    private async Task<bool> WriteComposedAsync(PlanetaryComposed composed, string output, bool balanceColour, System.Threading.CancellationToken ct,
-        string? luminanceOutput = null)
+    private async Task<bool> WriteComposedAsync(PlanetaryComposed composed, string masterAsked, bool balanceColour, System.Threading.CancellationToken ct,
+        string? luminanceAsked = null)
     {
-        var folder = Path.GetDirectoryName(Path.GetFullPath(output)) ?? ".";
-        Directory.CreateDirectory(folder);
-        var stem = Path.Combine(folder, Path.GetFileNameWithoutExtension(output));
-        var luminancePath = luminanceOutput ?? stem + "_luminance.fits";
+        var output = Image.FitsOutputPath(masterAsked);
+        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(output)) ?? ".");
+        var stem = ImageSubCommand.StripExtension(Path.GetFullPath(output));
+        var luminancePath = Image.FitsOutputPath(luminanceAsked ?? stem + "_luminance.fits");
         // A folder is made for the luminance only where there is one to write into it.
         if (composed.Luminance is not null && Path.GetDirectoryName(Path.GetFullPath(luminancePath)) is { Length: > 0 } luminanceFolder)
         {

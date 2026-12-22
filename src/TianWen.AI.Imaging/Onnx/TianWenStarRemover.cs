@@ -64,6 +64,9 @@ public sealed class TianWenStarRemover(IModelResolver modelResolver, ILogger<Tia
     /// <summary>The model digs under the stars it takes, so the split fills the digs after it (#2204).</summary>
     public bool TakesDigFill => true;
 
+    /// <summary>The model leaves a stump of a giant star, so the split takes those out by measurement before it (<c>GiantStarRemoval</c>).</summary>
+    public bool TakesGiantStep => true;
+
     /// <summary>The model's noise plane is read from the stack's measured standard error where it is given (<see cref="EnhanceOptions.StandardError"/>).</summary>
     public bool TakesMeasuredNoise => true;
 

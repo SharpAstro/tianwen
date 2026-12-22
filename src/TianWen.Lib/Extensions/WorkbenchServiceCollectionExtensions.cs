@@ -1,6 +1,7 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
+using TianWen.Lib.Astrometry.Catalogs;
 using TianWen.Lib.Astrometry.PlateSolve;
 using TianWen.Lib.Imaging.Enhancement;
 using TianWen.Lib.Imaging.Workbench;
@@ -26,8 +27,8 @@ public static class WorkbenchServiceCollectionExtensions
     public static IServiceCollection AddWorkbench(this IServiceCollection services)
     {
         services.AddClassicalBackgroundExtraction();
-        // Built by hand, one of two (the solve is the other): its constructor takes the non-generic ILogger its verb hands it, and the
-        // container fills that with nothing (AddAstrometry says the same of CatalogPlateSolver).
+        // Built by hand, one of three (the solve and the white balance are the others): its constructor takes the non-generic ILogger
+        // its verb hands it, and the container fills that with nothing (AddAstrometry says the same of CatalogPlateSolver).
         services.AddSingleton<IOperation>(static sp => new CropOperation(sp.GetService<ILogger<CropOperation>>()));
         services.AddSingleton<IOperation, LinearFitOperation>();
         services.AddSingleton<IOperation, GradientOperation>();
@@ -37,6 +38,7 @@ public static class WorkbenchServiceCollectionExtensions
         services.AddSingleton<IOperation, LuminanceOperation>();
         services.AddSingleton<IOperation, LrgbOperation>();
         services.AddSingleton<IOperation, AddStarsOperation>();
+        services.AddSingleton<IOperation, RemoveGiantsOperation>();
         services.AddSingleton<IOperation, FillDigsOperation>();
         services.AddSingleton<IOperation, ScnrOperation>();
         services.AddSingleton<IOperation, ResizeOperation>();
@@ -45,7 +47,10 @@ public static class WorkbenchServiceCollectionExtensions
         services.AddSingleton<IOperation, CompressHighlightsOperation>();
         services.AddSingleton<IOperation, ReduceBackgroundOperation>();
         services.AddSingleton<IOperation, MixOperation>();
-        services.AddSingleton<IOperation, WhiteBalanceOperation>();
+        // Built by hand, for both reasons the crop and the solve are: the solver the factory picks, and a non-generic logger. A host
+        // without a solver or a star catalogue still has the step, which applies a stated balance and says what it lacks for another.
+        services.AddSingleton<IOperation>(static sp => new WhiteBalanceOperation(
+            sp.GetService<IPlateSolverFactory>(), sp.GetService<ICelestialObjectDB>(), sp.GetService<ILogger<WhiteBalanceOperation>>()));
         // The embedded catalogue answers for the stars inside a protected core where the host registered it, and a host
         // without it still protects cores (those stars then stay with them): the constructor's own default.
         services.AddSingleton<IOperation, ProtectCoresOperation>();

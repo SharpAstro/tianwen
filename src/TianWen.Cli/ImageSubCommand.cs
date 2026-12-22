@@ -161,8 +161,11 @@ internal sealed partial class ImageSubCommand(
     IDenoiseEnhancer? denoiser = null,
     ILogger<ImageSubCommand>? logger = null,
     // The embedded star catalogue: asked for the stars of a solved frame where no ASTAP database is installed
-    // (core protection leaves catalogued stars removed, #2242). Without it only an installed database is asked.
-    TianWen.Lib.Astrometry.Catalogs.ICelestialObjectDB? objectDb = null)
+    // (core protection leaves catalogued stars removed, #2242), and for the stars' known colours by the white balance (#2284).
+    // Without it only an installed database is asked, and no white balance is measured.
+    TianWen.Lib.Astrometry.Catalogs.ICelestialObjectDB? objectDb = null,
+    // Solves a master that has no plate solution, for the white balance, which matches its stars with the catalogue.
+    TianWen.Lib.Astrometry.PlateSolve.IPlateSolver? plateSolver = null)
 {
     public Command Build()
     {
@@ -196,6 +199,7 @@ internal sealed partial class ImageSubCommand(
                 BuildDeblurCommand(),
                 BuildRemoveStarsCommand(),
                 BuildProtectCoresCommand(),
+                BuildRemoveGiantsCommand(),
                 BuildFillDigsCommand(),
                 BuildScnrCommand(),
                 BuildStretchCommand(),
@@ -232,7 +236,7 @@ internal sealed partial class ImageSubCommand(
         var outputOpt = new Option<string?>("--output", "-o")
         {
             Description = "Directory for the aligned masters, each <name>_aligned.fits. Default: beside each master. "
-                + "With one master, a name ending in .fits is the output file itself.",
+                + "With one master, a name ending in .fits (or .fits.gz) is the output file itself.",
         };
         var cmd = new Command("align", "Put masters of one target on one master's grid, matched by their stars and resampled once (Lanczos-3, clamped); "
             + "where a master does not reach is absent (NaN).")
@@ -251,7 +255,7 @@ internal sealed partial class ImageSubCommand(
             var others = parseResult.GetValue(othersArg) ?? [];
             var output = parseResult.GetValue(outputOpt);
             // With one master, -o may name the file itself; otherwise it is the directory the aligned masters go into.
-            var outputFile = output is not null && others.Length == 1 && HasFitsExtension(output) ? output : null;
+            var outputFile = output is not null && others.Length == 1 && Image.IsFitsOutputPath(output) ? output : null;
             var outputDir = outputFile is null ? output : null;
             if (outputDir is not null)
             {
@@ -341,8 +345,7 @@ internal sealed partial class ImageSubCommand(
             // --dry-run reports the scales and writes nothing: the operation is given no file to write.
             var dst = parseResult.GetValue(dryRunOpt)
                 ? null
-                : parseResult.GetValue(outputOpt)
-                    ?? Path.Combine(Path.GetDirectoryName(Path.GetFullPath(linePath)) ?? ".", Path.GetFileNameWithoutExtension(linePath) + "_pure.fits");
+                : Image.FitsOutputPath(parseResult.GetValue(outputOpt) ?? DefaultOut(linePath, "_pure"));
             var outcome = await continuumOperation.SubtractAsync(settings, OperationInput.FromFile(linePath),
                 OperationInput.FromFile(parseResult.Required(continuumOpt)), dst, line => consoleHost.WriteScrollable($"[continuum] {line}"), ct);
             if (!outcome.Succeeded)
@@ -486,7 +489,7 @@ internal sealed partial class ImageSubCommand(
                 consoleHost.WriteError($"[combine] {refusal}.");
                 return 1;
             }
-            var luminancePath = parseResult.GetValue(luminanceOpt);
+            var luminancePath = parseResult.GetValue(luminanceOpt) is { } luminanceAsked ? Image.FitsOutputPath(luminanceAsked) : null;
             var (result, outcome) = await combine.ComposeAsync(settings, [.. paths.Select(OperationInput.FromFile)], withLuminance: luminancePath is not null,
                 line => consoleHost.WriteScrollable($"[combine] {line}"), ct);
             if (result is null)
@@ -500,7 +503,7 @@ internal sealed partial class ImageSubCommand(
                 luminance.ScaleFloatValuesToUnit().WriteToFitsFile(luminancePath, result.Wcs, SharpenPipeline.SwModifyHeader());
                 consoleHost.WriteScrollable($"[combine] wrote {luminancePath}");
             }
-            var dst = parseResult.Required(outputOpt);
+            var dst = Image.FitsOutputPath(parseResult.Required(outputOpt));
             OperationOutput.Write(result.Rgb, dst, result.Wcs);
             consoleHost.WriteScrollable($"[combine] wrote {dst}");
             await WriteCompanionAsync(result.Rgb, dst, parseResult.GetValue(formatOpt), result.Rgb.ImageMeta, result.Wcs, "combine",
@@ -611,7 +614,7 @@ internal sealed partial class ImageSubCommand(
                 Margin = parseResult.GetValue(marginOpt),
             };
             var operation = new CropOperation(logger);
-            var resolved = operation.TryResolve(settings, src, input, say: null, out var resolution, out var refusal);
+            var resolved = operation.TryResolve(settings, src, OperationInput.FromFile(input), say: null, out var resolution, out var refusal);
             // Auto is set, so the resolution always carries the rule the scan ran under; a fallback rule would only
             // restate the build in CropOperation, which is what carrying it avoids.
             var rule = resolution.Rule ?? throw new InvalidOperationException("an auto crop resolves with the rule its scan ran under");
@@ -657,7 +660,7 @@ internal sealed partial class ImageSubCommand(
 
             // Written through the same routine as `image crop`, so the output carries the alignment
             // provenance (canvas origin, reference frame) moved by the crop offset as well as the WCS.
-            var dst = EnsureFitsExtension(parseResult.GetValue(outputOpt) ?? DefaultOut(input, "_autocrop"));
+            var dst = Image.FitsOutputPath(parseResult.GetValue(outputOpt) ?? DefaultOut(input, "_autocrop"));
             var written = CropOperation.Write(input, src, wcs, rect, dst);
             if (!written.Succeeded)
             {
@@ -718,7 +721,7 @@ internal sealed partial class ImageSubCommand(
                 Width = parseResult.GetValue(widthOpt),
                 Height = parseResult.GetValue(heightOpt),
             };
-            var dst = EnsureFitsExtension(parseResult.GetValue(outputOpt) ?? DefaultOut(input, "_crop"));
+            var dst = Image.FitsOutputPath(parseResult.GetValue(outputOpt) ?? DefaultOut(input, "_crop"));
 
             if (!Image.TryReadFitsFile(input, out var image, out var wcs))
             {
@@ -727,7 +730,7 @@ internal sealed partial class ImageSubCommand(
             }
 
             // The rectangle is validated and written by CropOperation, as the workbench does.
-            if (!new CropOperation(logger).TryResolve(settings, image, input, say: null, out var resolution, out var refusal))
+            if (!new CropOperation(logger).TryResolve(settings, image, OperationInput.FromFile(input), say: null, out var resolution, out var refusal))
             {
                 consoleHost.WriteError(refusal);
                 return Task.FromResult(2);
@@ -1526,7 +1529,7 @@ internal sealed partial class ImageSubCommand(
             }
             else if (result.Final is { } finalImage)
             {
-                var dst = EnsureFitsExtension(outputPath ?? DefaultOut(input, "_sharpened"));
+                var dst = Image.FitsOutputPath(outputPath ?? DefaultOut(input, "_sharpened"));
                 // The operation's cards, as a step writes them: SWMODIFY and what served each step of the program.
                 WriteOnTheScaleOf(finalScale, result.ModelRangeDivisor, finalImage, dst, wcs, enhance.HeaderOf(enhanceOptions, program));
                 consoleHost.WriteScrollable($"[sharpen] wrote {dst}");
@@ -1753,8 +1756,8 @@ internal sealed partial class ImageSubCommand(
                 return 2;
             }
 
-            var dst = EnsureFitsExtension(parseResult.GetValue(outputOpt) ?? DefaultOut(input, "_flattened"));
-            OperationOutput.Write(flattened, dst, wcs);
+            var dst = Image.FitsOutputPath(parseResult.GetValue(outputOpt) ?? DefaultOut(input, "_flattened"));
+            OperationOutput.WriteWithCounts(flattened, dst, wcs, OperationInput.FromFile(input));
             consoleHost.WriteScrollable($"[flatten] wrote {dst}");
             // A picture is drawn from [0, 1] by the divisor its INPUT is put on [0, 1] by; the FITS above is on its input's
             // scale. The copy is made only for a picture: the default (none) writes nothing and must not pay a pass over the plate.
@@ -3082,27 +3085,12 @@ internal sealed partial class ImageSubCommand(
         }
     }
 
-    /// <summary>
-    /// Ensure <paramref name="path"/> ends with <c>.fits</c>. Used to harden
-    /// the primary-output sites where the user-supplied <c>-o</c> path might
-    /// arrive without an extension (otherwise we'd write a FITS file with no
-    /// extension and the companion -- via <see cref="ReplaceExtension"/> --
-    /// would end up at <c>&lt;path&gt;.png/.jxr</c> while the FITS sits
-    /// extensionless, an obviously broken pair).
-    /// </summary>
-    private static string EnsureFitsExtension(string path) => HasFitsExtension(path) ? path : path + ".fits";
-
-    private static bool HasFitsExtension(string path)
-        => path.EndsWith(".fits", StringComparison.OrdinalIgnoreCase)
-            || path.EndsWith(".fit", StringComparison.OrdinalIgnoreCase)
-            || path.EndsWith(".fts", StringComparison.OrdinalIgnoreCase);
-
     // A compressed FITS file has two endings, x.fits.gz and x.fit.fz, and its name is what stands before both.
-    private static string StripExtension(string path)
+    internal static string StripExtension(string path)
     {
         var ext = Path.GetExtension(path);
         var stem = string.IsNullOrEmpty(ext) ? path : path[..^ext.Length];
-        return (Image.IsGzipped(path) || ext.Equals(".fz", StringComparison.OrdinalIgnoreCase)) && HasFitsExtension(stem)
+        return (Image.IsGzipped(path) || ext.Equals(".fz", StringComparison.OrdinalIgnoreCase)) && Image.IsPlainFitsPath(stem)
             ? stem[..^Path.GetExtension(stem).Length]
             : stem;
     }

@@ -27,8 +27,8 @@ takes besides its own, its settings) and everything else reads that.
 | `Description` | What it is. The id and the version are part of every step's key |
 | `DefaultSettings`, `TryReadSettings` | Settings as JSON, read into their canonical form: every setting written, in the type's own order, on one line. A setting the operation does not have is refused |
 | `Refusal(settings)` | Says in words why these settings cannot be run, before anything is read |
-| `ServedBy(settings)` | What makes the pixels beyond the operation's own code: the backend and model of a step a model serves. Part of the key |
-| `CommandLine(settings, inputs, output)` | The command that does the step from a terminal, program name first |
+| `ServedBy(settings)` | What makes the pixels beyond the operation's own code: the backend and model of a step a model serves. Part of the key. Empty for a step a model has to serve and none does here; `Description.Needs` then says in words what it takes, and a workflow that can do without the step leaves it out (`WorkflowTemplate.DoesWithout`) |
+| `CommandLine(settings, inputs, output)` | The command that does the step from a terminal, program name first. It writes beside the store, never into it (below) |
 | `RunAsync(settings, inputs, outputPath, say, ct)` | The work: reads its inputs, writes one FITS file. The verb's routine |
 | `Derive(settings, inputs)` | `IDerivedOperation` only: the result as an input for the next step, with no file |
 | `FindAsync`, `Apply`, `Write` | `IFindingOperation` only: find it out and write the finding; the input with the finding applied, for the next step; the result as the file the verb writes, from a finding made before |
@@ -45,7 +45,7 @@ The rules that bite:
 - **A verb's work is its operation's routine.** The verb builds the settings from its options and calls the
   operation; the runner reaches the same method through `IOperation`. `image linear-fit` calls
   `LinearFitOperation.RunAsync`; `image flatten` calls `GradientOperation.ExtractAsync` and writes with
-  `OperationOutput.Write`; `image crop` and `image autocrop` build `CropSettings` and call `CropOperation.TryResolve`
+  `OperationOutput.WriteWithCounts`; `image crop` and `image autocrop` build `CropSettings` and call `CropOperation.TryResolve`
   (the four numbers, or `MasterAutoCrop.Scan`, handing the scan back for the verb's declined and margin lines) and
   `CropOperation.Write` (`MasterCrop`); `--dry-run` stops between the two. An operation adds nothing between its routines. `WorkbenchVerbParityTests` runs every step's
   printed command line through the real `tianwen image` command and compares the files to the byte.
@@ -54,6 +54,15 @@ The rules that bite:
   plates and can write each by itself; `EnhanceOperation.RunAsync` runs the pipeline and writes for a project. So the
   two share the program and not the run, and `WorkbenchEnhanceParityTests` is the one thing that holds their files
   together.
+- **A step's command line writes beside the store, never into it.** Its output is
+  `<project>/<operation>-<the name the store gives the result>`. What is in the store is taken for what its key names, so a
+  copied line run with one number changed would replace the step's result and every later step would take it (it did until
+  2026-12-22). An input that is made is named by its file, an original or a result in the store; one that is not made yet by the
+  file the earlier step's own line writes, so the lines of a status run one after another in a terminal make what a run makes
+  (`TheLinesAStatusGivesBeforeAnythingRanMakeTheRunsFilesWhenRunOneAfterAnother`). A stack's line writes a folder, and a master
+  in it is named as the verb names it (`IRunNamedOperation.FileNameOf`; a drizzled master's `_drizzle` is not known before the
+  stack ran). After a Calibrate or a Grade the stack's line names the folder of frames: the verb takes no grading file, so that
+  line judges the lights again by itself.
 - **A setting is a settable property with its default.** The JSON source generator gives an absent init-only property
   its type's default, not the declared one, so `{ get; set; } = default` is the only form. The type goes into
   `OperationSettingsJsonContext`, which refuses a member the type does not have: a misspelt setting must not run at its
@@ -84,7 +93,9 @@ The rules that bite:
   subprocess, so **the runner asks what serves once for an operation and its settings in a plan**
   (`WorkbenchServedTests`), on a status as on a run.
 - **A refusal is an answer, not a throw.** `OperationOutcome` says which kind (`Input`, `Failed`, `NotServed`: the
-  verbs' exit codes) and why. A cancellation is thrown and never caught as a failure.
+  verbs' exit codes) and why. A cancellation is thrown and never caught as a failure. What an operation throws all the same (a
+  disk that is full, a file another program holds) the runner makes the step's refusal, with the message: the step is `Refused`,
+  what comes after it `Blocked`, and the other images of the run go on.
 - **A stored step reads a file and writes a file.** `OperationInput` is a file, or the result of a derived step. Only a
   derived step hands its result over in memory, and only to the step after it.
 
@@ -97,17 +108,56 @@ The rules that bite:
   key of every step after it. Its `RunAsync` is still its verb's routine: `tianwen workbench run --image <name>
   --export <file>` writes a derived result as the file `image crop` would write.
 
-**What a derived crop carries.** Handed on in memory it is the pixels and the moved plate solution, which is all the
-stored operations here read. Written as a file from a FILE it also carries the alignment and stack cards and the map
-sidecars (`MasterCrop.CropLoaded`). An operation that reads a map sidecar after a derived crop finds none; none exists
-yet, and the one that will (SPCC's saturation map, #2284) has to settle this first.
+**What a derived crop carries.** Handed on in memory it is the pixels, the moved plate solution, and its source's maps, each
+cut with the same rectangle when a step asks for it (`OperationInput.WithMaps`). Written as a file from a FILE it also
+carries the alignment and stack cards and the map sidecars (`MasterCrop.CropLoaded`). Written from an input made in memory (a crop
+of a crop, a solve after a crop) it has the maps that input hands on (`OperationOutput.WriteMapsOf`) and no cards, since there is no
+header behind it.
 
-**What a no-pixel step does with what sits beside its input's file.** A step that writes no pixels (the plate solve)
-hands on its input with the input's file path kept (`OperationInput.FromDerivation(name, path, ...)`), so a crop after
-it reads the master's coverage sidecar as it would on the input: `[solve, crop auto]` crops as `[crop auto]` does.
+**A step asks for a map one way** (`OperationInput.ReadMap`), whatever its input is made of and whichever process runs it: the
+sidecar beside the input's file, or what its derivation hands on. That goes for the automatic crop too: until 2026-12-23 it looked beside
+a file alone, so a crop of a crop judged its edges by their noise with the coverage at hand. The step worker is handed a derived input as a file with every
+map beside it, written so that it reads back to the bit (`WriteMapBeside(..., exactly: true)`). Until 2026-12-22 the two processes
+were handed different maps after a crop, so one project gave other pixels in the app than from the command line.
+
+**It is asked for with the image's own size**, and a map on another grid is let go: it describes other pixels. What cuts a map asks
+with the size of what it cuts, BEFORE the cut (`CropOperation.Derive`, `SharpenCoverage.For` for the viewer's crop): a rectangle fits
+inside a larger map too, and the piece has the crop's size and passes for the crop's own.
+
+**The frame counts go on with a result.** A step whose every pixel lies where its input's does writes its input's coverage and
+saturation beside its own result (`OperationOutput.WriteWithCounts`), for they say the same of it: SPCC leaves out the stars that
+were saturated in the frames, a crop finds where the master is whole, a denoise holds a thinly covered border to its own noise.
+The steps that do are `gradient`, `white-balance`, `deblur`, `denoise`, `denoise-colour`, `remove-giants` and `remove-stars` (its
+starless plate).
+The measured noise (the standard error) never goes on: a step that changes the values changes it. A step's verb writes the same
+maps (`AStepThatHandsItsMastersFrameCountsOnWritesTheMapsItsVerbWrites`), and the chain of single steps is the one-step enhance on
+a master with its counts beside it too (`TheChainOnAMasterWithItsFrameCountsIsTheOneStepEnhance`).
+
+**No two images share a map.** What lies beside an image, its maps and a stack's manifest, is named from the image's own name in one
+place (`IntegrationFitsWriter.SidecarBaseOf`): `master.fits` leaves its ending out (`master.coverage.fits.gz`), any other FITS file
+keeps its whole name (`master.fit.coverage.fits.gz`). So whatever is written, copied or removed beside one image is never another's,
+and no writer has to look who else is in the folder. Until 2026-12-23 every ending was left out: a crop, a step's result or an export
+written to `master.fit` beside `master.fits` replaced that master's maps or took them away, and a list of special cases in the writers
+missed one of them.
+
+**An image is written under a FITS file's name.** An export, and every verb that writes one FITS file, puts `.fits` after a name that is
+not one (`Image.FitsOutputPath`): nothing here reads a file without the ending as FITS, and its maps would lie where those of the `.fits`
+of that name are. The parity tests give the verbs names without an ending, so a new one is held to it. Two read the name for more, and
+say so: `image convert` refuses one that does not end as the format asked for does, and `image align` takes one that is not a FITS file's
+for the folder its results go into. A name that ends in `.fits.gz` is kept and the file is written compressed, the export of a stored
+result included, whose stored file is not (`StepStore.TryCopy`). One that ends in `.fz` is not kept: nothing here writes that
+compression. An export first takes away what an earlier file left beside its path (its maps, the sensor's, its manifest), and is refused
+where one cannot be removed (`StepStore.TryCopy`).
+
+**What a no-pixel step does with its input's maps.** A step that writes no pixels (the plate solve)
+hands on its input with the input's file path and the maps a derived input has (`OperationInput.FromDerivation(name, source, ...)`), so
+what comes after it is handed the maps it would be on the input: `[solve, crop auto]` crops as `[crop auto]` does, and
+`[crop, solve, denoise]` denoises as `[crop, denoise]` does. Until 2026-12-23 it kept the path alone, which a crop has not.
 Its verb agrees: `tianwen solve -o` carries the map sidecars to the file it writes, as a crop of the whole frame does
 (`MasterCrop.CarrySidecars`), so `tianwen solve -o` then `image autocrop` finds them too. `-o` cannot name the input
-(`--update-fits` is the flag that writes it).
+(`--update-fits` is the flag that writes it). Either way a master keeps the cards the stack wrote (frame count, strategy, alignment):
+`SolveOperation.WriteSolved` is always told which file the image was read from. Written in place without it, a solved master came back
+with none of them (2026-12-23).
 
 ## An operation that writes no pixels
 
@@ -115,8 +165,8 @@ A plate solve finds something out about its input and changes no pixel (`Operati
 "metadata"; `IFindingOperation`, `FindingOperation<TSettings>`).
 
 - **What the store keeps is the finding**, a small file, under a key of its own (`StepKey.OfFinding(step)`). The step's
-  own key names the image the step gives, which has no file in the store; a step's command line names that place, so a
-  file written there by hand is never taken for the finding.
+  own key names the image the step gives, which has no file in the store; a step's command line writes that image into
+  the project's folder, so nothing written by hand is ever taken for the finding.
 - **The step after it takes its input with the finding applied** (`Apply`): the pixels of what is before the step, and
   the finding. So such a step needs what is before it whenever it is needed itself, even when its finding is kept.
 - **It is not run again while its finding is in the store** (`Kept`), and a refusal keeps nothing.
@@ -158,6 +208,7 @@ its own image, and every setting at its default. An edit names an operation by i
 | `lrgb` | stored | `image lrgb` | `luminance`: the luminance whose detail it is given |
 | `add-stars` | stored | `image add-stars` | `stars`: the stars a star removal took out |
 | `blend` | stored | `image blend` | `comet`: the starless comet, from the stack on the comet. The comet's light above its own sky goes onto the stars where the two plates' `CANVASX0`/`CANVASY0` cards (carried by `ImageMeta.Alignment` through every step, moved by a crop) say it sits on the comet stack's reference frame; the comet is scaled per channel by the stars' sky over its own sky, and only light above one sigma of its own sky noise goes on (full from three sigma); `gain` 1 (#2568). Gradient levels a colour plate's sky across channels, so the ratio is taken against the stars as they stand at Blend, not as the stack left them |
+| `remove-giants` | stored | `image remove-giants` | none. Takes the giant stars out by measurement (`GiantStarRemoval`); the first step of `remove-stars` on its own. With a plate solution a giant must be a catalogued star |
 | `fill-digs` | stored | `image fill-digs` | `input`: the master the stars were removed from. Its own image is the starless plate |
 | `protect-cores` | stored | `image protect-cores` | `input`: the master the stars were removed from. Its own image is the starless plate |
 | `scnr` | stored | `image scnr` | none. Its own image is a stars plate whose colour is balanced in its pixels (`WBAPPLD`); any other is refused |
@@ -168,7 +219,7 @@ its own image, and every setting at its default. An edit names an operation by i
 | `reduce-background` | stored | `image reduce-background` | none. The sky keeps `keep` of its brightness; `sky` says how bright it is, else it is measured (the enhance's `BackgroundReduceStep`). These three are made for a stretched image and say so of a linear one (`ToneOperation`) |
 | `mix` | stored | `image mix` | `with`: the second image, of the same size, channels and scale. `form` is average, add, subtract, multiply, screen or unscreen, and `amount` how much of it; two images in ADU are put on 0 to 1 by one divisor and the result is written back in ADU |
 | `stretch` | stored | `image stretch` | none. Brightens a linear image to look at (each channel's floor off, its median to `background` by the midtones transfer function), on its unit scale with the canvas ring kept; the header says how per channel (`STRETCH`, `STRBKG`, `STRMIN`n, `STRBAL`n), so `Image.MtfUnstretch` undoes it (`StretchOperation.ReadUndo`, #2285). Quick look's last step |
-| `white-balance` | stored | `image white-balance` | none. Its own image is a colour master; the balance is the stated one or its own WB cards', broadband SPCC only (the enhance's rule) |
+| `white-balance` | stored | `image white-balance` | none. Its own image is a colour master. The balance is the stated one, else its own WB cards' (one they say is in the pixels already is not put in again), else one measured from its stars' known colours (`MasterPreviewRenderer.SolveWhiteBalanceAsync`), after a plate solve of its own where the master has no solution (#2284). A colour camera nobody knows is measured through a typical colour sensor's curves. Broadband SPCC only (the enhance's rule). Where none can be had the step is refused in words, or with `optional` the colours go on as they are and the log says why, which is how the built-in colour workflow has it |
 | `match-psf` | stored, one run for several | `image match-psf` | the other masters of the run |
 | `deblur` | stored, one run for several | `image deblur` | the other masters of the run |
 | `denoise` | stored, one run for several | `image denoise` | the other masters of the run |
@@ -364,7 +415,8 @@ that stacks it, which reads the folder by its path; any other operation refuses 
 - **A status keeps what it read.** It writes no result, and it does write the index: reading a night again to run
   what a status has just described is the cost the index is there to save.
 - **The project's folder stays outside the frames.** A folder that holds the project's store is refused, since a
-  result would be one of the set it was made from. Nothing is exported among an original's frames either.
+  result would be one of the set it was made from. Nothing is exported among an original's frames either. The capture's own
+  `workdir` is the exception for both: neither the scan nor the key reads it.
 - **A folder with no frame is no set**: it is refused in words ("holds no frame": an unmounted mount point, a tree of
   junctions, a mistyped folder) and its walk forgets nothing, so the disk coming back is not read again. The index
   drops a frame that is gone from a folder that was walked, and everything under a folder no image names any more.
@@ -393,11 +445,11 @@ each one's name, its file, and the files that belong beside it.
 - **What belongs beside a result is beside it in the store.** A master's map sidecars and its manifest are found by
   the master's name with another ending, so they are stored under the result's name there with their own endings
   (`<digest>.coverage.fits`), and the store's index names them (`StepStoreEntry.Companions`). A result is there only
-  when they all are. A crop that starts from a stored master carries them as it does for a master in a folder.
+  when they all are, each as long as the index says. A crop that starts from a stored master carries them as it does for a master in a folder.
 - **The step itself has no image.** An edit after it in the same list, an image that starts from it and names no
   result, an edit that takes it as its other image, and an export of it are each refused in words.
-- **Its verb writes into a folder**, so the place its command line names is a folder: where its results would go,
-  under the names the verb gives them. Its run writes into a folder of its own inside the store, and the store takes
+- **Its verb writes into a folder**, so the place its command line names is a folder too, `<operation>-<KEY>` in the
+  project's, with its results in it under the names the verb gives them. Its run writes into a folder of its own inside the store, and the store takes
   from it what the run named.
 - A file that is no FITS by its name is refused by `OperationInput` in words and never handed to the FITS reader: a
   capture given to an operation that takes an image, or a step's list of results.
@@ -420,8 +472,8 @@ Two routines in `WorkbenchProjects` (Lib) start and extend a project, and the ve
 call them and print or show what they answer, so the window and the terminal write the same `project.json`.
 
 - **`tianwen workbench new <folder> [--project <elsewhere>]`** (`WorkbenchProjects.NewAsync`) writes a `project.json`
-  with one image: named after the capture folder, whose original is that folder, with one edit, the stack at its
-  defaults (its calibration is found by the stack itself). By default the project is the capture's own workdir,
+  with one image: named after the capture folder, whose original is that folder, with a calibrate, a grade and a stack at their
+  defaults (the calibration frames are found by the scan). By default the project is the capture's own workdir,
   `<folder>/workdir`, which the stack's scan leaves out (`StackingPipeline.WorkdirName`, counted in the scan's notes);
   `--project` puts it in a folder of its own instead. It runs nothing; `workbench run` stacks it. It creates the
   project folder when it is missing. It refuses, in words and with exit code 1: a folder that already holds a
@@ -430,6 +482,10 @@ call them and print or show what they answer, so the window and the terminal wri
   inside it a project may be). Such a project records no workflow, so every step of it is the person's: a later
   `workbench apply` asks for `--replace` (`WorkbenchWorkflows.HandChanges` counts each step). Only a project in the
   workdir holds reassignments of frames (`workbench reassign`); one made with `--project` is refused there.
+  **A project in its capture's workdir names the capture `..`**, and a comet's track in it by its name (`WorkbenchProjects.PathFor`),
+  so the folder can be moved, renamed or copied with its project. One written before 2026-12-22 named both by their full paths;
+  it is read as it stands now (`WorkbenchProjects.AsItStands`) and written so by its next change. A workdir made by hand for frames
+  kept elsewhere keeps the path it was given (the folder it lies in holds no frame).
 - **`tianwen workbench process <project> <image> <group> [--name]`** (`WorkbenchProjects.AddMasterChainAsync`) adds
   the images of the enhance laid out as its chain of single steps (`EnhanceChain`, the same layout as `workbench
   chain`), the first of them starting from `<image>` with `result` `<group>`: the master of that group that the stack
@@ -486,7 +542,8 @@ frames (`StackingOptions.MastersOnly`: the run ends once the bias, dark, dark-fl
 - **A project keeps one masters folder**, `store/masters` (`StepStore.MastersFolderName`). The runner hands every step that takes the
   capture folder its place (`OperationInput.MastersFolder`, carried to a step worker in `StepRequest.InputMasters`), and the Calibrate,
   Grade, Stack and comet-stack steps build into it and read from it (`StackingOptions.MastersFolder`). A master is taken only where it
-  states the very frames of its set (`MasterFrameBuilder.InputSetFingerprint`, the cache's own check), so a folder the steps share never
+  states the very frames of its set, what was in them, and for a flat the bias or dark-flat frames taken out of it
+  (`MasterFrameBuilder.IsBuiltFrom`; `stacking-render-pipeline.md`, "A master says what it was built from"), so a folder the steps share never
   hands one a master of other frames, and a master lost from it is built again by the next step that needs it. It is not an index entry.
 - **Its finding** (`CalibrationFinding`) lists the masters, each with its kind, its file's name in the masters folder and its frame count
   (`StackingPipeline.Masters`). What it hands on is the folder unchanged: the steps after it find the masters there.
@@ -532,9 +589,8 @@ store.
   starts from it is told what the step did give. A set no group of which gave a master is the step's refusal.
 - **`referenceFrame` is looked for in a frame's whole path**, as the verb looks, and the set's key holds each frame's
   place inside the folder only: name the frame by its file name.
-- The auto-crop the verb writes beside each master, and the calibration masters a run builds, are in the folder the
-  run writes into, which the store does not keep. A crop is a derived step (`crop` with `auto`); a stack that runs
-  again builds its calibration masters again (below).
+- The auto-crop the verb writes beside each master is in the folder the run writes into, which the store does not keep: a
+  crop is a derived step (`crop` with `auto`). The calibration masters are the project's (`store/masters`, above).
 
 `WorkbenchStackTests` holds the step's master and its maps to the verb's, to the byte.
 
@@ -583,9 +639,9 @@ and the composite with `_composite`, each with its sidecars (the verb's `master_
   starless plate cannot solve for itself. One image for both, so a master that is to give the balance must state
   one (WBRED, WBGREEN, WBBLUE): an original the `stack` verb wrote with a picture or with an inherited balance
   (`--inherit-wb`) does, and so does the master of a run that itself inherited one. A master a workbench step wrote
-  states no balance of its own, since no step renders or solves its master, so a step-made master that inherited none
-  is refused in words; it still gives the manifest. An enhance's image has no manifest beside it (the stack writes
-  one for its master's own path), so it cannot be followed at all. The inputs are by place, so a run that follows
+  states no balance of its own, since no stack step renders or solves its master, so a step-made master that inherited
+  none is refused in words; it still gives the manifest. The image of an enhance, or of a white balance step, has no
+  manifest beside it (the stack writes one for its master's own path), so neither can be followed at all. The inputs are by place, so a run that follows
   names its track first and a bare rate cannot follow; a master named where the track goes, one with no manifest
   beside it, and a balance asked of no master or of one that states none are each refused in words before a frame is
   read. A master given as an original (a file the verb wrote) is keyed by its bytes, and its manifest is taken as it
@@ -671,6 +727,14 @@ whose results are named by its run keeps their list as `<digest>.results.json` (
 - **A result appears whole or not at all.** A step writes into `store/.staging/<guid>/` and the file is renamed into
   place when the step has succeeded; the index gains its entry after that, under the folder's lock
   (`SharedFile.UpdateJsonAsync`), so two programs on one store are safe.
+- **A result is served only while it is whole.** The index keeps the length of the file and of every map beside it, and
+  `StepStore.Find` holds them to it: a project copied or synced and cut off part way leaves a short file, which is no result, so
+  its step runs again. An entry from before the maps' lengths were kept is held to its maps being there.
+- **What a run that was ended left is taken away.** A run holds `<guid>.lock` open beside its staging folder for as long as it
+  lives, and the first step of a later run removes every folder whose lock nobody holds, and one from before the locks that was not
+  written to for days. A drizzle's folder is gigabytes, and nothing removed it before 2026-12-22.
+- **An export takes the maps along** (`StepStore.TryCopy`), and a map an earlier file left at that place is taken away, so what
+  finds a map beside a master finds the export's own beside the export.
 - **The store holds what its index names.** A file in the folder that the index does not name is never read as a
   result and never removed. A run that ended between the rename and the index leaves such a file, and the next run
   writes over it.
@@ -727,6 +791,12 @@ folder. A member the type does not have is refused.
    (`Ran`), one that is there is `Kept`, a derived step is `Derived`. A step that writes no pixels is `Ran` or `Kept`
    by its finding.
 4. A run records each step's key and result in the project file, and writes it only when something changed.
+
+**What a step hands on decides what may follow it.** A calibrate and a grade of a folder hand on the folder, so a step after
+them that takes an image is refused when it is planned ("... is a folder of frames, and 'crop' takes an image"), by a status as by a run.
+
+**A step's log is kept under its key** (`StepStore.LogPathOf`), and that of a run several images share under every image's own, so
+each of their steps has it to show.
 
 **Run to a step.** `WorkbenchRunOptions.Through` (the step's place in the named image's edit list, from 0) makes one
 image only up to that step. It needs `Image` and cannot be combined with an export; a step out of range or switched
@@ -810,15 +880,16 @@ bytes (`WorkbenchWorkerModeTests`).
    for several images), `MultiResultOperation<TSettings>` (several results of one step, with fixed inputs or a set),
    `RunNamedOperation<TSettings>` (results named by the run) or `FindingOperation<TSettings>` (no pixels). It reads
    through `OperationInput`
-   (`TryRead`, or `TryReadMaster` where the verb masks the absent ring) and writes with `OperationOutput.Write`. It
-   calls the existing routine and adds nothing.
+   (`TryRead`, or `TryReadMaster` where the verb masks the absent ring) and writes with `OperationOutput.Write`, or
+   `WriteWithCounts` where every pixel of the result lies where its input's does. It calls the existing routine and adds nothing.
+   One that a model serves answers `ServedBy` with nothing where none does, and says in `Description.Needs` what it takes.
 3. The verb calls it. Where the verb needs more than the file (a companion picture, a second output), the operation
    offers the work without the files, as `GradientOperation.ExtractAsync` does, and both write with the same writer.
 4. A line in `WorkbenchServiceCollectionExtensions.AddWorkbench`, by its type: a factory lambda only where the container
    cannot fill the constructor, with the reason beside it.
 5. Its `OperationDescription.Summary`: what it does, in one plain sentence a person reads in the app's step panel (no
    em-dash, no double hyphen). `tianwen workbench operations` prints it, and `WorkbenchRegistrationTests` requires it of
-   every operation the catalog holds.
+   every operation the catalog holds, and a description of every setting (`EveryOperationDescribesEachOfItsSettings`).
 6. A fraction, where the engine has one: override the `RunAsync` (or, for `RunNamedOperation`, `RunIntoAsync`) overload
    that takes an `IProgress<double>?` and report a value in [0, 1]. The overload without it stays the verb's routine
    and calls the one with it with no progress, so a verb and a run reach the same code. An operation that reports none
@@ -845,17 +916,16 @@ Each is a later phase (W2 to W9), and none is assumed by the code above.
   against OPAL's maps and not what balances a master; the balance is inside the stack and the compose. A look
   (`planetary look`) is a rendering of the linear master and never a new master, so it goes with how a result is
   shown and exported.
-- **What a stack keeps between its runs.** A `stack` step that runs again builds its calibration masters again, and
-  judges cloud without the clear nights a rig keeps. The masters and what each light takes, and the subs' table
-  with its gates, are W4's (#1644); a stack re-integrated from its manifest is W5's (#1645).
+- **What a stack keeps between its runs.** A `stack` step judges cloud without the clear nights a rig keeps; a stack
+  re-integrated from its manifest is W5's (#1645).
 - **Statistics** (`image stats`, `image sources`, `image channel-offsets`). A measurement changes nothing a later step
   reads, so as an edit of a list it would only give every step after it another key. It is a fact about a step's
   result, which is W9's (#2236): measured when a gate or a panel asks, and kept by the key of the result it measures.
 - **Preconditions and how an operation previews**: the facts are W9's (#2236), the preview W12's (#2239).
 - **The enhance program's steps as edits of their own.** The enhance is one step today (above). Each of its steps
   shown and switched by itself is W6's (#1646).
-- **Progress.** An operation reports lines (`say`); the engines' own `IProgress` (a step's percentage) is not passed
-  through the contract yet, and the window (W2, #1642) needs it.
+- **A percentage from the steps a model serves.** The stack, the comet stack, the calibration and the grade report a
+  fraction; every other step says lines only, which the long ones (the enhance, the deblur, the denoise, the star removal) should not.
 - **A hand reject or keep is a stack setting** (`reject`, `keep`; `LightHandEdits`, #1644): the key holds them, the stack leaves a
   rejected light out before its gate draws lines (`FrameFate.SkippedHandReject`) and a kept light is never left out by the gate or the
   cloud judge. The stack's manifest records each frame's metrics, guiding, gate reasons and the run's gate lines (optional fields), which

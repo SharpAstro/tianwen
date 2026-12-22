@@ -39,6 +39,27 @@ public class FitsPathDispatchTests : IDisposable
     public void AFitsNameIsOneTheFitsReaderTakes(string name, bool isFits)
         => Image.IsFitsPath(name).ShouldBe(isFits);
 
+    /// <summary>What a verb's <c>-o</c> and a project's export write under a name given to them: that name where it says what the file is, else
+    /// the name with <c>.fits</c> after it.</summary>
+    [Theory]
+    [InlineData("a.fits", "a.fits")]
+    [InlineData("a.FIT", "a.FIT")]
+    [InlineData("a.fts", "a.fts")]
+    [InlineData("a.fits.gz", "a.fits.gz")]
+    [InlineData("A.FIT.GZ", "A.FIT.GZ")]
+    [InlineData("a", "a.fits")]
+    [InlineData("a.tif", "a.tif.fits")]
+    // Nothing here writes fpack's compression, and a .gz after any other name may be an archive.
+    [InlineData("a.fits.fz", "a.fits.fz.fits")]
+    [InlineData("a.gz", "a.gz.fits")]
+    [InlineData("night.tar.gz", "night.tar.gz.fits")]
+    public void AFitsImageIsWrittenUnderANameThatSaysWhatItIs(string asked, string written)
+    {
+        Image.FitsOutputPath(asked).ShouldBe(written);
+        Image.IsFitsPath(written).ShouldBeTrue("a reader takes it for the FITS file it is");
+        Image.FitsOutputPath(written).ShouldBe(written);
+    }
+
     [Fact]
     public void AGzippedFitsFileReadsThroughTheFormatAgnosticReader()
     {

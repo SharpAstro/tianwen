@@ -254,6 +254,27 @@ public sealed class WorkbenchFrameSetTests : IDisposable
         File.Exists(Path.Combine(frames, "out.fits")).ShouldBeFalse();
     }
 
+    [Fact(Timeout = 60_000)]
+    public async Task AnExportIntoTheCapturesOwnWorkdirIsWritten()
+    {
+        // A project lives there by default, and neither the scan nor the frames' key reads that folder: it was refused as lying among the frames.
+        var ct = TestContext.Current.CancellationToken;
+        var frames = Path.Combine(_folders.Create("frames-").FullName, "night");
+        WriteFrame(frames, "a.fits", 1);
+        var project = WorkbenchProjects.WorkdirOf(frames);
+        Directory.CreateDirectory(project);
+        await WorkbenchProjectFile.WriteAsync(project, WorkbenchFixtures.Project(WorkbenchFixtures.Picture("night", frames, WorkbenchFixtures.Edit("count-frames"))), ct);
+        var export = Path.Combine(project, "counted.fits");
+        var runner = new WorkbenchRunner(new OperationCatalog([new CountFramesOperation()]));
+
+        var report = await runner.RunAsync(project, new WorkbenchRunOptions { Image = "night", ExportPath = export }, ct);
+
+        report.Refusal.ShouldBeNull();
+        report.Exported.ShouldBe(export);
+        File.Exists(export).ShouldBeTrue();
+        (await runner.StatusAsync(project, cancellationToken: ct)).Images[0].Steps[0].State.ShouldBe(StepState.Kept, "the export is none of the capture's frames");
+    }
+
     private static string IndexFile(string project) => Path.Combine(project, StepStore.FolderName, FrameDigestIndex.FileName);
 
     private async Task<(string Project, string Frames, WorkbenchRunner Runner)> NightAsync(string prefix, params string[] places)

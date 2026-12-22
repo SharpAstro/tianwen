@@ -539,6 +539,25 @@ per rule and points here.
   light, and its footprint is left out of what the mask puts back. The stars come from the star database ASTAP installs
   where there is one, else from the embedded Tycho-2 (`CatalogFrameStars`); with no solution or no catalogue the core
   takes its stars back as before. `image protect-cores` is the step alone.
+- **The giant stars are taken out by measurement before our own remover, by default** (`GiantStarRemoval`, #2892,
+  2026-12-22). A star like Antares is hundreds of sky noises bright a dozen pixels from its centre, with fine rays no two
+  telescopes share, and a trained remover leaves its middle standing. So its round light, rays, reflection and spider spikes
+  are read off the photo itself and taken out first; there is no model in the step. How it works, which stars it takes and what it
+  was measured on: `docs/plans/star-remover-training.md`, "Giant stars by measurement".
+  - **Where it runs:** first in the split, `NarrowbandCombination.SplitStarsAsync(..., removeGiants)`, and only for a remover
+    whose `IStarRemover.TakesGiantStep` says so (`OnnxTianWenStarRemover`, `TianWenStarRemover`); RC-Astro's remover takes the
+    photo as it is. The dig fill and the hold at the photo then read the photo WITHOUT its giants, and the stars are still the
+    photo as it came less the finished plate, so a giant's light is in them.
+  - **Which cores are protected is read off the photo as it came.** A giant's glow and the nebula round it are one source that
+    peaks on a star, which gets no core. With the giant gone, the brightest hundredth of lambda Centauri's nebula passed for a
+    core, and its small stars came back into the plate as white dots.
+  - **The giant's catalogue entry leaves the catalogue planes with it** (`CatalogueScene.WithoutGiants`), so they point at no star
+    that is gone. On a photo with a plate solution a giant must be a catalogued star, where the remover reads catalogue planes (the
+    shipped one does); `image remove-giants` always asks it.
+  - **A pixel without data stays exactly what it was**, zero or no number. A tiny number in a zero's place moves the black point
+    the runner stretches with, and every small star then keeps a ring.
+  - **Turning it off:** `image remove-stars --no-giant-step`; the scoring scripts pass it, so their rows stay the model alone.
+    `image remove-giants` is the step on its own.
 - **TianWen's own remover's plate has its digs filled, by default** (`DigFill`, #2204, adopted 2026-11-18). Our models
   dig a hole under many of the stars they take, which is most of their gap to StarXTerminator. `DigFill.Apply` is a
   classical step with no model in it: where a star was taken (input less plate over 1.5 noise sigmas, grown 2 px) it

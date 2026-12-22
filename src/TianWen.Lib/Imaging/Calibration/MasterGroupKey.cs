@@ -44,6 +44,11 @@ namespace TianWen.Lib.Imaging.Calibration;
 /// <param name="ReadoutMode">The camera's readout mode by its vendor's name (<c>READOUTM</c>), null when the frame does not
 /// say. A mode can change the gain's meaning, the converter and the geometry, and not every mode changes the frame's
 /// size, so two frames of different modes are never calibration-interchangeable.</param>
+/// <param name="Camera">The camera by the name the frame states (<c>INSTRUME</c>, trimmed), null when it states none. Two bodies
+/// of one sensor model agree on every other field here and share neither amp glow nor dust, so one's frames never go into the
+/// other's master, nor its master onto the other's lights (<c>CalibrationResolver.CameraCompatible</c>). It is not part of
+/// <see cref="Slug"/>, which names a configuration: where two cameras' sets would share a file name, the plan adds
+/// <see cref="CameraSuffix"/>, and a folder of one camera keeps the names it always had.</param>
 public sealed record MasterGroupKey(
     FrameType Type,
     TimeSpan Exposure,
@@ -55,8 +60,12 @@ public sealed record MasterGroupKey(
     SensorType SensorType,
     short Gain,
     int Offset,
-    string? ReadoutMode = null)
+    string? ReadoutMode = null,
+    string? Camera = null)
 {
+    /// <summary>What a file name adds to <see cref="Slug"/> where two cameras would otherwise share it: <c>_</c> and the camera's name; empty for an unknown one.</summary>
+    public string CameraSuffix => Camera is { Length: > 0 } camera ? "_" + SanitizeForFilename(camera) : string.Empty;
+
     /// <summary>
     /// Do these two keys name the same filter? <b>The one filter-match test</b>, because it was
     /// hand-spelled at five call sites (flat scoring in <c>CalibrationResolver</c> and
@@ -85,7 +94,8 @@ public sealed record MasterGroupKey(
             SensorType: meta.SensorType,
             Gain: meta.Gain,
             Offset: meta.Offset,
-            ReadoutMode: meta.ReadoutMode);
+            ReadoutMode: meta.ReadoutMode,
+            Camera: meta.Instrument?.Trim() is { Length: > 0 } camera ? camera : null);
     }
 
     /// <summary>

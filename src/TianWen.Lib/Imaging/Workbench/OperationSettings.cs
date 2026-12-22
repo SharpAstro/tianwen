@@ -101,9 +101,13 @@ public sealed record FillDigsSettings
 /// <summary>The settings of <see cref="WhiteBalanceOperation"/>.</summary>
 public sealed record WhiteBalanceSettings
 {
-    /// <summary>An SPCC white balance as three numbers (red, green, blue); empty is the one the master's WB cards state
-    /// (<c>--white-balance</c>), as the enhance's <see cref="EnhanceSettings.WhiteBalance"/>.</summary>
+    /// <summary>An SPCC white balance as three numbers (red, green, blue) (<c>--white-balance</c>), as the enhance's
+    /// <see cref="EnhanceSettings.WhiteBalance"/>; empty is the one the master's WB cards state, else one measured from its stars.</summary>
     public ImmutableArray<float> WhiteBalance { get; set; } = [];
+
+    /// <summary>Go on with the colours as they are where there is no balance to apply, rather than stop with the reason
+    /// (<c>--optional</c>).</summary>
+    public bool Optional { get; set; }
 }
 
 /// <summary>The settings of <see cref="ScnrOperation"/>.</summary>
@@ -222,6 +226,12 @@ public sealed record RemoveStarsSettings
 
     /// <summary>The star catalogue asked for the stars inside a protected core (<c>--core-catalogue</c>).</summary>
     public CoreCatalogueChoice Catalogue { get; set; } = CoreCatalogueChoice.Auto;
+
+    /// <summary>
+    /// Take the giant stars out by measurement before TianWen's own model sees the photo (<see cref="StarRemoval.GiantStarRemoval"/>;
+    /// off: <c>--no-giant-step</c>). The model leaves a stump of a star as bright as Antares.
+    /// </summary>
+    public bool RemoveGiants { get; set; } = true;
 
     /// <summary>Fill the holes TianWen's own models dig under the stars they take (off: <c>--no-fill-digs</c>).</summary>
     public bool FillDigs { get; set; } = true;

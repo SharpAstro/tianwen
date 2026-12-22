@@ -373,8 +373,8 @@ public sealed class WorkbenchSolveTests(ITestOutputHelper output) : IDisposable
             line[..2].ShouldBe([StepCommandLine.Program, "solve"]);
             var at = Array.IndexOf(line, "-o") + 1;
             var named = line[at];
-            Path.GetFileName(named).ShouldBe(StepStore.FileNameOf(step.Key), "the line names where the solved image would be in the store");
-            File.Exists(named).ShouldBeFalse("and the store keeps no solved image");
+            named.ShouldBe(WorkbenchFixtures.ByHand(folder, SolveOperation.Id, step.Key), "the line names a file beside the project, never one in the store");
+            File.Exists(Path.Combine(folder, StepStore.FolderName, StepStore.FileNameOf(step.Key))).ShouldBeFalse("and the store keeps no solved image");
             var written = Path.Combine(folder, each.Name + "-solve-verb.fits");
             line[at] = written;
             output.WriteLine(StepCommandLine.Display(line));
@@ -490,6 +490,44 @@ public sealed class WorkbenchSolveTests(ITestOutputHelper output) : IDisposable
     }
 
     [Fact(Timeout = 120_000)]
+    public async Task SolveOToANameThatIsNoFitsFilesGetsTheEnding()
+    {
+        // Under a name with no ending the solved file was one nothing here reads as FITS, and its maps were those of the master of that name.
+        var ct = TestContext.Current.CancellationToken;
+        var folder = _folders.Create("verb-ending-").FullName;
+        var master = WorkbenchFixtures.WriteMaster(folder, "master", WorkbenchFixtures.Master(seed: 1));
+        IntegrationFitsWriter.WriteCoverageMap(master, WorkbenchFixtures.Master(seed: 2), frameCount: 7);
+        var solver = new FixedPlateSolver(Solution());
+        var (verb, said) = VerbWith(solver);
+        var command = verb.Build();
+
+        (await command.Parse([master, "-o", Path.Combine(folder, "solved")]).InvokeAsync(cancellationToken: ct)).ShouldBe(0, string.Join(Environment.NewLine, said));
+
+        File.Exists(Path.Combine(folder, "solved")).ShouldBeFalse();
+        var solved = Path.Combine(folder, "solved.fits");
+        Image.TryReadFitsFile(solved, out _).ShouldBeTrue();
+        said.ShouldContain(line => line.Contains(solved), "the verb names the file it wrote");
+        IntegrationFitsWriter.TryReadCoverageMap(solved, out var coverage).ShouldBeTrue();
+        coverage.ShouldNotBeNull().Release();
+
+        // A name that says gzip is written so; fpack's compression is one nothing here writes, so that name says what the file is not.
+        foreach (var (asked, written) in new[] { ("packed.fits.gz", "packed.fits.gz"), ("packed.fits.fz", "packed.fits.fz.fits") })
+        {
+            (await command.Parse([master, "-o", Path.Combine(folder, asked)]).InvokeAsync(cancellationToken: ct)).ShouldBe(0, asked);
+            Image.TryReadFitsFile(Path.Combine(folder, written), out _).ShouldBeTrue(written);
+        }
+
+        // The input's own name without its ending is the input, and a folder names no file.
+        var solves = solver.Solves;
+        foreach (var refused in new[] { Path.Combine(folder, "master"), folder + Path.DirectorySeparatorChar })
+        {
+            (await command.Parse([master, "-o", refused]).InvokeAsync(cancellationToken: ct)).ShouldBe(1, refused);
+        }
+
+        solver.Solves.ShouldBe(solves, "refused before anything is solved");
+    }
+
+    [Fact(Timeout = 120_000)]
     public async Task ABlindSolveIgnoresASearchRadiusOfZero()
     {
         var ct = TestContext.Current.CancellationToken;
@@ -548,10 +586,30 @@ public sealed class WorkbenchSolveTests(ITestOutputHelper output) : IDisposable
     }
 
     [Fact(Timeout = 120_000)]
-    public async Task SolveOThenACropWritesTheCropOfTheMasterWithItsStackAndAlignmentCards()
+    public async Task AnExportOfASolveAfterACropHasTheCropsMaps()
     {
+        // The crop is made in memory, so the solved file written of it had no file to carry maps from, and none beside it.
         var ct = TestContext.Current.CancellationToken;
-        var folder = _folders.Create("verb-cards-").FullName;
+        var folder = _folders.Create("derived-solve-export-").FullName;
+        var master = WorkbenchFixtures.WriteMaster(folder, "master", WorkbenchFixtures.Master(seed: 1));
+        IntegrationFitsWriter.WriteCoverageMap(master, WorkbenchFixtures.Master(seed: 2), frameCount: 7);
+        await WorkbenchProjectFile.WriteAsync(folder, WorkbenchFixtures.Project(WorkbenchFixtures.Picture("m", master,
+            WorkbenchFixtures.Edit(CropOperation.Id, new JsonObject { ["x"] = 10, ["y"] = 10, ["width"] = 100, ["height"] = 80 }),
+            WorkbenchFixtures.Edit(SolveOperation.Id))), ct);
+        var runner = new WorkbenchRunner(new OperationCatalog([new CropOperation(), new SolveOperation(new FixedPlateSolver(Solution()))]));
+        var export = Path.Combine(folder, "solved-crop.fits");
+
+        var report = await runner.RunAsync(folder, new WorkbenchRunOptions { Image = "m", ExportPath = export }, ct);
+
+        report.Succeeded.ShouldBeTrue(Messages(report));
+        IntegrationFitsWriter.TryReadCoverageMap(export, out var coverage).ShouldBeTrue();
+        var map = coverage.ShouldNotBeNull();
+        (map.Width, map.Height).ShouldBe((100, 80));
+    }
+
+    // A master as the stacker writes one: the cards that say what it was made of, and its coverage beside it.
+    private static string StackedMaster(string folder)
+    {
         var master = Path.Combine(folder, "master.fits");
         var cards = SharpenPipeline.SwModifyHeader();
         cards["STACK_N"] = (7, "frames");
@@ -559,6 +617,45 @@ public sealed class WorkbenchSolveTests(ITestOutputHelper output) : IDisposable
         new AlignmentProvenance("Sidereal", CanvasOriginX: 5, CanvasOriginY: 9, ReferenceFrame: "ref.fits").AddHeaderCards(cards);
         WorkbenchFixtures.Master(seed: 1).WriteToFitsFile(master, WorkbenchFixtures.Wcs(), cards);
         IntegrationFitsWriter.WriteCoverageMap(master, WorkbenchFixtures.Master(seed: 2), frameCount: 7);
+        return master;
+    }
+
+    [Fact(Timeout = 120_000)]
+    public async Task ASolveIntoTheMastersOwnFileKeepsWhatTheStackSaidOfItAndItsMaps()
+    {
+        // --update-fits is documented to change the solution and nothing else. It wrote the pixels with the solution alone, so a stacked master
+        // came back without its frame count, its strategy and where its canvas lies.
+        var ct = TestContext.Current.CancellationToken;
+        var master = StackedMaster(_folders.Create("verb-in-place-").FullName);
+        var coverage = IntegrationFitsWriter.ExistingSidecarPath(IntegrationFitsWriter.CoveragePathFor(master)).ShouldNotBeNull();
+        var counts = File.ReadAllBytes(coverage);
+        var (verb, said) = VerbWith(new FixedPlateSolver(Solution()));
+
+        var exit = await verb.Build().Parse([master, "--update-fits"]).InvokeAsync(cancellationToken: ct);
+
+        exit.ShouldBe(0, string.Join(Environment.NewLine, said));
+        using (var file = Image.OpenFitsHeader(master))
+        {
+            var header = file.ReadFirstImageHduHeaderOnly().ShouldNotBeNull().Header;
+            header.GetIntValue("STACK_N", 0).ShouldBe(7);
+            header.GetStringValue("STRATEGY").ShouldBe("Mean");
+            header.GetStringValue("ALIGNMNT").ShouldBe("Sidereal");
+            header.GetStringValue("REFFRAME").ShouldBe("ref.fits");
+            header.GetIntValue("CANVASX0", -1).ShouldBe(5);
+            header.GetIntValue("CANVASY0", -1).ShouldBe(9);
+        }
+
+        Image.TryReadFitsFile(master, out _, out var solved).ShouldBeTrue();
+        solved.ShouldNotBeNull().CenterDec.ShouldBe(Solution().CenterDec, 1e-6, "and it has the solution");
+        File.ReadAllBytes(coverage).AsSpan().SequenceEqual(counts).ShouldBeTrue("its maps say the same of the same pixels");
+    }
+
+    [Fact(Timeout = 120_000)]
+    public async Task SolveOThenACropWritesTheCropOfTheMasterWithItsStackAndAlignmentCards()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var folder = _folders.Create("verb-cards-").FullName;
+        var master = StackedMaster(folder);
         var (verb, said) = VerbWith(new FixedPlateSolver(Solution()));
         var solved = Path.Combine(folder, "solved.fits");
 

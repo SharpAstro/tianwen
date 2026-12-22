@@ -62,7 +62,6 @@ public class EveryTextButtonIsABuilderButtonTests
         ("MountJogControls.cs", "$\"{idPrefix}MountMove{glyph}\"", "an arrow-glyph jog pad that starts a move on press and stops it on release (a press-and-hold DragCapture), which Builder.Button's click does not do"),
         ("ObjectInfoPanel.cs", "\"ObjectInfoClose\"", "the close X mark in the panel's corner, a glyph with no label, not a text button"),
         ("SkyMapTab.Search.cs", "\"SearchClose\"", "the close X mark of the search window's title bar, a glyph with no label, not a text button"),
-        ("WorkbenchScreen.Tree.cs", "PlayHitPrefix + $\"{image}:{index}\"", "the run mark of a step row, a glyph shown only on the selected or hovered row inside a list row, not a labelled button"),
     ];
 
     private static readonly Dictionary<string, int> NotAButton = HandMadeTextButtonScan.Tally(NotAButtonSites.Select(e => (e.File, e.Hit)));

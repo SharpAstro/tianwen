@@ -182,14 +182,14 @@ public sealed class WorkbenchFrameHandoverTests : IDisposable
         await e2e.Tracker.DrainAsync();
 
         e2e.State.IsReading.ShouldBeFalse("the job started no read");
-        e2e.State.SelectAfterStatus.ShouldBe(-1, "the job did not ask for a selection");
+        e2e.State.Asked.ShouldBeNull("the job asked for no answer and no selection");
         e2e.State.View!.Image!.Steps.Length.ShouldBe(3, "the answer on show is the old one");
         e2e.State.SelectedStep.ShouldBe(0);
         e2e.Host.IsBusy.ShouldBeTrue("a tail waits for the frame");
 
         await e2e.PumpUntilAsync(() => e2e.State.View?.Image?.Steps.Length == 4 && !e2e.State.IsReading, "the new answer on show", ct);
         e2e.State.SelectedStep.ShouldBe(1, "the new step is selected, by the frame");
-        e2e.State.SelectAfterStatus.ShouldBe(-1);
+        e2e.State.Asked.ShouldBeNull();
     }
 
     [Fact(Timeout = 120_000)]

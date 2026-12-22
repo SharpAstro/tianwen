@@ -100,6 +100,10 @@ public sealed class OnnxTianWenStarRemover : IStarRemover, IDisposable
     /// hands back the models' own output.</summary>
     public bool TakesDigFill => true;
 
+    /// <summary>A star as bright as Antares is far larger than anything these models were shown whole, and they leave a stump of
+    /// it, so the split takes the giants out by measurement before them (<c>GiantStarRemoval</c>).</summary>
+    public bool TakesGiantStep => true;
+
     /// <summary>
     /// The views a model sees when none are asked for: the tile and its mirror. Measured on R7 (2026-12-03,
     /// docs/plans/star-remover-training.md, "R7's views, its seeds averaged, and StarXTerminator's tile overlap"): on the

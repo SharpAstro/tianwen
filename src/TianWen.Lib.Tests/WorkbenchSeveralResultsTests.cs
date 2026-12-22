@@ -127,7 +127,8 @@ public sealed class WorkbenchSeveralResultsTests : IDisposable
         var store = Path.Combine(folder, StepStore.FolderName);
         var half = Path.Combine(store, StepStore.FileNameOf(StepKey.OfResult(step.Key, SplitOperation.Half)));
         File.Exists(half).ShouldBeTrue("the extra result is in the store under a key of its own");
-        step.CommandLine.ShouldContain(half, "the step's line names every file it writes");
+        step.CommandLine.ShouldContain(WorkbenchFixtures.ByHand(folder, step.Operation, StepKey.OfResult(step.Key, SplitOperation.Half)), "the step's line names every file it writes, beside the project");
+        step.CommandLine.ShouldNotContain(half, "and never the stored one");
         first.Images[1].Key.ShouldBe(StepKey.OfResult(step.Key, SplitOperation.Half));
         Directory.GetFiles(store, "*.fits").Length.ShouldBe(3, "two results of one step, and the step after one of them");
 

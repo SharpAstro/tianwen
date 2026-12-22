@@ -278,6 +278,10 @@ the planetary stacker.
   (`PixelRejection.MarkAbsent`).
 - **A bad-pixel mask judges a photosite against its same-colour neighbours** (`BadPixelDetection`); no known defect is a
   star (`FrameRegistration.DetectAsync(knownBad:)`). The flat recipe is in `InputSetFingerprint`.
+- **A cached master is taken only where it states its frames, what is in them and a flat's pedestal** (`MasterFrameBuilder.IsBuiltFrom`), never by
+  its file name; two cameras never share one (`MasterGroupKey.Camera`).
+- **A frame's kind is its own word, else its folder's name's, and the scan says which** (`FolderFrameKind`, `ScanFramesAsync`); no reader of the
+  scan guesses a kind of its own.
 - Never re-ingest our own outputs. A light's `CALSTAT` is a read guard.
 - **Colour planes are placed on green per frame through `Image.ChannelOffsets`**, never measured elsewhere.
 - Calibration is grouped by temperature run; a flat run is its folder. The archive scan is one function,
@@ -326,6 +330,8 @@ Full rules: `docs/plans/ai-enhancement.md`, `docs/plans/rc-astro-enhancers.md`, 
 - **Our star remover is R22 half's seed 0** (`TianWenStarRemover`): `tianwen`, and Auto where StarXTerminator does not
   serve; the split protects cores, then fills our plate's digs (one choice, `ChooseFor`). It reads catalogue planes, so a
   shipped catalogue model needs a blank share above 0 (callers with no plate solution run it on blank planes).
+- **Giant stars are taken out by measurement before our star remover** (`GiantStarRemoval`, #2892), in the split, for a remover whose
+  `TakesGiantStep` says so; a score of the model alone passes `--no-giant-step`. A pixel without data leaves the step exactly as it came.
 - **Nothing trains a star remover before `dataset check-training` has passed its data**, export and cache alike, against the shipped model's
   (#2813; `docs/plans/star-remover-training.md`, "Nothing trains before its finished tiles are checked").
 - RC-Astro is driven through its CLI's NDJSON protocol, never ORT; it gets its plate marked `TOP-DOWN`, and an answer that is upside
@@ -354,6 +360,13 @@ Full rules: `docs/architecture/workbench-operations.md`; the design: `docs/plans
   keyed by every frame's digest (`FrameDigestIndex`; `--verify-frames` reads them all).
 - **A step never asks what this computer remembers, nor the network** (`--no-telescope-memory`,
   `--no-clear-night-references`; a comet's ephemeris is a `CometTrack` file, #2489).
+- **A step's command line writes beside the store, never into it**, and what an operation throws is its step's refusal, never the run's end.
+- **A step asks for a map through `OperationInput.ReadMap`**, never the sidecar beside a path; a result that lies on its input's grid takes the
+  frame counts on (`OperationOutput.WriteWithCounts`).
+- **What lies beside an image (its maps, a stack's manifest) is named by `IntegrationFitsWriter.SidecarBaseOf`**, never by hand: no two images share one.
+- **A built-in workflow runs to its end on any computer**: a step it can do without and nothing serves is left out and said (`WorkflowTemplate.DoesWithout`).
+- **On the workbench screen every change goes through `ChangeProject`, and a control that waits is made by `DimmedFor`** (a node's own hover text
+  hides the reason it is disabled for).
 - A stored step reads files and writes one; only a derived step (crop) hands its result on in memory. Results named
   by the run (`IRunNamedOperation`) are kept under `StepKey.OfResult`; a step that writes no pixels
   (`IFindingOperation`) keeps its finding under `StepKey.OfFinding` (`PlateSolutionFile`).

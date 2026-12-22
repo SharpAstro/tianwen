@@ -151,12 +151,15 @@ public sealed record WorkbenchJobState(
     /// </summary>
     internal CancellationTokenSource? Owner { get; init; }
 
-    /// <summary>The running step in words: its number and title, and how far it is where that is known.</summary>
+    /// <summary>
+    /// The running step in words: its title, and how far it is where that is known. Never its number: the tree shows the steps by name, and
+    /// a number is another step's once one before it is added or removed.
+    /// </summary>
     public string Words => !Running ? Text
         : StepIndex < 0 ? "Starting"
         : Detail is { } detail ? $"{Title}{(detail.Group.Length > 0 ? $", {detail.Group}" : string.Empty)}: {detail.Words}"
-        : Fraction is { } fraction ? $"Step {StepIndex + 1}, {Title}: {Math.Round(Math.Clamp(fraction, 0d, 1d) * 100d):0} %"
-        : $"Step {StepIndex + 1}, {Title}: running";
+        : Fraction is { } fraction ? $"{Title}: {Math.Round(Math.Clamp(fraction, 0d, 1d) * 100d):0} %"
+        : $"{Title}: running";
 }
 
 /// <summary>One line of a run's log with the level that shows it.</summary>
@@ -168,7 +171,7 @@ public readonly record struct JobLogLine(StepLogLevel Level, string Text);
 /// <param name="Folder">The project.</param>
 /// <param name="Image">The image the run made.</param>
 /// <param name="Outcome">How it ended.</param>
-/// <param name="SelectStep">The step to select next: where the run stopped, or the step an off switch made; -1 for none.</param>
+/// <param name="SelectStep">The step to select next: where the run stopped; -1 for none.</param>
 public sealed record WorkbenchJobSettled(string Folder, string Image, WorkbenchJobOutcome Outcome, int SelectStep);
 
 /// <summary>
@@ -213,8 +216,7 @@ public sealed class WorkbenchJobs(
     /// <param name="folder">The project folder.</param>
     /// <param name="image">The image to make.</param>
     /// <param name="through">The step to make it up to, from 0; null for the whole image.</param>
-    /// <param name="selectAfter">The step to select when the run ended without stopping at a refused one; -1 for none.</param>
-    public bool TryStart(string folder, string image, int? through, int selectAfter = -1)
+    public bool TryStart(string folder, string image, int? through)
     {
         // The source is made first and published in the same swap that says a run is going, so Cancel finds it from the moment
         // Running is true; at the end a run drops only its own state.
@@ -246,7 +248,7 @@ public sealed class WorkbenchJobs(
                     Image = image,
                     Through = through,
                     Execution = Execution,
-                    // The log names the step in its own "Step 2, Gradient" lines, so the runner's "[m 2 gradient]" in front of each is not wanted.
+                    // The log names the step in its own "Gradient: ran" lines, so the runner's "[m 2 gradient]" in front of each is not wanted.
                     Say = line => Update(s => Append(s, StepLogLevel.Normal, line)),
                     SayUnnamed = true,
                     Progress = new Sink(Progressed),
@@ -266,7 +268,7 @@ public sealed class WorkbenchJobs(
                 Finish(cts, outcome);
                 cts.Dispose();
                 requestRedraw();
-                onSettled(new WorkbenchJobSettled(folder, image, outcome, outcome is WorkbenchJobOutcome.Stopped ? stoppedAt : selectAfter));
+                onSettled(new WorkbenchJobSettled(folder, image, outcome, outcome is WorkbenchJobOutcome.Stopped ? stoppedAt : -1));
             });
         return true;
     }
@@ -309,7 +311,7 @@ public sealed class WorkbenchJobs(
             {
                 var title = TitleOf(stopped.Operation);
                 var why = stopped.Message is { Length: > 0 } message ? message : stopped.Words;
-                Update(s => s with { Text = $"Stopped at step {stopped.Index + 1}, {title} ({stopped.Words}): {why}" });
+                Update(s => s with { Text = $"Stopped at {title} ({stopped.Words}): {why}" });
                 return (WorkbenchJobOutcome.Stopped, stopped.Index);
             }
         }
@@ -343,7 +345,7 @@ public sealed class WorkbenchJobs(
                 break;
             default:
                 var words = progress.State is { } state ? StepStates.Words(state) : "ended";
-                var line = $"Step {progress.StepIndex + 1}, {title}: {words}{(progress.Message is { Length: > 0 } m ? $". {m}" : string.Empty)}";
+                var line = $"{title}: {words}{(progress.Message is { Length: > 0 } m ? $". {m}" : string.Empty)}";
                 var made = progress.Kind == WorkbenchProgressKind.Ended && progress.State == StepState.Ran;
                 Update(s => Append(s with
                     {

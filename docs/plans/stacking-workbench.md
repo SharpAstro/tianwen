@@ -1,6 +1,6 @@
 # Stacking Workbench: from a folder of frames to a finished picture, in one window
 
-**Status: W0 DECIDED 2026-11-22, W1 DONE 2026-11-23 (the operation contract, the step store, the project and the runner, with twenty-three operations; the last leg was #2490), W10 PARTIAL (image crop and the W10 audit are done), W5 PARTIAL 2026-12-07 (Grade is a step between Calibrate and Stack, shipped in #2659; the registration-residual gate, #2650, is open), the rest NOT STARTED.** A plan the owner decided W0 of (the owner, 2026-10-17: "do we already have a milestone
+**Status: W0 DECIDED 2026-11-22, W1 DONE 2026-11-23 (the operation contract, the step store, the project and the runner, with twenty-three operations; the last leg was #2490), W10 DONE 2026-12-22 (every verb its audit named; the solved white balance, #2284, was the last), W5 PARTIAL 2026-12-07 (Grade is a step between Calibrate and Stack, shipped in #2659; the registration-residual gate, #2650, is open), the rest NOT STARTED.** A plan the owner decided W0 of (the owner, 2026-10-17: "do we already have a milestone
 for a GUI based stacking app? not just planetary etc", then "yeah lets do that"). Milestone `stacking-workbench`.
 
 **Re-cut 2026-11-19** from a stacker into the processing application: image editing as operations, a non-destructive edit list,
@@ -265,9 +265,9 @@ able to set the rectangle by hand.
 - **Its output is derived, not stored.** The edit holds the rectangle; `Image.Crop` on its input takes milliseconds and no file
   is written. Widening the crop later is a changed setting, as DSN-1 v6 draws it. Built as `CropOperation` (#1641): the
   rule is its `auto` setting, resolved by `MasterAutoCrop.Scan` each time the step is made. Handed to the next step it is
-  the pixels and the moved plate solution; the cards and the map sidecars `image crop` carries go with it only when it is
-  written as a file from a file. An operation that reads a map sidecar after a crop (SPCC's saturation map, #2284) has to
-  settle how the maps travel first.
+  the pixels, the moved plate solution and the master's maps, each cut with the same rectangle when a step asks for it
+  (`OperationInput.ReadMap`, 2026-12-22, which #2284's saturation map needed); the cards `image crop` carries go with it only when it is
+  written as a file from a file.
 - **While the frame is dragged the display clip draws it**, over the uncropped texture, so nothing is uploaded again. The clip
   and `Image.Crop` are given the same rectangle from one place; that they agree to the pixel is a test.
 - **The rectangle solver is in Lib** (rule 1, and the repo's rule that pure math lives in `TianWen.Lib`): the viewer and
@@ -449,11 +449,11 @@ that name. Every non-empty Missing cell names the open issue that carries it.
 | Geometry | Align to a reference | `FrameRegistration` | `image align` | |
 | Astrometry | Plate solve | the solver | `tianwen solve` | |
 | Background | Gradient | `ClassicalBackgroundExtractor`, the GraXpert backend | `image flatten` | |
-| Colour | White balance by SPCC | `Tycho2ColorCalibration.ComputeWhiteBalance`, `Image.WithWhiteBalanceApplied`, the `ColourCalibration` record, `WhiteBalanceStep` | inside `stack`, `image sharpen` and `image render` (which prints the triple); `--white-balance R,G,B` hands one back | Settled by reading the code: no verb solves it and writes a FITS (#2284) |
+| Colour | White balance by SPCC | `Tycho2ColorCalibration.ComputeWhiteBalance`, `Image.WithWhiteBalanceApplied`, the `ColourCalibration` record, `WhiteBalanceStep`, through `WhiteBalanceOperation` | `image white-balance` (solves it and writes a FITS, #2284); inside `stack`, `image sharpen` and `image render` (which prints the triple); `--white-balance R,G,B` hands one back | |
 | Colour | Linear fit, LRGB, combine, continuum | `ColourComposition` and its steps, `NarrowbandCombination.AddLineFrom` | `image linear-fit`, `lrgb`, `combine`, `continuum`, `luminance`, `add-line` | |
 | Colour | Saturation, SCNR, highlight compression, background reduction | `Image.SaturateSignal` and `Saturate`, `SubtractiveChromaticNoise`, `CompressHighlights`, `ReduceBackground` | `image saturate`, `scnr`, `compress-highlights`, `reduce-background` | |
 | Restoration | Deblur, denoise, PSF match | the enhancer roles | `image deblur`, `denoise`, `match-psf`, `sharpen` | |
-| Stars | Remove, add back, protect cores, fill digs | `NarrowbandCombination.SplitStarsAsync`, `ExtendedCoreMask`, `DigFill.Apply` | `image remove-stars`, `add-stars`, `protect-cores`, `fill-digs` | |
+| Stars | Remove, take the giants out, add back, protect cores, fill digs | `NarrowbandCombination.SplitStarsAsync`, `GiantStarRemoval.Apply`, `ExtendedCoreMask`, `DigFill.Apply` | `image remove-stars`, `remove-giants`, `add-stars`, `protect-cores`, `fill-digs` | |
 | Tone | Stretch (MTF, GHS, asinh, star stretch) | `Image.MtfStretch`, `GeneralizedHyperbolicStretch`, `AsinhStretch`, `StarStretch` | `image render` (PNG, HDR PQ PNG or JPEG XR only) | Settled by reading the code: no verb writes a stretched FITS (#2285) |
 | Combining | Add, subtract, multiply, blend, screen | `Image.Add`, `Subtract`, `Multiply`, `Lerp`, `Screen`, `Unscreen` | `image add-stars`, `image add-line` (a narrowband line into a broadband channel, `NarrowbandCombination.AddLineFrom`), `image mix` (a named form of two images, `MixOperation`) | An expression language ("pixel math") is not planned |
 | Masks | Range mask, blend through a mask | `Image.LuminanceRangeMask`, `Binarize`, `BlendThroughMask` | none | A mask as an image an operation takes (W13, #2240) |
@@ -562,7 +562,7 @@ them:
    `fill-digs`, `protect-cores`, the four that put several masters through one run, `match-psf`, `deblur`, `denoise`
    and `remove-stars` (two results: the starless plate and the stars), `combine`, the recipe as one step, and
    `denoise-colour` (`image denoise --colour`: three planes in fixed places as one colour image, and three results).
-   None is left.
+   None is left. `remove-giants` joined them on 2026-12-22 (#2892).
 2. The canonical enhance (#2466). Built as `EnhanceOperation`: its settings say which steps of `LinearEnhanceProgram`
    are kept and at what strength, the program turns them into the `SharpenStep` records in the one place that already
    did, and `image sharpen` takes its program from the operation and adds only its own stretches. Its steps as edits of
@@ -709,8 +709,9 @@ longer rules Comet out**: the workflow fits, and its line says the track is fetc
 project (`WorkbenchWorkflows.ApplyAsync`) then fetches it with `CometTrackFetch`, the routine of `tianwen comet track`, and writes the file
 into the project's `workdir`, never the capture folder. The track is an original of the `comet-stack` step, read by its bytes, so the step
 itself still never asks the network (the owner's call of 2026-11-25, #2489). The footer shows what the fetch is doing, Cancel stops it, and a
-failure (offline, Horizons refuses, a site the frames do not give) is said in the top bar with the `tianwen comet track` command line for this
-folder; the project still opens, with the comet stack refused in place ("its file is not there") until a track is at the named path.
+failure (offline, Horizons refuses, a site the frames do not give) is said under the tree; the project still opens, with the comet stack
+blocked until a track is at the named path. **Fetch the track** under the tree asks again (2026-12-22): the words used to be to make the
+project again, which the window refuses for a folder that holds one. `workbench apply` says the `tianwen comet track` command line as well.
 Mockups: `Import.dc.html` and `Workflow.dc.html` changed first.
 
 **Inspect is the Lights group's panel (#1644, 2026-12-01).** The metrics table with the gate's line under each column, sortable by a header,
@@ -844,8 +845,9 @@ calls the routine since #2291 (see Crop and auto-crop).
 Done since: resample and bin (#2281) is `image resize`, since 2026-12-16. Rotate and flip (#2280) is `image rotate`, which also turns
 north up; saturation, highlight compression and background reduction (#2282) are `image saturate`, `image compress-highlights` and
 `image reduce-background`, one verb each as each has settings of its own (SCNR went first, `image scnr`, 2026-11-26); the fixed-form
-blend (#2283) is `image mix`, since `image blend` is the comet's. The stretch that writes a FITS (#2285) is `image stretch`. What is
-left is the other half of #2284.
+blend (#2283) is `image mix`, since `image blend` is the comet's. The stretch that writes a FITS (#2285) is `image stretch`. The
+SPCC white balance (#2284) is `image white-balance`, which since 2026-12-22 measures the balance of a master that states none from
+its stars, after a plate solve of its own where it needs one, so a stacked master goes through the colour workflow to its end.
 
 ### W11 Memory, GPU and disk for many open images
 
