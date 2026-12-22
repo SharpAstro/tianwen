@@ -42,6 +42,49 @@ public class AltitudeChartPlotTests
         }
     }
 
+    /// <summary>
+    /// Every word of the plot has a place of its own: in the plot, off the Moon's phase, off every other word, and over the shade on the hours that have passed.
+    /// Each stands on an opaque ground, so a word under another, and a number of the scale under a word, is gone with no overlap left for the sweep to find.
+    /// </summary>
+    [Theory]
+    [InlineData(1280, 800)]
+    [InlineData(760, 520)]
+    [InlineData(420, 700)]
+    public void EveryWordOfThePlotHasAPlaceOfItsOwn(int width, int height)
+    {
+        var state = PlannerNight.Build();
+        var selected = PlannerNight.Names[state.SelectedTargetIndex];
+        // The Moon highest where M42 and the Tarantula Nebula are.
+        state.MoonPhaseEmoji = "\U0001F315";
+        state.MoonAltitudeProfile = state.AltitudeProfiles.Single(p => p.Key.Name == selected).Value;
+
+        using var words = new PlotRecorder((uint)width, (uint)height);
+        AltitudeChartRenderer.DrawPlotWords(words, state, AppFace.Text, state.SelectedTargetIndex, 0, 0, width, height);
+        using var chart = new PlotRecorder((uint)width, (uint)height);
+        AltitudeChartRenderer.Render(chart, state, AppFace.Text, 0, 0, width, height, state.SelectedTargetIndex, PlannerNight.Now, emojiFontPath: AppFace.Text);
+
+        words.Texts.ShouldContain(t => t.Text == selected);
+        words.Fills.Count.ShouldBe(words.Texts.Count, "a ground for each word");
+        var (_, _, plotX, plotY, plotW, plotH) = AltitudeChartRenderer.GetChartPlotLayout(state, 0, 0, width, height);
+        List<RectInt> taken = [chart.Texts.Single(t => t.Text == state.MoonPhaseEmoji).Box];
+        var shade = chart.Fills.FindIndex(static f => f.Color == new RGBAColor32(0, 0, 0, 100));
+        shade.ShouldBeGreaterThan(-1);
+        foreach (var ((place, _), (text, _)) in words.Fills.Zip(words.Texts))
+        {
+            place.UpperLeft.X.ShouldBeGreaterThanOrEqualTo(plotX, text);
+            place.UpperLeft.Y.ShouldBeGreaterThanOrEqualTo(plotY, text);
+            place.LowerRight.X.ShouldBeLessThanOrEqualTo(plotX + plotW, text);
+            place.LowerRight.Y.ShouldBeLessThanOrEqualTo(plotY + plotH, text);
+            taken.ShouldNotContain(other => CommonArea(other, place) > 0, text);
+            taken.Add(place);
+            chart.Fills.FindIndex(f => f.Rect == place).ShouldBeGreaterThan(shade, text);
+        }
+    }
+
+    private static long CommonArea(RectInt a, RectInt b)
+        => Math.Max(0L, Math.Min(a.LowerRight.X, b.LowerRight.X) - Math.Max(a.UpperLeft.X, b.UpperLeft.X))
+            * Math.Max(0L, Math.Min(a.LowerRight.Y, b.LowerRight.Y) - Math.Max(a.UpperLeft.Y, b.UpperLeft.Y));
+
     /// <summary>The hour under the pointer is lit on the forecast's band and no further: the first hour's light lay over the rows' names, left of the band.</summary>
     [Theory]
     [InlineData(0.002f)]
@@ -54,7 +97,7 @@ public class AltitudeChartPlotTests
 
         AltitudeChartRenderer.DrawWeatherTooltip(renderer, state, AppFace.Text, (x + along * width, y + 2f), 0, 0, 1280, 800).ShouldNotBeNull();
 
-        var lit = renderer.Fills[0];
+        var lit = renderer.Fills[0].Rect;
         ((int)lit.Height).ShouldBe(height);
         lit.UpperLeft.X.ShouldBeGreaterThanOrEqualTo(x);
         lit.LowerRight.X.ShouldBeInRange(lit.UpperLeft.X + 1, x + width);
@@ -66,9 +109,14 @@ public class AltitudeChartPlotTests
 
         public List<(float X, float Y)[]> Curves { get; } = [];
 
-        public List<RectInt> Fills { get; } = [];
+        public List<(RectInt Rect, RGBAColor32 Color)> Fills { get; } = [];
 
-        public override void FillRectangle(in RectInt rect, RGBAColor32 fillColor) => Fills.Add(rect);
+        public List<(string Text, RectInt Box)> Texts { get; } = [];
+
+        public override void FillRectangle(in RectInt rect, RGBAColor32 fillColor) => Fills.Add((rect, fillColor));
+
+        public override void DrawText(ReadOnlySpan<char> text, string fontFamily, float fontSize, RGBAColor32 fontColor, in RectInt layout,
+            TextAlign horizAlignment = TextAlign.Center, TextAlign vertAlignment = TextAlign.Near) => Texts.Add((text.ToString(), layout));
 
         public override void FillRectangles(ReadOnlySpan<(RectInt Rect, RGBAColor32 Color)> rectangles)
         {
