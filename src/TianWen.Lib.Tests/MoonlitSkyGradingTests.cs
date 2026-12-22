@@ -56,8 +56,8 @@ public class MoonlitSkyGradingTests
     [Theory]
     [InlineData(19.5, 4)]
     [InlineData(20.5, 8)]
-    [InlineData(21.5, 10)]
-    [InlineData(22.0, 10)]
+    [InlineData(21.5, 9)]
+    [InlineData(22.0, 9)]
     public void NoClearNightOfALunationIsLeftForCloud(double magnitude, int leftWithoutIt)
     {
         var (left, bright, before) = (0, 0, 0);
@@ -134,7 +134,7 @@ public class MoonlitSkyGradingTests
 
     /// <summary>
     /// A setting Moon takes its light with it and then leaves the sky where it is, which is over the line the sky had been falling along. With the Moon's part
-    /// allowed for only while it was up, the lights after moonset were a rise of the sky, up to eight in a row, on 9 of 120 simulated clear nights at 21.5 mag.
+    /// allowed for only while it was up, the lights after moonset were a rise of the sky on 9 of 120 simulated clear nights at 21.5 mag.
     /// </summary>
     [Fact]
     public void TheSkyThatStopsFallingWhenTheMoonHasSetIsNoRise()

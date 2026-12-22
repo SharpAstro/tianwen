@@ -1,5 +1,6 @@
 using Shouldly;
 using System;
+using System.Linq;
 using System.Threading.Tasks;
 using TianWen.Lib.Devices.Fake;
 using TianWen.Lib.Imaging;
@@ -100,5 +101,37 @@ public sealed class CloudLayerTests
 
         closed.ShouldBeLessThanOrEqualTo(clear / 20,
             $"{layer} at 95% coverage must be all but starless (clear={clear} covered={closed})");
+    }
+
+    /// <summary>A colour camera's field is under the same cloud. It was drawn clear whatever the coverage said, so no run with one could be clouded in a test.</summary>
+    [Fact]
+    public void AColourCamerasFieldIsUnderTheCloudToo()
+    {
+        const int Apart = 64;
+        ProjectedStar[] stars = [.. from y in Enumerable.Range(0, 7) from x in Enumerable.Range(0, 9) select new ProjectedStar(Apart / 2 + Apart * x, Apart / 2 + Apart * y, 7.0)];
+        float[,] Under(double coverage) => SyntheticStarFieldRenderer.RenderBayer(Width, Height, defocusSteps: 0, stars, exposureSeconds: Exposure, noiseSeed: 1, cloudCoverage: coverage);
+        // The green photosites of one row pair, so no colour's sky is read for another's.
+        static float[] Green(float[,] data, int left, int top)
+            => [.. from y in Enumerable.Range(top, Apart) from x in Enumerable.Range(left, Apart) where ((x ^ y) & 1) == 1 orderby data[y, x] select data[y, x]];
+        (int Seen, float Lowest, float Highest) Read(float[,] data)
+        {
+            var (seen, lowest, highest) = (0, float.MaxValue, 0f);
+            foreach (var star in stars)
+            {
+                var tile = Green(data, (int)star.PixelX - Apart / 2, (int)star.PixelY - Apart / 2);
+                var sky = tile[tile.Length / 2];
+                seen += tile[^1] - sky > 10 * (sky - tile[tile.Length / 6]) ? 1 : 0;
+                (lowest, highest) = (Math.Min(lowest, sky), Math.Max(highest, sky));
+            }
+            return (seen, lowest, highest);
+        }
+
+        var (clear, patchy, closed) = (Read(Under(0)), Read(Under(0.6)), Read(Under(1.0)));
+
+        clear.Seen.ShouldBe(stars.Length, "premise: every star stands out of a clear sky");
+        closed.Seen.ShouldBe(0, "an overcast lets none through");
+        closed.Lowest.ShouldBeGreaterThan(clear.Highest, "and is brighter than the clear sky all over");
+        (patchy.Highest / patchy.Lowest).ShouldBeGreaterThan(1.1f, "a broken deck is brighter where it is");
+        (clear.Highest / clear.Lowest).ShouldBeLessThan(1.02f);
     }
 }

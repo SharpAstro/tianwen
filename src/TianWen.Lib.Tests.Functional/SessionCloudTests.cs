@@ -1,5 +1,7 @@
 using Shouldly;
 using System;
+using System.Collections.Generic;
+using System.Collections.Immutable;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
@@ -15,7 +17,8 @@ namespace TianWen.Lib.Tests.Functional;
 /// <summary>
 /// The session grades each light as it lands (<c>LiveCloudJudge</c>): a light judged cloud triggers no refocus, feeds no
 /// focus history, lets no plate solve run and is saved as <c>MAYBE_CLOUD_</c>; a clear light resumes all of it; cloud that
-/// lasts past <see cref="SessionConfiguration.CloudWaitTimeout"/> takes the condition-deterioration path (#1977).
+/// lasts past <see cref="SessionConfiguration.CloudWaitTimeout"/> takes the condition-deterioration path (#1977): the run pauses until
+/// test frames show the starlight of a clear light again (<see cref="Starlight"/>), or gives the target up.
 /// </summary>
 [Collection("Session")]
 public class SessionCloudTests(ITestOutputHelper output)
@@ -38,7 +41,7 @@ public class SessionCloudTests(ITestOutputHelper output)
     private static readonly Filter RigFilter = Filter.FromName("Optolong L-Pro");
 
     private async Task<SessionTestContext> CreateAsync(SessionConfiguration config, TimeSpan duration, System.Threading.CancellationToken ct,
-        double latitude = 48.2)
+        double latitude = 48.2, ImmutableArray<FilterExposure>? ladder = null, MountLimitConfiguration? mountLimits = null)
     {
         var observations = new[]
         {
@@ -47,12 +50,13 @@ public class SessionCloudTests(ITestOutputHelper output)
                 new DateTimeOffset(2025, 6, 15, 22, 0, 0, TimeSpan.Zero),
                 duration,
                 AcrossMeridian: false,
-                FilterPlan: FilterPlanBuilder.BuildSingleFilterPlan(SubExposure),
+                FilterPlan: ladder ?? FilterPlanBuilder.BuildSingleFilterPlan(SubExposure),
                 Gain: 0,
                 Offset: 0)
         };
 
-        var ctx = await SessionTestHelper.CreateSessionAsync(output, config, observations, latitude: latitude, cancellationToken: ct);
+        var ctx = await SessionTestHelper.CreateSessionAsync(output, config, observations, latitude: latitude,
+            withFilterWheel: ladder is not null, mountLimits: mountLimits, cancellationToken: ct);
         // The helper's latitude goes on the mount's URI, which the LX200 and SkyWatcher drivers read and the default fake mount does
         // not: it starts at Vienna (48.2) and takes another site only through SetSiteLatitudeAsync, which a run's initialisation makes
         // and this harness skips. So without this the run is at 48.2 whatever was asked for, in dusk twilight, where the expected sky
@@ -79,6 +83,10 @@ public class SessionCloudTests(ITestOutputHelper output)
         // The fake's clear sky holds a fixed patchiness floor by default (FakeCameraDriver.SkyMottle), as a real one does.
         ctx.Camera.SkyMottle.ShouldBe(FakeCameraDriver.DefaultSkyMottle);
         ctx.External.MaxFitsWrites = 200;
+        foreach (var stale in FramesOf(ctx))
+        {
+            File.Delete(stale);
+        }
         return ctx;
     }
 
@@ -127,6 +135,29 @@ public class SessionCloudTests(ITestOutputHelper output)
     private static string[] FramesOf(SessionTestContext ctx)
         => Directory.GetFiles(ctx.External.ImageOutputFolder.FullName, "*frame_*.fits", SearchOption.AllDirectories);
 
+    private static int MaybeCloudAmong(string[] files)
+        => files.Count(static f => Path.GetFileName(f).StartsWith("MAYBE_CLOUD_frame_", StringComparison.Ordinal));
+
+    /// <summary>Puts <paramref name="coverage"/> of cloud over the camera once eight lights are written, and takes it away once the run has paused for it.</summary>
+    private static Func<int, ValueTask> CloudUntilThePause(SessionTestContext ctx, double coverage)
+    {
+        var (closed, opened) = (false, false);
+        return _ =>
+        {
+            if (!closed && ctx.Session.TotalFramesWritten >= 8)
+            {
+                ctx.Camera.CloudCoverage = coverage;
+                closed = true;
+            }
+            else if (closed && !opened && ctx.Session.ConditionDeteriorationCount > 0)
+            {
+                ctx.Camera.CloudCoverage = 0;
+                opened = true;
+            }
+            return ValueTask.CompletedTask;
+        };
+    }
+
     /// <summary>
     /// #1989: a run loads its clear-sky references and its expected-sky models from its external's app data, and the rig
     /// every session test builds has to keep both under the tests' own root, never in the machine's app data: read from
@@ -149,10 +180,6 @@ public class SessionCloudTests(ITestOutputHelper output)
     {
         var ct = TestContext.Current.CancellationToken;
         await using var ctx = await CreateAsync(Config(), TimeSpan.FromMinutes(25), ct);
-        foreach (var stale in FramesOf(ctx))
-        {
-            File.Delete(stale);
-        }
 
         var injected = false;
         var cleared = false;
@@ -265,6 +292,266 @@ public class SessionCloudTests(ITestOutputHelper output)
     }
 
     /// <summary>
+    /// An overcast that closes within one exposure leaves lights with no star at all. There was nothing to grade them by, so they were "not judged" for as
+    /// long as it lasted: 41 of them were saved as good lights, and the run never paused.
+    /// </summary>
+    [Fact(Timeout = 180_000)]
+    public async Task AnOvercastThatClosesAtOnceIsCloudAndTheRunGoesOnOnceItHasPassed()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var ctx = await CreateAsync(Config(cloudWait: TimeSpan.FromMinutes(2)), TimeSpan.FromMinutes(20), ct);
+
+        await RunAsync(ctx, CloudUntilThePause(ctx, coverage: 1.0), ct);
+
+        var files = FramesOf(ctx);
+        output.WriteLine($"{ctx.Session.CloudFrameCount} cloud lights, {MaybeCloudAmong(files)} saved as MAYBE_CLOUD_, of {files.Length}");
+        ctx.Session.CloudFrameCount.ShouldBeGreaterThanOrEqualTo(4, "each light of the overcast, for the two minutes it is waited out");
+        MaybeCloudAmong(files).ShouldBe(ctx.Session.CloudFrameCount);
+        files.Length.ShouldBe(ctx.Session.TotalFramesWritten);
+        ctx.Session.DriftRefocusCount.ShouldBe(0, "a light without stars says nothing about the focus");
+        ctx.Session.ConditionDeteriorationCount.ShouldBe(1);
+        ctx.Session.ConditionRecoveryCount.ShouldBe(1);
+        files.Length.ShouldBeGreaterThan(8 + ctx.Session.CloudFrameCount + 5, "the run went on under the clear sky");
+    }
+
+    /// <summary>
+    /// With the cloud judge off the missing stars alone say it. A light with next to none was left out before its stars were counted, so the darkest
+    /// sky of all was the one that did not pause the run.
+    /// </summary>
+    [Fact(Timeout = 180_000)]
+    public async Task WithDetectionOffAnOvercastPausesTheRunByItsMissingStars()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var ctx = await CreateAsync(Config() with { DetectCloudWhileImaging = false }, TimeSpan.FromMinutes(15), ct);
+
+        await RunAsync(ctx, CloudUntilThePause(ctx, coverage: 1.0), ct);
+
+        ctx.Session.CloudFrameCount.ShouldBe(0);
+        ctx.Session.DriftRefocusCount.ShouldBe(0, "a light without stars says nothing about the focus");
+        ctx.Session.ConditionDeteriorationCount.ShouldBe(1);
+        ctx.Session.ConditionRecoveryCount.ShouldBe(1);
+    }
+
+    /// <summary>
+    /// Fewer stars are not less light: under a rising Moon or towards dawn the faint ones drown in a brighter sky and the bright ones are as bright as
+    /// before. Nothing has closed, so the run does not pause; waiting would not bring them back either.
+    /// </summary>
+    [Fact(Timeout = 180_000)]
+    public async Task ABrighterSkyThatHidesHalfTheStarsPausesNothing()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var ctx = await CreateAsync(Config() with { DetectCloudWhileImaging = false }, TimeSpan.FromMinutes(12), ct);
+
+        await RunAsync(ctx, _ =>
+        {
+            if (ctx.Session.TotalFramesWritten >= 8)
+            {
+                ctx.Camera.SkyBrightness = 12;
+            }
+            return ValueTask.CompletedTask;
+        }, ct);
+
+        int[] stars = [.. ctx.Session.ExposureLog.Select(static entry => entry.StarCount)];
+        var pausesBelow = stars[0] * ctx.Session.Configuration.ConditionDeteriorationThreshold;
+        output.WriteLine($"stars: {string.Join(", ", stars)}; by their number alone the run pauses below {pausesBelow:0}");
+        stars[^3..].ShouldAllBe(count => count > 3 && count < pausesBelow, "premise: the count alone is under the threshold");
+        ctx.Session.ConditionDeteriorationCount.ShouldBe(0);
+        stars.Length.ShouldBeGreaterThan(18, "the run went on");
+    }
+
+    /// <summary>
+    /// A camera that takes half a minute to hand its picture over is asked until it does. The check used to ask once, two seconds after the exposure, so
+    /// with such a camera no sky ever cleared and every pause gave the target up.
+    /// </summary>
+    [Fact(Timeout = 180_000)]
+    public async Task ACameraThatReadsOutSlowlyIsWaitedForByTheRecoveryCheck()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var ctx = await CreateAsync(Config(cloudWait: TimeSpan.FromMinutes(2)), TimeSpan.FromMinutes(20), ct);
+        var asked = 0;
+        ctx.Camera.ReadingOut = () =>
+        {
+            // Test frames only: how a slow camera's lights are waited for is GivenASlowReadoutThenEveryFrameIsFetchedBeforeTheNextExposure.
+            if (ctx.Camera.LastExposureFrameType is not FrameType.Scout || ctx.Camera.LastExposureStartTime is not { } started)
+            {
+                return false;
+            }
+            asked++;
+            return ctx.TimeProvider.GetUtcNow() < started + TimeSpan.FromSeconds(40);
+        };
+
+        await RunAsync(ctx, CloudUntilThePause(ctx, coverage: 0.8), ct);
+
+        asked.ShouldBeGreaterThan(20, "premise: the test frames were being read out when they were asked for");
+        ctx.Session.ConditionDeteriorationCount.ShouldBe(1);
+        ctx.Session.ConditionRecoveryCount.ShouldBe(1);
+    }
+
+    /// <summary>
+    /// The mount tracks on while a run waits for the sky, and nothing else watches its limits during a run: the wait only slept, so a long one carried
+    /// the mount past them. M13 has just crossed the meridian here and comes down to the limit twenty minutes on.
+    /// </summary>
+    [Fact(Timeout = 180_000)]
+    public async Task AMountLimitReachedWhileWaitingForTheSkyStopsTheMountAndEndsTheRun()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var limits = new MountLimitConfiguration(Enabled: true, MeridianWarnMinutes: 600, HorizonActionDeg: 77.6, HorizonWarnExtraDeg: 0);
+        await using var ctx = await CreateAsync(
+            Config(cloudWait: TimeSpan.FromMinutes(2)) with { ConditionRecoveryTimeout = TimeSpan.FromMinutes(90) },
+            TimeSpan.FromHours(2), ct, mountLimits: limits);
+        IMountDriver mount = ctx.Mount;
+        var pausedAt = default(DateTimeOffset?);
+
+        var ended = await RunAsync(ctx, _ =>
+        {
+            if (ctx.Session.TotalFramesWritten >= 4)
+            {
+                ctx.Camera.CloudCoverage = 1.0;
+            }
+            if (ctx.Session.ConditionDeteriorationCount > 0)
+            {
+                pausedAt ??= ctx.TimeProvider.GetUtcNow();
+            }
+            return ValueTask.CompletedTask;
+        }, ct);
+
+        var hourAngle = await mount.GetHourAngleAsync(ct);
+        output.WriteLine($"paused {pausedAt}, ended {ctx.TimeProvider.GetUtcNow()} at hour angle {hourAngle:0.00} h: {ctx.Session.MountLimitVerdict.Describe()}");
+        pausedAt.ShouldNotBeNull("premise: the run was waiting for the sky");
+        ended.ShouldBe(ImageLoopNextAction.LimitReached);
+        ctx.Session.MountLimitVerdict.Kind.ShouldBe(MountLimitKind.Horizon);
+        (await mount.IsTrackingAsync(ct)).ShouldBeFalse("the limit stops the mount");
+        (ctx.TimeProvider.GetUtcNow() - pausedAt.Value).ShouldBeGreaterThan(TimeSpan.FromMinutes(2), "premise: the limit was not there yet when the wait began");
+        hourAngle.ShouldBeLessThan(0.5, "and where it stands, not after the hour and a half it would have waited");
+        ctx.Session.ConditionRecoveryCount.ShouldBe(0, "the sky did not clear");
+    }
+
+    /// <summary>
+    /// Two telescopes seldom land their frames together: one camera reads out for longer, and from then on they are out of step. The pause for cloud, the
+    /// refocus and the dither all waited for a moment at which every telescope had just landed one, so such a rig got none of them any more.
+    /// </summary>
+    [Fact(Timeout = 240_000)]
+    public async Task TwoTelescopesOutOfStepAreStillDitheredRefocusedAndPausedForCloud()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var night = new DateTimeOffset(2025, 12, 15, 22, 0, 0, TimeSpan.Zero);
+        var observations = new[]
+        {
+            new ScheduledObservation(new Target(5.6, -3.0, "M42", null), night, TimeSpan.FromMinutes(26), AcrossMeridian: false,
+                FilterPlan: FilterPlanBuilder.BuildSingleFilterPlan(SubExposure), Gain: 0, Offset: 0)
+        };
+        var config = Config(cloudWait: TimeSpan.FromMinutes(2)) with { DitherEveryNthFrame = 3, MinHeightAboveHorizon = 10 };
+        await using var ctx = await SessionTestHelper.CreateDualOTASessionAsync(output, config, observations, night, ct);
+        (FakeCameraDriver Camera, FakeFocuserDriver Focuser)[] telescopes = [(ctx.OSCCamera, ctx.OSCFocuser), (ctx.MonoCamera, ctx.MonoFocuser)];
+        foreach (var (camera, focuser) in telescopes)
+        {
+            camera.TrueBestFocus = TrueBestFocusPosition;
+            camera.FocusPosition = TrueBestFocusPosition;
+            await focuser.BeginMoveAsync(TrueBestFocusPosition, ct);
+            while (await focuser.GetIsMovingAsync(ct))
+            {
+                await ctx.TimeProvider.SleepAsync(TimeSpan.FromMilliseconds(100), ct);
+            }
+        }
+        // The second camera hands its lights over seven seconds late, which is more than a tick of the loop.
+        ctx.MonoCamera.ReadingOut = () => ctx.MonoCamera.LastExposureFrameType is FrameType.Light && ctx.MonoCamera.LastExposureStartTime is { } started
+            && ctx.TimeProvider.GetUtcNow() < started + SubExposure + TimeSpan.FromSeconds(7);
+        ctx.Session.AdvanceObservationForTest();
+        var observation = ctx.Session.ActiveObservation.ShouldNotBeNull();
+        IMountDriver mount = ctx.Mount;
+        await mount.BeginSlewRaDecAsync(observation.Target.RA, observation.Target.Dec, ct);
+        while (await mount.IsSlewingAsync(ct))
+        {
+            await ctx.TimeProvider.SleepAsync(TimeSpan.FromMilliseconds(100), ct);
+        }
+        await mount.EnsureTrackingAsync(cancellationToken: ct);
+        var guider = (FakeGuider)ctx.Session.Setup.Guider.Driver;
+        await guider.GuideAsync(0.3, 3, 30, ct);
+        await ctx.TimeProvider.SleepAsync(TimeSpan.FromSeconds(4), ct);
+        var hourAngle = await mount.GetHourAngleAsync(ct);
+
+        var dithers = 0;
+        var spoilt = new List<string>();
+        var (closed, opened, landedWhenOpened) = (false, false, 0);
+        ctx.TimeProvider.ExternalTimePump = true;
+        var loop = ctx.Track(Task.Run(async () => await ctx.Session.ImagingLoopAsync(observation, hourAngle, cancellationToken: ctx.Token), ctx.Token));
+        await ctx.TimeProvider.PumpUntilCompletedAsync(loop, TimeSpan.FromHours(4),
+            onIteration: async _ =>
+            {
+                if (guider.DitherCount > dithers)
+                {
+                    dithers = guider.DitherCount;
+                    foreach (var (camera, _) in telescopes)
+                    {
+                        if (await camera.GetCameraStateAsync(ct) is CameraState.Exposing)
+                        {
+                            spoilt.Add($"dither {dithers}: {camera.Name} was exposing");
+                        }
+                    }
+                }
+                if (!closed && ctx.Session.TotalFramesWritten >= 16)
+                {
+                    (ctx.OSCCamera.CloudCoverage, ctx.MonoCamera.CloudCoverage) = (1.0, 1.0);
+                    closed = true;
+                }
+                else if (closed && !opened && ctx.Session.ConditionDeteriorationCount > 0)
+                {
+                    (ctx.OSCCamera.CloudCoverage, ctx.MonoCamera.CloudCoverage) = (0, 0);
+                    opened = true;
+                    landedWhenOpened = ctx.Session.ExposureLog.Length;
+                    // And one of them has gone out of focus, which its next lights show.
+                    ctx.MonoCamera.TrueBestFocus = TrueBestFocusPosition + 60;
+                }
+            },
+            progress: () => ctx.Session.ImagingLoopTicks, cancellationToken: ct);
+        await loop;
+
+        output.WriteLine($"{dithers} dithers, {ctx.Session.ConditionDeteriorationCount} pauses, {ctx.Session.DriftRefocusCount} refocuses, {ctx.Session.ExposureLog.Length} lights");
+        dithers.ShouldBeGreaterThanOrEqualTo(4);
+        spoilt.ShouldBeEmpty("a dither moves the mount, so it waits for the frames under way");
+        opened.ShouldBeTrue("the cloud over both paused the run");
+        ctx.Session.ConditionDeteriorationCount.ShouldBe(1, "one sky, one pause");
+        ctx.Session.ConditionRecoveryCount.ShouldBe(1);
+        ctx.Session.DriftRefocusCount.ShouldBeGreaterThanOrEqualTo(1);
+        ctx.Session.ExposureLog.Length.ShouldBeGreaterThan(landedWhenOpened + 10, "the run went on");
+    }
+
+    /// <summary>
+    /// A ladder can stand on a filter through which this target never showed a clear sky. The sky is then tested through one that did, and the wheel goes
+    /// back for the next light: with nothing to compare its own filter with, the run would have given the target up at once.
+    /// </summary>
+    [Fact(Timeout = 240_000)]
+    public async Task AFilterThatNeverSawAClearSkyIsTestedThroughOneThatDid()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        ImmutableArray<FilterExposure> ladder = [new FilterExposure(1, SubExposure, Count: 100), new FilterExposure(0, SubExposure, Count: 5)];
+        var clear = await ClearRunOfTheRigAsync(TimeSpan.FromMinutes(4), ct, ladder);
+        await using var ctx = await CreateAsync(Config(cloudWait: TimeSpan.FromMinutes(2)), TimeSpan.FromMinutes(12), ct, DarkSiteLatitude, ladder);
+        var wheel = ctx.FilterWheel.ShouldNotBeNull();
+        await StampSiteAsync(ctx, ct);
+        // The sky the second filter should show is stored an e-fold darker than what it does show, so each of its lights is a veil.
+        await StoreADarkerSkyAsync(ctx, clear with { Key = clear.Key with { FilterKey = wheel.Filters[1].Filter.IdentityKey } }, ct);
+        var testedThrough = new HashSet<int>();
+
+        await RunAsync(ctx, async _ =>
+        {
+            if (ctx.Camera.LastExposureFrameType is FrameType.Scout && await ctx.Camera.GetCameraStateAsync(ct) is CameraState.Exposing)
+            {
+                testedThrough.Add(await wheel.GetPositionAsync(ct));
+            }
+        }, ct);
+
+        string[] through = [.. ctx.Session.ExposureLog.Select(static entry => entry.FilterName)];
+        output.WriteLine($"lights through {string.Join(", ", through)}; tested through slot {string.Join(", ", testedThrough)}");
+        ctx.Session.ConditionDeteriorationCount.ShouldBeGreaterThan(0, "premise: the second filter's lights were cloud for as long as is waited");
+        testedThrough.ToArray().ShouldBe([0]);
+        ctx.Session.ConditionRecoveryCount.ShouldBe(ctx.Session.ConditionDeteriorationCount);
+        through[..5].ShouldAllBe(static name => name == "Luminance");
+        through[5..].ShouldAllBe(static name => name == "Red", "the wheel is back for the next light");
+        through.Length.ShouldBeGreaterThan(12, "the run went on");
+    }
+
+    /// <summary>
     /// #1974, the wiring a unit test of <c>LiveCloudJudge</c> cannot see: <c>Session</c> loads the rig's stored expected sky from
     /// <c>ExpectedSkyStore</c> at the start of an observation and hands it to each OTA's judge, so a light the viewer would call a veil
     /// against that sky is saved as <c>MAYBE_CLOUD_</c>. The control is the same clear fake sky with nothing stored (judged clear, by
@@ -276,63 +563,12 @@ public class SessionCloudTests(ITestOutputHelper output)
     public async Task ARunReadsTheRigsStoredExpectedSkyAndSavesAVeiledLightAsMaybeCloud()
     {
         var ct = TestContext.Current.CancellationToken;
-        ExpectedSkyKey key;
-        float level, gradient;
-
-        await using (var control = await CreateAsync(Config(), TimeSpan.FromMinutes(10), ct, DarkSiteLatitude))
-        {
-            await StampSiteAsync(control, ct);
-            control.Camera.Latitude.ShouldBe(DarkSiteLatitude, "the frames are made at the dark site, not at the helper's Vienna");
-            control.Camera.Filter = RigFilter;
-            foreach (var stale in FramesOf(control))
-            {
-                File.Delete(stale);
-            }
-            await RunAsync(control, _ => ValueTask.CompletedTask, ct);
-
-            control.Session.CloudFrameCount.ShouldBe(0, "a clear sky with nothing stored is judged clear");
-            var written = FramesOf(control);
-            written.ShouldNotBeEmpty();
-            Array.Sort(written, StringComparer.Ordinal);
-            Image.TryReadFitsHeader(written[0], out var info).ShouldBeTrue();
-            var meta = info.Meta;
-            key = new ExpectedSkyKey(LightGrading.RoundSite(meta.Latitude), LightGrading.RoundSite(meta.Longitude), LightGrading.RigOf(meta),
-                meta.SensorType, meta.Filter.Name is null ? string.Empty : meta.Filter.IdentityKey,
-                LightGradeKey.ExposureKeyMs(meta.ExposureDuration), meta.BinX);
-            Image.TryReadFitsFile(written[0], out var image, out _).ShouldBeTrue();
-            image.ShouldNotBeNull();
-            try
-            {
-                var surface = image.SkySurface(image.ReferenceStarChannel);
-                (level, gradient) = (surface.Level, surface.GradientStrength);
-            }
-            finally
-            {
-                image.Release();
-            }
-            output.WriteLine($"stored key: {key.Describe()}; the fake's sky level {level:0.#}, gradient {gradient:0.###}");
-            level.ShouldBeGreaterThan(0f, "the fake's frames carry a sky the model can be set below");
-            gradient.ShouldBeGreaterThan(0f, "the fake's frames carry a gradient the model can be set below");
-        }
+        var clear = await ClearRunOfTheRigAsync(TimeSpan.FromMinutes(10), ct);
 
         await using var veiled = await CreateAsync(Config(cloudWait: TimeSpan.FromHours(2)), TimeSpan.FromMinutes(10), ct, DarkSiteLatitude);
         await StampSiteAsync(veiled, ct);
         veiled.Camera.Filter = RigFilter;
-        var model = new ExpectedSkyModel
-        {
-            Terms = ["1"],
-            LevelCoefficients = [Math.Log(level) - 1.0],
-            GradientCoefficients = [Math.Log(gradient) - 1.0],
-            LevelScatter = 0.05,
-            GradientScatter = 0.2,
-            FrameCount = 100,
-            OfferedCount = 100,
-        };
-        (await ExpectedSkyStore.SaveAsync(veiled.External, [new ExpectedSkyEntry(key, model, 2)], ct)).Length.ShouldBe(1);
-        foreach (var stale in FramesOf(veiled))
-        {
-            File.Delete(stale);
-        }
+        await StoreADarkerSkyAsync(veiled, clear, ct);
 
         await RunAsync(veiled, _ => ValueTask.CompletedTask, ct);
 
@@ -342,5 +578,88 @@ public class SessionCloudTests(ITestOutputHelper output)
         veiled.Session.CloudFrameCount.ShouldBeGreaterThanOrEqualTo(files.Length / 2,
             "against the stored sky the clear fake's lights are a veil, and the judge read that sky from the store");
         maybe.Length.ShouldBe(veiled.Session.CloudFrameCount);
+    }
+
+    /// <summary>
+    /// A target cloudy from its first light has no clear light to wait for, so it is given up once the cloud has lasted. The lights it did take were still
+    /// waiting to be written, and the last of them never reached the disk.
+    /// </summary>
+    [Fact(Timeout = 240_000)]
+    public async Task ATargetGivenUpInCloudHasItsLightsOnDisk()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var clear = await ClearRunOfTheRigAsync(TimeSpan.FromMinutes(2), ct);
+        await using var ctx = await CreateAsync(Config(cloudWait: TimeSpan.FromMinutes(1)), TimeSpan.FromMinutes(20), ct, DarkSiteLatitude);
+        await StampSiteAsync(ctx, ct);
+        ctx.Camera.Filter = RigFilter;
+        await StoreADarkerSkyAsync(ctx, clear, ct);
+
+        var ended = await RunAsync(ctx, _ => ValueTask.CompletedTask, ct);
+
+        var files = FramesOf(ctx);
+        output.WriteLine($"{ctx.Session.CloudFrameCount} cloud lights of {ctx.Session.ExposureLog.Length} landed, {files.Length} on disk");
+        ended.ShouldBe(ImageLoopNextAction.AdvanceToNextObservation);
+        ctx.Session.ConditionDeteriorationCount.ShouldBe(1);
+        ctx.Session.CloudFrameCount.ShouldBeInRange(3, 5, "cloud from the first light, and a minute of it is waited out");
+        files.Length.ShouldBe(ctx.Session.ExposureLog.Length);
+        MaybeCloudAmong(files).ShouldBe(ctx.Session.CloudFrameCount);
+    }
+
+    /// <summary>What a clear run of the rig writes: the key its lights are judged under, and the level and the gradient of its sky.</summary>
+    private readonly record struct ClearRun(ExpectedSkyKey Key, float Level, float Gradient);
+
+    /// <summary>
+    /// Images a clear sky with nothing stored, and reads the first light back from its file: keyed as <c>ExpectedSkyFitter</c> keys it, from its header.
+    /// </summary>
+    private async Task<ClearRun> ClearRunOfTheRigAsync(TimeSpan duration, System.Threading.CancellationToken ct, ImmutableArray<FilterExposure>? ladder = null)
+    {
+        await using var control = await CreateAsync(Config(), duration, ct, DarkSiteLatitude, ladder);
+        await StampSiteAsync(control, ct);
+        control.Camera.Latitude.ShouldBe(DarkSiteLatitude, "the frames are made at the dark site, not at the helper's Vienna");
+        if (ladder is null)
+        {
+            control.Camera.Filter = RigFilter;
+        }
+        await RunAsync(control, _ => ValueTask.CompletedTask, ct);
+
+        control.Session.CloudFrameCount.ShouldBe(0, "a clear sky with nothing stored is judged clear");
+        var written = FramesOf(control);
+        written.ShouldNotBeEmpty();
+        Array.Sort(written, StringComparer.Ordinal);
+        Image.TryReadFitsHeader(written[0], out var info).ShouldBeTrue();
+        var meta = info.Meta;
+        var key = new ExpectedSkyKey(LightGrading.RoundSite(meta.Latitude), LightGrading.RoundSite(meta.Longitude), LightGrading.RigOf(meta),
+            meta.SensorType, meta.Filter.Name is null ? string.Empty : meta.Filter.IdentityKey,
+            LightGradeKey.ExposureKeyMs(meta.ExposureDuration), meta.BinX);
+        Image.TryReadFitsFile(written[0], out var image, out _).ShouldBeTrue();
+        image.ShouldNotBeNull();
+        try
+        {
+            var surface = image.SkySurface(image.ReferenceStarChannel);
+            output.WriteLine($"stored key: {key.Describe()}; the fake's sky level {surface.Level:0.#}, gradient {surface.GradientStrength:0.###}");
+            surface.Level.ShouldBeGreaterThan(0f, "the fake's frames carry a sky the model can be set below");
+            surface.GradientStrength.ShouldBeGreaterThan(0f, "the fake's frames carry a gradient the model can be set below");
+            return new ClearRun(key, surface.Level, surface.GradientStrength);
+        }
+        finally
+        {
+            image.Release();
+        }
+    }
+
+    /// <summary>Stores, for the key of <paramref name="clear"/>, a sky an e-fold darker than the one it showed: against it that same clear sky is a veil, with no patchiness in it.</summary>
+    private static async Task StoreADarkerSkyAsync(SessionTestContext ctx, ClearRun clear, System.Threading.CancellationToken ct)
+    {
+        var model = new ExpectedSkyModel
+        {
+            Terms = ["1"],
+            LevelCoefficients = [Math.Log(clear.Level) - 1.0],
+            GradientCoefficients = [Math.Log(clear.Gradient) - 1.0],
+            LevelScatter = 0.05,
+            GradientScatter = 0.2,
+            FrameCount = 100,
+            OfferedCount = 100,
+        };
+        (await ExpectedSkyStore.SaveAsync(ctx.External, [new ExpectedSkyEntry(clear.Key, model, 2)], ct)).Length.ShouldBe(1);
     }
 }
