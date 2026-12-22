@@ -186,7 +186,8 @@ per feedback_no_preexisting_failures - do not blind-update).
 - Moon-altitude weighting of the penalty strength (low Moon scatters less) - the
   horizon gate is the v1 approximation.
 - Sky-brightness modelling (Krisciunas-Schaefer) - the quadratic proximity factor is
-  deliberately simple.
+  deliberately simple. The model is in the Lib since 2026-12 (`Astrometry/Moonlight.cs`), where the
+  cloud grade reads it; the scheduler does not.
 - UI surfacing of `MinMoonSeparationDeg` in planner rows (field is added; rendering is
   a separate planner work item).
 - Narrowband leniency (Ha targets tolerate moonlight) - would need filter-aware

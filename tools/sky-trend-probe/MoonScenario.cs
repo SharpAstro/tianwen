@@ -16,6 +16,32 @@ public sealed record MoonScenario(string Name, double Illumination, double RiseA
     public double SkyFactor(double moonAltDeg, double separationDeg, double objAltDeg, double darkNl)
         => 1 + Moonlight.SkyNl(moonAltDeg, Illumination, separationDeg, objAltDeg) / darkNl;
 
+    /// <summary>
+    /// The frames under this Moon: their skies brightened by it and saying that it was there. It rises a fraction of the way through each series,
+    /// so a series is one run. The Moon the night really had is not said any more, its light stays in the sky.
+    /// </summary>
+    public IReadOnlyList<Graded> Light(IReadOnlyList<Graded> frames, double separationDeg, double darkNl)
+    {
+        var span = frames.Where(f => f.Meta.ExposureStartTime != default).GroupBy(f => f.Series)
+            .ToDictionary(g => g.Key, g => (Start: g.Min(f => f.Meta.ExposureStartTime), End: g.Max(f => f.Meta.ExposureStartTime)));
+        return [.. frames.Select(f =>
+        {
+            if (f.Meta.ExposureStartTime == default || !span.TryGetValue(f.Series, out var s))
+            {
+                return f;
+            }
+            var alt = AltitudeAt(f.Meta.ExposureStartTime, s.Start, s.End);
+            var factor = (float)SkyFactor(alt, separationDeg, f.Astro.ObjAltDeg, darkNl);
+            var astro = f.Astro with { MoonAltDeg = alt, MoonIllum = Illumination, MoonSepDeg = separationDeg };
+            return f with
+            {
+                Viewer = f.Viewer is { } v ? v with { SkyLevel = v.SkyLevel * factor, Covariates = Replay.CovariatesOf(astro) } : null,
+                Live = f.Live is { } l ? l with { SkyLevel = l.SkyLevel * factor, Covariates = Replay.CovariatesOf(astro) } : null,
+                Astro = astro,
+            };
+        })];
+    }
+
     /// <summary>A 25 % crescent and a quarter Moon, each rising mid-run and rising three quarters of the way through (before dawn).</summary>
     public static readonly IReadOnlyList<MoonScenario> All =
     [

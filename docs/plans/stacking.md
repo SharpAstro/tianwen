@@ -522,8 +522,19 @@ count decides, so those nights read exactly as before; a +6 % step held reads cl
 frames at 3 minute subs, 3 at 5 and none from 6 up; the span path is what lets longer subs read, and it ends where the window
 holds fewer than four frames: the held step reads for about 40 minutes at 3 to 5 minute subs, 30 at 10, 15 at 15 and not at all
 at 20 (pilot's probe on #2030), so a narrowband run at 10 to 20 minute subs gets little or no sky-trend cloud. The 4 % and 6-sigma bars were
-tuned on 1 minute data only. A rise the line tracks (a Moon rising, at about 0.5 % a minute or less) reads clear, while one near
-1 % a minute reads cloud for the reach: the Moon is the known limit of this rule, not yet measured.
+tuned on 1 minute data only. A rise the line tracks (about 0.5 % a minute or less) reads clear, while one near 1 % a minute reads cloud
+for the reach, unless the Moon can have made it:
+
+**The Moon (2026-12, `docs/measurements/moonlit-sky-2026-12.md`).** Both rules on the sky's level took moonlight for cloud. The night-sky
+term reads a frame against its night's darkest tenth, taken with the Moon down where it is down for part of the night: at a dark site a
+clear night around the full Moon lost most or all of its lights. A light past 1.8x is now cloud only where its sky is also 1.5x
+what the Moon makes expected (`LightGrading.MoonlitSkyCloudFrom`): the night's darkest sky, plus the light's own moonlight at what the night's frames say
+a nanolambert adds on this rig. A rise of the sky the Moon can have made is no rise. What that costs, and what is left:
+- **Cloud that lasts from moonrise to the night's end cannot be told by the night alone.** Every moonlit light of it is cloudy, so what the Moon adds is
+  read off cloud, and most of it reads as moonlight. A clear night of the rig on file knows better, and with one nearly all of it is called; so the
+  first clear night with a rig is worth keeping (the viewer records it), and `--no-clear-night-references` gives that up too.
+- A haze that comes up with the Moon is seen less often at moonrise than in the dark: the sky's level cannot tell the two apart there.
+- A light that does not say when it was taken, from where and what it pointed at is judged as if there were no Moon, as before.
 
 Cloud is judged only where its baselines have at least 10 lights (`CloudRejection.MinGradedForCloud`, the viewer's own bar for a
 clear night), because a handful of frames gives the verdict no baseline: a 4-frame group's clearest tenth is its one clearest

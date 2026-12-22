@@ -897,7 +897,8 @@ per rule and points here.
   across targets (`NightSkyCloudFrom` 1.8x, grouped per rig, `LightGrading.RigOf`: gain, offset, ISO, instrument and telescope as well as the
   group's sensor, filter, exposure (to two figures, `LightGradeKey.ExposureKeyMs`) and bin, since a level in counts scales with all of them; the patchiness baselines
   (`ClearestPatchiness`, `LocalFloor`) are per rig too; it sees a target cloudy from
-  its first frame to its last) and by twilight (`SolarAltitude.Twilight`, the frame's DATE-OBS and site, past -18 degrees;
+  its first frame to its last; a frame the Moon lit more than the night's darkest is cloud only where its sky is also 1.5x what the Moon
+  makes expected, `MoonlitSkyCloudFrom`, below) and by twilight (`SolarAltitude.Twilight`, the frame's DATE-OBS and site, past -18 degrees;
   the Sun is a twilight frame's ONLY cause, neither cloud term judges it). A row's marks
   are colour emoji in the file list, and baked masks only in Night or with no emoji face, and on the verdict buttons
   (`ImageRendererBase.GradeMarks.cs`, `GradeMarksInColour`); a reject is the `BAD_` rename the stacker reads, its CAUSE in the
@@ -906,6 +907,13 @@ per rule and points here.
   (`SkyOverTrend`, `SkyRiseFrom` 4 % and 6x the line's scatter, the line fitted to the hour before, from ten clear frames or four spanning 20 minutes, so a held rise reads for 51 minutes at 1 minute subs, about 30 at 10 and none at 20 minute subs; a smooth climb or fall is a
   target, never cloud), **and every frame between two cloud frames within `CloudBracketSpan` (15 min) is cloud** (broken cloud
   leaves clear-looking frames inside a bank): on the owner's 2026-09-12 marks 17 of 42 caught became 37, 09-10 40 of 44 became 42.
+  **A sky the Moon lit is not a cloudy one** (2026-12, `LightGrading.Moon.cs`, `docs/measurements/moonlit-sky-2026-12.md`). A night's darkest
+  tenth is taken with the Moon down where it is down for part of the night, so whole clear moonlit runs read as cloud. What a frame's own moonlight
+  is comes from where it pointed and the Moon stood (`Astrometry/Moonlight.cs`, 0 where the frame does not say); what a nanolambert of it adds in
+  counts is the rig's own, so it is read off the night's frames, never off a sky model. The tooltip says both, "3.1x as bright as the
+  night's darkest, 1.9x what the Moon explains". A rise of the sky the Moon can have made is no rise (`MostTheMoonAdded`). A clear night on file
+  keeps its darkest sky's moonlight and what a nanolambert added (`LightGradeReference.Moonlight`, `MoonResponse`), and is asked before the
+  newest where it was as moonlit as this one; with none that can say, the run is judged on its own baselines alone and says so.
   **A thin smooth veil is read against the EXPECTED sky** (#1974, `LightGrade.Surface`/`Covariates`, `ExpectedSkyModel`): the summed level and gradient excess, in the model's own clear sigma, at `ExpectedSkyCloudFrom` (5) is Cloud; the site's stored model for the rig first (`ViewerState.ExpectedSky`, loaded off the render thread once per folder), else one fitted robustly from the night's, rig's and OBJECT's own frames (`SelfFitMinFrames` 30 over `SelfFitMinAirmassSpan`), fitted OFF the render thread, a FIRST fit reading NO term until it lands and a refit the object-night's previous fit (#2069: `LightGrading`'s `SelfFitMemo`, one fit per object-night reused while its samples are unchanged, the viewer's idle loop woken by `SelfFitGeneration`, `ViewerController.SelfFitWantsFrame`), else NO term, never a guess. A stored model reads only frames inside its `SkyCoverage`, else NaN; the session's judge reads the stored models, the stacker and the judge never self-fit (`selfFit: false`). **Transparency is absolute and read from the STORED model only** (`PhotometricZeroPoint`, shared with SPCC: median of V + 2.5 log10 flux over Tycho-2 matches, against the rig's clear line `zp0 - k X`; `LightGradeVerdict.Transparency`, `TransparencyCloudBelow` 0.7): a frame needs a WCS, a group is never its own reference, so a uniformly dim run reads Cloud where its own baseline would not.
   **A `MAYBE_CLOUD_` name is the session's SUSPICION, never a reject** (#1977, `CaptureRejection.IsSuspectedCloud`;
   `IsRejectedAtCapture` is false for it): the stacker leaves it out unless `--include-maybe-cloud`; the row carries its own mark

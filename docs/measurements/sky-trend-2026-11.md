@@ -352,6 +352,12 @@ the target's altitude in it, so a rise the geometry predicts is not a deviation.
 synthetic data and a margin of 0.02. Until #1974, nothing in the real archive needs it (seven moonrises, no firing). If a Moon
 false call is seen on a real night first, the star-flux gate above is the interim candidate.
 
+*Added 2026-12-22:* there is a Moon term now, of another kind than the one advised against here: it takes nothing from the star flux and has no
+margin tuned on this table. It asks how much the Moon CAN have added to this rig's sky and calls a rise only past that
+(`docs/measurements/moonlit-sky-2026-12.md`). It was added because the other rule on the sky's level, the night's darkest tenth, was found to
+leave whole clear moonlit nights for cloud, the more the darker the site. This archive barely shows it: every night is from one suburban
+site, and the one under a nearly full Moon (08-31) was moonlit almost from its first frame, so its darkest tenth was too.
+
 ## Does the brightened sky fall back?
 
 Every SkyRising stretch (a run of `SkyRising` frames in one series, from the probe's `rise-stretches.csv`) is FELL-BACK when the

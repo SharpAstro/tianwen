@@ -45,7 +45,8 @@ no captured night has the Moon rising during a run.
 `--replay` takes the `frames.csv` tables of earlier runs in the place of folders, judges their frames by the rule as it is now, once with the
 Moon and once saying nothing of where they pointed (the rule before 2026-12-22), and prints one line per table with both counts. It needs no
 frame on disk and takes seconds, so a change to the rule can be read on every night of an archive. A table holds no sky surface, so the
-expected-sky term is not judged, and a frame's score is its star count.
+expected-sky term is not judged, and a frame's score is its star count. With `--synthetic-moon` each table is judged under the four modelled
+Moons as well, one more line each.
 
 ```pwsh
 dotnet run --project tools/sky-trend-probe -c Release -- --replay D:/tables/2026-07-06/frames.csv D:/tables/2026-09-12/frames.csv --out D:/temp/tianwen-scratch/replay

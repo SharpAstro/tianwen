@@ -250,6 +250,9 @@ Full rules: `docs/architecture/session-invariants.md`, `docs/architecture/driver
   count, the window clears on a drift refocus and a target change, one baseline per `AcquisitionSetting`.
 - **A light judged cloud as it lands is a suspicion, never a reject** (`MAYBE_CLOUD_`, `LiveCloudJudge`,
   `Session.RecordLatestLightCloud`).
+- **Whether the sky is clear again is asked of starlight, never of a count of stars** (`Starlight`), against the target's clearest light
+  (`ClearSky`), never its newest. What stops the guiding waits for the frames under way (`WaitsForFramesUnderWay`).
+- **A wait of more than seconds over a tracking mount sleeps through `SleepWatchingTheRigAsync`**: the poll is what keeps the mount's limits.
 - **Mount limits are not the meridian flip** (`MountLimits.Evaluate`): horizon keys on hour angle; only a measured or
   session-verified pointing state may drive the meridian test; `alreadyActed` latches; config is on
   `ProfileData.MountLimits`; a limit routes to `ImageLoopNextAction.LimitReached`; a mount that stops tracking unasked is
@@ -445,7 +448,8 @@ Full rules: `docs/architecture/widgets-and-controls.md`, `docs/architecture/view
 - **The star overlay shows `FrameFindings.Marks` (found and catalogued), never `Stars`, which is what a frame is measured by**
   (#2206, `widgets-and-controls.md`).
 - **A light's grade is judged in one place, `LightGrading.Verdict`** (Lib); a reject is the `BAD_<CAUSE>_` rename;
-  `MAYBE_CLOUD_` is a suspicion the stacker leaves out unless `--include-maybe-cloud`.
+  `MAYBE_CLOUD_` is a suspicion the stacker leaves out unless `--include-maybe-cloud`. A measure of the sky's LEVEL asks the Moon first
+  (`LightGrading.Moon.cs`).
 - **Stretch: wire a new stage into BOTH `image.frag` and the CPU kernel `StretchedPixel`** (`StretchTests_NewPipeline`).
   `Image.StretchValue()` is the one scalar stretch. `StretchMode.Auto` and `.Planetary` are UI intents resolved before
   any `StretchUniforms`, by every renderer. Background neutralisation is solved post-WB. Luma weights come from

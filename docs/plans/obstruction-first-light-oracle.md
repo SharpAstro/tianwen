@@ -163,8 +163,9 @@ if gauge.Valid && gauge.Efficiency < CloudGateEfficiencyFloor:    // default 0.1
 
 - This is distinct from the per-target oracle: it's a session-level "is it even worth starting"
   gate, keyed on the obstruction-free zenith anchor. It reuses the existing recovery knob.
-- If rough focus itself fails to reach >=15 stars (fully clouded), that already aborts rough focus
-  today; C handles the *partial* case (focuses but transparency is terrible).
+- If rough focus itself fails to reach >=15 stars (fully clouded), rough focus looks on until the sky clears or the night
+  ends (since 2026-12; before that it sat there for good); C handles the *partial* case (focuses but transparency is terrible).
+- Every OTA with a gauge is asked, best first (since 2026-12), and the hold polls the rig, so the mount's limits are kept.
 
 ### B: transparency readout (follow-up, NOT v1)
 

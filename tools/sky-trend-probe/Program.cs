@@ -47,7 +47,7 @@ if (outDir is null || folders.Count == 0)
 {
     Console.Error.WriteLine("usage: SkyTrendProbe <light folder>... --out <folder> [--parallel N (max 4)] [--references clear-sky.json] [--site lat,lon]");
     Console.Error.WriteLine("                     [--synthetic-moon [--moon-sep deg] [--dark-nl nL]] | --self-check");
-    Console.Error.WriteLine("       SkyTrendProbe --replay <frames.csv>... --out <folder> [--references clear-sky.json]");
+    Console.Error.WriteLine("       SkyTrendProbe --replay <frames.csv>... --out <folder> [--references clear-sky.json] [--synthetic-moon [--moon-sep deg] [--dark-nl nL]]");
     return 2;
 }
 parallel = Math.Clamp(parallel, 1, MaxParallel);
@@ -73,6 +73,16 @@ if (replay)
     {
         var frames = Replay.Read(csv);
         var name = Path.GetFileName(Path.GetDirectoryName(Path.GetFullPath(csv))) ?? "";
+        Judge(name, frames);
+        foreach (var scenario in syntheticMoon ? MoonScenario.All : [])
+        {
+            Judge($"{name}-synthetic-{scenario.Name}", scenario.Light(frames, moonSep, darkNl));
+        }
+    }
+
+    // By the rule as it is now, once with what the frames say of the Moon and once without it.
+    void Judge(string name, IReadOnlyList<Graded> frames)
+    {
         IReadOnlyList<FrameRow> now = Grader.Evaluate(frames, references), before = Grader.Evaluate([.. frames.Select(Replay.WithoutTheMoon)], references);
         Report.Write(outDir, $"{name}-", now);
         Report.Write(outDir, $"{name}-without-moon-", before);
@@ -125,26 +135,7 @@ if (syntheticMoon)
         List<FrameRow> synthetic = [];
         foreach (var (folder, frames) in byFolder)
         {
-            // The Moon rises a fraction of the way through each series, so a series is one run.
-            var span = frames.Where(f => f.Meta.ExposureStartTime != default).GroupBy(f => f.Series)
-                .ToDictionary(g => g.Key, g => (Start: g.Min(f => f.Meta.ExposureStartTime), End: g.Max(f => f.Meta.ExposureStartTime)));
-            var lit = frames.Select(f =>
-            {
-                if (f.Meta.ExposureStartTime == default || !span.TryGetValue(f.Series, out var s))
-                {
-                    return f;
-                }
-                var alt = scenario.AltitudeAt(f.Meta.ExposureStartTime, s.Start, s.End);
-                var factor = (float)scenario.SkyFactor(alt, moonSep, f.Astro.ObjAltDeg, darkNl);
-                var astro = f.Astro with { MoonAltDeg = alt, MoonIllum = scenario.Illumination, MoonSepDeg = moonSep };
-                return f with
-                {
-                    Viewer = f.Viewer is { } v ? v with { SkyLevel = v.SkyLevel * factor, Covariates = Replay.CovariatesOf(astro) } : null,
-                    Live = f.Live is { } l ? l with { SkyLevel = l.SkyLevel * factor, Covariates = Replay.CovariatesOf(astro) } : null,
-                    Astro = astro,
-                };
-            }).ToList();
-            synthetic.AddRange(Grader.Evaluate(lit, references));
+            synthetic.AddRange(Grader.Evaluate(scenario.Light(frames, moonSep, darkNl), references));
         }
         Report.Write(outDir, $"synthetic-{scenario.Name}-", synthetic);
         Console.WriteLine($"synthetic {scenario.Name}: {synthetic.Count} frames");

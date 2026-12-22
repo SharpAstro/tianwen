@@ -53,6 +53,29 @@ green, a purple rim round each star in the master; `MHCHeld` stays near what the
 the option keeps its sessions' keys; a resume with another demosaic rebuilds every session, Bayer-drizzled ones included,
 since the recipe is in each session's fingerprint. `--remeasure-subs` measures on the same demosaic.
 
+**Moonlight is no longer taken for cloud.** The cloud grade reads a light's sky against its night's darkest, which is taken with the
+Moon down where it is down for part of the night, so clear moonlit lights were named `MAYBE_CLOUD_`, left out of the stack, and
+cost the run its target after a quarter of an hour. The grade now works out how much the Moon adds to this rig's sky and calls a light
+cloud only past that. A rig's clear nights on file (`Viewer/clear-sky.json`) keep their moonlight from now on. Measured in
+`docs/measurements/moonlit-sky-2026-12.md`, with what the rule still cannot tell.
+
+**A pause for cloud ends when the sky is clear.** The check that ends it counted the stars of one 5 s frame, which showed a clear sky as cloudy on
+five fields of twelve, so the run gave the target up, and heavy cloud as clear on two of nine. It now compares the light of the field's
+brightest stars with that of the target's clearest light (`docs/measurements/cloud-recovery-2026-12.md`), waits for a camera that reads out
+slowly, and keeps the mount's safety limits while it waits. The setting reads "Imaging pauses below this share of a clear sky's starlight".
+With it:
+- an overcast that closes within one exposure is cloud, where its lights used to be saved as good ones and the run never paused;
+- telescopes whose exposures are out of step are dithered, refocused and paused for cloud, where they got none of the three;
+- a target given up for cloud keeps every light it took, where the last ones could be missing on disk;
+- the hold for cloud before the first target ends when any telescope sees a clear sky, where only the first one was asked.
+
+**Rough focus goes on when the sky clears.** After a quarter of an hour without stars it took no new frame, so a run that began under cloud
+stayed there for good, covers open into the day. It now looks on until the night ends and then says so, and always gives the camera its own gain
+back. Its gain for looking is three quarters up the camera's range; on a camera whose gain starts at 0 it was 0.
+
+What breaks: `LightGradeVerdict` and `LightGradeReference` have new optional members, so a program built against an older TianWen.Lib
+that constructs them has to be built again. `BitVectorExtensions` is gone; nothing used it any more.
+
 ## 11.0
 
 **The packages move under the `SharpAstro.` prefix** (SharpAstro/.github#20): `TianWen.Lib` is now
