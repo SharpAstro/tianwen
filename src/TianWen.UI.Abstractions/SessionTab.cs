@@ -74,9 +74,6 @@ namespace TianWen.UI.Abstractions
         /// <summary>The observation list's scroll, for tests.</summary>
         internal ListScrollController ObservationScroll => _obsScroll;
 
-        /// <summary>Reused scratch buffer for measuring the shared stepper value-column width (no per-frame alloc).</summary>
-        private readonly List<string> _stepperValueScratch = [];
-
         /// <summary>Cached reference to time provider for observation list rendering.</summary>
         private ITimeProvider? _timeProvider;
 
@@ -138,32 +135,18 @@ namespace TianWen.UI.Abstractions
             // panel declared in it alike, and each of the two scrolls in the engine (WithScroll).
             // A caveat beside a value is a star, which adds nothing to the measure, so it coming and going does not
             // move the split.
-            CollectStepperValues();
             // The tab's width in design units, the unit every node below is declared in.
             var tabW = contentRect.Width / dpiScale;
             var style = ConfigStyle;
             // What a row of the form holds beside its words and its value, as the engine measures one with nothing in the two,
             // and the column it reserves for the form's scroll bar.
             var rowRest = WidthOf(Layout.Builder.VStack(SessionConfigLayout.RowOfEmptyColumns(style)).WithScroll(_configScroll));
+            var (widestValue, widestWords) = MeasureColumns(style);
             // The value column is bounded by the whole tab, so even stacked (where the form has the tab's width) a
             // long value cannot push a row's steppers past its edge.
-            _stepperValueW = MeasureValueColumnWidth(
-                _stepperValueScratch, FontPath, BaseFontSize,
-                minWidth: BaseValueW,
-                maxWidth: tabW - rowRest - BaseLabelW,
-                horizontalPadding: BasePadding);
-            // The words column: the widest name or description, as the engine measures the rows' own text at the size it is
-            // drawn at (a renderer rounds its glyphs' size, so a line measured in design units was drawn 3 % wider at 150 %
-            // than its column). Bounded by what the tab leaves beside the widest control: there a longer line ends in an
+            _stepperValueW = Math.Min(widestValue, Math.Max(BaseValueW, tabW - rowRest - BaseLabelW));
+            // The words column is bounded by what the tab leaves beside the widest control: there a longer line ends in an
             // ellipsis, and its row says the whole of it on hover.
-            var widestWords = BaseLabelW;
-            foreach (var group in SessionConfigGroups.Groups)
-            {
-                foreach (var field in group.Fields)
-                {
-                    widestWords = Math.Max(widestWords, WidthOfWords(field, style));
-                }
-            }
             // A unit over: the painter fits a line to its column without a tolerance, and a width that goes to design units
             // and back can come out a hair under the text's own.
             _labelColW = Math.Min(widestWords + 1f, Math.Max(BaseLabelW, tabW - rowRest - _stepperValueW));
@@ -667,37 +650,35 @@ namespace TianWen.UI.Abstractions
         // Configuration form panel (left side, scrollable)
         // -----------------------------------------------------------------------
 
-        // --- Shared stepper value column (design units) ---------------------------------------
-        // Size the [-] value [+] cell to the widest current stepper value (e.g. "Auto (3min)") so
-        // long strings neither clip nor collide with the buttons, while every stepper aligns in one
-        // column. Measured in DESIGN units (BaseFontSize + design min/max) so it slots straight into
-        // the design-unit tree below -- the single RenderLayout(dpiScale) scales the whole form at
-        // once. MeasureValueColumnWidth returns the minimum when no font is available (headless tests).
-        private void CollectStepperValues()
+        /// <summary>
+        /// The widths of the form's two columns in design units, the least a column has included: the widest value (e.g. "Auto (3min)") with its padding, so
+        /// long ones neither clip nor collide with the buttons while every stepper aligns in one column, and the widest name or description. Both as the
+        /// engine measures the rows' own text at the size it is drawn at: a renderer rounds its glyphs' size, so a line measured in design units was drawn
+        /// 3 % wider at 150 % than its column.
+        /// </summary>
+        private (float Value, float Words) MeasureColumns(in SessionConfigStyle style)
         {
-            var groups = SessionConfigGroups.Groups;
-            _stepperValueScratch.Clear();
-            var totalFields = 0;
-            for (var gi = 0; gi < groups.Length; gi++)
+            var (value, words, fields) = (BaseValueW, BaseLabelW, 0);
+            foreach (var group in SessionConfigGroups.Groups)
             {
-                var fields = groups[gi].Fields;
-                for (var fi = 0; fi < fields.Length; fi++)
+                foreach (var field in group.Fields)
                 {
-                    totalFields++;
-                    if (fields[fi].Kind is ConfigFieldKind.BoolToggle)
+                    fields++;
+                    words = Math.Max(words, WidthOfWords(field, style));
+                    if (field.Kind is not ConfigFieldKind.BoolToggle) // a switch shows no value and has a size of its own
                     {
-                        continue; // a switch shows no value and has a size of its own
+                        var shown = Layout.Builder.Text(SessionConfigLayout.FormatStepperDisplay(field, State.Configuration), style.FontSize, style.BodyText);
+                        value = Math.Max(value, WidthOf(shown) + 2f * BasePadding);
                     }
-
-                    _stepperValueScratch.Add(SessionConfigLayout.FormatStepperDisplay(fields[fi], State.Configuration));
                 }
             }
 
-            State.FieldCount = totalFields;
+            State.FieldCount = fields;
+            return (value, words);
         }
 
         /// <summary>
-        /// The stepper value column's width in design units: the widest collected value, measured once a frame by
+        /// The stepper value column's width in design units: the widest value, measured once a frame by
         /// <see cref="Render"/>, so the form is arranged with the column it was measured with.
         /// </summary>
         private float _stepperValueW = BaseValueW;

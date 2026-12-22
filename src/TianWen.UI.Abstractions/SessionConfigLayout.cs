@@ -214,6 +214,9 @@ namespace TianWen.UI.Abstractions
             Func<ConfigFieldDescriptor, Action<InputModifier>?>? onDecrement,
             Func<ConfigFieldDescriptor, Action<InputModifier>?>? onIncrement)
         {
+            // What a stepper and the cycle cell are both wide, their edges included, so that they stand in one column. The engine's own sum of the cell's
+            // parts adds its edge on both sides, which made it 2 units wider than the steppers.
+            var controlW = btnW * 2f + valueWidth;
             switch (field.Kind)
             {
                 case ConfigFieldKind.BoolToggle:
@@ -239,7 +242,7 @@ namespace TianWen.UI.Abstractions
                             Pad(btnW),
                             Layout.Builder.Text(field.FormatValue(config), style.FontSize, ink, TextAlign.Center, TextAlign.Center).Stretch(),
                             FormRowLayout.StepMark("\u25B6", style.Stepper.ButtonFontSize, ink).WFixed(btnW).HStar())
-                        .WFixed(btnW * 2f + valueWidth).HFixed(style.ItemHeight)
+                        .WFixed(controlW).HFixed(style.ItemHeight)
                         .Bg(running ? style.DisabledBg : palette.ControlFill).Radius(style.Stepper.ButtonRadius)
                         .Clickable(new HitResult.ButtonHit($"Cycle:{field.Label}"), running ? null : onIncrement?.Invoke(field));
                     if (style.Stepper.ButtonEdge is { } edge)
@@ -252,15 +255,15 @@ namespace TianWen.UI.Abstractions
 
                 default:
                 {
-                    // [-] value [+] via the shared builder; the value cell is Star, so a Fixed total width of
-                    // (2 * button + value) makes it equal the shared measured column and every stepper aligns.
+                    // [-] value [+] via the shared builder; the value cell is Star, so a Fixed total width
+                    // makes it equal the shared measured column and every stepper aligns.
                     var display = FormatStepperDisplay(field, config);
                     var ctrl = FormRowLayout.StepperControl(style.Stepper,
                         "\u2212", $"Dec:{field.Label}", onDecrement?.Invoke(field) ?? NoOp,
                         "+", $"Inc:{field.Label}", onIncrement?.Invoke(field) ?? NoOp,
                         display, style.FontSize, running ? style.DimText : style.BodyText, enabled: !running);
 
-                    return ctrl with { Width = Layout.Sizing.Fixed(btnW * 2f + valueWidth), Height = Layout.Sizing.Fixed(style.ItemHeight) };
+                    return ctrl with { Width = Layout.Sizing.Fixed(controlW), Height = Layout.Sizing.Fixed(style.ItemHeight) };
                 }
             }
         }

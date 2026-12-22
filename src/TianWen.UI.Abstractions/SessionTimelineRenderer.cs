@@ -91,7 +91,10 @@ public static class SessionTimelineRenderer
         return bars;
     }
 
-    /// <summary>The evening's twilights, the dark and the morning's, in the altitude chart's own sky ramp, so the two depictions cannot drift.</summary>
+    /// <summary>
+    /// The evening's twilights, the night and the morning's, in the altitude chart's own sky ramp, so the two depictions cannot drift. The night is what the
+    /// run images in and is called what the chart calls it: far from the equator in summer it is no astronomical dark.
+    /// </summary>
     private static List<Layout.Node> TwilightBars(LiveSessionState state, DateTimeOffset start, DateTimeOffset end)
     {
         var (civil, nautical, astronomical) = (Sky(0.26f, 0x88), Sky(0.19f, 0x88), Sky(0.13f, 0x88));
@@ -101,7 +104,7 @@ public static class SessionTimelineRenderer
         Until(state.CivilSet, "Civil twilight", civil);
         Until(state.NauticalSet, "Nautical twilight", nautical);
         Until(state.AstroDark, "Astronomical twilight", astronomical);
-        Until(state.AstroTwilight, "Dark", Sky(0.05f, 0xcc));
+        Until(state.AstroTwilight, "Night", Sky(0.05f, 0xcc));
         Until(state.NauticalRise ?? state.CivilRise ?? end, "Astronomical twilight", astronomical);
         Until(state.CivilRise ?? end, "Nautical twilight", nautical);
         Until(end, "Civil twilight", civil);

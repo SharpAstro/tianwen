@@ -63,6 +63,7 @@ namespace TianWen.UI.Abstractions
             if (BuildFocusCurve(state, fontSize) is { } curve)
             {
                 // The columns keep their rows, and the sparkline over them at the most; the curve has the rest, and goes where that is too little to read.
+                // Measured beside the tree: that a stack's floor is its content without the one row that gives way is nothing a node can say.
                 var rowsH = MeasureLayout(columnsRow, new Layout.Size<float>(rect.Width, float.MaxValue)).Height / DpiScale;
                 panel = Layout.Builder.VStack(columnsRow.WStar().HStar(min: rowsH, max: rowsH + CoolingSparklineH), curve.Stretch().CollapseBelow(LeastFocusCurveH));
             }
@@ -435,9 +436,5 @@ namespace TianWen.UI.Abstractions
                 }
             }
         }
-
-        // -----------------------------------------------------------------------
-        // Abort confirmation overlay
-        // -----------------------------------------------------------------------
     }
 }

@@ -125,7 +125,7 @@ public class LiveSessionRunningViewTests
     }
 
     /// <summary>
-    /// Before a session the strip shows the evening's twilights, the dark and the morning's, end to end. They differ by their colour alone, so each says on
+    /// Before a session the strip shows the evening's twilights, the night and the morning's, end to end. They differ by their colour alone, so each says on
     /// hover what it is. A twilight the night does not know the time of leaves its place to the next.
     /// </summary>
     [Fact]
@@ -133,20 +133,20 @@ public class LiveSessionRunningViewTests
     {
         var now = LiveSessionSentencesTests.Now;
         var state = new LiveSessionState { AstroDark = now.AddMinutes(80), AstroTwilight = now.AddHours(7) };
-        Bars().ShouldBe(["Astronomical twilight, 11:05 to 12:20", "Dark, 12:20 to 18:00", "Astronomical twilight, 18:00 to 19:15"]);
+        Bars().ShouldBe(["Astronomical twilight, 11:05 to 12:20", "Night, 12:20 to 18:00", "Astronomical twilight, 18:00 to 19:15"]);
 
         (state.CivilSet, state.NauticalSet) = (now.AddMinutes(10), now.AddMinutes(45));
         (state.NauticalRise, state.CivilRise) = (now.AddMinutes(455), now.AddMinutes(490));
         Bars().ShouldBe(
         [
-            "Civil twilight, 10:55 to 11:10", "Nautical twilight, 11:10 to 11:45", "Astronomical twilight, 11:45 to 12:20", "Dark, 12:20 to 18:00",
+            "Civil twilight, 10:55 to 11:10", "Nautical twilight, 11:10 to 11:45", "Astronomical twilight, 11:45 to 12:20", "Night, 12:20 to 18:00",
             "Astronomical twilight, 18:00 to 18:35", "Nautical twilight, 18:35 to 19:10", "Civil twilight, 19:10 to 19:25",
         ]);
 
         List<string> Bars()
         {
             using var renderer = new WireframeRenderer(1400, 900);
-            var bars = Drawn(renderer, state, 1f).GetRegisteredRegions().Where(static r => r.Tooltip is { } tip && (tip.Contains("twilight, ") || tip.StartsWith("Dark, "))).ToList();
+            var bars = Drawn(renderer, state, 1f).GetRegisteredRegions().Where(static r => r.Tooltip is { } tip && (tip.Contains("twilight, ") || tip.StartsWith("Night, "))).ToList();
             bars[0].X.ShouldBe(GuiTheme.Metrics.Padding);
             (bars[^1].X + bars[^1].Width).ShouldBe(1400f - GuiTheme.Metrics.Padding, tolerance: 1f);
             return [.. bars.Select(static r => r.Tooltip ?? "")];
