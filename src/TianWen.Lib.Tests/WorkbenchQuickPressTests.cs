@@ -133,7 +133,7 @@ public sealed class WorkbenchQuickPressTests : IDisposable
             WorkbenchFixtures.Edit(RotateOperation.Id, new JsonObject { ["angle"] = 90 }), WorkbenchFixtures.Edit("gate"))), ct);
         await using var e2e = await WorkbenchE2E.StartSettledAsync(1f, new WorkbenchRunner(catalog), catalog, ct);
         await e2e.OpenProjectAsync(folder, ct);
-        e2e.Actions.SelectStep(1);
+        e2e.Actions.SelectStep(0);
         await SettleAsync(e2e, ct);
         string Hover(string label) => e2e.RegionOfLabel(label).Tooltip.ShouldNotBeNull(label);
         // The field of the angle, where it stands before the run. A field has no hover text of its own: it is its row's, the topmost there that has one.
@@ -145,6 +145,9 @@ public sealed class WorkbenchQuickPressTests : IDisposable
         Hover("■ Stop").ShouldBe("No run is going");
         Hover("+ Step ›").ShouldNotBe(WorkbenchActions.StepsWaitForTheRun);
 
+        // The step at its gate has no field: the run goes to it, and the step with the angle is looked at meanwhile.
+        e2e.Actions.SelectStep(1);
+        await SettleAsync(e2e, ct);
         e2e.ClickRun();
         await e2e.PumpFramesUntilAsync(() => gate.Started.Task.IsCompleted, "the step at its gate", ct);
         e2e.Actions.SelectStep(0);
@@ -157,6 +160,8 @@ public sealed class WorkbenchQuickPressTests : IDisposable
         RegionOf(e2e, WorkbenchScreen<RgbaImage>.StepSwitchHit).Tooltip.ShouldBe(WorkbenchActions.StepsWaitForTheRun, "the step's own switch");
 
         gate.Release.SetResult();
+        await SettleAsync(e2e, ct);
+        e2e.Actions.SelectStep(0);
         await SettleAsync(e2e, ct);
         e2e.Frame();
         Hover("■ Stop").ShouldBe("No run is going");

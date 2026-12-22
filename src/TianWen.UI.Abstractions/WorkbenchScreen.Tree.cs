@@ -247,7 +247,7 @@ public sealed partial class WorkbenchScreen<TSurface>
         if (items.IsEmpty && actions.Opening is null)
         {
             rows.Add(Words(state.View is { Refusal: { } refusal } ? refusal : "This project has no steps yet.",
-                palette.DimText, FlowRoom.Tree).Pad(Gap, 0f));
+                ReadableDim(palette), FlowRoom.Tree).Pad(Gap, 0f));
         }
 
         foreach (var item in items)
@@ -380,6 +380,24 @@ public sealed partial class WorkbenchScreen<TSurface>
         if (state.TreeNote is { } note)
         {
             rows.Add(Words(note, ReadableDim(palette), FlowRoom.Tree).Pad(Gap, 0f));
+        }
+
+        if (actions.MissingTrack is { } missing)
+        {
+            // The one refusal of a workflow the person can lift with a press, so the press stands with the words, on every open.
+            var words = new List<Layout.Node>
+            {
+                Words(state.FetchingTrack is { } doing ? doing + "…"
+                    : actions.CanFetchTrack ? "The comet stack waits for the comet's track."
+                    : $"The comet stack waits for the comet's track: {missing} is not there.", palette.BodyText, FlowRoom.Tree),
+            };
+            if (actions.CanFetchTrack)
+            {
+                words.Add(Layout.Builder.HStack(DimmedFor(waits, Layout.Builder.Button("Fetch the track", Layout.ButtonKind.Standard, actions.FetchMissingTrack, GuiTheme.Theme,
+                    tooltip: "Ask JPL Horizons where the comet stood through the night, and keep the answer in the project").WAuto())).WStar());
+            }
+
+            rows.Add(Layout.Builder.VStack([.. words]).WithGap(Gap / 2).Pad(Gap).Bg(palette.RaisedBg).Radius(6f).WStar());
         }
 
         return Layout.Builder.VStack([.. rows]).WithGap(Gap).Pad(0f, Gap);
@@ -688,7 +706,7 @@ public sealed partial class WorkbenchScreen<TSurface>
         var rows = new List<Layout.Node>();
         if (list is null || list.Rows.IsEmpty)
         {
-            rows.Add(Words("This step has no files yet: its input is read when it runs.", ReadableDim(palette), FlowRoom.JobLines));
+            rows.Add(Words("This step has no files yet: its input is read when it runs.", ReadableDim(palette), FlowRoom.Canvas));
         }
         else
         {
@@ -708,7 +726,7 @@ public sealed partial class WorkbenchScreen<TSurface>
                 {
                     if (row.Why is { Length: > 0 } why && !string.Equals(why, said, StringComparison.Ordinal))
                     {
-                        rows.Add(Words("Left out: " + why, palette.Warn, FlowRoom.JobLines));
+                        rows.Add(Words("Left out: " + why, palette.Warn, FlowRoom.Canvas));
                         said = why;
                     }
 
@@ -717,7 +735,7 @@ public sealed partial class WorkbenchScreen<TSurface>
 
                 if (of.Count > ShownFileRows)
                 {
-                    rows.Add(Words($"{of.Count - ShownFileRows} more are not listed here.", ReadableDim(palette), FlowRoom.JobLines));
+                    rows.Add(Words($"{of.Count - ShownFileRows} more are not listed here.", ReadableDim(palette), FlowRoom.Canvas));
                 }
             }
         }
@@ -834,7 +852,7 @@ public sealed partial class WorkbenchScreen<TSurface>
         var lines = log.Lines;
         if (lines.Count == 0)
         {
-            return Words(log.Empty, ReadableDim(palette), FlowRoom.JobLines).Pad(Gap).Bg(palette.ContentBg);
+            return Words(log.Empty, ReadableDim(palette), FlowRoom.Canvas).Pad(Gap).Bg(palette.ContentBg);
         }
 
         // Only the end of a long log is built each frame: the list is a scroll of its own, and a log of thousands of lines is no layout to
@@ -848,13 +866,13 @@ public sealed partial class WorkbenchScreen<TSurface>
             // The step's own log says in its first line what it did not keep; here only what is not built into the view is counted.
             nodes.Add(Words(log.FromTheStore
                 ? $"{dropped} earlier lines are not shown here."
-                : $"{dropped} earlier lines are not shown (the log keeps the last {WorkbenchJobs.MostLines:N0} of a run).", ReadableDim(palette), FlowRoom.JobLines));
+                : $"{dropped} earlier lines are not shown (the log keeps the last {WorkbenchJobs.MostLines:N0} of a run).", ReadableDim(palette), FlowRoom.Canvas));
         }
 
         for (var i = first; i < lines.Count; i++)
         {
             // An item line sits under its stage's line, one step in, so the stages still read down the left edge.
-            nodes.Add(Words(lines[i].Level is StepLogLevel.Detailed ? "  " + lines[i].Text : lines[i].Text, ReadableDim(palette), FlowRoom.JobLines));
+            nodes.Add(Words(lines[i].Level is StepLogLevel.Detailed ? "  " + lines[i].Text : lines[i].Text, ReadableDim(palette), FlowRoom.Canvas));
         }
 
         if (lines.Count != _jobLinesDrawn || state.LogLevel != _jobLevelDrawn)

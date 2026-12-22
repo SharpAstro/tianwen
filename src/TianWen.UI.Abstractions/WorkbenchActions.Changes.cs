@@ -149,6 +149,7 @@ public sealed partial class WorkbenchActions
         state.PendingSwitch = null;
         state.TreeRefusal = null;
         state.TreeNote = null;
+        state.FetchingTrack = null;
         state.SettingRefusal = null;
         state.SelectedStep = -1;
         state.Plan = null;

@@ -201,6 +201,7 @@ public sealed partial class WorkbenchScreen<TSurface> : CompositeWidget<TSurface
         var listView = false;
         if (CanvasRect.Width > 0f && CanvasRect.Height > 0f)
         {
+            TakeCanvasRoom();
             if (actions.Opening is { } opening)
             {
                 // Never the no-project text while a project is on its way open: the canvas names it and says what is being done.
@@ -211,10 +212,7 @@ public sealed partial class WorkbenchScreen<TSurface> : CompositeWidget<TSurface
             }
             else if (state.SelectedFrames is not null && state.PreviewFrame is null)
             {
-                RenderLayout(Layout.Builder.VStack(
-                        Layout.Builder.Text("Click a file in the list to see it here.", BaseFontSize, palette.DimText, TextAlign.Center, TextAlign.Center, trim: TextTrim.End)
-                            .WStar().HStar().WithTooltip("Click a file in the list to see it here."))
-                    .Pad(Gap * 2).Bg(palette.ContentBg), CanvasRect);
+                RenderLayout(CanvasWords("Click a file in the list to see it here.").Bg(palette.ContentBg), CanvasRect);
             }
             else if (actions.EffectiveView() is WorkbenchViewKind.Log)
             {
@@ -229,18 +227,13 @@ public sealed partial class WorkbenchScreen<TSurface> : CompositeWidget<TSurface
             }
             else if (state.SelectedFrames is null && state.OriginalNote is { } note && actions.EffectiveView() is WorkbenchViewKind.Original)
             {
-                RenderLayout(Layout.Builder.VStack(
-                        Layout.Builder.Text(note, BaseFontSize, palette.DimText, TextAlign.Center, TextAlign.Center).WStar().HStar())
-                    .Pad(Gap * 2).Bg(palette.PanelBg), CanvasRect);
+                RenderLayout(CanvasWords(note).Bg(palette.PanelBg), CanvasRect);
             }
             else if (actions.Wanted() is { Input: null, File: null })
             {
                 // Nothing to draw (a project that could not be read, an image with no steps and no file): the viewer still holds the last
                 // picture it was given, which is another project's or another step's, so it is not drawn under this one's name.
-                RenderLayout(Layout.Builder.VStack(
-                        Layout.Builder.Text(NoPictureWords, BaseFontSize, palette.DimText, TextAlign.Center, TextAlign.Center, trim: TextTrim.End)
-                            .WStar().HStar().WithTooltip(NoPictureWords))
-                    .Pad(Gap * 2).Bg(palette.ContentBg), CanvasRect);
+                RenderLayout(CanvasWords(NoPictureWords).Bg(palette.ContentBg), CanvasRect);
             }
             else
             {
@@ -270,6 +263,20 @@ public sealed partial class WorkbenchScreen<TSurface> : CompositeWidget<TSurface
 
         RenderKindMenu(arranged, width, height);
     }
+
+    // The width a flow of words has on the canvas: the canvas less the padding and the scroll bar of what stands on it. The screen arranges the
+    // canvas and its content is arranged after it, so TookRooms never sees these flows: a long path in a line of the log was as wide as it liked,
+    // and cut at the canvas's edge.
+    private void TakeCanvasRoom() => _rooms[(int)FlowRoom.Canvas] = MathF.Max(0f, CanvasRect.Width - Scale.ToSurfaceX(Gap * 4f));
+
+    // A sentence in the middle of the canvas in place of a picture, on as many lines as it needs. A note that names a file was one line, cut at the
+    // canvas's edge with nothing to say the rest. The words hug their longest line, so a short sentence stands in the middle across as well.
+    private Layout.Node CanvasWords(string text)
+        => Layout.Builder.VStack(
+                Layout.Builder.Spacer().HStar(),
+                Layout.Builder.HStack(Layout.Builder.Spacer().WStar(), Words(text, ReadableDim(GuiTheme.Palette), FlowRoom.Canvas).WAuto(), Layout.Builder.Spacer().WStar()).WStar(),
+                Layout.Builder.Spacer().HStar())
+            .Pad(Gap * 2).WStar().HStar();
 
     /// <summary>What the canvas says where the project on show has no picture to draw.</summary>
     internal const string NoPictureWords = "There is no picture to show here.";
@@ -485,7 +492,7 @@ public sealed partial class WorkbenchScreen<TSurface> : CompositeWidget<TSurface
         {
             // While a project is being opened neither the old one's refusal nor "select a step" is true of it.
             rows.Add(Words(actions.Opening is { } opening ? $"The steps of {opening.Name} can be set when the project is open."
-                : state.View is { Refusal: { } refusal } ? refusal : "Select a step to see what it does.", palette.DimText));
+                : state.View is { Refusal: { } refusal } ? refusal : "Select a step to see what it does.", ReadableDim(palette)));
             return Column(rows);
         }
 
@@ -789,9 +796,9 @@ public sealed partial class WorkbenchScreen<TSurface> : CompositeWidget<TSurface
     private Layout.Node CommandLineText(WorkbenchStepPanel panel, RGBAColor32 color)
         => Flow([.. panel.CommandLine.Select(static raw => StepCommandLine.Display([raw]))], color, tooltip: static word => word, FlowRoom.Panel);
 
-    // Where a flow of words stands: straight in the panel's column, or in the job's list of lines (narrower by its own padding
-    // and scroll bar). Each has one width the engine arranges, read back by TookRooms.
-    private enum FlowRoom { Panel, JobLines, Groups, Cards, Preview, Tree, Footer, Home }
+    // Where a flow of words stands: straight in the panel's column, on the canvas (the log, the files, a sentence in place of a picture), in a
+    // list of a page. Each has one width the engine arranges, read back by TookRooms; the canvas's is TakeCanvasRoom's.
+    private enum FlowRoom { Panel, Canvas, Groups, Cards, Preview, Tree, Footer, Home }
 
     // The width, in surface units, the last arrange gave each kind of flow; infinite until a frame has arranged one.
     private readonly float[] _rooms = [float.PositiveInfinity, float.PositiveInfinity, float.PositiveInfinity, float.PositiveInfinity, float.PositiveInfinity, float.PositiveInfinity, float.PositiveInfinity, float.PositiveInfinity];

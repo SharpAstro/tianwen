@@ -632,6 +632,12 @@ public sealed partial class WorkbenchActions(
         state.Asked = null;
         var previous = state.View;
         state.View = view;
+        // The answer to a track that was fetched: until it is here the row says what the fetch did last, never that the track is still missing.
+        if (state.ChangesUnderWay == 0)
+        {
+            state.FetchingTrack = null;
+        }
+
         // Home is left once a project is on show: its load stops refreshing the other projects' cards while this one is worked on, and
         // the next visit reads the list afresh.
         if (previous is null)
@@ -978,7 +984,8 @@ public sealed partial class WorkbenchActions(
         state.UpdateOpening(number, opening => opening with { Project = project });
 
         var names = project.Images.Select(static i => i.Name).ToImmutableArray();
-        var name = image is not null && names.Contains(image) ? image : names.FirstOrDefault();
+        // Never the comet's track a comet workflow writes first: every such project opened on it, and the viewer was handed a JSON file.
+        var name = image is not null && names.Contains(image) ? image : WorkbenchProjects.FirstPictureOf(project)?.Name;
         if (name is null)
         {
             return new WorkbenchView(folder, project, names, null, null, "The project has no images.");
@@ -991,7 +998,8 @@ public sealed partial class WorkbenchActions(
             DigestProgress = new TianWen.Lib.SynchronousProgress<FrameDigestProgress>(p => state.UpdateOpening(number, opening => opening with { Digest = p })),
         }, ct);
         var imageReport = report.Images.FirstOrDefault(i => string.Equals(i.Name, name, StringComparison.Ordinal));
-        return new WorkbenchView(folder, project, names, name, imageReport, report.Refusal ?? imageReport?.Refusal)
+        // An image's refusal has no subject of its own ("its file is not there: ..."), so it is said with the image's name.
+        return new WorkbenchView(folder, project, names, name, imageReport, report.Refusal ?? (imageReport?.Refusal is { } why ? $"{name}: {why}" : null))
         {
             Existing = imageReport is null ? [] : WorkbenchOriginal.ExistingOutputs(imageReport.Steps),
             Reports = report.Images,

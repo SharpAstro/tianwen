@@ -7,6 +7,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
+using TianWen.Lib.Astrometry.Comets;
 using TianWen.Lib.Imaging.Calibration;
 using TianWen.Lib.Imaging.Stacking;
 using TianWen.Lib.IO;
@@ -48,6 +49,14 @@ public static class WorkbenchProjects
         var folder = Path.TrimEndingDirectorySeparator(Path.GetFullPath(projectFolder));
         return string.Equals(Path.GetFileName(folder), WorkdirName, PathComparison) ? Path.GetDirectoryName(folder) : null;
     }
+
+    /// <summary>
+    /// The first image of the project that has something to show: a comet workflow writes the comet's track first
+    /// (<see cref="CometTrack.IsTrackFile"/>), positions and no picture. It is the image a project opens on and is listed by. The project's
+    /// first image where it holds nothing but tracks; null where it has none.
+    /// </summary>
+    public static ProjectImage? FirstPictureOf(WorkbenchProject project)
+        => project.Images.FirstOrDefault(static image => !CometTrack.IsTrackFile(image.Path)) ?? project.Images.FirstOrDefault();
 
     /// <summary>
     /// How the project in <paramref name="projectFolder"/> names the file or folder at <paramref name="path"/>: from the project's own folder,

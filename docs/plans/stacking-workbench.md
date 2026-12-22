@@ -709,8 +709,9 @@ longer rules Comet out**: the workflow fits, and its line says the track is fetc
 project (`WorkbenchWorkflows.ApplyAsync`) then fetches it with `CometTrackFetch`, the routine of `tianwen comet track`, and writes the file
 into the project's `workdir`, never the capture folder. The track is an original of the `comet-stack` step, read by its bytes, so the step
 itself still never asks the network (the owner's call of 2026-11-25, #2489). The footer shows what the fetch is doing, Cancel stops it, and a
-failure (offline, Horizons refuses, a site the frames do not give) is said in the top bar with the `tianwen comet track` command line for this
-folder; the project still opens, with the comet stack refused in place ("its file is not there") until a track is at the named path.
+failure (offline, Horizons refuses, a site the frames do not give) is said under the tree; the project still opens, with the comet stack
+blocked until a track is at the named path. **Fetch the track** under the tree asks again (2026-12-22): the words used to be to make the
+project again, which the window refuses for a folder that holds one. `workbench apply` says the `tianwen comet track` command line as well.
 Mockups: `Import.dc.html` and `Workflow.dc.html` changed first.
 
 **Inspect is the Lights group's panel (#1644, 2026-12-01).** The metrics table with the gate's line under each column, sortable by a header,

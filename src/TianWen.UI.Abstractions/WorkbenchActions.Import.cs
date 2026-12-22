@@ -358,6 +358,7 @@ public sealed partial class WorkbenchActions
             {
                 var options = new WorkflowApplyOptions
                 {
+                    FetchTrack = FetchTrack,
                     Logger = logger,
                     Progress = new Progress<string>(note =>
                     {
@@ -391,10 +392,9 @@ public sealed partial class WorkbenchActions
                 }
                 else
                 {
-                    // The project is open. A comet's track that could not be fetched is said in the top bar, with what to do; the steps the
-                    // workflow was written without are said under the tree they are missing from.
-                    state.NewProjectRefusal = applied.Notice ?? state.NewProjectRefusal;
-                    state.TreeNote = applied.LeftOut;
+                    // The project is open. A comet's track that could not be fetched and the steps the workflow was written without are said
+                    // under the tree they are missing from, as after a switch.
+                    state.TreeNote = Joined(applied.Unfetched?.Words, applied.LeftOut);
                 }
 
                 state.NeedsRedraw = true;

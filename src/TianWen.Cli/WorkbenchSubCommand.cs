@@ -45,7 +45,7 @@ internal sealed class WorkbenchSubCommand(IConsoleHost consoleHost, OperationCat
             var entry = new RecentProject
             {
                 Folder = projectFolder,
-                Target = project.Images.Length > 0 ? project.Images[0].Name : string.Empty,
+                Target = WorkbenchProjects.FirstPictureOf(project)?.Name ?? string.Empty,
                 Workflow = project.Workflow ?? string.Empty,
                 LastOpened = time?.GetUtcNow() ?? DateTimeOffset.UtcNow,
             };
@@ -250,7 +250,7 @@ internal sealed class WorkbenchSubCommand(IConsoleHost consoleHost, OperationCat
             }
 
             // What the workflow could not do, and the steps it was written without: neither stops it, and both are the person's to fix.
-            foreach (var said in new[] { done.Notice, done.LeftOut })
+            foreach (var said in new[] { done.Unfetched?.InFull, done.LeftOut })
             {
                 if (said is not null)
                 {

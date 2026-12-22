@@ -673,7 +673,7 @@ public sealed partial class WorkbenchActions
 
     /// <summary>
     /// A renewal's answer to a comet track that is not at hand. A renewal happens on an open nobody pressed anything for, so it never
-    /// asks the network: the comet stack stays refused, as it was, until the person makes the project again.
+    /// asks the network: the comet stack stays refused, as it was, until the person asks for the track (<see cref="FetchMissingTrack"/>).
     /// </summary>
     internal static readonly Func<CometTrackRequest, CancellationToken, Task<(CometTrack? Track, string? Refusal)>> DeclineTrack
         = static (_, _) => Task.FromResult<(CometTrack? Track, string? Refusal)>((null, "an open of a project does not ask the network"));
@@ -768,12 +768,77 @@ public sealed partial class WorkbenchActions
             var applied = await WorkbenchWorkflows.ApplyAsync(capture, id, facts, catalog, options, ct);
             return applied.Refusal is { } refusal
                 ? () => Refused(refusal)
-                : () => ShowWorkflow(view.Folder, Joined(applied.Notice, applied.LeftOut));
+                : () => ShowWorkflow(view.Folder, Joined(applied.Unfetched?.Words, applied.LeftOut));
         }, Refused);
 
         void Refused(string why)
         {
             state.TreeRefusal = $"The workflow was not used: {why}";
+            ReadAgain(view.Folder);
+        }
+    }
+
+    /// <summary>
+    /// Where the project reads a comet's track that is not there, so its comet stack is refused; null when none is missing. It is read off the
+    /// runner's answer, so it is said on every open until a track is there, not only after the fetch that failed; and it is said while that
+    /// answer is read again, so the row it stands in does not go and come back.
+    /// </summary>
+    public string? MissingTrack
+        => state.View is { } view && IsOnShow(view.Folder)
+            && view.Reports.FirstOrDefault(static report => report.Refusal is not null && CometTrack.IsTrackFile(report.Path)) is { } missing
+                ? missing.Path
+                : null;
+
+    /// <summary>
+    /// True when the missing track can be asked for: it belongs in the project's own folder. One the project reads from anywhere else is the
+    /// person's file, and a capture folder is read, never written.
+    /// </summary>
+    public bool CanFetchTrack
+        => MissingTrack is { } target && state.View is { } view && CaptureFolderOf(view) is not null
+            && Path.GetDirectoryName(target) is { } folder && SameFolder(folder, view.Folder);
+
+    /// <summary>
+    /// Asks for the comet's track the comet stack waits for and puts it where the project reads it. No step is touched, so the person's changes
+    /// to them stay: choosing the workflow again would replace them, and does nothing where it is the project's already.
+    /// </summary>
+    public void FetchMissingTrack()
+    {
+        if (StepsWait is not null || !CanFetchTrack || MissingTrack is not { } target || state.View is not { } view || CaptureFolderOf(view) is not { } capture)
+        {
+            state.NeedsRedraw = true;
+            return;
+        }
+
+        state.TreeRefusal = null;
+        state.TreeNote = null;
+        state.FetchingTrack = "Asking for the comet's track";
+        ChangeProject(view.Folder, "Fetch the comet's track of a workbench project", async ct =>
+        {
+            var options = new WorkflowApplyOptions
+            {
+                FetchTrack = FetchTrack,
+                Logger = logger,
+                Progress = new TianWen.Lib.SynchronousProgress<string>(line => HandToFrame(() =>
+                {
+                    if (IsOnShow(view.Folder) && state.FetchingTrack is not null)
+                    {
+                        state.FetchingTrack = line;
+                        state.NeedsRedraw = true;
+                    }
+                })),
+            };
+            var unfetched = await WorkbenchWorkflows.FetchTrackAsync(capture, target, await FactsOfAsync(capture, ct), options, ct);
+            return () => Answered(unfetched?.Words);
+        }, why => Answered($"The comet's track was not fetched: {why}"));
+
+        void Answered(string? note)
+        {
+            if (note is not null)
+            {
+                state.FetchingTrack = null;
+            }
+
+            state.TreeNote = note;
             ReadAgain(view.Folder);
         }
     }

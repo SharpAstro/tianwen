@@ -450,10 +450,23 @@ public static class BuiltInWorkflows
 /// <param name="Project">The project written, null when refused.</param>
 /// <param name="Replaced">How many hand changes to the previous workflow's steps were replaced (<see cref="WorkbenchWorkflows.HandChangesAsync"/>).</param>
 /// <param name="Refusal">Why not, in words; null when applied.</param>
-/// <param name="Notice">Something the person should read that did not stop the workflow: the comet's track could not be fetched, so the project is made with the comet stack refused until a track is at <see cref="ApplyWorkflowResult.TrackFile"/>. Null otherwise.</param>
+/// <param name="Unfetched">The comet's track that could not be fetched, which does not stop the workflow: the project is made with the comet stack refused until a track is at <see cref="ApplyWorkflowResult.TrackFile"/>. Null otherwise.</param>
 /// <param name="TrackFile">The comet track the project's comet stack reads, where the workflow is the comet's; null otherwise.</param>
 /// <param name="LeftOut">The steps the workflow was written without because nothing on this computer serves them, in words (<see cref="WorkflowSteps.LeftOutWords"/>); null where none was.</param>
-public readonly record struct ApplyWorkflowResult(WorkbenchProject? Project, int Replaced, string? Refusal, string? Notice = null, string? TrackFile = null, string? LeftOut = null);
+public readonly record struct ApplyWorkflowResult(WorkbenchProject? Project, int Replaced, string? Refusal, UnfetchedTrack? Unfetched = null, string? TrackFile = null, string? LeftOut = null);
+
+/// <summary>A comet's track that was not fetched, so the comet stack that reads it is refused until a track is there.</summary>
+/// <param name="Why">What happened, with no full stop at its end.</param>
+/// <param name="Target">Where the project reads the track.</param>
+/// <param name="Command">The command line that writes it there.</param>
+public sealed record UnfetchedTrack(string Why, string Target, string Command)
+{
+    /// <summary>What happened, in one sentence, for a screen with a press of its own that asks again.</summary>
+    public string Words => $"The comet's track was not fetched: {Why}.";
+
+    /// <summary>The same for a terminal: what waits for the track, where it belongs and what to type.</summary>
+    public string InFull => $"{Words} The project is created, and the comet stack is refused until a track is at {Target}: apply the workflow again to retry, or run {Command}.";
+}
 
 /// <summary>What a comet workflow's making may ask the outside (#2576): where the track comes from, and where it says what it is doing.</summary>
 public sealed record WorkflowApplyOptions
@@ -645,7 +658,7 @@ public static class WorkbenchWorkflows
     /// into the project's folder, never the capture's: the frames are read, never written. The track is then an original of the stack step, read by
     /// its bytes, so the step itself never asks the network (#2489). A track that cannot be fetched (offline, Horizons refuses, a site the frames
     /// do not give) does not stop the project: it is made with the comet stack's track at the place the file will be, which refuses in place until a
-    /// track is there, and <see cref="ApplyWorkflowResult.Notice"/> says what happened and what to do.
+    /// track is there, and <see cref="ApplyWorkflowResult.Unfetched"/> says what happened and what to do.
     /// </summary>
     public static async Task<ApplyWorkflowResult> ApplyAsync(string framesFolder, string workflowId, WorkflowFacts facts, OperationCatalog catalog,
         WorkflowApplyOptions? options, CancellationToken cancellationToken = default)
@@ -665,12 +678,12 @@ public static class WorkbenchWorkflows
 
         var workdir = WorkbenchProjects.WorkdirOf(frames);
         var reassigned = await WorkbenchProjects.ReassignmentsAsync(frames, cancellationToken);
-        string? notice = null;
+        UnfetchedTrack? unfetched = null;
         string? trackFile = null;
         facts = facts with { FramesFolder = frames };
         if (template.Id == BuiltInWorkflows.CometColour)
         {
-            (facts, notice) = await EnsureCometTrackAsync(frames, workdir, facts, options, cancellationToken);
+            (facts, unfetched) = await EnsureCometTrackAsync(frames, workdir, facts, options, cancellationToken);
             trackFile = facts.CometTrack;
         }
 
@@ -720,12 +733,12 @@ public static class WorkbenchWorkflows
                 written = current with { Images = images, Workflow = template.Id, WorkflowOrigin = origin };
                 return written;
             }, cancellationToken);
-            return ok && written is not null ? new(written, replaced, null, notice, trackFile, steps.LeftOutWords) : new(null, 0, outdated ?? $"{path} cannot be read");
+            return ok && written is not null ? new(written, replaced, null, unfetched, trackFile, steps.LeftOutWords) : new(null, 0, outdated ?? $"{path} cannot be read");
         }
 
         written = new WorkbenchProject { Images = images, Workflow = template.Id, WorkflowOrigin = origin };
         await WorkbenchProjectFile.WriteAsync(workdir, written, cancellationToken);
-        return new(written, 0, null, notice, trackFile, steps.LeftOutWords);
+        return new(written, 0, null, unfetched, trackFile, steps.LeftOutWords);
     }
 
     /// <summary>The comet track's file name in the project's folder: <c>10P_Tempel_2.track.json</c>.</summary>
@@ -736,9 +749,9 @@ public static class WorkbenchWorkflows
         return (name.Length > 0 ? name : "comet") + ".track.json";
     }
 
-    // The comet workflow's track: the one the folder or the project holds, else one fetched into the project's folder. Never throws for what a
-    // fetch can meet (offline, refused): the notice says it and the track path points at where the file will be, so the comet stack refuses in place.
-    private static async Task<(WorkflowFacts Facts, string? Notice)> EnsureCometTrackAsync(string frames, string workdir, WorkflowFacts facts,
+    // The comet workflow's track: the one the folder or the project holds, else one fetched into the project's folder. Where it is not fetched the
+    // track path points at where the file will be, so the comet stack refuses in place.
+    private static async Task<(WorkflowFacts Facts, UnfetchedTrack? Unfetched)> EnsureCometTrackAsync(string frames, string workdir, WorkflowFacts facts,
         WorkflowApplyOptions? options, CancellationToken cancellationToken)
     {
         if (facts.CometTrack is not null)
@@ -747,22 +760,34 @@ public static class WorkbenchWorkflows
         }
 
         var target = Path.Combine(workdir, TrackFileNameFor(facts.TargetName));
+        return (facts with { CometTrack = target }, await FetchTrackAsync(frames, target, facts, options, cancellationToken));
+    }
+
+    /// <summary>
+    /// Asks for the track of the comet in <paramref name="framesFolder"/> and writes it to <paramref name="target"/>, where a project's comet
+    /// stack reads it; asks nothing where a track is there already. The project is not touched: this is also how a track that could not be
+    /// fetched when the workflow was applied is asked for again, with the steps as the person has changed them since. Never throws for what a
+    /// fetch can meet (offline, refused, a site the frames do not give): the answer says it, and is null once the track is there.
+    /// </summary>
+    public static async Task<UnfetchedTrack?> FetchTrackAsync(string framesFolder, string target, WorkflowFacts facts, WorkflowApplyOptions? options,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(facts);
         if (File.Exists(target) && CometTrack.TryRead(target, out _, out _))
         {
-            return (facts with { CometTrack = target }, null);
+            return null;
         }
 
+        var frames = Path.GetFullPath(framesFolder);
         var progress = options?.Progress;
-        var command = $"tianwen comet track \"{frames}\" --output \"{target}\"";
-        string Missing(string why) => $"The comet's track was not fetched: {why}. The project is created, and the comet stack is refused until a track is at {target}: "
-            + $"make the project again to retry, or run {command}.";
+        UnfetchedTrack Missing(string why) => new(why.TrimEnd('.', ' '), target, $"tianwen comet track \"{frames}\" --output \"{target}\"");
         try
         {
             progress?.Report("Reading the lights' times and site from their headers");
             var (request, _, refusal) = await CometTrackFetch.RequestForAsync(frames, facts.Comet ? facts.TargetName : null, cancellationToken);
             if (refusal is not null)
             {
-                return (facts with { CometTrack = target }, Missing(refusal));
+                return Missing(refusal);
             }
 
             progress?.Report($"Asking JPL Horizons for the track of {request.Designation}");
@@ -771,19 +796,23 @@ public static class WorkbenchWorkflows
                 : await CometTrackFetch.FetchAsync(request, options?.Logger ?? NullLogger.Instance, cancellationToken);
             if (track is null)
             {
-                return (facts with { CometTrack = target }, Missing(unanswered ?? $"Horizons gave no track of {request.Designation}"));
+                return Missing(unanswered ?? $"Horizons gave no track of {request.Designation}");
             }
 
-            Directory.CreateDirectory(workdir);
+            if (Path.GetDirectoryName(target) is { Length: > 0 } folder)
+            {
+                Directory.CreateDirectory(folder);
+            }
+
             progress?.Report($"Writing the track of {request.Designation} ({track.Samples.Length} positions)");
             await track.WriteAsync(target, cancellationToken);
-            return (facts with { CometTrack = target }, null);
+            return null;
         }
         catch (Exception ex) when (ex is System.Net.Http.HttpRequestException or IOException or UnauthorizedAccessException or TimeoutException
             || (ex is OperationCanceledException && !cancellationToken.IsCancellationRequested))
         {
             // A request timeout is not a cancellation: only the caller's own token ends the making.
-            return (facts with { CometTrack = target }, Missing(ex.Message));
+            return Missing(ex.Message);
         }
     }
 

@@ -20,8 +20,8 @@ namespace TianWen.Lib.Tests;
 
 /// <summary>
 /// The states of <c>tianwen-edit</c>'s window that say why, looked at and not only asserted: the frames a stack leaves out under their reasons,
-/// a refused Reject beside the lights, what a switch of workflow could not bring along, the white balance's one everyday setting, and a project
-/// with no picture. Narrow and wide in every palette, with names as long as a capture program writes them; kept as PNGs under
+/// a refused Reject beside the lights, what a switch of workflow could not bring along, the white balance's one everyday setting, a project
+/// with no picture, and an image whose file was moved. Narrow and wide in every palette, with names as long as a capture program writes them; kept as PNGs under
 /// <c>TIANWEN_KEEP_TEST_OUTPUT=1</c>, beside the test binary. What each state says is <see cref="WorkbenchProjectOnShowTests"/>'s to check; here
 /// it is that every word of it can be read: nothing cut without its whole text on hover, and enough contrast on the fill it is drawn on.
 /// </summary>
@@ -38,7 +38,7 @@ public sealed class WorkbenchSaysWhyCaptureTests : IDisposable
         get
         {
             var data = new TheoryData<uint, uint, UiThemeState, string>();
-            foreach (var state in new[] { "files", "refused", "switched", "white-balance", "no-picture" })
+            foreach (var state in new[] { "files", "refused", "switched", "white-balance", "no-picture", "moved" })
             {
                 foreach (var theme in new[] { UiThemeState.Light, UiThemeState.Dark, UiThemeState.Night })
                 {
@@ -52,7 +52,7 @@ public sealed class WorkbenchSaysWhyCaptureTests : IDisposable
     }
 
     // Every operation the built-in colour workflows write, with nothing here to serve the two a model serves.
-    private static OperationCatalog Catalog() => new(
+    internal static OperationCatalog Catalog() => new(
     [
         new CalibrateOperation(),
         new GradeOperation(),
@@ -146,7 +146,7 @@ public sealed class WorkbenchSaysWhyCaptureTests : IDisposable
                     // A project no workflow wrote asks first.
                     e2e.Actions.ConfirmSwitch();
                     await SettleAsync(e2e, ct);
-                    says = ["The comet's track was not fetched: JPL Horizons did not answer in time.",
+                    says = ["The comet stack waits for the comet's track.", "The comet's track was not fetched: JPL Horizons did not answer in time.",
                         "Without Deblur: it needs RC-Astro's BlurXTerminator, installed and licensed, on this computer."];
                     break;
                 case "white-balance":
@@ -159,6 +159,20 @@ public sealed class WorkbenchSaysWhyCaptureTests : IDisposable
                     e2e.SelectStepOf(WhiteBalanceOperation.Id);
                     await SettleAsync(e2e, ct);
                     says = ["Go on without one"];
+                    break;
+                }
+
+                case "moved":
+                {
+                    // Its master is taken away after the project was made, from a folder with a name of its own.
+                    var folder = _folders.Create("moved-").FullName;
+                    var masters = Directory.CreateDirectory(Path.Combine(folder, "masters of the winter season, reprocessed with the new flats")).FullName;
+                    var master = WorkbenchFixtures.WriteMaster(masters, "10P_Tempel_2_60s_gain100_-5C_IDAS-LPS-D3_2026-11-02_integrated_autocrop_linear", WorkbenchFixtures.Master(seed: 1));
+                    await WorkbenchProjectFile.WriteAsync(folder, WorkbenchFixtures.Project(WorkbenchFixtures.Picture("10P_60s", master)), ct);
+                    File.Delete(master);
+                    await e2e.OpenProjectAsync(folder, ct);
+                    await SettleAsync(e2e, ct);
+                    says = ["10P_60s: its file is not there:", "The original is not there:"];
                     break;
                 }
 
@@ -216,8 +230,9 @@ public sealed class WorkbenchSaysWhyCaptureTests : IDisposable
         foreach (var (full, shown, bounds) in e2e.Host.Screen.CutTexts())
         {
             var (cx, cy) = (bounds.X + (bounds.Width / 2f), bounds.Y + (bounds.Height / 2f));
+            // A frame is listed by its place, with forward slashes on every computer, and its hover text is its path on this one.
             regions.Where(r => cx >= r.X && cx <= r.X + r.Width && cy >= r.Y && cy <= r.Y + r.Height && r.Tooltip is not null)
-                .ShouldContain(r => r.Tooltip!.Contains(full, StringComparison.Ordinal), $"'{full}' is shown as '{shown}' and carries its whole text on hover");
+                .ShouldContain(r => r.Tooltip!.Replace('\\', '/').Contains(full.Replace('\\', '/'), StringComparison.Ordinal), $"'{full}' is shown as '{shown}' and carries its whole text on hover");
         }
     }
 

@@ -155,7 +155,12 @@ still shows what its stack leaves out and what it gave. A step with named result
   first only when `WorkbenchWorkflows.HandChanges` counts a change by hand (in a project no workflow wrote, every step is one), in the Lib's words ("Your 3 changes to the
   steps are replaced; results that are up to date are kept"), with Switch workflow and Keep my steps; a refusal of any of the
   three is said under the header, and so is what a switch could not bring along (a comet's track that was not fetched, a step that
-  needs an enhancer this computer does not have). While a run goes, a project is opened, a change is being written or the steps are read
+  needs an enhancer this computer does not have). A comet's track that is not there has a row of its own under them on every open, not only
+  after the fetch that failed (`WorkbenchActions.MissingTrack`, from the runner's answer): the comet stack waits for it, and **Fetch the
+  track** asks for it again (`FetchMissingTrack`, the Lib's `WorkbenchWorkflows.FetchTrackAsync`). It writes the one file the project names
+  and touches no step; the row says what is being done meanwhile. The words used to be to make the project again, which the window refuses
+  for a folder that holds one, so a track that could not be fetched was a dead end (2026-12-22). A track the project reads from outside its
+  own folder is named and not offered: it is a file of the person's. While a run goes, a project is opened, a change is being written or the steps are read
   again, the three are dimmed with the reason (`StepsWait`).
 
 ### One answer at a time
@@ -216,6 +221,11 @@ The look follows `.github/docs/ui-changes.md`. Specifically:
   directly. `TheImageDropdownListsEveryImageAndAPickShowsThatImageDirectly` pins that the box holds the `⌄` text closed and
   open; the engine's `DropdownBox` draws its filled triangle as an icon, never as that text, so a box built from it fails the test.
 - The panel scrolls (`WithScroll`) rather than cutting what does not fit; the job's lines scroll and follow the end.
+- **What the canvas says in place of a picture wraps too** (`CanvasWords`), and so do the log's lines and the files' reasons: the canvas is
+  arranged by the screen and its content after it, so its width is taken from the arranged canvas (`TakeCanvasRoom`). A note that names a
+  file was one line, cut at the canvas's edge with nothing to say the rest.
+- **A project opens on its first image with something to show** (`WorkbenchProjects.FirstPictureOf`), and Home lists it by that image's
+  name: the comet workflow writes the comet's track first, which is positions and no picture (`CometTrack.IsTrackFile`).
 - Text in the panel wraps word by word. A word wider than its flow (a path in a command line) is broken into the longest
   pieces the engine measures as fitting the width the engine arranged that flow at, after a folder separator where one
   lies in the second half of a piece. The screen arranges once, reads each flow's arranged width, and arranges again in
@@ -674,8 +684,9 @@ installed and licensed, on this computer."). `WorkbenchWorkflowRunTests` runs th
 - **Apply.** `WorkbenchWorkflows.ApplyAsync` writes the workflow's images and edits and its id (`Workflow`) into `workdir\project.json`,
   with what it wrote (`WorkflowOrigin`, one line per edit). The step store is not touched: a step with the same settings and inputs
   finds its result by its key. The person's frame reassignments are carried into the new stack step. A comet's track that could not be
-  fetched does not stop it: the project is made, its comet stack is refused until a track is there, and the answer says so
-  (`ApplyWorkflowResult.Notice`) on the page, under the tree after a switch, and from `workbench apply`.
+  fetched does not stop it: the project is made, its comet stack is blocked until a track is there, and the answer says so
+  (`ApplyWorkflowResult.Unfetched`): in one sentence under the tree, where Fetch the track stands, and from `workbench apply` with where the
+  track belongs and what to type (`UnfetchedTrack.InFull`).
 - **Hand changes.** `HandChanges` compares each image's steps in order with `WorkflowOrigin` (a sequence diff without the edit's
   index): a step added, removed or changed counts one wherever it is, and the steps after it moving are not changes of their own
   (reassignments are the capture's and do not count). A project that records no workflow (`workbench new`, the steps before #2553)
@@ -695,7 +706,7 @@ installed and licensed, on this computer."). `WorkbenchWorkflowRunTests` runs th
   found the steps from before the renewal wrote them, so the project is looked at again when its status is on show. A renewal never asks
   the network: it happens on an open that nobody pressed anything for, so a comet track not at hand is not fetched
   (`WorkbenchActions.DeclineTrack`; a workflow the person chooses asks through `WorkbenchActions.FetchTrack`, Horizons where none is
-  given), and the comet stack stays refused until the person makes the project again. A project with a hand change keeps its steps
+  given), and the comet stack stays blocked until the person asks for the track. A project with a hand change keeps its steps
   and its refusal, for the person to choose a switch.
 - **Add and remove a step.** `AddStepAsync` inserts an operation of the catalogue at its defaults after a given edit (-1 first),
   refusing an unknown operation or image, a bad index and missing inputs; `RemoveStepAsync` refuses a step whose result another image

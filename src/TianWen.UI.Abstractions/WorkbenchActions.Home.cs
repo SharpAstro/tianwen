@@ -223,7 +223,7 @@ public sealed partial class WorkbenchActions
 
         var folder = view.Folder;
         var workflow = view.Project.Workflow ?? string.Empty;
-        var target = view.ImageNames.IsDefaultOrEmpty ? WorkbenchOpening.NameOf(folder) : view.ImageNames[0];
+        var target = WorkbenchProjects.FirstPictureOf(view.Project)?.Name ?? WorkbenchOpening.NameOf(folder);
         tracker.RunGuarded(async ct =>
         {
             var entry = new RecentProject { Folder = folder, Target = target, Workflow = workflow, LastOpened = timeProvider.GetUtcNow() };

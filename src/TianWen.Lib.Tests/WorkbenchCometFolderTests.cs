@@ -140,7 +140,7 @@ public sealed class WorkbenchCometFolderTests : IDisposable
             new WorkflowApplyOptions { FetchTrack = horizons.FetchAsync, Progress = lines }, ct);
 
         applied.Refusal.ShouldBeNull();
-        applied.Notice.ShouldBeNull();
+        applied.Unfetched.ShouldBeNull();
         horizons.Asked.ShouldBe(1);
         var workdir = WorkbenchProjects.WorkdirOf(folder);
         applied.TrackFile.ShouldBe(Path.Combine(workdir, "10P_Tempel_2.track.json"));
@@ -182,10 +182,65 @@ public sealed class WorkbenchCometFolderTests : IDisposable
 
         applied.Refusal.ShouldBeNull("the project is made");
         applied.Project.ShouldNotBeNull();
-        applied.Notice.ShouldNotBeNull().ShouldContain("The comet's track was not fetched: Horizons answered 0 position(s) of 10P");
-        applied.Notice.ShouldContain("tianwen comet track");
-        applied.Notice.ShouldContain(applied.TrackFile!);
-        File.Exists(applied.TrackFile!).ShouldBeFalse("no track, so the comet stack's original is not there and the step refuses in place");
+        var unfetched = applied.Unfetched.ShouldNotBeNull();
+        unfetched.Words.ShouldBe("The comet's track was not fetched: Horizons answered 0 position(s) of 10P.");
+        unfetched.Target.ShouldBe(applied.TrackFile);
+        unfetched.InFull.ShouldStartWith(unfetched.Words);
+        unfetched.InFull.ShouldContain($"until a track is at {unfetched.Target}");
+        unfetched.InFull.ShouldContain($"tianwen comet track \"{folder}\" --output \"{unfetched.Target}\"", Case.Sensitive, "what to type, whole");
+        File.Exists(unfetched.Target).ShouldBeFalse("no track, so the comet stack's original is not there and the step refuses in place");
+    }
+
+    [Fact]
+    public async Task ATrackThatWasNotFetchedCanBeAskedForAgainAndTheProjectIsNotTouched()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var folder = CaptureOf("10P/Tempel 2");
+        var facts = CometFacts(folder);
+        var applied = await WorkbenchWorkflows.ApplyAsync(folder, BuiltInWorkflows.CometColour, facts, NoOperations,
+            new WorkflowApplyOptions { FetchTrack = static (_, _) => Task.FromResult<(CometTrack?, string?)>((null, "offline")) }, ct);
+        var target = applied.Unfetched.ShouldNotBeNull().Target;
+        var file = WorkbenchProjectFile.PathIn(WorkbenchProjects.WorkdirOf(folder));
+        var before = await File.ReadAllBytesAsync(file, ct);
+        var horizons = new FakeHorizons(static request => (Answer(request), null));
+        var options = new WorkflowApplyOptions { FetchTrack = horizons.FetchAsync };
+
+        (await WorkbenchWorkflows.FetchTrackAsync(folder, target, facts, options, ct)).ShouldBeNull("the track is there now");
+
+        CometTrack.TryRead(target, out var track, out var refusal).ShouldBeTrue(refusal);
+        track.Designation.ShouldBe("10P");
+        (await File.ReadAllBytesAsync(file, ct)).ShouldBe(before, "only the track is written: the steps are the person's");
+        (await WorkbenchWorkflows.FetchTrackAsync(folder, target, facts, options, ct)).ShouldBeNull();
+        horizons.Asked.ShouldBe(1, "a track that is there is not asked for");
+    }
+
+    [Theory]
+    [InlineData("No such host is known.")]
+    [InlineData("No such host is known")]
+    public async Task WhyATrackWasNotFetchedIsOneSentence(string why)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var folder = CaptureOf("10P/Tempel 2");
+
+        var unfetched = await WorkbenchWorkflows.FetchTrackAsync(folder, Path.Combine(folder, "workdir", "t.track.json"), CometFacts(folder),
+            new WorkflowApplyOptions { FetchTrack = (_, _) => Task.FromResult<(CometTrack?, string?)>((null, why)) }, ct);
+
+        unfetched.ShouldNotBeNull().Words.ShouldBe("The comet's track was not fetched: No such host is known.");
+    }
+
+    [Fact]
+    public async Task TheFirstPictureOfACometProjectIsItsCometStackAndNotTheTrack()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var folder = CaptureOf("10P/Tempel 2");
+        var applied = await WorkbenchWorkflows.ApplyAsync(folder, BuiltInWorkflows.CometColour, CometFacts(folder), NoOperations,
+            new WorkflowApplyOptions { FetchTrack = static (request, _) => Task.FromResult<(CometTrack?, string?)>((Answer(request), null)) }, ct);
+        var project = applied.Project.ShouldNotBeNull();
+        project.Images[0].Name.ShouldBe("comet-track", "premise: the workflow writes the track first");
+
+        WorkbenchProjects.FirstPictureOf(project).ShouldNotBeNull().Name.ShouldEndWith("-comet-stack");
+        WorkbenchProjects.FirstPictureOf(project with { Images = [project.Images[0]] }).ShouldNotBeNull().Name.ShouldBe("comet-track", "nothing else to show");
+        WorkbenchProjects.FirstPictureOf(project with { Images = [] }).ShouldBeNull();
     }
 
     [Fact]
@@ -198,7 +253,7 @@ public sealed class WorkbenchCometFolderTests : IDisposable
             new WorkflowApplyOptions { FetchTrack = static (_, _) => throw new System.Net.Http.HttpRequestException("No such host is known") }, ct);
 
         applied.Project.ShouldNotBeNull();
-        applied.Notice.ShouldNotBeNull().ShouldContain("No such host is known");
+        applied.Unfetched.ShouldNotBeNull().Why.ShouldBe("No such host is known");
     }
 
     [Fact]

@@ -2,6 +2,7 @@ using System;
 using System.Linq;
 using System.Collections.Immutable;
 using System.Threading;
+using TianWen.Lib.Astrometry.Comets;
 using TianWen.Lib.Imaging.Workbench;
 
 namespace TianWen.UI.Abstractions;
@@ -212,6 +213,9 @@ public sealed class WorkbenchState
 
     /// <summary>What the workbench did to the steps on its own (a project's workflow renewed), said under the tree; null otherwise.</summary>
     public string? TreeNote { get; set; }
+
+    /// <summary>What the fetch of a comet's track is doing (<see cref="WorkbenchActions.FetchMissingTrack"/>); null when none is under way.</summary>
+    public string? FetchingTrack { get; set; }
 
     private WorkbenchHome? _home;
 
@@ -472,9 +476,14 @@ public sealed record WorkbenchOriginal(string? File, string? Note)
             return new WorkbenchOriginal(null, "This image's original is a SER capture. The planetary stack step makes its master, and there is nothing to draw until it has run.");
         }
 
-        return System.IO.File.Exists(path)
-            ? new WorkbenchOriginal(path, null)
-            : new WorkbenchOriginal(null, $"The original is not there: {path}");
+        if (!System.IO.File.Exists(path))
+        {
+            return new WorkbenchOriginal(null, $"The original is not there: {path}");
+        }
+
+        return CometTrack.IsTrackFile(path)
+            ? new WorkbenchOriginal(null, "This image's original is a comet's track: where the comet stood through the night. The comet stack reads it, and there is nothing to draw.")
+            : new WorkbenchOriginal(path, null);
     }
 
     /// <summary>The outputs among <paramref name="steps"/> that exist now; call it off the render thread.</summary>
