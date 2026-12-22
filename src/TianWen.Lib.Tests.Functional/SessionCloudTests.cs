@@ -683,7 +683,9 @@ public class SessionCloudTests(ITestOutputHelper output)
         output.WriteLine($"{ctx.Session.CloudFrameCount} cloud lights of {ctx.Session.ExposureLog.Length} landed, {files.Length} on disk");
         ended.ShouldBe(ImageLoopNextAction.AdvanceToNextObservation);
         ctx.Session.ConditionDeteriorationCount.ShouldBe(1);
-        ctx.Session.CloudFrameCount.ShouldBeInRange(3, 5, "cloud from the first light, and a minute of it is waited out");
+        // Cloud from its first light, so every light it took is one. The minute of cloud lies between two of them at the least, and its twenty minutes hold forty.
+        ctx.Session.CloudFrameCount.ShouldBe(ctx.Session.ExposureLog.Length);
+        ctx.Session.ExposureLog.Length.ShouldBeInRange(2, 10, "given up once a minute of cloud was waited out, not at the end of its time");
         files.Length.ShouldBe(ctx.Session.ExposureLog.Length);
         MaybeCloudAmong(files).ShouldBe(ctx.Session.CloudFrameCount);
     }
