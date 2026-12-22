@@ -65,14 +65,20 @@ since the recipe is in each session's fingerprint. `--remeasure-subs` measures o
 - A step's copied command line writes beside the project's results, never over them. A stored result that was cut short is made again.
 - A capture folder can be moved, renamed or copied with the project inside it.
 - A frame's kind read off its folder's name is one answer for the import and the stack, and it is said where it came from.
-- A result written beside its master under a name that differs in the extension alone (`-o master.fit`) leaves the master's maps alone.
+- Every FITS image has maps and a stack manifest of its own, by name: those of `master.fit` are `master.fit.coverage.fits.gz` and so on,
+  where they were the files of a `master.fits` in the same folder. A crop, a step's result or an export written to such a name replaced
+  that master's maps or took them away. What lies beside a `.fits` master keeps its name.
+- An export, and `tianwen solve -o`, put `.fits` after a name that is not a FITS file's.
+- `tianwen solve --update-fits` on a stacked master keeps its frame count, its strategy and its alignment. It dropped them.
+- An export of a crop made from another step in memory has that crop's maps beside it.
 - On the screen a second press during a change does nothing, a refusal is said beside what was asked for, a number that waits for a run is not
-  typed in, and the Files view says which frames the stack leaves out and why.
+  typed in, the Files view says which frames the stack leaves out and why, and the run mark of the step under the pointer can be seen.
 
 A project made before this runs most of its steps again once, since their pixels, or what is kept beside them, changed.
 
 A consumer of the package that uses the workbench's engine or the master builder changes with it: `OperationInput.ReadCoverage` and
-`WithCoverage` are `ReadMap` and `WithMaps`; `StepPlan.CommandLine` is asked for when it is wanted (a function); the step edits of
+`WithCoverage` are `ReadMap`, which takes the image's size, and `WithMaps`; `SharpenCoverage.For` takes the size of the master, not of its
+crop; `SolveOperation.WriteSolved` takes the file the image was read from; `StepPlan.CommandLine` is asked for when it is wanted (a function); the step edits of
 `WorkbenchWorkflows` take the image as it was shown, not its name; `ApplyAsync` takes the operation catalog; `StepStore.FolderOf` is gone;
 `MasterFrameBuilder.InputSetFingerprint` and `AddInputSetCards` take the pedestal's frames and the contents' digest too.
 

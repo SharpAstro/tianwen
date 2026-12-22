@@ -110,12 +110,18 @@ The rules that bite:
 
 **What a derived crop carries.** Handed on in memory it is the pixels, the moved plate solution, and its source's maps, each
 cut with the same rectangle when a step asks for it (`OperationInput.WithMaps`). Written as a file from a FILE it also
-carries the alignment and stack cards and the map sidecars (`MasterCrop.CropLoaded`).
+carries the alignment and stack cards and the map sidecars (`MasterCrop.CropLoaded`). Written from an input made in memory (a crop
+of a crop, a solve after a crop) it has the maps that input hands on (`OperationOutput.WriteMapsOf`) and no cards, since there is no
+header behind it.
 
 **A step asks for a map one way** (`OperationInput.ReadMap`), whatever its input is made of and whichever process runs it: the
 sidecar beside the input's file, or what its derivation hands on. The step worker is handed a derived input as a file with every
 map beside it, written so that it reads back to the bit (`WriteMapBeside(..., exactly: true)`). Until 2026-12-22 the two processes
 were handed different maps after a crop, so one project gave other pixels in the app than from the command line.
+
+**It is asked for with the image's own size**, and a map on another grid is let go: it describes other pixels. What cuts a map asks
+with the size of what it cuts, BEFORE the cut (`CropOperation.Derive`, `SharpenCoverage.For` for the viewer's crop): a rectangle fits
+inside a larger map too, and the piece has the crop's size and passes for the crop's own.
 
 **The frame counts go on with a result.** A step whose every pixel lies where its input's does writes its input's coverage and
 saturation beside its own result (`OperationOutput.WriteWithCounts`), for they say the same of it: SPCC leaves out the stars that
@@ -125,17 +131,26 @@ The measured noise (the standard error) never goes on: a step that changes the v
 maps (`AStepThatHandsItsMastersFrameCountsOnWritesTheMapsItsVerbWrites`), and the chain of single steps is the one-step enhance on
 a master with its counts beside it too (`TheChainOnAMasterWithItsFrameCountsIsTheOneStepEnhance`).
 
-**Two files whose names differ in the extension alone share their maps** (`IntegrationFitsWriter.ShareMapSidecars`), for a map's name
-leaves its master's extension out: `image flatten master.fits -o master.fit` has the master's maps beside its result already. So a
-result under such a name takes no map away and writes none, `solve -o` the same, and a crop, whose maps would be of another size,
-says that it has none and why (`MasterCropResult.SidecarsLeftOut`).
+**No two images share a map.** What lies beside an image, its maps and a stack's manifest, is named from the image's own name in one
+place (`IntegrationFitsWriter.SidecarBaseOf`): `master.fits` leaves its ending out (`master.coverage.fits.gz`), any other FITS file
+keeps its whole name (`master.fit.coverage.fits.gz`). So whatever is written, copied or removed beside one image is never another's,
+and no writer has to look who else is in the folder. Until 2026-12-23 every ending was left out: a crop, a step's result or an export
+written to `master.fit` beside `master.fits` replaced that master's maps or took them away, and a list of special cases in the writers
+missed one of them.
+
+**An image is written under a FITS file's name.** An export, `solve -o` and the `image` verbs put `.fits` after a name that is not one
+(`Image.FitsOutputPath`): nothing here reads a file without the ending as FITS, and its maps would lie where those of the `.fits` of
+that name are. An export first takes away what an earlier file left beside its path (its maps, the sensor's, its manifest), and is
+refused where one cannot be removed (`StepStore.TryCopy`).
 
 **What a no-pixel step does with what sits beside its input's file.** A step that writes no pixels (the plate solve)
 hands on its input with the input's file path kept (`OperationInput.FromDerivation(name, path, ...)`), so a crop after
 it reads the master's coverage sidecar as it would on the input: `[solve, crop auto]` crops as `[crop auto]` does.
 Its verb agrees: `tianwen solve -o` carries the map sidecars to the file it writes, as a crop of the whole frame does
 (`MasterCrop.CarrySidecars`), so `tianwen solve -o` then `image autocrop` finds them too. `-o` cannot name the input
-(`--update-fits` is the flag that writes it).
+(`--update-fits` is the flag that writes it). Either way a master keeps the cards the stack wrote (frame count, strategy, alignment):
+`SolveOperation.WriteSolved` is always told which file the image was read from. Written in place without it, a solved master came back
+with none of them (2026-12-23).
 
 ## An operation that writes no pixels
 

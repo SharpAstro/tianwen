@@ -361,6 +361,7 @@ Full rules: `docs/architecture/workbench-operations.md`; the design: `docs/plans
 - **A step's command line writes beside the store, never into it**, and what an operation throws is its step's refusal, never the run's end.
 - **A step asks for a map through `OperationInput.ReadMap`**, never the sidecar beside a path; a result that lies on its input's grid takes the
   frame counts on (`OperationOutput.WriteWithCounts`).
+- **What lies beside an image (its maps, a stack's manifest) is named by `IntegrationFitsWriter.SidecarBaseOf`**, never by hand: no two images share one.
 - **A built-in workflow runs to its end on any computer**: a step it can do without and nothing serves is left out and said (`WorkflowTemplate.DoesWithout`).
 - **On the workbench screen every change goes through `ChangeProject`, and a control that waits is made by `DimmedFor`** (a node's own hover text
   hides the reason it is disabled for).

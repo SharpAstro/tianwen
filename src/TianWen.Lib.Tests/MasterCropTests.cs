@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using Shouldly;
 using TianWen.Lib.Astrometry;
 using TianWen.Lib.Devices;
@@ -283,10 +284,10 @@ public class MasterCropTests : IDisposable
         return input;
     }
 
-    // A map's name leaves its master's extension out, so master.fit beside master.fits has the same map files: a crop written
-    // there put its own small maps in the place of the whole master's (pilot's review of #2893).
+    // A map is named after its image. While every extension was left out of that name, master.fit beside master.fits had the same map
+    // files: a crop written there put its own small maps in the place of the whole master's (pilot's reviews of #2893).
     [Fact]
-    public void CropFile_ToANameThatDiffersInTheExtensionAloneLeavesTheMastersMapsAndSaysSo()
+    public void CropFile_ToANameThatDiffersInTheExtensionAloneHasMapsOfItsOwn()
     {
         var input = WriteMasterWithEveryMap();
         var before = MapsBeside(input);
@@ -297,35 +298,25 @@ public class MasterCropTests : IDisposable
 
         result.Succeeded.ShouldBeTrue(result.Message);
         MapsBeside(input).ShouldBe(before, "the whole master is still there, and so is what describes it");
-        result.Sidecars.ShouldBeEmpty();
-        result.SidecarsLeftOut.ShouldHaveSingleItem().ShouldContain("master.fits's own");
         Image.TryReadFitsFile(output, out var cropped).ShouldBeTrue();
         var crop = cropped.ShouldNotBeNull();
         (crop.Width, crop.Height).ShouldBe((20, 15));
+        result.SidecarsLeftOut.ShouldBeEmpty();
+        result.Sidecars.ShouldBe(["coverage", "rejection", "saturation", "standard error"]);
+        MapsBeside(output).Select(static map => map.File).ShouldAllBe(static file => file.StartsWith("master.fit.", StringComparison.Ordinal));
+        IntegrationFitsWriter.TryReadCoverageMap(output, out var coverage).ShouldBeTrue("what reads the crop finds the crop's own coverage");
+        var map = coverage.ShouldNotBeNull();
+        (map.Width, map.Height).ShouldBe((20, 15));
+        map[0, 0, 0].ShouldBe(7 + (100 * 4), 0.5f);
     }
 
     [Fact]
-    public void CropFile_ToSuchANameSaysNothingOfMapsWhereTheMasterHasNone()
-    {
-        var input = WriteMaster(AlignmentProvenance.Sidereal);
-        IntegrationFitsWriter.RemoveCanvasMapSidecars(input).ShouldBeEmpty();
-        File.WriteAllText(IntegrationFitsWriter.BadPixelPathFor(input), "the sensor's");
-
-        var result = MasterCrop.CropFile(input, new PixelRect(7, 4, 20, 15), Path.ChangeExtension(input, ".fit"));
-
-        result.Succeeded.ShouldBeTrue(result.Message);
-        result.SidecarsLeftOut.ShouldBeEmpty("a crop never carries the sensor's map, so there is nothing to say");
-    }
-
-    [Theory]
-    [InlineData(".fits")]
-    [InlineData(".fit")]
-    public void CarrySidecars_ToAFileThatHasTheMastersMapsAlreadyTouchesNone(string extension)
+    public void CarrySidecars_OntoTheMastersOwnFileTouchesNone()
     {
         var input = WriteMasterWithEveryMap();
         var before = MapsBeside(input);
 
-        var (written, leftOut) = MasterCrop.CarrySidecars(input, W, H, Path.ChangeExtension(input, extension));
+        var (written, leftOut) = MasterCrop.CarrySidecars(input, W, H, input);
 
         written.ShouldBeEmpty();
         leftOut.ShouldBeEmpty();
@@ -334,17 +325,21 @@ public class MasterCropTests : IDisposable
 
     // What every step's verb writes its result with: image flatten master.fits -o master.fit took all four maps of the master away and
     // put none back (pilot's review of #2893).
-    [Theory]
-    [InlineData(".fits")]
-    [InlineData(".fit")]
-    public void AStepsResultInAFileThatHasTheMastersMapsAlreadyTouchesNone(string extension)
+    [Fact]
+    public void AStepsResultBesideItsMasterTakesTheCountsAndLeavesTheMastersMaps()
     {
         var input = WriteMasterWithEveryMap();
         var before = MapsBeside(input);
+        var output = Path.ChangeExtension(input, ".fit");
 
-        OperationOutput.WriteWithCounts(Frame(), Path.ChangeExtension(input, extension), TestWcs(), OperationInput.FromFile(input));
+        OperationOutput.WriteWithCounts(Frame(), output, TestWcs(), OperationInput.FromFile(input));
 
         MapsBeside(input).ShouldBe(before);
+        MapsBeside(output).Select(static map => map.File).ShouldBe(["master.fit.coverage.fits.gz", "master.fit.saturation.fits.gz"], ignoreOrder: true);
+
+        OperationOutput.WriteWithCounts(Frame(), input, TestWcs(), OperationInput.FromFile(input));
+
+        MapsBeside(input).ShouldBe(before, "a step written back into its own file has the maps already");
     }
 
     [Fact]
@@ -362,14 +357,34 @@ public class MasterCropTests : IDisposable
         IntegrationFitsWriter.TryReadRejectionMap(output, out _).ShouldBeFalse();
     }
 
+    // Whatever is written, moved or removed beside one image is found by a name made of that image's own, so no two images may give one
+    // name: these are all the names a FITS image can have that differ from one another in their endings alone.
+    [Fact]
+    public void NoTwoImagesHaveAMapOrAManifestBetweenThem()
+    {
+        string[] images =
+        [
+            "master.fits", "master.fit", "master.fts", "master.fits.gz", "master.fit.gz", "master.fts.gz", "master.fits.fz", "master.fit.fz",
+            "master.fit.fits", "master.fits.fits", "master.fts.fits", "master.coverage.fits", "master_1.5s.fits", "master_1.5s.fit", "night2/master.fits",
+        ];
+
+        images.Select(IntegrationFitsWriter.CoveragePathFor).ShouldBeUnique();
+        images.Select(StackManifest.PathFor).ShouldBeUnique();
+        // Nor is a map's name that of an image beside it, stored as it is or compressed.
+        images.Select(IntegrationFitsWriter.CoveragePathFor).Intersect(images.Where(static image => image != "master.coverage.fits")).ShouldBeEmpty();
+    }
+
     [Theory]
-    [InlineData("master.fits", "master.fits", true)]
-    [InlineData("master.fits", "master.fit", true)]
-    [InlineData("master.fits", "master.fts", true)]
-    [InlineData("master.fits", "master_flattened.fits", false)]
-    [InlineData("night1/master.fits", "night2/master.fits", false)]
-    public void TwoMastersShareTheirMapsWhereTheirNamesDifferInTheExtensionAlone(string one, string other, bool share)
-        => IntegrationFitsWriter.ShareMapSidecars(one, other).ShouldBe(share);
+    // A stack's master is named as it was before 2026-12-23, so what earlier versions wrote beside one is still found.
+    [InlineData("master.fits", "master.coverage.fits")]
+    [InlineData("master_1.5s.fits", "master_1.5s.coverage.fits")]
+    [InlineData("master.fit", "master.fit.coverage.fits")]
+    [InlineData("master.fits.gz", "master.fits.gz.coverage.fits")]
+    [InlineData("master.fit.fits", "master.fit.fits.coverage.fits")]
+    // No FITS image: a picture of a master reads the master's.
+    [InlineData("master.tif", "master.coverage.fits")]
+    public void AMapIsNamedAfterItsImage(string image, string coverage)
+        => IntegrationFitsWriter.CoveragePathFor(image).ShouldBe(coverage);
 
     [Fact]
     public void CropFile_ARefusedCropWritesNoMapAndRemovesNone()

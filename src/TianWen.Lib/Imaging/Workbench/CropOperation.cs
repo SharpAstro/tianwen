@@ -125,9 +125,9 @@ public sealed class CropOperation(ILogger? logger = null) : DerivedOperation<Cro
     public override OperationInput Derive(CropSettings settings, IReadOnlyList<OperationInput> inputs)
     {
         var input = inputs[0];
-        // The rectangle the image's read found, so a map is cut where the image was without a second scan; resolved
-        // afresh where a map is asked for first.
-        PixelRect? cut = null;
+        // The rectangle the image's read found and the size of what it is a rectangle of, so a map is cut where the image was without a second
+        // scan; resolved afresh where a map is asked for first.
+        (PixelRect Rectangle, int Width, int Height)? cut = null;
         return OperationInput.FromDerivation($"crop of {input.Name}", (out Image? image, out WCS? wcs, out string? refusal) =>
         {
             image = null;
@@ -139,7 +139,7 @@ public sealed class CropOperation(ILogger? logger = null) : DerivedOperation<Cro
             }
 
             var rectangle = resolution.Rectangle;
-            cut = rectangle;
+            cut = (rectangle, source.Width, source.Height);
             image = source.Crop(rectangle);
             wcs = sourceWcs?.CroppedTo(rectangle.X, rectangle.Y);
             return true;
@@ -147,30 +147,28 @@ public sealed class CropOperation(ILogger? logger = null) : DerivedOperation<Cro
         {
             // #2652: the source's own map cut by the same rectangle, so what the step after reads of the crop (its coverage, its
             // saturated stars, its measured noise) is the crop's own.
-            if (cut is not { } rectangle)
+            if (cut is not { } known)
             {
                 if (!input.TryRead(out var source, out _, out _))
                 {
                     return null;
                 }
                 var resolved = TryResolve(settings, source, input.Path, say: null, out var resolution, out _);
+                known = (resolution.Rectangle, source.Width, source.Height);
                 source.Release();
                 if (!resolved)
                 {
                     return null;
                 }
-                rectangle = resolution.Rectangle;
+                cut = known;
             }
-            if (input.ReadMap(map) is not { } plane)
+            // Held to the source's own grid BEFORE it is cut: the rectangle fits inside a larger map of other pixels too, and what is cut out of
+            // that has the crop's size and passes for the crop's own.
+            if (input.ReadMap(map, known.Width, known.Height) is not { } plane)
             {
                 return null;
             }
-            if (rectangle.IsEmpty || rectangle.X < 0 || rectangle.Y < 0 || rectangle.Right > plane.Width || rectangle.Bottom > plane.Height)
-            {
-                plane.Release();
-                return null;
-            }
-            var cropped = plane.Crop(rectangle);
+            var cropped = plane.Crop(known.Rectangle);
             plane.Release();
             return cropped;
         });
@@ -192,6 +190,11 @@ public sealed class CropOperation(ILogger? logger = null) : DerivedOperation<Cro
         if (!result.Succeeded)
         {
             return ValueTask.FromResult(OperationOutcome.BadInput(result.Message));
+        }
+
+        if (input.Path is null)
+        {
+            result = result with { Sidecars = OperationOutput.WriteMapsOf(input, outputPath, image.Width, image.Height, rectangle) };
         }
 
         say?.Invoke($"{result.SourceWidth}x{result.SourceHeight} -> {result.Width}x{result.Height} at ({rectangle.X},{rectangle.Y}) -> {outputPath}");
@@ -250,12 +253,25 @@ public sealed class CropOperation(ILogger? logger = null) : DerivedOperation<Cro
     /// <summary>
     /// Writes <paramref name="rectangle"/> of an image as a FITS file, as both verbs do. The crop of a FILE carries what
     /// the file holds beyond its pixels, which is all the two verbs do; a derived image (no <paramref name="inputPath"/>)
-    /// has no file behind it and so nothing more to carry. A refusal writes nothing.
+    /// has no file behind it and so no cards to carry, and the maps it hands on are the operation's to write
+    /// (<see cref="OperationOutput.WriteMapsOf"/>). A refusal writes nothing.
     /// </summary>
     public static MasterCropResult Write(string? inputPath, Image image, WCS? wcs, PixelRect rectangle, string outputPath)
-        => inputPath is { } path
-            ? MasterCrop.CropLoaded(path, image, wcs, rectangle, outputPath)
-            : MasterCrop.Crop(image, wcs, provenance: null, rectangle, outputPath);
+    {
+        if (inputPath is { } path)
+        {
+            return MasterCrop.CropLoaded(path, image, wcs, rectangle, outputPath);
+        }
+
+        var result = MasterCrop.Crop(image, wcs, provenance: null, rectangle, outputPath);
+        if (result.Succeeded)
+        {
+            // A map an earlier file left at this path describes that file's pixels, and every reader would take it for this one's.
+            _ = IntegrationFitsWriter.RemoveCanvasMapSidecars(outputPath);
+        }
+
+        return result;
+    }
 }
 
 /// <summary>What <see cref="CropOperation.TryResolve"/> found.</summary>

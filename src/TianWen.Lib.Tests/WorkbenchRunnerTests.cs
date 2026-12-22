@@ -665,16 +665,34 @@ public sealed class WorkbenchRunnerTests : IDisposable
 
         var stored = await _runner.RunAsync(folder, new WorkbenchRunOptions { Image = "stored", ExportPath = taken }, ct);
         var derived = await _runner.RunAsync(folder, new WorkbenchRunOptions { Image = "derived", ExportPath = taken }, ct);
-        var overProject = await _runner.RunAsync(folder, new WorkbenchRunOptions { Image = "stored", ExportPath = WorkbenchProjectFile.PathIn(folder) }, ct);
+        var namedAsProject = await _runner.RunAsync(folder, new WorkbenchRunOptions { Image = "stored", ExportPath = WorkbenchProjectFile.PathIn(folder) }, ct);
 
         stored.Refusal.ShouldNotBeNull().ShouldContain("cannot be written");
         stored.Exported.ShouldBeNull();
         stored.Succeeded.ShouldBeFalse();
         derived.Refusal.ShouldNotBeNull().ShouldContain("cannot be written");
         Directory.Exists(taken).ShouldBeTrue();
-        overProject.Refusal.ShouldNotBeNull().ShouldContain("never writes over the project file");
+        namedAsProject.Exported.ShouldBe(WorkbenchProjectFile.PathIn(folder) + ".fits", "an export is a FITS file and named as one, so it is never the project file");
         var project = (await WorkbenchProjectFile.ReadAsync(folder, ct)).Project.ShouldNotBeNull("the project file is still a project");
         project.Images[0].Edits[0].Key.ShouldBe(stored.Images[0].Steps[0].Key, "the step that ran is recorded, whatever became of the export");
+    }
+
+    [Theory(Timeout = 120_000)]
+    [InlineData("")]
+    [InlineData("out/")]
+    public async Task AnExportThatNamesNoFileIsRefusedBeforeAnythingRuns(string name)
+    {
+        // With the ending put after it, a name that is not there was a file called ".fits".
+        var ct = TestContext.Current.CancellationToken;
+        var (folder, _) = await ProjectAsync("export-no-name", m => WorkbenchFixtures.Project(WorkbenchFixtures.Picture("m", m, WorkbenchFixtures.Edit("add", Amount(1)))));
+        var before = Directory.GetFileSystemEntries(folder);
+
+        var report = await _runner.RunAsync(folder, new WorkbenchRunOptions { Image = "m", ExportPath = name.Length == 0 ? name : Path.Combine(folder, name) }, ct);
+
+        report.Refusal.ShouldNotBeNull().ShouldContain("needs the name of the file to write");
+        report.Exported.ShouldBeNull();
+        _add.Runs.ShouldBe(0);
+        Directory.GetFileSystemEntries(folder).ShouldBe(before);
     }
 
     [Fact(Timeout = 120_000)]

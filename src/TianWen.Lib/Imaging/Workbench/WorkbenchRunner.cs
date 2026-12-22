@@ -225,7 +225,8 @@ public sealed record WorkbenchRunOptions
     /// <summary>Only this image, with whatever its edits take; null for every image of the project.</summary>
     public string? Image { get; init; }
 
-    /// <summary>Also write <see cref="Image"/>'s final result as this file. A derived result (a crop) has no file of
+    /// <summary>Also write <see cref="Image"/>'s final result as this file, with <c>.fits</c> after the name where it is not a FITS file's
+    /// (<see cref="Image.FitsOutputPath"/>). A derived result (a crop) has no file of
     /// its own, so this is how one is had: the operation's own routine writes it, as its verb would. A step that
     /// writes no pixels (the plate solve) keeps only its finding, a header-only FITS file with no image, so the
     /// image to have is this export.</summary>
@@ -346,6 +347,11 @@ public sealed class WorkbenchRunner(OperationCatalog operations, Microsoft.Exten
             return new WorkbenchReport([], "an export needs the image to write named");
         }
 
+        if (options.ExportPath is { } named && string.IsNullOrWhiteSpace(Path.GetFileName(named)))
+        {
+            return new WorkbenchReport([], "an export needs the name of the file to write");
+        }
+
         // Where a read's time goes, said in the log (the first open of a night reads every frame once): store, index, planning, save.
         var phases = System.Diagnostics.Stopwatch.StartNew();
         var store = await StepStore.OpenAsync(Path.Combine(folder, StepStore.FolderName), cancellationToken);
@@ -406,10 +412,11 @@ public sealed class WorkbenchRunner(OperationCatalog operations, Microsoft.Exten
             }
         }
 
-        if (options.ExportPath is { } wanted)
+        // Always named as a FITS file is, so never the project file or anything else that is no image.
+        var export = options.ExportPath is { } wanted ? Path.GetFullPath(Image.FitsOutputPath(wanted)) : null;
+        if (export is { } target)
         {
             // No original is ever written, and the store holds only what it wrote itself.
-            var target = Path.GetFullPath(wanted);
             if (images.Any(image => planner.Plan(image.Name).Path is { Length: > 0 } original && SamePath(original, target)))
             {
                 return new WorkbenchReport([], $"an export never writes over an original: {target} is an image of the project");
@@ -423,11 +430,6 @@ public sealed class WorkbenchRunner(OperationCatalog operations, Microsoft.Exten
             if (target.StartsWith(store.Folder + Path.DirectorySeparatorChar, PathComparison))
             {
                 return new WorkbenchReport([], $"an export never writes into the step store: {target}");
-            }
-
-            if (SamePath(WorkbenchProjectFile.PathIn(folder), target))
-            {
-                return new WorkbenchReport([], $"an export never writes over the project file: {target}");
             }
         }
 
@@ -468,10 +470,10 @@ public sealed class WorkbenchRunner(OperationCatalog operations, Microsoft.Exten
                 }
             }
 
-            if (options is { ExportPath: { } exportPath, Image: { } exportImage })
+            if (export is not null && options.Image is { } exportImage)
             {
-                refusal = await ExportAsync(planner.Plan(exportImage), Path.GetFullPath(exportPath), store, VoiceOf(options), cancellationToken);
-                exported = refusal is null ? Path.GetFullPath(exportPath) : null;
+                refusal = await ExportAsync(planner.Plan(exportImage), export, store, VoiceOf(options), cancellationToken);
+                exported = refusal is null ? export : null;
             }
         }
 

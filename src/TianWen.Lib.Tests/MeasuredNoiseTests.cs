@@ -194,7 +194,7 @@ public sealed class MeasuredNoiseTests(ITestOutputHelper output) : IDisposable
         await RunAsync(without, "estimated");
         remover.Seen.TryDequeue(out var estimated).ShouldBeTrue();
         float.IsNaN(estimated).ShouldBeTrue("a master with no sidecar is estimated");
-        said.ShouldContain(line => line.Contains("no standard error beside it; its plane is estimated"));
+        said.ShouldContain(line => line.Contains("no standard error of its size (") && line.Contains("beside it; its plane is estimated"));
 
         // A remover that reads no measured noise (RC-Astro): the sidecar is not read, and with the setting on by default nothing is said.
         var deaf = new NoiseRecorder { TakesMeasuredNoise = false };

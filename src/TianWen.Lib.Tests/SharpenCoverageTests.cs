@@ -16,7 +16,7 @@ namespace TianWen.Lib.Tests;
 /// <summary>
 /// #2652: every host hands the enhance the master's coverage on the input's grid. A file host reads the sidecar beside the
 /// master and cuts it as the input was (<see cref="SharpenCoverage.For"/>); a workbench crop derived in memory cuts its
-/// source's plane by its own rectangle (<see cref="OperationInput.ReadMap(MasterMap)"/>).
+/// source's plane by its own rectangle (<see cref="OperationInput.ReadMap"/>).
 /// </summary>
 public sealed class SharpenCoverageTests : IDisposable
 {
@@ -53,7 +53,7 @@ public sealed class SharpenCoverageTests : IDisposable
         var path = Master();
 
         var whole = SharpenCoverage.For(path, W, H);
-        var cut = SharpenCoverage.For(path, 20, 10, new PixelRect(5, 7, 20, 10));
+        var cut = SharpenCoverage.For(path, W, H, new PixelRect(5, 7, 20, 10));
 
         // The sidecar is stored narrowed to an integer container scaled to its values, so a value reads back within a step.
         whole.ShouldNotBeNull();
@@ -71,7 +71,7 @@ public sealed class SharpenCoverageTests : IDisposable
         var path = Master();
 
         SharpenCoverage.For(path, W - 1, H).ShouldBeNull("an autocropped copy with no sidecar of its own grid");
-        SharpenCoverage.For(path, 20, 10, new PixelRect(50, 40, 20, 10)).ShouldBeNull("a rectangle outside the plane");
+        SharpenCoverage.For(path, W, H, new PixelRect(50, 40, 20, 10)).ShouldBeNull("a rectangle outside the plane");
         SharpenCoverage.For(Path.Combine(_temp.Create("no-sidecar").FullName, "none.fits"), W, H).ShouldBeNull();
         SharpenCoverage.For(null, W, H).ShouldBeNull();
     }
@@ -85,13 +85,36 @@ public sealed class SharpenCoverageTests : IDisposable
         var derived = crop.Derive(settings, [OperationInput.FromFile(path)]);
 
         derived.TryRead(out var image, out _, out var refusal).ShouldBeTrue(refusal);
-        var plane = derived.ReadMap(MasterMap.Coverage);
+        var plane = derived.ReadMap(MasterMap.Coverage, image.Width, image.Height);
 
         plane.ShouldNotBeNull();
         (plane.Width, plane.Height).ShouldBe((image.Width, image.Height));
         plane[0, 0, 0].ShouldBe(604f, 0.5f);
         plane.Release();
         image.Release();
+    }
+
+    // A rectangle fits inside a larger plane of other pixels too, and what is cut out of that has the crop's size and passed for the crop's own:
+    // each host that cuts a plane has to hold it to the master's size first. The verbs' crop always did; the workbench's crop and the viewer's
+    // enhance of its crop did not (pilot's second review of #2893).
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void NothingIsCutOutOfAPlaneOfOtherPixels(bool imageReadFirst)
+    {
+        var path = Master();
+        IntegrationFitsWriter.WriteCoverageMap(path,
+            new Image([new float[2 * H, 2 * W]], BitDepth.Float32, 24f, 0f, 0f, new ImageMeta { SensorType = SensorType.Monochrome }), frameCount: 24);
+
+        SharpenCoverage.For(path, W, H, new PixelRect(4, 6, 32, 24)).ShouldBeNull("the viewer's crop");
+
+        var derived = new CropOperation().Derive(new CropSettings { Auto = false, X = 4, Y = 6, Width = 32, Height = 24 }, [OperationInput.FromFile(path)]);
+        if (imageReadFirst)
+        {
+            derived.TryRead(out _, out _, out var refusal).ShouldBeTrue(refusal);
+        }
+
+        derived.ReadMap(MasterMap.Coverage, 32, 24).ShouldBeNull("the workbench's crop, whether the image or its map is asked for first");
     }
 
     /// <summary>A master of a flat sky (a zero master would read as all absent) with the coverage sidecar of <see cref="Master"/>.</summary>
@@ -133,7 +156,7 @@ public sealed class SharpenCoverageTests : IDisposable
         var withOwn = OperationInput.FromFile(own);
         var offGrid = OperationInput.FromFile(MasterWithSky())
             .WithMaps(_ => Tracked(new Image([new float[H + 1, W]], BitDepth.Float32, 1f, 0f, 0f, new ImageMeta())));
-        var tracked = withOwn.WithMaps(map => Tracked(withOwn.ReadMap(map)));
+        var tracked = withOwn.WithMaps(map => Tracked(withOwn.ReadMap(map, W, H)));
         var denoiser = new CoverageRecorder();
 
         var outcome = await new DenoiseOperation(denoiser).RunJointAsync(new DenoiseSettings(), [tracked, offGrid],

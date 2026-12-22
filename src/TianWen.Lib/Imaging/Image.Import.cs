@@ -50,6 +50,17 @@ public partial class Image
         => IsGzipped(fileName)
         || Path.GetExtension(fileName).ToLowerInvariant() is ".fits" or ".fit" or ".fts" or ".fz";
 
+    /// <summary>Whether <paramref name="fileName"/> is named as a FITS file is that is not compressed: <c>.fits</c>, <c>.fit</c> or <c>.fts</c>.</summary>
+    public static bool IsPlainFitsPath(string fileName)
+        => Path.GetExtension(fileName).ToLowerInvariant() is ".fits" or ".fit" or ".fts";
+
+    /// <summary>
+    /// The path a FITS image asked for as <paramref name="path"/> is written to: as given where it is named as one
+    /// (<see cref="IsPlainFitsPath"/>), else with <c>.fits</c> after it. Under any other name no reader here takes the file for the FITS file it
+    /// is, and a name with no ending would have its maps where those of the <c>.fits</c> of that name are.
+    /// </summary>
+    public static string FitsOutputPath(string path) => IsPlainFitsPath(path) ? path : path + ".fits";
+
     /// <summary>
     /// As <see cref="TryReadImageFile(string, out Image?)"/>, additionally yielding the file's own WCS when it
     /// carries one. Only the FITS branch can: every other format here has nowhere to put one, so

@@ -258,7 +258,12 @@ public sealed class SolveOperation(IPlateSolver? plateSolver) : FindingOperation
     /// carries them (<see cref="MasterCrop.CarrySidecars"/>), so a crop after the solve, by its step or by its verb on
     /// this file, finds the coverage plane as one on the input would. No pixel changes, so no map does.</para>
     /// </remarks>
-    public static void WriteSolved(Image image, WCS solution, string path, string? inputPath = null)
+    /// <param name="image">The image that was solved.</param>
+    /// <param name="solution">Its plate solution.</param>
+    /// <param name="path">Where it goes, which may be the file it was read from.</param>
+    /// <param name="inputPath">The FITS file it was read from, whose stack cards it keeps; null for an image that came from none (another
+    /// format, or a step's result in memory). Always stated: written in place without it, a solved master lost its frame count.</param>
+    public static void WriteSolved(Image image, WCS solution, string path, string? inputPath)
     {
         // The cards a crop of the whole frame carries (stack cards, alignment provenance) are read BEFORE the write: the
         // output may be the input's own path.
@@ -267,6 +272,21 @@ public sealed class SolveOperation(IPlateSolver? plateSolver) : FindingOperation
         if (inputPath is not null)
         {
             MasterCrop.CarrySidecars(inputPath, image.Width, image.Height, path);
+        }
+        else
+        {
+            // A map an earlier file left at this path describes that file's pixels, and every reader would take it for this one's.
+            _ = IntegrationFitsWriter.RemoveCanvasMapSidecars(path);
+        }
+    }
+
+    // The solved image as the file the verb writes, with the maps of its input beside it whether that is a file or made in memory (a crop).
+    private static void WriteResult(OperationInput input, Image image, WCS solution, string outputPath)
+    {
+        WriteSolved(image, solution, outputPath, input.Path);
+        if (input.Path is null)
+        {
+            _ = OperationOutput.WriteMapsOf(input, outputPath, image.Width, image.Height);
         }
     }
 
@@ -345,7 +365,7 @@ public sealed class SolveOperation(IPlateSolver? plateSolver) : FindingOperation
 
         try
         {
-            WriteSolved(image, solution, outputPath, input.Path);
+            WriteResult(input, image, solution, outputPath);
             return OperationOutcome.Done;
         }
         finally
@@ -377,7 +397,7 @@ public sealed class SolveOperation(IPlateSolver? plateSolver) : FindingOperation
                 return OperationOutcome.Failed(failure ?? NoSolution(input));
             }
 
-            WriteSolved(image, solution, outputPath, input.Path);
+            WriteResult(input, image, solution, outputPath);
             return OperationOutcome.Done;
         }
         finally

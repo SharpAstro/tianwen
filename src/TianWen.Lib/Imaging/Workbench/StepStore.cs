@@ -134,10 +134,12 @@ public sealed class StepStore
 
     /// <summary>
     /// Copies the stored result of the step with this key to <paramref name="path"/>, with the files that belong beside it (a master's maps,
-    /// its manifest), each named after the copy as it is named after the result here: what finds a map beside a master finds it beside the copy.
-    /// The maps an earlier file left at that path go first, since they describe that file.
+    /// its manifest), each named after the copy as it is named after the result here (<see cref="IntegrationFitsWriter.SidecarBaseOf"/>): what
+    /// finds a map beside a master finds it beside the copy. What an earlier file left beside that path goes first, since it describes that file:
+    /// its maps, and its manifest, which a comet stack following the copy would have followed.
     /// </summary>
     /// <returns>False, with nothing written, when the store does not hold the result.</returns>
+    /// <exception cref="IOException">The copy cannot be written, or what an earlier file left beside its path cannot be removed.</exception>
     public bool TryCopy(string key, string path)
     {
         if (Find(key) is not { } stored || !_entries.TryGetValue(key, out var entry))
@@ -145,10 +147,20 @@ public sealed class StepStore
             return false;
         }
 
-        _ = IntegrationFitsWriter.RemoveCanvasMapSidecars(path);
+        if (IntegrationFitsWriter.RemoveCanvasMapSidecars(path) is [var held, ..])
+        {
+            throw new IOException($"{held} describes the file that was there before, and it cannot be removed");
+        }
+
+        var badPixels = IntegrationFitsWriter.BadPixelPathFor(path);
+        foreach (var stale in (ReadOnlySpan<string>)[IntegrationFitsWriter.CompressedPathFor(badPixels), badPixels, StackManifest.PathFor(path)])
+        {
+            File.Delete(stale);
+        }
+
         File.Copy(stored, path, overwrite: true);
-        var stem = Path.GetFileNameWithoutExtension(entry.File);
-        var copied = Path.Combine(Path.GetDirectoryName(path) ?? string.Empty, Path.GetFileNameWithoutExtension(path));
+        var stem = IntegrationFitsWriter.SidecarBaseOf(entry.File);
+        var copied = IntegrationFitsWriter.SidecarBaseOf(path);
         foreach (var companion in CompanionsOf(entry))
         {
             if (companion.StartsWith(stem, StringComparison.Ordinal))

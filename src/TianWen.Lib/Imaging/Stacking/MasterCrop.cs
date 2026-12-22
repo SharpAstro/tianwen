@@ -28,8 +28,7 @@ public readonly record struct MasterCropResult(bool Succeeded, string Message, i
 
     /// <summary>
     /// Map sidecars the input had that were NOT carried, each with its reason in words: one that is not on the
-    /// master's geometry, a stale one beside the output that could not be removed, or all of them where the output's
-    /// would be the input's own files (<see cref="IntegrationFitsWriter.ShareMapSidecars"/>).
+    /// master's geometry, or a stale one beside the output that could not be removed.
     /// </summary>
     public IReadOnlyList<string> SidecarsLeftOut { get; init; } = [];
 }
@@ -96,20 +95,6 @@ public static class MasterCrop
             return Crop(image, wcs, provenance, rect, outputPath, carried);
         }
 
-        if (!IsSameFile(inputPath, outputPath) && IntegrationFitsWriter.ShareMapSidecars(inputPath, outputPath))
-        {
-            // A crop of master.fits written to master.fit beside it: until 2026-12-22 its maps took the place of the master's, which is
-            // still there and whole. They stay; what reads a map holds it to its image's grid, so none is taken for the crop's.
-            var beside = Crop(image, wcs, provenance, rect, outputPath, carried);
-            return beside.Succeeded && HasCanvasMaps(inputPath)
-                ? beside with
-                {
-                    SidecarsLeftOut = [$"its maps, which would take the place of {Path.GetFileName(inputPath)}'s own: the two names differ in the "
-                        + "extension alone. Give the crop another name to have them beside it"],
-                }
-                : beside;
-        }
-
         // The maps are read BEFORE anything is written: the output may be the input's own path. Each is cropped as it
         // is read and the whole one given back, so what is held across the write is the cropped copies and not four
         // full-frame maps beside the master (a map of an RGB master is three float planes, as large as the master).
@@ -135,13 +120,12 @@ public static class MasterCrop
     /// Carries the map sidecars of the master in <paramref name="inputPath"/> to <paramref name="outputPath"/>, whose
     /// pixels are the master's own (same grid): what <c>tianwen solve -o</c> does so the solved file keeps the
     /// coverage plane a later auto crop reads, as a crop of the whole frame would. Nothing is written when the output
-    /// has them already: it is the input's own file, or its name differs in the extension alone
-    /// (<see cref="IntegrationFitsWriter.ShareMapSidecars"/>).
+    /// is the input's own file, which has them already.
     /// </summary>
     /// <returns>The sidecars written and what was left out and why.</returns>
     public static (IReadOnlyList<string> Written, IReadOnlyList<string> LeftOut) CarrySidecars(string inputPath, int width, int height, string outputPath)
     {
-        if (IntegrationFitsWriter.ShareMapSidecars(inputPath, outputPath))
+        if (IsSameFile(inputPath, outputPath))
         {
             return ([], []);
         }
@@ -248,21 +232,6 @@ public static class MasterCrop
         var croppedSaturation = Cropped(saturation, "saturation");
         IntegrationFitsWriter.TryReadStandardErrorMap(inputPath, out var standardError);
         return (croppedCoverage, croppedRejection, croppedSaturation, Cropped(standardError, "standard error"), leftOut);
-    }
-
-    /// <summary>Whether a map on the canvas grid is beside the master: any but the bad pixel map, which is the sensor's.</summary>
-    private static bool HasCanvasMaps(string masterPath)
-    {
-        var sensor = IntegrationFitsWriter.ExistingSidecarPath(IntegrationFitsWriter.BadPixelPathFor(masterPath));
-        foreach (var map in IntegrationFitsWriter.ExistingSidecarsOf(masterPath))
-        {
-            if (map != sensor)
-            {
-                return true;
-            }
-        }
-
-        return false;
     }
 
     /// <summary>The mean of every finite sample of <paramref name="map"/>, over all its channels; 0 for none.</summary>

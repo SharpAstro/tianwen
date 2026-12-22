@@ -133,6 +133,8 @@ public sealed class WorkbenchStoredResultTests : IDisposable
         var runner = new WorkbenchRunner(new OperationCatalog([new DenoiseOperation(new Scaling("Test/Denoiser", 0.8f))]));
         var export = Path.Combine(_folders.Create("exported-").FullName, "night.fits");
         IntegrationFitsWriter.WriteSaturationMap(export, Counts(), frameCount: 16);
+        await File.WriteAllTextAsync(StackManifest.PathFor(export), "{}", ct);
+        await File.WriteAllTextAsync(IntegrationFitsWriter.BadPixelPathFor(export), "another sensor's", ct);
 
         var report = await runner.RunAsync(folder, new WorkbenchRunOptions { Image = "m", ExportPath = export }, ct);
 
@@ -141,6 +143,86 @@ public sealed class WorkbenchStoredResultTests : IDisposable
         File.ReadAllBytes(export).AsSpan().SequenceEqual(File.ReadAllBytes(report.Images.Single().Steps.Single().Output.ShouldNotBeNull())).ShouldBeTrue();
         IntegrationFitsWriter.TryReadCoverageMap(export, out var coverage).ShouldBeTrue("what finds a map beside a master finds it beside the export");
         coverage.ShouldNotBeNull()[0, 0, WorkbenchFixtures.W - 1].ShouldBe(16f);
+        IntegrationFitsWriter.TryReadSaturationMap(export, out _).ShouldBeFalse("that map described the file that was here before");
+        File.Exists(StackManifest.PathFor(export)).ShouldBeFalse("and so did that manifest, whose frames a comet stack following the export would have read");
+        File.Exists(IntegrationFitsWriter.BadPixelPathFor(export)).ShouldBeFalse();
+    }
+
+    [Theory(Timeout = 60_000)]
+    [InlineData("master.fit", "master.fit")]
+    [InlineData("master.fts", "master.fts")]
+    // A name that is not a FITS file's gets the ending, so it is never one whose maps would lie where another file's do.
+    [InlineData("master.tif", "master.tif.fits")]
+    [InlineData("night", "night.fits")]
+    public async Task AnExportBesideItsMasterHasMapsOfItsOwnAndLeavesTheMastersAlone(string asked, string written)
+    {
+        // An export to master.fit in the folder of master.fits took that master's maps away (pilot's second review of #2893).
+        var ct = TestContext.Current.CancellationToken;
+        var (folder, master) = await ProjectAsync("export-beside", WorkbenchFixtures.Edit(DenoiseOperation.Id));
+        IntegrationFitsWriter.WriteCoverageMap(master, Counts(), frameCount: 16);
+        IntegrationFitsWriter.WriteStandardErrorMap(master, Counts(), frameCount: 16);
+        await File.WriteAllTextAsync(StackManifest.PathFor(master), "{}", ct);
+        string[] own = [master, .. IntegrationFitsWriter.ExistingSidecarsOf(master), StackManifest.PathFor(master)];
+        own.Length.ShouldBe(4, "premise: the master, two maps and its manifest");
+        var before = own.Select(File.ReadAllBytes).ToList();
+        var runner = new WorkbenchRunner(new OperationCatalog([new DenoiseOperation(new Scaling("Test/Denoiser", 0.8f))]));
+
+        var report = await runner.RunAsync(folder, new WorkbenchRunOptions { Image = "m", ExportPath = Path.Combine(folder, asked) }, ct);
+
+        report.Succeeded.ShouldBeTrue(Said(report));
+        var export = Path.Combine(folder, written);
+        report.Exported.ShouldBe(export);
+        foreach (var (file, bytes) in own.Zip(before))
+        {
+            File.Exists(file).ShouldBeTrue(Path.GetFileName(file));
+            File.ReadAllBytes(file).AsSpan().SequenceEqual(bytes).ShouldBeTrue($"{Path.GetFileName(file)} is the master's and the export is another file");
+        }
+
+        Image.TryReadFitsFile(export, out _).ShouldBeTrue();
+        IntegrationFitsWriter.TryReadCoverageMap(export, out var coverage).ShouldBeTrue("how many frames cover a pixel says the same of the result");
+        coverage.ShouldNotBeNull()[0, 0, WorkbenchFixtures.W - 1].ShouldBe(16f);
+        IntegrationFitsWriter.TryReadStandardErrorMap(export, out _).ShouldBeFalse("a denoise changes the noise, so the master's measure of it is not the result's");
+    }
+
+    [Fact(Timeout = 60_000)]
+    public async Task AnExportNamedAsAnOriginalWithoutItsEndingIsThatOriginal()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var (folder, master) = await ProjectAsync("export-no-ending", WorkbenchFixtures.Edit("add", Amount(1)));
+        var before = await File.ReadAllBytesAsync(master, ct);
+
+        var report = await new WorkbenchRunner(new OperationCatalog([new AddOperation("add")]))
+            .RunAsync(folder, new WorkbenchRunOptions { Image = "m", ExportPath = Path.ChangeExtension(master, null) }, ct);
+
+        report.Refusal.ShouldNotBeNull().ShouldContain("never writes over an original");
+        (await File.ReadAllBytesAsync(master, ct)).AsSpan().SequenceEqual(before).ShouldBeTrue();
+    }
+
+    [Fact(Timeout = 60_000)]
+    public async Task AnExportOfACropOfACropHasItsMapsBesideIt()
+    {
+        // The first crop is made in memory, so there is no file behind the second to read maps beside, and the file written of it had none.
+        static JsonObject Rectangle(int x, int y, int width, int height) => new() { ["x"] = x, ["y"] = y, ["width"] = width, ["height"] = height };
+
+        var ct = TestContext.Current.CancellationToken;
+        var (folder, master) = await ProjectAsync("export-derived",
+            WorkbenchFixtures.Edit(CropOperation.Id, Rectangle(16, 10, 160, 120)), WorkbenchFixtures.Edit(CropOperation.Id, Rectangle(32, 20, 64, 40)));
+        IntegrationFitsWriter.WriteCoverageMap(master, Counts(), frameCount: 16);
+        IntegrationFitsWriter.WriteStandardErrorMap(master, Counts(), frameCount: 16);
+        var export = Path.Combine(folder, "cut.fits");
+        IntegrationFitsWriter.WriteSaturationMap(export, Counts(), frameCount: 16);
+
+        var report = await new WorkbenchRunner(new OperationCatalog([new CropOperation()]))
+            .RunAsync(folder, new WorkbenchRunOptions { Image = "m", ExportPath = export }, ct);
+
+        report.Succeeded.ShouldBeTrue(Said(report));
+        var cut = WorkbenchFixtures.Read(export);
+        (cut.Width, cut.Height).ShouldBe((64, 40));
+        IntegrationFitsWriter.TryReadCoverageMap(export, out var coverage).ShouldBeTrue("a crop of a master's file has it, and this is one in two steps");
+        var counts = coverage.ShouldNotBeNull();
+        (counts.Width, counts.Height).ShouldBe((64, 40));
+        counts[0, 0, 0].ShouldBe(1 + ((16 + 32) / 16), "cut where the pixels were cut");
+        IntegrationFitsWriter.TryReadStandardErrorMap(export, out _).ShouldBeTrue("a crop changes no pixel, so what was measured of them still holds");
         IntegrationFitsWriter.TryReadSaturationMap(export, out _).ShouldBeFalse("that map described the file that was here before");
     }
 

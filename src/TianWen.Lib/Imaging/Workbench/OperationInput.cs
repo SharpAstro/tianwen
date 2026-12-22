@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using TianWen.Lib.Astrometry;
+using TianWen.Lib.Geometry;
 using TianWen.Lib.Imaging.Enhancement;
 using TianWen.Lib.Imaging.Stacking;
 
@@ -128,7 +129,7 @@ public sealed class OperationInput
     public bool TryRead([NotNullWhen(true)] out Image? image, out WCS? wcs, [NotNullWhen(false)] out string? refusal)
         => _read(out image, out wcs, out refusal);
 
-    /// <summary>Reads one of an input's maps (<see cref="ReadMap"/>), or null where it has none of that kind.</summary>
+    /// <summary>Reads one of an input's maps (<see cref="ReadMap"/>), or null where it has none of that kind. The input holds it to its grid.</summary>
     public delegate Image? MapReader(MasterMap map);
 
     private MapReader? _maps;
@@ -137,18 +138,18 @@ public sealed class OperationInput
     /// One of the maps the stack kept beside the master, for this input: the sidecar beside its file (a derived input that changes no
     /// pixel keeps its file's), or what its derivation hands on (a crop cuts its source's map with the same rectangle,
     /// <see cref="WithMaps"/>); null where there is none. The one way a step asks for a map, so a step is handed the same one whatever
-    /// its input is made of and whichever process runs it. Not checked against the image: <see cref="ReadMap(MasterMap, int, int)"/>
-    /// holds it to the image's grid. The caller owns and releases it.
+    /// its input is made of and whichever process runs it. The caller owns and releases it.
     /// </summary>
-    public Image? ReadMap(MasterMap map)
-        => _maps is { } read ? read(map)
-            : Path is { } path && IntegrationFitsWriter.TryReadMap(path, map, out var plane) ? plane : null;
-
-    /// <summary><see cref="ReadMap(MasterMap)"/> where it is on a grid of <paramref name="width"/> by <paramref name="height"/>; a map
-    /// on another grid describes other pixels and is let go.</summary>
+    /// <remarks>There is no way to ask without the image's size: a map on another grid describes other pixels, and what cuts one before
+    /// anything has looked at its size makes it look right.</remarks>
+    /// <param name="map">Which map.</param>
+    /// <param name="width">The width of this input's image. A map on another grid is let go.</param>
+    /// <param name="height">The height of this input's image.</param>
     public Image? ReadMap(MasterMap map, int width, int height)
     {
-        if (ReadMap(map) is not { } plane)
+        var read = _maps is { } handedOn ? handedOn(map)
+            : Path is { } path && IntegrationFitsWriter.TryReadMap(path, map, out var beside) ? beside : null;
+        if (read is not { } plane)
         {
             return null;
         }
@@ -299,15 +300,15 @@ public static class OperationOutput
     /// (<see cref="StepStore.CommitAsync(StepStaging, string, System.Threading.CancellationToken)"/>).
     /// </remarks>
     /// <param name="image">The result.</param>
-    /// <param name="path">Where it goes. Where that is the input's own file, or one whose name differs in the extension alone, the counts
-    /// are beside it already, with the input's other maps (<see cref="IntegrationFitsWriter.ShareMapSidecars"/>).</param>
+    /// <param name="path">Where it goes. Where that is the input's own file, the counts are beside it already, with the input's other
+    /// maps.</param>
     /// <param name="wcs">Its plate solution, or null.</param>
     /// <param name="input">The input it was made of.</param>
     public static void WriteWithCounts(Image image, string path, WCS? wcs, OperationInput input)
     {
         ArgumentNullException.ThrowIfNull(input);
         Write(image, path, wcs);
-        if (input.Path is { } own && IntegrationFitsWriter.ShareMapSidecars(own, path))
+        if (input.Path is { } own && MasterCrop.IsSameFile(own, path))
         {
             return;
         }
@@ -316,5 +317,40 @@ public static class OperationOutput
         _ = IntegrationFitsWriter.RemoveCanvasMapSidecars(path);
         input.WriteMapBeside(path, MasterMap.Coverage, image.Width, image.Height, exactly: false);
         input.WriteMapBeside(path, MasterMap.Saturation, image.Width, image.Height, exactly: false);
+    }
+
+    /// <summary>
+    /// Puts the maps an input made in memory hands on (<see cref="OperationInput.WithMaps"/>) beside the file written of it: what an export of
+    /// a crop of a crop, or of a solve after a crop, has beside it. An input that is a file has sidecars of its own, which the crop and the
+    /// solve carry with its cards (<see cref="MasterCrop"/>).
+    /// </summary>
+    /// <param name="input">The input the file was made of.</param>
+    /// <param name="path">The file.</param>
+    /// <param name="width">The width of the input's image.</param>
+    /// <param name="height">The height of the input's image.</param>
+    /// <param name="cut">The rectangle of it the file holds; null where that is the whole of it.</param>
+    /// <returns>The kinds written, in the words of <see cref="MasterCropResult.Sidecars"/>.</returns>
+    internal static IReadOnlyList<string> WriteMapsOf(OperationInput input, string path, int width, int height, PixelRect? cut = null)
+    {
+        var written = new List<string>();
+        foreach (var (map, kind) in (ReadOnlySpan<(MasterMap, string)>)
+            [(MasterMap.Coverage, "coverage"), (MasterMap.Saturation, "saturation"), (MasterMap.StandardError, "standard error")])
+        {
+            if (input.ReadMap(map, width, height) is not { } whole)
+            {
+                continue;
+            }
+
+            var plane = cut is { } rectangle ? whole.Crop(rectangle) : whole;
+            IntegrationFitsWriter.WriteMap(path, map, plane);
+            written.Add(kind);
+            plane.Release();
+            if (!ReferenceEquals(plane, whole))
+            {
+                whole.Release();
+            }
+        }
+
+        return written;
     }
 }

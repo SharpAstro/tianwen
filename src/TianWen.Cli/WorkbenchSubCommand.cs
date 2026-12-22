@@ -557,7 +557,7 @@ internal sealed class WorkbenchSubCommand(IConsoleHost consoleHost, OperationCat
             + "frames is read (or taken from the digest index) whatever is named. Default: every image.");
         var exportOpt = new Option<string?>("--export")
         {
-            Description = "Also write --image's final result as this FITS file. A derived result (a crop) has no file in the store, "
+            Description = "Also write --image's final result as this FITS file; a name without a FITS ending gets .fits. A derived result (a crop) has no file in the store, "
                 + "so this is how one is had: its operation writes it, as its verb would. A master is written with the maps that lie beside it "
                 + "in the store (coverage, saturation, measured noise) and the stack's record of its frames.",
         };

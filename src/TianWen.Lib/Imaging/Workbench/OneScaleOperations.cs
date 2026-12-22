@@ -694,9 +694,9 @@ public sealed class RemoveStarsOperation(IStarRemover? starRemover = null, ICele
 
     /// <summary>
     /// Each member's MEASURED noise for <see cref="RemoveStarsSettings.MeasuredNoise"/> (E16c step 2's S5): the stack's
-    /// standard error beside its file, or the cut a crop made of it (<see cref="OperationInput.ReadMap(MasterMap)"/>), in its
-    /// master's units, where it is on its master's grid; null otherwise (none beside it, which is so after every step that
-    /// changed the values, or another grid), so that member's plane is estimated. Each case said in one line.
+    /// standard error beside its file, or the cut a crop made of it (<see cref="OperationInput.ReadMap"/>), in its
+    /// master's units, where it has its master's size and channels; null otherwise (none beside it, which is so after every step that
+    /// changed the values, or one of another size), so that member's plane is estimated. Each case said in one line.
     /// </summary>
     internal static Image?[] MeasuredNoiseOf(IReadOnlyList<OperationInput> members, IReadOnlyList<Image> masters, Action<string>? say)
     {
@@ -704,14 +704,15 @@ public sealed class RemoveStarsOperation(IStarRemover? starRemover = null, ICele
         for (var i = 0; i < members.Count; i++)
         {
             var member = members[i];
-            if (member.ReadMap(MasterMap.StandardError) is not { } map)
+            var master = masters[i];
+            if (member.ReadMap(MasterMap.StandardError, master.Width, master.Height) is not { } map)
             {
-                say?.Invoke($"{member.Name}: no standard error beside it; its plane is estimated");
+                say?.Invoke($"{member.Name}: no standard error of its size ({master.Width}x{master.Height}) beside it; its plane is estimated");
                 continue;
             }
-            if (map.Shape != masters[i].Shape)
+            if (map.ChannelCount != master.ChannelCount)
             {
-                say?.Invoke($"{member.Name}: its standard error is {map.Shape} and its master {masters[i].Shape}; its plane is estimated");
+                say?.Invoke($"{member.Name}: its standard error has {map.ChannelCount} channel(s) and its master {master.ChannelCount}; its plane is estimated");
                 map.Release();
                 continue;
             }

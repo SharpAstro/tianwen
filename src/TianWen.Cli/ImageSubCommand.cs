@@ -254,7 +254,7 @@ internal sealed partial class ImageSubCommand(
             var others = parseResult.GetValue(othersArg) ?? [];
             var output = parseResult.GetValue(outputOpt);
             // With one master, -o may name the file itself; otherwise it is the directory the aligned masters go into.
-            var outputFile = output is not null && others.Length == 1 && HasFitsExtension(output) ? output : null;
+            var outputFile = output is not null && others.Length == 1 && Image.IsPlainFitsPath(output) ? output : null;
             var outputDir = outputFile is null ? output : null;
             if (outputDir is not null)
             {
@@ -660,7 +660,7 @@ internal sealed partial class ImageSubCommand(
 
             // Written through the same routine as `image crop`, so the output carries the alignment
             // provenance (canvas origin, reference frame) moved by the crop offset as well as the WCS.
-            var dst = EnsureFitsExtension(parseResult.GetValue(outputOpt) ?? DefaultOut(input, "_autocrop"));
+            var dst = Image.FitsOutputPath(parseResult.GetValue(outputOpt) ?? DefaultOut(input, "_autocrop"));
             var written = CropOperation.Write(input, src, wcs, rect, dst);
             if (!written.Succeeded)
             {
@@ -721,7 +721,7 @@ internal sealed partial class ImageSubCommand(
                 Width = parseResult.GetValue(widthOpt),
                 Height = parseResult.GetValue(heightOpt),
             };
-            var dst = EnsureFitsExtension(parseResult.GetValue(outputOpt) ?? DefaultOut(input, "_crop"));
+            var dst = Image.FitsOutputPath(parseResult.GetValue(outputOpt) ?? DefaultOut(input, "_crop"));
 
             if (!Image.TryReadFitsFile(input, out var image, out var wcs))
             {
@@ -1529,7 +1529,7 @@ internal sealed partial class ImageSubCommand(
             }
             else if (result.Final is { } finalImage)
             {
-                var dst = EnsureFitsExtension(outputPath ?? DefaultOut(input, "_sharpened"));
+                var dst = Image.FitsOutputPath(outputPath ?? DefaultOut(input, "_sharpened"));
                 // The operation's cards, as a step writes them: SWMODIFY and what served each step of the program.
                 WriteOnTheScaleOf(finalScale, result.ModelRangeDivisor, finalImage, dst, wcs, enhance.HeaderOf(enhanceOptions, program));
                 consoleHost.WriteScrollable($"[sharpen] wrote {dst}");
@@ -1756,7 +1756,7 @@ internal sealed partial class ImageSubCommand(
                 return 2;
             }
 
-            var dst = EnsureFitsExtension(parseResult.GetValue(outputOpt) ?? DefaultOut(input, "_flattened"));
+            var dst = Image.FitsOutputPath(parseResult.GetValue(outputOpt) ?? DefaultOut(input, "_flattened"));
             OperationOutput.WriteWithCounts(flattened, dst, wcs, OperationInput.FromFile(input));
             consoleHost.WriteScrollable($"[flatten] wrote {dst}");
             // A picture is drawn from [0, 1] by the divisor its INPUT is put on [0, 1] by; the FITS above is on its input's
@@ -3085,27 +3085,12 @@ internal sealed partial class ImageSubCommand(
         }
     }
 
-    /// <summary>
-    /// Ensure <paramref name="path"/> ends with <c>.fits</c>. Used to harden
-    /// the primary-output sites where the user-supplied <c>-o</c> path might
-    /// arrive without an extension (otherwise we'd write a FITS file with no
-    /// extension and the companion -- via <see cref="ReplaceExtension"/> --
-    /// would end up at <c>&lt;path&gt;.png/.jxr</c> while the FITS sits
-    /// extensionless, an obviously broken pair).
-    /// </summary>
-    private static string EnsureFitsExtension(string path) => HasFitsExtension(path) ? path : path + ".fits";
-
-    private static bool HasFitsExtension(string path)
-        => path.EndsWith(".fits", StringComparison.OrdinalIgnoreCase)
-            || path.EndsWith(".fit", StringComparison.OrdinalIgnoreCase)
-            || path.EndsWith(".fts", StringComparison.OrdinalIgnoreCase);
-
     // A compressed FITS file has two endings, x.fits.gz and x.fit.fz, and its name is what stands before both.
     private static string StripExtension(string path)
     {
         var ext = Path.GetExtension(path);
         var stem = string.IsNullOrEmpty(ext) ? path : path[..^ext.Length];
-        return (Image.IsGzipped(path) || ext.Equals(".fz", StringComparison.OrdinalIgnoreCase)) && HasFitsExtension(stem)
+        return (Image.IsGzipped(path) || ext.Equals(".fz", StringComparison.OrdinalIgnoreCase)) && Image.IsPlainFitsPath(stem)
             ? stem[..^Path.GetExtension(stem).Length]
             : stem;
     }

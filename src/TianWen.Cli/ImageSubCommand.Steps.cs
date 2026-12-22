@@ -263,7 +263,7 @@ internal sealed partial class ImageSubCommand
             var written = new List<string>(starless);
             for (var i = 0; i < paths.Length; i++)
             {
-                var stars = starsGiven.Length > 0 ? EnsureFitsExtension(starsGiven[i]) : StarsOutput(starless[i]);
+                var stars = starsGiven.Length > 0 ? Image.FitsOutputPath(starsGiven[i]) : StarsOutput(starless[i]);
                 if (!noStars)
                 {
                     written.Add(stars);
@@ -637,7 +637,7 @@ internal sealed partial class ImageSubCommand
                 }
                 inputs.AddRange(measurePaths);
             }
-            return await RunStepAsync("luminance", luminance, new NoSettings(), inputs, EnsureFitsExtension(parseResult.Required(outputOpt)), ct);
+            return await RunStepAsync("luminance", luminance, new NoSettings(), inputs, Image.FitsOutputPath(parseResult.Required(outputOpt)), ct);
         });
         return cmd;
     }
@@ -833,7 +833,7 @@ internal sealed partial class ImageSubCommand
         }
         else
         {
-            outputs = [.. given.Select(EnsureFitsExtension)];
+            outputs = [.. given.Select(Image.FitsOutputPath)];
         }
 
         // Two masters' results in one file is one of them lost: the second written over the first without a word.
@@ -865,7 +865,7 @@ internal sealed partial class ImageSubCommand
 
     // -o names the output of a step with one input; with several each goes beside its input.
     private static string StepOutput(string input, string suffix, string? output, int inputs)
-        => output is not null && inputs == 1 ? EnsureFitsExtension(output) : DefaultOut(input, suffix);
+        => output is not null && inputs == 1 ? Image.FitsOutputPath(output) : DefaultOut(input, suffix);
 
     // Core protection is on unless --no-protect-cores; --protect-cores is a no-op kept for old command lines; both is an error.
     internal static bool TryResolveCoreProtection(bool noProtect, bool protect, out ExtendedCoreMask.Options? options)

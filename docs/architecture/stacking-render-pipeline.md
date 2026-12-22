@@ -697,7 +697,9 @@ else spreads its own observed range over 16 bits through `BSCALE`, and the file 
 94.7 MB (1.2x) because mantissa bits are noise, while quantised first it is 1.71 MB (66x). Write
 through `WriteCoverageMap` / `WriteRejectionMap` / `WriteBadPixelMap`, address a sidecar by its
 LOGICAL path and resolve it with `ExistingSidecarPath` (older stores hold the uncompressed form), and
-ask `IsMapSidecarPath` before treating a `.fits` in a master folder as a master. The bad pixel map is
+ask `IsMapSidecarPath` before treating a `.fits` in a master folder as a master. Its name, and a manifest's, starts with
+`IntegrationFitsWriter.SidecarBaseOf` and is never put together by hand, so no two images of a folder share one
+(`docs/architecture/workbench-operations.md`, "No two images share a map"). The bad pixel map is
 APP's format (`BITPIX = 8`, 127 linear / 255 hot / 0 cold) so their maps and ours are interchangeable,
 and it is on the SENSOR's geometry, never the master's canvas.
 

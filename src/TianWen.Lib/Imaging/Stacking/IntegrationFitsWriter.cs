@@ -763,14 +763,6 @@ public static class IntegrationFitsWriter
         return left;
     }
 
-    /// <summary>
-    /// Whether the maps beside two masters are the same files. A map's name leaves its master's extension out, so <c>master.fits</c> and
-    /// <c>master.fit</c> in one folder share theirs, as a path does with itself. What writes one of the two from the other asks this before
-    /// it takes a map away (<see cref="RemoveCanvasMapSidecars"/>): those maps are the other master's, which is still there.
-    /// </summary>
-    public static bool ShareMapSidecars(string masterPath, string otherMasterPath)
-        => MasterCrop.IsSameFile(CoveragePathFor(masterPath), CoveragePathFor(otherMasterPath));
-
     private static bool SaysCoverage(string path)
     {
         try
@@ -833,7 +825,7 @@ public static class IntegrationFitsWriter
         return existing.ToImmutable();
     }
 
-    /// <summary>The saturation sibling of a master: the stem plus <see cref="SaturationMapSuffix"/>.</summary>
+    /// <summary>The saturation sibling of a master: <see cref="SidecarBaseOf"/> plus <see cref="SaturationMapSuffix"/>.</summary>
     public static string SaturationPathFor(string masterPath) => SiblingPath(masterPath, SaturationMapSuffix);
 
     /// <summary>
@@ -868,18 +860,18 @@ public static class IntegrationFitsWriter
             && Image.TryReadFitsFile(path, out saturation);
     }
 
-    /// <summary>The standard-error sibling of a master: the stem plus <see cref="StandardErrorMapSuffix"/>.</summary>
+    /// <summary>The standard-error sibling of a master: <see cref="SidecarBaseOf"/> plus <see cref="StandardErrorMapSuffix"/>.</summary>
     public static string StandardErrorPathFor(string masterPath) => SiblingPath(masterPath, StandardErrorMapSuffix);
 
     /// <summary>Computes the rejection-map sibling path for a given master path.</summary>
     public static string RejectionPathFor(string masterPath) => SiblingPath(masterPath, RejectionMapSuffix);
 
-    /// <summary>The coverage sibling of a master whose rejection sidecar is a fraction: the stem plus
+    /// <summary>The coverage sibling of a master whose rejection sidecar is a fraction: <see cref="SidecarBaseOf"/> plus
     /// <see cref="CoverageMapSuffix"/>. A drizzle master written before coverage had its own slot
     /// carries it in the rejection sidecar instead.</summary>
     public static string CoveragePathFor(string masterPath) => SiblingPath(masterPath, CoverageMapSuffix);
 
-    /// <summary>The bad pixel map sibling of a master: the stem plus
+    /// <summary>The bad pixel map sibling of a master: <see cref="SidecarBaseOf"/> plus
     /// <see cref="BadPixelMapSuffix"/>.</summary>
     public static string BadPixelPathFor(string masterPath) => SiblingPath(masterPath, BadPixelMapSuffix);
 
@@ -908,13 +900,27 @@ public static class IntegrationFitsWriter
         return File.Exists(compressed) ? compressed : File.Exists(logicalPath) ? logicalPath : null;
     }
 
-    private static string SiblingPath(string masterPath, string suffix)
+    private static string SiblingPath(string masterPath, string suffix) => SidecarBaseOf(masterPath) + suffix;
+
+    /// <summary>
+    /// What the name of every file that belongs beside an image starts with: its maps here and a stack's manifest
+    /// (<see cref="StackManifest.PathFor"/>). <c>master.fits</c> leaves its ending out, so its coverage is <c>master.coverage.fits.gz</c>; any
+    /// other FITS image keeps its whole name, so <c>master.fit</c> has <c>master.fit.coverage.fits.gz</c>.
+    /// </summary>
+    /// <remarks>
+    /// <para>So no two images of a folder have such a file between them, and what is written or removed beside one is never another's. Every
+    /// ending was left out until 2026-12-23: a crop, a step's result or an export written to <c>master.fit</c> replaced the maps of the
+    /// <c>master.fits</c> beside it or took them away, and each reader of the one was handed the other's. A name that is another image's with
+    /// <c>.fits</c> after it (<c>master.fit.fits</c>) is kept whole too, for the same reason.</para>
+    /// <para>A picture of a master (<c>master.tif</c>) has no maps of its own: nothing here writes any beside one, and it reads the master's.</para>
+    /// </remarks>
+    public static string SidecarBaseOf(string masterPath)
     {
-        // strip trailing .fits / .fit (case-insensitive), then append the suffix
-        var dir = Path.GetDirectoryName(masterPath);
-        var stem = Path.GetFileNameWithoutExtension(masterPath);
-        var combined = string.IsNullOrEmpty(dir) ? stem : Path.Combine(dir, stem);
-        return combined + suffix;
+        var bare = Path.ChangeExtension(masterPath, null);
+        // As the file system compares names, which is how MasterCrop.IsSameFile compares them: where MASTER.FITS and master.fits are one file they
+        // have one set of maps, and where they are two they have two.
+        var plain = masterPath.EndsWith(".fits", OperatingSystem.IsWindows() || OperatingSystem.IsMacOS() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
+        return Image.IsFitsPath(masterPath) && (!plain || Image.IsFitsPath(bare)) ? masterPath : bare;
     }
 }
 
