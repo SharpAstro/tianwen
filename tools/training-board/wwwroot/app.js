@@ -1244,6 +1244,8 @@ async function reviewTilesView(ctx) {
     list.replaceChildren();
     more.hidden = true;
     listNote.textContent = "Reading the queue";
+    // An empty card up from the last list says nothing about this one. It is reworded, not hidden, so nothing moves.
+    if (!empty.hidden) empty.replaceChildren(message("Reading the queue"));
     // A link is used once: changing the show or a filter starts at the top.
     const linkAt = linkedTile;
     linkedTile = null;
@@ -1258,6 +1260,8 @@ async function reviewTilesView(ctx) {
       failedLink = linkAt;
       failedNote = `The queue could not be read (${error.message}); Space tries again.`;
       listNote.textContent = status.textContent = failedNote;
+      // The status line is in the verdict card, which an empty list hides, so the empty card says it too.
+      if (!empty.hidden) empty.replaceChildren(message(failedNote, "empty error"));
       return;
     }
     if (gen !== generation) return;

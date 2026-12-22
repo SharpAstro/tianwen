@@ -295,6 +295,7 @@ a.count-chip:hover { background: var(--control-hover); }
 .queue-row-age { text-align: right; }
 .queue-main { flex: 1; min-width: 0; }
 .queue-head { display: flex; gap: 16px; align-items: flex-start; }
+.queue-head[hidden], .queue-frames[hidden] { display: none; }
 .queue-head-main { flex: 1; min-width: 0; }
 .queue-head-side { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; text-align: right; }
 .queue-title { margin-top: 4px; overflow-wrap: anywhere; }
