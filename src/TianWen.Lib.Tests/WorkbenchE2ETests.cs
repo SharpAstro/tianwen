@@ -355,7 +355,7 @@ public sealed class WorkbenchE2ETests : IDisposable
         e2e.StepWords(0).ShouldBe("kept", "step 1 is in the store");
         e2e.StepWords(1).ShouldBe("will run", "step 2 is not, and step 3 needs it");
         e2e.StepWords(2).ShouldBe("will run");
-        e2e.Actions.RunToHereOffer().Label.ShouldBe("Runs Add pedestal, then Add pedestal. Step 1 is kept.", "the offer says what runs, by name, and what is kept");
+        e2e.Actions.RunToHereOffer().Label.ShouldBe("Runs Add pedestal, then Deblur stars. Step 1 is kept.", "the offer says what runs, by name, and what is kept");
         _add.Runs.ShouldBe(runs, "selecting ran nothing");
 
         await SelectAsync(e2e, 0, ct);

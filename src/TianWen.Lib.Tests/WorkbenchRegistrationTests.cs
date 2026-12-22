@@ -1,9 +1,12 @@
 using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.Extensions.DependencyInjection;
+using NSubstitute;
 using Shouldly;
+using TianWen.Lib.Astrometry.Catalogs;
 using TianWen.Lib.Astrometry.PlateSolve;
 using TianWen.Lib.Extensions;
+using TianWen.Lib.Imaging;
 using TianWen.Lib.Imaging.Workbench;
 using Xunit;
 
@@ -116,6 +119,35 @@ public sealed class WorkbenchRegistrationTests
 
         await solve.SolveAsync(new SolveSettings(), image, "some.fits", say: null, ct);
 
+        factory.Solves.ShouldBe(1, "the step asks the factory");
+        other.Solves.ShouldBe(0, "and not the solver registered after it");
+    }
+
+    /// <summary>The white balance solves a master that has no solution (#2284), and by the same solver; the catalogue it measures against is the host's.</summary>
+    [Fact(Timeout = 60_000)]
+    public async Task TheWhiteBalanceStepAsksTheSolverFactoryToo()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var factory = new FixedPlateSolver(solution: null);
+        var other = new FixedPlateSolver(solution: null);
+        using var provider = new ServiceCollection()
+            .AddLogging()
+            .AddSingleton<IPlateSolverFactory>(factory)
+            .AddSingleton<IPlateSolver>(other)
+            .AddSingleton(Substitute.For<ICelestialObjectDB>())
+            .AddWorkbench()
+            .BuildServiceProvider(new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true });
+        var balance = provider.GetRequiredService<OperationCatalog>().All.OfType<WhiteBalanceOperation>().Single();
+        var plane = WorkbenchFixtures.Master(seed: 1).GetChannelArray(0);
+        var colour = new Image([plane, plane, plane], BitDepth.Float32, 1f, 0f, 0f,
+            new ImageMeta { Instrument = "SVBONY SV605CC", SensorType = SensorType.Color, Filter = Filter.FromName("Optolong L-Quad Enhance") });
+        using var folders = new TempFolders();
+        var file = System.IO.Path.Combine(folders.Create("unsolved-").FullName, "unsolved.fits");
+        colour.WriteToFitsFile(file);
+
+        var outcome = await balance.RunAsync(new WhiteBalanceSettings(), [OperationInput.FromFile(file)], file + ".out.fits", null, ct);
+
+        outcome.Succeeded.ShouldBeFalse("nothing solves it, so there is no balance");
         factory.Solves.ShouldBe(1, "the step asks the factory");
         other.Solves.ShouldBe(0, "and not the solver registered after it");
     }

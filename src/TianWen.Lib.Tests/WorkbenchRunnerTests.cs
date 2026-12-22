@@ -239,6 +239,7 @@ internal sealed class TogetherOperation : JointOperation<AddSettings>
         Action<string>? say, CancellationToken cancellationToken)
     {
         Runs++;
+        say?.Invoke($"{members.Count} images through one run");
         var read = new List<(Image Image, WCS? Wcs)>(members.Count);
         foreach (var member in members)
         {
@@ -709,6 +710,25 @@ public sealed class WorkbenchRunnerTests : IDisposable
         breaking.Runs.ShouldBe(2, "nothing was kept, so it is tried again");
     }
 
+    [Fact(Timeout = 120_000)]
+    public async Task AStepThatThrowsIsARefusalWithItsWordsAndTheNextImageIsStillMade()
+    {
+        // Most operations let a failed write out (a full disk): run in process, one step's exception ended the whole run with the images
+        // after it not made, where the app's worker had always made a refusal of it.
+        var ct = TestContext.Current.CancellationToken;
+        const string why = "There is not enough space on the disk.";
+        var breaks = new AddOperation("breaks") { DuringRun = static () => throw new IOException(why) };
+        var (folder, _) = await ProjectAsync("throws", m => WorkbenchFixtures.Project(
+            WorkbenchFixtures.Picture("a", m, WorkbenchFixtures.Edit("breaks"), WorkbenchFixtures.Edit("add")),
+            WorkbenchFixtures.Picture("b", m, WorkbenchFixtures.Edit("add"))));
+
+        var report = await new WorkbenchRunner(new OperationCatalog([breaks, _add])).RunAsync(folder, cancellationToken: ct);
+
+        States(report, image: 0).ShouldBe([StepState.Refused, StepState.Blocked]);
+        report.Images[0].Steps[0].Message.ShouldNotBeNull().ShouldContain(why);
+        States(report, image: 1).ShouldBe([StepState.Ran], "one image's failure is not the next one's");
+    }
+
     // Deblur, denoise and star removal put several masters through one run, on one scale (#2465). Each master's edit
     // list names the others, in whatever order, and the run happens once.
     [Fact(Timeout = 120_000)]
@@ -735,6 +755,9 @@ public sealed class WorkbenchRunnerTests : IDisposable
         outs.Select(static step => step.Key).Distinct().Count().ShouldBe(3, "each image's result has a key of its own");
         outs.Select(static step => step.CommandLine).Distinct(EqualityComparer<ImmutableArray<string>>.Create(static (a, b) => a.SequenceEqual(b), static line => line.Length))
             .Count().ShouldBe(1, "and all three say the same command");
+        // What the run said is under every one of them: only the image that asked first had a log, and the others' Log views were empty.
+        outs.ShouldAllBe(step => WorkbenchRunner.ReadStepLog(StepStore.LogPathIn(Path.Combine(folder, StepStore.FolderName), step.Key))
+            .Any(static line => line.Text.Contains("3 images through one run")));
 
         var original = WorkbenchFixtures.Read(master);
         var (first, value) = (original[0, 0, 0], original[0, 40, 50]);

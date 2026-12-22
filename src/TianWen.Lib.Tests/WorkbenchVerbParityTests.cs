@@ -248,6 +248,49 @@ public sealed class WorkbenchVerbParityTests(ITestOutputHelper output) : IDispos
         ShouldBeTheSameFile(fit.Exported.ShouldNotBeNull(fit.Refusal), fit.Images.Single(static image => image.Name == "red").Steps[1].Output.ShouldNotBeNull(), "the exported fit");
     }
 
+    [Fact(Timeout = 300_000)]
+    public async Task TheLinesAStatusGivesBeforeAnythingRanMakeTheRunsFilesWhenRunOneAfterAnother()
+    {
+        // A person takes a project's lines into a terminal and runs them in order. Each later line has to name the file the one before it wrote: what the
+        // store will hold is not there, and a line that names it stops at "not a readable FITS image".
+        var ct = TestContext.Current.CancellationToken;
+        var folder = _folders.Create("parity-planned-").FullName;
+        var green = WorkbenchFixtures.WriteMaster(folder, "green", WorkbenchFixtures.Master(seed: 1));
+        var red = WorkbenchFixtures.WriteMaster(folder, "red", WorkbenchFixtures.Master(seed: 2, gain: 0.5f));
+        JsonObject Rectangle() => new() { ["x"] = 16, ["y"] = 8, ["width"] = 200, ["height"] = 160 };
+        JsonObject Classical() => new() { ["backend"] = "classical" };
+        await WorkbenchProjectFile.WriteAsync(folder, WorkbenchFixtures.Project(
+            WorkbenchFixtures.Picture("green", green, WorkbenchFixtures.Edit(CropOperation.Id, Rectangle()), WorkbenchFixtures.Edit(GradientOperation.Id, Classical())),
+            WorkbenchFixtures.Picture("red", red, WorkbenchFixtures.Edit(CropOperation.Id, Rectangle()), WorkbenchFixtures.Edit(GradientOperation.Id, Classical()),
+                WorkbenchFixtures.Edit(LinearFitOperation.Id, null, "green"))), ct);
+        var runner = new WorkbenchRunner(Catalog());
+        var planned = (await runner.StatusAsync(folder, cancellationToken: ct)).Images.SelectMany(static each => each.Steps).ToArray();
+        var (image, said) = ImageCommand();
+        foreach (var step in planned)
+        {
+            output.WriteLine(StepCommandLine.Display(step.CommandLine));
+            said.Clear();
+            (await image.Parse([.. step.CommandLine.Skip(2)]).InvokeAsync(cancellationToken: ct)).ShouldBe(0, string.Join(Environment.NewLine, said));
+        }
+
+        Directory.Exists(Path.Combine(folder, StepStore.FolderName)).ShouldBeFalse("nothing of the store was made by hand");
+        var report = await runner.RunAsync(folder, cancellationToken: ct);
+
+        var ran = report.Images.SelectMany(static each => each.Steps).ToArray();
+        ran.Select(static step => step.Key).ShouldBe(planned.Select(static step => step.Key));
+        var compared = 0;
+        foreach (var (before, after) in planned.Zip(ran))
+        {
+            if (after.Output is { } stored)
+            {
+                ShouldBeTheSameFile(stored, before.CommandLine[before.CommandLine.IndexOf("-o") + 1], $"step {after.Index + 1} ({after.Operation})");
+                compared++;
+            }
+        }
+
+        compared.ShouldBe(3, "two gradient fits and the linear fit");
+    }
+
     private const int FieldSize = 512;
 
     // One sky seen through another filter or on another night: the same stars, noise of its own.
@@ -685,7 +728,7 @@ public sealed class WorkbenchVerbParityTests(ITestOutputHelper output) : IDispos
         var operations = await InvokeAsync("operations");
         operations.Exit.ShouldBe(0);
         operations.Said.ShouldContain("crop (version 1)");
-        operations.Said.ShouldContain("gradient (version 3)");
+        operations.Said.ShouldContain("gradient (version 4)");
         operations.Said.ShouldContain("linear-fit (version 1)");
         operations.Said.ShouldContain("\"rejectHigh\":0.92");
 

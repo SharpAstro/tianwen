@@ -1366,7 +1366,9 @@ public sealed class WorkbenchRunner(OperationCatalog operations, Microsoft.Exten
 
         public string? Message { get; set; }
 
-        public ImmutableArray<string> CommandLine { get; set; } = [];
+        /// <summary>The command that does this step from a terminal, put together when a report asks for it: an input that is made by then is named by
+        /// its file in the store, and one that is not by the file its own step's line writes. Null where the step has no key.</summary>
+        public Func<ImmutableArray<string>>? CommandLine { get; set; }
 
         /// <summary>What serves the step, as its key holds it (<see cref="StepReport.ServedBy"/>).</summary>
         public string ServedBy { get; set; } = string.Empty;
@@ -1431,7 +1433,7 @@ public sealed class WorkbenchRunner(OperationCatalog operations, Microsoft.Exten
                 step.State,
                 step.Node?.Key ?? string.Empty,
                 step.Node?.File ?? step.Node?.Finding,
-                step.CommandLine,
+                step.CommandLine?.Invoke() ?? [],
                 step.Message,
                 step is { Node: { } node, Edit.Key: { } recorded } && !string.Equals(recorded, node.Key, StringComparison.Ordinal))
             {
@@ -1783,7 +1785,7 @@ public sealed class WorkbenchRunner(OperationCatalog operations, Microsoft.Exten
                     Attempt = AttemptOf(runKey),
                     ExtraKeys = [.. operation.Description.ExtraResults.Select(result => StepKey.OfResult(memberKey, result.Name))],
                 };
-                step.CommandLine = joint.CommandLine(
+                step.CommandLine = () => joint.CommandLine(
                     settings,
                     [.. members.Select(NameInALine)],
                     [.. members.Select(member => OutputsOf(operation.Description, StepKey.OfMember(runKey, member.Key)))]);
@@ -1823,11 +1825,14 @@ public sealed class WorkbenchRunner(OperationCatalog operations, Microsoft.Exten
                     ExtraKeys = [.. operation.Description.ExtraResults.Where(static result => !result.Optional).Select(result => StepKey.OfResult(key, result.Name))],
                     OptionalResults = [.. operation.Description.ExtraResults.Where(static result => result.Optional).Select(static result => result.Name)],
                 };
-                ImmutableArray<string> files = [.. node.Inputs.Select(NameInALine)];
-                step.CommandLine = operation is IMultiResultOperation withResults
-                    ? withResults.CommandLine(settings, files, OutputsOf(operation.Description, key))
-                    // Results named by the run have no file to name beforehand: the line names the folder they go into.
-                    : operation.CommandLine(settings, files, ByHand(operation.Description, key, operation is IRunNamedOperation ? string.Empty : operation.Description.FileEnding));
+                step.CommandLine = () =>
+                {
+                    ImmutableArray<string> files = [.. node.Inputs.Select(NameInALine)];
+                    return operation is IMultiResultOperation withResults
+                        ? withResults.CommandLine(settings, files, OutputsOf(operation.Description, key))
+                        // Results named by the run have no file to name beforehand: the line names the folder they go into.
+                        : operation.CommandLine(settings, files, ByHand(operation.Description, key, operation is IRunNamedOperation ? string.Empty : operation.Description.FileEnding));
+                };
             }
 
             step.Node = node;
@@ -1889,6 +1894,8 @@ public sealed class WorkbenchRunner(OperationCatalog operations, Microsoft.Exten
             { File: { } file } => file,
             _ when FramesOf(input) is { } frameFolder => frameFolder,
             { Operation: { } operation } => ByHand(operation.Description, input.Key, operation.Description.FileEnding),
+            { Producer: { Operation: IRunNamedOperation named } run, ResultName: { Length: > 0 } result }
+                => System.IO.Path.Combine(ByHand(named.Description, run.Key, string.Empty), named.FileNameOf(result)),
             { Producer.Operation: { } gives } => ByHand(gives.Description, input.Key, gives.Description.FileEnding),
             _ => store.PathOf(input.Key),
         };
