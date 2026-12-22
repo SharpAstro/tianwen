@@ -106,7 +106,8 @@ public sealed class WorkbenchPlanetaryTests(ITestOutputHelper output) : IDisposa
             var (atMaster, atSharpened) = (Array.IndexOf(line, "--master") + 1, Array.IndexOf(line, "--sharpened") + 1);
             line[atMaster].ShouldBe(WorkbenchFixtures.ByHand(folder, PlanetaryStackOperation.Id, step.Key), "the line names a file of the step's own beside the project, never the stored one");
             line[atSharpened].ShouldBe(WorkbenchFixtures.ByHand(folder, PlanetaryStackOperation.Id, StepKey.OfResult(step.Key, PlanetaryStackOperation.Sharpened)));
-            var (master, sharpened) = (Path.Combine(folder, name + "-verb.fits"), Path.Combine(folder, name + "-verb-sharpened.fits"));
+            // Names without an ending: the verb puts .fits after each.
+            var (master, sharpened) = (Path.Combine(folder, name + "-verb"), Path.Combine(folder, name + "-verb-sharpened"));
             (line[atMaster], line[atSharpened]) = (master, sharpened);
             output.WriteLine(StepCommandLine.Display(line));
             said.Clear();
@@ -114,8 +115,8 @@ public sealed class WorkbenchPlanetaryTests(ITestOutputHelper output) : IDisposa
             var exit = await stack.Parse(line[3..]).InvokeAsync(cancellationToken: ct);
 
             exit.ShouldBe(0, string.Join(Environment.NewLine, said));
-            ShouldBeTheSameFile(step.Output.ShouldNotBeNull(), master, $"the master of '{name}'");
-            ShouldBeTheSameFile(SharpenedOf(step), sharpened, $"the sharpened master of '{name}'");
+            ShouldBeTheSameFile(step.Output.ShouldNotBeNull(), master + ".fits", $"the master of '{name}'");
+            ShouldBeTheSameFile(SharpenedOf(step), sharpened + ".fits", $"the sharpened master of '{name}'");
         }
 
         var again = await runner.RunAsync(folder, cancellationToken: ct);
@@ -263,15 +264,17 @@ public sealed class WorkbenchPlanetaryTests(ITestOutputHelper output) : IDisposa
         line[atLuminance].ShouldBe(WorkbenchFixtures.ByHand(folder, PlanetaryComposeOperation.Id, StepKey.OfResult(step.Key, PlanetaryComposeOperation.Luminance)));
         // The stacks are the project's own files, every one of them once.
         line[3..(atMaster - 1)].Order(StringComparer.Ordinal).ToArray().ShouldBe(paths.Order(StringComparer.Ordinal).ToArray());
-        var (verbMaster, verbLuminance) = (Path.Combine(folder, "verb.fits"), Path.Combine(folder, "verb-luminance.fits"));
+        // Names without an ending: the verb puts .fits after each.
+        var (verbMaster, verbLuminance) = (Path.Combine(folder, "verb"), Path.Combine(folder, "verb-luminance"));
         (line[atMaster], line[atLuminance]) = (verbMaster, verbLuminance);
         output.WriteLine(StepCommandLine.Display(line));
 
         var exit = await compose.Parse(line[3..]).InvokeAsync(cancellationToken: ct);
 
         exit.ShouldBe(0, string.Join(Environment.NewLine, said));
-        ShouldBeTheSameFile(master, verbMaster, "the colour master");
-        ShouldBeTheSameFile(luminance, verbLuminance, "the luminance");
+        ShouldBeTheSameFile(master, verbMaster + ".fits", "the colour master");
+        ShouldBeTheSameFile(luminance, verbLuminance + ".fits", "the luminance");
+        File.Exists(verbMaster + ".png").ShouldBeTrue("its preview is named after it");
 
         var again = await runner.RunAsync(folder, cancellationToken: ct);
 
@@ -378,15 +381,16 @@ public sealed class WorkbenchPlanetaryTests(ITestOutputHelper output) : IDisposa
             line.ShouldContain("--no-telescope-memory", "a step never asks what telescope a camera was last said to be on");
             var at = Array.IndexOf(line, "--sharpened") + 1;
             line[at].ShouldBe(WorkbenchFixtures.ByHand(folder, PlanetarySharpenOperation.Id, each.Key), "the line names a file of the step's own beside the project, never the stored one");
-            var written = Path.Combine(folder, name + "-verb.fits");
-            line[at] = written;
+            // A name without an ending: the verb puts .fits after it.
+            var asked = Path.Combine(folder, name + "-verb");
+            line[at] = asked;
             output.WriteLine(StepCommandLine.Display(line));
             said.Clear();
 
             var exit = await sharpen.Parse(line[3..]).InvokeAsync(cancellationToken: ct);
 
             exit.ShouldBe(0, string.Join(Environment.NewLine, said));
-            ShouldBeTheSameFile(each.Output.ShouldNotBeNull(), written, $"the sharpened master of '{name}'");
+            ShouldBeTheSameFile(each.Output.ShouldNotBeNull(), asked + ".fits", $"the sharpened master of '{name}'");
         }
 
         // The result is not the master as stacked: an equal file would make the comparison above empty.

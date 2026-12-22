@@ -68,8 +68,9 @@ since the recipe is in each session's fingerprint. `--remeasure-subs` measures o
 - Every FITS image has maps and a stack manifest of its own, by name: those of `master.fit` are `master.fit.coverage.fits.gz` and so on,
   where they were the files of a `master.fits` in the same folder. A crop, a step's result or an export written to such a name replaced
   that master's maps or took them away. What lies beside a `.fits` master keeps its name.
-- An export, and `tianwen solve -o`, put `.fits` after a name that is not a FITS file's. Under a name that ends in `.fits.gz` every verb
-  and every export writes the file compressed; an export of a stored result was a file nothing could open there.
+- An export, `tianwen solve -o`, `image continuum`, `image combine` and the planetary verbs that write one file put `.fits` after a name
+  that is not a FITS file's, as the other `image` verbs did. Under a name that ends in `.fits.gz` every verb and every export writes the
+  file compressed: `image convert` refused the name, and an export of a stored result was a file nothing could open there.
 - `tianwen solve --update-fits` on a stacked master keeps its frame count, its strategy and its alignment. It dropped them.
 - An export of a crop made from another step in memory has that crop's maps beside it. A plate solve after a crop hands the crop's maps on to
   the steps after it, and an automatic crop after another crop goes by the coverage of the frames: it judged the edges by their noise.

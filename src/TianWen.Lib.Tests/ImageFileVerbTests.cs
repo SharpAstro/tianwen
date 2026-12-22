@@ -501,6 +501,26 @@ public sealed class ImageFileVerbTests : IDisposable
         Read(back, out _)[0, 22, 31].ShouldBe(source[0, 22, 31], 1f / 65535f);
     }
 
+    /// <summary>A FITS file can be asked for by a compressed name, and is written compressed. Any other name that ends so may be an archive's.</summary>
+    [Fact]
+    public async Task ConvertWritesACompressedFitsUnderACompressedName()
+    {
+        var source = Ramp(1, 1f);
+        var path = Write(source, "linear.fits");
+        var packed = Path.Combine(Path.GetDirectoryName(path) ?? "", "packed.fits.gz");
+
+        var (exit, _, errors) = await RunAsync("convert", path, "fits", "-o", packed);
+
+        exit.ShouldBe(0, string.Join("; ", errors));
+        (await File.ReadAllBytesAsync(packed, TestContext.Current.CancellationToken))[..2].ShouldBe([(byte)0x1F, (byte)0x8B], "the two bytes a gzip file starts with");
+        Read(packed, out _)[0, 22, 31].ShouldBe(source[0, 22, 31]);
+        foreach (var other in new[] { "packed.gz", "packed.fits.fz", "packed" })
+        {
+            (await RunAsync("convert", path, "fits", "-o", Path.Combine(Path.GetDirectoryName(path) ?? "", other))).ShouldSatisfyAllConditions(
+                static run => run.Exit.ShouldBe(1), static run => run.Errors.Single().ShouldContain("does not end as a fits file does"));
+        }
+    }
+
     /// <summary>A raw frame stays a raw frame as FITS, integers and all; a picture format gets its colours.</summary>
     [Fact]
     public async Task AMosaicStaysOneAsFitsAndIsDebayeredForAPicture()

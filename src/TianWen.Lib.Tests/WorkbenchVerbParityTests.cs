@@ -124,9 +124,11 @@ public sealed class WorkbenchVerbParityTests(ITestOutputHelper output) : IDispos
     }
 
     /// <summary>
-    /// Runs every step's command line, in order and as it stands, through the real verbs: each writes the files its line names, beside
+    /// Runs every step's command line, in order, through the real verbs: each writes the files its line names, beside
     /// the project and outside its store, and a later line that takes an earlier step's stored result is handed the file that step's
-    /// verb wrote. So the chain is verbs only.
+    /// verb wrote. So the chain is verbs only. The name of a file a line writes is given without its ending, which every verb puts after it
+    /// (<see cref="Image.FitsOutputPath"/>); lines run as they stand in
+    /// <see cref="TheLinesAStatusGivesBeforeAnythingRanMakeTheRunsFilesWhenRunOneAfterAnother"/>.
     /// </summary>
     /// <returns>For the place each result has in the store (or would have, for one the store does not keep), the file its verb wrote.</returns>
     private async Task<Dictionary<string, string>> ReplayThroughTheVerbsAsync(WorkbenchReport report, string folder, CancellationToken ct)
@@ -148,18 +150,27 @@ public sealed class WorkbenchVerbParityTests(ITestOutputHelper output) : IDispos
                 }
             }
 
+            // What it writes is named by its operation. (A crop of a crop also reads such a file, which is in here already.)
+            var own = Path.Combine(folder, step.Operation + "-");
+            var writes = new List<string>();
+            for (var i = 2; i < line.Length; i++)
+            {
+                if (line[i].StartsWith(own, StringComparison.Ordinal) && !written.ContainsKey(InTheStore(line[i])))
+                {
+                    writes.Add(line[i]);
+                    // Without an ending image align takes the name for the folder its results go into, as its help says.
+                    line[i] = step.Operation == AlignOperation.Id ? line[i] : Path.ChangeExtension(line[i], null);
+                }
+            }
+
             output.WriteLine(StepCommandLine.Display(line));
             said.Clear();
             var exit = await image.Parse(line[2..]).InvokeAsync(cancellationToken: ct);
             exit.ShouldBe(0, string.Join(Environment.NewLine, said));
-            // What it wrote is named by its operation. (A crop of a crop also reads such a file, which is in here already.)
-            var own = Path.Combine(folder, step.Operation + "-");
-            foreach (var word in line)
+            foreach (var file in writes)
             {
-                if (word.StartsWith(own, StringComparison.Ordinal))
-                {
-                    written[InTheStore(word)] = word;
-                }
+                File.Exists(file).ShouldBeTrue($"{step.Operation} writes a FITS file under a FITS file's name, whatever name it is given: {file}");
+                written[InTheStore(file)] = file;
             }
         }
 
@@ -793,7 +804,7 @@ public sealed class WorkbenchVerbParityTests(ITestOutputHelper output) : IDispos
 
         var operations = await InvokeAsync("operations");
         operations.Exit.ShouldBe(0);
-        operations.Said.ShouldContain("crop (version 1)");
+        operations.Said.ShouldContain("crop (version 2)");
         operations.Said.ShouldContain("gradient (version 4)");
         operations.Said.ShouldContain("linear-fit (version 1)");
         operations.Said.ShouldContain("\"rejectHigh\":0.92");

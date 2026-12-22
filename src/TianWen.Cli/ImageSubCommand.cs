@@ -344,8 +344,7 @@ internal sealed partial class ImageSubCommand(
             // --dry-run reports the scales and writes nothing: the operation is given no file to write.
             var dst = parseResult.GetValue(dryRunOpt)
                 ? null
-                : parseResult.GetValue(outputOpt)
-                    ?? Path.Combine(Path.GetDirectoryName(Path.GetFullPath(linePath)) ?? ".", Path.GetFileNameWithoutExtension(linePath) + "_pure.fits");
+                : Image.FitsOutputPath(parseResult.GetValue(outputOpt) ?? DefaultOut(linePath, "_pure"));
             var outcome = await continuumOperation.SubtractAsync(settings, OperationInput.FromFile(linePath),
                 OperationInput.FromFile(parseResult.Required(continuumOpt)), dst, line => consoleHost.WriteScrollable($"[continuum] {line}"), ct);
             if (!outcome.Succeeded)
@@ -489,7 +488,7 @@ internal sealed partial class ImageSubCommand(
                 consoleHost.WriteError($"[combine] {refusal}.");
                 return 1;
             }
-            var luminancePath = parseResult.GetValue(luminanceOpt);
+            var luminancePath = parseResult.GetValue(luminanceOpt) is { } luminanceAsked ? Image.FitsOutputPath(luminanceAsked) : null;
             var (result, outcome) = await combine.ComposeAsync(settings, [.. paths.Select(OperationInput.FromFile)], withLuminance: luminancePath is not null,
                 line => consoleHost.WriteScrollable($"[combine] {line}"), ct);
             if (result is null)
@@ -503,7 +502,7 @@ internal sealed partial class ImageSubCommand(
                 luminance.ScaleFloatValuesToUnit().WriteToFitsFile(luminancePath, result.Wcs, SharpenPipeline.SwModifyHeader());
                 consoleHost.WriteScrollable($"[combine] wrote {luminancePath}");
             }
-            var dst = parseResult.Required(outputOpt);
+            var dst = Image.FitsOutputPath(parseResult.Required(outputOpt));
             OperationOutput.Write(result.Rgb, dst, result.Wcs);
             consoleHost.WriteScrollable($"[combine] wrote {dst}");
             await WriteCompanionAsync(result.Rgb, dst, parseResult.GetValue(formatOpt), result.Rgb.ImageMeta, result.Wcs, "combine",
@@ -3086,7 +3085,7 @@ internal sealed partial class ImageSubCommand(
     }
 
     // A compressed FITS file has two endings, x.fits.gz and x.fit.fz, and its name is what stands before both.
-    private static string StripExtension(string path)
+    internal static string StripExtension(string path)
     {
         var ext = Path.GetExtension(path);
         var stem = string.IsNullOrEmpty(ext) ? path : path[..^ext.Length];

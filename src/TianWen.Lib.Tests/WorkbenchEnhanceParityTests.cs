@@ -217,15 +217,16 @@ public sealed class WorkbenchEnhanceParityTests(ITestOutputHelper output) : IDis
             var step = each.Steps[0];
             var line = step.CommandLine.ToArray();
             line[..3].ShouldBe([StepCommandLine.Program, "image", "sharpen"]);
-            var written = Path.Combine(folder, each.Name + "-verb.fits");
-            line[Array.IndexOf(line, "-o") + 1] = written;
+            // A name without an ending: the verb puts .fits after it.
+            var asked = Path.Combine(folder, each.Name + "-verb");
+            line[Array.IndexOf(line, "-o") + 1] = asked;
             output.WriteLine(StepCommandLine.Display(line));
             said.Clear();
 
             var exit = await image.Parse(line[2..]).InvokeAsync(cancellationToken: ct);
 
             exit.ShouldBe(0, string.Join(Environment.NewLine, said));
-            ShouldBeTheSameFile(step.Output.ShouldNotBeNull(), written, each.Name);
+            ShouldBeTheSameFile(step.Output.ShouldNotBeNull(), asked + ".fits", each.Name);
         }
 
         // And the three are three images: a setting that changes nothing would make the comparison above empty.

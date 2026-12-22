@@ -139,11 +139,14 @@ and no writer has to look who else is in the folder. Until 2026-12-23 every endi
 written to `master.fit` beside `master.fits` replaced that master's maps or took them away, and a list of special cases in the writers
 missed one of them.
 
-**An image is written under a FITS file's name.** An export, `solve -o` and the `image` verbs put `.fits` after a name that is not one
-(`Image.FitsOutputPath`): nothing here reads a file without the ending as FITS, and its maps would lie where those of the `.fits` of
-that name are. A name that ends in `.fits.gz` is kept and the file is written compressed, the export of a stored result included, whose
-stored file is not (`StepStore.TryCopy`). One that ends in `.fz` is not kept: nothing here writes that compression. An export first takes away what an earlier file left beside its path (its maps, the sensor's, its manifest), and is
-refused where one cannot be removed (`StepStore.TryCopy`).
+**An image is written under a FITS file's name.** An export, and every verb that writes one FITS file, puts `.fits` after a name that is
+not one (`Image.FitsOutputPath`): nothing here reads a file without the ending as FITS, and its maps would lie where those of the `.fits`
+of that name are. The parity tests give the verbs names without an ending, so a new one is held to it. Two read the name for more, and
+say so: `image convert` refuses one that does not end as the format asked for does, and `image align` takes one that is not a FITS file's
+for the folder its results go into. A name that ends in `.fits.gz` is kept and the file is written compressed, the export of a stored
+result included, whose stored file is not (`StepStore.TryCopy`). One that ends in `.fz` is not kept: nothing here writes that
+compression. An export first takes away what an earlier file left beside its path (its maps, the sensor's, its manifest), and is refused
+where one cannot be removed (`StepStore.TryCopy`).
 
 **What a no-pixel step does with its input's maps.** A step that writes no pixels (the plate solve)
 hands on its input with the input's file path and the maps a derived input has (`OperationInput.FromDerivation(name, source, ...)`), so

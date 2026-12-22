@@ -1174,8 +1174,9 @@ internal sealed partial class PlanetaryGeometrySubCommands(IConsoleHost consoleH
                 }
             }
 
-            if (parseResult.GetValue(outputOpt) is { } output)
+            if (parseResult.GetValue(outputOpt) is { } asked)
             {
+                var output = Image.FitsOutputPath(asked);
                 var plane = new float[height, width];
                 for (var y = 0; y < height; y++)
                 {

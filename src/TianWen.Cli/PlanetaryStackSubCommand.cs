@@ -764,7 +764,7 @@ internal sealed class PlanetaryStackSubCommand(
                     consoleHost.WriteScrollable(
                         $"[planetary] {baseName}: stacked {result.Stack.FramesUsed}/{result.Stack.FramesGraded} frames in {sw.Elapsed.TotalSeconds:F1}s");
                     (string Master, string Sharpened) paths = masterFile is not null && sharpenedFile is not null
-                        ? (masterFile, sharpenedFile)
+                        ? (Image.FitsOutputPath(masterFile), Image.FitsOutputPath(sharpenedFile))
                         : PlanetaryAuto.OutputPaths(autoDir, prefix + baseName);
                     foreach (var autoFile in new[] { paths.Master, paths.Sharpened })
                     {
@@ -783,7 +783,7 @@ internal sealed class PlanetaryStackSubCommand(
                     }
                     if (!parseResult.GetValue(noPngOpt))
                     {
-                        var pngPath = Path.ChangeExtension(paths.Sharpened, null) is var stem && stem.EndsWith("_sharpened", StringComparison.Ordinal)
+                        var pngPath = ImageSubCommand.StripExtension(paths.Sharpened) is var stem && stem.EndsWith("_sharpened", StringComparison.Ordinal)
                             ? stem[..^"_sharpened".Length] + ".png"
                             : stem + ".png";
                         await previewRenderer.RenderPlanetaryAsync(result.Sharpened, pngPath, gamma: parseResult.GetValue(pngGammaOpt), ct: ct);
@@ -817,7 +817,7 @@ internal sealed class PlanetaryStackSubCommand(
                     return;
                 }
                 var curve = PlanetaryQualityCurve.From(grades, keepFraction, starts);
-                var path = Path.ChangeExtension(masterFits, null) + "_quality.png";
+                var path = ImageSubCommand.StripExtension(masterFits) + "_quality.png";
                 await PlanetaryQualityReport.WritePngAsync(curve, $"{name}: frame quality", path, ct);
                 var cuts = string.Join(", ", curve.ReferenceCuts.Select(cut => string.Create(CultureInfo.InvariantCulture, $"{cut.Share:0%} {cut.Quality:0}")));
                 consoleHost.WriteScrollable(string.Create(CultureInfo.InvariantCulture,
