@@ -667,7 +667,7 @@ public sealed partial class WorkbenchScreen<TSurface>
 
     // The Log view: the last run's lines at the level the person chose, under a header that carries the level selector. The one place
     // the log lives.
-    private Layout.Node LogView(WorkbenchState state, WorkbenchActions actions)
+    private Layout.Node LogView(WorkbenchState state, WorkbenchActions actions, WorkbenchLog log)
     {
         var palette = GuiTheme.Palette;
         var levels = Layout.Builder.Segmented<StepLogLevel>(
@@ -678,7 +678,6 @@ public sealed partial class WorkbenchScreen<TSurface>
             state.LogLevel, actions.SetLogLevel, GuiTheme.Theme, _logLevelCursor, "WorkbenchLogLevel", BaseFontSize * 0.9f).WAuto();
         // The heading says whose log it is: the selected step's own, kept from the run that made it, or the last run's, which may have
         // covered other steps than the one selected (WorkbenchActions.Log).
-        var log = actions.Log();
         var title = log.Title;
         var header = Layout.Builder.HStack(
                 Hover(Layout.Builder.Text(title, BaseFontSize * 0.9f, ReadableDim(palette), trim: TextTrim.End).WStar(), title),
@@ -875,11 +874,22 @@ public sealed partial class WorkbenchScreen<TSurface>
             nodes.Add(Words(lines[i].Level is StepLogLevel.Detailed ? "  " + lines[i].Text : lines[i].Text, ReadableDim(palette), FlowRoom.Canvas));
         }
 
-        if (lines.Count != _jobLinesDrawn || state.LogLevel != _jobLevelDrawn)
+        return Layout.Builder.VStack([.. nodes]).WithGap(Gap / 2).Pad(Gap).Bg(palette.ContentBg).WithScroll(Themed(_jobScroll));
+    }
+
+    // Keeps the newest line in view. Once a frame, before the log is built: a frame may build it twice (RenderCanvas).
+    private void FollowLog(WorkbenchState state, WorkbenchLog log)
+    {
+        if (log.Lines.Count == 0)
+        {
+            return;
+        }
+
+        if (log.Lines.Count != _jobLinesDrawn || state.LogLevel != _jobLevelDrawn)
         {
             // A new line, or another level, scrolls the list to its end, so the newest is the one in view. The end is that of the list
             // as it was measured last, so it is asked for on two frames: the second one has the new list's height.
-            (_jobLinesDrawn, _jobLevelDrawn) = (lines.Count, state.LogLevel);
+            (_jobLinesDrawn, _jobLevelDrawn) = (log.Lines.Count, state.LogLevel);
             _jobScrollFrames = 2;
         }
 
@@ -888,8 +898,6 @@ public sealed partial class WorkbenchScreen<TSurface>
             _jobScrollFrames--;
             _jobScroll.ScrollToEnd();
         }
-
-        return Layout.Builder.VStack([.. nodes]).WithGap(Gap / 2).Pad(Gap).Bg(palette.ContentBg).WithScroll(Themed(_jobScroll));
     }
 
     /// <summary>Scrolls the log to its first line, which is where the "earlier lines" note stands; a test reads that note there.</summary>

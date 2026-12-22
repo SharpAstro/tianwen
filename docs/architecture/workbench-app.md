@@ -221,9 +221,10 @@ The look follows `.github/docs/ui-changes.md`. Specifically:
   directly. `TheImageDropdownListsEveryImageAndAPickShowsThatImageDirectly` pins that the box holds the `⌄` text closed and
   open; the engine's `DropdownBox` draws its filled triangle as an icon, never as that text, so a box built from it fails the test.
 - The panel scrolls (`WithScroll`) rather than cutting what does not fit; the job's lines scroll and follow the end.
-- **What the canvas says in place of a picture wraps too** (`CanvasWords`), and so do the log's lines and the files' reasons: the canvas is
-  arranged by the screen and its content after it, so its width is taken from the arranged canvas (`TakeCanvasRoom`). A note that names a
-  file was one line, cut at the canvas's edge with nothing to say the rest.
+- **What the canvas says in place of a picture wraps too** (`CanvasWords`), and so do the log's lines and the files' reasons. The canvas is
+  arranged by the screen and what stands on it is a tree of its own, arranged after it, so `RenderCanvas` reads its flows' widths back and
+  builds it again when one changed, as the screen does for its own. A note that names a file was one line, cut at the canvas's edge with
+  nothing to say the rest.
 - **A project opens on its first image with something to show** (`WorkbenchProjects.FirstPictureOf`), and Home lists it by that image's
   name: the comet workflow writes the comet's track first, which is positions and no picture (`CometTrack.IsTrackFile`).
 - Text in the panel wraps word by word. A word wider than its flow (a path in a command line) is broken into the longest

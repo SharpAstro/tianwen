@@ -201,7 +201,6 @@ public sealed partial class WorkbenchScreen<TSurface> : CompositeWidget<TSurface
         var listView = false;
         if (CanvasRect.Width > 0f && CanvasRect.Height > 0f)
         {
-            TakeCanvasRoom();
             if (actions.Opening is { } opening)
             {
                 // Never the no-project text while a project is on its way open: the canvas names it and says what is being done.
@@ -212,28 +211,30 @@ public sealed partial class WorkbenchScreen<TSurface> : CompositeWidget<TSurface
             }
             else if (state.SelectedFrames is not null && state.PreviewFrame is null)
             {
-                RenderLayout(CanvasWords("Click a file in the list to see it here.").Bg(palette.ContentBg), CanvasRect);
+                RenderCanvas(() => CanvasWords("Click a file in the list to see it here.").Bg(palette.ContentBg));
             }
             else if (actions.EffectiveView() is WorkbenchViewKind.Log)
             {
                 // The list views carry their own header, so no caption or zoom tag is laid over them.
-                RenderLayout(LogView(state, actions), CanvasRect);
+                var log = actions.Log();
+                FollowLog(state, log);
+                RenderCanvas(() => LogView(state, actions, log));
                 listView = true;
             }
             else if (actions.EffectiveView() is WorkbenchViewKind.Files)
             {
-                RenderLayout(FilesView(actions), CanvasRect);
+                RenderCanvas(() => FilesView(actions));
                 listView = true;
             }
             else if (state.SelectedFrames is null && state.OriginalNote is { } note && actions.EffectiveView() is WorkbenchViewKind.Original)
             {
-                RenderLayout(CanvasWords(note).Bg(palette.PanelBg), CanvasRect);
+                RenderCanvas(() => CanvasWords(note).Bg(palette.PanelBg));
             }
             else if (actions.Wanted() is { Input: null, File: null })
             {
                 // Nothing to draw (a project that could not be read, an image with no steps and no file): the viewer still holds the last
                 // picture it was given, which is another project's or another step's, so it is not drawn under this one's name.
-                RenderLayout(CanvasWords(NoPictureWords).Bg(palette.ContentBg), CanvasRect);
+                RenderCanvas(() => CanvasWords(NoPictureWords).Bg(palette.ContentBg));
             }
             else
             {
@@ -264,19 +265,31 @@ public sealed partial class WorkbenchScreen<TSurface> : CompositeWidget<TSurface
         RenderKindMenu(arranged, width, height);
     }
 
-    // The width a flow of words has on the canvas: the canvas less the padding and the scroll bar of what stands on it. The screen arranges the
-    // canvas and its content is arranged after it, so TookRooms never sees these flows: a long path in a line of the log was as wide as it liked,
-    // and cut at the canvas's edge.
-    private void TakeCanvasRoom() => _rooms[(int)FlowRoom.Canvas] = MathF.Max(0f, CanvasRect.Width - Scale.ToSurfaceX(Gap * 4f));
+    // What stands on the canvas in place of a picture. The screen arranges the canvas, and what stands on it is a tree of its own, arranged after
+    // it: the width the engine gives its flows is read back here as the screen's are (TookRooms), and it is built again in the same frame only
+    // when that width changed. Until it was read, a long path in a line of the log was as wide as it liked and cut at the canvas's edge.
+    private void RenderCanvas(Func<Layout.Node> build)
+    {
+        var arranged = ArrangeLayout(build(), CanvasRect);
+        if (TookRooms(arranged))
+        {
+            arranged = ArrangeLayout(build(), CanvasRect);
+        }
+
+        _flows.Clear();
+        PaintLayout(arranged);
+    }
 
     // A sentence in the middle of the canvas in place of a picture, on as many lines as it needs. A note that names a file was one line, cut at the
-    // canvas's edge with nothing to say the rest. The words hug their longest line, so a short sentence stands in the middle across as well.
+    // canvas's edge with nothing to say the rest. The words hug their longest line, so a short sentence stands in the middle across as well, and
+    // it is the row around them that has the width they may use.
     private Layout.Node CanvasWords(string text)
-        => Layout.Builder.VStack(
-                Layout.Builder.Spacer().HStar(),
-                Layout.Builder.HStack(Layout.Builder.Spacer().WStar(), Words(text, ReadableDim(GuiTheme.Palette), FlowRoom.Canvas).WAuto(), Layout.Builder.Spacer().WStar()).WStar(),
-                Layout.Builder.Spacer().HStar())
-            .Pad(Gap * 2).WStar().HStar();
+    {
+        var row = Layout.Builder.HStack(Layout.Builder.Spacer().WStar(), Words(text, ReadableDim(GuiTheme.Palette), FlowRoom.Canvas).WAuto(), Layout.Builder.Spacer().WStar())
+            .WStar();
+        _flows[row] = FlowRoom.Canvas;
+        return Layout.Builder.VStack(Layout.Builder.Spacer().HStar(), row, Layout.Builder.Spacer().HStar()).Pad(Gap * 2).WStar().HStar();
+    }
 
     /// <summary>What the canvas says where the project on show has no picture to draw.</summary>
     internal const string NoPictureWords = "There is no picture to show here.";
@@ -797,7 +810,7 @@ public sealed partial class WorkbenchScreen<TSurface> : CompositeWidget<TSurface
         => Flow([.. panel.CommandLine.Select(static raw => StepCommandLine.Display([raw]))], color, tooltip: static word => word, FlowRoom.Panel);
 
     // Where a flow of words stands: straight in the panel's column, on the canvas (the log, the files, a sentence in place of a picture), in a
-    // list of a page. Each has one width the engine arranges, read back by TookRooms; the canvas's is TakeCanvasRoom's.
+    // list of a page. Each has one width the engine arranges, read back by TookRooms.
     private enum FlowRoom { Panel, Canvas, Groups, Cards, Preview, Tree, Footer, Home }
 
     // The width, in surface units, the last arrange gave each kind of flow; infinite until a frame has arranged one.

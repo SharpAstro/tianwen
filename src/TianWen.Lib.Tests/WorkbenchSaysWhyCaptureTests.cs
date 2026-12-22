@@ -33,18 +33,21 @@ public sealed class WorkbenchSaysWhyCaptureTests : IDisposable
 
     public void Dispose() => _folders.Dispose();
 
-    public static TheoryData<uint, uint, UiThemeState, string> Cases
+    public static TheoryData<uint, uint, float, UiThemeState, string> Cases
     {
         get
         {
-            var data = new TheoryData<uint, uint, UiThemeState, string>();
+            var data = new TheoryData<uint, uint, float, UiThemeState, string>();
             foreach (var state in new[] { "files", "refused", "switched", "white-balance", "no-picture", "moved" })
             {
                 foreach (var theme in new[] { UiThemeState.Light, UiThemeState.Dark, UiThemeState.Night })
                 {
-                    data.Add(1280, 800, theme, state);
-                    data.Add(2000, 1100, theme, state);
+                    data.Add(1280, 800, 1f, theme, state);
+                    data.Add(2000, 1100, 1f, theme, state);
                 }
+
+                // The narrow window again on a screen of another scale.
+                data.Add(1920, 1200, 1.5f, UiThemeState.Dark, state);
             }
 
             return data;
@@ -109,14 +112,14 @@ public sealed class WorkbenchSaysWhyCaptureTests : IDisposable
 
     [Theory(Timeout = 240_000)]
     [MemberData(nameof(Cases))]
-    public async Task EveryWordOfWhyCanBeRead(uint width, uint height, UiThemeState theme, string state)
+    public async Task EveryWordOfWhyCanBeRead(uint width, uint height, float dpiScale, UiThemeState theme, string state)
     {
         var ct = TestContext.Current.CancellationToken;
         GuiTheme.Apply(theme, desktopIsDark: true);
         try
         {
             var catalog = Catalog();
-            await using var e2e = WorkbenchE2E.Start(1f, new WorkbenchRunner(catalog), catalog, width, height);
+            await using var e2e = WorkbenchE2E.Start(dpiScale, new WorkbenchRunner(catalog), catalog, width, height);
             e2e.Viewer.PaintsPicture = true;
             string[] says;
             switch (state)
@@ -193,7 +196,7 @@ public sealed class WorkbenchSaysWhyCaptureTests : IDisposable
                 }
             }
 
-            Keep(e2e, $"workbench-why-{state}-{width}x{height}-{theme}");
+            Keep(e2e, string.Create(System.Globalization.CultureInfo.InvariantCulture, $"workbench-why-{state}-{width}x{height}-{theme}{(dpiScale == 1f ? string.Empty : $"-dpi{dpiScale}")}"));
             foreach (var sentence in says)
             {
                 Reads(e2e, sentence, theme);
@@ -226,6 +229,7 @@ public sealed class WorkbenchSaysWhyCaptureTests : IDisposable
 
     private static void NothingIsCutSilently(WorkbenchE2E e2e)
     {
+        e2e.TextsPastTheirFlow().ShouldBeEmpty();
         var regions = e2e.Regions();
         foreach (var (full, shown, bounds) in e2e.Host.Screen.CutTexts())
         {

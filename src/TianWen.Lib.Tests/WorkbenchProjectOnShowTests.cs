@@ -43,10 +43,10 @@ public sealed class WorkbenchProjectOnShowTests : IDisposable
         return (capture, project);
     }
 
-    private static WorkbenchE2E Start(OperationCatalog? operations = null)
+    private static WorkbenchE2E Start(OperationCatalog? operations = null, float dpiScale = 1f)
     {
         var catalog = operations ?? WorkbenchFixtures.CaptureCatalog();
-        return WorkbenchE2E.Start(1f, new WorkbenchRunner(catalog), catalog);
+        return WorkbenchE2E.Start(dpiScale, new WorkbenchRunner(catalog), catalog);
     }
 
     // Four lights of a comet, with the times and the site a track is asked for by.
@@ -354,15 +354,17 @@ public sealed class WorkbenchProjectOnShowTests : IDisposable
         e2e.State.OriginalNote.ShouldNotBeNull().ShouldContain("a comet's track");
     }
 
-    [Fact(Timeout = 240_000)]
-    public async Task ACometsTrackThatIsNotThereCanBeFetchedFromTheTreeAndNoStepIsTouched()
+    [Theory(Timeout = 240_000)]
+    [InlineData(1f)]
+    [InlineData(1.5f)]
+    public async Task ACometsTrackThatIsNotThereCanBeFetchedFromTheTreeAndNoStepIsTouched(float dpiScale)
     {
         // The words were to make the project again, and the window refuses a folder that holds one: a track that could not be fetched was a dead end.
         var ct = TestContext.Current.CancellationToken;
         var capture = CometCapture();
         var project = WorkbenchProjects.WorkdirOf(capture);
         (await WorkbenchProjects.NewAsync(capture, ct)).Refusal.ShouldBeNull();
-        await using var e2e = Start(WorkbenchSaysWhyCaptureTests.Catalog());
+        await using var e2e = Start(WorkbenchSaysWhyCaptureTests.Catalog(), dpiScale);
         var asked = 0;
         Func<CometTrackRequest, Task<(CometTrack? Track, string? Refusal)>> answer = static _ => Task.FromResult<(CometTrack?, string?)>((null, "the test answers no track"));
         e2e.Actions.FetchTrack = (request, _) =>
