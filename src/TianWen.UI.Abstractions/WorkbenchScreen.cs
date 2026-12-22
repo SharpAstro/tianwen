@@ -78,7 +78,8 @@ public sealed partial class WorkbenchScreen<TSurface> : CompositeWidget<TSurface
 
     /// <summary>
     /// Every text the last frame drew shorter than it is: the whole text, what the painter's own fit shows of it in its arranged
-    /// width, and where it was arranged. The capture tests ask that each of these carries its whole text on hover.
+    /// width, and where it was drawn: of a row at the edge of a scrolled list, the part the list shows, which is the part the pointer
+    /// can reach. The capture tests ask that each of these carries its whole text on hover.
     /// </summary>
     internal ImmutableArray<(string Full, string Shown, RectF32 Bounds)> CutTexts()
     {
@@ -86,14 +87,33 @@ public sealed partial class WorkbenchScreen<TSurface> : CompositeWidget<TSurface
         CollectPaintedNodes(nodes);
         var ctx = MeasureContext();
         var cut = ImmutableArray.CreateBuilder<(string, string, RectF32)>();
+        var lists = new Stack<(int Depth, RectF32 Shows)>();
         foreach (var node in nodes)
         {
+            while (lists.TryPeek(out var ended) && ended.Depth >= node.Depth)
+            {
+                lists.Pop();
+            }
+
+            var drawn = new RectF32(node.Bounds.X, node.Bounds.Y, node.Bounds.Width, node.Bounds.Height);
+            if (lists.TryPeek(out var list))
+            {
+                var (left, top) = (MathF.Max(drawn.X, list.Shows.X), MathF.Max(drawn.Y, list.Shows.Y));
+                drawn = new RectF32(left, top, MathF.Min(drawn.X + drawn.Width, list.Shows.X + list.Shows.Width) - left,
+                    MathF.Min(drawn.Y + drawn.Height, list.Shows.Y + list.Shows.Height) - top);
+            }
+
+            if (node.Node.Scroll is not null)
+            {
+                lists.Push((node.Depth, drawn));
+            }
+
             if (node.Node is Layout.Node.Leaf { Content: Layout.Content.Text text } && text.Value.Length > 0)
             {
                 var shown = TextFit.ForWidth(Renderer, text.Value, ctx.FontPath, ctx.Fallback, text.FontSize * ctx.FontScale, node.Bounds.Width, text.Trim).Text;
                 if (shown != text.Value)
                 {
-                    cut.Add((text.Value, shown, new RectF32(node.Bounds.X, node.Bounds.Y, node.Bounds.Width, node.Bounds.Height)));
+                    cut.Add((text.Value, shown, drawn));
                 }
             }
         }

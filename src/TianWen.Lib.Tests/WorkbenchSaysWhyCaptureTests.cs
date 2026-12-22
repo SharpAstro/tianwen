@@ -216,12 +216,6 @@ public sealed class WorkbenchSaysWhyCaptureTests : IDisposable
         foreach (var (full, shown, bounds) in e2e.Host.Screen.CutTexts())
         {
             var (cx, cy) = (bounds.X + (bounds.Width / 2f), bounds.Y + (bounds.Height / 2f));
-            // A row past the foot of a list is reached by scrolling it, and its hover region is clipped with it.
-            if (cy >= e2e.Renderer.Height - 92f)
-            {
-                continue;
-            }
-
             regions.Where(r => cx >= r.X && cx <= r.X + r.Width && cy >= r.Y && cy <= r.Y + r.Height && r.Tooltip is not null)
                 .ShouldContain(r => r.Tooltip!.Contains(full, StringComparison.Ordinal), $"'{full}' is shown as '{shown}' and carries its whole text on hover");
         }
