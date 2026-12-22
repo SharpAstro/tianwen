@@ -110,9 +110,10 @@ public sealed class DeblurOperation(IImageDeblurrer? deblurrer = null) : JointOp
     /// <see cref="ImageMeta.UnitReferred"/>), so a star the deblur lifted past 2.0 no longer makes every reader take the
     /// file for ADU. A version 1 result, which every step after it divided by its lifted star, runs again. Version 3 (2026-12-17,
     /// #2820): a photo marked <c>BOTTOM-UP</c> no longer comes back from an RC-Astro tool upside down; the same settings give
-    /// other pixels on such a photo.</remarks>
+    /// other pixels on such a photo. Version 4 (2026-12-22): its input's coverage and saturation go with the result, for the steps
+    /// after it; its own pixels are as they were.</remarks>
     public override OperationDescription Description { get; } = new(
-        Id, Version: 3, Title: "Deblur", Verb: "image deblur", OperationOutputKind.Stored, ExtraInputs: [],
+        Id, Version: 4, Title: "Deblur", Verb: "image deblur", OperationOutputKind.Stored, ExtraInputs: [],
         Settings:
         [
             new OperationSetting("headroom", "The brightest input pixel goes to the deblurrer at 1/headroom of its ceiling, so no sharpened star clips.",
@@ -120,6 +121,7 @@ public sealed class DeblurOperation(IImageDeblurrer? deblurrer = null) : JointOp
                 + "with 8's to 0.7 percent on star pixels (NarrowbandCombination.DefaultDeblurHeadroom)."),
         ])
     { Summary = "Sharpens stars and detail, keeping their brightness: it takes out the blur of the telescope and the seeing.",
+        Needs = "RC-Astro's BlurXTerminator, installed and licensed,",
         Joint = true,
     };
 
@@ -178,7 +180,7 @@ public sealed class DeblurOperation(IImageDeblurrer? deblurrer = null) : JointOp
             var before = MasterAlignment.MedianFwhm(await MasterAlignment.FindStarsAsync(masters[i], cancellationToken));
             var after = MasterAlignment.MedianFwhm(await MasterAlignment.FindStarsAsync(deblurred[i], cancellationToken));
             say?.Invoke(string.Create(CultureInfo.InvariantCulture, $"{members[i].Name}: FWHM {before:F2} px -> {after:F2} ({deblurrer.Name})"));
-            OperationOutput.Write(deblurred[i], outputs[i].Path, wcs);
+            OperationOutput.WriteWithCounts(deblurred[i], outputs[i].Path, wcs, members[i]);
             say?.Invoke($"wrote {outputs[i].Path}");
         }
 
@@ -212,14 +214,16 @@ public sealed class DenoiseOperation(IDenoiseEnhancer? denoiser = null) : JointO
     /// noise) where it ran one pass, so the same settings give other pixels. Version 3 (2026-12-07, #2652): each member's coverage
     /// plane reaches the denoise, as it does the sharpen's, so a master's thin border is held to its own noise. Version 4 (2026-12-17,
     /// #2820): a photo marked <c>BOTTOM-UP</c> no longer comes back from an RC-Astro tool upside down; the same settings give
-    /// other pixels on such a photo.</remarks>
+    /// other pixels on such a photo. Version 5 (2026-12-22): a crop's cut of the coverage reaches the denoise in the app's worker
+    /// process too, where it was handed none and one key had two results.</remarks>
     public override OperationDescription Description { get; } = new(
-        Id, Version: 4, Title: "Denoise", Verb: "image denoise", OperationOutputKind.Stored, ExtraInputs: [],
+        Id, Version: 5, Title: "Denoise", Verb: "image denoise", OperationOutputKind.Stored, ExtraInputs: [],
         Settings:
         [
             new OperationSetting("strength", "Strength in 0 to 1. Left out: the denoiser's own (NoiseXTerminator's is set from each plate's noise).") { Label = "Strength", Everyday = true },
         ])
     { Summary = "Smooths the noise in the image while it keeps the detail.",
+        Needs = "TianWen's own denoiser or RC-Astro's NoiseXTerminator, installed and licensed,",
         Joint = true,
     };
 
@@ -292,13 +296,7 @@ public sealed class DenoiseOperation(IDenoiseEnhancer? denoiser = null) : JointO
         {
             for (var i = 0; i < masters.Length; i++)
             {
-                var coverage = members[i].ReadCoverage();
-                if (coverage is { } plane && (plane.Width != masters[i].Width || plane.Height != masters[i].Height))
-                {
-                    plane.Release();
-                    coverage = null;
-                }
-                coverages[i] = coverage;
+                coverages[i] = members[i].ReadMap(MasterMap.Coverage, masters[i].Width, masters[i].Height);
             }
 
             denoised = await NarrowbandCombination.DenoisePassesAsync(masters, denoiser, DenoiseVariant.Default, options,
@@ -496,9 +494,11 @@ public sealed class RemoveStarsOperation(IStarRemover? starRemover = null, ICele
     /// #2820): a photo marked <c>BOTTOM-UP</c> no longer comes back from an RC-Astro tool upside down; the same settings give
     /// other pixels on such a photo. Version 6 (2026-12-18, #2831, the owner's word): TianWen's own model reads its noise plane
     /// from the standard error the stack measured beside each master by default (<see cref="RemoveStarsSettings.MeasuredNoise"/>);
-    /// the same settings give other pixels on a master with that sidecar.</remarks>
+    /// the same settings give other pixels on a master with that sidecar. Version 7 (2026-12-22): that standard error is read after a
+    /// crop and after a plate solve too, in this process as in the app's worker (one key had two results after a solve), and the
+    /// plate keeps its input's coverage and saturation for the steps after it.</remarks>
     public override OperationDescription Description { get; } = new(
-        Id, Version: 6, Title: "Remove stars", Verb: "image remove-stars", OperationOutputKind.Stored, ExtraInputs: [],
+        Id, Version: 7, Title: "Remove stars", Verb: "image remove-stars", OperationOutputKind.Stored, ExtraInputs: [],
         Settings:
         [
             new OperationSetting("protectCores", "Keep the brightest part of each galaxy or nebula out of the stars, whichever remover runs: a nucleus "
@@ -509,6 +509,9 @@ public sealed class RemoveStarsOperation(IStarRemover? starRemover = null, ICele
             new OperationSetting("keepOvershoot", "Leave the plate as the remover wrote it. By default it is held at or under its input, so the stars are "
                 + "never negative and plate plus stars is the input (#2433); where the input is itself a hole under the sky about a removed "
                 + "star (a clipped core's), at or under that sky instead, so the hole is not copied (#2701).") { Label = "Keep overshoot", Everyday = true },
+            new OperationSetting("measuredNoise", "Hand TianWen's own remover the noise the stack measured in each part of the image, where the master has it "
+                + "beside it, so it can tell a faint star from the grain around it. Off, the noise is estimated from the picture. Another remover is handed none.")
+                { Label = "Use the measured noise" },
         ])
     { Summary = "Splits the image into a starless plate and a star layer.",
         Joint = true,
@@ -674,7 +677,8 @@ public sealed class RemoveStarsOperation(IStarRemover? starRemover = null, ICele
                 CoreCatalogue.Describe(members[i].Name, mask, say);
             }
 
-            OperationOutput.Write(starless[i], outputs[i].Path, wcs);
+            // The plate keeps its input's counts, for a denoise after it; the stars are never denoised, so they take none.
+            OperationOutput.WriteWithCounts(starless[i], outputs[i].Path, wcs, members[i]);
             say?.Invoke($"wrote {outputs[i].Path}");
             if (outputs[i].Extra.TryGetValue(Stars, out var starsPath))
             {
@@ -688,9 +692,9 @@ public sealed class RemoveStarsOperation(IStarRemover? starRemover = null, ICele
 
     /// <summary>
     /// Each member's MEASURED noise for <see cref="RemoveStarsSettings.MeasuredNoise"/> (E16c step 2's S5): the stack's
-    /// standard error beside its file (<see cref="IntegrationFitsWriter.TryReadStandardErrorMap"/>), in its master's units,
-    /// where it is on its master's grid; null otherwise (no file, a derived input, no sidecar, another grid), so that
-    /// member's plane is estimated. Each case said in one line.
+    /// standard error beside its file, or the cut a crop made of it (<see cref="OperationInput.ReadMap(MasterMap)"/>), in its
+    /// master's units, where it is on its master's grid; null otherwise (none beside it, which is so after every step that
+    /// changed the values, or another grid), so that member's plane is estimated. Each case said in one line.
     /// </summary>
     internal static Image?[] MeasuredNoiseOf(IReadOnlyList<OperationInput> members, IReadOnlyList<Image> masters, Action<string>? say)
     {
@@ -698,12 +702,7 @@ public sealed class RemoveStarsOperation(IStarRemover? starRemover = null, ICele
         for (var i = 0; i < members.Count; i++)
         {
             var member = members[i];
-            if (member.IsDerived || member.Path is not { } path)
-            {
-                say?.Invoke($"{member.Name}: made by an earlier step, so no measured noise is beside it; its plane is estimated");
-                continue;
-            }
-            if (!IntegrationFitsWriter.TryReadStandardErrorMap(path, out var map))
+            if (member.ReadMap(MasterMap.StandardError) is not { } map)
             {
                 say?.Invoke($"{member.Name}: no standard error beside it; its plane is estimated");
                 continue;

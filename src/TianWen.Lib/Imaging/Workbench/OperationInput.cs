@@ -52,7 +52,7 @@ public sealed class OperationInput
     public OperationInput WithGrades(string gradesPath)
     {
         ArgumentException.ThrowIfNullOrEmpty(gradesPath);
-        return new OperationInput($"{Name}, graded", Path, _read) { IsDerived = IsDerived, GradesPath = gradesPath, MastersFolder = MastersFolder, _coverage = _coverage };
+        return new OperationInput($"{Name}, graded", Path, _read) { IsDerived = IsDerived, GradesPath = gradesPath, MastersFolder = MastersFolder, _maps = _maps };
     }
 
     /// <summary>
@@ -67,7 +67,7 @@ public sealed class OperationInput
     public OperationInput WithMastersFolder(string mastersFolder)
     {
         ArgumentException.ThrowIfNullOrEmpty(mastersFolder);
-        return new OperationInput(Name, Path, _read) { IsDerived = IsDerived, GradesPath = GradesPath, MastersFolder = mastersFolder, _coverage = _coverage };
+        return new OperationInput(Name, Path, _read) { IsDerived = IsDerived, GradesPath = GradesPath, MastersFolder = mastersFolder, _maps = _maps };
     }
 
     /// <summary>The image in <paramref name="path"/>, read when asked for.</summary>
@@ -128,27 +128,81 @@ public sealed class OperationInput
     public bool TryRead([NotNullWhen(true)] out Image? image, out WCS? wcs, [NotNullWhen(false)] out string? refusal)
         => _read(out image, out wcs, out refusal);
 
-    /// <summary>Reads an input's coverage plane (<see cref="ReadCoverage"/>).</summary>
-    public delegate Image? CoverageReader();
+    /// <summary>Reads one of an input's maps (<see cref="ReadMap"/>), or null where it has none of that kind.</summary>
+    public delegate Image? MapReader(MasterMap map);
 
-    private CoverageReader? _coverage;
+    private MapReader? _maps;
 
     /// <summary>
-    /// The master's coverage plane for this input (#2652, <see cref="SharpenRequest.Coverage"/>): the sidecar beside its file
-    /// (a derived input that changes no pixel keeps its file's), or what its derivation hands on (a crop cuts its source's
-    /// plane with the same rectangle, <see cref="WithCoverage"/>); null where there is none. Not checked against the image:
-    /// the caller holds it to the image's grid, and owns and releases it.
+    /// One of the maps the stack kept beside the master, for this input: the sidecar beside its file (a derived input that changes no
+    /// pixel keeps its file's), or what its derivation hands on (a crop cuts its source's map with the same rectangle,
+    /// <see cref="WithMaps"/>); null where there is none. The one way a step asks for a map, so a step is handed the same one whatever
+    /// its input is made of and whichever process runs it. Not checked against the image: <see cref="ReadMap(MasterMap, int, int)"/>
+    /// holds it to the image's grid. The caller owns and releases it.
     /// </summary>
-    public Image? ReadCoverage()
-        => _coverage is { } read ? read()
-            : Path is { } path && IntegrationFitsWriter.TryReadCoverageMap(path, out var plane) ? plane : null;
+    public Image? ReadMap(MasterMap map)
+        => _maps is { } read ? read(map)
+            : Path is { } path && IntegrationFitsWriter.TryReadMap(path, map, out var plane) ? plane : null;
 
-    /// <summary>This input with its coverage plane read by <paramref name="read"/>: how a derivation that moves pixels (a crop)
-    /// hands its source's plane on.</summary>
-    public OperationInput WithCoverage(CoverageReader read)
+    /// <summary><see cref="ReadMap(MasterMap)"/> where it is on a grid of <paramref name="width"/> by <paramref name="height"/>; a map
+    /// on another grid describes other pixels and is let go.</summary>
+    public Image? ReadMap(MasterMap map, int width, int height)
+    {
+        if (ReadMap(map) is not { } plane)
+        {
+            return null;
+        }
+
+        if (plane.Width == width && plane.Height == height)
+        {
+            return plane;
+        }
+
+        plane.Release();
+        return null;
+    }
+
+    /// <summary>
+    /// Puts one of this input's maps beside the file at <paramref name="path"/>, whose pixels lie where this input's do; nothing
+    /// where it has none on that grid. A map that is a file in the stored form is copied as it is, one a derivation makes is written.
+    /// </summary>
+    /// <param name="path">The file the map goes beside.</param>
+    /// <param name="map">Which map.</param>
+    /// <param name="width">The file's width.</param>
+    /// <param name="height">The file's height.</param>
+    /// <param name="exactly">Written so that it reads back to the bit, whatever that takes on the disk, for a file that is gone when
+    /// the step is done; false for the form a stack stores its maps in.</param>
+    internal void WriteMapBeside(string path, MasterMap map, int width, int height, bool exactly)
+    {
+        // A copied map may lie on another grid, as it did beside its master; every reader holds a map to its image's grid.
+        if (_maps is null && Path is { } own && IntegrationFitsWriter.TryCopyMap(own, map, path))
+        {
+            return;
+        }
+
+        if (ReadMap(map, width, height) is not { } plane)
+        {
+            return;
+        }
+
+        if (exactly)
+        {
+            IntegrationFitsWriter.WriteMapExactly(path, map, plane);
+        }
+        else
+        {
+            IntegrationFitsWriter.WriteMap(path, map, plane);
+        }
+
+        plane.Release();
+    }
+
+    /// <summary>This input with its maps read by <paramref name="read"/>: how a derivation that moves pixels (a crop) hands its
+    /// source's maps on.</summary>
+    public OperationInput WithMaps(MapReader read)
     {
         ArgumentNullException.ThrowIfNull(read);
-        return new OperationInput(Name, Path, _read) { IsDerived = IsDerived, GradesPath = GradesPath, MastersFolder = MastersFolder, _coverage = read };
+        return new OperationInput(Name, Path, _read) { IsDerived = IsDerived, GradesPath = GradesPath, MastersFolder = MastersFolder, _maps = read };
     }
 
     /// <summary>
@@ -232,4 +286,34 @@ public static class OperationOutput
     /// </summary>
     public static void Write(Image image, string path, WCS? wcs)
         => image.WriteToFitsFile(path, wcs, SharpenPipeline.SwModifyHeader());
+
+    /// <summary>
+    /// Writes a result whose every pixel lies where its input's does (a gradient taken out, a balance, a deblur, a starless plate),
+    /// with the counts beside the input carried to it: how many frames cover a pixel and in how many it was saturated say the same of
+    /// the result, and a step after it reads them there. SPCC leaves out the stars that were saturated in the frames, a crop finds
+    /// where the master is whole, and a denoise holds a thinly covered border to its own noise.
+    /// </summary>
+    /// <remarks>
+    /// Not the measured noise, which a step that changes the values changes too, nor the rejection map, which no step reads. A map
+    /// that is not on the result's grid is left behind. The store takes what is beside a step's result with it
+    /// (<see cref="StepStore.CommitAsync(StepStaging, string, System.Threading.CancellationToken)"/>).
+    /// </remarks>
+    /// <param name="image">The result.</param>
+    /// <param name="path">Where it goes. Where that is the input's own file, its counts are beside it already.</param>
+    /// <param name="wcs">Its plate solution, or null.</param>
+    /// <param name="input">The input it was made of.</param>
+    public static void WriteWithCounts(Image image, string path, WCS? wcs, OperationInput input)
+    {
+        ArgumentNullException.ThrowIfNull(input);
+        Write(image, path, wcs);
+        if (input.Path is { } own && MasterCrop.IsSameFile(own, path))
+        {
+            return;
+        }
+
+        // A map an earlier file left at this path describes that file's pixels, and every reader would take it for this one's.
+        _ = IntegrationFitsWriter.RemoveCanvasMapSidecars(path);
+        input.WriteMapBeside(path, MasterMap.Coverage, image.Width, image.Height, exactly: false);
+        input.WriteMapBeside(path, MasterMap.Saturation, image.Width, image.Height, exactly: false);
+    }
 }

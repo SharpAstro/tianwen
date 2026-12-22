@@ -215,6 +215,9 @@ public static class IntegrationFitsWriter
     /// the master writes none.
     /// </summary>
     public static void WriteStandardErrorMap(string masterPath, Image standardError, int frameCount, IntegrationStrategyKind? strategy = null)
+        => WriteStandardErrorTo(CompressedPathFor(StandardErrorPathFor(masterPath)), standardError, frameCount, strategy);
+
+    private static void WriteStandardErrorTo(string path, Image standardError, int frameCount, IntegrationStrategyKind? strategy)
     {
         var logs = new float[standardError.ChannelCount][,];
         var (min, max) = (float.PositiveInfinity, float.NegativeInfinity);
@@ -242,17 +245,118 @@ public static class IntegrationFitsWriter
         var logImage = new Image(logs, BitDepth.Float32, float.IsFinite(max) ? max : 0f, float.IsFinite(min) ? min : 0f, 0f, standardError.ImageMeta);
         var extras = new Dictionary<string, (object Value, string Comment)>
         {
-            ["STACK_N"] = (frameCount, "Frames the standard error was measured over"),
             ["SWCREATE"] = (SoftwareCreator, "Software that created this standard-error map"),
             ["IMAGETYP"] = ("STDERR", "Per-pixel standard error of the master, natural log"),
             [MapKindCard] = (StandardErrorMapKind, "Standard error of the master's value per pixel, in its units"),
             ["STDERRLN"] = (true, "Values are ln(standard error); the lowest code is absent"),
         };
+        AddStackCards(extras, frameCount, "Frames the standard error was measured over", strategy);
+        logImage.WriteToFitsFile(path, wcs: null, extras, StandardErrorStorage);
+    }
+
+    // The two cards about the stack a map came from, each only where it is known: a map cut from a master in memory comes without them.
+    private static void AddStackCards(Dictionary<string, (object Value, string Comment)> extras, int frameCount, string counted, IntegrationStrategyKind? strategy)
+    {
+        if (frameCount > 0)
+        {
+            extras["STACK_N"] = (frameCount, counted);
+        }
         if (strategy is { } s)
         {
             extras["STRATEGY"] = (s.ToString(), "Integration strategy used (IntegrationStrategyKind)");
         }
-        logImage.WriteToFitsFile(CompressedPathFor(StandardErrorPathFor(masterPath)), wcs: null, extras, StandardErrorStorage);
+    }
+
+    /// <summary>
+    /// Loads one of the maps beside <paramref name="masterPath"/> that a later step reads (<see cref="TryReadCoverageMap"/>,
+    /// <see cref="TryReadSaturationMap"/>, <see cref="TryReadStandardErrorMap"/>). False where the master has none.
+    /// </summary>
+    public static bool TryReadMap(string masterPath, MasterMap map, [NotNullWhen(true)] out Image? plane) => map switch
+    {
+        MasterMap.Coverage => TryReadCoverageMap(masterPath, out plane),
+        MasterMap.Saturation => TryReadSaturationMap(masterPath, out plane),
+        MasterMap.StandardError => TryReadStandardErrorMap(masterPath, out plane),
+        _ => throw NoSuchMap(map),
+    };
+
+    /// <summary>
+    /// Copies the file of one map beside <paramref name="masterPath"/> to where the file at <paramref name="outputPath"/>, whose
+    /// pixels lie where the master's do, has its own. False, with nothing written, where the master has no such map and where it has
+    /// one in a form these writers no longer give (uncompressed), which a caller reads and writes instead.
+    /// </summary>
+    public static bool TryCopyMap(string masterPath, MasterMap map, string outputPath)
+    {
+        if (MapFileOf(masterPath, map) is not { } file || !file.EndsWith(Image.GzipSuffix, StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        File.Copy(file, CompressedPathFor(MapPathFor(outputPath, map)), overwrite: true);
+        return true;
+    }
+
+    /// <summary>Writes one of the maps a later step reads beside a master, as the stacker does.</summary>
+    /// <param name="masterPath">The master.</param>
+    /// <param name="map">Which map <paramref name="plane"/> is.</param>
+    /// <param name="plane">The map, on the master's own grid.</param>
+    /// <param name="frameCount">How many frames the master was made of, 0 where that is not known.</param>
+    /// <param name="strategy">How they were integrated, null where that is not known.</param>
+    public static void WriteMap(string masterPath, MasterMap map, Image plane, int frameCount = 0, IntegrationStrategyKind? strategy = null)
+    {
+        switch (map)
+        {
+            case MasterMap.Coverage:
+                WriteCoverageMap(masterPath, plane, frameCount, strategy);
+                break;
+            case MasterMap.Saturation:
+                WriteSaturationMap(masterPath, plane, frameCount, strategy);
+                break;
+            case MasterMap.StandardError:
+                WriteStandardErrorMap(masterPath, plane, frameCount, strategy);
+                break;
+            default:
+                throw NoSuchMap(map);
+        }
+    }
+
+    // Where a master's map of this kind is written, before its compression's ending.
+    private static string MapPathFor(string masterPath, MasterMap map) => map switch
+    {
+        MasterMap.Coverage => CoveragePathFor(masterPath),
+        MasterMap.Saturation => SaturationPathFor(masterPath),
+        MasterMap.StandardError => StandardErrorPathFor(masterPath),
+        _ => throw NoSuchMap(map),
+    };
+
+    // The file that holds a master's map of this kind, or null. An older drizzle master has its coverage in the rejection's place.
+    private static string? MapFileOf(string masterPath, MasterMap map)
+        => ExistingSidecarPath(MapPathFor(masterPath, map))
+            ?? (map is MasterMap.Coverage && ExistingSidecarPath(RejectionPathFor(masterPath)) is { } slot && SaysCoverage(slot) ? slot : null);
+
+    private static ArgumentOutOfRangeException NoSuchMap(MasterMap map) => new(nameof(map), map, "no such map beside a master");
+
+    /// <summary>
+    /// Writes one map beside a file that lives as long as one step does (an input staged for a worker process), so that
+    /// <see cref="TryReadMap"/> gives back <paramref name="plane"/> to the bit, and uncompressed.
+    /// </summary>
+    /// <remarks>
+    /// The ordinary writers are exact for a count, which keeps unit steps, and for a standard error, whose steps are fixed ones of
+    /// its logarithm, so a plane read from such a file goes back to the same codes. A drizzle's weights are spread over their own
+    /// range (<see cref="MapStorage"/>), and a cut of them has another range, so they are written as they are.
+    /// </remarks>
+    internal static void WriteMapExactly(string masterPath, MasterMap map, Image plane)
+    {
+        var path = MapPathFor(masterPath, map);
+        if (map is MasterMap.StandardError)
+        {
+            WriteStandardErrorTo(path, plane, frameCount: 0, strategy: null);
+            return;
+        }
+
+        // The narrow storage where the plane is whole numbers it holds exactly, and the samples themselves elsewhere. Said here, not left
+        // to the plane: one read from a scaled 16-bit file is still a 16-bit image, and would be written with its fractions cut off.
+        var exact = MapStorage(plane) is { BScale: 1.0 } counted ? counted : FitsSampleStorage.Conventional(BitDepth.Float32);
+        plane.WriteToFitsFile(path, wcs: null, map is MasterMap.Coverage ? CoverageCards(0, null) : SaturationCards(0, null), exact);
     }
 
     /// <summary>
@@ -311,19 +415,18 @@ public static class IntegrationFitsWriter
     /// dither strip of 2.7x noise reached the gallery on the V1045 Ori master with 264 px trimmed.
     /// </remarks>
     public static void WriteCoverageMap(string masterPath, Image coverage, int frameCount, IntegrationStrategyKind? strategy = null)
+        => WriteMapSidecar(CoveragePathFor(masterPath), coverage, CoverageCards(frameCount, strategy));
+
+    private static Dictionary<string, (object Value, string Comment)> CoverageCards(int frameCount, IntegrationStrategyKind? strategy)
     {
         var extras = new Dictionary<string, (object Value, string Comment)>
         {
-            ["STACK_N"] = (frameCount, "Frames the coverage was counted over"),
             ["SWCREATE"] = (SoftwareCreator, "Software that created this coverage map"),
             ["IMAGETYP"] = ("COVERAGE", "Per-pixel count of frames with a finite sample"),
             [MapKindCard] = (CoverageMapKind, "Frames with a finite sample per pixel; high is well covered"),
         };
-        if (strategy is { } s)
-        {
-            extras["STRATEGY"] = (s.ToString(), "Integration strategy used (IntegrationStrategyKind)");
-        }
-        WriteMapSidecar(CoveragePathFor(masterPath), coverage, extras);
+        AddStackCards(extras, frameCount, "Frames the coverage was counted over", strategy);
+        return extras;
     }
 
     /// <summary>
@@ -731,19 +834,18 @@ public static class IntegrationFitsWriter
     /// and they read back exactly. It must be on the master's own geometry.
     /// </summary>
     public static void WriteSaturationMap(string masterPath, Image saturation, int frameCount, IntegrationStrategyKind? strategy = null)
+        => WriteMapSidecar(SaturationPathFor(masterPath), saturation, SaturationCards(frameCount, strategy));
+
+    private static Dictionary<string, (object Value, string Comment)> SaturationCards(int frameCount, IntegrationStrategyKind? strategy)
     {
         var extras = new Dictionary<string, (object Value, string Comment)>
         {
-            ["STACK_N"] = (frameCount, "Frames the saturation was counted over"),
             ["SWCREATE"] = (SoftwareCreator, "Software that created this saturation map"),
             ["IMAGETYP"] = ("SATURATION", "Per-pixel count of frames saturated at the ADC ceiling"),
             [MapKindCard] = (SaturationMapKind, "Frames whose photosite was saturated; nonzero means a clipped star"),
         };
-        if (strategy is { } s)
-        {
-            extras["STRATEGY"] = (s.ToString(), "Integration strategy used (IntegrationStrategyKind)");
-        }
-        WriteMapSidecar(SaturationPathFor(masterPath), saturation, extras);
+        AddStackCards(extras, frameCount, "Frames the saturation was counted over", strategy);
+        return extras;
     }
 
     /// <summary>

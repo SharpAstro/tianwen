@@ -161,8 +161,11 @@ internal sealed partial class ImageSubCommand(
     IDenoiseEnhancer? denoiser = null,
     ILogger<ImageSubCommand>? logger = null,
     // The embedded star catalogue: asked for the stars of a solved frame where no ASTAP database is installed
-    // (core protection leaves catalogued stars removed, #2242). Without it only an installed database is asked.
-    TianWen.Lib.Astrometry.Catalogs.ICelestialObjectDB? objectDb = null)
+    // (core protection leaves catalogued stars removed, #2242), and for the stars' known colours by the white balance (#2284).
+    // Without it only an installed database is asked, and no white balance is measured.
+    TianWen.Lib.Astrometry.Catalogs.ICelestialObjectDB? objectDb = null,
+    // Solves a master that has no plate solution, for the white balance, which matches its stars with the catalogue.
+    TianWen.Lib.Astrometry.PlateSolve.IPlateSolver? plateSolver = null)
 {
     public Command Build()
     {
@@ -1754,7 +1757,7 @@ internal sealed partial class ImageSubCommand(
             }
 
             var dst = EnsureFitsExtension(parseResult.GetValue(outputOpt) ?? DefaultOut(input, "_flattened"));
-            OperationOutput.Write(flattened, dst, wcs);
+            OperationOutput.WriteWithCounts(flattened, dst, wcs, OperationInput.FromFile(input));
             consoleHost.WriteScrollable($"[flatten] wrote {dst}");
             // A picture is drawn from [0, 1] by the divisor its INPUT is put on [0, 1] by; the FITS above is on its input's
             // scale. The copy is made only for a picture: the default (none) writes nothing and must not pay a pass over the plate.

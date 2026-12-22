@@ -117,6 +117,8 @@ public sealed partial class WorkbenchActions
 
     private void ShowInspected(string place)
     {
+        // What the last Reject or Restore was refused for is said until the next look at a light.
+        state.HandRefusal = null;
         state.InspectCurrent = place;
         if (state.View is { } view && CaptureFolderOf(view) is { } capture)
         {
@@ -243,27 +245,30 @@ public sealed partial class WorkbenchActions
             return;
         }
 
-        state.InspectRefusal = null;
-        tracker.RunGuarded(async ct =>
+        state.HandRefusal = null;
+        ChangeProject(view.Folder, reject ? "Leave lights out of the stack by hand" : "Put lights back into the stack", async ct =>
         {
             // Every selected light in one change of the project: one write a press, whatever the selection.
             var result = reject
                 ? await LightHandEdits.RejectAsync(view.Folder, catalog, places, ct)
                 : await LightHandEdits.RestoreAsync(view.Folder, catalog, places, ct);
-            if (result.Refusal is { } why)
-            {
-                HandToFrame(() => state.InspectRefusal = $"The lights were not {(reject ? "left out" : "put back")}: {why}");
-            }
+            return result.Refusal is { } why ? () => Refused(why) : Changed;
+        }, Refused);
 
-            // The stack step's settings changed, so its key did: the project is read again and the step shows as not run yet.
-            HandToFrame(() =>
-            {
-                RequestInspection();
-                OpenProjectNow(view.Folder, view.ImageName);
-            });
-        }, appToken, logger, reject ? "Leave lights out of the stack by hand" : "Put lights back into the stack",
-            onError: ex => HandToFrame(() => state.InspectRefusal = $"The lights were not changed: {ex.Message}"),
-            onFinally: () => state.NeedsRedraw = true);
+        // The stack step's settings changed, so its key did: the project is read again and the step shows as not run yet.
+        void Changed()
+        {
+            RequestInspection();
+            ReadAgain(view.Folder);
+        }
+
+        // A light the project does not know may be one that is no longer in the capture: what the folder holds is read again too.
+        void Refused(string why)
+        {
+            state.HandRefusal = $"The lights were not {(reject ? "left out" : "put back")}: {why}";
+            RequestFrames(view, force: true);
+            Changed();
+        }
     }
 
     // The panel ended (another group or a step was selected): a Play ends with it.

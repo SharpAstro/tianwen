@@ -93,6 +93,14 @@ public static class MasterFrameBuilder
     /// <summary>The card holding how many frames went into a persisted master.</summary>
     public const string InputCountCard = "DSETNIN";
 
+    /// <summary>The card a master built by <c>tianwen stack</c> names its input frames' CONTENT by (<see cref="InputContentDigest"/>):
+    /// frames put in the place of others under the same names and dates are other frames. A master written before 2026-12-22 has none and
+    /// is trusted on <see cref="InputSetFingerprintCard"/> alone, as it was then.</summary>
+    public const string InputContentCard = "DSETCON";
+
+    // How much of each frame InputContentDigest reads: the header and the first rows, in one read of a disk that is slow to seek.
+    private const int ContentBytesRead = 128 * 1024;
+
     /// <summary>
     /// SHA-256 digest (first 16 hex chars) of the sorted input identities. Uses each frame's
     /// path + DATE-OBS: a changed library (a night added/removed) changes the DATE-OBS set and
@@ -105,7 +113,49 @@ public static class MasterFrameBuilder
     /// set per degree to one set per temperature run (#307 <c>#96</c>), a drifting run's master took
     /// the name one degree's master already had, and a cache trusting the name served the old one.
     /// </remarks>
-    public static string InputSetFingerprint(IReadOnlyList<FrameInfo> inputs)
+    /// <param name="inputs">The master's own frames.</param>
+    /// <param name="pedestal">For a flat: the frames of the bias or dark-flat master taken out of each flat before it is normalised. Its
+    /// fingerprint follows the flats' own: a pedestal changes the master's pixels and not its input set, so a flat built on the bias of last
+    /// week was served after this week's bias frames were added.</param>
+    public static string InputSetFingerprint(IReadOnlyList<FrameInfo> inputs, IReadOnlyList<FrameInfo>? pedestal = null)
+        => pedestal is { Count: > 0 } ? InputSetFingerprint(inputs) + "+" + InputSetFingerprint(pedestal) : FingerprintOf(inputs);
+
+    /// <summary>
+    /// The digest of what is IN the frames a master is built from: each frame's name, size and first 128 KiB (its header and first rows;
+    /// two exposures never share the noise in them), in the order of the names. Null when a frame cannot be read.
+    /// </summary>
+    /// <remarks>Not a digest of every byte, which would read a library of darks twice for each stack; the workbench's own key
+    /// (<c>FrameDigestIndex</c>) is, and is what makes the step run at all.</remarks>
+    public static string? InputContentDigest(IReadOnlyList<FrameInfo> inputs, IReadOnlyList<FrameInfo>? pedestal = null)
+    {
+        var text = new StringBuilder();
+        foreach (var frame in inputs.OrderBy(static frame => Path.GetFileName(frame.Path), StringComparer.Ordinal).ThenBy(static frame => frame.Meta.ExposureStartTime))
+        {
+            if (ContentDigest.OfStart(frame.ReadPath, ContentBytesRead) is not { Length: > 0 } start)
+            {
+                return null;
+            }
+
+            text.Append(Path.GetFileName(frame.Path)).Append('|').Append(start).Append('\n');
+        }
+
+        var own = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text.ToString())))[..16];
+        return pedestal is not { Count: > 0 } ? own : InputContentDigest(pedestal) is { } under ? own + "+" + under : null;
+    }
+
+    /// <summary>
+    /// The master at <paramref name="masterPath"/> states it was built from these very frames, and a flat from this very
+    /// <paramref name="pedestal"/>: what a cache asks before it serves a file. The frames are opened only where all else agrees and the master
+    /// says what was in them (<see cref="InputContentCard"/>).
+    /// </summary>
+    public static bool IsBuiltFrom(string masterPath, IReadOnlyList<FrameInfo> inputs, IReadOnlyList<FrameInfo>? pedestal = null)
+        => File.Exists(masterPath)
+            && ReadInputs(masterPath) is { } stated
+            && stated.Count == inputs.Count
+            && stated.Fingerprint == InputSetFingerprint(inputs, pedestal)
+            && (stated.Content is not { } content || InputContentDigest(inputs, pedestal) is not { } now || content == now);
+
+    private static string FingerprintOf(IReadOnlyList<FrameInfo> inputs)
     {
         var ids = inputs
             .Select(f => $"{Path.GetFileName(f.Path)}|{f.Meta.ExposureStartTime.UtcDateTime:O}")
@@ -126,10 +176,18 @@ public static class MasterFrameBuilder
 
     /// <summary>Adds the input-set pair a cache checks a master by, on top of
     /// <see cref="ProvenanceHeaders"/>.</summary>
-    public static void AddInputSetCards(Dictionary<string, (object Value, string Comment)> headers, string fingerprint, int count)
+    /// <param name="headers">The cards the master is written with.</param>
+    /// <param name="fingerprint">Its <see cref="InputSetFingerprint"/>.</param>
+    /// <param name="count">How many frames it is built from.</param>
+    /// <param name="content">Its <see cref="InputContentDigest"/>, for a cache that checks the frames' content too; null states none.</param>
+    public static void AddInputSetCards(Dictionary<string, (object Value, string Comment)> headers, string fingerprint, int count, string? content = null)
     {
         headers[InputSetFingerprintCard] = (fingerprint, "TianWen master input-set fingerprint");
         headers[InputCountCard] = (count, "TianWen master input frame count");
+        if (content is not null)
+        {
+            headers[InputContentCard] = (content, "TianWen master input content digest");
+        }
     }
 
     /// <summary>
@@ -138,6 +196,9 @@ public static class MasterFrameBuilder
     /// written before a cache stamped them, so such a file reads as a miss and is rebuilt.
     /// </summary>
     public static (string Fingerprint, int Count)? ReadInputSet(string masterPath)
+        => ReadInputs(masterPath) is { } inputs ? (inputs.Fingerprint, inputs.Count) : null;
+
+    private static (string Fingerprint, int Count, string? Content)? ReadInputs(string masterPath)
     {
         try
         {
@@ -150,7 +211,7 @@ public static class MasterFrameBuilder
                 return null;
             }
             var count = header.GetIntValue(InputCountCard, -1);
-            return (fingerprint, count);
+            return (fingerprint, count, header.GetStringValue(InputContentCard) is { Length: > 0 } content ? content : null);
         }
         catch
         {

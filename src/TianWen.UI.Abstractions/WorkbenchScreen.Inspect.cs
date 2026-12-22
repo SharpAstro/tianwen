@@ -96,6 +96,12 @@ public sealed partial class WorkbenchScreen<TSurface>
             top.Add(Words(refusal, palette.Error, FlowRoom.Panel, small).WithTooltip(refusal));
         }
 
+        // Why the last Reject or Restore did nothing: its own line, for the lights themselves were read.
+        if (state.HandRefusal is { } handRefusal)
+        {
+            top.Add(Words(handRefusal, palette.Error, FlowRoom.Panel, small).WithTooltip(handRefusal));
+        }
+
         top.AddRange(CalibrationBlock(state, actions));
         top.Add(InspectControls(state, actions));
 

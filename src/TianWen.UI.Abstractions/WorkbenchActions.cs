@@ -118,11 +118,10 @@ public sealed partial class WorkbenchActions(
                 return;
             }
 
-            state.SelectAfterStatus = settled.SelectStep;
-            StartRead(state, runner, tracker, logger, appToken, settled.Folder, settled.Image, "Read the workbench project after a run");
+            StartRead(state, runner, tracker, logger, appToken, new WorkbenchAsked(settled.Folder, settled.Image, settled.SelectStep), "Read the workbench project after a run");
         });
 
-    // The one handover from a job to the frame. The frame is the only writer of the selection, of View and of IsReading, and of
+    // The one handover from a job to the frame. The frame is the only writer of the selection, of View and of Asked, and of
     // the New project pages' state (Import, Stage, NewProjectRefusal; #2616). The runner's status already arrives through
     // TryCollect between frames; so what a job would write after an await (and the open that starts a read) is queued here,
     // lock-free, and TryAdoptStatus applies it at the top of the next frame, before it collects the status slot. A job never
@@ -139,21 +138,23 @@ public sealed partial class WorkbenchActions(
     internal bool HasTailForFrame => !state.TailsForFrame.IsEmpty;
 
     // Asks the runner where every edit of the image stands, off the caller's thread: the folder (or its project.json) is resolved
-    // there too, so no file is touched on the render thread. A newer read supersedes an older one through the one slot.
+    // there too, so no file is touched on the render thread. A newer read supersedes an older one through the one slot, and with it
+    // what the older one was asked for (its selection, its run).
     // Called on the frame only (a job hands its open to the frame through HandToFrame).
     private static void StartRead(WorkbenchState state, WorkbenchRunner runner, BackgroundTaskTracker tracker, ILogger logger,
-        CancellationToken appToken, string folder, string? image, string description)
+        CancellationToken appToken, WorkbenchAsked asked, string description)
     {
-        state.IsReading = true;
+        var folder = asked.Folder;
+        var projectFolder = ProjectFolder(folder);
+        state.Asked = asked with { Folder = projectFolder };
         state.NeedsRedraw = true;
         var mine = Interlocked.Increment(ref state.ReadNumber);
-        var projectFolder = ProjectFolder(folder);
         // From now until the answer the screen names the project and says what it does; it never falls back to "no project is open".
         state.BeginOpening(new WorkbenchOpening(mine, projectFolder, WorkbenchOpening.NameOf(projectFolder), null, null));
-        tracker.RunExclusive<WorkbenchView>(StatusSlot, ct => ReadViewAsync(runner, projectFolder, image, state, mine, ct),
+        tracker.RunExclusive<WorkbenchView>(StatusSlot, ct => ReadViewAsync(runner, projectFolder, asked.Image, state, mine, ct),
             appToken, logger, description,
             // A failed read yields no result for TryCollect, so the refused view is handed to the frame, which adopts it and ends
-            // IsReading, unless a newer read has begun by then (its number is newer; its answer, or its own failure, then speaks).
+            // the read, unless a newer read has begun by then (its number is newer; its answer, or its own failure, then speaks).
             onError: ex => HandToFrame(state, () =>
             {
                 if (Volatile.Read(ref state.ReadNumber) == mine)
@@ -162,7 +163,7 @@ public sealed partial class WorkbenchActions(
                     state.View = new WorkbenchView(folder, null, [], null, null,
                         $"{WorkbenchOpening.NameOf(projectFolder)} could not be opened: {ex.Message}");
                     state.EndOpening(mine);
-                    state.IsReading = false;
+                    state.Asked = null;
                     state.NeedsRedraw = true;
                 }
             }),
@@ -195,7 +196,10 @@ public sealed partial class WorkbenchActions(
     /// call supersedes an older one that is still reading. False, and nothing asked, while a run goes: the run is writing the
     /// store, so no status is asked of it then, as no plan is (<see cref="RequestPlan"/>).
     /// </summary>
-    public bool OpenProject(string folder, string? image = null)
+    public bool OpenProject(string folder, string? image = null) => Open(folder, image);
+
+    // The open behind every choice of a person, with the step to select once the image is on show and whether a run to it starts then.
+    private bool Open(string folder, string? image, int select = -1, bool run = false)
     {
         // A press of Process this master is laying out its chain: a choice taken meanwhile would be landed on by the chain's own open.
         if (ChoiceWaits is not null)
@@ -204,7 +208,7 @@ public sealed partial class WorkbenchActions(
             return false;
         }
 
-        return OpenProjectNow(folder, image);
+        return OpenProjectNow(folder, image, select, run);
     }
 
     /// <summary>The viewer's driver says whether the comparison on show lost its before pixels; the panel then says so in words.</summary>
@@ -221,7 +225,7 @@ public sealed partial class WorkbenchActions(
     public bool ComparisonDeclined => state.ComparisonDeclined;
 
     // The open itself, for the press that owns IsProcessingMaster and opens its chain's result.
-    private bool OpenProjectNow(string folder, string? image)
+    private bool OpenProjectNow(string folder, string? image, int select = -1, bool run = false)
     {
         if (_jobs.IsRunning)
         {
@@ -236,13 +240,13 @@ public sealed partial class WorkbenchActions(
         // The project is remembered for the Home screen once its answer is in and is not refused (RecordOpened, off the render thread).
         // A project is recorded once, when it is opened: another image of the one on show (or a chain added to it) is not another open.
         state.RecordNextView = state.View is not { } shown || !NamesProject(folder, shown.Folder);
-        // The note under the tree belongs to the project it was said of: opening another one drops it.
+        // What was read of the project on show is that project's (its frames, its lights, the note under its tree): opening another drops it.
         if (state.RecordNextView)
         {
-            state.TreeNote = null;
+            ForgetTheProject();
         }
 
-        StartRead(state, runner, tracker, logger, appToken, folder, image, "Read the workbench project");
+        StartRead(state, runner, tracker, logger, appToken, new WorkbenchAsked(folder, image, select, run), "Read the workbench project");
         return true;
     }
 
@@ -252,7 +256,7 @@ public sealed partial class WorkbenchActions(
     /// </summary>
     public string? ProcessMasterWaits
         => _jobs.IsRunning ? ChoiceWaitsForTheRun
-            : state.IsReading ? MasterWaitsForTheRead
+            : state.IsReading || state.ChangesUnderWay > 0 ? MasterWaitsForTheRead
             : state.IsProcessingMaster ? MasterWaitsForTheChain
             : null;
 
@@ -399,18 +403,32 @@ public sealed partial class WorkbenchActions(
     /// <summary>Shows another image of the project. Refused while <see cref="ChoiceWaits"/> says why not, as <see cref="OpenProject"/> is.</summary>
     public void ChooseImage(string name)
     {
-        if (ChoiceWaits is not null || state.View is not { } view || string.Equals(view.ImageName, name, StringComparison.Ordinal))
+        // While another project is being opened the images are the old one's, and a choice of one would open the old one over it. The
+        // image on show is a choice too while another is being read: it takes that read's place.
+        if (ChoiceWaits is not null || Opening is not null || state.View is not { } view
+            || string.Equals(state.Asked?.Image ?? view.ImageName, name, StringComparison.Ordinal))
         {
             return;
         }
 
-        state.SelectedStep = -1;
-        OpenProject(view.Folder, name);
+        if (!string.Equals(view.ImageName, name, StringComparison.Ordinal))
+        {
+            state.SelectedStep = -1;
+        }
+
+        Open(view.Folder, name);
     }
 
     /// <summary>Selects a step: its panel is drawn. Nothing runs and nothing about any step's state changes.</summary>
     public void SelectStep(int index)
     {
+        // The image is being read again (after a change or a run): its answer selects what is chosen now, by the number the step has there.
+        if (state.Asked is { Image: { } coming } asked && state.View is { } view && string.Equals(coming, view.ImageName, StringComparison.Ordinal)
+            && NamesProject(asked.Folder, view.Folder))
+        {
+            state.Asked = asked with { Select = NumberNow(index), Run = false };
+        }
+
         if (state.SelectedStep != index || state.SelectedFrames is not null)
         {
             state.SelectedFrames = null;
@@ -421,6 +439,7 @@ public sealed partial class WorkbenchActions(
             state.NeedsRedraw = true;
             state.Plan = null;
             RequestPlan();
+            RequestFilesAnswers();
         }
     }
 
@@ -445,7 +464,8 @@ public sealed partial class WorkbenchActions(
                     ? null
                     : new WorkbenchPlan(folder, name, index, answered.Steps) { Existing = WorkbenchOriginal.ExistingOutputs(answered.Steps) };
             }, appToken, logger, "Plan a run to the selected step",
-            onError: _ => state.Plan = null,
+            // There is no plan until an answer is taken; an older ask that fails late must not take a newer one's answer away.
+            onError: static _ => { },
             onFinally: () => state.NeedsRedraw = true);
     }
 
@@ -481,51 +501,35 @@ public sealed partial class WorkbenchActions(
         }
     }
 
-    /// <summary>Starts the run the switch asks for: on, from the first step that is not kept to the end of the list; off, only
-    /// that step, which is then selected.</summary>
-    public void RunOn()
-    {
-        if (state.View is { ImageName: { } name } view && RunOnOffer() is { CanRun: true } offer)
-        {
-            _jobs.TryStart(view.Folder, name, state.RunOn ? null : offer.Index, selectAfter: state.RunOn ? -1 : offer.Index);
-        }
-    }
-
     /// <summary>Ends the run that is going.</summary>
     public void CancelRun() => _jobs.Cancel();
-
-    /// <summary>Flips the switch "Run on until a step needs me".</summary>
-    public void SetRunOn(bool on)
-    {
-        state.RunOn = on;
-        state.NeedsRedraw = true;
-    }
 
     /// <summary>Chooses the picture over the canvas.</summary>
     public void ChooseView(WorkbenchViewKind kind)
     {
         state.ChosenView = kind;
         state.NeedsRedraw = true;
+        RequestFilesAnswers();
     }
 
     /// <summary>
     /// What the "Run to here" button says it will do, from the runner's status through the selected step. Its <c>CanRun</c> is the one
-    /// rule every Run button follows: false while a run is going, a read is in flight or the step cannot run.
+    /// rule every Run button follows: false while <see cref="RunWaits"/> says why, or while the step cannot run; its label is then the reason,
+    /// which is the button's hover text.
     /// </summary>
     public WorkbenchRunOffer RunToHereOffer()
     {
         // The steps and the index come from one read of the view and the selection (TrySelected), so they agree.
         var hasStep = TrySelected(out _, out var image, out var selected);
-        // A read in flight is another answer on its way (the view on show is the old one): a run then would start on the wrong image.
-        if (Opening is { } opening)
+        // A read in flight is another answer on its way (the view on show is the old one): a run then would start on the wrong image or step.
+        if (RunWaits is { } waits)
         {
-            // Say why, in the button's own hover: nothing runs on a step whose state is still being worked out.
-            return new WorkbenchRunOffer($"Cannot run yet: {opening.Words}. A step can run when the answer is in", false, selected);
+            return new WorkbenchRunOffer(waits, false, selected);
         }
 
-        if (_jobs.IsRunning || state.IsReading || !hasStep)
+        if (!hasStep || image is null)
         {
-            return new WorkbenchRunOffer("Run to here", false, selected);
+            return new WorkbenchRunOffer("Select a step to run it", false, -1);
         }
 
         var steps = ItemsOf(image);
@@ -546,45 +550,15 @@ public sealed partial class WorkbenchActions(
             return new WorkbenchRunOffer("Run to here (reading what it needs)", false, selected);
         }
 
-        var first = steps.Take(selected).Where(static s => s.State is StepState.WillRun).Select(static s => s.Index + 1).ToArray();
-        var ownRun = step.State is StepState.WillRun;
-        if (first.Length == 0 && !ownRun)
+        if (!steps.Take(selected + 1).Any(static s => s.State is StepState.WillRun))
         {
             return new WorkbenchRunOffer(step.State is StepState.Derived
                 ? "Nothing to run: a derived step is computed from its input when the step after it asks"
                 : NothingToRunWords, false, selected);
         }
 
-        var label = first.Length == 0 ? "Run to here" : $"Run to here (runs {Ranges(first)} first)";
-        return new WorkbenchRunOffer(label, true, selected);
-    }
-
-    /// <summary>What the "Run on" button says it will do: the first step that is not kept, and how far the switch takes the run.</summary>
-    public WorkbenchRunOffer RunOnOffer()
-    {
-        var steps = Steps();
-        if (Opening is not null)
-        {
-            return new WorkbenchRunOffer("Cannot run yet: the project is being opened", false, -1);
-        }
-
-        if (_jobs.IsRunning || state.IsReading || steps.IsEmpty)
-        {
-            return new WorkbenchRunOffer(state.RunOn ? "Run on" : "Run next step", false, -1);
-        }
-
-        var next = steps.FirstOrDefault(static s => s.State is StepState.WillRun or StepState.Refused or StepState.Blocked);
-        if (next is null)
-        {
-            return new WorkbenchRunOffer("Nothing to run: every step is kept", false, -1);
-        }
-
-        if (next.State is StepState.Refused or StepState.Blocked)
-        {
-            return new WorkbenchRunOffer($"Cannot run on: step {next.Index + 1} is {next.Words}", false, next.Index);
-        }
-
-        return new WorkbenchRunOffer(state.RunOn ? $"Run on from step {next.Index + 1}" : $"Run step {next.Index + 1}", true, next.Index);
+        // What it runs and what it keeps, by the steps' names: the sentence the canvas says for a step with no output yet.
+        return new WorkbenchRunOffer(EmptyStateWords(), true, selected);
     }
 
     // 1-based step numbers as a person says them: "2", "2 to 4", "2, 4 to 5".
@@ -649,11 +623,13 @@ public sealed partial class WorkbenchActions(
             state.NeedsRedraw = true;
         }
 
-        if (!tracker.TryCollect<WorkbenchView>(StatusSlot, out var view) || view is null)
+        // An answer nobody asks for any more (its project was closed) is dropped: it never brings the project back.
+        if (!tracker.TryCollect<WorkbenchView>(StatusSlot, out var view) || view is null || state.Asked is not { } asked)
         {
             return;
         }
 
+        state.Asked = null;
         var previous = state.View;
         state.View = view;
         // Home is left once a project is on show: its load stops refreshing the other projects' cards while this one is worked on, and
@@ -671,14 +647,13 @@ public sealed partial class WorkbenchActions(
         }
 
         state.EndOpening(Volatile.Read(ref state.ReadNumber));
-        state.IsReading = false;
         state.NeedsRedraw = true;
         state.Plan = null;
 
         var steps = view.Image?.Steps.Length ?? 0;
-        if (state.SelectAfterStatus >= 0 && state.SelectAfterStatus < steps)
+        if (asked.Select >= 0 && asked.Select < steps)
         {
-            state.SelectedStep = state.SelectAfterStatus;
+            state.SelectedStep = asked.Select;
             state.CommandCopied = false;
         }
         else if (state.SelectedStep < 0 || state.SelectedStep >= steps || previous?.ImageName != view.ImageName)
@@ -687,7 +662,6 @@ public sealed partial class WorkbenchActions(
             state.CommandCopied = false;
         }
 
-        state.SelectAfterStatus = -1;
         // A project an earlier workflow made, whose steps nobody changed and one of which is now refused, takes its workflow's current steps.
         RenewOutgrownWorkflow(view);
         ShowOriginal(view);
@@ -699,17 +673,20 @@ public sealed partial class WorkbenchActions(
             StartGrading();
         }
 
+        // What the stack left out may be another set of frames now.
+        RequestFilesAnswers();
+
         // A ▶ on a row of an image that was not on show asked for a run: the image is on show and its step selected, so it starts now.
-        if (state.RunAfterStatus)
+        // It is this read's own ask: an image chosen after it was asked for its picture, not for a run.
+        if (asked.Run && RunWaits is null && TrySelected(out var running, out var shown, out var runIndex) && runIndex == asked.Select
+            && running.ImageName is { } name && CanRun(shown.Steps[runIndex].State))
         {
-            state.RunAfterStatus = false;
-            if (TrySelected(out var running, out var shown, out var runIndex) && running.ImageName is { } name
-                && shown.Steps[runIndex].State is not (StepState.Refused or StepState.Blocked or StepState.Off))
-            {
-                _jobs.TryStart(running.Folder, name, runIndex);
-            }
+            _jobs.TryStart(running.Folder, name, runIndex);
         }
     }
+
+    // A step a ▶ can run: not one that is refused, blocked by a step before it or switched off.
+    internal static bool CanRun(StepState step) => step is not (StepState.Refused or StepState.Blocked or StepState.Off);
 
     /// <summary>The step bar: each edit of the image, named by its operation's title, in the runner's state.</summary>
     public ImmutableArray<WorkbenchStepItem> Steps()
@@ -776,11 +753,11 @@ public sealed partial class WorkbenchActions(
         }
 
         var step = StepAnswer(image.Steps[index]);
-        var number = step.Index + 1;
-        var resultFile = FileOfOwn(step, out var resultNote);
+        const string This = "This step";
+        var resultFile = FileOfOwn(step, This, out var resultNote);
         if (resultFile is null)
         {
-            return new WorkbenchViewOffer(null, resultNote, null, $"Step {number} has no result to compare: {Lower(resultNote)}");
+            return new WorkbenchViewOffer(null, resultNote, null, $"There is no result to compare: {Lower(resultNote)}");
         }
 
         // The input is the nearest earlier enabled step's stored result, else the original. A step with no file of its own that
@@ -794,9 +771,11 @@ public sealed partial class WorkbenchActions(
                 continue;
             }
 
-            var input = FileOfOwn(earlier, out var inputNote);
+            // A step is named by its title: the tree and the panel carry no numbers to look one up by.
+            var title = TitleOf(earlier);
+            var input = FileOfOwn(earlier, title, out var inputNote);
             return input is null
-                ? new WorkbenchViewOffer(resultFile, null, null, $"Step {number}'s input is step {before + 1}'s result, which has no file: {Lower(inputNote)}")
+                ? new WorkbenchViewOffer(resultFile, null, null, $"Its input is {title}'s result, which has no file. {inputNote}")
                 : new WorkbenchViewOffer(resultFile, null, input, null);
         }
 
@@ -805,39 +784,38 @@ public sealed partial class WorkbenchActions(
             return new WorkbenchViewOffer(resultFile, null, original, null);
         }
 
-        return new WorkbenchViewOffer(resultFile, null, null, $"Step {number}'s input is the original, which has no picture of its own: {Lower(state.OriginalNote)}");
+        return new WorkbenchViewOffer(resultFile, null, null, $"Its input is the original, which has no picture of its own: {Lower(state.OriginalNote)}");
     }
 
     private static string Lower(string? text) => string.IsNullOrEmpty(text) ? string.Empty : char.ToLowerInvariant(text[0]) + text[1..];
 
     private bool IsFinding(StepReport step) => catalog.TryGet(step.Operation, out var operation) && operation is IFindingOperation;
 
-    // The image file a step keeps of its own, or null and why not.
-    private string? FileOfOwn(StepReport step, out string? why)
+    // The image file a step keeps of its own, or null and why not, with the step called what the sentence calls it (its title, or "This step").
+    private string? FileOfOwn(StepReport step, string subject, out string? why)
     {
         why = null;
-        var number = step.Index + 1;
         if (step.State is StepState.Off)
         {
-            why = $"Step {number} is switched off, so it has no result of its own.";
+            why = $"{subject} is switched off, so it has no result of its own.";
         }
         else if (step.State is StepState.Derived)
         {
-            why = $"Step {number} is derived: it is computed from its input when the step after it asks, and has no file of its own.";
+            why = $"{subject} is derived: it is computed from its input when the step after it asks, and has no file of its own.";
         }
         else if (catalog.TryGet(step.Operation, out var operation) && operation is IFindingOperation)
         {
-            why = $"Step {number} writes no pixels: it keeps a finding that the steps after it apply, so there is no picture of its own.";
+            why = $"{subject} writes no pixels: it keeps a finding that the steps after it apply, so there is no picture of its own.";
         }
         else if (operation is IRunNamedOperation)
         {
-            why = $"Step {number}'s results are named by its run, so it has no one file to show.";
+            why = $"{subject} gives results named by its run, so it has no one file to show.";
         }
         else if (step.Output is not { Length: > 0 } output || !IsThere(output))
         {
             why = step.State is StepState.Refused or StepState.Blocked
-                ? $"Step {number} wrote nothing: it is {step.Words}."
-                : $"Step {number} has not run yet.";
+                ? $"{subject} wrote nothing: it is {step.Words}."
+                : $"{subject} has not run yet.";
         }
         else
         {
@@ -874,7 +852,8 @@ public sealed partial class WorkbenchActions(
     /// <summary>What the viewer should be showing now: the effective view and its files.</summary>
     public WorkbenchShown? Wanted()
     {
-        if (state.View is null)
+        // While another project is being opened the canvas says so, and no picture of the one that was on show is asked for.
+        if (state.View is null || Opening is not null)
         {
             return null;
         }

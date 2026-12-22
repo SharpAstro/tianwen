@@ -124,10 +124,12 @@ public sealed class EnhanceOperation(SharpenPipeline pipeline, ILogger<EnhanceOp
     /// (<see cref="NarrowbandCombination.AtOrUnderPlane"/>), so a clipped core's own hole is no longer copied into the plate.
     /// Version 6 (2026-12-17, #2804): the result is on its input's scale, where an input in ADU came back on [0, 1]. Version 7 (2026-12-17,
     /// #2820): a photo marked <c>BOTTOM-UP</c> no longer comes back from an RC-Astro tool upside down; the same settings give
-    /// other pixels on such a photo.</remarks>
+    /// other pixels on such a photo. Version 8 (2026-12-22): a crop's cut of the coverage reaches the denoise in the app's worker process
+    /// too, where it was handed none and one key had two results; and a stated white balance is not multiplied into an input whose
+    /// balance is in its pixels already.</remarks>
     public override OperationDescription Description { get; } = new(
         Id,
-        Version: 7,
+        Version: 8,
         Title: "Enhance",
         Verb: "image sharpen",
         OperationOutputKind.Stored,
@@ -374,14 +376,9 @@ public sealed class EnhanceOperation(SharpenPipeline pipeline, ILogger<EnhanceOp
         {
             // Composite only: every intermediate plate is released as soon as the chain has consumed it.
             // The input's coverage plane, on its grid: an input file's sidecar (a crop step writes its cropped sidecars beside
-            // its output), or a crop derived in memory cutting its source's (OperationInput.ReadCoverage). The denoise's bound
+            // its output), or a crop derived in memory cutting its source's (OperationInput.ReadMap). The denoise's bound
             // reads each pixel's noise from it (#2652).
-            var coverage = inputs[0].ReadCoverage();
-            if (coverage is { } plane && (plane.Width != start.Normalised.Width || plane.Height != start.Normalised.Height))
-            {
-                plane.Release();
-                coverage = null;
-            }
+            var coverage = inputs[0].ReadMap(MasterMap.Coverage, start.Normalised.Width, start.Normalised.Height);
             try
             {
                 // The input's plate solution, on its grid as the coverage is: a remover that reads catalogue planes is given
@@ -600,11 +597,22 @@ public sealed class EnhanceOperation(SharpenPipeline pipeline, ILogger<EnhanceOp
     /// <see cref="WhiteBalanceStep"/> and the white-balance step (<see cref="WhiteBalanceOperation"/>). A stated triple wins
     /// over the input's own WB cards (<see cref="ResolveWhiteBalance"/>), and only a broadband SPCC balance is applied
     /// (<see cref="MasterPreviewRenderer.StatedToApplyAsync"/>): the sky-background fallback and a fit through a
-    /// line-selective filter stay display multipliers.
+    /// line-selective filter stay display multipliers. Nothing is applied to an input whose balance is in its pixels already,
+    /// a stated triple included: it would be the second one there.
     /// </summary>
     public static async Task<ColourCalibration?> WhiteBalanceToApplyAsync(ImageMeta meta, ImmutableArray<float> stated, Action<string>? say,
         CancellationToken cancellationToken)
     {
+        if (meta.ColourCalibration is { Applied: true } own)
+        {
+            if (!stated.IsDefaultOrEmpty)
+            {
+                say?.Invoke($"the white balance given is left out: the input's own ({own.R:F3}, {own.G:F3}, {own.B:F3}) is in its pixels already");
+            }
+
+            return null;
+        }
+
         var (chosen, note) = ResolveWhiteBalance(meta.ColourCalibration, stated);
         if (note is not null)
         {

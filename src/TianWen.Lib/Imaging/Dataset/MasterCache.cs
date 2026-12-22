@@ -95,9 +95,7 @@ public sealed class MasterCache(string mastersDir, ILogger? logger = null)
         // subtraction existed (or built against a since-grown bias library) from being served
         // forever on a slug match.
         var usePedestal = key.Type is FrameType.Flat && flatPedestal is not null;
-        var fingerprint = usePedestal && flatPedestal is not null
-            ? MasterFrameBuilder.InputSetFingerprint(inputs) + "+" + MasterFrameBuilder.InputSetFingerprint(flatPedestal.Frames)
-            : MasterFrameBuilder.InputSetFingerprint(inputs);
+        var fingerprint = MasterFrameBuilder.InputSetFingerprint(inputs, usePedestal ? flatPedestal?.Frames : null);
 
         if (File.Exists(masterPath))
         {

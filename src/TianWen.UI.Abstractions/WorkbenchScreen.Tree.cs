@@ -97,7 +97,7 @@ public sealed partial class WorkbenchScreen<TSurface>
         var running = actions.Jobs.IsRunning;
         var title = actions.SelectedStepTitle;
         var runLabel = title is null ? "▶ Run" : $"▶ Run to “{ShortTitle(title)}”";
-        var run = RunButton(actions, runLabel, title);
+        var run = RunButton(actions, runLabel);
         var stop = Layout.Builder.Button("■ Stop", Layout.ButtonKind.Subtle, actions.CancelRun, GuiTheme.Theme,
             tooltip: "End the run; the steps then show what the runner says of them").WAuto();
         // The mockup's stretch button names what it chooses ("Stretch: Auto"); where the row has no room for the word (the five-way view
@@ -120,17 +120,13 @@ public sealed partial class WorkbenchScreen<TSurface>
         return Row(named: true).OrWhenNarrow(Row(named: false));
     }
 
-    // The one Run button (toolbar and empty-canvas card): accent while it can go, a plain disabled button with the reason on hover while not.
-    private static Layout.Node RunButton(WorkbenchActions actions, string label, string? title)
+    // The one Run button (toolbar and empty-canvas card): accent while it can go, a plain disabled button while not. What it says on hover is
+    // the offer's one sentence either way: what the run makes and what is kept, or why none can start.
+    private static Layout.Node RunButton(WorkbenchActions actions, string label)
     {
         var offer = actions.RunToHereOffer();
-        var running = actions.Jobs.IsRunning;
-        var canRun = offer.CanRun;
-        var tooltip = running ? "A run is going: the next one can start when it ends"
-            : offer.CanRun ? actions.PlanWords() is { Length: > 0 } plan ? plan : $"Run to {title ?? "the selected step"}, taking each step before it from the store where it is kept"
-            : offer.Label;
-        var run = Layout.Builder.Button(label, canRun ? Layout.ButtonKind.Accent : Layout.ButtonKind.Standard, actions.RunToHere, GuiTheme.Theme, tooltip: tooltip).WAuto();
-        return canRun ? run : run.Disabled(tooltip);
+        var run = Layout.Builder.Button(label, offer.CanRun ? Layout.ButtonKind.Accent : Layout.ButtonKind.Standard, actions.RunToHere, GuiTheme.Theme, tooltip: offer.Label).WAuto();
+        return offer.CanRun ? run : run.Disabled(offer.Label);
     }
 
     // Output, Input, Before and after, Log and Files as one choice. A segment with nothing to show is dimmed and says why on hover, never
@@ -298,7 +294,15 @@ public sealed partial class WorkbenchScreen<TSurface>
     private Layout.Node TreeHeader(WorkbenchState state, WorkbenchActions actions)
     {
         var palette = GuiTheme.Palette;
-        var waits = actions.Jobs.IsRunning ? "A run is going: the steps can be changed when it ends" : null;
+        // One reason for + Step, Remove and the workflow (WorkbenchActions.StepsWait): a run, an opening, or an earlier change on its way.
+        var waits = actions.StepsWait;
+        if (waits is not null)
+        {
+            // A menu left open would take a choice that is then refused.
+            _workflowMenu.Close();
+            _addMenu.Close();
+        }
+
         _workflowMenu.Items = [.. BuiltInWorkflows.All.Select(static t => DropdownItem.Text(t.Title))];
         _workflowMenu.OnSelect = item =>
         {
@@ -326,7 +330,9 @@ public sealed partial class WorkbenchScreen<TSurface>
         // under it and the name takes the whole row ("Custom wor…" was the workflow's name at every width). Narrower still, it ends in an
         // ellipsis with the whole name on hover, so Remove is never cut. The chevron is a node of its own, so an ellipsised name never loses
         // the only mark that says the name opens a menu.
-        var titleInk = hasProject && waits is null ? palette.BodyText : palette.DimText;
+        // An earlier change is read back in a moment: the name keeps its ink through it, or it would blink at every press.
+        var held = !hasProject || actions.Opening is not null || actions.Jobs.IsRunning;
+        var titleInk = held ? palette.DimText : palette.BodyText;
         Layout.Node Title(bool whole)
         {
             var name = Layout.Builder.Text(actions.WorkflowTitle, BaseFontSize, titleInk, trim: TextTrim.End);
@@ -342,7 +348,7 @@ public sealed partial class WorkbenchScreen<TSurface>
                 : titleText.WithTooltip($"{actions.WorkflowTitle} ⌄ ({waits ?? "the project is being opened or could not be read"})");
         }
 
-        var addShown = waits is not null || !hasProject ? add.Disabled(waits ?? (actions.Opening is { } opening ? "The project is being opened: steps can be added when the answer is in" : "The project could not be read: steps cannot be added")) : add;
+        var addShown = waits is not null || !hasProject ? add.Disabled(waits ?? "The project could not be read: steps cannot be added") : add;
         var removeShown = waits is not null || !canRemove ? remove.Disabled(waits ?? "Select a step to remove it") : remove;
         var oneRow = Layout.Builder.HStack(Title(whole: true), Layout.Builder.Fill().WStar(), addShown, removeShown)
             .WithGap(Gap / 2).CrossCenter().Pad(Gap, 0f).WStar();
@@ -355,10 +361,11 @@ public sealed partial class WorkbenchScreen<TSurface>
         var rows = new List<Layout.Node> { oneRow.OrWhenNarrow(twoRows) };
         if (state.PendingSwitch is { } pending)
         {
+            var confirm = Layout.Builder.Button("Switch workflow", Layout.ButtonKind.Accent, actions.ConfirmSwitch, GuiTheme.Theme).WAuto();
             rows.Add(Layout.Builder.VStack(
                     Words(WorkbenchActions.SwitchWords(pending.Changes), palette.BodyText, FlowRoom.Tree),
                     Layout.Builder.HStack(
-                            Layout.Builder.Button("Switch workflow", Layout.ButtonKind.Accent, actions.ConfirmSwitch, GuiTheme.Theme).WAuto(),
+                            waits is null ? confirm : confirm.Disabled(waits),
                             Layout.Builder.Button("Keep my steps", Layout.ButtonKind.Standard, actions.CancelSwitch, GuiTheme.Theme).WAuto())
                         .WithGap(Gap).WStar())
                 .WithGap(Gap / 2).Pad(Gap).Bg(palette.RaisedBg).Radius(6f).WStar());
@@ -419,13 +426,19 @@ public sealed partial class WorkbenchScreen<TSurface>
         var hover = $"{row.Label}: {item.Words}{(note.Length > 0 ? $" ({note})" : string.Empty)}"
             + (row.Detail.Length > 0 ? $". {row.Detail}" : string.Empty);
         // The mark is drawn on the selected row and, by DrawHoveredPlayMarks, on the row under the pointer: every row showing one was noise.
-        // The slot itself is always there and always lights, so nothing moves when the pointer comes.
-        Layout.Node play = item.Runs
-            ? Layout.Builder.Text(selected ? "▶" : string.Empty, BaseFontSize * 0.75f, GuiTheme.GoButtonInk, TextAlign.Center, TextAlign.Center)
-                .WFixed(PlaySize).HFixed(PlaySize).Bg(selected ? GuiTheme.GoButtonBg : fill).BgHover(GuiTheme.GoButtonBg).Radius(4f)
-                .WithTooltip($"Run every step up to {row.Label}; steps already up to date are kept")
-                .Clickable(new HitResult.ButtonHit(PlayHitPrefix + $"{image}:{index}"), _ => actions.RunToRow(image, index), CursorKind.Pointer)
-            : Layout.Builder.Spacer().WFixed(PlaySize).HStar();
+        // The slot itself is always there and always lights, so nothing moves when the pointer comes. While no run can start the selected row's
+        // mark is dimmed on the row's own fill and the slot says why (RunWaits): a ▶ that did nothing said nothing either.
+        var playHit = new HitResult.ButtonHit(PlayHitPrefix + $"{image}:{index}");
+        Layout.Node play = !item.Runs ? Layout.Builder.Spacer().WFixed(PlaySize).HStar()
+            : actions.RunWaits is { } runWaits
+                ? Layout.Builder.Text(selected ? "▶" : string.Empty, BaseFontSize * 0.75f, palette.BodyText, TextAlign.Center, TextAlign.Center)
+                    .WFixed(PlaySize).HFixed(PlaySize).Bg(fill).Radius(4f)
+                    .Clickable(playHit, null).Disabled(runWaits)
+                : Layout.Builder.Text(selected ? "▶" : string.Empty, BaseFontSize * 0.75f, GuiTheme.GoButtonInk, TextAlign.Center, TextAlign.Center)
+                    .WFixed(PlaySize).HFixed(PlaySize).Bg(selected ? GuiTheme.GoButtonBg : fill).BgHover(GuiTheme.GoButtonBg).Radius(4f)
+                    .WithTooltip($"Run every step up to {row.Label}; steps already up to date are kept")
+                    .Clickable(playHit, _ => actions.RunToRow(image, index), CursorKind.Pointer);
+        var rowWaits = actions.RowWaits(image);
         // Mark, title, note and the ▶ slot, as the mockup draws a step: no number. The selected row takes the list's shared selected look.
         return SelectableRow(Layout.Builder.HStack(
                     indent,
@@ -435,8 +448,8 @@ public sealed partial class WorkbenchScreen<TSurface>
                     play)
                 .WithGap(4f).CrossCenter().Pad(Gap / 2, 0f), selected, palette.PanelBg)
             .HFixed(TreeRowHeight + 2f)
-            .WithTooltip(hover)
-            .Clickable(new HitResult.ButtonHit(hit), _ => actions.SelectTreeRow(image, index), CursorKind.Pointer);
+            .WithTooltip(rowWaits is null ? hover : $"{hover}. {rowWaits}")
+            .Clickable(new HitResult.ButtonHit(hit), _ => actions.SelectTreeRow(image, index), rowWaits is null ? CursorKind.Pointer : CursorKind.NotAllowed);
     }
 
     // The ▶ of the row under the pointer, drawn over its slot (a layout node has no ink of its own for hover). The row is the slot's height
@@ -445,7 +458,7 @@ public sealed partial class WorkbenchScreen<TSurface>
     {
         foreach (var node in arranged)
         {
-            if (node.Node.Hit is not HitResult.ButtonHit { Action: { } action } || !action.StartsWith(PlayHitPrefix, StringComparison.Ordinal))
+            if (node.Node.IsDisabled || node.Node.Hit is not HitResult.ButtonHit { Action: { } action } || !action.StartsWith(PlayHitPrefix, StringComparison.Ordinal))
             {
                 continue;
             }
@@ -664,8 +677,13 @@ public sealed partial class WorkbenchScreen<TSurface>
         var counts = list is null ? string.Empty
             : $": {list.Taken} taken, {list.LeftOut} left out, {list.Results} {(list.Results == 1 ? "result" : "results")}";
         var summary = $"Files of {title}{counts}";
-        var header = Layout.Builder.HStack(Hover(Layout.Builder.Text(summary, BaseFontSize * 0.9f, ReadableDim(palette), trim: TextTrim.End).WStar(), summary))
-            .CrossCenter().Pad(Gap * 1.5f, 0f).Bg(palette.HeaderBg).WStar().HFixed(RunBarHeight * 0.75f);
+        // What the counts cannot say yet stands at the header's right end, so no row moves when the answer comes.
+        var note = actions.FilesNote;
+        var header = Layout.Builder.HStack(
+                Hover(Layout.Builder.Text(summary, BaseFontSize * 0.9f, ReadableDim(palette), trim: TextTrim.End).WStar(), summary),
+                note is null ? Layout.Builder.Spacer().WAuto()
+                    : Layout.Builder.Text(note, BaseFontSize * 0.9f, ReadableDim(palette), TextAlign.Far, trim: TextTrim.End).WStarUpToContent().WithTooltip(note))
+            .WithGap(Gap).CrossCenter().Pad(Gap * 1.5f, 0f).Bg(palette.HeaderBg).WStar().HFixed(RunBarHeight * 0.75f);
         var rows = new List<Layout.Node>();
         if (list is null || list.Rows.IsEmpty)
         {
@@ -673,7 +691,6 @@ public sealed partial class WorkbenchScreen<TSurface>
         }
         else
         {
-            var shown = 0;
             foreach (var role in new[] { WorkbenchFileRoles.Input, WorkbenchFileRoles.LeftOut, WorkbenchFileRoles.Result })
             {
                 var of = list.Rows.Where(r => r.Role == role).ToList();
@@ -683,24 +700,24 @@ public sealed partial class WorkbenchScreen<TSurface>
                 }
 
                 rows.Add(SectionLabel(role == WorkbenchFileRoles.Input ? "INPUTS" : role == WorkbenchFileRoles.LeftOut ? "LEFT OUT" : "RESULTS"));
-                foreach (var row in of)
+                // Each part of the list has its own bound: one for all of them left a capture of many frames with no left-out file and no
+                // result on show. Files left out for one reason stand under it together, so forty darks do not say it forty times.
+                string? said = null;
+                foreach (var row in of.GroupBy(static r => r.Why, StringComparer.Ordinal).SelectMany(static each => each).Take(ShownFileRows))
                 {
-                    if (shown++ >= ShownFileRows)
+                    if (row.Why is { Length: > 0 } why && !string.Equals(why, said, StringComparison.Ordinal))
                     {
-                        break;
+                        rows.Add(Words("Left out: " + why, palette.Warn, FlowRoom.JobLines));
+                        said = why;
                     }
 
                     rows.Add(FileRow(actions, row));
-                    if (row.Why is { Length: > 0 } why)
-                    {
-                        rows.Add(Words("Left out: " + why, palette.Warn, FlowRoom.JobLines));
-                    }
                 }
-            }
 
-            if (list.Rows.Length > shown)
-            {
-                rows.Add(Words($"{list.Rows.Length - shown} more files are not listed here.", ReadableDim(palette), FlowRoom.JobLines));
+                if (of.Count > ShownFileRows)
+                {
+                    rows.Add(Words($"{of.Count - ShownFileRows} more are not listed here.", ReadableDim(palette), FlowRoom.JobLines));
+                }
             }
         }
 
@@ -735,7 +752,7 @@ public sealed partial class WorkbenchScreen<TSurface>
 
     private readonly ListScrollController _filesScroll = new();
 
-    // Files built into the layout at once.
+    // Files of one role built into the layout at once.
     private const int ShownFileRows = 300;
 
     // ---- Run bar and pixel strip ----

@@ -485,16 +485,23 @@ internal sealed partial class ImageSubCommand
         var whiteBalanceOpt = new Option<string?>("--white-balance")
         {
             Description = "An SPCC white balance as 'R,G,B' (the triple image render prints with '(SPCC)'). Left out: the balance the master's "
-                + "own WB cards state. Only a broadband one is put into the pixels, as image sharpen and stack --enhance put theirs.",
+                + "own WB cards state, else one measured from its stars against the star catalogue, after a plate solve where the master has "
+                + "no solution. Only a broadband one is put into the pixels, as image sharpen and stack --enhance put theirs.",
+        };
+        var optionalOpt = new Option<bool>("--optional")
+        {
+            Description = "Where there is no balance to be had (a filter that passes only emission lines, an image that cannot be plate solved, "
+                + "a camera no colour curve describes), write the master with its colours as they are and say why, rather than refuse it.",
         };
         var cmd = new Command("white-balance", "The step the enhance runs first, alone: a broadband SPCC white balance multiplied into the "
-            + "master's linear pixels, the one the master states or the one given, so its stars are neutral before SCNR. A master with no "
-            + "broadband balance to apply is refused.")
+            + "master's linear pixels, so its stars are neutral before SCNR. It is the one given, the one the master states, or one measured "
+            + "from its stars. The plate solution found on the way is written with it, and so are the coverage and saturation beside the "
+            + "master.")
         {
             Arguments = { inputArg },
-            Options = { outputOpt, whiteBalanceOpt },
+            Options = { outputOpt, whiteBalanceOpt, optionalOpt },
         };
-        var whiteBalance = new WhiteBalanceOperation();
+        var whiteBalance = new WhiteBalanceOperation(plateSolver, objectDb, logger);
         cmd.SetAction(async (parseResult, ct) =>
         {
             ImmutableArray<float> stated = [];
@@ -509,7 +516,7 @@ internal sealed partial class ImageSubCommand
             }
 
             var input = parseResult.Required(inputArg);
-            return await RunStepAsync("white-balance", whiteBalance, new WhiteBalanceSettings { WhiteBalance = stated },
+            return await RunStepAsync("white-balance", whiteBalance, new WhiteBalanceSettings { WhiteBalance = stated, Optional = parseResult.GetValue(optionalOpt) },
                 [input], StepOutput(input, "_wb", parseResult.GetValue(outputOpt), 1), ct);
         });
         return cmd;

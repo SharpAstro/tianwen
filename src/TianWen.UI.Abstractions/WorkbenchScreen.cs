@@ -213,6 +213,15 @@ public sealed partial class WorkbenchScreen<TSurface> : CompositeWidget<TSurface
                         Layout.Builder.Text(note, BaseFontSize, palette.DimText, TextAlign.Center, TextAlign.Center).WStar().HStar())
                     .Pad(Gap * 2).Bg(palette.PanelBg), CanvasRect);
             }
+            else if (actions.Wanted() is { Input: null, File: null })
+            {
+                // Nothing to draw (a project that could not be read, an image with no steps and no file): the viewer still holds the last
+                // picture it was given, which is another project's or another step's, so it is not drawn under this one's name.
+                RenderLayout(Layout.Builder.VStack(
+                        Layout.Builder.Text(NoPictureWords, BaseFontSize, palette.DimText, TextAlign.Center, TextAlign.Center, trim: TextTrim.End)
+                            .WStar().HStar().WithTooltip(NoPictureWords))
+                    .Pad(Gap * 2).Bg(palette.ContentBg), CanvasRect);
+            }
             else
             {
                 _viewer.SetSurfaceSize((uint)Renderer.Width, (uint)Renderer.Height);
@@ -241,6 +250,9 @@ public sealed partial class WorkbenchScreen<TSurface> : CompositeWidget<TSurface
 
         RenderKindMenu(arranged, width, height);
     }
+
+    /// <summary>What the canvas says where the project on show has no picture to draw.</summary>
+    internal const string NoPictureWords = "There is no picture to show here.";
 
     // Top left what the canvas shows ("Output of Remove stars (stale)", "Light · 60 s · −5 °C · good"), top right the zoom ("Fit · 22 %"); on a
     // before/after split a tag at each side says which half is which. Each text sits on a small tag of its own, as the mockup's tags do, and
@@ -376,7 +388,8 @@ public sealed partial class WorkbenchScreen<TSurface> : CompositeWidget<TSurface
             parts.Add(Layout.Builder.Text(where, BaseFontSize * 0.9f, palette.DimText, trim: TextTrim.Start)
                 .WStar().HStar().WithTooltip(where));
         }
-        if (view is { ImageName: { } name } && view.ImageNames.Length > 1 && HasImagesOfTheirOwn(view))
+        // While a project is being opened the images on hand are the old one's, and a choice of one would open that project again.
+        if (actions.Opening is null && view is { ImageName: { } name } && view.ImageNames.Length > 1 && HasImagesOfTheirOwn(view))
         {
             parts.Add(ImageChoice(view, actions, waits));
         }
@@ -450,7 +463,9 @@ public sealed partial class WorkbenchScreen<TSurface> : CompositeWidget<TSurface
 
         if (actions.Panel() is not { } panel)
         {
-            rows.Add(Words(state.View is { Refusal: { } refusal } ? refusal : "Select a step to see what it does.", palette.DimText));
+            // While a project is being opened neither the old one's refusal nor "select a step" is true of it.
+            rows.Add(Words(actions.Opening is { } opening ? $"The steps of {opening.Name} can be set when the project is open."
+                : state.View is { Refusal: { } refusal } ? refusal : "Select a step to see what it does.", palette.DimText));
             return Column(rows);
         }
 

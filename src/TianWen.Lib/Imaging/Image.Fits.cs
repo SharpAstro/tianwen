@@ -584,7 +584,8 @@ public partial class Image
         var frameTypeRaw = hdu.Header.GetStringValue("FRAMETYP")
             ?? hdu.Header.GetStringValue("IMAGETYP")
             ?? hdu.Header.GetStringValue("FRAME");
-        var frameType = FrameType.FromFITSValue(frameTypeRaw) ?? FrameType.None;
+        var statedType = FrameType.FromFITSValue(frameTypeRaw);
+        var frameType = statedType ?? FrameType.None;
         var isMaster = FrameType.IsMasterFITSValue(frameTypeRaw);
         // Prefer FILTCLAS, fall back to FILTER. The blank guard is load-bearing: FromName(null)
         // returns None, NOT Unknown, so testing only `!= Unknown` accepted a missing FILTCLAS as a
@@ -717,6 +718,7 @@ public partial class Image
         )
         {
             IsMaster = isMaster,
+            UnknownFrameType = statedType is null && !string.IsNullOrWhiteSpace(frameTypeRaw) ? frameTypeRaw.Trim() : null,
             // SBFITSEXT's record of corrections already applied (MaxIm, iTelescope): a read guard (#466).
             PreCalibrated = Calibration.PreCalibration.Parse(hdu.Header.GetStringValue(Calibration.PreCalibration.CalStatCard)),
             DataSection = dataSection,

@@ -6,6 +6,7 @@ using System.Linq;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
+using TianWen.Lib.Imaging.Stacking;
 
 namespace TianWen.Lib.Imaging.Workbench;
 
@@ -82,7 +83,8 @@ internal sealed class WorkerStepExecutor(StepExecutionSetting setting, StepStore
         {
             // A derived input (a crop) has no file; the child reads files only, so it is written here, never run in process.
             // One that keeps its input's path (a solve's solution laid on the file) is written too: the file alone lacks the
-            // derivation. What sits beside the original (the map sidecars) is carried to the written file.
+            // derivation. The maps a step reads of an input go with it, to the bit, so the child is handed what a run in this
+            // process is: the sidecars beside the original, or the cut a crop makes of them.
             // A folder a Grade step went over carries its finding across too (#2649).
             request.InputGrades.Add(inputs[i].GradesPath ?? string.Empty);
             // And the project's masters folder, so the child builds into and reads from the one the steps share (#2567).
@@ -100,9 +102,9 @@ internal sealed class WorkerStepExecutor(StepExecutionSetting setting, StepStore
 
             var staged = Path.Combine(work.Folder, $"input-{i}.fits");
             image.WriteToFitsFile(staged, wcs);
-            if (inputs[i].Path is { } original)
+            foreach (var map in Enum.GetValues<MasterMap>())
             {
-                Stacking.MasterCrop.CarrySidecars(original, image.Width, image.Height, staged);
+                inputs[i].WriteMapBeside(staged, map, image.Width, image.Height, exactly: true);
             }
 
             request.Inputs.Add(staged);

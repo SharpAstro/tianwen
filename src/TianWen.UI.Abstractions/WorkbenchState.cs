@@ -7,17 +7,6 @@ using TianWen.Lib.Imaging.Workbench;
 namespace TianWen.UI.Abstractions;
 
 /// <summary>
-/// What the processing app knows of the project on show, as the runner last answered: the project, the image on show and
-/// that image's report. It is one immutable value, replaced whole, so the render thread never sees half of an answer.
-/// </summary>
-/// <param name="Folder">The project folder (the one holding <c>project.json</c>).</param>
-/// <param name="Project">The project file, read; null when it could not be read.</param>
-/// <param name="ImageNames">The name of every image of the project, in file order.</param>
-/// <param name="ImageName">The image on show; null when the project holds none.</param>
-/// <param name="Image">The runner's report of that image: each edit's state; null when the project was refused.</param>
-/// <param name="Refusal">Why the project cannot be worked on at all (no project file, one that does not read, a status the
-/// runner refused); null when it can.</param>
-/// <summary>
 /// A project on its way open: what the screen can say before the runner has answered (#2576).
 /// </summary>
 /// <param name="Number">The read that owns this opening (<see cref="WorkbenchState.ReadNumber"/>); a superseded read changes nothing.</param>
@@ -45,6 +34,17 @@ public sealed record WorkbenchOpening(int Number, string Folder, string Name, Wo
     }
 }
 
+/// <summary>
+/// What the processing app knows of the project on show, as the runner last answered: the project, the image on show and
+/// that image's report. It is one immutable value, replaced whole, so the render thread never sees half of an answer.
+/// </summary>
+/// <param name="Folder">The project folder (the one holding <c>project.json</c>).</param>
+/// <param name="Project">The project file, read; null when it could not be read.</param>
+/// <param name="ImageNames">The name of every image of the project, in file order.</param>
+/// <param name="ImageName">The image on show; null when the project holds none.</param>
+/// <param name="Image">The runner's report of that image: each edit's state; null when the project was refused.</param>
+/// <param name="Refusal">Why the project cannot be worked on at all (no project file, one that does not read, a status the
+/// runner refused); null when it can.</param>
 public sealed record WorkbenchView(
     string Folder,
     WorkbenchProject? Project,
@@ -70,6 +70,32 @@ public sealed record WorkbenchView(
         => Project is { } project && ImageName is { } name
             ? project.Images.FirstOrDefault(image => string.Equals(image.Name, name, StringComparison.Ordinal))
             : null;
+}
+
+/// <summary>
+/// A read of the project on its way and what its answer is to do: which image it shows, which step it selects and whether a run to
+/// that step starts with it. It goes with that one read, so an image or a step chosen after it never takes over what was asked
+/// before it (a row's ▶ on image b, then a click on image c, once ran image c).
+/// </summary>
+/// <param name="Folder">The project's folder.</param>
+/// <param name="Image">The image asked for; null for the project's first.</param>
+/// <param name="Select">The step to select when the answer is in; -1 to keep the one selected (another image starts at its first).</param>
+/// <param name="Run">True when a run to that step starts with the answer: a row's ▶ on an image that was not on show.</param>
+public sealed record WorkbenchAsked(string Folder, string? Image, int Select = -1, bool Run = false);
+
+/// <summary>
+/// How a step that was added or removed moved the numbers of the others, for a press made on the steps as they were before their new
+/// answer is on show.
+/// </summary>
+/// <param name="At">The place of the step added or removed, from 0.</param>
+/// <param name="Removed">True for a removal, false for an addition.</param>
+internal readonly record struct WorkbenchRenumbering(int At, bool Removed)
+{
+    /// <summary>The number the step shown as <paramref name="index"/> has now; the step before it for the one that was removed.</summary>
+    public int Of(int index)
+        => index < 0 ? index
+            : Removed ? index > At || (index == At && At > 0) ? index - 1 : index
+            : index >= At ? index + 1 : index;
 }
 
 /// <summary>
@@ -163,17 +189,20 @@ public sealed class WorkbenchState
     /// <summary>True while Play blinks through the lights.</summary>
     public bool BlinkPlaying { get; set; }
 
-    /// <summary>Why the last Reject or Restore, or the inspection itself, was refused, in words; null otherwise.</summary>
+    /// <summary>Why the inspection was refused, in words; null otherwise. Every new inspection clears it.</summary>
     public string? InspectRefusal { get; set; }
+
+    /// <summary>
+    /// Why the last Reject or Restore was refused, in words; null otherwise. Apart from <see cref="InspectRefusal"/>, which the
+    /// inspection read after the refusal would clear before anyone could read it.
+    /// </summary>
+    public string? HandRefusal { get; set; }
 
     /// <summary>True when the Inspect list scroll should bring the current light into view once (a blink step or a key moved it; a click does not).</summary>
     public bool InspectScrollToCurrent { get; set; }
 
     /// <summary>How much the log shows: one line a stage (Normal) or one a frame as well (Detailed). A property of the log and not of a run, so it can change after a run ended; kept per person by <see cref="WorkbenchActions.LogLevelChosen"/>.</summary>
     public TianWen.Lib.Imaging.Workbench.StepLogLevel LogLevel { get; set; }
-
-    /// <summary>True when a row's ▶ asked for a run on an image that is not on show yet: the run starts when its status is in.</summary>
-    public bool RunAfterStatus { get; set; }
 
     /// <summary>A workflow the person chose while their hand changes to the steps stand: asked about before it replaces them; null for none.</summary>
     public WorkbenchSwitch? PendingSwitch { get; set; }
@@ -266,8 +295,18 @@ public sealed class WorkbenchState
     /// <summary>The selected step's place in the edit list, from 0; -1 for none. Written on the frame thread only.</summary>
     public int SelectedStep { get; set; } = -1;
 
+    /// <summary>The read of the project on its way and what its answer is to do; null while none is. Written on the frame thread only.</summary>
+    public WorkbenchAsked? Asked { get; internal set; }
+
     /// <summary>True while the runner is asked for a status: the step bar then keeps what it had and says so.</summary>
-    public bool IsReading { get; set; }
+    public bool IsReading => Asked is not null;
+
+    /// <summary>
+    /// How many changes to the project file are being written (a step, a setting, a workflow, a light left out), each counted from its
+    /// press until the frame applied its answer. The steps on show may be older than the file meanwhile, so nothing runs and no
+    /// other step is added or removed. Written on the frame thread only.
+    /// </summary>
+    internal int ChangesUnderWay { get; set; }
 
     // The number of the newest read started; a read's failure is adopted only while its own number is still this one.
     internal int ReadNumber;
@@ -327,10 +366,6 @@ public sealed class WorkbenchState
     /// <summary>The original's file as the viewer was last given it; null when it was given none.</summary>
     public string? OriginalFile { get; set; }
 
-    /// <summary>The switch "Run on until a step needs me": on, a run goes to the end of the image's list and stops at a step that
-    /// is refused or blocked; off, a run makes only the next step that is not kept and stops with it selected.</summary>
-    public bool RunOn { get; set; } = true;
-
     /// <summary>What a run to the selected step would do, as the runner said it (a status through that step); null before the
     /// answer is in, and after any change of step or project. It is the runner's word, never the click's.</summary>
     public WorkbenchPlan? Plan
@@ -344,9 +379,6 @@ public sealed class WorkbenchState
     /// <summary>The view the person chose over the canvas; null until they choose, when a step shows its Output once it has one and its
     /// Log until then. A choice the selected step cannot offer is not shown.</summary>
     public WorkbenchViewKind? ChosenView { get; set; }
-
-    /// <summary>The step to select once the next status is in (after a run that stopped at it), or -1 for none.</summary>
-    public int SelectAfterStatus { get; set; } = -1;
 }
 
 /// <summary>What the Home screen shows: the remembered projects, and whether the list is still being read.</summary>
@@ -377,9 +409,6 @@ public sealed record WorkbenchFrameGroup(string Name, ImmutableArray<string> Fil
 /// <param name="Folder">The capture folder.</param>
 /// <param name="Groups">Lights, Darks, Flats and Bias, in that order.</param>
 /// <param name="Target">The target of the main light group (the capture's OBJECT card), for the top bar; empty where the files name none.</param>
-/// <param name="Folder">The capture folder.</param>
-/// <param name="Groups">The frame groups the tree lists.</param>
-/// <param name="Target">The target's name.</param>
 /// <param name="Capture">The inventory the groups were made from; what the background grading is handed.</param>
 public sealed record WorkbenchFrames(string Folder, ImmutableArray<WorkbenchFrameGroup> Groups, string Target = "", TianWen.Lib.Imaging.Workbench.DetectedCapture? Capture = null);
 
@@ -453,7 +482,7 @@ public sealed record WorkbenchOriginal(string? File, string? Note)
         => steps.Select(static s => s.Output).OfType<string>().Where(static o => o.Length > 0 && System.IO.File.Exists(o)).ToImmutableHashSet();
 }
 
-/// <summary>What the "Run to here" or "Run on" button says it will do.</summary>
+/// <summary>What the "Run to here" button says it will do.</summary>
 /// <param name="Label">The button's words.</param>
 /// <param name="CanRun">True when pressing it starts a run.</param>
 /// <param name="Index">The step the run goes through, from 0; -1 for none.</param>

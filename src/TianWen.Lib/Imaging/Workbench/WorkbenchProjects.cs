@@ -7,6 +7,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
+using TianWen.Lib.Imaging.Calibration;
 using TianWen.Lib.Imaging.Stacking;
 using TianWen.Lib.IO;
 
@@ -39,6 +40,93 @@ public static class WorkbenchProjects
 
     /// <summary>The project folder of the capture in <paramref name="framesFolder"/>: its <see cref="WorkdirName"/>.</summary>
     public static string WorkdirOf(string framesFolder) => Path.Combine(Path.GetFullPath(framesFolder), WorkdirName);
+
+    /// <summary>The capture whose project lives in <paramref name="projectFolder"/>: the folder its <see cref="WorkdirName"/> lies in; null for a
+    /// project kept anywhere else.</summary>
+    public static string? CaptureOf(string projectFolder)
+    {
+        var folder = Path.TrimEndingDirectorySeparator(Path.GetFullPath(projectFolder));
+        return string.Equals(Path.GetFileName(folder), WorkdirName, PathComparison) ? Path.GetDirectoryName(folder) : null;
+    }
+
+    /// <summary>
+    /// How the project in <paramref name="projectFolder"/> names the file or folder at <paramref name="path"/>: from the project's own folder,
+    /// forward slashes, where that folder is a capture's workdir and the path is the capture (<c>..</c>) or in it, so the capture can be moved,
+    /// renamed or copied whole; the full path for anything outside.
+    /// </summary>
+    public static string PathFor(string projectFolder, string path)
+        => path.Length > 0 && CaptureOf(projectFolder) is { } capture && PlaceUnder(capture, Path.GetFullPath(path, projectFolder)) is { } place ? place : path;
+
+    // The path as a project in the capture's workdir names it, or null for one outside the capture.
+    private static string? PlaceUnder(string capture, string path)
+    {
+        var root = Path.TrimEndingDirectorySeparator(capture);
+        var full = Path.TrimEndingDirectorySeparator(path);
+        if (string.Equals(full, root, PathComparison))
+        {
+            return "..";
+        }
+
+        var inside = Path.EndsInDirectorySeparator(root) ? root : root + Path.DirectorySeparatorChar;
+        if (!full.StartsWith(inside, PathComparison))
+        {
+            return null;
+        }
+
+        var place = full[inside.Length..].Replace('\\', '/');
+        return place.StartsWith(WorkdirName + "/", PathComparison) ? place[(WorkdirName.Length + 1)..] : "../" + place;
+    }
+
+    /// <summary>
+    /// <paramref name="project"/> as it stands in <paramref name="projectFolder"/>. One written before 2026-12-22 names its capture, and the comet
+    /// track in it, by the full path they had when it was made, so a folder moved or renamed afterwards named a place that is gone, and a copy
+    /// stacked the frames of the folder it was copied from. In a capture's own workdir those paths are read as the places they are from the
+    /// workdir (<see cref="PathFor"/>), and the next change writes them so.
+    /// </summary>
+    /// <remarks>The capture is the folder the workdir lies in, unless that folder holds no frame: a project somebody put in a folder of this name
+    /// for frames kept elsewhere (<c>workbench new --project</c>) keeps the path it was given.</remarks>
+    internal static WorkbenchProject AsItStands(WorkbenchProject project, string projectFolder)
+    {
+        if (project.Images.IsDefaultOrEmpty || CaptureOf(projectFolder) is not { } capture
+            || project.Images.FirstOrDefault(NamesTheCapture) is not { } named)
+        {
+            return project;
+        }
+
+        var made = Path.TrimEndingDirectorySeparator(Path.GetFullPath(named.Path));
+        if (!string.Equals(made, Path.TrimEndingDirectorySeparator(capture), PathComparison) && !HoldsAFrame(capture))
+        {
+            return project;
+        }
+
+        string Placed(string path) => Path.IsPathFullyQualified(path) && PlaceUnder(made, Path.GetFullPath(path)) is { } place ? place : path;
+        return project with
+        {
+            Images = [.. project.Images.Select(image => image with { Path = Placed(image.Path) })],
+            WorkflowOrigin = project.WorkflowOrigin.IsDefaultOrEmpty ? project.WorkflowOrigin
+                : [.. project.WorkflowOrigin.Select(line => WorkbenchWorkflows.WithPath(line, Placed))],
+        };
+    }
+
+    // An image whose original is a folder of frames named by its full path: one with a step that takes frames, or one with no step yet (the
+    // empty workflow's) whose original is no file.
+    private static bool NamesTheCapture(ProjectImage image)
+        => image.From is null && Path.IsPathFullyQualified(image.Path)
+            && (image.Edits.IsDefaultOrEmpty
+                ? !FitsFolderFrameSource.FitsExtensions.Append(".json").Any(ending => image.Path.EndsWith(ending, StringComparison.OrdinalIgnoreCase))
+                : image.Edits.Any(static edit => TakesFrames(edit.Operation)));
+
+    private static bool HoldsAFrame(string capture)
+    {
+        var workdir = Path.Combine(capture, WorkdirName) + Path.DirectorySeparatorChar;
+        return Directory.Exists(capture)
+            && FileEnumeration.EnumerateFileStamps(capture, FitsFolderFrameSource.FitsExtensions, recursive: true)
+                .Any(stamp => !stamp.Path.StartsWith(workdir, PathComparison));
+    }
+
+    /// <summary>The operation works on a folder of frames, and its settings hold the kinds the person set for them (<c>reassign</c>).</summary>
+    internal static bool TakesFrames(string operation)
+        => operation is StackOperation.Id or CometStackOperation.Id or GradeOperation.Id or CalibrateOperation.Id;
 
     /// <summary>
     /// The folder whose project <paramref name="folder"/> names: the folder itself where it holds a project.json, else, for a capture
@@ -117,7 +205,7 @@ public static class WorkbenchProjects
                 new ProjectImage
                 {
                     Name = name.Length > 0 ? name : "capture",
-                    Path = frames,
+                    Path = PathFor(project, frames),
                     // The masters are made once (#2567), the lights graded before they are stacked (#2649), so a first look at them has
                     // their grades and the stack builds no master again.
                     Edits = [new ProjectEdit { Operation = CalibrateOperation.Id }, new ProjectEdit { Operation = GradeOperation.Id }, new ProjectEdit { Operation = StackOperation.Id }],
@@ -131,8 +219,8 @@ public static class WorkbenchProjects
 
     // The stack and grade edits of the images that stack this capture: where its reassignments are kept, so a file set to another kind is
     // graded and stacked as that kind (#2649).
-    private static bool IsStackEditOf(ProjectImage image, ProjectEdit edit, string frames)
-        => edit.Operation is StackOperation.Id or CometStackOperation.Id or GradeOperation.Id or CalibrateOperation.Id
+    internal static bool IsStackEditOf(ProjectImage image, ProjectEdit edit, string frames)
+        => TakesFrames(edit.Operation)
             && image.From is null
             && image.Path.Length > 0
             && string.Equals(
@@ -202,9 +290,8 @@ public static class WorkbenchProjects
 
         string? refusal = null;
         ImmutableArray<FrameReassignment> now = [];
-        var written = await SharedFile.UpdateJsonIfAsync(
-            WorkbenchProjectFile.PathIn(project),
-            WorkbenchJsonContext.Default.WorkbenchProject,
+        var written = await WorkbenchProjectFile.UpdateAsync(
+            project,
             current =>
             {
                 if (current is null)
@@ -252,7 +339,7 @@ public static class WorkbenchProjects
 
                 return updated;
             },
-            cancellationToken: cancellationToken);
+            cancellationToken);
         return written ? new ReassignResult(now, null) : new ReassignResult([], refusal ?? "the project was not written");
     }
 
@@ -367,9 +454,8 @@ public static class WorkbenchProjects
         // The project is read again under the file's lock and the chain appended to what it holds NOW: another press,
         // or the CLI while the app is open, may have added images since the snapshot this chain was laid out from.
         string? takenName = null;
-        var written = await SharedFile.UpdateJsonIfAsync(
-            WorkbenchProjectFile.PathIn(folder),
-            WorkbenchJsonContext.Default.WorkbenchProject,
+        var written = await WorkbenchProjectFile.UpdateAsync(
+            folder,
             current =>
             {
                 var latest = current ?? project;
@@ -381,7 +467,7 @@ public static class WorkbenchProjects
 
                 return latest with { Images = [.. latest.Images, .. chain] };
             },
-            cancellationToken: cancellationToken);
+            cancellationToken);
         return written
             ? new ChainAddedResult(chain, null)
             : RefusedChain($"the project already has an image named {takenName}: name the chain with --name.");

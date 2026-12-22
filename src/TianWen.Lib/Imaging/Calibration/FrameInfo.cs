@@ -64,6 +64,12 @@ public sealed record FrameInfo(
     /// </summary>
     public bool IsIntegration => StackedFrameCount > 0 || IsLiveStack;
 
+    /// <summary>
+    /// The folder whose name says this frame's kind, where the file states none (<see cref="Stacking.FolderFrameKind"/>); null where the
+    /// file's own cards say it, or nothing does. Set by the stack's scan, so whoever shows the kind can say where it comes from.
+    /// </summary>
+    public string? KindFolder { get; init; }
+
     /// <summary>Convenience accessor: <c>Meta.IsMaster</c>: this frame is an already-integrated
     /// MASTER calibration frame (e.g. IMAGETYP=MASTERDARK), not a raw sub. Its <see cref="FrameType"/>
     /// still reports the underlying type (Dark / Flat / Bias).</summary>

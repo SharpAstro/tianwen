@@ -141,8 +141,8 @@ public record StackSettings
 /// <para><b>A reference named by <c>referenceFrame</c> is found in a frame's whole path</b>, as the verb finds it, and
 /// the set's key holds each frame's place inside the folder only: name the frame by its file name, which the key
 /// holds, and never by a folder above the set.</para>
-/// <para>The calibration masters a run builds are in the folder it writes into, which the store does not keep: a
-/// stack that runs again builds them again.</para>
+/// <para>The calibration masters are taken from and built into the project's masters folder (<see cref="OperationInput.MastersFolder"/>, #2567), each
+/// checked against its own frames; a step outside a project builds them in the folder it writes into, which the store does not keep.</para>
 /// </remarks>
 /// <param name="logger">Takes the pipeline's own lines, or null.</param>
 public sealed class StackOperation(ILogger<StackingPipeline>? logger = null) : RunNamedOperation<StackSettings>
@@ -159,8 +159,12 @@ public sealed class StackOperation(ILogger<StackingPipeline>? logger = null) : R
     private static readonly StackSettings Defaults = new();
 
     /// <inheritdoc/>
+    /// <remarks>Version 3 (2026-12-22): a frame that states no <c>IMAGETYP</c> is what its folder's name says
+    /// (<see cref="FolderFrameKind"/>), two cameras' frames never share a master or a group (<see cref="MasterGroupKey.Camera"/>), and a flat is
+    /// made again when its bias or dark flats are other frames (<see cref="MasterSet.Pedestal"/>), so the same settings give other masters of such
+    /// a folder.</remarks>
     public override OperationDescription Description { get; } = new(
-        Id, Version: 2, Title: "Stack", Verb: "stack", OperationOutputKind.Stored, ExtraInputs: [], Settings: SettingsListed)
+        Id, Version: 3, Title: "Stack", Verb: "stack", OperationOutputKind.Stored, ExtraInputs: [], Settings: SettingsListed)
     {
         Summary = "Registers the lights on their stars and integrates them, with their calibration frames, into one master for each group.",
         NamedByRun = true,
@@ -432,6 +436,11 @@ public sealed class StackOperation(ILogger<StackingPipeline>? logger = null) : R
         if (scan.ProductsKept > 0)
         {
             summary += $", kept {scan.ProductsKept} integration(s) as input";
+        }
+
+        if (scan.KindsFromFolders > 0)
+        {
+            summary += $", took {scan.KindsFromFolders} frame(s) with no IMAGETYP for what their folder's name says";
         }
 
         return summary;

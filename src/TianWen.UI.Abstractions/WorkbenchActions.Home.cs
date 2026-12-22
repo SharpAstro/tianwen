@@ -170,33 +170,21 @@ public sealed partial class WorkbenchActions
 
         CancelHomeLoad();
         _locating = null;
-        // A read still on its way must not bring the project back: its number is superseded.
+        // A read still on its way (of this project, or of another one just chosen) must not bring a project back: it is cancelled, its
+        // opening ended and its number superseded, and an answer that is already in is not asked for any more (Asked).
+        state.EndOpening(Volatile.Read(ref state.ReadNumber));
         Interlocked.Increment(ref state.ReadNumber);
+        tracker.Cancel(StatusSlot);
+        state.Asked = null;
+        // What belongs to the closed project goes with it, by the one routine an open of another project goes through too.
+        ForgetTheProject();
         state.View = null;
-        state.Frames = null;
-        state.Plan = null;
-        state.SelectedStep = -1;
-        state.SelectedFrames = null;
-        state.PreviewFrame = null;
         state.ChosenView = null;
-        state.OriginalFile = null;
-        state.OriginalNote = null;
-        state.IsReading = false;
         state.RecordNextView = false;
         state.NewProjectRefusal = null;
         state.MasterRefusal = null;
-        state.TreeRefusal = null;
-        state.TreeNote = null;
-        state.SettingRefusal = null;
-        // What belongs to the closed project goes with it: a running grading is cancelled and its verdicts forgotten (the next project's
-        // lights are graded afresh), and a workflow switch that was asked about is not applied to the next project.
-        ForgetGrades();
-        state.PendingSwitch = null;
-        state.RunAfterStatus = false;
-        state.SelectAfterStatus = -1;
         state.CommandLineOpen = false;
         state.ComparisonDeclined = false;
-        state.Frames = null;
         state.Home = null;
         state.NeedsRedraw = true;
         return true;

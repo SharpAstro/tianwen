@@ -125,8 +125,8 @@ public sealed class CropOperation(ILogger? logger = null) : DerivedOperation<Cro
     public override OperationInput Derive(CropSettings settings, IReadOnlyList<OperationInput> inputs)
     {
         var input = inputs[0];
-        // The rectangle the image's read found, so the coverage is cut where the image was without a second scan; resolved
-        // afresh where the coverage is asked for first.
+        // The rectangle the image's read found, so a map is cut where the image was without a second scan; resolved
+        // afresh where a map is asked for first.
         PixelRect? cut = null;
         return OperationInput.FromDerivation($"crop of {input.Name}", (out Image? image, out WCS? wcs, out string? refusal) =>
         {
@@ -143,9 +143,10 @@ public sealed class CropOperation(ILogger? logger = null) : DerivedOperation<Cro
             image = source.Crop(rectangle);
             wcs = sourceWcs?.CroppedTo(rectangle.X, rectangle.Y);
             return true;
-        }).WithCoverage(() =>
+        }).WithMaps(map =>
         {
-            // #2652: the source's coverage plane cut by the same rectangle, so the denoise's bound reads the crop's own.
+            // #2652: the source's own map cut by the same rectangle, so what the step after reads of the crop (its coverage, its
+            // saturated stars, its measured noise) is the crop's own.
             if (cut is not { } rectangle)
             {
                 if (!input.TryRead(out var source, out _, out _))
@@ -160,7 +161,7 @@ public sealed class CropOperation(ILogger? logger = null) : DerivedOperation<Cro
                 }
                 rectangle = resolution.Rectangle;
             }
-            if (input.ReadCoverage() is not { } plane)
+            if (input.ReadMap(map) is not { } plane)
             {
                 return null;
             }

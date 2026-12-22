@@ -11,7 +11,7 @@ using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using TianWen.Lib.Astrometry.Comets;
-using TianWen.Lib.IO;
+using TianWen.Lib.Imaging.Stacking;
 
 namespace TianWen.Lib.Imaging.Workbench;
 
@@ -36,7 +36,19 @@ public sealed record WorkflowFacts(
     string Cfa = "",
     bool Comet = false)
 {
-    /// <summary>The facts of <paramref name="capture"/>: the lights are those taken for lights after any reassignment, the main group is the one with most files.</summary>
+    /// <summary>
+    /// How many lights the largest group the stack makes of them holds, whose master the later steps go on from (<see cref="LightSlug"/>); 0 where
+    /// every group is too small to stack (<see cref="StackCalibration.MinSubGroupFrames"/>). Null where the lights were not grouped: they are then
+    /// taken for one group.
+    /// </summary>
+    public int? StackedLights { get; init; }
+
+    /// <summary>
+    /// The facts of <paramref name="capture"/>: the lights are those taken for lights after any reassignment, and the main group is the one the
+    /// stack makes the most lights of (<see cref="StackCalibration.PlanLightGroups"/>, the stack's own plan at the settings a workflow writes).
+    /// The stack parts a target's lights by temperature too, which the detected groups do not, so a night that cooled down has more than one
+    /// master, and the later steps must name the largest.
+    /// </summary>
     public static WorkflowFacts From(DetectedCapture capture)
     {
         ArgumentNullException.ThrowIfNull(capture);
@@ -44,7 +56,12 @@ public sealed record WorkflowFacts(
         var lights = lightGroups.SelectMany(static group => group.Files).Where(static file => file.Kind == FrameType.Light).ToList();
         var known = lights.Select(static file => file.Colour).Where(static colour => colour.HasValue).Select(static colour => colour!.Value).ToList();
         bool? colour = known.Count == 0 ? null : known.All(static each => each);
-        var main = lightGroups.OrderByDescending(static group => group.Files.Length).FirstOrDefault();
+        var stacked = capture.LightFrames.IsDefaultOrEmpty ? null
+            : StackCalibration.PlanLightGroups(capture.LightFrames, StackOperation.OptionsOf(new StackSettings(), capture.Folder, string.Empty))
+                .SubGroups.MaxBy(static group => group.Frames.Count);
+        // The detected group the largest master's lights are of, for its target; where nothing stacks, the one with most files.
+        var main = (stacked is null ? null : lightGroups.FirstOrDefault(group => group.Files.Any(file => file.FullPath == stacked.Frames[0].Path)))
+            ?? lightGroups.OrderByDescending(static group => group.Files.Length).FirstOrDefault();
         var track = capture.Groups.Where(static group => group.Kind == DetectedGroupKind.CometTrack).SelectMany(static group => group.Files).FirstOrDefault();
         return new WorkflowFacts(
             capture.Folder,
@@ -52,10 +69,13 @@ public sealed record WorkflowFacts(
             colour,
             [.. lights.Select(static file => file.Filter).Where(static filter => filter.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase)],
             track?.FullPath,
-            main?.Slug ?? string.Empty,
+            stacked?.Slug ?? main?.Slug ?? string.Empty,
             main is null ? string.Empty : main.ObjectName.Length > 0 ? main.ObjectName : ObjectOf(main),
             lights.Select(static file => file.Cfa).FirstOrDefault(static pattern => pattern.Length > 0) ?? string.Empty,
-            main?.IsComet ?? false);
+            main?.IsComet ?? false)
+        {
+            StackedLights = capture.LightFrames.IsDefaultOrEmpty ? null : stacked?.Frames.Count ?? 0,
+        };
     }
 
     /// <summary>The folder is of a comet: the lights' OBJECT is a comet designation, or the folder or the project holds a comet track.</summary>
@@ -89,8 +109,53 @@ public sealed record WorkflowTemplate
     /// <summary>Whether it fits the facts, and why.</summary>
     public required Func<WorkflowFacts, WorkflowFit> Fit { get; init; }
 
-    /// <summary>The images and edits it writes into a project for these facts.</summary>
+    /// <summary>The images and edits of the workflow for these facts, whatever this computer has. What a person is shown and what a project is
+    /// written with is <see cref="StepsFor"/>.</summary>
     public required Func<WorkflowFacts, ImmutableArray<ProjectImage>> Build { get; init; }
+
+    /// <summary>
+    /// The operations this workflow goes on without where nothing on this computer serves them: each takes one image to another of the same
+    /// kind, so the steps after it work on what the step before it made, and a picture that was not deblurred is still a finished one.
+    /// </summary>
+    public ImmutableArray<string> DoesWithout { get; init; } = [];
+
+    /// <summary>
+    /// The images and edits for these facts as this computer can run them: <see cref="Build"/>'s, less each step of <see cref="DoesWithout"/>
+    /// that nothing in <paramref name="catalog"/> serves. Left in, such a step is refused at every run and stops every step after it.
+    /// The preview, a new project, a switch of workflow and the verb all take this one answer.
+    /// </summary>
+    /// <remarks>Asking what serves a step can cost a licence probe: call it off the render thread.</remarks>
+    public WorkflowSteps StepsFor(WorkflowFacts facts, OperationCatalog catalog)
+    {
+        ArgumentNullException.ThrowIfNull(facts);
+        ArgumentNullException.ThrowIfNull(catalog);
+        var images = Build(facts);
+        var missing = DoesWithout.Where(id => !IsServed(id, images, catalog)).ToHashSet(StringComparer.Ordinal);
+        return missing.Count == 0
+            ? new WorkflowSteps(images, [])
+            : new WorkflowSteps(
+                [.. images.Select(image => image with { Edits = [.. image.Edits.Where(edit => !missing.Contains(edit.Operation))] })],
+                [.. DoesWithout.Where(missing.Contains).Where(id => images.Any(image => image.Edits.Any(edit => edit.Operation == id)))
+                    .Select(id => catalog.TryGet(id, out var operation)
+                        ? $"Without {operation.Description.Title}: it needs {(operation.Description.Needs.Length > 0 ? operation.Description.Needs : "a model")} on this computer."
+                        : $"Without {id}: this program does not have it.")]);
+    }
+
+    // The first edit's settings speak for the operation: a workflow writes an operation it can do without with the same settings throughout.
+    private static bool IsServed(string id, ImmutableArray<ProjectImage> images, OperationCatalog catalog)
+        => images.SelectMany(static image => image.Edits).FirstOrDefault(edit => edit.Operation == id) is not { } edit
+            || (catalog.TryGet(id, out var operation)
+                && operation.TryReadSettings(edit.Settings?.ToJsonString(), out var settings, out _)
+                && operation.ServedBy(settings).Length > 0);
+}
+
+/// <summary>A workflow's steps as one computer can run them (<see cref="WorkflowTemplate.StepsFor"/>).</summary>
+/// <param name="Images">The images and their edits.</param>
+/// <param name="LeftOut">One sentence for each step left out: which, and what it needs. Empty where none was.</param>
+public readonly record struct WorkflowSteps(ImmutableArray<ProjectImage> Images, ImmutableArray<string> LeftOut)
+{
+    /// <summary>The sentences of <see cref="LeftOut"/> as one text; null where no step was left out.</summary>
+    public string? LeftOutWords => LeftOut.IsDefaultOrEmpty ? null : string.Join(" ", LeftOut);
 }
 
 /// <summary>A workflow with its answer for one capture.</summary>
@@ -127,6 +192,7 @@ public static class BuiltInWorkflows
             Summary = "Stacks the night on the comet; the same run gives the stars, trailed. Crops and finishes the stars and the comet each, then blends the comet onto the stars.",
             Fit = CometFit,
             Build = BuildComet,
+            DoesWithout = [DeblurOperation.Id, DenoiseOperation.Id],
         },
         new WorkflowTemplate
         {
@@ -135,6 +201,7 @@ public static class BuiltInWorkflows
             Summary = "Stacks, crops, takes the gradient out, balances the colour, deblurs, separates the stars, denoises the plate and puts the stars back.",
             Fit = DeepSkyFit,
             Build = BuildDeepSky,
+            DoesWithout = [DeblurOperation.Id, DenoiseOperation.Id],
         },
         new WorkflowTemplate
         {
@@ -157,10 +224,8 @@ public static class BuiltInWorkflows
             Id = QuickLook,
             Title = "Quick look",
             Summary = "Stacks, crops and brightens it to look at, nothing more: to see what the night gave.",
-            Fit = static facts => facts.LightCount > 0
-                ? new(true, $"Fits anything: stack, crop and brighten {facts.LightCount} {(facts.LightCount == 1 ? "light" : "lights")} into a preview. No AI steps."
-                    + (facts.IsCometFolder ? SmearsText : string.Empty))
-                : NoLights,
+            Fit = static facts => TooFewLights(facts) ?? new(true, $"Fits anything: stack, crop and brighten {facts.LightCount} lights into a preview. No AI steps."
+                + (facts.IsCometFolder ? SmearsText : string.Empty)),
             Build = BuildQuickLook,
         },
         new WorkflowTemplate
@@ -185,7 +250,16 @@ public static class BuiltInWorkflows
         return [.. fits.Select((each, index) => new WorkflowAnswer(each.Template, each.Fit, index == best))];
     }
 
-    private static readonly WorkflowFit NoLights = new(false, "the folder holds no light frames");
+    // Every workflow with steps begins with a stack, and the stack makes no master of a group of fewer lights than its rejection can work on:
+    // a workflow offered for three lights stopped at its first step. Null where a group is large enough.
+    private static WorkflowFit? TooFewLights(WorkflowFacts facts)
+        => facts.LightCount == 0 ? new WorkflowFit(false, "the folder holds no light frames")
+            : facts.LightCount < StackCalibration.MinSubGroupFrames
+                ? new WorkflowFit(false, $"Needs {StackCalibration.MinSubGroupFrames} or more lights to stack; the folder holds {facts.LightCount}.")
+            : (facts.StackedLights ?? facts.LightCount) < StackCalibration.MinSubGroupFrames
+                ? new WorkflowFit(false, $"Needs {StackCalibration.MinSubGroupFrames} or more lights that stack together (one target, exposure, filter, gain and temperature); "
+                    + $"no group of these {facts.LightCount} lights has that many.")
+            : null;
 
     private static string FilterText(WorkflowFacts facts)
         => facts.Filters.Length switch
@@ -197,7 +271,7 @@ public static class BuiltInWorkflows
 
     // The colour camera and filter conditions shared by the two colour workflows; null when they hold.
     private static WorkflowFit? ColourRefusal(WorkflowFacts facts)
-        => facts.LightCount == 0 ? NoLights
+        => TooFewLights(facts) is { } few ? few
             : facts.Colour == false ? new WorkflowFit(false, "the camera is mono: this workflow is for a colour camera's frames")
             : facts.Colour is null ? new WorkflowFit(false, "the files do not say whether the camera is colour")
             : facts.Filters.Length > 1 ? new WorkflowFit(false, $"{facts.Filters.Length} filters ({string.Join(", ", facts.Filters)}): this workflow stacks one filter")
@@ -213,9 +287,9 @@ public static class BuiltInWorkflows
     // The conditions of the two mono workflows: a mono camera, and at least two filters of the kind the workflow combines; null when they hold.
     private static WorkflowFit? MonoRefusal(WorkflowFacts facts, string title, string wanted, Func<Filter, bool> ofKind)
     {
-        if (facts.LightCount == 0)
+        if (TooFewLights(facts) is { } few)
         {
-            return NoLights;
+            return few;
         }
 
         if (facts.Colour == true)
@@ -319,7 +393,8 @@ public static class BuiltInWorkflows
                 [
                     AutoCrop(),
                     Edit(GradientOperation.Id),
-                    Edit(WhiteBalanceOperation.Id),
+                    // A night through a line-selective filter, or one that cannot be solved, has no balance to take and is still a picture.
+                    Edit(WhiteBalanceOperation.Id, new JsonObject { ["optional"] = true }),
                     Edit(DeblurOperation.Id),
                     Edit(RemoveStarsOperation.Id, new JsonObject { ["catalogue"] = "none" }),
                     Edit(DenoiseOperation.Id),
@@ -377,7 +452,8 @@ public static class BuiltInWorkflows
 /// <param name="Refusal">Why not, in words; null when applied.</param>
 /// <param name="Notice">Something the person should read that did not stop the workflow: the comet's track could not be fetched, so the project is made with the comet stack refused until a track is at <see cref="ApplyWorkflowResult.TrackFile"/>. Null otherwise.</param>
 /// <param name="TrackFile">The comet track the project's comet stack reads, where the workflow is the comet's; null otherwise.</param>
-public readonly record struct ApplyWorkflowResult(WorkbenchProject? Project, int Replaced, string? Refusal, string? Notice = null, string? TrackFile = null);
+/// <param name="LeftOut">The steps the workflow was written without because nothing on this computer serves them, in words (<see cref="WorkflowSteps.LeftOutWords"/>); null where none was.</param>
+public readonly record struct ApplyWorkflowResult(WorkbenchProject? Project, int Replaced, string? Refusal, string? Notice = null, string? TrackFile = null, string? LeftOut = null);
 
 /// <summary>What a comet workflow's making may ask the outside (#2576): where the track comes from, and where it says what it is doing.</summary>
 public sealed record WorkflowApplyOptions
@@ -390,6 +466,13 @@ public sealed record WorkflowApplyOptions
 
     /// <summary>Takes the lines of the fetch when no <see cref="FetchTrack"/> is given.</summary>
     public ILogger? Logger { get; init; }
+
+    /// <summary>
+    /// The project whose steps the workflow is to replace, as the person was shown it. Where the project's steps are others by the time the
+    /// workflow is written (a setting or a step changed while a comet's track was asked for), nothing is written and the refusal says so: a
+    /// change made by hand is never replaced unseen. Null replaces whatever is there.
+    /// </summary>
+    public WorkbenchProject? Shown { get; init; }
 }
 
 /// <summary>A step added or removed, or why not.</summary>
@@ -448,6 +531,19 @@ public static class WorkbenchWorkflows
             return string.Create(CultureInfo.InvariantCulture,
                 $"{image.Name}|{image.Path}|{image.From}|{image.Result}|{index}|{edit.Operation}|{settings.ToJsonString()}|{edit.Enabled}|{string.Join(",", edit.Inputs)}");
         })).Order(StringComparer.Ordinal)];
+
+    /// <summary>A line of <see cref="SignatureOf"/> with the image's path as <paramref name="placed"/> gives it.</summary>
+    internal static string WithPath(string line, Func<string, string> placed)
+    {
+        var parts = line.Split('|', 7);
+        if (parts.Length < 7)
+        {
+            return line;
+        }
+
+        parts[1] = placed(parts[1]);
+        return string.Join('|', parts);
+    }
 
     /// <summary>
     /// How many steps of <paramref name="project"/> differ from the workflow it was made from: a step added, removed or changed counts
@@ -536,23 +632,26 @@ public static class WorkbenchWorkflows
     /// when there is none): its images and edits replace the project's, its name and what it wrote are recorded so a later switch can tell
     /// whether the steps were changed by hand, and the person's reassignments of frames are kept. The step store is not touched: a step whose
     /// settings and inputs are the same finds its result by its key. A workflow that does not fit is applied all the same: the screen shows
-    /// the reason and the person chooses.
+    /// the reason and the person chooses. A step the workflow can do without, and nothing in <paramref name="catalog"/> serves, is left out
+    /// (<see cref="WorkflowTemplate.StepsFor"/>), and <see cref="ApplyWorkflowResult.LeftOut"/> says so.
     /// </summary>
-    public static Task<ApplyWorkflowResult> ApplyAsync(string framesFolder, string workflowId, WorkflowFacts facts, CancellationToken cancellationToken = default)
-        => ApplyAsync(framesFolder, workflowId, facts, options: null, cancellationToken);
+    public static Task<ApplyWorkflowResult> ApplyAsync(string framesFolder, string workflowId, WorkflowFacts facts, OperationCatalog catalog,
+        CancellationToken cancellationToken = default)
+        => ApplyAsync(framesFolder, workflowId, facts, catalog, options: null, cancellationToken);
 
     /// <summary>
-    /// As <see cref="ApplyAsync(string, string, WorkflowFacts, CancellationToken)"/>, and where the workflow is the comet's with no track in the
+    /// As <see cref="ApplyAsync(string, string, WorkflowFacts, OperationCatalog, CancellationToken)"/>, and where the workflow is the comet's with no track in the
     /// folder or the project, the track is fetched first (<see cref="CometTrackFetch"/>, the routine of <c>tianwen comet track</c>) and written
     /// into the project's folder, never the capture's: the frames are read, never written. The track is then an original of the stack step, read by
     /// its bytes, so the step itself never asks the network (#2489). A track that cannot be fetched (offline, Horizons refuses, a site the frames
     /// do not give) does not stop the project: it is made with the comet stack's track at the place the file will be, which refuses in place until a
     /// track is there, and <see cref="ApplyWorkflowResult.Notice"/> says what happened and what to do.
     /// </summary>
-    public static async Task<ApplyWorkflowResult> ApplyAsync(string framesFolder, string workflowId, WorkflowFacts facts, WorkflowApplyOptions? options,
-        CancellationToken cancellationToken = default)
+    public static async Task<ApplyWorkflowResult> ApplyAsync(string framesFolder, string workflowId, WorkflowFacts facts, OperationCatalog catalog,
+        WorkflowApplyOptions? options, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(facts);
+        ArgumentNullException.ThrowIfNull(catalog);
         var frames = Path.GetFullPath(framesFolder);
         if (BuiltInWorkflows.Find(workflowId) is not { } template)
         {
@@ -575,14 +674,16 @@ public static class WorkbenchWorkflows
             trackFile = facts.CometTrack;
         }
 
-        var images = template.Build(facts);
+        var steps = template.StepsFor(facts, catalog);
+        // The capture and its track are named from the workdir, so the folder can be moved, renamed or copied with its project.
+        ImmutableArray<ProjectImage> images = [.. steps.Images.Select(image => image with { Path = WorkbenchProjects.PathFor(workdir, image.Path) })];
         if (!reassigned.IsDefaultOrEmpty)
         {
             images = [.. images.Select(image => image with
             {
                 Edits = [.. image.Edits.Select(edit =>
                 {
-                    if (edit.Operation is not (StackOperation.Id or CometStackOperation.Id or GradeOperation.Id or CalibrateOperation.Id) || image.From is not null || image.Path != frames)
+                    if (!WorkbenchProjects.IsStackEditOf(image, edit, frames))
                     {
                         return edit;
                     }
@@ -601,23 +702,30 @@ public static class WorkbenchWorkflows
         var path = WorkbenchProjectFile.PathIn(workdir);
         if (File.Exists(path))
         {
-            var ok = await SharedFile.UpdateJsonIfAsync(path, WorkbenchJsonContext.Default.WorkbenchProject, current =>
+            string? outdated = null;
+            var ok = await WorkbenchProjectFile.UpdateAsync(workdir, current =>
             {
                 if (current is null)
                 {
                     return null;
                 }
 
+                if (options?.Shown is { } shown && !SignatureOf(current.Images).SequenceEqual(SignatureOf(shown.Images), StringComparer.Ordinal))
+                {
+                    outdated = "the steps have changed since they were shown here, so nothing was done. Look at them again and repeat it";
+                    return null;
+                }
+
                 replaced = HandChanges(current);
                 written = current with { Images = images, Workflow = template.Id, WorkflowOrigin = origin };
                 return written;
-            }, cancellationToken: cancellationToken);
-            return ok && written is not null ? new(written, replaced, null, notice, trackFile) : new(null, 0, $"{path} cannot be read");
+            }, cancellationToken);
+            return ok && written is not null ? new(written, replaced, null, notice, trackFile, steps.LeftOutWords) : new(null, 0, outdated ?? $"{path} cannot be read");
         }
 
         written = new WorkbenchProject { Images = images, Workflow = template.Id, WorkflowOrigin = origin };
         await WorkbenchProjectFile.WriteAsync(workdir, written, cancellationToken);
-        return new(written, 0, null, notice, trackFile);
+        return new(written, 0, null, notice, trackFile, steps.LeftOutWords);
     }
 
     /// <summary>The comet track's file name in the project's folder: <c>10P_Tempel_2.track.json</c>.</summary>
@@ -680,12 +788,17 @@ public static class WorkbenchWorkflows
     }
 
     /// <summary>
-    /// Adds a step of the operation <paramref name="operationId"/> at its defaults to the image <paramref name="imageName"/> of the project in
+    /// Adds a step of the operation <paramref name="operationId"/> at its defaults to the image <paramref name="shown"/> of the project in
     /// <paramref name="projectFolder"/>, after the edit at index <paramref name="afterIndex"/> (-1 puts it first). Refused in words: no project, no such image,
     /// an index the image does not have, an operation the catalogue does not have, and one that takes images the step does not name
     /// (<paramref name="inputs"/> names them, one for each of the operation's required extra inputs).
     /// </summary>
-    public static async Task<StepChangeResult> AddStepAsync(string projectFolder, OperationCatalog catalog, string imageName, int afterIndex, string operationId,
+    /// <remarks>
+    /// This and the changes below take the image as the caller read it, not its name alone: a step is asked for by its number, and a number
+    /// means the step the person saw only while the image has the steps they saw. Where it has others now (a second press before the list was
+    /// read again, another program), nothing is changed and the refusal says so (<see cref="ChangeAsync"/>).
+    /// </remarks>
+    public static async Task<StepChangeResult> AddStepAsync(string projectFolder, OperationCatalog catalog, ProjectImage shown, int afterIndex, string operationId,
         IReadOnlyList<string>? inputs = null, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(catalog);
@@ -701,11 +814,11 @@ public static class WorkbenchWorkflows
             return new(null, $"'{operationId}' takes {needed.Count} other image(s): {string.Join(", ", needed.Select(static role => role.Name))}");
         }
 
-        return await ChangeAsync(projectFolder, imageName, (image, project) =>
+        return await ChangeAsync(projectFolder, shown, (image, project) =>
         {
             if (afterIndex < -1 || afterIndex >= image.Edits.Length)
             {
-                return ($"{imageName} has {image.Edits.Length} step(s): there is no step {afterIndex} to add after", null);
+                return ($"{image.Name} has {image.Edits.Length} step(s): there is no step {afterIndex} to add after", null);
             }
 
             if (inputs.FirstOrDefault(each => project.Images.All(other => other.Name != each)) is { } missing)
@@ -721,23 +834,23 @@ public static class WorkbenchWorkflows
     }
 
     /// <summary>
-    /// Removes the edit at <paramref name="editIndex"/> from the image <paramref name="imageName"/> of the project in <paramref name="projectFolder"/>.
+    /// Removes the edit at <paramref name="editIndex"/> from the image <paramref name="shown"/> of the project in <paramref name="projectFolder"/>.
     /// Refused in words: no project, no such image or step, and a step another image's steps start from (a split's result the branches take).
     /// </summary>
-    public static Task<StepChangeResult> RemoveStepAsync(string projectFolder, OperationCatalog catalog, string imageName, int editIndex, CancellationToken cancellationToken = default)
+    public static Task<StepChangeResult> RemoveStepAsync(string projectFolder, OperationCatalog catalog, ProjectImage shown, int editIndex, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(catalog);
-        return ChangeAsync(projectFolder, imageName, (image, project) =>
+        return ChangeAsync(projectFolder, shown, (image, project) =>
         {
             if (editIndex < 0 || editIndex >= image.Edits.Length)
             {
-                return ($"{imageName} has {image.Edits.Length} step(s): there is no step {editIndex}", null);
+                return ($"{image.Name} has {image.Edits.Length} step(s): there is no step {editIndex}", null);
             }
 
             var edit = image.Edits[editIndex];
             var gives = catalog.TryGet(edit.Operation, out var operation) ? operation.Description : null;
             if (gives is not null && (gives.NamedByRun || !gives.ExtraResults.IsDefaultOrEmpty)
-                && project.Images.FirstOrDefault(other => other.From == imageName && other.Result is { Length: > 0 }) is { } branch)
+                && project.Images.FirstOrDefault(other => other.From == image.Name && other.Result is { Length: > 0 }) is { } branch)
             {
                 return ($"the image {branch.Name} starts from a result of {edit.Operation}: remove {branch.Name} first", null);
             }
@@ -747,20 +860,20 @@ public static class WorkbenchWorkflows
     }
 
     /// <summary>
-    /// Writes one setting of the edit at <paramref name="editIndex"/> of the image <paramref name="imageName"/> into the project in
+    /// Writes one setting of the edit at <paramref name="editIndex"/> of the image <paramref name="shown"/> into the project in
     /// <paramref name="projectFolder"/>: the value joins the settings already there, and the result must read as the operation's settings
     /// (<see cref="IOperation.TryReadSettings"/>), or nothing is written and the refusal is said in words. A null <paramref name="value"/> leaves
     /// the setting out (its own value). The step's key changes with the settings, so the runner then answers it as not made.
     /// </summary>
-    public static Task<StepChangeResult> SetStepSettingAsync(string projectFolder, OperationCatalog catalog, string imageName, int editIndex, string setting,
+    public static Task<StepChangeResult> SetStepSettingAsync(string projectFolder, OperationCatalog catalog, ProjectImage shown, int editIndex, string setting,
         JsonNode? value, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(catalog);
-        return ChangeAsync(projectFolder, imageName, (image, project) =>
+        return ChangeAsync(projectFolder, shown, (image, project) =>
         {
             if (editIndex < 0 || editIndex >= image.Edits.Length)
             {
-                return ($"{imageName} has {image.Edits.Length} step(s): there is no step {editIndex}", null);
+                return ($"{image.Name} has {image.Edits.Length} step(s): there is no step {editIndex}", null);
             }
 
             var (refusal, changed) = WithSettings(catalog, image.Edits[editIndex], [(setting, value)]);
@@ -821,7 +934,7 @@ public static class WorkbenchWorkflows
 
         string? refusal = null;
         WorkbenchProject? written = null;
-        var ok = await SharedFile.UpdateJsonIfAsync(path, WorkbenchJsonContext.Default.WorkbenchProject, current =>
+        var ok = await WorkbenchProjectFile.UpdateAsync(projectFolder, current =>
         {
             if (current is null)
             {
@@ -831,7 +944,7 @@ public static class WorkbenchWorkflows
 
             (refusal, written) = change(current);
             return written;
-        }, cancellationToken: cancellationToken);
+        }, cancellationToken);
         return ok && written is not null ? new(written, null) : new(null, refusal ?? "the project was not written");
     }
 
@@ -839,21 +952,30 @@ public static class WorkbenchWorkflows
     /// Switches the edit at <paramref name="editIndex"/> on or off. An edit that is off is passed over: the edit after it takes what the edit
     /// before it made, and switching it on again finds its earlier result in the store.
     /// </summary>
-    public static Task<StepChangeResult> SetStepEnabledAsync(string projectFolder, string imageName, int editIndex, bool enabled,
+    public static Task<StepChangeResult> SetStepEnabledAsync(string projectFolder, ProjectImage shown, int editIndex, bool enabled,
         CancellationToken cancellationToken = default)
-        => ChangeAsync(projectFolder, imageName, (image, _) =>
+        => ChangeAsync(projectFolder, shown, (image, _) =>
         {
             if (editIndex < 0 || editIndex >= image.Edits.Length)
             {
-                return ($"{imageName} has {image.Edits.Length} step(s): there is no step {editIndex}", null);
+                return ($"{image.Name} has {image.Edits.Length} step(s): there is no step {editIndex}", null);
             }
 
             return (null, image with { Edits = [.. image.Edits.Select((each, index) => index == editIndex ? each with { Enabled = enabled } : each)] });
         }, cancellationToken);
 
-    private static async Task<StepChangeResult> ChangeAsync(string projectFolder, string imageName,
+    /// <summary>The image has the steps <paramref name="shown"/> had: the same operations on the same images, in the same order. A setting or a
+    /// switch changed since leaves each number meaning the step it meant, so two quick changes to one step both land.</summary>
+    internal static bool HasTheStepsOf(ProjectImage image, ProjectImage shown)
+        => image.Edits.Length == shown.Edits.Length
+            && image.Edits.Zip(shown.Edits).All(static pair => string.Equals(pair.First.Operation, pair.Second.Operation, StringComparison.Ordinal)
+                && pair.First.Inputs.SequenceEqual(pair.Second.Inputs, StringComparer.Ordinal));
+
+    private static async Task<StepChangeResult> ChangeAsync(string projectFolder, ProjectImage shown,
         Func<ProjectImage, WorkbenchProject, (string? Refusal, ProjectImage? Image)> change, CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(shown);
+        var imageName = shown.Name;
         var path = WorkbenchProjectFile.PathIn(projectFolder);
         if (!File.Exists(path))
         {
@@ -862,7 +984,7 @@ public static class WorkbenchWorkflows
 
         string? refusal = null;
         WorkbenchProject? written = null;
-        var ok = await SharedFile.UpdateJsonIfAsync(path, WorkbenchJsonContext.Default.WorkbenchProject, current =>
+        var ok = await WorkbenchProjectFile.UpdateAsync(projectFolder, current =>
         {
             if (current is null)
             {
@@ -876,6 +998,12 @@ public static class WorkbenchWorkflows
                 return null;
             }
 
+            if (!HasTheStepsOf(image, shown))
+            {
+                refusal = $"the steps of {imageName} have changed since they were shown here, so nothing was done. Look at them again and repeat it";
+                return null;
+            }
+
             var (why, changed) = change(image, current);
             if (changed is null)
             {
@@ -885,7 +1013,7 @@ public static class WorkbenchWorkflows
 
             written = current with { Images = [.. current.Images.Select(each => each.Name == imageName ? changed : each)] };
             return written;
-        }, cancellationToken: cancellationToken);
+        }, cancellationToken);
         return ok && written is not null ? new(written, null) : new(null, refusal ?? "the project was not written");
     }
 

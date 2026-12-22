@@ -640,6 +640,12 @@ public sealed partial class WorkbenchScreen<TSurface>
                     .WithGap(Gap).CrossCenter().WStar().HFixed(TreeRowHeight).WithTooltip(full));
             }
 
+            // What the workflow goes without on this computer, and what each step needs: known before the project is made.
+            foreach (var without in chosen.LeftOut)
+            {
+                rows.Add(Words(without, palette.BodyText, FlowRoom.Preview));
+            }
+
             rows.Add(Words("Every step can be changed, switched off or removed in the workbench, and steps added anywhere.", palette.DimText, FlowRoom.Preview));
         }
 
