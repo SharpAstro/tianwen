@@ -114,7 +114,9 @@ back. Its gain for looking is three quarters up the camera's range; on a camera 
 
 **The session settings page shows its words whole.** Its longest descriptions ended in an ellipsis however wide the window was; now only a narrow
 window cuts them, and the row says the whole of them on hover. The focus filter's value can be read at night (it stood at 1.8:1 on its fill, now at
-5.8:1) and is named in words: Auto, Luminance or Scheduled.
+5.8:1) and is named in words: Auto, Luminance or Scheduled. So can the description of the chosen row (2.9:1 before, 4.1:1 now). While a session runs
+the cameras' setpoints and gains and the targets' exposures are locked with the rest of the page: their steppers took presses beside a banner that
+says the settings are locked, and nothing of the run changed.
 
 What breaks: `LightGradeVerdict` and `LightGradeReference` have new optional members, so a program built against an older TianWen.Lib
 that constructs them has to be built again. `BitVectorExtensions` is gone; nothing used it any more.

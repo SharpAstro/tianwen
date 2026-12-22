@@ -424,9 +424,12 @@ namespace TianWen.UI.Abstractions
             // columns align with no measured-width pass. Was a cursor walk with a MeasureValueColumnWidth
             // pre-pass. Label column fixed; the stepper fills the rest.
             const float labelW = 80f;
+            // Locked while a session runs, as the banner over the form says of all the settings: a run reads none of them once it has started.
+            var locked = State.IsSessionRunning;
+            var valueInk = locked ? DimText : BodyText;
             var rows = new List<Layout.Node>
             {
-                Layout.Builder.Text("Camera Settings", BaseFontSize, HeaderText).RowH(BaseHeaderHeight).Bg(HeaderBg),
+                SessionConfigLayout.Header("Camera Settings", ConfigStyle),
             };
 
             if (State.CameraSettings.Count == 0)
@@ -443,7 +446,8 @@ namespace TianWen.UI.Abstractions
 
                 // OTA header: name + f-ratio
                 var fRatioStr = !double.IsNaN(cam.FRatio) ? $"  f/{cam.FRatio:0.#}" : "";
-                rows.Add(Layout.Builder.Text($"{cam.OtaName}{fRatioStr}", BaseFontSize, BodyText).RowH(BaseItemHeight).Bg(OtaHeaderBg));
+                rows.Add(Layout.Builder.HStack(Layout.Builder.Text($"{cam.OtaName}{fRatioStr}", BaseFontSize, BodyText).Stretch())
+                    .Pad(BasePadding, 0f).RowH(BaseItemHeight).Bg(OtaHeaderBg));
 
                 // Setpoint row (hidden for uncooled cameras like DSLRs)
                 if (cam.HasCooling)
@@ -453,11 +457,11 @@ namespace TianWen.UI.Abstractions
                         _ => { State.CameraSettings[capturedI].SetpointTempC = (sbyte)Math.Max(State.CameraSettings[capturedI].SetpointTempC - 1, -40); State.IsDirty = true; State.NeedsRedraw = true; },
                         "+", $"Inc:Setpoint:{i}",
                         _ => { State.CameraSettings[capturedI].SetpointTempC = (sbyte)Math.Min(State.CameraSettings[capturedI].SetpointTempC + 1, 30); State.IsDirty = true; State.NeedsRedraw = true; },
-                        $"{cam.SetpointTempC}\u00b0C", BaseFontSize, BodyText, enabled: true);
+                        $"{cam.SetpointTempC}\u00b0C", BaseFontSize, valueInk, enabled: !locked);
                     rows.Add(Layout.Builder.HStack(
                             Layout.Builder.Text("Setpoint", BaseFontSize * 0.9f, DimText).WFixed(labelW).HStar(),
                             setCtrl.Stretch())
-                        .RowH(BaseItemHeight).Bg(PanelBg));
+                        .Pad(BasePadding, 0f).RowH(BaseItemHeight).Bg(PanelBg));
                 }
 
                 // Gain row: mode camera (< label >) or numeric (- value +)
@@ -472,7 +476,7 @@ namespace TianWen.UI.Abstractions
                         _ => { var c = State.CameraSettings[capturedI]; c.Gain = (c.Gain - 1 + c.GainModes.Count) % c.GainModes.Count; State.IsDirty = true; State.NeedsRedraw = true; },
                         "\u25b6", $"Inc:Gain:{i}",
                         _ => { var c = State.CameraSettings[capturedI]; c.Gain = (c.Gain + 1) % c.GainModes.Count; State.IsDirty = true; State.NeedsRedraw = true; },
-                        modeName, BaseFontSize * 0.9f, BodyText, enabled: true);
+                        modeName, BaseFontSize * 0.9f, valueInk, enabled: !locked);
                 }
                 else
                 {
@@ -481,12 +485,12 @@ namespace TianWen.UI.Abstractions
                         _ => { State.CameraSettings[capturedI].Gain = Math.Max(State.CameraSettings[capturedI].Gain - 10, 0); State.IsDirty = true; State.NeedsRedraw = true; },
                         "+", $"Inc:Gain:{i}",
                         _ => { State.CameraSettings[capturedI].Gain = Math.Min(State.CameraSettings[capturedI].Gain + 10, 600); State.IsDirty = true; State.NeedsRedraw = true; },
-                        $"{cam.Gain}", BaseFontSize, BodyText, enabled: true);
+                        $"{cam.Gain}", BaseFontSize, valueInk, enabled: !locked);
                 }
                 rows.Add(Layout.Builder.HStack(
                         Layout.Builder.Text("Gain", BaseFontSize * 0.9f, DimText).WFixed(labelW).HStar(),
                         gainCtrl.Stretch())
-                    .RowH(BaseItemHeight).Bg(RowAltBg));
+                    .Pad(BasePadding, 0f).RowH(BaseItemHeight).Bg(RowAltBg));
 
                 // Gap between OTAs
                 rows.Add(Layout.Builder.Spacer().RowH(BasePadding * 0.5f));
@@ -517,7 +521,7 @@ namespace TianWen.UI.Abstractions
             // text input while editing -- dispatched through _obsFills. Was a y += rowH cursor walk.
             var rows = new List<Layout.Node>
             {
-                Layout.Builder.Text("Observations", BaseFontSize, HeaderText).RowH(BaseHeaderHeight).Bg(HeaderBg),
+                SessionConfigLayout.Header("Observations", ConfigStyle),
             };
 
             if (plannerState.Proposals.Length == 0)
@@ -533,9 +537,12 @@ namespace TianWen.UI.Abstractions
                     Layout.Builder.Text("Target", BaseFontSize * 0.85f, DimText, TextAlign.Near, TextAlign.Center).WStar(),
                     Layout.Builder.Text("Exp", BaseFontSize * 0.85f, DimText, TextAlign.Center, TextAlign.Center).WFixed(colExpW).HStar(),
                     Layout.Builder.Text("~N", BaseFontSize * 0.85f, DimText, TextAlign.Center, TextAlign.Center).WFixed(colFrameW).HStar())
-                .RowH(BaseObsRowHeight));
+                .Pad(BasePadding, 0f).RowH(BaseObsRowHeight));
             rows.Add(Layout.Builder.Spacer().RowH(BaseSeparatorW).Bg(SeparatorColor));
 
+            // A run's plan is the one it started with, so the exposures are locked with the rest of the page.
+            var locked = State.IsSessionRunning;
+            var valueInk = locked ? DimText : BodyText;
             var proposals = plannerState.Proposals;
             var sliders = plannerState.HandoffSliders;
             var dark = plannerState.AstroDark;
@@ -575,20 +582,23 @@ namespace TianWen.UI.Abstractions
                 // reaches this cell's own proposal index and no host arm has to find the cell again.
                 var expKey = $"exp:{i}";
                 _obsFills[expKey] = r =>
-                    DrawText(expStr, fontPath, r.X, r.Y, r.Width, r.Height, BaseFontSize * 0.9f * dpiScale, BodyText, TextAlign.Center, TextAlign.Center);
+                    DrawText(expStr, fontPath, r.X, r.Y, r.Width, r.Height, BaseFontSize * 0.9f * dpiScale, valueInk, TextAlign.Center, TextAlign.Center);
                 var expCell = State.EditingExposureIndex == capturedI
                     ? Layout.Builder.TextInput(State.ExposureInput, BaseFontSize * 0.9f)
-                    : State.IsSessionRunning
+                    : locked
                         ? Layout.Builder.Fill(key: expKey)
                         : Layout.Builder.Fill(key: expKey)
                             .Clickable(new HitResult.ButtonHit($"EditExp:{i}"))
                             .DoubleClickable(_ => BeginExposureEdit(plannerState, capturedI))
                             .WithTooltip("Double-click to type an exposure");
 
-                Layout.Node ExpButton(Layout.IconKind icon, string hit, Action<InputModifier> onClick) =>
-                    Layout.Builder.Icon(icon, BaseFontSize * 0.85f * Layout.Content.Icon.TextSizeRatio, BodyText)
-                        .WFixed(expBtnW).HStar().Bg(StepperBg).BgHover(GuiTheme.Hover(StepperBg))
-                        .Clickable(new HitResult.ButtonHit(hit), onClick);
+                Layout.Node ExpButton(Layout.IconKind icon, string hit, Action<InputModifier> onClick)
+                {
+                    var button = Layout.Builder.Icon(icon, BaseFontSize * 0.85f * Layout.Content.Icon.TextSizeRatio, valueInk)
+                        .WFixed(expBtnW).HStar().Bg(locked ? DisabledBtnBg : StepperBg)
+                        .Clickable(new HitResult.ButtonHit(hit), locked ? null : onClick);
+                    return locked ? button : button.BgHover(GuiTheme.Hover(StepperBg));
+                }
 
                 var expStepper = Layout.Builder.HStack(
                     ExpButton(Layout.IconKind.Minus, $"Dec:Exp:{i}",
@@ -615,10 +625,11 @@ namespace TianWen.UI.Abstractions
                 // Row 1: # | target | exposure stepper | frames
                 items.Add(Layout.Builder.HStack(
                         Layout.Builder.Text($"{i + 1}", BaseFontSize * 0.85f, DimText, TextAlign.Near, TextAlign.Center).WFixed(colNumW).HStar(),
-                        Layout.Builder.Text(proposal.Target.Name, BaseFontSize, BodyText, TextAlign.Near, TextAlign.Center).WStar(),
+                        Layout.Builder.Text(proposal.Target.Name, BaseFontSize, BodyText, TextAlign.Near, TextAlign.Center).WStar()
+                            .WithTooltip(proposal.Target.Name), // the column may cut a long name
                         expStepper.WFixed(colExpW).HStar(),
                         Layout.Builder.Text(frameStr, BaseFontSize * 0.9f, FrameCountText, TextAlign.Center, TextAlign.Center).WFixed(colFrameW).HStar())
-                    .RowH(BaseObsRowHeight).Bg(bgColor));
+                    .Pad(BasePadding, 0f).RowH(BaseObsRowHeight).Bg(bgColor));
 
                 // Row 2: time window + duration (indented past the # column), or an empty bg row
                 if (window > TimeSpan.Zero)
@@ -633,7 +644,7 @@ namespace TianWen.UI.Abstractions
                     items.Add(Layout.Builder.HStack(
                             Layout.Builder.Spacer().WFixed(colNumW).HStar(),
                             Layout.Builder.Text($"{startStr}-{endStr}  ({durStr})", BaseFontSize * 0.85f, durColor, TextAlign.Near, TextAlign.Center).WStar())
-                        .RowH(BaseObsRowHeight * 0.8f).Bg(bgColor));
+                        .Pad(BasePadding, 0f).RowH(BaseObsRowHeight * 0.8f).Bg(bgColor));
                 }
                 else
                 {

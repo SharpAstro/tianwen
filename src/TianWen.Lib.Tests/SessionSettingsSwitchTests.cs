@@ -4,6 +4,7 @@ using System.Linq;
 using DIR.Lib;
 using SharpAstro.Raster;
 using Shouldly;
+using TianWen.Lib.Devices;
 using TianWen.Lib.Sequencing;
 using TianWen.UI.Abstractions;
 using Xunit;
@@ -147,16 +148,32 @@ public class SessionSettingsSwitchTests
     private static readonly ConfigFieldDescriptor[] Fields = [.. SessionConfigGroups.Groups.SelectMany(static g => g.Fields)];
 
     /// <summary>The page in the app's own face, <paramref name="width"/> by <paramref name="height"/> design units large, and what was drawn on it.</summary>
-    private static (SessionTab<RgbaImage> Tab, WireframeFrame Frame) Drawn(float width, float height, float dpi, SessionConfiguration? config = null)
+    private static (SessionTab<RgbaImage> Tab, WireframeFrame Frame) Drawn(float width, float height, float dpi, SessionConfiguration? config = null,
+        bool running = false, int chosen = -1, GuiAppState? app = null, PlannerState? planner = null)
     {
         var (w, h) = ((uint)(width * dpi), (uint)(height * dpi));
         using var renderer = new WireframeRenderer(w, h);
         var tab = new SessionTab<RgbaImage>(renderer) { DpiScale = dpi, FontPath = AppFace.Text };
         tab.State.Configuration = config ?? SessionTabState.DefaultConfiguration;
+        tab.State.IsSessionRunning = running;
+        tab.State.SelectedFieldIndex = chosen;
         renderer.Begin();
-        tab.Render(new GuiAppState(), new PlannerState(), new RectF32(0, 0, w, h));
+        tab.Render(app ?? new GuiAppState(), planner ?? new PlannerState(), new RectF32(0, 0, w, h));
         return (tab, renderer.Frame);
     }
+
+    private static GuiAppState OneTelescope() => new GuiAppState
+    {
+        ActiveProfile = new Profile(Guid.NewGuid(), "Observatory",
+            new ProfileData(Mount: NoneDevice.Instance.DeviceUri, Guider: NoneDevice.Instance.DeviceUri,
+                OTAs: [new OTAData("Main telescope", 530, Camera: new Uri("Camera://FakeDevice/FakeCamera1#Camera"), Cover: null, Focuser: null,
+                    FilterWheel: null, PreferOutwardFocus: null, OutwardIsPositive: null)])),
+    };
+
+    private static PlannerState OneTarget(string name) => new PlannerState
+    {
+        Proposals = [new ProposedObservation(new Target(5.58, -5.39, name, null), SubExposure: TimeSpan.FromSeconds(120))],
+    };
 
     /// <summary>
     /// A window with room shows every name and description whole. The words' column once lost its own padding, and was measured at a size
@@ -302,6 +319,104 @@ public class SessionSettingsSwitchTests
 
         tab.State.Configuration.UnparkMount.ShouldBeTrue("the locked switch keeps its value");
         tab.State.Configuration.AlwaysRefocusOnNewTarget.ShouldBeFalse();
+    }
+
+    /// <summary>
+    /// The cameras' settings and the targets' exposures are locked with the form while a session runs. Their steppers went on taking presses beside a
+    /// banner that says the settings are locked, and nothing of the run changed.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ARunningSessionLocksItsCamerasAndItsExposuresToo(bool running)
+    {
+        foreach (var stepper in new[] { "Dec:Setpoint:0", "Inc:Setpoint:0", "Dec:Gain:0", "Inc:Gain:0", "Dec:Exp:0", "Inc:Exp:0" })
+        {
+            var planner = OneTarget("M42");
+            var (tab, _) = Drawn(1500f, Height, 1f, running: running, app: OneTelescope(), planner: planner);
+            var before = Values();
+
+            var (x, y) = Centre(Region(tab, stepper));
+            UiRouting.RoutePress(tab, x, y);
+
+            (Values() == before).ShouldBe(running, stepper);
+
+            (sbyte, int, TimeSpan?) Values()
+                => (tab.State.CameraSettings[0].SetpointTempC, tab.State.CameraSettings[0].Gain, planner.Proposals[0].SubExposure);
+        }
+    }
+
+    public static TheoryData<UiThemeState, bool> ThemesAtRestAndRunning => new()
+    {
+        { UiThemeState.Dark, false }, { UiThemeState.Dark, true },
+        { UiThemeState.Light, false }, { UiThemeState.Light, true },
+        { UiThemeState.Night, false }, { UiThemeState.Night, true },
+    };
+
+    /// <summary>
+    /// What the chosen row says is read on that row's own fill in every theme, a locked value too. The other rows' dimmed ink stands at 2.94:1 on it
+    /// at night (<c>GuiThemeTests.NightDimTextOnSelectionIsKnowinglyBelowTheFloor</c>), and the row's description was in it.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(ThemesAtRestAndRunning))]
+    public void WhatTheChosenRowSaysIsReadOnItsFillInEveryTheme(UiThemeState state, bool running)
+    {
+        try
+        {
+            GuiTheme.Apply(state, desktopIsDark: state != UiThemeState.Light);
+            var fill = GuiTheme.Palette.Selection;
+
+            foreach (var (name, words) in new[] { ("Deterioration threshold", 3), ("Unpark mount", 2) })
+            {
+                var (tab, _) = Drawn(1500f, Height, 1f, running: running, chosen: Array.FindIndex(Fields, f => f.Name == name));
+
+                var nodes = new List<Layout.ArrangedNode<float>>();
+                tab.CollectPaintedNodes(nodes);
+                var row = nodes.Single(n => n.Node.Background == fill).Node;
+                var inks = Flatten(row).OfType<Layout.Node.Leaf>().Select(static l => l.Content).OfType<Layout.Content.Text>().ToList();
+                inks.Count.ShouldBe(words, $"{name}: its name, what it does, and the value of a stepper");
+                foreach (var ink in inks)
+                {
+                    RGBAColor32.ContrastRatio(ink.Color, fill).ShouldBeGreaterThanOrEqualTo(state == UiThemeState.Night ? 3.4f : 4.5f, $"{state}: \"{ink.Value}\"");
+                }
+            }
+        }
+        finally
+        {
+            GuiTheme.Apply(UiThemeState.Dark, desktopIsDark: true);
+        }
+    }
+
+    /// <summary>The panel beside the form stands in from its edge as the form does. Its headings and rows stood flush against the rule between the two.</summary>
+    [Theory]
+    [InlineData(1f)]
+    [InlineData(1.5f)]
+    public void ThePanelBesideTheFormIsInsetAsTheFormIs(float dpi)
+    {
+        var (tab, frame) = Drawn(1500f, Height, dpi, app: OneTelescope(), planner: OneTarget("M42"));
+        var form = tab.FormArea.Viewport;
+        var inset = LeftOf("Cooling Rates", edge: form.X) - form.X;
+        inset.ShouldBeGreaterThan(4f * dpi, "premise: the form's headings stand in from its edge");
+
+        var panel = form.X + form.Width;
+        foreach (var words in new[] { "Camera Settings", "Main telescope", "Setpoint", "Gain", "Observations", "#", "1" })
+        {
+            // The rule between the two is a unit wide.
+            (LeftOf(words, edge: panel) - panel).ShouldBeInRange(inset, inset + 2f * dpi, words);
+        }
+
+        float LeftOf(string words, float edge) => frame.Texts.Where(t => t.Text == words && t.Ink.X >= edge).Min(static t => t.Ink.X);
+    }
+
+    /// <summary>A target's name that its column cuts is whole on hover.</summary>
+    [Fact]
+    public void ALongTargetsNameIsWholeOnHover()
+    {
+        const string name = "NGC 2237, the Rosette Nebula in Monoceros, with its open cluster NGC 2244";
+        var (tab, frame) = Drawn(1500f, Height, 1f, planner: OneTarget(name));
+
+        frame.Texts.Select(static t => t.Text).ShouldNotContain(name, "premise: the column cuts it");
+        tab.GetRegisteredRegions().Select(static r => r.Tooltip).ShouldContain(name);
     }
 
     [Fact]

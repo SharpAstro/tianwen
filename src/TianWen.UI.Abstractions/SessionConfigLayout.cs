@@ -105,7 +105,9 @@ namespace TianWen.UI.Abstractions
                     var isSelected = idx == selectedFieldIndex;
                     // Alternating background resets per group (matches the old fi % 2 walk).
                     var rowBg = isSelected ? style.SelectedRowBg : (fi % 2 == 0 ? style.RowBg : style.RowAltBg);
-                    children.Add(FieldRow(field, idx, rowBg, config, valueWidth, btnW, running, style,
+                    // The dimmed ink is not read on the chosen row's fill at night (2.94:1), so all that row says is body text.
+                    children.Add(FieldRow(field, idx, rowBg, config, valueWidth, btnW, running,
+                        isSelected ? style with { DimText = style.BodyText } : style,
                         onSelectField, onDecrement, onIncrement, profile, wordsCut?.Invoke(field) is true));
                 }
 
@@ -119,7 +121,8 @@ namespace TianWen.UI.Abstractions
 
         // Section header: inset label over a header-coloured band. A Text leaf cannot carry padding (the
         // painter draws it at the node's full rect), so the left inset is a fixed pad cell in a Stack.
-        private static Layout.Node Header(string name, in SessionConfigStyle style) =>
+        // The panel beside the form draws its headings by it too.
+        internal static Layout.Node Header(string name, in SessionConfigStyle style) =>
             Layout.Builder.HStack(
                 Pad(style.Padding),
                 Layout.Builder.Text(name, style.FontSize, style.HeaderText).Stretch())
@@ -216,7 +219,7 @@ namespace TianWen.UI.Abstractions
                     // as they are, its value under their values and its mark under their [+]. Fill and ink are the palette's own for a control:
                     // on a wash of the accent the value read at 1.8:1 at night.
                     var palette = GuiTheme.Palette;
-                    var ink = running ? style.DimText : palette.ControlText;
+                    var ink = running ? style.Stepper.DisabledText : palette.ControlText;
                     var cell = Layout.Builder.HStack(
                             Pad(btnW),
                             Layout.Builder.Text(field.FormatValue(config), style.FontSize, ink, TextAlign.Center, TextAlign.Center).Stretch(),
