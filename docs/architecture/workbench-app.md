@@ -144,9 +144,12 @@ still shows what its stack leaves out and what it gave. A step with named result
   is asked for every image at once (`WorkbenchView.Reports`). A press selects (a row of another image opens that image
   first), nothing runs; a row that cannot be pressed (a project being opened, another image's row during a run) says why on hover
   (`RowWaits`). The ▶ and the toolbar's button are the same run: every step up to the step, the kept ones
-  kept, the stale and the missing ones first (`RunToRow`, `RunToHere`). The ▶ is drawn on the selected row and on the row
-  under the pointer (`DrawHoveredPlayMarks`: a layout node has no ink of its own for hover, so the mark is painted over
-  the slot); the slot is always there and lights on hover, so nothing moves under the pointer.
+  kept, the stale and the missing ones first (`RunToRow`, `RunToHere`). The ▶ is on the selected row and on the row
+  under the pointer (`PlaySlot`): two declared marks, since a layout node has one ink and the fill under it changes. The row reveals the
+  one that is grey on the row's own fill, and the slot, which is the accent under the pointer, covers it and reveals the one in the
+  button's ink (`RevealOnRowHover`). The slot is always there, so nothing moves under the pointer. Until 2026-12-23 a second pass over
+  the arranged tree painted one mark in the button's ink wherever the pointer was: dark on dark on a hovered row, and outside the list's
+  clip, so a row scrolled behind the header drew its mark on the header.
 - **Header**: one row, as the mockup draws it: the workflow's name (a subtle clickable text that takes the room the buttons
   leave and ends in an ellipsis, so Remove is never cut; the engine has no bold) as a dropdown that switches workflow (`SwitchWorkflow`, through
   `WorkbenchWorkflows.ApplyAsync` with the capture's facts read afresh), + Step › (a menu of the operations that take no

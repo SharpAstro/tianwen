@@ -192,6 +192,108 @@ public sealed class WorkbenchCaptureTests(ITestOutputHelper output) : IDisposabl
         }
     }
 
+    public static TheoryData<float, UiThemeState> PlayMarkCases => new()
+    {
+        { 1f, UiThemeState.Dark },
+        { 1f, UiThemeState.Light },
+        { 1f, UiThemeState.Night },
+        { 1.5f, UiThemeState.Dark },
+        { 1.5f, UiThemeState.Light },
+    };
+
+    // A row's ▶ as a person sees it, read off the painted pixels. It is on the selected row and on the one under the pointer, and until
+    // 2026-12-23 that one was painted in the button's ink on the row's own fill: almost black on the dark panel, seen only once the pointer
+    // was on the mark itself.
+    [Theory(Timeout = 120_000)]
+    [MemberData(nameof(PlayMarkCases))]
+    public async Task TheRowsPlayMarkStandsOffWhatItIsDrawnOnWhereverThePointerIs(float dpi, UiThemeState theme)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var folder = await ProjectAsync(ct);
+        GuiTheme.Apply(theme, desktopIsDark: true);
+        try
+        {
+            await using var e2e = WorkbenchE2E.Start(dpi, Runner(), Catalog(), 1280, 800);
+            await e2e.OpenProjectAsync(folder, ct);
+            e2e.Click(e2e.StepCells()[0]);
+            await e2e.PumpUntilAsync(() => e2e.State.Plan is { Index: 0 } && e2e.Actions.RunWaits is null, "step 1 selected, with a run on offer", ct);
+            var selected = e2e.Region(WorkbenchScreen<RgbaImage>.PlayHitPrefix + "m:0");
+            var other = e2e.Region(WorkbenchScreen<RgbaImage>.PlayHitPrefix + "m:1");
+
+            // The contrast of the slot's middle, which is inside the mark, with the fill just under the slot's top edge, which is above it.
+            double MarkOn(RectF32 slot, RGBAColor32 expected, string what)
+            {
+                var fill = e2e.PixelAt(slot.X + (slot.Width / 2f), slot.Y + 2f);
+                Same(fill, expected).ShouldBeTrue($"{what}: the fill is {fill.Red},{fill.Green},{fill.Blue}, not {expected.Red},{expected.Green},{expected.Blue}");
+                return Contrast(e2e.PixelAt(slot.X + (slot.Width / 2f), slot.Y + (slot.Height / 2f)), fill);
+            }
+
+            void PointAt(RectF32 rect, float along, string name)
+            {
+                e2e.Host.HandlePointer(new InputEvent.MouseMove(rect.X + (rect.Width * along), rect.Y + (rect.Height / 2f)));
+                e2e.Frame();
+                Keep(e2e, $"workbench-play-mark-{name}-{theme}-dpi{dpi:0.0}");
+            }
+
+            PointAt(e2e.Host.Screen.CanvasRect, 0.5f, "rest");
+            MarkOn(selected, GuiTheme.GoButtonBg, "the selected row").ShouldBeGreaterThanOrEqualTo(3.0);
+            MarkOn(other, GuiTheme.Palette.PanelBg, "a row that is neither selected nor under the pointer").ShouldBe(1.0, 0.001, "it shows no mark");
+
+            PointAt(e2e.StepCells()[1], 0.3f, "row");
+            MarkOn(other, GuiTheme.Hover(GuiTheme.Palette.PanelBg), "the row under the pointer").ShouldBeGreaterThanOrEqualTo(3.0);
+
+            PointAt(other, 0.5f, "mark");
+            MarkOn(other, GuiTheme.GoButtonBg, "the mark under the pointer").ShouldBeGreaterThanOrEqualTo(3.0);
+        }
+        finally
+        {
+            GuiTheme.Apply(UiThemeState.Dark, desktopIsDark: true);
+        }
+    }
+
+    // The list's rows are arranged above its top edge once it is scrolled, behind the header. The mark was painted after the whole tree and so
+    // outside the list's clip: with the pointer on the header, the ▶ of the row behind it stood on the header's own controls.
+    [Fact(Timeout = 120_000)]
+    public async Task ARowScrolledOutOfTheTreeShowsNoPlayMarkOnTheHeaderAboveIt()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var folder = await ProjectAsync(ct);
+        await using var e2e = WorkbenchE2E.Start(1f, Runner(), Catalog(), 1280, 600);
+        await e2e.OpenProjectAsync(folder, ct);
+        await e2e.PumpUntilAsync(() => e2e.Actions.RunWaits is null, "a run on offer", ct);
+        var slot = e2e.Region(WorkbenchScreen<RgbaImage>.PlayHitPrefix + "m:0");
+        // The list's first line; what lies above it, less the list's own padding, is the header.
+        var header = (int)e2e.Texts().Single(static t => t.Text == "FRAMES").Bounds.Y - 8;
+
+        // The window above the list, as far right as the marks go, with the pointer in their column this far above the list. The header has
+        // controls that light under the pointer, so each place is compared with itself.
+        byte[] HeaderWithThePointer(int above)
+        {
+            e2e.Host.HandlePointer(new InputEvent.MouseMove(slot.X + (slot.Width / 2f), header - above));
+            e2e.Frame();
+            var surface = e2e.Renderer.Surface;
+            var width = (int)(slot.X + slot.Width);
+            var pixels = new byte[header * width * 4];
+            for (var y = 0; y < header; y++)
+            {
+                surface.Pixels.AsSpan(y * (int)surface.Width * 4, width * 4).CopyTo(pixels.AsSpan(y * width * 4));
+            }
+
+            return pixels;
+        }
+
+        int[] places = [10, 20, 30, 40];
+        var before = places.Select(HeaderWithThePointer).ToList();
+        e2e.Host.HandlePointer(new InputEvent.Scroll(-10_000f, slot.X - 40f, slot.Y));
+        e2e.Frame();
+        e2e.Regions().Any(static r => r.Result is HitResult.ButtonHit { Action: "Step:0" }).ShouldBeFalse("premise: the list is scrolled and its first steps lie behind the header");
+
+        foreach (var (place, unscrolled) in places.Zip(before))
+        {
+            HeaderWithThePointer(place).AsSpan().SequenceEqual(unscrolled).ShouldBeTrue($"the pointer {place} px above the list: the header is as it was before the list was scrolled");
+        }
+    }
+
     public static TheoryData<uint, uint, UiThemeState, string> PanelCases => new()
     {
         { 1280, 800, UiThemeState.Light, "settings" },
@@ -756,7 +858,7 @@ public sealed class WorkbenchCaptureTests(ITestOutputHelper output) : IDisposabl
         {
             foreach (var (text, bounds, ink) in e2e.TextInks().Where(t => Inside(cell, t.Bounds) && t.Text.Length > 0))
             {
-                // The fill under the text itself: the row's, or the ▶'s own when the pointer or the selection makes it the accent.
+                // The fill under the text itself. The ▶ is no text: TheRowsPlayMarkStandsOffWhatItIsDrawnOnWhereverThePointerIs.
                 var fill = PixelAt(e2e, (int)(bounds.X + (bounds.Width / 2f)), (int)bounds.Y + 1);
                 var ratio = Contrast(ink, fill);
                 if (ratio < worst)

@@ -418,7 +418,6 @@ public sealed partial class WorkbenchScreen<TSurface>
         }
 
         var selected = item.Selected;
-        var fill = selected ? SelectedRowFill(palette.PanelBg) : palette.PanelBg;
         var ink = item.State is StepState.Off ? palette.DimText : palette.BodyText;
         var markInk = item.Running ? palette.Accent : item.State switch
         {
@@ -444,19 +443,7 @@ public sealed partial class WorkbenchScreen<TSurface>
         var hit = current ? $"Step:{index}" : $"TreeStep:{image}:{index}";
         var hover = $"{row.Label}: {item.Words}{(note.Length > 0 ? $" ({note})" : string.Empty)}"
             + (row.Detail.Length > 0 ? $". {row.Detail}" : string.Empty);
-        // The mark is drawn on the selected row and, by DrawHoveredPlayMarks, on the row under the pointer: every row showing one was noise.
-        // The slot itself is always there and always lights, so nothing moves when the pointer comes. While no run can start the selected row's
-        // mark is dimmed on the row's own fill and the slot says why (RunWaits): a ▶ that did nothing said nothing either.
-        var playHit = new HitResult.ButtonHit(PlayHitPrefix + $"{image}:{index}");
-        Layout.Node play = !item.Runs ? Layout.Builder.Spacer().WFixed(PlaySize).HStar()
-            : actions.RunWaits is { } runWaits
-                ? Layout.Builder.Text(selected ? "▶" : string.Empty, BaseFontSize * 0.75f, palette.BodyText, TextAlign.Center, TextAlign.Center)
-                    .WFixed(PlaySize).HFixed(PlaySize).Bg(fill).Radius(4f)
-                    .Clickable(playHit, null).Disabled(runWaits)
-                : Layout.Builder.Text(selected ? "▶" : string.Empty, BaseFontSize * 0.75f, GuiTheme.GoButtonInk, TextAlign.Center, TextAlign.Center)
-                    .WFixed(PlaySize).HFixed(PlaySize).Bg(selected ? GuiTheme.GoButtonBg : fill).BgHover(GuiTheme.GoButtonBg).Radius(4f)
-                    .WithTooltip($"Run every step up to {row.Label}; steps already up to date are kept")
-                    .Clickable(playHit, _ => actions.RunToRow(image, index), CursorKind.Pointer);
+        var play = item.Runs ? PlaySlot(row, selected, actions) : Layout.Builder.Spacer();
         var rowWaits = actions.RowWaits(image);
         // Mark, title, note and the ▶ slot, as the mockup draws a step: no number. The selected row takes the list's shared selected look.
         return SelectableRow(Layout.Builder.HStack(
@@ -464,32 +451,39 @@ public sealed partial class WorkbenchScreen<TSurface>
                     Layout.Builder.Text(item.Mark, BaseFontSize, markInk, TextAlign.Center).WFixed(MarkWidth),
                     Layout.Builder.Text(row.Label, BaseFontSize, ink, trim: TextTrim.End).WStar(),
                     Layout.Builder.Text(note, BaseFontSize * 0.85f, palette.DimText, TextAlign.Far).WAuto(),
-                    play)
+                    play.WFixed(PlaySize).HFixed(PlaySize))
                 .WithGap(4f).CrossCenter().Pad(Gap / 2, 0f), selected, palette.PanelBg)
             .HFixed(TreeRowHeight + 2f)
             .WithTooltip(rowWaits is null ? hover : $"{hover}. {rowWaits}")
             .Clickable(new HitResult.ButtonHit(hit), _ => actions.SelectTreeRow(image, index), rowWaits is null ? CursorKind.Pointer : CursorKind.NotAllowed);
     }
 
-    // The ▶ of the row under the pointer, drawn over its slot (a layout node has no ink of its own for hover). The row is the slot's height
-    // and the tree's width, so the pointer anywhere on the row shows it.
-    private void DrawHoveredPlayMarks(ImmutableArray<Layout.ArrangedNode<float>> arranged)
+    // A row's ▶: every step up to this one. The mark is on the selected row, and on another while the pointer is on it: every row showing one was
+    // noise. The slot is there all the same, so nothing moves when the pointer comes.
+    private static Layout.Node PlaySlot(WorkflowRow row, bool selected, WorkbenchActions actions)
     {
-        foreach (var node in arranged)
+        // Drawn, never spelled, so no face need hold the character.
+        static Layout.Node Mark(RGBAColor32 ink) => Layout.Builder.Icon(Layout.IconKind.InPlay, BaseFontSize * 0.9f, ink).Stretch();
+
+        var palette = GuiTheme.Palette;
+        var (image, index) = (row.Image, row.EditIndex);
+        var hit = new HitResult.ButtonHit(PlayHitPrefix + $"{image}:{index}");
+        if (actions.RunWaits is { } why)
         {
-            if (node.Node.IsDisabled || node.Node.Hit is not HitResult.ButtonHit { Action: { } action } || !action.StartsWith(PlayHitPrefix, StringComparison.Ordinal))
-            {
-                continue;
-            }
-
-            var b = node.Bounds;
-            if (b.Width <= 0f || !PointerHovers(new RectF32(0f, b.Y - 1f, TreeWidth * DpiScale, b.Height + 2f)))
-            {
-                continue;
-            }
-
-            DrawText("▶", FontPath, b.X, b.Y, b.Width, b.Height, BaseFontSize * 0.75f * DpiScale, GuiTheme.GoButtonInk, TextAlign.Center, TextAlign.Center);
+            // While no run can start the selected row's mark is dimmed on the row's own fill and the slot says why: a ▶ that did nothing said
+            // nothing either.
+            return (selected ? Mark(palette.BodyText) : Layout.Builder.Spacer()).Clickable(hit, null).Disabled(why);
         }
+
+        var go = Mark(GuiTheme.GoButtonInk);
+        var slot = Layout.Builder.HStack(selected ? go : go.RevealOnRowHover()).BgHover(GuiTheme.GoButtonBg).Radius(4f)
+            .WithTooltip($"Run every step up to {row.Label}; steps already up to date are kept")
+            .Clickable(hit, _ => actions.RunToRow(image, index), CursorKind.Pointer);
+
+        // Two marks, for a node has one ink and the fill under this one changes. The pointer on the row shows the lower one, grey on the row's
+        // fill as the mockup draws it; on the slot itself, the slot's accent covers that one and shows its own. Until 2026-12-23 the button's ink
+        // stood on the row's fill too, dark on dark.
+        return selected ? slot.Bg(GuiTheme.GoButtonBg) : Layout.Builder.Overlay(Mark(ReadableDim(palette)).RevealOnRowHover(), slot);
     }
 
     // ---- Panel slot: a frame group's files (the selected step's panel is Panel) ----
