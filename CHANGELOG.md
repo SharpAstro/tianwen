@@ -116,7 +116,10 @@ back. Its gain for looking is three quarters up the camera's range; on a camera 
 window cuts them, and the row says the whole of them on hover. The focus filter's value can be read at night (it stood at 1.8:1 on its fill, now at
 5.8:1) and is named in words: Auto, Luminance or Scheduled. So can the description of the chosen row (2.9:1 before, 4.1:1 now). While a session runs
 the cameras' setpoints and gains and the targets' exposures are locked with the rest of the page: their steppers took presses beside a banner that
-says the settings are locked, and nothing of the run changed.
+says the settings are locked, and nothing of the run changed. A target's name and its time window stand level with the rest of their rows.
+
+**A button as wide as its row has its words in the middle again**: Start Session, the answers of a question, the flats', polar alignment's and
+planetary panel's own buttons, and the workbench's offer to read the unknown files. They had stood at the left edge since every text button got the engine's look.
 
 What breaks: `LightGradeVerdict` and `LightGradeReference` have new optional members, so a program built against an older TianWen.Lib
 that constructs them has to be built again. `BitVectorExtensions` is gone; nothing used it any more.

@@ -443,7 +443,9 @@ no code in tianwen. These are the rules for using them, and the places that do.
 Every text button is `Layout.Builder.Button`, never a `Builder.Text` leaf made clickable with a `HitResult.ButtonHit` (#2611). Its
 kind says what it does: `Accent` for a page's one primary action, `Destructive` for one that destroys, `Standard` or `Subtle` for
 the rest (a toolbar or a time step is `Subtle`). A button that cannot be pressed now takes `disabledReason`, never a dimmed leaf, and
-its width comes from its label (`.WAuto()`), never `WFixed` or a hand-scaled font. A row that holds a button is at least a button tall
+its width comes from its label (`.WAuto()`), never `WFixed` or a hand-scaled font. A button that takes its row's width instead (a panel's
+one action, the two answers of a question) is given `fill: true`, which keeps its words in the middle: a `.WStar()`, `.RowH(...)` or
+`.Stretch()` on the finished button leaves them at its left edge (`AButtonWiderThanItsWordsCentresThem`). A row that holds a button is at least a button tall
 (`MathF.Max(its height, GuiTheme.Metrics.ButtonHeight)` or `HAuto`), so nothing is cropped at DPI 1 or 1.5.
 `EveryTextButtonIsABuilderButtonTests` guards it: it fails on a hand-made text button outside its `NotAButton` list, whose every entry
 says why it is not a button (a list row, a cycle or step cell, a glyph mark). A strip is a design-unit tree arranged at the tab's scale

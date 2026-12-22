@@ -493,7 +493,7 @@ it before layout work.
 - A text field is `Layout.Builder.TextInput(state, fontSize)`; a choice, checkbox and double-click are declarations; a
   mark is a `Layout.Content.Icon`; a tooltip is `.WithTooltip`; a control's key is `.WithShortcut`.
 - **DSN-1's family**: an on/off preference is a `Switch`, a cost asks in place, a long task is a `BusyButton`, a host
-  that paints motion sets the clock; **every text button is `Builder.Button`, in a row at least a button tall**
+  that paints motion sets the clock; **every text button is `Builder.Button`, in a row at least a button tall, and `fill: true` where it takes its row's width**
   (`EveryTextButtonIsABuilderButtonTests`).
 - **A box is the engine's measurement of its content**, never a sum of constants. **A declared node takes design units**
   (`DeclaredLayoutTakesDesignUnitsTests`).

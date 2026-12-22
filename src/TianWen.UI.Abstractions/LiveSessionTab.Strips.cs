@@ -379,7 +379,7 @@ namespace TianWen.UI.Abstractions
 
         /// <summary>One answer on a question's card: half the card's width, lit on hover, and a press that answers.</summary>
         private static Layout.Node QuestionButton(string label, Layout.ButtonKind kind, string hit, Action answer)
-            => Layout.Builder.Button(label, kind, answer, GuiTheme.Theme, hit: new HitResult.ButtonHit(hit)).WStar();
+            => Layout.Builder.Button(label, kind, answer, GuiTheme.Theme, hit: new HitResult.ButtonHit(hit), fill: true);
 
         /// <summary>
         /// The caution line for a prompt that gates a physical act, or null when none is needed.

@@ -114,11 +114,11 @@ namespace TianWen.UI.Abstractions
             var buttons = Layout.Builder.VStack(
                 Layout.Builder.Button("Cancel", Layout.ButtonKind.Standard,
                     () => { state.Mode = LiveSessionMode.Preview; state.FlatStatusMessage = ""; state.NeedsRedraw = true; },
-                    GuiTheme.Theme, hit: new HitResult.ButtonHit("FlatsSetupBack")).WStar().RowH(buttonRowH),
+                    GuiTheme.Theme, hit: new HitResult.ButtonHit("FlatsSetupBack"), fill: true).RowH(buttonRowH),
                 Layout.Builder.Button("Start", Layout.ButtonKind.Accent,
                     () => PostSignal(new StartFlatsSignal(state.FlatSetupSource, state.FlatSetupPerFilter)),
                     GuiTheme.Theme, disabledReason: canStart ? null : reason,
-                    hit: new HitResult.ButtonHit("FlatsSetupStart")).WStar().RowH(buttonRowH)).WithGap(BasePadding);
+                    hit: new HitResult.ButtonHit("FlatsSetupStart"), fill: true).RowH(buttonRowH)).WithGap(BasePadding);
 
             var bottomH = buttonRowH * 2f + BasePadding;
             var tree = Layout.Builder.Dock(content, Layout.Builder.Bottom(buttons, bottomH)).Pad(BasePadding);
@@ -178,7 +178,7 @@ namespace TianWen.UI.Abstractions
             var cancelNode = Layout.Builder.Button(cancelInFlight ? "Cancelling…" : "Cancel", Layout.ButtonKind.Destructive,
                 () => PostSignal(new CancelFlatsSignal()), GuiTheme.Theme,
                 disabledReason: canCancel ? null : cancelInFlight ? "Cancelling" : "Nothing left to cancel",
-                hit: new HitResult.ButtonHit("FlatsCancel")).WStar();
+                hit: new HitResult.ButtonHit("FlatsCancel"), fill: true);
             RenderLayout(cancelNode, new RectF32(x0, buttonY, w, buttonH));
         }
     }

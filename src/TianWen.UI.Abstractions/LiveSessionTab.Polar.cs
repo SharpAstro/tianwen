@@ -132,12 +132,12 @@ namespace TianWen.UI.Abstractions
             var cancelBtn = Layout.Builder.Button(cancelInFlight ? "Cancelling…" : "Cancel", Layout.ButtonKind.Destructive,
                 () => PostSignal(new CancelPolarAlignmentSignal()), GuiTheme.Theme,
                 disabledReason: canCancel ? null : cancelInFlight ? "Cancelling" : "No alignment is running",
-                hit: new HitResult.ButtonHit("PolarCancel")).WStar();
+                hit: new HitResult.ButtonHit("PolarCancel"), fill: true);
 
             var doneBtn = Layout.Builder.Button("Done", Layout.ButtonKind.Accent,
                 () => PostSignal(new DonePolarAlignmentSignal()), GuiTheme.Theme,
                 disabledReason: canDone ? null : "Not aligned yet",
-                hit: new HitResult.ButtonHit("PolarDone")).WStar();
+                hit: new HitResult.ButtonHit("PolarDone"), fill: true);
 
             var buttonRow = Layout.Builder.HStack(cancelBtn, doneBtn)
                 .WithGap(BasePadding);
@@ -270,7 +270,7 @@ namespace TianWen.UI.Abstractions
                         Configuration: state.PolarSetupConfig));
                 }, GuiTheme.Theme,
                 disabledReason: canStart ? null : startReason,
-                hit: new HitResult.ButtonHit("PolarSetupStart")).RowH(buttonRowH);
+                hit: new HitResult.ButtonHit("PolarSetupStart"), fill: true).RowH(buttonRowH);
 
             var buttons = Layout.Builder.VStack(
                 Layout.Builder.Button("Cancel", Layout.ButtonKind.Standard, () =>
@@ -278,7 +278,7 @@ namespace TianWen.UI.Abstractions
                         state.Mode = LiveSessionMode.Preview;
                         state.PolarStatusMessage = "";
                         state.NeedsRedraw = true;
-                    }, GuiTheme.Theme, hit: new HitResult.ButtonHit("PolarSetupBack")).RowH(buttonRowH),
+                    }, GuiTheme.Theme, hit: new HitResult.ButtonHit("PolarSetupBack"), fill: true).RowH(buttonRowH),
                 Layout.Builder.Spacer().RowH(BasePadding),
                 startBtn);
 

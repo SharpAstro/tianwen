@@ -400,7 +400,7 @@ namespace TianWen.UI.Abstractions
                     State.IsSessionRunning ? "Session running…" : isTonight ? "▶ Start Session" : "Start (tonight only)",
                     Layout.ButtonKind.Accent, () => PostSignal(new StartSessionSignal()), GuiTheme.Theme,
                     disabledReason: State.IsSessionRunning ? "A session is already running" : isTonight ? null : "A session can only start for tonight",
-                    hit: new HitResult.ButtonHit("StartSession"));
+                    hit: new HitResult.ButtonHit("StartSession"), fill: true);
 
                 // A plain star above the button takes what the list leaves, so the button rests at the foot of a
                 // tall panel as it did when it was docked there.
@@ -532,7 +532,7 @@ namespace TianWen.UI.Abstractions
             // Column header row
             rows.Add(Layout.Builder.HStack(
                     Layout.Builder.Text("#", BaseFontSize * 0.85f, DimText, TextAlign.Near, TextAlign.Center).WFixed(colNumW).HStar(),
-                    Layout.Builder.Text("Target", BaseFontSize * 0.85f, DimText, TextAlign.Near, TextAlign.Center).WStar(),
+                    Layout.Builder.Text("Target", BaseFontSize * 0.85f, DimText, TextAlign.Near, TextAlign.Center).Stretch(),
                     Layout.Builder.Text("Exp", BaseFontSize * 0.85f, DimText, TextAlign.Center, TextAlign.Center).WFixed(colExpW).HStar(),
                     Layout.Builder.Text("~N", BaseFontSize * 0.85f, DimText, TextAlign.Center, TextAlign.Center).WFixed(colFrameW).HStar())
                 .Pad(BasePadding, 0f).RowH(BaseObsRowHeight));
@@ -623,7 +623,7 @@ namespace TianWen.UI.Abstractions
                 // Row 1: # | target | exposure stepper | frames
                 items.Add(Layout.Builder.HStack(
                         Layout.Builder.Text($"{i + 1}", BaseFontSize * 0.85f, DimText, TextAlign.Near, TextAlign.Center).WFixed(colNumW).HStar(),
-                        Layout.Builder.Text(proposal.Target.Name, BaseFontSize, BodyText, TextAlign.Near, TextAlign.Center).WStar()
+                        Layout.Builder.Text(proposal.Target.Name, BaseFontSize, BodyText, TextAlign.Near, TextAlign.Center).Stretch()
                             .WithTooltip(proposal.Target.Name), // the column may cut a long name
                         expStepper.WFixed(colExpW).HStar(),
                         Layout.Builder.Text(frameStr, BaseFontSize * 0.9f, FrameCountText, TextAlign.Center, TextAlign.Center).WFixed(colFrameW).HStar())
@@ -641,7 +641,7 @@ namespace TianWen.UI.Abstractions
                         : $"{(int)window.TotalMinutes}m";
                     items.Add(Layout.Builder.HStack(
                             Layout.Builder.Spacer().WFixed(colNumW).HStar(),
-                            Layout.Builder.Text($"{startStr}-{endStr}  ({durStr})", BaseFontSize * 0.85f, durColor, TextAlign.Near, TextAlign.Center).WStar())
+                            Layout.Builder.Text($"{startStr}-{endStr}  ({durStr})", BaseFontSize * 0.85f, durColor, TextAlign.Near, TextAlign.Center).Stretch())
                         .Pad(BasePadding, 0f).RowH(BaseObsRowHeight * 0.8f).Bg(bgColor));
                 }
                 else

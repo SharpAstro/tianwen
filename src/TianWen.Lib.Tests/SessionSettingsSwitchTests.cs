@@ -408,6 +408,46 @@ public class SessionSettingsSwitchTests
         float LeftOf(string words, float edge) => frame.Texts.Where(t => t.Text == words && t.Ink.X >= edge).Min(static t => t.Ink.X);
     }
 
+    /// <summary>What a target's rows say stands in the middle of each. The name and the time window hung at the top of theirs, and so did the heading "Target".</summary>
+    [Theory]
+    [InlineData(1f)]
+    [InlineData(1.5f)]
+    public void ATargetsWordsStandInTheMiddleOfTheirRows(float dpi)
+    {
+        var planner = OneTarget("M42");
+        planner.AstroDark = new DateTimeOffset(2026, 1, 10, 20, 0, 0, TimeSpan.Zero);
+        planner.AstroTwilight = planner.AstroDark.AddHours(9);
+        var (_, frame) = Drawn(1500f, Height, dpi, app: OneTelescope(), planner: planner);
+
+        Middle(Line("Target")).ShouldBe(Middle(Line("Exp")), dpi);
+        foreach (var words in new[] { "1", "M42", "(9h 00m)" })
+        {
+            // Each row has a fill of its own, painted over the panel's.
+            var row = frame.Fills.Last(f => f.Rect.Y <= Middle(Line(words)) && Middle(Line(words)) < f.Rect.Y + f.Rect.Height
+                && f.Rect.X <= Line(words).X && Line(words).X < f.Rect.X + f.Rect.Width).Rect;
+            row.Height.ShouldBeLessThan(40f * dpi, $"premise: that is the row of {words}");
+            Middle(Line(words)).ShouldBe(row.Y + row.Height / 2f, dpi, words);
+        }
+
+        // The panel stands to the right of the form, which has words of its own.
+        RectF32 Line(string words) => frame.Texts.Last(t => t.Text == words || (words.StartsWith('(') && t.Text.EndsWith(words))).Ink;
+        static float Middle(RectF32 ink) => ink.Y + ink.Height / 2f;
+    }
+
+    /// <summary>The page's one action is as wide as its panel and has its words in the middle, while it waits too.</summary>
+    [Theory]
+    [InlineData(false, "\u25B6 Start Session")]
+    [InlineData(true, "Session running\u2026")]
+    public void TheStartButtonHasItsWordsInItsMiddle(bool running, string words)
+    {
+        var (_, frame) = Drawn(1500f, Height, 1f, running: running, app: OneTelescope(), planner: OneTarget("M42"));
+        var button = frame.Regions.Last(static r => r.Result is HitResult.ButtonHit { Action: "StartSession" }).Rect;
+        var ink = frame.Texts.Single(t => t.Text == words).Ink;
+
+        button.Width.ShouldBeGreaterThan(ink.Width + 40f, "premise: the button is wider than its words need");
+        (ink.X + ink.Width / 2f).ShouldBe(button.X + button.Width / 2f, 1f);
+    }
+
     /// <summary>A target's name that its column cuts is whole on hover.</summary>
     [Fact]
     public void ALongTargetsNameIsWholeOnHover()

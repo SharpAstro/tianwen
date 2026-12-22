@@ -251,7 +251,7 @@ namespace TianWen.UI.Abstractions
                 // the window's quit.
                 rows.Add(Layout.Builder.Button("Stop", Layout.ButtonKind.Destructive,
                     () => PostSignal(new StopPreviewSignal(otaIndex)), GuiTheme.Theme,
-                    hit: new HitResult.ButtonHit($"PreviewStop{otaIndex}")).RowH(buttonRowH));
+                    hit: new HitResult.ButtonHit($"PreviewStop{otaIndex}"), fill: true).RowH(buttonRowH));
                 return Layout.Builder.VStack([.. rows]).WStar();
             }
 

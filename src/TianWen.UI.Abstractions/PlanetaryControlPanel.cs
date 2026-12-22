@@ -227,7 +227,7 @@ public sealed class PlanetaryControlPanel
                         BitDepth: _bitDepth,
                         HighSpeed: telemetry.CanFastReadout ? _highSpeed : null));
                 }
-            }, GuiTheme.Theme, hit: new HitResult.ButtonHit("PlanetaryCaptureToggle")).RowH(ButtonRowH);
+            }, GuiTheme.Theme, hit: new HitResult.ButtonHit("PlanetaryCaptureToggle"), fill: true).RowH(ButtonRowH);
 
         var exposureMs = ExposurePresetsMs[_exposureIdx];
 
@@ -307,8 +307,8 @@ public sealed class PlanetaryControlPanel
             rows.Add(Layout.Builder.Text($"Drag the window on the frame: {p.Width}x{p.Height} at ({p.X}, {p.Y})", PanelFontSize * 0.8f,
                 DimText, TextAlign.Near, TextAlign.Center).RowH(BaseRowHeight));
             rows.Add(Layout.Builder.HStack(
-                    PanelButton("Move window", "ReframeCommit", Layout.ButtonKind.Accent, () => bus?.Post(new CommitReframeSignal())).WStar(),
-                    PanelButton("Cancel", "ReframeCancel", Layout.ButtonKind.Standard, () => bus?.Post(new CancelReframeSignal())).WStar())
+                    PanelButton("Move window", "ReframeCommit", Layout.ButtonKind.Accent, () => bus?.Post(new CommitReframeSignal())),
+                    PanelButton("Cancel", "ReframeCancel", Layout.ButtonKind.Standard, () => bus?.Post(new CancelReframeSignal())))
                 .RowH(ButtonRowH).WithGap(BaseGap * 0.6f));
         }
         else
@@ -516,7 +516,7 @@ public sealed class PlanetaryControlPanel
         }
 
         rows.Add(Layout.Builder.HStack(
-                PanelButton("Add step", "SeqAdd", Layout.ButtonKind.Standard, () => draft.Add(slots.Length, ExposurePresetsMs[_exposureIdx], (short)_gain)).WStar(),
+                PanelButton("Add step", "SeqAdd", Layout.ButtonKind.Standard, () => draft.Add(slots.Length, ExposurePresetsMs[_exposureIdx], (short)_gain)),
                 Stepper("Sets", draft.Sets.ToString(System.Globalization.CultureInfo.InvariantCulture), "SeqSets",
                     () => draft.StepSets(-1), () => draft.StepSets(1), alignedLabel: false).WStar().HStar())
             .RowH(ButtonRowH).WithGap(BaseGap * 0.6f));
@@ -636,9 +636,10 @@ public sealed class PlanetaryControlPanel
         var filter => filter.DisplayName,
     };
 
-    // A labelled button of the panel's: its fill lit under the pointer, a press runs the action.
+    // A labelled button of the panel's: its fill lit under the pointer, a press runs the action. It is as wide as its row gives it, its words in
+    // the middle; one that stands beside something else is given .WAuto() and is as wide as its words.
     private static Layout.Node PanelButton(string label, string id, Layout.ButtonKind kind, Action onClick)
-        => Layout.Builder.Button(label, kind, onClick, GuiTheme.Theme, hit: new HitResult.ButtonHit(id));
+        => Layout.Builder.Button(label, kind, onClick, GuiTheme.Theme, hit: new HitResult.ButtonHit(id), fill: true);
 
     /// <summary>A row that holds a button: at least a button tall, so the button is never cropped.</summary>
     private static float ButtonRowH => MathF.Max(BaseRowHeight, GuiTheme.Metrics.ButtonHeight);
