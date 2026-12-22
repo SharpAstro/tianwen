@@ -125,6 +125,11 @@ planetary panel's own buttons, and the workbench's offer to read the unknown fil
 among them, were each one line that ended in an ellipsis. They wrap now, and in a window too short for a panel's rows these scroll above its
 buttons, where an alignment's error gauges ran on over Cancel and Done. Why a live view ended is whole on hover.
 
+**A question is read whole before it is answered.** A session's prompt, the quit's question and a request for control had each sentence on one
+line, so a window narrower than the longest cut it off: at 150 % that was one under 1950 px for a request for control, and what went was what
+allowing it gives. They wrap on a card now. The equipment tab's refusal to switch profiles stands on the same card. In a small window it had run
+over its own OK button, and a press beside it reached the devices' switches under it.
+
 **What is chosen on the planetary panel can be read.** The filter in the beam, the planet, the stream's depth and a checkbox that is on were written in
 the accent on a wash of it, at 2.3:1 in the light theme and 2.2:1 in the dark one. They stand at 7.1:1 and 5.5:1 now, and the tick at 5.2:1 and 6.1:1.
 

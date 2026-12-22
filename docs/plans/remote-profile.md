@@ -122,7 +122,7 @@ is a different instruction than "disconnect the mount". One pure evaluator serve
 the wording can't drift:
 - **GUI** -- gated in the `SwitchProfileSignal` handler (not in the dropdown), so no poster can
   bypass it. Refusal raises a centred modal (`EquipmentTabState.ProfileSwitchBlocked` ->
-  `RenderProfileSwitchBlocked`, geometry mirroring `LiveSessionTab.RenderSessionPrompt`) with [OK] /
+  `RenderProfileSwitchBlocked`, on the `QuestionCard` the live session's questions use) with [OK] /
   Esc, plus a Warning notification. The dropdown still *lists* every profile (browsing is
   harmless) -- picking a blocked one is what explains itself.
 - **TUI** -- same gate in `TuiEquipmentTab.SwitchToSelectedProfile`; no modal, so the refusal lands

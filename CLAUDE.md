@@ -496,7 +496,8 @@ it before layout work.
 - **DSN-1's family**: an on/off preference is a `Switch`, a cost asks in place, a long task is a `BusyButton`, a host
   that paints motion sets the clock; **every text button is `Builder.Button`, in a row at least a button tall, and `fill: true` where it takes its row's width**
   (`EveryTextButtonIsABuilderButtonTests`).
-- **A sentence that may wrap is `FormRowLayout.Paragraph`**, never a `Text` in a tall row: a `Text` is one line however tall its box.
+- **A sentence that may wrap is `FormRowLayout.Paragraph`**, never a `Text` in a tall row: a `Text` is one line however tall its box. What is asked
+  or refused over a tab stands on a `QuestionCard`.
 - **A box is the engine's measurement of its content**, never a sum of constants. **A declared node takes design units**
   (`DeclaredLayoutTakesDesignUnitsTests`).
 - **Every host routes press, move and release through `DIR.Lib.InputRouter`** and calls `AfterPaint()`; a press on a

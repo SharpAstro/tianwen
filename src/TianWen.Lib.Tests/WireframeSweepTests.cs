@@ -201,6 +201,11 @@ public class WireframeSweepTests
         ["live session, flat run"] = SidePanel("flat run"),
         ["live session, polar alignment failed"] = SidePanel("polar alignment failed"),
         ["live session, polar alignment refining"] = SidePanel("polar alignment refining"),
+        // The questions that stand on a card over a tab, each with the longest words it is asked in.
+        ["live session, a prompt asks"] = Asked("a prompt"),
+        ["live session, the quit asks"] = Asked("the quit"),
+        ["live session, control is asked for"] = Asked("a request for control"),
+        ["equipment, a profile switch is refused"] = Asked("a refused profile switch"),
         // Abort pressed on a running session: the question in Abort's place.
         ["live session, abort asks"] = (renderer, content, scale) =>
         {
@@ -305,7 +310,7 @@ public class WireframeSweepTests
     private const string LongMount = "Sky-Watcher EQ6-R Pro (serial EQ6R-20230417-00981) via EQMOD on COM12";
     private const string LongCamera = "ZWO ASI2600MM Pro (serial 0123456789ABCDEF0123456789ABCDEF) on USB 3.0 hub port 4";
 
-    private static GuiAppState LongNamedRig()
+    internal static GuiAppState LongNamedRig()
     {
         var mount = new Uri($"Mount://FakeDevice/FakeMount1?latitude=48.2&longitude=16.3#{LongMount}");
         var camera = new Uri($"Camera://FakeDevice/FakeCamera1#{LongCamera}");
@@ -375,6 +380,10 @@ public class WireframeSweepTests
     {
         ["session"] = ["M8", "M42", "Start Session"],
         ["sky map, the Sun's goto asks"] = ["Unfiltered Sun?"],
+        ["live session, a prompt asks"] = ["Manual flat panel", "Skip", "Continue"],
+        ["live session, the quit asks"] = ["Quit TianWen", "Escape: stay", "Stop the rig and quit", "Leave the rig running"],
+        ["live session, control is asked for"] = [ControlRequestQuestion.Title, "Escape: answer later, on the Home card", "Allow", "Decline"],
+        ["equipment, a profile switch is refused"] = ["Cannot switch profile", "OK"],
     };
 
     /// <summary>
@@ -438,6 +447,12 @@ public class WireframeSweepTests
             .Where(part => !frame.Texts.Any(t => t.Text.Contains(part, StringComparison.Ordinal)
                 && t.Visible.Width > 0f && t.Visible.Height >= t.Ink.Height - 0.5f))
             .Select(part => $"no text holding \"{part}\" is shown whole");
+
+    private static Draw Asked(string question) => (renderer, _, scale) =>
+    {
+        QuestionCardTests.Ask(question, renderer, scale);
+        return Task.CompletedTask;
+    };
 
     private static Draw SidePanel(string name) => (renderer, content, scale) =>
     {

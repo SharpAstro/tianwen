@@ -259,6 +259,13 @@ form of each rule; the reasoning is here.
   outgrow a short window has them in a scroll with its buttons docked outside it (`LiveSessionTab.InSideScroll`; a `Fill` in
   there states the least height its painter needs, or it is squeezed and paints on over the buttons). Where there is room for
   one line only, the text keeps its ellipsis and has the whole sentence as its tooltip. `LiveSessionSentencesTests`.
+- **What is asked over a tab, or refused there, stands on a `QuestionCard`**: a session's prompt, the quit's question, a request
+  for control, the equipment tab's refused profile switch. It is one tree of a dimmed backdrop that takes a press itself and a
+  card up to 560 units wide, centred, whose sentences are `Paragraph`s and whose height is the engine's measure of them. There
+  were two before it. The questions' card was as wide as its longest line, 1290 units for a request for control, so at 150 % a
+  window under 1950 px cut off what allowing it gives. The refusal's was six rows high whatever it said, so in a window under
+  about 740 units its notice ran over the OK button, and a press beside it reached the switches of the devices under it.
+  `QuestionCardTests`.
 - **`.PadX(u)` / `.Pad(across, down)` for a FIXED-height bar** (DIR.Lib 7.24; `PaddingY` null =
   "same as `Padding`", so every existing tree is unchanged). A bar with no vertical room to give
   away, padded symmetrically, loses its icon first: text overflows its rect and goes on looking
@@ -537,8 +544,8 @@ the Notifications tab, and the FITS viewer's chrome with its popovers open in tu
 scenarios of their own: the Sky Map with its search window open, its layer palette up and an object selected (the info
 panel), the Planner with its suggestion dropdown open, and the Equipment and Live Session tabs on a rig whose device names
 are what a vendor gives (model, serial number, port). DSN-1's stateful controls are swept in the states that open them: the
-Session tab running, the polar setup, the flats' setup and a run of them, an alignment that failed and one being refined, and
-each question asked in place after the press a host routes (`PressThenRedraw`: a
+Session tab running, the polar setup, the flats' setup and a run of them, an alignment that failed and one being refined, the
+four questions that stand on a card, and each question asked in place after the press a host routes (`PressThenRedraw`: a
 cooled camera's switch turned off, its device rows shown through the tab's `ReachabilityOverride`; an OTA's Remove; the
 Sun's Goto; Abort). `MustShow` names what a tab is opened for and must be on screen whole at every size: a row left
 undrawn overlaps nothing, so the overlap rules cannot see it go.

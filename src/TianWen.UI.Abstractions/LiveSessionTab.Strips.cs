@@ -302,7 +302,7 @@ namespace TianWen.UI.Abstractions
 
             // [Cancel] left, [Continue] right (primary in the muscle-memory spot).
             RenderQuestionCard(contentRect, "SessionPromptBackdrop", prompt.Title, prompt.Message,
-                warning is null ? null : (warning, StatusSlewing),
+                warning is null ? null : QuestionCard.Note(warning, StatusSlewing),
                 QuestionButton(prompt.CancelLabel, Layout.ButtonKind.Standard, "SessionPromptCancel",
                     () => PostSignal(new RespondSessionPromptSignal(false))),
                 QuestionButton(prompt.ContinueLabel, warning is null ? Layout.ButtonKind.Accent : Layout.ButtonKind.Destructive, "SessionPromptContinue",
@@ -317,7 +317,7 @@ namespace TianWen.UI.Abstractions
         private void RenderQuitDialog(RectF32 contentRect, QuitDialog dialog)
         {
             var otherKind = dialog.Other is QuitAction.StopTheRig ? Layout.ButtonKind.Destructive : Layout.ButtonKind.Standard;
-            RenderQuestionCard(contentRect, "QuitBackdrop", dialog.Title, dialog.Message, (dialog.KeyHint, BodyText),
+            RenderQuestionCard(contentRect, "QuitBackdrop", dialog.Title, dialog.Message, QuestionCard.Keys(dialog.KeyHint),
                 QuestionButton(QuitDialog.LabelOf(dialog.Other), otherKind, "QuitOther",
                     () => PostSignal(new AnswerQuitSignal(dialog.Other))),
                 QuestionButton(QuitDialog.LabelOf(dialog.Default), Layout.ButtonKind.Accent, "QuitDefault",
@@ -332,52 +332,19 @@ namespace TianWen.UI.Abstractions
         private void RenderControlRequest(RectF32 contentRect, PendingControlRequestDto request)
         {
             RenderQuestionCard(contentRect, "ControlRequestBackdrop", ControlRequestQuestion.Title,
-                ControlRequestQuestion.Message(request), (ControlRequestQuestion.KeyHint, BodyText),
+                ControlRequestQuestion.Message(request), QuestionCard.Keys(ControlRequestQuestion.KeyHint),
                 QuestionButton("Allow", Layout.ButtonKind.Standard, "ControlRequestAllow",
                     () => PostSignal(new AnswerControlRequestSignal(request.Id, Allow: true))),
                 QuestionButton("Decline", Layout.ButtonKind.Standard, "ControlRequestDecline",
                     () => PostSignal(new AnswerControlRequestSignal(request.Id, Allow: false))));
         }
 
-        /// <summary>
-        /// One question over everything (a session's prompt, a request for control, the quit's), as ONE layout tree: a
-        /// dimmed backdrop that takes a press itself, so nothing under the question is pressed through it, and a card
-        /// centred on it holding the title, the message, an optional note and the two answers.
-        /// </summary>
-        /// <remarks>
-        /// The card is as wide as the engine MEASURES its widest line, never a width stated here. The three cards used to
-        /// be placed by hand at a fixed 520 or 560 units with each line drawn into that box, and a line does not wrap, so
-        /// the quit's message ran out of its card (found live, 2026-09-28). A line wider than the whole tab is trimmed by
-        /// the engine rather than drawn past the edge.
-        /// </remarks>
+        /// <summary>One question over everything (a session's prompt, a request for control, the quit's), on a <see cref="QuestionCard"/> with its two answers.</summary>
         private void RenderQuestionCard(RectF32 contentRect, string backdropHit, string title, string message,
-            (string Text, RGBAColor32 Color)? note, Layout.Node left, Layout.Node right)
-        {
-            RenderLayout(Layout.Builder.Spacer().Bg(new RGBAColor32(0x00, 0x00, 0x00, 0xaa))
-                .Clickable(new HitResult.ButtonHit(backdropHit), _ => { }, CursorKind.Default), contentRect);
+            Layout.Node? note, Layout.Node left, Layout.Node right)
+            => RenderLayout(QuestionCard.Build(backdropHit, StatusSlewing, title, message, note, QuestionCard.Answers(left, right)), contentRect);
 
-            var lines = new List<Layout.Node>
-            {
-                Layout.Builder.Text(title, BaseFontSize * 1.1f, BrightText).HFixed(BaseRowHeight),
-                Layout.Builder.Text(message, BaseFontSize, BodyText).HFixed(BaseRowHeight),
-            };
-            if (note is var (noteText, noteColor))
-            {
-                lines.Add(Layout.Builder.Text(noteText, BaseFontSize * 0.92f, noteColor).HFixed(BaseRowHeight));
-            }
-            lines.Add(Layout.Builder.Spacer().HFixed(BasePadding));
-            lines.Add(Layout.Builder.HStack(left, right).WithGap(BasePadding).RowH(MathF.Max(BaseRowHeight * 1.3f, GuiTheme.Metrics.ButtonHeight)));
-
-            var card = Layout.Builder.VStack(
-                    Layout.Builder.Spacer().RowH(2f).Bg(StatusSlewing), // accent bar
-                    Layout.Builder.VStack([.. lines]).Pad(BasePadding))
-                .Bg(PanelBg);
-
-            RenderLayout(Layout.Builder.VStack(Layout.Builder.Spacer().HStar(), card, Layout.Builder.Spacer().HStar())
-                .CrossCenter(), contentRect);
-        }
-
-        /// <summary>One answer on a question's card: half the card's width, lit on hover, and a press that answers.</summary>
+        /// <summary>One answer on a question's card: as wide as <see cref="QuestionCard.Answers"/> gives it, lit on hover, and a press that answers.</summary>
         private static Layout.Node QuestionButton(string label, Layout.ButtonKind kind, string hit, Action answer)
             => Layout.Builder.Button(label, kind, answer, GuiTheme.Theme, hit: new HitResult.ButtonHit(hit), fill: true);
 

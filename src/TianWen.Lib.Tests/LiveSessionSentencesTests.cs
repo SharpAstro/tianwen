@@ -130,9 +130,9 @@ public class LiveSessionSentencesTests
     private static RectF32 Button(WireframeRenderer renderer, string action)
         => renderer.Frame.Regions.Single(r => r.Result is HitResult.ButtonHit hit && hit.Action == action).Rect;
 
-    private static bool IsWhole(WireframeText text)
+    internal static bool IsWhole(WireframeText text)
         => text.Visible.Width >= text.Ink.Width - 0.5f && text.Visible.Height >= text.Ink.Height - 0.5f;
 
-    private static bool Meet(RectF32 a, RectF32 b)
+    internal static bool Meet(RectF32 a, RectF32 b)
         => MathF.Min(a.X + a.Width, b.X + b.Width) - MathF.Max(a.X, b.X) > 1f && MathF.Min(a.Y + a.Height, b.Y + b.Height) - MathF.Max(a.Y, b.Y) > 1f;
 }

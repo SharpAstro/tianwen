@@ -330,7 +330,7 @@ namespace TianWen.UI.Abstractions
             // raised it, and its own selection already closed it).
             if (State.ProfileSwitchBlocked is { Length: > 0 } blocked)
             {
-                RenderProfileSwitchBlocked(contentRect, blocked, fontSize);
+                RenderProfileSwitchBlocked(contentRect, blocked);
             }
         }
 

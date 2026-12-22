@@ -160,46 +160,18 @@ namespace TianWen.UI.Abstractions
         }
 
         /// <summary>
-        /// The "can't switch profile right now" dialog: a centred card over a dimmed backdrop showing
-        /// <see cref="EquipmentTabState.ProfileSwitchBlocked"/> (the shared
-        /// <see cref="ProfileSwitchVerdict.Describe"/> text) with a single [OK]. Mirrors
-        /// <c>LiveSessionTab.RenderSessionPrompt</c>'s card geometry so the two modals look alike.
+        /// The "can't switch profile right now" dialog, on the <see cref="QuestionCard"/> the live session's questions
+        /// use: <see cref="EquipmentTabState.ProfileSwitchBlocked"/> (the shared
+        /// <see cref="ProfileSwitchVerdict.Describe"/> text) with a single [OK].
         /// Dismissal clears the state directly (the tab owns it) -- Esc does the same via
         /// <c>DismissActiveState</c>.
         /// </summary>
-        private void RenderProfileSwitchBlocked(RectF32 contentRect, string notice, float fontSize)
-        {
-            var dpiScale = DpiScale;
-            var pad = BasePadding * dpiScale;
-            var rowH = BaseItemHeight * dpiScale;
-            var cardW = MathF.Min(contentRect.Width * 0.7f, 520f * dpiScale);
-            // Six rows of body band: the longest verdict message (four named devices + the "why"
-            // sentence) wraps to ~4 lines at this card width, so this leaves headroom without
-            // measuring the wrap up front.
-            var cardH = rowH * 6f + pad * 2f;
-            var cardX = contentRect.X + (contentRect.Width - cardW) / 2f;
-            var cardY = contentRect.Y + (contentRect.Height - cardH) / 2f;
-
-            RenderLayout(Layout.Builder.Spacer().Bg(new RGBAColor32(0x00, 0x00, 0x00, 0xaa)), contentRect);
-            RenderLayout(Layout.Builder.Spacer().Bg(ProfilePanelBg), new RectF32(cardX, cardY, cardW, cardH));
+        private void RenderProfileSwitchBlocked(RectF32 contentRect, string notice)
             // Amber accent bar: a refusal to act, not a destructive confirm.
-            RenderLayout(Layout.Builder.Spacer().Bg(ConfirmForceBg), new RectF32(cardX, cardY, cardW, 2f));
-
-            // The notice is a full sentence, so it has to wrap rather than clip, with the layout engine's own measurement: no
-            // hand-rolled break-at-width loop, and no fixed line breaks baked into the message.
-            var card = Layout.Builder.VStack(
-                    Layout.Builder.Text("Cannot switch profile", fontSize / dpiScale * 1.1f, HeaderText, TextAlign.Near, TextAlign.Center)
-                        .RowH(BaseItemHeight),
-                    FormRowLayout.Paragraph(notice, fontSize / dpiScale, BodyText).Stretch(),
-                    Layout.Builder.HStack(
-                            Layout.Builder.Spacer().WStar(),
-                            TextButton("OK", Layout.ButtonKind.Standard, "ProfileSwitchBlockedOk", () => State.ProfileSwitchBlocked = null))
-                        .RowH(MathF.Max(BaseItemHeight * 1.3f, BaseButtonHeight)))
-                .Pad(BasePadding);
-
-            // Built in design units, so the button is the theme's button at any DPI scale.
-            RenderLayout(card, new RectF32(cardX, cardY, cardW, cardH));
-        }
+            => RenderLayout(QuestionCard.Build("ProfileSwitchBlockedBackdrop", ConfirmForceBg, "Cannot switch profile", notice, note: null,
+                Layout.Builder.HStack(
+                    Layout.Builder.Spacer().WStar(),
+                    TextButton("OK", Layout.ButtonKind.Standard, "ProfileSwitchBlockedOk", () => State.ProfileSwitchBlocked = null))), contentRect);
 
         /// <summary>A 1px separator line at the top of a <see cref="BasePadding"/>-tall band -- the
         /// layout-node replacement for the old keyed-Fill + hand-drawn FillRect separator.</summary>
