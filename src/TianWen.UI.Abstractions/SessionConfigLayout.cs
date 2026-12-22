@@ -144,12 +144,15 @@ namespace TianWen.UI.Abstractions
         /// <summary>The description's size as a share of the name's.</summary>
         public const float DescriptionScale = 0.8f;
 
-        // The warning banner: Warn ink on a faint Warn wash over the row colour.
-        private static Layout.Node Banner(in SessionConfigStyle style) =>
-            Layout.Builder.HStack(
-                Layout.Builder.Text(LockedBanner, style.FontSize, style.WarnText, TextAlign.Near, TextAlign.Center).Stretch())
-            .Pad(style.Padding, RowPadY).WStar()
-            .Bg(RGBAColor32.Mix(style.RowBg, style.WarnText, 0.18f));
+        // The warning banner: Warn ink on a faint Warn wash over the row colour, moved as far off that wash as its words need (4.4:1 in Light as it is).
+        private static Layout.Node Banner(in SessionConfigStyle style)
+        {
+            var wash = RGBAColor32.Mix(style.RowBg, style.WarnText, 0.18f);
+            return Layout.Builder.HStack(
+                    Layout.Builder.Text(LockedBanner, style.FontSize, GuiTheme.ReadableInk(wash, style.WarnText), TextAlign.Near, TextAlign.Center).Stretch())
+                .Pad(style.Padding, RowPadY).WStar()
+                .Bg(wash);
+        }
 
         /// <summary>A field's words as its row draws them, the name over what it does. The host measures the words' column by these.</summary>
         public static Layout.Node Words(ConfigFieldDescriptor field, in SessionConfigStyle style)

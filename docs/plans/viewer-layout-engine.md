@@ -217,8 +217,8 @@ hand-placed:
 | file | what is still placed by hand |
 |---|---|
 | `LiveSessionTab.Panels.cs` | the exposure log, the solve readout and the focus history (about 150 lines: column x positions as fractions of the width, `[..10]` cuts where `TextTrim` would do, a `y +=` cursor, a hand-computed first row) |
-| `LiveSessionTab.Flats.cs` | the running rows (`RenderFlatsRunningRows`: a `y` cursor and a hand `buttonY`; the setup half of the same panel is a tree) |
-| `LiveSessionTab.Polar.cs` | about ten text and LED rows drawn inside the raster `Fill`; only the error bar is raster |
+| `LiveSessionTab.Flats.cs` | **Done 2026-12-23**, with the other half of the same panel: the running rows were a `y` cursor and a hand `buttonY` |
+| `LiveSessionTab.Polar.cs` | **Done 2026-12-23**: about ten text and LED rows were drawn inside one raster `Fill`; only a bar's needle is painted now |
 | `GuiderTab.cs` | the calibration table (`RenderCalibrationText`, `y` anchored from the bottom, `y += lineH`) |
 | `LiveSessionTab.cs` | the frame (top rect, timeline, bottom strip, the OTA / viewer / log columns, the picker) carved by arithmetic, where `GuiderTab` already uses one `Dock` |
 

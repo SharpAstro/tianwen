@@ -43,6 +43,13 @@ public static class AltitudeChartRenderer
     // Background fill for the whole chart surface
     private static RGBAColor32 BackgroundColor    => Sky(0.09f);
 
+    // A colour that says something (a target's, a limit's, how humid the hour is) as a WORD on the chart, which is dark in every state: Light's
+    // roles are made for a white page and the blues and teals of the targets for a line, and neither is read here as it is.
+    private static RGBAColor32 WordInk(RGBAColor32 color) => GuiTheme.ReadableInk(BackgroundColor, color);
+
+    // A lesser word on the chart: its ink at a weight, and no lighter than it is read at.
+    private static RGBAColor32 LesserInk(byte weight) => WordInk(GuiTheme.Mix(BackgroundColor, SkyInk, weight / 255f));
+
     // Twilight zone colours
     private static RGBAColor32 CivilZoneColor     => Sky(0.26f);
     private static RGBAColor32 NauticalZoneColor  => Sky(0.19f);
@@ -53,15 +60,16 @@ public static class AltitudeChartRenderer
     private static RGBAColor32 AxisColor          => SkyInkAlpha(96);
     private static RGBAColor32 TextColor          => SkyInkAlpha(204);
     private static RGBAColor32 WhiteColor         => SkyInk;
-    private static RGBAColor32 GrayColor          => SkyInkAlpha(180);
-    private static RGBAColor32 ZoneLabelColor     => SkyInkAlpha(80);
+    private static RGBAColor32 GrayColor          => LesserInk(180);
+    private static RGBAColor32 ZoneLabelColor     => LesserInk(80);
+    private static RGBAColor32 ZoneEdgeColor      => SkyInkAlpha(80);
 
     // Subtle solar-midnight marker (a touch brighter than the plain hourly grid)
     private static RGBAColor32 SolarMidnightColor => GuiTheme.Palette.Info.WithAlpha(110);
 
     // Min-altitude threshold line colour
     private static RGBAColor32 MinAltColor        => GuiTheme.Palette.Error.WithAlpha(200);
-    private static RGBAColor32 MinAltLabelColor   => GuiTheme.Palette.Error;
+    private static RGBAColor32 MinAltLabelColor   => WordInk(GuiTheme.Palette.Error);
     private static RGBAColor32 MinAltShade        => GuiTheme.Palette.Error.WithAlpha(30);
 
     // Slider / handoff colours
@@ -382,8 +390,8 @@ public static class AltitudeChartRenderer
             // Thin boundary lines (even for narrow zones)
             if (bandW > 3)
             {
-                DrawVLine(renderer, x1, labelRow0Y + 4, plotY, ZoneLabelColor);
-                DrawVLine(renderer, x2, labelRow0Y + 4, plotY, ZoneLabelColor);
+                DrawVLine(renderer, x1, labelRow0Y + 4, plotY, ZoneEdgeColor);
+                DrawVLine(renderer, x2, labelRow0Y + 4, plotY, ZoneEdgeColor);
             }
 
             if (bandW < 10) continue;
@@ -752,7 +760,7 @@ public static class AltitudeChartRenderer
         DrawVLine(renderer, (int)mx, plotY, plotY + plotH, SkyInkAlpha(50));
         var label = XToTime(mx, tStart, tEnd, plotX, plotW).ToOffset(state.SiteTimeZone).ToString("HH:mm");
         var labelRect = MakeRect(extent.UpperLeft.X, plotY + 2, (int)extent.Width, Px(14, dpiScale));
-        renderer.DrawText(label, fontFamily, FontSize(areaH, FollowerLabelFont, dpiScale), SkyInkAlpha(160),
+        renderer.DrawText(label, fontFamily, FontSize(areaH, FollowerLabelFont, dpiScale), LesserInk(160),
             labelRect, TextAlign.Center, TextAlign.Near);
         renderer.PopClip();
     }
@@ -994,14 +1002,14 @@ public static class AltitudeChartRenderer
             if (!double.IsNaN(entry.Humidity))
             {
                 var humRect = MakeRect(x - slotW / 2, humRowY, slotW, humRowH);
-                renderer.DrawText($"{entry.Humidity:F0}%", fontFamily, humFontSize, HumidityColor(entry.Humidity),
+                renderer.DrawText($"{entry.Humidity:F0}%", fontFamily, humFontSize, WordInk(HumidityColor(entry.Humidity)),
                     humRect, TextAlign.Center, TextAlign.Center);
             }
 
             if (showSeeing && SeeingForecast.For(entry) is { Class: not SeeingClass.Unknown } seeing)
             {
                 renderer.DrawText(((int)seeing.Class).ToString(System.Globalization.CultureInfo.InvariantCulture),
-                    fontFamily, humFontSize, SeeingColor(seeing.Class),
+                    fontFamily, humFontSize, WordInk(SeeingColor(seeing.Class)),
                     MakeRect(x - slotW / 2, seeingRowY, slotW, humRowH), TextAlign.Center, TextAlign.Center);
             }
         }
@@ -1465,7 +1473,7 @@ public static class AltitudeChartRenderer
             var peakX    = timeToX(peak.Time);
             var peakY    = altToY(peak.Alt);
             var nameRect = MakeRect(peakX - Px(60, dpiScale), peakY - Px(18, dpiScale), Px(120, dpiScale), Px(14, dpiScale));
-            renderer.DrawText(target.Name, fontFamily, FontSize(rendererH, 12, dpiScale), curveColor,
+            renderer.DrawText(target.Name, fontFamily, FontSize(rendererH, 12, dpiScale), WordInk(curveColor),
                 nameRect, TextAlign.Center, TextAlign.Far);
             var peakTimeStr = peak.Time.ToOffset(state.SiteTimeZone).ToString("HH:mm");
             var timeRect = MakeRect(peakX - Px(30, dpiScale), peakY + Px(4, dpiScale), Px(60, dpiScale), Px(12, dpiScale));
@@ -1562,7 +1570,7 @@ public static class AltitudeChartRenderer
             }
 
             var labelRect = MakeRect(cursorX + Px(22, dpiScale), legendY, itemW - Px(24, dpiScale), legendH);
-            renderer.DrawText(name, fontFamily, fs, color,
+            renderer.DrawText(name, fontFamily, fs, WordInk(color),
                 labelRect, TextAlign.Near, TextAlign.Center);
 
             cursorX += itemW;
@@ -1745,11 +1753,11 @@ public static class AltitudeChartRenderer
     private static int Px(float design, float dpiScale) => (int)MathF.Round(design * dpiScale);
 
     /// <summary>
-    /// How wide a label's ink is, for the two places the chart drops a label that would run into its neighbour: the
-    /// twilight zones' names and the hours along the axis. Both are placed by the night, not by a layout, so the
-    /// engine has no node for the budget.
+    /// How wide a label's ink is, for the places a label that would run into its neighbour is dropped: the chart's
+    /// twilight zones' names and hours, and the hours of <see cref="SessionTimelineRenderer"/>. All are placed by the
+    /// night, not by a layout, so the engine has no node for the budget.
     /// </summary>
-    private static int InkWidth<TSurface>(Renderer<TSurface> renderer, string label, string fontFamily, float fontSize)
+    internal static int InkWidth<TSurface>(Renderer<TSurface> renderer, string label, string fontFamily, float fontSize)
         => (int)MathF.Ceiling(renderer.MeasureText(label.AsSpan(), fontFamily, fontSize).Width);
 
     /// <summary>Scales a nominal font size proportionally to the renderer height, never under the physical floor.</summary>

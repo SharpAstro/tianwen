@@ -957,6 +957,8 @@ internal partial record Session
         }
 
         _logger.LogWarning("Auto-focus telescope #{TelescopeNumber}: hyperbola fit did not converge.", telescopeIndex + 1);
+        // This run is over too, and what is left here is shown as the run in progress.
+        _activeFocusSamples = [];
         return (false, default);
     }
 

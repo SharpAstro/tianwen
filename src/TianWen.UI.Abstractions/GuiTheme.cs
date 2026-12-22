@@ -183,7 +183,12 @@ namespace TianWen.UI.Abstractions
             ItemHeight:   24f,
             ButtonHeight: 28f);
 
-        private static UiTheme _current = new UiTheme { Palette = DarkPalette, Metrics = Metrics };
+        /// <summary>
+        /// The dark palette with the metrics, whatever the theme in force: for controls on a ground that stays dark in every theme, as the sky map's strip does.
+        /// </summary>
+        public static UiTheme DarkTheme { get; } = new UiTheme { Palette = DarkPalette, Metrics = Metrics };
+
+        private static UiTheme _current = DarkTheme;
 
         // Seeds the shared DIR.Lib widgets that keep their own palette, so a process that never calls
         // Apply (a test, a headless render) still draws them in the startup scheme rather than in the
@@ -266,9 +271,19 @@ namespace TianWen.UI.Abstractions
         /// Light and a light one in Dark. So ANY fixed ink is legible in one state and invisible in
         /// another, and a de-emphasised role is wrong in all of them: a <c>DimText</c> label on the green
         /// Connect All fill measured about 1.4:1. Ask here instead of picking a colour per call site.
+        /// <para>
+        /// Night has no white to answer with, since it spends no blue: there it is the palette's own text or its black ground, and a fill half
+        /// way between the two carries neither (2.5:1). A fill of one's own is therefore near the panel or near its full colour, and
+        /// <c>GuiThemeTests</c> measures the ones there are.
+        /// </para>
         /// </remarks>
         public static RGBAColor32 InkOn(RGBAColor32 fill)
         {
+            if (State is UiThemeState.Night)
+            {
+                return Palette.InkOn(fill);
+            }
+
             // Pick whichever ink MEASURES better, rather than branching on a lightness threshold. Two
             // reasons. RGBAColor32.Luminance is the gamma-encoded NTSC approximation, which is fine for
             // "is this dark" and is not the quantity a contrast ratio is defined on; and a threshold has
@@ -284,10 +299,38 @@ namespace TianWen.UI.Abstractions
             return Contrast(white, fill) >= Contrast(ink, fill) ? white : ink;
         }
 
-        /// <summary><paramref name="ink"/> where it is read on <paramref name="fill"/> (4.5:1, WCAG AA), else <paramref name="otherwise"/>.</summary>
+        /// <summary>The least contrast a word has on what it stands on: 4.5:1 (WCAG AA) by day, 3.4:1 at night.</summary>
+        /// <remarks>Night is red on black, which caps at 5.25:1, so all its weights live under that ceiling and 4.5 would leave no room for a secondary one.</remarks>
+        public static double WordContrast => State is UiThemeState.Night ? 3.4 : 4.5;
+
+        /// <summary><paramref name="ink"/> where it is read on <paramref name="fill"/> (<see cref="WordContrast"/>), else <paramref name="otherwise"/>.</summary>
         /// <remarks>For words that have an ink of their own and lose it only where a palette cannot carry it there. <see cref="InkOn"/> is for those that have none.</remarks>
         public static RGBAColor32 ReadableInk(RGBAColor32 fill, RGBAColor32 ink, RGBAColor32 otherwise)
-            => Contrast(ink, fill) >= 4.5 ? ink : otherwise;
+            => Contrast(ink, fill) >= WordContrast ? ink : otherwise;
+
+        /// <summary>
+        /// <paramref name="ink"/> as a word on <paramref name="fill"/>: itself where it is read there (<see cref="WordContrast"/>), else moved in tenths toward
+        /// <see cref="InkOn"/> of the fill to the first step that is, and that ink itself on a fill that carries none.
+        /// </summary>
+        /// <remarks>
+        /// For a word whose colour says something: the camera, axis or target it belongs to, a warning, a link, a lesser weight. Such a colour is picked for a line
+        /// or for one ground, and is not read on every ground it comes to (a camera's green is 2.1:1 on Light's panel, the dim ink 4.3:1 on Dark's slots). This
+        /// keeps as much of it as can be read, where <see cref="ReadableInk(RGBAColor32, RGBAColor32, RGBAColor32)"/> gives it up for another.
+        /// </remarks>
+        public static RGBAColor32 ReadableInk(RGBAColor32 fill, RGBAColor32 ink)
+        {
+            var pole = InkOn(fill);
+            for (var tenths = 0; tenths < 10; tenths++)
+            {
+                var moved = Mix(ink, pole, tenths / 10f);
+                if (Contrast(moved, fill) >= WordContrast)
+                {
+                    return moved;
+                }
+            }
+
+            return pole;
+        }
 
         /// <summary>
         /// Linear blend between two palette colours, <paramref name="t"/> = 0 giving
@@ -322,6 +365,12 @@ namespace TianWen.UI.Abstractions
         /// <inheritdoc cref="Hover(RGBAColor32, RGBAColor32)"/>
         public static RGBAColor32 Hover(RGBAColor32 fill) => Hover(fill, Palette.BodyText);
 
+        /// <summary>
+        /// The hover of a fill that carries words in an <paramref name="ink"/> chosen for it: a step away from that ink, so the pointer takes nothing from
+        /// the words. <see cref="Hover(RGBAColor32)"/> steps toward the body text, which on such a fill can be the ink itself.
+        /// </summary>
+        public static RGBAColor32 HoverAwayFrom(RGBAColor32 ink, RGBAColor32 fill) => Hover(fill, Palette.InkOn(ink));
+
         /// <summary>How far toward its ink a hovered fill moves.</summary>
         private const float HoverShare = 0.16f;
 
@@ -345,14 +394,12 @@ namespace TianWen.UI.Abstractions
         /// <remarks>
         /// Never the accent (<see cref="UiPalette.HeaderText"/>): on a wash of itself it is 2.3:1 by day, and the planetary panel wrote what was chosen
         /// in it. By day this is the body text, 7.1:1 in Light and 5.5:1 in Dark. At night the wash lies between the two, so neither reads well on it:
-        /// the ground is 2.9:1 where the body text is 1.8:1. <see cref="InkOn"/> would answer white there, which Night cannot spend.
+        /// the ground is 2.9:1 where the body text is 1.8:1.
         /// </remarks>
-        public static RGBAColor32 PrimaryButtonInk
-            => Contrast(Palette.BodyText, PrimaryButtonBg) >= Contrast(Palette.ContentBg, PrimaryButtonBg) ? Palette.BodyText : Palette.ContentBg;
+        public static RGBAColor32 PrimaryButtonInk => Palette.InkOn(PrimaryButtonBg);
 
         /// <summary>A <see cref="PrimaryButtonBg"/> fill under the pointer: a step away from its ink, where <see cref="Hover(RGBAColor32)"/> steps toward it and takes Dark's words to 4.1:1.</summary>
-        public static RGBAColor32 PrimaryButtonHoverBg
-            => Hover(PrimaryButtonBg, PrimaryButtonInk == Palette.BodyText ? Palette.ContentBg : Palette.BodyText);
+        public static RGBAColor32 PrimaryButtonHoverBg => HoverAwayFrom(PrimaryButtonInk, PrimaryButtonBg);
 
         /// <summary>
         /// The button that starts the thing: Start, Done, Confirm, Connect All. The accent at full strength (#2125): the
@@ -386,11 +433,9 @@ namespace TianWen.UI.Abstractions
             }
         }
 
-        /// <summary>An action that interrupts something in flight, or a reversible-but-costly choice.</summary>
-        public static RGBAColor32 CautionButtonBg => Mix(Palette.PanelBg, Palette.Warn, 0.55f);
-
         /// <summary>An action that loses work or takes hardware away.</summary>
-        public static RGBAColor32 DangerButtonBg => Mix(Palette.PanelBg, Palette.Error, 0.5f);
+        /// <remarks>At night a shallower wash, as deep as the night's text is read on (3.6:1, where the day's depth leaves it 2.5:1).</remarks>
+        public static RGBAColor32 DangerButtonBg => Mix(Palette.PanelBg, Palette.Error, State is UiThemeState.Night ? 0.3f : 0.5f);
 
         /// <summary>
         /// A band of sky at brightness <paramref name="t"/>, 0 being full night and ~0.3 civil twilight.

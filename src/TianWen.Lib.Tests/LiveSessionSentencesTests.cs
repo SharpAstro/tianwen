@@ -6,6 +6,7 @@ using SharpAstro.Raster;
 using Shouldly;
 using TianWen.Lib.Astrometry;
 using TianWen.Lib.Devices;
+using TianWen.Lib.Devices.Guider;
 using TianWen.Lib.Sequencing;
 using TianWen.Lib.Sequencing.PolarAlignment;
 using TianWen.UI.Abstractions;
@@ -21,7 +22,7 @@ namespace TianWen.Lib.Tests;
 [Collection("UI")]
 public class LiveSessionSentencesTests
 {
-    private static readonly DateTimeOffset Now = new DateTimeOffset(2026, 12, 23, 11, 0, 0, TimeSpan.Zero);
+    internal static readonly DateTimeOffset Now = new DateTimeOffset(2026, 12, 23, 11, 0, 0, TimeSpan.Zero);
 
     /// <summary>The longest reason a polar alignment gives.</summary>
     private const string WhyItFailed = "Frame 2 plate solve failed after 3 attempts at locked exposure 1500ms; check that the mount has settled and stars are still in frame.";
@@ -65,6 +66,55 @@ public class LiveSessionSentencesTests
             => new LiveSessionState { Mode = LiveSessionMode.PolarAlign, PolarPhase = phase, PolarStatusMessage = status };
     }
 
+    /// <summary>A session at work with two telescopes: the first two thirds through an exposure, the second fetching its last one.</summary>
+    internal static LiveSessionState Observing()
+    {
+        var observation = new ScheduledObservation(new Target(18.06, -24.38, "M8, the Lagoon Nebula", null), Now.AddHours(-1), TimeSpan.FromHours(3), AcrossMeridian: true,
+            [new FilterExposure(0, TimeSpan.FromSeconds(120))], Gain: null, Offset: null);
+        var session = Substitute.For<ISessionTelemetry>();
+        session.Run.Returns(ReportedRun.Session);
+        session.MountDisplayName.Returns("Sky-Watcher EQ6-R Pro");
+        session.TelescopeDisplays.Returns([
+            new TelescopeDisplayInfo("ZWO ASI2600MM Pro", HasFocuser: true, HasFilterWheel: true),
+            new TelescopeDisplayInfo("ZWO ASI294MC Pro", HasFocuser: true, HasFilterWheel: false)]);
+        session.Observations.Returns(new ScheduledObservationTree([observation]));
+        return new LiveSessionState
+        {
+            IsRunning = true,
+            Phase = SessionPhase.Observing,
+            ActiveSession = session,
+            ActiveObservation = observation,
+            CurrentObservationIndex = 0,
+            TotalFramesWritten = 23,
+            TotalExposureTime = TimeSpan.FromMinutes(46),
+            LastGuideStats = GuideStats.FromRms(0.62, 0.41, 0.46, 1.2, 1.4),
+            MountState = new MountState(18.06, -24.38, -0.7, PointingState.Normal, IsSlewing: false, IsTracking: true),
+            PhaseTimeline =
+            [
+                new PhaseTimestamp(SessionPhase.Cooling, Now.AddMinutes(-90)), new PhaseTimestamp(SessionPhase.AutoFocus, Now.AddMinutes(-70)),
+                new PhaseTimestamp(SessionPhase.CalibratingGuider, Now.AddMinutes(-65)), new PhaseTimestamp(SessionPhase.Observing, Now.AddMinutes(-60)),
+            ],
+            CoolingSamples =
+            [
+                .. from minute in Enumerable.Range(0, 12)
+                   from camera in new[] { (Index: 0, Power: 46), (Index: 1, Power: 71) }
+                   let cooled = Math.Min(1.0, minute / 8.0)
+                   select new CoolingSample(Now.AddSeconds(-20).AddMinutes(minute - 11), camera.Index, 12.0 - 22.0 * cooled, -10.0, camera.Power * cooled),
+            ],
+            CameraStates =
+            [
+                new CameraExposureState(0, Now.AddSeconds(-80), TimeSpan.FromSeconds(120), 12, "Hydrogen alpha", 9812, CameraState.Exposing, FocuserTemperature: 11.4),
+                new CameraExposureState(1, Now.AddSeconds(-62), TimeSpan.FromSeconds(60), 24, null, 1204, CameraState.Download, FocuserTemperature: 10.9),
+            ],
+            FocusHistory = [new FocusRunRecord(Now.AddMinutes(-66), "Takahashi FSQ-106EDX4", "Luminance", 9806, 2.1f, [(9700, 5.2f), (9806, 2.1f), (9900, 4.9f)])],
+            ExposureLog =
+            [
+                new ExposureLogEntry(Now.AddMinutes(-5), "M8, the Lagoon Nebula", "Hydrogen alpha", TimeSpan.FromSeconds(120), 10, 2.3f, 812),
+                new ExposureLogEntry(Now.AddMinutes(-2), "M8, the Lagoon Nebula", "Hydrogen alpha", TimeSpan.FromSeconds(120), 11, 2.4f, 796),
+            ],
+        };
+    }
+
     public static TheoryData<string> Sentences => ["flats by calibrator", "flats at dusk", "flats at dawn", "flat run", "polar alignment failed"];
 
     [Theory]
@@ -88,6 +138,7 @@ public class LiveSessionSentencesTests
     /// </summary>
     [Theory]
     [InlineData("flats by calibrator", 520, 1.5f, "shoot.")]
+    [InlineData("flat run", 360, 1.5f, "12/25")]
     [InlineData("polar alignment failed", 480, 1.5f, "frame.")]
     [InlineData("polar alignment refining", 520, 1f, "Aligned")]
     [InlineData("polar alignment refining", 700, 1.5f, "Aligned")]
@@ -113,10 +164,32 @@ public class LiveSessionSentencesTests
         static string[] OnTheButtons(WireframeRenderer renderer)
         {
             string[] own = ["Cancel", "Start", "Done"];
-            var buttons = renderer.Frame.Regions.Where(static r => r.Result is HitResult.ButtonHit { Action: "FlatsSetupBack" or "FlatsSetupStart" or "PolarCancel" or "PolarDone" }).ToList();
-            buttons.Count.ShouldBe(2);
+            var buttons = renderer.Frame.Regions.Where(static r => r.Result is HitResult.ButtonHit { Action: "FlatsSetupBack" or "FlatsSetupStart" or "FlatsCancel" or "PolarCancel" or "PolarDone" }).ToList();
+            buttons.Count.ShouldBe(buttons.Any(static b => b.Result is HitResult.ButtonHit { Action: "FlatsCancel" }) ? 1 : 2);
             return [.. renderer.Frame.Texts.Where(t => !own.Contains(t.Text) && buttons.Any(b => Meet(t.Visible, b.Rect))).Select(static t => t.Text)];
         }
+    }
+
+    /// <summary>Whether the solves have settled and the mount is aligned is told by a light that is filled once it is so and empty until then, not by its colour alone.</summary>
+    [Fact]
+    public void AnAlignmentsLightIsEmptyUntilWhatItSaysIsSo()
+    {
+        var (state, _, _) = Panel("polar alignment refining");
+        using var renderer = new WireframeRenderer(1600, 900);
+        Drawn(renderer, state, 1f);
+
+        Filled("Settled").ShouldBeTrue();
+        Filled("Aligned").ShouldBeFalse();
+
+        // The light stands before its word, half way up the word's row. An empty one shows the panel, which the word stands on too.
+        bool Filled(string word)
+        {
+            var text = renderer.Frame.Texts.Single(t => t.Text == word).Box;
+            return Under(text.X - 12f, text.Y + text.Height / 2f) != Under(text.X + 2f, text.Y + text.Height / 2f);
+        }
+
+        RGBAColor32 Under(float x, float y)
+            => renderer.Frame.Fills.Last(f => x >= f.Rect.X && x < f.Rect.X + f.Rect.Width && y >= f.Rect.Y && y < f.Rect.Y + f.Rect.Height).Color;
     }
 
     private static LiveSessionTab<RgbaImage> Drawn(WireframeRenderer renderer, LiveSessionState state, float scale)

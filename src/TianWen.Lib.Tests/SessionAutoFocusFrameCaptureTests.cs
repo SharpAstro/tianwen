@@ -84,6 +84,23 @@ public class SessionAutoFocusFrameCaptureTests(ITestOutputHelper output)
         Directory.Exists(intermediatesRoot).ShouldBeFalse("nothing should be written with the flag off");
     }
 
+    /// <summary>
+    /// A run whose fit fails is over as a converged one is, and its samples go. They are what the live session draws the curve of a run in progress
+    /// from, and were left standing for the rest of the night.
+    /// </summary>
+    [Fact(Timeout = 60_000)]
+    public async Task ARunWhoseFitFailsLeavesNoSamplesOfARunInProgress()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        // Two rungs give two samples, and no hyperbola is fitted to two.
+        await using var ctx = await CreateAutoFocusSessionAsync(SessionTestHelper.DefaultConfiguration with { AutoFocusStepCount = 2 }, ct);
+
+        var (converged, _) = await ctx.Session.AutoFocusAsync(0, ct);
+
+        converged.ShouldBeFalse();
+        ctx.Session.ActiveFocusSamples.ShouldBeEmpty();
+    }
+
     [Fact(Timeout = 60_000)]
     public async Task SaveIntermediatesWritesEveryRungAndTheInFocusAnchor()
     {

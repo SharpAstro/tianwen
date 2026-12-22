@@ -195,6 +195,23 @@ public class WireframeSweepTests
             tab.Render(new LiveSessionState { Mode = LiveSessionMode.PolarAlign }, content, new FakeTimeProviderWrapper(Now));
             return Task.CompletedTask;
         },
+        // What the tab is open for all night: one camera two thirds through its exposure, the other fetching its last one.
+        ["live session, observing"] = (renderer, content, scale) =>
+        {
+            var tab = new LiveSessionTab<RgbaImage>(renderer) { DpiScale = scale, FontPath = AppFace.Text };
+            tab.Render(LiveSessionSentencesTests.Observing(), content, new FakeTimeProviderWrapper(LiveSessionSentencesTests.Now));
+            return Task.CompletedTask;
+        },
+        // The same session while its telescopes were focused: the last run's curve with its fit, before the guider is calibrated.
+        ["live session, focused"] = (renderer, content, scale) =>
+        {
+            var tab = new LiveSessionTab<RgbaImage>(renderer) { DpiScale = scale, FontPath = AppFace.Text };
+            var state = LiveSessionSentencesTests.Observing();
+            state.Phase = SessionPhase.CalibratingGuider;
+            state.FocusHistory = [state.FocusHistory[^1] with { FitA = 2.1, FitB = 40 }];
+            tab.Render(state, content, new FakeTimeProviderWrapper(LiveSessionSentencesTests.Now));
+            return Task.CompletedTask;
+        },
         // The flats' setup, a flat run with a filter of a long name, an alignment that failed with the longest reason it gives, and one being
         // refined with its error gauges: the rows of each share the panel's height with its buttons.
         ["live session, flats setup"] = SidePanel("flats by calibrator"),
@@ -204,6 +221,7 @@ public class WireframeSweepTests
         // The questions that stand on a card over a tab, each with the longest words it is asked in.
         ["live session, a prompt asks"] = Asked("a prompt"),
         ["live session, the quit asks"] = Asked("the quit"),
+        ["live session, the quit asks with a camera to warm up"] = Asked("the quit with a camera to warm up"),
         ["live session, control is asked for"] = Asked("a request for control"),
         ["equipment, a profile switch is refused"] = Asked("a refused profile switch"),
         // Abort pressed on a running session: the question in Abort's place.
@@ -247,6 +265,15 @@ public class WireframeSweepTests
         {
             var tab = new EquipmentTab<RgbaImage>(renderer) { DpiScale = scale, FontPath = AppFace.Text };
             var app = CooledCameraRig(tab);
+            tab.Render(app, content);
+            return Task.CompletedTask;
+        },
+        // The camera's slot pressed: its row and the device in it are lit, and the devices of other kinds stand back.
+        ["equipment, a slot being assigned"] = (renderer, content, scale) =>
+        {
+            var tab = new EquipmentTab<RgbaImage>(renderer) { DpiScale = scale, FontPath = AppFace.Text };
+            var app = CooledCameraRig(tab);
+            tab.State.ActiveAssignment = new AssignTarget.OTALevel(0, "Camera");
             tab.Render(app, content);
             return Task.CompletedTask;
         },
@@ -381,7 +408,10 @@ public class WireframeSweepTests
         ["session"] = ["M8", "M42", "Start Session"],
         ["sky map, the Sun's goto asks"] = ["Unfiltered Sun?"],
         ["live session, a prompt asks"] = ["Manual flat panel", "Skip", "Continue"],
+        ["live session, observing"] = ["Observing", "40s left", "Downloading #24\u2026", "Abort"],
+        ["live session, focused"] = ["Calibrating Guider", "40s left", "Downloading #24\u2026", "Abort"],
         ["live session, the quit asks"] = ["Quit TianWen", "Escape: stay", "Stop the rig and quit", "Leave the rig running"],
+        ["live session, the quit asks with a camera to warm up"] = ["Quit TianWen", "Escape: stay", "Warm up and disconnect"],
         ["live session, control is asked for"] = [ControlRequestQuestion.Title, "Escape: answer later, on the Home card", "Allow", "Decline"],
         ["equipment, a profile switch is refused"] = ["Cannot switch profile", "OK"],
     };
@@ -517,6 +547,209 @@ public class WireframeSweepTests
                 : null,
             MustShow.TryGetValue(tab, out var shown) ? shown : null);
         report.ShouldBeEmpty();
+    }
+
+    /// <summary>
+    /// Every word a tab writes is read on what it stands on, in each theme: at <see cref="GuiTheme.WordContrast"/>, the floor
+    /// <c>GuiThemeTests</c> asks of the palette's own pairs without seeing which pair a tab draws, and at 3:1 in a control that says it takes
+    /// no press.
+    /// </summary>
+    /// <remarks>
+    /// Judged on the pixels behind the word just before it is drawn, so a translucent panel or a chart's band counts as the eye gets it, and a
+    /// word over two fills is read on both.
+    /// </remarks>
+    [Theory(Timeout = 120_000)]
+    [MemberData(nameof(Tabs))]
+    public async Task EveryWordIsReadOnWhatItStandsOn(string tab)
+    {
+        const uint Width = 1280, Height = 900;
+        var ofTheSky = tab.StartsWith("sky map", StringComparison.Ordinal);
+        var unread = new StringBuilder();
+        try
+        {
+            foreach (var theme in new[] { UiThemeState.Light, UiThemeState.Dark, UiThemeState.Night })
+            {
+                GuiTheme.Apply(theme, true);
+                using var renderer = new InkedRenderer(Width, Height);
+                renderer.Begin();
+                await Scenarios[tab](renderer, new RectF32(0, 0, Width, Height), 1f);
+
+                var frame = renderer.Frame;
+                var ofTheMap = ofTheSky ? SkyChromeOnly(frame).IgnoreText : null;
+                // The layer panel greys a layer that cannot be shown (the Milky Way's picture is not there, on this surface) without declaring it.
+                HashSet<string> greyed = ofTheSky && _sky is { State: var sky }
+                    ? [.. SkyMapLayers.All.Where(l => !l.Available(sky)).SelectMany(l => new[] { l.Label, l.KeyLabel })]
+                    : [];
+                var seen = new HashSet<(RGBAColor32, RGBAColor32)>();
+                foreach (var word in renderer.Words())
+                {
+                    var text = word.Text;
+                    if (text.Visible.Width <= 0f || text.Visible.Height <= 0f || ofTheMap?.Invoke(text) == true
+                        // Something opaque was painted over it since.
+                        || frame.Fills.Any(f => f.Order > text.Order && HoldsTheMiddleOf(f.Rect, text.Visible)))
+                    {
+                        continue;
+                    }
+
+                    var takesNoPress = renderer.Disabled.Any(d => HoldsTheMiddleOf(d, text.Visible)) || greyed.Contains(text.Text);
+                    var floor = takesNoPress ? 3.0 : GuiTheme.WordContrast;
+                    foreach (var ground in word.Grounds())
+                    {
+                        // No ink of the night's is read on a wash of its accent (2.9:1 is the best there is): a word there has that best.
+                        var least = theme is UiThemeState.Night && AccentWashes().Contains(ground)
+                            ? Math.Min(floor, RGBAColor32.ContrastRatio(GuiTheme.InkOn(ground), ground))
+                            : floor;
+                        var ratio = RGBAColor32.ContrastRatio(word.InkOn(ground), ground);
+                        if (ratio < least && seen.Add((word.Ink, ground)))
+                        {
+                            unread.AppendLine($"{theme}: \"{text.Text}\" in {Hex(word.Ink)} on {Hex(ground)} is {ratio:F2}:1, not {least:F2}:1");
+                        }
+                    }
+                }
+            }
+        }
+        finally
+        {
+            GuiTheme.Apply(UiThemeState.Dark, true);
+        }
+
+        unread.ToString().ShouldBeEmpty(tab);
+
+        // What is chosen (GuiTheme.PrimaryButtonBg), and the Equipment tab's edit buttons.
+        static RGBAColor32[] AccentWashes()
+            => [GuiTheme.PrimaryButtonBg, GuiTheme.Mix(GuiTheme.Palette.PanelBg, GuiTheme.Palette.Accent, 0.45f)];
+
+        static bool HoldsTheMiddleOf(RectF32 outer, RectF32 word)
+        {
+            var (x, y) = (word.X + word.Width / 2f, word.Y + word.Height / 2f);
+            return x >= outer.X && x < outer.X + outer.Width && y >= outer.Y && y < outer.Y + outer.Height;
+        }
+
+        static string Hex(RGBAColor32 c) => $"#{c.Red:x2}{c.Green:x2}{c.Blue:x2}{(c.Alpha == 0xff ? "" : $"{c.Alpha:x2}")}";
+    }
+
+    /// <summary>
+    /// What stands on the screen all night spends no blue in the night theme: <c>GuiThemeTests</c> asks that of the palette, and a tab can still paint a colour
+    /// of its own. (The guide graph's traces keep theirs in every theme, by the owner's choice; none is drawn here.)
+    /// </summary>
+    [Theory(Timeout = 120_000)]
+    [InlineData("live session, observing")]
+    [InlineData("live session, focused")]
+    public async Task ARunningSessionSpendsNoBlueAtNight(string tab)
+    {
+        try
+        {
+            GuiTheme.Apply(UiThemeState.Night, true);
+            using var renderer = new WireframeRenderer(1280, 900, paint: true);
+            renderer.Begin();
+            await Scenarios[tab](renderer, new RectF32(0, 0, 1280, 900), 1f);
+
+            var pixels = renderer.Surface.Pixels;
+            var blue = new Dictionary<string, (int Count, int X, int Y)>();
+            for (var at = 0; at < pixels.Length; at += 4)
+            {
+                if (pixels[at + 2] > 0)
+                {
+                    var color = $"#{pixels[at]:x2}{pixels[at + 1]:x2}{pixels[at + 2]:x2}";
+                    var first = blue.GetValueOrDefault(color, (0, at / 4 % 1280, at / 4 / 1280));
+                    blue[color] = first with { Item1 = first.Item1 + 1 };
+                }
+            }
+            string.Join(", ", blue.OrderByDescending(static b => b.Value.Count).Take(8).Select(static b => $"{b.Key} {b.Value.Count} times, first at {b.Value.X},{b.Value.Y}"))
+                .ShouldBeEmpty();
+        }
+        finally
+        {
+            GuiTheme.Apply(UiThemeState.Dark, true);
+        }
+    }
+
+    /// <summary>A word as it was drawn: its place, its ink, and the pixels of its box before it.</summary>
+    /// <param name="Box">The part of its box that lies on the surface, which <paramref name="Behind"/> holds row by row, four bytes a pixel.</param>
+    private readonly record struct InkedWord(WireframeText Text, RGBAColor32 Ink, RectInt Box, byte[] Behind)
+    {
+        /// <summary>The colours the word stands on: each that makes up a tenth of what is behind it, or the commonest where none does.</summary>
+        public IEnumerable<RGBAColor32> Grounds()
+        {
+            var counts = new Dictionary<RGBAColor32, int>();
+            var (left, top) = (Math.Max((int)Text.Visible.X, Box.UpperLeft.X), Math.Max((int)Text.Visible.Y, Box.UpperLeft.Y));
+            var right = Math.Min((int)MathF.Ceiling(Text.Visible.X + Text.Visible.Width), Box.LowerRight.X);
+            var bottom = Math.Min((int)MathF.Ceiling(Text.Visible.Y + Text.Visible.Height), Box.LowerRight.Y);
+            for (var y = top; y < bottom; y++)
+            {
+                for (var x = left; x < right; x++)
+                {
+                    var at = ((y - Box.UpperLeft.Y) * Box.Width + (x - Box.UpperLeft.X)) * 4;
+                    var pixel = new RGBAColor32(Behind[at], Behind[at + 1], Behind[at + 2], 0xff);
+                    counts[pixel] = counts.GetValueOrDefault(pixel) + 1;
+                }
+            }
+
+            var all = counts.Values.Sum();
+            var grounds = counts.Where(c => c.Value * 10 >= all).Select(c => c.Key).ToArray();
+            return grounds is [] && all > 0 ? [counts.MaxBy(c => c.Value).Key] : grounds;
+        }
+
+        /// <summary>The ink as it lands on <paramref name="ground"/>, which shows through a translucent one.</summary>
+        public RGBAColor32 InkOn(RGBAColor32 ground) => RGBAColor32.Mix(ground, Ink with { Alpha = 0xff }, Ink.Alpha / 255f);
+    }
+
+    /// <summary>A wireframe that is painted as well, and keeps of each of its texts the ink and what was behind it.</summary>
+    private sealed class InkedRenderer(uint width, uint height) : WireframeRenderer(width, height, paint: true)
+    {
+        private readonly List<(RGBAColor32 Ink, RectInt Box, byte[] Behind)> _drawn = [];
+        private readonly List<RectF32> _disabled = [];
+
+        /// <summary>Where a control said it takes no press.</summary>
+        public IReadOnlyList<RectF32> Disabled => _disabled;
+
+        /// <summary>The frame's words. A scenario that draws twice begins the frame again, so the texts are those of the last inks.</summary>
+        public IEnumerable<InkedWord> Words()
+        {
+            var texts = Frame.Texts;
+            return texts.Zip(_drawn.Skip(_drawn.Count - texts.Length), (text, drawn) => new InkedWord(text, drawn.Ink, drawn.Box, drawn.Behind));
+        }
+
+        public override void NoteRegion(in ClickableRegion region)
+        {
+            if (region.IsDisabled)
+            {
+                _disabled.Add(new RectF32(region.X, region.Y, region.Width, region.Height));
+            }
+            base.NoteRegion(region);
+        }
+
+        public override void DrawText(ReadOnlySpan<char> text, string fontFamily, float fontSize, RGBAColor32 fontColor,
+            in RectInt layout, TextAlign horizAlignment = TextAlign.Center, TextAlign vertAlignment = TextAlign.Near)
+        {
+            // The wireframe records a text for each line that is not blank, and none for a transparent one.
+            if (fontColor.Alpha > 0 && !text.IsWhiteSpace())
+            {
+                var (box, behind) = Behind(layout);
+                foreach (var line in text.Split('\n'))
+                {
+                    if (!text[line].IsWhiteSpace())
+                    {
+                        _drawn.Add((fontColor, box, behind));
+                    }
+                }
+            }
+            base.DrawText(text, fontFamily, fontSize, fontColor, layout, horizAlignment, vertAlignment);
+        }
+
+        private (RectInt Box, byte[] Pixels) Behind(in RectInt layout)
+        {
+            var box = layout.Normalized();
+            var (left, top) = (Math.Clamp(box.UpperLeft.X, 0, Surface.Width), Math.Clamp(box.UpperLeft.Y, 0, Surface.Height));
+            var (right, bottom) = (Math.Clamp(box.LowerRight.X, left, Surface.Width), Math.Clamp(box.LowerRight.Y, top, Surface.Height));
+            var row = (right - left) * 4;
+            var pixels = new byte[row * (bottom - top)];
+            for (var y = top; y < bottom; y++)
+            {
+                Surface.Pixels.AsSpan((y * Surface.Width + left) * 4, row).CopyTo(pixels.AsSpan((y - top) * row));
+            }
+            return (new RectInt(new PointInt(right, bottom), new PointInt(left, top)), pixels);
+        }
     }
 
     // A solar-system body's info panel (the Sun's) is a couple of units taller than the map's content at the shortest

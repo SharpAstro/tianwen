@@ -1,12 +1,16 @@
 using System;
+using System.Collections.Generic;
+using System.Collections.Immutable;
 using DIR.Lib;
 using SharpAstro.Raster;
+using TianWen.Lib.Sequencing;
 
 namespace TianWen.UI.Abstractions;
 
 /// <summary>
 /// Paint-owning session timeline strip. Two Gantt-style variants share the bar + axis-tick + now-needle
-/// idiom: <see cref="RenderPhaseTimeline{TSurface}"/> draws the running session's phase bars, and
+/// idiom: the running session's phases are declared bars (<see cref="PhaseBars"/>) with the needle and the axis
+/// <see cref="RenderPhaseTimeline{TSurface}"/> draws over them, and
 /// <see cref="RenderTwilightTimeline{TSurface}"/> draws the pre-session civil/nautical/astronomical
 /// twilight bands. Draws onto any <see cref="Renderer{TSurface}"/> (the same seam as
 /// <see cref="AltitudeChartRenderer"/>); both used to be inlined in <see cref="LiveSessionTab{TSurface}"/>.
@@ -17,9 +21,53 @@ public static class SessionTimelineRenderer
     private static RGBAColor32 TimelineBg       => GuiTheme.Palette.ContentBg;
     private static RGBAColor32 TimelineTickColor => GuiTheme.Palette.SeparatorStrong;
     private static RGBAColor32 NowNeedleColor   => GuiTheme.SkyInk(0xcc);
-    private static RGBAColor32 BrightText       => GuiTheme.SkyInk();
 
-    /// <summary>Running-session phase timeline: coloured phase bars + now needle + time-axis ticks.</summary>
+    private const float BarHeight = 24f;
+
+    // A bar shorter than this (design units) holds hardly a letter of its phase's name, and none is put on it.
+    private const float LeastNamedBar = 40f;
+
+    /// <summary>What a running session's strip covers: from its first phase to half an hour from now, ten minutes at the least.</summary>
+    private static (DateTimeOffset Start, DateTimeOffset End, double Seconds) SpanOf(ImmutableArray<PhaseTimestamp> timeline, DateTimeOffset now)
+    {
+        var start = timeline[0].StartTime;
+        var end = now + TimeSpan.FromMinutes(30);
+        return (start, end, Math.Max((end - start).TotalSeconds, 600));
+    }
+
+    /// <summary>
+    /// The phases a running session has been through on the strip's own ground, a bar each as long as it took. A bar carries its phase's name, which ends
+    /// in an ellipsis where the bar is too short for it and is left out where hardly a letter would stand; the whole name, and when the phase ran, is its
+    /// hover text. (The name was cut by its count of letters, which ran over the bars beside it.)
+    /// </summary>
+    public static Layout.Node PhaseBars(LiveSessionState state, DateTimeOffset now)
+    {
+        var timeline = state.PhaseTimeline;
+        var (start, _, seconds) = SpanOf(timeline, now);
+        var bars = new List<Layout.Node>(timeline.Length + 1);
+        for (var i = 0; i < timeline.Length; i++)
+        {
+            var from = timeline[i].StartTime;
+            var isLast = i + 1 == timeline.Length;
+            var to = isLast ? now : timeline[i + 1].StartTime;
+            if (to <= from) continue;
+
+            var name = LiveSessionActions.PhaseLabel(timeline[i].Phase);
+            var color = LiveSessionActions.PhaseColor(timeline[i].Phase);
+            bars.Add(Layout.Builder.HStack(
+                    Layout.Builder.Text(name, GuiTheme.Metrics.BaseFontSize * 0.8f, GuiTheme.InkOn(color), TextAlign.Center, TextAlign.Center)
+                        .Stretch().CollapseBelow(LeastNamedBar))
+                .PadX(2f).Bg(color).WStar((float)(to - from).TotalSeconds).HStar()
+                .WithTooltip(isLast ? $"{name}, since {TimeOf(from)}" : $"{name}, {TimeOf(from)} to {TimeOf(to)}"));
+        }
+        bars.Add(Layout.Builder.Spacer().WStar((float)Math.Max(1, seconds - (now - start).TotalSeconds)));
+
+        return Layout.Builder.VStack(Layout.Builder.HStack([.. bars]).RowH(BarHeight)).Pad(GuiTheme.Metrics.Padding).Bg(TimelineBg);
+
+        string TimeOf(DateTimeOffset t) => t.ToOffset(state.SiteTimeZone).ToString("HH:mm");
+    }
+
+    /// <summary>What stands over a running session's <see cref="PhaseBars"/>: the now needle and the time axis under them.</summary>
     public static void RenderPhaseTimeline<TSurface>(
         Renderer<TSurface> renderer,
         RectF32 rect,
@@ -29,11 +77,10 @@ public static class SessionTimelineRenderer
         string fontPath,
         float fontSize)
     {
-        FillRect(renderer, rect.X, rect.Y, rect.Width, rect.Height, TimelineBg);
-
         var timeline = state.PhaseTimeline;
         if (timeline.Length == 0)
         {
+            FillRect(renderer, rect.X, rect.Y, rect.Width, rect.Height, TimelineBg);
             DrawText(renderer, "No timeline data", fontPath,
                 rect.X, rect.Y, rect.Width, rect.Height,
                 fontSize * 0.85f, GuiTheme.Palette.DimText, TextAlign.Center, TextAlign.Center);
@@ -41,17 +88,12 @@ public static class SessionTimelineRenderer
         }
 
         var pad = GuiTheme.Metrics.Padding * dpiScale;
-        var barH = 24f * dpiScale;
+        var barH = BarHeight * dpiScale;
         var barY = rect.Y + pad;
         var axisY = barY + barH + 2 * dpiScale;
         var axisH = rect.Height - barH - pad * 2 - 2 * dpiScale;
 
-        // Time range: session start to now + 30min lookahead
-        var timeStart = timeline[0].StartTime;
-        var sessionEnd = now + TimeSpan.FromMinutes(30);
-
-        // Don't let range be too narrow (10 minutes minimum)
-        var totalSeconds = Math.Max((sessionEnd - timeStart).TotalSeconds, 600);
+        var (timeStart, sessionEnd, totalSeconds) = SpanOf(timeline, now);
 
         float TimeToX(DateTimeOffset t)
         {
@@ -59,41 +101,11 @@ public static class SessionTimelineRenderer
             return rect.X + pad + frac * (rect.Width - pad * 2);
         }
 
-        // Draw phase bars
-        for (var i = 0; i < timeline.Length; i++)
-        {
-            var phaseStart = timeline[i].StartTime;
-            var phaseEnd = i + 1 < timeline.Length ? timeline[i + 1].StartTime : now;
-            var color = LiveSessionActions.PhaseColor(timeline[i].Phase);
-
-            var x1 = Math.Max(TimeToX(phaseStart), rect.X + pad);
-            var x2 = Math.Min(TimeToX(phaseEnd), rect.X + rect.Width - pad);
-            var w = x2 - x1;
-            if (w > 0)
-            {
-                FillRect(renderer, x1, barY, w, barH, color);
-
-                // Label if wide enough
-                if (w > 40 * dpiScale)
-                {
-                    var phaseLabel = LiveSessionActions.PhaseLabel(timeline[i].Phase);
-                    // Shorten long labels
-                    if (phaseLabel.Length > 8 && w < 80 * dpiScale)
-                    {
-                        phaseLabel = phaseLabel[..7] + "…";
-                    }
-                    DrawText(renderer, phaseLabel, fontPath,
-                        x1 + 2, barY, w - 4, barH,
-                        fontSize * 0.8f, BrightText, TextAlign.Center, TextAlign.Center);
-                }
-            }
-        }
-
-        // Now needle
+        // Now needle, over the bar alone as the twilight's is: down over the axis it ran through the time under it.
         if (now >= timeStart && now <= sessionEnd)
         {
             var nowX = TimeToX(now);
-            FillRect(renderer, nowX, barY - 2 * dpiScale, 2 * dpiScale, barH + axisH + 4 * dpiScale, NowNeedleColor);
+            FillRect(renderer, nowX, barY - 2 * dpiScale, 2 * dpiScale, barH + 4 * dpiScale, NowNeedleColor);
         }
 
         // Time axis ticks (adaptive interval)
@@ -102,19 +114,38 @@ public static class SessionTimelineRenderer
             // Adaptive tick interval: 5min if range < 30min, 10min if < 2h, 30min otherwise
             var rangeMins = totalSeconds / 60.0;
             var tickMins = rangeMins < 30 ? 5 : rangeMins < 120 ? 10 : 30;
-            var tickStart = new DateTimeOffset(timeStart.Year, timeStart.Month, timeStart.Day,
-                timeStart.Hour, (int)(timeStart.Minute / tickMins) * (int)tickMins, 0, timeStart.Offset);
-            for (var t = tickStart; t <= sessionEnd; t = t.AddMinutes(tickMins))
-            {
-                if (t < timeStart) continue;
-                var tx = TimeToX(t);
-                if (tx < rect.X + pad || tx > rect.X + rect.Width - pad) continue;
+            RenderTimeAxis(renderer, new RectF32(rect.X + pad, axisY, rect.Width - pad * 2, axisH), timeStart, sessionEnd, tickMins, TimeToX,
+                state.SiteTimeZone, dpiScale, fontPath, fontSize * 0.8f);
+        }
+    }
 
-                FillRect(renderer, tx, axisY, 1, axisH * 0.5f, TimelineTickColor);
-                DrawText(renderer, t.ToOffset(state.SiteTimeZone).ToString("HH:mm"), fontPath,
-                    tx - 25 * dpiScale, axisY + axisH * 0.4f, 50 * dpiScale, axisH * 0.6f,
-                    fontSize * 0.8f, GuiTheme.Palette.DimText, TextAlign.Center, TextAlign.Center);
-            }
+    /// <summary>
+    /// The axis under a timeline's bars: a tick at every step, and its time under it. A time is centred on its tick but stays on the axis, which a tick
+    /// near either end would take it off (the window cut the first and the last hour), and one with no room left beside the one before it is dropped.
+    /// </summary>
+    private static void RenderTimeAxis<TSurface>(Renderer<TSurface> renderer, RectF32 axis, DateTimeOffset start, DateTimeOffset end, int tickMinutes,
+        Func<DateTimeOffset, float> timeToX, TimeSpan siteTimeZone, float dpiScale, string fontPath, float fontSize)
+    {
+        var tickStart = new DateTimeOffset(start.Year, start.Month, start.Day, start.Hour, start.Minute / tickMinutes * tickMinutes, 0, start.Offset);
+        var free = axis.X;
+        for (var t = tickStart; t <= end; t = t.AddMinutes(tickMinutes))
+        {
+            if (t < start) continue;
+            var tx = timeToX(t);
+            if (tx < axis.X || tx > axis.X + axis.Width) continue;
+
+            // A quarter of the axis: a time moved off its tick stands beside it, and a longer one read as a mark of the time's own.
+            FillRect(renderer, tx, axis.Y, 1, axis.Height * 0.25f, TimelineTickColor);
+            if (string.IsNullOrEmpty(fontPath)) continue;
+
+            var time = t.ToOffset(siteTimeZone).ToString("HH:mm");
+            var width = AltitudeChartRenderer.InkWidth(renderer, time, fontPath, fontSize);
+            var x = Math.Clamp(tx - width / 2f, axis.X, Math.Max(axis.X, axis.X + axis.Width - width));
+            if (x < free) continue;
+
+            DrawText(renderer, time, fontPath, x, axis.Y + axis.Height * 0.4f, width, axis.Height * 0.6f,
+                fontSize, GuiTheme.Palette.DimText, TextAlign.Center, TextAlign.Center);
+            free = x + width + 6 * dpiScale;
         }
     }
 
@@ -145,7 +176,7 @@ public static class SessionTimelineRenderer
         }
 
         var pad = GuiTheme.Metrics.Padding * dpiScale;
-        var barH = 24f * dpiScale;
+        var barH = BarHeight * dpiScale;
 
         // Time range: 15 min before civil set -> 15 min after civil rise
         var tStart = (state.CivilSet ?? state.AstroDark - TimeSpan.FromHours(1)) - TimeSpan.FromMinutes(15);
@@ -215,20 +246,8 @@ public static class SessionTimelineRenderer
         if (axisH > 4)
         {
             var rangeMins = totalSeconds / 60.0;
-            var tickMins = rangeMins < 120 ? 10 : 30;
-            var tickStart = new DateTimeOffset(tStart.Year, tStart.Month, tStart.Day,
-                tStart.Hour, (int)(tStart.Minute / tickMins) * (int)tickMins, 0, tStart.Offset);
-            for (var t = tickStart; t <= tEnd; t = t.AddMinutes(tickMins))
-            {
-                if (t < tStart) continue;
-                var tx = TimeToX(t);
-                if (tx < rect.X + pad || tx > rect.X + rect.Width - pad) continue;
-
-                FillRect(renderer, tx, axisY, 1, axisH * 0.5f, TimelineTickColor);
-                DrawText(renderer, t.ToOffset(state.SiteTimeZone).ToString("HH:mm"), fontPath,
-                    tx - 25 * dpiScale, axisY + axisH * 0.4f, 50 * dpiScale, axisH * 0.6f,
-                    fontSize * 0.8f, GuiTheme.Palette.DimText, TextAlign.Center, TextAlign.Center);
-            }
+            RenderTimeAxis(renderer, new RectF32(rect.X + pad, axisY, rect.Width - pad * 2, axisH), tStart, tEnd, rangeMins < 120 ? 10 : 30, TimeToX,
+                state.SiteTimeZone, dpiScale, fontPath, fontSize * 0.8f);
         }
     }
 

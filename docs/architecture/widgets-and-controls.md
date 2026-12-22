@@ -256,8 +256,10 @@ form of each rule; the reasoning is here.
   hint, a flat run's status and a polar alignment's were given two or three rows and lost their ends all the same, the reason
   an alignment failed among them. `Paragraph` is a word a node in a `WrapH`, star in width only, so its height is what the
   wrap measures. `.HClamp(min)` keeps what stands under it in place while the sentence changes, and a panel whose rows can
-  outgrow a short window has them in a scroll with its buttons docked outside it (`LiveSessionTab.InSideScroll`; a `Fill` in
-  there states the least height its painter needs, or it is squeezed and paints on over the buttons). Where there is room for
+  outgrow a short window has them in a scroll with its buttons docked outside it, in a strip the engine measures
+  (`LiveSessionTab.SidePanel`: the flats' setup and run, a polar alignment's setup and run). What such a panel paints is one
+  `Fill` a mark, in a row of the mark's own height. An alignment's gauges were one `Fill` with ten rows of text in it that took
+  what the rows above left, so in a short window they were painted on over Cancel and Done. Where there is room for
   one line only, the text keeps its ellipsis and has the whole sentence as its tooltip. `LiveSessionSentencesTests`.
 - **What is asked over a tab, or refused there, stands on a `QuestionCard`**: a session's prompt, the quit's question, a request
   for control, the equipment tab's refused profile switch. It is one tree of a dimmed backdrop that takes a press itself and a

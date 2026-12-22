@@ -4,6 +4,7 @@ using System.Collections.Immutable;
 using System.Linq;
 using System.Threading.Tasks;
 using DIR.Lib;
+using SharpAstro.Raster;
 using TianWen.Lib.Devices;
 using TianWen.Lib.Sequencing;
 
@@ -83,13 +84,14 @@ namespace TianWen.UI.Abstractions
 
                 // Row background -- alternate odd/even rows for readability so the On|Off
                 // buttons line up visually with their device. Active-slot highlight wins.
-                var baseBg = (i & 1) == 0 ? DeviceRowBg : DeviceRowBgAlt;
+                // Every word of the row is read on the fill it gets here.
+                var rowBg = isCurrentForSlot ? SlotActive : (i & 1) == 0 ? DeviceRowBg : DeviceRowBgAlt;
                 // Row background as a draw-only leaf; the badge/name/status/segment content draws on top.
                 // Row select is no longer a registered clickable -- a press on the row body falls through to
                 // the controller (tap-on-release posts AssignDeviceSignal, drag scrolls); the On|Off segments
                 // + confirm strips stay registered clickables and win first via HitTestAndDispatch.
                 var rowLeaf = Layout.Builder.Spacer()
-                    .Bg(isCurrentForSlot ? SlotActive : baseBg);
+                    .Bg(rowBg);
                 RenderLayout(rowLeaf, new RectF32(x, rowY, rowW, itemH));
                 RenderLayout(Layout.Builder.Spacer().Bg(SeparatorColor), new RectF32(x, rowY + itemH - 1f, rowW, 1f));
 
@@ -122,14 +124,14 @@ namespace TianWen.UI.Abstractions
                 if (rowW / DpiScale >= BadgeRowFloor)
                 {
                     cells.Add(Layout.Builder.Text(DeviceTypeBadge(device.DeviceType).ToString(), BaseFontSize * 0.8f,
-                            isWrongType ? DimmedText : HeaderText, TextAlign.Center, TextAlign.Center)
+                            GuiTheme.ReadableInk(BadgeBg, isWrongType ? DimmedText : HeaderText), TextAlign.Center, TextAlign.Center)
                         .WFixed(BaseBadgeWidth - BasePadding).HFixed(BaseItemHeight * 0.7f).Bg(BadgeBg));
                 }
-                cells.Add(Layout.Builder.Text(device.DisplayName, BaseFontSize, isWrongType ? DimmedText : BodyText,
+                cells.Add(Layout.Builder.Text(device.DisplayName, BaseFontSize, GuiTheme.ReadableInk(rowBg, isWrongType ? DimmedText : BodyText),
                     TextAlign.Near, TextAlign.Center, trim: TextTrim.Middle).WStar(2f));
                 if (!string.IsNullOrEmpty(device.Source))
                 {
-                    cells.Add(Layout.Builder.Text(device.Source, BaseFontSize * 0.75f, DimmedText, TextAlign.Near, TextAlign.Center));
+                    cells.Add(Layout.Builder.Text(device.Source, BaseFontSize * 0.75f, GuiTheme.ReadableInk(rowBg, DimmedText), TextAlign.Near, TextAlign.Center));
                 }
                 // Reachability (display only: is the hardware reachable right now?), a filled square so it draws whatever
                 // the face covers, centred in its column.
@@ -138,11 +140,11 @@ namespace TianWen.UI.Abstractions
                 if (reach == EquipmentActions.DeviceReachability.Offline)
                 {
                     // Offline: the word in place of the switch (no clickables).
-                    cells.Add(Layout.Builder.Text("OFFLINE", BaseFontSize * 0.75f, ReachOffline, TextAlign.Far, TextAlign.Center).WStar());
+                    cells.Add(Layout.Builder.Text("OFFLINE", BaseFontSize * 0.75f, GuiTheme.ReadableInk(rowBg, ReachOffline), TextAlign.Far, TextAlign.Center).WStar());
                 }
                 else
                 {
-                    var (words, connectSwitch) = ConnectSwitch(connectUri, reach, pending);
+                    var (words, connectSwitch) = ConnectSwitch(connectUri, reach, pending, rowBg);
                     cells.Add(words.WStar());
                     cells.Add(connectSwitch);
 
@@ -156,7 +158,7 @@ namespace TianWen.UI.Abstractions
                 // the name's width does not jitter. A drawn mark, not U+2713 in a text run: a face without the glyph drew
                 // .notdef, and a colour emoji face would draw it in its own colour rather than AssignedGreen.
                 cells.Add(isAssigned
-                    ? Layout.Builder.Icon(Layout.IconKind.Check, BaseFontSize * Layout.Content.Icon.TextSizeRatio, AssignedGreen).WFixed(BaseCheckmarkWidth)
+                    ? Layout.Builder.Icon(Layout.IconKind.Check, BaseFontSize * Layout.Content.Icon.TextSizeRatio, GuiTheme.ReadableInk(rowBg, AssignedGreen)).WFixed(BaseCheckmarkWidth)
                     : Layout.Builder.Spacer().WFixed(BaseCheckmarkWidth));
 
                 RenderLayout(Layout.Builder.HStack([.. cells]).WithGap(BasePadding).CrossCenter().Pad(BasePadding, 0f),
@@ -238,7 +240,7 @@ namespace TianWen.UI.Abstractions
         /// on the press: the switch rings in Warn, stays on, and the choices open under the row.
         /// </summary>
         private (Layout.Node Words, Layout.Node Switch) ConnectSwitch(
-            Uri deviceUri, EquipmentActions.DeviceReachability reach, bool pending)
+            Uri deviceUri, EquipmentActions.DeviceReachability reach, bool pending, RGBAColor32 rowBg)
         {
             var isConnected = reach == EquipmentActions.DeviceReachability.Connected;
             var palette = GuiTheme.Palette;
@@ -287,7 +289,7 @@ namespace TianWen.UI.Abstractions
                 hit: new HitResult.ButtonHit(isConnected ? "Disconnect" : "Connect"));
             // The words right-aligned before the switch, which sits at the column's right edge (renders/equipment.png); cut
             // with an ellipsis where the row is too narrow for them.
-            return (Layout.Builder.Text(words, BaseFontSize * 0.85f, ink, TextAlign.Far, TextAlign.Center, trim: TextTrim.End), sw);
+            return (Layout.Builder.Text(words, BaseFontSize * 0.85f, GuiTheme.ReadableInk(rowBg, ink), TextAlign.Far, TextAlign.Center, trim: TextTrim.End), sw);
         }
 
         private void OpenDisconnectAsk(Uri deviceUri, DisconnectSafety safety)

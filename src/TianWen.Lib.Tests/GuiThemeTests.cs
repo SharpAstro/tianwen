@@ -4,6 +4,7 @@ using System.Linq;
 using DIR.Lib;
 using SharpAstro.Raster;
 using Shouldly;
+using TianWen.Lib.Sequencing;
 using TianWen.UI.Abstractions;
 using Xunit;
 
@@ -282,6 +283,8 @@ namespace TianWen.Lib.Tests
         // C2c introduced DERIVED fills (Mix of two roles) for buttons, alt rows and the sky ramp. A
         // derived colour can land anywhere, so its label needs the same guarantee a stated role gets,
         // and only InkOn can give it: the mix moves with the theme, so no fixed ink can be right.
+        // One fill has no such ink: the selected segment's wash of the accent lies between the night's text and its ground,
+        // and white, which this test took for its ink until 12.0, spends the blue the night has none of.
         [Theory]
         [InlineData("Light")]
         [InlineData("Dark")]
@@ -292,24 +295,106 @@ namespace TianWen.Lib.Tests
             {
                 GuiTheme.Apply(ByState(state), desktopIsDark: state != "Light");
 
-                (string Name, RGBAColor32 Fill)[] fills =
+                (string Name, RGBAColor32 Fill, double Floor)[] fills =
                 [
-                    ("NeutralButtonBg", GuiTheme.NeutralButtonBg),
-                    ("PrimaryButtonBg", GuiTheme.PrimaryButtonBg),
-                    ("GoButtonBg", GuiTheme.GoButtonBg),
-                    ("CautionButtonBg", GuiTheme.CautionButtonBg),
-                    ("DangerButtonBg", GuiTheme.DangerButtonBg),
+                    ("NeutralButtonBg", GuiTheme.NeutralButtonBg, GuiTheme.WordContrast),
+                    ("PrimaryButtonBg", GuiTheme.PrimaryButtonBg, state == "Night" ? 2.8 : GuiTheme.WordContrast),
+                    ("GoButtonBg", GuiTheme.GoButtonBg, GuiTheme.WordContrast),
+                    ("DangerButtonBg", GuiTheme.DangerButtonBg, GuiTheme.WordContrast),
                 ];
 
-                foreach (var (name, fill) in fills)
+                foreach (var (name, fill, floor) in fills)
                 {
                     var ratio = Contrast(GuiTheme.InkOn(fill), fill);
-                    ratio.ShouldBeGreaterThanOrEqualTo(4.5, $"{state}: ink on {name} is {ratio:F2}:1");
+                    ratio.ShouldBeGreaterThanOrEqualTo(floor, $"{state}: ink on {name} is {ratio:F2}:1");
                 }
+
+                // Two of them are labelled with inks of their own, at rest and under the pointer.
+                Contrast(GuiTheme.Palette.BodyText, GuiTheme.DangerButtonBg).ShouldBeGreaterThanOrEqualTo(GuiTheme.WordContrast, $"{state}: a danger button's words");
+                Contrast(GuiTheme.PrimaryButtonInk, GuiTheme.PrimaryButtonHoverBg)
+                    .ShouldBeGreaterThanOrEqualTo(state == "Night" ? 2.8 : GuiTheme.WordContrast, $"{state}: what is chosen, under the pointer");
             }
             finally
             {
                 // Static app state: hand it back the way every other test expects to find it.
+                GuiTheme.Apply(UiThemeState.Dark, desktopIsDark: true);
+            }
+        }
+
+        // A phase is written on its colour in the session's pill and on its bar in the timeline, a mode on its colour in the pill that opens
+        // the mode menu. Each was the body text, which the dim ones carried at 1.0:1 to 3.6:1.
+        [Theory]
+        [InlineData("Light")]
+        [InlineData("Dark")]
+        [InlineData("Night")]
+        public void EveryPhaseAndModeIsReadOnItsColour(string state)
+        {
+            try
+            {
+                GuiTheme.Apply(ByState(state), desktopIsDark: state != "Light");
+
+                foreach (var phase in Enum.GetValues<SessionPhase>())
+                {
+                    var color = LiveSessionActions.PhaseColor(phase);
+                    Contrast(GuiTheme.InkOn(color), color).ShouldBeGreaterThanOrEqualTo(GuiTheme.WordContrast, $"{state}: {phase}");
+                }
+
+                foreach (var mode in Enum.GetValues<LiveSessionMode>())
+                {
+                    var color = LiveSessionActions.ModeColor(mode);
+                    var ink = GuiTheme.InkOn(color);
+                    Contrast(ink, color).ShouldBeGreaterThanOrEqualTo(GuiTheme.WordContrast, $"{state}: {mode}");
+                    Contrast(ink, GuiTheme.HoverAwayFrom(ink, color)).ShouldBeGreaterThanOrEqualTo(GuiTheme.WordContrast, $"{state}: {mode} under the pointer");
+                }
+            }
+            finally
+            {
+                GuiTheme.Apply(UiThemeState.Dark, desktopIsDark: true);
+            }
+        }
+
+        // The colours of cameras, axes and targets are picked for lines, and a word in one stands on whatever panel it comes to.
+        [Theory]
+        [InlineData("Light")]
+        [InlineData("Dark")]
+        [InlineData("Night")]
+        public void AWordKeepsItsColourAsFarAsItIsRead(string state)
+        {
+            try
+            {
+                GuiTheme.Apply(ByState(state), desktopIsDark: state != "Light");
+                var palette = GuiTheme.Palette;
+
+                RGBAColor32[] inks =
+                [
+                    new RGBAColor32(0x44, 0x88, 0xff, 0xff), new RGBAColor32(0x44, 0xcc, 0x44, 0xff), new RGBAColor32(0xff, 0x88, 0x44, 0xff),
+                    new RGBAColor32(38, 70, 83, 0xff), palette.DimText, palette.Accent, palette.Warn, palette.Error,
+                ];
+                foreach (var fill in new[] { palette.PanelBg, palette.ContentBg, palette.Separator, palette.Selection, GuiTheme.SkyBand(0.09f) })
+                {
+                    var pole = GuiTheme.InkOn(fill);
+                    foreach (var ink in inks)
+                    {
+                        var read = GuiTheme.ReadableInk(fill, ink);
+                        Contrast(read, fill).ShouldBeGreaterThanOrEqualTo(GuiTheme.WordContrast, $"{state}: {ink} on {fill}");
+                        if (Contrast(ink, fill) >= GuiTheme.WordContrast)
+                        {
+                            read.ShouldBe(ink, $"{state}: read on {fill} as it is");
+                            continue;
+                        }
+
+                        // No further than it must: a step less and it is not read.
+                        var steps = Enumerable.Range(1, 10).First(step => GuiTheme.Mix(ink, pole, step / 10f) == read);
+                        Contrast(GuiTheme.Mix(ink, pole, (steps - 1) / 10f), fill).ShouldBeLessThan(GuiTheme.WordContrast, $"{state}: {ink} on {fill}");
+                    }
+                }
+
+                // A fill that carries no ink gives the best there is.
+                GuiTheme.ReadableInk(GuiTheme.PrimaryButtonBg, palette.BodyText)
+                    .ShouldBe(state == "Night" ? GuiTheme.InkOn(GuiTheme.PrimaryButtonBg) : palette.BodyText);
+            }
+            finally
+            {
                 GuiTheme.Apply(UiThemeState.Dark, desktopIsDark: true);
             }
         }
@@ -402,7 +487,6 @@ namespace TianWen.Lib.Tests
                     ("PrimaryButtonInk", GuiTheme.PrimaryButtonInk),
                     ("PrimaryButtonHoverBg", GuiTheme.PrimaryButtonHoverBg),
                     ("GoButtonBg", GuiTheme.GoButtonBg),
-                    ("CautionButtonBg", GuiTheme.CautionButtonBg),
                     ("DangerButtonBg", GuiTheme.DangerButtonBg),
                     ("SkyInk", GuiTheme.SkyInk()),
                     ("SkyBand(0.05)", GuiTheme.SkyBand(0.05f)),
@@ -412,6 +496,10 @@ namespace TianWen.Lib.Tests
                     ("InkOn(Success)", GuiTheme.InkOn(GuiTheme.Palette.Success)),
                     ("InkOn(Warn)", GuiTheme.InkOn(GuiTheme.Palette.Warn)),
                     ("InkOn(Error)", GuiTheme.InkOn(GuiTheme.Palette.Error)),
+                    ("InkOn(DimText)", GuiTheme.InkOn(GuiTheme.Palette.DimText)),
+                    ("InkOn(ContentBg)", GuiTheme.InkOn(GuiTheme.Palette.ContentBg)),
+                    .. Enum.GetValues<SessionPhase>().Select(p => ($"PhaseColor({p})", LiveSessionActions.PhaseColor(p))),
+                    .. Enum.GetValues<LiveSessionMode>().Select(m => ($"ModeColor({m})", LiveSessionActions.ModeColor(m))),
                 ];
 
                 foreach (var (name, value) in derived)

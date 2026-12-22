@@ -48,7 +48,8 @@ namespace TianWen.UI.Abstractions
         /// A phase is a severity, so it reads off the semantic roles rather than a private set of
         /// hues. Waiting and cooling are both "informational, nothing wrong", separated by weight
         /// (waiting is muted back toward the panel) rather than by hue, since Night has no second
-        /// cool hue to give them.
+        /// cool hue to give them. Muted by a fifth, not by half: the label stands on it, and no ink of
+        /// Night's reads on a colour half way to its panel (<see cref="GuiTheme.InkOn"/>).
         /// </remarks>
         public static RGBAColor32 PhaseColor(SessionPhase phase) => phase switch
         {
@@ -56,9 +57,24 @@ namespace TianWen.UI.Abstractions
             SessionPhase.Complete => GuiTheme.Palette.Success,
             SessionPhase.Failed => GuiTheme.Palette.Error,
             SessionPhase.Aborted => GuiTheme.Palette.Warn,
-            SessionPhase.WaitingForDark => GuiTheme.Mix(GuiTheme.Palette.PanelBg, GuiTheme.Palette.Info, 0.6f),
+            SessionPhase.WaitingForDark => GuiTheme.Mix(GuiTheme.Palette.PanelBg, GuiTheme.Palette.Info, 0.8f),
             SessionPhase.Cooling => GuiTheme.Palette.Info,
             _ => GuiTheme.Palette.DimText
+        };
+
+        /// <summary>Color for the mode pill in the top strip, where no session runs.</summary>
+        /// <remarks>
+        /// The four modes separate by WEIGHT as much as by hue, so they stay distinguishable in
+        /// Night where there is only one hue to spend. Flats keeps a warn-toned pill because the
+        /// mode is literally about a light source, and that reads in every state. No weight lies near
+        /// the half, where Night has no ink that reads: the pill's word is on it.
+        /// </remarks>
+        public static RGBAColor32 ModeColor(LiveSessionMode mode) => mode switch
+        {
+            LiveSessionMode.PolarAlign => GuiTheme.Palette.Info,                                                // informational, PA running
+            LiveSessionMode.Planetary => GuiTheme.Mix(GuiTheme.Palette.PanelBg, GuiTheme.Palette.Accent, 0.25f), // muted
+            LiveSessionMode.Flats => GuiTheme.Mix(GuiTheme.Palette.PanelBg, GuiTheme.Palette.Warn, 0.8f),        // the panel is on
+            _ => GuiTheme.Mix(GuiTheme.Palette.PanelBg, GuiTheme.Palette.Accent, 0.65f),                         // plain preview
         };
 
         /// <summary>

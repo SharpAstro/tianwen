@@ -51,8 +51,6 @@ public class EveryTextButtonIsABuilderButtonTests
         ("EquipmentTab.cs", "$\"SwitchProfile:{id}\"", "a row of the profile list that happens to be centred: a press picks that profile"),
         ("ImageRendererBase.TonePanel.cs", "\"ToneCurveMode\"", "a cell that cycles the curve mode (steps a value) and is inert while the mode is not live"),
         ("LiveSessionTab.Flats.cs", "\"FlatsSetupSource\"", "a cycle cell: a press steps the flat source to the other value"),
-        ("LiveSessionTab.Polar.cs", "\"PolarSrcGuider\"", "half of a Main/Guider choice pair, a segmented control in all but name"),
-        ("LiveSessionTab.Polar.cs", "\"PolarSrcMain\"", "half of a Main/Guider choice pair, a segmented control in all but name"),
         ("LiveSessionTab.Polar.cs", "action", "ChoiceRow's value cell: a press steps the setting to its next value"),
         ("LiveSessionTab.Preview.cs", "$\"ViewerOTA{idx}\"", "one of a row of #1, #2.. choosers that selects a camera: a segmented control in all but name"),
         ("PlannerTab.cs", "\"CycleFilter\"", "a cycle cell: a press steps the minimum-rating filter to the next value"),

@@ -571,8 +571,11 @@ namespace TianWen.UI.Abstractions
             else
             {
                 rows.Add(StatsRow("Total RMS:", $"{stats.TotalRMS:F2}\""));
-                rows.Add(StatsRow("RA RMS:", $"{stats.RaRMS:F2}\"", GuideGraphRenderer.RaColor));
-                rows.Add(StatsRow("Dec RMS:", $"{stats.DecRMS:F2}\"", GuideGraphRenderer.DecColor));
+                // The numbers of an axis carry its trace's hue, as it is read on this panel.
+                var raInk = GuiTheme.ReadableInk(PanelBg, GuideGraphRenderer.RaColor);
+                var decInk = GuiTheme.ReadableInk(PanelBg, GuideGraphRenderer.DecColor);
+                rows.Add(StatsRow("RA RMS:", $"{stats.RaRMS:F2}\"", raInk));
+                rows.Add(StatsRow("Dec RMS:", $"{stats.DecRMS:F2}\"", decInk));
                 rows.Add(Layout.Builder.Spacer().RowH(BaseStatsLineH * 0.3f));
                 rows.Add(StatsRow("Peak RA:", $"{stats.PeakRa:F2}\""));
                 rows.Add(StatsRow("Peak Dec:", $"{stats.PeakDec:F2}\""));
@@ -580,8 +583,8 @@ namespace TianWen.UI.Abstractions
 
                 if (stats.LastRaErr.HasValue)
                 {
-                    rows.Add(StatsRow("Last RA:", $"{stats.LastRaErr.Value:+0.00;-0.00}\"", GuideGraphRenderer.RaColor));
-                    rows.Add(StatsRow("Last Dec:", $"{stats.LastDecErr ?? 0:+0.00;-0.00}\"", GuideGraphRenderer.DecColor));
+                    rows.Add(StatsRow("Last RA:", $"{stats.LastRaErr.Value:+0.00;-0.00}\"", raInk));
+                    rows.Add(StatsRow("Last Dec:", $"{stats.LastDecErr ?? 0:+0.00;-0.00}\"", decInk));
                     rows.Add(Layout.Builder.Spacer().RowH(BaseStatsLineH * 0.3f));
                 }
 
@@ -861,13 +864,17 @@ namespace TianWen.UI.Abstractions
 
             var smallFont = fontSize * 0.7f;
 
+            // The arms' hues, as they are read on this pane; on the guide frame the arms keep them as they are.
+            var raInk = GuiTheme.ReadableInk(TargetBg, CalRaColor.WithAlpha(0xff));
+            var decInk = GuiTheme.ReadableInk(TargetBg, CalDecColor.WithAlpha(0xff));
+
             // Build lines bottom-up so they sit above the ±12" label
             var lines = new (string Label, string Value, RGBAColor32 Color)[]
             {
                 ("Angle:", $"{cal.CameraAngleDeg:F1}°", BodyText),
-                ("RA rate:", $"{cal.RaRateArcsecPerSec:F2}\"/s", CalRaColor),
-                ("Dec rate:", $"{cal.DecRateArcsecPerSec:F2}\"/s", CalDecColor),
-                ("Ortho err:", $"{cal.OrthoErrorDeg:F1}°", cal.OrthoErrorDeg > 5 ? CalRaColor : BodyText),
+                ("RA rate:", $"{cal.RaRateArcsecPerSec:F2}\"/s", raInk),
+                ("Dec rate:", $"{cal.DecRateArcsecPerSec:F2}\"/s", decInk),
+                ("Ortho err:", $"{cal.OrthoErrorDeg:F1}°", cal.OrthoErrorDeg > 5 ? raInk : BodyText),
                 ("BL RA:", cal.BacklashClearingStepsRa > 0 ? $"{cal.BacklashClearingStepsRa} steps" : "off", DimText),
                 ("BL Dec:", cal.BacklashClearingStepsDec > 0 ? $"{cal.BacklashClearingStepsDec} steps" : "off", DimText),
             };

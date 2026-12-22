@@ -444,11 +444,13 @@ namespace TianWen.UI.Abstractions
             var filterBtnLabel = state.MinRatingFilter > 0f
                 ? $"\u2605{state.MinRatingFilter:F0}+"
                 : "All";
-            var filterBtnBg = state.MinRatingFilter > 0f ? ActiveFilterBg : FilterBtnBg;
+            var (filterBtnBg, filterBtnInk, filterBtnHover) = state.MinRatingFilter > 0f
+                ? (ActiveFilterBg, GuiTheme.PrimaryButtonInk, GuiTheme.PrimaryButtonHoverBg)
+                : (FilterBtnBg, FilterBtnText, GuiTheme.Hover(FilterBtnBg));
             var headerContent = Layout.Builder.HStack(
                     Layout.Builder.Text("Tonight's Best", BaseFontSize, HeaderText).WStar().HStar(),
-                    Layout.Builder.Text(filterBtnLabel, BaseFontSize * 0.9f, FilterBtnText, TextAlign.Center, TextAlign.Center)
-                        .WFixed(60f).HStar().Bg(filterBtnBg).BgHover(GuiTheme.Hover(filterBtnBg))
+                    Layout.Builder.Text(filterBtnLabel, BaseFontSize * 0.9f, filterBtnInk, TextAlign.Center, TextAlign.Center)
+                        .WFixed(60f).HStar().Bg(filterBtnBg).BgHover(filterBtnHover)
                         .Clickable(new HitResult.ButtonHit("CycleFilter"), _ =>
                         {
                             PlannerActions.CycleRatingFilter(state);
@@ -557,7 +559,7 @@ namespace TianWen.UI.Abstractions
                 var row = Layout.Builder.HStack(
                     Spacer(),
                     Cell(scored.Target.Name, 1f, rowTextColor, TextAlign.Near, 0f),
-                    Cell(scored.ObjectType.ToAbbreviation(), 0.85f, DimText, TextAlign.Near, BaseFontSize * 3.2f),
+                    Cell(scored.ObjectType.ToAbbreviation(), 0.85f, GuiTheme.ReadableInk(rowBg, DimText), TextAlign.Near, BaseFontSize * 3.2f),
                     Cell(infoStr, 1f, isSelected ? SelectedText : DimText, TextAlign.Far, BaseFontSize * 3.5f),
                     Spacer(),
                     pinLeaf)

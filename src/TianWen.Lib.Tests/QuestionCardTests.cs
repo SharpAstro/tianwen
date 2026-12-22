@@ -23,7 +23,7 @@ public class QuestionCardTests
 {
     private static readonly DateTimeOffset Now = new DateTimeOffset(2026, 12, 23, 11, 0, 0, TimeSpan.Zero);
 
-    public static TheoryData<string> Questions => ["a prompt", "the quit", "a request for control", "a refused profile switch"];
+    public static TheoryData<string> Questions => ["a prompt", "the quit", "the quit with a camera to warm up", "a request for control", "a refused profile switch"];
 
     /// <summary>Draws <paramref name="question"/> over its tab; what must be read on it, and its answers from left to right.</summary>
     internal static (PixelWidgetBase<RgbaImage> Tab, string[] Sentences, string[] Answers) Ask(string question, WireframeRenderer renderer, float scale)
@@ -53,7 +53,11 @@ public class QuestionCardTests
                 (sentences, answers) = ([prompt.Title, prompt.Message, tab.PhysicalPresenceWarning(prompt).ShouldNotBeNull()], ["SessionPromptCancel", "SessionPromptContinue"]);
                 break;
             case "the quit":
-                var quit = QuitDialog.RunGoingOn(new NodeRunDto { Kind = NodeRunKind.Session, Target = "NGC 7000, the North America Nebula" });
+            case "the quit with a camera to warm up":
+                // The second one's answers are the longest there are: they do not fit side by side in the narrowest window.
+                var quit = question == "the quit"
+                    ? QuitDialog.RunGoingOn(new NodeRunDto { Kind = NodeRunKind.Session, Target = "NGC 7000, the North America Nebula" })
+                    : QuitDialog.DevicesConnected(2, aCameraNeedsWarming: true);
                 state = new LiveSessionState { QuitDialog = quit };
                 (sentences, answers) = ([quit.Title, quit.Message, .. quit.KeyHint.Split("   ")], ["QuitOther", "QuitDefault"]);
                 break;

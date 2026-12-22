@@ -171,7 +171,7 @@ namespace TianWen.UI.Abstractions
             => RenderLayout(QuestionCard.Build("ProfileSwitchBlockedBackdrop", ConfirmForceBg, "Cannot switch profile", notice, note: null,
                 Layout.Builder.HStack(
                     Layout.Builder.Spacer().WStar(),
-                    TextButton("OK", Layout.ButtonKind.Standard, "ProfileSwitchBlockedOk", () => State.ProfileSwitchBlocked = null))), contentRect);
+                    TextButton("OK", Layout.ButtonKind.Standard, "ProfileSwitchBlockedOk", () => State.ProfileSwitchBlocked = null)).WStar()), contentRect);
 
         /// <summary>A 1px separator line at the top of a <see cref="BasePadding"/>-tall band -- the
         /// layout-node replacement for the old keyed-Fill + hand-drawn FillRect separator.</summary>
@@ -320,7 +320,7 @@ namespace TianWen.UI.Abstractions
                     new(SiteTieBreaker.Mount, "Mount") { Hit = new HitResult.ButtonHit("TieMount") },
                     new(SiteTieBreaker.Profile, "Profile") { Hit = new HitResult.ButtonHit("TieProfile") },
                 ];
-                var tieStyle = new Layout.ButtonGroupStyle(SlotActive, SlotNormal, BodyText, BodyText, GuiTheme.Hover(SlotNormal));
+                var tieStyle = new Layout.ButtonGroupStyle(SlotActive, SlotNormal, GuiTheme.PrimaryButtonInk, BodyText, GuiTheme.Hover(SlotNormal));
                 var tieRow = Layout.Builder.HStack(
                         Layout.Builder.Text("  Tie:", BaseFontSize * 0.85f, DimText).WFixed(labelW).HStar(),
                         Layout.Builder.ButtonGroup(tieOptions, pd.SiteTieBreaker,
@@ -358,7 +358,7 @@ namespace TianWen.UI.Abstractions
 
                 return Layout.Builder.HStack(
                         Layout.Builder.Text(siteStr, BaseFontSize * 0.9f, SiteText).Stretch(),
-                        Layout.Builder.Text("[>]", BaseFontSize * 0.85f, DimText, TextAlign.Center, TextAlign.Center).WFixed(BaseArrowWidth).HStar())
+                        Layout.Builder.Text("[>]", BaseFontSize * 0.85f, SlotDimText, TextAlign.Center, TextAlign.Center).WFixed(BaseArrowWidth).HStar())
                     .RowH(BaseItemHeight).Bg(SlotNormal).BgHover(GuiTheme.Hover(SlotNormal))
                     .Clickable(new HitResult.ButtonHit("EditSite"), _ => PostSignal(new EditSiteSignal()));
             }
@@ -397,7 +397,7 @@ namespace TianWen.UI.Abstractions
                 Layout.Node CycleRow(string label, string value, string hit, Action cycle) =>
                     Layout.Builder.HStack(
                             Layout.Builder.Text(label, BaseFontSize * 0.85f, DimText).WFixed(labelW).HStar(),
-                            Layout.Builder.Text(value, BaseFontSize * 0.85f, BodyText, TextAlign.Center, TextAlign.Center)
+                            Layout.Builder.Text(value, BaseFontSize * 0.85f, EditButtonInk, TextAlign.Center, TextAlign.Center)
                                 .WStar().HStar().Bg(EditButtonBg).BgHover(GuiTheme.Hover(EditButtonBg))
                                 .Clickable(new HitResult.ButtonHit(hit), _ => cycle()))
                         .RowH(BaseButtonHeight);
@@ -439,7 +439,7 @@ namespace TianWen.UI.Abstractions
 
             return Layout.Builder.HStack(
                     Layout.Builder.Text("  " + EquipmentActions.DescribeMountLimits(pd.MountLimits), BaseFontSize * 0.9f, SiteText).Stretch(),
-                    Layout.Builder.Text("[>]", BaseFontSize * 0.85f, DimText, TextAlign.Center, TextAlign.Center).WFixed(BaseArrowWidth).HStar())
+                    Layout.Builder.Text("[>]", BaseFontSize * 0.85f, SlotDimText, TextAlign.Center, TextAlign.Center).WFixed(BaseArrowWidth).HStar())
                 .RowH(BaseItemHeight).Bg(SlotNormal).BgHover(GuiTheme.Hover(SlotNormal))
                 .Clickable(new HitResult.ButtonHit("EditMountLimits"), _ => PostSignal(new EditMountLimitsSignal()));
         }
@@ -474,7 +474,7 @@ namespace TianWen.UI.Abstractions
             };
             return Layout.Builder.HStack(
                     Layout.Builder.Text($"  Blind solve ({BlindSolveService.Name}): {status}", BaseFontSize * 0.9f, SiteText).Stretch(),
-                    Layout.Builder.Text("[>]", BaseFontSize * 0.85f, DimText, TextAlign.Center, TextAlign.Center).WFixed(BaseArrowWidth).HStar())
+                    Layout.Builder.Text("[>]", BaseFontSize * 0.85f, SlotDimText, TextAlign.Center, TextAlign.Center).WFixed(BaseArrowWidth).HStar())
                 .RowH(BaseItemHeight).Bg(SlotNormal).BgHover(GuiTheme.Hover(SlotNormal))
                 .Clickable(new HitResult.ButtonHit("EditBlindSolveKey"), _ => PostSignal(new EditBlindSolveKeySignal()));
         }
@@ -621,7 +621,7 @@ namespace TianWen.UI.Abstractions
 
             var capturedSlot = slot;
             var capturedAppState = appState;
-            var arrowColor = isActive ? AccentInstruct : DimText;
+            var arrowColor = isActive ? GuiTheme.ReadableInk(SlotActive, AccentInstruct) : SlotDimText;
             var isAssigned = deviceUri is not null && deviceUri != NoneDevice.Instance.DeviceUri;
             var indKey = $"slotInd:{slot}";
 
@@ -711,7 +711,7 @@ namespace TianWen.UI.Abstractions
             var designLabel = $"  Design: {ota.OpticalDesign}";
             var designBtnW = Renderer.MeasureText(designLabel.AsSpan(), fontPath, BaseFontSize * 0.9f).Width + BasePadding * 4f;
             var designRow = Layout.Builder.HStack(
-                    Layout.Builder.Text(designLabel, BaseFontSize * 0.9f, BodyText, TextAlign.Center, TextAlign.Center)
+                    Layout.Builder.Text(designLabel, BaseFontSize * 0.9f, EditButtonInk, TextAlign.Center, TextAlign.Center)
                         .WFixed(designBtnW).HStar().Bg(EditButtonBg).BgHover(GuiTheme.Hover(EditButtonBg))
                         .Clickable(new HitResult.ButtonHit($"CycleDesign{otaIndex}"), _ =>
                         {

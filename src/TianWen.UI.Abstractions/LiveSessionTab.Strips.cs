@@ -37,16 +37,8 @@ namespace TianWen.UI.Abstractions
                 var inPolar = state.Mode == LiveSessionMode.PolarAlign;
                 var inPlanetary = state.Mode == LiveSessionMode.Planetary;
                 var inFlats = state.Mode == LiveSessionMode.Flats;
-                // The four modes separate by WEIGHT as much as by hue, so they stay distinguishable in
-                // Night where there is only one hue to spend. Flats keeps a warn-toned pill because the
-                // mode is literally about a light source, and that reads in every state.
-                var modePillColor = inPolar
-                    ? StatusSolving                                                                    // informational, PA running
-                    : inPlanetary
-                        ? GuiTheme.Mix(GuiTheme.Palette.PanelBg, GuiTheme.Palette.Accent, 0.35f)       // muted
-                        : inFlats
-                            ? GuiTheme.Mix(GuiTheme.Palette.PanelBg, GuiTheme.Palette.Warn, 0.6f)      // the panel is on
-                            : GuiTheme.Mix(GuiTheme.Palette.PanelBg, GuiTheme.Palette.Accent, 0.65f);  // plain preview
+                var modePillColor = LiveSessionActions.ModeColor(state.Mode);
+                var modePillInk = GuiTheme.InkOn(modePillColor);
                 var pillLabel = inPolar ? "POLAR" : inPlanetary ? "PLANETARY" : inFlats ? "FLATS" : "PREVIEW";
                 var pillX = rect.X + pad;
                 var pillY = rect.Y + pad;
@@ -66,12 +58,12 @@ namespace TianWen.UI.Abstractions
                 var caretSize = labelSize * 0.8f;
                 var dropdown = state.ModeDropdown;
                 var modeLeaf = Layout.Builder.HStack(
-                        Layout.Builder.Text(pillLabel, labelSize, AbortText, TextAlign.Center, TextAlign.Center)
+                        Layout.Builder.Text(pillLabel, labelSize, modePillInk, TextAlign.Center, TextAlign.Center)
                             .WStar().HStar(),
-                        Layout.Builder.Icon(Layout.IconKind.CaretDown, caretSize, AbortText)
+                        Layout.Builder.Icon(Layout.IconKind.CaretDown, caretSize, modePillInk)
                             .WFixed(caretSize).HFixed(caretSize))
                     .WithGap(caretSize * 0.5f).PadX(caretSize * 0.75f).CrossCenter()
-                    .Bg(modePillColor).BgHover(GuiTheme.Hover(modePillColor))
+                    .Bg(modePillColor).BgHover(GuiTheme.HoverAwayFrom(modePillInk, modePillColor))
                     .Clickable(new HitResult.ButtonHit("ModePill"), _ =>
                     {
                         if (dropdown.IsOpen)
@@ -219,7 +211,7 @@ namespace TianWen.UI.Abstractions
             progressParts += $"  Exp: {LiveSessionActions.FormatDuration(state.TotalExposureTime)}";
 
             var runTree = Layout.Builder.HStack(
-                    Layout.Builder.Text(label, BaseFontSize * 0.9f, AbortText, TextAlign.Center, TextAlign.Center)
+                    Layout.Builder.Text(label, BaseFontSize * 0.9f, GuiTheme.InkOn(pillColor), TextAlign.Center, TextAlign.Center)
                         .WFixed(140f).HStar().Bg(pillColor),
                     Layout.Builder.Text(activityText, BaseFontSize, quietText is null ? BodyText : GuiTheme.Palette.Warn,
                         TextAlign.Near, TextAlign.Center).WStar(),
@@ -240,9 +232,17 @@ namespace TianWen.UI.Abstractions
         {
             var now = timeProvider.GetUtcNow();
             if (state.IsRunning)
+            {
+                if (state.PhaseTimeline.Length > 0)
+                {
+                    RenderLayout(SessionTimelineRenderer.PhaseBars(state, now), rect);
+                }
                 SessionTimelineRenderer.RenderPhaseTimeline(Renderer, rect, state, now, DpiScale, FontPath, fontSize);
+            }
             else
+            {
                 SessionTimelineRenderer.RenderTwilightTimeline(Renderer, rect, state, now, DpiScale, FontPath, fontSize);
+            }
         }
 
         private void RenderBottomStrip(LiveSessionState state, RectF32 rect)

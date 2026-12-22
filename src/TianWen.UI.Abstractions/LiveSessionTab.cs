@@ -127,6 +127,10 @@ namespace TianWen.UI.Abstractions
         // 280, not 240: the Preview's mount block (Track, Speed, the moves and Home / Park / Unpark / Set park) shares it.
         private const float BaseOtaPanelW       = 280f;
         private const float BaseRightPanelW    = 325f;
+        // What a telescope's panel is squeezed to at the most while a session runs: it holds readouts then, which end in an ellipsis. Before one it holds buttons.
+        private const float LeastRunningOtaPanelW = 180f;
+        // Narrower than this the right panel, and the sentence that stands where the preview would, hold nothing that could be read.
+        private const float LeastRightPanelW   = 200f;
         private const float BaseGuideRmsH      = 20f;
         private const float BasePadding        = 6f;
         private const float BaseRowHeight      = 20f;
@@ -154,7 +158,6 @@ namespace TianWen.UI.Abstractions
         private static readonly RGBAColor32 RaColor          = new RGBAColor32(0x44, 0x88, 0xff, 0xff); // blue
         private static readonly RGBAColor32 DecColor         = new RGBAColor32(0xff, 0x88, 0x44, 0xff); // orange
         private static RGBAColor32 AbortBg          => GuiTheme.Palette.Error;
-        private static RGBAColor32 AbortText        => GuiTheme.InkOn(GuiTheme.Palette.Error);
         private static RGBAColor32 RowAltBg         => GuiTheme.AltRowBg;
         private static RGBAColor32 ProgressBg       => GuiTheme.Palette.Separator;
         private static RGBAColor32 ProgressFill     => GuiTheme.Palette.Success;
@@ -184,6 +187,21 @@ namespace TianWen.UI.Abstractions
             new RGBAColor32(0xff, 0xaa, 0x66, 0xff), // peach
         ];
 
+        /// <summary>
+        /// The colours of camera <paramref name="i"/>'s temperature and of its cooler's power. At night they are the accent and its lesser weight: the night
+        /// spends no blue, and which camera it is stands over its column.
+        /// </summary>
+        private static (RGBAColor32 Temp, RGBAColor32 Power) CoolingColors(int i)
+            => GuiTheme.State is UiThemeState.Night
+                ? (GuiTheme.Palette.Accent, DimText)
+                : (CameraTempColors[i % CameraTempColors.Length], CameraPowerColors[i % CameraPowerColors.Length]);
+
+        /// <summary>The fill, the ink and the hover fill of a cell that is one of several to press: a wash of the accent while it is the chosen one.</summary>
+        private static (RGBAColor32 Bg, RGBAColor32 Ink, RGBAColor32 Hover) ChoiceColors(bool chosen)
+            => chosen
+                ? (GuiTheme.PrimaryButtonBg, GuiTheme.PrimaryButtonInk, GuiTheme.PrimaryButtonHoverBg)
+                : (GuiTheme.NeutralButtonBg, BodyText, GuiTheme.Hover(GuiTheme.NeutralButtonBg));
+
         // Shared stepper button styling for the preview capture controls (exposure / gain). Values are
         // design units -- the layout engine scales the [-]/[+] button width and glyph font by dpiScale.
         // The disabled colours are unused (the preview steppers are always enabled) but the style record
@@ -209,7 +227,6 @@ namespace TianWen.UI.Abstractions
             var topH = BaseTopStripHeight * dpiScale;
             var timelineH = BaseTimelineHeight * dpiScale;
             var botH = BaseBotStripHeight * dpiScale;
-            var rightW = BaseRightPanelW * dpiScale;
             var pad = BasePadding * dpiScale;
             var rowH = BaseRowHeight * dpiScale;
 
@@ -281,9 +298,10 @@ namespace TianWen.UI.Abstractions
             var mainH = contentRect.Height - topH - timelineH - botH;
 
             // Layout dimensions
-            var otaCount = state.OtaCount;
-            var otaTotalW = BaseOtaPanelW * dpiScale * otaCount;
-            var logW = BaseRightPanelW * dpiScale;
+            var rightHasTheButtons = state.Mode is LiveSessionMode.Flats || (state.Mode is LiveSessionMode.PolarAlign && !state.IsRunning);
+            var (otaPanelsW, rightPanelW) = PanelWidths(contentRect.Width / dpiScale, state.OtaCount, state.IsRunning, rightHasTheButtons);
+            var otaTotalW = otaPanelsW * dpiScale;
+            var logW = rightPanelW * dpiScale;
             var viewerX = contentRect.X + otaTotalW;
             var viewerW = contentRect.Width - otaTotalW - logW;
 
@@ -427,23 +445,25 @@ namespace TianWen.UI.Abstractions
             }
             else if (viewerW > 0)
             {
-                RenderLayout(Layout.Builder.Spacer().Bg(GraphBg), new RectF32(viewerX, mainY, viewerW, mainH));
                 var placeholderText = state.IsRunning && state.Phase is SessionPhase.Observing
                     ? "Waiting for first frame\u2026"
                     : !state.IsRunning
-                        ? "Take a preview exposure \u2192"
-                        : null;
-                if (placeholderText is not null)
-                {
-                    DrawText(placeholderText, fontPath,
-                        viewerX, mainY, viewerW, mainH,
-                        fs, DimText, TextAlign.Center, TextAlign.Center);
-                }
+                        ? "\u2190 Take a preview exposure"
+                        : "";
+                // Whole or not at all: what is left between the panels can be narrower than the sentence.
+                RenderLayout(
+                    Layout.Builder.HStack(
+                            Layout.Builder.Text(placeholderText, BaseFontSize, DimText, TextAlign.Center, TextAlign.Center).Stretch().CollapseBelow(LeastRightPanelW))
+                        .Bg(GraphBg),
+                    new RectF32(viewerX, mainY, viewerW, mainH));
             }
 
             // Left: per-OTA panels (paints over viewer overflow on the left)
-            var otaRect = new RectF32(contentRect.X, mainY, otaTotalW, mainH);
-            RenderOTAPanels(state, otaRect, fs, pad, rowH, timeProvider);
+            if (otaTotalW > 0)
+            {
+                var otaRect = new RectF32(contentRect.X, mainY, otaTotalW, mainH);
+                RenderOTAPanels(state, otaRect, fs, pad, rowH, timeProvider);
+            }
 
             // Right: exposure log (paints over viewer overflow on the right)
             var logX = contentRect.X + contentRect.Width - logW;
@@ -498,6 +518,26 @@ namespace TianWen.UI.Abstractions
         /// </summary>
 
         /// <summary>
+        /// How wide the telescopes' panels (all of them together) and the right panel are in a tab this wide, in design units. Where there is no room for both,
+        /// the panel with the buttons keeps its width and the other gives way: narrower first, and left out once nothing on it could be read. Each kept its
+        /// own width in every window, and the right panel was painted over the telescopes' (a second telescope's readouts, or the preview's buttons).
+        /// </summary>
+        internal static (float Telescopes, float Right) PanelWidths(float width, int telescopes, bool isRunning, bool rightHasTheButtons)
+        {
+            var whole = telescopes * BaseOtaPanelW;
+            var least = isRunning ? telescopes * LeastRunningOtaPanelW : whole;
+            if (rightHasTheButtons)
+            {
+                var beside = width - BaseRightPanelW;
+                return (beside < least ? 0f : MathF.Min(whole, beside), MathF.Min(width, BaseRightPanelW));
+            }
+
+            var squeezed = Math.Clamp(width - BaseRightPanelW, least, whole);
+            var left = width - squeezed;
+            return left < LeastRightPanelW ? (MathF.Min(width, whole), 0f) : (squeezed, MathF.Min(left, BaseRightPanelW));
+        }
+
+        /// <summary>
         /// The mode menu, declared. Both call sites went through <c>RenderDropdownMenu</c> with the same
         /// four colours spelled out twice; the node owns the backdrop, the Escape claim and the z-order,
         /// so neither site has to be "rendered last" any more.
@@ -516,7 +556,7 @@ namespace TianWen.UI.Abstractions
                     fontSize: fontSize,
                     textColor: BodyText,
                     background: GuiTheme.Palette.HeaderBg,
-                    highlight: new RGBAColor32(0x44, 0x66, 0x99, 0xff),
+                    highlight: GuiTheme.Palette.Selection,
                     maxHeight: MathF.Max(fontSize, viewport.Size.Y - menu.AnchorY)),
                 viewport,
                 // The font size and the anchor are device pixels (the mode pill's arranged rect), so the

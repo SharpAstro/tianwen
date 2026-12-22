@@ -900,7 +900,7 @@ namespace TianWen.UI.Abstractions
                 if (state.Phase == Layout.BusyPhase.Rest && !actions.GotoEnabled)
                 {
                     Add(Sized(Layout.Builder
-                        .Text("Goto", dFont, palette.ButtonText, TextAlign.Center, TextAlign.Center), 90f).HStar()
+                        .Text("Goto", dFont, ButtonInk(palette.DisabledBg, in palette), TextAlign.Center, TextAlign.Center), 90f).HStar()
                         .Bg(palette.DisabledBg));
                 }
                 else if (actions.GotoAsk is { } ask && state.Phase is Layout.BusyPhase.Rest or Layout.BusyPhase.Failed or Layout.BusyPhase.Done)
@@ -932,7 +932,7 @@ namespace TianWen.UI.Abstractions
             {
                 // Wider and a smaller font than its neighbours: the longer label clipped at 90.
                 Add(Sized(Layout.Builder
-                    .Text("View in Planner", dFont * 0.9f, palette.ButtonText,
+                    .Text("View in Planner", dFont * 0.9f, ButtonInk(palette.ViewBg, in palette),
                         TextAlign.Center, TextAlign.Center), 116f).HStar().Bg(palette.ViewBg)
                     .BgHover(ButtonHover(palette.ViewBg, in palette))
                     .Clickable(new HitResult.ButtonHit("ObjectInfoViewInPlanner"), _ => view()));
@@ -942,7 +942,7 @@ namespace TianWen.UI.Abstractions
             {
                 var pinFill = actions.IsPinned ? palette.UnpinBg : palette.PinBg;
                 Add(Sized(Layout.Builder
-                    .Text(actions.IsPinned ? "Unpin" : "Pin", dFont, palette.ButtonText,
+                    .Text(actions.IsPinned ? "Unpin" : "Pin", dFont, ButtonInk(pinFill, in palette),
                         TextAlign.Center, TextAlign.Center, widthSample: "Unpin"), 90f).HStar()
                     .Bg(pinFill)
                     .BgHover(ButtonHover(pinFill, in palette))
@@ -1029,6 +1029,9 @@ namespace TianWen.UI.Abstractions
 
         /// <summary>A button's fill under the pointer, tinted toward the text drawn on it (<see cref="GuiTheme.Hover(RGBAColor32, RGBAColor32)"/>).</summary>
         private static RGBAColor32 ButtonHover(RGBAColor32 fill, in PanelPalette palette) => GuiTheme.Hover(fill, palette.Text);
+
+        /// <summary>The words of a button on its fill: the panel's ink for them, unless that is not read there (the night's text on a wash of its accent).</summary>
+        private static RGBAColor32 ButtonInk(RGBAColor32 fill, in PanelPalette palette) => GuiTheme.ReadableInk(fill, palette.ButtonText);
 
         /// <summary>A clock time in the panel's stated offset, or dashes when there is none.</summary>
         public static string FormatHHMM(DateTimeOffset? t, TimeSpan timeZone)
