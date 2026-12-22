@@ -149,8 +149,12 @@ public sealed class SharpenCoverageTests : IDisposable
             denoiser.Calls[i].At32.ShouldNotBeNull().ShouldBe(302f, 0.5f, "the member's own sidecar, its value at x 2, y 3");
             denoiser.Calls[i + 1].At32.ShouldBeNull("a plane on another grid is dropped and the member denoised without one");
         }
-        read.Count.ShouldBe(2);
+        // Two for the denoise, one a member. Then the counts that go on beside each result (OperationOutput.WriteWithCounts): the first member has
+        // a coverage map and no saturation map, the second answers both with a plane on another grid.
+        read.Count.ShouldBe(2 + 1 + 2);
         read.ShouldAllBe(static p => p.IsReleased, "every plane read is released, the dropped one too");
+        IntegrationFitsWriter.ExistingSidecarPath(IntegrationFitsWriter.CoveragePathFor(Path.Combine(outDir, "own.fits"))).ShouldNotBeNull("the member's own coverage goes on with its result");
+        IntegrationFitsWriter.ExistingSidecarPath(IntegrationFitsWriter.CoveragePathFor(Path.Combine(outDir, "off.fits"))).ShouldBeNull("a map on another grid is left behind");
 
         // A crop derived in memory, on its own grid: its cut of the source's plane.
         var crop = new CropOperation().Derive(new CropSettings { Auto = false, X = 4, Y = 6, Width = 32, Height = 24 }, [OperationInput.FromFile(own)]);

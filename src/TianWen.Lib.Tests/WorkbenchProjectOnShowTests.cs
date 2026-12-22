@@ -165,8 +165,13 @@ public sealed class WorkbenchProjectOnShowTests : IDisposable
 
         var list = e2e.Actions.Files().ShouldNotBeNull();
         (list.Taken, list.LeftOut).ShouldBe((310, 2));
+        Painted(e2e).ShouldContain("310 taken, 2 left out");
+        // The end of the list, which is past the window's foot: only the rows on the screen are painted.
+        var canvas = e2e.Host.Screen.CanvasRect;
+        e2e.Host.HandlePointer(new InputEvent.Scroll(-10_000f, canvas.X + (canvas.Width / 2f), canvas.Y + (canvas.Height / 2f)));
+        e2e.Frame();
+        e2e.Frame();
         var painted = Painted(e2e);
-        painted.ShouldContain("310 taken, 2 left out");
         painted.ShouldContain("many_0300.fits");
         painted.ShouldNotContain("many_0301.fits");
         painted.ShouldContain("10 more are not listed here.");

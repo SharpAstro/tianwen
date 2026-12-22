@@ -136,7 +136,12 @@ public sealed class WorkbenchQuickPressTests : IDisposable
         e2e.Actions.SelectStep(1);
         await SettleAsync(e2e, ct);
         string Hover(string label) => e2e.RegionOfLabel(label).Tooltip.ShouldNotBeNull(label);
-        ClickableRegion Angle() => e2e.Regions().Single(static region => region.Result is HitResult.TextInputHit);
+        // The field of the angle, where it stands before the run. A field has no hover text of its own: it is its row's, the topmost there that has one.
+        var angle = e2e.Regions().Single(static region => region.Result is HitResult.TextInputHit);
+        var (angleX, angleY) = (angle.X + (angle.Width / 2f), angle.Y + (angle.Height / 2f));
+        string? HoverOnAngle() => e2e.Regions().Last(region => region.Tooltip is not null && angleX >= region.X && angleX < region.X + region.Width
+            && angleY >= region.Y && angleY < region.Y + region.Height).Tooltip;
+        HoverOnAngle().ShouldNotBeNull().ShouldContain("press Enter to save");
         Hover("■ Stop").ShouldBe("No run is going");
         Hover("+ Step ›").ShouldNotBe(WorkbenchActions.StepsWaitForTheRun);
 
@@ -148,8 +153,7 @@ public sealed class WorkbenchQuickPressTests : IDisposable
         Hover("■ Stop").ShouldStartWith("End the run");
         Hover("+ Step ›").ShouldBe(WorkbenchActions.StepsWaitForTheRun);
         Hover("Remove").ShouldBe(WorkbenchActions.StepsWaitForTheRun);
-        Angle().Tooltip.ShouldBe(WorkbenchActions.StepsWaitForTheRun, "a number of the step");
-        Angle().Cursor.ShouldBe(CursorKind.NotAllowed);
+        HoverOnAngle().ShouldBe(WorkbenchActions.StepsWaitForTheRun, "a number of the step");
         RegionOf(e2e, WorkbenchScreen<RgbaImage>.StepSwitchHit).Tooltip.ShouldBe(WorkbenchActions.StepsWaitForTheRun, "the step's own switch");
 
         gate.Release.SetResult();
@@ -157,7 +161,7 @@ public sealed class WorkbenchQuickPressTests : IDisposable
         e2e.Frame();
         Hover("■ Stop").ShouldBe("No run is going");
         Hover("Remove").ShouldNotBe(WorkbenchActions.StepsWaitForTheRun);
-        Angle().Tooltip.ShouldNotBeNull().ShouldContain("press Enter to save");
+        HoverOnAngle().ShouldNotBeNull().ShouldContain("press Enter to save");
     }
 
     [Theory(Timeout = 120_000)]

@@ -379,7 +379,7 @@ public sealed partial class WorkbenchScreen<TSurface>
 
         if (state.TreeNote is { } note)
         {
-            rows.Add(Words(note, palette.DimText, FlowRoom.Tree).Pad(Gap, 0f));
+            rows.Add(Words(note, ReadableDim(palette), FlowRoom.Tree).Pad(Gap, 0f));
         }
 
         return Layout.Builder.VStack([.. rows]).WithGap(Gap).Pad(0f, Gap);
