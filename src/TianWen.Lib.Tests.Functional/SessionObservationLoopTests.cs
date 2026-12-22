@@ -525,9 +525,10 @@ public class SessionObservationLoopTests(ITestOutputHelper output)
 
         ctx.TimeProvider.ExternalTimePump = true;
         var loopTask = ctx.Track(Task.Run(async () => await ctx.Session.ObservationLoopAsync(ctx.Token), ctx.Token));
-        var samples = new List<(DateTimeOffset At, double Minutes, string? Activity, CameraState Camera)>();
+        var samples = new List<(DateTimeOffset At, double Minutes, string? Activity, CameraState? Camera)>();
         await ctx.TimeProvider.PumpUntilCompletedAsync(loopTask, TimeSpan.FromHours(24),
-            onIteration: async _ => samples.Add((ctx.TimeProvider.GetUtcNow(), await ctx.Mount.GetHourAngleAsync(ct) * 60, ctx.Session.CurrentActivity, ctx.Session.CameraStates[0].State)),
+            onIteration: async _ => samples.Add((ctx.TimeProvider.GetUtcNow(), await ctx.Mount.GetHourAngleAsync(ct) * 60, ctx.Session.CurrentActivity,
+                ctx.Session.CameraStates is [{ State: var state }] ? state : null)), // it has none until the run points at its first target
             progress: () => ctx.Session.ImagingLoopTicks, cancellationToken: ct);
         await loopTask;
 
