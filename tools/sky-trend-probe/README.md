@@ -35,33 +35,21 @@ Analysis (pure functions in `Analysis.cs`, tested by `--self-check`):
 - `scores.csv`: precision and recall of `SkyRising` and of the existing terms against the marks.
 - `summary.md`: the same in a page.
 
-`--synthetic-moon` takes the (clear) folders given, adds a modelled moonlight term (Krisciunas and Schaefer 1991) to each `SkyLevel`
+`--synthetic-moon` takes the (clear) folders given, adds the grade's own moonlight (`TianWen.Lib.Astrometry.Moonlight`) to each `SkyLevel`
 from a modelled Moon (a 25 % crescent and a quarter Moon, each rising mid-run or three quarters through, before dawn), re-verdicts, and
 writes `synthetic-<scenario>-*.csv`. `--moon-sep` (default 60 degrees) and `--dark-nl` (dark sky, default 100 nL) tune it. Use it only if
 no captured night has the Moon rising during a run.
 
-## Two build modes
+## Judging a changed rule on the recorded nights
+
+`--replay` takes the `frames.csv` tables of earlier runs in the place of folders, judges their frames by the rule as it is now, once with the
+Moon and once saying nothing of where they pointed (the rule before 2026-12-22), and prints one line per table with both counts. It needs no
+frame on disk and takes seconds, so a change to the rule can be read on every night of an archive. A table holds no sky surface, so the
+expected-sky term is not judged, and a frame's score is its star count.
 
 ```pwsh
-dotnet build tools/sky-trend-probe/SkyTrendProbe.csproj -c Release                  # main: the #2030 columns are blank
-dotnet build tools/sky-trend-probe/SkyTrendProbe.csproj -c Release -p:SkyTrend=true # over #2030's Lib: they are read
+dotnet run --project tools/sky-trend-probe -c Release -- --replay D:/tables/2026-07-06/frames.csv D:/tables/2026-09-12/frames.csv --out D:/temp/tianwen-scratch/replay
 ```
-
-Without `SkyTrend` the tool compiles on main, where #2030's fields do not exist, and says at start that it was built without #2030.
-With it, code inside `#if SKY_TREND` reads `LightGradeVerdict.SkyOverTrend` and `SkyRising`.
-
-### Overlay recipe (never commit #2030's code, never merge its branch)
-
-```pwsh
-git fetch origin fix/grade-sky-trend
-git checkout FETCH_HEAD -- src/TianWen.Lib/Imaging/Grading/LightGrading.cs src/TianWen.Lib/Imaging/Stacking/CloudRejection.cs
-dotnet build tools/sky-trend-probe/SkyTrendProbe.csproj -c Release -p:SkyTrend=true
-git checkout HEAD -- src/TianWen.Lib/Imaging/Grading/LightGrading.cs src/TianWen.Lib/Imaging/Stacking/CloudRejection.cs
-```
-
-(A pipe through `Set-Content -NoNewline` joins the lines of the file with no separator in pwsh and breaks the C#, so use the
-checkout form.) Check `git status` shows nothing under `src/` afterwards. Build into its own output (the build above does); do not run a plain build
-in between and expect the SKY_TREND one to survive.
 
 ## Running
 

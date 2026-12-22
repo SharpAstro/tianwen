@@ -1,6 +1,5 @@
 using System.Collections.Immutable;
 using System.Globalization;
-using System.Text;
 using TianWen.Lib.Imaging.Grading;
 using SkyTrendProbe;
 
@@ -16,6 +15,7 @@ string? outDir = null;
 string? referencesPath = null;
 var parallel = 3;
 var syntheticMoon = false;
+var replay = false;
 double moonSep = 60, darkNl = 100;
 (double, double)? site = null;
 for (var i = 0; i < args.Length; i++)
@@ -26,6 +26,7 @@ for (var i = 0; i < args.Length; i++)
         case "--references": referencesPath = args[++i]; break;
         case "--parallel": parallel = int.Parse(args[++i], CultureInfo.InvariantCulture); break;
         case "--synthetic-moon": syntheticMoon = true; break;
+        case "--replay": replay = true; break;
         case "--moon-sep": moonSep = double.Parse(args[++i], CultureInfo.InvariantCulture); break;
         case "--dark-nl": darkNl = double.Parse(args[++i], CultureInfo.InvariantCulture); break;
         case "--site":
@@ -46,15 +47,11 @@ if (outDir is null || folders.Count == 0)
 {
     Console.Error.WriteLine("usage: SkyTrendProbe <light folder>... --out <folder> [--parallel N (max 4)] [--references clear-sky.json] [--site lat,lon]");
     Console.Error.WriteLine("                     [--synthetic-moon [--moon-sep deg] [--dark-nl nL]] | --self-check");
+    Console.Error.WriteLine("       SkyTrendProbe --replay <frames.csv>... --out <folder> [--references clear-sky.json]");
     return 2;
 }
 parallel = Math.Clamp(parallel, 1, MaxParallel);
 Directory.CreateDirectory(outDir);
-#if SKY_TREND
-Console.WriteLine("built WITH #2030: SkyOverTrend and SkyRising are read.");
-#else
-Console.WriteLine("built WITHOUT #2030: the SkyOverTrend and SkyRising columns are blank (rebuild with -p:SkyTrend=true over its two Lib files).");
-#endif
 
 var references = default(ImmutableArray<LightGradeReference>);
 if (referencesPath is not null)
@@ -67,6 +64,23 @@ if (referencesPath is not null)
 else
 {
     Console.WriteLine("references: none (the run's own baselines decide; SkyRising counts only with no reference night)");
+}
+
+if (replay)
+{
+    List<string> compared = [];
+    foreach (var csv in folders)
+    {
+        var frames = Replay.Read(csv);
+        var name = Path.GetFileName(Path.GetDirectoryName(Path.GetFullPath(csv))) ?? "";
+        IReadOnlyList<FrameRow> now = Grader.Evaluate(frames, references), before = Grader.Evaluate([.. frames.Select(Replay.WithoutTheMoon)], references);
+        Report.Write(outDir, $"{name}-", now);
+        Report.Write(outDir, $"{name}-without-moon-", before);
+        compared.Add(Replay.Compare(name, before, now));
+    }
+    Console.WriteLine(Replay.CompareHeader);
+    compared.ForEach(Console.WriteLine);
+    return 0;
 }
 
 using var cts = new CancellationTokenSource();
@@ -106,7 +120,7 @@ Report.Write(outDir, "", rows);
 
 if (syntheticMoon)
 {
-    foreach (var scenario in Moonlight.Scenarios)
+    foreach (var scenario in MoonScenario.All)
     {
         List<FrameRow> synthetic = [];
         foreach (var (folder, frames) in byFolder)
@@ -121,12 +135,13 @@ if (syntheticMoon)
                     return f;
                 }
                 var alt = scenario.AltitudeAt(f.Meta.ExposureStartTime, s.Start, s.End);
-                var factor = (float)Moonlight.SkyFactor(alt, scenario.PhaseAngleDeg, moonSep, f.Astro.ObjAltDeg, darkNl);
+                var factor = (float)scenario.SkyFactor(alt, moonSep, f.Astro.ObjAltDeg, darkNl);
+                var astro = f.Astro with { MoonAltDeg = alt, MoonIllum = scenario.Illumination, MoonSepDeg = moonSep };
                 return f with
                 {
-                    Viewer = f.Viewer is { } v ? v with { SkyLevel = v.SkyLevel * factor } : null,
-                    Live = f.Live is { } l ? l with { SkyLevel = l.SkyLevel * factor } : null,
-                    Astro = f.Astro with { MoonAltDeg = alt, MoonIllum = scenario.Illumination, MoonSepDeg = moonSep },
+                    Viewer = f.Viewer is { } v ? v with { SkyLevel = v.SkyLevel * factor, Covariates = Replay.CovariatesOf(astro) } : null,
+                    Live = f.Live is { } l ? l with { SkyLevel = l.SkyLevel * factor, Covariates = Replay.CovariatesOf(astro) } : null,
+                    Astro = astro,
                 };
             }).ToList();
             synthetic.AddRange(Grader.Evaluate(lit, references));

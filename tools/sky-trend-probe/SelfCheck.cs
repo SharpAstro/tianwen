@@ -120,16 +120,17 @@ public static class SelfCheck
         Check("E too few frames", double.IsNaN(SkyTrendAnalysis.RisePerMinute(e, T0, T0.AddMinutes(1))));
 
         // Moonlight: nothing with the Moon down, more from a quarter than a crescent, more when higher, less when further away.
-        Check("moon down adds nothing", Near(Moonlight.SkyFactor(-3, 90, 60, 50, 100), 1));
-        var crescent = Moonlight.SkyFactor(20, new Moonlight.Scenario("c", 0.25, 0).PhaseAngleDeg, 60, 50, 100);
-        var quarter = Moonlight.SkyFactor(20, new Moonlight.Scenario("q", 0.5, 0).PhaseAngleDeg, 60, 50, 100);
-        Check("quarter brighter than crescent", quarter > crescent && crescent > 1);
-        Check("a higher Moon is brighter", Moonlight.SkyFactor(40, 90, 60, 50, 100) > Moonlight.SkyFactor(10, 90, 60, 50, 100));
-        Check("a farther Moon is dimmer", Moonlight.SkyFactor(30, 90, 120, 50, 100) < Moonlight.SkyFactor(30, 90, 30, 50, 100));
-        Check("quarter phase angle is 90", Near(new Moonlight.Scenario("q", 0.5, 0).PhaseAngleDeg, 90, 1e-9));
-        var sc = Moonlight.Scenarios[0];
+        MoonScenario crescent = new("c", 0.25, 0), quarter = new("q", 0.5, 0);
+        Check("moon down adds nothing", Near(quarter.SkyFactor(-3, 60, 50, 100), 1));
+        Check("quarter brighter than crescent", quarter.SkyFactor(20, 60, 50, 100) > crescent.SkyFactor(20, 60, 50, 100) && crescent.SkyFactor(20, 60, 50, 100) > 1);
+        Check("a higher Moon is brighter", quarter.SkyFactor(40, 60, 50, 100) > quarter.SkyFactor(10, 60, 50, 100));
+        Check("a farther Moon is dimmer", quarter.SkyFactor(30, 120, 50, 100) < quarter.SkyFactor(30, 30, 50, 100));
+        var sc = MoonScenario.All[0];
         Check("scenario Moon is down before rising", sc.AltitudeAt(T0, T0, T0.AddHours(4)) < 0);
         Check("scenario Moon is up after rising", sc.AltitudeAt(T0.AddHours(3), T0, T0.AddHours(4)) > 0);
+
+        // A table read back: a quoted field with a comma and a doubled quote, and an empty one.
+        Check("a quoted field is one field", Replay.Fields("a,\"b, \"\"c\"\"\",,d").SequenceEqual(["a", "b, \"c\"", "", "d"]));
 
         if (failures.Count == 0)
         {

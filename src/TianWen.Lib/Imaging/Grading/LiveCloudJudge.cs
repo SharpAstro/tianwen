@@ -12,7 +12,8 @@ using System.Threading;
 /// baseline is implausibly bright, so a run cloudy from its first light is not its own clear baseline. With no reference for
 /// the rig the run's own baselines decide, as before. The rig's stored expected sky (<paramref name="expectedSky"/>, #1974) adds the
 /// veil and transparency terms exactly as the viewer reads them; the night's self-fit is the viewer's alone (a run still arriving
-/// is no sample to fit), so with no stored model those terms are absent here.
+/// is no sample to fit), so with no stored model those terms are absent here. A sky the Moon lit is told from one a cloud lit by where each
+/// frame pointed (<see cref="LightGradeVerdict.OverMoonlight"/>), so a clear run that a Moon rises on is not left for cloud.
 /// </summary>
 /// <remarks>
 /// The graded lights are an <see cref="ImmutableDictionary{TKey, TValue}"/> swapped atomically, so the imaging loop adds and

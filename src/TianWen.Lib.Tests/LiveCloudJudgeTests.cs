@@ -170,9 +170,9 @@ public class LiveCloudJudgeTests
         var key = new LightGradeKey(4, 4, SensorType.Monochrome, "", "LMC", 30_000, 1);
         // An even overcast: patchiness as steady as the clear night's best and twice its sky, the whole run through.
         LightGrade Cloudy(int i) => new(key, new FrameMetrics(2f, 2.2f, 0.1f, 1000), 10f,
-            Patchiness: 1f, SkyLevel: 2200f + i * 20, Night: night);
+            Patchiness: 1f, SkyLevel: 2200f + i * 20, Night: night, SiteLatitude: LightGradingTests.SiteLat, SiteLongitude: LightGradingTests.SiteLon);
         ImmutableArray<LightGradeReference> clearNight =
-            [new LightGradeReference(key, "", double.NaN, double.NaN, new DateOnly(2026, 6, 1), [new LightGradeObjectClearest("LMC", 0.5f)], 1000f)];
+            [new LightGradeReference(key, "", LightGradingTests.SiteLat, LightGradingTests.SiteLon, new DateOnly(2026, 6, 1), [new LightGradeObjectClearest("LMC", 0.5f)], 1000f)];
 
         var alone = new LiveCloudJudge();
         var withReference = new LiveCloudJudge(clearNight);

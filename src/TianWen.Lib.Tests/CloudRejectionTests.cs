@@ -156,10 +156,13 @@ public class CloudRejectionTests
     public void ACloudyThroughoutRunIsRejectedAgainstTheRigsReference()
     {
         var night = new DateOnly(2026, 7, 6);
-        var entries = Enumerable.Range(0, 10).Select(i => ($"f{i}", Frame(i, 1f) with { Night = night, SkyLevel = 2200f + i * 20, Rig = "" })).ToArray();
+        var entries = Enumerable.Range(0, 10).Select(i => ($"f{i}", Frame(i, 1f) with
+        {
+            Night = night, SkyLevel = 2200f + i * 20, Rig = "", SiteLatitude = LightGradingTests.SiteLat, SiteLongitude = LightGradingTests.SiteLon,
+        })).ToArray();
         var grades = Grades(entries);
         ImmutableArray<LightGradeReference> references =
-            [new LightGradeReference(Key, "", double.NaN, double.NaN, new DateOnly(2026, 6, 1), default, 1000f)];
+            [new LightGradeReference(Key, "", LightGradingTests.SiteLat, LightGradingTests.SiteLon, new DateOnly(2026, 6, 1), default, 1000f)];
 
         CloudRejection.Rejected(grades).ShouldBeEmpty("against itself it reads clear");
         var rejected = CloudRejection.Rejected(grades, references);
