@@ -142,6 +142,13 @@ public sealed class WorkbenchQuickPressTests : IDisposable
         string? HoverOnAngle() => e2e.Regions().Last(region => region.Tooltip is not null && angleX >= region.X && angleX < region.X + region.Width
             && angleY >= region.Y && angleY < region.Y + region.Height).Tooltip;
         HoverOnAngle().ShouldNotBeNull().ShouldContain("press Enter to save");
+        var field = angle.Result.ShouldBeOfType<HitResult.TextInputHit>().Input;
+        bool TakesTheKeyboard()
+        {
+            e2e.Click(angle);
+            return field.IsActive;
+        }
+        TakesTheKeyboard().ShouldBeTrue("a press on the field is how a number is typed");
         Hover("■ Stop").ShouldBe("No run is going");
         Hover("+ Step ›").ShouldNotBe(WorkbenchActions.StepsWaitForTheRun);
 
@@ -157,6 +164,7 @@ public sealed class WorkbenchQuickPressTests : IDisposable
         Hover("+ Step ›").ShouldBe(WorkbenchActions.StepsWaitForTheRun);
         Hover("Remove").ShouldBe(WorkbenchActions.StepsWaitForTheRun);
         HoverOnAngle().ShouldBe(WorkbenchActions.StepsWaitForTheRun, "a number of the step");
+        TakesTheKeyboard().ShouldBeFalse("what is typed into it could not be saved");
         RegionOf(e2e, WorkbenchScreen<RgbaImage>.StepSwitchHit).Tooltip.ShouldBe(WorkbenchActions.StepsWaitForTheRun, "the step's own switch");
 
         gate.Release.SetResult();

@@ -66,8 +66,8 @@ since the recipe is in each session's fingerprint. `--remeasure-subs` measures o
 - A capture folder can be moved, renamed or copied with the project inside it.
 - A frame's kind read off its folder's name is one answer for the import and the stack, and it is said where it came from.
 - A result written beside its master under a name that differs in the extension alone (`-o master.fit`) leaves the master's maps alone.
-- On the screen a second press during a change does nothing, a refusal is said beside what was asked for, and the Files view says which frames
-  the stack leaves out and why.
+- On the screen a second press during a change does nothing, a refusal is said beside what was asked for, a number that waits for a run is not
+  typed in, and the Files view says which frames the stack leaves out and why.
 
 A project made before this runs most of its steps again once, since their pixels, or what is kept beside them, changed.
 
