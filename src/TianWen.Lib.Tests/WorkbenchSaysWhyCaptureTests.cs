@@ -11,6 +11,7 @@ using Shouldly;
 using TianWen.Lib.Astrometry.Comets;
 using TianWen.Lib.Imaging;
 using TianWen.Lib.Imaging.BackgroundExtraction;
+using TianWen.Lib.Imaging.Enhancement;
 using TianWen.Lib.Imaging.Workbench;
 using TianWen.UI.Abstractions;
 using Xunit;
