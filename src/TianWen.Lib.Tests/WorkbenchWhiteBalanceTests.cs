@@ -39,13 +39,13 @@ public sealed class WorkbenchWhiteBalanceTests(ITestOutputHelper output) : IDisp
     private const string KnownCamera = "SVBONY SV605CC";
 
     // A field of stars of known colour through a camera and a filter, in a file of its own.
-    private (string Path, Image Image, ICelestialObjectDB Catalogue, WCS Wcs, Image Saturation) Field(string camera = KnownCamera, string filter = Broadband, bool solved = true)
+    private (string Path, Image Image, ICelestialObjectDB Catalogue, WCS Wcs, Image Saturation) Field(string filter = Broadband, bool solved = true, double hoursOff = 0)
     {
         var (master, _, catalogue, wcs, saturation) = SaturationSidecarTests.BuildField(smear: true);
         var image = new Image([master.GetChannelArray(0), master.GetChannelArray(1), master.GetChannelArray(2)], BitDepth.Float32, master.MaxValue, master.MinValue, 0f,
-            new ImageMeta { Instrument = camera, SensorType = SensorType.Color, Filter = Filter.FromName(filter) });
+            new ImageMeta { Instrument = KnownCamera, SensorType = SensorType.Color, Filter = Filter.FromName(filter) });
         var path = Path.Combine(_folders.Create("field-").FullName, "field.fits");
-        image.WriteToFitsFile(path, solved ? wcs : null);
+        image.WriteToFitsFile(path, solved ? wcs with { CenterRA = wcs.CenterRA + hoursOff } : null);
         return (path, image, catalogue, wcs, saturation);
     }
 
@@ -139,25 +139,26 @@ public sealed class WorkbenchWhiteBalanceTests(ITestOutputHelper output) : IDisp
     public enum Obstacle
     {
         LineSelectiveFilter,
-        UnknownCamera,
         NoCatalogue,
         NoSolver,
         CannotBeSolved,
+        StarsNobodyKnows,
     }
 
     [Theory(Timeout = 300_000)]
     [InlineData(Obstacle.LineSelectiveFilter, "its filter passes only emission lines")]
-    [InlineData(Obstacle.UnknownCamera, "no colour curve is known for its camera, Synth")]
     [InlineData(Obstacle.NoCatalogue, "there is no star catalogue here")]
     [InlineData(Obstacle.NoSolver, "it has no plate solution, and nothing here can solve it")]
     [InlineData(Obstacle.CannotBeSolved, "it could not be plate solved")]
+    [InlineData(Obstacle.StarsNobodyKnows, "too few of its stars could be matched with the star catalogue")]
     public async Task WithNoBalanceToBeHadTheStepSaysWhyAndGoesOnOnlyWhereItIsAskedTo(Obstacle obstacle, string why)
     {
         var ct = TestContext.Current.CancellationToken;
+        // The catalogue holds this field's stars alone, so a plate solution of another part of the sky finds none of them.
         var (file, image, stars, _, _) = Field(
-            camera: obstacle is Obstacle.UnknownCamera ? "Synth" : KnownCamera,
             filter: obstacle is Obstacle.LineSelectiveFilter ? LineSelective : Broadband,
-            solved: obstacle is not (Obstacle.NoSolver or Obstacle.CannotBeSolved));
+            solved: obstacle is not (Obstacle.NoSolver or Obstacle.CannotBeSolved),
+            hoursOff: obstacle is Obstacle.StarsNobodyKnows ? 2 : 0);
         var catalogue = obstacle is Obstacle.NoCatalogue ? null : stars;
         var solver = obstacle is Obstacle.NoSolver ? null : new FixedPlateSolver(solution: null);
         var runner = new WorkbenchRunner(new OperationCatalog([new WhiteBalanceOperation(solver, catalogue)]));

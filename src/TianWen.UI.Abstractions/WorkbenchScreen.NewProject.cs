@@ -307,7 +307,7 @@ public sealed partial class WorkbenchScreen<TSurface>
                 var ask = Layout.Builder.Button(unknown == 1 ? "Read the pixels of the 1 unknown file" : $"Read the pixels of the {unknown} unknown files",
                     Layout.ButtonKind.Standard, actions.ReadPixelsOfUnknown, GuiTheme.Theme,
                     tooltip: "Guess their kind from the pixels (an even field is a flat, near black a dark or bias); a guess is marked with a ?, and your own answer stands over it").WStar();
-                rows.Add(import.Detecting ? ask.Disabled("The folder is being read") : ask);
+                rows.Add(DimmedFor(import.Detecting ? "The folder is being read" : null, ask));
             }
         }
 
@@ -518,13 +518,13 @@ public sealed partial class WorkbenchScreen<TSurface>
             _ => null,
         };
         var next = Layout.Builder.Button("Choose a workflow ›", Layout.ButtonKind.Accent, actions.ChooseAWorkflow, GuiTheme.Theme,
-            tooltip: waits ?? "Go on to the workflows that fit these frames").WAuto().WithShortcut(InputKey.Enter);
+            tooltip: "Go on to the workflows that fit these frames").WAuto().WithShortcut(InputKey.Enter);
         var cancel = Layout.Builder.Button("Cancel", Layout.ButtonKind.Standard, actions.CancelImport, GuiTheme.Theme,
             tooltip: "Leave New project; the project this created is taken back").WAuto();
         return Layout.Builder.HStack(
                 FooterNote(import?.Refusal, Layout.Builder.Text(words, BaseFontSize * 0.9f, palette.DimText, trim: TextTrim.Middle).WStar().HStar().WithTooltip(words)),
                 cancel,
-                waits is not null ? next.Disabled(waits) : next)
+                DimmedFor(waits, next))
             .WithGap(Gap * 1.5f).CrossCenter().Pad(Gap * 3, 0f).Bg(palette.PanelBg);
     }
 
@@ -582,7 +582,7 @@ public sealed partial class WorkbenchScreen<TSurface>
     {
         var empty = Layout.Builder.Button("Start from an empty workflow", Layout.ButtonKind.Standard, () => actions.UseWorkflow(BuiltInWorkflows.Empty),
             GuiTheme.Theme, tooltip: "Make the project with no steps; add them in the workbench").WAuto();
-        return Layout.Builder.HStack(import.Applying ? empty.Disabled("The workflow is being written") : empty, Layout.Builder.Spacer().WStar())
+        return Layout.Builder.HStack(DimmedFor(import.Applying ? "The workflow is being written" : null, empty), Layout.Builder.Spacer().WStar())
             .WStar().Pad(0f, Gap);
     }
 
@@ -665,7 +665,7 @@ public sealed partial class WorkbenchScreen<TSurface>
         var stop = Layout.Builder.Button("Cancel", Layout.ButtonKind.Standard, actions.CancelImport, GuiTheme.Theme,
             tooltip: "Stop making the project: nothing is written and nothing is fetched").WAuto();
         var use = Layout.Builder.Button("Use selected workflow ›", Layout.ButtonKind.Accent, () => actions.UseWorkflow(), GuiTheme.Theme,
-            tooltip: waits ?? "Make the project with this workflow and open the workbench").WAuto().WithShortcut(InputKey.Enter);
+            tooltip: "Make the project with this workflow and open the workbench").WAuto().WithShortcut(InputKey.Enter);
         const string hint = "Or double-click a workflow, or press Enter";
         var note = applying && import is { ApplyNote.Length: > 0 } ? import.ApplyNote + " ..." : applying ? "Making the project ..." : hint;
         var noteNode = Layout.Builder.Text(note, BaseFontSize * 0.9f, applying ? palette.BodyText : palette.DimText, applying ? TextAlign.Near : TextAlign.Far, trim: TextTrim.End)
@@ -673,7 +673,7 @@ public sealed partial class WorkbenchScreen<TSurface>
         return Layout.Builder.HStack(
                 applying ? stop : back,
                 FooterNote(import?.Refusal, noteNode),
-                waits is not null ? use.Disabled(waits) : use)
+                DimmedFor(waits, use))
             .WithGap(Gap * 1.5f).CrossCenter().Pad(Gap * 3, 0f).Bg(palette.PanelBg);
     }
 }

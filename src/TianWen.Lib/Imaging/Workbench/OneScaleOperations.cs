@@ -215,7 +215,8 @@ public sealed class DenoiseOperation(IDenoiseEnhancer? denoiser = null) : JointO
     /// plane reaches the denoise, as it does the sharpen's, so a master's thin border is held to its own noise. Version 4 (2026-12-17,
     /// #2820): a photo marked <c>BOTTOM-UP</c> no longer comes back from an RC-Astro tool upside down; the same settings give
     /// other pixels on such a photo. Version 5 (2026-12-22): a crop's cut of the coverage reaches the denoise in the app's worker
-    /// process too, where it was handed none and one key had two results.</remarks>
+    /// process too, where it was handed none and one key had two results; and the counts beside an image go on with its
+    /// result (<see cref="OperationOutput.WriteWithCounts"/>).</remarks>
     public override OperationDescription Description { get; } = new(
         Id, Version: 5, Title: "Denoise", Verb: "image denoise", OperationOutputKind.Stored, ExtraInputs: [],
         Settings:
@@ -314,7 +315,7 @@ public sealed class DenoiseOperation(IDenoiseEnhancer? denoiser = null) : JointO
         {
             say?.Invoke(string.Create(CultureInfo.InvariantCulture,
                 $"{members[i].Name}: noise {SyntheticLuminance.BlockNoise(masters[i]):G4} -> {SyntheticLuminance.BlockNoise(denoised[i]):G4} over {SyntheticLuminance.NoiseBlockPx} px blocks ({denoiser.Name}, strength {ColourComposition.DescribeStrength(options)})"));
-            OperationOutput.Write(denoised[i], outputs[i].Path, wcs);
+            OperationOutput.WriteWithCounts(denoised[i], outputs[i].Path, wcs, members[i]);
             say?.Invoke($"wrote {outputs[i].Path}");
         }
 
@@ -348,9 +349,10 @@ public sealed class DenoiseColourOperation(IDenoiseEnhancer? denoiser = null) : 
     /// <inheritdoc/>
     /// <remarks>Version 2 (2026-11-26, the enhance retrofit): the gated passes, as the single denoise. Version 3 (2026-12-17,
     /// #2820): a photo marked <c>BOTTOM-UP</c> no longer comes back from an RC-Astro tool upside down; the same settings give
-    /// other pixels on such a photo.</remarks>
+    /// other pixels on such a photo. Version 4 (2026-12-22): the counts beside each plane go on with its result
+    /// (<see cref="OperationOutput.WriteWithCounts"/>).</remarks>
     public override OperationDescription Description { get; } = new(
-        Id, Version: 3, Title: "Denoise as colour", Verb: "image denoise --colour", OperationOutputKind.Stored,
+        Id, Version: 4, Title: "Denoise as colour", Verb: "image denoise --colour", OperationOutputKind.Stored,
         ExtraInputs:
         [
             new OperationInputRole("green", "The green plane."),
@@ -449,7 +451,7 @@ public sealed class DenoiseColourOperation(IDenoiseEnhancer? denoiser = null) : 
                 $"{inputs[i].Name}: noise {SyntheticLuminance.BlockNoise(masters[i]):G4} -> {SyntheticLuminance.BlockNoise(denoised[i]):G4} over {SyntheticLuminance.NoiseBlockPx} px blocks ({denoiser.Name}, strength {ColourComposition.DescribeStrength(options)})"));
             if (places[i] is { } place)
             {
-                OperationOutput.Write(denoised[i], place, wcs);
+                OperationOutput.WriteWithCounts(denoised[i], place, wcs, inputs[i]);
                 say?.Invoke($"wrote {place}");
             }
         }

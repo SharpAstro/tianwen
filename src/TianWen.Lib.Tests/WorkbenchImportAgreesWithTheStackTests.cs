@@ -238,9 +238,14 @@ public sealed class WorkbenchImportAgreesWithTheStackTests(ITestOutputHelper out
         var file = Path.Combine(folder, "a.fits");
         var bytes = await File.ReadAllBytesAsync(file, ct);
         var text = System.Text.Encoding.ASCII.GetString(bytes, 0, Math.Min(bytes.Length, 2880 * 4));
-        var at = text.IndexOf("IMAGETYP=", StringComparison.Ordinal);
-        at.ShouldBeGreaterThan(0, "premise: the frame states its kind");
-        System.Text.Encoding.ASCII.GetBytes("IMAGETYP= 'SKYPROBE'".PadRight(80)).CopyTo(bytes, at);
+        // A frame of ours states its kind on two cards.
+        foreach (var card in new[] { "FRAMETYP", "IMAGETYP" })
+        {
+            var at = text.IndexOf(card + "=", StringComparison.Ordinal);
+            at.ShouldBeGreaterThan(0, $"premise: the frame states its kind on {card}");
+            System.Text.Encoding.ASCII.GetBytes($"{card}= 'SKYPROBE'".PadRight(80)).CopyTo(bytes, at);
+        }
+
         await File.WriteAllBytesAsync(file, bytes, ct);
 
         var detected = (await CaptureDetection.DetectAsync(Path.GetDirectoryName(folder).ShouldNotBeNull(), cancellationToken: ct)).Files.Single();

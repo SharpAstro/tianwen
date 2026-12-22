@@ -288,7 +288,7 @@ public static class OperationOutput
         => image.WriteToFitsFile(path, wcs, SharpenPipeline.SwModifyHeader());
 
     /// <summary>
-    /// Writes a result whose every pixel lies where its input's does (a gradient taken out, a balance, a deblur, a starless plate),
+    /// Writes a result whose every pixel lies where its input's does (a gradient taken out, a balance, a deblur, a starless plate, a denoise),
     /// with the counts beside the input carried to it: how many frames cover a pixel and in how many it was saturated say the same of
     /// the result, and a step after it reads them there. SPCC leaves out the stars that were saturated in the frames, a crop finds
     /// where the master is whole, and a denoise holds a thinly covered border to its own noise.

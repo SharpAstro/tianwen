@@ -96,8 +96,9 @@ public sealed class WorkbenchWorkflowRunTests(ITestOutputHelper output) : IDispo
         report.Succeeded.ShouldBeTrue(Said(report));
         report.Images.Single(static image => image.Name == "night").Steps[^1].State.ShouldBe(StepState.Ran, "the stars go back onto the plate last: " + Said(report));
         report.Images.SelectMany(static image => image.Steps).Any(static step => step.Operation == DeblurOperation.Id).ShouldBe(deblurrerServes);
-        // No colour curve describes this camera, so no balance can be measured; the workflow asks for the picture all the same, and says so.
-        said.ShouldContain(static line => line.Contains("goes on with its colours as they are: no colour curve is known for its camera, Synth"));
+        // This catalog of operations has no star catalogue, so no balance can be measured; the workflow asks for the picture all the same, and
+        // says so.
+        said.ShouldContain(static line => line.Contains("goes on with its colours as they are: there is no star catalogue here to measure one against"));
     }
 
     private static Image Placed(Image source, string basis, int x)

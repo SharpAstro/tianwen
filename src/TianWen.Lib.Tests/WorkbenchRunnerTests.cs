@@ -158,6 +158,12 @@ internal sealed class AddOperation(string id, bool takesAnother = false, string?
     /// <summary>A line the step says as it runs; null says nothing.</summary>
     public string? Says { get; set; }
 
+    /// <summary>
+    /// Called when the runner asks what serves the step, as it does for every status and every run: what happens elsewhere while the
+    /// steps are being read. The step's key is the same with it as without.
+    /// </summary>
+    public Action? WhenAsked { get; set; }
+
     public override OperationDescription Description { get; } = new(
         id, Version: 1, Title: title ?? (takesAnother ? "Add image" : "Add pedestal"), Verb: "none", OperationOutputKind.Stored,
         ExtraInputs: takesAnother ? [new OperationInputRole("other", "The image added to this one.")] : [],
@@ -171,6 +177,12 @@ internal sealed class AddOperation(string id, bool takesAnother = false, string?
     protected override JsonTypeInfo<AddSettings> SettingsInfo => WorkbenchTestJsonContext.Default.AddSettings;
 
     public override string? Refusal(AddSettings settings) => float.IsFinite(settings.Amount) ? null : "amount is a number";
+
+    public override string ServedBy(AddSettings settings)
+    {
+        WhenAsked?.Invoke();
+        return base.ServedBy(settings);
+    }
 
     public override ImmutableArray<string> CommandLine(AddSettings settings, IReadOnlyList<string> inputs, string output)
         => [Description.Id, .. inputs, "-o", output, "--amount", StepCommandLine.Number(settings.Amount)];

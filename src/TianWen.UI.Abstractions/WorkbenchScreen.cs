@@ -406,17 +406,17 @@ public sealed partial class WorkbenchScreen<TSurface> : CompositeWidget<TSurface
         // Both are subtle, as the mockup draws them: the toolbar's Run is the one accent of the view.
         var kind = Layout.ButtonKind.Subtle;
         var open = Layout.Builder.Button("Open… ›", kind, actions.ChooseProject, GuiTheme.Theme,
-            tooltip: waits ?? "Open a workbench project folder");
+            tooltip: "Open a workbench project folder");
         var fresh = Layout.Builder.Button("New project", kind, actions.NewProject, GuiTheme.Theme,
-            tooltip: waits ?? "Make a project from a folder of captured frames, with the steps of the workflow you choose");
-        parts.Add(waits is not null ? fresh.Disabled(waits) : fresh);
-        parts.Add(waits is not null ? open.Disabled(waits) : open);
+            tooltip: "Make a project from a folder of captured frames, with the steps of the workflow you choose");
+        parts.Add(DimmedFor(waits, fresh));
+        parts.Add(DimmedFor(waits, open));
         if (view is not null)
         {
             // Close project: back to Home with the project let go. Refused, with its reason on hover, while a run holds the project.
             var close = Layout.Builder.Button("Close project", kind, () => actions.CloseProject(), GuiTheme.Theme,
-                tooltip: waits ?? "Close this project and go back to Home; its results are kept");
-            parts.Add(waits is not null ? close.Disabled(waits) : close);
+                tooltip: "Close this project and go back to Home; its results are kept");
+            parts.Add(DimmedFor(waits, close));
         }
         return Layout.Builder.HStack([.. parts]).WithGap(Gap).CrossCenter().Pad(Gap, 0f).Bg(palette.HeaderBg);
     }
@@ -472,7 +472,7 @@ public sealed partial class WorkbenchScreen<TSurface> : CompositeWidget<TSurface
         var step = panel.Step;
         // The title wraps in the room it has: a sentence is never cut mid-word. Beside it the step's switch.
         // The mockup's switch (DSN-1's on/off control); the slider with a numeric field still waits on DIR.Lib#330.
-        var waits = actions.Jobs.IsRunning ? "A run is going: the step can be switched when it ends" : null;
+        var waits = actions.Jobs.IsRunning ? WorkbenchActions.StepsWaitForTheRun : null;
         var isOn = step.State is not StepState.Off;
         var on = Layout.Builder.Switch(isOn, actions.SetStepEnabled, GuiTheme.Theme, disabledReason: waits,
                 tooltip: isOn ? "The step is on: switch it off and the steps after it take its input" : "The step is off: switch it on to run it",
@@ -609,7 +609,6 @@ public sealed partial class WorkbenchScreen<TSurface> : CompositeWidget<TSurface
         var name = field.Name;
         var key = $"{state.View?.ImageName}:{state.SelectedStep}:{name}";
         live.Add(key);
-        Layout.Node Held(Layout.Node node) => waits is null ? node : node.Disabled(waits);
         // What a setting does is said on hover, never as a paragraph under each control: the panel stays a column of controls.
         var hover = control.Summary.Length > 0 ? $"{control.Label}: {control.Summary}" : control.Label;
         Layout.Node Said(Layout.Node edit) => edit.WithTooltip(hover);
@@ -649,7 +648,8 @@ public sealed partial class WorkbenchScreen<TSurface> : CompositeWidget<TSurface
                     menu.Close();
                 }
 
-                return Labelled(Held(MenuBox(control.Value, palette.BodyText, menu, SettingHitPrefix + key, $"{control.Label}: {control.Value}. Press to choose another")));
+                return Labelled(MenuBox(control.Value, palette.BodyText, menu, SettingHitPrefix + key,
+                    $"{control.Label}: {control.Value}. {waits ?? "Press to choose another"}", waits));
             }
 
             case OperationSettingKind.Integer or OperationSettingKind.Number or OperationSettingKind.Text:
@@ -672,7 +672,7 @@ public sealed partial class WorkbenchScreen<TSurface> : CompositeWidget<TSurface
                     input.Text = control.Value;
                 }
 
-                return Labelled(Held(Layout.Builder.TextInput(input, BaseFontSize).WStar().HFixed(GuiTheme.Metrics.ButtonHeight)
+                return Labelled(DimmedFor(waits, Layout.Builder.TextInput(input, BaseFontSize).WStar().HFixed(GuiTheme.Metrics.ButtonHeight)
                     .WithTooltip($"{control.Label}: press Enter to save. Empty is {(field.Nullable ? "left out" : "not allowed")}")));
             }
 
@@ -715,10 +715,10 @@ public sealed partial class WorkbenchScreen<TSurface> : CompositeWidget<TSurface
         {
             var name = group;
             var process = Layout.Builder.Button("Process this master", Layout.ButtonKind.Standard, () => actions.ProcessMaster(name), GuiTheme.Theme,
-                tooltip: waits ?? $"Add {name}'s enhance as its chain of single steps, then open the result");
+                tooltip: $"Add {name}'s enhance as its chain of single steps, then open the result");
             rows.Add(Layout.Builder.HStack(
                     Layout.Builder.Text(name, BaseFontSize, palette.BodyText, trim: TextTrim.End).WStar().WithTooltip(name),
-                    (waits is null ? process : process.Disabled(waits)).WAuto())
+                    DimmedFor(waits, process).WAuto())
                 .WithGap(Gap).CrossCenter().WStar());
         }
 
@@ -748,6 +748,13 @@ public sealed partial class WorkbenchScreen<TSurface> : CompositeWidget<TSurface
     /// </summary>
     internal static RGBAColor32 ReadableDim(UiPalette palette)
         => GuiTheme.State == UiThemeState.Night ? palette.BodyText : palette.DimText;
+
+    /// <summary>
+    /// A control that cannot be used now: dimmed, and its hover text says why. The control as it is where <paramref name="why"/> is null.
+    /// A node's own hover text stands before the reason it is disabled for, so a control that was only disabled still said what it would do
+    /// and never why it does not.
+    /// </summary>
+    private static Layout.Node DimmedFor(string? why, Layout.Node control) => why is null ? control : control.WithTooltip(why).Disabled(why);
 
     private static Layout.Node Heading(string text)
         => Layout.Builder.Text(text.ToUpperInvariant(), BaseFontSize * 0.8f, GuiTheme.Palette.DimText).WStar();

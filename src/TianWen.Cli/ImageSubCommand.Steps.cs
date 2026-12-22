@@ -491,7 +491,7 @@ internal sealed partial class ImageSubCommand
         var optionalOpt = new Option<bool>("--optional")
         {
             Description = "Where there is no balance to be had (a filter that passes only emission lines, an image that cannot be plate solved, "
-                + "a camera no colour curve describes), write the master with its colours as they are and say why, rather than refuse it.",
+                + "too few stars the catalogue knows), write the master with its colours as they are and say why, rather than refuse it.",
         };
         var cmd = new Command("white-balance", "The step the enhance runs first, alone: a broadband SPCC white balance multiplied into the "
             + "master's linear pixels, so its stars are neutral before SCNR. It is the one given, the one the master states, or one measured "

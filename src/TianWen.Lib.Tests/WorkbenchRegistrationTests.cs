@@ -1,4 +1,6 @@
+using System;
 using System.Linq;
+using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
@@ -60,6 +62,25 @@ public sealed class WorkbenchRegistrationTests
             summary.ShouldEndWith(".", customMessage: $"'{operation.Description.Id}' says it in a sentence");
             summary.ShouldNotContain("—", customMessage: operation.Description.Id);
             summary.ShouldNotContain("--", customMessage: operation.Description.Id);
+        }
+    }
+
+    /// <summary>The step panel and <c>workbench operations</c> say what each setting does, so none may be there without its words, and no words without a setting.</summary>
+    [Fact]
+    [Trait("Category", "Invariant")]
+    public void EveryOperationDescribesEachOfItsSettings()
+    {
+        using var provider = new ServiceCollection()
+            .AddLogging()
+            .AddWorkbench()
+            .BuildServiceProvider(new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true });
+
+        foreach (var operation in provider.GetRequiredService<OperationCatalog>().All)
+        {
+            var settings = JsonNode.Parse(operation.DefaultSettings).ShouldNotBeNull().AsObject().Select(static setting => setting.Key);
+            operation.Description.Settings.Select(static described => described.Name).Order(StringComparer.Ordinal)
+                .ShouldBe(settings.Order(StringComparer.Ordinal), operation.Description.Id);
+            operation.Description.Settings.ShouldAllBe(static described => described.Summary.Length > 0, operation.Description.Id);
         }
     }
 

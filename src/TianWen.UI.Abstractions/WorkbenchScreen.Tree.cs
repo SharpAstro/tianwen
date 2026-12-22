@@ -52,7 +52,8 @@ public sealed partial class WorkbenchScreen<TSurface>
     internal RectF32 PanelRect { get; private set; }
 
     // The closed box of a menu: its label and the small chevron at the text's size on the control fill, one control tall. A press toggles
-    // the menu, as the engine's own box does (whose caret is a filled triangle).
+    // the menu, as the engine's own box does (whose caret is a filled triangle). A box that is dimmed (disabled) says why in its tooltip,
+    // after the whole of its label, which the box itself may cut.
     private static Layout.Node MenuBox(string label, RGBAColor32 ink, DropdownMenuState<string> menu, string hit, string tooltip, string? disabled = null, RGBAColor32? border = null)
     {
         var palette = GuiTheme.Palette;
@@ -106,7 +107,7 @@ public sealed partial class WorkbenchScreen<TSurface>
         List<Layout.Node> Parts(bool named) => new()
         {
             run,
-            running ? stop : stop.Disabled("No run is going"),
+            DimmedFor(running ? null : "No run is going", stop),
             // What a run to the selected step does is the Run button's tooltip: a sentence beside the button said the button again.
             Layout.Builder.Fill().WStar().HStar(),
             ViewChoice(actions),
@@ -126,7 +127,7 @@ public sealed partial class WorkbenchScreen<TSurface>
     {
         var offer = actions.RunToHereOffer();
         var run = Layout.Builder.Button(label, offer.CanRun ? Layout.ButtonKind.Accent : Layout.ButtonKind.Standard, actions.RunToHere, GuiTheme.Theme, tooltip: offer.Label).WAuto();
-        return offer.CanRun ? run : run.Disabled(offer.Label);
+        return DimmedFor(offer.CanRun ? null : offer.Label, run);
     }
 
     // Output, Input, Before and after, Log and Files as one choice. A segment with nothing to show is dimmed and says why on hover, never
@@ -348,8 +349,8 @@ public sealed partial class WorkbenchScreen<TSurface>
                 : titleText.WithTooltip($"{actions.WorkflowTitle} ⌄ ({waits ?? "the project is being opened or could not be read"})");
         }
 
-        var addShown = waits is not null || !hasProject ? add.Disabled(waits ?? "The project could not be read: steps cannot be added") : add;
-        var removeShown = waits is not null || !canRemove ? remove.Disabled(waits ?? "Select a step to remove it") : remove;
+        var addShown = DimmedFor(waits ?? (hasProject ? null : "The project could not be read: steps cannot be added"), add);
+        var removeShown = DimmedFor(waits ?? (canRemove ? null : "Select a step to remove it"), remove);
         var oneRow = Layout.Builder.HStack(Title(whole: true), Layout.Builder.Fill().WStar(), addShown, removeShown)
             .WithGap(Gap / 2).CrossCenter().Pad(Gap, 0f).WStar();
         var twoRows = Layout.Builder.VStack(
@@ -365,7 +366,7 @@ public sealed partial class WorkbenchScreen<TSurface>
             rows.Add(Layout.Builder.VStack(
                     Words(WorkbenchActions.SwitchWords(pending.Changes), palette.BodyText, FlowRoom.Tree),
                     Layout.Builder.HStack(
-                            waits is null ? confirm : confirm.Disabled(waits),
+                            DimmedFor(waits, confirm),
                             Layout.Builder.Button("Keep my steps", Layout.ButtonKind.Standard, actions.CancelSwitch, GuiTheme.Theme).WAuto())
                         .WithGap(Gap).WStar())
                 .WithGap(Gap / 2).Pad(Gap).Bg(palette.RaisedBg).Radius(6f).WStar());
@@ -746,7 +747,7 @@ public sealed partial class WorkbenchScreen<TSurface>
 
         var reveal = Layout.Builder.Button("Reveal", Layout.ButtonKind.Subtle, () => actions.Reveal(row), GuiTheme.Theme,
             tooltip: "Show this file in the file manager").WAuto();
-        parts.Add(actions.RevealFile is null ? reveal.Disabled("This window cannot open the file manager") : reveal);
+        parts.Add(DimmedFor(actions.RevealFile is null ? "This window cannot open the file manager" : null, reveal));
         return Layout.Builder.HStack([.. parts]).WithGap(Gap).CrossCenter().WStar();
     }
 

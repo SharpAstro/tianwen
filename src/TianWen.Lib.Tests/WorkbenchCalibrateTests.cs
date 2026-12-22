@@ -85,6 +85,9 @@ public sealed class WorkbenchCalibrateTests(ITestOutputHelper output) : IDisposa
         master.Frames.ShouldBe(10);
         File.Exists(Path.Combine(project, StepStore.FolderName, StepStore.MastersFolderName, master.File)).ShouldBeTrue("the master is in the project's masters folder");
 
+        // Each step's own line is the stack verb's over the folder of frames: what a Calibrate or a Grade hands on is no input of a terminal.
+        run.Images.Single().Steps.ShouldAllBe(step => step.CommandLine.Length > 3 && step.CommandLine[1] == "stack" && step.CommandLine[2] == frames);
+
         // The one master was built once, by Calibrate; the Grade and the Stack each took it as it was.
         lines.Count(static line => line.TrimStart().StartsWith("built ", StringComparison.Ordinal)).ShouldBe(1, string.Join(Environment.NewLine, lines));
         lines.Count(static line => line.TrimStart().StartsWith("cached ", StringComparison.Ordinal)).ShouldBe(2, "the grade and the stack took it");

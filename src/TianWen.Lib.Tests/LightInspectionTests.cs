@@ -234,6 +234,27 @@ public sealed class LightInspectionTests
     }
 
     [Fact]
+    public void ALeftOutLightSaysWhyInAFewWordsAndAnyOtherSaysNothing()
+    {
+        var after = AfterOf(new StackSettings { Reject = ["Lights/hand.fits"], Keep = ["Lights/kept.fits", "Lights/back.fits"] },
+            Recorded("hand", FrameFate.SkippedHandReject), Recorded("gate", FrameFate.SkippedQualityReject), Recorded("cloud", FrameFate.SkippedCloud),
+            Recorded("stars", FrameFate.SkippedTooFewStars, stars: 0), Recorded("fit", FrameFate.SkippedNoQuadFit),
+            Recorded("kept", FrameFate.SkippedTooFewStars, stars: 0), Recorded("back", FrameFate.SkippedQualityReject), Recorded("in", FrameFate.Matched));
+
+        after.Rows.ToDictionary(static row => System.IO.Path.GetFileNameWithoutExtension(row.Place), static row => row.LeftOutWhy).ShouldBe(new Dictionary<string, string?>
+        {
+            ["hand"] = "by you",
+            ["gate"] = "by the quality cut",
+            ["cloud"] = "cloud or twilight",
+            ["stars"] = "too few stars",
+            ["fit"] = "no fit to the reference",
+            ["kept"] = "too few stars, though you kept it",
+            ["back"] = null,
+            ["in"] = null,
+        }, ignoreOrder: true);
+    }
+
+    [Fact]
     public void AfterAStackALightKeptByHandThatTheStackStillLeftOutSaysSoFromItsFate()
     {
         var keep = new StackSettings { Keep = ["Lights/stars.fits", "Lights/gate.fits", "Lights/cloud.fits"] };

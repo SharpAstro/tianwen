@@ -65,7 +65,7 @@ public sealed class WhiteBalanceOperation(IPlateSolver? plateSolver = null, ICel
                 + "own WB cards state, else one measured from its stars' known colours. Only a broadband one is put into the pixels; a "
                 + "line-selective filter's stays a display multiplier."),
             new OperationSetting("optional", "Where there is no balance to be had (a filter that passes only emission lines, an image that "
-                + "cannot be plate solved, a camera no colour curve describes), leave the colours as they are and go on. Off, the step says "
+                + "cannot be plate solved, too few stars the catalogue knows), leave the colours as they are and go on. Off, the step says "
                 + "why and stops.") { Label = OptionalLabel, Everyday = true },
         ])
     {
@@ -166,9 +166,8 @@ public sealed class WhiteBalanceOperation(IPlateSolver? plateSolver = null, ICel
             case ColourResponse.LineSelective:
                 return Found.None(wcs, "its filter passes only emission lines, so its stars' colours say nothing about what is neutral");
             case ColourResponse.Unknown:
-                return Found.None(wcs, string.IsNullOrWhiteSpace(meta.Instrument)
-                    ? "it does not name its camera, so nothing says how it sees colour"
-                    : $"no colour curve is known for its camera, {meta.Instrument}, with its filter");
+                // Not a colour camera nobody knows, which is measured through a typical colour sensor's curves.
+                return Found.None(wcs, "nothing is known of how its camera and its filter see colour");
         }
 
         if (catalogue is null)

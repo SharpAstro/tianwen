@@ -538,6 +538,72 @@ public sealed class WorkbenchVerbParityTests(ITestOutputHelper output) : IDispos
         }
     }
 
+    // The frame counts a stack of 40 writes beside its master: thin along the left edge, and a few frames saturated in one corner.
+    private static void WriteCounts(string master)
+    {
+        var (covered, saturated) = (new float[FieldSize, FieldSize], new float[FieldSize, FieldSize]);
+        for (var y = 0; y < FieldSize; y++)
+        {
+            for (var x = 0; x < FieldSize; x++)
+            {
+                covered[y, x] = x < 32 ? 1 + x : 40;
+                saturated[y, x] = x < 8 && y < 8 ? 3 : 0;
+            }
+        }
+
+        IntegrationFitsWriter.WriteCoverageMap(master, new Image([covered], BitDepth.Float32, 40f, 1f, 0f, new ImageMeta()), frameCount: 40);
+        IntegrationFitsWriter.WriteSaturationMap(master, new Image([saturated], BitDepth.Float32, 3f, 0f, 0f, new ImageMeta()), frameCount: 40);
+    }
+
+    /// <summary>
+    /// A master's frame counts (how many frames reached each pixel, and how many were saturated there) go on with the result of a step that
+    /// keeps its grid, and the step's verb writes the same ones beside its own file: what comes after finds them whichever way it was made.
+    /// </summary>
+    [Fact(Timeout = 600_000)]
+    public async Task AStepThatHandsItsMastersFrameCountsOnWritesTheMapsItsVerbWrites()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var folder = _folders.Create("parity-counts-").FullName;
+        var red = WriteField(folder, "red", Field(noiseSeed: 1));
+        var green = WriteField(folder, "green", Field(noiseSeed: 2));
+        var blue = WriteField(folder, "blue", Field(noiseSeed: 3));
+        var stated = WriteField(folder, "stated", StatingABalance(Field(noiseSeed: 6), Field(noiseSeed: 7), Field(noiseSeed: 8)));
+        foreach (var master in new[] { red, green, blue, stated })
+        {
+            WriteCounts(master);
+        }
+
+        await WorkbenchProjectFile.WriteAsync(folder, WorkbenchFixtures.Project(
+            WorkbenchFixtures.Picture("green", green),
+            WorkbenchFixtures.Picture("blue", blue),
+            WorkbenchFixtures.Picture("flat", red, WorkbenchFixtures.Edit(GradientOperation.Id, new JsonObject { ["backend"] = "classical" })),
+            WorkbenchFixtures.Picture("sharp", red, WorkbenchFixtures.Edit(DeblurOperation.Id)),
+            WorkbenchFixtures.Picture("starless", red, WorkbenchFixtures.Edit(RemoveStarsOperation.Id, new JsonObject { ["catalogue"] = "none" })),
+            WorkbenchFixtures.Picture("smooth", red, WorkbenchFixtures.Edit(DenoiseOperation.Id)),
+            WorkbenchFixtures.Picture("smooth-colour", red, WorkbenchFixtures.Edit(DenoiseColourOperation.Id, null, "green", "blue")),
+            WorkbenchFixtures.Picture("balanced", stated, WorkbenchFixtures.Edit(WhiteBalanceOperation.Id))), ct);
+        var runner = new WorkbenchRunner(Catalog());
+
+        var report = await runner.RunAsync(folder, new WorkbenchRunOptions { Say = output.WriteLine }, ct);
+
+        report.Succeeded.ShouldBeTrue(string.Join("; ", report.Images.SelectMany(static image => image.Steps).Select(static step => step.Message)));
+        var verbs = await ReplayThroughTheVerbsAsync(report, folder, ct);
+        foreach (var step in report.Images.SelectMany(static image => image.Steps))
+        {
+            var result = step.Output.ShouldNotBeNull();
+            ShouldBeTheSameFile(result, verbs[result], step.Operation);
+            foreach (var map in new[] { MasterMap.Coverage, MasterMap.Saturation })
+            {
+                IntegrationFitsWriter.TryReadMap(result, map, out var stored).ShouldBeTrue($"{step.Operation} left its input's {map} behind");
+                IntegrationFitsWriter.TryReadMap(verbs[result], map, out var byHand).ShouldBeTrue($"the verb of {step.Operation} left its input's {map} behind");
+                IntegrationFitsWriter.TryReadMap(red, map, out var given).ShouldBeTrue();
+                var counts = stored.ShouldNotBeNull().GetChannelSpan(0);
+                counts.SequenceEqual(byHand.ShouldNotBeNull().GetChannelSpan(0)).ShouldBeTrue($"{step.Operation}: the step's {map} and the verb's");
+                counts.SequenceEqual(given.ShouldNotBeNull().GetChannelSpan(0)).ShouldBeTrue($"{step.Operation}: the {map} it was given");
+            }
+        }
+    }
+
     /// <summary>
     /// The recipe as one step (#2465): red, green and blue made one colour image, held to the file image combine writes,
     /// once as it is by default and once with the steps a stand-in enhancer can serve switched on.
