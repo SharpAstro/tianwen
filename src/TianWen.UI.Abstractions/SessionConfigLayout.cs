@@ -105,9 +105,10 @@ namespace TianWen.UI.Abstractions
                     var isSelected = idx == selectedFieldIndex;
                     // Alternating background resets per group (matches the old fi % 2 walk).
                     var rowBg = isSelected ? style.SelectedRowBg : (fi % 2 == 0 ? style.RowBg : style.RowAltBg);
-                    // The dimmed ink is not read on the chosen row's fill at night (2.94:1), so all that row says is body text.
+                    // The dimmed ink is not read on the chosen row's fill at night (2.94:1), so there all that row says is body text. By day it
+                    // is, and a locked value stays dimmed as in every other row: in body text it looked like the one that could still be changed.
                     children.Add(FieldRow(field, idx, rowBg, config, valueWidth, btnW, running,
-                        isSelected ? style with { DimText = style.BodyText } : style,
+                        isSelected ? style with { DimText = GuiTheme.ReadableInk(rowBg, style.DimText, style.BodyText) } : style,
                         onSelectField, onDecrement, onIncrement, profile, wordsCut?.Invoke(field) is true));
                 }
 

@@ -284,6 +284,11 @@ namespace TianWen.UI.Abstractions
             return Contrast(white, fill) >= Contrast(ink, fill) ? white : ink;
         }
 
+        /// <summary><paramref name="ink"/> where it is read on <paramref name="fill"/> (4.5:1, WCAG AA), else <paramref name="otherwise"/>.</summary>
+        /// <remarks>For words that have an ink of their own and lose it only where a palette cannot carry it there. <see cref="InkOn"/> is for those that have none.</remarks>
+        public static RGBAColor32 ReadableInk(RGBAColor32 fill, RGBAColor32 ink, RGBAColor32 otherwise)
+            => Contrast(ink, fill) >= 4.5 ? ink : otherwise;
+
         /// <summary>
         /// Linear blend between two palette colours, <paramref name="t"/> = 0 giving
         /// <paramref name="a"/> and 1 giving <paramref name="b"/>.
@@ -422,13 +427,7 @@ namespace TianWen.UI.Abstractions
         /// </para>
         /// </remarks>
         public static RGBAColor32 SkyInk(byte alpha = 0xff)
-        {
-            var ground = SkyBand(0.09f);
-            var ink = Contrast(Palette.BodyText, ground) >= 4.5
-                ? Palette.BodyText
-                : new RGBAColor32(0xff, 0xff, 0xff, 0xff);
-            return ink.WithAlpha(alpha);
-        }
+            => ReadableInk(SkyBand(0.09f), Palette.BodyText, new RGBAColor32(0xff, 0xff, 0xff, 0xff)).WithAlpha(alpha);
 
         // WCAG relative luminance + contrast ratio. Small enough to keep here rather than take a
         // dependency, and it is the only place production code needs it.

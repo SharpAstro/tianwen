@@ -379,6 +379,11 @@ public class SessionSettingsSwitchTests
                 {
                     RGBAColor32.ContrastRatio(ink.Color, fill).ShouldBeGreaterThanOrEqualTo(state == UiThemeState.Night ? 3.4f : 4.5f, $"{state}: \"{ink.Value}\"");
                 }
+                // By day the dimmed ink is read there too, and a locked value is told from one that can be changed by it.
+                if (running && state != UiThemeState.Night && words == 3)
+                {
+                    inks[2].Color.ShouldBe(GuiTheme.Palette.DimText, $"{state}: \"{inks[2].Value}\" is locked");
+                }
             }
         }
         finally
