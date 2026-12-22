@@ -96,6 +96,12 @@ public sealed partial class WorkbenchScreen<TSurface>
             top.Add(Words(refusal, palette.Error, FlowRoom.Panel, small).WithTooltip(refusal));
         }
 
+        // Why the last Reject or Restore did nothing: its own line, for the lights themselves were read.
+        if (state.HandRefusal is { } handRefusal)
+        {
+            top.Add(Words(handRefusal, palette.Error, FlowRoom.Panel, small).WithTooltip(handRefusal));
+        }
+
         top.AddRange(CalibrationBlock(state, actions));
         top.Add(InspectControls(state, actions));
 
@@ -160,13 +166,13 @@ public sealed partial class WorkbenchScreen<TSurface>
         string? none = order.IsEmpty ? "There are no lights to step through" : null;
         Layout.Node Make(string label, string hit, Action press, string tooltip, string? waits, InputKey? key = null)
         {
-            var button = Layout.Builder.Button(label, Layout.ButtonKind.Standard, press, GuiTheme.Theme, tooltip: waits ?? tooltip, hit: new HitResult.ButtonHit(hit)).WAuto();
+            var button = Layout.Builder.Button(label, Layout.ButtonKind.Standard, press, GuiTheme.Theme, tooltip: tooltip, hit: new HitResult.ButtonHit(hit)).WAuto();
             if (key is { } shortcut)
             {
                 button = button.WithShortcut(shortcut);
             }
 
-            return waits is null ? button : button.Disabled(waits);
+            return DimmedFor(waits, button);
         }
 
         var previous = Make("‹ Previous", "InspectPrevious", () => actions.StepBlink(-1), "Show the light before this one on the canvas (Left)", none, InputKey.Left);

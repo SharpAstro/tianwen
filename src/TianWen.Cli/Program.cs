@@ -251,7 +251,8 @@ var rootCommand = new RootCommand
             services.GetService<IImageDeblurrer>(),
             services.GetService<IDenoiseEnhancer>(),
             services.GetService<ILogger<ImageSubCommand>>(),
-            services.GetService<TianWen.Lib.Astrometry.Catalogs.ICelestialObjectDB>()).Build(),
+            services.GetService<TianWen.Lib.Astrometry.Catalogs.ICelestialObjectDB>(),
+            services.GetService<TianWen.Lib.Astrometry.PlateSolve.IPlateSolverFactory>()).Build(),
         new DatasetSubCommand(
             consoleHost,
             // GetService: only gradient-report solves anything, and a host with no catalog must still build a dataset.

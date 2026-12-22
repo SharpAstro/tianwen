@@ -100,9 +100,12 @@ public sealed class CalibrateOperation(ILogger<StackingPipeline>? logger = null)
     public static string MastersBeside(string findingPath) => Path.Combine(Path.GetDirectoryName(Path.GetFullPath(findingPath)) ?? ".", StepStore.MastersFolderName);
 
     /// <inheritdoc/>
+    /// <remarks>Version 2 (2026-12-22): a frame that states no <c>IMAGETYP</c> is what its folder's name says
+    /// (<see cref="FolderFrameKind"/>), two cameras' frames never share a master or a group (<see cref="MasterGroupKey.Camera"/>), and a flat is
+    /// made again when its bias or dark flats are other frames (<see cref="MasterSet.Pedestal"/>).</remarks>
     public override OperationDescription Description { get; } = new(
         Id,
-        Version: 1,
+        Version: 2,
         Title: "Calibrate",
         Verb: "stack",
         OperationOutputKind.Finding,
@@ -114,6 +117,7 @@ public sealed class CalibrateOperation(ILogger<StackingPipeline>? logger = null)
     {
         Summary = "Combines the darks, flats and bias frames into masters, once: the steps after it take each master instead of building it again.",
         TakesFrameSet = true,
+        FileEnding = ".json",
     };
 
     /// <inheritdoc/>

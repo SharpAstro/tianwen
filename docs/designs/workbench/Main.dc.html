@@ -296,15 +296,18 @@ button{font:inherit}
         </div>
       </sc-if>
       <!-- Files: what the step takes and what it gave, one row each with its path (broken at separators, whole path on hover), kind,
-           size and state; a frame the stack left out says why. A row opens in the viewer or is revealed in the file manager. -->
+           size and state; the frames the stack left out are a part of their own, under the reason they were left out for (said once
+           for all it holds for). While the reasons are being read the header says so at its right end. A row opens in the viewer or is
+           revealed in the file manager. -->
       <sc-if value="{{isFiles}}" hint-placeholder-val="{{ false }}">
         <div style="position: absolute; inset: 0; background: #131720; font-size: 12px">
           <div style="height: 33px; display: flex; align-items: center; padding: 0 14px; background: #171b22"><span class="dim">Files of {{sel.title}}: 134 taken, 1 left out, 1 result</span></div>
           <div style="position: absolute; top: 33px; bottom: 0; left: 0; right: 0; overflow: auto; padding: 8px 14px; line-height: 1.9">
           <div class="dim" style="font-size: 11px">INPUTS</div>
           <div style="display: flex; gap: 10px"><span style="flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">Lights/10PTempel2_light_0001.fits</span><span class="dim" style="width: 60px">Light</span><span class="dim" style="width: 64px; text-align: right">12.6 MB</span><span style="width: 90px; color: #4cc38a">taken</span><span class="dim">Reveal</span></div>
+          <div class="dim" style="font-size: 11px; margin-top: 8px">LEFT OUT</div>
+          <div style="color: #e0a64b">Left out: only 11 stars matched</div>
           <div style="display: flex; gap: 10px"><span style="flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">Lights/10PTempel2_light_0007.fits</span><span class="dim" style="width: 60px">Light</span><span class="dim" style="width: 64px; text-align: right">12.6 MB</span><span style="width: 90px; color: #e0a64b">left out</span><span class="dim">Reveal</span></div>
-          <div class="dim" style="padding-left: 14px">Left out: only 11 stars matched</div>
           <div class="dim" style="font-size: 11px; margin-top: 8px">RESULTS</div>
           <div style="display: flex; gap: 10px"><span style="flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">workdir/store/stack/10PTempel2_stack.fits</span><span class="dim" style="width: 60px">Master</span><span class="dim" style="width: 64px; text-align: right">212 MB</span><span style="width: 90px; color: #4cc38a">up to date</span><span class="dim">Show · Reveal</span></div>
           </div>

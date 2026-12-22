@@ -278,6 +278,10 @@ the planetary stacker.
   (`PixelRejection.MarkAbsent`).
 - **A bad-pixel mask judges a photosite against its same-colour neighbours** (`BadPixelDetection`); no known defect is a
   star (`FrameRegistration.DetectAsync(knownBad:)`). The flat recipe is in `InputSetFingerprint`.
+- **A cached master is taken only where it states its frames, what is in them and a flat's pedestal** (`MasterFrameBuilder.IsBuiltFrom`), never by
+  its file name; two cameras never share one (`MasterGroupKey.Camera`).
+- **A frame's kind is its own word, else its folder's name's, and the scan says which** (`FolderFrameKind`, `ScanFramesAsync`); no reader of the
+  scan guesses a kind of its own.
 - Never re-ingest our own outputs. A light's `CALSTAT` is a read guard.
 - **Colour planes are placed on green per frame through `Image.ChannelOffsets`**, never measured elsewhere.
 - Calibration is grouped by temperature run; a flat run is its folder. The archive scan is one function,
@@ -356,6 +360,13 @@ Full rules: `docs/architecture/workbench-operations.md`; the design: `docs/plans
   keyed by every frame's digest (`FrameDigestIndex`; `--verify-frames` reads them all).
 - **A step never asks what this computer remembers, nor the network** (`--no-telescope-memory`,
   `--no-clear-night-references`; a comet's ephemeris is a `CometTrack` file, #2489).
+- **A step's command line writes beside the store, never into it**, and what an operation throws is its step's refusal, never the run's end.
+- **A step asks for a map through `OperationInput.ReadMap`**, never the sidecar beside a path; a result that lies on its input's grid takes the
+  frame counts on (`OperationOutput.WriteWithCounts`).
+- **What lies beside an image (its maps, a stack's manifest) is named by `IntegrationFitsWriter.SidecarBaseOf`**, never by hand: no two images share one.
+- **A built-in workflow runs to its end on any computer**: a step it can do without and nothing serves is left out and said (`WorkflowTemplate.DoesWithout`).
+- **On the workbench screen every change goes through `ChangeProject`, and a control that waits is made by `DimmedFor`** (a node's own hover text
+  hides the reason it is disabled for).
 - A stored step reads files and writes one; only a derived step (crop) hands its result on in memory. Results named
   by the run (`IRunNamedOperation`) are kept under `StepKey.OfResult`; a step that writes no pixels
   (`IFindingOperation`) keeps its finding under `StepKey.OfFinding` (`PlateSolutionFile`).

@@ -417,6 +417,37 @@ internal sealed class WorkbenchE2E : IAsyncDisposable
                 new RectF32(n.Bounds.X, n.Bounds.Y, n.Bounds.Width, n.Bounds.Height)))];
     }
 
+    /// <summary>
+    /// Every text the last frame drew past the end of the wrapping flow it stands in, which the panel or the list that holds the flow then
+    /// cuts with nothing to say so. A word is broken at the width the engine gave its flow, so there is none, at any scale and any window size.
+    /// </summary>
+    internal ImmutableArray<string> TextsPastTheirFlow()
+    {
+        var nodes = new List<Layout.ArrangedNode<float>>();
+        Host.Screen.CollectPaintedNodes(nodes);
+        var flows = new Stack<(int Depth, float Right)>();
+        var past = ImmutableArray.CreateBuilder<string>();
+        foreach (var node in nodes)
+        {
+            while (flows.TryPeek(out var ended) && ended.Depth >= node.Depth)
+            {
+                flows.Pop();
+            }
+
+            if (node.Node is Layout.Node.Wrap { Axis: Layout.Axis.Horizontal })
+            {
+                flows.Push((node.Depth, node.Bounds.X + node.Bounds.Width));
+            }
+            else if (node.Node is Layout.Node.Leaf { Content: Layout.Content.Text text } && flows.TryPeek(out var flow)
+                && node.Bounds.X + node.Bounds.Width > flow.Right + 0.5f)
+            {
+                past.Add(text.Value);
+            }
+        }
+
+        return past.ToImmutable();
+    }
+
     /// <summary>Every text leaf the last frame painted with the colour its author gave the glyphs.</summary>
     internal ImmutableArray<(string Text, RectF32 Bounds, RGBAColor32 Ink)> TextInks()
     {

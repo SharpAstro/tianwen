@@ -110,6 +110,13 @@ internal static class WorkbenchFixtures
         return image;
     }
 
+    /// <summary>
+    /// Where a step's own command line, run by hand, puts the result under <paramref name="key"/>: in the project's folder, named by the
+    /// operation and then as the store names that result. Never in the store, whose files are taken for what their keys name.
+    /// </summary>
+    public static string ByHand(string folder, string operation, string key, string ending = ".fits")
+        => Path.Combine(folder, $"{operation}-{StepStore.FileNameOf(key, ending)}");
+
     public static ProjectEdit Edit(string operation, JsonObject? settings = null, params string[] inputs)
         => new() { Operation = operation, Settings = settings, Inputs = [.. inputs] };
 
@@ -151,6 +158,12 @@ internal sealed class AddOperation(string id, bool takesAnother = false, string?
     /// <summary>A line the step says as it runs; null says nothing.</summary>
     public string? Says { get; set; }
 
+    /// <summary>
+    /// Called when the runner asks what serves the step, as it does for every status and every run: what happens elsewhere while the
+    /// steps are being read. The step's key is the same with it as without.
+    /// </summary>
+    public Action? WhenAsked { get; set; }
+
     public override OperationDescription Description { get; } = new(
         id, Version: 1, Title: title ?? (takesAnother ? "Add image" : "Add pedestal"), Verb: "none", OperationOutputKind.Stored,
         ExtraInputs: takesAnother ? [new OperationInputRole("other", "The image added to this one.")] : [],
@@ -164,6 +177,12 @@ internal sealed class AddOperation(string id, bool takesAnother = false, string?
     protected override JsonTypeInfo<AddSettings> SettingsInfo => WorkbenchTestJsonContext.Default.AddSettings;
 
     public override string? Refusal(AddSettings settings) => float.IsFinite(settings.Amount) ? null : "amount is a number";
+
+    public override string ServedBy(AddSettings settings)
+    {
+        WhenAsked?.Invoke();
+        return base.ServedBy(settings);
+    }
 
     public override ImmutableArray<string> CommandLine(AddSettings settings, IReadOnlyList<string> inputs, string output)
         => [Description.Id, .. inputs, "-o", output, "--amount", StepCommandLine.Number(settings.Amount)];
@@ -232,6 +251,7 @@ internal sealed class TogetherOperation : JointOperation<AddSettings>
         Action<string>? say, CancellationToken cancellationToken)
     {
         Runs++;
+        say?.Invoke($"{members.Count} images through one run");
         var read = new List<(Image Image, WCS? Wcs)>(members.Count);
         foreach (var member in members)
         {
@@ -645,16 +665,34 @@ public sealed class WorkbenchRunnerTests : IDisposable
 
         var stored = await _runner.RunAsync(folder, new WorkbenchRunOptions { Image = "stored", ExportPath = taken }, ct);
         var derived = await _runner.RunAsync(folder, new WorkbenchRunOptions { Image = "derived", ExportPath = taken }, ct);
-        var overProject = await _runner.RunAsync(folder, new WorkbenchRunOptions { Image = "stored", ExportPath = WorkbenchProjectFile.PathIn(folder) }, ct);
+        var namedAsProject = await _runner.RunAsync(folder, new WorkbenchRunOptions { Image = "stored", ExportPath = WorkbenchProjectFile.PathIn(folder) }, ct);
 
         stored.Refusal.ShouldNotBeNull().ShouldContain("cannot be written");
         stored.Exported.ShouldBeNull();
         stored.Succeeded.ShouldBeFalse();
         derived.Refusal.ShouldNotBeNull().ShouldContain("cannot be written");
         Directory.Exists(taken).ShouldBeTrue();
-        overProject.Refusal.ShouldNotBeNull().ShouldContain("never writes over the project file");
+        namedAsProject.Exported.ShouldBe(WorkbenchProjectFile.PathIn(folder) + ".fits", "an export is a FITS file and named as one, so it is never the project file");
         var project = (await WorkbenchProjectFile.ReadAsync(folder, ct)).Project.ShouldNotBeNull("the project file is still a project");
         project.Images[0].Edits[0].Key.ShouldBe(stored.Images[0].Steps[0].Key, "the step that ran is recorded, whatever became of the export");
+    }
+
+    [Theory(Timeout = 120_000)]
+    [InlineData("")]
+    [InlineData("out/")]
+    public async Task AnExportThatNamesNoFileIsRefusedBeforeAnythingRuns(string name)
+    {
+        // With the ending put after it, a name that is not there was a file called ".fits".
+        var ct = TestContext.Current.CancellationToken;
+        var (folder, _) = await ProjectAsync("export-no-name", m => WorkbenchFixtures.Project(WorkbenchFixtures.Picture("m", m, WorkbenchFixtures.Edit("add", Amount(1)))));
+        var before = Directory.GetFileSystemEntries(folder);
+
+        var report = await _runner.RunAsync(folder, new WorkbenchRunOptions { Image = "m", ExportPath = name.Length == 0 ? name : Path.Combine(folder, name) }, ct);
+
+        report.Refusal.ShouldNotBeNull().ShouldContain("needs the name of the file to write");
+        report.Exported.ShouldBeNull();
+        _add.Runs.ShouldBe(0);
+        Directory.GetFileSystemEntries(folder).ShouldBe(before);
     }
 
     [Fact(Timeout = 120_000)]
@@ -702,6 +740,25 @@ public sealed class WorkbenchRunnerTests : IDisposable
         breaking.Runs.ShouldBe(2, "nothing was kept, so it is tried again");
     }
 
+    [Fact(Timeout = 120_000)]
+    public async Task AStepThatThrowsIsARefusalWithItsWordsAndTheNextImageIsStillMade()
+    {
+        // Most operations let a failed write out (a full disk): run in process, one step's exception ended the whole run with the images
+        // after it not made, where the app's worker had always made a refusal of it.
+        var ct = TestContext.Current.CancellationToken;
+        const string why = "There is not enough space on the disk.";
+        var breaks = new AddOperation("breaks") { DuringRun = static () => throw new IOException(why) };
+        var (folder, _) = await ProjectAsync("throws", m => WorkbenchFixtures.Project(
+            WorkbenchFixtures.Picture("a", m, WorkbenchFixtures.Edit("breaks"), WorkbenchFixtures.Edit("add")),
+            WorkbenchFixtures.Picture("b", m, WorkbenchFixtures.Edit("add"))));
+
+        var report = await new WorkbenchRunner(new OperationCatalog([breaks, _add])).RunAsync(folder, cancellationToken: ct);
+
+        States(report, image: 0).ShouldBe([StepState.Refused, StepState.Blocked]);
+        report.Images[0].Steps[0].Message.ShouldNotBeNull().ShouldContain(why);
+        States(report, image: 1).ShouldBe([StepState.Ran], "one image's failure is not the next one's");
+    }
+
     // Deblur, denoise and star removal put several masters through one run, on one scale (#2465). Each master's edit
     // list names the others, in whatever order, and the run happens once.
     [Fact(Timeout = 120_000)]
@@ -728,6 +785,9 @@ public sealed class WorkbenchRunnerTests : IDisposable
         outs.Select(static step => step.Key).Distinct().Count().ShouldBe(3, "each image's result has a key of its own");
         outs.Select(static step => step.CommandLine).Distinct(EqualityComparer<ImmutableArray<string>>.Create(static (a, b) => a.SequenceEqual(b), static line => line.Length))
             .Count().ShouldBe(1, "and all three say the same command");
+        // What the run said is under every one of them: only the image that asked first had a log, and the others' Log views were empty.
+        outs.ShouldAllBe(step => WorkbenchRunner.ReadStepLog(StepStore.LogPathIn(Path.Combine(folder, StepStore.FolderName), step.Key))
+            .Any(static line => line.Text.Contains("3 images through one run")));
 
         var original = WorkbenchFixtures.Read(master);
         var (first, value) = (original[0, 0, 0], original[0, 40, 50]);

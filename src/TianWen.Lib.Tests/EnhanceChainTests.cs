@@ -4,6 +4,7 @@ using System.CommandLine;
 using System.IO;
 using System.Linq;
 using System.Text.Json.Nodes;
+using System.Threading;
 using System.Threading.Tasks;
 using NSubstitute;
 using Shouldly;
@@ -11,6 +12,7 @@ using TianWen.Cli;
 using TianWen.Lib.Imaging;
 using TianWen.Lib.Imaging.BackgroundExtraction;
 using TianWen.Lib.Imaging.Enhancement;
+using TianWen.Lib.Imaging.Stacking;
 using TianWen.Lib.Imaging.Workbench;
 using Xunit;
 using Scaling = TianWen.Lib.Tests.WorkbenchEnhanceParityTests.Scaling;
@@ -57,15 +59,98 @@ public sealed class EnhanceChainTests(ITestOutputHelper output) : IDisposable
         return ChainIsTheEnhanceAsync(lifted, adu: false);
     }
 
-    private async Task ChainIsTheEnhanceAsync(Image master, bool adu)
+    /// <summary>
+    /// A master with its frame counts beside it, through a denoiser that reads them, as TianWen's own does: the enhance has them off the
+    /// master's file and the chain's denoise off the files of the steps before it, so both treat the thin edge of the stack alike.
+    /// </summary>
+    [Fact(Timeout = 600_000)]
+    public async Task TheChainOnAMasterWithItsFrameCountsIsTheOneStepEnhance()
+    {
+        var denoiser = new CountedDenoiser(full: 16);
+
+        await ChainIsTheEnhanceAsync(WorkbenchFixtures.Master(seed: 1), adu: false, denoiser);
+
+        denoiser.Counted.ShouldBeGreaterThan(1, "premise: the enhance and the chain each handed it the counts");
+        denoiser.Uncounted.ShouldBe(0, "a denoise that is not handed them takes the thin edge for as clean as the middle");
+    }
+
+    // Pulls a pixel fewer frames reached harder than one all of them did, and counts how often it was told which those are.
+    private sealed class CountedDenoiser(float full) : IDenoiseEnhancer
+    {
+        private int _counted;
+        private int _uncounted;
+
+        public string Name => "Test/Denoiser";
+
+        public int Counted => Volatile.Read(ref _counted);
+
+        public int Uncounted => Volatile.Read(ref _uncounted);
+
+        public Task<Image> EnhanceAsync(Image input, CancellationToken cancellationToken = default)
+        {
+            Interlocked.Increment(ref _uncounted);
+            return Task.FromResult(Scaled(input, null));
+        }
+
+        public Task<Image> EnhanceWithCoverageAsync(Image input, Image coverage, DenoiseVariant variant, EnhanceOptions options,
+            IProgress<float>? progress = null, CancellationToken cancellationToken = default)
+        {
+            Interlocked.Increment(ref _counted);
+            (coverage.Width, coverage.Height).ShouldBe((input.Width, input.Height), "the counts are on the image's own grid");
+            return Task.FromResult(Scaled(input, coverage));
+        }
+
+        private Image Scaled(Image input, Image? coverage)
+        {
+            var (channels, width, height) = input.Shape;
+            var planes = new float[channels][,];
+            for (var c = 0; c < channels; c++)
+            {
+                var source = input.GetChannelSpan(c);
+                var counts = coverage is null ? default : coverage.GetChannelSpan(Math.Min(c, coverage.ChannelCount - 1));
+                var plane = new float[height, width];
+                for (var i = 0; i < source.Length; i++)
+                {
+                    plane[i / width, i % width] = source[i] * (counts.IsEmpty || counts[i] >= full ? 0.8f : 0.6f);
+                }
+
+                planes[c] = plane;
+            }
+
+            return new Image(planes, BitDepth.Float32, 1f, 0f, 0f, input.ImageMeta);
+        }
+    }
+
+    // How many frames reached each pixel: 16, and a thin strip of 4 along the left edge.
+    private static Image Counts(int width, int height)
+    {
+        var plane = new float[height, width];
+        for (var y = 0; y < height; y++)
+        {
+            for (var x = 0; x < width; x++)
+            {
+                plane[y, x] = x < 24 ? 4f : 16f;
+            }
+        }
+
+        return new Image([plane], BitDepth.Float32, 16f, 4f, 0f, WorkbenchFixtures.Meta());
+    }
+
+    private async Task ChainIsTheEnhanceAsync(Image master, bool adu, CountedDenoiser? counted = null)
     {
         var ct = TestContext.Current.CancellationToken;
         var folder = _folders.Create("enhance-chain-").FullName;
         var masterPath = Path.Combine(folder, "master.fits");
         master.WriteToFitsFile(masterPath);
+        if (counted is not null)
+        {
+            IntegrationFitsWriter.WriteCoverageMap(masterPath, Counts(master.Width, master.Height), frameCount: 16);
+        }
+
         // One set of enhancers for the enhance and for the steps: the deblur, the star removal and the denoise are then one
         // routine run on one model each, and so is the gradient (the classical fit serving as the corrector).
-        var (deblurrer, remover, denoiser) = (new Scaling("Test/Deblurrer", 0.95f), new Scaling("Test/Remover", 0.5f), new Scaling("Test/Denoiser", 0.8f));
+        var (deblurrer, remover) = (new Scaling("Test/Deblurrer", 0.95f), new Scaling("Test/Remover", 0.5f));
+        IDenoiseEnhancer denoiser = counted is null ? new Scaling("Test/Denoiser", 0.8f) : counted;
         var gradient = new ClassicalBackgroundExtractor();
         var pipeline = new SharpenPipeline(starRemover: remover, denoiser: denoiser, gradientCorrector: gradient, deblurrer: deblurrer);
         var enhance = new EnhanceOperation(pipeline);

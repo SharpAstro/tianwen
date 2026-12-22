@@ -73,6 +73,12 @@ public sealed record OperationDescription(
     /// hyphen. Every operation the catalog registers fills it (a test holds that).</summary>
     public string Summary { get; init; } = string.Empty;
 
+    /// <summary>
+    /// What has to be on a computer for this operation to run, as the end of the sentence "it needs ... on this computer"; empty where every
+    /// computer runs it. Whether it IS there is <see cref="IOperation.ServedBy"/>'s to say: this is what a person is told where it is not.
+    /// </summary>
+    public string Needs { get; init; } = string.Empty;
+
     /// <summary>The results it gives beyond its main one, each kept in the store under a key of its own.</summary>
     public ImmutableArray<OperationResultRole> ExtraResults { get; init; } = [];
 
@@ -104,6 +110,10 @@ public sealed record OperationDescription(
     /// night will. Any other is refused a folder in words, by a status as by a run.
     /// </summary>
     public bool TakesFrameSet { get; init; }
+
+    /// <summary>How the file its verb writes ends: an image, or, for a step that finds something out about a folder of frames, the finding
+    /// itself. What a step's command line names its result with.</summary>
+    public string FileEnding { get; init; } = ".fits";
 
     /// <summary>
     /// The settings, as JSON, a step of this operation starts with where a person adds one or a template writes one with none of its

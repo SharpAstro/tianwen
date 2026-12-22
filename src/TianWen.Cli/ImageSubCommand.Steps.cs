@@ -269,7 +269,7 @@ internal sealed partial class ImageSubCommand
             var written = new List<string>(starless);
             for (var i = 0; i < paths.Length; i++)
             {
-                var stars = starsGiven.Length > 0 ? EnsureFitsExtension(starsGiven[i]) : StarsOutput(starless[i]);
+                var stars = starsGiven.Length > 0 ? Image.FitsOutputPath(starsGiven[i]) : StarsOutput(starless[i]);
                 if (!noStars)
                 {
                     written.Add(stars);
@@ -515,16 +515,23 @@ internal sealed partial class ImageSubCommand
         var whiteBalanceOpt = new Option<string?>("--white-balance")
         {
             Description = "An SPCC white balance as 'R,G,B' (the triple image render prints with '(SPCC)'). Left out: the balance the master's "
-                + "own WB cards state. Only a broadband one is put into the pixels, as image sharpen and stack --enhance put theirs.",
+                + "own WB cards state, else one measured from its stars against the star catalogue, after a plate solve where the master has "
+                + "no solution. Only a broadband one is put into the pixels, as image sharpen and stack --enhance put theirs.",
+        };
+        var optionalOpt = new Option<bool>("--optional")
+        {
+            Description = "Where there is no balance to be had (a filter that passes only emission lines, an image that cannot be plate solved, "
+                + "too few stars the catalogue knows), write the master with its colours as they are and say why, rather than refuse it.",
         };
         var cmd = new Command("white-balance", "The step the enhance runs first, alone: a broadband SPCC white balance multiplied into the "
-            + "master's linear pixels, the one the master states or the one given, so its stars are neutral before SCNR. A master with no "
-            + "broadband balance to apply is refused.")
+            + "master's linear pixels, so its stars are neutral before SCNR. It is the one given, the one the master states, or one measured "
+            + "from its stars. The plate solution found on the way is written with it, and so are the coverage and saturation beside the "
+            + "master.")
         {
             Arguments = { inputArg },
-            Options = { outputOpt, whiteBalanceOpt },
+            Options = { outputOpt, whiteBalanceOpt, optionalOpt },
         };
-        var whiteBalance = new WhiteBalanceOperation();
+        var whiteBalance = new WhiteBalanceOperation(plateSolver, objectDb, logger);
         cmd.SetAction(async (parseResult, ct) =>
         {
             ImmutableArray<float> stated = [];
@@ -539,7 +546,7 @@ internal sealed partial class ImageSubCommand
             }
 
             var input = parseResult.Required(inputArg);
-            return await RunStepAsync("white-balance", whiteBalance, new WhiteBalanceSettings { WhiteBalance = stated },
+            return await RunStepAsync("white-balance", whiteBalance, new WhiteBalanceSettings { WhiteBalance = stated, Optional = parseResult.GetValue(optionalOpt) },
                 [input], StepOutput(input, "_wb", parseResult.GetValue(outputOpt), 1), ct);
         });
         return cmd;
@@ -660,7 +667,7 @@ internal sealed partial class ImageSubCommand
                 }
                 inputs.AddRange(measurePaths);
             }
-            return await RunStepAsync("luminance", luminance, new NoSettings(), inputs, EnsureFitsExtension(parseResult.Required(outputOpt)), ct);
+            return await RunStepAsync("luminance", luminance, new NoSettings(), inputs, Image.FitsOutputPath(parseResult.Required(outputOpt)), ct);
         });
         return cmd;
     }
@@ -856,7 +863,7 @@ internal sealed partial class ImageSubCommand
         }
         else
         {
-            outputs = [.. given.Select(EnsureFitsExtension)];
+            outputs = [.. given.Select(Image.FitsOutputPath)];
         }
 
         // Two masters' results in one file is one of them lost: the second written over the first without a word.
@@ -888,7 +895,7 @@ internal sealed partial class ImageSubCommand
 
     // -o names the output of a step with one input; with several each goes beside its input.
     private static string StepOutput(string input, string suffix, string? output, int inputs)
-        => output is not null && inputs == 1 ? EnsureFitsExtension(output) : DefaultOut(input, suffix);
+        => output is not null && inputs == 1 ? Image.FitsOutputPath(output) : DefaultOut(input, suffix);
 
     // Core protection is on unless --no-protect-cores; --protect-cores is a no-op kept for old command lines; both is an error.
     internal static bool TryResolveCoreProtection(bool noProtect, bool protect, out ExtendedCoreMask.Options? options)

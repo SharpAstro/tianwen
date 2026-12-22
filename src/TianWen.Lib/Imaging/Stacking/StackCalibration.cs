@@ -19,18 +19,24 @@ internal sealed record MasterSet(MasterGroupKey Key, CalibrationEpochs.Calibrati
     /// <summary>The set's frames.</summary>
     public List<FrameInfo> Frames => Set.Frames;
 
+    /// <summary>For a flat: the set whose master is taken out of each flat before it is normalised (<see cref="StackCalibration.PlanFlats"/>);
+    /// null for another kind, and for a flat no bias or dark flat fits.</summary>
+    public MasterSet? Pedestal { get; init; }
+
     /// <summary>
     /// The date the built master carries (<see cref="MasterFrameBuilder"/> seeds its meta from the first frame it reads),
     /// which <see cref="StackCalibration.Match{T}"/> prices against the lights.
     /// </summary>
     public DateTimeOffset Date => Frames[0].Meta.ExposureStartTime;
 
-    /// <summary>A master of this very set of frames is already built in <paramref name="mastersDir"/>: the stack serves it from there.</summary>
-    public bool IsBuiltIn(string mastersDir)
-    {
-        var path = Path.Combine(mastersDir, FileName);
-        return File.Exists(path) && MasterFrameBuilder.ReadInputSet(path) == (MasterFrameBuilder.InputSetFingerprint(Frames), Frames.Count);
-    }
+    /// <summary>A master of this very set of frames, and a flat's on this very pedestal, is already built in <paramref name="mastersDir"/>: the
+    /// stack serves it from there.</summary>
+    public bool IsBuiltIn(string mastersDir) => MasterFrameBuilder.IsBuiltFrom(Path.Combine(mastersDir, FileName), Frames, Pedestal?.Frames);
+
+    /// <summary>The cards a master of this set states it by, which <see cref="IsBuiltIn"/> reads back.</summary>
+    public void AddInputSetCards(Dictionary<string, (object Value, string Comment)> headers)
+        => MasterFrameBuilder.AddInputSetCards(headers, MasterFrameBuilder.InputSetFingerprint(Frames, Pedestal?.Frames), Frames.Count,
+            MasterFrameBuilder.InputContentDigest(Frames, Pedestal?.Frames));
 }
 
 /// <summary>One lights group the stack stacks: its key, the name its files are written under, and its frames.</summary>
@@ -92,9 +98,9 @@ internal static class StackCalibration
     public const int MinSubGroupFrames = 4;
 
     /// <summary>
-    /// The sets the stack builds a master of from <paramref name="frames"/> (one kind of calibration frame): one per
+    /// The sets the stack builds a master of from <paramref name="frames"/> (one kind of calibration frame): one per camera,
     /// epoch and temperature run (<see cref="CalibrationEpochs.SplitSets"/>), flat runs joined by folder, and only sets of
-    /// two frames or more.
+    /// two frames or more. Flats go through <see cref="PlanFlats"/>, which gives each its pedestal.
     /// </summary>
     /// <param name="frames">The frames of one kind; null or empty for none.</param>
     /// <param name="pathSuffix">What the master's file name carries after its slug (the flat's pedestal kinds, <see cref="FlatSuffix"/>).</param>
@@ -135,13 +141,50 @@ internal static class StackCalibration
             planned.Add(new MasterSet(key, set, $"master_{key.Slug()}{pathSuffix}{set.EpochSuffix}.fits"));
         }
 
+        // The name says the configuration and not the camera, so two cameras' sets of one configuration would write one file, each over
+        // the other: then, and only then, each is named by its camera too.
+        for (var i = 0; i < planned.Count; i++)
+        {
+            var (key, set, _) = planned[i];
+            if (planned.Any(other => other.Key.Camera != key.Camera && other.Key.Slug() == key.Slug() && other.Set.EpochSuffix == set.EpochSuffix))
+            {
+                planned[i] = planned[i] with { FileName = $"master_{key.Slug()}{key.CameraSuffix}{pathSuffix}{set.EpochSuffix}.fits" };
+            }
+        }
+
         return planned;
     }
 
     /// <summary>
+    /// The flat sets the stack builds a master of, each with the set whose master is its pedestal (<see cref="MasterSet.Pedestal"/>), matched
+    /// against the FLAT's own key and date and never a light's: the offset being removed is the one this flat was recorded with. One pool of
+    /// biases, dark flats and exposure-gated darks, because <see cref="Match{T}"/>'s exposure term is the physics of the choice: the error a
+    /// candidate leaves is the thermal signal over |t_cand - t_flat|, so an exposure-matched dark flat (gap ~0) beats a bias (gap = t_flat),
+    /// while a lone mismatched dark flat loses to a good bias instead of injecting thermal signal and glow the flat never gathered. Over a
+    /// pool of biases alone that term is a constant, so temperature decides.
+    /// </summary>
+    /// <param name="flats">The flat frames; null or empty for none.</param>
+    /// <param name="biases">The bias sets.</param>
+    /// <param name="darks">The dark sets, of which those at a flat-like exposure join the pool (<see cref="PedestalDarks{T}"/>).</param>
+    /// <param name="darkFlats">The dark-flat sets.</param>
+    public static List<MasterSet> PlanFlats(IReadOnlyList<FrameInfo>? flats, IReadOnlyList<MasterSet> biases, IReadOnlyList<MasterSet> darks, IReadOnlyList<MasterSet> darkFlats)
+    {
+        // Against the DISTINCT flat exposures, so the suffix can treat such darks as the dark-flat kind.
+        var exposures = (flats ?? []).Select(static flat => MasterGroupKey.FromFrame(flat).Exposure).Distinct().ToList();
+        var pedestalDarks = PedestalDarks(darks, static set => set.Key, exposures);
+        return [.. PlanMasters(flats, FlatSuffix(biases.Count > 0, darkFlats.Count > 0 || pedestalDarks.Count > 0)).Select(flat =>
+        {
+            var pool = PedestalPool(flat.Key, biases, darkFlats, pedestalDarks, static set => set.Key);
+            var pedestal = Match(pool, static set => set.Key, static set => set.Date, flat.Key, StackingPipeline.MasterMatchKind.FlatPedestal, flat.Date);
+            return pedestal < 0 ? flat : flat with { Pedestal = pool[pedestal] };
+        })];
+    }
+
+    /// <summary>
     /// The suffix on a flat master's name, from the pedestal kinds the run has masters of: <c>_bs</c> bias only, <c>_dfs</c>
-    /// dark flats only, <c>_ps</c> both. The suffix is load-bearing, not cosmetic: the cache checks a master's own input set
-    /// but not its pedestal's, so dark flats appearing in an archive cannot leave a bias-pedestalled flat in service.
+    /// dark flats only, <c>_ps</c> both. It kept a flat built on another kind of pedestal out of service while a master stated only its own
+    /// frames; since 2026-12-22 a flat states its pedestal's too (<see cref="MasterFrameBuilder.InputSetFingerprint"/>), and the suffix keeps
+    /// the names what they were.
     /// </summary>
     public static string FlatSuffix(bool biasMasters, bool darkFlatMasters) => (biasMasters, darkFlatMasters) switch
     {
@@ -214,12 +257,14 @@ internal static class StackCalibration
     }
 
     /// <summary>
-    /// What <see cref="Match{T}"/> prices a candidate at (lower is better), or null when a gate refuses it: the dimensions
-    /// always; for a dark the exposure band and the gain; for a bias the gain.
+    /// What <see cref="Match{T}"/> prices a candidate at (lower is better), or null when a gate refuses it: the dimensions and
+    /// the camera always; for a dark the exposure band and the gain; for a bias the gain.
     /// </summary>
     public static double? Score(MasterGroupKey key, DateTimeOffset date, MasterGroupKey lightKey, StackingPipeline.MasterMatchKind kind, DateTimeOffset targetDate, bool requireGainMatch = true)
     {
-        if (!CalibrationResolver.DimensionCompatible(key, lightKey))
+        // Another body's amp glow, hot pixels and dust are not this one's, whatever sensor they share: until 2026-12-22 the stack took such
+        // a dark while the import page, which asks the resolver, said there was none.
+        if (!CalibrationResolver.DimensionCompatible(key, lightKey) || !CalibrationResolver.CameraCompatible(key, lightKey))
         {
             return null;
         }
@@ -293,9 +338,9 @@ internal static class StackCalibration
 
     /// <summary>
     /// The lights groups the stack stacks from <paramref name="lights"/>: by <see cref="LightGroupKey"/> (calibration
-    /// signature and <c>OBJECT</c>, so one night's two targets stack apart; with a temperature tolerance a drift across a
-    /// degree stays one group), the include and exclude filters, the pier-side split, a name of its own for each, and the
-    /// groups too small to stack left out.
+    /// signature and <c>OBJECT</c>, so one night's two targets stack apart, and two cameras' lights of one, since a group takes one dark and
+    /// one flat; with a temperature tolerance a drift across a degree stays one group), the include and exclude filters, the pier-side split,
+    /// a name of its own for each, and the groups too small to stack left out.
     /// </summary>
     public static LightGroupPlan PlanLightGroups(IReadOnlyList<FrameInfo> lights, StackingOptions options)
     {
@@ -343,9 +388,14 @@ internal static class StackCalibration
         // A slug names the group's files, so two groups under one slug write one master each over the other, and the
         // run reports both as written. The slug carries what usually tells groups apart, not every field of the key.
         var renamed = new List<(string, string)>();
+        // Two cameras on one target are told apart by their names, before a number has to do.
+        var ofTwoCameras = subGroups.GroupBy(static g => g.Slug)
+            .Where(static same => same.Select(static g => g.Key.CalibrationKey.Camera).Distinct().Count() > 1)
+            .Select(static same => same.Key).ToHashSet(StringComparer.Ordinal);
         for (var i = 0; i < subGroups.Count; i++)
         {
-            var unique = StackingPipeline.UniqueSlug(subGroups[i].Slug, subGroups.Take(i).Select(g => g.Slug));
+            var slug = ofTwoCameras.Contains(subGroups[i].Slug) ? subGroups[i].Slug + subGroups[i].Key.CalibrationKey.CameraSuffix : subGroups[i].Slug;
+            var unique = StackingPipeline.UniqueSlug(slug, subGroups.Take(i).Select(g => g.Slug));
             if (unique != subGroups[i].Slug)
             {
                 renamed.Add((subGroups[i].Slug, unique));

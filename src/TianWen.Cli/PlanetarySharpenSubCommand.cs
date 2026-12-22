@@ -219,8 +219,9 @@ internal sealed class PlanetarySharpenSubCommand(IConsoleHost consoleHost, Maste
                     }
                     // --no-telescope-memory: neither asked nor told, so the run is the master's and the options' alone.
                     var remembered = parseResult.GetValue(noTelescopeMemoryOpt) ? null : external;
-                    if (stepFile is { } sharpenedFile)
+                    if (stepFile is { } sharpenedAsked)
                     {
+                        var sharpenedFile = Image.FitsOutputPath(sharpenedAsked);
                         // The file a project's sharpen step writes, by its routine (PlanetarySharpenOperation.SharpenToAsync):
                         // identified, sharpened as AUTO sharpens the master it has just stacked, written. The readings
                         // further down are this verb's own research, and are not part of a step.

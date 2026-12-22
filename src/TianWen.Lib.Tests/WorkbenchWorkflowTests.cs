@@ -3,6 +3,7 @@ using System.Collections.Immutable;
 using System.IO;
 using System.Linq;
 using System.Text.Json.Nodes;
+using System.Threading;
 using System.Threading.Tasks;
 using DIR.Lib;
 using NSubstitute;
@@ -31,7 +32,20 @@ public sealed class WorkbenchWorkflowTests : IDisposable
     private static WorkflowFacts Facts(string folder = "night", int lights = 40, bool? colour = true, string[]? filters = null, string? track = null, string target = "10P/Tempel 2")
         => new(folder, lights, colour, [.. filters ?? ["IDAS LPS-D3"]], track, "10P_60s", target, "RGGB");
 
-    private static OperationCatalog Catalog() => new(
+    // An enhancer that is there: a workflow leaves out the deblur and the denoise that nothing serves (AWorkflowGoesOnWithout...).
+    private static T Serving<T>(string name)
+        where T : class, IImageEnhancer
+    {
+        var enhancer = Substitute.For<T>();
+        enhancer.Name.Returns(name);
+        return enhancer;
+    }
+
+    // The image as a screen shows it: a change to one of its steps is asked for against that.
+    private static async Task<ProjectImage> ShownAsync(string workdir, string image, CancellationToken ct)
+        => (await WorkbenchProjectFile.ReadAsync(workdir, ct)).Project.ShouldNotBeNull().Images.Single(each => each.Name == image);
+
+    private static OperationCatalog Catalog(bool enhancers = true) => new(
     [
         new StackOperation(),
         new CalibrateOperation(),
@@ -41,10 +55,10 @@ public sealed class WorkbenchWorkflowTests : IDisposable
         new CometStackOperation(),
         new WhiteBalanceOperation(),
         new CropOperation(),
-        new DeblurOperation(),
+        new DeblurOperation(enhancers ? Serving<IImageDeblurrer>("Test/Deblurrer") : null),
         new GradientOperation(Substitute.For<IBackgroundExtractor>(), Substitute.For<IGradientCorrector>()),
         new RemoveStarsOperation(),
-        new DenoiseOperation(),
+        new DenoiseOperation(enhancers ? Serving<IDenoiseEnhancer>("Test/Denoiser") : null),
         new ScnrOperation(),
         new AddStarsOperation(),
     ]);
@@ -84,7 +98,30 @@ public sealed class WorkbenchWorkflowTests : IDisposable
         Of(Facts(), BuiltInWorkflows.DeepSkyColour).Fit.Why.ShouldBe("Fits: a one-shot colour camera (RGGB), one filter (IDAS LPS-D3).", "no comet, so nothing about smearing");
         Of(Facts(track: "t.json"), BuiltInWorkflows.DeepSkyColour).Fit.Why.ShouldEndWith("Treats the comet as any object, so it smears.");
         Of(Facts(lights: 40), BuiltInWorkflows.QuickLook).Fit.Why.ShouldBe("Fits anything: stack, crop and brighten 40 lights into a preview. No AI steps.");
-        Of(Facts(lights: 1), BuiltInWorkflows.QuickLook).Fit.Why.ShouldContain("1 light into");
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(3)]
+    public void TooFewLightsToStackFitNoWorkflowWithStepsAndTheCardSaysHowManyItNeeds(int lights)
+    {
+        // Every workflow with steps begins with a stack, and the stack makes no master of fewer than four lights: until 2026-12-22 the cards
+        // said a night of three fits and its first step was refused.
+        var answers = BuiltInWorkflows.Answer(Facts(lights: lights, track: "t.json"));
+
+        answers.Where(static each => each.Fit.Fits).Select(static each => each.Template.Id).ShouldBe([BuiltInWorkflows.Empty]);
+        answers.Where(static each => !each.Fit.Fits).ShouldAllBe(each => each.Fit.Why == $"Needs 4 or more lights to stack; the folder holds {lights}.");
+        BuiltInWorkflows.Answer(Facts(lights: 4)).Single(static each => each.Template.Id == BuiltInWorkflows.QuickLook).Fit.Fits.ShouldBeTrue("four stack");
+    }
+
+    [Fact]
+    public void ManyLightsOfWhichNoFourStackTogetherFitNoWorkflowWithStepsEither()
+    {
+        var answers = BuiltInWorkflows.Answer(Facts(lights: 9) with { StackedLights = 3 });
+
+        answers.Where(static each => each.Fit.Fits).Select(static each => each.Template.Id).ShouldBe([BuiltInWorkflows.Empty]);
+        answers.Single(static each => each.Template.Id == BuiltInWorkflows.QuickLook).Fit.Why
+            .ShouldBe("Needs 4 or more lights that stack together (one target, exposure, filter, gain and temperature); no group of these 9 lights has that many.");
     }
 
     [Fact]
@@ -245,7 +282,7 @@ public sealed class WorkbenchWorkflowTests : IDisposable
         Directory.CreateDirectory(Path.GetDirectoryName(kept)!);
         File.WriteAllText(kept, "made");
 
-        var done = await WorkbenchWorkflows.ApplyAsync(frames, BuiltInWorkflows.DeepSkyColour, Facts(frames), ct);
+        var done = await WorkbenchWorkflows.ApplyAsync(frames, BuiltInWorkflows.DeepSkyColour, Facts(frames), Catalog(), ct);
 
         done.Refusal.ShouldBeNull();
         done.Replaced.ShouldBe(0);
@@ -266,7 +303,7 @@ public sealed class WorkbenchWorkflowTests : IDisposable
     {
         var frames = NewCapture();
 
-        var done = await WorkbenchWorkflows.ApplyAsync(frames, "nope", Facts(frames), TestContext.Current.CancellationToken);
+        var done = await WorkbenchWorkflows.ApplyAsync(frames, "nope", Facts(frames), Catalog(), TestContext.Current.CancellationToken);
 
         done.Project.ShouldBeNull();
         done.Refusal.ShouldNotBeNull().ShouldContain("there is no workflow 'nope'");
@@ -279,7 +316,7 @@ public sealed class WorkbenchWorkflowTests : IDisposable
         var ct = TestContext.Current.CancellationToken;
         var frames = NewCapture();
         var workdir = WorkbenchProjects.WorkdirOf(frames);
-        (await WorkbenchWorkflows.ApplyAsync(frames, BuiltInWorkflows.DeepSkyColour, Facts(frames), ct)).Refusal.ShouldBeNull();
+        (await WorkbenchWorkflows.ApplyAsync(frames, BuiltInWorkflows.DeepSkyColour, Facts(frames), Catalog(), ct)).Refusal.ShouldBeNull();
 
         // Three changes by hand: a setting, a step added, a step removed.
         var (project, _) = await WorkbenchProjectFile.ReadAsync(workdir, ct);
@@ -294,12 +331,12 @@ public sealed class WorkbenchWorkflowTests : IDisposable
         };
         var edited = project with { Images = [project.Images[0], changed, .. project.Images.Skip(2)] };
         await WorkbenchProjectFile.WriteAsync(workdir, edited, ct);
-        var added = await WorkbenchWorkflows.AddStepAsync(workdir, Catalog(), "night-stars", -1, ScnrOperation.Id, cancellationToken: ct);
+        var added = await WorkbenchWorkflows.AddStepAsync(workdir, Catalog(), await ShownAsync(workdir, "night-stars", ct), -1, ScnrOperation.Id, cancellationToken: ct);
         added.Refusal.ShouldBeNull();
 
         (await WorkbenchWorkflows.HandChangesAsync(frames, ct)).ShouldBe(3);
 
-        var switched = await WorkbenchWorkflows.ApplyAsync(frames, BuiltInWorkflows.QuickLook, Facts(frames), ct);
+        var switched = await WorkbenchWorkflows.ApplyAsync(frames, BuiltInWorkflows.QuickLook, Facts(frames), Catalog(), ct);
 
         switched.Refusal.ShouldBeNull();
         switched.Replaced.ShouldBe(3);
@@ -315,9 +352,9 @@ public sealed class WorkbenchWorkflowTests : IDisposable
         var ct = TestContext.Current.CancellationToken;
         var frames = NewCapture();
         var workdir = WorkbenchProjects.WorkdirOf(frames);
-        (await WorkbenchWorkflows.ApplyAsync(frames, BuiltInWorkflows.DeepSkyColour, Facts(frames), ct)).Refusal.ShouldBeNull();
+        (await WorkbenchWorkflows.ApplyAsync(frames, BuiltInWorkflows.DeepSkyColour, Facts(frames), Catalog(), ct)).Refusal.ShouldBeNull();
 
-        var added = await WorkbenchWorkflows.AddStepAsync(workdir, Catalog(), "night-starless", afterIndex, ScnrOperation.Id, cancellationToken: ct);
+        var added = await WorkbenchWorkflows.AddStepAsync(workdir, Catalog(), await ShownAsync(workdir, "night-starless", ct), afterIndex, ScnrOperation.Id, cancellationToken: ct);
 
         added.Refusal.ShouldBeNull();
         (await WorkbenchWorkflows.HandChangesAsync(frames, ct)).ShouldBe(1, "the steps after it moving down are not changes of their own");
@@ -332,13 +369,13 @@ public sealed class WorkbenchWorkflowTests : IDisposable
         var ct = TestContext.Current.CancellationToken;
         var frames = NewCapture();
         var workdir = WorkbenchProjects.WorkdirOf(frames);
-        (await WorkbenchWorkflows.ApplyAsync(frames, BuiltInWorkflows.DeepSkyColour, Facts(frames), ct)).Refusal.ShouldBeNull();
+        (await WorkbenchWorkflows.ApplyAsync(frames, BuiltInWorkflows.DeepSkyColour, Facts(frames), Catalog(), ct)).Refusal.ShouldBeNull();
 
-        var removed = await WorkbenchWorkflows.RemoveStepAsync(workdir, Catalog(), "night-starless", index, ct);
+        var removed = await WorkbenchWorkflows.RemoveStepAsync(workdir, Catalog(), await ShownAsync(workdir, "night-starless", ct), index, ct);
 
         removed.Refusal.ShouldBeNull();
         (await WorkbenchWorkflows.HandChangesAsync(frames, ct)).ShouldBe(1, "the steps after it moving up are not changes of their own");
-        var switched = await WorkbenchWorkflows.ApplyAsync(frames, BuiltInWorkflows.QuickLook, Facts(frames), ct);
+        var switched = await WorkbenchWorkflows.ApplyAsync(frames, BuiltInWorkflows.QuickLook, Facts(frames), Catalog(), ct);
         switched.Replaced.ShouldBe(1);
     }
 
@@ -351,11 +388,11 @@ public sealed class WorkbenchWorkflowTests : IDisposable
         var made = await WorkbenchProjects.NewAsync(workdir, frames, ct);
         made.Project.ShouldNotBeNull().Workflow.ShouldBeNull();
         var image = made.Project.Images.Single().Name;
-        (await WorkbenchWorkflows.AddStepAsync(workdir, Catalog(), image, 0, WhiteBalanceOperation.Id, cancellationToken: ct)).Refusal.ShouldBeNull();
+        (await WorkbenchWorkflows.AddStepAsync(workdir, Catalog(), await ShownAsync(workdir, image, ct), 0, WhiteBalanceOperation.Id, cancellationToken: ct)).Refusal.ShouldBeNull();
 
         (await WorkbenchWorkflows.HandChangesAsync(frames, ct)).ShouldBe(4, "the calibration, the grade and the stack the project was made with and the step added are all the person's");
 
-        var switched = await WorkbenchWorkflows.ApplyAsync(frames, BuiltInWorkflows.QuickLook, Facts(frames), ct);
+        var switched = await WorkbenchWorkflows.ApplyAsync(frames, BuiltInWorkflows.QuickLook, Facts(frames), Catalog(), ct);
         switched.Replaced.ShouldBe(4);
     }
 
@@ -364,11 +401,11 @@ public sealed class WorkbenchWorkflowTests : IDisposable
     {
         var ct = TestContext.Current.CancellationToken;
         var frames = NewCapture();
-        (await WorkbenchWorkflows.ApplyAsync(frames, BuiltInWorkflows.QuickLook, Facts(frames), ct)).Refusal.ShouldBeNull();
+        (await WorkbenchWorkflows.ApplyAsync(frames, BuiltInWorkflows.QuickLook, Facts(frames), Catalog(), ct)).Refusal.ShouldBeNull();
         (await WorkbenchProjects.ReassignAsync(frames, "a.fits", FrameType.Flat, ct)).Refusal.ShouldBeNull();
         (await WorkbenchWorkflows.HandChangesAsync(frames, ct)).ShouldBe(0, "a reassignment is the capture's, not a change to the steps");
 
-        (await WorkbenchWorkflows.ApplyAsync(frames, BuiltInWorkflows.DeepSkyColour, Facts(frames), ct)).Refusal.ShouldBeNull();
+        (await WorkbenchWorkflows.ApplyAsync(frames, BuiltInWorkflows.DeepSkyColour, Facts(frames), Catalog(), ct)).Refusal.ShouldBeNull();
 
         var kept = await WorkbenchProjects.ReassignmentsAsync(frames, ct);
         kept.Select(static each => each.Path).ShouldBe(["a.fits"]);
@@ -381,16 +418,16 @@ public sealed class WorkbenchWorkflowTests : IDisposable
         var ct = TestContext.Current.CancellationToken;
         var frames = NewCapture();
         var workdir = WorkbenchProjects.WorkdirOf(frames);
-        await WorkbenchWorkflows.ApplyAsync(frames, BuiltInWorkflows.QuickLook, Facts(frames), ct);
+        await WorkbenchWorkflows.ApplyAsync(frames, BuiltInWorkflows.QuickLook, Facts(frames), Catalog(), ct);
 
-        var added = await WorkbenchWorkflows.AddStepAsync(workdir, Catalog(), "night", 0, GradientOperation.Id, cancellationToken: ct);
+        var added = await WorkbenchWorkflows.AddStepAsync(workdir, Catalog(), await ShownAsync(workdir, "night", ct), 0, GradientOperation.Id, cancellationToken: ct);
 
         added.Project.ShouldNotBeNull().Images.Single(static image => image.Name == "night").Edits.Select(static edit => edit.Operation)
             .ShouldBe([CropOperation.Id, GradientOperation.Id, StretchOperation.Id], "the night image starts from the stack's light master, crops it and stretches it");
-        var first = await WorkbenchWorkflows.AddStepAsync(workdir, Catalog(), "night", -1, DenoiseOperation.Id, cancellationToken: ct);
+        var first = await WorkbenchWorkflows.AddStepAsync(workdir, Catalog(), await ShownAsync(workdir, "night", ct), -1, DenoiseOperation.Id, cancellationToken: ct);
         first.Project.ShouldNotBeNull().Images.Single(static image => image.Name == "night").Edits[0].Operation.ShouldBe(DenoiseOperation.Id);
 
-        var removed = await WorkbenchWorkflows.RemoveStepAsync(workdir, Catalog(), "night", 0, ct);
+        var removed = await WorkbenchWorkflows.RemoveStepAsync(workdir, Catalog(), await ShownAsync(workdir, "night", ct), 0, ct);
 
         removed.Project.ShouldNotBeNull().Images.Single(static image => image.Name == "night").Edits.Select(static edit => edit.Operation)
             .ShouldBe([CropOperation.Id, GradientOperation.Id, StretchOperation.Id]);
@@ -402,18 +439,18 @@ public sealed class WorkbenchWorkflowTests : IDisposable
         var ct = TestContext.Current.CancellationToken;
         var frames = NewCapture();
         var workdir = WorkbenchProjects.WorkdirOf(frames);
-        await WorkbenchWorkflows.ApplyAsync(frames, BuiltInWorkflows.DeepSkyColour, Facts(frames), ct);
+        await WorkbenchWorkflows.ApplyAsync(frames, BuiltInWorkflows.DeepSkyColour, Facts(frames), Catalog(), ct);
         var catalog = Catalog();
 
-        (await WorkbenchWorkflows.AddStepAsync(workdir, catalog, "night", 0, "no-such", cancellationToken: ct)).Refusal.ShouldNotBeNull().ShouldContain("there is no operation 'no-such'");
-        (await WorkbenchWorkflows.AddStepAsync(workdir, catalog, "nobody", 0, ScnrOperation.Id, cancellationToken: ct)).Refusal.ShouldNotBeNull().ShouldContain("no image named nobody");
-        (await WorkbenchWorkflows.AddStepAsync(workdir, catalog, "night", 5, ScnrOperation.Id, cancellationToken: ct)).Refusal.ShouldNotBeNull().ShouldContain("there is no step 5");
-        (await WorkbenchWorkflows.AddStepAsync(workdir, catalog, "night", 0, AddStarsOperation.Id, cancellationToken: ct)).Refusal.ShouldNotBeNull().ShouldContain("takes 1 other image(s): stars");
-        (await WorkbenchWorkflows.AddStepAsync(workdir, catalog, "night", 0, AddStarsOperation.Id, ["ghost"], ct)).Refusal.ShouldNotBeNull().ShouldContain("no image named ghost");
-        (await WorkbenchWorkflows.RemoveStepAsync(workdir, catalog, "night", 4, ct)).Refusal.ShouldNotBeNull().ShouldContain("no step 4");
+        (await WorkbenchWorkflows.AddStepAsync(workdir, catalog, await ShownAsync(workdir, "night", ct), 0, "no-such", cancellationToken: ct)).Refusal.ShouldNotBeNull().ShouldContain("there is no operation 'no-such'");
+        (await WorkbenchWorkflows.AddStepAsync(workdir, catalog, new ProjectImage { Name = "nobody" }, 0, ScnrOperation.Id, cancellationToken: ct)).Refusal.ShouldNotBeNull().ShouldContain("no image named nobody");
+        (await WorkbenchWorkflows.AddStepAsync(workdir, catalog, await ShownAsync(workdir, "night", ct), 5, ScnrOperation.Id, cancellationToken: ct)).Refusal.ShouldNotBeNull().ShouldContain("there is no step 5");
+        (await WorkbenchWorkflows.AddStepAsync(workdir, catalog, await ShownAsync(workdir, "night", ct), 0, AddStarsOperation.Id, cancellationToken: ct)).Refusal.ShouldNotBeNull().ShouldContain("takes 1 other image(s): stars");
+        (await WorkbenchWorkflows.AddStepAsync(workdir, catalog, await ShownAsync(workdir, "night", ct), 0, AddStarsOperation.Id, ["ghost"], ct)).Refusal.ShouldNotBeNull().ShouldContain("no image named ghost");
+        (await WorkbenchWorkflows.RemoveStepAsync(workdir, catalog, await ShownAsync(workdir, "night", ct), 4, ct)).Refusal.ShouldNotBeNull().ShouldContain("no step 4");
 
         // The star removal's result is the start of the stars image: it is removed after that image is.
-        (await WorkbenchWorkflows.RemoveStepAsync(workdir, catalog, "night-starless", 4, ct)).Refusal.ShouldNotBeNull().ShouldContain("remove night-stars first");
+        (await WorkbenchWorkflows.RemoveStepAsync(workdir, catalog, await ShownAsync(workdir, "night-starless", ct), 4, ct)).Refusal.ShouldNotBeNull().ShouldContain("remove night-stars first");
     }
 
     private static string[] StepTitlesOf(string id, WorkflowFacts facts)
@@ -491,7 +528,7 @@ public sealed class WorkbenchWorkflowTests : IDisposable
         var made = await WorkbenchProjects.NewAsync(workdir, frames, ct);
         var image = made.Project.ShouldNotBeNull().Images.Single().Name;
 
-        var added = await WorkbenchWorkflows.AddStepAsync(workdir, Catalog(), image, -1, CropOperation.Id, cancellationToken: ct);
+        var added = await WorkbenchWorkflows.AddStepAsync(workdir, Catalog(), await ShownAsync(workdir, image, ct), -1, CropOperation.Id, cancellationToken: ct);
 
         added.Refusal.ShouldBeNull();
         var edit = (await WorkbenchProjectFile.ReadAsync(workdir, ct)).Project.ShouldNotBeNull().Images.Single().Edits

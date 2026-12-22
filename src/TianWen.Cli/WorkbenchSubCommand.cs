@@ -45,7 +45,7 @@ internal sealed class WorkbenchSubCommand(IConsoleHost consoleHost, OperationCat
             var entry = new RecentProject
             {
                 Folder = projectFolder,
-                Target = project.Images.Length > 0 ? project.Images[0].Name : string.Empty,
+                Target = WorkbenchProjects.FirstPictureOf(project)?.Name ?? string.Empty,
                 Workflow = project.Workflow ?? string.Empty,
                 LastOpened = time?.GetUtcNow() ?? DateTimeOffset.UtcNow,
             };
@@ -178,13 +178,19 @@ internal sealed class WorkbenchSubCommand(IConsoleHost consoleHost, OperationCat
                 return 1;
             }
 
-            foreach (var answer in BuiltInWorkflows.Answer(await FactsOfAsync(frames, ct)))
+            var facts = await FactsOfAsync(frames, ct);
+            foreach (var answer in BuiltInWorkflows.Answer(facts))
             {
                 // A fitting workflow's words already start with "Fits"; a refusal's say what it needs, so only it is headed.
                 consoleHost.WriteScrollable(answer.Fit.Fits
                     ? $"[workbench] {answer.Template.Id}{(answer.Best ? " (best)" : string.Empty)}: {answer.Fit.Why}"
                     : $"[workbench] {answer.Template.Id}: does not fit. {answer.Fit.Why}");
                 consoleHost.WriteScrollable($"  {answer.Template.Title}: {answer.Template.Summary}");
+                // What apply would write without, on this computer: known before the project is made.
+                if (answer.Fit.Fits && answer.Template.StepsFor(facts, operations).LeftOutWords is { } without)
+                {
+                    consoleHost.WriteScrollable($"  {without}");
+                }
             }
 
             return 0;
@@ -199,7 +205,8 @@ internal sealed class WorkbenchSubCommand(IConsoleHost consoleHost, OperationCat
         var replaceOpt = new Option<bool>("--replace") { Description = "Replace the steps although they were changed by hand since the last workflow was applied." };
         var cmd = new Command("apply",
             "Write a workflow's steps into the capture's project (made in its workdir where there is none). Results already made are kept and reused by their keys; "
-            + "the frames' reassignments are kept. Steps changed by hand since the last workflow are replaced only with --replace.")
+            + "the frames' reassignments are kept. Steps changed by hand since the last workflow are replaced only with --replace. "
+            + "A step the picture can do without (deblur, denoise) is left out where nothing on this computer serves it, which is said; workbench apply again writes it once something does.")
         {
             Arguments = { framesArg, workflowArg },
             Options = { replaceOpt },
@@ -227,7 +234,7 @@ internal sealed class WorkbenchSubCommand(IConsoleHost consoleHost, OperationCat
                 return 1;
             }
 
-            var done = await WorkbenchWorkflows.ApplyAsync(frames, word, facts, ct);
+            var done = await WorkbenchWorkflows.ApplyAsync(frames, word, facts, operations, ct);
             if (done.Project is not { } project)
             {
                 consoleHost.WriteError($"[workbench] {done.Refusal}");
@@ -240,6 +247,15 @@ internal sealed class WorkbenchSubCommand(IConsoleHost consoleHost, OperationCat
             foreach (var row in WorkbenchWorkflows.Tree(project, operations))
             {
                 consoleHost.WriteScrollable($"  {new string(' ', row.Depth * 2)}{row.Label}{(row.Detail.Length > 0 ? " (" + row.Detail + ")" : string.Empty)}");
+            }
+
+            // What the workflow could not do, and the steps it was written without: neither stops it, and both are the person's to fix.
+            foreach (var said in new[] { done.Unfetched?.InFull, done.LeftOut })
+            {
+                if (said is not null)
+                {
+                    consoleHost.WriteScrollable($"[workbench] {said}");
+                }
             }
 
             return 0;
@@ -330,7 +346,7 @@ internal sealed class WorkbenchSubCommand(IConsoleHost consoleHost, OperationCat
             "Which calibration masters each lights group the stack stacks takes and why: the dark, the flat, the flat's own offset (a bias or dark flat) and, where no dark fits, the bias that takes the lights' offset out, "
             + "each with the reasons in words (temperature, gain, exposure, filter, days from the lights), and what the group goes without with what fixes it. "
             + "The stack never scales a dark, and a flat of another filter is taken where none of the lights' own fits, which is said with its fix. "
-            + "A light whose CALSTAT says a correction was already applied takes none. A stack step builds its masters again each run, so each is said to be built when the stack runs. "
+            + "A light whose CALSTAT says a correction was already applied takes none. A master a Calibrate step has built is said to be in the masters folder; any other is built when the stack runs. "
             + "The choice is the stack's own; nothing is built or written.")
         {
             Arguments = { projectArg, groupArg },
@@ -441,7 +457,8 @@ internal sealed class WorkbenchSubCommand(IConsoleHost consoleHost, OperationCat
 
             var image = project.Images[0];
             await RememberAsync(Path.GetFullPath(folder), ct);
-            consoleHost.WriteScrollable($"[workbench] made {Path.GetFullPath(folder)}: {image.Name} from {image.Path}, steps: {string.Join(", ", image.Edits.Select(static edit => edit.Operation))}");
+            // The project names its capture from its own folder ("..", so the capture can be moved); a person reads the folder itself.
+            consoleHost.WriteScrollable($"[workbench] made {Path.GetFullPath(folder)}: {image.Name} from {Path.GetFullPath(image.Path, Path.GetFullPath(folder))}, steps: {string.Join(", ", image.Edits.Select(static edit => edit.Operation))}");
             return 0;
         });
         return cmd;
@@ -540,8 +557,10 @@ internal sealed class WorkbenchSubCommand(IConsoleHost consoleHost, OperationCat
             + "frames is read (or taken from the digest index) whatever is named. Default: every image.");
         var exportOpt = new Option<string?>("--export")
         {
-            Description = "Also write --image's final result as this FITS file. A derived result (a crop) has no file in the store, "
-                + "so this is how one is had: its operation writes it, as its verb would.",
+            Description = "Also write --image's final result as this FITS file, compressed where the name ends in .fits.gz; a name without a FITS ending "
+                + "gets .fits. A derived result (a crop) has no file in the store, "
+                + "so this is how one is had: its operation writes it, as its verb would. A master is written with the maps that lie beside it "
+                + "in the store (coverage, saturation, measured noise) and the stack's record of its frames.",
         };
         var verifyOpt = VerifyFramesOption();
         var toOpt = ToOption();

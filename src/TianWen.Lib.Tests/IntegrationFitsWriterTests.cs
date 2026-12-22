@@ -215,7 +215,7 @@ public class IntegrationFitsWriterTests : IDisposable
 
         var inputB = Path.Combine("user", "m31.fit");
         IntegrationFitsWriter.RejectionPathFor(inputB)
-            .ShouldBe(Path.Combine("user", "m31.rejection.fits"));
+            .ShouldBe(Path.Combine("user", "m31.fit.rejection.fits"), "m31.fits beside it has m31.rejection.fits");
 
         // No-dir case: just the filename.
         IntegrationFitsWriter.RejectionPathFor("solo.fits")

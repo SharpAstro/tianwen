@@ -141,7 +141,7 @@ public sealed record InspectedLight(
     /// </summary>
     public string OutcomeWords => Hand switch
     {
-        HandState.Rejected => "left out by you",
+        HandState.Rejected => "left out " + ByYou,
         HandState.Kept when LeftOutPastAKeep => "kept by you, but left out: " + LeftOutWords,
         HandState.Kept => "put back by you",
         _ => Outcome switch
@@ -149,12 +149,27 @@ public sealed record InspectedLight(
             InspectedOutcome.Unmeasured => "not measured",
             // Before any stack ran (no fate yet) the light is kept for the stack, not stacked.
             InspectedOutcome.Stacked => Fate is null ? "kept" : "stacked",
-            InspectedOutcome.LeftOutByGate => "left out by the quality cut",
+            InspectedOutcome.LeftOutByGate => "left out " + ByTheQualityCut,
             // The stack left it out by hand and the person has since taken that back: the next stack takes it.
             InspectedOutcome.LeftOutByHand or InspectedOutcome.KeptByHand => "put back by you",
             _ => "left out: " + LeftOutWords,
         },
     };
+
+    /// <summary>
+    /// Why the light is left out, for a list that says already that it is: <c>by you</c>, <c>by the quality cut</c>, <c>cloud or twilight</c>.
+    /// Null for a light that is not left out (<see cref="IsLeftOut"/>). The same words as <see cref="OutcomeWords"/>.
+    /// </summary>
+    public string? LeftOutWhy => !IsLeftOut ? null : Hand switch
+    {
+        HandState.Rejected => ByYou,
+        HandState.Kept => LeftOutWords + ", though you kept it",
+        _ => Outcome == InspectedOutcome.LeftOutByGate ? ByTheQualityCut : LeftOutWords,
+    };
+
+    private const string ByYou = "by you";
+
+    private const string ByTheQualityCut = "by the quality cut";
 
     private string LeftOutWords => Outcome == InspectedOutcome.GroupTooSmall ? GroupTooSmallWords : Outcome == InspectedOutcome.GroupFilteredOut ? GroupFilteredOutWords : Fate switch
     {

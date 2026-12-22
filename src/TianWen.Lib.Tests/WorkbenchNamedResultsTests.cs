@@ -130,16 +130,23 @@ public sealed class WorkbenchNamedResultsTests : IDisposable
         var runner = new WorkbenchRunner(new OperationCatalog([split, new AddOperation("add")]));
         var store = Path.Combine(project, StepStore.FolderName);
 
+        // The lines of a project nothing of which ran can be run one after another: a later one names the file the earlier one writes.
+        var planned = await runner.StatusAsync(project, cancellationToken: ct);
+        Of(planned, "a").Steps[0].CommandLine[1].ShouldBe(
+            Path.Combine(WorkbenchFixtures.ByHand(project, "split-frames", Of(planned, "night").Steps[0].Key, ending: ""), "master_a.fits"));
+
         var first = await runner.RunAsync(project, cancellationToken: ct);
 
         var night = Of(first, "night").Steps[0];
         night.State.ShouldBe(StepState.Ran, Said(first));
         split.Runs.ShouldBe(1);
-        // The step keeps the list of what its run named, and its line names the folder the results would go into.
+        Of(first, "a").Steps[0].CommandLine[1].ShouldBe(Path.Combine(store, StepStore.FileNameOf(StepKey.OfResult(night.Key, "a"))),
+            "once the run made it, the line names the file that is there");
+        // The step keeps the list of what its run named, and its line names a folder beside the project for the results.
         night.Output.ShouldNotBeNull().ShouldEndWith(StepResultsList.Ending);
         StepResultsList.TryRead(night.Output.ShouldNotBeNull(), out var names).ShouldBeTrue();
         names.ToArray().ShouldBe(["a", "b"]);
-        night.CommandLine[^1].ShouldBe(Path.Combine(store, Path.GetFileNameWithoutExtension(StepStore.FileNameOf(night.Key))));
+        night.CommandLine[^1].ShouldBe(WorkbenchFixtures.ByHand(project, "split-frames", night.Key, ending: ""));
 
         // Each result is in the store under its own key, as the store names a result, with what belongs beside it.
         var storedB = Path.Combine(store, StepStore.FileNameOf(StepKey.OfResult(night.Key, "b")));

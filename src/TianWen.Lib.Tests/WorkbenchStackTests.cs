@@ -295,7 +295,7 @@ public sealed class WorkbenchStackTests(ITestOutputHelper output) : IDisposable
         line[..2].ShouldBe([StepCommandLine.Program, "stack"]);
         line[2].ShouldBe(frames);
         line[3].ShouldBe("--output");
-        line[4].ShouldBe(Path.Combine(store, Path.GetFileNameWithoutExtension(StepStore.FileNameOf(step.Key))), "the line names the folder the step's results would go into");
+        line[4].ShouldBe(WorkbenchFixtures.ByHand(project, StackOperation.Id, step.Key, ending: ""), "the line names a folder for the results beside the project, outside its store");
         line.ShouldContain("--no-plate-solve");
         line.ShouldContain("--no-clear-night-references", "a step never asks what clear nights this computer keeps");
         line.ShouldContain("--nominal-host", "a step never chooses its strategy by this computer's free memory");
