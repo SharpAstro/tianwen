@@ -85,6 +85,9 @@ public sealed class WorkbenchCalibrateTests(ITestOutputHelper output) : IDisposa
         master.Frames.ShouldBe(10);
         File.Exists(Path.Combine(project, StepStore.FolderName, StepStore.MastersFolderName, master.File)).ShouldBeTrue("the master is in the project's masters folder");
 
+        // Each step's own line is the stack verb's over the folder of frames: what a Calibrate or a Grade hands on is no input of a terminal.
+        run.Images.Single().Steps.ShouldAllBe(step => step.CommandLine.Length > 3 && step.CommandLine[1] == "stack" && step.CommandLine[2] == frames);
+
         // The one master was built once, by Calibrate; the Grade and the Stack each took it as it was.
         lines.Count(static line => line.TrimStart().StartsWith("built ", StringComparison.Ordinal)).ShouldBe(1, string.Join(Environment.NewLine, lines));
         lines.Count(static line => line.TrimStart().StartsWith("cached ", StringComparison.Ordinal)).ShouldBe(2, "the grade and the stack took it");
@@ -128,6 +131,48 @@ public sealed class WorkbenchCalibrateTests(ITestOutputHelper output) : IDisposa
         var master = CalibrationFinding.Read(verbFile).ShouldNotBeNull().Masters.ShouldHaveSingleItem();
         File.Exists(Path.Combine(CalibrateOperation.MastersBeside(verbFile), master.File)).ShouldBeTrue("the verb's masters are beside its file");
         Directory.GetFileSystemEntries(frames).Select(Path.GetFileName).Order(StringComparer.Ordinal).ToArray().ShouldBe(["DARK", "LIGHT"], "the frames folder gained nothing");
+    }
+
+    [Fact(Timeout = 60_000)]
+    public async Task AnImageStepAfterACalibrateOfAFolderIsRefusedByAStatusAlready()
+    {
+        // Calibrate makes masters and hands the folder of frames on; a step that takes an image said "will run" there and was refused only once
+        // everything before it had been made.
+        var ct = TestContext.Current.CancellationToken;
+        var project = _folders.Create("calibrate-then-image-").FullName;
+        await WorkbenchProjectFile.WriteAsync(project, WorkbenchFixtures.Project(WorkbenchFixtures.Picture("night", Night(),
+            WorkbenchFixtures.Edit(CalibrateOperation.Id), WorkbenchFixtures.Edit("add"))), ct);
+
+        var status = await new WorkbenchRunner(new OperationCatalog([new CalibrateOperation(), new AddOperation("add")])).StatusAsync(project, cancellationToken: ct);
+
+        var steps = status.Images.Single().Steps;
+        steps[0].State.ShouldBe(StepState.WillRun, Said(status));
+        steps[1].State.ShouldBe(StepState.Refused, "a folder of frames is no image, whatever went over it before");
+        steps[1].Message.ShouldNotBeNull().ShouldContain("is a folder of frames");
+    }
+
+    [Fact(Timeout = 300_000)]
+    public async Task TheInspectionSaysAMasterTheCalibrateStepMadeIsBuiltAndSaysSoNoLongerOnceItsFramesChange()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var capture = Night();
+        (await WorkbenchProjects.NewAsync(capture, ct)).Refusal.ShouldBeNull();
+        var workdir = WorkbenchProjects.WorkdirOf(capture);
+        async Task<CalibrationState> DarkAsync()
+        {
+            var inspected = await CalibrationInspector.InspectAsync(workdir, group: null, ct);
+            return inspected.Inspection.ShouldNotBeNull(inspected.Refusal).Groups.Single().Of(CalibrationRole.Dark).State;
+        }
+
+        (await DarkAsync()).ShouldNotBe(CalibrationState.Cached, "nothing has been made yet");
+        var run = await new WorkbenchRunner(WorkbenchFixtures.CaptureCatalog()).RunAsync(workdir, new WorkbenchRunOptions { Image = "2026-12-21", Through = 0 }, ct);
+        run.Images.Single().Steps[0].State.ShouldBe(StepState.Ran, Said(run));
+
+        (await DarkAsync()).ShouldBe(CalibrationState.Cached, "the panel said the stack would build a master that was there");
+
+        // One dark is taken away: the master that is there is of other frames, and the stack makes it again.
+        File.Delete(Directory.EnumerateFiles(Path.Combine(capture, "DARK")).First());
+        (await DarkAsync()).ShouldNotBe(CalibrationState.Cached);
     }
 
     // Records every fraction as it is reported, on the reporting thread.

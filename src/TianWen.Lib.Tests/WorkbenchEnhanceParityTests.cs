@@ -217,15 +217,16 @@ public sealed class WorkbenchEnhanceParityTests(ITestOutputHelper output) : IDis
             var step = each.Steps[0];
             var line = step.CommandLine.ToArray();
             line[..3].ShouldBe([StepCommandLine.Program, "image", "sharpen"]);
-            var written = Path.Combine(folder, each.Name + "-verb.fits");
-            line[Array.IndexOf(line, "-o") + 1] = written;
+            // A name without an ending: the verb puts .fits after it.
+            var asked = Path.Combine(folder, each.Name + "-verb");
+            line[Array.IndexOf(line, "-o") + 1] = asked;
             output.WriteLine(StepCommandLine.Display(line));
             said.Clear();
 
             var exit = await image.Parse(line[2..]).InvokeAsync(cancellationToken: ct);
 
             exit.ShouldBe(0, string.Join(Environment.NewLine, said));
-            ShouldBeTheSameFile(step.Output.ShouldNotBeNull(), written, each.Name);
+            ShouldBeTheSameFile(step.Output.ShouldNotBeNull(), asked + ".fits", each.Name);
         }
 
         // And the three are three images: a setting that changes nothing would make the comparison above empty.
@@ -572,8 +573,9 @@ public sealed class WorkbenchEnhanceParityTests(ITestOutputHelper output) : IDis
         // the denoise's bound (#2652). Version 5 has version 4's program, step for step; what changed is the star split's
         // hold, floored at the sky where the input is itself a hole (#2701 R1.7). Version 6 has version 5's program, step for step;
         // what changed is the scale the result is written on, its input's (#2804). Version 7 has version 6's program, step for step;
-        // what changed is that an RC-Astro tool no longer gives a photo marked BOTTOM-UP back upside down (#2820).
-        new EnhanceOperation(new SharpenPipeline()).Description.Version.ShouldBe(7, "this test pins version 7's program: pin the new one with the new number");
+        // what changed is that an RC-Astro tool no longer gives a photo marked BOTTOM-UP back upside down (#2820). Version 8 has version 7's program,
+        // step for step; what changed is what the program is handed: a crop's coverage in the app's worker process, and no second white balance.
+        new EnhanceOperation(new SharpenPipeline()).Description.Version.ShouldBe(8, "this test pins version 8's program: pin the new one with the new number");
 
         (await ProgramAsync(EnhanceCapabilities.AllRoles(deblur: false), new EnhanceSettings())).Program.ToSteps().ToArray().ShouldBe(
         [

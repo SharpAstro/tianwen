@@ -57,11 +57,11 @@ public sealed partial class WorkbenchScreen<TSurface>
 
         var waits = actions.ChoiceWaits;
         var fresh = Layout.Builder.Button("New project from a capture folder", Layout.ButtonKind.Accent, actions.NewProject, GuiTheme.Theme,
-            tooltip: waits ?? "Make a project from a folder of captured frames: it holds one step, the stack", hit: new HitResult.ButtonHit(HomeNewHit)).WAuto();
+            tooltip: "Make a project from a folder of captured frames, with the steps of the workflow you choose", hit: new HitResult.ButtonHit(HomeNewHit)).WAuto();
         var open = Layout.Builder.Button("Open a project…", Layout.ButtonKind.Standard, actions.ChooseProject, GuiTheme.Theme,
-            tooltip: waits ?? "Open a workbench project folder", hit: new HitResult.ButtonHit(HomeOpenProjectHit)).WAuto();
+            tooltip: "Open a workbench project folder", hit: new HitResult.ButtonHit(HomeOpenProjectHit)).WAuto();
         // The two actions wrap under each other when there is no room, never cut.
-        var buttons = Layout.Builder.WrapH(waits is not null ? fresh.Disabled(waits) : fresh, waits is not null ? open.Disabled(waits) : open).WithGap(Gap);
+        var buttons = Layout.Builder.WrapH(DimmedFor(waits, fresh), DimmedFor(waits, open)).WithGap(Gap);
 
         Layout.Node page;
         if (projects.IsEmpty)

@@ -76,7 +76,8 @@ public static class EnhanceActions
         // for a minute and a half.
         // A master released to its file is read back first, here on the run's own thread, never by a getter.
         using var pin = await source.EnsurePlanesAsync(cancellationToken).ConfigureAwait(false);
-        var input = source.UnstretchedImage;
+        var master = source.UnstretchedImage;
+        var input = master;
         var wcs = source.Findings.Wcs;
         if (crop is { } region)
         {
@@ -98,9 +99,9 @@ public static class EnhanceActions
         // What a backend refused, asked right after the program was shaped by it: a refused StarXTerminator is the
         // whole-frame program, so no star split and no Stars dial, and it used to say only "whole frame".
         var refusals = pipeline.RefusalsFor(options);
-        // The master's coverage beside the document's file, cut as the input was, on the input's grid: the denoise's bound
-        // reads each pixel's noise from it (#2652, SharpenCoverage). Read here, on the run's own thread.
-        var coverage = SharpenCoverage.For(source.FilePath, input.Width, input.Height, crop);
+        // The master's coverage beside the document's file, where it is on the document's grid, cut as the input was: the denoise's
+        // bound reads each pixel's noise from it (#2652, SharpenCoverage). Read here, on the run's own thread.
+        var coverage = SharpenCoverage.For(source.FilePath, master.Width, master.Height, crop);
         // The document's plate solution, cut as the input was: a remover that reads catalogue planes is given the frame's scene
         // from it (#2722).
         var request = new SharpenRequest(input, program.ToSteps(), Coverage: coverage, Wcs: wcs);

@@ -652,7 +652,7 @@ offset (e.g. 100 ADU equivalent) before subtraction to avoid negative pixels
 when dark mean > light background. Track the pedestal in `Image.Pedestal`
 field (already exists) so downstream stretch / stats math can subtract it.
 
-Flat choice at stack time: `StackingPipeline.MatchMaster` still ranks a flat by temperature before its night
+Flat choice at stack time: `StackCalibration.Match` still ranks a flat by temperature before its night
 (the defect the dataset bake's `BestFlat` fixed). Tracked by #590.
 
 ### Phase 7: SigmaClipRejector

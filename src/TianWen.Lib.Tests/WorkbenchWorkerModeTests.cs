@@ -5,11 +5,14 @@ using System.Collections.Immutable;
 using System.IO;
 using System.Linq;
 using System.Text.Json.Nodes;
+using System.Text.Json.Serialization.Metadata;
 using System.Threading;
 using System.Threading.Tasks;
 using Shouldly;
 using TianWen.Lib.Astrometry;
 using TianWen.Lib.Astrometry.PlateSolve;
+using TianWen.Lib.Imaging;
+using TianWen.Lib.Imaging.Stacking;
 using TianWen.Lib.Imaging.Workbench;
 using Xunit;
 
@@ -164,6 +167,90 @@ public sealed class WorkbenchWorkerModeTests : IDisposable
             WorkbenchFixtures.Edit(SolveOperation.Id), WorkbenchFixtures.Edit("add", Amount(1))))));
 
         launcher.Launches.Count.ShouldBe(2, "the finding and the step after it");
+    }
+
+    /// <summary>A step that notes every map its input has, as it is handed it, and writes its input back.</summary>
+    private sealed class NoteMapsOperation : Operation<AddSettings>
+    {
+        public ConcurrentQueue<ImmutableDictionary<MasterMap, float[]>> Handed { get; } = [];
+
+        public override OperationDescription Description { get; } = new(
+            "note-maps", Version: 1, Title: "Note maps", Verb: "none", OperationOutputKind.Stored, ExtraInputs: [], Settings: []);
+
+        protected override JsonTypeInfo<AddSettings> SettingsInfo => WorkbenchTestJsonContext.Default.AddSettings;
+
+        public override ImmutableArray<string> CommandLine(AddSettings settings, IReadOnlyList<string> inputs, string output)
+            => [Description.Id, inputs[0], "-o", output];
+
+        public override ValueTask<OperationOutcome> RunAsync(AddSettings settings, IReadOnlyList<OperationInput> inputs, string outputPath, Action<string>? say,
+            CancellationToken cancellationToken)
+        {
+            if (!inputs[0].TryRead(out var image, out var wcs, out var refusal))
+            {
+                return ValueTask.FromResult(OperationOutcome.BadInput(refusal));
+            }
+
+            var handed = ImmutableDictionary.CreateBuilder<MasterMap, float[]>();
+            foreach (var map in Enum.GetValues<MasterMap>())
+            {
+                if (inputs[0].ReadMap(map, image.Width, image.Height) is { } plane)
+                {
+                    handed[map] = plane.GetChannelSpan(0).ToArray();
+                }
+            }
+
+            Handed.Enqueue(handed.ToImmutable());
+            OperationOutput.Write(image, outputPath, wcs);
+            return ValueTask.FromResult(OperationOutcome.Done);
+        }
+    }
+
+    // A plane of the fixtures' size whose value at (x, y) is what `at` says.
+    private static Image Plane(Func<int, int, float> at)
+    {
+        var plane = new float[WorkbenchFixtures.H, WorkbenchFixtures.W];
+        var (min, max) = (float.MaxValue, float.MinValue);
+        for (var y = 0; y < WorkbenchFixtures.H; y++)
+        {
+            for (var x = 0; x < WorkbenchFixtures.W; x++)
+            {
+                plane[y, x] = at(x, y);
+                (min, max) = (MathF.Min(min, plane[y, x]), MathF.Max(max, plane[y, x]));
+            }
+        }
+
+        return new Image([plane], BitDepth.Float32, max, min, 0f, WorkbenchFixtures.Meta());
+    }
+
+    [Theory(Timeout = 120_000)]
+    [InlineData(CropOperation.Id)]
+    [InlineData(SolveOperation.Id)]
+    public async Task AStepAfterADerivedOneIsHandedEveryMapInTheWorkerAsInProcessToTheBit(string derived)
+    {
+        // Until 2026-12-22 the worker's denoiser got no coverage after a crop, and a star remover after a solve the measured noise only in the
+        // worker: one key, two results. The weights are a drizzle's, which are no whole numbers.
+        var solution = new WCS(83.822083 / 15.0, -5.391111) { CRPix1 = 127.3125, CRPix2 = 95.6875, CD1_1 = -0.0005273, CD1_2 = 0.0000134, CD2_1 = 0.0000139, CD2_2 = 0.0005269 };
+        var note = new NoteMapsOperation();
+        var catalog = new OperationCatalog([new CropOperation(), new SolveOperation(new FixedPlateSolver(solution)), note]);
+        var crop = new JsonObject { ["x"] = 20, ["y"] = 10, ["width"] = 100, ["height"] = 80 };
+
+        await RunBothAsync(catalog, name => ProjectAsync(name, master =>
+        {
+            IntegrationFitsWriter.WriteCoverageMap(master, Plane(static (x, y) => 0.37f + (0.0123f * x) + (0.0071f * y)), frameCount: 40);
+            IntegrationFitsWriter.WriteSaturationMap(master, Plane(static (x, y) => x > 60 && y > 40 ? 1.6180f + (0.031f * (x % 7)) : 0f), frameCount: 40);
+            IntegrationFitsWriter.WriteStandardErrorMap(master, Plane(static (x, _) => 0.0036f + (0.0000031f * x)), frameCount: 40);
+            return WorkbenchFixtures.Project(WorkbenchFixtures.Picture("m", master,
+                WorkbenchFixtures.Edit(derived, derived == CropOperation.Id ? crop : null), WorkbenchFixtures.Edit("note-maps")));
+        }));
+
+        var handed = note.Handed.ToArray();
+        handed.Length.ShouldBe(2, "in process, then in the worker");
+        foreach (var map in Enum.GetValues<MasterMap>())
+        {
+            var inProcess = handed[0].GetValueOrDefault(map).ShouldNotBeNull($"in process the step is handed the {map}");
+            var inWorker = handed[1].GetValueOrDefault(map).ShouldNotBeNull($"in the worker the step is handed the {map}");
+            inWorker.AsSpan().SequenceEqual(inProcess).ShouldBeTrue($"the {map} to the bit");
+        }
     }
 
     [Fact(Timeout = 120_000)]

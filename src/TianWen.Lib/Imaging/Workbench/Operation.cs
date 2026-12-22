@@ -203,6 +203,10 @@ public interface IRunNamedOperation : IOperation
     ValueTask<NamedResults> RunIntoAsync(string canonicalSettings, IReadOnlyList<OperationInput> inputs, string folder, Action<string>? say,
         IProgress<double>? progress, CancellationToken cancellationToken)
         => RunIntoAsync(canonicalSettings, inputs, folder, say, cancellationToken);
+
+    /// <summary>The name the verb gives the file of <paramref name="result"/> in the folder its line names, so a later step's line can name that file before
+    /// anything ran. A stack that comes to choose a drizzle writes <c>_drizzle</c> into the name too, which nothing knows beforehand.</summary>
+    string FileNameOf(string result) => $"master_{result}.fits";
 }
 
 /// <summary>One result of a run that names its own results.</summary>

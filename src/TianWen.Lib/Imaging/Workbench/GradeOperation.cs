@@ -188,9 +188,13 @@ public sealed class GradeOperation(ILogger<StackingPipeline>? logger = null) : F
     public const string Id = "grade";
 
     /// <inheritdoc/>
+    /// <remarks>Version 3 (2026-12-22): a frame that states no <c>IMAGETYP</c> is what its folder's name says
+    /// (<see cref="FolderFrameKind"/>), two cameras' frames never share a master or a group (<see cref="MasterGroupKey.Camera"/>), and a flat is
+    /// made again when its bias or dark flats are other frames (<see cref="MasterSet.Pedestal"/>), so a light is judged in another group or on
+    /// other masters.</remarks>
     public override OperationDescription Description { get; } = new(
         Id,
-        Version: 2,
+        Version: 3,
         Title: "Grade",
         Verb: "stack",
         OperationOutputKind.Finding,
@@ -214,6 +218,7 @@ public sealed class GradeOperation(ILogger<StackingPipeline>? logger = null) : F
     {
         Summary = "Calibrates each light, measures its stars and sky, and judges it against the others of its group: soft, trailed or too few stars, cloud, twilight.",
         TakesFrameSet = true,
+        FileEnding = ".json",
     };
 
     /// <inheritdoc/>

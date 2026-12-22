@@ -119,9 +119,11 @@ public sealed class CometStackOperation(ILogger<StackingPipeline>? logger = null
     /// (<c>RcAstroStarRemover.TileOverlap</c>), and TianWen's own remover at two views where it ran eight; the same
     /// settings give other pixels again. Version 5 (2026-12-17,
     /// #2820): a light marked <c>BOTTOM-UP</c> no longer comes back from an RC-Astro tool upside down; the same settings give
-    /// other pixels on such lights.</remarks>
+    /// other pixels on such lights. Version 6 (2026-12-22): a frame that states no <c>IMAGETYP</c> is what its folder's name says
+    /// (<see cref="FolderFrameKind"/>), two cameras' frames never share a master or a group (<see cref="MasterGroupKey.Camera"/>), and a flat is
+    /// made again when its bias or dark flats are other frames (<see cref="MasterSet.Pedestal"/>).</remarks>
     public override OperationDescription Description { get; } = new(
-        Id, Version: 5, Title: "Comet stack", Verb: "stack", OperationOutputKind.Stored,
+        Id, Version: 6, Title: "Comet stack", Verb: "stack", OperationOutputKind.Stored,
         ExtraInputs:
         [
             new OperationInputRole("track", "The comet's track for these frames: the file tianwen comet track wrote. Left out, rateX and rateY place the comet.", Optional: true),
@@ -324,8 +326,13 @@ public sealed class CometStackOperation(ILogger<StackingPipeline>? logger = null
     }
 
     /// <inheritdoc/>
-    public override async ValueTask<NamedResults> RunIntoAsync(CometStackSettings settings, IReadOnlyList<OperationInput> inputs, string folder, Action<string>? say,
+    public override ValueTask<NamedResults> RunIntoAsync(CometStackSettings settings, IReadOnlyList<OperationInput> inputs, string folder, Action<string>? say,
         CancellationToken cancellationToken)
+        => RunIntoAsync(settings, inputs, folder, say, progress: null, cancellationToken);
+
+    /// <summary>The verb's routine, with the pipeline's progress turned into one fraction in [0, 1], as the stack's is (<see cref="StackOperation.FractionReports"/>).</summary>
+    public override async ValueTask<NamedResults> RunIntoAsync(CometStackSettings settings, IReadOnlyList<OperationInput> inputs, string folder, Action<string>? say,
+        IProgress<double>? progress, CancellationToken cancellationToken)
     {
         if (inputs[0].Path is not { } frames || !Directory.Exists(frames))
         {
@@ -426,12 +433,14 @@ public sealed class CometStackOperation(ILogger<StackingPipeline>? logger = null
         }
 
         ILogger pipelineLogger = logger is null ? NullLogger.Instance : logger;
+        var reports = say is null && progress is null ? null
+            : new StackOperation.FractionReports(say is null ? null : new StackOperation.ScanReports(say), progress, progress as IStepReports);
         var pipeline = new StackingPipeline(
             OptionsOf(settings, frames, folder, track, manifestPath, inherited) with { Graded = graded, MastersFolder = inputs[0].MastersFolder },
             pipelineLogger,
             // The catalogue only where the track has to be placed, as the verb hands it only then.
             catalogDb: track is null ? null : catalogDb,
-            progress: say is null ? null : new StackOperation.ScanReports(say),
+            progress: reports,
             // The star layer subtracts the body with the remover where one serves (asked by the pipeline itself), and
             // each frame's stars are removed by it where that is asked: the verb hands it for either.
             starRemover: settings.StarLayer || settings.RemoveStars ? starRemover : null,
@@ -444,6 +453,7 @@ public sealed class CometStackOperation(ILogger<StackingPipeline>? logger = null
         {
             await foreach (var group in pipeline.RunAsync(cancellationToken))
             {
+                reports?.Complete();
                 say?.Invoke(StackOperation.GroupLine(group));
                 if (group.MasterFitsPath is not { } master || !string.IsNullOrEmpty(group.SkipReason))
                 {

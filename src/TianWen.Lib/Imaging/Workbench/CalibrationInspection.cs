@@ -152,6 +152,11 @@ public sealed record CalibrationInspection(ImmutableArray<LightGroupCalibration>
         => [.. Groups.SelectMany(group => group.Picks.Where(pick => pick.IsChosen).Select(pick => (group, pick)))
             .Where(each => each.pick.Paths.Contains(fullPath, StringComparer.OrdinalIgnoreCase))];
 
+    /// <summary>Every calibration file some lights group takes, by its full path: <see cref="TakenBy"/> asked at once for a whole list of files.</summary>
+    public HashSet<string> Taken()
+        => Groups.SelectMany(static group => group.Picks).Where(static pick => pick.IsChosen).SelectMany(static pick => pick.Paths)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
     /// <summary>Every group in words, one line for a group and one for each of its picks: the form the verb prints.</summary>
     public IEnumerable<string> Describe()
     {
@@ -198,8 +203,27 @@ public readonly record struct CalibrationInspectResult(CalibrationInspection? In
 /// </remarks>
 public static class CalibrationInspector
 {
-    // The pools of master sets the stack builds, by kind, keyed as the stack keys them.
-    private sealed record Library(List<MasterSet> Darks, List<MasterSet> Flats, List<MasterSet> Biases, List<MasterSet> DarkFlats, List<MasterSet> PedestalDarks, int DarkFrames, int FlatFrames);
+    // The pools of master sets the stack builds, by kind, keyed as the stack keys them, and which of them are built already: asked once a set,
+    // since the answer opens the set's frames and one dark serves many groups.
+    private sealed record Library(List<MasterSet> Darks, List<MasterSet> Flats, List<MasterSet> Biases, int DarkFrames, int FlatFrames)
+    {
+        private readonly Dictionary<MasterSet, bool> _built = new(ReferenceEqualityComparer.Instance);
+
+        public bool IsBuilt(MasterSet set, string? mastersFolder)
+        {
+            if (mastersFolder is null)
+            {
+                return false;
+            }
+
+            if (!_built.TryGetValue(set, out var built))
+            {
+                _built[set] = built = set.IsBuiltIn(mastersFolder);
+            }
+
+            return built;
+        }
+    }
 
     private static MasterGroupKey KeyOf(MasterSet set) => set.Key;
 
@@ -251,10 +275,7 @@ public static class CalibrationInspector
         var darks = StackCalibration.PlanMasters(byType.GetValueOrDefault(FrameType.Dark));
         var darkFlats = StackCalibration.PlanMasters(byType.GetValueOrDefault(FrameType.DarkFlat));
         var flatFrames = byType.GetValueOrDefault(FrameType.Flat);
-        var flatExposures = (flatFrames ?? []).Select(static f => MasterGroupKey.FromFrame(f).Exposure).Distinct().ToList();
-        var pedestalDarks = StackCalibration.PedestalDarks(darks, KeyOf, flatExposures);
-        var flats = StackCalibration.PlanMasters(flatFrames, StackCalibration.FlatSuffix(biases.Count > 0, darkFlats.Count > 0 || pedestalDarks.Count > 0));
-        return new Library(darks, flats, biases, darkFlats, pedestalDarks,
+        return new Library(darks, StackCalibration.PlanFlats(flatFrames, biases, darks, darkFlats), biases,
             byType.GetValueOrDefault(FrameType.Dark)?.Count ?? 0, flatFrames?.Count ?? 0);
     }
 
@@ -276,7 +297,7 @@ public static class CalibrationInspector
         var dark = applied.HasFlag(CalibrationApplied.Dark)
             ? Applied(CalibrationRole.Dark, "CALSTAT says the dark is already subtracted", applied)
             : choice.Dark >= 0
-                ? Chosen(CalibrationRole.Dark, library.Darks[choice.Dark], DarkReasons(library.Darks[choice.Dark], lightKey, start), mastersFolder)
+                ? Chosen(CalibrationRole.Dark, library, library.Darks[choice.Dark], DarkReasons(library.Darks[choice.Dark], lightKey, start), mastersFolder)
                 : Missing(CalibrationRole.Dark, DarkMissing(library, lightKey));
 
         CalibrationPick flat;
@@ -287,7 +308,7 @@ public static class CalibrationInspector
         else if (choice.Flat >= 0)
         {
             var set = library.Flats[choice.Flat];
-            flat = Chosen(CalibrationRole.Flat, set, FlatReasons(set, lightKey, lightFrame, start), mastersFolder) with { Fix = FlatFix(set, lightKey, lightFrame) };
+            flat = Chosen(CalibrationRole.Flat, library, set, FlatReasons(set, lightKey, lightFrame, start), mastersFolder) with { Fix = FlatFix(set, lightKey, lightFrame) };
         }
         else
         {
@@ -301,12 +322,10 @@ public static class CalibrationInspector
         }
         else
         {
-            // As the stack builds the flat: its pedestal matched against the FLAT's own key and date.
+            // As the stack builds the flat: on the pedestal its plan gave it.
             var chosenFlat = library.Flats[choice.Flat];
-            var pool = StackCalibration.PedestalPool(chosenFlat.Key, library.Biases, library.DarkFlats, library.PedestalDarks, KeyOf);
-            var p = StackCalibration.Match(pool, KeyOf, DateOf, chosenFlat.Key, StackingPipeline.MasterMatchKind.FlatPedestal, chosenFlat.Date);
-            pedestal = p >= 0
-                ? Chosen(CalibrationRole.FlatPedestal, pool[p], PedestalReasons(pool[p], chosenFlat), mastersFolder)
+            pedestal = chosenFlat.Pedestal is { } under
+                ? Chosen(CalibrationRole.FlatPedestal, library, under, PedestalReasons(under, chosenFlat), mastersFolder)
                 : Missing(CalibrationRole.FlatPedestal, ("the flat keeps its own offset: no bias or dark flat of this camera was shot",
                     "Shoot a bias, or darks at the flat's " + CaptureWords.Seconds(chosenFlat.Key.Exposure.TotalSeconds) + ", and add them to the capture."));
         }
@@ -322,7 +341,7 @@ public static class CalibrationInspector
         }
         else if (choice.Bias >= 0)
         {
-            bias = Chosen(CalibrationRole.Bias, library.Biases[choice.Bias], BiasReasons(library.Biases[choice.Bias], lightKey, start), mastersFolder);
+            bias = Chosen(CalibrationRole.Bias, library, library.Biases[choice.Bias], BiasReasons(library.Biases[choice.Bias], lightKey, start), mastersFolder);
         }
         else
         {
@@ -336,9 +355,9 @@ public static class CalibrationInspector
             [dark, flat, pedestal, bias], applied == CalibrationApplied.None ? string.Empty : PreCalibration.Letters(applied), choice.MixedCalStat);
     }
 
-    private static CalibrationPick Chosen(CalibrationRole role, MasterSet set, ImmutableArray<string> reasons, string? mastersFolder)
+    private static CalibrationPick Chosen(CalibrationRole role, Library library, MasterSet set, ImmutableArray<string> reasons, string? mastersFolder)
     {
-        var state = mastersFolder is not null && set.IsBuiltIn(mastersFolder) ? CalibrationState.Cached : CalibrationState.ToBuild;
+        var state = library.IsBuilt(set, mastersFolder) ? CalibrationState.Cached : CalibrationState.ToBuild;
         var name = NameOf(set.Key);
         var summary = state == CalibrationState.Cached
             ? $"{name}, {set.Frames.Count} frames, already built"
@@ -380,6 +399,10 @@ public static class CalibrationInspector
 
         return parts.Count == 0 ? key.Type.ToString().ToLowerInvariant() : string.Join(" · ", parts);
     }
+
+    // A set the lights could not take, named with its camera where that is what parts them.
+    private static string NameAgainst(MasterGroupKey key, MasterGroupKey light)
+        => CalibrationResolver.CameraCompatible(key, light) ? NameOf(key) : $"{NameOf(key)}, of the {key.Camera}";
 
     private static string Days(double days) => days < 0.5 ? "with the lights" : days < 1.5 ? "a day from the lights" : $"{days:0} days from the lights";
 
@@ -479,9 +502,10 @@ public static class CalibrationInspector
     private static (string What, string Fix) DarkMissing(Library library, MasterGroupKey light)
     {
         var seconds = CaptureWords.Seconds(light.Exposure.TotalSeconds);
-        var want = $"{seconds}{(light.Gain >= 0 ? $", gain {light.Gain}" : string.Empty)}{(light.TemperatureC is { } t ? ", near " + CaptureWords.Temperature(t) : string.Empty)}";
+        var ofCamera = library.Darks.Any(set => !CalibrationResolver.CameraCompatible(set.Key, light)) ? $", of the {light.Camera}" : string.Empty;
+        var want = $"{seconds}{(light.Gain >= 0 ? $", gain {light.Gain}" : string.Empty)}{(light.TemperatureC is { } t ? ", near " + CaptureWords.Temperature(t) : string.Empty)}{ofCamera}";
         var present = library.Darks.Count > 0
-            ? "none of the " + library.Darks.Count + " dark set(s) fits (" + string.Join("; ", library.Darks.Take(3).Select(static set => NameOf(set.Key))) + (library.Darks.Count > 3 ? "; …" : string.Empty) + ")"
+            ? "none of the " + library.Darks.Count + " dark set(s) fits (" + string.Join("; ", library.Darks.Take(3).Select(set => NameAgainst(set.Key, light))) + (library.Darks.Count > 3 ? "; …" : string.Empty) + ")"
             : library.DarkFrames > 0 ? "the darks make no set of two frames or more" : "no darks were shot";
         return ($"no dark: {present}, and the lights are {want}", $"Shoot darks at {want} and add them to the capture.");
     }
@@ -489,17 +513,17 @@ public static class CalibrationInspector
     private static (string What, string Fix) FlatMissing(Library library, MasterGroupKey light, FrameInfo lightFrame)
     {
         var filter = light.FilterIdentity.Length > 0 ? " for " + FilterWords(lightFrame) : string.Empty;
-        // A flat is refused only for another frame size: any other difference is priced, not refused.
+        // A flat is refused only for another frame size or another camera: any other difference is priced, not refused.
         var present = library.Flats.Count > 0
-            ? "none of the " + library.Flats.Count + " flat set(s) is of the lights' frame size (" + string.Join("; ", library.Flats.Take(3).Select(static set => NameOf(set.Key))) + (library.Flats.Count > 3 ? "; …" : string.Empty) + ")"
+            ? "none of the " + library.Flats.Count + " flat set(s) is of the lights' camera and frame size (" + string.Join("; ", library.Flats.Take(3).Select(set => NameAgainst(set.Key, light))) + (library.Flats.Count > 3 ? "; …" : string.Empty) + ")"
             : library.FlatFrames > 0 ? "the flats make no set of two frames or more" : "no flats were shot";
         return ($"no flat{filter}: {present}", $"Shoot flats{filter} on this optical train and add them to the capture, ideally the night of the lights.");
     }
 
     /// <summary>
     /// Inspects the capture the project in <paramref name="projectFolder"/> stacks, as its stack step reads it: the stack's own scan with the
-    /// person's reassignments, and the step's grouping settings. A step builds its masters in the folder it writes into, which the store does not
-    /// keep (<see cref="StackOperation"/>), so every master is built when the stack runs: none is said to be in a masters folder.
+    /// person's reassignments, the step's grouping settings, and the project's masters folder (<see cref="StepStore.MastersIn"/>), where the
+    /// Calibrate step built them and the Stack step takes them from: a master in it is said to be built.
     /// </summary>
     /// <param name="projectFolder">The project's folder.</param>
     /// <param name="group">Only the groups whose name holds this; null for every lights group.</param>
@@ -525,7 +549,7 @@ public static class CalibrationInspector
 
         var options = StackOperation.OptionsOf(stack.Settings, frames, string.Empty);
         var scan = await StackingPipeline.ScanFramesAsync(frames, outputDir: null, options.IncludeIntegrations, options.IncludeSuspectedCloud, options.Reassigned, cancellationToken);
-        var inspection = Inspect(scan.Frames, options, mastersFolder: null);
+        var inspection = Inspect(scan.Frames, options, StepStore.MastersIn(projectFolder));
         if (!string.IsNullOrEmpty(group))
         {
             inspection = inspection with

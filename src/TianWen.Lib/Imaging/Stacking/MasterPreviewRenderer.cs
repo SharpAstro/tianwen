@@ -67,6 +67,20 @@ public readonly record struct WhiteBalanceSolve(ColourCalibration? Calibration, 
     public ColourCalibration? ToApply => Calibration is { Source: ColourCalibrationSource.Spcc } c && !LineSelective ? c : null;
 }
 
+/// <summary>How a camera and its filter together see colour (<see cref="MasterPreviewRenderer.ColourResponseAsync"/>).</summary>
+public enum ColourResponse
+{
+    /// <summary>No curve describes this camera or its filter, so nothing can be fitted against star spectra.</summary>
+    Unknown,
+
+    /// <summary>Broad bands of the visible range: a white balance is a statement about colour.</summary>
+    Broadband,
+
+    /// <summary>A few emission lines and nothing between them (<see cref="FilterCurveDatabase.IsLineSelective"/>): a star's colour is
+    /// not there to be fitted, so a balance is for the display only.</summary>
+    LineSelective,
+}
+
 /// <summary>
 /// Display-side post-processing for a stacking master: SPCC + sky-bg
 /// fallback WB, background neutralisation gain solve, then a stretched
@@ -650,8 +664,18 @@ public sealed class MasterPreviewRenderer(ICelestialObjectDB? catalogDb, ILogger
         {
             return null;
         }
-        var (throughputs, lineSelective) = await ChannelThroughputsAsync(3, sensorMeta, ct);
-        return throughputs is not null && !lineSelective ? spcc : null;
+        return await ColourResponseAsync(sensorMeta, 3, ct) is ColourResponse.Broadband ? spcc : null;
+    }
+
+    /// <summary>
+    /// How a capture's camera and filter together see colour, read off its metadata alone: whether a balance fitted against star
+    /// spectra can be made for it, and whether it may go into the pixels. Known before any solve, so a caller that needs a
+    /// broadband balance can say why there is none without plate solving first.
+    /// </summary>
+    public static async Task<ColourResponse> ColourResponseAsync(ImageMeta sensorMeta, int channelCount, CancellationToken ct = default)
+    {
+        var (throughputs, lineSelective) = await ChannelThroughputsAsync(channelCount, sensorMeta, ct);
+        return throughputs is null ? ColourResponse.Unknown : lineSelective ? ColourResponse.LineSelective : ColourResponse.Broadband;
     }
 
     /// <summary>
@@ -660,7 +684,7 @@ public sealed class MasterPreviewRenderer(ICelestialObjectDB? catalogDb, ILogger
     /// frame is a display multiplier, never colour. False for a capture no curve describes and for fewer than three channels.
     /// </summary>
     public static async Task<bool> IsLineSelectiveAsync(ImageMeta sensorMeta, int channelCount, CancellationToken ct = default)
-        => (await ChannelThroughputsAsync(channelCount, sensorMeta, ct)).LineSelective;
+        => await ColourResponseAsync(sensorMeta, channelCount, ct) is ColourResponse.LineSelective;
 
     /// <summary>
     /// The system throughput (sensor QE x filter) and whether it is line-selective, for a colour frame; nothing for one of
@@ -699,7 +723,7 @@ public sealed class MasterPreviewRenderer(ICelestialObjectDB? catalogDb, ILogger
             statsStars = await stats.FindStarsAsync(channel: stats.ReferenceStarChannel, snrMin: 5f, maxStars: 500,
                 minStars: 50, maxRetries: 0, cancellationToken: ct);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (!ct.IsCancellationRequested)
         {
             logger.LogWarning("  [WB] star detection failed: {Type}: {Msg}", ex.GetType().Name, ex.Message);
         }
@@ -762,8 +786,9 @@ public sealed class MasterPreviewRenderer(ICelestialObjectDB? catalogDb, ILogger
                     logger.LogInformation("  [SPCC] no channel throughput for this sensor; will try sky-bg fallback");
                 }
             }
-            catch (Exception ex)
+            catch (Exception ex) when (!ct.IsCancellationRequested)
             {
+                // A cancelled solve ends as cancelled: answered with the sky-background estimate, a caller would go on with it.
                 logger.LogWarning("  [SPCC] failed: {Type}: {Msg}", ex.GetType().Name, ex.Message);
             }
         }

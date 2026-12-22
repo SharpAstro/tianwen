@@ -24,7 +24,7 @@ public sealed record WorkbenchTreeRow(WorkflowRow Row, StepState? State, string 
     public bool Running { get; init; }
 
     /// <summary>True where a ▶ is offered: a step that can run, and is not running now.</summary>
-    public bool Runs => !Running && State is not null && State is not (StepState.Refused or StepState.Blocked or StepState.Off);
+    public bool Runs => !Running && State is { } state && WorkbenchActions.CanRun(state);
 }
 
 // The project tree (#2553 section 3): the frames, the workflow as the Lib draws it, a ▶ on each step that runs every step up to it, and
@@ -138,51 +138,64 @@ public sealed partial class WorkbenchActions
 
     /// <summary>
     /// Selects a step of the tree. A step of the image on show is selected at once; one of another image opens that image with the step
-    /// selected. Nothing runs and no state changes: a mark is the runner's answer.
+    /// selected, and so does one of the image on show while another is being read, which it takes the place of. Nothing runs and no state
+    /// changes: a mark is the runner's answer.
     /// </summary>
     public void SelectTreeRow(string image, int editIndex)
     {
-        state.SelectedFrames = null;
-        state.PreviewFrame = null;
-        EndInspect();
-        if (state.View is not { } view)
+        // The rows drawn while a project is being opened are that project's, and none of them is a step of the one it replaces: a press on
+        // one once opened the old project again, over the one the person had just chosen.
+        if (state.View is not { } view || Opening is not null)
         {
             return;
         }
 
-        if (string.Equals(view.ImageName, image, StringComparison.Ordinal))
+        var isShown = string.Equals(view.ImageName, image, StringComparison.Ordinal);
+        if (isShown && (state.Asked is not { Image: { } coming } || string.Equals(coming, image, StringComparison.Ordinal)))
         {
+            LeaveTheFrames();
             SelectStep(editIndex);
             state.NeedsRedraw = true;
             return;
         }
 
+        // Refused before anything changes: a press on another image's step during a run once closed the frames panel and did no more.
         if (ChoiceWaits is not null)
         {
+            state.NeedsRedraw = true;
             return;
         }
 
-        // Opening another image: its status is read, then the step is selected (SelectAfterStatus).
+        LeaveTheFrames();
+        if (isShown)
+        {
+            SelectStep(editIndex);
+            Open(view.Folder, image, NumberNow(editIndex));
+            return;
+        }
+
         state.SelectedStep = -1;
-        state.SelectAfterStatus = editIndex;
-        OpenProject(view.Folder, image);
+        Open(view.Folder, image, editIndex);
     }
 
     /// <summary>
     /// The ▶ of a row: selects the step and runs every step up to it, the kept ones kept and the stale and missing ones first, as the
-    /// toolbar's button does. A row of another image opens that image first and runs when its status is in.
+    /// toolbar's button does. A row of another image opens that image first and runs when its status is in. Nothing while
+    /// <see cref="RunWaits"/> says why, which the row's dimmed ▶ says on hover.
     /// </summary>
     public void RunToRow(string image, int editIndex)
     {
-        if (_jobs.IsRunning || state.View is not { } view)
+        if (RunWaits is not null || state.View is not { } view)
         {
+            state.NeedsRedraw = true;
             return;
         }
 
         if (string.Equals(view.ImageName, image, StringComparison.Ordinal))
         {
+            LeaveTheFrames();
             SelectStep(editIndex);
-            if (view.Image is { } shown && editIndex < shown.Steps.Length && shown.Steps[editIndex].State is not (StepState.Refused or StepState.Blocked or StepState.Off))
+            if (view.Image is { } shown && editIndex < shown.Steps.Length && CanRun(shown.Steps[editIndex].State))
             {
                 _jobs.TryStart(view.Folder, image, editIndex);
             }
@@ -192,11 +205,30 @@ public sealed partial class WorkbenchActions
 
         if (ChoiceWaits is not null)
         {
+            state.NeedsRedraw = true;
             return;
         }
 
-        state.RunAfterStatus = true;
-        SelectTreeRow(image, editIndex);
+        LeaveTheFrames();
+        state.SelectedStep = -1;
+        Open(view.Folder, image, editIndex, run: true);
+    }
+
+    /// <summary>Why a press on a row does nothing while a project is being opened: the rows are that project's, not the one on show.</summary>
+    public const string RowWaitsForTheOpening = "The step can be selected when the project is open";
+
+    /// <summary>Why a press on a row of <paramref name="image"/> selects nothing now, in words for its hover; null when it does.</summary>
+    public string? RowWaits(string image)
+        => Opening is not null ? RowWaitsForTheOpening
+            : string.Equals(state.View?.ImageName, image, StringComparison.Ordinal) ? null
+            : ChoiceWaits;
+
+    // A step is what is looked at now: the frame group, its file on the canvas and a Play end.
+    private void LeaveTheFrames()
+    {
+        state.SelectedFrames = null;
+        state.PreviewFrame = null;
+        EndInspect();
     }
 
     /// <summary>Selects a frame group of the tree (Lights, Darks, Flats or Bias); its files are listed in the panel.</summary>
@@ -236,14 +268,14 @@ public sealed partial class WorkbenchActions
             return;
         }
 
-        if (state.LightsGraded || _jobs.IsRunning || grade.Step.State is StepState.Refused or StepState.Blocked or StepState.Off)
+        // Not while the steps may be other than the ones on show: it is asked again when their answer is in (TryAdoptStatus).
+        if (state.LightsGraded || RunWaits is not null || !CanRun(grade.Step.State))
         {
             return;
         }
 
         // Asked once for this capture: the run's end reads the status again, which brings the finding in.
-        state.LightsGraded = true;
-        _jobs.TryStart(view.Folder, grade.Image, grade.Step.Index);
+        state.LightsGraded = _jobs.TryStart(view.Folder, grade.Image, grade.Step.Index);
     }
 
     // The project's Grade step and the image it is in; null for a project that has none (one made before #2649).
@@ -313,8 +345,11 @@ public sealed partial class WorkbenchActions
         }, appToken, logger, "Read the grades of the lights",
             onError: ex => HandToFrame(() =>
             {
-                _adoptedFinding = null;
-                state.TreeRefusal = $"The grades could not be read: {ex.Message}";
+                if (string.Equals(_adoptedFinding, finding, StringComparison.Ordinal))
+                {
+                    _adoptedFinding = null;
+                    state.TreeRefusal = $"The grades could not be read: {ex.Message}";
+                }
             }));
     }
 
@@ -349,24 +384,6 @@ public sealed partial class WorkbenchActions
     // True while state.Grading is the running Grade step's count.
     private bool _gradingFromJob;
 
-    // Takes a grading answer between frames: never an older one over a newer one, and the files of the panel carry the verdicts.
-    private void ApplyGrades(string folder, int done, int total, IReadOnlyDictionary<string, DetectedGrade> grades)
-    {
-        if (!string.Equals(state.Frames?.Folder, folder, StringComparison.Ordinal) || done < state.Grading.Done)
-        {
-            return;
-        }
-
-        state.LightGrades = grades;
-        state.Grading = done >= total ? (total, total) : (done, total);
-        if (state.Frames is { } frames)
-        {
-            state.Frames = WithGrades(frames, grades);
-        }
-
-        state.NeedsRedraw = true;
-    }
-
     // Grades are one capture's: when the frames that come in are another folder's, the running grade is cancelled and what it
     // found is forgotten, so the new capture's lights are graded and show none of the old one's verdicts.
     private void ForgetGradesOfAnotherCapture(string folder)
@@ -400,20 +417,18 @@ public sealed partial class WorkbenchActions
     public WorkbenchFrameGroup? SelectedFrameGroup
         => state.SelectedFrames is { } name ? state.Frames?.Groups.FirstOrDefault(g => g.Name == name) : null;
 
-    /// <summary>The capture the project's frames are in: the folder above the project's <c>workdir</c>; null for a project made elsewhere.</summary>
     /// <summary>Whether the open project was made from a capture folder (its folder is that folder's workdir), so it has frames to list.</summary>
     public bool HasCaptureFolder => state.View is { } view && CaptureFolderOf(view) is not null;
 
-    private static string? CaptureFolderOf(WorkbenchView view)
-    {
-        var folder = view.Folder.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-        return string.Equals(Path.GetFileName(folder), "workdir", StringComparison.OrdinalIgnoreCase) ? Path.GetDirectoryName(folder) : null;
-    }
+    // The capture the project's frames are in: the folder above the project's workdir; null for a project made elsewhere.
+    private static string? CaptureFolderOf(WorkbenchView view) => WorkbenchProjects.CaptureOf(view.Folder);
 
     // Reads what the capture folder holds once for each project shown, off the render thread, for the tree's Frames section.
     private void RequestFrames(WorkbenchView view, bool force = false)
     {
-        if (CaptureFolderOf(view) is not { } capture || (!force && string.Equals(state.Frames?.Folder, capture, StringComparison.Ordinal)))
+        // A read that is on its way is this capture's (another project cancels it), so it is left to end: every answer asks here.
+        if (CaptureFolderOf(view) is not { } capture
+            || (!force && (string.Equals(state.Frames?.Folder, capture, StringComparison.Ordinal) || tracker.IsRunning(FramesSlot))))
         {
             return;
         }
@@ -454,9 +469,19 @@ public sealed partial class WorkbenchActions
 
                 return new WorkbenchFrames(capture, groups.ToImmutable(), WorkflowFacts.From(detected).TargetName, detected);
             }, appToken, logger, "Read what the capture folder holds",
-            onError: _ => state.Frames = new WorkbenchFrames(capture, []),
+            onError: _ => HandToFrame(() =>
+            {
+                if (IsCaptureOnShow(capture))
+                {
+                    state.Frames = new WorkbenchFrames(capture, []);
+                }
+            }),
             onFinally: () => state.NeedsRedraw = true);
     }
+
+    // True while the project on show is this capture's and no other is being opened over it: only then are its frames listed.
+    private bool IsCaptureOnShow(string capture)
+        => Opening is null && state.View is { } shown && string.Equals(CaptureFolderOf(shown), capture, StringComparison.Ordinal);
 
     // The group's detail line as the Import page words it (the detection's own), with the sensor temperature the files share when they share one.
     internal static string DetailOf(DetectedCapture detected, ImmutableArray<DetectedFile> files, DetectedGroupKind[] kinds)
@@ -476,7 +501,7 @@ public sealed partial class WorkbenchActions
     // Takes the frames answer once it is in, between frames.
     private void TryAdoptFrames()
     {
-        if (tracker.TryCollect<WorkbenchFrames>(FramesSlot, out var frames) && frames is not null)
+        if (tracker.TryCollect<WorkbenchFrames>(FramesSlot, out var frames) && frames is not null && IsCaptureOnShow(frames.Folder))
         {
             ForgetGradesOfAnotherCapture(frames.Folder);
             state.Frames = WithGrades(frames, state.LightGrades);
@@ -505,62 +530,77 @@ public sealed partial class WorkbenchActions
         var hasStep = TrySelected(out var selectedView, out _, out var selectedIndex);
         var selectedStep = hasStep && !inGroup;
         var view = hasStep ? selectedView : state.View;
-        if (_jobs.IsRunning || view is not { ImageName: { } image })
+        if (StepsWait is not null || view is not { ProjectImage: { } image })
         {
+            state.NeedsRedraw = true;
             return;
         }
 
+        var folder = view.Folder;
         var after = selectedStep ? selectedIndex : (view.Image?.Steps.Length ?? 0) - 1;
+        var pressedOn = (state.SelectedStep, state.SelectedFrames);
         state.TreeRefusal = null;
         state.TreeNote = null;
-        tracker.RunGuarded(async ct =>
+        ChangeProject(folder, "Add a step to the workbench project", async ct =>
         {
-            var result = await WorkbenchWorkflows.AddStepAsync(view.Folder, catalog, image, after, operationId, null, ct);
-            if (result.Refusal is { } refusal)
+            var result = await WorkbenchWorkflows.AddStepAsync(folder, catalog, image, after, operationId, null, ct);
+            return result.Refusal is { } refusal ? () => Refused(refusal) : Added;
+        }, Refused);
+
+        void Added()
+        {
+            var by = new WorkbenchRenumbering(after + 1, Removed: false);
+            Renumber(image, by);
+            // The new step is selected, unless the person chose another step or a frame group since the press.
+            if ((state.SelectedStep, state.SelectedFrames) == pressedOn)
             {
-                HandToFrame(() => state.TreeRefusal = $"The step was not added: {refusal}");
+                LeaveTheFrames();
+                ReadAgain(folder, by.At);
                 return;
             }
 
-            HandToFrame(() =>
-            {
-                state.SelectAfterStatus = after + 1;
-                state.SelectedFrames = null;
-                OpenProjectNow(view.Folder, image);
-            });
-        }, appToken, logger, "Add a step to the workbench project",
-            onError: ex => HandToFrame(() => state.TreeRefusal = $"The step was not added: {ex.Message}"),
-            onFinally: () => state.NeedsRedraw = true);
+            ReadAgain(folder, NumberNow(state.SelectedStep));
+        }
+
+        // The project is read again after a refusal too: what was refused may be steps that are others by now.
+        void Refused(string why)
+        {
+            state.TreeRefusal = $"The step was not added: {why}";
+            ReadAgain(folder);
+        }
     }
 
     /// <summary>Removes the selected step, through <see cref="WorkbenchWorkflows.RemoveStepAsync"/>; the step before it is then selected.</summary>
     public void RemoveSelected()
     {
-        if (_jobs.IsRunning || state.SelectedFrames is not null || !TrySelected(out var view, out _, out var index)
-            || view.ImageName is not { } image)
+        if (StepsWait is not null || state.SelectedFrames is not null || !TrySelected(out var view, out _, out var index)
+            || view.ProjectImage is not { } image)
         {
+            state.NeedsRedraw = true;
             return;
         }
 
+        var folder = view.Folder;
         state.TreeRefusal = null;
         state.TreeNote = null;
-        tracker.RunGuarded(async ct =>
+        ChangeProject(folder, "Remove a step from the workbench project", async ct =>
         {
-            var result = await WorkbenchWorkflows.RemoveStepAsync(view.Folder, catalog, image, index, ct);
-            if (result.Refusal is { } refusal)
-            {
-                HandToFrame(() => state.TreeRefusal = $"The step was not removed: {refusal}");
-                return;
-            }
+            var result = await WorkbenchWorkflows.RemoveStepAsync(folder, catalog, image, index, ct);
+            return result.Refusal is { } refusal ? () => Refused(refusal) : Removed;
+        }, Refused);
 
-            HandToFrame(() =>
-            {
-                state.SelectAfterStatus = Math.Max(0, index - 1);
-                OpenProjectNow(view.Folder, image);
-            });
-        }, appToken, logger, "Remove a step from the workbench project",
-            onError: ex => HandToFrame(() => state.TreeRefusal = $"The step was not removed: {ex.Message}"),
-            onFinally: () => state.NeedsRedraw = true);
+        void Removed()
+        {
+            Renumber(image, new WorkbenchRenumbering(index, Removed: true));
+            // The step before it, or the one the person chose since the press, by the number it has now.
+            ReadAgain(folder, NumberNow(state.SelectedStep));
+        }
+
+        void Refused(string why)
+        {
+            state.TreeRefusal = $"The step was not removed: {why}";
+            ReadAgain(folder);
+        }
     }
 
     /// <summary>The words that ask before a workflow replaces the person's changes to the steps.</summary>
@@ -573,8 +613,9 @@ public sealed partial class WorkbenchActions
     /// </summary>
     public void SwitchWorkflow(string id)
     {
-        if (_jobs.IsRunning || state.View is not { Project: { } project } view || string.Equals(project.Workflow, id, StringComparison.Ordinal))
+        if (StepsWait is not null || state.View is not { Project: { } project } view || string.Equals(project.Workflow, id, StringComparison.Ordinal))
         {
+            state.NeedsRedraw = true;
             return;
         }
 
@@ -586,17 +627,31 @@ public sealed partial class WorkbenchActions
             return;
         }
 
-        ApplyWorkflow(view, id);
+        ApplyWorkflow(view, project, id);
     }
 
-    /// <summary>The person agreed to replace their changes: applies the workflow they chose.</summary>
+    /// <summary>
+    /// The person agreed to replace their changes: applies the workflow they chose. Where more was changed since the question was asked it
+    /// is asked again with the new count, so nothing is replaced that the question did not name.
+    /// </summary>
     public void ConfirmSwitch()
     {
-        if (state.PendingSwitch is { } pending && state.View is { } view)
+        if (StepsWait is not null || state.PendingSwitch is not { } pending || state.View is not { Project: { } project } view)
         {
-            state.PendingSwitch = null;
-            ApplyWorkflow(view, pending.Id);
+            state.NeedsRedraw = true;
+            return;
         }
+
+        var changes = WorkbenchWorkflows.HandChanges(project);
+        if (changes > pending.Changes)
+        {
+            state.PendingSwitch = pending with { Changes = changes };
+            state.NeedsRedraw = true;
+            return;
+        }
+
+        state.PendingSwitch = null;
+        ApplyWorkflow(view, project, pending.Id);
     }
 
     /// <summary>The person kept their steps: nothing is replaced.</summary>
@@ -618,7 +673,7 @@ public sealed partial class WorkbenchActions
 
     /// <summary>
     /// A renewal's answer to a comet track that is not at hand. A renewal happens on an open nobody pressed anything for, so it never
-    /// asks the network: the comet stack stays refused, as it was, until the person makes the project again.
+    /// asks the network: the comet stack stays refused, as it was, until the person asks for the track (<see cref="FetchMissingTrack"/>).
     /// </summary>
     internal static readonly Func<CometTrackRequest, CancellationToken, Task<(CometTrack? Track, string? Refusal)>> DeclineTrack
         = static (_, _) => Task.FromResult<(CometTrack? Track, string? Refusal)>((null, "an open of a project does not ask the network"));
@@ -638,22 +693,65 @@ public sealed partial class WorkbenchActions
     /// </summary>
     internal void RenewOutgrownWorkflow(WorkbenchView view)
     {
-        if (_jobs.IsRunning || view.Project is not { Workflow: { } id } project || BuiltInWorkflows.Find(id) is null
+        if (_jobs.IsRunning || view.Project is not { Workflow: { } id } project || BuiltInWorkflows.Find(id) is not { } template
             || !view.Reports.Any(static report => report.Steps.Any(static step => step.State is StepState.Refused))
-            || WorkbenchWorkflows.HandChanges(project) != 0 || CaptureFolderOf(view) is null || !_renewChecked.Add(view.Folder))
+            || WorkbenchWorkflows.HandChanges(project) != 0 || CaptureFolderOf(view) is not { } capture || !_renewChecked.Add(view.Folder))
         {
             return;
         }
 
-        ApplyWorkflow(view, id, renewing: project);
+        // First the headers of the capture, which can take a while; nobody pressed anything, so nothing waits for them. The renewal itself is
+        // the frame's to start once they are in, over the steps as they are then (Renew).
+        tracker.RunGuarded(async ct =>
+        {
+            var facts = await FactsOfAsync(capture, ct);
+            HandToFrame(() => Renew(view.Folder, capture, project, template, facts));
+        }, appToken, logger, "Read the capture of a workbench project whose workflow is outgrown",
+            onError: static _ => { });
     }
 
-    // The Lib's apply routine, with the facts of the capture read afresh (the person's reassignments included), then the project is read again.
-    // Renewing an outgrown project (RenewOutgrownWorkflow), a workflow that gives the steps the project has is no change: nothing is read again.
-    private void ApplyWorkflow(WorkbenchView view, string id, WorkbenchProject? renewing = null)
+    // On the frame, the capture's facts in: the renewal is written only over the very project it was asked of. One closed or left for another
+    // is looked at again when it is next opened; one the person changed, ran or read again meanwhile is looked at again with that answer.
+    private void Renew(string folder, string capture, WorkbenchProject project, WorkflowTemplate template, WorkflowFacts facts)
     {
-        var capture = CaptureFolderOf(view);
-        if (capture is null)
+        if (!IsOnShow(folder) || state.View is not { } shown || RunWaits is not null || !ReferenceEquals(shown.Project, project))
+        {
+            _renewChecked.Remove(folder);
+            if (IsOnShow(folder) && RunWaits is null && state.View is { } same)
+            {
+                RenewOutgrownWorkflow(same);
+            }
+
+            return;
+        }
+
+        ChangeProject(folder, "Renew the steps of a workbench project whose workflow is outgrown", async ct =>
+        {
+            // Nobody pressed anything for it, so it never asks the network (DeclineTrack), and it never writes over steps other than the
+            // ones it looked at (Shown).
+            var options = new WorkflowApplyOptions { FetchTrack = RenewalFetchTrack, Logger = logger, Shown = project };
+            var applied = await WorkbenchWorkflows.ApplyAsync(capture, template.Id, facts, catalog, options, ct);
+            if (applied.Refusal is { } refusal)
+            {
+                logger.LogInformation("The steps of {Folder} were not renewed: {Why}", folder, refusal);
+                return static () => { };
+            }
+
+            // What a workflow wrote is its origin: the same origin is the same steps, so a renewal that changed nothing says nothing.
+            if (applied.Project is not { } written || written.WorkflowOrigin.SequenceEqual(project.WorkflowOrigin))
+            {
+                return static () => { };
+            }
+
+            return () => ShowWorkflow(folder, Joined(RenewedWords(template.Title), applied.LeftOut));
+        }, static _ => { });
+    }
+
+    // The Lib's apply routine, for a workflow the person chose, with the facts of the capture read afresh (their reassignments included), then
+    // the project is read from its start. What it could not do (a comet's track not fetched) and what it left out is said under the tree.
+    private void ApplyWorkflow(WorkbenchView view, WorkbenchProject shown, string id)
+    {
+        if (CaptureFolderOf(view) is not { } capture)
         {
             state.TreeRefusal = "This project has no capture folder, so there are no frames to fit a workflow to.";
             state.NeedsRedraw = true;
@@ -662,66 +760,110 @@ public sealed partial class WorkbenchActions
 
         state.TreeRefusal = null;
         state.TreeNote = null;
-        var asked = Volatile.Read(ref state.ReadNumber);
-        tracker.RunGuarded(async ct =>
+        ChangeProject(view.Folder, "Switch the workflow of the workbench project", async ct =>
         {
-            var detected = await CaptureDetection.DetectAsync(capture, new CaptureDetectionOptions
-            {
-                Reassigned = await WorkbenchProjects.ReassignmentsAsync(capture, ct),
-                GradeLights = false,
-            }, ct);
-            // Renewing happens on an open nobody pressed anything for, so it never asks the network (DeclineTrack); a workflow the person
-            // chose asks through FetchTrack, Horizons where none is given.
-            var options = renewing is not null ? new WorkflowApplyOptions { FetchTrack = RenewalFetchTrack }
-                : FetchTrack is { } fetch ? new WorkflowApplyOptions { FetchTrack = fetch }
-                : null;
-            var applied = await WorkbenchWorkflows.ApplyAsync(capture, id, WorkflowFacts.From(detected), options, ct);
-            if (applied.Refusal is { } refusal)
-            {
-                HandToFrame(() => state.TreeRefusal = $"The workflow was not used: {refusal}");
-                return;
-            }
+            var facts = await FactsOfAsync(capture, ct);
+            // Horizons is asked for a comet's track where no FetchTrack is given.
+            var options = new WorkflowApplyOptions { FetchTrack = FetchTrack, Logger = logger, Shown = shown };
+            var applied = await WorkbenchWorkflows.ApplyAsync(capture, id, facts, catalog, options, ct);
+            return applied.Refusal is { } refusal
+                ? () => Refused(refusal)
+                : () => ShowWorkflow(view.Folder, Joined(applied.Unfetched?.Words, applied.LeftOut));
+        }, Refused);
 
-            // What a workflow wrote is its origin: the same origin is the same steps, so a renewal that changed nothing says nothing.
-            if (renewing is not null && applied.Project is { } written && written.WorkflowOrigin.SequenceEqual(renewing.WorkflowOrigin))
-            {
-                return;
-            }
-
-            var title = BuiltInWorkflows.Find(id)?.Title ?? id;
-            HandToFrame(() =>
-            {
-                // A renewal answers for the project it was asked of: one closed, switched or started a run on while it was on its way
-                // is left alone, never brought back or read again over what the person did since. Any open or close since the ask has
-                // bumped the read number, even one whose answer is not yet on show (View still names this project until it is).
-                if (renewing is not null && (Volatile.Read(ref state.ReadNumber) != asked || _jobs.IsRunning
-                    || state.View is not { } shown || !NamesProject(view.Folder, shown.Folder)))
-                {
-                    // A read of this same project began meanwhile (an image chosen): it may have read the steps from before the renewal
-                    // wrote them, so the project is looked at again rather than left with its refused step and no note until the next
-                    // open. Its status, when it lands, looks (TryAdoptStatus); one already on show is looked at now. A renewal that finds
-                    // the steps current says nothing.
-                    if (!_jobs.IsRunning && state.View is { } same && NamesProject(view.Folder, same.Folder))
-                    {
-                        _renewChecked.Remove(view.Folder);
-                        if (!state.IsReading)
-                        {
-                            RenewOutgrownWorkflow(same);
-                        }
-                    }
-
-                    return;
-                }
-
-                state.SelectedStep = -1;
-                state.SelectedFrames = null;
-                state.TreeNote = renewing is null ? null : RenewedWords(title);
-                OpenProjectNow(view.Folder, null);
-            });
-        }, appToken, logger, "Switch the workflow of the workbench project",
-            onError: ex => HandToFrame(() => state.TreeRefusal = $"The workflow was not used: {ex.Message}"),
-            onFinally: () => state.NeedsRedraw = true);
+        void Refused(string why)
+        {
+            state.TreeRefusal = $"The workflow was not used: {why}";
+            ReadAgain(view.Folder);
+        }
     }
+
+    /// <summary>
+    /// Where the project reads a comet's track that is not there, so its comet stack is refused; null when none is missing. It is read off the
+    /// runner's answer, so it is said on every open until a track is there, not only after the fetch that failed; and it is said while that
+    /// answer is read again, so the row it stands in does not go and come back.
+    /// </summary>
+    public string? MissingTrack
+        => state.View is { } view && IsOnShow(view.Folder)
+            && view.Reports.FirstOrDefault(static report => report.Refusal is not null && CometTrack.IsTrackFile(report.Path)) is { } missing
+                ? missing.Path
+                : null;
+
+    /// <summary>
+    /// True when the missing track can be asked for: it belongs in the project's own folder. One the project reads from anywhere else is the
+    /// person's file, and a capture folder is read, never written.
+    /// </summary>
+    public bool CanFetchTrack
+        => MissingTrack is { } target && state.View is { } view && CaptureFolderOf(view) is not null
+            && Path.GetDirectoryName(target) is { } folder && SameFolder(folder, view.Folder);
+
+    /// <summary>
+    /// Asks for the comet's track the comet stack waits for and puts it where the project reads it. No step is touched, so the person's changes
+    /// to them stay: choosing the workflow again would replace them, and does nothing where it is the project's already.
+    /// </summary>
+    public void FetchMissingTrack()
+    {
+        if (StepsWait is not null || !CanFetchTrack || MissingTrack is not { } target || state.View is not { } view || CaptureFolderOf(view) is not { } capture)
+        {
+            state.NeedsRedraw = true;
+            return;
+        }
+
+        state.TreeRefusal = null;
+        state.TreeNote = null;
+        state.FetchingTrack = "Asking for the comet's track";
+        ChangeProject(view.Folder, "Fetch the comet's track of a workbench project", async ct =>
+        {
+            var options = new WorkflowApplyOptions
+            {
+                FetchTrack = FetchTrack,
+                Logger = logger,
+                Progress = new TianWen.Lib.SynchronousProgress<string>(line => HandToFrame(() =>
+                {
+                    if (IsOnShow(view.Folder) && state.FetchingTrack is not null)
+                    {
+                        state.FetchingTrack = line;
+                        state.NeedsRedraw = true;
+                    }
+                })),
+            };
+            var unfetched = await WorkbenchWorkflows.FetchTrackAsync(capture, target, await FactsOfAsync(capture, ct), options, ct);
+            return () => Answered(unfetched?.Words);
+        }, why => Answered($"The comet's track was not fetched: {why}"));
+
+        void Answered(string? note)
+        {
+            if (note is not null)
+            {
+                state.FetchingTrack = null;
+            }
+
+            state.TreeNote = note;
+            ReadAgain(view.Folder);
+        }
+    }
+
+    // What a workflow is fitted to: the capture's files as they are now, with the kinds the person set.
+    private static async Task<WorkflowFacts> FactsOfAsync(string capture, CancellationToken ct)
+        => WorkflowFacts.From(await CaptureDetection.DetectAsync(capture, new CaptureDetectionOptions
+        {
+            Reassigned = await WorkbenchProjects.ReassignmentsAsync(capture, ct),
+            GradeLights = false,
+        }, ct));
+
+    // The project's steps are its workflow's now, none of them the ones on show: it is read from its first image and step.
+    private void ShowWorkflow(string folder, string? note)
+    {
+        LeaveTheFrames();
+        state.PendingSwitch = null;
+        state.SelectedStep = -1;
+        state.TreeNote = note;
+        OpenProjectNow(folder, null, select: 0);
+    }
+
+    // Two sentences said as one note; null where neither is there.
+    private static string? Joined(string? first, string? second)
+        => string.Join(' ', new[] { first, second }.Where(static each => !string.IsNullOrEmpty(each))) is { Length: > 0 } said ? said : null;
 
     /// <summary>Where the person's choice of log level is kept; the host sets it (<see cref="WorkbenchLogLevelSettings"/>), a test leaves it null.</summary>
     public Action<TianWen.Lib.Imaging.Workbench.StepLogLevel>? LogLevelChosen { get; set; }
@@ -792,9 +934,6 @@ public sealed partial class WorkbenchActions
 
     /// <summary>The target of the capture the project was made from, for the top bar; empty while the capture is unread or names none.</summary>
     public string Target => state.Frames?.Target ?? string.Empty;
-
-    /// <summary>The plan sentence the toolbar's Run says on hover; empty where no step is selected.</summary>
-    public string PlanWords() => SelectedStepTitle is null ? string.Empty : EmptyStateWords();
 
     /// <summary>The frame detail of the file the canvas shows from a frame group, or null.</summary>
     public DetectedFile? PreviewedFile

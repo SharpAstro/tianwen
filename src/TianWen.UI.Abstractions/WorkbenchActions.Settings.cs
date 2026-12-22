@@ -124,12 +124,14 @@ public sealed partial class WorkbenchActions
 
     /// <summary>
     /// Writes a setting of the selected step from the text a control holds, through <see cref="WorkbenchWorkflows.SetStepSettingAsync"/> off
-    /// the render thread, then reads the project again with the step selected: the tree and the panel show the runner's answer, which is the
+    /// the render thread, then reads the project again: the tree and the panel show the runner's answer, which is the
     /// step stale. A text that is not a value of the setting is refused in words (<see cref="WorkbenchState.SettingRefusal"/>) and nothing is written.
     /// </summary>
     public void SetSetting(string name, string text)
     {
-        if (_jobs.IsRunning || !TrySelected(out var view, out var shown, out var index) || view.ImageName is not { } image
+        // Not held back while an earlier change is written or read back: the steps keep their numbers through a setting's change, and the Lib
+        // refuses it where they have not (SetStepSettingAsync takes the image as it is shown here).
+        if (_jobs.IsRunning || !TrySelected(out var view, out var shown, out var index) || view.ProjectImage is not { } image
             || !catalog.TryGet(shown.Steps[index].Operation, out var operation))
         {
             return;
@@ -149,51 +151,41 @@ public sealed partial class WorkbenchActions
             return;
         }
 
-        tracker.RunGuarded(async ct =>
+        var folder = view.Folder;
+        ChangeProject(folder, "Change a setting of a workbench step", async ct =>
         {
-            var result = await WorkbenchWorkflows.SetStepSettingAsync(view.Folder, catalog, image, index, name, value, ct);
-            if (result.Refusal is { } why)
-            {
-                HandToFrame(() => state.SettingRefusal = $"{name} was not changed: {why}");
-                return;
-            }
+            var result = await WorkbenchWorkflows.SetStepSettingAsync(folder, catalog, image, index, name, value, ct);
+            return result.Refusal is { } why ? () => Refused(why) : () => ReadAgain(folder);
+        }, Refused);
 
-            HandToFrame(() =>
-            {
-                state.SelectAfterStatus = index;
-                OpenProjectNow(view.Folder, image);
-            });
-        }, appToken, logger, "Change a setting of a workbench step",
-            onError: ex => HandToFrame(() => state.SettingRefusal = $"{name} was not changed: {ex.Message}"),
-            onFinally: () => state.NeedsRedraw = true);
+        void Refused(string why)
+        {
+            state.SettingRefusal = $"{name} was not changed: {why}";
+            ReadAgain(folder);
+        }
     }
 
     /// <summary>Switches the selected step on or off, through <see cref="WorkbenchWorkflows.SetStepEnabledAsync"/>; the runner's answer then says it is off (or not run yet).</summary>
     public void SetStepEnabled(bool enabled)
     {
-        if (_jobs.IsRunning || !TrySelected(out var view, out _, out var index) || view.ImageName is not { } image)
+        if (_jobs.IsRunning || !TrySelected(out var view, out _, out var index) || view.ProjectImage is not { } image)
         {
             return;
         }
 
+        var folder = view.Folder;
         state.SettingRefusal = null;
-        tracker.RunGuarded(async ct =>
+        ChangeProject(folder, "Switch a workbench step on or off", async ct =>
         {
-            var result = await WorkbenchWorkflows.SetStepEnabledAsync(view.Folder, image, index, enabled, ct);
-            if (result.Refusal is { } why)
-            {
-                HandToFrame(() => state.SettingRefusal = $"The step was not switched: {why}");
-                return;
-            }
+            var result = await WorkbenchWorkflows.SetStepEnabledAsync(folder, image, index, enabled, ct);
+            return result.Refusal is { } why ? () => Refused(why) : () => ReadAgain(folder);
+        }, Refused);
 
-            HandToFrame(() =>
-            {
-                state.SelectAfterStatus = index;
-                OpenProjectNow(view.Folder, image);
-            });
-        }, appToken, logger, "Switch a workbench step on or off",
-            onError: ex => HandToFrame(() => state.SettingRefusal = $"The step was not switched: {ex.Message}"),
-            onFinally: () => state.NeedsRedraw = true);
+        void Refused(string why)
+        {
+            state.SettingRefusal = $"The step was not switched: {why}";
+            ReadAgain(folder);
+        }
     }
 
     /// <summary>Opens or folds the command line under the selected step's panel.</summary>
@@ -275,25 +267,30 @@ public sealed partial class WorkbenchActions
         }
 
         state.TreeRefusal = null;
-        tracker.RunGuarded(async ct =>
+        ChangeProject(view.Folder, "Reassign a frame of the capture", async ct =>
         {
             var result = await WorkbenchProjects.ReassignAsync(capture, place, kind, ct);
-            if (result.Refusal is { } why)
-            {
-                HandToFrame(() => state.TreeRefusal = $"{place} was not changed: {why}");
-                return;
-            }
+            return result.Refusal is { } why ? () => Refused(why) : Reassigned;
+        }, Refused);
 
-            HandToFrame(() =>
-            {
-                // The lights may have changed kind: they are graded again once the inventory is in.
-                ForgetGrades();
-                RequestFrames(view, force: true);
-                RequestCalibration();
-                OpenProjectNow(view.Folder, view.ImageName);
-            });
-        }, appToken, logger, "Reassign a frame of the capture",
-            onError: ex => HandToFrame(() => state.TreeRefusal = $"{place} was not changed: {ex.Message}"),
-            onFinally: () => state.NeedsRedraw = true);
+        void Reassigned()
+        {
+            // The lights may have changed kind: they are graded again once the inventory is in.
+            ForgetGrades();
+            ReadTheFramesAgain();
+        }
+
+        void Refused(string why)
+        {
+            state.TreeRefusal = $"{place} was not changed: {why}";
+            ReadTheFramesAgain();
+        }
+
+        void ReadTheFramesAgain()
+        {
+            RequestFrames(view, force: true);
+            RequestCalibration();
+            ReadAgain(view.Folder);
+        }
     }
 }

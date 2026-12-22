@@ -201,9 +201,9 @@ namespace TianWen.Lib.Tests
         [Fact]
         public async Task GetOrBuild_DistinctPerCamera_NoCollisionWhenTwoBodiesShareASensor()
         {
-            // Two IMX533 bodies: identical sensor/gain/temp -> the SAME MasterGroupKey (instrument is
-            // not part of it), but different INSTRUME. The shared cache must build + serve a SEPARATE
-            // master per camera, never cross-serve the first body's cached Task or overwrite its file.
+            // Two IMX533 bodies: identical sensor/gain/temp, different INSTRUME, so one MasterGroupKey but for
+            // the camera in it. The shared cache must build + serve a SEPARATE master per camera, never
+            // cross-serve the first body's cached Task or overwrite its file.
             var ct = TestContext.Current.CancellationToken;
             var mastersDir = Path.Combine(_dir, "masters");
             var camA = new List<FrameInfo>
@@ -218,7 +218,8 @@ namespace TianWen.Lib.Tests
             };
             var keyA = MasterGroupKey.FromFrame(camA[0]);
             var keyB = MasterGroupKey.FromFrame(camB[0]);
-            keyA.ShouldBe(keyB); // same sensor config -> identical key; only the train differs
+            keyA.ShouldNotBe(keyB, "two bodies are two groups, though one sensor is in both");
+            (keyA with { Camera = keyB.Camera }).ShouldBe(keyB, "and the camera is all that parts them");
 
             var cache = new MasterCache(mastersDir);
             var a = await cache.GetOrBuildAsync(keyA, CalibrationResolver.CalTrain.ForFrame(camA[0]), camA, cancellationToken: ct);

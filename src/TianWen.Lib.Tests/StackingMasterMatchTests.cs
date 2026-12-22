@@ -10,7 +10,7 @@ using TianWen.Lib.Devices;
 namespace TianWen.Lib.Tests
 {
     /// <summary>
-    /// Pins <c>StackingPipeline.MatchMaster</c>'s post-#25 semantics, which are the dataset
+    /// Pins <see cref="StackCalibration.Match{T}"/>'s post-#25 semantics, which are the dataset
     /// resolver's own gates and penalties: until 2026-08-17 the stacker's matcher never consulted
     /// gain, offset, filter or capture date at all -- a g252 dark silently calibrated g121 lights
     /// whenever it won on temperature/exposure, a mislabeled 6.7s dark-flat could calibrate 60s
@@ -62,6 +62,14 @@ namespace TianWen.Lib.Tests
 
         private static readonly DateTimeOffset Now = new(2026, 2, 10, 0, 0, 0, TimeSpan.Zero);
 
+        // The matcher over the stack's built masters, each with the date its meta carries: the pair it takes, or no pair.
+        private static (MasterGroupKey? Key, Image? Master) Match(
+            IReadOnlyList<(MasterGroupKey Key, Image Master)> masters, MasterGroupKey lightKey, StackingPipeline.MasterMatchKind kind, bool requireGainMatch = true)
+        {
+            var best = StackCalibration.Match(masters, static m => m.Key, static m => m.Master.ImageMeta.ExposureStartTime, lightKey, kind, Now, requireGainMatch);
+            return best < 0 ? (null, null) : (masters[best].Key, masters[best].Master);
+        }
+
         [Fact]
         public void Dark_AWrongGainDarkIsRejected_UnlessTheGateIsLoosened()
         {
@@ -69,9 +77,9 @@ namespace TianWen.Lib.Tests
             var masters = new List<(MasterGroupKey, Image)> { wrongGain };
             var lightKey = LightKey(60, -5, gain: 121);
 
-            StackingPipeline.MatchMaster(masters, lightKey, StackingPipeline.MasterMatchKind.Dark, Now)
+            Match(masters, lightKey, StackingPipeline.MasterMatchKind.Dark)
                 .Key.ShouldBeNull("a wrong-gain dark mis-scales the fixed pattern; NO dark beats a wrong one");
-            StackingPipeline.MatchMaster(masters, lightKey, StackingPipeline.MasterMatchKind.Dark, Now, requireGainMatch: false)
+            Match(masters, lightKey, StackingPipeline.MasterMatchKind.Dark, requireGainMatch: false)
                 .Key.ShouldBe(wrongGain.Key, "the lenient escape hatch still serves it");
         }
 
@@ -84,7 +92,7 @@ namespace TianWen.Lib.Tests
             var darkFlat = Master(FrameType.Dark, 6.68, -5);
             var masters = new List<(MasterGroupKey, Image)> { darkFlat };
 
-            StackingPipeline.MatchMaster(masters, LightKey(60, -5), StackingPipeline.MasterMatchKind.Dark, Now)
+            Match(masters, LightKey(60, -5), StackingPipeline.MasterMatchKind.Dark)
                 .Key.ShouldBeNull();
         }
 
@@ -95,9 +103,9 @@ namespace TianWen.Lib.Tests
             var late = Master(FrameType.Dark, 60, -5, when: new DateTimeOffset(2026, 1, 29, 0, 0, 0, TimeSpan.Zero));
             var lightKey = LightKey(60, -5);
 
-            StackingPipeline.MatchMaster([early, late], lightKey, StackingPipeline.MasterMatchKind.Dark, Now)
+            Match([early, late], lightKey, StackingPipeline.MasterMatchKind.Dark)
                 .Master.ShouldBeSameAs(late.Master);
-            StackingPipeline.MatchMaster([late, early], lightKey, StackingPipeline.MasterMatchKind.Dark, Now)
+            Match([late, early], lightKey, StackingPipeline.MasterMatchKind.Dark)
                 .Master.ShouldBeSameAs(late.Master);
         }
 
@@ -112,7 +120,7 @@ namespace TianWen.Lib.Tests
 
             // 10C of temperature (penalty 100) must lose to the filter mismatch (1000): a flat
             // encodes the filter's dust and transmission, and a Ha flat is simply wrong for OIII.
-            StackingPipeline.MatchMaster([wrongFilter, rightFilter], lightKey, StackingPipeline.MasterMatchKind.Flat, Now)
+            Match([wrongFilter, rightFilter], lightKey, StackingPipeline.MasterMatchKind.Flat)
                 .Key.ShouldBe(rightFilter.Key);
         }
     }

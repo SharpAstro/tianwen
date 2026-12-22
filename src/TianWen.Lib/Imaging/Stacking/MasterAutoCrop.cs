@@ -144,6 +144,18 @@ public static class MasterAutoCrop
     /// <exception cref="ArgumentException"><paramref name="rule"/> states an <see cref="MasterAutoCropRule.Absence"/>: holes alone
     /// only make sense beside an outline, so such a rule goes to the overload that takes one.</exception>
     public static MasterAutoCropResult Scan(Image image, string? filePath, MasterAutoCropRule rule, ILogger? logger = null)
+        => Scan(image, rule, filePath is { Length: > 0 } path ? Beside(path) : null, logger);
+
+    /// <summary>
+    /// <see cref="Scan(Image, string?, MasterAutoCropRule, ILogger?)"/> for a caller whose coverage plane may be no file it can name: a
+    /// project's crop step, whose input can be made in memory and hands its plane on (<see cref="Workbench.OperationInput.ReadMap"/>).
+    /// </summary>
+    /// <param name="image">The master.</param>
+    /// <param name="rule">What is done with what the scan finds.</param>
+    /// <param name="readCoverage">Gives the plane, or null where there is none; null for a master that has none. The scan releases it.</param>
+    /// <param name="logger">Told which tier answered.</param>
+    /// <exception cref="ArgumentException"><paramref name="rule"/> states an <see cref="MasterAutoCropRule.Absence"/>.</exception>
+    public static MasterAutoCropResult Scan(Image image, MasterAutoCropRule rule, Func<Image?>? readCoverage, ILogger? logger = null)
     {
         RequireNoAbsence(rule);
         var union = image.LargestCoveredRectangle();
@@ -154,11 +166,11 @@ public static class MasterAutoCrop
             return new MasterAutoCropResult(union, FromCoverage: false, Declined: false) { MarginIgnored = rule.Margin > 0 };
         }
 
-        if (filePath is { Length: > 0 } path)
+        if (readCoverage is not null)
         {
             try
             {
-                if (TryCoverageRect(image, path, rule, out var exact) && exact.Width > 0 && exact.Height > 0)
+                if (TryCoverageRect(image, readCoverage, rule, out var exact) && exact.Width > 0 && exact.Height > 0)
                 {
                     logger?.LogDebug("Auto-crop from the coverage plane: {W}x{H} at ({X},{Y})",
                         exact.Width, exact.Height, exact.X, exact.Y);
@@ -169,7 +181,7 @@ public static class MasterAutoCrop
             {
                 // A sidecar that cannot be read is not a reason to refuse the crop: fall through to the
                 // walk, which needs nothing but the pixels already in hand.
-                logger?.LogDebug(ex, "Coverage sidecar beside {Path} could not be used", path);
+                logger?.LogDebug(ex, "The master's coverage plane could not be used");
             }
         }
 
@@ -243,7 +255,11 @@ public static class MasterAutoCrop
     /// fit), so the plane is read, thresholded and released the same way everywhere.
     /// </summary>
     public static bool TryCoverageRect(Image image, string masterPath, out PixelRect rect)
-        => TryCoverageRect(image, masterPath, MasterAutoCropRule.ForViewing, out rect);
+        => TryCoverageRect(image, Beside(masterPath), MasterAutoCropRule.ForViewing, out rect);
+
+    // The coverage plane beside a master's file, read when it is asked for.
+    private static Func<Image?> Beside(string masterPath)
+        => () => IntegrationFitsWriter.TryReadCoverageMap(masterPath, out var coverage) ? coverage : null;
 
     private static void RequireNoAbsence(MasterAutoCropRule rule)
     {
@@ -253,10 +269,10 @@ public static class MasterAutoCrop
         }
     }
 
-    private static bool TryCoverageRect(Image image, string masterPath, MasterAutoCropRule rule, out PixelRect rect)
+    private static bool TryCoverageRect(Image image, Func<Image?> readCoverage, MasterAutoCropRule rule, out PixelRect rect)
     {
         rect = PixelRect.Empty;
-        if (!IntegrationFitsWriter.TryReadCoverageMap(masterPath, out var coverage))
+        if (readCoverage() is not { } coverage)
         {
             return false;
         }

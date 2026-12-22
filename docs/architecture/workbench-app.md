@@ -67,10 +67,15 @@ when the list is empty. There is no toolbar, tree, panel, canvas or viewer switc
 - **Recording**: every open of a project that is not the one on show (a card, Open, New project's finish) sets `RecordNextView`; another image of the open project does not, and when the answer is
   adopted and is not refused the project is recorded off the render thread (`RecordOpened`).
 - **Close project** (`CloseProject`) is refused with `ChoiceWaits` while a run holds the project; otherwise the project on show is
-  let go and Home reads the list afresh. Everything of the project goes with it: a running light grading is cancelled and its verdicts
-  forgotten, a pending workflow switch, a pending run or selection and the command line are cleared, so the next project starts clean.
+  let go and Home reads the list afresh. Everything of the project goes with it, through `ForgetTheProject`, the one routine an open of
+  another project goes through too: its frames, the lights' and the calibration's answers, the grading and its verdicts, a pending
+  workflow switch, refusals, the selected step with its plan and what was asked for next, so nothing of one project is ever
+  shown as another's (until 2026-12-22 a project with no capture of its own showed the frames of the one before it). A read or a change
+  of the closed project that ends later does nothing (below, "One answer at a time").
   Each visit to Home has its own load token, cancelled when Home is left: when a project's answer is adopted with none on show before
-  (`TryAdoptStatus`, which also drops the list so the next visit reads it afresh), on Close project and on the next visit. The viewer's last picture stays in its renderer until the next project replaces it.
+  (`TryAdoptStatus`, which also drops the list so the next visit reads it afresh), on Close project and on the next visit. The viewer's last picture stays in its renderer until another replaces it, and is drawn only
+  where the project on show asks for a picture (`Wanted`): one that has none (it could not be read, an image with no step and no file) says
+  "There is no picture to show here." instead of showing the last project's.
 - **The picture** in a card's 96x64 slot is the project's last kept result, a CPU render of the kept FITS (`ThumbnailRenderer`, read by
   `WorkbenchRecentProjects.ReadAsync` beside the refresh, off the render thread) held on `WorkbenchHome.Pictures`. The screen paints it
   into a keyed leaf through `ImageRendererBase.DrawRaster`; the Vulkan viewer uploads it once per project (`VkRasterPictures`, queued
@@ -91,7 +96,7 @@ when the list is empty. There is no toolbar, tree, panel, canvas or viewer switc
 
 ### The toolbar
 
-One accent **▶ Run to <step>** (a plain, dimmed button, with the reason on hover, while no run can start), **■ Stop**, the
+One accent **▶ Run to <step>** (a plain, dimmed button, with the reason on hover, while no run can start: `RunWaits`), **■ Stop**, the
 view choice **Output / Input / Before / after / Log / Files**, Fit, 1:1 and the stretch (a menu of the viewer's stretch modes; the
 viewer's own state is the one source). The step's title is cut to 28 characters on a button, the whole title on hover.
 What a run to the step does ("Runs Add pedestal, then Deblur stars. Step 1 is kept.") is the Run
@@ -115,7 +120,11 @@ store** shows that kept log, headed "Log of Grade, from the run that made it", r
 run's lines, the same ones and live, with the job log's count of what it dropped. So does a run that is going, nothing selected,
 and a step with no kept log (not made, refused, made before logs were kept), all headed "Log of the last run". The **Files view** (`WorkbenchActions.Files.cs`) lists
 the step's inputs and results with path, kind, size and state; a stack step lists the frames taken and the frames left out
-with why (the Needs a look group is not listed, its files sit in another group). A step with named results lists those masters, not its
+with why (the Needs a look group is not listed, its files sit in another group). **Which frames a stack leaves out is the Lib's answer**, the
+one the Lights panel shows (`InspectedLight.LeftOutWhy`: by you, by the quality cut, too few stars) and Calibrate's (a dark no group of lights
+takes, `CalibrationInspection.Taken`), so a light rejected by hand is never listed as taken. While it is being read, and where it cannot be,
+the view's header says so (`FilesNote`). Each part lists at most 300 files and says how many more there are, so a capture of many frames
+still shows what its stack leaves out and what it gave. A step with named results lists those masters, not its
 `.results.json` record; a master is a name only, so its size is a dash and Reveal has no file for it. A row is opened in the viewer (a picture) or revealed in the file manager (where the host sets
 `RevealFile`); long paths break at separators with the whole path on hover; sizes are read off the render thread.
 
@@ -133,10 +142,14 @@ with why (the Needs a look group is not listed, its files sit in another group).
   refused, – off; `WorkbenchActions.TreeMarkFor`, the one set the panel shares), its title, a note ("splits", "joins") and a ▶, with no
   step number. The selected row takes the shared selected-row look (an accent tint and a bar). The marks of the images not on show are read with the image on show: the status
   is asked for every image at once (`WorkbenchView.Reports`). A press selects (a row of another image opens that image
-  first), nothing runs. The ▶ and the toolbar's button are the same run: every step up to the step, the kept ones
-  kept, the stale and the missing ones first (`RunToRow`, `RunToHere`). The ▶ is drawn on the selected row and on the row
-  under the pointer (`DrawHoveredPlayMarks`: a layout node has no ink of its own for hover, so the mark is painted over
-  the slot); the slot is always there and lights on hover, so nothing moves under the pointer.
+  first), nothing runs; a row that cannot be pressed (a project being opened, another image's row during a run) says why on hover
+  (`RowWaits`). The ▶ and the toolbar's button are the same run: every step up to the step, the kept ones
+  kept, the stale and the missing ones first (`RunToRow`, `RunToHere`). The ▶ is on the selected row and on the row
+  under the pointer (`PlaySlot`): two declared marks, since a layout node has one ink and the fill under it changes. The row reveals the
+  one that is grey on the row's own fill, and the slot, which is the accent under the pointer, covers it and reveals the one in the
+  button's ink (`RevealOnRowHover`). The slot is always there, so nothing moves under the pointer. Until 2026-12-23 a second pass over
+  the arranged tree painted one mark in the button's ink wherever the pointer was: dark on dark on a hovered row, and outside the list's
+  clip, so a row scrolled behind the header drew its mark on the header.
 - **Header**: one row, as the mockup draws it: the workflow's name (a subtle clickable text that takes the room the buttons
   leave and ends in an ellipsis, so Remove is never cut; the engine has no bold) as a dropdown that switches workflow (`SwitchWorkflow`, through
   `WorkbenchWorkflows.ApplyAsync` with the capture's facts read afresh), + Step › (a menu of the operations that take no
@@ -144,7 +157,38 @@ with why (the Needs a look group is not listed, its files sit in another group).
   is selected, since no step is then shown as selected) and Remove (`RemoveStepAsync`). A switch asks
   first only when `WorkbenchWorkflows.HandChanges` counts a change by hand (in a project no workflow wrote, every step is one), in the Lib's words ("Your 3 changes to the
   steps are replaced; results that are up to date are kept"), with Switch workflow and Keep my steps; a refusal of any of the
-  three is said under the header.
+  three is said under the header, and so is what a switch could not bring along (a comet's track that was not fetched, a step that
+  needs an enhancer this computer does not have). A comet's track that is not there has a row of its own under them on every open, not only
+  after the fetch that failed (`WorkbenchActions.MissingTrack`, from the runner's answer): the comet stack waits for it, and **Fetch the
+  track** asks for it again (`FetchMissingTrack`, the Lib's `WorkbenchWorkflows.FetchTrackAsync`). It writes the one file the project names
+  and touches no step; the row says what is being done meanwhile. The words used to be to make the project again, which the window refuses
+  for a folder that holds one, so a track that could not be fetched was a dead end (2026-12-22). A track the project reads from outside its
+  own folder is named and not offered: it is a file of the person's. While a run goes, a project is opened, a change is being written or the steps are read
+  again, the three are dimmed with the reason (`StepsWait`).
+
+### One answer at a time
+
+A step has no name of its own but its number, and a number is only certain once the answer to the last change is on show. Two quick
+presses of Remove once took two steps away, and a ▶ pressed while a removal was read back ran two steps (2026-12-22). So:
+
+- **Every change of the project goes through `ChangeProject`** and is counted from the press (`WorkbenchState.ChangesUnderWay`) until
+  its tail has run on the frame, when the read of the new steps is on its way. While one is counted, or a read is on its way
+  (`IsReading`), nothing runs (`RunWaits`) and no step is added, removed or switched (`StepsWait`): the controls are dimmed with those
+  words, and the actions refuse too. A setting and a step's On switch are not held back; they name their step, and the Lib refuses one
+  that is no longer the step that was shown.
+- **What is asked for is one value**, `WorkbenchState.Asked` (`WorkbenchAsked`: the project, the image, the step to select, whether to
+  run it), replaced whole by the latest press. The answer that comes is measured against it, so an image chosen during a read is the one
+  that comes, and a run asked for with one image never runs on another.
+- **A tail that comes late does nothing.** One of a project that was closed, or over which another is being opened, never brings it back
+  (`IsOnShow`).
+- `WorkbenchQuickPressTests` holds the answers back at each of these points and presses in between; `WorkbenchProjectOnShowTests` looks
+  for anything of the project before.
+
+### A dimmed control says why
+
+A layout node's own hover text stands before the reason it is disabled for, so a control that was only disabled still said what it does.
+Every control of the screen that waits is therefore made by `DimmedFor(why, control)`, which puts the reason in the place of the hover
+text and dims it; `EveryControlARunHoldsSaysOnHoverWhatItWaitsFor` asks each of them during a run.
 
 ### The frame group panel
 
@@ -180,6 +224,12 @@ The look follows `.github/docs/ui-changes.md`. Specifically:
   directly. `TheImageDropdownListsEveryImageAndAPickShowsThatImageDirectly` pins that the box holds the `⌄` text closed and
   open; the engine's `DropdownBox` draws its filled triangle as an icon, never as that text, so a box built from it fails the test.
 - The panel scrolls (`WithScroll`) rather than cutting what does not fit; the job's lines scroll and follow the end.
+- **What the canvas says in place of a picture wraps too** (`CanvasWords`), and so do the log's lines and the files' reasons. The canvas is
+  arranged by the screen and what stands on it is a tree of its own, arranged after it, so `RenderCanvas` reads its flows' widths back and
+  builds it again when one changed, as the screen does for its own. A note that names a file was one line, cut at the canvas's edge with
+  nothing to say the rest.
+- **A project opens on its first image with something to show** (`WorkbenchProjects.FirstPictureOf`), and Home lists it by that image's
+  name: the comet workflow writes the comet's track first, which is positions and no picture (`CometTrack.IsTrackFile`).
 - Text in the panel wraps word by word. A word wider than its flow (a path in a command line) is broken into the longest
   pieces the engine measures as fitting the width the engine arranged that flow at, after a folder separator where one
   lies in the second half of a piece. The screen arranges once, reads each flow's arranged width, and arranges again in
@@ -219,8 +269,7 @@ every result has the step's until a state per result exists, #2570), **Served by
 disclosure (it can be a path wide) with Copy inside it, then the stack's masters. Section labels
 are the small dim upper-case ones, never the accent, which is kept for the one main action: the toolbar's **Run to <step>**.
 The panel has no run button of its own (the toolbar's and the row's ▶ are the run; the canvas's empty state keeps a standard
-button, drawn with the accent as the mockup does: the empty state's Run is the owner's call). The switch "Run on until a step needs me" and its starts stay in `WorkbenchActions`
-(`RunOn`, `SetRunOn`) with no control until a place for them is designed.
+button, drawn with the accent as the mockup does: the empty state's Run is the owner's call).
 
 **A step's few settings show; the rest are folded** (the owner, 2026-12-06: "these options are very cluttered, a lot of text with
 the occasional input box"). An operation marks the settings a person changes often as everyday ones (`OperationSetting.Everyday`:
@@ -266,14 +315,13 @@ not again in the panel (only a comparison the viewer could not keep is said in t
 A refused New project is said in the top bar's own row, in the place of the folder, with the whole text on hover: there is no band
 of its own, so nothing is reserved for it and nothing moves when it comes.
 
-## Run to here and run on
+## Run to here
 
-- **Run to here** makes the image up to the selected step: the toolbar's **Run to <step>**, the row's ▶ and the canvas's button. Its
-  offer (`RunToHereOffer`) is the runner's word for what that would do (a status through that step), read once the answer is in,
-  so the button never promises what the runner did not say; the words are its hover text, and a run that cannot go dims it.
-- **Run on from step N** goes on from the first step that is not kept. The switch "Run on until a step needs me" (on by
-  default) takes the run to the end of the list and stops at a step that is refused or blocked, selecting it; off, a run
-  makes only the next step that is not kept and stops with it selected. Neither has a button now (see the panel above).
+A run makes the image up to the selected step: the toolbar's **Run to <step>**, the row's ▶ and the canvas's button. Its
+offer (`RunToHereOffer`) is the runner's word for what that would do (a status through that step), read once the answer is in,
+so the button never promises what the runner did not say; the words are its hover text, and a run that cannot go dims it. To make
+everything, run the last step. (A second kind of run, "Run on until a step needs me", had code and no control, and was removed on
+2026-12-22.)
 
 ## Where the app's steps run
 
@@ -346,7 +394,7 @@ viewer's `SplitCompareController`). A view the selected step cannot offer is not
 original with the words saying why: a step that is not run yet, one that is refused or blocked, one that wrote no pixels
 (a finding, the plate solve), one whose results are named by its run (a stack's masters, which has no image of its own),
 and a first step, which has no input to compare. An original the viewer cannot draw (a folder of frames, a SER capture)
-is described in words. Which pictures a step offers is worked out once with the runner's answer, off the render thread, and
+is described in words, in the canvas too. Which pictures a step offers is worked out once with the runner's answer, off the render thread, and
 every part of a frame reads that one value.
 
 ## New project
@@ -455,7 +503,10 @@ types the scan read, the calibration sets are `CalibrationResolver.GroupCalibrat
   released once graded, `LightGrading.Verdict` read against the graded lights of the file's own light group so a group of another
   exposure or gain never sets its baselines).
 - **Order of evidence:** the cards, then the folder's names (the deepest folder holding a whole word such as `darks`), then,
-  only if asked (`GuessKindFromPixels`), the pixels for a file both leave open; otherwise that file is `KindUnknown`. A guess from the pixels (an even field mid-scale is a flat, no exposure and near black a
+  only if asked (`GuessKindFromPixels`), the pixels for a file both leave open; otherwise that file is `KindUnknown`. **The folder's
+  word is the scan's own** (`FolderFrameKind`, `FrameInfo.KindFolder`), so the stack takes such a file for the kind this page says it is;
+  until 2026-12-22 only the page read it, and the stack left every such file out. A file whose `IMAGETYP` is a word nobody knows
+  says that word and is unknown: its folder does not answer for it. A guess from the pixels (an even field mid-scale is a flat, no exposure and near black a
   bias, stars a light, near black a dark) is always unsure; its numbers are constants on `CaptureDetection`.
 - **Needs a look** gathers the unsure files and the lights no dark matches (the file's `Note`); each also stays in the group of
   the kind it was taken for.
@@ -565,7 +616,8 @@ it, the words for outcome and why); the screen only draws them and the actions (
   pointer holds still.
 - **Reject and Restore** act on the selected rows (click selects one; Shift extends from the last pressed row, Ctrl adds or takes off) and
   call `LightHandEdits` once for the selection, one write a press. The project is then read again, so the stack step shows stale on reject and fresh again on restore; the
-  buttons say why they wait (nothing selected, a run under way, nothing in the selection to change).
+  buttons say why they wait (nothing selected, a run under way, nothing in the selection to change). A refusal is said beside the lights
+  until the next press (`WorkbenchState.HandRefusal`, apart from the inspection's own, which the read after it clears).
 - Tests: `WorkbenchInspectPanelTests` (the headless host on the fake clock at DPI 1 and 1.5; captures at 1280x800 and 2000x1100 at DPI 1
   and 1280x800 at DPI 1.5 in Light, Dark and Night with 135 lights and long names, asserting nothing is cut without its whole text on
   hover and that every text of the panel, the header, the warned cells, the outcome words, the dim cells, the selected rows and a hovered
@@ -589,9 +641,8 @@ when the stack runs, already in the masters folder, already applied (the lights'
   the reasons say how far its dark current is off; **a bias stands in only where no dark fits**, to take the offset out before the flat
   divides; **a flat of another filter is priced, not refused**, so a group with none of its own filter takes another's, said with its fix
   (`CalibrationPick.NeedsAttention`).
-- **Cached** is the stack's own check (`MasterSet.IsBuiltIn`): the master's file in the masters folder declares these very frames. A
-  workbench step builds its masters in the folder it writes into, which the store does not keep, so `InspectAsync` asks with no masters
-  folder and every master reads "built when the stack runs".
+- **Cached** is the stack's own check (`MasterSet.IsBuiltIn`): the master's file in the project's masters folder
+  (`StepStore.MastersIn`), where the Calibrate step builds them and the Stack step takes them from, declares these very frames.
 - **A missing master says what is missing and what fixes it** (shoot darks at the lights' exposure, gain and temperature; flats for the
   lights' filter on this optical train; a bias or darks at the flat's exposure; darks or a bias when neither takes the offset out). A set of
   one frame builds no master, so it is taken by none. Groups too small to stack, and groups the stack's group filter drops, are said once each (`CalibrationInspection.LeftOut`).
@@ -614,19 +665,32 @@ when the stack runs, already in the masters folder, already applied (the lights'
 
 `BuiltInWorkflows` (Lib, `WorkbenchWorkflows.cs`) holds six fixed templates, each an edit list and a fit rule, in the order the best
 fit is chosen (the first that fits): **Comet, colour camera** (stack on the comet and on the stars with `comet-stack`, finish each,
-blend the comet onto the stars), **Deep sky, colour camera** (stack, white balance, gradient, remove stars, denoise, SCNR on the stars,
-add stars: the enhance's own order, as `EnhanceChain` lays it out), **Mono LRGB** and **Narrowband SHO** (a mono camera through at
+blend the comet onto the stars), **Deep sky, colour camera** (stack, crop, gradient, white balance, deblur, remove stars, denoise on the
+starless plate, add stars: the mockup's order), **Mono LRGB** and **Narrowband SHO** (a mono camera through at
 least two filters of the kind, each filter read by its whole name through `Filter.FromName`, never by a letter inside it; both only
-stack for now, there is no combine step yet), **Quick look** (stack, white balance) and **Empty** (the capture
-only; it fits everything, so it is the last resort). There are no gates: that is W9.
+stack for now, there is no combine step yet), **Quick look** (stack, crop, stretch) and **Empty** (the capture
+only; it fits everything, so it is the last resort). Every stack comes after a calibrate and a grade. There are no gates: that is W9.
+
+**A built-in workflow runs to its end on any computer.** Until 2026-12-22 the colour ones stopped: a stacked master states no white
+balance, which the step refused, and a computer without a licensed BlurXTerminator refused the deblur. Now the white balance is
+measured from the master's stars, and is `optional` in the template, so a night through a line-selective filter or a field that cannot
+be solved goes on with its colours as they are. A step the workflow can do without (`WorkflowTemplate.DoesWithout`: deblur, denoise)
+and nothing on this computer serves is not written into the project; the page's preview, the project, a switch and the verb take that
+one answer (`StepsFor`), and each says which step was left out and what it needs ("Without Deblur: it needs RC-Astro's BlurXTerminator,
+installed and licensed, on this computer."). `WorkbenchWorkflowRunTests` runs them to the end.
 
 - **Facts and fit.** `WorkflowFacts.From(detection)` reads the lights (after reassignment), whether the camera is colour
   (`DetectedFile.Colour`, from the sensor type; unknown is not taken for colour), the distinct filters, a comet track and the main light
-  group's slug (`DetectedGroup.Slug`, `LightGroupKey.Slug`: what an image that starts from a stack's result names). Each rule answers
-  fits or not with one line: colour camera, one filter, a comet track; or the first thing that rules it out.
+  group's slug: that of the group the stack will make the most lights of, asked of the stack's own plan (`StackCalibration.PlanLightGroups`;
+  the first light's group need not be stacked at all). It is what an image that starts from a stack's result names. Each rule answers
+  fits or not with one line: colour camera, one filter, a comet track; or the first thing that rules it out. Every workflow with steps
+  needs four lights that stack together, the stack's own floor (`StackedLights`, `StackCalibration.MinSubGroupFrames`).
 - **Apply.** `WorkbenchWorkflows.ApplyAsync` writes the workflow's images and edits and its id (`Workflow`) into `workdir\project.json`,
   with what it wrote (`WorkflowOrigin`, one line per edit). The step store is not touched: a step with the same settings and inputs
-  finds its result by its key. The person's frame reassignments are carried into the new stack step.
+  finds its result by its key. The person's frame reassignments are carried into the new stack step. A comet's track that could not be
+  fetched does not stop it: the project is made, its comet stack is blocked until a track is there, and the answer says so
+  (`ApplyWorkflowResult.Unfetched`): in one sentence under the tree, where Fetch the track stands, and from `workbench apply` with where the
+  track belongs and what to type (`UnfetchedTrack.InFull`).
 - **Hand changes.** `HandChanges` compares each image's steps in order with `WorkflowOrigin` (a sequence diff without the edit's
   index): a step added, removed or changed counts one wherever it is, and the steps after it moving are not changes of their own
   (reassignments are the capture's and do not count). A project that records no workflow (`workbench new`, the steps before #2553)
@@ -638,17 +702,20 @@ only; it fits everything, so it is the last resort). There are no gates: that is
   workflow again from the capture, once a session per project. Nothing of the person's is lost: there are no hand changes, the frame
   reassignments are carried, and a step that is the same finds its result by its key. Where the workflow gives the steps the project
   has (its `WorkflowOrigin` unchanged) nothing is read again and nothing is said; otherwise the tree says so under it
-  (`WorkbenchState.TreeNote`, `RenewedWords`) until the next change of steps or project (an open of another project drops it). A renewal
+  (`WorkbenchState.TreeNote`, `RenewedWords`) until the next change of steps or project (an open of another project drops it). The
+  capture's headers are read first and the steps written after, and only over the steps the renewal was decided on
+  (`WorkflowApplyOptions.Shown`), so a change made by hand while the headers were read is kept. A renewal
   answers only for the project it was asked of: if that project was closed or switched, or a run started, while the renewal was on its
   way, its answer is dropped. Where the answer is dropped for a read of the same project (an image chosen meanwhile), that read may have
   found the steps from before the renewal wrote them, so the project is looked at again when its status is on show. A renewal never asks
   the network: it happens on an open that nobody pressed anything for, so a comet track not at hand is not fetched
   (`WorkbenchActions.DeclineTrack`; a workflow the person chooses asks through `WorkbenchActions.FetchTrack`, Horizons where none is
-  given), and the comet stack stays refused until the person makes the project again. A project with a hand change keeps its steps
+  given), and the comet stack stays blocked until the person asks for the track. A project with a hand change keeps its steps
   and its refusal, for the person to choose a switch.
 - **Add and remove a step.** `AddStepAsync` inserts an operation of the catalogue at its defaults after a given edit (-1 first),
   refusing an unknown operation or image, a bad index and missing inputs; `RemoveStepAsync` refuses a step whose result another image
-  starts from (remove the branch first).
+  starts from (remove the branch first). Each takes the image **as it is shown** and refuses where the project's steps are others by
+  then, under the project file's lock, as do a setting and the On switch: a step's number means the steps the person saw.
 - **The tree.** `WorkbenchWorkflows.Tree` makes rows (`Source`, `Image`, `Step`, `Split`, `Join`, each with a depth) from the images'
   starts and the edits' inputs: a step that gives an extra result (remove stars) or several results to several images is a split, its
   branches and the steps after it one level in; the image that goes on from a step's named result (a stack's master) is drawn one
@@ -678,7 +745,7 @@ filter group), by `WorkbenchStepPanel.Masters`.
 - **A second press for the same group is not refused**: the routine names the new chain uniquely, so both are kept.
 - **A refusal is said in words** beside the list (`WorkbenchState.MasterRefusal`, "<group> was not processed: ..."), for
   example a stack whose files the store has lost ("run it first"). The next open of a project clears it.
-- **The buttons are dimmed with their reason** while a run goes (`ChoiceWaitsForTheRun`), while a status is being read and
+- **The buttons are dimmed with their reason** (`ProcessMasterWaits`) while a run goes, while the steps are being read or changed and
   while an earlier press is still laying out its chain (`WorkbenchState.IsProcessingMaster`); `ProcessMaster` refuses in the
   same cases. While a press runs, Open project, New project and the image box (where it is offered) are dimmed with
   `ChoiceWaitsForTheChain` on hover, and `OpenProject`, `ChooseProject`, `NewProject` and `ChooseImage` refuse, so a choice taken meanwhile is not

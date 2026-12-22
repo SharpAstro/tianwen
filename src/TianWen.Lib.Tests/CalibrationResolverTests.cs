@@ -252,8 +252,8 @@ namespace TianWen.Lib.Tests
             // shot in a DARKFLAT\ folder) that N.I.N.A. labels IMAGETYP=DARK. They must never calibrate
             // a 60s LIGHT: dark current scales with exposure, so a ~9x-too-short frame is not a valid
             // light-dark. In LENIENT gain mode the matched-exposure dark wins even at the wrong gain
-            // (which is still the stack pipeline's behaviour -- its MatchMaster never consults gain,
-            // see task #25); under the strict DEFAULT both candidates fall (exposure gate, gain gate)
+            // (as the stack's own matcher answers when its gain gate is loosened); under the strict
+            // DEFAULT both candidates fall (exposure gate, gain gate)
             // and the session resolves no dark rather than a wrong one of either kind.
             var darkFlat = Group(FrameType.Dark, 6.68, -5, gain: 121);      // same gain+temp, ~9x too short
             var matchedExposure = Group(FrameType.Dark, 60, -5, gain: 212); // right exposure+temp, wrong gain

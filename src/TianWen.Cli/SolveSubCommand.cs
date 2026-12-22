@@ -124,7 +124,7 @@ internal sealed class SolveSubCommand(
 
         var outputOpt = new Option<string?>("--output", "-o")
         {
-            Description = "Write the image with the solved WCS to this FITS file, and leave the input as it is. The map sidecars beside the input (coverage, rejection, saturation, standard error) are written beside the file too, and any left beside it from an earlier file are removed. The input's own path is refused; --update-fits writes the input. Needs a successful solve.",
+            Description = "Write the image with the solved WCS to this FITS file (compressed where the name ends in .fits.gz; a name without a FITS ending gets .fits), and leave the input as it is. The map sidecars beside the input (coverage, rejection, saturation, standard error) are written beside the file too, and any left beside it from an earlier file are removed. The input's own path is refused; --update-fits writes the input. Needs a successful solve.",
         };
 
         var annotateOpt = new Option<string?>("--annotate")
@@ -218,13 +218,15 @@ internal sealed class SolveSubCommand(
             }
 
             // -o leaves the input as it is, so it cannot name it: --update-fits is the flag that writes the input.
-            if (parseResult.GetValue(outputOpt) is { } noPath && string.IsNullOrWhiteSpace(noPath))
+            var output = parseResult.GetValue(outputOpt);
+            if (output is not null && string.IsNullOrWhiteSpace(Path.GetFileName(output)))
             {
                 consoleHost.WriteError("[solve] -o needs the path of the file to write");
                 return 1;
             }
 
-            if (parseResult.GetValue(outputOpt) is { } sameAsInput && IsSameFile(fitsPath, sameAsInput))
+            var outputPath = output is null ? null : Image.FitsOutputPath(output);
+            if (output is not null && outputPath is not null && (IsSameFile(fitsPath, output) || IsSameFile(fitsPath, outputPath)))
             {
                 consoleHost.WriteError("[solve] -o names the input, which it leaves as it is; use --update-fits to write the solution into it");
                 return 1;
@@ -265,11 +267,11 @@ internal sealed class SolveSubCommand(
                 {
                     // Re-encode the image with the new WCS embedded. Existing
                     // headers are preserved; only WCS keywords get updated.
-                    SolveOperation.WriteSolved(image, solvedWcs, fitsPath);
+                    SolveOperation.WriteSolved(image, solvedWcs, fitsPath, fitsPath);
                     consoleHost.WriteScrollable($"[solve] wrote WCS to {fitsPath}");
                 }
 
-                if (parseResult.GetValue(outputOpt) is { } outputPath)
+                if (outputPath is not null)
                 {
                     // The same re-encoding into a file of its own, which is how a project's solve step is done from a
                     // terminal: the input is never written.
