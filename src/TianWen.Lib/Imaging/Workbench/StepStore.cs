@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.IO;
+using System.IO.Compression;
 using System.Linq;
 using System.Text.Json;
 using System.Threading;
@@ -136,7 +137,8 @@ public sealed class StepStore
     /// Copies the stored result of the step with this key to <paramref name="path"/>, with the files that belong beside it (a master's maps,
     /// its manifest), each named after the copy as it is named after the result here (<see cref="IntegrationFitsWriter.SidecarBaseOf"/>): what
     /// finds a map beside a master finds it beside the copy. What an earlier file left beside that path goes first, since it describes that file:
-    /// its maps, and its manifest, which a comet stack following the copy would have followed.
+    /// its maps, and its manifest, which a comet stack following the copy would have followed. A copy named <c>.gz</c> is gzipped, as every
+    /// reader takes a file of that name to be.
     /// </summary>
     /// <returns>False, with nothing written, when the store does not hold the result.</returns>
     /// <exception cref="IOException">The copy cannot be written, or what an earlier file left beside its path cannot be removed.</exception>
@@ -158,7 +160,18 @@ public sealed class StepStore
             File.Delete(stale);
         }
 
-        File.Copy(stored, path, overwrite: true);
+        if (Image.IsGzipped(path))
+        {
+            using var source = new FileStream(stored, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 16);
+            using var target = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.Read, 1 << 16);
+            using var gzip = new GZipStream(target, CompressionLevel.Optimal);
+            source.CopyTo(gzip);
+        }
+        else
+        {
+            File.Copy(stored, path, overwrite: true);
+        }
+
         var stem = IntegrationFitsWriter.SidecarBaseOf(entry.File);
         var copied = IntegrationFitsWriter.SidecarBaseOf(path);
         foreach (var companion in CompanionsOf(entry))

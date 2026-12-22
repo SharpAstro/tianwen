@@ -235,7 +235,7 @@ internal sealed partial class ImageSubCommand(
         var outputOpt = new Option<string?>("--output", "-o")
         {
             Description = "Directory for the aligned masters, each <name>_aligned.fits. Default: beside each master. "
-                + "With one master, a name ending in .fits is the output file itself.",
+                + "With one master, a name ending in .fits (or .fits.gz) is the output file itself.",
         };
         var cmd = new Command("align", "Put masters of one target on one master's grid, matched by their stars and resampled once (Lanczos-3, clamped); "
             + "where a master does not reach is absent (NaN).")
@@ -254,7 +254,7 @@ internal sealed partial class ImageSubCommand(
             var others = parseResult.GetValue(othersArg) ?? [];
             var output = parseResult.GetValue(outputOpt);
             // With one master, -o may name the file itself; otherwise it is the directory the aligned masters go into.
-            var outputFile = output is not null && others.Length == 1 && Image.IsPlainFitsPath(output) ? output : null;
+            var outputFile = output is not null && others.Length == 1 && Image.IsFitsOutputPath(output) ? output : null;
             var outputDir = outputFile is null ? output : null;
             if (outputDir is not null)
             {
@@ -614,7 +614,7 @@ internal sealed partial class ImageSubCommand(
                 Margin = parseResult.GetValue(marginOpt),
             };
             var operation = new CropOperation(logger);
-            var resolved = operation.TryResolve(settings, src, input, say: null, out var resolution, out var refusal);
+            var resolved = operation.TryResolve(settings, src, OperationInput.FromFile(input), say: null, out var resolution, out var refusal);
             // Auto is set, so the resolution always carries the rule the scan ran under; a fallback rule would only
             // restate the build in CropOperation, which is what carrying it avoids.
             var rule = resolution.Rule ?? throw new InvalidOperationException("an auto crop resolves with the rule its scan ran under");
@@ -730,7 +730,7 @@ internal sealed partial class ImageSubCommand(
             }
 
             // The rectangle is validated and written by CropOperation, as the workbench does.
-            if (!new CropOperation(logger).TryResolve(settings, image, input, say: null, out var resolution, out var refusal))
+            if (!new CropOperation(logger).TryResolve(settings, image, OperationInput.FromFile(input), say: null, out var resolution, out var refusal))
             {
                 consoleHost.WriteError(refusal);
                 return Task.FromResult(2);

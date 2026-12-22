@@ -326,9 +326,10 @@ public sealed class SolveOperation(IPlateSolver? plateSolver) : FindingOperation
     public override OperationInput Apply(SolveSettings settings, IReadOnlyList<OperationInput> inputs, string findingPath)
     {
         var input = inputs[0];
-        // The solve changes no pixel, so the input's file stays its path and what sits beside it (the coverage sidecar an
-        // auto crop reads) still describes the pixels: [solve, crop auto] crops as [crop auto] does.
-        return OperationInput.FromDerivation($"{input.Name}, solved", input.Path, (out Image? image, out WCS? wcs, out string? refusal) =>
+        // The solve changes no pixel, so the maps of its input still describe the pixels, whether they lie beside the input's
+        // file or a crop made in memory hands them on: [solve, crop auto] crops as [crop auto] does, and [crop, solve, denoise]
+        // denoises as [crop, denoise] does.
+        return OperationInput.FromDerivation($"{input.Name}, solved", input, (out Image? image, out WCS? wcs, out string? refusal) =>
         {
             wcs = null;
             if (!input.TryRead(out image, out _, out refusal))

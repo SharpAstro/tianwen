@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text.Json.Nodes;
@@ -41,19 +42,35 @@ public sealed class WorkbenchStoredResultTests : IDisposable
     }
 
     // A count plane of the fixtures' size: 1 at the left edge and one more every 16 columns.
-    private static Image Counts()
+    private static Image Counts() => Counts(static x => 1 + (x / 16));
+
+    // A count plane of the fixtures' size with this count in each column.
+    private static Image Counts(Func<int, int> inColumn)
     {
         var plane = new float[WorkbenchFixtures.H, WorkbenchFixtures.W];
-        for (var y = 0; y < WorkbenchFixtures.H; y++)
+        var (least, most) = (int.MaxValue, 0);
+        for (var x = 0; x < WorkbenchFixtures.W; x++)
         {
-            for (var x = 0; x < WorkbenchFixtures.W; x++)
+            var count = inColumn(x);
+            (least, most) = (Math.Min(least, count), Math.Max(most, count));
+            for (var y = 0; y < WorkbenchFixtures.H; y++)
             {
-                plane[y, x] = 1 + (x / 16);
+                plane[y, x] = count;
             }
         }
 
-        return new Image([plane], BitDepth.Float32, WorkbenchFixtures.W / 16, 1f, 0f, WorkbenchFixtures.Meta());
+        return new Image([plane], BitDepth.Float32, most, least, 0f, WorkbenchFixtures.Meta());
     }
+
+    private static ProjectEdit Rectangle(int x, int y, int width, int height)
+        => WorkbenchFixtures.Edit(CropOperation.Id, new JsonObject { ["x"] = x, ["y"] = y, ["width"] = width, ["height"] = height });
+
+    // The two crops, with a plate solve between them where asked for, which changes no pixel.
+    private static ProjectEdit[] CropsOf(ProjectEdit first, ProjectEdit second, bool solvedBetween)
+        => solvedBetween ? [first, WorkbenchFixtures.Edit(SolveOperation.Id), second] : [first, second];
+
+    private static WorkbenchRunner CropAndSolveRunner()
+        => new(new OperationCatalog([new CropOperation(), new SolveOperation(new FixedPlateSolver(WorkbenchFixtures.Wcs()))]));
 
     private static void CutInHalf(string file)
     {
@@ -151,6 +168,8 @@ public sealed class WorkbenchStoredResultTests : IDisposable
     [Theory(Timeout = 60_000)]
     [InlineData("master.fit", "master.fit")]
     [InlineData("master.fts", "master.fts")]
+    // Written compressed, as every reader takes a file of that name to be: a plain copy under it is one nothing opens.
+    [InlineData("master.fits.gz", "master.fits.gz")]
     // A name that is not a FITS file's gets the ending, so it is never one whose maps would lie where another file's do.
     [InlineData("master.tif", "master.tif.fits")]
     [InlineData("night", "night.fits")]
@@ -178,7 +197,8 @@ public sealed class WorkbenchStoredResultTests : IDisposable
             File.ReadAllBytes(file).AsSpan().SequenceEqual(bytes).ShouldBeTrue($"{Path.GetFileName(file)} is the master's and the export is another file");
         }
 
-        Image.TryReadFitsFile(export, out _).ShouldBeTrue();
+        var stored = WorkbenchFixtures.Read(report.Images.Single().Steps.Single().Output.ShouldNotBeNull());
+        WorkbenchFixtures.Read(export).GetChannelSpan(0).SequenceEqual(stored.GetChannelSpan(0)).ShouldBeTrue("the export is the result");
         IntegrationFitsWriter.TryReadCoverageMap(export, out var coverage).ShouldBeTrue("how many frames cover a pixel says the same of the result");
         coverage.ShouldNotBeNull()[0, 0, WorkbenchFixtures.W - 1].ShouldBe(16f);
         IntegrationFitsWriter.TryReadStandardErrorMap(export, out _).ShouldBeFalse("a denoise changes the noise, so the master's measure of it is not the result's");
@@ -198,24 +218,25 @@ public sealed class WorkbenchStoredResultTests : IDisposable
         (await File.ReadAllBytesAsync(master, ct)).AsSpan().SequenceEqual(before).ShouldBeTrue();
     }
 
-    [Fact(Timeout = 60_000)]
-    public async Task AnExportOfACropOfACropHasItsMapsBesideIt()
+    [Theory(Timeout = 60_000)]
+    [InlineData(false, "cut.fits")]
+    [InlineData(false, "cut.fits.gz")]
+    // The solve kept its input's file path and not the maps a crop in memory hands on, so what came after it had none.
+    [InlineData(true, "cut.fits")]
+    public async Task AnExportOfACropOfACropHasItsMapsBesideIt(bool solvedBetween, string name)
     {
         // The first crop is made in memory, so there is no file behind the second to read maps beside, and the file written of it had none.
-        static JsonObject Rectangle(int x, int y, int width, int height) => new() { ["x"] = x, ["y"] = y, ["width"] = width, ["height"] = height };
-
         var ct = TestContext.Current.CancellationToken;
-        var (folder, master) = await ProjectAsync("export-derived",
-            WorkbenchFixtures.Edit(CropOperation.Id, Rectangle(16, 10, 160, 120)), WorkbenchFixtures.Edit(CropOperation.Id, Rectangle(32, 20, 64, 40)));
+        var (folder, master) = await ProjectAsync("export-derived", CropsOf(Rectangle(16, 10, 160, 120), Rectangle(32, 20, 64, 40), solvedBetween));
         IntegrationFitsWriter.WriteCoverageMap(master, Counts(), frameCount: 16);
         IntegrationFitsWriter.WriteStandardErrorMap(master, Counts(), frameCount: 16);
-        var export = Path.Combine(folder, "cut.fits");
+        var export = Path.Combine(folder, name);
         IntegrationFitsWriter.WriteSaturationMap(export, Counts(), frameCount: 16);
 
-        var report = await new WorkbenchRunner(new OperationCatalog([new CropOperation()]))
-            .RunAsync(folder, new WorkbenchRunOptions { Image = "m", ExportPath = export }, ct);
+        var report = await CropAndSolveRunner().RunAsync(folder, new WorkbenchRunOptions { Image = "m", ExportPath = export }, ct);
 
         report.Succeeded.ShouldBeTrue(Said(report));
+        report.Exported.ShouldBe(export);
         var cut = WorkbenchFixtures.Read(export);
         (cut.Width, cut.Height).ShouldBe((64, 40));
         IntegrationFitsWriter.TryReadCoverageMap(export, out var coverage).ShouldBeTrue("a crop of a master's file has it, and this is one in two steps");
@@ -224,6 +245,29 @@ public sealed class WorkbenchStoredResultTests : IDisposable
         counts[0, 0, 0].ShouldBe(1 + ((16 + 32) / 16), "cut where the pixels were cut");
         IntegrationFitsWriter.TryReadStandardErrorMap(export, out _).ShouldBeTrue("a crop changes no pixel, so what was measured of them still holds");
         IntegrationFitsWriter.TryReadSaturationMap(export, out _).ShouldBeFalse("that map described the file that was here before");
+    }
+
+    [Theory(Timeout = 60_000)]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AnAutomaticCropOfACropGoesByTheCoverageTheCropHandsOn(bool solvedBetween)
+    {
+        // It looked for the coverage beside a file, which a crop in memory has not, and judged the edges by their noise in its place.
+        var ct = TestContext.Current.CancellationToken;
+        var (folder, master) = await ProjectAsync("auto-derived",
+            CropsOf(Rectangle(16, 16, 224, 160), WorkbenchFixtures.Edit(CropOperation.Id, new JsonObject { ["auto"] = true }), solvedBetween));
+        // One of the 31 frames missed a strip along the right edge, and the pixels do not show it.
+        IntegrationFitsWriter.WriteCoverageMap(master, Counts(static x => x < 208 ? 31 : 30), frameCount: 31);
+        var export = Path.Combine(folder, "kept.fits");
+        var said = new List<string>();
+
+        var report = await CropAndSolveRunner().RunAsync(folder, new WorkbenchRunOptions { Image = "m", ExportPath = export, Say = said.Add }, ct);
+
+        report.Succeeded.ShouldBeTrue(Said(report));
+        var kept = WorkbenchFixtures.Read(export);
+        (kept.Width, kept.Height).ShouldBe((208 - 16, 160), string.Join(Environment.NewLine, said));
+        IntegrationFitsWriter.TryReadCoverageMap(export, out var coverage).ShouldBeTrue();
+        coverage.ShouldNotBeNull().GetChannelSpan(0).IndexOfAnyExcept(31f).ShouldBe(-1, "every frame reaches all of what is kept");
     }
 
     [Fact(Timeout = 60_000)]

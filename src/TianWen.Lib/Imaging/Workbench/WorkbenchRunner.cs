@@ -225,8 +225,8 @@ public sealed record WorkbenchRunOptions
     /// <summary>Only this image, with whatever its edits take; null for every image of the project.</summary>
     public string? Image { get; init; }
 
-    /// <summary>Also write <see cref="Image"/>'s final result as this file, with <c>.fits</c> after the name where it is not a FITS file's
-    /// (<see cref="Image.FitsOutputPath"/>). A derived result (a crop) has no file of
+    /// <summary>Also write <see cref="Image"/>'s final result as this file, compressed where the name ends in <c>.fits.gz</c>, and with
+    /// <c>.fits</c> after a name that is not a FITS file's (<see cref="Image.FitsOutputPath"/>). A derived result (a crop) has no file of
     /// its own, so this is how one is had: the operation's own routine writes it, as its verb would. A step that
     /// writes no pixels (the plate solve) keeps only its finding, a header-only FITS file with no image, so the
     /// image to have is this export.</summary>

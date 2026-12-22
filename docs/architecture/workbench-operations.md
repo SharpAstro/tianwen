@@ -115,7 +115,8 @@ of a crop, a solve after a crop) it has the maps that input hands on (`Operation
 header behind it.
 
 **A step asks for a map one way** (`OperationInput.ReadMap`), whatever its input is made of and whichever process runs it: the
-sidecar beside the input's file, or what its derivation hands on. The step worker is handed a derived input as a file with every
+sidecar beside the input's file, or what its derivation hands on. That goes for the automatic crop too: until 2026-12-23 it looked beside
+a file alone, so a crop of a crop judged its edges by their noise with the coverage at hand. The step worker is handed a derived input as a file with every
 map beside it, written so that it reads back to the bit (`WriteMapBeside(..., exactly: true)`). Until 2026-12-22 the two processes
 were handed different maps after a crop, so one project gave other pixels in the app than from the command line.
 
@@ -140,12 +141,14 @@ missed one of them.
 
 **An image is written under a FITS file's name.** An export, `solve -o` and the `image` verbs put `.fits` after a name that is not one
 (`Image.FitsOutputPath`): nothing here reads a file without the ending as FITS, and its maps would lie where those of the `.fits` of
-that name are. An export first takes away what an earlier file left beside its path (its maps, the sensor's, its manifest), and is
+that name are. A name that ends in `.fits.gz` is kept and the file is written compressed, the export of a stored result included, whose
+stored file is not (`StepStore.TryCopy`). One that ends in `.fz` is not kept: nothing here writes that compression. An export first takes away what an earlier file left beside its path (its maps, the sensor's, its manifest), and is
 refused where one cannot be removed (`StepStore.TryCopy`).
 
-**What a no-pixel step does with what sits beside its input's file.** A step that writes no pixels (the plate solve)
-hands on its input with the input's file path kept (`OperationInput.FromDerivation(name, path, ...)`), so a crop after
-it reads the master's coverage sidecar as it would on the input: `[solve, crop auto]` crops as `[crop auto]` does.
+**What a no-pixel step does with its input's maps.** A step that writes no pixels (the plate solve)
+hands on its input with the input's file path and the maps a derived input has (`OperationInput.FromDerivation(name, source, ...)`), so
+what comes after it is handed the maps it would be on the input: `[solve, crop auto]` crops as `[crop auto]` does, and
+`[crop, solve, denoise]` denoises as `[crop, denoise]` does. Until 2026-12-23 it kept the path alone, which a crop has not.
 Its verb agrees: `tianwen solve -o` carries the map sidecars to the file it writes, as a crop of the whole frame does
 (`MasterCrop.CarrySidecars`), so `tianwen solve -o` then `image autocrop` finds them too. `-o` cannot name the input
 (`--update-fits` is the flag that writes it). Either way a master keeps the cards the stack wrote (frame count, strategy, alignment):

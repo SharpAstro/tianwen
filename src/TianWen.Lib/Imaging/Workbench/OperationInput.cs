@@ -114,14 +114,16 @@ public sealed class OperationInput
     }
 
     /// <summary>
-    /// The result of a derived operation that changes no pixel, so what sits beside <paramref name="path"/> (the map
-    /// sidecars a crop reads and carries) still describes it: the derived input keeps the file's path.
+    /// The result of a derived operation that changes no pixel of <paramref name="source"/> (a solve's solution laid on it), so what
+    /// describes the source's pixels describes this one's: the derived input keeps the source's file path, with the map sidecars beside
+    /// that file, and the maps a source made in memory hands on (<see cref="WithMaps"/>).
     /// </summary>
-    public static OperationInput FromDerivation(string name, string? path, Reader derive)
+    public static OperationInput FromDerivation(string name, OperationInput source, Reader derive)
     {
         ArgumentException.ThrowIfNullOrEmpty(name);
+        ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(derive);
-        return new OperationInput(name, path, derive) { IsDerived = true };
+        return new OperationInput(name, source.Path, derive) { IsDerived = true, _maps = source._maps };
     }
 
     /// <summary>The image and its plate solution as they are in the file (or as derived); false with the reason in

@@ -124,7 +124,7 @@ internal sealed class SolveSubCommand(
 
         var outputOpt = new Option<string?>("--output", "-o")
         {
-            Description = "Write the image with the solved WCS to this FITS file (a name without a FITS ending gets .fits), and leave the input as it is. The map sidecars beside the input (coverage, rejection, saturation, standard error) are written beside the file too, and any left beside it from an earlier file are removed. The input's own path is refused; --update-fits writes the input. Needs a successful solve.",
+            Description = "Write the image with the solved WCS to this FITS file (compressed where the name ends in .fits.gz; a name without a FITS ending gets .fits), and leave the input as it is. The map sidecars beside the input (coverage, rejection, saturation, standard error) are written beside the file too, and any left beside it from an earlier file are removed. The input's own path is refused; --update-fits writes the input. Needs a successful solve.",
         };
 
         var annotateOpt = new Option<string?>("--annotate")
@@ -225,9 +225,8 @@ internal sealed class SolveSubCommand(
                 return 1;
             }
 
-            // A name that says the file is compressed is kept, since the writer compresses by it.
-            var outputPath = output is null || Image.IsFitsPath(output) ? output : Image.FitsOutputPath(output);
-            if (outputPath is not null && IsSameFile(fitsPath, outputPath))
+            var outputPath = output is null ? null : Image.FitsOutputPath(output);
+            if (output is not null && outputPath is not null && (IsSameFile(fitsPath, output) || IsSameFile(fitsPath, outputPath)))
             {
                 consoleHost.WriteError("[solve] -o names the input, which it leaves as it is; use --update-fits to write the solution into it");
                 return 1;

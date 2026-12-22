@@ -510,6 +510,13 @@ public sealed class WorkbenchSolveTests(ITestOutputHelper output) : IDisposable
         IntegrationFitsWriter.TryReadCoverageMap(solved, out var coverage).ShouldBeTrue();
         coverage.ShouldNotBeNull().Release();
 
+        // A name that says gzip is written so; fpack's compression is one nothing here writes, so that name says what the file is not.
+        foreach (var (asked, written) in new[] { ("packed.fits.gz", "packed.fits.gz"), ("packed.fits.fz", "packed.fits.fz.fits") })
+        {
+            (await command.Parse([master, "-o", Path.Combine(folder, asked)]).InvokeAsync(cancellationToken: ct)).ShouldBe(0, asked);
+            Image.TryReadFitsFile(Path.Combine(folder, written), out _).ShouldBeTrue(written);
+        }
+
         // The input's own name without its ending is the input, and a folder names no file.
         var solves = solver.Solves;
         foreach (var refused in new[] { Path.Combine(folder, "master"), folder + Path.DirectorySeparatorChar })
