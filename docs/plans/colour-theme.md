@@ -415,6 +415,9 @@ Tracked by #2125.
   Under the pointer the fill steps away from its ink (`PrimaryButtonHoverBg`), not toward it. What else stands on that fill (the
   flats' and the alignment's source, the camera chooser, the atlas' Goto and View) still writes the body text there: the same by
   day, 1.8:1 at night.
+- An ink of one's own is asked for with the one to fall back on, `GuiTheme.ReadableInk(fill, ink, otherwise)`: it stands where it
+  reaches 4.5:1 on that fill, in the palette on screen. So the dimmed text of a chosen settings row stays dimmed by day (5.1:1 and
+  4.7:1) and is body text at night, where dimmed is 2.9:1.
 - Kept green, as states: the status dots, the guide scatter and crosshair, a light's grade, the altitude chart, a pinned
   row and the atlas's Pin button, the session toggles' on and off pair.
 - Night's go buttons were the same 55 % mix (its `Success` falls back to the accent) under a `BodyText` label, about 1.8:1.
