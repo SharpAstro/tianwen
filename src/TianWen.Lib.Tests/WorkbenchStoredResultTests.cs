@@ -7,6 +7,7 @@ using Shouldly;
 using TianWen.Lib.Imaging;
 using TianWen.Lib.Imaging.Stacking;
 using TianWen.Lib.Imaging.Workbench;
+using TianWen.Lib.IO;
 using Xunit;
 using Scaling = TianWen.Lib.Tests.WorkbenchEnhanceParityTests.Scaling;
 
@@ -189,6 +190,42 @@ public sealed class WorkbenchStoredResultTests : IDisposable
         File.Exists(Path.Combine(live.Folder, "half.fits")).ShouldBeTrue("another run is still working in this one");
         live.Dispose();
         Directory.GetFileSystemEntries(staging).ShouldBeEmpty("and it takes its own away when it ends");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void WhatIsLeftIsTakenAwayInWhateverOrderTheFileSystemListsIt(bool lockFirst)
+    {
+        // ext4 lists a folder in the order of its names' hashes. A lock that came before its folder took the folder away, and the folder's own
+        // turn then ended the whole tidying, so what came after it stayed (CI, linux-arm64, 2026-12-22). NTFS lists by name and never does that.
+        var staging = _folders.Create("staging-order-").FullName;
+        FileEntry Entry(string name, bool isFolder)
+        {
+            var path = Path.Combine(staging, name);
+            if (isFolder)
+            {
+                Directory.CreateDirectory(path);
+                File.WriteAllBytes(Path.Combine(path, "half.fits"), new byte[2880]);
+            }
+            else
+            {
+                File.WriteAllBytes(path, []);
+            }
+
+            return new FileEntry(path, name, isFolder, 0, default);
+        }
+
+        var ended = Entry("0123456789abcdef0123456789abcdef", isFolder: true);
+        var itsLock = Entry(ended.Name + ".lock", isFolder: false);
+        var older = Entry("fedcba9876543210fedcba9876543210", isFolder: true);
+        // A folder with no lock is judged by its age alone, so the time handed in is that of a run some days later.
+        var later = Directory.GetLastWriteTimeUtc(older.Path) + TimeSpan.FromDays(3);
+
+        FileEntry[] listing = lockFirst ? [itsLock, ended, older] : [ended, itsLock, older];
+        StagingFolder.TakeAwayAbandoned(listing, later);
+
+        Directory.GetFileSystemEntries(staging).ShouldBeEmpty();
     }
 
     [Fact(Timeout = 60_000)]

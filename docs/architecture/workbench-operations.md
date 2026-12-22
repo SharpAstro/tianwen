@@ -125,6 +125,11 @@ The measured noise (the standard error) never goes on: a step that changes the v
 maps (`AStepThatHandsItsMastersFrameCountsOnWritesTheMapsItsVerbWrites`), and the chain of single steps is the one-step enhance on
 a master with its counts beside it too (`TheChainOnAMasterWithItsFrameCountsIsTheOneStepEnhance`).
 
+**Two files whose names differ in the extension alone share their maps** (`IntegrationFitsWriter.ShareMapSidecars`), for a map's name
+leaves its master's extension out: `image flatten master.fits -o master.fit` has the master's maps beside its result already. So a
+result under such a name takes no map away and writes none, `solve -o` the same, and a crop, whose maps would be of another size,
+says that it has none and why (`MasterCropResult.SidecarsLeftOut`).
+
 **What a no-pixel step does with what sits beside its input's file.** A step that writes no pixels (the plate solve)
 hands on its input with the input's file path kept (`OperationInput.FromDerivation(name, path, ...)`), so a crop after
 it reads the master's coverage sidecar as it would on the input: `[solve, crop auto]` crops as `[crop auto]` does.

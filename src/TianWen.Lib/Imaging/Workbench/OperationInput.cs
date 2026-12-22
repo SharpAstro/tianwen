@@ -299,14 +299,15 @@ public static class OperationOutput
     /// (<see cref="StepStore.CommitAsync(StepStaging, string, System.Threading.CancellationToken)"/>).
     /// </remarks>
     /// <param name="image">The result.</param>
-    /// <param name="path">Where it goes. Where that is the input's own file, its counts are beside it already.</param>
+    /// <param name="path">Where it goes. Where that is the input's own file, or one whose name differs in the extension alone, the counts
+    /// are beside it already, with the input's other maps (<see cref="IntegrationFitsWriter.ShareMapSidecars"/>).</param>
     /// <param name="wcs">Its plate solution, or null.</param>
     /// <param name="input">The input it was made of.</param>
     public static void WriteWithCounts(Image image, string path, WCS? wcs, OperationInput input)
     {
         ArgumentNullException.ThrowIfNull(input);
         Write(image, path, wcs);
-        if (input.Path is { } own && MasterCrop.IsSameFile(own, path))
+        if (input.Path is { } own && IntegrationFitsWriter.ShareMapSidecars(own, path))
         {
             return;
         }

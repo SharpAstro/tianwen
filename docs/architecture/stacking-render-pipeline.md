@@ -68,6 +68,8 @@ says (`FolderFrameKind`: whole words, the deepest folder that names a kind, a da
 an offset with a number and a dark nebula say none), and `FrameInfo.KindFolder` keeps which folder said it. The run says how many
 there were and from where. A file that states a word nobody knows (`ImageMeta.UnknownFrameType`) is left out and says so: its
 folder does not overrule its own word. Until then only the import page read the folders, so it showed darks the stack never took.
+A dataset bake's scan of the archive (`SessionDiscovery.ScanAsync`) is another one and reads the cards alone: a file that states no
+kind is in no bake, whatever its folder is called, so which frames a model was trained on does not change with a folder's name.
 
 **A master says what it was built from, and a stale one is built again (2026-12-22).** A master's file name says which
 configuration it serves, never which frames built it, so a cache asks the file (`MasterFrameBuilder.IsBuiltFrom`; `MasterSet.IsBuiltIn`):

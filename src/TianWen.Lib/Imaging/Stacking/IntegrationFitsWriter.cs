@@ -763,6 +763,14 @@ public static class IntegrationFitsWriter
         return left;
     }
 
+    /// <summary>
+    /// Whether the maps beside two masters are the same files. A map's name leaves its master's extension out, so <c>master.fits</c> and
+    /// <c>master.fit</c> in one folder share theirs, as a path does with itself. What writes one of the two from the other asks this before
+    /// it takes a map away (<see cref="RemoveCanvasMapSidecars"/>): those maps are the other master's, which is still there.
+    /// </summary>
+    public static bool ShareMapSidecars(string masterPath, string otherMasterPath)
+        => MasterCrop.IsSameFile(CoveragePathFor(masterPath), CoveragePathFor(otherMasterPath));
+
     private static bool SaysCoverage(string path)
     {
         try

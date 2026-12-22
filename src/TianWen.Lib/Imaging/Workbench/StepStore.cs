@@ -366,33 +366,62 @@ internal sealed class StagingFolder : IDisposable
     /// <param name="now">The time as the file system there has it: that of a folder just made in it.</param>
     public static void TakeAwayAbandoned(string staging, DateTime now)
     {
+        List<FileEntry> listing;
         try
         {
-            foreach (var entry in FileEnumeration.EnumerateEntries(staging).ToList())
-            {
-                var isLock = entry.Name.EndsWith(LockEnding, StringComparison.Ordinal);
-                if (isLock == entry.IsDirectory)
-                {
-                    // Nothing this store wrote.
-                    continue;
-                }
-
-                var folder = isLock ? entry.Path[..^LockEnding.Length] : entry.Path;
-                var held = folder + LockEnding;
-                if (isLock ? IsLetGo(held) : !File.Exists(held) && now - LastWritten(folder) > UnlockedKeptFor)
-                {
-                    TryDelete(folder);
-                    // The lock last, and only with its folder gone: a folder that could not be removed keeps the sign that nobody works in it.
-                    if (isLock && !Directory.Exists(folder))
-                    {
-                        File.Delete(held);
-                    }
-                }
-            }
+            listing = [.. FileEnumeration.EnumerateEntries(staging)];
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            // Another run is tidying up too, or a file is held by another program.
+            return;
+        }
+
+        TakeAwayAbandoned(listing, now);
+    }
+
+    /// <summary>
+    /// <see cref="TakeAwayAbandoned(string, DateTime)"/> over a listing of the staging folder, in whatever order the file system gave it: NTFS
+    /// names a folder before its lock, ext4 may name the lock first, and the folder is then gone with it by the time its own turn comes.
+    /// </summary>
+    internal static void TakeAwayAbandoned(IReadOnlyList<FileEntry> listing, DateTime now)
+    {
+        foreach (var entry in listing)
+        {
+            try
+            {
+                TakeAwayIfAbandoned(entry, now);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // Another run is tidying up too, or a file is held by another program. The next entry is looked at all the same.
+            }
+        }
+    }
+
+    private static void TakeAwayIfAbandoned(FileEntry entry, DateTime now)
+    {
+        var isLock = entry.Name.EndsWith(LockEnding, StringComparison.Ordinal);
+        if (isLock == entry.IsDirectory)
+        {
+            // Nothing this store wrote.
+            return;
+        }
+
+        var folder = isLock ? entry.Path[..^LockEnding.Length] : entry.Path;
+        var held = folder + LockEnding;
+        var abandoned = isLock
+            ? IsLetGo(held)
+            : !File.Exists(held) && Directory.Exists(folder) && now - LastWritten(folder) > UnlockedKeptFor;
+        if (!abandoned)
+        {
+            return;
+        }
+
+        TryDelete(folder);
+        // The lock last, and only with its folder gone: a folder that could not be removed keeps the sign that nobody works in it.
+        if (isLock && !Directory.Exists(folder))
+        {
+            File.Delete(held);
         }
     }
 
