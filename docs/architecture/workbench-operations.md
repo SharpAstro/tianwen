@@ -127,7 +127,8 @@ inside a larger map too, and the piece has the crop's size and passes for the cr
 **The frame counts go on with a result.** A step whose every pixel lies where its input's does writes its input's coverage and
 saturation beside its own result (`OperationOutput.WriteWithCounts`), for they say the same of it: SPCC leaves out the stars that
 were saturated in the frames, a crop finds where the master is whole, a denoise holds a thinly covered border to its own noise.
-The steps that do are `gradient`, `white-balance`, `deblur`, `denoise`, `denoise-colour` and `remove-stars` (its starless plate).
+The steps that do are `gradient`, `white-balance`, `deblur`, `denoise`, `denoise-colour`, `remove-giants` and `remove-stars` (its
+starless plate).
 The measured noise (the standard error) never goes on: a step that changes the values changes it. A step's verb writes the same
 maps (`AStepThatHandsItsMastersFrameCountsOnWritesTheMapsItsVerbWrites`), and the chain of single steps is the one-step enhance on
 a master with its counts beside it too (`TheChainOnAMasterWithItsFrameCountsIsTheOneStepEnhance`).
@@ -207,6 +208,7 @@ its own image, and every setting at its default. An edit names an operation by i
 | `lrgb` | stored | `image lrgb` | `luminance`: the luminance whose detail it is given |
 | `add-stars` | stored | `image add-stars` | `stars`: the stars a star removal took out |
 | `blend` | stored | `image blend` | `comet`: the starless comet, from the stack on the comet. The comet's light above its own sky goes onto the stars where the two plates' `CANVASX0`/`CANVASY0` cards (carried by `ImageMeta.Alignment` through every step, moved by a crop) say it sits on the comet stack's reference frame; the comet is scaled per channel by the stars' sky over its own sky, and only light above one sigma of its own sky noise goes on (full from three sigma); `gain` 1 (#2568). Gradient levels a colour plate's sky across channels, so the ratio is taken against the stars as they stand at Blend, not as the stack left them |
+| `remove-giants` | stored | `image remove-giants` | none. Takes the giant stars out by measurement (`GiantStarRemoval`); the first step of `remove-stars` on its own. With a plate solution a giant must be a catalogued star |
 | `fill-digs` | stored | `image fill-digs` | `input`: the master the stars were removed from. Its own image is the starless plate |
 | `protect-cores` | stored | `image protect-cores` | `input`: the master the stars were removed from. Its own image is the starless plate |
 | `scnr` | stored | `image scnr` | none. Its own image is a stars plate whose colour is balanced in its pixels (`WBAPPLD`); any other is refused |

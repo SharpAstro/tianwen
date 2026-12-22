@@ -453,7 +453,7 @@ that name. Every non-empty Missing cell names the open issue that carries it.
 | Colour | Linear fit, LRGB, combine, continuum | `ColourComposition` and its steps, `NarrowbandCombination.AddLineFrom` | `image linear-fit`, `lrgb`, `combine`, `continuum`, `luminance`, `add-line` | |
 | Colour | Saturation, SCNR, highlight compression, background reduction | `Image.SaturateSignal` and `Saturate`, `SubtractiveChromaticNoise`, `CompressHighlights`, `ReduceBackground` | `image saturate`, `scnr`, `compress-highlights`, `reduce-background` | |
 | Restoration | Deblur, denoise, PSF match | the enhancer roles | `image deblur`, `denoise`, `match-psf`, `sharpen` | |
-| Stars | Remove, add back, protect cores, fill digs | `NarrowbandCombination.SplitStarsAsync`, `ExtendedCoreMask`, `DigFill.Apply` | `image remove-stars`, `add-stars`, `protect-cores`, `fill-digs` | |
+| Stars | Remove, take the giants out, add back, protect cores, fill digs | `NarrowbandCombination.SplitStarsAsync`, `GiantStarRemoval.Apply`, `ExtendedCoreMask`, `DigFill.Apply` | `image remove-stars`, `remove-giants`, `add-stars`, `protect-cores`, `fill-digs` | |
 | Tone | Stretch (MTF, GHS, asinh, star stretch) | `Image.MtfStretch`, `GeneralizedHyperbolicStretch`, `AsinhStretch`, `StarStretch` | `image render` (PNG, HDR PQ PNG or JPEG XR only) | Settled by reading the code: no verb writes a stretched FITS (#2285) |
 | Combining | Add, subtract, multiply, blend, screen | `Image.Add`, `Subtract`, `Multiply`, `Lerp`, `Screen`, `Unscreen` | `image add-stars`, `image add-line` (a narrowband line into a broadband channel, `NarrowbandCombination.AddLineFrom`), `image mix` (a named form of two images, `MixOperation`) | An expression language ("pixel math") is not planned |
 | Masks | Range mask, blend through a mask | `Image.LuminanceRangeMask`, `Binarize`, `BlendThroughMask` | none | A mask as an image an operation takes (W13, #2240) |
@@ -562,7 +562,7 @@ them:
    `fill-digs`, `protect-cores`, the four that put several masters through one run, `match-psf`, `deblur`, `denoise`
    and `remove-stars` (two results: the starless plate and the stars), `combine`, the recipe as one step, and
    `denoise-colour` (`image denoise --colour`: three planes in fixed places as one colour image, and three results).
-   None is left.
+   None is left. `remove-giants` joined them on 2026-12-22 (#2892).
 2. The canonical enhance (#2466). Built as `EnhanceOperation`: its settings say which steps of `LinearEnhanceProgram`
    are kept and at what strength, the program turns them into the `SharpenStep` records in the one place that already
    did, and `image sharpen` takes its program from the operation and adds only its own stretches. Its steps as edits of

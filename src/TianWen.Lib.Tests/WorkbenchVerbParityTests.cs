@@ -42,6 +42,9 @@ public sealed class WorkbenchVerbParityTests(ITestOutputHelper output) : IDispos
     {
         public string Name => name;
 
+        /// <summary>As TianWen's own removers do: a giant star is taken out of what it is handed.</summary>
+        public bool TakesGiantStep => true;
+
         /// <summary>The channel count of every image this stand-in was handed: what tells one colour image from three mono planes.</summary>
         public ConcurrentQueue<int> ChannelsSeen { get; } = new();
 
@@ -90,6 +93,7 @@ public sealed class WorkbenchVerbParityTests(ITestOutputHelper output) : IDispos
         new LuminanceOperation(),
         new LrgbOperation(),
         new AddStarsOperation(),
+        new RemoveGiantsOperation(),
         new FillDigsOperation(),
         new ProtectCoresOperation(),
         new ScnrOperation(),
@@ -370,6 +374,7 @@ public sealed class WorkbenchVerbParityTests(ITestOutputHelper output) : IDispos
             WorkbenchFixtures.Picture("luminance", green, WorkbenchFixtures.Edit(LuminanceOperation.Id, null, "red", "blue")),
             WorkbenchFixtures.Picture("red-lrgb", red, WorkbenchFixtures.Edit(LrgbOperation.Id, new JsonObject { ["colourSigma"] = 2 }, "luminance")),
             WorkbenchFixtures.Picture("red-with-stars", red, WorkbenchFixtures.Edit(AddStarsOperation.Id, null, "blue")),
+            WorkbenchFixtures.Picture("red-nogiants", red, WorkbenchFixtures.Edit(RemoveGiantsOperation.Id)),
             WorkbenchFixtures.Picture("red-filled", red, WorkbenchFixtures.Edit(FillDigsOperation.Id, new JsonObject { ["keepOvershoot"] = true }, "green")),
             WorkbenchFixtures.Picture("red-cores", red, WorkbenchFixtures.Edit(ProtectCoresOperation.Id, new JsonObject { ["catalogue"] = "none" }, "green")),
             WorkbenchFixtures.Picture("stars-scnr", stated,
@@ -414,7 +419,7 @@ public sealed class WorkbenchVerbParityTests(ITestOutputHelper output) : IDispos
         compared.ShouldBe(
         [
             AlignOperation.Id, ContinuumOperation.Id, AddLineOperation.Id, LuminanceOperation.Id, LrgbOperation.Id, AddStarsOperation.Id,
-            FillDigsOperation.Id, ProtectCoresOperation.Id, WhiteBalanceOperation.Id, ScnrOperation.Id, StretchOperation.Id,
+            RemoveGiantsOperation.Id, FillDigsOperation.Id, ProtectCoresOperation.Id, WhiteBalanceOperation.Id, ScnrOperation.Id, StretchOperation.Id,
             ResizeOperation.Id, ResizeOperation.Id, ResizeOperation.Id, ResizeOperation.Id, RotateOperation.Id, RotateOperation.Id,
             StretchOperation.Id, SaturateOperation.Id, SaturateOperation.Id, CompressHighlightsOperation.Id, ReduceBackgroundOperation.Id, ReduceBackgroundOperation.Id,
             MixOperation.Id, MixOperation.Id, BlendOperation.Id,
@@ -484,6 +489,43 @@ public sealed class WorkbenchVerbParityTests(ITestOutputHelper output) : IDispos
         var back = WorkbenchFixtures.Read(Of("red-back").Steps[0].Output.ShouldNotBeNull());
         var original = WorkbenchFixtures.Read(red);
         back[0, 100, 100].ShouldBe(original[0, 100, 100], original[0, 100, 100] * 1e-4f);
+    }
+
+    /// <summary>
+    /// A photo with a giant star (#2892) through the step that takes it out alone and through a star removal, with it and without:
+    /// each held to its verb's file, and each seen to have done its work. The other photos of this class have no giant on them.
+    /// </summary>
+    [Fact(Timeout = 600_000)]
+    public async Task AGiantStarIsTakenOutAlikeByAStepAndItsVerb()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var folder = _folders.Create("parity-giant-").FullName;
+        var scene = GiantStarScene.Draw(size: 320, channels: 1, spikes: false, reflection: false, stars: 60, nebula: 0, seed: 23);
+        var photo = WriteField(folder, "photo", scene.PhotoImage);
+        await WorkbenchProjectFile.WriteAsync(folder, WorkbenchFixtures.Project(
+            WorkbenchFixtures.Picture("alone", photo, WorkbenchFixtures.Edit(RemoveGiantsOperation.Id)),
+            WorkbenchFixtures.Picture("starless", photo, WorkbenchFixtures.Edit(RemoveStarsOperation.Id, new JsonObject { ["catalogue"] = "none" })),
+            WorkbenchFixtures.Picture("kept", photo, WorkbenchFixtures.Edit(RemoveStarsOperation.Id, new JsonObject { ["catalogue"] = "none", ["removeGiants"] = false }))), ct);
+        var said = new ConcurrentQueue<string>();
+        var runner = new WorkbenchRunner(Catalog());
+
+        var report = await runner.RunAsync(folder, new WorkbenchRunOptions { Say = said.Enqueue }, ct);
+
+        report.Succeeded.ShouldBeTrue(string.Join("; ", report.Images.SelectMany(static image => image.Steps).Select(static step => step.Message)));
+        var verbs = await ReplayThroughTheVerbsAsync(report, folder, ct);
+        float AtTheGiant(int k)
+        {
+            var result = report.Images[k].Steps[0].Output.ShouldNotBeNull();
+            ShouldBeTheSameFile(result, verbs[result], report.Images[k].Name);
+            return WorkbenchFixtures.Read(result)[0, (int)scene.Y, (int)scene.X];
+        }
+
+        // The sky stands at .05 and the giant is burnt at .9; the stand-in remover halves what it is handed.
+        AtTheGiant(0).ShouldBe(.05f, .01f, "the ground");
+        AtTheGiant(1).ShouldBe(.025f, .005f, "half of the ground: the remover never saw the giant");
+        AtTheGiant(2).ShouldBe(.45f, .05f, "half of the giant");
+        report.Images[2].Steps[0].CommandLine.ShouldContain("--no-giant-step");
+        said.Count(static line => line.Contains("giant star taken out by measurement", StringComparison.Ordinal)).ShouldBe(2);
     }
 
     /// <summary>
@@ -590,6 +632,7 @@ public sealed class WorkbenchVerbParityTests(ITestOutputHelper output) : IDispos
             WorkbenchFixtures.Picture("flat", red, WorkbenchFixtures.Edit(GradientOperation.Id, new JsonObject { ["backend"] = "classical" })),
             WorkbenchFixtures.Picture("sharp", red, WorkbenchFixtures.Edit(DeblurOperation.Id)),
             WorkbenchFixtures.Picture("starless", red, WorkbenchFixtures.Edit(RemoveStarsOperation.Id, new JsonObject { ["catalogue"] = "none" })),
+            WorkbenchFixtures.Picture("no-giants", red, WorkbenchFixtures.Edit(RemoveGiantsOperation.Id)),
             WorkbenchFixtures.Picture("smooth", red, WorkbenchFixtures.Edit(DenoiseOperation.Id)),
             WorkbenchFixtures.Picture("smooth-colour", red, WorkbenchFixtures.Edit(DenoiseColourOperation.Id, null, "green", "blue")),
             WorkbenchFixtures.Picture("balanced", stated, WorkbenchFixtures.Edit(WhiteBalanceOperation.Id))), ct);

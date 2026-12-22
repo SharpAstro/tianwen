@@ -126,10 +126,11 @@ public sealed class EnhanceOperation(SharpenPipeline pipeline, ILogger<EnhanceOp
     /// #2820): a photo marked <c>BOTTOM-UP</c> no longer comes back from an RC-Astro tool upside down; the same settings give
     /// other pixels on such a photo. Version 8 (2026-12-22): a crop's cut of the coverage reaches the denoise in the app's worker process
     /// too, where it was handed none and one key had two results; and a stated white balance is not multiplied into an input whose
-    /// balance is in its pixels already.</remarks>
+    /// balance is in its pixels already. Version 9 (2026-12-23): a giant star is taken out by measurement before TianWen's own star
+    /// remover sees the photo (<see cref="StarRemoval.GiantStarRemoval"/>); the same settings give other pixels on a photo with one.</remarks>
     public override OperationDescription Description { get; } = new(
         Id,
-        Version: 8,
+        Version: 9,
         Title: "Enhance",
         Verb: "image sharpen",
         OperationOutputKind.Stored,

@@ -5,6 +5,8 @@ using System.Globalization;
 using System.Text.Json.Serialization.Metadata;
 using System.Threading;
 using System.Threading.Tasks;
+using TianWen.Lib.Astrometry.Catalogs;
+using TianWen.Lib.Imaging.StarRemoval;
 
 namespace TianWen.Lib.Imaging.Workbench;
 
@@ -137,6 +139,71 @@ public sealed class AddLineOperation : Operation<AddLineSettings>
         OperationOutput.Write(withLine, outputPath, wcs);
         say?.Invoke($"wrote {outputPath}");
         return ValueTask.FromResult(OperationOutcome.Done);
+    }
+}
+
+/// <summary>
+/// The giant stars alone, the step <c>image remove-stars</c> runs before TianWen's own models
+/// (<see cref="GiantStarRemoval"/>): a star as bright as Antares is measured on the photo itself, its halo, rays, spikes and
+/// reflection, and taken out, with the small stars near it left where they are. <c>image remove-giants</c> calls this.
+/// </summary>
+/// <remarks>No model runs. A photo with no giant star comes out as it went in, and the step says so. On a plate-solved photo a
+/// giant must be a star of the embedded catalogue, as it must in <c>image remove-stars</c> with a model that reads catalogue
+/// planes (the shipped one does; with one that reads none that verb hands no catalogue on, and the shape alone decides).</remarks>
+public sealed class RemoveGiantsOperation(ICelestialObjectDB? objectDb = null) : Operation<NoSettings>
+{
+    /// <summary>The operation's id.</summary>
+    public const string Id = "remove-giants";
+
+    /// <inheritdoc/>
+    public override OperationDescription Description { get; } = new(
+        Id,
+        Version: 1,
+        Title: "Remove giant stars",
+        Verb: "image remove-giants",
+        OperationOutputKind.Stored,
+        ExtraInputs: [],
+        Settings: []) { Summary = "Takes the few giant stars out by measuring them, and leaves every other star." };
+
+    /// <inheritdoc/>
+    protected override JsonTypeInfo<NoSettings> SettingsInfo => OperationSettingsJsonContext.Default.NoSettings;
+
+    /// <summary>The catalogue a giant must be in on a plate-solved photo, where one is at hand here.</summary>
+    public override string ServedBy(NoSettings settings) => objectDb is null ? string.Empty : $"giants of the {CatalogueScene.Source} catalogue";
+
+    /// <inheritdoc/>
+    public override ImmutableArray<string> CommandLine(NoSettings settings, IReadOnlyList<string> inputs, string output)
+        => [StepCommandLine.Program, "image", "remove-giants", inputs[0], "-o", output];
+
+    /// <inheritdoc/>
+    public override async ValueTask<OperationOutcome> RunAsync(NoSettings settings, IReadOnlyList<OperationInput> inputs, string outputPath, Action<string>? say,
+        CancellationToken cancellationToken)
+    {
+        if (inputs.Count != 1)
+        {
+            return OperationOutcome.BadInput($"remove-giants takes one image, and was handed {inputs.Count}");
+        }
+
+        if (!inputs[0].TryReadMaster(out var master, out var wcs, out var refusal))
+        {
+            return OperationOutcome.BadInput(refusal);
+        }
+
+        var catalogue = objectDb is null ? null : await CatalogueScene.FromSolutionAsync(wcs, master.Width, master.Height, objectDb, cancellationToken);
+        var (plate, giants) = await Task.Run(() => GiantStarRemoval.Apply(master, catalogue, progress: null, cancellationToken), cancellationToken);
+        foreach (var giant in giants)
+        {
+            say?.Invoke($"{inputs[0].Name}: giant star taken out by measurement {giant.Describe()}");
+        }
+
+        if (giants.IsEmpty)
+        {
+            say?.Invoke($"{inputs[0].Name}: no giant star, so nothing was taken out");
+        }
+
+        OperationOutput.WriteWithCounts(plate, outputPath, wcs, inputs[0]);
+        say?.Invoke($"wrote {outputPath}");
+        return OperationOutcome.Done;
     }
 }
 

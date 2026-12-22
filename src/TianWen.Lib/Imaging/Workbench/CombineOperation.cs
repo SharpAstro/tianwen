@@ -48,10 +48,12 @@ public sealed class CombineOperation(
     /// master is itself a hole (<see cref="NarrowbandCombination.AtOrUnderPlane"/>), so a clipped core's own hole is no longer
     /// copied into the starless plate; the same settings give other pixels on such a master. Version 6 (2026-12-17,
     /// #2820): a photo marked <c>BOTTOM-UP</c> no longer comes back from an RC-Astro tool upside down; the same settings give
-    /// other pixels on such a photo.</remarks>
+    /// other pixels on such a photo. Version 7 (2026-12-22): its star split takes a giant star out by measurement before
+    /// TianWen's own remover sees the master (<see cref="StarRemoval.GiantStarRemoval"/>); the same settings give other pixels on a
+    /// master with one.</remarks>
     public override OperationDescription Description { get; } = new(
         Id,
-        Version: 6,
+        Version: 7,
         Title: "Combine",
         Verb: "image combine",
         OperationOutputKind.Stored,

@@ -199,6 +199,7 @@ internal sealed partial class ImageSubCommand(
                 BuildDeblurCommand(),
                 BuildRemoveStarsCommand(),
                 BuildProtectCoresCommand(),
+                BuildRemoveGiantsCommand(),
                 BuildFillDigsCommand(),
                 BuildScnrCommand(),
                 BuildStretchCommand(),

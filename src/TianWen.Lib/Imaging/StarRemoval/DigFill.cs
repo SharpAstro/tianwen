@@ -951,7 +951,7 @@ public static class DigFill
     //
     // into, where given, takes the result in place of a new plane, and may be src itself (src is read whole before the
     // result is written). between, where given, is the plane the first pass is held in, and may not be src.
-    private static float[] Gaussian(float[] src, int width, int height, double sigma, float[]? into = null, float[]? between = null)
+    internal static float[] Gaussian(float[] src, int width, int height, double sigma, float[]? into = null, float[]? between = null)
     {
         var kernel = GaussianKernel(sigma);
         var radius = kernel.Length / 2;
@@ -1089,7 +1089,7 @@ public static class DigFill
     }
 
     // scipy's binary_dilation, one step of its default cross: a pixel and its four neighbours, nothing past the border.
-    private static bool[] Dilate(bool[] src, int width, int height)
+    internal static bool[] Dilate(bool[] src, int width, int height)
     {
         var dst = new bool[src.Length];
         for (var y = 0; y < height; y++)

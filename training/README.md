@@ -251,7 +251,7 @@ Beside the row, and not run by `score_whole.py`: **the planted-star test** (`pla
 bright nebula" in `docs/plans/star-remover-training.md`, #2484). It adds the same real star's light to a one-plane master once on
 bright nebula and once on dark sky, runs a remover on the master and on the planted copies, and reads how many plants each left:
 a count with an exact truth, which sixteen real stars on one nebula are not. Its last line is `planted <label> bright n N left X %
-| dark n N left Y %` (plants of 20 to 150 sky sigma). Run every remover as it is (`--no-protect-cores --no-fill-digs --keep-overshoot`): inside a
+| dark n N left Y %` (plants of 20 to 150 sky sigma). Run every remover as it is (`--no-giant-step --no-protect-cores --no-fill-digs --keep-overshoot`): inside a
 protected core the input comes back with the plant in it, and the clamp to the input is not invariant to the plant (the plate of
 the master is clamped where the planted one is not). `judge_floor_check.py` is the check of whether a judge's smooth plate of
 a crowded field holds structure consistent with the data (the plan section has the figures).

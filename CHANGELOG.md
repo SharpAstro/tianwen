@@ -47,6 +47,15 @@ are on the DIR.Lib 14.0 family (`SharpAstro.DIR` 14.0, Console 7.0, SdlVulkan 9.
 `SharpAstro.TianWen` now takes the whole `SharpAstro.*` codec family at 4.4.*, so a consumer pinned to a codec
 package older than 4.4 (3.x or 4.1 to 4.3) gets a version conflict and must move to 4.4.* together with it.
 
+**Giant stars come out** (#2892): Antares, Alnitak and the other stars whose glare fills a hundred pixels were left standing by
+Tianwen's own star remover, a pale stump with a coloured rim. They are now taken out by measurement before the remover runs: their
+round light, rays, reflection and spider spikes are read off the photo itself, and only the burnt middle, 8 to 28 pixels, is
+filled in. It is on for `image remove-stars`, `sharpen`, `combine` and the apps' Enhance where our remover serves (RC-Astro's gets
+the photo as before); `image remove-stars --no-giant-step` leaves it out and `image remove-giants` is the step alone. Each giant
+costs 10 to 35 seconds of processor time, shared by all cores, and a photo without one is untouched. A giant in bright, uneven
+nebula, one that lights a nebula of its own (Merope), one on a photo cut closer than 230 pixels about it, an equal pair and a cluster
+are still left to the remover.
+
 **A training store chooses its demosaic** (#2787): `dataset build --debayer` sets how a colour session it does not
 Bayer-drizzle is demosaiced, VNG by default as before. On small stars VNG makes red and blue about a fifth wider than
 green, a purple rim round each star in the master; `MHCHeld` stays near what the photosites hold. A store baked without
