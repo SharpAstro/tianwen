@@ -138,8 +138,8 @@ A plate solve finds something out about its input and changes no pixel (`Operati
 "metadata"; `IFindingOperation`, `FindingOperation<TSettings>`).
 
 - **What the store keeps is the finding**, a small file, under a key of its own (`StepKey.OfFinding(step)`). The step's
-  own key names the image the step gives, which has no file in the store; a step's command line names that place, so a
-  file written there by hand is never taken for the finding.
+  own key names the image the step gives, which has no file in the store; a step's command line writes that image into
+  the project's folder, so nothing written by hand is ever taken for the finding.
 - **The step after it takes its input with the finding applied** (`Apply`): the pixels of what is before the step, and
   the finding. So such a step needs what is before it whenever it is needed itself, even when its finding is kept.
 - **It is not run again while its finding is in the store** (`Kept`), and a refusal keeps nothing.
@@ -420,8 +420,8 @@ each one's name, its file, and the files that belong beside it.
   when they all are, each as long as the index says. A crop that starts from a stored master carries them as it does for a master in a folder.
 - **The step itself has no image.** An edit after it in the same list, an image that starts from it and names no
   result, an edit that takes it as its other image, and an export of it are each refused in words.
-- **Its verb writes into a folder**, so the place its command line names is a folder: where its results would go,
-  under the names the verb gives them. Its run writes into a folder of its own inside the store, and the store takes
+- **Its verb writes into a folder**, so the place its command line names is a folder too, `<operation>-<KEY>` in the
+  project's, with its results in it under the names the verb gives them. Its run writes into a folder of its own inside the store, and the store takes
   from it what the run named.
 - A file that is no FITS by its name is refused by `OperationInput` in words and never handed to the FITS reader: a
   capture given to an operation that takes an image, or a step's list of results.
@@ -611,9 +611,9 @@ and the composite with `_composite`, each with its sidecars (the verb's `master_
   starless plate cannot solve for itself. One image for both, so a master that is to give the balance must state
   one (WBRED, WBGREEN, WBBLUE): an original the `stack` verb wrote with a picture or with an inherited balance
   (`--inherit-wb`) does, and so does the master of a run that itself inherited one. A master a workbench step wrote
-  states no balance of its own, since no step renders or solves its master, so a step-made master that inherited none
-  is refused in words; it still gives the manifest. An enhance's image has no manifest beside it (the stack writes
-  one for its master's own path), so it cannot be followed at all. The inputs are by place, so a run that follows
+  states no balance of its own, since no stack step renders or solves its master, so a step-made master that inherited
+  none is refused in words; it still gives the manifest. The image of an enhance, or of a white balance step, has no
+  manifest beside it (the stack writes one for its master's own path), so neither can be followed at all. The inputs are by place, so a run that follows
   names its track first and a bare rate cannot follow; a master named where the track goes, one with no manifest
   beside it, and a balance asked of no master or of one that states none are each refused in words before a frame is
   read. A master given as an original (a file the verb wrote) is keyed by its bytes, and its manifest is taken as it
