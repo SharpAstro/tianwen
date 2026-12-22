@@ -210,8 +210,9 @@ internal sealed class RoundLight
             inverseError[i] = 1 / Math.Sqrt((floor * floor) + (share * share));
         }
 
-        // A photo cut close about the giant says too little for the plainest law to be chosen by it, and near a strong giant what the first
-        // pass gets wrong stays: the rings and the ground under them trade light freely there. The fuller law holds the plainer one.
+        // A photo cut close about the giant says too little to choose a law without the cubed part, and near a strong giant what the first
+        // pass gets wrong stays: the rings and the ground under them trade light freely there. So only the laws with that part are offered;
+        // where it comes out below zero it is dropped and the law fitted again, so each still holds the plainer one.
         var cutClose = !Array.Exists(_r, static r => r > FarPx);
         return Array.ConvertAll(Laws, law => cutClose && !law.Cube ? null : FitLaw(values, inverseError, law.Cube, law.HazePx));
     }

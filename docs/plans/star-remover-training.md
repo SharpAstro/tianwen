@@ -18546,9 +18546,10 @@ faint star. So it is measured, not learnt.
    window: green round Antares on the hazy night of 2026, brown at sigma Scorpii, red at Alcyone. How bright the ground is far from
    the star is read past 400 px, and on a photo that ends before, off its hundred outermost places. Without those a photo cut to
    560 px or less about its giant got no law at all: the halo stayed, 7 noises of it out to 90 px, a reflection was invented, and
-   the giant was reported as taken out (found by the review of #2894). Nor is the plainest law, light over distance squared alone,
-   offered on such a photo. The first pass chose it on too little sky, and what a first pass gets wrong about a strong giant stays,
-   for near the star its rings and the ground under them trade light freely: 5 to 12 noises too much were taken, now 1 to 7.
+   the giant was reported as taken out (found by the review of #2894). Nor is any law without the distance-cubed part offered on
+   such a photo: five of the ten, the plainest (light over distance squared alone) and the four with haze and no cubed part. The
+   first pass chose the plainest on too little sky, and what a first pass gets wrong about a strong giant stays, for near the star
+   its rings and the ground under them trade light freely: 5 to 12 noises too much were taken, now 1 to 7.
 3. Rays are what is brighter in one direction all along it: the coarse ones wide, the fine ones out to where they can be seen.
    Five bounds keep other light out of them:
    - The slow part (at most five turns round the star) stays inside what the ring itself shows within 30 degrees, or a single
