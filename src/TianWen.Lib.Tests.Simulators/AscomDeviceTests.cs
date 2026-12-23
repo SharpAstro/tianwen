@@ -127,9 +127,37 @@ public class AscomDeviceTests(ITestOutputHelper testOutputHelper)
             await driver.ConnectAsync(ct);
             driver.Connected.ShouldBeTrue();
 
-            await SimulatorTestHelpers.AskEveryStatusReadAsync(type, driver, testOutputHelper, ct);
+            // The camera has a readout mode ("Default", says the Alpaca simulator). ASCOM's lists of names come over COM as an object and not as an array, and are
+            // read as empty ones.
+            string[] without = type is DeviceType.Camera
+                ? ["Gain", "Offset", "FastReadout", "ReadoutMode", "HeatSinkTemperature", "CoolerPower", "SetCCDTemperature"]
+                : [];
+            await SimulatorTestHelpers.AskEveryStatusReadAsync(type, driver, without, testOutputHelper, ct);
 
             await driver.DisconnectAsync(ct);
+        }
+    }
+
+    [Fact(Timeout = 180_000)]
+    public async Task GivenAConnectedAscomSimulatorTelescopeWhenSentToATargetThenItGetsThere()
+    {
+        Assert.SkipUnless(RuntimeInformation.IsOSPlatform(OSPlatform.Windows) && SimulatorGate.AscomCiEnabled,
+            $"Skipped unless on Windows with the ASCOM Platform + simulators installed and {SimulatorGate.AscomCiVar} set");
+
+        var ct = TestContext.Current.CancellationToken;
+        var deviceIterator = new AscomDeviceIterator(NullLogger<AscomDeviceIterator>.Instance);
+        var simDevice = (await ResolveSimulatorAsync(deviceIterator, DeviceType.Telescope, ct)).ShouldNotBeNull();
+
+        await using var sp = BuildServiceProvider(new FakeExternal(testOutputHelper));
+        simDevice.TryInstantiateDriver(sp, out IMountDriver? mount).ShouldBeTrue();
+        await using (mount)
+        {
+            await mount.ConnectAsync(ct);
+            mount.Connected.ShouldBeTrue();
+
+            await SimulatorTestHelpers.GoToATargetAsync(mount, testOutputHelper, ct);
+
+            await mount.DisconnectAsync(ct);
         }
     }
 

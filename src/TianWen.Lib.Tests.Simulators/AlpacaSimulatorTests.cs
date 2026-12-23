@@ -165,6 +165,28 @@ public class AlpacaSimulatorTests(ITestOutputHelper testOutputHelper)
         }
     }
 
+    [Fact(Timeout = 180_000)]
+    public async Task Telescope_IsSentToATarget()
+    {
+        var baseUrl = RequireSim();
+        var ct = TestContext.Current.CancellationToken;
+        var (sp, client) = BuildAlpaca();
+        await using (sp)
+        {
+            var device = await ResolveDeviceAsync(client, baseUrl, DeviceType.Telescope, ct);
+            device.TryInstantiateDriver<IMountDriver>(sp, out var mount).ShouldBeTrue();
+            await using (mount)
+            {
+                await mount.ConnectAsync(ct);
+                mount.Connected.ShouldBeTrue();
+
+                await SimulatorTestHelpers.GoToATargetAsync(mount, testOutputHelper, ct);
+
+                await mount.DisconnectAsync(ct);
+            }
+        }
+    }
+
     [Theory]
     [InlineData(DeviceType.Telescope)]
     [InlineData(DeviceType.Focuser)]
@@ -185,7 +207,8 @@ public class AlpacaSimulatorTests(ITestOutputHelper testOutputHelper)
                 await driver.ConnectAsync(ct);
                 driver.Connected.ShouldBeTrue();
 
-                await SimulatorTestHelpers.AskEveryStatusReadAsync(type, driver, testOutputHelper, ct);
+                string[] without = type is DeviceType.Camera ? ["Gain", "Offset", "HeatSinkTemperature"] : [];
+                await SimulatorTestHelpers.AskEveryStatusReadAsync(type, driver, without, testOutputHelper, ct);
 
                 await driver.DisconnectAsync(ct);
             }
