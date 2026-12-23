@@ -277,7 +277,8 @@ form of each rule; the reasoning is here.
 - **The words in a plot are placed by the engine, on a ground of their own, and painted last.** The altitude chart's
   (`AltitudeChartRenderer.DrawPlotWords`: a target's name and its hour at the top of its curve, a handoff's hour on the
   altitude limit's line) are `Anchored` leaves inside the plot, written in the order of what matters most. One whose place is
-  taken stands a row further off, or is left out, since the legend and the list name every target. They come after the shade
+  taken stands a row further off, or is left out, since the list names every target (the legend up to six, by its room, and the
+  number of the others, whose room comes off first except where one name is all there is room for). They come after the shade
   over the hours that have passed, which takes a word from 4.5:1 to about 2.2:1. So a host that keeps the chart as a picture and
   lays the shade over it (`VkPlannerTab`) renders it with `withPlotWords: false` and calls `DrawPlotWords` after the shade. A
   scale names every step, every second, every third, by the room its names need (`NameEvery`). `AltitudeChartPlotTests`,
