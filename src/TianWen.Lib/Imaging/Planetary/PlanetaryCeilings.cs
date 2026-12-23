@@ -57,7 +57,8 @@ public static class PlanetaryCeilings
         {
             gains[k] = (float)solved[k];
         }
-        return (ATrousWaveletTransform.Decompose(stack, width, height, bands).Reconstruct(gains), [.. solved]);
+        using var layers = ATrousWaveletTransform.RentLayers(stack, width, height, bands);
+        return (layers.Reconstruct(gains), [.. solved]);
     }
 
     /// <summary>
@@ -67,16 +68,16 @@ public static class PlanetaryCeilings
     /// </summary>
     internal static (double[,] A, double[] B) JointNormalEquations(ReadOnlySpan<float> stack, ReadOnlySpan<float> truth, int width, int height, MetricDisk disk, int bands)
     {
-        var s = ATrousWaveletTransform.Decompose(stack, width, height, bands);
-        var t = ATrousWaveletTransform.Decompose(truth, width, height, bands);
+        using var s = ATrousWaveletTransform.RentLayers(stack, width, height, bands);
+        using var t = ATrousWaveletTransform.RentLayers(truth, width, height, bands);
         var inside = PlanetaryMetrics.Inside(width, height, disk, PlanetaryMetrics.InnerRadii);
         // Each of the stack's detail planes, and its residual, decomposed again: what a gain on it puts in every band of the result.
-        var parts = new WaveletDecomposition[bands];
+        var parts = new RentedWaveletLayers[bands];
         for (var k = 0; k < bands; k++)
         {
-            parts[k] = ATrousWaveletTransform.Decompose(s.Detail(k), width, height, bands);
+            parts[k] = ATrousWaveletTransform.RentLayers(s.Detail(k), width, height, bands);
         }
-        var rest = ATrousWaveletTransform.Decompose(s.Residual, width, height, bands);
+        using var rest = ATrousWaveletTransform.RentLayers(s.Residual, width, height, bands);
         var a = new double[bands, bands];
         var b = new double[bands];
         for (var j = 0; j < bands; j++)
@@ -105,6 +106,10 @@ public static class PlanetaryCeilings
                     }
                 }
             }
+        }
+        foreach (var part in parts)
+        {
+            part.Dispose();
         }
         return (a, b);
     }
@@ -159,8 +164,10 @@ public static class PlanetaryCeilings
     public static float[] PerRingOracle(ReadOnlySpan<float> stack, ReadOnlySpan<float> truth, int width, int height)
     {
         var n = PlanetaryInverse.GridFor(width, height, 0);
-        var s = PlanetaryInverse.Transform(stack, width, height, n);
-        var t = PlanetaryInverse.Transform(truth, width, height, n);
+        using var stackField = PlanetaryInverse.RentTransform(stack, width, height, n);
+        using var truthField = PlanetaryInverse.RentTransform(truth, width, height, n);
+        var s = stackField.AsSpan();
+        var t = truthField.AsSpan();
         var (num, den) = (new double[n], new double[n]);
         for (var i = 0; i < s.Length; i++)
         {
@@ -185,8 +192,10 @@ public static class PlanetaryCeilings
     private static float[] Swap(ReadOnlySpan<float> stack, ReadOnlySpan<float> truth, int width, int height, bool magnitudeFromTruth)
     {
         var n = PlanetaryInverse.GridFor(width, height, 0);
-        var s = PlanetaryInverse.Transform(stack, width, height, n);
-        var t = PlanetaryInverse.Transform(truth, width, height, n);
+        using var stackField = PlanetaryInverse.RentTransform(stack, width, height, n);
+        using var truthField = PlanetaryInverse.RentTransform(truth, width, height, n);
+        var s = stackField.AsSpan();
+        var t = truthField.AsSpan();
         for (var i = 0; i < s.Length; i++)
         {
             var (magnitude, phase) = magnitudeFromTruth ? (t[i].Magnitude, s[i].Phase) : (s[i].Magnitude, t[i].Phase);
@@ -204,7 +213,7 @@ public static class PlanetaryCeilings
         return (int)Math.Round(Math.Sqrt((sx * sx) + (sy * sy)));
     }
 
-    private static float[] Back(Complex[] field, int width, int height, int n)
+    private static float[] Back(Span<Complex> field, int width, int height, int n)
     {
         Fft2D.Inverse(field, n, n);
         var result = new float[width * height];

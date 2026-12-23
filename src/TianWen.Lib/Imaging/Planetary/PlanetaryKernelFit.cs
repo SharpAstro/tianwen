@@ -116,7 +116,8 @@ public static class PlanetaryKernelFit
     {
         ArgumentNullException.ThrowIfNull(filter);
         var n = PlanetaryInverse.GridFor(width, height, 32);
-        var field = PlanetaryInverse.Transform(plane, width, height, n);
+        using var grid = PlanetaryInverse.RentTransform(plane, width, height, n);
+        var field = grid.AsSpan();
         for (var ky = 0; ky < n; ky++)
         {
             var fy = (ky < n / 2 ? ky : ky - n) / (double)n;
@@ -148,7 +149,8 @@ public static class PlanetaryKernelFit
     {
         ArgumentNullException.ThrowIfNull(filter);
         ArgumentNullException.ThrowIfNull(blur);
-        var field = new Complex[n * n];
+        using var grid = ScratchMemory.Rent<Complex>(n * n);
+        var field = grid.AsSpan();
         for (var ky = 0; ky < n; ky++)
         {
             var fy = (ky < n / 2 ? ky : ky - n) / (double)n;

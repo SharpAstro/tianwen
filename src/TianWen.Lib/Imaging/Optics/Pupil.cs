@@ -22,6 +22,21 @@ public readonly record struct Pupil(double DiameterM, double ObstructionRatio = 
     public float[] Rasterise(int n, double spacingM, int supersample = 4)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(n, 2);
+        var pupil = new float[n * n];
+        for (var y = 0; y < n; y++)
+        {
+            RasteriseRow(pupil.AsSpan(y * n, n), y, spacingM, supersample);
+        }
+        return pupil;
+    }
+
+    /// <summary>
+    /// Row <paramref name="y"/> of <see cref="Rasterise"/> on a grid as wide as <paramref name="row"/>: for a grid the caller keeps in a form of
+    /// its own, or fills on every core.
+    /// </summary>
+    internal void RasteriseRow(Span<float> row, int y, double spacingM, int supersample = 4)
+    {
+        var n = row.Length;
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(spacingM);
         ArgumentOutOfRangeException.ThrowIfLessThan(supersample, 1);
 
@@ -36,41 +51,36 @@ public readonly record struct Pupil(double DiameterM, double ObstructionRatio = 
             (vaneSin[j], vaneCos[j]) = Math.SinCos(angle);
         }
 
-        var pupil = new float[n * n];
         var weight = 1.0 / (supersample * supersample);
-        for (var y = 0; y < n; y++)
+        for (var x = 0; x < n; x++)
         {
-            for (var x = 0; x < n; x++)
+            var open = 0.0;
+            for (var sy = 0; sy < supersample; sy++)
             {
-                var open = 0.0;
-                for (var sy = 0; sy < supersample; sy++)
+                var py = (y - (n / 2) + ((sy + 0.5) / supersample) - 0.5) * spacingM;
+                for (var sx = 0; sx < supersample; sx++)
                 {
-                    var py = (y - (n / 2) + ((sy + 0.5) / supersample) - 0.5) * spacingM;
-                    for (var sx = 0; sx < supersample; sx++)
+                    var px = (x - (n / 2) + ((sx + 0.5) / supersample) - 0.5) * spacingM;
+                    var r2 = (px * px) + (py * py);
+                    if (r2 > outer * outer || r2 < inner * inner)
                     {
-                        var px = (x - (n / 2) + ((sx + 0.5) / supersample) - 0.5) * spacingM;
-                        var r2 = (px * px) + (py * py);
-                        if (r2 > outer * outer || r2 < inner * inner)
-                        {
-                            continue;
-                        }
-                        var blocked = false;
-                        for (var j = 0; j < Vanes && !blocked; j++)
-                        {
-                            // A vane is a half-line from the centre: along it (t > 0) and within half its width across it.
-                            var along = (px * vaneCos[j]) + (py * vaneSin[j]);
-                            var across = (-px * vaneSin[j]) + (py * vaneCos[j]);
-                            blocked = along > 0 && Math.Abs(across) < halfWidth;
-                        }
-                        if (!blocked)
-                        {
-                            open += weight;
-                        }
+                        continue;
+                    }
+                    var blocked = false;
+                    for (var j = 0; j < Vanes && !blocked; j++)
+                    {
+                        // A vane is a half-line from the centre: along it (t > 0) and within half its width across it.
+                        var along = (px * vaneCos[j]) + (py * vaneSin[j]);
+                        var across = (-px * vaneSin[j]) + (py * vaneCos[j]);
+                        blocked = along > 0 && Math.Abs(across) < halfWidth;
+                    }
+                    if (!blocked)
+                    {
+                        open += weight;
                     }
                 }
-                pupil[(y * n) + x] = (float)open;
             }
+            row[x] = (float)open;
         }
-        return pupil;
     }
 }

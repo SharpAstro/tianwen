@@ -91,6 +91,11 @@ cost the run its target after a quarter of an hour. The grade now works out how 
 cloud only past that. A rig's clear nights on file (`Viewer/clear-sky.json`) keep their moonlight from now on. Measured in
 `docs/measurements/moonlit-sky-2026-12.md`, with what the rule still cannot tell.
 
+**Sharpening a planet is faster and takes about a third of the memory.** Working out what the telescope's diffraction leaves of the detail took
+448 MB for each channel of a coarse capture, and was done again at every stop of a dial. It takes one grid now, on every core, and the last few
+are kept. The viewer's four hungriest planetary tests took 51 to 145 s and held 0.9 to 2.7 GB at their highest. They take 32 to 59 s and
+hold 0.3 to 0.6 GB, and every result is the same to the bit (`docs/plans/planetary-restoration.md`, "The memory the sharpening works in").
+
 **A pause for cloud ends when the sky is clear.** The check that ends it counted the stars of one 5 s frame, which showed a clear sky as cloudy on
 five fields of nine, so the run gave the target up, and a real cloud as clear on one of them. It now compares the light of the field's
 brightest stars with that of the target's clearest light (`docs/measurements/cloud-recovery-2026-12.md`), waits for a camera that reads out
@@ -159,7 +164,8 @@ light theme before) and in the details the warning of a short window on the ligh
 had run on under the button. The terminal's exposure log ends a name it cuts in an ellipsis.
 
 What breaks: `LightGradeVerdict` and `LightGradeReference` have new optional members, so a program built against an older TianWen.Lib
-that constructs them has to be built again. `BitVectorExtensions` is gone; nothing used it any more.
+that constructs them has to be built again. `Fft2D.ForwardOnEveryCore` and `Fft2D.InverseOnEveryCore` take a `Memory<Complex>` where they took
+an array: source that passes an array still compiles, a built program has to be built again. `BitVectorExtensions` is gone; nothing used it any more.
 
 ## 11.0
 

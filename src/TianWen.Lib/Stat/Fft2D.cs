@@ -46,27 +46,55 @@ public static class Fft2D
     /// transformed one at a time, as a Richardson-Lucy step's four are (#1577: one core held a 20-step deblur for 66 s). Every row
     /// and every column is transformed alone, exactly as the serial pass transforms it, so the result is the same to the bit.
     /// </summary>
-    public static void ForwardOnEveryCore(Complex[] data, int width, int height)
-    {
-        ArgumentNullException.ThrowIfNull(data);
-        RowColumnOnEveryCore(data, width, height, inverse: false);
-    }
+    /// <param name="data">The grid: an array, or the part in use of a rented one, which may be longer than it was asked for.</param>
+    /// <param name="width">The grid's width, a power of two.</param>
+    /// <param name="height">The grid's height, a power of two.</param>
+    public static void ForwardOnEveryCore(Memory<Complex> data, int width, int height) => RowColumnOnEveryCore(data, width, height, inverse: false);
 
     /// <summary><see cref="Inverse(Complex[], int, int)"/> on every core, as <see cref="ForwardOnEveryCore"/>; the same to the bit.</summary>
-    public static void InverseOnEveryCore(Complex[] data, int width, int height)
+    public static void InverseOnEveryCore(Memory<Complex> data, int width, int height) => RowColumnOnEveryCore(data, width, height, inverse: true);
+
+    /// <summary>
+    /// A grid this wide or wider is transformed on every core, the same to the bit (#1577: a 20-step deblur's 1024-wide grids held one core
+    /// for 66 s); a smaller one stays on its caller's thread, which may already be one of many.
+    /// </summary>
+    internal const int EveryCoreFrom = 512;
+
+    /// <summary>The forward transform on the caller's thread, or on every core from <see cref="EveryCoreFrom"/> on.</summary>
+    internal static void ForwardBySize(Memory<Complex> data, int width, int height)
     {
-        ArgumentNullException.ThrowIfNull(data);
-        RowColumnOnEveryCore(data, width, height, inverse: true);
+        if (width >= EveryCoreFrom)
+        {
+            ForwardOnEveryCore(data, width, height);
+        }
+        else
+        {
+            Forward(data.Span, width, height);
+        }
     }
 
-    private static void RowColumnOnEveryCore(Complex[] data, int width, int height, bool inverse)
+    /// <summary>The inverse transform, as <see cref="ForwardBySize"/>.</summary>
+    internal static void InverseBySize(Memory<Complex> data, int width, int height)
+    {
+        if (width >= EveryCoreFrom)
+        {
+            InverseOnEveryCore(data, width, height);
+        }
+        else
+        {
+            Inverse(data.Span, width, height);
+        }
+    }
+
+    private static void RowColumnOnEveryCore(Memory<Complex> data, int width, int height, bool inverse)
     {
         Validate(data.Length, width, height);
         ParallelFor.RunBands(height, (from, to) =>
         {
+            var rows = data.Span;
             for (var y = from; y < to; y++)
             {
-                Transform(data.AsSpan(y * width, width), inverse);
+                Transform(rows.Slice(y * width, width), inverse);
             }
         });
         // Each band of columns gathers through one scratch of its own.
@@ -76,9 +104,10 @@ public static class Fft2D
             try
             {
                 var column = col.AsSpan(0, height);
+                var grid = data.Span;
                 for (var x = from; x < to; x++)
                 {
-                    TransformColumn(data, column, x, width, inverse);
+                    TransformColumn(grid, column, x, width, inverse);
                 }
             }
             finally

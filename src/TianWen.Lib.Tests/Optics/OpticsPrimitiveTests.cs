@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Numerics;
 using Shouldly;
 using TianWen.Lib.Imaging.Optics;
@@ -94,6 +95,35 @@ public class OpticsPrimitiveTests
         otf[0].Magnitude.ShouldBe(1.0, 1e-9, "a normalised PSF transfers the mean exactly");
         otf[37].Magnitude.ShouldBeGreaterThan(1e-4, "inside the cutoff");
         otf[43].Magnitude.ShouldBeLessThan(1e-9, "past the cutoff there is nothing, whatever the pupil's shape inside it");
+    }
+
+    [Theory]
+    [InlineData(64)]
+    [InlineData(512)] // transformed on every core
+    public void ThePsfWorkedOutInOneGridIsTheSameToTheBit(int n)
+    {
+        // A pupil with everything on it that a raster draws: an obstruction and a spider turned off the grid's axes.
+        var pupil = new Pupil(0.254, ObstructionRatio: 0.25, Vanes: 4, VaneWidthM: 0.004, VaneAngleDeg: 20);
+        var spacing = 0.254 / (n * 0.4);
+        var psf = new double[n * n];
+        ShortExposurePsf.Compute(pupil.Rasterise(n, spacing), ReadOnlySpan<double>.Empty, n, psf);
+
+        var (centred, cornered) = (new Complex[n * n], new Complex[n * n]);
+        ShortExposurePsf.ComputeInPlace(pupil, spacing, centred, n);
+        ShortExposurePsf.ComputeInPlace(pupil, spacing, cornered, n, centred: false);
+
+        psf[(n / 2 * n) + (n / 2)].ShouldBe(psf.Max(), "the peak stands in the middle");
+        var (offCentre, offCorner) = (0, 0);
+        for (var y = 0; y < n; y++)
+        {
+            for (var x = 0; x < n; x++)
+            {
+                var expected = new Complex(psf[(y * n) + x], 0);
+                offCentre += centred[(y * n) + x] == expected ? 0 : 1;
+                offCorner += cornered[((y + (n / 2)) % n * n) + ((x + (n / 2)) % n)] == expected ? 0 : 1;
+            }
+        }
+        (offCentre, offCorner).ShouldBe((0, 0), $"of {n * n} samples");
     }
 
     [Theory]
