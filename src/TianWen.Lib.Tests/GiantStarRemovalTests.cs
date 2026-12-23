@@ -39,13 +39,34 @@ public sealed class GiantStarRemovalFixture
     }
 }
 
+/// <summary>The giant with a nebula of its own among four others that two tests look at: taken apart once for both, which spares a
+/// whole run of the step (#2900).</summary>
+public sealed class LitGiantFixture
+{
+    internal const double WidePx = 60, Light = 25;
+
+    internal GiantStarScene Scene { get; } = Draw(WidePx, Light, wisps: 0, lobes: 0);
+
+    internal Image Plate { get; }
+
+    internal ImmutableArray<RemovedGiant> Giants { get; }
+
+    public LitGiantFixture()
+        => (Plate, Giants) = GiantStarRemoval.Apply(Scene.PhotoImage, catalogue: null, progress: null, TestContext.Current.CancellationToken);
+
+    internal static GiantStarScene Draw(double widePx, double light, double wisps, double lobes)
+        => GiantStarScene.Draw(size: 1000, channels: 1, spikes: false, reflection: false, stars: 500, nebula: 0, seed: 53,
+            lit: (widePx, light), others: GiantStarRemovalTests.FourOthers, wisps: wisps, lobes: lobes);
+}
+
 /// <summary>
 /// <see cref="GiantStarRemoval"/>, the step before TianWen's own star remover: a star as bright as Antares is measured on the photo
 /// and taken out, and everything that is not its light stays. The scenes are drawn, so the photo without the giant is known pixel
 /// by pixel; how the step does on real photos is in docs/plans/star-remover-training.md, "Giant stars by measurement".
 /// </summary>
 [Collection("Imaging")]
-public class GiantStarRemovalTests(GiantStarRemovalFixture measured, ITestOutputHelper output) : IClassFixture<GiantStarRemovalFixture>
+public class GiantStarRemovalTests(GiantStarRemovalFixture measured, LitGiantFixture litGiant, ITestOutputHelper output)
+    : IClassFixture<GiantStarRemovalFixture>, IClassFixture<LitGiantFixture>
 {
     // Everything left between two distances from a place, in units of the sky's noise: the plate less the photo that never had the
     // giant. `butNot` leaves out what is within 40 px of a second place.
@@ -163,20 +184,29 @@ public class GiantStarRemovalTests(GiantStarRemovalFixture measured, ITestOutput
     }
 
     // Four more giants, for a star with a nebula of its own to be held against.
-    private static readonly ImmutableArray<(double Dx, double Dy, double Share)> FourOthers = [(-360, -340, .9), (350, 365, .6), (-355, 345, 1.3), (365, -350, .7)];
+    internal static readonly ImmutableArray<(double Dx, double Dy, double Share)> FourOthers = [(-360, -340, .9), (350, 365, .6), (-355, 345, 1.3), (365, -350, .7)];
 
     [Theory]
     [InlineData(30, 120, 0, 0)]
-    [InlineData(60, 25, 0, 0)]
+    [InlineData(LitGiantFixture.WidePx, LitGiantFixture.Light, 0, 0)]
     [InlineData(110, 60, 0, 0)]
     [InlineData(90, 40, .25, .03)]
     public void AGiantWithANebulaOfItsOwnIsTakenOutAndTheNebulaStays(double widePx, double light, double wisps, double lobes)
     {
         // As Merope has on every photo of the Pleiades: a glow round the star that no other star of the photo has, wisps in it, and the
         // star's own glow a few hundredths off from the others'.
-        var scene = GiantStarScene.Draw(size: 1000, channels: 1, spikes: false, reflection: false, stars: 500, nebula: 0, seed: 53,
-            lit: (widePx, light), others: FourOthers, wisps: wisps, lobes: lobes);
-        var (plate, giants) = GiantStarRemoval.Apply(scene.PhotoImage, catalogue: null, progress: null, TestContext.Current.CancellationToken);
+        GiantStarScene scene;
+        Image plate;
+        ImmutableArray<RemovedGiant> giants;
+        if ((widePx, light, wisps, lobes) is (LitGiantFixture.WidePx, LitGiantFixture.Light, 0, 0))
+        {
+            (scene, plate, giants) = (litGiant.Scene, litGiant.Plate, litGiant.Giants);
+        }
+        else
+        {
+            scene = LitGiantFixture.Draw(widePx, light, wisps, lobes);
+            (plate, giants) = GiantStarRemoval.Apply(scene.PhotoImage, catalogue: null, progress: null, TestContext.Current.CancellationToken);
+        }
 
         giants.Length.ShouldBe(5);
         giants[^1].HasNebula.ShouldBeTrue("the others say what is the telescope's, so they come first");
@@ -197,30 +227,30 @@ public class GiantStarRemovalTests(GiantStarRemovalFixture measured, ITestOutput
     [Fact]
     public void WhatIsTakenApartDoesNotDependOnWhatARentedGridHeldBefore()
     {
-        // The solve and the ground under its light work in ScratchMemory, which starts with whatever was there.
-        var scene = GiantStarScene.Draw(size: 1000, channels: 1, spikes: false, reflection: false, stars: 500, nebula: 0, seed: 53,
-            lit: (60, 25), others: FourOthers);
-        float[] Plate()
-        {
-            var (plate, giants) = GiantStarRemoval.Apply(scene.PhotoImage, catalogue: null, progress: null, TestContext.Current.CancellationToken);
-            giants.Count(static giant => giant.HasNebula).ShouldBe(1);
-            return plate.GetChannelSpan(0).ToArray();
-        }
-
-        var first = Plate();
-        ScratchMemory.StartsAsNaN = true;
+        // The solve and the ground under its light work in ScratchMemory, which starts with whatever was there. The fixture's run
+        // started so; this one starts with NaN in every block.
         float[] second;
+        ScratchMemory.StartsAsNaN = true;
         try
         {
-            second = Plate();
+            var (plate, giants) = GiantStarRemoval.Apply(litGiant.Scene.PhotoImage, catalogue: null, progress: null, TestContext.Current.CancellationToken);
+            giants.Count(static giant => giant.HasNebula).ShouldBe(1);
+            second = plate.GetChannelSpan(0).ToArray();
         }
         finally
         {
             ScratchMemory.StartsAsNaN = false;
         }
 
-        var changed = Enumerable.Range(0, first.Length).Count(i => BitConverter.SingleToInt32Bits(first[i]) != BitConverter.SingleToInt32Bits(second[i]));
-        changed.ShouldBe(0, $"of {first.Length} pixels, with every block full of NaN to begin with");
+        litGiant.Giants.Count(static giant => giant.HasNebula).ShouldBe(1);
+        var first = litGiant.Plate.GetChannelSpan(0);
+        first.Length.ShouldBe(second.Length);
+        var changed = 0;
+        for (var i = 0; i < first.Length; i++)
+        {
+            changed += BitConverter.SingleToInt32Bits(first[i]) != BitConverter.SingleToInt32Bits(second[i]) ? 1 : 0;
+        }
+        changed.ShouldBe(0, $"of {second.Length} pixels, with every block full of NaN to begin with");
     }
 
     [Theory]
