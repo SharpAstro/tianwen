@@ -1,58 +1,12 @@
 using System;
-using System.Collections.Generic;
 using System.Collections.Immutable;
+using System.Linq;
 using DIR.Lib;
 using TianWen.Lib.Devices;
 using TianWen.Lib.Sequencing;
 
 namespace TianWen.UI.Abstractions
 {
-    /// <summary>
-    /// Per-OTA camera settings for the current session.
-    /// Initialized from profile defaults; user can override per-session without changing the profile.
-    /// </summary>
-    public class PerOtaCameraSettings
-    {
-        /// <summary>OTA name from the profile (e.g. "Telescope #0").</summary>
-        public required string OtaName { get; init; }
-
-        /// <summary>Focal length in mm.</summary>
-        public required int FocalLength { get; init; }
-
-        /// <summary>Aperture in mm (null if not specified).</summary>
-        public int? Aperture { get; init; }
-
-        /// <summary>f-ratio computed from focal length / aperture. NaN if aperture unknown.</summary>
-        public double FRatio => Aperture is > 0 ? (double)FocalLength / Aperture.Value : double.NaN;
-
-        /// <summary>Whether this camera supports CCD cooling. False for DSLRs.</summary>
-        public bool HasCooling { get; init; } = true;
-
-        /// <summary>CCD cooling setpoint in °C for this session. Derived from profile default.</summary>
-        public sbyte SetpointTempC { get; set; } = -10;
-
-        /// <summary>
-        /// Camera gain for this session. For cameras with <c>UsesGainMode</c>, this is the mode index.
-        /// Derived from profile's camera URI query param or a sensible default.
-        /// </summary>
-        public int Gain { get; set; } = 120;
-
-        /// <summary>Whether this camera uses named gain modes instead of numeric values.</summary>
-        public bool UsesGainMode { get; init; }
-
-        /// <summary>Named gain modes (populated from camera driver when <see cref="UsesGainMode"/> is true).</summary>
-        public IReadOnlyList<string> GainModes { get; init; } = [];
-
-        /// <summary>Camera offset for this session.</summary>
-        public int Offset { get; set; }
-
-        /// <summary>Whether this camera uses named offset modes instead of numeric values.</summary>
-        public bool UsesOffsetMode { get; init; }
-
-        /// <summary>Named offset modes (populated from camera driver when <see cref="UsesOffsetMode"/> is true).</summary>
-        public IReadOnlyList<string> OffsetModes { get; init; } = [];
-    }
-
     /// <summary>
     /// Shared state for the session configuration tab, used by both GUI and TUI.
     /// </summary>
@@ -74,14 +28,19 @@ namespace TianWen.UI.Abstractions
         /// <summary>The session configuration being edited.</summary>
         public SessionConfiguration Configuration { get; set; } = DefaultConfiguration;
 
-        /// <summary>Per-OTA camera settings for this session. One entry per OTA in the profile.</summary>
-        public List<PerOtaCameraSettings> CameraSettings { get; set; } = [];
+        /// <summary>
+        /// Per-OTA camera settings for this session. One entry per OTA in the profile. Replaced whole (<see cref="ChangeCamera"/>,
+        /// <see cref="InitializeFromProfile"/>): a handler lays them out again off the render thread, and used to clear and refill the very list
+        /// the tab was drawing.
+        /// </summary>
+        public ImmutableArray<PerOtaCameraSettings> CameraSettings => _cameraSettings;
+        private ImmutableArray<PerOtaCameraSettings> _cameraSettings = [];
 
         /// <summary>Tracks the profile identity to detect when reinitialisation is needed.</summary>
         private Guid? _lastProfileId;
 
-        /// <summary>Tracks the OTA count to detect profile structure changes.</summary>
-        private int _lastOtaCount;
+        /// <summary>The OTAs the settings were laid out for, to detect a profile written since (compared as one array, not one by one).</summary>
+        private ImmutableArray<OTAData> _lastOtas = [];
 
         /// <summary>
         /// Config-panel scroll offset in canonical <b>atoms</b> (one atom = one config line: a
@@ -104,6 +63,12 @@ namespace TianWen.UI.Abstractions
         /// <summary>Text input for editing an observation's sub-exposure duration (in seconds).</summary>
         public TextInputState ExposureInput { get; } = new() { Placeholder = "seconds" };
 
+        /// <summary>Which telescope's camera setting is being typed, and which of them; null while none is.</summary>
+        public (int Ota, CameraSettingKind Kind)? EditingCameraSetting { get; set; }
+
+        /// <summary>Text input for typing one of a camera's settings.</summary>
+        public TextInputState CameraSettingInput { get; } = new TextInputState();
+
         /// <summary>Whether the display needs a redraw.</summary>
         public bool NeedsRedraw { get; set; }
 
@@ -115,76 +80,104 @@ namespace TianWen.UI.Abstractions
 
         /// <summary>
         /// Returns true if the profile has changed since the last initialization
-        /// (different profile ID or different OTA count).
+        /// (a different profile, or its OTAs written since).
         /// </summary>
         public bool NeedsReinitialization(Profile? profile)
-        {
-            if (profile is null)
-            {
-                return CameraSettings.Count > 0;
-            }
+            => profile is null ? CameraSettings.Length > 0 : profile.ProfileId != _lastProfileId || OtasOf(profile) != _lastOtas;
 
-            return profile.ProfileId != _lastProfileId
-                || (profile.Data?.OTAs.Length ?? 0) != _lastOtaCount;
+        private static ImmutableArray<OTAData> OtasOf(Profile? profile) => profile?.Data is { OTAs: { IsDefault: false } otas } ? otas : [];
+
+        /// <summary>
+        /// Puts what <paramref name="change"/> makes of the camera settings of OTA <paramref name="ota"/> in their place, and asks for them to be
+        /// saved and shown. Nothing happens where that OTA is gone, or where nothing changed.
+        /// </summary>
+        public void ChangeCamera(int ota, Func<PerOtaCameraSettings, PerOtaCameraSettings> change)
+        {
+            var changed = ImmutableInterlocked.Update(ref _cameraSettings, static (cameras, arg) =>
+            {
+                if (arg.ota < 0 || arg.ota >= cameras.Length)
+                {
+                    return cameras;
+                }
+                var before = cameras[arg.ota];
+                var after = arg.change(before);
+                return after == before ? cameras : cameras.SetItem(arg.ota, after);
+            }, (ota, change));
+            if (changed)
+            {
+                IsDirty = true;
+                NeedsRedraw = true;
+            }
         }
 
+        /// <summary>Gives each camera the settings <paramref name="saved"/> answers for it; nothing is asked to be saved, since they come from the file.</summary>
+        internal void RestoreCameras(Func<PerOtaCameraSettings, PerOtaCameraSettings> saved)
+            => ImmutableInterlocked.Update(ref _cameraSettings, static (cameras, saved) => [.. cameras.Select(saved)], saved);
+
         /// <summary>
-        /// <summary>
-        /// Initializes <see cref="CameraSettings"/> from the active profile's OTAs.
-        /// Computes default gain and exposure from f-ratio.
+        /// Lays <see cref="CameraSettings"/> out for the active profile's OTAs. A camera that was there before, in the same profile, keeps what was
+        /// set for it, also when it moved to another OTA; a new one starts with nothing set.
         /// </summary>
+        /// <remarks>
+        /// This runs after every edit of the profile, every discovery and every profile the node pushes, and it used to put each camera back to
+        /// its defaults: a setpoint of -20 °C was -10 °C again for the night after a site was typed in, and the next save kept that.
+        /// </remarks>
         /// <param name="capabilitiesOf">What each camera is (its named gains, whether it cools), as the node listed it
         /// (<see cref="GuiAppState.CameraCapabilitiesOf"/>); a camera it answers nothing for takes a gain value and cools.</param>
         public void InitializeFromProfile(Profile? profile, Func<Uri, CameraCapabilities?>? capabilitiesOf = null)
         {
-            CameraSettings.Clear();
+            var otas = OtasOf(profile);
+            var sameProfile = profile is not null && profile.ProfileId == _lastProfileId;
+            _lastProfileId = profile?.ProfileId;
+            _lastOtas = otas;
+            ImmutableInterlocked.Update(ref _cameraSettings, LaidOut, (Otas: otas, SameProfile: sameProfile, CapabilitiesOf: capabilitiesOf));
 
-            if (profile?.Data is not { } data)
+            static ImmutableArray<PerOtaCameraSettings> LaidOut(ImmutableArray<PerOtaCameraSettings> before,
+                (ImmutableArray<OTAData> Otas, bool SameProfile, Func<Uri, CameraCapabilities?>? CapabilitiesOf) profile)
             {
-                _lastProfileId = null;
-                _lastOtaCount = 0;
-                return;
-            }
-
-            _lastProfileId = profile.ProfileId;
-            _lastOtaCount = data.OTAs.Length;
-
-            foreach (var ota in data.OTAs)
-            {
-                var gain = 120;
-                var offset = 0;
-
-                // Try to read defaults from camera URI query params
-                if (ota.Camera is { } cameraUri)
+                var cameras = ImmutableArray.CreateBuilder<PerOtaCameraSettings>(profile.Otas.Length);
+                foreach (var ota in profile.Otas)
                 {
-                    var query = cameraUri.Query;
-                    if (TryParseQueryInt(query, "gain", out var g))
+                    var kept = profile.SameProfile ? SettingsOf(before, cameras.Count, ota.Camera) : null;
+                    var capabilities = profile.CapabilitiesOf?.Invoke(ota.Camera) ?? CameraCapabilities.Unknown;
+                    cameras.Add(new PerOtaCameraSettings
                     {
-                        gain = g;
-                    }
-                    if (TryParseQueryInt(query, "offset", out var o))
-                    {
-                        offset = o;
-                    }
+                        OtaName = ota.Name,
+                        FocalLength = ota.FocalLength,
+                        Aperture = ota.Aperture,
+                        Camera = ota.Camera,
+                        HasCooling = capabilities.CanCool,
+                        GainModes = capabilities.GainModes,
+                        SetpointTempC = kept?.SetpointTempC ?? PerOtaCameraSettings.DefaultSetpointTempC,
+                        Gain = kept?.Gain,
+                        Offset = kept?.Offset,
+                    });
                 }
-
-                var capabilities = ota.Camera is { } camUri && capabilitiesOf?.Invoke(camUri) is { } known ? known : CameraCapabilities.Unknown;
-                var gainModes = capabilities.GainModes;
-                var hasCooling = capabilities.CanCool;
-
-                CameraSettings.Add(new PerOtaCameraSettings
-                {
-                    OtaName = ota.Name,
-                    FocalLength = ota.FocalLength,
-                    Aperture = ota.Aperture,
-                    Gain = gain,
-                    Offset = offset,
-                    SetpointTempC = -10,
-                    HasCooling = hasCooling,
-                    UsesGainMode = gainModes.Count > 0,
-                    GainModes = gainModes,
-                });
+                return cameras.MoveToImmutable();
             }
+        }
+
+        /// <summary>The settings of the camera <paramref name="camera"/>, which is on OTA <paramref name="ota"/> now; null for one there are none of.</summary>
+        internal PerOtaCameraSettings? SettingsOf(int ota, Uri camera) => SettingsOf(CameraSettings, ota, camera);
+
+        /// <summary>
+        /// The settings among <paramref name="cameras"/> that are <paramref name="camera"/>'s: the ones at the OTA <paramref name="ota"/> where that
+        /// had this camera, else whichever has it; null where none does.
+        /// </summary>
+        private static PerOtaCameraSettings? SettingsOf(ImmutableArray<PerOtaCameraSettings> cameras, int ota, Uri camera)
+        {
+            if (ota < cameras.Length && DeviceBase.SameDevice(cameras[ota].Camera, camera))
+            {
+                return cameras[ota];
+            }
+            foreach (var settings in cameras)
+            {
+                if (DeviceBase.SameDevice(settings.Camera, camera))
+                {
+                    return settings;
+                }
+            }
+            return null;
         }
 
         /// <summary>
@@ -343,27 +336,5 @@ namespace TianWen.UI.Abstractions
 
             return false;
         }
-
-        private static bool TryParseQueryInt(string query, string key, out int value)
-        {
-            value = 0;
-            if (string.IsNullOrEmpty(query))
-            {
-                return false;
-            }
-
-            var search = $"{key}=";
-            var idx = query.IndexOf(search, StringComparison.OrdinalIgnoreCase);
-            if (idx < 0)
-            {
-                return false;
-            }
-
-            var start = idx + search.Length;
-            var end = query.IndexOf('&', start);
-            var span = end < 0 ? query.AsSpan(start) : query.AsSpan(start, end - start);
-            return int.TryParse(span, out value);
-        }
-
     }
 }

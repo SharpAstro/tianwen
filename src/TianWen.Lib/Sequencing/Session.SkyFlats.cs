@@ -133,7 +133,7 @@ internal partial record Session
 
                 var filterName = await PrepareFilterForFlatsAsync(i, telescope, camDriver, filterWheel, position, cancellationToken).ConfigureAwait(false);
                 var (nextExposure, outcome) = await CaptureSkyFlatsForFilterAsync(
-                    period, i, camDriver, filterName, target, tolerance, minExposure, maxExposure,
+                    period, i, filterName, target, tolerance, minExposure, maxExposure,
                     exposure, flatsPerFilter, settleInterval, deadlineUtc, cancellationToken).ConfigureAwait(false);
 
                 exposure = Clamp(nextExposure, minExposure, maxExposure);
@@ -158,7 +158,6 @@ internal partial record Session
     private async ValueTask<(TimeSpan Exposure, SkyFlatFilterOutcome Outcome)> CaptureSkyFlatsForFilterAsync(
         TwilightPeriod period,
         int otaIndex,
-        ICameraDriver camDriver,
         string filterName,
         double target,
         double tolerance,
@@ -185,7 +184,7 @@ internal partial record Session
                 return (exposure, SkyFlatFilterOutcome.RunExpired);
             }
 
-            var frame = await CaptureFlatFrameAsync(camDriver, exposure, cancellationToken).ConfigureAwait(false);
+            var frame = await CaptureFlatFrameAsync(otaIndex, exposure, cancellationToken).ConfigureAwait(false);
             if (frame is null)
             {
                 _logger.LogWarning("Telescope #{TelescopeNumber} filter '{Filter}': sky metering exposure returned no image; stopping this filter.", otaIndex + 1, filterName);

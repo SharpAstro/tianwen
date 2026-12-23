@@ -264,7 +264,7 @@ internal class AlpacaCameraDriver(AlpacaDevice device, IServiceProvider serviceP
     }
 
     public ValueTask<int> GetOffsetAsync(CancellationToken cancellationToken = default)
-        => ValueTask.FromResult(_offset);
+        => ValueTask.FromResult(UsesOffsetValue || UsesOffsetMode ? _offset : int.MinValue);
 
     public async ValueTask SetOffsetAsync(int value, CancellationToken cancellationToken = default)
     {
@@ -277,7 +277,7 @@ internal class AlpacaCameraDriver(AlpacaDevice device, IServiceProvider serviceP
     public IReadOnlyList<string> Offsets => _offsets;
 
     public ValueTask<short> GetGainAsync(CancellationToken cancellationToken = default)
-        => ValueTask.FromResult(_gain);
+        => ValueTask.FromResult(UsesGainValue || UsesGainMode ? _gain : short.MinValue);
 
     public async ValueTask SetGainAsync(short value, CancellationToken cancellationToken = default)
     {

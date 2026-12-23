@@ -1,5 +1,6 @@
 ﻿using TianWen.Lib.Devices;
 using System;
+using System.Collections.Immutable;
 
 namespace TianWen.Lib.Sequencing;
 
@@ -303,7 +304,12 @@ public record struct SessionConfiguration(
     /// <see cref="DefaultCloudWaitTimeout"/> (15 min): long enough that a passing cloud does not abandon the target,
     /// short enough that an overcast hour does not burn the whole observation into suspect files.
     /// </summary>
-    TimeSpan? CloudWaitTimeout = null
+    TimeSpan? CloudWaitTimeout = null,
+    /// <summary>
+    /// What the main camera of each telescope is kept at (sensor temperature, gain, offset), for the telescopes somebody stated anything
+    /// of: ask <see cref="CameraSettingsOf"/> and <see cref="SetpointOf"/>, never this list, which may be unset.
+    /// </summary>
+    ImmutableArray<TelescopeCameraSettings> CameraSettings = default
 )
 {
     /// <summary>
@@ -313,7 +319,7 @@ public record struct SessionConfiguration(
     /// </summary>
     /// <remarks>
     /// <b>Without this constructor <c>new SessionConfiguration()</c> is the struct's zero-initialiser</b>,
-    /// and that sets EVERY field to zero, the 51 declared defaults included: the site 0, 0 (which the
+    /// and that sets EVERY field to zero, every declared default included: the site 0, 0 (which the
     /// session then syncs to the mount), autofocus 0 steps over a 0 range, no warm-up at the end, 0 flats.
     /// Every session started over the API ran on it (P0b item 10, #752). <c>default(SessionConfiguration)</c>
     /// is still all zeros, which a struct cannot help; never use it for a configuration. Pinned by
@@ -331,6 +337,25 @@ public record struct SessionConfiguration(
         GuidingTries: 3)
     {
     }
+
+    /// <summary>What was asked for the main camera of telescope <paramref name="telescopeIndex"/>; nothing, where nobody stated anything.</summary>
+    public readonly TelescopeCameraSettings CameraSettingsOf(int telescopeIndex)
+    {
+        if (!CameraSettings.IsDefault)
+        {
+            foreach (var settings in CameraSettings)
+            {
+                if (settings.TelescopeIndex == telescopeIndex)
+                {
+                    return settings;
+                }
+            }
+        }
+        return new TelescopeCameraSettings(telescopeIndex);
+    }
+
+    /// <summary>The sensor temperature of telescope <paramref name="telescopeIndex"/>: its own, else <see cref="SetpointCCDTemperature"/>.</summary>
+    public readonly SetpointTemp SetpointOf(int telescopeIndex) => CameraSettingsOf(telescopeIndex).Setpoint ?? SetpointCCDTemperature;
 
     /// <summary>Effective default for <see cref="CloudWaitTimeout"/> when unset.</summary>
     public static readonly TimeSpan DefaultCloudWaitTimeout = TimeSpan.FromMinutes(15);

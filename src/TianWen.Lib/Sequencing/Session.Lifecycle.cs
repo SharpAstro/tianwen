@@ -528,12 +528,6 @@ internal partial record Session
     }
 
     /// <summary>
-    /// Connects one OTA's devices (camera, focuser, filter wheel, cover) and stamps the camera's
-    /// denormalised properties (telescope name, focal length, aperture, site lat/lon). Shared by the
-    /// full-session <see cref="InitialisationAsync"/> and the on-demand <see cref="ConnectForFlatsAsync"/>,
-    /// so both connect an OTA identically.
-    /// </summary>
-    /// <summary>
     /// Connects a device during initialisation, converting a driver failure into a session abort with a
     /// user-facing reason (<see cref="SessionFailedException"/>): the observer needs to know WHICH device
     /// to check and what to do, not a stack trace. Deliberately fail-fast: a device that cannot even
@@ -556,6 +550,12 @@ internal partial record Session
         }
     }
 
+    /// <summary>
+    /// Connects one OTA's devices (camera, focuser, filter wheel, cover), settles the gain and offset the run keeps the camera at, and stamps
+    /// the camera's denormalised properties (telescope name, focal length, aperture, site lat/lon). Shared by the
+    /// full-session <see cref="InitialisationAsync"/> and the on-demand <see cref="ConnectForFlatsAsync"/>,
+    /// so both connect an OTA identically.
+    /// </summary>
     private async ValueTask ConnectTelescopeAsync(OTA telescope, int index, double siteLatitude, double siteLongitude, CancellationToken cancellationToken)
     {
         var camera = telescope.Camera;
@@ -577,6 +577,9 @@ internal partial record Session
                 _logger.LogWarning(ex, "Init: camera {Camera} keeps its readout mode, not the profile's {Mode}", camera.Device.DisplayName, readoutMode);
             }
         }
+
+        // After the readout mode, which a camera's gain range can depend on.
+        await SettleCameraSettingsAsync(telescope, index, cancellationToken).ConfigureAwait(false);
 
         if (telescope.Focuser is { } focuser)
         {

@@ -248,8 +248,12 @@ namespace TianWen.UI.Abstractions
         public static int StepGain(int? current, PreviewOTATelemetry tel, int direction)
         {
             // Treat "no override" as starting from whatever the camera reports so the
-            // first click visibly moves off the default instead of jumping to zero.
-            var effective = current ?? tel.CurrentGain;
+            // first click visibly moves off the default instead of jumping to zero. A camera
+            // that cannot say starts at its lowest: any other gain would be a guess.
+            if ((current ?? tel.KnownGain) is not { } effective)
+            {
+                return tel.UsesGainValue ? tel.GainMin : 0;
+            }
 
             if (tel.UsesGainValue && tel.GainMax > tel.GainMin)
             {
@@ -288,13 +292,16 @@ namespace TianWen.UI.Abstractions
         {
             if (tel.UsesGainValue && tel.GainMax > tel.GainMin)
             {
-                return gain.HasValue
-                    ? $"Gain: {gain.Value}"
-                    : $"Gain: ({tel.CurrentGain})";
+                return gain is { } stated ? $"Gain: {stated}"
+                    : tel.KnownGain is { } present ? $"Gain: ({present})"
+                    : "Gain: camera";
             }
             if (tel.UsesGainMode && tel.GainModes.Length > 0)
             {
-                var effective = gain ?? tel.CurrentGain;
+                if ((gain ?? tel.KnownGain) is not { } effective)
+                {
+                    return "Gain: camera";
+                }
                 var modeName = effective >= 0 && effective < tel.GainModes.Length
                     ? tel.GainModes[effective]
                     : $"#{effective}";

@@ -2,6 +2,7 @@
 using System.Diagnostics.CodeAnalysis;
 using Console.Lib;
 using DIR.Lib;
+using TianWen.Lib.Devices;
 using TianWen.UI.Abstractions;
 
 namespace TianWen.Cli.Tui;
@@ -14,6 +15,7 @@ internal sealed class TuiSessionTab(
     GuiAppState appState,
     SessionTabState sessionState,
     PlannerState plannerState,
+    ViewContexts contexts,
     SignalBus bus) : TuiTabBase
 {
     private ScrollableList<SessionFieldItem>? _configList;
@@ -77,10 +79,13 @@ internal sealed class TuiSessionTab(
     {
         if (!IsReady) return;
 
+        // Locked while this computer's session runs, as the window's tab is: a run reads none of the settings once it has started.
+        sessionState.IsSessionRunning = contexts.Local.LiveSession.IsRunning;
+
         // Reinitialize per-OTA settings when the profile changes
         if (sessionState.NeedsReinitialization(appState.ActiveProfile))
         {
-            sessionState.InitializeFromProfile(appState.ActiveProfile);
+            sessionState.InitializeFromProfile(appState.ActiveProfile, appState.CameraCapabilitiesOf);
         }
 
         // Build flat item list from config groups
@@ -109,59 +114,29 @@ internal sealed class TuiSessionTab(
             }
         }
 
-        // Per-OTA camera settings
-        for (var ota = 0; ota < sessionState.CameraSettings.Count; ota++)
+        // Per-OTA camera settings, by the rules the window's tab shows and steps them by
+        var cameras = sessionState.CameraSettings;
+        for (var ota = 0; ota < cameras.Length; ota++)
         {
-            var cam = sessionState.CameraSettings[ota];
+            var cam = cameras[ota];
+            var now = appState.CameraReadingOf(cam.Camera);
             items.Add(new SessionFieldItem { GroupName = cam.OtaName });
 
-            var capturedOta = ota;
-            items.Add(new SessionFieldItem
+            foreach (var kind in CameraSettingsForm.Kinds)
             {
-                OtaLabel = "Setpoint",
-                FieldIndex = fieldIdx,
-                IsSelected = fieldIdx == sessionState.SelectedFieldIndex,
-                FormattedValue = $"{cam.SetpointTempC}°C",
-                Increment = () => { cam.SetpointTempC = (sbyte)Math.Min(cam.SetpointTempC + 1, 30); sessionState.MarkDirty(); },
-                Decrement = () => { cam.SetpointTempC = (sbyte)Math.Max(cam.SetpointTempC - 1, -40); sessionState.MarkDirty(); },
-            });
-            fieldIdx++;
-
-            items.Add(new SessionFieldItem
-            {
-                OtaLabel = "Gain",
-                FieldIndex = fieldIdx,
-                IsSelected = fieldIdx == sessionState.SelectedFieldIndex,
-                FormattedValue = cam.UsesGainMode && cam.Gain >= 0 && cam.Gain < cam.GainModes.Count
-                    ? cam.GainModes[cam.Gain]
-                    : $"{cam.Gain}",
-                Increment = () =>
+                if (CameraSettingsForm.Has(cam, kind))
                 {
-                    cam.Gain = cam.UsesGainMode && cam.GainModes.Count > 0
-                        ? (cam.Gain + 1) % cam.GainModes.Count
-                        : Math.Min(cam.Gain + 10, 600);
-                    sessionState.MarkDirty();
-                },
-                Decrement = () =>
-                {
-                    cam.Gain = cam.UsesGainMode && cam.GainModes.Count > 0
-                        ? (cam.Gain - 1 + cam.GainModes.Count) % cam.GainModes.Count
-                        : Math.Max(cam.Gain - 10, 0);
-                    sessionState.MarkDirty();
-                },
-            });
-            fieldIdx++;
-
-            items.Add(new SessionFieldItem
-            {
-                OtaLabel = "Offset",
-                FieldIndex = fieldIdx,
-                IsSelected = fieldIdx == sessionState.SelectedFieldIndex,
-                FormattedValue = $"{cam.Offset}",
-                Increment = () => { cam.Offset = Math.Min(cam.Offset + 1, 255); sessionState.MarkDirty(); },
-                Decrement = () => { cam.Offset = Math.Max(cam.Offset - 1, 0); sessionState.MarkDirty(); },
-            });
-            fieldIdx++;
+                    items.Add(new SessionFieldItem
+                    {
+                        OtaLabel = $"{kind}",
+                        FieldIndex = fieldIdx,
+                        IsSelected = fieldIdx == sessionState.SelectedFieldIndex,
+                        FormattedValue = CameraSettingsForm.Show(cam, kind, now).Text,
+                        CameraSetting = (ota, kind),
+                    });
+                    fieldIdx++;
+                }
+            }
         }
 
         sessionState.FieldCount = fieldIdx;
@@ -178,10 +153,14 @@ internal sealed class TuiSessionTab(
         sessionState.ConfigScrollOffset = _configList.ScrollOffset;
 
         // Right panel: shared content model
-        _rightPanel.Markdown(SessionContent.FormatRightPanelMarkdown(sessionState, plannerState));
+        _rightPanel.Markdown(SessionContent.FormatRightPanelMarkdown(sessionState, plannerState, readingOf: appState.CameraReadingOf));
 
         // Status bar
-        _statusBar.Text(" \u2191\u2193:select  \u2190\u2192:adjust  G:start session  Q:quit");
+        _statusBar.Text(sessionState.IsSessionRunning ? " The session is running: its settings are locked until it stops.  Q:quit"
+            : FindSelectedItem() is { CameraSetting: { } setting }
+                && CameraSettingsForm.StepOf(sessionState.CameraSettings[setting.Ota], setting.Kind, ReadingOf(setting.Ota)) is var step
+                ? $" \u2190\u2192:{(step > 1 ? $"by {step}  Shift+\u2190\u2192:by 1" : "adjust")}  Del:{(setting.Kind is CameraSettingKind.Setpoint ? "default" : "camera's own")}  G:start session  Q:quit"
+            : " \u2191\u2193:select  \u2190\u2192:adjust  G:start session  Q:quit");
         _statusBar.RightText(appState.StatusMessage ?? "");
     }
 
@@ -226,10 +205,10 @@ internal sealed class TuiSessionTab(
                 }
                 return;
 
-            case InputEvent.KeyDown(var key, _):
+            case InputEvent.KeyDown(var key, var modifiers):
                 // The helper bool means "did I consume this" for the tab's own use; it must not
                 // travel further -- see ITuiTab.HandleInput on why a tab cannot ask the app to exit.
-                _ = HandleKey(key);
+                _ = HandleKey(key, modifiers);
                 break;
 
             default:
@@ -243,7 +222,33 @@ internal sealed class TuiSessionTab(
         return idx >= 0 ? _lastItems.Find(i => i.FieldIndex == idx) : null;
     }
 
-    private bool HandleKey(InputKey key)
+    /// <summary>What the camera of an OTA reads now; null while it is not connected.</summary>
+    private CameraReading? ReadingOf(int ota) => appState.CameraReadingOf(sessionState.CameraSettings[ota].Camera);
+
+    /// <summary>Steps the selected row: a setting of a camera by the rules the window's tab steps it by, any other field by its own.</summary>
+    private void StepSelected(bool up, InputModifier modifiers)
+    {
+        if (sessionState.IsSessionRunning)
+        {
+            return;
+        }
+        if (FindSelectedItem() is { CameraSetting: var (ota, kind) })
+        {
+            sessionState.ChangeCamera(ota, before => CameraSettingsForm.Step(before, kind, up,
+                fine: (modifiers & InputModifier.Shift) != 0, appState.CameraReadingOf(before.Camera)));
+        }
+        else if (up)
+        {
+            sessionState.IncrementSelectedField();
+        }
+        else
+        {
+            sessionState.DecrementSelectedField();
+        }
+        NeedsRedraw = true;
+    }
+
+    private bool HandleKey(InputKey key, InputModifier modifiers)
     {
         switch (key)
         {
@@ -264,28 +269,22 @@ internal sealed class TuiSessionTab(
                 return false;
 
             case InputKey.Left:
-                if (FindSelectedItem() is { Decrement: { } dec })
-                {
-                    dec();
-                }
-                else
-                {
-                    sessionState.DecrementSelectedField();
-                }
-                NeedsRedraw = true;
+                StepSelected(up: false, modifiers);
                 return false;
 
             case InputKey.Right:
             case InputKey.Enter:
-                if (FindSelectedItem() is { Increment: { } inc })
+                StepSelected(up: true, modifiers);
+                return false;
+
+            case InputKey.Delete:
+            case InputKey.Backspace:
+                // Back to what the run finds: no plain key types a value here, so stepping below the lowest was the only way to it.
+                if (!sessionState.IsSessionRunning && FindSelectedItem() is { CameraSetting: var (resetOta, resetKind) })
                 {
-                    inc();
+                    sessionState.ChangeCamera(resetOta, before => CameraSettingsForm.Reset(before, resetKind));
+                    NeedsRedraw = true;
                 }
-                else
-                {
-                    sessionState.IncrementSelectedField();
-                }
-                NeedsRedraw = true;
                 return false;
 
             case InputKey.R:

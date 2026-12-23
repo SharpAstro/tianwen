@@ -27,11 +27,8 @@ namespace TianWen.Cli.Tui
         /// <summary>Label for OTA fields (when Field is null but this is still editable).</summary>
         public string? OtaLabel { get; init; }
 
-        /// <summary>Increment callback for OTA fields.</summary>
-        public Action? Increment { get; init; }
-
-        /// <summary>Decrement callback for OTA fields.</summary>
-        public Action? Decrement { get; init; }
+        /// <summary>Which of the camera's settings an OTA field is, and of which OTA; null for any other row.</summary>
+        public (int Ota, CameraSettingKind Kind)? CameraSetting { get; init; }
 
         /// <summary>
         /// Selection is the row's own fact -- it mirrors <c>TuiSessionState.SelectedFieldIndex</c>, which

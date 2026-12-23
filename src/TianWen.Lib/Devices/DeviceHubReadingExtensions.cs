@@ -39,7 +39,7 @@ public static class DeviceHubReadingExtensions
             var power = await logger.CatchAsyncIf(camera.CanGetCoolerPower, camera.GetCoolerPowerAsync, cancellationToken, double.NaN);
             var coolerOn = await logger.CatchAsyncIf(camera.CanGetCoolerOn, camera.GetCoolerOnAsync, cancellationToken);
             var state = await logger.CatchAsync(camera.GetCameraStateAsync, cancellationToken, CameraState.NotConnected);
-            var gain = await logger.CatchAsync(camera.GetGainAsync, cancellationToken);
+            var gain = await logger.CatchAsync(camera.GetGainAsync, cancellationToken, short.MinValue);
             var gainModes = camera.UsesGainMode && camera.Gains is { Count: > 0 } gains ? [.. gains] : ImmutableArray<string>.Empty;
             ImmutableArray<string> readoutModes = camera.ReadoutModes is { Count: > 1 } modes ? [.. modes] : [];
             string? readoutMode = null;

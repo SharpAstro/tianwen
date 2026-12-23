@@ -175,6 +175,29 @@ namespace TianWen.Hosting.Api.Alpaca
                 : camera.SetSetCCDTemperatureAsync(setpointC, cancellationToken);
         }
 
+        // ASCOM's answers about a gain and an offset: a camera without one says NotImplemented to every member of it, one that takes a number has
+        // no list of names, and one that takes a name has no range. A client finds out which kind of camera it has by reading them, our own too
+        // (AlpacaCameraDriver): the range beside a Canon's list of ISO speeds had it taken for a camera with a gain of 0 to 20.
+        private static AlpacaFault Lacks(ICameraDriver camera, string member) =>
+            new AlpacaFault(AlpacaError.NotImplemented, $"{camera.Name} has no {member}");
+
+        private static AlpacaFault Refused(string refusal, bool exists) =>
+            new AlpacaFault(exists ? AlpacaError.InvalidValue : AlpacaError.NotImplemented, refusal);
+
+        private static async ValueTask<int> GainAsync(ICameraDriver camera, CancellationToken cancellationToken)
+            => !camera.HasGain ? throw Lacks(camera, "gain")
+                : await camera.ReadGainAsync(cancellationToken) ?? throw new AlpacaFault(AlpacaError.InvalidOperation, $"{camera.Name} cannot say its gain now");
+
+        private static ValueTask SetGainAsync(ICameraDriver camera, int gain, CancellationToken cancellationToken)
+            => camera.GainRefusal(gain) is { } refusal ? throw Refused(refusal, camera.HasGain) : camera.SetGainAsync((short)gain, cancellationToken);
+
+        private static async ValueTask<int> OffsetAsync(ICameraDriver camera, CancellationToken cancellationToken)
+            => !camera.HasOffset ? throw Lacks(camera, "offset")
+                : await camera.ReadOffsetAsync(cancellationToken) ?? throw new AlpacaFault(AlpacaError.InvalidOperation, $"{camera.Name} cannot say its offset now");
+
+        private static ValueTask SetOffsetAsync(ICameraDriver camera, int offset, CancellationToken cancellationToken)
+            => camera.OffsetRefusal(offset) is { } refusal ? throw Refused(refusal, camera.HasOffset) : camera.SetOffsetAsync(offset, cancellationToken);
+
         private static int[] ToWireDriveRates(IReadOnlyList<TrackingSpeed> speeds)
         {
             var driveRates = new List<int>(speeds.Count);
@@ -292,12 +315,12 @@ namespace TianWen.Hosting.Api.Alpaca
             new("heatsinktemperature", AlpacaMember.Get(Double<ICameraDriver>((c, ct) => c.GetHeatSinkTemperatureAsync(ct)))),
             new("coolerpower", AlpacaMember.Get(Double<ICameraDriver>((c, ct) => c.GetCoolerPowerAsync(ct)))),
 
-            new("gainmin", AlpacaMember.Get(Sync<ICameraDriver>(c => AlpacaValue.Of((int)c.GainMin)))),
-            new("gainmax", AlpacaMember.Get(Sync<ICameraDriver>(c => AlpacaValue.Of((int)c.GainMax)))),
-            new("gains", AlpacaMember.Get(Sync<ICameraDriver>(c => AlpacaValue.Of(c.Gains?.ToArray() ?? [])))),
-            new("offsetmin", AlpacaMember.Get(Sync<ICameraDriver>(c => AlpacaValue.Of(c.OffsetMin)))),
-            new("offsetmax", AlpacaMember.Get(Sync<ICameraDriver>(c => AlpacaValue.Of(c.OffsetMax)))),
-            new("offsets", AlpacaMember.Get(Sync<ICameraDriver>(c => AlpacaValue.Of(c.Offsets?.ToArray() ?? [])))),
+            new("gainmin", AlpacaMember.Get(Sync<ICameraDriver>(c => c.UsesGainValue ? AlpacaValue.Of((int)c.GainMin) : throw Lacks(c, "range of gains")))),
+            new("gainmax", AlpacaMember.Get(Sync<ICameraDriver>(c => c.UsesGainValue ? AlpacaValue.Of((int)c.GainMax) : throw Lacks(c, "range of gains")))),
+            new("gains", AlpacaMember.Get(Sync<ICameraDriver>(c => c.UsesGainMode ? AlpacaValue.Of(c.Gains.ToArray()) : throw Lacks(c, "list of gains")))),
+            new("offsetmin", AlpacaMember.Get(Sync<ICameraDriver>(c => c.UsesOffsetValue ? AlpacaValue.Of(c.OffsetMin) : throw Lacks(c, "range of offsets")))),
+            new("offsetmax", AlpacaMember.Get(Sync<ICameraDriver>(c => c.UsesOffsetValue ? AlpacaValue.Of(c.OffsetMax) : throw Lacks(c, "range of offsets")))),
+            new("offsets", AlpacaMember.Get(Sync<ICameraDriver>(c => c.UsesOffsetMode ? AlpacaValue.Of(c.Offsets.ToArray()) : throw Lacks(c, "list of offsets")))),
             // ICameraDriver models readout mode as a NAME, not an indexed list, so there is no honest
             // list to publish. NotImplemented is the ASCOM answer, and our own client already handles it.
             new("readoutmodes", AlpacaMember.Get(Sync<ICameraDriver>(_ =>
@@ -329,11 +352,11 @@ namespace TianWen.Hosting.Api.Alpaca
                 Sync<ICameraDriver>(c => AlpacaValue.Of(c.NumY)),
                 Do<ICameraDriver>((c, p, ct) => { c.NumY = p.Int("NumY"); return ValueTask.CompletedTask; }))),
             new("gain", AlpacaMember.GetSet(
-                async (d, ct) => AlpacaValue.Of((int)await As<ICameraDriver>(d).GetGainAsync(ct)),
-                Do<ICameraDriver>((c, p, ct) => c.SetGainAsync((short)p.Int("Gain"), ct)))),
+                Int<ICameraDriver>(GainAsync),
+                Do<ICameraDriver>((c, p, ct) => SetGainAsync(c, p.Int("Gain"), ct)))),
             new("offset", AlpacaMember.GetSet(
-                Int<ICameraDriver>((c, ct) => c.GetOffsetAsync(ct)),
-                Do<ICameraDriver>((c, p, ct) => c.SetOffsetAsync(p.Int("Offset"), ct)))),
+                Int<ICameraDriver>(OffsetAsync),
+                Do<ICameraDriver>((c, p, ct) => SetOffsetAsync(c, p.Int("Offset"), ct)))),
 
             // ASCOM's readoutmode is an INDEX into readoutmodes; TianWen models it as a name and does not
             // enumerate them, so neither half can be answered honestly. Both say NotImplemented rather

@@ -762,10 +762,7 @@ internal partial record Session
                     focTemp, FocuserIsMoving: false);
             }
 
-            await ResilientInvokeAsync(
-                camera,
-                ct => camera.StartExposureAsync(autoFocusExposure, FrameType.Focus, ct),
-                ResilientCallOptions.NonIdempotentAction, cancellationToken);
+            await StartRunExposureAsync(telescopeIndex, autoFocusExposure, FrameType.Focus, cancellationToken);
 
             // Pipeline optimization: start moving focuser to next position while camera downloads
             var nextPos = (i + 1 < stepCount) ? startPos + (i + 1) * stepSize : -1;
@@ -886,10 +883,7 @@ internal partial record Session
 
             // Take a verification exposure at best focus to get baseline HFD
             camera.FocusPosition = bestPos;
-            await ResilientInvokeAsync(
-                camera,
-                ct => camera.StartExposureAsync(TimeSpan.FromSeconds(2), FrameType.Focus, ct),
-                ResilientCallOptions.NonIdempotentAction, cancellationToken);
+            await StartRunExposureAsync(telescopeIndex, TimeSpan.FromSeconds(2), FrameType.Focus, cancellationToken);
 
             Image? verifyImage = null;
             var retries = 0;
@@ -1028,7 +1022,7 @@ internal partial record Session
             }
 
             // Take a short exposure
-            await camDriver.StartExposureAsync(exposureTime, cancellationToken: cancellationToken);
+            await StartRunExposureAsync(telescopeIndex, exposureTime, FrameType.Light, cancellationToken);
 
             // Wait for exposure to complete
             Image? image = null;

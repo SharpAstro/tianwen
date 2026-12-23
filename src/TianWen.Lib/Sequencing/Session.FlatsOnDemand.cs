@@ -54,7 +54,7 @@ internal partial record Session
             // Cool to the imaging setpoint so on-demand flats match the light-frame temperature (a no-op on
             // cameras without a cooler). The finaliser warms back to ambient afterwards.
             SetPhase(SessionPhase.Cooling);
-            await CoolCamerasToSetpointAsync(Configuration.SetpointCCDTemperature, Configuration.CooldownMaxRate, 80, SetupointDirection.Down, cancellationToken).ConfigureAwait(false);
+            await CoolCamerasForImagingAsync(cancellationToken).ConfigureAwait(false);
 
             SetPhase(SessionPhase.Flats);
             if (Configuration.FlatSource is FlatIlluminationSource.TwilightSky)

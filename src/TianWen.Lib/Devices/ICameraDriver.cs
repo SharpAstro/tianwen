@@ -189,6 +189,11 @@ public interface ICameraDriver : IDeviceDriver
 
     ValueTask SetBitDepthAsync(BitDepth? value, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// The gain the camera stands at: a number between <see cref="GainMin"/> and <see cref="GainMax"/>, or the place of its name in
+    /// <see cref="Gains"/>. <see cref="short.MinValue"/>, never 0, where it has none or cannot say: <c>ReadGainAsync</c>
+    /// (<see cref="CameraGainExtensions"/>) answers null for that.
+    /// </summary>
     ValueTask<short> GetGainAsync(CancellationToken cancellationToken = default);
 
     ValueTask SetGainAsync(short value, CancellationToken cancellationToken = default);
@@ -216,6 +221,7 @@ public interface ICameraDriver : IDeviceDriver
         }
     }
 
+    /// <summary>The offset, as <see cref="GetGainAsync"/> the gain; <see cref="int.MinValue"/> where the camera cannot say (<c>ReadOffsetAsync</c>: null).</summary>
     ValueTask<int> GetOffsetAsync(CancellationToken cancellationToken = default);
 
     ValueTask SetOffsetAsync(int value, CancellationToken cancellationToken = default);
