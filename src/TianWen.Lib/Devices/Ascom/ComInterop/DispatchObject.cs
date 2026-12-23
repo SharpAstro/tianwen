@@ -86,7 +86,8 @@ internal sealed unsafe partial class DispatchObject : IDispatchTransport
         var variant = GetPropertyVariant(name);
         try
         {
-            return DateTime.FromOADate(variant.As<double>());
+            // A date is a type of its own to COM, and is not handed out as the number it is kept as: read as one, no ASCOM mount's clock was ever read.
+            return variant.VarType is VarEnum.VT_DATE ? variant.As<DateTime>() : DateTime.FromOADate(variant.As<double>());
         }
         finally
         {

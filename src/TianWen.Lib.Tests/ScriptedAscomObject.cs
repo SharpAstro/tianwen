@@ -118,7 +118,8 @@ internal sealed class ScriptedAscomObject(Dictionary<string, object> members, pa
     public short GetShort(string name) => Convert.ToInt16(this[name], CultureInfo.InvariantCulture);
     public double GetDouble(string name) => Convert.ToDouble(this[name], CultureInfo.InvariantCulture);
     public string GetString(string name) => (string)this[name];
-    public DateTime GetDateTime(string name) => (DateTime)this[name];
+    // Over COM a date does not say what time zone it is of.
+    public DateTime GetDateTime(string name) => DateTime.SpecifyKind((DateTime)this[name], DateTimeKind.Unspecified);
     public string[] GetStringArray(string name) => (string[])this[name];
     public int[] GetIntArray(string name) => (int[])this[name];
     public int[,] GetInt2DArray(string name) => (int[,])this[name];

@@ -276,7 +276,8 @@ public class AscomUnansweredReadTests(ITestOutputHelper output)
         await mount.SetSiteLatitudeAsync(-37.8, ct);
         await mount.SetSiteLongitudeAsync(145.0, ct);
 
-        (await mount.TryGetUTCDateFromMountAsync(ct)).ShouldBe(clock);
+        var read = (await mount.TryGetUTCDateFromMountAsync(ct)).ShouldNotBeNull();
+        (read, read.Kind).ShouldBe((clock, DateTimeKind.Utc));
         (await mount.GetSiteElevationAsync(ct), await mount.GetSiteLatitudeAsync(ct), await mount.GetSiteLongitudeAsync(ct)).ShouldBe((350, -37.8, 145.0));
     }
 

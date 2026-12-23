@@ -126,7 +126,10 @@ internal class AscomTelescopeDriver : AscomDeviceDriverBase, IMountDriver
     public bool TimeIsSetByUs { get; private set; }
 
     public ValueTask<DateTime?> TryGetUTCDateFromMountAsync(CancellationToken cancellationToken)
-        => Connected && _hasClock ? ReadOrFaultAsync(() => (DateTime?)_telescope.UTCDate, "clock", null) : ValueTask.FromResult<DateTime?>(null);
+        => Connected && _hasClock
+            // Over COM a date does not say that it is UTC. The ASCOM contract does.
+            ? ReadOrFaultAsync(() => (DateTime?)DateTime.SpecifyKind(_telescope.UTCDate, DateTimeKind.Utc), "clock", null)
+            : ValueTask.FromResult<DateTime?>(null);
 
     public ValueTask SetUTCDateAsync(DateTime value, CancellationToken cancellationToken)
     {

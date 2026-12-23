@@ -95,6 +95,20 @@ public class AlpacaUnansweredReadTests(ITestOutputHelper output)
         await Should.ThrowAsync<HttpRequestException>(async () => await mount.AtHomeAsync(ct));
     }
 
+    /// <summary>The camera of the Alpaca simulators has neither, and was asked all the same: each step of a cool-down logged an error over its heat sink.</summary>
+    [Fact(Timeout = 30_000)]
+    public async Task ACameraIsNotAskedForWhatItsConnectFoundMissing()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var server = new StubServer();
+        ICameraDriver camera = new AlpacaCameraDriver(DeviceOn(server, DeviceType.Camera), new FakeExternal(output).BuildServiceProvider());
+        await camera.ConnectAsync(ct);
+
+        (await camera.GetHeatSinkTemperatureAsync(ct)).ShouldBe(double.NaN);
+        (await camera.GetIsPulseGuidingAsync(ct)).ShouldBeFalse();
+        (server.TimesAsked("heatsinktemperature"), server.TimesAsked("ispulseguiding")).ShouldBe((1, 0), "the connect asked for the one, and whether it can guide");
+    }
+
     private async Task<IFocuserDriver> FocuserAsync(StubServer server, CancellationToken cancellationToken)
     {
         var driver = new AlpacaFocuserDriver(DeviceOn(server, DeviceType.Focuser), new FakeExternal(output).BuildServiceProvider());
@@ -117,7 +131,7 @@ public class AlpacaUnansweredReadTests(ITestOutputHelper output)
     {
         private const int NotImplemented = 0x400;
 
-        // What a mount or a focuser cannot be connected without.
+        // What a mount, a focuser or a camera cannot be connected without.
         private readonly ConcurrentDictionary<string, string> _values = new()
         {
             ["connected"] = "true",
@@ -126,6 +140,22 @@ public class AlpacaUnansweredReadTests(ITestOutputHelper output)
             ["maxincrement"] = "1000",
             ["maxstep"] = "60000",
             ["tempcompavailable"] = "false",
+            ["interfaceversion"] = "2",
+            ["pixelsizex"] = "3.76",
+            ["pixelsizey"] = "3.76",
+            ["maxbinx"] = "4",
+            ["maxbiny"] = "4",
+            ["cameraxsize"] = "640",
+            ["cameraysize"] = "480",
+            ["maxadu"] = "65535",
+            ["exposureresolution"] = "0.001",
+            ["sensortype"] = "0",
+            ["binx"] = "1",
+            ["biny"] = "1",
+            ["startx"] = "0",
+            ["starty"] = "0",
+            ["numx"] = "640",
+            ["numy"] = "480",
         };
         private readonly ConcurrentDictionary<string, (int Number, string Words)> _refusals = new();
         private readonly ConcurrentQueue<string> _asked = new();

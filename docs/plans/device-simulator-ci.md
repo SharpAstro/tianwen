@@ -48,14 +48,18 @@ depends on an external process, and each simulator gets its own CI job).
   - `Camera_ReadsSensorGainOffsetAndReadoutMetadata` -- pins the connect-time metadata that used to
     be stubbed (see "Driver bugs found" below); capability-aware so it validates whichever gain/offset
     mode the sim exposes. `Switch_Connects` -- a connect smoke test (`ISwitchDriver` has no ops yet).
+  - `EveryStatusReadIsAnswered` -- asks a connected mount, focuser, filter wheel, cover and camera every status read there is
+    (`DeviceStatusReads`, the list the unit tests of the failing reads use): none may fault, and only what the test names as
+    missing from the simulator may be missing.
+  - `Telescope_IsSentToATarget` -- sends the mount to a target as a run does, by the mount's own clock and site.
   - Poll loops go through the shared `SimulatorTestHelpers.WaitAsync`, which uses `ITimeProvider`
     (`SleepAsync` + `GetElapsedTime`) rather than raw `Task.Delay`/`Stopwatch` -- but the suites pass a
     real `SystemTimeProvider.Instance` (NOT the fake clock, whose auto-advancing `SleepAsync` would
     busy-spin against a live server). The `AddAlpaca` service provider registers the same real clock.
 - **`AscomDeviceTests`** -- moved here from `.Functional`, re-gated `Debugger.IsAttached` ->
   `SimulatorGate.AscomCiEnabled` (still Windows-only) so CI can run it on a provisioned Windows runner.
-  Now mirrors the Alpaca device coverage: focuser move, filter-wheel move, and cover-calibrator toggle
-  in addition to the original camera / telescope / device-type cases.
+  Now mirrors the Alpaca device coverage: focuser move, filter-wheel move, cover-calibrator toggle, every status read and the
+  goto in addition to the original camera / telescope / device-type cases.
 
 ## Driver bugs found (the suite paid for itself)
 
@@ -77,15 +81,28 @@ A follow-up audit fixed the same class of latent stub in `AlpacaCameraDriver`, e
 - `ReadoutMode` get/set were local-only no-ops -- now round-trip through the server via the
   `readoutmodes` index list.
 
+Asking every status read (2026-12-24) found two more, and a third that is still there:
+
+- **No ASCOM mount's clock could be read.** A date is a type of its own to COM (`VT_DATE`), and was read as the number it is kept
+  as, which `ComVariant.As<double>()` refuses. That passed for "the mount has no clock", and a run converts its targets by the
+  mount's clock, so it refused every target on every ASCOM mount ("coordinate transform unavailable"). A goto from the app
+  converts by the profile's site and this computer's clock, and worked. Pinned by `AscomDispatchDateTests` over a COM object.
+- **The Alpaca camera was asked for a heat sink and a pulse state** that its connect had found it does not have.
+- **Open: ASCOM's lists of names read as empty.** `ReadoutModes`, `Gains` and `Offsets` are an `ArrayList`, which COM hands over as
+  an object and not as an array, and `DispatchObject.GetStringArray` answers an empty list for anything but an array. The same
+  camera names its readout mode over Alpaca and none over COM.
+
 ## CI (`.github/workflows/simulators.yml`)
 
 Two entry points:
-- **`workflow_dispatch`**: `gh workflow run simulators.yml [-f suite=alpaca|ascom|both]` (default `both`).
+- **`workflow_dispatch`**: `gh workflow run simulators.yml [-f suite=alpaca|ascom|both] [--ref <branch>]` (default `both`, on main).
+  Run it for a branch that changes an ASCOM or an Alpaca driver: both legs take about 20 minutes.
 - **`schedule`** (weekly, Mondays 06:00 UTC): runs the **Alpaca leg only** as an unattended regression
   guard (`inputs.suite` is empty on a schedule event, so the `alpaca-sim` `if` also checks
   `github.event_name == 'schedule'` while `ascom-sim` does not). The Windows ASCOM leg stays
   dispatch-only -- a full Platform install every week is not worth it for a COM seam the Alpaca run
-  already covers semantically.
+  already covers semantically. What it does not cover is how a value comes over COM: the clock and the
+  lists above were right over Alpaca.
 
 - **`catalogs`** (ubuntu) -- the only job needing `lzip` + the `*.lz` LFS objects; builds
   `TianWen.Lib` to produce the `*.gs.gz` preprocessed catalogs and uploads them as the

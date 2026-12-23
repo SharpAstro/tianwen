@@ -146,7 +146,8 @@ failure with a value: a focuser that did not answer read "not moving", a mount "
   `Slewing` where it can slew neither way, the focuser's `Temperature`, the cover's `Brightness`. The camera's connect tries its gain, offset, readout
   modes, temperatures and cooler itself (#1901). One that fails there, for whatever reason, counts as missing until the next connect and keeps its
   neutral value; one that answered faults from then on. Setting the site or the clock makes it one the mount has: a mount may refuse to tell what
-  nobody has set yet.
+  nobody has set yet. The warning the connect logs is worth reading: from March to December 2026 no ASCOM mount's clock could be
+  read, since a COM date is not a number (`DispatchObject.GetDateTime`), and it passed for a mount without one.
 - **A driver that says it has no such member has answered**, whenever it says so: `DISP_E_UNKNOWNNAME`, `DISP_E_MEMBERNOTFOUND`, ASCOM's
   0x80040400 and `E_NOTIMPL` give the neutral value. Any other failure is the `IOException`: the driver's own words are in its message and the
   driver's error code is on the inner exception. The call through `IDispatch` used to replace both by "Exception occurred" (#1900).
@@ -155,7 +156,7 @@ failure with a value: a focuser that did not answer read "not moving", a mount "
 
 **Alpaca** (`AlpacaDeviceDriverBase.AnswersAsync`, `IsSetAsync`). The server's error number tells the two apart, so most reads threw already. The
 focuser's temperature is asked for at connect like ASCOM's; the mount's clock is null only where the mount has none or it is not set; `athome` and
-`atpark` of a mount that does not implement them read false.
+`atpark` of a mount that does not implement them read false. A camera's heat sink and its pulse state are asked for where the connect found them.
 
 **Native cameras** (`DALCameraDriver.ReadControlAsync`): gain, offset, sensor temperature and cooler state fault with the SDK's own code. A camera
 that is closed, or being closed, keeps the neutral value.
@@ -259,12 +260,12 @@ they fault, a run would poll such a mount until dawn.
 - **Five minutes and at least ten polls without one** (`MaxDeviceSilence`) and the mount or the camera is given up (`TryFindSilentDriver`): the
   imaging loop returns `DeviceUnrecoverable`, rough focus ends the run and names the device. The first sign of life begins it all anew. Ten polls,
   because a loop that comes by only every few minutes would otherwise give a device up over two lost replies.
-- A focuser or a filter wheel is not watched like this: the autofocus or the filter change that needs it fails by itself.
 - **Before a target the mount is waited for as long** (`EnsureMountTracksAsync`). A mount that is gone stops the guiding within seconds, since its
   pulses fail, and that brings the run back to where it asks whether the mount tracks. One that does answer, and does not take the tracking, ends the
   observing at once, in its own words.
 - **A night that ended this way is told as one.** The flats are still taken, and then the run ends as failed with the device for its reason
   (`_observingEndedBy`), where it read as complete. So does one whose driver used up its reconnects.
+- A focuser or a filter wheel is not watched like this: the autofocus or the filter change that needs it fails by itself.
 
 ## Composite operations: layering retry on top of `ResilientCall`
 
