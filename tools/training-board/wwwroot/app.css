@@ -317,6 +317,7 @@ a.count-chip:hover { background: var(--control-hover); }
 .queue-view.plate-view { width: 100%; height: 320px; background: none; overflow: visible; display: flex; align-items: flex-start; }
 .frame-caption { margin-top: 6px; min-height: calc(4 * 1.45em); overflow-wrap: anywhere; }
 .frame-caption > * + * { margin-top: 2px; }
+.frame-caption .one-line { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hh { position: relative; width: 256px; height: 256px; cursor: ew-resize; touch-action: none; }
 .hh canvas { position: absolute; left: 0; top: 0; }
 .hh [hidden] { display: none; }

@@ -1436,7 +1436,9 @@ async function reviewTilesView(ctx) {
     loadPlate(item.export, item.cell, plateImg, plateSquare, ctx.abort.signal, isCurrent).then(label => {
       if (label === null || !isCurrent()) return;
       plate.note.hidden = true;
-      plate.caption.replaceChildren(el("div", { text: label }),
+      // One line, the whole label on hover: the plate is the tallest frame of its row, so a caption that grew with the label's
+      // words would move the verdict's buttons when the plate arrives.
+      plate.caption.replaceChildren(el("div", { class: "one-line", text: label, title: label }),
         el("div", { class: "row-tight" }, el("span", { class: "plate-legend" }), el("span", { text: `cell ${item.cell}, x ${shown.cell.x}, y ${shown.cell.y}` })),
         plateLink);
     }).catch(error => {
