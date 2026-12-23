@@ -176,7 +176,7 @@ public class LiveSessionPreviewViewerTests
         var nodes = new List<Layout.ArrangedNode<float>>();
         pane.Tab.CollectPaintedNodes(nodes);
         nodes.Single(n => n.Node.Hit is HitResult.ButtonHit { Action: "LensFarSmall" }).Node.Background
-            .ShouldBe(GuiTheme.PrimaryButtonBg, "a held button is lit while it repeats");
+            .ShouldBe(GuiTheme.Chosen.Fill, "a held button is lit while it repeats");
         clock.Advance(LiveViewController.LensHoldDelay);
         (await sent.ReadAsync(ct)).ShouldBe(LensFocusStep.FarSmall);
         clock.Advance(LiveViewController.LensRepeatInterval);

@@ -684,11 +684,10 @@ public class WireframeSweepTests
                     var floor = takesNoPress ? GuiTheme.MarkContrast : GuiTheme.WordContrast;
                     foreach (var ground in word.Grounds())
                     {
-                        var least = LeastOn(ground, floor);
                         var ratio = RGBAColor32.ContrastRatio(word.InkOn(ground), ground);
-                        if (ratio < least && seen.Add((word.Ink, ground)))
+                        if (ratio < floor && seen.Add((word.Ink, ground)))
                         {
-                            unread.AppendLine($"{theme}: \"{text.Text}\" in {Hex(word.Ink)} on {Hex(ground)} is {ratio:F2}:1, not {least:F2}:1");
+                            unread.AppendLine($"{theme}: \"{text.Text}\" in {Hex(word.Ink)} on {Hex(ground)} is {ratio:F2}:1, not {floor:F2}:1");
                         }
                     }
                 }
@@ -710,13 +709,18 @@ public class WireframeSweepTests
 
     private static string Hex(RGBAColor32 c) => $"#{c.Red:x2}{c.Green:x2}{c.Blue:x2}{(c.Alpha == 0xff ? "" : $"{c.Alpha:x2}")}";
 
-    /// <summary>What is asked of an ink on <paramref name="fill"/>: <paramref name="floor"/>, or the best there is on a wash of Night's accent, where no ink reaches it.</summary>
-    private static double LeastOn(RGBAColor32 fill, double floor)
+    /// <summary>The controls of a frame that stand and light as what is chosen (<see cref="GuiTheme.Chosen"/>) without its edge round them; none by day, when it has no edge.</summary>
+    private static IEnumerable<string> ChosenWithoutItsEdge(IPixelWidget widget)
     {
-        // What is chosen (GuiTheme.PrimaryButtonBg) and the Equipment tab's edit buttons, resting and under the pointer.
-        var edit = GuiTheme.Mix(GuiTheme.Palette.PanelBg, GuiTheme.Palette.Accent, 0.45f);
-        ReadOnlySpan<RGBAColor32> washes = [GuiTheme.PrimaryButtonBg, GuiTheme.PrimaryButtonHoverBg, edit, GuiTheme.Hover(edit)];
-        return GuiTheme.State is UiThemeState.Night && washes.Contains(fill) ? Math.Min(floor, RGBAColor32.ContrastRatio(GuiTheme.InkOn(fill), fill)) : floor;
+        if (GuiTheme.Chosen is not { Edge: { } edge } chosen)
+        {
+            return [];
+        }
+
+        var nodes = new List<Layout.ArrangedNode<float>>();
+        widget.CollectPaintedNodes(nodes);
+        var edged = nodes.Where(n => n.Node.BorderStyle is { Width: > 0f } border && border.Color == edge).Select(static n => n.Bounds).ToHashSet();
+        return nodes.Where(n => n.Node.Background == chosen.Fill && n.Node.HoverBackground == chosen.Lit && !edged.Contains(n.Bounds)).Select(static n => $"{n.Node.Hit}");
     }
 
     /// <summary>
@@ -724,7 +728,7 @@ public class WireframeSweepTests
     /// </summary>
     /// <remarks>
     /// Read off the nodes the frame painted, so nothing has to be pointed at. <see cref="EveryWordIsReadOnWhatItStandsOn"/> sees neither: no pointer is in its
-    /// frames, and a mark is drawn as a shape.
+    /// frames, and a mark is drawn as a shape. What is chosen at night stands on a dark fill that says nothing alone, so its edge is asked for here too.
     /// </remarks>
     [Theory(Timeout = 120_000)]
     [MemberData(nameof(Frames))]
@@ -754,12 +758,17 @@ public class WireframeSweepTests
                     // The words of DIR.Lib's segmented control that are not chosen: it states that it does not hold them to the floor on the pill that
                     // lights under them (Segmented.cs), and they are 4.3:1 there in Dark.
                     var ofASegment = lit && ink == GuiTheme.Palette.DimText && fill == GuiTheme.Palette.Separator;
-                    var least = LeastOn(fill, isMark || takesNoPress || ofASegment ? GuiTheme.MarkContrast : GuiTheme.WordContrast);
+                    var least = isMark || takesNoPress || ofASegment ? GuiTheme.MarkContrast : GuiTheme.WordContrast;
                     var ratio = RGBAColor32.ContrastRatio(ink, fill);
                     if (ratio < least && seen.Add((ink, fill)))
                     {
                         unread.AppendLine($"{theme}: {what} in {Hex(ink)} on {Hex(fill)}{(lit ? " under the pointer" : "")} is {ratio:F2}:1, not {least:F2}:1");
                     }
+                }
+
+                foreach (var bare in ChosenWithoutItsEdge(widget))
+                {
+                    unread.AppendLine($"{theme}: {bare} is chosen and has no edge that says so");
                 }
             }
         }

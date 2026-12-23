@@ -321,18 +321,19 @@ namespace TianWen.UI.Abstractions
         /// The links' words and underline. Both hosts pass the theme's accent, which is what makes a link read
         /// as one and follows the palette into Night, where a fixed blue would be the brightest thing on screen.
         /// </param>
+        /// <param name="ViewEdge">The edge round View in Planner, for a <paramref name="ViewBg"/> too near the panel's own to be seen on it: the atlas's at night.</param>
         public readonly record struct PanelPalette(
             RGBAColor32 Background,
             RGBAColor32 Border,
             RGBAColor32 Text,
             RGBAColor32 DimText,
             RGBAColor32 ButtonText,
-            RGBAColor32 GotoBg,
             RGBAColor32 DisabledBg,
             RGBAColor32 ViewBg,
             RGBAColor32 PinBg,
             RGBAColor32 UnpinBg,
-            RGBAColor32 Link);
+            RGBAColor32 Link,
+            RGBAColor32? ViewEdge = null);
 
         /// <summary>
         /// How many text rows this panel shows: name, subtitle, RA/Dec and brightness always, then
@@ -931,11 +932,13 @@ namespace TianWen.UI.Abstractions
             if (actions.ViewInPlanner is { } view)
             {
                 // Wider and a smaller font than its neighbours: the longer label clipped at 90.
+                var look = new ControlLook(palette.ViewBg, ButtonHover(palette.ViewBg, in palette), LitButtonInk(palette.ViewBg, palette.ButtonText, in palette),
+                    palette.ViewEdge, GuiTheme.Metrics.ControlEdgeWidth);
                 Add(Sized(Layout.Builder
-                    .Text("View in Planner", dFont * 0.9f, LitButtonInk(palette.ViewBg, palette.ButtonText, in palette),
-                        TextAlign.Center, TextAlign.Center), 116f).HStar().Bg(palette.ViewBg)
-                    .BgHover(ButtonHover(palette.ViewBg, in palette))
-                    .Clickable(new HitResult.ButtonHit("ObjectInfoViewInPlanner"), _ => view()));
+                    .Text("View in Planner", dFont * 0.9f, look.Ink, TextAlign.Center, TextAlign.Center), 116f).HStar().Bg(look.Fill)
+                    .BgHover(look.Lit)
+                    .Clickable(new HitResult.ButtonHit("ObjectInfoViewInPlanner"), _ => view())
+                    .WithEdgeOf(look));
             }
 
             if (actions.TogglePin is { } pin)

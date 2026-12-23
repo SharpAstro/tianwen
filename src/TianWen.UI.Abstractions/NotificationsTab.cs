@@ -151,16 +151,16 @@ namespace TianWen.UI.Abstractions
         internal static RGBAColor32 HeaderControlFill => GuiTheme.Mix(HeaderBg, BodyText, 0.14f);
 
         /// <summary>
-        /// How the alert choice shows its levels: the chosen segment is the accent, its word in the ink that measures best on it
-        /// (the design language's segmented control), and the others <see cref="HeaderControlFill"/> with the body text. The
-        /// chosen segment was a mix of the accent into the header, which carried its word at 1.7:1 at night.
+        /// How the alert choice shows its levels: by day the chosen segment is the accent, its word in the ink that measures best on it
+        /// (the design language's segmented control), and the others <see cref="HeaderControlFill"/> with the body text. At night it
+        /// is what everything chosen is (<see cref="GuiTheme.Chosen"/>), not a patch of the full accent.
         /// </summary>
         /// <param name="segmentWidth">Design units each segment takes (see <c>AlertChoiceFit</c>).</param>
         internal static Layout.ButtonGroupStyle AlertChoiceStyle(float segmentWidth)
         {
-            var chosen = GuiTheme.Palette.Accent;
+            var accent = GuiTheme.Palette.Accent;
             var rest = HeaderControlFill;
-            return new Layout.ButtonGroupStyle(chosen, rest, GuiTheme.InkOn(chosen), BodyText, GuiTheme.Hover(rest))
+            return GuiTheme.ChosenOr(new ControlLook(accent, accent, GuiTheme.InkOn(accent))).InGroup(rest, BodyText, GuiTheme.Hover(rest)) with
             {
                 Gap = AlertSegmentGap,
                 InsetFraction = 0.7f,

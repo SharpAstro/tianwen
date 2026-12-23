@@ -130,7 +130,8 @@ namespace TianWen.UI.Abstractions
                 // and a mode changed under a run would change the frames it is taking.
                 var heldBy = cameraDevice.LeaseOwner;
                 var current = Array.FindIndex(modes, m => string.Equals(m, cameraState.ReadoutMode, StringComparison.OrdinalIgnoreCase));
-                var stepStyle = new FormRowLayout.StepperStyle(EditButtonBg, EditButtonInk, EditButtonBg, DimText, BaseFontSize * 0.78f, 24f);
+                var edit = EditButton;
+                var stepStyle = new FormRowLayout.StepperStyle(edit.Fill, edit.Ink, edit.Fill, DimText, BaseFontSize * 0.78f, 24f, ButtonEdge: edit.Edge);
                 rows.Add(Layout.Builder.HStack(
                         Layout.Builder.Text("    Readout:", BaseFontSize * 0.85f, DimText).WFixed(80f).HStar(),
                         FormRowLayout.StepperControl(stepStyle,

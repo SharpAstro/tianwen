@@ -138,9 +138,10 @@ namespace TianWen.UI.Abstractions
                         });
                 }
 
+                var edit = EditButton;
                 Layout.Node OffBtn(Layout.IconKind icon, string action, int delta) =>
-                    Layout.Builder.Icon(icon, BaseFontSize * 0.8f * Layout.Content.Icon.TextSizeRatio, EditButtonInk)
-                        .WFixed(24f).HStar().Bg(EditButtonBg).BgHover(GuiTheme.Hover(EditButtonBg))
+                    Layout.Builder.Icon(icon, BaseFontSize * 0.8f * Layout.Content.Icon.TextSizeRatio, edit.Ink)
+                        .WFixed(24f).HStar().Bg(edit.Fill).BgHover(edit.Lit)
                         .Clickable(new HitResult.ButtonHit(action), _ =>
                         {
                             if (capturedF < filters.Count)
@@ -149,7 +150,8 @@ namespace TianWen.UI.Abstractions
                                 filters[capturedF] = new InstalledFilter(cur.Filter.Name, cur.Position + delta);
                                 State.FiltersDirty = true;
                             }
-                        });
+                        })
+                        .WithEdgeOf(edit);
 
                 var offsetStr = filter.Position >= 0 ? $"+{filter.Position}" : filter.Position.ToString();
                 var offsetGroup = Layout.Builder.HStack(

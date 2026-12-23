@@ -74,7 +74,6 @@ namespace TianWen.UI.Abstractions
         private static RGBAColor32 DetailsInfoText          => GuiTheme.Palette.DimText;
         private static RGBAColor32 SeparatorColor           => GuiTheme.Palette.Separator;
         private static RGBAColor32 FilterBtnBg              => GuiTheme.Palette.Separator;
-        private static RGBAColor32 ActiveFilterBg           => GuiTheme.PrimaryButtonBg; // a filter that is ON is a selection (#2125)
         private static RGBAColor32 FilterBtnText            => GuiTheme.Palette.BodyText;
         private static RGBAColor32 DropdownBg               => GuiTheme.Palette.PanelBg;
         private static RGBAColor32 DropdownSelBg            => GuiTheme.Palette.Selection;
@@ -228,7 +227,7 @@ namespace TianWen.UI.Abstractions
             => new(
                 Background: GuiTheme.Palette.PanelBg, Border: GuiTheme.Palette.Separator,
                 Text: GuiTheme.Palette.BodyText, DimText: GuiTheme.Palette.DimText,
-                ButtonText: GuiTheme.Palette.BodyText, GotoBg: FilterBtnBg, DisabledBg: FilterBtnBg,
+                ButtonText: GuiTheme.Palette.BodyText, DisabledBg: FilterBtnBg,
                 ViewBg: FilterBtnBg, PinBg: FilterBtnBg, UnpinBg: FilterBtnBg, Link: GuiTheme.Palette.Accent);
 
         /// <summary>
@@ -446,19 +445,20 @@ namespace TianWen.UI.Abstractions
             var filterBtnLabel = state.MinRatingFilter > 0f
                 ? $"\u2605{state.MinRatingFilter:F0}+"
                 : "All";
-            var (filterBtnBg, filterBtnInk, filterBtnHover) = state.MinRatingFilter > 0f
-                ? (ActiveFilterBg, GuiTheme.PrimaryButtonInk, GuiTheme.PrimaryButtonHoverBg)
-                : (FilterBtnBg, FilterBtnText, GuiTheme.Hover(FilterBtnBg));
+            var filterBtn = state.MinRatingFilter > 0f
+                ? GuiTheme.Chosen // a filter that is ON is a selection (#2125)
+                : new ControlLook(FilterBtnBg, GuiTheme.Hover(FilterBtnBg), FilterBtnText);
             var headerContent = Layout.Builder.HStack(
                     Layout.Builder.Text("Tonight's Best", BaseFontSize, HeaderText).WStar().HStar(),
-                    Layout.Builder.Text(filterBtnLabel, BaseFontSize * 0.9f, filterBtnInk, TextAlign.Center, TextAlign.Center)
-                        .WFixed(60f).HStar().Bg(filterBtnBg).BgHover(filterBtnHover)
+                    Layout.Builder.Text(filterBtnLabel, BaseFontSize * 0.9f, filterBtn.Ink, TextAlign.Center, TextAlign.Center)
+                        .WFixed(60f).HStar().Bg(filterBtn.Fill).BgHover(filterBtn.Lit)
                         .Clickable(new HitResult.ButtonHit("CycleFilter"), _ =>
                         {
                             PlannerActions.CycleRatingFilter(state);
                             state.SelectedTargetIndex = 0;
                             ScrollOffset = 0;
-                        }))
+                        })
+                        .WithEdgeOf(filterBtn))
                 .WithGap(BasePadding);
             RenderLayout(headerContent,
                 new RectF32(headerRect.X + padding, headerRect.Y, contentW - padding * 2f, headerRect.Height));

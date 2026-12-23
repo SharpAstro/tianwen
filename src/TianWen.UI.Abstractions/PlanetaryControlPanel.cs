@@ -62,11 +62,9 @@ public sealed class PlanetaryControlPanel
     private static RGBAColor32 MovingText => GuiTheme.Palette.Warn;
     private static RGBAColor32 StepBtnBg => GuiTheme.NeutralButtonBg;
     private static RGBAColor32 JogBg => GuiTheme.NeutralButtonBg;
-    // A choice that is ON is a selection, not an action: the selected segment's fill, where the go button's is the action's (#2125).
-    private static RGBAColor32 CheckOnBg => GuiTheme.PrimaryButtonBg;
-    // The panel's choices of a few (a filter, a planet, a depth): the chosen one on the selection's fill, in the ink that reads on it.
-    private static Layout.ButtonGroupStyle ChoiceStyle
-        => new Layout.ButtonGroupStyle(CheckOnBg, StepBtnBg, GuiTheme.PrimaryButtonInk, DimText, GuiTheme.Hover(StepBtnBg));
+    // The panel's choices of a few (a filter, a planet, a depth). A choice that is ON is a selection, not an action, so it stands as what is chosen, where the
+    // go button is the action's accent (#2125); so does a check that is on (CheckRow).
+    private static Layout.ButtonGroupStyle ChoiceStyle => GuiTheme.Chosen.InGroup(StepBtnBg, DimText, GuiTheme.Hover(StepBtnBg));
 
     // Capture settings, edited by the steppers and posted on Start.
     private static readonly double[] ExposurePresetsMs = [0.5, 1, 2, 5, 10, 20, 50, 100, 200, 500];
@@ -752,20 +750,22 @@ public sealed class PlanetaryControlPanel
         }
     }
 
-    // A checkbox row: the selection's fill when on, neutral when off, and a DRAWN tick in a well (DIR.Lib's declared Checkbox), the
+    // A checkbox row: as what is chosen when on, neutral when off, and a DRAWN tick in a well (DIR.Lib's declared Checkbox), the
     // whole row toggling. The tick is the accent itself: in the row's wash of it, it was 2.3:1 on the well in Light.
     private static Layout.Node CheckRow(string label, bool on, string id, Action onClick)
     {
-        var style = new Layout.CheckboxStyle(ContentBg, GuiTheme.Palette.Accent, DimText, on ? GuiTheme.PrimaryButtonHoverBg : GuiTheme.Hover(StepBtnBg))
+        var chosen = GuiTheme.Chosen;
+        var style = new Layout.CheckboxStyle(ContentBg, GuiTheme.Palette.Accent, DimText, on ? chosen.Lit : GuiTheme.Hover(StepBtnBg))
         {
-            CheckedLabelColor = GuiTheme.PrimaryButtonInk,
+            CheckedLabelColor = chosen.Ink,
             RowFill = StepBtnBg,
-            CheckedRowFill = CheckOnBg,
+            CheckedRowFill = chosen.Fill,
             BoxSize = PanelFontSize * 0.9f,
         };
-        return Layout.Builder.Checkbox(label, on, _ => onClick(), style, PanelFontSize * 0.9f, new HitResult.ButtonHit(id))
+        var row = Layout.Builder.Checkbox(label, on, _ => onClick(), style, PanelFontSize * 0.9f, new HitResult.ButtonHit(id))
             .PadX(4f)
             .RowH(BaseRowHeight);
+        return on ? row.WithEdgeOf(chosen) : row;
     }
 
     // "0.5x", "1x", "32x": a speed as the choice shows it.

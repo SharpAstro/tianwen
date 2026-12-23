@@ -223,12 +223,14 @@ namespace TianWen.UI.Abstractions
                     .RowH(BaseRowHeight);
             }
 
+            var choice = GuiTheme.ValueButtonOr(GuiTheme.Chosen);
             Layout.Node ChoiceRow(string label, string valueText, string action, Action onClick) =>
                 Layout.Builder.HStack(
                         Layout.Builder.Text(label, BaseFontSize * 0.78f, DimText).WStar(0.42f).HStar(),
-                        Layout.Builder.Text(valueText, BaseFontSize * 0.78f, GuiTheme.PrimaryButtonInk, TextAlign.Center, TextAlign.Center)
-                            .WStar(0.58f).HStar().Bg(GuiTheme.PrimaryButtonBg).BgHover(GuiTheme.PrimaryButtonHoverBg)
-                            .Clickable(new HitResult.ButtonHit(action), _ => { onClick(); }))
+                        Layout.Builder.Text(valueText, BaseFontSize * 0.78f, choice.Ink, TextAlign.Center, TextAlign.Center)
+                            .WStar(0.58f).HStar().Bg(choice.Fill).BgHover(choice.Lit)
+                            .Clickable(new HitResult.ButtonHit(action), _ => { onClick(); })
+                            .WithEdgeOf(choice))
                     .RowH(BaseRowHeight);
 
             // A true/false preference is a label at the left and a Regular switch at the right edge; only the switch

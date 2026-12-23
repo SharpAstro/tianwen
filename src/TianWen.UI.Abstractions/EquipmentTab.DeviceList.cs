@@ -85,7 +85,8 @@ namespace TianWen.UI.Abstractions
                 // Row background -- alternate odd/even rows for readability so the On|Off
                 // buttons line up visually with their device. Active-slot highlight wins.
                 // Every word of the row is read on the fill it gets here.
-                var rowBg = isCurrentForSlot ? SlotActive : (i & 1) == 0 ? DeviceRowBg : DeviceRowBgAlt;
+                var rowBg = isCurrentForSlot ? SlotActive.Fill : (i & 1) == 0 ? DeviceRowBg : DeviceRowBgAlt;
+                RGBAColor32 OnRow(RGBAColor32 own) => isCurrentForSlot ? SlotActive.InkFor(own) : GuiTheme.ReadableInk(rowBg, own);
                 // Row background as a draw-only leaf; the badge/name/status/segment content draws on top.
                 // Row select is no longer a registered clickable -- a press on the row body falls through to
                 // the controller (tap-on-release posts AssignDeviceSignal, drag scrolls); the On|Off segments
@@ -94,6 +95,11 @@ namespace TianWen.UI.Abstractions
                     .Bg(rowBg);
                 RenderLayout(rowLeaf, new RectF32(x, rowY, rowW, itemH));
                 RenderLayout(Layout.Builder.Spacer().Bg(SeparatorColor), new RectF32(x, rowY + itemH - 1f, rowW, 1f));
+                if (isCurrentForSlot)
+                {
+                    // Over the line under the row, which would else cut the edge's lower side.
+                    RenderLayout(Layout.Builder.Spacer().WithEdgeOf(SlotActive), new RectF32(x, rowY, rowW, itemH));
+                }
 
                 // Reachability indicator + connect/disconnect switch render for EVERY discovered row (assigned or not).
                 // Unassigned devices that get connected appear as "orphans": useful for ad-hoc connect of e.g. Open-Meteo
@@ -130,11 +136,11 @@ namespace TianWen.UI.Abstractions
                 // The name and the state words stand whole on hover, where the column cuts them. Each is a region for that, and hands its presses
                 // on to the list, whose they are: a tap assigns, a drag scrolls.
                 Layout.Node OfTheList(Layout.Node cell, string part) => cell.InScrolledRow(new HitResult.ListItemHit(part, i), _deviceScroll, () => appState.NeedsRedraw = true);
-                cells.Add(OfTheList(Layout.Builder.Text(device.DisplayName, BaseFontSize, GuiTheme.ReadableInk(rowBg, isWrongType ? DimmedText : BodyText),
+                cells.Add(OfTheList(Layout.Builder.Text(device.DisplayName, BaseFontSize, OnRow(isWrongType ? DimmedText : BodyText),
                     TextAlign.Near, TextAlign.Center, trim: TextTrim.Middle).WStar(2f).WithTooltip(device.DisplayName), "DeviceName"));
                 if (!string.IsNullOrEmpty(device.Source))
                 {
-                    cells.Add(Layout.Builder.Text(device.Source, BaseFontSize * 0.75f, GuiTheme.ReadableInk(rowBg, DimmedText), TextAlign.Near, TextAlign.Center));
+                    cells.Add(Layout.Builder.Text(device.Source, BaseFontSize * 0.75f, OnRow(DimmedText), TextAlign.Near, TextAlign.Center));
                 }
                 // Reachability (display only: is the hardware reachable right now?), a filled square so it draws whatever
                 // the face covers, centred in its column.
@@ -143,7 +149,7 @@ namespace TianWen.UI.Abstractions
                 if (reach == EquipmentActions.DeviceReachability.Offline)
                 {
                     // Offline: the word in place of the switch (no clickables).
-                    cells.Add(Layout.Builder.Text("OFFLINE", BaseFontSize * 0.75f, GuiTheme.ReadableInk(rowBg, ReachOffline), TextAlign.Far, TextAlign.Center).WStar());
+                    cells.Add(Layout.Builder.Text("OFFLINE", BaseFontSize * 0.75f, OnRow(ReachOffline), TextAlign.Far, TextAlign.Center).WStar());
                 }
                 else
                 {
@@ -161,7 +167,7 @@ namespace TianWen.UI.Abstractions
                 // the name's width does not jitter. A drawn mark, not U+2713 in a text run: a face without the glyph drew
                 // .notdef, and a colour emoji face would draw it in its own colour rather than AssignedGreen.
                 cells.Add(isAssigned
-                    ? Layout.Builder.Icon(Layout.IconKind.Check, BaseFontSize * Layout.Content.Icon.TextSizeRatio, GuiTheme.ReadableInk(rowBg, AssignedGreen)).WFixed(BaseCheckmarkWidth)
+                    ? Layout.Builder.Icon(Layout.IconKind.Check, BaseFontSize * Layout.Content.Icon.TextSizeRatio, OnRow(AssignedGreen)).WFixed(BaseCheckmarkWidth)
                     : Layout.Builder.Spacer().WFixed(BaseCheckmarkWidth));
 
                 RenderLayout(Layout.Builder.HStack([.. cells]).WithGap(BasePadding).CrossCenter().Pad(BasePadding, 0f),

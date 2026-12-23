@@ -29,7 +29,6 @@ namespace TianWen.UI.Abstractions
         private static readonly RGBAColor32 PinButtonBg      = new(0x3A, 0x5A, 0x3A, 0xFF);
         private static readonly RGBAColor32 UnpinButtonBg    = new(0x5A, 0x3A, 0x3A, 0xFF);
         private static readonly RGBAColor32 ViewButtonBg     = new(0x3A, 0x4A, 0x5A, 0xFF);
-        private static readonly RGBAColor32 GotoButtonBg     = new(0x5A, 0x3A, 0x5A, 0xFF);
         private static readonly RGBAColor32 GotoDisabledBg   = new(0x38, 0x38, 0x3C, 0xFF);
 
         /// <summary>
@@ -61,21 +60,21 @@ namespace TianWen.UI.Abstractions
                     Text: GuiTheme.Palette.BodyText,
                     DimText: GuiTheme.Palette.BodyText,
                     ButtonText: GuiTheme.Palette.BodyText,
-                    GotoBg: GuiTheme.PrimaryButtonBg,
                     DisabledBg: GuiTheme.NeutralButtonBg,
-                    ViewBg: GuiTheme.PrimaryButtonBg,
+                    // A button to press, not a choice: it stands as Orrery and Centre beside it, which are the engine's.
+                    ViewBg: GuiTheme.Palette.ControlFill,
                     // Pinned is a STATE, and its colour in the planner is the green of a pinned row: the button that makes it so
                     // keeps that green, where the go button took the accent (#2125).
                     PinBg: GuiTheme.Mix(GuiTheme.Palette.PanelBg, GuiTheme.Palette.Success, 0.55f),
                     UnpinBg: GuiTheme.DangerButtonBg,
-                    Link: GuiTheme.Palette.Accent)
+                    Link: GuiTheme.Palette.Accent,
+                    ViewEdge: GuiTheme.Palette.ControlEdge)
                 : new ObjectInfoPanel.PanelPalette(
                 Background: InfoPanelBg,
                 Border: SearchPanelBorder,
                 Text: SearchText,
                 DimText: SearchDimText,
                 ButtonText: SearchText,
-                GotoBg: GotoButtonBg,
                 DisabledBg: GotoDisabledBg,
                 ViewBg: ViewButtonBg,
                 PinBg: PinButtonBg,
