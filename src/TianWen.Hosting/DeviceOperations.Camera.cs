@@ -130,8 +130,8 @@ internal sealed partial class DeviceOperations
 
         return ResponseEnvelope<CameraSettingsDto>.Ok(new CameraSettingsDto
         {
-            Gain = camera.UsesGainValue || camera.UsesGainMode ? await camera.GetGainAsync(cancellationToken) : null,
-            Offset = camera.UsesOffsetValue || camera.UsesOffsetMode ? await camera.GetOffsetAsync(cancellationToken) : null,
+            Gain = (short?)await camera.TryReadGainAsync(cancellationToken),
+            Offset = await camera.TryReadOffsetAsync(cancellationToken),
             BinX = camera.BinX,
             BinY = camera.BinY,
             Frame = new FrameDto { X = camera.StartX, Y = camera.StartY, Width = camera.NumX, Height = camera.NumY },
@@ -148,35 +148,13 @@ internal sealed partial class DeviceOperations
                 ? $"{name} reads out in {string.Join(", ", camera.ReadoutModes)}, not {readoutMode}"
                 : $"{name} has a single readout mode";
         }
-        if (request.Gain is { } gain)
+        if (request.Gain is { } gain && camera.GainRefusal(gain, name) is { } noGain)
         {
-            if (camera.UsesGainValue && (gain < camera.GainMin || gain > camera.GainMax))
-            {
-                return $"{name} takes a gain between {camera.GainMin} and {camera.GainMax}";
-            }
-            if (camera.UsesGainMode && (gain < 0 || gain >= camera.Gains.Count))
-            {
-                return $"{name} takes a gain mode between 0 and {camera.Gains.Count - 1}";
-            }
-            if (!camera.UsesGainValue && !camera.UsesGainMode)
-            {
-                return $"{name} has no gain to set";
-            }
+            return noGain;
         }
-        if (request.Offset is { } offset)
+        if (request.Offset is { } offset && camera.OffsetRefusal(offset, name) is { } noOffset)
         {
-            if (camera.UsesOffsetValue && (offset < camera.OffsetMin || offset > camera.OffsetMax))
-            {
-                return $"{name} takes an offset between {camera.OffsetMin} and {camera.OffsetMax}";
-            }
-            if (camera.UsesOffsetMode && (offset < 0 || offset >= camera.Offsets.Count))
-            {
-                return $"{name} takes an offset mode between 0 and {camera.Offsets.Count - 1}";
-            }
-            if (!camera.UsesOffsetValue && !camera.UsesOffsetMode)
-            {
-                return $"{name} has no offset to set";
-            }
+            return noOffset;
         }
         var maxBin = Math.Min(camera.MaxBinX, camera.MaxBinY);
         if (request.Bin is { } bin && (bin < 1 || bin > maxBin))

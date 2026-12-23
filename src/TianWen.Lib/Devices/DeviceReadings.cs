@@ -7,6 +7,8 @@ namespace TianWen.Lib.Devices;
 /// What a connected camera reads now, as <see cref="DeviceHubReadingExtensions.ReadCameraAsync"/> takes it. A
 /// value the camera does not give is NaN, never 0: a cooler at 0 °C is a real reading.
 /// </summary>
+/// <param name="Gain">The gain it stands at (<see cref="ICameraDriver.GetGainAsync"/>); <see cref="short.MinValue"/> when it has none or cannot say,
+/// which <see cref="KnownGain"/> answers as null.</param>
 /// <param name="VideoBitDepths">The depths it streams in (<see cref="IVideoCameraDriver.VideoBitDepths"/>); empty when it
 /// does not stream, or cannot choose.</param>
 /// <param name="CanFastReadout">Whether it has a high-speed readout (<see cref="ICameraDriver.CanFastReadout"/>), which a
@@ -36,6 +38,18 @@ public readonly record struct CameraReading(
 {
     /// <summary>Exposing, downloading or otherwise at work: what a disconnect or a new exposure has to wait for.</summary>
     public bool IsBusy => State is not (CameraState.Idle or CameraState.NotConnected);
+
+    /// <summary>The offset it stands at; null when it has none or cannot say. Nullable, so that <c>default(CameraReading)</c> says unknown, not 0.</summary>
+    public int? Offset { get; init; }
+
+    /// <summary>The lowest offset it takes, or the first place in its list of them; null when it has none or does not say.</summary>
+    public int? OffsetMin { get; init; }
+
+    /// <summary>The highest offset it takes, as <see cref="OffsetMin"/> the lowest.</summary>
+    public int? OffsetMax { get; init; }
+
+    /// <summary>The gain it stands at, or null when it has none or cannot say.</summary>
+    public short? KnownGain => (UsesGainValue || UsesGainMode) && Gain != short.MinValue ? Gain : null;
 
     /// <summary>Where a warm-up takes a sensor when the camera gives no heat-sink temperature.</summary>
     public const double WarmUpFallbackTargetC = 25.0;

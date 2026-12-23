@@ -6,6 +6,12 @@ using System.Runtime.Versioning;
 namespace TianWen.Lib.Devices.Ascom.ComInterop;
 
 /// <summary>
+/// Stands in for the COM server of a ProgID. A test of an ASCOM driver registers one, since no build machine has a camera's ASCOM driver
+/// installed; a program never does.
+/// </summary>
+internal delegate IDispatchTransport DispatchTransportStandIn(string progId);
+
+/// <summary>
 /// Builds the right <see cref="IDispatchTransport"/> for an ASCOM ProgID: an out-of-process
 /// <see cref="RemoteDispatchTransport"/> for CET-incompatible in-proc .NET Framework drivers
 /// (<see cref="AscomComServerClassifier"/>), or an in-proc <see cref="DispatchObject"/> for everything
@@ -22,6 +28,11 @@ internal static class DispatchTransportFactory
 
     public static IDispatchTransport Create(string progId, IServiceProvider? serviceProvider)
     {
+        if (serviceProvider?.GetService(typeof(DispatchTransportStandIn)) is DispatchTransportStandIn standIn)
+        {
+            return standIn(progId);
+        }
+
         var logger = (serviceProvider?.GetService(typeof(ILoggerFactory)) as ILoggerFactory)
             ?.CreateLogger("TianWen.Lib.Devices.Ascom.ComInterop.DispatchTransportFactory");
 

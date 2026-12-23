@@ -223,6 +223,8 @@ public class HostingWireNumberTests
 
         var json = Should.NotThrow(() => SerializeNina(dto, typeof(NinaCameraInfoDto)));
         ShouldHonourWirePolicy(json);
+        // Nor has it a gain or an offset, which is -1 to a N.I.N.A. client: 0 is a gain a camera can stand at.
+        ((int)dto.Gain, dto.Offset).ShouldBe((-1, -1));
     }
 
     [Fact]

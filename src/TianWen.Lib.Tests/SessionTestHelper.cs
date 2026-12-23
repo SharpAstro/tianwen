@@ -82,6 +82,8 @@ internal static class SessionTestHelper
         bool withCatalogStarField = false,
         SiteCoordinates? profileSite = null,
         SiteTieBreaker siteTieBreaker = SiteTieBreaker.Mount,
+        NameValueCollection? cameraQuery = null,
+        ImmutableDictionary<int, ImmutableArray<ScheduledObservation>>? spares = null,
         CancellationToken cancellationToken = default)
     {
         var timeProvider = new FakeTimeProviderWrapper(now ?? new DateTimeOffset(2025, 6, 15, 22, 0, 0, TimeSpan.Zero));
@@ -95,7 +97,7 @@ internal static class SessionTestHelper
             external.CelestialObjectDB = await SharedCatalogDB.InitAsync(cancellationToken);
         }
 
-        var cameraDevice = new FakeDevice(DeviceType.Camera, 1);
+        var cameraDevice = new FakeDevice(DeviceType.Camera, 1, cameraQuery);
         var focuserDevice = new FakeDevice(DeviceType.Focuser, 1);
         // The session's own log goes to the test's output, so a failed assertion has the session's account beside it (#2151:
         // a deterioration counted once on CI, and no line anywhere said which path counted it).
@@ -223,7 +225,7 @@ internal static class SessionTestHelper
         var config = configuration ?? DefaultConfiguration;
         var obs = observations ?? DefaultScheduledObservations;
 
-        var session = new Session(setup, config, plateSolver, external, sp, new ScheduledObservationTree(obs));
+        var session = new Session(setup, config, plateSolver, external, sp, new ScheduledObservationTree([.. obs], spares));
 
         return new SessionTestContext(session, external, timeProvider, cameraDriver, focuserDriver, mount.Driver, cover?.Driver, filterWheel?.Driver, cancellationToken);
     }

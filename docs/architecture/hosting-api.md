@@ -524,7 +524,8 @@ Alpaca and ninaAPI refusals, Allow and Always allow, the counts), `NodeShareTest
    explicit parameterless constructor); without it, it was the struct's zero-initialiser, which zeroes
    every field, the declared defaults included, so every API session synced the mount's site to 0, 0,
    autofocused 0 steps over a 0 range and never warmed its cameras. `default(SessionConfiguration)` is
-   still zeros; never use it. `SessionConfigApiDto` carries every field, each optional, and
+   still zeros; never use it. `SessionConfigApiDto` carries every field, each optional (a camera's gain, offset and
+   setpoint per telescope in `CameraSettings`, where a field left out is not asked for), and
    `SessionConfigApiDtoTests` round-trips one with every field away from its default, so **a field added
    to the configuration is added to the DTO and to that test**. The body is read whatever its framing
    (the client's own `JsonContent` is chunked, with no Content-Length, and used to be ignored), and a
@@ -673,7 +674,8 @@ a device that is not a camera:
   any is applied**, so a bad one changes nothing. The frame is set through `CameraFrameExtensions.SetFrame`: binning
   FIRST (the frame's setters check against the binned sensor), then the frame snapped to the camera's
   `RoiConstraints` and kept on the BINNED sensor, which a driver's constraints do not always shrink for binning
-  (the fake's and ZWO's name the unbinned sensor at any binning).
+  (the fake's and ZWO's name the unbinned sensor at any binning). Which gain and offset a camera takes is asked where a run
+  asks it (`CameraGainExtensions.GainRefusal`), and one the camera has not, or cannot say, is answered as null.
 - **A command that is not a job is refused (409) while a job holds the camera**: a cooler switched off under a
   running cool-down, or a camera rebinned under a job, fights the job for it. `NodeJobs.TryGetRunningOn` answers.
 
@@ -1034,6 +1036,11 @@ consumes this node's devices with the existing `AddAlpaca()` and no new client c
 - **Device numbers come from the ACTIVE PROFILE, in profile order** -- never from discovery, whose
   order varies between scans; a number that moved would point a client at different hardware
   mid-session.
+- **A gain and an offset answer as ASCOM has it** (`AlpacaMembers`), because reading them is how a client learns which kind
+  of camera it has, our own driver too. A camera without one says NotImplemented (`0x400`) to every member of it; one that
+  takes a number has no `gains`, and one that takes a name has no `gainmin` and `gainmax`. The range beside a Canon's list of
+  ISO speeds had it taken for a camera with a gain of 0 to 20. A value out of the range is InvalidValue (`0x401`) and changes
+  nothing; one the camera cannot say now is InvalidOperation (`0x40B`).
 
 Failures are **HTTP 200 with a non-zero ErrorNumber** (the spec reserves 4xx for malformed
 requests). Each payload type needs its own `AlpacaResponse<T>` registration in

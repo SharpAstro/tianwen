@@ -212,7 +212,7 @@ public sealed class DarkFrameRun(IExternal external, ITimeProvider timeProvider,
         logger.LogInformation(
             "Capturing {Count} {FrameType} at bin {Bin}, ROI {Width}x{Height}, gain {Gain}, offset {Offset}",
             options.Count, options.FrameType, camera.BinX, camera.NumX, camera.NumY,
-            await camera.GetGainAsync(cancellationToken), await camera.GetOffsetAsync(cancellationToken));
+            await camera.TryReadGainAsync(cancellationToken), await camera.TryReadOffsetAsync(cancellationToken));
 
         var folder = Path.Combine(
             external.ImageOutputFolder.FullName,
@@ -270,9 +270,12 @@ public sealed class DarkFrameRun(IExternal external, ITimeProvider timeProvider,
                 var binTag = meta.BinX > 1 ? $"_bin{meta.BinX}" : "";
                 // The mode likewise, named only on a camera that has a choice.
                 var modeTag = meta.ReadoutMode is { Length: > 0 } mode ? "_" + mode.Replace(' ', '-') : "";
+                // And a gain and an offset only where the camera could say them: an unknown is a number no camera is at.
+                var gainTag = meta.Gain >= 0 ? $"_g{meta.Gain}" : "";
+                var offsetTag = meta.Offset >= 0 ? $"_o{meta.Offset}" : "";
 
                 var stem = string.Create(CultureInfo.InvariantCulture,
-                    $"{kind}_{options.Exposure.TotalSeconds:0.#####}s_g{meta.Gain}_o{meta.Offset}{binTag}{modeTag}_{meta.CCDTemperature:0.0}C_{startedUtc:yyyy-MM-ddTHH_mm_ss}_{frame:0000}");
+                    $"{kind}_{options.Exposure.TotalSeconds:0.#####}s{gainTag}{offsetTag}{binTag}{modeTag}_{meta.CCDTemperature:0.0}C_{startedUtc:yyyy-MM-ddTHH_mm_ss}_{frame:0000}");
                 var path = Path.Combine(folder, external.GetSafeFileName(stem) + ".fits");
 
                 await external.WriteFitsFileAsync(image, path);

@@ -5,6 +5,7 @@ using System.Threading.Tasks;
 using TianWen.DAL;
 using TianWen.Lib.Astrometry.Catalogs;
 using TianWen.Lib.Devices;
+using TianWen.Lib.Devices.Fake;
 using TianWen.Lib.Sequencing;
 using TianWen.UI.Abstractions;
 using Xunit;
@@ -24,7 +25,7 @@ public class RunsThroughTheNodeTests(ITestOutputHelper output)
     private static readonly Target M81 = new Target(9.926, 69.07, "M 81", null);
 
     /// <summary>A session the planner here planned, started on the harness's node and running there.</summary>
-    internal static async Task<ControlledSession> StartedSessionAsync(GuiNodeHarness h, int setpointC)
+    internal static async Task<ControlledSession> StartedSessionAsync(GuiNodeHarness h, int setpointC, int? gain = null, int? offset = null)
     {
         var ct = TestContext.Current.CancellationToken;
         h.Node.Factory.Initialised.TrySetResult();
@@ -33,7 +34,7 @@ public class RunsThroughTheNodeTests(ITestOutputHelper output)
         h.Planner.AstroDark.ShouldNotBe(default, "premise: the planner has tonight's night");
         h.Planner.Proposals = [new ProposedObservation(M81)];
         h.Session.InitializeFromProfile(h.AppState.ActiveProfile, h.AppState.CameraCapabilitiesOf);
-        h.Session.CameraSettings[0].SetpointTempC = (sbyte)setpointC;
+        h.Session.ChangeCamera(0, camera => camera with { SetpointTempC = (sbyte)setpointC, Gain = gain, Offset = offset });
 
         h.Post(new StartSessionSignal());
         // Until the node made the session, or the view said why it did not start one.
@@ -48,15 +49,17 @@ public class RunsThroughTheNodeTests(ITestOutputHelper output)
     }
 
     [Fact(Timeout = 60_000)]
-    public async Task ASessionRunsOnTheNodeWithTheSchedulePlannedHereAndTheSessionTabsSetpoint()
+    public async Task ASessionRunsOnTheNodeWithTheSchedulePlannedHereAndTheSessionTabsCameraSettings()
     {
         var ct = TestContext.Current.CancellationToken;
         await using var h = await GuiNodeHarness.StartAsync(output, ct);
 
-        var session = await StartedSessionAsync(h, setpointC: -7);
+        var session = await StartedSessionAsync(h, setpointC: -7, gain: 139, offset: 21);
 
         session.Observations.ShouldHaveSingleItem().Target.Name.ShouldBe("M 81", "the planner's schedule, pushed whole");
         session.Configuration.SetpointCCDTemperature.TempC.ShouldBe((sbyte)-7, "the session tab's setpoint");
+        session.Configuration.CameraSettings.ShouldHaveSingleItem()
+            .ShouldBe(new TelescopeCameraSettings(0, new SetpointTemp(-7, SetpointTempKind.Normal), Gain: 139, Offset: 21), "what the tab set of the camera");
         session.Configuration.SiteLatitude.ShouldBe(48.2, 1e-9, "the site the plan was made at");
 
         // The view learns of the run from its node, as a rig's view does.
@@ -65,6 +68,26 @@ public class RunsThroughTheNodeTests(ITestOutputHelper output)
             h.Contexts.PollAll();
             return h.Contexts.Local.LiveSession.IsRunning;
         }, ct);
+    }
+
+    /// <summary>What the Session tab says a camera stands at, where nobody set a gain, is what the node read off it; nothing, while it is not connected.</summary>
+    [Fact(Timeout = 60_000)]
+    public async Task TheSessionTabKnowsTheGainAConnectedCameraStandsAt()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var h = await GuiNodeHarness.StartAsync(output, ct);
+        h.Hub.TryGetConnectedDriver<ICameraDriver>(h.CameraUri, out var camera).ShouldBeTrue();
+        await camera.SetGainAsync(111, ct);
+
+        // The node answers with its last reading of the camera, which may be from before the change.
+        await NodeWait.UntilAsync("the view to hold the gain the camera stands at", async token =>
+        {
+            await h.Local.RefreshDevicesNowAsync(token);
+            var gain = h.AppState.CameraReadingOf(h.CameraUri)?.KnownGain;
+            return (gain == 111, gain is { } known ? $"it holds {known}" : "it holds none");
+        }, ct);
+
+        h.AppState.CameraReadingOf(new FakeDevice(DeviceType.Camera, 7).DeviceUri).ShouldBeNull();
     }
 
     [Fact(Timeout = 60_000)]
@@ -107,7 +130,7 @@ public class RunsThroughTheNodeTests(ITestOutputHelper output)
         await using var h = await GuiNodeHarness.StartAsync(output, ct);
         h.Node.Factory.Initialised.TrySetResult();
         h.Session.InitializeFromProfile(h.AppState.ActiveProfile, h.AppState.CameraCapabilitiesOf);
-        h.Session.CameraSettings[0].SetpointTempC = -12;
+        h.Session.ChangeCamera(0, static camera => camera with { SetpointTempC = -12, Gain = 139 });
 
         h.Post(new StartFlatsSignal(FlatIlluminationChoice.Calibrator, FlatsPerFilter: 7));
         await h.UntilAsync("the node's factory to have made the flat run", () => !h.Node.Factory.Created.IsEmpty, ct);
@@ -115,6 +138,7 @@ public class RunsThroughTheNodeTests(ITestOutputHelper output)
         await run.Started.Task.WaitAsync(ct);
 
         run.Configuration.SetpointCCDTemperature.TempC.ShouldBe((sbyte)-12, "the flats cool to the lights' setpoint");
+        run.Configuration.CameraSettings.ShouldHaveSingleItem().Gain.ShouldBe(139, "and are taken at the lights' gain");
         run.Configuration.FlatsPerFilter.ShouldBe(7);
         await h.UntilAsync("the view to learn of the flat run from its node", () =>
         {

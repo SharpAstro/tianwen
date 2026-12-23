@@ -108,17 +108,29 @@ namespace TianWen.UI.Abstractions
             string decGlyph, string decHit, Action<InputModifier> onDec,
             string incGlyph, string incHit, Action<InputModifier> onInc,
             string valueText, float valueFontSize, RGBAColor32 valueColor, bool enabled)
+            => StepperControl(style, decGlyph, decHit, onDec, incGlyph, incHit, onInc,
+                Layout.Builder.Text(valueText, valueFontSize, valueColor, TextAlign.Center, TextAlign.Center), decEnabled: enabled, incEnabled: enabled);
+
+        /// <summary>
+        /// The same control around a value cell of the caller's own (one that opens a field on a double-click, or that field), with a button that
+        /// has nowhere to go dimmed on its own: a press that does nothing should not look like one that does.
+        /// </summary>
+        public static Layout.Node StepperControl(
+            in StepperStyle style,
+            string decGlyph, string decHit, Action<InputModifier> onDec,
+            string incGlyph, string incHit, Action<InputModifier> onInc,
+            Layout.Node value, bool decEnabled, bool incEnabled)
         {
-            var btnBg = enabled ? style.ButtonBg : style.DisabledBg;
-            var btnText = enabled ? style.ButtonText : style.DisabledText;
+            var (normalBg, normalText, disabledBg, disabledText) = (style.ButtonBg, style.ButtonText, style.DisabledBg, style.DisabledText);
             var btnFont = style.ButtonFontSize;
             var btnW = style.ButtonDesignW;
-            var canClick = enabled;
             var btnEdge = style.ButtonEdge;
             var btnRadius = style.ButtonRadius;
 
-            Layout.Node Btn(string glyph, string hit, Action<InputModifier> onClick)
+            Layout.Node Btn(string glyph, string hit, Action<InputModifier> onClick, bool canClick)
             {
+                var btnBg = canClick ? normalBg : disabledBg;
+                var btnText = canClick ? normalText : disabledText;
                 var node = StepMark(glyph, btnFont, btnText).WFixed(btnW).HStar().Bg(btnBg);
                 if (btnRadius > 0f) node = node.Radius(btnRadius);
                 if (btnEdge is { } edge) node = node.Border(edge, GuiTheme.Metrics.ControlEdgeWidth, btnRadius);
@@ -126,9 +138,7 @@ namespace TianWen.UI.Abstractions
                 return canClick ? node.BgHover(GuiTheme.Hover(btnBg)) : node;
             }
 
-            var value = Layout.Builder.Text(valueText, valueFontSize, valueColor, TextAlign.Center, TextAlign.Center).Stretch();
-
-            return Layout.Builder.HStack(Btn(decGlyph, decHit, onDec), value, Btn(incGlyph, incHit, onInc));
+            return Layout.Builder.HStack(Btn(decGlyph, decHit, onDec, decEnabled), value.Stretch(), Btn(incGlyph, incHit, onInc, incEnabled));
         }
 
         /// <summary>

@@ -20,17 +20,14 @@ public static class SessionPersistence
     public static Task SaveAsync(SessionTabState state, Profile profile, IExternal external, CancellationToken ct)
         => external.AtomicWriteJsonAsync(
             GetSessionFilePath(profile, external),
-            CreateDto(state, profile),
+            CreateDto(state),
             SessionConfigJsonContext.Default.SessionConfigDto,
             ct);
 
     /// <summary>
     /// Attempts to load a previously saved session configuration. Returns true if state was restored.
-    /// </summary>
-    /// <summary>
-    /// Attempts to load a previously saved session configuration. Returns true if state was restored.
-    /// Per-OTA camera settings are only restored if the camera URI matches (prevents applying
-    /// gain/offset/setpoint from a different camera).
+    /// A camera gets the settings that were saved for it, whichever OTA it was on then, and never those of a different
+    /// camera (its gain, offset and setpoint are nobody else's).
     /// </summary>
     public static async Task<bool> TryLoadAsync(SessionTabState state, Profile? profile, IExternal external, CancellationToken ct,
         Func<Uri, CameraCapabilities?>? capabilitiesOf = null)
@@ -84,44 +81,38 @@ public static class SessionPersistence
             GuiderRecoveryGrace: dto.GuiderRecoveryGraceMinutes.HasValue
                 ? TimeSpan.FromMinutes(dto.GuiderRecoveryGraceMinutes.Value)
                 : null,
+            MeridianFlipObstructionZoneMinutesBefore: dto.MeridianFlipObstructionZoneMinutesBefore
+                ?? SessionTabState.DefaultConfiguration.MeridianFlipObstructionZoneMinutesBefore,
+            MeridianFlipEarliestMinutesAfter: dto.MeridianFlipEarliestMinutesAfter ?? SessionTabState.DefaultConfiguration.MeridianFlipEarliestMinutesAfter,
+            MeridianFlipLatestMinutesAfter: dto.MeridianFlipLatestMinutesAfter ?? SessionTabState.DefaultConfiguration.MeridianFlipLatestMinutesAfter,
             SaveIntermediates: dto.SaveIntermediates,
             UnparkMount: dto.UnparkMount);
 
-        // Restore per-OTA camera settings: only if OTA count matches and camera URI matches per slot
-        var otas = profile.Data?.OTAs ?? [];
-        if (dto.CameraSettings is { Length: > 0 }
-            && dto.CameraSettings.Length == state.CameraSettings.Count
-            && dto.CameraSettings.Length == otas.Length)
+        state.RestoreCameras(camera =>
         {
-            for (var i = 0; i < dto.CameraSettings.Length; i++)
+            foreach (var saved in dto.CameraSettings ?? [])
             {
-                var saved = dto.CameraSettings[i];
-                // Skip this OTA if the camera changed
-                if (saved.CameraUri is not null && saved.CameraUri != otas[i].Camera)
+                if (DeviceBase.SameDevice(saved.CameraUri, camera.Camera))
                 {
-                    continue;
+                    return camera with { SetpointTempC = saved.SetpointTempC, Gain = saved.GainThatWasSet, Offset = saved.OffsetThatWasSet };
                 }
-
-                state.CameraSettings[i].SetpointTempC = saved.SetpointTempC;
-                state.CameraSettings[i].Gain = saved.Gain;
-                state.CameraSettings[i].Offset = saved.Offset;
             }
-        }
+            return camera;
+        });
 
         state.NeedsRedraw = true;
         return true;
     }
 
-    private static SessionConfigDto CreateDto(SessionTabState state, Profile profile)
+    private static SessionConfigDto CreateDto(SessionTabState state)
     {
         var config = state.Configuration;
-        var otas = profile.Data?.OTAs ?? [];
-        var cameraSettings = new PerOtaCameraSettingsDto[state.CameraSettings.Count];
-        for (var i = 0; i < state.CameraSettings.Count; i++)
+        var cameras = state.CameraSettings;
+        var cameraSettings = new PerOtaCameraSettingsDto[cameras.Length];
+        for (var i = 0; i < cameras.Length; i++)
         {
-            var cam = state.CameraSettings[i];
-            var cameraUri = i < otas.Length ? otas[i].Camera : null;
-            cameraSettings[i] = new PerOtaCameraSettingsDto(cam.SetpointTempC, cam.Gain, cam.Offset, cameraUri);
+            var cam = cameras[i];
+            cameraSettings[i] = new PerOtaCameraSettingsDto(cam.SetpointTempC, cam.Gain, cam.Offset, cam.Camera, OnlyWhatWasSet: true);
         }
 
         return new SessionConfigDto(
@@ -150,7 +141,10 @@ public static class SessionPersistence
             GuiderRecoveryGraceMinutes: config.GuiderRecoveryGrace?.TotalMinutes,
             CameraSettings: cameraSettings,
             SaveIntermediates: config.SaveIntermediates,
-            UnparkMount: config.UnparkMount);
+            UnparkMount: config.UnparkMount,
+            MeridianFlipObstructionZoneMinutesBefore: config.MeridianFlipObstructionZoneMinutesBefore,
+            MeridianFlipEarliestMinutesAfter: config.MeridianFlipEarliestMinutesAfter,
+            MeridianFlipLatestMinutesAfter: config.MeridianFlipLatestMinutesAfter);
     }
 
     private static string GetSessionFilePath(Profile profile, IExternal external)
@@ -188,10 +182,29 @@ public record SessionConfigDto(
     double? GuiderRecoveryGraceMinutes = null,
     bool SaveIntermediates = false,
     // Defaults ON, as SessionConfiguration's does, so a file saved before the setting existed keeps unparking as it did.
-    bool UnparkMount = true);
+    bool UnparkMount = true,
+    // Null in a file saved before they were, which reads as the defaults: the form showed all three, and each start of the program put them back.
+    double? MeridianFlipObstructionZoneMinutesBefore = null,
+    double? MeridianFlipEarliestMinutesAfter = null,
+    double? MeridianFlipLatestMinutesAfter = null);
 
 /// <summary>DTO for per-OTA camera settings.</summary>
-public record PerOtaCameraSettingsDto(sbyte SetpointTempC, int Gain, int Offset, Uri? CameraUri);
+/// <param name="Gain">The gain somebody set, null for none; in a file without <paramref name="OnlyWhatWasSet"/> the one the tab showed, set or not.</param>
+/// <param name="Offset">The offset, as the gain.</param>
+/// <param name="OnlyWhatWasSet">Whether gain and offset are there only where somebody set them; false in a file saved before that was told apart.</param>
+public record PerOtaCameraSettingsDto(sbyte SetpointTempC, int? Gain, int? Offset, Uri? CameraUri, bool OnlyWhatWasSet = false)
+{
+    /// <summary>
+    /// The gain somebody set. A file from before runs were sent one holds the number the tab started with, the profile's or 120, for every camera
+    /// nobody touched, and that is not a gain to change a camera to now that a run does.
+    /// </summary>
+    [JsonIgnore]
+    public int? GainThatWasSet => OnlyWhatWasSet || Gain != (CameraUri?.ProfileGain ?? 120) ? Gain : null;
+
+    /// <summary>The offset somebody set, as <see cref="GainThatWasSet"/>; the tab started with the profile's, or 0.</summary>
+    [JsonIgnore]
+    public int? OffsetThatWasSet => OnlyWhatWasSet || Offset != (CameraUri?.ProfileOffset ?? 0) ? Offset : null;
+}
 
 [JsonSerializable(typeof(SessionConfigDto))]
 internal partial class SessionConfigJsonContext : JsonSerializerContext
