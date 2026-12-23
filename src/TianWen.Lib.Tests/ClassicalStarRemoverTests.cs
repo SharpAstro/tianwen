@@ -430,6 +430,24 @@ public class ClassicalStarRemoverTests(ITestOutputHelper output)
         ((plane[300 * Size + 200] - Sky) / Sigma).ShouldBe(0.0, 6.0);
     }
 
+    [Fact(Timeout = 300_000)]
+    public async Task WhatAPairLeavesIsNoStarOfHardlyMoreThanAPixel()
+    {
+        // Pairs that go as one fit. What is left where the second star was is narrow too, and the catalogue has a star there; taken for that
+        // star, it undid a pair of the Carina photo of 2024-03-07, and both stood.
+        var pairs = Enumerable.Range(0, 24).Select(static j => 4 + 8 * j).Select(static k => (X: 70.0 + 63 * (k % 15), Y: 90.0 + 67 * (k / 15), Apart: 4.4 + 0.1 * (k % 10), Turn: 0.7 * k)).ToArray();
+        var second = pairs.Select(static p => (X: p.X + p.Apart * Math.Cos(p.Turn), Y: p.Y + p.Apart * Math.Sin(p.Turn))).ToArray();
+        var field = MakeField(1, seed: 22, extra: [.. pairs.Select(static p => new Injected(p.X, p.Y, 41 * Sigma, false)), .. second.Select(static p => new Injected(p.X, p.Y, 37.6 * Sigma, false))]);
+
+        var plate = await ClassicalStarRemover.BuildAsync(field.Image, CatalogueOf(field), options: null, cancellationToken: TestContext.Current.CancellationToken);
+
+        var scraps = pairs.Zip(second, (a, b) => Around(plate, (a.X + b.X) / 2, (a.Y + b.Y) / 2, 5)).SelectMany(static s => s)
+            .Where(static s => s.Outcome == StarFitOutcome.Subtracted && s.WidthScale < 0.5).ToArray();
+        Say($"taken at under half a star's width, of {pairs.Length} pairs", scraps);
+        scraps.ShouldBeEmpty();
+        pairs.Concat(pairs.Zip(second, static (a, b) => (b.X, b.Y, a.Apart, a.Turn))).Max(p => ErrorRms(plate, field, p.X, p.Y, 2.0)).ShouldBeLessThan(5.0);
+    }
+
     [Theory(Timeout = 300_000)]
     [InlineData(5.0, 1.0)]
     [InlineData(8.0, 0.4)]

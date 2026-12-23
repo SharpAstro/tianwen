@@ -1380,8 +1380,11 @@ public static class ClassicalStarRemover
                 fit.Outcome = StarFitOutcome.Knot;
                 return fit;
             }
-            // Narrower than a star is a hot pixel, unless the catalogue has a star there of about its light: that one goes at the width it has.
-            if (ratio < options.MinWidthScale && !(catalogue.IsOnlyStars && catalogue.IsNotBurntOut && !fit.Saturated))
+            // Narrower than a star is a hot pixel, unless the catalogue has a star there of about its light and the fit holds that light: on an
+            // undersampled photo a small star is hardly more than a pixel. What a pair leaves where its second star was is narrow too, and holds
+            // next to nothing.
+            if (ratio < options.MinWidthScale
+                && !(catalogue.IsOnlyStars && catalogue.IsNotBurntOut && !fit.Saturated && HoldsItsLight(s, final.Amplitude, ratio)))
             {
                 fit.Outcome = StarFitOutcome.TooNarrow;
                 return fit;
@@ -1427,6 +1430,12 @@ public static class ClassicalStarRemover
             }
             return TakeFitted(s, fit, final, share: 1.0, saturationCut, sigma, ground);
         }
+
+        // Whether a fit holds a fair part of the light its source was found by. The finder's filter is as wide as a star, so a star of another
+        // width, in stars, shows in it at 2w^2 / (1 + w^2) of its height. On the photos of 2026-12-24 the small stars held half or more (561 of
+        // 576 on the wide Carina photo), and what a pair leaves a tenth or less.
+        private bool HoldsItsLight(PointSource s, double amplitude, double width)
+            => amplitude * 2.0 * width * width / (1.0 + width * width) >= CatalogueWitness.ExplainedShare * Light(s);
 
         // Stars too close together to part. Of a light wider than MaxGroupWidth they would have shown as peaks of their own, so what else is
         // there stays, whatever stars lie on it.
