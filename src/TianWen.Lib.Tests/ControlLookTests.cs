@@ -231,28 +231,34 @@ public class ControlLookTests
         Resting.InkFor(lesser).ShouldBe(GuiTheme.ReadableInk(Resting.Fill, lesser), "where there is no edge a colour of its own is kept as far as it is read");
     });
 
-    /// <summary>The object panel's View in Planner stands on a fill as dark as the panel at night, so its palette gives it an edge; no other palette states one.</summary>
-    [Fact]
-    public void ViewInPlannerHasTheEdgeItsPaletteStates()
+    /// <summary>
+    /// The object panel's View in Planner and Pin stand on a fill as dark as the panel at night, so its palette gives them an edge; Unpin has a fill that is seen
+    /// there. No other palette states one.
+    /// </summary>
+    [Theory]
+    [InlineData(false, new[] { "ObjectInfoViewInPlanner", "ObjectInfoPinToggle" })]
+    [InlineData(true, new[] { "ObjectInfoViewInPlanner" })]
+    public void TheObjectPanelsButtonsHaveTheEdgeItsPaletteStates(bool pinned, string[] withEdge)
     {
-        var actions = new ObjectInfoPanel.PanelActions(ViewInPlanner: static () => { });
+        var actions = new ObjectInfoPanel.PanelActions(ViewInPlanner: static () => { }, TogglePin: static () => { }, IsPinned: pinned);
         var edge = new RGBAColor32(0xb8, 0x3c, 0x00, 0xff);
         var bare = new ObjectInfoPanel.PanelPalette(
             Background: new RGBAColor32(0x0c, 0x04, 0x00, 0xff), Border: edge, Text: edge, DimText: edge, ButtonText: new RGBAColor32(0xe0, 0x4a, 0x00, 0xff),
-            DisabledBg: edge, ViewBg: new RGBAColor32(0x24, 0x0c, 0x00, 0xff), PinBg: edge, UnpinBg: edge, Link: edge);
+            DisabledBg: edge, ViewBg: new RGBAColor32(0x24, 0x0c, 0x00, 0xff), PinBg: new RGBAColor32(0x24, 0x0c, 0x00, 0xff), UnpinBg: edge, Link: edge);
 
-        Edges(bare).ShouldBe(0);
-        Edges(bare with { ViewEdge = edge }).ShouldBe(1);
+        Edged(bare).ShouldBeEmpty();
+        Edged(bare with { ButtonEdge = edge }).ShouldBe(withEdge);
 
-        int Edges(ObjectInfoPanel.PanelPalette palette)
+        List<string> Edged(ObjectInfoPanel.PanelPalette palette)
         {
             using var renderer = new RgbaImageRenderer(Width, Height);
             var host = new Host(renderer) { FontPath = AppFace.Text };
             host.Paint(ObjectInfoPanel.BuildButtonRow(in actions, in palette).ShouldNotBeNull(), inPixels: false);
             var nodes = new List<Layout.ArrangedNode<float>>();
             host.CollectPaintedNodes(nodes);
-            var button = nodes.Single(static n => n.Node.Hit is HitResult.ButtonHit { Action: "ObjectInfoViewInPlanner" }).Bounds;
-            return nodes.Count(n => n.Node.BorderStyle is { Width: > 0f } style && style.Color == edge && n.Bounds == button);
+            return [.. nodes
+                .Where(button => nodes.Any(n => n.Node.BorderStyle is { Width: > 0f } style && style.Color == edge && n.Bounds == button.Bounds))
+                .Select(static n => n.Node.Hit).OfType<HitResult.ButtonHit>().Select(static hit => hit.Action)];
         }
     }
 }

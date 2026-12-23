@@ -636,7 +636,7 @@ is the rod index of `tools/theme-mocks.py` times the area of a control of 100 by
   45 %, 2.3:1.
 - A list's row, a card and a menu's row keep `Palette.Selection`, which the body text is read on (4.1:1).
 - The sweep has no exception for the night any more. `WhatStandsOnAControlIsReadWhenItIsLit` also reports a control that stands and
-  lights as what is chosen and has no edge round it.
+  lights as what is chosen, or as a button that shows a value, and has no edge round it.
 
 **The focus has a shade of its own at night.** The ring round the control the keyboard is on, and the border and the caret of the field
 being typed in, were the accent, which is what the edge of a choice is now. Night states `UiPalette.Focus` as an amber, `#ffb000`: 1.6
@@ -644,7 +644,7 @@ times the accent's contrast and 16 degrees of hue from it, 11:1 on the panel. It
 units or a field's border and nowhere a fill. By day the focus stays the accent, where what is chosen is a fill.
 
 The sky atlas keeps its own colours at night, as decided below ("The sky map keeps its own colours entirely"). Only its info panel, which
-follows Night's palette, takes part: "View in Planner" is a standard button there, as Orrery and Centre beside it are.
+follows Night's palette, takes part: "View in Planner" and "Pin" are standard buttons there, as Orrery and Centre beside them are.
 
 ## Decisions taken
 

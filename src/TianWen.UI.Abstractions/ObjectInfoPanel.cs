@@ -321,7 +321,10 @@ namespace TianWen.UI.Abstractions
         /// The links' words and underline. Both hosts pass the theme's accent, which is what makes a link read
         /// as one and follows the palette into Night, where a fixed blue would be the brightest thing on screen.
         /// </param>
-        /// <param name="ViewEdge">The edge round View in Planner, for a <paramref name="ViewBg"/> too near the panel's own to be seen on it: the atlas's at night.</param>
+        /// <param name="ButtonEdge">
+        /// The edge round View in Planner and Pin, for a <paramref name="ViewBg"/> and a <paramref name="PinBg"/> too near the panel's own fill to be seen on
+        /// it: the atlas's at night.
+        /// </param>
         public readonly record struct PanelPalette(
             RGBAColor32 Background,
             RGBAColor32 Border,
@@ -333,7 +336,7 @@ namespace TianWen.UI.Abstractions
             RGBAColor32 PinBg,
             RGBAColor32 UnpinBg,
             RGBAColor32 Link,
-            RGBAColor32? ViewEdge = null);
+            RGBAColor32? ButtonEdge = null);
 
         /// <summary>
         /// How many text rows this panel shows: name, subtitle, RA/Dec and brightness always, then
@@ -932,8 +935,7 @@ namespace TianWen.UI.Abstractions
             if (actions.ViewInPlanner is { } view)
             {
                 // Wider and a smaller font than its neighbours: the longer label clipped at 90.
-                var look = new ControlLook(palette.ViewBg, ButtonHover(palette.ViewBg, in palette), LitButtonInk(palette.ViewBg, palette.ButtonText, in palette),
-                    palette.ViewEdge, GuiTheme.Metrics.ControlEdgeWidth);
+                var look = ButtonLook(palette.ViewBg, palette.ButtonEdge, in palette);
                 Add(Sized(Layout.Builder
                     .Text("View in Planner", dFont * 0.9f, look.Ink, TextAlign.Center, TextAlign.Center), 116f).HStar().Bg(look.Fill)
                     .BgHover(look.Lit)
@@ -943,13 +945,13 @@ namespace TianWen.UI.Abstractions
 
             if (actions.TogglePin is { } pin)
             {
-                var pinFill = actions.IsPinned ? palette.UnpinBg : palette.PinBg;
+                var look = actions.IsPinned ? ButtonLook(palette.UnpinBg, edge: null, in palette) : ButtonLook(palette.PinBg, palette.ButtonEdge, in palette);
                 Add(Sized(Layout.Builder
-                    .Text(actions.IsPinned ? "Unpin" : "Pin", dFont, LitButtonInk(pinFill, palette.ButtonText, in palette),
-                        TextAlign.Center, TextAlign.Center, widthSample: "Unpin"), 90f).HStar()
-                    .Bg(pinFill)
-                    .BgHover(ButtonHover(pinFill, in palette))
-                    .Clickable(new HitResult.ButtonHit("ObjectInfoPinToggle"), _ => pin()));
+                    .Text(actions.IsPinned ? "Unpin" : "Pin", dFont, look.Ink, TextAlign.Center, TextAlign.Center, widthSample: "Unpin"), 90f).HStar()
+                    .Bg(look.Fill)
+                    .BgHover(look.Lit)
+                    .Clickable(new HitResult.ButtonHit("ObjectInfoPinToggle"), _ => pin())
+                    .WithEdgeOf(look));
             }
 
             if (actions.Orrery is { } orrery)
@@ -1040,6 +1042,10 @@ namespace TianWen.UI.Abstractions
             var ink = ButtonInk(fill, in palette);
             return RGBAColor32.ContrastRatio(ink, lit) >= GuiTheme.WordContrast ? lit : GuiTheme.HoverAwayFrom(ink, fill);
         }
+
+        /// <summary>How a button of the panel stands on <paramref name="fill"/>: the fill it lights to, the ink that is read on both, and <paramref name="edge"/> round it.</summary>
+        private static ControlLook ButtonLook(RGBAColor32 fill, RGBAColor32? edge, in PanelPalette palette)
+            => new ControlLook(fill, ButtonHover(fill, in palette), LitButtonInk(fill, palette.ButtonText, in palette), edge, GuiTheme.Metrics.ControlEdgeWidth);
 
         /// <summary>The words of a button on its fill: the panel's ink for them, unless that is not read there (the night's text on a wash of its accent).</summary>
         private static RGBAColor32 ButtonInk(RGBAColor32 fill, in PanelPalette palette) => GuiTheme.ReadableInk(fill, palette.ButtonText);

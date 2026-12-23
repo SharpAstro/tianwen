@@ -61,14 +61,13 @@ namespace TianWen.UI.Abstractions
                     DimText: GuiTheme.Palette.BodyText,
                     ButtonText: GuiTheme.Palette.BodyText,
                     DisabledBg: GuiTheme.NeutralButtonBg,
-                    // A button to press, not a choice: it stands as Orrery and Centre beside it, which are the engine's.
+                    // Buttons to press, not choices: they stand as Orrery and Centre beside them, which are the engine's. By day Pin has the green of a
+                    // pinned row in the planner; the night has no green, and what stood for it was a wash of the accent, which carries no words.
                     ViewBg: GuiTheme.Palette.ControlFill,
-                    // Pinned is a STATE, and its colour in the planner is the green of a pinned row: the button that makes it so
-                    // keeps that green, where the go button took the accent (#2125).
-                    PinBg: GuiTheme.Mix(GuiTheme.Palette.PanelBg, GuiTheme.Palette.Success, 0.55f),
+                    PinBg: GuiTheme.Palette.ControlFill,
                     UnpinBg: GuiTheme.DangerButtonBg,
                     Link: GuiTheme.Palette.Accent,
-                    ViewEdge: GuiTheme.Palette.ControlEdge)
+                    ButtonEdge: GuiTheme.Palette.ControlEdge)
                 : new ObjectInfoPanel.PanelPalette(
                 Background: InfoPanelBg,
                 Border: SearchPanelBorder,

@@ -711,7 +711,8 @@ public class WireframeSweepTests
 
     /// <summary>
     /// The controls of a frame that stand and light as one of Night's looks with an edge (<see cref="GuiTheme.Chosen"/>, <see cref="GuiTheme.ValueButtonOr"/>) and
-    /// have no such edge round them; none by day, when no look has one.
+    /// have no such edge round them; none by day, when no look has one. One written in another ink is a button flat on its ground, as the arrows beside the status
+    /// bar's date are.
     /// </summary>
     private static IEnumerable<string> WithoutTheirEdge(IPixelWidget widget)
     {
@@ -725,9 +726,26 @@ public class WireframeSweepTests
             }
 
             var edged = nodes.Where(n => n.Node.BorderStyle is { Width: > 0f } border && border.Color == edge).Select(static n => n.Bounds).ToHashSet();
-            foreach (var bare in nodes.Where(n => n.Node.Background == look.Fill && n.Node.HoverBackground == look.Lit && !edged.Contains(n.Bounds)))
+            for (var i = 0; i < nodes.Count; i++)
             {
-                yield return $"{bare.Node.Hit} stands on {Hex(look.Fill)}";
+                var control = nodes[i];
+                if (control.Node.Background != look.Fill || control.Node.HoverBackground != look.Lit || edged.Contains(control.Bounds))
+                {
+                    continue;
+                }
+
+                // Its own words or mark, and those of the nodes inside it, which follow it in the order of painting.
+                List<RGBAColor32> inks = [.. nodes.Skip(i).TakeWhile((n, place) => place == 0 || n.Depth > control.Depth)
+                    .Select(static n => (n.Node as Layout.Node.Leaf)?.Content switch
+                    {
+                        Layout.Content.Text words => words.Color,
+                        Layout.Content.Icon mark => mark.Color,
+                        _ => (RGBAColor32?)null,
+                    }).OfType<RGBAColor32>()];
+                if (inks.Count == 0 || inks.Contains(look.Ink))
+                {
+                    yield return $"{control.Node.Hit} stands on {Hex(look.Fill)}";
+                }
             }
         }
     }
