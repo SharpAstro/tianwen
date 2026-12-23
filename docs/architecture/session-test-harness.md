@@ -30,6 +30,8 @@ var loopTask = ctx.Track(Task.Run(async () => await ctx.Session.ImagingLoopAsync
 await ctx.TimeProvider.PumpUntilCompletedAsync(loopTask, TimeSpan.FromHours(4),
     progress: () => ctx.Session.ImagingLoopTicks, cancellationToken: ct);
 ```
+The order matters: `ExternalTimePump` first, then the time a test measures from, then the task. A task started before that sleeps on a
+clock that still moves by itself. `SessionCloudGateTests` started its hold first, and on a busy runner a hold of a minute read as 15 s (#2895).
 
 **Pump only what waits on the fake clock.** Work that waits on nothing the clock drives (a disconnect waiting for a
 stream's task, a stream that ends on a flag) is awaited on the test's token, bounded by the fact's `Timeout`, and never

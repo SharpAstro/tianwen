@@ -45,7 +45,7 @@ public class SessionCloudGateTests(ITestOutputHelper output)
         ctx.Session.SetZenithGaugeForTest(0, NightSkyGauge.None);
         ctx.Session.SetZenithGaugeForTest(1, Clouded);
 
-        var held = await HoldAsync(ctx.TimeProvider, ctx.Track(Task.Run(async () => await ctx.Session.WaitForCloudGateAsync(ctx.Token), ctx.Token)), ct);
+        var held = await HoldAsync(ctx.TimeProvider, () => ctx.Track(Task.Run(async () => await ctx.Session.WaitForCloudGateAsync(ctx.Token), ctx.Token)), ct);
 
         var gauge = ctx.Session.GetZenithGaugeForTest(1);
         output.WriteLine($"held {held}; the second telescope then showed {gauge.DetectedAtZenith} of {gauge.CatalogPredictedAtZenith} stars");
@@ -75,7 +75,7 @@ public class SessionCloudGateTests(ITestOutputHelper output)
         ctx.Camera.CloudCoverage = 1.0;
         ctx.Session.SetZenithGaugeForTest(0, Clouded);
 
-        var held = await HoldAsync(ctx.TimeProvider, ctx.Track(Task.Run(async () => await ctx.Session.WaitForCloudGateAsync(ctx.Token), ctx.Token)), ct);
+        var held = await HoldAsync(ctx.TimeProvider, () => ctx.Track(Task.Run(async () => await ctx.Session.WaitForCloudGateAsync(ctx.Token), ctx.Token)), ct);
 
         output.WriteLine($"held {held}: {ctx.Session.MountLimitVerdict.Describe()}");
         ctx.Session.MountLimitVerdict.Kind.ShouldBe(MountLimitKind.Horizon);
@@ -103,11 +103,15 @@ public class SessionCloudGateTests(ITestOutputHelper output)
         await mount.EnsureTrackingAsync(cancellationToken: ct);
     }
 
-    /// <summary>How long the hold lasted.</summary>
-    private static async Task<TimeSpan> HoldAsync(FakeTimeProviderWrapper clock, Task hold, CancellationToken ct)
+    /// <summary>
+    /// How long the hold lasted. The clock is the pump's before the hold <paramref name="begin"/>s: one begun first slept through part of its minute on a clock
+    /// that still moved by itself, and the time read after that came out short.
+    /// </summary>
+    private static async Task<TimeSpan> HoldAsync(FakeTimeProviderWrapper clock, Func<Task> begin, CancellationToken ct)
     {
-        var began = clock.GetUtcNow();
         clock.ExternalTimePump = true;
+        var began = clock.GetUtcNow();
+        var hold = begin();
         await clock.PumpUntilCompletedAsync(hold, TimeSpan.FromHours(4), cancellationToken: ct);
         await hold;
         return clock.GetUtcNow() - began;
