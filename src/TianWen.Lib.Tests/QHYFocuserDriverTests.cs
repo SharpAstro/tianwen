@@ -407,13 +407,28 @@ public class QHYFocuserDriverTests(ITestOutputHelper output)
         conn.IsOpen.ShouldBeFalse();
     }
 
-    [Fact(Timeout = 30_000)]
-    public async Task ACancelledReadIsCancelledAndNotAFault()
+    /// <summary>The port answers a cancel as it does a reply that did not come, so the driver has to tell the two apart.</summary>
+    [Theory(Timeout = 30_000)]
+    [InlineData("before it began")]
+    [InlineData("in its write")]
+    [InlineData("in its read")]
+    public async Task ACancelledCallIsCancelledAndNotAFault(string when)
     {
         var conn = new FakeQfocSerialDevice();
         await using var driver = await ConnectAsync(conn, TestContext.Current.CancellationToken);
         using var cancelled = new CancellationTokenSource();
-        await cancelled.CancelAsync();
+        switch (when)
+        {
+            case "in its write":
+                conn.Writing = cancelled.Cancel;
+                break;
+            case "in its read":
+                conn.Reading = cancelled.Cancel;
+                break;
+            default:
+                cancelled.Cancel();
+                break;
+        }
 
         await Should.ThrowAsync<OperationCanceledException>(async () => await driver.GetPositionAsync(cancelled.Token));
     }

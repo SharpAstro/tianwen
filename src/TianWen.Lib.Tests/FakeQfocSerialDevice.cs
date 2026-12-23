@@ -85,6 +85,12 @@ internal sealed class FakeQfocSerialDevice(QfocLink link = QfocLink.Prompt) : IS
     /// <summary>Every command, as it was written.</summary>
     public List<string> Commands { get; } = [];
 
+    /// <summary>Called as a write begins: for a test that cancels it there.</summary>
+    public Action? Writing { get; set; }
+
+    /// <summary>Called as a read begins, as <see cref="Writing"/>.</summary>
+    public Action? Reading { get; set; }
+
     public TimeSpan ReplyTimeout { get; set; } = ISerialConnection.DefaultReplyTimeout;
 
     public bool IsOpen { get; private set; } = true;
@@ -98,7 +104,8 @@ internal sealed class FakeQfocSerialDevice(QfocLink link = QfocLink.Prompt) : IS
 
     public ValueTask<bool> TryWriteAsync(ReadOnlyMemory<byte> data, CancellationToken cancellationToken)
     {
-        if (TakesNoWrites || !IsOpen)
+        Writing?.Invoke();
+        if (TakesNoWrites || !IsOpen || cancellationToken.IsCancellationRequested)
         {
             return ValueTask.FromResult(false);
         }
@@ -198,6 +205,12 @@ internal sealed class FakeQfocSerialDevice(QfocLink link = QfocLink.Prompt) : IS
 
     public ValueTask<string?> TryReadTerminatedAsync(ReadOnlyMemory<byte> terminators, CancellationToken cancellationToken)
     {
+        Reading?.Invoke();
+        if (cancellationToken.IsCancellationRequested)
+        {
+            return ValueTask.FromResult<string?>(null);
+        }
+
         if (_toHost.Count == 0)
         {
             if (_quietReads > 0 && --_quietReads == 0)

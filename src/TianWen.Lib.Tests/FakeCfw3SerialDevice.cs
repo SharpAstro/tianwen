@@ -21,6 +21,7 @@ internal sealed class FakeCfw3SerialDevice(int slots = 7) : ISerialConnection
     private readonly Queue<char> _toHost = new();
     private TaskCompletionSource? _arrival;
     private int _target;
+    private bool _namesItsSlotNext;
 
     public string Firmware { get; init; } = "20181114";
 
@@ -32,6 +33,9 @@ internal sealed class FakeCfw3SerialDevice(int slots = 7) : ISerialConnection
     /// <summary>How many writes go unheard until the wheel has found its first slot, which it then names.</summary>
     public int UnheardWrites { get; set; }
 
+    /// <summary>Names that slot once the read for the last unheard write has ended, not during it: the name then lies ahead of the next reply.</summary>
+    public bool NamesItsSlotLate { get; init; }
+
     /// <summary>Takes every write and answers nothing, as a wheel in its 4-pin mode does.</summary>
     public bool Silent { get; set; }
 
@@ -40,6 +44,12 @@ internal sealed class FakeCfw3SerialDevice(int slots = 7) : ISerialConnection
 
     /// <summary>Everything written, one entry a write.</summary>
     public List<string> Written { get; } = [];
+
+    /// <summary>Called as a write begins: for a test that cancels it there.</summary>
+    public Action? Writing { get; set; }
+
+    /// <summary>Called as a read begins, as <see cref="Writing"/>.</summary>
+    public Action? Reading { get; set; }
 
     public TimeSpan ReplyTimeout { get; set; } = ISerialConnection.DefaultReplyTimeout;
 
@@ -59,12 +69,19 @@ internal sealed class FakeCfw3SerialDevice(int slots = 7) : ISerialConnection
 
     public void DiscardInBuffer() => _toHost.Clear();
 
-    /// <summary>The turn under way arrives: the wheel stands at its slot and names it, after <paramref name="before"/> where something else comes first.</summary>
-    public void Arrive(string before = "")
+    /// <summary>The turn under way arrives: the wheel stands at its slot and names it.</summary>
+    public void Arrive()
     {
         Slot = _target;
-        Say(before + Hex(Slot));
+        Say(Hex(Slot));
         Interlocked.Exchange(ref _arrival, null)?.SetResult();
+    }
+
+    /// <summary>An earlier turn's word of its arrival at <paramref name="slot"/> comes while the wheel still turns.</summary>
+    public void NameAnEarlierSlot(int slot)
+    {
+        Say(Hex(slot));
+        Interlocked.Exchange(ref _arrival, new TaskCompletionSource())?.SetResult();
     }
 
     /// <summary>The turn under way arrives and the wheel's word of it does not: the read for it times out.</summary>
@@ -76,7 +93,8 @@ internal sealed class FakeCfw3SerialDevice(int slots = 7) : ISerialConnection
 
     public ValueTask<bool> TryWriteAsync(ReadOnlyMemory<byte> data, CancellationToken cancellationToken)
     {
-        if (TakesNoWrites || !IsOpen)
+        Writing?.Invoke();
+        if (TakesNoWrites || !IsOpen || cancellationToken.IsCancellationRequested)
         {
             return ValueTask.FromResult(false);
         }
@@ -87,7 +105,11 @@ internal sealed class FakeCfw3SerialDevice(int slots = 7) : ISerialConnection
         {
             if (--UnheardWrites == 0)
             {
-                Say(Hex(Slot));
+                _namesItsSlotNext = NamesItsSlotLate;
+                if (!NamesItsSlotLate)
+                {
+                    Say(Hex(Slot));
+                }
             }
         }
         else if (!Silent)
@@ -125,14 +147,26 @@ internal sealed class FakeCfw3SerialDevice(int slots = 7) : ISerialConnection
 
     public async ValueTask<string?> TryReadExactlyAsync(int count, CancellationToken cancellationToken)
     {
+        Reading?.Invoke();
+        if (cancellationToken.IsCancellationRequested)
+        {
+            return null;
+        }
+
         if (_toHost.Count < count && _arrival is { } arrival)
         {
-            await arrival.Task.WaitAsync(cancellationToken);
+            await arrival.Task;
         }
 
         if (_toHost.Count < count)
         {
             _toHost.Clear();
+            if (_namesItsSlotNext)
+            {
+                _namesItsSlotNext = false;
+                Say(Hex(Slot));
+            }
+
             return null;
         }
 

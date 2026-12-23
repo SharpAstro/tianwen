@@ -122,9 +122,13 @@ public class QHYSerialFilterWheelDriverTests(ITestOutputHelper output)
         await using var driver = await ConnectAsync(conn, ct);
 
         await driver.BeginMoveAsync(5, ct);
-        conn.Arrive(before: "2");
-        await driver.Turn;
+        conn.NameAnEarlierSlot(2);
 
+        driver.Turn.IsCompleted.ShouldBeFalse();
+        (await driver.GetPositionAsync(ct)).ShouldBe(-1);
+
+        conn.Arrive();
+        await driver.Turn;
         (await driver.GetPositionAsync(ct)).ShouldBe(5);
     }
 
@@ -169,11 +173,13 @@ public class QHYSerialFilterWheelDriverTests(ITestOutputHelper output)
         (await driver.GetPositionAsync(ct)).ShouldBe(0, "a turn that was not taken is not under way");
     }
 
-    [Fact(Timeout = 30_000)]
-    public async Task AWheelJustSwitchedOnIsConnectedOnceItListens()
+    [Theory(Timeout = 30_000)]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AWheelJustSwitchedOnIsConnectedOnceItListens(bool namesItsSlotLate)
     {
         var ct = TestContext.Current.CancellationToken;
-        var conn = new FakeCfw3SerialDevice { UnheardWrites = 9 };
+        var conn = new FakeCfw3SerialDevice { UnheardWrites = 9, NamesItsSlotLate = namesItsSlotLate };
 
         await using var driver = await ConnectAsync(conn, ct);
 
@@ -222,6 +228,41 @@ public class QHYSerialFilterWheelDriverTests(ITestOutputHelper output)
         await Should.ThrowAsync<ArgumentOutOfRangeException>(async () => await driver.BeginMoveAsync(slot, ct));
 
         conn.Written.ShouldBeEmpty();
+    }
+
+    /// <summary>The port answers a cancel as it does a reply that did not come, so the driver has to tell the two apart.</summary>
+    [Theory(Timeout = 30_000)]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ACancelledCallIsCancelledAndNotAFault(bool inTheWrite)
+    {
+        var conn = new FakeCfw3SerialDevice();
+        await using var driver = await ConnectAsync(conn, TestContext.Current.CancellationToken);
+        using var cancelled = new CancellationTokenSource();
+        if (inTheWrite)
+        {
+            conn.Writing = cancelled.Cancel;
+        }
+        else
+        {
+            conn.Reading = cancelled.Cancel;
+        }
+
+        await Should.ThrowAsync<OperationCanceledException>(async () => await driver.GetPositionAsync(cancelled.Token));
+    }
+
+    [Fact(Timeout = 30_000)]
+    public async Task ATurnCancelledInItsWriteIsCancelledAndNotAFault()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var conn = new FakeCfw3SerialDevice();
+        await using var driver = await ConnectAsync(conn, ct);
+        using var cancelled = new CancellationTokenSource();
+        conn.Writing = cancelled.Cancel;
+
+        await Should.ThrowAsync<OperationCanceledException>(async () => await driver.BeginMoveAsync(1, cancelled.Token));
+
+        (await driver.GetPositionAsync(ct)).ShouldBe(0, "a turn that was not sent is not under way");
     }
 
     [Fact(Timeout = 30_000)]

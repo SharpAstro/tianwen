@@ -131,13 +131,13 @@ internal sealed class QfocConnection(ISerialConnection serial)
             for (var readsLeft = reads; readsLeft > 0; readsLeft--)
             {
                 var text = await serial.TryReadTerminatedAsync(ReplyEnd, cancellationToken);
-                cancellationToken.ThrowIfCancellationRequested();
 
                 // The chip's id in the handshake is raw bytes, so it can hold a brace of its own: what that cut in two is put together again.
                 var reply = text is null ? null : QfocReply.Read(text) ?? QfocReply.Read(torn + text);
                 if (reply is null)
                 {
                     torn = text is null ? null : torn + text + "}";
+                    // A read that was cancelled found nothing either, and ends in this.
                     if (!await WriteAsync(Nudge, cancellationToken))
                     {
                         return null;
