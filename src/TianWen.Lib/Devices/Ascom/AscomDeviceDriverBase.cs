@@ -22,6 +22,12 @@ internal abstract class AscomDeviceDriverBase(AscomDevice device, IServiceProvid
     // and fall back.
     private const int DISP_E_UNKNOWNNAME = unchecked((int)0x80020006);
 
+    // The other three ways a driver says it has no such member: nothing to read behind the name, ASCOM's own code
+    // (ASCOM.ErrorCodes.NotImplemented), and .NET's NotImplementedException.
+    private const int DISP_E_MEMBERNOTFOUND = unchecked((int)0x80020003);
+    private const int ASCOM_NOT_IMPLEMENTED = unchecked((int)0x80040400);
+    private const int E_NOTIMPL = unchecked((int)0x80004001);
+
     // serviceProvider is the base primary-ctor parameter (in scope for field initializers); the factory
     // resolves an ILoggerFactory from it to log the in-proc-vs-out-of-process routing decision.
     protected readonly AscomDispatchDevice _dispatchDevice = new(device.DeviceId, serviceProvider);
@@ -102,15 +108,45 @@ internal abstract class AscomDeviceDriverBase(AscomDevice device, IServiceProvid
     /// A read whose failure is told, where <see cref="SafeGet{T}"/> puts a value in its place: the returned task faults with an
     /// <see cref="IOException"/>, so that a resilient call tries again (<c>docs/architecture/driver-resilience.md</c>). Logging it is the caller's.
     /// </summary>
-    protected ValueTask<T> ReadOrFaultAsync<T>(Func<T> read, string setting)
+    /// <param name="read">Asks the connected device.</param>
+    /// <param name="what">What is read, as a noun: "position", "park state".</param>
+    /// <param name="whereMissing">The value of a driver that says it has no such member, one written before the member was in the interface or one that does
+    /// not keep to the contract. That is an answer, and the same as before the device is connected: "not parked", no position.</param>
+    protected ValueTask<T> ReadOrFaultAsync<T>(Func<T> read, string what, T whereMissing)
     {
         try
         {
             return ValueTask.FromResult(read());
         }
+        catch (Exception ex) when (SaysItHasNoSuchMember(ex))
+        {
+            return ValueTask.FromResult(whereMissing);
+        }
         catch (Exception ex)
         {
-            return ValueTask.FromException<T>(new IOException($"Could not read the {setting} of {_device.DisplayName}", ex));
+            return ValueTask.FromException<T>(new IOException($"Could not read the {what} of {_device.DisplayName}: {ex.Message}", ex));
+        }
+    }
+
+    private static bool SaysItHasNoSuchMember(Exception ex)
+        => ex.HResult is DISP_E_UNKNOWNNAME or DISP_E_MEMBERNOTFOUND or ASCOM_NOT_IMPLEMENTED or E_NOTIMPL;
+
+    /// <summary>
+    /// Whether the driver answers for a member the ASCOM contract lets it do without, asked once, at the connect. One without it throws on every read, so
+    /// what gave no answer here keeps its neutral value and is not asked again until the next connect (#1901).
+    /// </summary>
+    protected bool Answers<T>(Func<T> read, string what)
+    {
+        try
+        {
+            _ = read();
+            return true;
+        }
+        catch (Exception ex)
+        {
+            Logger.Log(SaysItHasNoSuchMember(ex) ? LogLevel.Debug : LogLevel.Warning, "{Device} gives no {What}, so it is not asked for it while it is connected: {Reason}",
+                _device.DisplayName, what, ex.Message);
+            return false;
         }
     }
 

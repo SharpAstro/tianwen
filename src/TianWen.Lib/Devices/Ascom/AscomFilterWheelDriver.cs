@@ -29,8 +29,9 @@ internal class AscomFilterWheelDriver : AscomDeviceDriverBase, IFilterWheelDrive
         return ValueTask.FromResult(true);
     }
 
+    /// <remarks>-1 is a wheel that turns, so one that is connected and does not answer is a fault and never -1 (<c>docs/architecture/driver-resilience.md</c>).</remarks>
     public ValueTask<int> GetPositionAsync(CancellationToken cancellationToken = default)
-        => ValueTask.FromResult(SafeGet(() => (int)_filterWheel.Position, -1));
+        => Connected ? ReadOrFaultAsync(() => (int)_filterWheel.Position, "position", -1) : ValueTask.FromResult(-1);
 
     public Task BeginMoveAsync(int position, CancellationToken cancellationToken = default)
     {

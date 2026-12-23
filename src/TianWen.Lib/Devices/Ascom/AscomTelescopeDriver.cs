@@ -42,8 +42,31 @@ internal class AscomTelescopeDriver : AscomDeviceDriverBase, IMountDriver
 
         EquatorialSystem = SafeGet(() => (EquatorialCoordinateType)_telescope.EquatorialSystem, EquatorialCoordinateType.Topocentric);
 
+        _hasSlewing = CanSlew || CanSlewAsync || Answers(() => _telescope.Slewing, "slewing state");
+        _hasSideOfPier = Answers(() => _telescope.SideOfPier, "side of pier");
+        _hasAlignment = Answers(() => _telescope.AlignmentMode, "alignment mode");
+        _hasGuideRateRightAscension = Answers(() => _telescope.GuideRateRightAscension, "guide rate in right ascension");
+        _hasGuideRateDeclination = Answers(() => _telescope.GuideRateDeclination, "guide rate in declination");
+        _hasClock = Answers(() => _telescope.UTCDate, "clock");
+        _hasSiteElevation = Answers(() => _telescope.SiteElevation, "site elevation");
+        _hasSiteLatitude = Answers(() => _telescope.SiteLatitude, "site latitude");
+        _hasSiteLongitude = Answers(() => _telescope.SiteLongitude, "site longitude");
+
         return ValueTask.FromResult(true);
     }
+
+    // What the ASCOM contract lets a mount do without, as the connect found it; every other status it has to answer for. A mount with no clock or no site of
+    // its own refuses them until they are set, so setting one is having it. A read that a connected mount does not answer faults (ReadOrFaultAsync): "not
+    // slewing", "not parked" or "not tracking" in its place let a run take a mount on its way for one that had arrived, and a parked one for a free one.
+    private bool _hasSlewing;
+    private bool _hasSideOfPier;
+    private bool _hasAlignment;
+    private bool _hasGuideRateRightAscension;
+    private bool _hasGuideRateDeclination;
+    private bool _hasClock;
+    private bool _hasSiteElevation;
+    private bool _hasSiteLatitude;
+    private bool _hasSiteLongitude;
 
     public ValueTask BeginSlewRaDecAsync(double ra, double dec, CancellationToken cancellationToken = default)
     {
@@ -59,14 +82,14 @@ internal class AscomTelescopeDriver : AscomDeviceDriverBase, IMountDriver
 
     public IReadOnlyList<TrackingSpeed> TrackingSpeeds => _trackingSpeeds;
 
-    public ValueTask<TrackingSpeed> GetTrackingSpeedAsync(CancellationToken cancellationToken)
+    public async ValueTask<TrackingSpeed> GetTrackingSpeedAsync(CancellationToken cancellationToken)
     {
         if (Connected)
         {
-            // A failed read keeps its old Sidereal fallback; a value the mapping does not know throws
+            // A driver without the member tracks at the sidereal rate; a value the mapping does not know throws
             // from FromDriveRate rather than being guessed at.
-            var driveRate = SafeGet(() => _telescope.TrackingRate, DriveRates.ToDriveRate(TrackingSpeed.Sidereal));
-            return ValueTask.FromResult(DriveRates.FromDriveRate(driveRate));
+            var driveRate = await ReadOrFaultAsync(() => _telescope.TrackingRate, "tracking rate", DriveRates.ToDriveRate(TrackingSpeed.Sidereal));
+            return DriveRates.FromDriveRate(driveRate);
         }
         else
         {
@@ -82,16 +105,16 @@ internal class AscomTelescopeDriver : AscomDeviceDriverBase, IMountDriver
     }
 
     public ValueTask<bool> AtHomeAsync(CancellationToken cancellationToken)
-        => ValueTask.FromResult(SafeGet(() => _telescope.AtHome, false));
+        => Connected ? ReadOrFaultAsync(() => _telescope.AtHome, "home state", false) : ValueTask.FromResult(false);
 
     public ValueTask<bool> AtParkAsync(CancellationToken cancellationToken)
-        => ValueTask.FromResult(SafeGet(() => _telescope.AtPark, false));
+        => Connected ? ReadOrFaultAsync(() => _telescope.AtPark, "park state", false) : ValueTask.FromResult(false);
 
     public ValueTask<bool> IsSlewingAsync(CancellationToken cancellationToken)
-        => ValueTask.FromResult(SafeGet(() => _telescope.Slewing, false));
+        => Connected && _hasSlewing ? ReadOrFaultAsync(() => _telescope.Slewing, "slewing state", false) : ValueTask.FromResult(false);
 
     public ValueTask<double> GetSiderealTimeAsync(CancellationToken cancellationToken)
-        => ValueTask.FromResult(SafeGet(() => _telescope.SiderealTime, double.NaN));
+        => Connected ? ReadOrFaultAsync(() => _telescope.SiderealTime, "sidereal time", double.NaN) : ValueTask.FromResult(double.NaN);
 
     public async ValueTask<double> GetHourAngleAsync(CancellationToken cancellationToken)
     {
@@ -103,7 +126,7 @@ internal class AscomTelescopeDriver : AscomDeviceDriverBase, IMountDriver
     public bool TimeIsSetByUs { get; private set; }
 
     public ValueTask<DateTime?> TryGetUTCDateFromMountAsync(CancellationToken cancellationToken)
-        => ValueTask.FromResult(Connected ? SafeGet(() => (DateTime?)_telescope.UTCDate, null) : null);
+        => Connected && _hasClock ? ReadOrFaultAsync(() => (DateTime?)_telescope.UTCDate, "clock", null) : ValueTask.FromResult<DateTime?>(null);
 
     public ValueTask SetUTCDateAsync(DateTime value, CancellationToken cancellationToken)
     {
@@ -114,6 +137,7 @@ internal class AscomTelescopeDriver : AscomDeviceDriverBase, IMountDriver
         try
         {
             _telescope.UTCDate = value;
+            _hasClock = true;
             TimeIsSetByUs = true;
         }
         catch
@@ -125,7 +149,7 @@ internal class AscomTelescopeDriver : AscomDeviceDriverBase, IMountDriver
     }
 
     public ValueTask<bool> IsTrackingAsync(CancellationToken cancellationToken)
-        => ValueTask.FromResult(SafeGet(() => _telescope.Tracking, false));
+        => Connected ? ReadOrFaultAsync(() => _telescope.Tracking, "tracking state", false) : ValueTask.FromResult(false);
 
     public ValueTask SetTrackingAsync(bool value, CancellationToken cancellationToken)
     {
@@ -179,7 +203,9 @@ internal class AscomTelescopeDriver : AscomDeviceDriverBase, IMountDriver
     public PointingStateSource PointingStateSource => PointingStateSource.Measured;
 
     public ValueTask<PointingState> GetSideOfPierAsync(CancellationToken cancellationToken)
-        => ValueTask.FromResult(SafeGet(() => (PointingState)_telescope.SideOfPier, PointingState.Unknown));
+        => Connected && _hasSideOfPier
+            ? ReadOrFaultAsync(() => (PointingState)_telescope.SideOfPier, "side of pier", PointingState.Unknown)
+            : ValueTask.FromResult(PointingState.Unknown);
 
     public ValueTask SetSideOfPierAsync(PointingState value, CancellationToken cancellationToken)
     {
@@ -199,55 +225,74 @@ internal class AscomTelescopeDriver : AscomDeviceDriverBase, IMountDriver
     public EquatorialCoordinateType EquatorialSystem { get; private set; } = EquatorialCoordinateType.Topocentric;
 
     public ValueTask<AlignmentMode> GetAlignmentAsync(CancellationToken cancellationToken)
-        => ValueTask.FromResult(SafeGet(() => (AlignmentMode)_telescope.AlignmentMode, AlignmentMode.GermanPolar));
+        => Connected && _hasAlignment
+            ? ReadOrFaultAsync(() => (AlignmentMode)_telescope.AlignmentMode, "alignment mode", AlignmentMode.GermanPolar)
+            : ValueTask.FromResult(AlignmentMode.GermanPolar);
 
     public ValueTask<double> GetRightAscensionAsync(CancellationToken cancellationToken)
-        => ValueTask.FromResult(SafeGet(() => _telescope.RightAscension, double.NaN));
+        => Connected ? ReadOrFaultAsync(() => _telescope.RightAscension, "right ascension", double.NaN) : ValueTask.FromResult(double.NaN);
 
     public ValueTask<double> GetDeclinationAsync(CancellationToken cancellationToken)
-        => ValueTask.FromResult(SafeGet(() => _telescope.Declination, double.NaN));
+        => Connected ? ReadOrFaultAsync(() => _telescope.Declination, "declination", double.NaN) : ValueTask.FromResult(double.NaN);
 
     public ValueTask<double> GetSiteElevationAsync(CancellationToken cancellationToken)
-        => ValueTask.FromResult(SafeGet(() => _telescope.SiteElevation, double.NaN));
+        => Connected && _hasSiteElevation ? ReadOrFaultAsync(() => _telescope.SiteElevation, "site elevation", double.NaN) : ValueTask.FromResult(double.NaN);
 
     public ValueTask SetSiteElevationAsync(double value, CancellationToken cancellationToken)
-        => SafeValueTask(() => _telescope.SiteElevation = value);
+        => SafeValueTask(() =>
+        {
+            _telescope.SiteElevation = value;
+            _hasSiteElevation = true;
+        });
 
     public ValueTask<double> GetSiteLatitudeAsync(CancellationToken cancellationToken)
-        => ValueTask.FromResult(SafeGet(() => _telescope.SiteLatitude, double.NaN));
+        => Connected && _hasSiteLatitude ? ReadOrFaultAsync(() => _telescope.SiteLatitude, "site latitude", double.NaN) : ValueTask.FromResult(double.NaN);
 
     public ValueTask SetSiteLatitudeAsync(double value, CancellationToken cancellationToken)
-        => SafeValueTask(() => _telescope.SiteLatitude = value);
+        => SafeValueTask(() =>
+        {
+            _telescope.SiteLatitude = value;
+            _hasSiteLatitude = true;
+        });
 
     public ValueTask<double> GetSiteLongitudeAsync(CancellationToken cancellationToken)
-        => ValueTask.FromResult(SafeGet(() => _telescope.SiteLongitude, double.NaN));
+        => Connected && _hasSiteLongitude ? ReadOrFaultAsync(() => _telescope.SiteLongitude, "site longitude", double.NaN) : ValueTask.FromResult(double.NaN);
 
     public ValueTask SetSiteLongitudeAsync(double value, CancellationToken cancellationToken)
-        => SafeValueTask(() => _telescope.SiteLongitude = value);
+        => SafeValueTask(() =>
+        {
+            _telescope.SiteLongitude = value;
+            _hasSiteLongitude = true;
+        });
 
+    // The contract has a mount without guide pulses refuse this one.
     public ValueTask<bool> IsPulseGuidingAsync(CancellationToken cancellationToken)
-        => ValueTask.FromResult(SafeGet(() => _telescope.IsPulseGuiding, false));
+        => Connected && CanPulseGuide ? ReadOrFaultAsync(() => _telescope.IsPulseGuiding, "pulse guiding state", false) : ValueTask.FromResult(false);
 
     public ValueTask<double> GetRightAscensionRateAsync(CancellationToken cancellationToken)
-        => ValueTask.FromResult(SafeGet(() => _telescope.RightAscensionRate, 0.0));
+        => Connected ? ReadOrFaultAsync(() => _telescope.RightAscensionRate, "right ascension rate", 0.0) : ValueTask.FromResult(0.0);
 
     public ValueTask SetRightAscensionRateAsync(double value, CancellationToken cancellationToken)
         => SafeValueTask(() => _telescope.RightAscensionRate = value);
 
     public ValueTask<double> GetDeclinationRateAsync(CancellationToken cancellationToken)
-        => ValueTask.FromResult(SafeGet(() => _telescope.DeclinationRate, 0.0));
+        => Connected ? ReadOrFaultAsync(() => _telescope.DeclinationRate, "declination rate", 0.0) : ValueTask.FromResult(0.0);
 
     public ValueTask SetDeclinationRateAsync(double value, CancellationToken cancellationToken)
         => SafeValueTask(() => _telescope.DeclinationRate = value);
 
     public ValueTask<double> GetGuideRateRightAscensionAsync(CancellationToken cancellationToken)
-        => ValueTask.FromResult(SafeGet(() => _telescope.GuideRateRightAscension, double.NaN));
+        => Connected && _hasGuideRateRightAscension
+            ? ReadOrFaultAsync(() => _telescope.GuideRateRightAscension, "guide rate in right ascension", double.NaN)
+            : ValueTask.FromResult(double.NaN);
 
     public ValueTask SetGuideRateRightAscensionAsync(double value, CancellationToken cancellationToken)
         => SafeValueTask(() => _telescope.GuideRateRightAscension = value);
 
     public ValueTask<double> GetGuideRateDeclinationAsync(CancellationToken cancellationToken)
-        => ValueTask.FromResult(SafeGet(() => _telescope.GuideRateDeclination, double.NaN));
+        => Connected && _hasGuideRateDeclination
+            ? ReadOrFaultAsync(() => _telescope.GuideRateDeclination, "guide rate in declination", double.NaN)
+            : ValueTask.FromResult(double.NaN);
 
     public ValueTask SetGuideRateDeclinationAsync(double value, CancellationToken cancellationToken)
         => SafeValueTask(() => _telescope.GuideRateDeclination = value);
@@ -310,7 +355,8 @@ internal class AscomTelescopeDriver : AscomDeviceDriverBase, IMountDriver
             && !await AtParkAsync(cancellationToken)
             && await DestinationSideOfPierAsync(ra, dec, cancellationToken) == await GetSideOfPierAsync(cancellationToken))
         {
-            SafeDo(() => _telescope.SyncToCoordinates(ra, dec));
+            // A sync the mount refused is told: taken for done, the next slew was corrected by an offset the mount never got.
+            await SafeValueTask(() => _telescope.SyncToCoordinates(ra, dec));
         }
         else
         {
@@ -372,9 +418,8 @@ internal class AscomTelescopeDriver : AscomDeviceDriverBase, IMountDriver
 
     // The COM TargetRightAscension/TargetDeclination properties throw an ASCOM
     // ValueNotSet exception until a target has actually been assigned (e.g. by a
-    // SlewToCoordinates call). SafeGet swallows that and returns NaN, matching the
-    // GetRightAscension/GetDeclination idiom above, so callers see "no target set"
-    // as NaN rather than an exception.
+    // SlewToCoordinates call). SafeGet swallows that and returns NaN, so callers see
+    // "no target set" as NaN rather than an exception.
     public ValueTask<double> GetTargetRightAscensionAsync(CancellationToken cancellationToken)
         => ValueTask.FromResult(SafeGet(() => _telescope.TargetRightAscension, double.NaN));
 

@@ -228,7 +228,9 @@ internal class AscomCameraDriver : AscomDeviceDriverBase, ICameraDriver
 
     /// <remarks>As <see cref="GetGainAsync"/>; a camera with no offset is not asked and says <see cref="int.MinValue"/>.</remarks>
     public ValueTask<int> GetOffsetAsync(CancellationToken cancellationToken = default)
-        => Connected && (UsesOffsetValue || UsesOffsetMode) ? ReadOrFaultAsync(() => _camera.Offset, "offset") : ValueTask.FromResult(int.MinValue);
+        => Connected && (UsesOffsetValue || UsesOffsetMode)
+            ? ReadOrFaultAsync(() => _camera.Offset, "offset", int.MinValue)
+            : ValueTask.FromResult(int.MinValue);
 
     public ValueTask SetOffsetAsync(int value, CancellationToken cancellationToken = default)
         => SafeValueTask(() => _camera.Offset = value);
@@ -243,10 +245,13 @@ internal class AscomCameraDriver : AscomDeviceDriverBase, ICameraDriver
     /// A camera without a gain, which the connect found out, is not asked again: its driver throws each time, and a poll every two seconds logged
     /// each as a warning with its stack trace (#1901). The temperatures, the cooler, the offset and the readout modes are read the same way.
     /// It says <see cref="short.MinValue"/>, as one not connected does. A connected camera that has a gain and does not answer for it is an
-    /// <see cref="System.IO.IOException"/>, never a value: a run compares frames by their gain.
+    /// <see cref="System.IO.IOException"/>, never a value: a run compares frames by their gain. So is every other status it does not answer for
+    /// (<c>docs/architecture/driver-resilience.md</c>).
     /// </remarks>
     public ValueTask<short> GetGainAsync(CancellationToken cancellationToken = default)
-        => Connected && (UsesGainValue || UsesGainMode) ? ReadOrFaultAsync(() => _camera.Gain, "gain") : ValueTask.FromResult(short.MinValue);
+        => Connected && (UsesGainValue || UsesGainMode)
+            ? ReadOrFaultAsync(() => _camera.Gain, "gain", short.MinValue)
+            : ValueTask.FromResult(short.MinValue);
 
     public ValueTask SetGainAsync(short value, CancellationToken cancellationToken = default)
         => SafeValueTask(() => _camera.Gain = value);
@@ -258,7 +263,12 @@ internal class AscomCameraDriver : AscomDeviceDriverBase, ICameraDriver
     public IReadOnlyList<string> Gains => Connected && UsesGainMode ? SafeGet(() => (IReadOnlyList<string>)_camera.Gains.AsReadOnly(), []) : [];
 
     public ValueTask<bool> GetFastReadoutAsync(CancellationToken cancellationToken = default)
-        => ValueTask.FromResult(Connected && CanFastReadout ? SafeGet(() => _camera.FastReadout, false) : throw new InvalidOperationException("Camera is not connected"));
+        => !Connected ? NotConnected<bool>()
+            : CanFastReadout ? ReadOrFaultAsync(() => _camera.FastReadout, "fast readout", false)
+            : ValueTask.FromException<bool>(new InvalidOperationException("Fast readout is not supported"));
+
+    /// <summary>What a read answers with while there is no camera to ask: its task faults, and the call itself never throws.</summary>
+    private static ValueTask<T> NotConnected<T>() => ValueTask.FromException<T>(new InvalidOperationException("Camera is not connected"));
 
     public ValueTask SetFastReadoutAsync(bool value, CancellationToken cancellationToken = default)
     {
@@ -283,8 +293,13 @@ internal class AscomCameraDriver : AscomDeviceDriverBase, ICameraDriver
         => Connected && _hasReadoutModes ? SafeGet(() => (IReadOnlyList<string>)_camera.ReadoutModes.AsReadOnly(), []) : [];
 
     public ValueTask<string?> GetReadoutModeAsync(CancellationToken cancellationToken = default)
-        => ValueTask.FromResult(ReadoutModes is { Count: > 0 } modes
-            && SafeGet(() => _camera.ReadoutMode, (short)-1) is var readoutMode && readoutMode >= 0 && readoutMode < modes.Count ? modes[readoutMode] : (string?)null);
+        => Connected && _hasReadoutModes
+            ? ReadOrFaultAsync(() =>
+            {
+                var modes = _camera.ReadoutModes;
+                return _camera.ReadoutMode is var readoutMode && readoutMode >= 0 && readoutMode < modes.Length ? modes[readoutMode] : null;
+            }, "readout mode", null)
+            : ValueTask.FromResult<string?>(null);
 
     public ValueTask SetReadoutModeAsync(string? value, CancellationToken cancellationToken = default)
     {
@@ -439,23 +454,28 @@ internal class AscomCameraDriver : AscomDeviceDriverBase, ICameraDriver
 
     // Async-primary members
     public ValueTask<bool> GetImageReadyAsync(CancellationToken cancellationToken = default)
-        => ValueTask.FromResult(Connected ? SafeGet(() => _camera.ImageReady, false) : throw new InvalidOperationException("Camera is not connected"));
+        => Connected ? ReadOrFaultAsync(() => _camera.ImageReady, "image ready state", false) : NotConnected<bool>();
 
     public ValueTask<CameraState> GetCameraStateAsync(CancellationToken cancellationToken = default)
-        => ValueTask.FromResult(Connected ? SafeGet(() => (CameraState)_camera.CameraState, CameraState.Error) : CameraState.NotConnected);
+        => Connected
+            ? ReadOrFaultAsync(() => (CameraState)_camera.CameraState, "camera state", CameraState.Error)
+            : ValueTask.FromResult(CameraState.NotConnected);
 
     public ValueTask<double> GetCCDTemperatureAsync(CancellationToken cancellationToken = default)
-        => ValueTask.FromResult(CanGetCCDTemperature ? SafeGet(() => _camera.CCDTemperature, double.NaN) : double.NaN);
+        => Connected && CanGetCCDTemperature ? ReadOrFaultAsync(() => _camera.CCDTemperature, "sensor temperature", double.NaN) : ValueTask.FromResult(double.NaN);
 
     public ValueTask<double> GetHeatSinkTemperatureAsync(CancellationToken cancellationToken = default)
-        => ValueTask.FromResult(CanGetHeatsinkTemperature ? SafeGet(() => _camera.HeatSinkTemperature, double.NaN) : double.NaN);
+        => Connected && CanGetHeatsinkTemperature
+            ? ReadOrFaultAsync(() => _camera.HeatSinkTemperature, "heat sink temperature", double.NaN)
+            : ValueTask.FromResult(double.NaN);
 
     public ValueTask<double> GetCoolerPowerAsync(CancellationToken cancellationToken = default)
-        => ValueTask.FromResult(!Connected ? throw new InvalidOperationException("Camera is not connected")
-            : CanGetCoolerPower ? SafeGet(() => _camera.CoolerPower, double.NaN) : double.NaN);
+        => !Connected ? NotConnected<double>()
+            : CanGetCoolerPower ? ReadOrFaultAsync(() => _camera.CoolerPower, "cooler power", double.NaN)
+            : ValueTask.FromResult(double.NaN);
 
     public ValueTask<bool> GetCoolerOnAsync(CancellationToken cancellationToken = default)
-        => ValueTask.FromResult(Connected && CanGetCoolerOn && SafeGet(() => _camera.CoolerOn, false));
+        => Connected && CanGetCoolerOn ? ReadOrFaultAsync(() => _camera.CoolerOn, "cooler state", false) : ValueTask.FromResult(false);
 
     public ValueTask SetCoolerOnAsync(bool value, CancellationToken cancellationToken = default)
     {
@@ -467,7 +487,9 @@ internal class AscomCameraDriver : AscomDeviceDriverBase, ICameraDriver
     }
 
     public ValueTask<double> GetSetCCDTemperatureAsync(CancellationToken cancellationToken = default)
-        => ValueTask.FromResult(Connected && CanSetCCDTemperature ? SafeGet(() => _camera.SetCCDTemperature, double.NaN) : throw new InvalidOperationException("Camera is not connected"));
+        => !Connected ? NotConnected<double>()
+            : CanSetCCDTemperature ? ReadOrFaultAsync(() => _camera.SetCCDTemperature, "temperature setpoint", double.NaN)
+            : ValueTask.FromException<double>(new InvalidOperationException("The camera has no temperature setpoint"));
 
     public ValueTask SetSetCCDTemperatureAsync(double value, CancellationToken cancellationToken = default)
     {
@@ -478,8 +500,11 @@ internal class AscomCameraDriver : AscomDeviceDriverBase, ICameraDriver
         return ValueTask.CompletedTask;
     }
 
+    // The contract has a camera without a guide port refuse this one.
     public ValueTask<bool> GetIsPulseGuidingAsync(CancellationToken cancellationToken = default)
-        => ValueTask.FromResult(Connected ? SafeGet(() => _camera.IsPulseGuiding, false) : throw new InvalidOperationException("Camera is not connected"));
+        => !Connected ? NotConnected<bool>()
+            : CanPulseGuide ? ReadOrFaultAsync(() => _camera.IsPulseGuiding, "pulse guiding state", false)
+            : ValueTask.FromResult(false);
 
     public ValueTask<DateTimeOffset> StartExposureAsync(TimeSpan duration, FrameType frameType = FrameType.Light, CancellationToken cancellationToken = default)
     {
