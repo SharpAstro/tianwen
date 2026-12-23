@@ -309,18 +309,27 @@ internal static class GiantStarFinder
         return halves.Count < fewest ? 0 : GiantMath.Median(halves);
     }
 
-    /// <summary>The giants among a photo's <see cref="BrightStars"/>, the strongest first, at most <see cref="MostGiants"/>.</summary>
+    /// <summary>The giants among a photo's <see cref="BrightStars"/> that have no nebula of their own, the strongest first.</summary>
+    /// <inheritdoc cref="GiantsByNebula"/>
+    public static List<GiantCandidate> Giants(List<GiantCandidate> stars, double starHalfPx, CatalogueScene? catalogue)
+        => GiantsByNebula(stars, starHalfPx, catalogue).Without;
+
+    /// <summary>The giants among a photo's <see cref="BrightStars"/>, those that light a nebula of their own apart from the others, the
+    /// strongest first, at most <see cref="MostGiants"/> in all.</summary>
     /// <param name="stars">The bright stars, the strongest first.</param>
     /// <param name="starHalfPx">The photo's <see cref="StarHalfPx"/>.</param>
     /// <param name="catalogue">What the catalogue says is on the photo; null or unsolved for a photo whose place on the sky is not
     /// known, where the shape alone decides.</param>
-    public static List<GiantCandidate> Giants(List<GiantCandidate> stars, double starHalfPx, CatalogueScene? catalogue)
+    public static (List<GiantCandidate> Without, List<GiantCandidate> With) GiantsByNebula(List<GiantCandidate> stars, double starHalfPx, CatalogueScene? catalogue)
     {
         var glarePx = Math.Max(GlarePx, GlareHalves * starHalfPx);
         var onEvenGround = stars.FindAll(static star => HasSteepEdge(star) && star.Glare >= LeastOverUneven * star.Uneven);
         var giants = onEvenGround.FindAll(star => star.LightAt(glarePx) >= LeastGlare && star.Round >= LeastRound && star.Beside <= MostBeside && star.Inside
-            && !LightsANebula(star, onEvenGround) && (catalogue is not { Solved: true } || Catalogued(catalogue, star)));
-        return giants.Count > MostGiants ? giants.GetRange(0, MostGiants) : giants;
+            && (catalogue is not { Solved: true } || Catalogued(catalogue, star)));
+        var without = giants.FindAll(star => !LightsANebula(star, onEvenGround));
+        var with = giants.FindAll(star => !without.Contains(star));
+        without = without.GetRange(0, Math.Min(without.Count, MostGiants));
+        return (without, with.GetRange(0, Math.Min(with.Count, MostGiants - without.Count)));
     }
 
     // Whether a star keeps more of its light three times as far out than the telescope's glow does, in some colour and at some distance.
@@ -368,14 +377,12 @@ internal static class GiantStarFinder
         const double lowEnd = .15, alike = .05, atLeast = .0005;
         // Two stars of one photo agree to a twentieth at best, however bright they are.
         var differ = (alike * stars[stars.Count / 2].Kept) + atLeast;
-        var (values, places, sum) = (new double[stars.Count], new double[stars.Count], 0.0);
+        var (values, says) = (new double[stars.Count], new double[stars.Count]);
         for (var i = 0; i < values.Length; i++)
         {
-            var say = 1 / ((stars[i].Error * stars[i].Error) + (differ * differ));
-            (values[i], places[i]) = (stars[i].Kept, sum + (say / 2));
-            sum += say;
+            (values[i], says[i]) = (stars[i].Kept, 1 / ((stars[i].Error * stars[i].Error) + (differ * differ)));
         }
-        return GiantMath.Read(places, values, lowEnd * sum);
+        return GiantMath.ByWeight(values, says, lowEnd);
     }
 
     private static bool Catalogued(CatalogueScene catalogue, GiantCandidate spot)

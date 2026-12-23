@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Immutable;
+using System.Linq;
 using TianWen.Lib.Imaging;
 using TianWen.Lib.Imaging.StarRemoval;
 
@@ -48,10 +49,22 @@ internal sealed class GiantStarScene
     /// <param name="bright">An ordinary star this far from the giant with its top at this share of the ceiling, which stays.</param>
     /// <param name="strength">How many times its usual light the giant has.</param>
     /// <param name="centred">A reflection centred on the giant, this wide and this many times the noise high.</param>
+    /// <param name="lit">A nebula the giant lights, round about it: how wide (one sigma) and how many times the noise high in blue, less
+    /// in the other colours. It stays.</param>
+    /// <param name="others">More giants, this far from the first, each with this share of its light.</param>
+    /// <param name="wisps">How much higher and lower than its middle the lit nebula's wisps stand, as a share of it. They run through the
+    /// giant's place, 44 px from one to the next.</param>
+    /// <param name="lobes">How much more and less light each giant has two and three times round it, as a share of its halo, each its own
+    /// way: no two stars of a real photo have quite the same glow.</param>
+    /// <param name="knot">A bright knot of the nebula this far from the giant: how wide (one sigma) and how many times the noise high. It
+    /// stays.</param>
     public static GiantStarScene Draw(int size, int channels, bool spikes, bool reflection, int stars, double nebula, int seed,
         (double Dx, double Dy, double Share, bool Stays)? beside = null, double starFwhm = 2.6, (double Dx, double Dy, double Share)? bright = null,
-        double strength = 1, (double RadiusPx, double Light)? centred = null)
+        double strength = 1, (double RadiusPx, double Light)? centred = null, (double WidePx, double Light)? lit = null,
+        ImmutableArray<(double Dx, double Dy, double Share)> others = default, double wisps = 0, double lobes = 0,
+        (double Dx, double Dy, double WidePx, double Light)? knot = null)
     {
+        others = others.IsDefault ? [] : others;
         var rng = new Random(seed);
         var (gx, gy) = ((size / 2) + 3.3, (size / 2) - 6.2);
         var field = ImmutableArray.CreateBuilder<(double X, double Y, double Peak)>(stars);
@@ -60,7 +73,8 @@ internal sealed class GiantStarScene
             // Many faint ones and few bright ones, none in a giant's middle.
             var (x, y) = (rng.NextDouble() * size, rng.NextDouble() * size);
             if (Math.Sqrt(((x - gx) * (x - gx)) + ((y - gy) * (y - gy))) > 36
-                && (beside is not { } b || Math.Sqrt(Math.Pow(x - gx - b.Dx, 2) + Math.Pow(y - gy - b.Dy, 2)) > 36))
+                && (beside is not { } b || Math.Sqrt(Math.Pow(x - gx - b.Dx, 2) + Math.Pow(y - gy - b.Dy, 2)) > 36)
+                && others.All(o => Math.Sqrt(Math.Pow(x - gx - o.Dx, 2) + Math.Pow(y - gy - o.Dy, 2)) > 36))
             {
                 field.Add((x, y, Math.Min(6 / Math.Pow(1 - rng.NextDouble(), 1 / .9), 2500)));
             }
@@ -68,6 +82,7 @@ internal sealed class GiantStarScene
 
         // The share of the giant's light each colour gets, and of a star's.
         double[] giantColour = channels == 1 ? [strength] : [strength, .7 * strength, .45 * strength], starColour = channels == 1 ? [1] : [.8, 1, .9];
+        double[] litColour = channels == 1 ? [1] : [.35, .7, 1];
         var phase = new double[24];
         for (var k = 0; k < phase.Length; k++)
         {
@@ -94,25 +109,36 @@ internal sealed class GiantStarScene
                     var r = Math.Sqrt((dx * dx) + (dy * dy));
                     // In units of the noise: a slope, a nebula 90 px from the giant, the small stars.
                     var (nx, ny) = (dx - 85, dy + 30);
-                    var ground = (4.0 * x / size) + (nebula * Math.Exp(-((nx * nx) + (ny * ny)) / (2.0 * 45 * 45))) + own[y, x];
-                    var giant = giantColour[c] * GiantLight(dx, dy, r, spikes, reflection, phase, starFwhm)
+                    var ground = (4.0 * x / size) + (nebula * Math.Exp(-((nx * nx) + (ny * ny)) / (2.0 * 45 * 45))) + own[y, x]
+                        + (lit is { } glow ? litColour[c] * glow.Light * Math.Exp(-r * r / (2 * glow.WidePx * glow.WidePx)) * (1 + (wisps * Wisp(dx, dy))) : 0)
+                        + (knot is { } one ? one.Light * Math.Exp(-(((dx - one.Dx) * (dx - one.Dx)) + ((dy - one.Dy) * (dy - one.Dy))) / (2 * one.WidePx * one.WidePx)) : 0);
+                    var giant = giantColour[c] * GiantLight(dx, dy, r, spikes, reflection, phase, starFwhm, (lobes, .4))
                         + (centred is { } disc ? disc.Light / (1 + Math.Exp((r - disc.RadiusPx) / 3)) : 0);
                     var (second, stays) = (0.0, false);
                     if (beside is { } other)
                     {
                         var (ox, oy) = (dx - other.Dx, dy - other.Dy);
                         // Its rays are the telescope's, so they are the first one's.
-                        second = other.Share * giantColour[c] * GiantLight(ox, oy, Math.Sqrt((ox * ox) + (oy * oy)), spikes: false, reflection: false, phase, starFwhm);
+                        second = other.Share * giantColour[c] * GiantLight(ox, oy, Math.Sqrt((ox * ox) + (oy * oy)), spikes: false, reflection: false, phase, starFwhm, (lobes, 1.7));
                         stays = other.Stays;
+                    }
+                    var rest = 0.0;
+                    for (var k = 0; k < others.Length; k++)
+                    {
+                        var (ox, oy) = (dx - others[k].Dx, dy - others[k].Dy);
+                        rest += others[k].Share * giantColour[c] * GiantLight(ox, oy, Math.Sqrt((ox * ox) + (oy * oy)), spikes, reflection: false, phase, starFwhm, (lobes, 3 + (2.1 * k)));
                     }
                     var noise = StarInjection.Gaussian(rng);
                     truth[c][y, x] = (float)Math.Min(Sky + (Noise * (ground + noise + (stays ? second : 0))), Ceiling);
-                    photo[c][y, x] = (float)Math.Min(Sky + (Noise * (ground + noise + giant + second)), Ceiling);
+                    photo[c][y, x] = (float)Math.Min(Sky + (Noise * (ground + noise + giant + second + rest)), Ceiling);
                 }
             }
         }
         return new GiantStarScene { Size = size, X = gx, Y = gy, Photo = photo, Truth = truth, Stars = field.DrainToImmutable() };
     }
+
+    // Wisps that run down to the right, a third as steep as they are long.
+    private static double Wisp(double dx, double dy) => Math.Cos((2 * Math.PI * ((dy * .949) - (dx * .316)) / 44) + .9);
 
     private static double Moffat(double r, double fwhm)
     {
@@ -132,8 +158,8 @@ internal sealed class GiantStarScene
     }
 
     // The giant in units of the noise: a star's own form far past the ceiling, a halo that falls as real ones do, fine rays in it,
-    // and what the telescope adds.
-    private static double GiantLight(double dx, double dy, double r, bool spikes, bool reflection, double[] phase, double starFwhm)
+    // and what the telescope adds. `own` is what this star's glow has that the others' have not: by how much, and which way.
+    private static double GiantLight(double dx, double dy, double r, bool spikes, bool reflection, double[] phase, double starFwhm, (double Share, double Turn) own)
     {
         var angle = Math.Atan2(dy, dx);
         var rays = 0.0;
@@ -141,7 +167,8 @@ internal sealed class GiantStarScene
         {
             rays += Math.Cos(((k + 6) * angle) + phase[k]);
         }
-        var halo = 520 * Math.Pow(12 / Math.Max(r, 5), 2.4) * (1 + (.018 * rays));
+        var lobes = own.Share * (Math.Cos((2 * angle) + own.Turn) + (.6 * Math.Cos((3 * angle) - (2 * own.Turn))));
+        var halo = 520 * Math.Pow(12 / Math.Max(r, 5), 2.4) * (1 + (.018 * rays) + lobes);
         var light = (2e6 * Moffat(r, starFwhm)) + halo;
         if (reflection)
         {
