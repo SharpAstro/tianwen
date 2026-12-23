@@ -151,7 +151,7 @@ white words at night. All of them reach 4.5:1 by day now, and 3:1 in a control t
 floor. The seconds left of an exposure stand beside its bar, where its fill had run under them; "Settled"
 and "Aligned" are told by a filled light and an empty one, not by its colour alone; and an alignment's camera says why it cannot be changed while one runs.
 The same holds for a control the pointer is on, which lights and used to lose its words by it: the marks that pin a target, the date and its arrows in the
-window's bar, the night calendar, the home board's cards, the choices and switches of the planetary panel. The FITS viewer's toolbar, sliders, file list and playback bar follow the theme too, where they
+window's bar, the night calendar, the home board's cards, the choices of the planetary panel. The FITS viewer's toolbar, sliders, file list and playback bar follow the theme too, where they
 were grey and blue with white words in every one of them; a button that is on is the app's orange there now, not blue, and the panels over the picture let
 less of it through.
 
@@ -161,6 +161,9 @@ show a value and change it, on the Equipment tab, the flats and the polar alignm
 the field being typed in are ringed in amber there, so that they are not taken for what is chosen. Scroll bars and the sliders of the viewer's Tone
 popover and wavelets spent blue at night and do not any more. The light and the dark theme are as they were, but for the scroll bars of the device list,
 the planner's targets, the notifications, the viewer's file list and the menus, which were near black on a light page.
+
+**High speed and Reduce background are switches,** in every theme, as every other setting that is on or off: the one on the planetary panel, the
+other in the viewer's Background popover. Only the switch is pressed, not its row.
 
 **A running session's view keeps its rows.** In a window under 885 units (with two telescopes) the right panel was painted over the second one's
 readouts, and before a session over the capture buttons; the panel with the buttons keeps its width now and the other gives way. In a short window the

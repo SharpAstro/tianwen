@@ -229,16 +229,6 @@ namespace TianWen.UI.Abstractions
                             .WithEdgeOf(choice))
                     .RowH(BaseRowHeight);
 
-            // A true/false preference is a label at the left and a Regular switch at the right edge; only the switch
-            // flips it, never its row or label (DSN-1 v4). The row spans the panel (WStar): left to its content, the star
-            // label would get no width and the switch would sit on it.
-            Layout.Node SwitchRow(string label, bool on, string action, Action<bool> onToggle) =>
-                Layout.Builder.HStack(
-                        Layout.Builder.Text(label, BaseFontSize * 0.78f, DimText, TextAlign.Near, TextAlign.Center).WStar(),
-                        Layout.Builder.Switch(on, onToggle, GuiTheme.Theme, Layout.SwitchSize.Regular,
-                            hit: new HitResult.ButtonHit(action)))
-                    .CrossCenter().WStar();
-
             var onDoneLabel = cfg.OnDone switch
             {
                 PolarAlignmentOnDone.ReverseAxisBack => "Reverse",
@@ -278,16 +268,16 @@ namespace TianWen.UI.Abstractions
                     state.PolarSetupConfig = state.PolarSetupConfig with { OnDone = next };
                     state.NeedsRedraw = true;
                 }),
-                SwitchRow("Save frames", cfg.SaveFrames, "PolarSetupSaveFrames", on =>
+                FormRowLayout.SwitchRow("Save frames", cfg.SaveFrames, "PolarSetupSaveFrames", on =>
                 {
                     state.PolarSetupConfig = state.PolarSetupConfig with { SaveFrames = on };
                     state.NeedsRedraw = true;
-                }),
-                SwitchRow("Incremental", cfg.UseIncrementalSolver, "PolarSetupUseIncremental", on =>
+                }, BaseFontSize * 0.78f, DimText),
+                FormRowLayout.SwitchRow("Incremental", cfg.UseIncrementalSolver, "PolarSetupUseIncremental", on =>
                 {
                     state.PolarSetupConfig = state.PolarSetupConfig with { UseIncrementalSolver = on };
                     state.NeedsRedraw = true;
-                }));
+                }, BaseFontSize * 0.78f, DimText));
 
             var startBtn = Layout.Builder.Button("Start", Layout.ButtonKind.Accent, () =>
                 {

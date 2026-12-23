@@ -640,8 +640,11 @@ is the rod index of `tools/theme-mocks.py` times the area of a control of 100 by
   lights as what is chosen, or as a button that shows a value, and has no edge round it. Of 32 places put back to their old look one at a
   time it missed ten, since no frame of the sweep showed them: those states are drawn for it now (`Dressed`), each with the names of the
   buttons that have to have an edge there. They found words too faint in every theme as well, in the planetary panel: a depth, a filter or a
-  planet that is not chosen, and a switch that is off (3.1:1 at night and 2.5:1 under the pointer; 4.3:1 and 2.8:1 in Dark; 3.3:1 under the
+  planet that is not chosen, and a tick box that was off (3.1:1 at night and 2.5:1 under the pointer; 4.3:1 and 2.8:1 in Dark; 3.3:1 under the
   pointer in Light).
+- **What is on or off is no choice either.** The planetary panel's High speed and the viewer's Reduce background were the last two tick boxes
+  of the app: ticked, their whole row stood as something chosen, edge and accent words. They are DSN-1's switch now, as every other setting
+  is, in every theme (the owner, 2026-12-23), so an edge at night says "this one of a few" or "this button is on" and nothing else.
 
 **The focus has a shade of its own at night.** The ring round the control the keyboard is on, and the border and the caret of the field
 being typed in, were the accent, which is what the edge of a choice is now. Night states `UiPalette.Focus` as an amber, `#ffb000`: 1.6

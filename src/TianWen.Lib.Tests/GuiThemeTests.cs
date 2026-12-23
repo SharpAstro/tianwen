@@ -587,8 +587,8 @@ namespace TianWen.Lib.Tests
             }
         }
 
-        // Everything the panel offers to choose, with something chosen of each: the filter in the beam, the planet, the stream's depth, and the
-        // high-speed switch on. Every word and mark of it is asked for its contrast with the fill it stands on, at rest and under the pointer.
+        // Everything the panel offers to choose, with something chosen of each: the filter in the beam, the planet and the stream's depth.
+        // Every word and mark of it is asked for its contrast with the fill it stands on, at rest and under the pointer.
         [Theory]
         [InlineData("Light")]
         [InlineData("Dark")]
@@ -614,7 +614,7 @@ namespace TianWen.Lib.Tests
 
                 var nodes = new List<Layout.ArrangedNode<float>>();
                 host.CollectPaintedNodes(nodes);
-                foreach (var chosen in new[] { "Filter2", "PlanetSaturn", "Depth16", "HighSpeed" })
+                foreach (var chosen in new[] { "Filter2", "PlanetSaturn", "Depth16" })
                 {
                     var control = nodes.Single(n => n.Node.Hit is HitResult.ButtonHit hit && hit.Action == chosen).Node;
                     var inked = Inked(control, ground: []).ToList();

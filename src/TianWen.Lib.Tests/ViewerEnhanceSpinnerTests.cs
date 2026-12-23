@@ -12,7 +12,8 @@ using Xunit;
 namespace TianWen.Lib.Tests;
 
 /// <summary>
-/// The Enhance popover's busy button turns a spinner, the one thing tianwen-fits paints that moves. Its host sets the motion
+/// The Enhance popover's busy button turns a spinner for as long as an enhance runs, where the other thing tianwen-fits paints
+/// that moves, a switch's knob, is there in 150 ms (<see cref="ViewerBackgroundPopoverTests"/>). Its host sets the motion
 /// clock each frame and asks for a frame while the spinner is painted: twenty a second, not the display's rate (the enhance runs
 /// on the GPU the window draws with), and each one repaints the button's rect alone, never the picture under it.
 /// </summary>

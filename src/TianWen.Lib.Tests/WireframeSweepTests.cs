@@ -350,8 +350,8 @@ public class WireframeSweepTests
             state.AdvancedDeviceSettingsExpanded = true;
         }), [$"Cycle_{DeviceQueryKey.PulseGuideSource.Key}", $"Inc_{DeviceQueryKey.MaxCalibrationAttempts.Key}"]),
         ["equipment, the mount's limits being edited"] = (Equipment(static (state, _) => state.IsEditingMountLimits = true), ["CycleLimitsEnabled"]),
-        // High speed is on from the start.
-        ["planetary, the capture panel"] = (CapturePanel(press: null), ["HighSpeed"]),
+        // High speed's switch is on from the start.
+        ["planetary, the capture panel"] = (CapturePanel(press: null), []),
         ["planetary, high speed off"] = (CapturePanel(press: "HighSpeed"), []),
         // The first telescope's picture chosen, and a button of its camera's lens held down.
         ["live session, a lens button held"] = ((renderer, content, scale) =>
@@ -376,6 +376,7 @@ public class WireframeSweepTests
         }, ["ViewerOTA0", "LensNearSmall"]),
         ["viewer, white balance popover with its calibration on"] = (ViewerScenario("white balance popover, calibrated"), ["ToggleColorCalibration"]),
         ["viewer, enhance popover of a planet"] = (ViewerScenario("enhance popover of a planet, sharpened"), ["WaveletToggle"]),
+        ["viewer, background popover of a stretched picture"] = (ViewerScenario("background popover, stretched"), []),
     };
 
     private static Draw CapturePanel(string? press) => (renderer, content, scale) =>
@@ -1348,7 +1349,7 @@ public class WireframeSweepTests
     // open in turn. The viewer chrome has its own scale (InterfaceScale 1), so only the DPI is swept.
     public static TheoryData<string> ViewerStates => [.. ViewerStateNames];
 
-    private static string[] ViewerStateNames => ["chrome", "tone popover", "enhance popover", "white balance popover"];
+    private static string[] ViewerStateNames => ["chrome", "tone popover", "enhance popover", "white balance popover", "background popover"];
 
     private static Draw ViewerScenario(string state) => async (renderer, content, scale) =>
     {
@@ -1389,6 +1390,12 @@ public class WireframeSweepTests
                 viewerState.EnhancePopover.Open();
                 break;
             case "white balance popover": viewerState.WhiteBalancePopover.Open(); break;
+            // Without a stretch its reduce cannot run: the switch is locked and the dial under it dimmed.
+            case "background popover": viewerState.BackgroundPopover.Open(); break;
+            case "background popover, stretched":
+                viewerState.StretchMode = StretchMode.Unlinked;
+                viewerState.BackgroundPopover.Open();
+                break;
             case "white balance popover, calibrated":
                 viewerState.WhiteBalancePopover.Open();
                 // Five stars are what a calibration asks for, and its button takes no press without them.

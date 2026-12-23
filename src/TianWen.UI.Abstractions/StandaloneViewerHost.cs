@@ -252,7 +252,7 @@ public sealed class StandaloneViewerHost<TSurface>
         _motionOnlyFrame = false;
 
         // The motion clock, once a frame, off the controller's own clock (a test turns it): the Enhance popover's busy button
-        // turns its spinner on it. This host paints that button, so it sets the clock as tianwen-gui does.
+        // turns its spinner on it and a switch's knob slides by it. This host paints both, so it sets the clock as tianwen-gui does.
         _viewer.Ui.MotionMilliseconds = BusyOutcome.Now(_controller.TimeProvider);
     }
 
@@ -260,17 +260,19 @@ public sealed class StandaloneViewerHost<TSurface>
     private bool _motionOnlyFrame;
 
     /// <summary>
-    /// The least time between two frames drawn only because a spinner turns, milliseconds: twenty a second. An enhance is the one
-    /// thing that spins here, and it runs on the GPU the window draws with, so the spinner is not drawn at the display's rate.
+    /// The least time between two frames drawn only because something moves while an enhance runs, milliseconds: twenty a second. The
+    /// enhance is the one thing that spins here, and it runs on the GPU the window draws with, so its spinner is not drawn at the
+    /// display's rate. With none running, what moves is a switch's knob, for <see cref="MotionClock.KnobSlideMilliseconds"/> after a
+    /// press: four frames at this pace, so it is drawn as often as the loop asks, which is once a refresh.
     /// </summary>
     internal const long MotionFrameMilliseconds = 50;
 
     private long _lastMotionFrame = long.MinValue / 2;
 
     /// <summary>
-    /// Whether a frame is owed because something painted moves (<see cref="WindowUiSettings.IsMoving"/>) and the last such frame is
-    /// <see cref="MotionFrameMilliseconds"/> old; it declares that frame's damage, the moving control's rect alone. Asked only when
-    /// nothing else wants the frame, since another reason's change lies outside that rect.
+    /// Whether a frame is owed because something painted moves (<see cref="WindowUiSettings.IsMoving"/>) and, while an enhance runs, the
+    /// last such frame is <see cref="MotionFrameMilliseconds"/> old; it declares that frame's damage, the moving control's rect alone.
+    /// Asked only when nothing else wants the frame, since another reason's change lies outside that rect.
     /// </summary>
     private bool MotionFrameDue()
     {
@@ -280,7 +282,7 @@ public sealed class StandaloneViewerHost<TSurface>
         }
 
         var now = BusyOutcome.Now(_controller.TimeProvider);
-        if (now - _lastMotionFrame < MotionFrameMilliseconds)
+        if (_state.IsEnhancing && now - _lastMotionFrame < MotionFrameMilliseconds)
         {
             return false;
         }
