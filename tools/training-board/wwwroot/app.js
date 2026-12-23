@@ -1371,7 +1371,10 @@ async function reviewTilesView(ctx) {
     compare.href = `#/tiles/${item.export}/${item.cell}`;
 
     input.head.replaceChildren(el("span", { class: "frame-name", text: "Input" }), badge(item.photoBadge));
-    input.caption.textContent = shown.photo ? (shown.photoLabel ?? "") : "";
+    // At most the four lines the caption reserves, the whole label on hover: a longer one would move the verdict's buttons where
+    // the frames wrap.
+    const photoWords = shown.photo ? (shown.photoLabel ?? "") : "";
+    input.caption.replaceChildren(el("div", { class: "four-lines", text: photoWords, title: photoWords }));
     pair.head.replaceChildren(el("span", { class: "frame-name", text: "draw 1" }), badge(item.drawBadge),
       el("span", { class: "muted", text: "|" }), el("span", { class: "frame-name", text: "truth" }), badge(item.truthBadge));
     pair.caption.replaceChildren(el("div", { text: `Left of the line: ${shown.inputLabel ?? "draw 1"}, what the network sees.` }),
@@ -1436,7 +1439,9 @@ async function reviewTilesView(ctx) {
     loadPlate(item.export, item.cell, plateImg, plateSquare, ctx.abort.signal, isCurrent).then(label => {
       if (label === null || !isCurrent()) return;
       plate.note.hidden = true;
-      plate.caption.replaceChildren(el("div", { text: label }),
+      // One line, the whole label on hover: the plate is the tallest frame of its row, so a caption that grew with the label's
+      // words would move the verdict's buttons when the plate arrives.
+      plate.caption.replaceChildren(el("div", { class: "one-line", text: label, title: label }),
         el("div", { class: "row-tight" }, el("span", { class: "plate-legend" }), el("span", { text: `cell ${item.cell}, x ${shown.cell.x}, y ${shown.cell.y}` })),
         plateLink);
     }).catch(error => {
@@ -1782,10 +1787,14 @@ async function cellView(ctx, id, cellIndex) {
   const gainText = el("span", { class: "small", text: "×1" });
   gain.addEventListener("input", () => { state.gain = 2 ** Number(gain.value); gainText.textContent = `×${NUMBER.format(state.gain)}`; redrawAll(); });
   const option = f => el("option", { value: f.id, text: f.label });
-  const selectA = el("select", { "aria-label": "Frame A" }, imageFrames.map(option));
-  const selectB = el("select", { "aria-label": "Frame B" }, imageFrames.map(option));
+  const selectA = el("select", { class: "frame-pick", "aria-label": "Frame A" }, imageFrames.map(option));
+  const selectB = el("select", { class: "frame-pick", "aria-label": "Frame B" }, imageFrames.map(option));
   if (state.a) selectA.value = state.a;
   if (state.b) selectB.value = state.b;
+  // A frame's label can be longer than its picker, which cuts it: the whole label is the picker's hover text.
+  const showWhole = select => { select.title = select.selectedOptions[0]?.textContent ?? ""; };
+  showWhole(selectA);
+  showWhole(selectB);
   const flipButtons = ["a", "b"].map(which => el("button", { type: "button", "aria-pressed": String(which === state.flip), text: which.toUpperCase(),
     onclick: () => setFlip(which) }));
   const diffGain = el("input", { type: "range", min: "0", max: String(DIFF_GAIN_MAX_LOG2), step: "0.25", value: "3", "aria-label": "Gain of the difference" });
@@ -1795,8 +1804,8 @@ async function cellView(ctx, id, cellIndex) {
     diffText.textContent = `×${NUMBER.format(state.diffGain)}${state.diffSigma === null ? "" : `, σ ${fmt(state.diffSigma)}`}${state.diffAuto ? " (±3σ)" : ""}`;
   };
   diffGain.addEventListener("input", () => { state.diffAuto = false; state.diffGain = 2 ** Number(diffGain.value); showDiffGain(); drawSpecial(); });
-  selectA.addEventListener("change", () => { state.a = selectA.value; state.diffAuto = true; drawSpecial(); });
-  selectB.addEventListener("change", () => { state.b = selectB.value; state.diffAuto = true; drawSpecial(); });
+  selectA.addEventListener("change", () => { showWhole(selectA); state.a = selectA.value; state.diffAuto = true; drawSpecial(); });
+  selectB.addEventListener("change", () => { showWhole(selectB); state.b = selectB.value; state.diffAuto = true; drawSpecial(); });
 
   view.append(el("div", { class: "toolbar" },
     prev ? el("a", { class: "button-link", href: prev, text: "Previous cell" }) : el("button", { type: "button", class: "control", disabled: true, text: "Previous cell" }),

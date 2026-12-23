@@ -315,9 +315,17 @@ design TIA-DSN2 (#2882); these are the four asks it starts from.
   `meta.json`), because a cell's origin is in that bake's pixels and another bake of the session may be registered
   differently. Where the source names no bake, or that bake holds no such master, it is the newest bake the index found
   whose `session-masters/` holds one, and the label says that it may not line up with the cell. It is stretched by the
-  board, not as the truth was: each channel's black point at the source's recorded quantile (a cache's
+  board, over the whole master: each channel's black point at the source's recorded quantile (a cache's
   `stretch_black_point_quantile`, else 1e-5) and its median to 0.25, and its label says so ("the board's own stretch; from
-  <bake>"). A master is read whole, so one read also cuts the source's nearby cells of the same session; the cuts are kept
+  <bake>"). A cache that records a depth beside its quantile (`stretch_black_point_sigma`, the rule of #2870) gets its truth's
+  whole rule instead: the depth bounded by the quantile (`Image.TryBoundedSkyNoiseBlackPoint`), measured over the
+  well-covered area where the cache says so (`stretch_well_covered`, `WellCoveredStretch`), the two routines the exporter and
+  the runner use. By the quantile alone, on the two such caches of 2026-12-22 (`cache-short-cc` and `cache-teach` of round
+  27b, 1,326 cells), the photo had 0.3 to 2.1 times the contrast its truth's own stretch gives it (over 1.5 times on 401
+  cells), and 13 cells held more of their pixels at zero than their truth did (by over 0.1 % of the cell; 1.6 % against 0.2 %
+  in the worst). The middle cell of `cache-teach` lay 2.3 grey levels of 255 from its truth, and lies 0.35 from it by the
+  whole rule; the same rule over the whole frame, without the area, left 1.4, because the thin border's darker pixels set its
+  black point. A master is read whole, so one read also cuts the source's nearby cells of the same session; the cuts are kept
   within 96 MB and the master released, and at most two masters are read at once (`SessionPhotos.MastersAtOnce`).
   The photo is the first frame, so a cell opens as photo against truth. The review page's photo panel takes the same
   cut when the export wrote none, and its caption says which stretch it is.

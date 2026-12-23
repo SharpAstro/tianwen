@@ -137,6 +137,7 @@ button.control[hidden], .button-link[hidden] { display: none; }
 .toolbar { display: flex; align-items: center; gap: var(--gap); flex-wrap: wrap; margin: 0 0 var(--gap); min-height: var(--control-height); }
 .toolbar label { display: inline-flex; align-items: center; gap: 6px; height: var(--control-height); color: var(--ink-2); font-size: 13px; }
 .toolbar input[type="range"] { accent-color: var(--accent); width: 120px; }
+.toolbar select.frame-pick { max-width: 22em; text-overflow: ellipsis; }
 .hint { color: var(--ink-2); font-size: 12px; margin: 0; }
 .chip {
   height: 24px; padding: 0 10px; border-radius: 12px; border: 1px solid var(--edge); background: var(--control); color: var(--ink);
@@ -317,6 +318,8 @@ a.count-chip:hover { background: var(--control-hover); }
 .queue-view.plate-view { width: 100%; height: 320px; background: none; overflow: visible; display: flex; align-items: flex-start; }
 .frame-caption { margin-top: 6px; min-height: calc(4 * 1.45em); overflow-wrap: anywhere; }
 .frame-caption > * + * { margin-top: 2px; }
+.frame-caption .one-line { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.frame-caption .four-lines { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; line-clamp: 4; overflow: hidden; }
 .hh { position: relative; width: 256px; height: 256px; cursor: ew-resize; touch-action: none; }
 .hh canvas { position: absolute; left: 0; top: 0; }
 .hh [hidden] { display: none; }

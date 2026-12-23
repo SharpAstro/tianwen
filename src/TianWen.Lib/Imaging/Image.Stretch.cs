@@ -399,8 +399,7 @@ public partial class Image
         var missing = Array.IndexOf(measured, false);
         if (missing >= 0)
         {
-            throw new InvalidOperationException(
-                $"channel {missing} has no {SkyNoiseBlock} px block free of absent pixels with noise in it, so there is no sky noise to set a black point by");
+            throw NoSkyNoise(missing);
         }
 
         return (origMin, balances);
@@ -446,6 +445,89 @@ public partial class Image
 
         return (origMin, balances);
     }
+
+    /// <summary>How far under the quantile, in sky sigma (<see cref="TryEstimateSkyNoise"/>), a bounded depth's black point may
+    /// go (<see cref="TryBoundedSkyNoiseBlackPoint"/>, #2870): the darkest region's own noise stands above it rather than across
+    /// it. Part of the bounded rule as a model's contract states it (a depth and a quantile together), so another value is
+    /// another rule and needs a contract field of its own before it changes.</summary>
+    public const double BlackPointBoundMarginSigma = 3.0;
+
+    /// <summary>
+    /// One channel's black point by a depth in sky noise bounded by a quantile (#2870), and how far the channel's median stands
+    /// above it. The black point is the depth's (<see cref="MtfStretchParametersFromSkyNoise"/>), unless the value at
+    /// <paramref name="blackPointQuantile"/> (<see cref="QuantileAndShiftedMedian"/>) less
+    /// <see cref="BlackPointBoundMarginSigma"/> sky sigma lies lower, and then that. The one routine of the rule: the training
+    /// export, the model runner and the training board's photo all come through here
+    /// (<c>ChunkedNafnetRunner.InputStretchParameters</c> says why each part of it is what it is).
+    /// </summary>
+    /// <param name="channel">The channel to measure.</param>
+    /// <param name="blackPointSigma">How many sky-noise sigma under its median the depth's black point lies; over 0.</param>
+    /// <param name="blackPointQuantile">The quantile that bounds it; in (0, 0.5).</param>
+    /// <param name="exclude">Pixels left out of every measurement (the canvas ring).</param>
+    /// <param name="blackPoint">The black point, in the image's own units; NaN when there is none to give.</param>
+    /// <param name="medianAbove">The channel's median above <paramref name="blackPoint"/>, which the balance is made from.</param>
+    /// <returns><see langword="false"/> when the channel has no sky noise to count a depth in.</returns>
+    public bool TryBoundedSkyNoiseBlackPoint(int channel, double blackPointSigma, double blackPointQuantile, BitMatrix? exclude,
+        out float blackPoint, out double medianAbove)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(blackPointSigma);
+        if (!(blackPointQuantile > 0 && blackPointQuantile < 0.5))
+        {
+            throw new ArgumentOutOfRangeException(nameof(blackPointQuantile), blackPointQuantile, "a black point's quantile lies in (0, 0.5)");
+        }
+        if (!TryEstimateSkyNoise(channel, exclude, out var sigma))
+        {
+            (blackPoint, medianAbove) = (float.NaN, double.NaN);
+            return false;
+        }
+        var (min, shiftedMedian) = MinAndShiftedMedian(channel, exclude);
+        medianAbove = blackPointSigma * sigma;
+        blackPoint = (float)(min + (double)shiftedMedian - medianAbove);
+        var (atQuantile, _) = QuantileAndShiftedMedian(channel, blackPointQuantile, exclude);
+        var floor = atQuantile - (BlackPointBoundMarginSigma * sigma);
+        if (floor < blackPoint)
+        {
+            // The median is read back from the depth's black point, a float, as every export and model of this rule had it.
+            var median = blackPoint + (blackPointSigma * sigma);
+            (blackPoint, medianAbove) = ((float)floor, median - floor);
+        }
+        return true;
+    }
+
+    /// <summary>
+    /// <see cref="MtfStretchParametersFromSkyNoise"/> with each channel's depth bounded by a quantile of its pixels
+    /// (<see cref="TryBoundedSkyNoiseBlackPoint"/>), so that real dark sky lying further under the median than the depth is not
+    /// clipped. A frame whose sky reaches no deeper than the depth gets the depth's parameters to the bit.
+    /// </summary>
+    /// <param name="targetMedian">Output median each channel's median is mapped to.</param>
+    /// <param name="blackPointSigma">How many sky-noise sigma under its median the depth's black point lies; over 0.</param>
+    /// <param name="blackPointQuantile">The quantile that bounds it; in (0, 0.5).</param>
+    /// <param name="exclude">Pixels left out of every measurement (the canvas ring).</param>
+    /// <exception cref="InvalidOperationException">A channel has no sky noise to give, as
+    /// <see cref="MtfStretchParametersFromSkyNoise"/> refuses it.</exception>
+    public (float[] OrigMin, double[] Balances) MtfStretchParametersFromBoundedSkyNoise(double targetMedian, double blackPointSigma,
+        double blackPointQuantile, BitMatrix? exclude = null)
+    {
+        var channels = ChannelCount;
+        var origMin = new float[channels];
+        var balances = new double[channels];
+        var measured = new bool[channels];
+        // As in MtfStretchParameters, each channel is measured on its own, so they run side by side.
+        ParallelFor.Run(channels, c =>
+        {
+            if (TryBoundedSkyNoiseBlackPoint(c, blackPointSigma, blackPointQuantile, exclude, out var black, out var above))
+            {
+                origMin[c] = black;
+                balances[c] = MidtonesBalanceFor(above, targetMedian);
+                measured[c] = true;
+            }
+        });
+        var missing = Array.IndexOf(measured, false);
+        return missing < 0 ? (origMin, balances) : throw NoSkyNoise(missing);
+    }
+
+    private static InvalidOperationException NoSkyNoise(int channel)
+        => new($"channel {channel} has no {SkyNoiseBlock} px block free of absent pixels with noise in it, so there is no sky noise to set a black point by");
 
     /// <summary>
     /// One channel's value at <paramref name="quantile"/> of its measured pixels (the black point of

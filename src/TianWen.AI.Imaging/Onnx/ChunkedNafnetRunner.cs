@@ -400,18 +400,13 @@ public static class ChunkedNafnetRunner
     internal static (bool Applied, float[]? OrigMin, double[]? Balances) InputStretchParameters(Image input, BitMatrix? absent, double? blackPointSigma)
         => InputStretchParameters(input, absent, blackPointSigma, blackPointQuantile: null);
 
-    /// <summary>How far under the quantile, in sky sigma (<see cref="Image.TryEstimateSkyNoise"/>), a bounded depth's black
-    /// point may go (#2870): the darkest region's own noise stands above it rather than across it. Part of the bounded rule
-    /// as a contract states it (a depth and a quantile together), so another value is another rule and needs a contract
-    /// field of its own before it changes.</summary>
-    internal const double BlackPointBoundMarginSigma = 3.0;
-
     /// <summary>
     /// <see cref="InputStretchParameters(Image, BitMatrix?, double?)"/> with the third rule beside the depth and the
     /// minimum: with <paramref name="blackPointQuantile"/> each channel's black point is that quantile of its measured
     /// pixels (<see cref="Image.MtfStretchParametersFromQuantile"/>, #2309, R11).
-    /// <para><b>Both together: the depth, bounded by the quantile</b> (#2870). Each channel's black point is the depth's,
-    /// unless the quantile less <see cref="BlackPointBoundMarginSigma"/> sky sigma lies lower, and then that, each with its own
+    /// <para><b>Both together: the depth, bounded by the quantile</b> (<see cref="Image.MtfStretchParametersFromBoundedSkyNoise"/>,
+    /// #2870). Each channel's black point is the depth's,
+    /// unless the quantile less <see cref="Image.BlackPointBoundMarginSigma"/> sky sigma lies lower, and then that, each with its own
     /// balance, so the sky's median lands on <see cref="AiNafnetInputs.TargetMedian"/> either way. The depth alone puts the black point
     /// <paramref name="blackPointSigma"/> sky sigma under the median whatever the frame holds below it: on a deep stack
     /// with a large gradient (a nebula field, a frame-filling galaxy, a vignetted corner) real dark sky lies further under
@@ -442,34 +437,13 @@ public static class ChunkedNafnetRunner
             // nonlinearity near saturation amplifies per-channel noise around bright stars.
             return (false, null, null);
         }
-        var (origMin, balances) = blackPointSigma is { } depth
-            ? input.MtfStretchParametersFromSkyNoise(AiNafnetInputs.TargetMedian, depth, absent)
-            : blackPointQuantile is { } quantile
-                ? input.MtfStretchParametersFromQuantile(AiNafnetInputs.TargetMedian, quantile, absent)
-                : input.MtfStretchParameters(AiNafnetInputs.TargetMedian, absent);
-        if (blackPointSigma is { } boundedDepth && blackPointQuantile is { } bound)
+        var (origMin, balances) = (blackPointSigma, blackPointQuantile) switch
         {
-            // The depth bounded by the quantile less BlackPointBoundMarginSigma sky sigma: a channel whose bound lies under the
-            // depth's black point takes the bound, and the balance that maps its median, as far above the bound, to the target.
-            // The depth rule's black point is its median less the depth in sky sigma, so the median is read back from it.
-            var (quantileMin, _) = input.MtfStretchParametersFromQuantile(AiNafnetInputs.TargetMedian, bound, absent);
-            float[] min = [.. origMin];
-            double[] bal = [.. balances];
-            for (var c = 0; c < min.Length; c++)
-            {
-                if (!input.TryEstimateSkyNoise(c, absent, out var sigma))
-                {
-                    continue;
-                }
-                var floor = quantileMin[c] - (BlackPointBoundMarginSigma * sigma);
-                if (floor < min[c])
-                {
-                    var median = min[c] + (boundedDepth * sigma);
-                    (min[c], bal[c]) = ((float)floor, Image.MidtonesBalanceFor(median - floor, AiNafnetInputs.TargetMedian));
-                }
-            }
-            return (true, min, bal);
-        }
+            ({ } depth, { } bound) => input.MtfStretchParametersFromBoundedSkyNoise(AiNafnetInputs.TargetMedian, depth, bound, absent),
+            ({ } depth, null) => input.MtfStretchParametersFromSkyNoise(AiNafnetInputs.TargetMedian, depth, absent),
+            (null, { } quantile) => input.MtfStretchParametersFromQuantile(AiNafnetInputs.TargetMedian, quantile, absent),
+            _ => input.MtfStretchParameters(AiNafnetInputs.TargetMedian, absent),
+        };
         return (true, origMin, balances);
     }
 

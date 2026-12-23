@@ -256,7 +256,7 @@ internal static class BoardApi
         var written = frames.Where(f => f.Id.EndsWith("-photo", StringComparison.Ordinal)).ToArray();
         if (written.Length == 0 && frames.FirstOrDefault(f => f.Group == "frames") is { } first && photos.Find(snapshot, source, cell.Session) is { } master)
         {
-            written = [new FrameInfo(BakePhotoFrame, FrameLabels.PhotoFromBake(master), "frames", first.Channels, first.Width, first.Height, FrameDisplay.Image)];
+            written = [new FrameInfo(BakePhotoFrame, FrameLabels.PhotoFromBake(master, photos.BlackPointOf(source)), "frames", first.Channels, first.Width, first.Height, FrameDisplay.Image)];
         }
         return written.Concat(frames.Where(f => !f.Id.EndsWith("-photo", StringComparison.Ordinal)));
     }
@@ -294,7 +294,7 @@ internal static class BoardApi
         }
         try
         {
-            return await photos.CutAsync(master, photos.QuantileOf(entry), info.X, info.Y, first.Width, near, cancellationToken) is { } tile
+            return await photos.CutAsync(master, photos.BlackPointOf(entry), info.X, info.Y, first.Width, near, cancellationToken) is { } tile
                 ? new TileResult(tile)
                 : Results.Json(new ErrorDto($"{master.Path} could not be read as a FITS image"), statusCode: StatusCodes.Status503ServiceUnavailable);
         }
@@ -329,8 +329,8 @@ internal static class BoardApi
         var side = open.Frames(cell).FirstOrDefault(f => f.Group == "frames")?.Width ?? 256;
         try
         {
-            return await photos.PlateAsync(master, photos.QuantileOf(entry), cancellationToken) is { } plate
-                ? new PlateResult(plate, info.X, info.Y, side, FrameLabels.PlateFromBake(master))
+            return await photos.PlateAsync(master, photos.BlackPointOf(entry), cancellationToken) is { } plate
+                ? new PlateResult(plate, info.X, info.Y, side, FrameLabels.PlateFromBake(master, photos.BlackPointOf(entry)))
                 : Results.Json(new ErrorDto($"{master.Path} could not be read as a FITS image"), statusCode: StatusCodes.Status503ServiceUnavailable);
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)

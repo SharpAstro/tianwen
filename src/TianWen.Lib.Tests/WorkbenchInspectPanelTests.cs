@@ -571,8 +571,9 @@ public sealed class WorkbenchInspectPanelTests : IDisposable
         }
     }
 
-    // The panel's texts (between the tree and the canvas) against the fill beside each, at the floor of the palette: 4.5 to 1, Night 3 to 1
-    // (judged at night). Each kind of cell is named, so a miss says which.
+    // The panel's texts (between the tree and the canvas, under the toolbar) against the fill beside each, at the floor of the palette: 4.5 to
+    // 1, Night 3 to 1 (judged at night). Each kind of cell is named, so a miss says which. The toolbar's own words are not among them: at
+    // 1.5 dpi its view switch stands right above the panel, and a segment with nothing to show is dim on purpose (3 to 1, DIR.Lib's rule).
     private static void PanelTextsMeetContrast(WorkbenchE2E e2e, UiThemeState theme, string when)
     {
         var floor = theme == UiThemeState.Night ? 3.0 : 4.5;
@@ -580,7 +581,8 @@ public sealed class WorkbenchInspectPanelTests : IDisposable
         var surface = e2e.Renderer.Surface;
         var kinds = new System.Collections.Generic.HashSet<string>(StringComparer.Ordinal);
         foreach (var (text, bounds, ink) in e2e.TextInks().Where(t => t.Text.Trim().Length > 0 && t.Bounds.Width > 0
-            && t.Bounds.X >= panel.X && t.Bounds.X + t.Bounds.Width <= panel.X + panel.Width))
+            && t.Bounds.X >= panel.X && t.Bounds.X + t.Bounds.Width <= panel.X + panel.Width
+            && t.Bounds.Y >= panel.Y && t.Bounds.Y + t.Bounds.Height <= panel.Y + panel.Height))
         {
             var (fx, fy) = (Math.Max(0, (int)bounds.X - 2), (int)(bounds.Y + (bounds.Height / 2f)));
             if (fy < 0 || fy >= (int)surface.Height || fx >= (int)surface.Width)

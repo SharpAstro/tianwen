@@ -497,6 +497,72 @@ public sealed class StarRemoverBlackPointTests : IDisposable
         flatBound.Balances.ShouldBe(flatDepth.Balances);
     }
 
+    /// <summary>
+    /// The training board's photo of a cache that records a depth and a quantile (#2870): the quantile alone, as the board once
+    /// stretched it, puts its whole share under the black point, and in a frame with one dark corner that share is that corner.
+    /// Here the corner is twice the quantile's share of the frame, 30 sky sigma under a flat sky: half of it goes to zero by the
+    /// quantile, and by the bounded rule only what the noise throws past three sigma, a pixel or two of the corner's 144.
+    /// <see cref="Image.TryBoundedSkyNoiseBlackPoint"/> is held against the rule's own words, the lower of the median less the
+    /// depth and the quantile less three sigma, and gives the runner's stretch to the bit.
+    /// </summary>
+    [Fact]
+    public void ADarkCornerGoesToZeroByTheQuantileAloneAndStaysByTheBoundedRule()
+    {
+        const int width = 300, height = 240, corner = 12;
+        const float sky = 0.05f, sigma = 0.0005f;
+        const double depth = 10.5, quantile = 1e-3;
+        var rng = new Random(17);
+        var data = new float[3][,];
+        for (var c = 0; c < 3; c++)
+        {
+            data[c] = new float[height, width];
+            for (var y = 0; y < height; y++)
+            {
+                for (var x = 0; x < width; x++)
+                {
+                    // Box-Muller: a Gaussian sky.
+                    var g = Math.Sqrt(-2.0 * Math.Log(1.0 - rng.NextDouble())) * Math.Cos(2.0 * Math.PI * rng.NextDouble());
+                    data[c][y, x] = (float)(sky - (x < corner && y < corner ? 30.0 * sigma : 0.0) + (sigma * g));
+                }
+            }
+        }
+        var frame = new Image(data, BitDepth.Float32, 1f, 0f, 0f, default);
+        static double ZerosInCorner(Image stretched, int channel)
+        {
+            var span = stretched.GetChannelSpan(channel);
+            var zeros = 0;
+            for (var y = 0; y < corner; y++)
+            {
+                for (var x = 0; x < corner; x++)
+                {
+                    zeros += span[(y * width) + x] <= 0f ? 1 : 0;
+                }
+            }
+            return zeros / (double)(corner * corner);
+        }
+
+        var (quantileMin, quantileBalances) = frame.MtfStretchParametersFromQuantile(AiNafnetInputs.TargetMedian, quantile);
+        var (_, boundMin, boundBalances) = ChunkedNafnetRunner.InputStretchParameters(frame, absent: null, depth, quantile);
+        var byQuantile = frame.MtfStretchWith(quantileMin, quantileBalances);
+        var byBound = frame.MtfStretchWith(boundMin.ShouldNotBeNull(), boundBalances.ShouldNotBeNull());
+        for (var c = 0; c < 3; c++)
+        {
+            ZerosInCorner(byQuantile, c).ShouldBeInRange(0.45, 0.55, $"channel {c}: the quantile's whole share lies in the corner");
+            ZerosInCorner(byBound, c).ShouldBeLessThan(0.02, $"channel {c}: the bounded rule keeps the corner, but for the noise's tail past three sigma");
+
+            frame.TryBoundedSkyNoiseBlackPoint(c, depth, quantile, exclude: null, out var black, out var medianAbove).ShouldBeTrue();
+            black.ShouldBe(boundMin[c], "the runner takes its black point from this routine");
+            Image.MidtonesBalanceFor(medianAbove, AiNafnetInputs.TargetMedian).ShouldBe(boundBalances[c]);
+            frame.TryEstimateSkyNoise(c, null, out var noise).ShouldBeTrue();
+            var (min, above) = frame.MinAndShiftedMedian(c);
+            var byDepth = min + (double)above - (depth * noise);
+            var byFloor = frame.QuantileAndShiftedMedian(c, quantile).BlackPoint - (3.0 * noise);
+            byFloor.ShouldBeLessThan(byDepth, "the corner lies under the depth, so the bound decides");
+            ((double)black).ShouldBe(byFloor, 1e-7);
+            (black + medianAbove).ShouldBe(min + (double)above, 1e-7);
+        }
+    }
+
     /// <summary>A folder of stars tiles holds one quantile, or none: the rule's own refusal beside the depth's.</summary>
     [Fact]
     public void AnExportIntoAFolderWrittenAtAnotherQuantileIsRefused()

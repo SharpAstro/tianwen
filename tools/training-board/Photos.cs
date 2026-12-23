@@ -3,7 +3,9 @@ using System.Globalization;
 using System.Text.Json;
 using SharpAstro.Png;
 using TianWen.Lib.Imaging;
+using TianWen.Lib.Imaging.Dataset;
 using TianWen.Lib.Imaging.Dataset.Training;
+using TianWen.Lib.Imaging.Stacking;
 using TianWen.Lib.IO;
 
 namespace TrainingBoard;
@@ -19,12 +21,30 @@ internal sealed record BakeMaster(string Path, string Origin);
 internal sealed record PlateThumb(byte[] Png, int Width, int Height, double Scale, int MasterWidth, int MasterHeight);
 
 /// <summary>
+/// The rule a photo's black point is set by: a low quantile of each channel's pixels; and where the source's record states a
+/// depth in sky noise beside its quantile, the truth's own rule, the depth bounded by that quantile
+/// (<see cref="Image.TryBoundedSkyNoiseBlackPoint"/>, #2870), measured where the truth's was. By the quantile alone such a
+/// cache's photo had another contrast than its truth, up to twice as grainy a sky, and on some tiles held at zero dark sky that
+/// the truth shows (docs/plans/model-training-roadmap.md, "The photo beside every cell where the board can find it").
+/// </summary>
+/// <param name="Quantile">The quantile: the source's own, or <see cref="SessionPhotos.DefaultQuantile"/> where it records none.</param>
+/// <param name="Depth">The depth in sky-noise sigma under the median, or null for a source that does not record both.</param>
+/// <param name="WellCovered">With a depth, whether it is all measured over the master's well-covered area alone
+/// (<see cref="WellCoveredStretch"/>), as the source records of its truths.</param>
+internal readonly record struct PhotoBlackPoint(double Quantile, double? Depth = null, bool WellCovered = false)
+{
+    public override string ToString() => Depth is { } depth
+        ? string.Create(CultureInfo.InvariantCulture, $"{depth:G3} sky-noise sigma under the median, bounded by the {Quantile:G3} quantile{(WellCovered ? ", over the well-covered area" : "")}")
+        : string.Create(CultureInfo.InvariantCulture, $"at the {Quantile:G3} quantile");
+}
+
+/// <summary>
 /// The photo beside every cell where the board can find it (owner, 2026-12-21: "always show the original input, where
 /// possible"): a cell whose source wrote no photo (a cache, an export made without <c>--photo-tiles</c>) is shown the
 /// session's stacked master from the bake it was cut from, cut at the cell; where that is not known or not there, from the
-/// newest bake the index found, said so in the frame's label (<see cref="Find"/>). It is stretched by the board, not as the truth
-/// was: one stretch per master (each channel's black point at a low quantile of its pixels, its median mapped to
-/// <see cref="TargetMedian"/>), which the frame's label says. The bake is read and never written.
+/// newest bake the index found, said so in the frame's label (<see cref="Find"/>). It is stretched by the board, on the whole
+/// master: each channel's black point by <see cref="PhotoBlackPoint"/>'s rule, its median mapped to <see cref="TargetMedian"/>,
+/// which the frame's label says. The bake is read and never written.
 /// </summary>
 /// <remarks>
 /// A master is read whole (Lib has no FITS region read), so one read cuts the requested cell and the source's other cells
@@ -59,12 +79,12 @@ internal sealed class SessionPhotos(ILogger<SessionPhotos> logger)
 
     private readonly ConcurrentDictionary<string, DateTime> _hasMasters = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<(string? Bake, string Session), (BakeMaster? Master, DateTime CheckedUtc)> _found = new();
-    private readonly ConcurrentDictionary<string, double> _quantiles = new(StringComparer.OrdinalIgnoreCase);
-    private readonly ConcurrentDictionary<(string Path, double Quantile), Stretch> _stretches = new();
+    private readonly ConcurrentDictionary<string, PhotoBlackPoint> _blackPoints = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<(string Path, PhotoBlackPoint Rule), Stretch> _stretches = new();
     private readonly ConcurrentDictionary<string, SemaphoreSlim> _gates = new(StringComparer.OrdinalIgnoreCase);
     private readonly SemaphoreSlim _reads = new(MastersAtOnce, MastersAtOnce);
-    private readonly ConcurrentDictionary<(string Path, double Quantile, int X, int Y, int Size), (TileData Tile, long Touched)> _tiles = new();
-    private readonly ConcurrentDictionary<(string Path, double Quantile), (PlateThumb Thumb, long Touched)> _plates = new();
+    private readonly ConcurrentDictionary<(string Path, PhotoBlackPoint Rule, int X, int Y, int Size), (TileData Tile, long Touched)> _tiles = new();
+    private readonly ConcurrentDictionary<(string Path, PhotoBlackPoint Rule), (PlateThumb Thumb, long Touched)> _plates = new();
     private long _bytes;
     private long _clock;
 
@@ -132,21 +152,26 @@ internal sealed class SessionPhotos(ILogger<SessionPhotos> logger)
         return false;
     }
 
-    /// <summary>The black point's quantile a source's own record states (a cache's <c>stretch_black_point_quantile</c>), else
-    /// <see cref="DefaultQuantile"/>.</summary>
-    public double QuantileOf(SourceEntry source)
-        => source.Kind != SourceKind.Cache ? DefaultQuantile : _quantiles.GetOrAdd(source.Folder, folder =>
+    /// <summary>The black point's rule for a source's photos: a cache's quantile where its <c>meta.json</c> states one
+    /// (<see cref="CacheBlackPoint"/>), its whole rule where it states a depth beside it, else <see cref="DefaultQuantile"/>. A
+    /// cache that states a depth alone keeps the board's quantile: its truth clips real dark sky (#2870), and its photo is there
+    /// to show it.</summary>
+    public PhotoBlackPoint BlackPointOf(SourceEntry? source)
+        => source is not { Kind: SourceKind.Cache } ? new PhotoBlackPoint(DefaultQuantile) : _blackPoints.GetOrAdd(source.Folder, folder =>
         {
             try
             {
-                using var doc = JsonDocument.Parse(SharedRead.AllBytes(Path.Combine(folder, "meta.json")));
-                return doc.RootElement.TryGetProperty("stretch_black_point_quantile", out var q) && q.ValueKind == JsonValueKind.Number
-                    && q.GetDouble() is var value && value > 0 && value < 0.5 ? value : DefaultQuantile;
+                var stated = CacheBlackPoint.Read(SharedRead.AllBytes(Path.Combine(folder, "meta.json")));
+                return stated switch
+                {
+                    { Quantile: { } quantile, Sigma: { } depth } => new PhotoBlackPoint(quantile, depth, stated.WellCovered),
+                    { Quantile: { } quantile } => new PhotoBlackPoint(quantile),
+                    _ => new PhotoBlackPoint(DefaultQuantile),
+                };
             }
-            // InvalidOperationException: JSON whose root is not an object.
-            catch (Exception ex) when (ex is IOException or JsonException or InvalidOperationException or UnauthorizedAccessException)
+            catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
             {
-                return DefaultQuantile;
+                return new PhotoBlackPoint(DefaultQuantile);
             }
         });
 
@@ -154,9 +179,9 @@ internal sealed class SessionPhotos(ILogger<SessionPhotos> logger)
     /// The master cut at <paramref name="x"/>, <paramref name="y"/>, <paramref name="size"/> square, stretched; a pixel past
     /// the master's edge is NaN. <paramref name="alsoCut"/> are other origins of the same session the same read cuts too.
     /// </summary>
-    public Task<TileData?> CutAsync(BakeMaster master, double quantile, int x, int y, int size, IReadOnlyList<(int X, int Y)> alsoCut,
+    public Task<TileData?> CutAsync(BakeMaster master, PhotoBlackPoint rule, int x, int y, int size, IReadOnlyList<(int X, int Y)> alsoCut,
         CancellationToken cancellationToken)
-        => KeptOrReadAsync(master, () => Touch((master.Path, quantile, x, y, size)), () => ReadAndCut(master, quantile, x, y, size, alsoCut), cancellationToken);
+        => KeptOrReadAsync(master, () => Touch((master.Path, rule, x, y, size)), () => ReadAndCut(master, rule, x, y, size, alsoCut), cancellationToken);
 
     // What is kept, else what a read of the master makes: one read of a master at a time, so the second of two that ask together
     // finds what the first kept, and MastersAtOnce over all masters. A read waits for its master first and for its turn second,
@@ -196,12 +221,12 @@ internal sealed class SessionPhotos(ILogger<SessionPhotos> logger)
     /// cuts are: made by the same read as a cut, or by a read of its own. The <see cref="PlatesKept"/> most recently asked are
     /// kept. Null when the master cannot be read.
     /// </summary>
-    public Task<PlateThumb?> PlateAsync(BakeMaster master, double quantile, CancellationToken cancellationToken)
-        => KeptOrReadAsync(master, () => TouchPlate((master.Path, quantile)), () => ReadPlate(master, quantile), cancellationToken);
+    public Task<PlateThumb?> PlateAsync(BakeMaster master, PhotoBlackPoint rule, CancellationToken cancellationToken)
+        => KeptOrReadAsync(master, () => TouchPlate((master.Path, rule)), () => ReadPlate(master, rule), cancellationToken);
 
-    private PlateThumb? ReadPlate(BakeMaster master, double quantile)
+    private PlateThumb? ReadPlate(BakeMaster master, PhotoBlackPoint rule)
     {
-        var key = (master.Path, quantile);
+        var key = (master.Path, rule);
         if (!Image.TryReadFitsFile(master.Path, out var image))
         {
             logger.LogWarning("{Master}: could not be read as a FITS image", master.Path);
@@ -209,7 +234,7 @@ internal sealed class SessionPhotos(ILogger<SessionPhotos> logger)
         }
         try
         {
-            var stretch = _stretches.GetOrAdd(key, _ => StretchOf(image, quantile));
+            var stretch = _stretches.GetOrAdd(key, _ => StretchOf(image, master.Path, rule));
             return KeepPlate(key, Plate(image, stretch.Divisor, stretch.Black, stretch.Balance, PlateSide));
         }
         finally
@@ -218,7 +243,7 @@ internal sealed class SessionPhotos(ILogger<SessionPhotos> logger)
         }
     }
 
-    private PlateThumb? TouchPlate((string, double) key)
+    private PlateThumb? TouchPlate((string, PhotoBlackPoint) key)
     {
         if (_plates.TryGetValue(key, out var entry))
         {
@@ -228,7 +253,7 @@ internal sealed class SessionPhotos(ILogger<SessionPhotos> logger)
         return null;
     }
 
-    private PlateThumb KeepPlate((string, double) key, PlateThumb thumb)
+    private PlateThumb KeepPlate((string, PhotoBlackPoint) key, PlateThumb thumb)
     {
         _plates[key] = (thumb, Interlocked.Increment(ref _clock));
         while (_plates.Count > PlatesKept && _plates.MinBy(kv => kv.Value.Touched).Key is var oldest)
@@ -278,7 +303,7 @@ internal sealed class SessionPhotos(ILogger<SessionPhotos> logger)
         return new PlateThumb(PngWriter.EncodeRgb8(rgb, tw, th), tw, th, 1.0 / block, width, height);
     }
 
-    private TileData? Touch((string, double, int, int, int) key)
+    private TileData? Touch((string, PhotoBlackPoint, int, int, int) key)
     {
         if (_tiles.TryGetValue(key, out var entry))
         {
@@ -288,7 +313,7 @@ internal sealed class SessionPhotos(ILogger<SessionPhotos> logger)
         return null;
     }
 
-    private TileData? ReadAndCut(BakeMaster master, double quantile, int x, int y, int size, IReadOnlyList<(int X, int Y)> alsoCut)
+    private TileData? ReadAndCut(BakeMaster master, PhotoBlackPoint rule, int x, int y, int size, IReadOnlyList<(int X, int Y)> alsoCut)
     {
         if (!Image.TryReadFitsFile(master.Path, out var image))
         {
@@ -297,18 +322,18 @@ internal sealed class SessionPhotos(ILogger<SessionPhotos> logger)
         }
         try
         {
-            var stretch = _stretches.GetOrAdd((master.Path, quantile), _ => StretchOf(image, quantile));
-            if (!_plates.ContainsKey((master.Path, quantile)))
+            var stretch = _stretches.GetOrAdd((master.Path, rule), _ => StretchOf(image, master.Path, rule));
+            if (!_plates.ContainsKey((master.Path, rule)))
             {
-                KeepPlate((master.Path, quantile), Plate(image, stretch.Divisor, stretch.Black, stretch.Balance, PlateSide));
+                KeepPlate((master.Path, rule), Plate(image, stretch.Divisor, stretch.Black, stretch.Balance, PlateSide));
             }
             var wanted = Cut(image, stretch, x, y, size);
-            Keep((master.Path, quantile, x, y, size), wanted);
+            Keep((master.Path, rule, x, y, size), wanted);
             foreach (var (ox, oy) in alsoCut.Take(CutsPerRead))
             {
-                if (!_tiles.ContainsKey((master.Path, quantile, ox, oy, size)))
+                if (!_tiles.ContainsKey((master.Path, rule, ox, oy, size)))
                 {
-                    Keep((master.Path, quantile, ox, oy, size), Cut(image, stretch, ox, oy, size));
+                    Keep((master.Path, rule, ox, oy, size), Cut(image, stretch, ox, oy, size));
                 }
             }
             return wanted;
@@ -319,20 +344,39 @@ internal sealed class SessionPhotos(ILogger<SessionPhotos> logger)
         }
     }
 
-    // Each channel's black point at the quantile and its median above it, in the unit range (Image.ModelInputDivisor), and the
-    // balance mapping that median to the target.
-    private static Stretch StretchOf(Image image, double quantile)
+    // Each channel's black point by the rule and its median above it, in the unit range (Image.ModelInputDivisor), and the
+    // balance mapping that median to the target. A channel with no sky noise to count a depth in takes the quantile alone.
+    private static Stretch StretchOf(Image image, string path, PhotoBlackPoint rule)
     {
         var divisor = image.ModelInputDivisor;
         var absent = image.AbsentPixels();
+        if (rule is { Depth: not null, WellCovered: true })
+        {
+            // As the exporter measured the truth: the unit range and every statistic over the area the coverage plane beside the
+            // master gives, or the autocrop's estimate where there is none.
+            var coverage = IntegrationFitsWriter.TryReadCoverageMap(path, out var plane) ? plane : null;
+            try
+            {
+                var area = WellCoveredStretch.Area(image, coverage);
+                absent = WellCoveredStretch.Excluding(image, absent, coverage, area);
+                divisor = image.ModelInputDivisorWithin(area);
+            }
+            finally
+            {
+                coverage?.Release();
+            }
+        }
         var black = new float[image.ChannelCount];
         var balance = new double[image.ChannelCount];
         for (var c = 0; c < image.ChannelCount; c++)
         {
-            var (point, shiftedMedian) = image.QuantileAndShiftedMedian(c, quantile, absent);
+            if (rule.Depth is not { } depth || !image.TryBoundedSkyNoiseBlackPoint(c, depth, rule.Quantile, absent, out var point, out var medianAbove))
+            {
+                (point, medianAbove) = image.QuantileAndShiftedMedian(c, rule.Quantile, absent);
+            }
             black[c] = point / divisor;
-            var median = shiftedMedian / divisor;
-            balance[c] = median > 0f ? Image.MidtonesBalanceFor(median, TargetMedian) : 0.5;
+            var median = medianAbove / divisor;
+            balance[c] = median > 0 ? Image.MidtonesBalanceFor(median, TargetMedian) : 0.5;
         }
         return new Stretch(divisor, black, balance);
     }
@@ -364,7 +408,7 @@ internal sealed class SessionPhotos(ILogger<SessionPhotos> logger)
 
     private static TileData Cut(Image image, Stretch stretch, int x, int y, int size) => Cut(image, stretch.Divisor, stretch.Black, stretch.Balance, x, y, size);
 
-    private void Keep((string, double, int, int, int) key, TileData tile)
+    private void Keep((string, PhotoBlackPoint, int, int, int) key, TileData tile)
     {
         if (_tiles.TryAdd(key, (tile, Interlocked.Increment(ref _clock))))
         {
@@ -380,7 +424,8 @@ internal sealed class SessionPhotos(ILogger<SessionPhotos> logger)
         }
     }
 
-    /// <summary>The words a page shows for where the photo came from, for a log line or a tooltip.</summary>
-    public static string Describe(BakeMaster master, double quantile)
-        => $"{master.Origin}, black point at the {quantile.ToString("G3", CultureInfo.InvariantCulture)} quantile, median to {TargetMedian.ToString(CultureInfo.InvariantCulture)}";
+    /// <summary>Where a photo came from and how it is stretched, as its frame's label, its caption and the plate's say it: the
+    /// rule tells a photo stretched as its truth was from one that was not.</summary>
+    public static string Describe(BakeMaster master, PhotoBlackPoint rule)
+        => $"{master.Origin}, black point {rule}, median to {TargetMedian.ToString(CultureInfo.InvariantCulture)}";
 }

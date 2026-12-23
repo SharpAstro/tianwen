@@ -618,7 +618,7 @@ internal static class StarRemoverRunner
     internal static string DescribeBlackPoint(double? sigma, double? quantile = null)
         => sigma is { } depth
             ? quantile is { } bound
-                ? FormattableString.Invariant($"{depth:0.###} sky-noise sigma under each channel's median, never above its {bound:G3} quantile less {ChunkedNafnetRunner.BlackPointBoundMarginSigma:0.#} sky-noise sigma")
+                ? FormattableString.Invariant($"{depth:0.###} sky-noise sigma under each channel's median, never above its {bound:G3} quantile less {Image.BlackPointBoundMarginSigma:0.#} sky-noise sigma")
                 : FormattableString.Invariant($"{depth:0.###} sky-noise sigma under each channel's median")
             : quantile is { } q
                 ? FormattableString.Invariant($"at the {q:G3} quantile of each channel's pixels")
