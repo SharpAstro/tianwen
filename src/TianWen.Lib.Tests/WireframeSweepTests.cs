@@ -4,6 +4,7 @@ using System.Collections.Immutable;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 using DIR.Lib;
 using SharpAstro.Raster;
@@ -609,7 +610,7 @@ public class WireframeSweepTests
                 ? SkyChromeOnly(frame, _sky?.PlacedMapLabels ?? [], panelMayCoverTheBar: PanelTallerThanTheShortestMap.Contains(tab))
                 : tab.StartsWith(PlannerNightScene, StringComparison.Ordinal) ? new WireframeOptions { IgnoreRegion = IsHandoffGrip }
                 : null,
-            MustShow.TryGetValue(tab, out var shown) ? shown : null);
+            MustShow.TryGetValue(tab, out var shown) ? shown : null, TestContext.Current.CancellationToken);
         report.ShouldBeEmpty();
 
         // A handoff's grip is a band as tall as the plot: what stands in the plot lies under it, and two handoffs a quarter of an hour apart share one.
@@ -654,6 +655,7 @@ public class WireframeSweepTests
         {
             foreach (var theme in new[] { UiThemeState.Light, UiThemeState.Dark, UiThemeState.Night })
             {
+                TestContext.Current.CancellationToken.ThrowIfCancellationRequested();
                 GuiTheme.Apply(theme, true);
                 using var renderer = new InkedRenderer(Width, Height);
                 renderer.Begin();
@@ -734,6 +736,7 @@ public class WireframeSweepTests
         {
             foreach (var theme in new[] { UiThemeState.Light, UiThemeState.Dark, UiThemeState.Night })
             {
+                TestContext.Current.CancellationToken.ThrowIfCancellationRequested();
                 GuiTheme.Apply(theme, true);
                 using var renderer = new WireframeRenderer(Width, Height);
                 renderer.Begin();
@@ -818,7 +821,7 @@ public class WireframeSweepTests
     /// What stands on the screen all night spends no blue in the night theme: <c>GuiThemeTests</c> asks that of the palette, and a tab can still paint a colour
     /// of its own. (The guide graph's traces keep theirs in every theme, by the owner's choice; none is drawn here.)
     /// </summary>
-    [Theory(Timeout = 120_000)]
+    [Theory]
     [InlineData("live session, observing")]
     [InlineData("live session, focused")]
     public async Task ARunningSessionSpendsNoBlueAtNight(string tab)
@@ -946,11 +949,11 @@ public class WireframeSweepTests
 
     // One sweep of a scenario over every scale, height and width. The surface is the size the scenario asks for from the
     // swept content size (a tab's is the content; the window chrome's is the content plus the sidebar and the top bar).
+    // It ends at a test's timeout: left to run on, it would hold the theme of the tests after it.
     private static async Task<string> Sweep(string name,
         Func<uint, uint, float, (uint Width, uint Height)> surface, Draw draw,
-        Func<WireframeFrame, WireframeOptions?> options, string[]? shown)
+        Func<WireframeFrame, WireframeOptions?> options, string[]? shown, CancellationToken ct)
     {
-        var ct = TestContext.Current.CancellationToken;
         // Set to a folder, every frame is also painted and saved there, to look at what a finding names.
         var pictures = Environment.GetEnvironmentVariable(PicturesEnvVar) is { Length: > 0 } folder
             ? Directory.CreateDirectory(folder).FullName
@@ -968,6 +971,7 @@ public class WireframeSweepTests
                 {
                     foreach (var width in Widths)
                     {
+                        ct.ThrowIfCancellationRequested();
                         var (surfaceW, surfaceH) = surface(width, height, scale);
                         using var renderer = new WireframeRenderer(surfaceW, surfaceH, paint: pictures is not null);
                         renderer.Begin();
@@ -1086,7 +1090,7 @@ public class WireframeSweepTests
                 var bar = (uint)MathF.Ceiling(28f * scale);
                 return (width + side, height + bar);
             },
-            ChromeScenario(state), _ => null, null);
+            ChromeScenario(state), _ => null, null, TestContext.Current.CancellationToken);
         report.ShouldBeEmpty();
     }
 
@@ -1130,7 +1134,7 @@ public class WireframeSweepTests
     public async Task TheNotificationsTabFitsAtAnyWindowSize(string state)
     {
         var report = await Sweep($"notifications, {state}", (width, height, _) => (width, height),
-            NotificationScenario(state), _ => null, null);
+            NotificationScenario(state), _ => null, null, TestContext.Current.CancellationToken);
         report.ShouldBeEmpty();
     }
 
@@ -1189,7 +1193,7 @@ public class WireframeSweepTests
     public async Task TheViewerChromeFitsAtAnyWindowSize(string state)
     {
         var report = await Sweep($"viewer, {state}", (width, height, _) => (width, height),
-            ViewerScenario(state), _ => new WireframeOptions { IgnoreRegion = Overlaps }, null);
+            ViewerScenario(state), _ => new WireframeOptions { IgnoreRegion = Overlaps }, null, TestContext.Current.CancellationToken);
         report.ShouldBeEmpty();
 
         // Two regions that lie over one another by design, not by a layout's mistake: the file list's splitter handle is a
