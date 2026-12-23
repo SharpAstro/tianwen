@@ -156,8 +156,8 @@ internal sealed class SessionPhotos(ILogger<SessionPhotos> logger)
     /// (<see cref="CacheBlackPoint"/>), its whole rule where it states a depth beside it, else <see cref="DefaultQuantile"/>. A
     /// cache that states a depth alone keeps the board's quantile: its truth clips real dark sky (#2870), and its photo is there
     /// to show it.</summary>
-    public PhotoBlackPoint BlackPointOf(SourceEntry source)
-        => source.Kind != SourceKind.Cache ? new PhotoBlackPoint(DefaultQuantile) : _blackPoints.GetOrAdd(source.Folder, folder =>
+    public PhotoBlackPoint BlackPointOf(SourceEntry? source)
+        => source is not { Kind: SourceKind.Cache } ? new PhotoBlackPoint(DefaultQuantile) : _blackPoints.GetOrAdd(source.Folder, folder =>
         {
             try
             {
@@ -424,7 +424,8 @@ internal sealed class SessionPhotos(ILogger<SessionPhotos> logger)
         }
     }
 
-    /// <summary>The words a page shows for where the photo came from, for a log line or a tooltip.</summary>
+    /// <summary>Where a photo came from and how it is stretched, as its frame's label, its caption and the plate's say it: the
+    /// rule tells a photo stretched as its truth was from one that was not.</summary>
     public static string Describe(BakeMaster master, PhotoBlackPoint rule)
         => $"{master.Origin}, black point {rule}, median to {TargetMedian.ToString(CultureInfo.InvariantCulture)}";
 }

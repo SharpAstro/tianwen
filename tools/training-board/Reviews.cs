@@ -239,8 +239,8 @@ internal sealed partial class Reviews(ILogger<Reviews> logger, SessionPhotos pho
         var (master, input) = export.TruthAndInput(cell);
         var inputLabel = input is { } i ? export.Frames(cell).FirstOrDefault(f => f.Id == $"f{i}")?.Label : null;
         var (photo, photoLabel) = export.PhotoFrame(cell) is { } written ? (written, "Photo: the stacked master, same stretch as the truth")
-            : photos.Find(snapshot, snapshot.Source(id), info.Session) is { } bake
-                ? (BoardApi.BakePhotoFrame, $"Photo: the stacked master, the board's own stretch ({bake.Origin})")
+            : snapshot.Source(id) is var source && photos.Find(snapshot, source, info.Session) is { } bake
+                ? (BoardApi.BakePhotoFrame, $"Photo: the stacked master, the board's own stretch ({SessionPhotos.Describe(bake, photos.BlackPointOf(source))})")
             : ((string?)null, (string?)null);
         ReviewScreenDto? screenDto = null;
         if (export.TruthTile(cell) is { } tile && screen.TryGetValue(tile, out var entry))
