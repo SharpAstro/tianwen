@@ -268,6 +268,10 @@ passed for one that guides. Such a start ends now, after five minutes where PHD2
 without its guider names PHD2's reason. The mount's limits are kept while the guider starts, and a mount that stops at one ends the run, where it went on to
 the next target with the tracking switched on again. A PHD2 that does not know its pixel scale is told of with what to enter in it.
 
+**An LX200 or an OnStep on its cable or its Wi-Fi takes the command after the guiding.** The built-in guider stopped in the middle of a correction and
+left the mount carrying it out, and these mounts refuse a goto, a stop of the tracking or a park meanwhile. A change of target that fell into a correction
+lost the target, and a run that ended in one left the mount tracking. The stop now waits for the correction to end, two or three seconds at most.
+
 **A run outlasts a guider that is gone for a while.** A PHD2 that was closed when a run was about to slew, dither, refocus, flip, or pause for cloud ended the
 night with "Unexpected error". The run waits up to five minutes for it now, connects it as soon as it is back and guides on; where it stays away
 the run ends and says so. A mount that stops answering on its way to where the run focuses, to where the guider calibrates, or over the meridian

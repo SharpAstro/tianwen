@@ -39,6 +39,12 @@ public class PulseGuideCompositeTests
 
         public int Starts { get; private set; }
 
+        /// <summary>Runs as the first pulse has been commanded, before its starter returns.</summary>
+        public Action? Commanded { get; set; }
+
+        /// <summary>Ends the pulse now, as a driver that times it itself does at a cancel.</summary>
+        public void CutShort() => _pulseEnd = timeProvider.GetUtcNow();
+
         public bool CanPulseGuideSimultaneously => simultaneous;
 
         public ValueTask StartPulseGuideAsync(GuideDirection direction, TimeSpan duration, CancellationToken cancellationToken)
@@ -48,6 +54,10 @@ public class PulseGuideCompositeTests
             if (end > _pulseEnd)
             {
                 _pulseEnd = end;
+            }
+            if (Starts is 1)
+            {
+                Commanded?.Invoke();
             }
             return ValueTask.CompletedTask;
         }
@@ -143,6 +153,98 @@ public class PulseGuideCompositeTests
 
         target.Starts.ShouldBe(0);
         elapsed.ShouldBe(TimeSpan.Zero);
+    }
+
+    /// <summary>
+    /// The mount goes on with a pulse whoever stopped waiting for it. The stop of the guiding returned in the middle of one, and an LX200 and an OnStep refuse
+    /// a goto and a stop of the tracking during one.
+    /// </summary>
+    /// <param name="starterIsCancelled">The cancel comes while the mount is being told, so it is the starter that throws, with the pulse commanded.</param>
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task ACancelledPulseIsWaitedOut(bool bothAxes, bool starterIsCancelled)
+    {
+        var (clock, target) = Rig(simultaneous: true);
+        using var guiding = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        target.Commanded = () =>
+        {
+            guiding.Cancel();
+            if (starterIsCancelled)
+            {
+                guiding.Token.ThrowIfCancellationRequested();
+            }
+        };
+
+        var elapsed = await MeasureAsync(clock, () => Should.ThrowAsync<OperationCanceledException>(async () => await target.PulseGuideAsync(
+            new GuidePulse(GuideDirection.West, RaDuration),
+            bothAxes ? new GuidePulse(GuideDirection.North, DecDuration) : null,
+            clock, guiding.Token)));
+
+        target.Starts.ShouldBe(bothAxes ? 2 : 1);
+        elapsed.ShouldBeGreaterThanOrEqualTo(RaDuration);
+        (await target.IsPulseGuidingAsync(CancellationToken.None)).ShouldBeFalse();
+    }
+
+    /// <summary>A driver that times the pulse itself cuts it short at the cancel, and nothing is left to wait for.</summary>
+    [Fact]
+    public async Task ACancelledPulseThatEndsAtOnceIsNotWaitedOut()
+    {
+        var (clock, target) = Rig(simultaneous: true);
+        using var guiding = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        target.Commanded = () =>
+        {
+            target.CutShort();
+            guiding.Cancel();
+        };
+
+        var elapsed = await MeasureAsync(clock, () => Should.ThrowAsync<OperationCanceledException>(async () =>
+            await target.PulseGuideAsync(GuideDirection.West, RaDuration, clock, guiding.Token)));
+
+        elapsed.ShouldBe(TimeSpan.Zero);
+    }
+
+    /// <summary>
+    /// A mount that says for ever that it pulses, or one that is gone, which reads the same, holds neither the guiding up nor its stop. By the clock: each
+    /// question to a mount that is gone takes its time.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task APulseThatNeverEndsIsGivenUp(bool cancelled)
+    {
+        var clock = new FakeTimeProviderWrapper(new DateTimeOffset(2026, 6, 15, 22, 0, 0, TimeSpan.Zero));
+        using var guiding = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        var asked = 0;
+        var mount = Substitute.For<IMountDriver>();
+        mount.IsPulseGuidingAsync(Arg.Any<CancellationToken>()).Returns(_ =>
+        {
+            clock.Advance(TimeSpan.FromSeconds(1)); // the time the question takes
+            return ++asked < 100 ? ValueTask.FromResult(true) : ValueTask.FromException<bool>(new InvalidOperationException("asked for ever"));
+        });
+        if (cancelled)
+        {
+            mount.StartPulseGuideAsync(Arg.Any<GuideDirection>(), Arg.Any<TimeSpan>(), Arg.Any<CancellationToken>()).Returns(_ =>
+            {
+                guiding.Cancel();
+                return ValueTask.CompletedTask;
+            });
+        }
+
+        async Task PulseAsync()
+        {
+            try
+            {
+                await new MountPulseGuideTarget(mount).PulseGuideAsync(GuideDirection.West, RaDuration, clock, guiding.Token);
+            }
+            catch (OperationCanceledException) when (cancelled)
+            {
+                // What a stopped guide loop is ended by.
+            }
+        }
+
+        (await MeasureAsync(clock, PulseAsync)).ShouldBeLessThan(2 * RaDuration + TimeSpan.FromSeconds(3));
     }
 
     /// <summary>Gated target: each axis blocks until the test releases it, and RA then faults.</summary>

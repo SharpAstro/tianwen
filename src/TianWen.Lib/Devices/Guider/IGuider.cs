@@ -152,7 +152,8 @@ public interface IGuider : IDeviceDriver
     /// <paramref name="timeout"/> waiting for PHD2 to report <c>Stopped</c>. <c>BuiltInGuiderDriver</c>
     /// and <c>FakeGuider</c> stop by cancelling the loop's own token source AND awaiting the loop task:
     /// cancelling is synchronous, but the loop's exit is not -- it unwinds at its next await, one guide
-    /// frame at most, so it needs no timeout of its own. This remark used to say there was "nothing to
+    /// frame at most, or once the mount has carried out the pulse it is in (<c>PulseGuideTargetExtensions</c>),
+    /// so it needs no timeout of its own. This remark used to say there was "nothing to
     /// wait for", and returning before the exit was wrong in a way that mattered: every target start is
     /// "stop guiding, slew, start guiding", so the next loop began on the guide camera while the previous
     /// one was still mid-frame -- two consumers of one camera, a guide frame released twice, the new

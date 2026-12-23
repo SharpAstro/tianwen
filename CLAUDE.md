@@ -112,7 +112,7 @@ Full rules: `docs/architecture/testing.md`, `docs/architecture/session-test-harn
 - **Any test that drives a `Session` is `[Collection("Session")]`** (it calls `SessionTestHelper.CreateSessionAsync`).
 - **No wall-clock timeout inside a test**: `[Fact(Timeout = ...)]` plus `TestContext.Current.CancellationToken`. A
   `Timeout` on a synchronous test does nothing. Never set `parallelAlgorithm: aggressive`.
-- A fake-clock `SleepAsync` throws on a cancelled token; a guider's `StopCaptureAsync` returns only once its loop exited.
+- A fake-clock `SleepAsync` throws on a cancelled token; a guider's `StopCaptureAsync` returns only once its loop exited, so on a pumped clock the stop is pumped.
 - Every test project carries `xunit.runner.json` AND copies it to the output. Diagnose a slow suite from one TRX, not reruns;
   what a test allocates from `TIANWEN_TEST_COST_FILE` (`docs/architecture/ci-test-times.md`).
 - **A test shard in CI runs the program it was handed and restores nothing** (`dotnet test --test-modules`, #2896; same doc).
@@ -265,9 +265,10 @@ Full rules: `docs/architecture/session-invariants.md`, `docs/architecture/driver
   `ProfileData.MountLimits`; a limit routes to `ImageLoopNextAction.LimitReached`; a mount that stops tracking unasked is
   a limit event. `default(PointingState)` is `Normal`: place a test mount by sync. `MountLimitWatcher` enforces with no
   session running.
-- **A guide pulse is two methods**: `StartPulseGuideAsync` starts and returns; `PulseGuideAsync` starts and waits. A
-  test of the non-blocking starter needs `ExternalTimePump` and a `[Fact(Timeout=...)]`. A driver that times a pulse
-  itself holds it through `PulseHold.RunAsync`: the timer is armed before the caller is told (#2330).
+- **A guide pulse is two methods**: `StartPulseGuideAsync` starts and returns; `PulseGuideAsync` starts and waits, for the pulse's end
+  when it is cancelled too: a mount refuses its next command during one. A test of the non-blocking starter needs `ExternalTimePump`
+  and a `[Fact(Timeout=...)]`. A driver that times a pulse itself holds it through `PulseHold.RunAsync`: the timer is armed before the
+  caller is told (#2330).
 - **Every hot-path driver call goes through `Session.ResilientInvokeAsync`** with a preset (`IdempotentRead`,
   `NonIdempotentAction`, `AbsoluteMove`). A lost exposure throws nothing: `DALCameraDriver` gives it up itself.
 - **A failed read is an unknown, never "arrived", "not parked" or "stopped tracking"** (`PollDriverReadOrNullAsync`; outside a run

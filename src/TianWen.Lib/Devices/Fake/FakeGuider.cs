@@ -738,7 +738,7 @@ internal class FakeGuider(FakeDevice fakeDevice, IServiceProvider serviceProvide
     /// Cancels the capture loop and WAITS for it to exit, so the guide camera has exactly one consumer
     /// by the time this returns. <paramref name="timeout"/> and <paramref name="cancellationToken"/> are
     /// deliberately unused -- see the remarks on <see cref="IGuider.StopCaptureAsync"/>: a cancelled
-    /// in-process loop unwinds at its next await, so the wait is one guide frame at most.
+    /// in-process loop unwinds at its next await, so the wait is one guide frame at most, or the rest of the mount's pulse.
     /// <para>Returning before that exit was the race behind
     /// <c>DeviceOwnershipTests.AFinishedRunGivesTheRigBack</c>: the session's "stop guiding, slew, start
     /// guiding" at every target began the next loop while this one was still mid-frame, the two released

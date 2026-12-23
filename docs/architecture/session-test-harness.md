@@ -19,6 +19,10 @@ race, not starvation** (6 of 9 failures in isolation on a quiet box, 0 of 10 aft
 called starvation for a day because every measurement had been taken under load; instrumenting the fake
 clock (fake time traversed, per thread) is what settled it.
 
+**On a clock that a test pumps, a guider's stop is pumped too.** The loop leaves only once the mount has carried out the pulse it is in, whatever the
+token says (`PulseGuideTargetExtensions.WaitForPulseCompleteAsync`), and a clock that stands still never ends that pulse
+(`FakeCameraMountCouplingTests.StopGuiderAsync`).
+
 ## The cooperative time pump, and why the budget bounds a stall rather than the run
 
 **Cooperative time pump pattern** for tests that run session loops via `Task.Run`. Use
