@@ -495,15 +495,9 @@ internal sealed class WorkbenchE2E : IAsyncDisposable
 
     /// <summary>The text leaves whose box lies inside <paramref name="rect"/>, left to right.</summary>
     internal IEnumerable<string> TextsIn(RectF32 rect)
-        => Texts().Where(t => Inside(t.Bounds, rect))
+        => Texts().Where(t => t.Bounds.X >= rect.X - 0.5f && t.Bounds.Y >= rect.Y - 0.5f
+                && t.Bounds.X + t.Bounds.Width <= rect.X + rect.Width + 0.5f && t.Bounds.Y + t.Bounds.Height <= rect.Y + rect.Height + 0.5f)
             .OrderBy(static t => t.Bounds.Y).ThenBy(static t => t.Bounds.X).Select(static t => t.Text);
-
-    /// <summary>The words painted inside <paramref name="rect"/> with their places and inks: what stands over or under it is another part of the screen.</summary>
-    internal IEnumerable<(string Text, RectF32 Bounds, RGBAColor32 Ink)> TextInksIn(RectF32 rect) => TextInks().Where(t => Inside(t.Bounds, rect));
-
-    private static bool Inside(RectF32 bounds, RectF32 rect)
-        => bounds.X >= rect.X - 0.5f && bounds.Y >= rect.Y - 0.5f
-            && bounds.X + bounds.Width <= rect.X + rect.Width + 0.5f && bounds.Y + bounds.Height <= rect.Y + rect.Height + 0.5f;
 
     /// <summary>The words painted in the step panel, in reading order, joined by a space.</summary>
     internal string PanelText() => string.Join(' ', TextsIn(Host.Screen.PanelRect));
