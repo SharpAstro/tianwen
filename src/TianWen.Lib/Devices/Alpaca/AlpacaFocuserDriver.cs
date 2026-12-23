@@ -11,6 +11,7 @@ internal class AlpacaFocuserDriver(AlpacaDevice device, IServiceProvider service
     // Cached static properties
     private bool _absolute;
     private int _maxIncrement, _maxStep;
+    private bool _hasTemperature;
 
     protected override async ValueTask<bool> InitDeviceAsync(CancellationToken cancellationToken)
     {
@@ -29,6 +30,8 @@ internal class AlpacaFocuserDriver(AlpacaDevice device, IServiceProvider service
             StepSize = double.NaN;
             CanGetStepSize = false;
         }
+
+        _hasTemperature = await AnswersAsync(ReadTemperatureAsync, "temperature", cancellationToken);
 
         return true;
     }
@@ -54,11 +57,12 @@ internal class AlpacaFocuserDriver(AlpacaDevice device, IServiceProvider service
     public async ValueTask<bool> GetIsMovingAsync(CancellationToken cancellationToken = default)
         => Connected && await Client.GetBoolAsync(BaseUrl, AlpacaDeviceType, AlpacaDeviceNumber, "ismoving", cancellationToken);
 
+    /// <summary>The focuser's temperature; NaN where it has no probe or is not connected. One with a probe that does not answer throws.</summary>
     public async ValueTask<double> GetTemperatureAsync(CancellationToken cancellationToken = default)
-    {
-        try { return await Client.GetDoubleAsync(BaseUrl, AlpacaDeviceType, AlpacaDeviceNumber, "temperature", cancellationToken); }
-        catch { return double.NaN; }
-    }
+        => Connected && _hasTemperature ? await ReadTemperatureAsync(cancellationToken) : double.NaN;
+
+    private Task<double> ReadTemperatureAsync(CancellationToken cancellationToken)
+        => Client.GetDoubleAsync(BaseUrl, AlpacaDeviceType, AlpacaDeviceNumber, "temperature", cancellationToken);
 
     public async ValueTask<bool> GetTempCompAsync(CancellationToken cancellationToken = default)
         => await Client.GetBoolAsync(BaseUrl, AlpacaDeviceType, AlpacaDeviceNumber, "tempcomp", cancellationToken);

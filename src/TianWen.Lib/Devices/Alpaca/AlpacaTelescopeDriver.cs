@@ -14,6 +14,7 @@ internal class AlpacaTelescopeDriver(AlpacaDevice device, IServiceProvider servi
     : AlpacaDeviceDriverBase(device, serviceProvider), IMountDriver
 {
     private List<TrackingSpeed> _trackingSpeeds = [];
+    private bool _hasClock;
 
     protected override async ValueTask<bool> InitDeviceAsync(CancellationToken cancellationToken)
     {
@@ -46,6 +47,7 @@ internal class AlpacaTelescopeDriver(AlpacaDevice device, IServiceProvider servi
         try { _guideRateDec = await Client.GetDoubleAsync(BaseUrl, AlpacaDeviceType, AlpacaDeviceNumber, "guideratedeclination", cancellationToken); } catch { }
 
         _trackingSpeeds = await TryGetTrackingSpeedsAsync(cancellationToken);
+        _hasClock = await AnswersAsync(ReadUTCDateAsync, "clock", cancellationToken);
 
         return true;
     }
@@ -210,15 +212,12 @@ internal class AlpacaTelescopeDriver(AlpacaDevice device, IServiceProvider servi
         await PutMethodAsync("trackingrate", [new("TrackingRate", driveRate.ToString(CultureInfo.InvariantCulture))], cancellationToken);
     }
 
-    public async ValueTask<bool> AtHomeAsync(CancellationToken cancellationToken)
-    {
-        return await Client.GetBoolAsync(BaseUrl, AlpacaDeviceType, AlpacaDeviceNumber, "athome", cancellationToken);
-    }
+    // A mount without a home or a park says it has no such member, and is at neither: a goto asks whether it is parked, and refuses where no answer comes.
+    public ValueTask<bool> AtHomeAsync(CancellationToken cancellationToken)
+        => IsSetAsync(Client.GetBoolAsync(BaseUrl, AlpacaDeviceType, AlpacaDeviceNumber, "athome", cancellationToken));
 
-    public async ValueTask<bool> AtParkAsync(CancellationToken cancellationToken)
-    {
-        return await Client.GetBoolAsync(BaseUrl, AlpacaDeviceType, AlpacaDeviceNumber, "atpark", cancellationToken);
-    }
+    public ValueTask<bool> AtParkAsync(CancellationToken cancellationToken)
+        => IsSetAsync(Client.GetBoolAsync(BaseUrl, AlpacaDeviceType, AlpacaDeviceNumber, "atpark", cancellationToken));
 
     public async ValueTask<bool> IsSlewingAsync(CancellationToken cancellationToken)
     {
@@ -237,18 +236,16 @@ internal class AlpacaTelescopeDriver(AlpacaDevice device, IServiceProvider servi
         return ConditionHA(lst - ra);
     }
 
+    /// <summary>The mount's clock; null where it has none, nobody has set it, or the mount is not connected. A clock that does not answer throws.</summary>
     public async ValueTask<DateTime?> TryGetUTCDateFromMountAsync(CancellationToken cancellationToken)
-    {
-        try
-        {
-            var dateStr = await Client.GetStringAsync(BaseUrl, AlpacaDeviceType, AlpacaDeviceNumber, "utcdate", cancellationToken);
-            return dateStr is not null && DateTime.TryParse(dateStr, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal, out var dt) ? dt : null;
-        }
-        catch
-        {
-            return null;
-        }
-    }
+        => Connected && _hasClock
+            && await ReadUTCDateAsync(cancellationToken) is { } dateStr
+            && DateTime.TryParse(dateStr, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal, out var dt)
+                ? dt
+                : null;
+
+    private Task<string?> ReadUTCDateAsync(CancellationToken cancellationToken)
+        => Client.GetStringAsync(BaseUrl, AlpacaDeviceType, AlpacaDeviceNumber, "utcdate", cancellationToken);
 
     public async ValueTask SetUTCDateAsync(DateTime value, CancellationToken cancellationToken)
     {
@@ -256,6 +253,8 @@ internal class AlpacaTelescopeDriver(AlpacaDevice device, IServiceProvider servi
         {
             await PutMethodAsync("utcdate", [new("UTCDate", value.ToString("o", CultureInfo.InvariantCulture))], cancellationToken);
             TimeIsSetByUs = true;
+            // A clock nobody had set refuses to be read, and was taken for none at the connect.
+            _hasClock = true;
         }
         catch
         {
