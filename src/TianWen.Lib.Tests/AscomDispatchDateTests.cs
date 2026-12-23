@@ -9,7 +9,7 @@ namespace TianWen.Lib.Tests;
 
 /// <summary>
 /// A mount's clock over COM. It is a date there, a type of its own, and was read as the number a date is kept as, which .NET refuses: every ASCOM mount had "no
-/// clock", and since a run converts its targets by the mount's clock, it skipped them all. A scripted stand-in cannot show that, so this one is a COM object.
+/// clock", and since a run goes by the mount's clock, it ended at its first slew. A scripted stand-in cannot show that, so this one is a COM object.
 /// </summary>
 [SupportedOSPlatform("windows")]
 public class AscomDispatchDateTests

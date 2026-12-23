@@ -255,6 +255,36 @@ public class AscomUnansweredReadTests(ITestOutputHelper output)
         com.Asked.Skip(askedBefore).ShouldBeEmpty();
     }
 
+    /// <summary>
+    /// A slew is over when the mount says so. It was measured by the mount's clock, and one without a clock had "not arrived" at once, which ended a run at its
+    /// first slew.
+    /// </summary>
+    [Fact(Timeout = 30_000)]
+    public async Task ASlewIsWaitedForWithoutTheMountsClockAndOverALostReply()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var com = new ScriptedAscomObject(WholeDevice(DeviceType.Telescope));
+        com.Fail("UTCDate", ScriptedAscomObject.NotImplemented, "Not implemented");
+        var (driver, _) = await ConnectAsync(DeviceType.Telescope, com, ct);
+
+        var polls = 0;
+        var arrived = await ((IMountDriver)driver).WaitForSlewCompleteAsync(_ =>
+        {
+            switch (++polls)
+            {
+                case 1:
+                    com.LoseReplies("Slewing", 1);
+                    break;
+                case 2:
+                    com["Slewing"] = false;
+                    break;
+            }
+            return ValueTask.CompletedTask;
+        }, ct);
+
+        (arrived, polls).ShouldBe((true, 2));
+    }
+
     /// <summary>A mount refuses to read a clock and a site that nobody has set, so the connect finds none. Setting one is having it.</summary>
     [Fact(Timeout = 30_000)]
     public async Task AClockAndASiteThatAreSetAreReadFromThenOn()

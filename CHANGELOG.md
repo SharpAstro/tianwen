@@ -160,9 +160,9 @@ cover's move and the park at the end of a run. With it:
 - an ASCOM driver's own words on what went wrong reach the log and the screen, where they said "Exception occurred" (#1900);
 - a native camera's gain, offset, temperature and cooler, an Alpaca focuser's temperature and an Alpaca mount's clock follow the same rule.
 
-**A run can image with a mount driven through ASCOM.** The clock of such a mount could not be read, which passed for a mount that has none, and a run
-converts its targets by the mount's clock. So it refused each of them ("coordinate transform unavailable") and took no light, where a goto from the
-sky atlas worked. The clock counts now, as every other mount's does; a run sets it when it starts.
+**A run can image with a mount driven through ASCOM.** The clock of such a mount could not be read (since 3.0), which passed for a mount that has none. A
+run waited for its slews by that clock, so it ended at its first one with "Could not achieve initial focus", and it converts its targets by it. A goto from
+the sky atlas worked. The clock counts now, as every other mount's does; a run sets it when it starts.
 
 **The session settings page shows its words whole.** Its longest descriptions ended in an ellipsis however wide the window was; now only a narrow
 window cuts them, and the row says the whole of them on hover. The focus filter's value can be read at night (it stood at 1.8:1 on its fill, now at

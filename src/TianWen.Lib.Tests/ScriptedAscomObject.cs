@@ -33,6 +33,7 @@ internal sealed class ScriptedAscomObject(Dictionary<string, object> members, pa
 
     private readonly ConcurrentDictionary<string, object> _members = new(members);
     private readonly ConcurrentDictionary<string, COMException> _failing = new();
+    private readonly ConcurrentDictionary<string, int> _repliesToLose = new();
     private readonly ConcurrentQueue<string> _refused = new();
     private readonly ConcurrentQueue<string> _asked = new();
     private readonly ConcurrentQueue<string> _called = new();
@@ -51,6 +52,11 @@ internal sealed class ScriptedAscomObject(Dictionary<string, object> members, pa
         get
         {
             _asked.Enqueue(name);
+            if (_repliesToLose.TryGetValue(name, out var left) && left > 0)
+            {
+                _repliesToLose[name] = left - 1;
+                throw new COMException("The RPC server is unavailable.", ServerUnavailable);
+            }
             ThrowIfFailing(name);
             return _members.TryGetValue(name, out var value) ? value : throw Refuse(name);
         }
@@ -82,6 +88,9 @@ internal sealed class ScriptedAscomObject(Dictionary<string, object> members, pa
 
     /// <summary>From here on the member, or the method, raises this error, as a COM driver does.</summary>
     public void Fail(string name, int code, string words) => _failing[name] = new COMException(words, code);
+
+    /// <summary>The next reads of the member go unanswered, this many of them.</summary>
+    public void LoseReplies(string name, int count) => _repliesToLose[name] = count;
 
     public void Recover(string name) => _failing.TryRemove(name, out _).ShouldBeTrue();
 

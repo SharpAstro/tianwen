@@ -83,10 +83,12 @@ A follow-up audit fixed the same class of latent stub in `AlpacaCameraDriver`, e
 
 Asking every status read (2026-12-24) found two more, and a third that is still there:
 
-- **No ASCOM mount's clock could be read.** A date is a type of its own to COM (`VT_DATE`), and was read as the number it is kept
-  as, which `ComVariant.As<double>()` refuses. That passed for "the mount has no clock", and a run converts its targets by the
-  mount's clock, so it refused every target on every ASCOM mount ("coordinate transform unavailable"). A goto from the app
-  converts by the profile's site and this computer's clock, and worked. Pinned by `AscomDispatchDateTests` over a COM object.
+- **No ASCOM mount's clock could be read**, in any release from 3.0 to 10.1. A date is a type of its own to COM (`VT_DATE`), and
+  was read as the number it is kept as, which `ComVariant.As<double>()` refuses. That passed for "the mount has no clock", and
+  no run could work with such a mount: the wait for a slew answered "did not arrive" at once, which ended the run at its rough
+  focus ("Could not achieve initial focus"), and a target could not be converted ("coordinate transform unavailable"). A goto
+  from the app goes by the profile's site and this computer's clock, and worked. Pinned by `AscomDispatchDateTests` over a COM
+  object, and here by the goto.
 - **The Alpaca camera was asked for a heat sink and a pulse state** that its connect had found it does not have.
 - **Open: ASCOM's lists of names read as empty.** `ReadoutModes`, `Gains` and `Offsets` are an `ArrayList`, which COM hands over as
   an object and not as an array, and `DispatchObject.GetStringArray` answers an empty list for anything but an array. The same
