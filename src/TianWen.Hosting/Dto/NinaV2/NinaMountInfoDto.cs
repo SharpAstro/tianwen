@@ -22,7 +22,7 @@ public sealed class NinaMountInfoDto
     public required bool AtPark { get; init; }
     public required bool AtHome { get; init; }
 
-    /// <summary>What the mount says of itself. A read it does not answer is shown as unknown and logged, so it costs its field and not the whole answer.</summary>
+    /// <summary>What the mount says of itself. A read it does not answer is logged and costs its field, not the whole answer: it is shown as unknown, and a mount that does not say is never reported as parked or at home.</summary>
     public static async Task<NinaMountInfoDto> FromDriverAsync(IMountDriver driver, MountState polledState, CancellationToken ct)
     {
         return new NinaMountInfoDto

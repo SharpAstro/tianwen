@@ -23,7 +23,7 @@ public sealed class NinaCameraInfoDto
     public required short Gain { get; init; }
     public required int Offset { get; init; }
 
-    /// <summary>What the camera says of itself. A read it does not answer is shown as unknown and logged, so it costs its field and not the whole answer.</summary>
+    /// <summary>What the camera says of itself. A read it does not answer is logged and costs its field, not the whole answer: it is shown as unknown, and a cooler that does not say is taken to be on.</summary>
     public static async Task<NinaCameraInfoDto> FromDriverAsync(ICameraDriver driver, CancellationToken ct)
     {
         var logger = driver.Logger;
@@ -38,7 +38,8 @@ public sealed class NinaCameraInfoDto
             Temperature = JsonNumber.ForWire(await logger.CatchAsyncIf(driver.CanGetCCDTemperature, driver.GetCCDTemperatureAsync, ct, double.NaN)),
             TargetTemperature = JsonNumber.ForWire(await logger.CatchAsyncIf(driver.CanSetCCDTemperature, driver.GetSetCCDTemperatureAsync, ct, double.NaN)),
             CoolerPower = JsonNumber.ForWire(await logger.CatchAsyncIf(driver.CanGetCoolerPower, driver.GetCoolerPowerAsync, ct)),
-            CoolerOn = await logger.CatchAsyncIf(driver.CanGetCoolerOn, driver.GetCoolerOnAsync, ct),
+            // On where it does not say, as DeviceHubReadingExtensions takes it: off would pass a cold sensor for a warm one.
+            CoolerOn = driver.CanGetCoolerOn && await logger.CatchAsync(driver.GetCoolerOnAsync, ct, true),
             IsExposing = state == CameraState.Exposing,
             CanSetTemperature = driver.CanSetCCDTemperature,
             BinX = driver.BinX,

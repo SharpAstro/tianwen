@@ -247,7 +247,7 @@ public class MeridianFlipVerificationSessionTests(ITestOutputHelper output)
 
     /// <summary>
     /// The hour angle is read after a flip, and a mount that missed all three tries ended the night as an unexpected error. It is
-    /// unknown (NaN) instead. Under cloud, so that no recentre reads the mount before it.
+    /// unknown (NaN) instead. Under cloud, to leave the recentre and its plate solve out of the test.
     /// </summary>
     [Fact(Timeout = 300_000)]
     public async Task AnHourAngleThatDoesNotAnswerAfterAFlipDoesNotEndTheRun()
