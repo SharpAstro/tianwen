@@ -1,7 +1,6 @@
 using Shouldly;
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using TianWen.Lib.Devices;
@@ -70,6 +69,9 @@ public class SessionGuiderLossTests(ITestOutputHelper output)
         /// <summary>The lights on disk when the guider was found gone the first time, or null while it never was.</summary>
         public int? LightsWhenGone { get; set; }
 
+        /// <summary>Whether the graph was to mark a dither while the run waited for the guider.</summary>
+        public bool MarksADitherWhileItWaits { get; set; }
+
         /// <summary>What the run said it did, each with the mount's hour angles it had read by then.</summary>
         public Dictionary<string, HashSet<double>> Activities { get; } = [];
     }
@@ -99,6 +101,7 @@ public class SessionGuiderLossTests(ITestOutputHelper output)
                         log.Activities[activity] = hourAngles = [];
                     }
                     hourAngles.Add(ctx.Session.MountState.HourAngle);
+                    log.MarksADitherWhileItWaits |= activity is WaitingForTheGuider && ctx.Session.IsDitherPending;
                 }
 
                 if (guider.IsGone)
@@ -177,7 +180,8 @@ public class SessionGuiderLossTests(ITestOutputHelper output)
         log.LightsWhenGone.ShouldNotBeNull("premise: it went");
         ctx.Session.TotalFramesWritten.ShouldBeGreaterThan(log.LightsWhenGone.Value);
         (await GuiderOf(ctx).IsGuidingAsync(ct)).ShouldBeTrue("the last lights were guided");
-        ctx.Session.GuideSamples.Count(static sample => sample.IsDither).ShouldBeLessThanOrEqualTo(GuiderOf(ctx).DitherCount, "the graph marks no dither that was refused");
+        log.Activities.ShouldContainKey(WaitingForTheGuider);
+        log.MarksADitherWhileItWaits.ShouldBeFalse("the graph marks no dither that was refused");
     }
 
     [Fact(Timeout = 300_000)]

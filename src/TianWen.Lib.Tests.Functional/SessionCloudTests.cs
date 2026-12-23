@@ -342,24 +342,14 @@ public class SessionCloudTests(ITestOutputHelper output)
         var ct = TestContext.Current.CancellationToken;
         await using var ctx = await CreateAsync(Config(cloudWait: TimeSpan.FromMinutes(2)), TimeSpan.FromMinutes(20), ct);
         var guider = (FakeGuider)ctx.Session.Setup.Guider.Driver;
-        guider.IsGoneWhenAskedTo(command);
-        var untilThePause = CloudUntilThePause(ctx, coverage: 1.0);
-        var lightsWhenGone = -1;
+        guider.IsGoneWhenAskedTo(command, startedAgainAtOnce: true);
 
-        await RunAsync(ctx, step =>
-        {
-            if (guider.IsGone)
-            {
-                lightsWhenGone = ctx.Session.TotalFramesWritten;
-                guider.IsGone = false; // somebody starts it at once
-            }
-            return untilThePause(step);
-        }, ct);
+        await RunAsync(ctx, CloudUntilThePause(ctx, coverage: 1.0), ct);
 
-        lightsWhenGone.ShouldBeGreaterThan(0, "premise: it went");
+        ctx.Session.CloudFrameCount.ShouldBeGreaterThan(0);
         ctx.Session.ConditionRecoveryCount.ShouldBe(1);
-        guider.GuideStartAttempts.ShouldBe(2);
-        ctx.Session.TotalFramesWritten.ShouldBeGreaterThan(lightsWhenGone);
+        guider.GuideStartAttempts.ShouldBe(2, "it went, and the loop started it again");
+        ctx.Session.ExposureLog[^1].StarCount.ShouldBeGreaterThan(ctx.Session.ExposureLog[0].StarCount / 3, "the last light is one from after the cloud");
     }
 
     /// <summary>

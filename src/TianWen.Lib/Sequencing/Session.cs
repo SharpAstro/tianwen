@@ -87,6 +87,8 @@ internal partial record Session(
     private volatile string? _guiderState;
     private volatile SettleProgress? _guiderSettleProgress;
     private volatile bool _ditherPending;
+    /// <summary>Whether the next guide sample is marked as a dither's on the graph.</summary>
+    internal bool IsDitherPending => _ditherPending;
     /// <summary>One open per-exposure guide tally per OTA (#2100); null while no window is open.</summary>
     private ExposureGuideTally?[] _exposureTallies = [];
     private TimeSpan _guideExposure;

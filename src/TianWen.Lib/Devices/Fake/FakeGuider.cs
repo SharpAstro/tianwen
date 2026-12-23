@@ -141,13 +141,19 @@ internal class FakeGuider(FakeDevice fakeDevice, IServiceProvider serviceProvide
 
     private string? _goneWhenAskedTo;
     private int _asksUntilGone;
+    private volatile bool _startedAgainAtOnce;
 
     /// <summary>
     /// Test hook: the guider is gone (<see cref="FakeDeviceDriverBase.IsGone"/>) the moment it is asked for <paramref name="command"/> the
     /// <paramref name="time"/>th time from now, as PHD2 is that was closed just before.
     /// </summary>
-    internal void IsGoneWhenAskedTo(string command, int time = 1)
+    /// <param name="command">The name of the method.</param>
+    /// <param name="time">How often it is asked for until the guider is gone.</param>
+    /// <param name="startedAgainAtOnce">Whether it takes the next connect. A test that starts it between two steps of its clock comes too late for
+    /// whoever asks again without a sleep between.</param>
+    internal void IsGoneWhenAskedTo(string command, int time = 1, bool startedAgainAtOnce = false)
     {
+        _startedAgainAtOnce = startedAgainAtOnce;
         Volatile.Write(ref _asksUntilGone, time);
         Volatile.Write(ref _goneWhenAskedTo, command);
     }
@@ -167,6 +173,7 @@ internal class FakeGuider(FakeDevice fakeDevice, IServiceProvider serviceProvide
         if (command == Volatile.Read(ref _goneWhenAskedTo) && Interlocked.Decrement(ref _asksUntilGone) == 0)
         {
             IsGone = true;
+            IsGone = !_startedAgainAtOnce;
         }
 
         if (!Connected)
