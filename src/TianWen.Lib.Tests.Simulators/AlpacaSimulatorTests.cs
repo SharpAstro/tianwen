@@ -165,6 +165,33 @@ public class AlpacaSimulatorTests(ITestOutputHelper testOutputHelper)
         }
     }
 
+    [Theory]
+    [InlineData(DeviceType.Telescope)]
+    [InlineData(DeviceType.Focuser)]
+    [InlineData(DeviceType.FilterWheel)]
+    [InlineData(DeviceType.CoverCalibrator)]
+    [InlineData(DeviceType.Camera)]
+    public async Task EveryStatusReadIsAnswered(DeviceType type)
+    {
+        var baseUrl = RequireSim();
+        var ct = TestContext.Current.CancellationToken;
+        var (sp, client) = BuildAlpaca();
+        await using (sp)
+        {
+            var device = await ResolveDeviceAsync(client, baseUrl, type, ct);
+            device.TryInstantiateDriver<IDeviceDriver>(sp, out var driver).ShouldBeTrue();
+            await using (driver)
+            {
+                await driver.ConnectAsync(ct);
+                driver.Connected.ShouldBeTrue();
+
+                await SimulatorTestHelpers.AskEveryStatusReadAsync(type, driver, testOutputHelper, ct);
+
+                await driver.DisconnectAsync(ct);
+            }
+        }
+    }
+
     [Fact]
     public async Task Focuser_MovesToAbsolutePosition()
     {
