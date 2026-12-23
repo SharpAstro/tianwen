@@ -958,15 +958,28 @@ public class SessionLifecycleTests(ITestOutputHelper output)
     }
 
     /// <summary>The run ended with words about covers and the sky, whatever had happened.</summary>
-    [Fact(Timeout = 120_000)]
-    public async Task RoughFocusOverAMountThatDoesNotAnswerAboutItsTrackingSaysSo()
+    /// <param name="unanswered">The read the mount does not answer; with none it answers all, and does not track when it is told to.</param>
+    [Theory(Timeout = 120_000)]
+    [InlineData(nameof(IMountDriver.IsTrackingAsync), "does not answer any more")]
+    [InlineData(nameof(IMountDriver.GetTrackingSpeedAsync), "could not be set to track: ")]
+    [InlineData(null, "did not start when it was told to")]
+    public async Task RoughFocusOverAMountThatDoesNotTrackSaysWhy(string? unanswered, string why)
     {
         var ct = TestContext.Current.CancellationToken;
         await using var ctx = await SessionTestHelper.CreateSessionAsync(output, now: WinterNight, cancellationToken: ct);
-        ((FakeMountDriver)ctx.Mount).UnansweredReads[nameof(IMountDriver.IsTrackingAsync)] = int.MaxValue;
+        var mount = (FakeMountDriver)ctx.Mount;
+        await mount.SetTrackingAsync(false, ct);
+        if (unanswered is null)
+        {
+            mount.RefusesTracking = true;
+        }
+        else
+        {
+            mount.UnansweredReads[unanswered] = int.MaxValue;
+        }
 
         (await ctx.Session.InitialRoughFocusAsync(ct)).ShouldBeFalse();
-        ctx.Session.FailureReason.ShouldNotBeNull().ShouldContain("does not answer about its tracking");
+        ctx.Session.FailureReason.ShouldNotBeNull().ShouldContain(why);
     }
 
     /// <summary>A sky that never clears ends the look with the night. Nothing did, and the rig stood open under the day's sky until somebody came.</summary>
@@ -1092,6 +1105,40 @@ public class SessionLifecycleTests(ITestOutputHelper output)
                 file.Delete();
             }
         }
+    }
+
+    /// <summary>A night that ended because a device was gone read as complete, and only the log said otherwise.</summary>
+    [Fact(Timeout = 120_000)]
+    public async Task ANightThatASilentMountEndedIsToldAsOne()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var observations = new[]
+        {
+            new ScheduledObservation(
+                new Target(3.7886, 24.1167, "M45", null), WinterNight, TimeSpan.FromMinutes(30), AcrossMeridian: false,
+                FilterPlan: FilterPlanBuilder.BuildSingleFilterPlan(TimeSpan.FromSeconds(30)), Gain: 0, Offset: 0),
+        };
+        await using var ctx = await SessionTestHelper.CreateSessionAsync(output, observations: observations, now: WinterNight, cancellationToken: ct);
+        ctx.Camera.TrueBestFocus = 1000;
+        ctx.Camera.FocusPosition = 1000;
+        await ctx.Focuser.BeginMoveAsync(1000, ct);
+        var mount = (FakeMountDriver)ctx.Mount;
+
+        ctx.TimeProvider.ExternalTimePump = true;
+        var run = ctx.Track(Task.Run(async () => await ctx.Session.RunAsync(ctx.Token), ctx.Token));
+        await ctx.TimeProvider.PumpUntilCompletedAsync(run, TimeSpan.FromHours(24),
+            onIteration: _ =>
+            {
+                mount.AnswersNothing |= ctx.Session.ImagingLoopTicks >= 3;
+                return ValueTask.CompletedTask;
+            },
+            progress: () => ctx.Session.ImagingLoopTicks, cancellationToken: ct);
+        await run;
+
+        output.WriteLine($"The run ended {ctx.Session.Phase} with {ctx.Session.TotalFramesWritten} frames: {ctx.Session.FailureReason}");
+        mount.AnswersNothing.ShouldBeTrue("premise: it went silent while the run imaged");
+        ctx.Session.Phase.ShouldBe(SessionPhase.Failed);
+        ctx.Session.FailureReason.ShouldBe($"{mount.Name} does not answer any more. Check its power and its connection, then start again.");
     }
 
     // --- GetMountUtcNowAsync ---

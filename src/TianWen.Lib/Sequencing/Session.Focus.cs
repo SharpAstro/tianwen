@@ -451,7 +451,7 @@ internal partial record Session
             if (TryFindSilentDriver() is { } silent)
             {
                 _logger.LogError("RoughFocus: {Device} has answered nothing for {Silence}.", silent.Name, SilentFor(silent));
-                _failureReason = $"{silent.Name} does not answer any more. Check its power and its connection, then start again.";
+                _failureReason = DoesNotAnswer(silent);
                 return false;
             }
 

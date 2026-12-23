@@ -379,27 +379,56 @@ internal partial record Session
     }
 
     /// <summary>
-    /// Null when the mount tracks, set to if it did not; else, logged, what to tell the person where it does not, or does not answer.
+    /// Null when the mount tracks, set to if it did not; else, logged, what to tell the person. A mount that does not answer is asked for as long as the imaging
+    /// loop goes on without it (<see cref="MaxDeviceSilence"/>): it stops the guiding within seconds, which brings the run back here, before the next slew.
     /// </summary>
     private async ValueTask<string?> EnsureMountTracksAsync(CancellationToken cancellationToken)
     {
-        var mount = Setup.Mount;
-        try
+        var mount = Setup.Mount.Driver;
+        var askedSince = _timeProvider.GetTimestamp();
+        var refusals = 0;
+        while (true)
         {
-            if (await ResilientInvokeAsync(mount.Driver, c => mount.Driver.EnsureTrackingAsync(cancellationToken: c), ResilientCallOptions.IdempotentRead, cancellationToken)
-                .ConfigureAwait(false))
+            Exception? failure = null;
+            try
             {
-                return null;
+                if (await ResilientInvokeAsync(mount, ct => mount.EnsureTrackingAsync(cancellationToken: ct), ResilientCallOptions.IdempotentRead, cancellationToken)
+                    .ConfigureAwait(false))
+                {
+                    return null;
+                }
             }
-            _logger.LogError("Failed to enable tracking of {Mount}.", mount);
-            return "The mount does not track, and did not start when it was told to. Check it, then start again.";
-        }
-        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
-        {
-            _logger.LogError(ex, "Mount {Mount} does not answer about its tracking: {Message}", mount, ex.Message);
-            return "The mount does not answer about its tracking. Check its connection, then start again.";
+            catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+            {
+                failure = ex;
+            }
+
+            if (await PollSignOfLifeAsync(mount, mount.IsTrackingAsync, cancellationToken) is not null && mount.Connected)
+            {
+                // It is there, and does not do as it is told. Where the call failed, that may have been one lost reply: it is told once more.
+                if (failure is null || ++refusals > 1)
+                {
+                    _logger.LogError(failure, "Failed to enable tracking of {Mount}.", Setup.Mount);
+                    return failure is null
+                        ? "The mount does not track, and did not start when it was told to. Check it, then start again."
+                        : $"The mount could not be set to track: {failure.Message}";
+                }
+            }
+            else if (SilentFor(mount) >= MaxDeviceSilence || _timeProvider.GetElapsedTime(askedSince) >= MaxDeviceSilence || TryFindEscalatedDriver() is not null)
+            {
+                _logger.LogError(failure, "Mount {Mount} does not answer about its tracking, and has been asked long enough.", Setup.Mount);
+                return DoesNotAnswer(mount);
+            }
+
+            // Not SleepWatchingTheRigAsync, which returns at once while a device needs attention: this would spin. The poll below keeps the mount's limits.
+            _currentActivity = "Waiting for the mount to answer\u2026";
+            await _timeProvider.SleepAsync(TimeSpan.FromSeconds(5), cancellationToken);
+            await PollDeviceStatesAsync(cancellationToken);
         }
     }
+
+    /// <summary>What a person is told of a device the run has given up waiting for.</summary>
+    private static string DoesNotAnswer(IDeviceDriver device) => $"{device.Name} does not answer any more. Check its power and its connection, then start again.";
 
     /// <summary>
     /// Unparks a parked mount at the moment the run first moves it: after the wait for dark, or before the dusk sky flats

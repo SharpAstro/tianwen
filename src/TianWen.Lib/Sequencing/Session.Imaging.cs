@@ -55,8 +55,9 @@ internal partial record Session
                 break;
             }
 
-            if (await EnsureMountTracksAsync(cancellationToken) is not null)
+            if (await EnsureMountTracksAsync(cancellationToken) is { } refusal)
             {
+                _observingEndedBy = refusal;
                 return;
             }
 
@@ -787,6 +788,7 @@ internal partial record Session
                 _logger.LogError(
                     "Driver {Device} crossed fault threshold ({Count}/{Threshold}); aborting observation as DeviceUnrecoverable.",
                     escalated.Name, GetFaultCount(escalated), Configuration.DeviceFaultEscalationThreshold);
+                _observingEndedBy = $"{escalated.Name} keeps losing its connection. Check its power and its cable, then start again.";
                 await WriteQueuedImagesToFitsFilesAsync();
                 next = ImageLoopNextAction.DeviceUnrecoverable;
                 break;
@@ -795,6 +797,7 @@ internal partial record Session
             if (TryFindSilentDriver() is { } silent)
             {
                 _logger.LogError("{Device} has answered nothing for {Silence}; aborting observation as DeviceUnrecoverable.", silent.Name, SilentFor(silent));
+                _observingEndedBy = DoesNotAnswer(silent);
                 await WriteQueuedImagesToFitsFilesAsync();
                 next = ImageLoopNextAction.DeviceUnrecoverable;
                 break;

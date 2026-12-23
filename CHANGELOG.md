@@ -153,6 +153,7 @@ replies, where one of them ended a target, or with some drivers the night: the i
 cover's move and the park at the end of a run. With it:
 - a goto is refused, and a run ends at its start, where the mount does not say whether it is parked. It was moved as a mount that is not;
 - a mount or a camera that is gone while its driver still says it is connected ends the run after five minutes without an answer;
+- a run that a lost device ended, or a mount that does not track, ends as failed and names it, where it read as complete;
 - rough focus takes a picture again that the camera never gave, where it waited a quarter of an hour for it, and where the mount does not track it says
   so, where it spoke of covers and the sky;
 - at the end of a run a cooler that does not say whether it is on is switched off;

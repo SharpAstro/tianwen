@@ -77,6 +77,9 @@ internal partial record Session(
     private volatile SessionPhase _phase;
     private volatile string? _currentActivity;
     private volatile string? _failureReason;
+    // What ended the observing before the night did, in words for a person: a device that went silent, a mount that does not track. The flats are still
+    // taken, and then the run ends as failed, with this for its reason, where it read as complete.
+    private string? _observingEndedBy;
     private readonly ConcurrentQueue<FocusRunRecord> _focusHistory = [];
     private ImmutableArray<(int Position, float Hfd)> _activeFocusSamples = [];
     private readonly CircularBuffer<GuideErrorSample> _guideSamples = new CircularBuffer<GuideErrorSample>(ISessionTelemetry.GuideSampleCapacity);
@@ -948,6 +951,7 @@ internal partial record Session(
     public async Task RunAsync(CancellationToken cancellationToken)
     {
         _failureReason = null;
+        _observingEndedBy = null;
 
         // Claim the equipment for the whole run -- BEFORE the main try, so a conflict is reported as a
         // plain failure rather than running the finally over hardware we never owned. Held across
@@ -1087,6 +1091,11 @@ internal partial record Session(
                     // propagates to the abort path.
                     _logger.LogError(ex, "End-of-session flats failed; continuing to Finalise.");
                 }
+            }
+
+            if (_observingEndedBy is { } endedBy)
+            {
+                throw new SessionFailedException(endedBy);
             }
 
             SetPhase(SessionPhase.Complete);

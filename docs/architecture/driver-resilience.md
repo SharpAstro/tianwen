@@ -260,6 +260,11 @@ they fault, a run would poll such a mount until dawn.
   imaging loop returns `DeviceUnrecoverable`, rough focus ends the run and names the device. The first sign of life begins it all anew. Ten polls,
   because a loop that comes by only every few minutes would otherwise give a device up over two lost replies.
 - A focuser or a filter wheel is not watched like this: the autofocus or the filter change that needs it fails by itself.
+- **Before a target the mount is waited for as long** (`EnsureMountTracksAsync`). A mount that is gone stops the guiding within seconds, since its
+  pulses fail, and that brings the run back to where it asks whether the mount tracks. One that does answer, and does not take the tracking, ends the
+  observing at once, in its own words.
+- **A night that ended this way is told as one.** The flats are still taken, and then the run ends as failed with the device for its reason
+  (`_observingEndedBy`), where it read as complete. So does one whose driver used up its reconnects.
 
 ## Composite operations: layering retry on top of `ResilientCall`
 
