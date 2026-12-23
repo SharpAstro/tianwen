@@ -382,7 +382,7 @@ internal partial record Session
     /// Null when the mount tracks, set to if it did not; else, logged, what to tell the person. A mount that does not answer is asked for as long as the imaging
     /// loop goes on without it (<see cref="MaxDeviceSilence"/>): it stops the guiding within seconds, which brings the run back here, before the next slew.
     /// </summary>
-    private async ValueTask<string?> EnsureMountTracksAsync(CancellationToken cancellationToken)
+    internal async ValueTask<string?> EnsureMountTracksAsync(CancellationToken cancellationToken)
     {
         var mount = Setup.Mount.Driver;
         var askedSince = _timeProvider.GetTimestamp();
@@ -414,7 +414,9 @@ internal partial record Session
                         : $"The mount could not be set to track: {failure.Message}";
                 }
             }
-            else if (SilentFor(mount) >= MaxDeviceSilence || _timeProvider.GetElapsedTime(askedSince) >= MaxDeviceSilence || TryFindEscalatedDriver() is not null)
+            else if (SilentFor(mount) >= MaxDeviceSilence || _timeProvider.GetElapsedTime(askedSince) >= MaxDeviceSilence
+                // The mount's own count: a camera or a focuser past its threshold says nothing about the mount.
+                || GetFaultCount(mount) >= Configuration.DeviceFaultEscalationThreshold)
             {
                 _logger.LogError(failure, "Mount {Mount} does not answer about its tracking, and has been asked long enough.", Setup.Mount);
                 return DoesNotAnswer(mount);

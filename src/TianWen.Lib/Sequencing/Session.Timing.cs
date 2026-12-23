@@ -75,6 +75,24 @@ internal partial record Session
     }
 
     /// <summary>
+    /// Where the mount points, in J2000; null, logged, when it gives no transform or does not answer. A read of an ASCOM or an Alpaca mount that does not
+    /// answer throws, and every caller has a way to go on without the pointing.
+    /// </summary>
+    private async ValueTask<(double RaJ2000, double DecJ2000)?> ReadPointingJ2000OrNullAsync(CancellationToken cancellationToken)
+    {
+        var mount = Setup.Mount.Driver;
+        try
+        {
+            return await ResilientInvokeAsync(mount, ct => mount.GetRaDecJ2000Async(ct), ResilientCallOptions.IdempotentRead, cancellationToken);
+        }
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+        {
+            _logger.LogWarning(ex, "The pointing of {Mount} could not be read: {Message}", Setup.Mount, ex.Message);
+            return null;
+        }
+    }
+
+    /// <summary>
     /// Resolves refraction inputs (site pressure + temperature) for transforms built on the
     /// session hot path: a connected weather device supplies the live values, else the standard
     /// atmosphere (pressure auto-derived from the site's static elevation). These are varying

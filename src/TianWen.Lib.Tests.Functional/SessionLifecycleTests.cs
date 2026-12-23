@@ -982,6 +982,46 @@ public class SessionLifecycleTests(ITestOutputHelper output)
         ctx.Session.FailureReason.ShouldNotBeNull().ShouldContain(why);
     }
 
+    /// <summary>
+    /// A camera past its fault threshold ended this wait at the first lost reply of the mount, saying that the mount does not answer.
+    /// </summary>
+    [Fact(Timeout = 120_000)]
+    public async Task AnEscalatedCameraDoesNotMakeTheMountOneThatDoesNotAnswer()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var ctx = await SessionTestHelper.CreateSessionAsync(output, now: WinterNight, cancellationToken: ct);
+        var mount = (FakeMountDriver)ctx.Mount;
+        await mount.SetTrackingAsync(false, ct);
+        for (var fault = 0; fault < ctx.Session.Configuration.DeviceFaultEscalationThreshold; fault++)
+        {
+            ctx.Session.OnDriverReconnect(ctx.Camera);
+        }
+        // Three tries of the call, each three tries of its read, and then the one look for a sign of life.
+        mount.UnansweredReads[nameof(IMountDriver.IsTrackingAsync)] = 10;
+
+        (await ctx.Session.EnsureMountTracksAsync(ct)).ShouldBeNull();
+
+        ctx.Session.TryFindEscalatedDriver().ShouldBe(ctx.Camera, "premise");
+        mount.UnansweredReads[nameof(IMountDriver.IsTrackingAsync)].ShouldBe(0, "premise: every one of them was asked");
+        (await mount.IsTrackingAsync(ct)).ShouldBeTrue();
+    }
+
+    /// <summary>A read of the pointing that faulted ended the night from a cloud hold, and from the recentring after a meridian flip.</summary>
+    [Fact(Timeout = 120_000)]
+    public async Task APointingThatDoesNotAnswerIsNoReadingAndNoSolve()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var ctx = await SessionTestHelper.CreateSessionAsync(output, now: WinterNight, cancellationToken: ct);
+        var mount = (FakeMountDriver)ctx.Mount;
+        // The pointing in J2000 takes the mount's clock, and a gauge and a solve read nothing else of the mount that does not answer here.
+        mount.UnansweredReads[nameof(IMountDriver.TryGetUTCDateFromMountAsync)] = int.MaxValue;
+
+        (await ctx.Session.ReGaugeSkyAsync(0, ct)).ShouldBe(NightSkyGauge.None);
+        (await ctx.Session.PlateSolveAndSyncAsync(0, TimeSpan.FromSeconds(5), ct)).ShouldBeFalse();
+
+        mount.UnansweredReads[nameof(IMountDriver.TryGetUTCDateFromMountAsync)].ShouldBeLessThan(int.MaxValue, "premise: it was asked");
+    }
+
     /// <summary>A sky that never clears ends the look with the night. Nothing did, and the rig stood open under the day's sky until somebody came.</summary>
     [Fact(Timeout = 120_000)]
     public async Task RoughFocusGivesUpWhenTheNightIsOver()

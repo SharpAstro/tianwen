@@ -366,10 +366,7 @@ internal partial record Session
             return NightSkyGauge.None;
         }
 
-        var mount = Setup.Mount;
-        if (await ResilientInvokeAsync(
-                mount.Driver, ct => mount.Driver.GetRaDecJ2000Async(ct),
-                ResilientCallOptions.IdempotentRead, cancellationToken) is not { } j2000)
+        if (await ReadPointingJ2000OrNullAsync(cancellationToken) is not { } j2000)
         {
             return NightSkyGauge.None;
         }

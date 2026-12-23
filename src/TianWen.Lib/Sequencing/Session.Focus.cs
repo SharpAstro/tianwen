@@ -296,11 +296,9 @@ internal partial record Session
 
         // Update camera targets with current mount position for FITS headers and synthetic star
         // rendering. Target is a J2000 quantity, so convert from the mount's native frame.
-        if (await ResilientInvokeAsync(
-                mount.Driver, ct => mount.Driver.GetRaDecJ2000Async(ct),
-                ResilientCallOptions.IdempotentRead, cancellationToken) is not { } zenithJ2000)
+        if (await ReadPointingJ2000OrNullAsync(cancellationToken) is not { } zenithJ2000)
         {
-            _logger.LogError("RoughFocus: could not read mount pointing in J2000 (transform unavailable).");
+            _logger.LogError("RoughFocus: could not read mount pointing in J2000.");
             return null;
         }
         var zenithTarget = new Target(zenithJ2000.RaJ2000, zenithJ2000.DecJ2000, pointsWithoutGoto ? "Where the rig points" : "Zenith", null);
@@ -1054,11 +1052,9 @@ internal partial record Session
         // against the solver's J2000 result bakes ~22' of precession (epoch
         // 2026) into the centering loop, which then syncs/re-slews forever
         // without converging.
-        if (await ResilientInvokeAsync(
-                mount.Driver, ct => mount.Driver.GetRaDecJ2000Async(ct),
-                ResilientCallOptions.IdempotentRead, cancellationToken) is not { } mountJ2000)
+        if (await ReadPointingJ2000OrNullAsync(cancellationToken) is not { } mountJ2000)
         {
-            _logger.LogWarning("Plate solve: could not read mount pointing in J2000 (transform unavailable), skipping.");
+            _logger.LogWarning("Plate solve: could not read mount pointing in J2000, skipping.");
             RecordPlateSolve(context, telescope.Name, succeeded: false, solution: null, elapsed: TimeSpan.Zero);
             return (false, double.NaN, double.NaN);
         }
