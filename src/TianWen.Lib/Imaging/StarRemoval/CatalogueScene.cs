@@ -158,4 +158,10 @@ public sealed record CatalogueScene(
     /// unsolved: an extra star cannot make a plate solution.</summary>
     public CatalogueScene WithExtraStars(IEnumerable<FrameStar> extra)
         => Solved ? this with { Stars = [.. Stars, .. extra.Where(static s => s.Magnitude <= MaxMagnitude)] } : this;
+
+    /// <summary>This scene for a photo whose <paramref name="giants"/> were taken out by measurement
+    /// (<see cref="GiantStarRemoval"/>): without the stars listed where a giant's middle was filled, so the planes do not point a
+    /// remover at a star that is no longer there.</summary>
+    public CatalogueScene WithoutGiants(ImmutableArray<RemovedGiant> giants)
+        => giants.IsEmpty ? this : this with { Stars = Stars.RemoveAll(star => giants.Any(giant => giant.Filled(star.X, star.Y))) };
 }

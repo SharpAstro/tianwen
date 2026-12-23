@@ -132,7 +132,11 @@ for k in NAMES:
         # --no-fill-digs: likewise, so a row stays the model's own output as past rows were (the dig-fill step is the default
         # since #2204; a plate with it is scored by handing it over with --plates).
         # --keep-overshoot: the plate is not held under its input (#2433), or the 'added' row would read 0 by construction.
-        run([CLI, 'image', 'remove-stars', src, '-o', dst, '--no-stars', '--no-protect-cores', '--no-fill-digs', '--keep-overshoot', '--views', a.views, *mono, '--model', *a.model])
+        # --no-giant-step: likewise the model's own output (since 2026-12-22 a giant star is taken out by measurement before the
+        # model sees the master), where this build has the step: a round's frozen build from before it knows no such option.
+        verb_help = subprocess.run([str(CLI), 'image', 'remove-stars', '--help'], capture_output=True, text=True).stdout
+        giants = ['--no-giant-step'] if '--no-giant-step' in verb_help else []
+        run([CLI, 'image', 'remove-stars', src, '-o', dst, '--no-stars', *giants, '--no-protect-cores', '--no-fill-digs', '--keep-overshoot', '--views', a.views, *mono, '--model', *a.model])
     plates[k] = dst
 
 

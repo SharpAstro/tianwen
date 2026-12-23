@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Collections.Immutable;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Threading;
@@ -53,8 +54,13 @@ public static class NarrowbandCombination
     /// plane's standard error divided by the divisor that plane was, so the two stay on one scale
     /// (<see cref="EnhanceOptions.StandardError"/>).
     /// </summary>
-    public static async Task<Image[]> StarlessAsync(IReadOnlyList<Image> planes, IStarRemover remover, EnhanceOptions options,
+    public static Task<Image[]> StarlessAsync(IReadOnlyList<Image> planes, IStarRemover remover, EnhanceOptions options,
         IReadOnlyList<Image?>? standardErrors, IProgress<float>? progress, CancellationToken cancellationToken = default)
+        => StarlessAsync(planes, remover, _ => options, standardErrors, progress, cancellationToken);
+
+    // With options of each plane's own: a plane a giant star was taken out of has another catalogue scene.
+    private static async Task<Image[]> StarlessAsync(IReadOnlyList<Image> planes, IStarRemover remover, Func<int, EnhanceOptions> optionsOf,
+        IReadOnlyList<Image?>? standardErrors, IProgress<float>? progress, CancellationToken cancellationToken)
     {
         if (standardErrors is not null && standardErrors.Count != planes.Count)
         {
@@ -64,12 +70,12 @@ public static class NarrowbandCombination
         {
             if (standardErrors?[i] is not { } measured)
             {
-                return await remover.EnhanceAsync(input, options, progress, cancellationToken);
+                return await remover.EnhanceAsync(input, optionsOf(i), progress, cancellationToken);
             }
             var scaled = DividedBy(measured, divisor);
             try
             {
-                return await remover.EnhanceAsync(input, options with { StandardError = scaled }, progress, cancellationToken);
+                return await remover.EnhanceAsync(input, optionsOf(i) with { StandardError = scaled }, progress, cancellationToken);
             }
             finally
             {
@@ -99,8 +105,8 @@ public static class NarrowbandCombination
 
     /// <summary>
     /// Every plane split into its starless plate and its stars (the plane less the plate) on one scale
-    /// (<see cref="StarlessAsync"/>), the remover's own output with no core protected and no dig filled, only held at or under
-    /// its plane (<see cref="AtOrUnderPlane"/>), so the stars are never negative but at a hole of the plane's own.
+    /// (<see cref="StarlessAsync"/>), the remover's own output with no giant taken out before it, no core protected and no dig
+    /// filled, only held at or under its plane (<see cref="AtOrUnderPlane"/>), so the stars are never negative but at a hole of the plane's own.
     /// </summary>
     public static Task<(Image[] Starless, Image[] Stars)> SplitStarsAsync(
         IReadOnlyList<Image> planes, IStarRemover remover, CancellationToken cancellationToken = default)
@@ -114,8 +120,8 @@ public static class NarrowbandCombination
     public static async Task<(Image[] Starless, Image[] Stars)> SplitStarsAsync(
         IReadOnlyList<Image> planes, IStarRemover remover, bool holdAtOrUnderPlane, CancellationToken cancellationToken = default)
     {
-        var (starless, stars, _, _) = await SplitStarsAsync(planes, remover, protectCores: null, fillDigs: false, catalogStars: null,
-            holdAtOrUnderPlane, cancellationToken);
+        var (starless, stars, _, _, _) = await SplitStarsAsync(planes, remover, removeGiants: false, protectCores: null, fillDigs: false, catalogStars: null,
+            holdAtOrUnderPlane, EnhanceOptions.Default, standardErrors: null, progress: null, cancellationToken);
         return (starless, stars);
     }
 
@@ -182,10 +188,42 @@ public static class NarrowbandCombination
         IReadOnlyList<FrameStar>? catalogStars, bool holdAtOrUnderPlane, EnhanceOptions options, IReadOnlyList<Image?>? standardErrors,
         IProgress<float>? progress, CancellationToken cancellationToken = default)
     {
-        // One choice of backend for the run and for its dig fill (IStarRemover.ChooseFor): a dispatcher asked twice can
+        var (starless, stars, cores, filled, _) = await SplitStarsAsync(planes, remover, removeGiants: true, protectCores, fillDigs, catalogStars,
+            holdAtOrUnderPlane, options, standardErrors, progress, cancellationToken);
+        return (starless, stars, cores, filled);
+    }
+
+    /// <summary>
+    /// The one star removal with its first step switchable: with <paramref name="removeGiants"/>, and only for a remover that
+    /// takes it (<see cref="IStarRemover.TakesGiantStep"/> of the remover <see cref="IStarRemover.ChooseFor"/> picks), each plane's
+    /// giant stars are taken out by measurement before the remover sees it (<see cref="GiantStarRemoval"/>). The remover, the
+    /// dig fill and the hold then read the plane WITHOUT its giants, and a protected core takes that plane's light back; WHICH
+    /// cores are protected is read off the plane as it came, so the step changes nothing there. The stars are still the plane as
+    /// it came less the finished plate, so a giant's light is in them and plate plus stars is the plane. Also what was taken from
+    /// each plane; null when the step did not run.
+    /// </summary>
+    public static async Task<(Image[] Starless, Image[] Stars, ExtendedCoreMask[]? Cores, double[]? DigFillShare, ImmutableArray<RemovedGiant>[]? Giants)> SplitStarsAsync(
+        IReadOnlyList<Image> planes, IStarRemover remover, bool removeGiants, ExtendedCoreMask.Options? protectCores, bool fillDigs,
+        IReadOnlyList<FrameStar>? catalogStars, bool holdAtOrUnderPlane, EnhanceOptions options, IReadOnlyList<Image?>? standardErrors,
+        IProgress<float>? progress, CancellationToken cancellationToken = default)
+    {
+        // One choice of backend for the run and for the steps around it (IStarRemover.ChooseFor): a dispatcher asked twice can
         // answer twice, and then our plate goes unfilled or StarXTerminator's is filled.
         var chosen = remover.ChooseFor(options);
-        var starless = await StarlessAsync(planes, chosen, options, standardErrors, progress, cancellationToken);
+        var asCame = planes;
+        ImmutableArray<RemovedGiant>[]? giants = null;
+        if (removeGiants && chosen.TakesGiantStep)
+        {
+            // Seconds of work for each giant, so never on the caller's own thread.
+            (planes, giants) = await Task.Run(() => WithoutGiants(asCame, options.Catalogue, progress, cancellationToken), cancellationToken);
+            if (progress is not null && Array.Exists(giants, static taken => !taken.IsEmpty))
+            {
+                progress = new PartOfProgress(progress, GiantsShareOfProgress, 1);
+            }
+        }
+        var starless = await StarlessAsync(planes, chosen,
+            i => giants is not null && options.Catalogue is { } scene ? options with { Catalogue = scene.WithoutGiants(giants[i]) } : options,
+            standardErrors, progress, cancellationToken);
         var cores = protectCores is null ? null : new ExtendedCoreMask[planes.Count];
         var filled = fillDigs && chosen.TakesDigFill ? new double[planes.Count] : null;
         var stars = new Image[planes.Count];
@@ -193,7 +231,9 @@ public static class NarrowbandCombination
         {
             if (cores is not null)
             {
-                cores[i] = ExtendedCoreMask.Find(planes[i], protectCores, catalogStars);
+                // By the plane as it came. A giant's glow and the nebula round it are one source that peaks on a star, which gets no
+                // core; with the giant gone the nebula's brightest hundredth would pass for one and put its small stars back.
+                cores[i] = ExtendedCoreMask.Find(asCame[i], protectCores, catalogStars);
                 if (cores[i].Cores.Length > 0)
                 {
                     var plate = starless[i];
@@ -227,9 +267,35 @@ public static class NarrowbandCombination
                 starless[i] = AtOrUnderPlane(plate, planes[i]);
                 plate.Release();
             }
-            stars[i] = Stars(planes[i], starless[i]);
+            stars[i] = Stars(asCame[i], starless[i]);
+            if (!ReferenceEquals(planes[i], asCame[i]))
+            {
+                planes[i].Release();
+            }
         }
-        return (starless, stars, cores, filled);
+        return (starless, stars, cores, filled, giants);
+    }
+
+    // Every plane without its giant stars, the plane itself where it has none, and what was taken from each.
+    private static (Image[] Planes, ImmutableArray<RemovedGiant>[] Giants) WithoutGiants(IReadOnlyList<Image> planes, CatalogueScene? catalogue,
+        IProgress<float>? progress, CancellationToken cancellationToken)
+    {
+        var (without, giants) = (new Image[planes.Count], new ImmutableArray<RemovedGiant>[planes.Count]);
+        for (var i = 0; i < without.Length; i++)
+        {
+            var own = progress is null ? null : new PartOfProgress(progress, GiantsShareOfProgress * i / planes.Count, GiantsShareOfProgress * (i + 1) / planes.Count);
+            (without[i], giants[i]) = GiantStarRemoval.Apply(planes[i], catalogue, own, cancellationToken);
+        }
+        return (without, giants);
+    }
+
+    // How much of a split's progress its giant stars are, where a plane has any: a few seconds each, against a minute or so for a model.
+    private const float GiantsShareOfProgress = .3f;
+
+    // One part of a longer run's progress.
+    private sealed class PartOfProgress(IProgress<float> whole, float from, float to) : IProgress<float>
+    {
+        public void Report(float value) => whole.Report(from + ((to - from) * value));
     }
 
     /// <summary>

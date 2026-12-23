@@ -42,6 +42,10 @@ public class OrderStatisticBySortTests
         // Sorts the sample KEYS to walk the focus curve in position order: it reads the ends
         // (keys[0], keys[^1]) AND iterates the sequence, so the ordering is the product.
         ["MetricSampleMap.cs"] = 1,
+
+        // The first window of a running median. It stays sorted while it slides along the line (the value that leaves is found in it
+        // and the one that enters is put in its place), so every later sample is read off the order the sort made.
+        ["GiantFilters.cs"] = 1,
     };
 
     private static readonly string[] ScannedProjects =
