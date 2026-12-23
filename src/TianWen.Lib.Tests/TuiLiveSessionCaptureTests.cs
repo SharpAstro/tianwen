@@ -8,6 +8,7 @@ using DIR.Lib;
 using SharpAstro.Raster;
 using TianWen.Cli.Tui;
 using TianWen.Lib.Devices;
+using TianWen.Lib.Sequencing;
 using TianWen.Lib.Sequencing.PolarAlignment;
 using TianWen.UI.Abstractions;
 using Shouldly;
@@ -59,7 +60,8 @@ public class TuiLiveSessionCaptureTests(ITestOutputHelper output)
 
     private sealed record Shot(IReadOnlyList<string> Rows, IReadOnlyList<Measure> Measures);
 
-    private static Shot Paint(Case c, int width, int height, ColorMode mode)
+    /// <summary>The tab of a rig of one telescope, painted with its live session as <paramref name="stand"/> leaves it.</summary>
+    private static BufferTerminal Paint(Action<LiveSessionState> stand, int width, int height, ColorMode mode)
     {
         var clock = new FakeTimeProviderWrapper(Now);
         var contexts = new ViewContexts();
@@ -67,31 +69,38 @@ public class TuiLiveSessionCaptureTests(ITestOutputHelper output)
         var data = new ProfileData(Mount: none, Guider: none,
             OTAs: [new OTAData("Esprit", 1000, Camera: none, Cover: null, Focuser: null, FilterWheel: null, PreferOutwardFocus: null, OutwardIsPositive: null)]);
         var app = new GuiAppState { ActiveProfile = new Profile(Guid.Parse("00000000-0000-0000-0000-000000002710"), "Capture", data) };
-        var live = contexts.Local.LiveSession;
-
-        if (c.Kind == Kind.Preview)
-        {
-            live.ResizePreviewArrays(1);
-            live.PreviewCapturing[0] = true;
-            live.PreviewExposureDuration[0] = TimeSpan.FromSeconds(10);
-            live.PreviewCaptureStart[0] = Now - TimeSpan.FromSeconds(c.Value);
-        }
-        else
-        {
-            live.Mode = LiveSessionMode.PolarAlign;
-            live.PolarPhase = PolarAlignmentPhase.Refining;
-            live.LastPolarSolve = new LiveSolveResult(
-                StarsMatched: 42, ExposureUsed: TimeSpan.FromMilliseconds(800), FitsPath: null,
-                AzErrorRad: c.Value * RadPerArcmin, AltErrorRad: -c.Value * RadPerArcmin,
-                SmoothedAzErrorRad: c.Value * RadPerArcmin, SmoothedAltErrorRad: -c.Value * RadPerArcmin,
-                IsSettled: false, IsAligned: false, ConsecutiveFailedSolves: 0,
-                AxisJ2000: default, Overlay: null);
-        }
+        stand(contexts.Local.LiveSession);
 
         var terminal = new BufferTerminal(width, height, mode);
         var tab = new TuiLiveSessionTab(app, contexts, terminal, clock, new SignalBus());
         tab.Attach(terminal);
         tab.Render();
+        return terminal;
+    }
+
+    private static Shot Paint(Case c, int width, int height, ColorMode mode)
+    {
+        var terminal = Paint(live =>
+        {
+            if (c.Kind == Kind.Preview)
+            {
+                live.ResizePreviewArrays(1);
+                live.PreviewCapturing[0] = true;
+                live.PreviewExposureDuration[0] = TimeSpan.FromSeconds(10);
+                live.PreviewCaptureStart[0] = Now - TimeSpan.FromSeconds(c.Value);
+            }
+            else
+            {
+                live.Mode = LiveSessionMode.PolarAlign;
+                live.PolarPhase = PolarAlignmentPhase.Refining;
+                live.LastPolarSolve = new LiveSolveResult(
+                    StarsMatched: 42, ExposureUsed: TimeSpan.FromMilliseconds(800), FitsPath: null,
+                    AzErrorRad: c.Value * RadPerArcmin, AltErrorRad: -c.Value * RadPerArcmin,
+                    SmoothedAzErrorRad: c.Value * RadPerArcmin, SmoothedAltErrorRad: -c.Value * RadPerArcmin,
+                    IsSettled: false, IsAligned: false, ConsecutiveFailedSolves: 0,
+                    AxisJ2000: default, Overlay: null);
+            }
+        }, width, height, mode);
 
         var buffer = terminal.Buffer;
         var rows = terminal.Rows().ToList();
@@ -262,6 +271,24 @@ public class TuiLiveSessionCaptureTests(ITestOutputHelper output)
             ?? throw new InvalidOperationException($"the embedded golden {GoldenName} is missing");
         using var reader = new StreamReader(stream, Encoding.UTF8);
         return reader.ReadToEnd().Replace("\r\n", "\n");
+    }
+
+    /// <summary>
+    /// A terminal that draws no pictures gives the last frame's figures, and its gain only where the camera has one: a camera without says so with
+    /// a number (-32768), which the line printed as its gain.
+    /// </summary>
+    [Theory]
+    [InlineData((short)139, true)]
+    [InlineData(short.MinValue, false)]
+    public void TheLastFramesGainIsNamedWhereTheCameraHasOne(short gain, bool named)
+    {
+        var terminal = Paint(live => live.LastFrameMetrics = [new FrameMetrics(412, 3.1f, 2.4f, TimeSpan.FromSeconds(30), gain, FilterPosition: 0)],
+            160, 48, ColorMode.TrueColor);
+
+        var screen = string.Join('\n', terminal.Rows());
+        screen.ShouldContain("Stars: 412");
+        screen.ShouldContain("Exp: 30s");
+        screen.Contains("Gain:", StringComparison.Ordinal).ShouldBe(named, screen);
     }
 
     [Fact]

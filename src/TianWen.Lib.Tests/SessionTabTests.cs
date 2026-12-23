@@ -399,7 +399,7 @@ namespace TianWen.Lib.Tests
                 Mount: NoneDevice.Instance.DeviceUri,
                 Guider: NoneDevice.Instance.DeviceUri,
                 OTAs: [new OTAData("Telescope #0", FocalLength: 300, Camera: new Uri("Camera://FakeDevice/1#Cam1"), Cover: null, Focuser: null,
-                    FilterWheel: null, PreferOutwardFocus: null, OutwardIsPositive: null, Aperture: 100)])));
+                    FilterWheel: null, PreferOutwardFocus: null, OutwardIsPositive: null, Aperture: 100)])), capabilitiesOf: null);
             return state;
         }
 

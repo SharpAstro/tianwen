@@ -1,6 +1,9 @@
 using Microsoft.Extensions.DependencyInjection;
+using NSubstitute;
 using Shouldly;
 using System;
+using System.IO;
+using System.Threading;
 using System.Threading.Tasks;
 using TianWen.Lib.Astrometry.SOFA;
 using TianWen.Lib.Devices;
@@ -36,6 +39,28 @@ public class DeviceHubReadingTests(ITestOutputHelper output)
         reading.IsBusy.ShouldBeFalse();
         reading.SensorWidth.ShouldBe(camera.CameraXSize);
         reading.SensorHeight.ShouldBe(camera.CameraYSize);
+    }
+
+    /// <summary>A read that fails costs its own value and no other, and an unknown gain is not a gain of 0, which a camera can stand at.</summary>
+    [Fact]
+    public async Task ACameraWhoseGainDoesNotReadSaysTheRest()
+    {
+        var uri = new FakeDevice(DeviceType.Camera, 1).DeviceUri;
+        var camera = Substitute.For<ICameraDriver>();
+        camera.UsesGainValue.Returns(true);
+        camera.CameraXSize.Returns(6248);
+        camera.GetGainAsync(Arg.Any<CancellationToken>()).Returns(ValueTask.FromException<short>(new IOException("no answer")));
+        var hub = Substitute.For<IDeviceHub>();
+        hub.TryGetConnectedDriver(uri, out Arg.Any<ICameraDriver?>()).Returns(call =>
+        {
+            call[1] = camera;
+            return true;
+        });
+
+        var reading = (await hub.ReadCameraAsync(uri, FakeExternal.CreateLogger(output), TestContext.Current.CancellationToken)).ShouldNotBeNull();
+
+        reading.KnownGain.ShouldBeNull();
+        reading.SensorWidth.ShouldBe(6248);
     }
 
     [Fact]

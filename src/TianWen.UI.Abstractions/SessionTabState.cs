@@ -123,8 +123,9 @@ namespace TianWen.UI.Abstractions
         /// its defaults: a setpoint of -20 °C was -10 °C again for the night after a site was typed in, and the next save kept that.
         /// </remarks>
         /// <param name="capabilitiesOf">What each camera is (its named gains, whether it cools), as the node listed it
-        /// (<see cref="GuiAppState.CameraCapabilitiesOf"/>); a camera it answers nothing for takes a gain value and cools.</param>
-        public void InitializeFromProfile(Profile? profile, Func<Uri, CameraCapabilities?>? capabilitiesOf = null)
+        /// (<see cref="GuiAppState.CameraCapabilitiesOf"/>); a camera it answers nothing for takes a gain value and cools. Not optional: the
+        /// terminal left it out, and a Canon lost its named gains there with every edit of the profile.</param>
+        public void InitializeFromProfile(Profile? profile, Func<Uri, CameraCapabilities?>? capabilitiesOf)
         {
             var otas = OtasOf(profile);
             var sameProfile = profile is not null && profile.ProfileId == _lastProfileId;

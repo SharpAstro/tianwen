@@ -120,6 +120,8 @@ public class LiveSessionActionsTests
     {
         LiveSessionActions.StepGain(null, NumericGainTel(min: 10, current: short.MinValue), direction: +1).ShouldBe(10);
         LiveSessionActions.StepGain(null, NumericGainTel(min: 10, current: short.MinValue), direction: -1).ShouldBe(10);
+        LiveSessionActions.StepGain(null, PreviewOTATelemetry.Unknown with { CurrentGain = short.MinValue }, direction: +1)
+            .ShouldBe(0, "a camera without a gain has none to start at, and the number that says so is no gain");
     }
 
     // ── FormatExposureLabel ──

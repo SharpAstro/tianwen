@@ -108,6 +108,13 @@ public class SessionCameraSettingsTests(ITestOutputHelper output)
         }, ct);
     }
 
+    /// <summary>Leaves the camera as a native one stands when it comes back from a dropped connection: at 40 % of its gain's range, and no offset.</summary>
+    private static void Forget(FakeCameraDriver camera)
+    {
+        camera.SetGainAsync(228, CancellationToken.None).IsCompletedSuccessfully.ShouldBeTrue();
+        camera.SetOffsetAsync(0, CancellationToken.None).IsCompletedSuccessfully.ShouldBeTrue();
+    }
+
     private static NameValueCollection Address(int gain, int offset) => new NameValueCollection
     {
         { "gain", gain.ToString(CultureInfo.InvariantCulture) },
@@ -162,8 +169,7 @@ public class SessionCameraSettingsTests(ITestOutputHelper output)
                 lights.Enqueue(shot.Settings);
                 if (lights.Count % 3 == 0)
                 {
-                    ctx.Camera.SetGainAsync(228, CancellationToken.None).IsCompletedSuccessfully.ShouldBeTrue();
-                    ctx.Camera.SetOffsetAsync(0, CancellationToken.None).IsCompletedSuccessfully.ShouldBeTrue();
+                    Forget(ctx.Camera);
                 }
             }
         });
@@ -253,11 +259,12 @@ public class SessionCameraSettingsTests(ITestOutputHelper output)
     }
 
     /// <summary>
-    /// The whole run: the lights at what their target asks for, and the flats after them at the run's, though the last target had a gain of its
-    /// own. Every exposure but the rough focus's, which looks at a high gain of its own, is at one of the two.
+    /// The whole run, with a camera that stands at another gain and offset after each of its exposures. What is taken of a target is at what the
+    /// target asks for, its centring and its scout frame included; the focus before it and the flats after it are at the run's. Only the rough
+    /// focus looks at a high gain of its own.
     /// </summary>
     [Fact(Timeout = 240_000)]
-    public async Task TheFlatsAtTheEndOfTheNightAreTakenAtTheRunsGain()
+    public async Task EveryExposureOfARunIsTakenAtItsGainThoughTheCameraForgetsIt()
     {
         var ct = TestContext.Current.CancellationToken;
         var config = Config(new TelescopeCameraSettings(0, new SetpointTemp(20, SetpointTempKind.Normal), Gain: 120, Offset: 30)) with
@@ -272,7 +279,7 @@ public class SessionCameraSettingsTests(ITestOutputHelper output)
         };
         await using var ctx = await CreateAsync(config, [Observe(M42, 3, gain: 56, offset: 5)], ct, withCoverCalibrator: true);
 
-        var shots = Watch(ctx);
+        var shots = Watch(ctx, _ => Forget(ctx.Camera));
         await PumpedAsync(ctx, async token =>
         {
             await ctx.Session.RunAsync(token);
@@ -280,15 +287,19 @@ public class SessionCameraSettingsTests(ITestOutputHelper output)
         }, ct);
 
         ctx.Session.Phase.ShouldBe(SessionPhase.Complete, ctx.Session.FailureReason);
-        var byType = shots.ToLookup(static shot => shot.Exposure.FrameType, static shot => shot.Settings);
+        var byType = shots.ToLookup(static shot => shot.Exposure.FrameType, static shot => shot);
         foreach (var type in byType)
         {
-            output.WriteLine($"{type.Key}: {string.Join(", ", type.Distinct())}");
+            output.WriteLine($"{type.Key}: {string.Join(", ", type.Select(static shot => $"{shot.Target} {shot.Exposure.IntendedDuration.TotalSeconds} s at {shot.Settings}").Distinct())}");
         }
-        byType[FrameType.Flat].Count().ShouldBeGreaterThanOrEqualTo(3);
-        byType[FrameType.Flat].Distinct().ShouldBe([(120, 30)]);
-        shots.Where(static shot => shot.Exposure.FrameType is FrameType.Light && shot.Exposure.IntendedDuration == TimeSpan.FromSeconds(30))
-            .Select(static shot => shot.Settings).Distinct().ShouldBe([(56, 5)]);
+        foreach (var (type, least, settings) in new[] { (FrameType.Focus, 2, (120, 30)), (FrameType.Scout, 1, (56, 5)), (FrameType.Flat, 3, (120, 30)) })
+        {
+            byType[type].Count().ShouldBeGreaterThanOrEqualTo(least, $"premise: the run took {type} frames");
+            byType[type].Select(static shot => shot.Settings).Distinct().ShouldBe([settings], $"{type}");
+        }
+        var ofTheTarget = byType[FrameType.Light].Where(static shot => shot.Target == M42.Name).ToArray();
+        ofTheTarget.Count(static shot => shot.Exposure.IntendedDuration == TimeSpan.FromSeconds(30)).ShouldBeGreaterThan(2, "premise: it was imaged");
+        ofTheTarget.Select(static shot => shot.Settings).Distinct().ShouldBe([(56, 5)]);
     }
 
     /// <summary>Each telescope's camera is cooled to its own setpoint, and a node that comes back after a crash cools it to that one again.</summary>
@@ -303,12 +314,44 @@ public class SessionCameraSettingsTests(ITestOutputHelper output)
 
         (await ctx.OSCCamera.GetCCDTemperatureAsync(ct)).ShouldBe(-10, 1.0, "the run's, where the telescope has none of its own");
         (await ctx.MonoCamera.GetCCDTemperatureAsync(ct)).ShouldBe(5, 1.0);
-        var hub = ctx.Session.ServiceProvider.GetRequiredService<IDeviceHub>();
-        foreach (var (telescope, setpoint) in ctx.Session.Setup.Telescopes.Zip([-10, 5]))
+        CoolerIntents(ctx).ShouldBe([CoolerIntent.CoolTo(-10), CoolerIntent.CoolTo(5)]);
+
+        // On the way up each has a target of its own too (this one its focuser's ambient), but that is only how it gets warm: wanted is that it is.
+        ctx.MonoCamera.HasHeatsink = false;
+        (await ctx.Session.CoolCamerasToAmbientAsync(4)).ShouldBeTrue();
+        CoolerIntents(ctx).ShouldBe([CoolerIntent.Warm, CoolerIntent.Warm]);
+    }
+
+    /// <summary>A flat has to match the lights it is for, so a run of flats alone cools each camera to its own setpoint as well.</summary>
+    [Fact(Timeout = 60_000)]
+    public async Task ARunOfFlatsCoolsEachTelescopesCameraToItsOwnSetpoint()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var ctx = await SessionTestHelper.CreateDualOTASessionAsync(output,
+            Config(new TelescopeCameraSettings(1, new SetpointTemp(5, SetpointTempKind.Normal))), cancellationToken: ct);
+        CoolerIntent[] asTheFlatsBegan = [];
+        ctx.Session.PhaseChanged += (_, e) =>
         {
-            hub.TryGetCoolerIntent(telescope.Camera.Device.DeviceUri, out var intent).ShouldBeTrue();
-            intent.ShouldBe(CoolerIntent.CoolTo(setpoint), telescope.Name);
-        }
+            if (e.NewPhase is SessionPhase.Flats)
+            {
+                asTheFlatsBegan = CoolerIntents(ctx);
+            }
+        };
+
+        await ctx.Session.RunFlatsOnlyAsync(TwilightPeriod.Dusk, ct);
+
+        asTheFlatsBegan.ShouldBe([CoolerIntent.CoolTo(-10), CoolerIntent.CoolTo(5)], ctx.Session.FailureReason);
+    }
+
+    /// <summary>What the hub keeps as wanted of each telescope's cooler, in the rig's order: what a node that comes back after a crash does again.</summary>
+    private static CoolerIntent[] CoolerIntents(DualOTATestContext ctx)
+    {
+        var hub = ctx.Session.ServiceProvider.GetRequiredService<IDeviceHub>();
+        return [.. ctx.Session.Setup.Telescopes.Select(telescope =>
+        {
+            hub.TryGetCoolerIntent(telescope.Camera.Device.DeviceUri, out var intent).ShouldBeTrue(telescope.Name);
+            return intent;
+        })];
     }
 
     /// <summary>

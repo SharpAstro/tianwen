@@ -81,10 +81,15 @@ public class AscomCameraMembersTests(ITestOutputHelper output)
         (camera.HasGain, camera.HasOffset).ShouldBe((false, false));
         (await camera.GetOffsetAsync(ct)).ShouldBe(int.MinValue);
         (await camera.GetReadoutModeAsync(ct)).ShouldBeNull();
+        // The poll leaves these out by itself; an Alpaca client that asks for one is told that it is unknown, and the camera is still left alone.
+        (await camera.GetCCDTemperatureAsync(ct)).ShouldBe(double.NaN);
+        (await camera.GetHeatSinkTemperatureAsync(ct)).ShouldBe(double.NaN);
+        (await camera.GetCoolerPowerAsync(ct)).ShouldBe(double.NaN);
+        (await camera.GetCoolerOnAsync(ct)).ShouldBeFalse();
         com.Refused.Skip(refusedAtConnect).ShouldBeEmpty();
     }
 
-    /// <summary>What the camera has is read each time: a gain can be changed in the driver's own window.</summary>
+    /// <summary>What the camera has is read each time: a gain and an offset can be changed in the driver's own window.</summary>
     [Fact(Timeout = 30_000)]
     public async Task APollReadsTheGainTheCameraStandsAt()
     {
@@ -94,6 +99,9 @@ public class AscomCameraMembersTests(ITestOutputHelper output)
             ["Gain"] = (short)139,
             ["GainMin"] = (short)0,
             ["GainMax"] = (short)570,
+            ["Offset"] = 21,
+            ["OffsetMin"] = 0,
+            ["OffsetMax"] = 100,
         });
         var (camera, log) = await ConnectAsync(com, ct);
 
@@ -101,10 +109,13 @@ public class AscomCameraMembersTests(ITestOutputHelper output)
 
         com["Gain"] = (short)200;
         (await PollAsync(camera, log, ct)).ShouldNotBeNull().KnownGain.ShouldBe((short)200);
+        (await camera.ReadOffsetAsync(ct)).ShouldBe(21);
 
-        // A read that fails is an unknown, and said: 0 is a gain a camera can stand at.
+        // A read that fails is an unknown, and said: 0 is a gain a camera can stand at, and an offset too.
         com.Forget("Gain");
+        com.Forget("Offset");
         (await PollAsync(camera, log, ct)).ShouldNotBeNull().KnownGain.ShouldBeNull();
+        (await camera.ReadOffsetAsync(ct)).ShouldBeNull();
         log.Messages.ShouldContain(static message => message.Contains("GetGainAsync threw"));
     }
 

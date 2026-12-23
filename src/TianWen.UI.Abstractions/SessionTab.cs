@@ -303,44 +303,31 @@ namespace TianWen.UI.Abstractions
                         PlannerActions.SetSubExposure(plannerState, proposalIdx, target, exposure);
                     }
                 },
-                putBack: () => PlannerActions.SetSubExposure(plannerState, proposalIdx, target, before),
-                close: () => State.EditingExposureIndex = -1);
+                putBack: () => PlannerActions.SetSubExposure(plannerState, proposalIdx, target, before));
         }
 
         /// <summary>
         /// Opens <paramref name="input"/> in the place of a value. What is typed is taken as it is typed, so that Start, pressed beside an open
-        /// field, sends what the field says; it used to send the value from before, unless Enter came first. Enter closes the field, and so does
-        /// a press elsewhere, which takes the keyboard from it (<see cref="CloseFieldsWithoutTheKeyboard"/>); Escape puts back what was there.
+        /// field, sends what the field says; it used to send the value from before, unless Enter came first. Enter, Escape, which puts back what
+        /// was there, and a press elsewhere each take the keyboard from the field, and one without it closes
+        /// (<see cref="CloseFieldsWithoutTheKeyboard"/>).
         /// </summary>
-        private void EditInPlace(TextInputState input, string seed, Action<string> take, Action putBack, Action close)
+        private void EditInPlace(TextInputState input, string seed, Action<string> take, Action putBack)
         {
-            // The exposures share a field, and the cameras' settings another. One that is open on another value is let go of first: the focus
-            // leaves a field alone that has the keyboard already, with the other value's text in it.
-            Ui.Focus.BlurIfFocused(input);
             input.OnTextChanged = take;
+            // Called on a thread of the pool, so it touches nothing of the page: the signal is the window's to take the keyboard away on.
             input.OnCommit = _ =>
             {
-                Close();
+                PostSignal(new DeactivateTextInputSignal());
                 return Task.CompletedTask;
             };
-            input.OnCancel = () =>
-            {
-                putBack();
-                Close();
-            };
+            input.OnCancel = putBack;
             // Through the focus owner, seeded and selected in one call. This was three spellings of
             // one act -- Activate, SelectAll, and a DEFERRED ActivateTextInputSignal that re-focused
             // the field a frame later -- from before the tab had a route to the owner; it has one
             // now, Ui.Focus being the window's own.
             Ui.Focus.Focus(input, seed);
             State.NeedsRedraw = true;
-
-            void Close()
-            {
-                close();
-                PostSignal(new DeactivateTextInputSignal());
-                State.NeedsRedraw = true;
-            }
         }
 
         /// <summary>Puts the value back in the place of a field that has lost the keyboard.</summary>
@@ -530,8 +517,7 @@ namespace TianWen.UI.Abstractions
             State.CameraSettingInput.Placeholder = kind is CameraSettingKind.Setpoint ? "\u00b0C" : CameraSettingsForm.CamerasOwn;
             EditInPlace(State.CameraSettingInput, $"{before}",
                 take: text => State.ChangeCamera(ota, camera => CameraSettingsForm.Type(camera, kind, text, appState.CameraReadingOf(camera.Camera))),
-                putBack: () => State.ChangeCamera(ota, camera => CameraSettingsForm.With(camera, kind, before)),
-                close: () => State.EditingCameraSetting = null);
+                putBack: () => State.ChangeCamera(ota, camera => CameraSettingsForm.With(camera, kind, before)));
         }
 
         // -----------------------------------------------------------------------

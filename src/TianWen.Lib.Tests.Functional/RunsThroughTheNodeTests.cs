@@ -69,6 +69,21 @@ public class RunsThroughTheNodeTests(ITestOutputHelper output)
         }, ct);
     }
 
+    /// <summary>What the Session tab says a camera stands at, where nobody set a gain, is what the node read off it; nothing, while it is not connected.</summary>
+    [Fact(Timeout = 60_000)]
+    public async Task TheSessionTabKnowsTheGainAConnectedCameraStandsAt()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var h = await GuiNodeHarness.StartAsync(output, ct);
+        h.Hub.TryGetConnectedDriver<ICameraDriver>(h.CameraUri, out var camera).ShouldBeTrue();
+        await camera.SetGainAsync(111, ct);
+
+        await h.Local.RefreshDevicesNowAsync(ct);
+
+        h.AppState.CameraReadingOf(h.CameraUri).ShouldNotBeNull().KnownGain.ShouldBe((short)111);
+        h.AppState.CameraReadingOf(new FakeDevice(DeviceType.Camera, 7).DeviceUri).ShouldBeNull();
+    }
+
     [Fact(Timeout = 60_000)]
     public async Task AnAbortOfThisComputersSessionGoesToItsNode()
     {

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
+using System.Threading.Tasks;
 using DIR.Lib;
 using SharpAstro.Raster;
 using Shouldly;
@@ -38,14 +39,14 @@ public class SessionTabCameraSettingsTests
     {
         var id = Guid.NewGuid();
         var state = new SessionTabState();
-        state.InitializeFromProfile(Rig(id, Telescope("Main", "A"), Telescope("Second", "B")));
+        state.InitializeFromProfile(Rig(id, Telescope("Main", "A"), Telescope("Second", "B")), capabilitiesOf: null);
         state.ChangeCamera(0, static c => c with { SetpointTempC = -20, Gain = 56, Offset = 9 });
         state.ChangeCamera(1, static c => c with { SetpointTempC = -5 });
 
         // Renamed, given an aperture, and its two cameras changed places.
         var edited = Rig(id, Telescope("Wide", "B", aperture: 100), Telescope("Long", "A"), Telescope("Third", "C"));
         state.NeedsReinitialization(edited).ShouldBeTrue();
-        state.InitializeFromProfile(edited);
+        state.InitializeFromProfile(edited, capabilitiesOf: null);
 
         state.CameraSettings.Select(static c => (c.OtaName, (int)c.SetpointTempC, c.Gain, c.Offset)).ShouldBe(
         [
@@ -60,10 +61,10 @@ public class SessionTabCameraSettingsTests
     public void AnotherProfileStartsWithNothingSet()
     {
         var state = new SessionTabState();
-        state.InitializeFromProfile(Rig(Guid.NewGuid(), Telescope("Main", "A")));
+        state.InitializeFromProfile(Rig(Guid.NewGuid(), Telescope("Main", "A")), capabilitiesOf: null);
         state.ChangeCamera(0, static c => c with { SetpointTempC = -20, Gain = 56 });
 
-        state.InitializeFromProfile(Rig(Guid.NewGuid(), Telescope("Main", "A")));
+        state.InitializeFromProfile(Rig(Guid.NewGuid(), Telescope("Main", "A")), capabilitiesOf: null);
 
         var camera = state.CameraSettings.ShouldHaveSingleItem();
         ((int)camera.SetpointTempC, camera.Gain).ShouldBe((PerOtaCameraSettings.DefaultSetpointTempC, null), "its settings are in that profile's own file");
@@ -73,7 +74,7 @@ public class SessionTabCameraSettingsTests
     public void AChangeAsksToBeSavedAndOneThatChangesNothingDoesNot()
     {
         var state = new SessionTabState();
-        state.InitializeFromProfile(Rig(Guid.NewGuid(), Telescope("Main", "A")));
+        state.InitializeFromProfile(Rig(Guid.NewGuid(), Telescope("Main", "A")), capabilitiesOf: null);
         state.IsDirty.ShouldBeFalse();
 
         state.ChangeCamera(0, static c => c with { SetpointTempC = PerOtaCameraSettings.DefaultSetpointTempC });
@@ -91,13 +92,17 @@ public class SessionTabCameraSettingsTests
         private readonly GuiAppState _app;
         private readonly SessionTab<RgbaImage> _tab;
         private readonly InputRouter _router;
+        private readonly SignalBus _bus = new SignalBus();
+        private readonly BackgroundTaskTracker _tracker = new BackgroundTaskTracker();
 
         public Page(PlannerState planner, params ImmutableArray<OTAData> telescopes)
         {
             Planner = planner;
             _app = new GuiAppState { ActiveProfile = Rig(Guid.NewGuid(), telescopes) };
-            _tab = new SessionTab<RgbaImage>(_renderer);
-            _router = new InputRouter(_tab.Ui, new BackgroundTaskTracker(), () => { }) { Widgets = () => [_tab] };
+            _tab = new SessionTab<RgbaImage>(_renderer) { Bus = _bus };
+            _router = new InputRouter(_tab.Ui, _tracker, () => { }) { Widgets = () => [_tab] };
+            // As the window does (its Program).
+            _bus.Subscribe<DeactivateTextInputSignal>(_ => _tab.Ui.Focus.Blur());
             Paint();
         }
 
@@ -113,11 +118,17 @@ public class SessionTabCameraSettingsTests
             _router.AfterPaint();
         }
 
+        private ClickableRegion Region(string action)
+            => _tab.GetRegisteredRegions().Where(r => r.Result is HitResult.ButtonHit hit && hit.Action == action).ShouldHaveSingleItem(action);
+
         public (float X, float Y) Place(string action)
         {
-            var region = _tab.GetRegisteredRegions().Where(r => r.Result is HitResult.ButtonHit hit && hit.Action == action).ShouldHaveSingleItem(action);
+            var region = Region(action);
             return (region.X + region.Width / 2f, region.Y + region.Height / 2f);
         }
+
+        /// <summary>Whether a press on it does anything: a button that has nowhere to go keeps its place, dimmed.</summary>
+        public bool IsLit(string action) => Region(action).OnClick is not null;
 
         public bool Offers(string action) => _tab.GetRegisteredRegions().Any(r => r.Result is HitResult.ButtonHit hit && hit.Action == action);
 
@@ -141,6 +152,15 @@ public class SessionTabCameraSettingsTests
         public void Key(InputKey key)
         {
             _router.Handle(new InputEvent.KeyDown(key));
+            Paint();
+        }
+
+        /// <summary>Enter, and what follows from it: the router runs a field's commit on a thread of the pool, and that asks over the bus.</summary>
+        public async Task EnterAsync()
+        {
+            _router.Handle(new InputEvent.KeyDown(InputKey.Enter));
+            await _tracker.DrainAsync();
+            _bus.ProcessPending(_tracker);
             Paint();
         }
 
@@ -168,12 +188,28 @@ public class SessionTabCameraSettingsTests
         page.State.IsDirty.ShouldBeTrue();
     }
 
+    /// <summary>A button that has nowhere to go is dimmed: a press that does nothing should not look like one that does.</summary>
+    [Fact]
+    public void TheButtonsAreDimmedAtTheEndsOfTheRange()
+    {
+        using var page = new Page(new PlannerState(), Telescope("Main", "A"));
+        page.State.ChangeCamera(0, static c => c with { SetpointTempC = -40 });
+        page.Paint();
+        (page.IsLit("Dec:Gain:0"), page.IsLit("Inc:Gain:0")).ShouldBe((false, true), "under the camera's own there is nothing");
+        (page.IsLit("Dec:Setpoint:0"), page.IsLit("Inc:Setpoint:0")).ShouldBe((false, true), "the lowest");
+
+        page.State.ChangeCamera(0, static c => c with { SetpointTempC = 30, Gain = 100 });
+        page.Paint();
+        (page.IsLit("Dec:Gain:0"), page.IsLit("Inc:Gain:0")).ShouldBe((true, true));
+        (page.IsLit("Dec:Setpoint:0"), page.IsLit("Inc:Setpoint:0")).ShouldBe((true, false), "the highest");
+    }
+
     /// <summary>
     /// What is typed is taken as it is typed: Start, pressed beside an open field, sends what the field says. It used to send the value from
     /// before, unless Enter came first.
     /// </summary>
     [Fact]
-    public void ATypedGainIsTakenAsItIsTyped()
+    public async Task ATypedGainIsTakenAsItIsTyped()
     {
         using var page = new Page(new PlannerState(), Telescope("Main", "A"));
 
@@ -182,7 +218,7 @@ public class SessionTabCameraSettingsTests
         page.Type("56");
 
         page.Camera.Gain.ShouldBe(56, "before Enter");
-        page.Key(InputKey.Enter);
+        await page.EnterAsync();
         page.Camera.Gain.ShouldBe(56);
         page.State.EditingCameraSetting.ShouldBeNull("Enter closes the field");
     }
@@ -300,7 +336,7 @@ public class SessionTabCameraSettingsTests
     {
         var rig = Rig(Guid.NewGuid(), Telescope("Main", "A"), Telescope("Second", "B"));
         var state = new SessionTabState();
-        state.InitializeFromProfile(rig);
+        state.InitializeFromProfile(rig, capabilitiesOf: null);
         state.ChangeCamera(0, static c => c with { SetpointTempC = -20 });
         state.ChangeCamera(1, static c => c with { SetpointTempC = -5, Gain = 56, Offset = 9 });
 

@@ -70,7 +70,7 @@ public class SessionPersistenceTests(ITestOutputHelper output)
                 ConditionRecoveryTimeout: TimeSpan.FromMinutes(20),
                 UnparkMount: false)
         };
-        original.InitializeFromProfile(profile);
+        original.InitializeFromProfile(profile, capabilitiesOf: null);
 
         await SessionPersistence.SaveAsync(original, profile, external, ct);
 
@@ -112,7 +112,7 @@ public class SessionPersistenceTests(ITestOutputHelper output)
         var profile = CreateTestProfile();
 
         var state = new SessionTabState();
-        state.InitializeFromProfile(profile);
+        state.InitializeFromProfile(profile, capabilitiesOf: null);
         await SessionPersistence.SaveAsync(state, profile, external, ct);
 
         // Rewrite the file as one saved before the setting existed: no UnparkMount field.
@@ -135,7 +135,7 @@ public class SessionPersistenceTests(ITestOutputHelper output)
         var profile = CreateTestProfile();
 
         var state = new SessionTabState();
-        state.InitializeFromProfile(profile);
+        state.InitializeFromProfile(profile, capabilitiesOf: null);
         await SessionPersistence.SaveAsync(state, profile, external, ct);
 
         // Rewrite the file as one saved before #1839: ramp seconds, no rate fields.
@@ -159,7 +159,7 @@ public class SessionPersistenceTests(ITestOutputHelper output)
         var profile = CreateTestProfile();
 
         var state = new SessionTabState();
-        state.InitializeFromProfile(profile);
+        state.InitializeFromProfile(profile, capabilitiesOf: null);
         state.ChangeCamera(0, static camera => camera with { SetpointTempC = -25, Gain = 200, Offset = 30 });
 
         await SessionPersistence.SaveAsync(state, profile, external, ct);
@@ -214,7 +214,7 @@ public class SessionPersistenceTests(ITestOutputHelper output)
 
         // Save with 1 OTA
         var state = new SessionTabState();
-        state.InitializeFromProfile(profile1Ota);
+        state.InitializeFromProfile(profile1Ota, capabilitiesOf: null);
         state.ChangeCamera(0, static camera => camera with { SetpointTempC = -30 });
         await SessionPersistence.SaveAsync(state, profile1Ota, external, ct);
 
@@ -246,7 +246,7 @@ public class SessionPersistenceTests(ITestOutputHelper output)
         var profile = CreateTestProfile(cameraUri: cameraUri1);
 
         var state = new SessionTabState();
-        state.InitializeFromProfile(profile);
+        state.InitializeFromProfile(profile, capabilitiesOf: null);
         state.ChangeCamera(0, static camera => camera with { SetpointTempC = -25, Gain = 200 });
         await SessionPersistence.SaveAsync(state, profile, external, ct);
 
@@ -267,6 +267,30 @@ public class SessionPersistenceTests(ITestOutputHelper output)
         restored.CameraSettings[0].Gain.ShouldBeNull("another camera's gain is not this one's");
     }
 
+    /// <summary>A camera's address also carries what the profile keeps for it: a gain written there is no other camera, and what was set stays set.</summary>
+    [Fact]
+    public async Task GivenTheAddressOfTheSameCameraEditedWhenLoadThenItsSettingsAreStillThere()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var external = new FakeExternal(output);
+        var profile = CreateTestProfile(cameraUri: new Uri("Camera://FakeDevice/1#Cam1"));
+        var state = new SessionTabState();
+        state.InitializeFromProfile(profile, capabilitiesOf: null);
+        state.ChangeCamera(0, static camera => camera with { SetpointTempC = -25, Gain = 56 });
+        await SessionPersistence.SaveAsync(state, profile, external, ct);
+
+        var edited = new Profile(profile.ProfileId, "Test Profile", new ProfileData(
+            Mount: NoneDevice.Instance.DeviceUri,
+            Guider: NoneDevice.Instance.DeviceUri,
+            OTAs: [new OTAData("Telescope #0", 800, new Uri("Camera://FakeDevice/1?gain=139&offset=21#Cam1, renamed"), null, null, null, null, null, 100)]
+        ));
+        var restored = new SessionTabState();
+        (await SessionPersistence.TryLoadAsync(restored, edited, external, ct)).ShouldBeTrue();
+
+        var camera = restored.CameraSettings.ShouldHaveSingleItem();
+        ((int)camera.SetpointTempC, camera.Gain, camera.Offset).ShouldBe((-25, 56, null));
+    }
+
     /// <summary>
     /// Every preference the form shows is there again after a restart. Three of them, the meridian flip's, were shown and changed there and never
     /// saved, so each start of the program put them back. Read through the form's own fields, so a new one is covered as it is added.
@@ -278,7 +302,7 @@ public class SessionPersistenceTests(ITestOutputHelper output)
         var external = new FakeExternal(output);
         var profile = CreateTestProfile();
         var state = new SessionTabState();
-        state.InitializeFromProfile(profile);
+        state.InitializeFromProfile(profile, capabilitiesOf: null);
 
         var fields = SessionConfigGroups.Groups.SelectMany(static group => group.Fields).ToList();
         // From the last to the first: the earliest flip can only move up once the latest has.
@@ -318,7 +342,7 @@ public class SessionPersistenceTests(ITestOutputHelper output)
         var external = new FakeExternal(output);
         var profile = CreateTestProfile(cameraUri: new Uri($"Camera://FakeDevice/1{query}#Cam1"));
         var state = new SessionTabState();
-        state.InitializeFromProfile(profile);
+        state.InitializeFromProfile(profile, capabilitiesOf: null);
         state.ChangeCamera(0, camera => camera with { Gain = savedGain, Offset = savedOffset });
         await SessionPersistence.SaveAsync(state, profile, external, ct);
 
@@ -344,7 +368,7 @@ public class SessionPersistenceTests(ITestOutputHelper output)
         var external = new FakeExternal(output);
         var profile = CreateTestProfile();
         var state = new SessionTabState();
-        state.InitializeFromProfile(profile);
+        state.InitializeFromProfile(profile, capabilitiesOf: null);
         state.ChangeCamera(0, camera => camera with { Gain = gain, Offset = offset });
         await SessionPersistence.SaveAsync(state, profile, external, ct);
 
@@ -370,7 +394,7 @@ public class SessionPersistenceTests(ITestOutputHelper output)
                 ConditionRecoveryTimeout = null
             }
         };
-        state.InitializeFromProfile(profile);
+        state.InitializeFromProfile(profile, capabilitiesOf: null);
         await SessionPersistence.SaveAsync(state, profile, external, ct);
 
         var restored = new SessionTabState();
@@ -397,7 +421,7 @@ public class SessionPersistenceTests(ITestOutputHelper output)
                 SiteLongitude = 16.3
             }
         };
-        state.InitializeFromProfile(profile);
+        state.InitializeFromProfile(profile, capabilitiesOf: null);
         await SessionPersistence.SaveAsync(state, profile, external, ct);
 
         var restored = new SessionTabState();
