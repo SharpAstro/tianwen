@@ -64,7 +64,7 @@ internal static class CameraDriverExtensions
         {
             var startedAt = timeProvider.GetTimestamp();
 
-            while (!await camera.GetImageReadyAsync(cancellationToken))
+            while (!await camera.ReadStatusAsync(camera.GetImageReadyAsync, cancellationToken))
             {
                 var elapsed = timeProvider.GetElapsedTime(startedAt);
                 if (timeout is { } budget && elapsed >= budget)

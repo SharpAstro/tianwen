@@ -121,14 +121,14 @@ public static class MountSiteExtensions
         /// </summary>
         public async ValueTask<SiteCoordinates?> GetSiteAsync(CancellationToken cancellationToken)
         {
-            var latitude = await mount.GetSiteLatitudeAsync(cancellationToken).ConfigureAwait(false);
-            var longitude = await mount.GetSiteLongitudeAsync(cancellationToken).ConfigureAwait(false);
+            var latitude = await mount.ReadStatusAsync(mount.GetSiteLatitudeAsync, cancellationToken).ConfigureAwait(false);
+            var longitude = await mount.ReadStatusAsync(mount.GetSiteLongitudeAsync, cancellationToken).ConfigureAwait(false);
             if (double.IsNaN(latitude) || double.IsNaN(longitude) || (latitude == 0 && longitude == 0))
             {
                 return null;
             }
 
-            var elevation = await mount.GetSiteElevationAsync(cancellationToken).ConfigureAwait(false);
+            var elevation = await mount.ReadStatusAsync(mount.GetSiteElevationAsync, cancellationToken).ConfigureAwait(false);
             return new SiteCoordinates(latitude, longitude, double.IsNaN(elevation) ? null : elevation);
         }
 
@@ -144,7 +144,7 @@ public static class MountSiteExtensions
         {
             if (await mount.GetSiteAsync(cancellationToken).ConfigureAwait(false) is { } current
                 && !current.SameHemisphereAs(site)
-                && !await mount.AtHomeAsync(cancellationToken).ConfigureAwait(false))
+                && !await mount.ReadStatusAsync(mount.AtHomeAsync, cancellationToken).ConfigureAwait(false))
             {
                 throw new MountSiteHemisphereException(current, site);
             }

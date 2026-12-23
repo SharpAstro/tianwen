@@ -17,5 +17,5 @@ internal sealed class MountPulseGuideTarget(IMountDriver mount) : IPulseGuideTar
         => mount.StartPulseGuideAsync(direction, duration, cancellationToken);
 
     public ValueTask<bool> IsPulseGuidingAsync(CancellationToken cancellationToken)
-        => mount.IsPulseGuidingAsync(cancellationToken);
+        => PulseGuideTargetExtensions.StillPulsingAsync(mount, mount.IsPulseGuidingAsync, cancellationToken);
 }

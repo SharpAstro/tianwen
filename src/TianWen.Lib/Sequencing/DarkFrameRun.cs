@@ -142,7 +142,7 @@ public sealed class DarkFrameRun(IExternal external, ITimeProvider timeProvider,
         var target = CameraCoolingRamp.TargetOf(setpointC);
         logger.LogInformation("Cooling {Camera} to {Target} °C before the first frame", camera.Name, target);
         var reached = await hub.CoolToSetpointAsync(cameraUri, target, new SessionConfiguration().CooldownMaxRate, timeProvider, logger, cancellationToken);
-        var sensorC = await camera.GetCCDTemperatureAsync(cancellationToken);
+        var sensorC = await camera.ReadStatusAsync(camera.GetCCDTemperatureAsync, cancellationToken);
         if (!reached || !(Math.Abs(sensorC - target) <= SetpointToleranceC))
         {
             throw new InvalidOperationException(string.Create(CultureInfo.InvariantCulture,
@@ -193,18 +193,18 @@ public sealed class DarkFrameRun(IExternal external, ITimeProvider timeProvider,
                 + $"(max bin {camera.MaxBinX}). Refusing to capture frames that would not match.");
         }
 
-        if (options.ReadoutMode is { Length: > 0 } wantMode && await camera.GetReadoutModeAsync(cancellationToken) is var gotMode
+        if (options.ReadoutMode is { Length: > 0 } wantMode && await camera.ReadStatusAsync(camera.GetReadoutModeAsync, cancellationToken) is var gotMode
             && !string.Equals(gotMode, wantMode, StringComparison.OrdinalIgnoreCase))
         {
             throw new InvalidOperationException($"Requested readout mode {wantMode} but the camera reports {gotMode ?? "none"}.");
         }
 
-        if (options.Gain is { } wantGain && await camera.GetGainAsync(cancellationToken) is var gotGain && gotGain != wantGain)
+        if (options.Gain is { } wantGain && await camera.ReadStatusAsync(camera.GetGainAsync, cancellationToken) is var gotGain && gotGain != wantGain)
         {
             throw new InvalidOperationException($"Requested gain {wantGain} but the camera reports {gotGain}.");
         }
 
-        if (options.Offset is { } wantOffset && await camera.GetOffsetAsync(cancellationToken) is var gotOffset && gotOffset != wantOffset)
+        if (options.Offset is { } wantOffset && await camera.ReadStatusAsync(camera.GetOffsetAsync, cancellationToken) is var gotOffset && gotOffset != wantOffset)
         {
             throw new InvalidOperationException($"Requested offset {wantOffset} but the camera reports {gotOffset}.");
         }
@@ -232,7 +232,7 @@ public sealed class DarkFrameRun(IExternal external, ITimeProvider timeProvider,
             {
                 startedUtc = await camera.StartExposureAsync(options.Exposure, options.FrameType, cancellationToken);
 
-                while (!await camera.GetImageReadyAsync(cancellationToken))
+                while (!await camera.ReadStatusAsync(camera.GetImageReadyAsync, cancellationToken))
                 {
                     await timeProvider.SleepAsync(PollInterval, cancellationToken);
                 }
@@ -250,7 +250,7 @@ public sealed class DarkFrameRun(IExternal external, ITimeProvider timeProvider,
                 throw;
             }
 
-            var image = await camera.GetImageAsync(cancellationToken)
+            var image = await camera.ReadStatusAsync(camera.GetImageAsync, cancellationToken)
                 ?? throw new InvalidOperationException($"Camera reported frame {frame} ready but returned no image");
 
             try

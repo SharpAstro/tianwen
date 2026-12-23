@@ -63,7 +63,10 @@ public sealed class MountLimitWatcher(
     // (Uri.DeviceKey) so a profile URI whose query has drifted still finds it. Entries for mounts the tick
     // skipped (disconnected, leased by a session, no limits configured) are dropped, so a stale verdict can
     // never outlive the situation that produced it.
-    private readonly ConcurrentDictionary<string, MountLimitVerdict> _verdicts = new(DeviceUriExtensions.DeviceKeyComparer);
+    private readonly ConcurrentDictionary<string, LastTick> _lastTicks = new(DeviceUriExtensions.DeviceKeyComparer);
+
+    /// <summary>What the last tick that could read a mount made of it, and whether it tracked: what a tick goes by that cannot read it.</summary>
+    private readonly record struct LastTick(MountLimitVerdict Verdict, bool IsTracking);
 
     /// <summary>
     /// The verdict from the last tick for the mount at <paramref name="mountUri"/> (query ignored), or
@@ -73,7 +76,7 @@ public sealed class MountLimitWatcher(
     /// instead of only in the log -- which is exactly how it presented the first time it ran live.
     /// </summary>
     public MountLimitVerdict VerdictFor(Uri mountUri)
-        => _verdicts.TryGetValue(mountUri.DeviceKey, out var verdict) ? verdict : MountLimitVerdict.Clear;
+        => _lastTicks.TryGetValue(mountUri.DeviceKey, out var last) ? last.Verdict : MountLimitVerdict.Clear;
 
     /// <summary>
     /// Runs until <paramref name="cancellationToken"/> is cancelled, ticking every <see cref="PollInterval"/>.
@@ -142,19 +145,19 @@ public sealed class MountLimitWatcher(
                 .ConfigureAwait(false);
         }
 
-        // Forget every mount this tick did not evaluate (see _verdicts).
-        foreach (var key in _verdicts.Keys)
+        // Forget every mount this tick did not evaluate (see _lastTicks).
+        foreach (var key in _lastTicks.Keys)
         {
             if (!evaluated.Contains(key))
             {
-                _verdicts.TryRemove(key, out _);
+                _lastTicks.TryRemove(key, out _);
             }
         }
     }
 
     /// <summary>The driver's null ("no axis model") carried as NaN, the way the session's <c>MountState</c> does.</summary>
     private static async ValueTask<double> ReadPrimaryAxisAngleAsync(IMountDriver mount, CancellationToken cancellationToken)
-        => await mount.GetAxisAngleAsync(TelescopeAxis.Primary, cancellationToken).ConfigureAwait(false) ?? double.NaN;
+        => await mount.ReadStatusAsync(ct => mount.GetAxisAngleAsync(TelescopeAxis.Primary, ct), cancellationToken).ConfigureAwait(false) ?? double.NaN;
 
     private (MountLimitConfiguration Config, double? SiteLatitude)? FindConfiguration(Uri mountUri)
     {
@@ -181,18 +184,24 @@ public sealed class MountLimitWatcher(
         double? siteLatitude,
         CancellationToken cancellationToken)
     {
-        var hourAngle = await mount.Logger.CatchAsync(mount.GetHourAngleAsync, cancellationToken, double.NaN).ConfigureAwait(false);
+        var hourAngle = await mount.Logger.CatchAsync(
+            ct => mount.ReadStatusAsync(mount.GetHourAngleAsync, ct), cancellationToken, double.NaN).ConfigureAwait(false);
         // Unknown on a failed read, never Normal: Normal is the FLIPPED state, in which the meridian
         // limit is silent, so defaulting there would switch the limit off on the mounts it reads worst.
         var pointingState = MountLimits.TrustedPointingState(
             mount.PointingStateSource,
-            await mount.Logger.CatchAsync(mount.GetSideOfPierAsync, cancellationToken, PointingState.Unknown).ConfigureAwait(false));
+            await mount.Logger.CatchAsync(
+                ct => mount.ReadStatusAsync(mount.GetSideOfPierAsync, ct), cancellationToken, PointingState.Unknown).ConfigureAwait(false));
         // The mechanical tier where the driver has one; null (the interface default) elsewhere, and NaN
         // on a failed read too -- an unreadable axis must fall back to the estimate, not fire.
         var primaryAxisAngleDeg = await mount.Logger.CatchAsync(
             ct => ReadPrimaryAxisAngleAsync(mount, ct), cancellationToken, double.NaN).ConfigureAwait(false);
-        var declination = await mount.Logger.CatchAsync(mount.GetDeclinationAsync, cancellationToken, double.NaN).ConfigureAwait(false);
-        var isTracking = await mount.Logger.CatchAsync(mount.IsTrackingAsync, cancellationToken).ConfigureAwait(false);
+        var declination = await mount.Logger.CatchAsync(
+            ct => mount.ReadStatusAsync(mount.GetDeclinationAsync, ct), cancellationToken, double.NaN).ConfigureAwait(false);
+        // As it was last seen where it does not say: "not tracking" switches the horizon limit off.
+        var isTracking = await mount.Logger.CatchAsync(
+            ct => mount.ReadStatusAsync(mount.IsTrackingAsync, ct), cancellationToken,
+            _lastTicks.TryGetValue(mountUri.DeviceKey, out var lastTick) && lastTick.IsTracking).ConfigureAwait(false);
 
         // No site latitude on this profile: the horizon test declines rather than guesses (NaN
         // altitude), exactly as it does for a real driver read failure. The meridian test needs no
@@ -205,12 +214,18 @@ public sealed class MountLimitWatcher(
 
         var alreadyActed = _acted.ContainsKey(mountUri);
         var verdict = MountLimits.Evaluate(hourAngle, pointingState, primaryAxisAngleDeg, altitude, isTracking, alreadyActed, config, declination);
+        if (!verdict.IsBreached && double.IsNaN(primaryAxisAngleDeg) && (double.IsNaN(hourAngle) || double.IsNaN(declination)))
+        {
+            // Where the mount points is not known, which is not "clear": the last verdict stands, and the latch with it. Cleared here, the next tick that
+            // reads the mount would command the same park again.
+            return;
+        }
         if (verdict.IsBreached)
         {
             // What the operator reads says what THIS mount will do, as in Session.EnforceMountLimitsAsync (#1483).
             verdict = verdict with { MountCannotBeStopped = MountLimits.CannotBeStopped(mount.CanSetTracking, mount.CanPark, verdict.Kind, config) };
         }
-        _verdicts[mountUri.DeviceKey] = verdict;
+        _lastTicks[mountUri.DeviceKey] = new LastTick(verdict, isTracking);
 
         if (!verdict.IsBreached)
         {

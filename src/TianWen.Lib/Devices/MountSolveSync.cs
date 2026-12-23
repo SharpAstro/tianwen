@@ -149,7 +149,17 @@ public static class MountSolveSync
         // Believed pointing: the solver's search origin AND the baseline the revealed
         // pointing error is measured from. The built-in CatalogPlateSolver is not a
         // blind solver, so a missing origin is a hard stop, not a degraded mode.
-        if (await mount.GetRaDecJ2000Async(transform, updateTime: false, cancellationToken) is not { } believed)
+        (double RaJ2000, double DecJ2000)? pointing;
+        try
+        {
+            pointing = await mount.ReadStatusAsync(ct => mount.GetRaDecJ2000Async(transform, updateTime: false, ct), cancellationToken);
+        }
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+        {
+            logger?.LogWarning(ex, "Solve & sync: {Mount} does not say where it points", mount.Name);
+            pointing = null;
+        }
+        if (pointing is not { } believed)
         {
             return new SolveSyncOutcome(SolveSyncResult.NotPossible, "Mount pointing unavailable", null, null);
         }
