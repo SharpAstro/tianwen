@@ -160,56 +160,18 @@ namespace TianWen.UI.Abstractions
         }
 
         /// <summary>
-        /// The "can't switch profile right now" dialog: a centred card over a dimmed backdrop showing
-        /// <see cref="EquipmentTabState.ProfileSwitchBlocked"/> (the shared
-        /// <see cref="ProfileSwitchVerdict.Describe"/> text) with a single [OK]. Mirrors
-        /// <c>LiveSessionTab.RenderSessionPrompt</c>'s card geometry so the two modals look alike.
+        /// The "can't switch profile right now" dialog, on the <see cref="QuestionCard"/> the live session's questions
+        /// use: <see cref="EquipmentTabState.ProfileSwitchBlocked"/> (the shared
+        /// <see cref="ProfileSwitchVerdict.Describe"/> text) with a single [OK].
         /// Dismissal clears the state directly (the tab owns it) -- Esc does the same via
         /// <c>DismissActiveState</c>.
         /// </summary>
-        private void RenderProfileSwitchBlocked(RectF32 contentRect, string notice, float fontSize)
-        {
-            var fontPath = FontPath;
-            var dpiScale = DpiScale;
-            var pad = BasePadding * dpiScale;
-            var rowH = BaseItemHeight * dpiScale;
-            var cardW = MathF.Min(contentRect.Width * 0.7f, 520f * dpiScale);
-            // Six rows of body band: the longest verdict message (four named devices + the "why"
-            // sentence) wraps to ~4 lines at this card width, so this leaves headroom without
-            // measuring the wrap up front.
-            var cardH = rowH * 6f + pad * 2f;
-            var cardX = contentRect.X + (contentRect.Width - cardW) / 2f;
-            var cardY = contentRect.Y + (contentRect.Height - cardH) / 2f;
-
-            RenderLayout(Layout.Builder.Spacer().Bg(new RGBAColor32(0x00, 0x00, 0x00, 0xaa)), contentRect);
-            RenderLayout(Layout.Builder.Spacer().Bg(ProfilePanelBg), new RectF32(cardX, cardY, cardW, cardH));
+        private void RenderProfileSwitchBlocked(RectF32 contentRect, string notice)
             // Amber accent bar: a refusal to act, not a destructive confirm.
-            RenderLayout(Layout.Builder.Spacer().Bg(ConfirmForceBg), new RectF32(cardX, cardY, cardW, 2f));
-
-            // The notice is a full sentence, so it has to wrap rather than clip. One Text node per word
-            // in a WrapH flow container does that with the layout engine's own measurement -- no
-            // hand-rolled break-at-width loop, and no fixed line breaks baked into the message.
-            var words = notice.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-            var wordNodes = new Layout.Node[words.Length];
-            for (var i = 0; i < words.Length; i++)
-            {
-                wordNodes[i] = Layout.Builder.Text(words[i], fontSize / dpiScale, BodyText, TextAlign.Near, TextAlign.Center);
-            }
-            var spaceW = Renderer.MeasureText(" ".AsSpan(), fontPath, fontSize).Width / dpiScale;
-
-            var card = Layout.Builder.VStack(
-                    Layout.Builder.Text("Cannot switch profile", fontSize / dpiScale * 1.1f, HeaderText, TextAlign.Near, TextAlign.Center)
-                        .RowH(BaseItemHeight),
-                    Layout.Builder.WrapH(wordNodes).WithGap(spaceW).Stretch(),
-                    Layout.Builder.HStack(
-                            Layout.Builder.Spacer().WStar(),
-                            TextButton("OK", Layout.ButtonKind.Standard, "ProfileSwitchBlockedOk", () => State.ProfileSwitchBlocked = null))
-                        .RowH(MathF.Max(BaseItemHeight * 1.3f, BaseButtonHeight)))
-                .Pad(BasePadding);
-
-            // Built in design units, so the button is the theme's button at any DPI scale.
-            RenderLayout(card, new RectF32(cardX, cardY, cardW, cardH));
-        }
+            => RenderLayout(QuestionCard.Build("ProfileSwitchBlockedBackdrop", ConfirmForceBg, "Cannot switch profile", notice, note: null,
+                Layout.Builder.HStack(
+                    Layout.Builder.Spacer().WStar(),
+                    TextButton("OK", Layout.ButtonKind.Standard, "ProfileSwitchBlockedOk", () => State.ProfileSwitchBlocked = null)).WStar()), contentRect);
 
         /// <summary>A 1px separator line at the top of a <see cref="BasePadding"/>-tall band -- the
         /// layout-node replacement for the old keyed-Fill + hand-drawn FillRect separator.</summary>
@@ -358,7 +320,7 @@ namespace TianWen.UI.Abstractions
                     new(SiteTieBreaker.Mount, "Mount") { Hit = new HitResult.ButtonHit("TieMount") },
                     new(SiteTieBreaker.Profile, "Profile") { Hit = new HitResult.ButtonHit("TieProfile") },
                 ];
-                var tieStyle = new Layout.ButtonGroupStyle(SlotActive, SlotNormal, BodyText, BodyText, GuiTheme.Hover(SlotNormal));
+                var tieStyle = new Layout.ButtonGroupStyle(SlotActive, SlotNormal, GuiTheme.PrimaryButtonInk, BodyText, GuiTheme.Hover(SlotNormal));
                 var tieRow = Layout.Builder.HStack(
                         Layout.Builder.Text("  Tie:", BaseFontSize * 0.85f, DimText).WFixed(labelW).HStar(),
                         Layout.Builder.ButtonGroup(tieOptions, pd.SiteTieBreaker,
@@ -396,7 +358,7 @@ namespace TianWen.UI.Abstractions
 
                 return Layout.Builder.HStack(
                         Layout.Builder.Text(siteStr, BaseFontSize * 0.9f, SiteText).Stretch(),
-                        Layout.Builder.Text("[>]", BaseFontSize * 0.85f, DimText, TextAlign.Center, TextAlign.Center).WFixed(BaseArrowWidth).HStar())
+                        Layout.Builder.Text("[>]", BaseFontSize * 0.85f, SlotDimText, TextAlign.Center, TextAlign.Center).WFixed(BaseArrowWidth).HStar())
                     .RowH(BaseItemHeight).Bg(SlotNormal).BgHover(GuiTheme.Hover(SlotNormal))
                     .Clickable(new HitResult.ButtonHit("EditSite"), _ => PostSignal(new EditSiteSignal()));
             }
@@ -435,7 +397,7 @@ namespace TianWen.UI.Abstractions
                 Layout.Node CycleRow(string label, string value, string hit, Action cycle) =>
                     Layout.Builder.HStack(
                             Layout.Builder.Text(label, BaseFontSize * 0.85f, DimText).WFixed(labelW).HStar(),
-                            Layout.Builder.Text(value, BaseFontSize * 0.85f, BodyText, TextAlign.Center, TextAlign.Center)
+                            Layout.Builder.Text(value, BaseFontSize * 0.85f, EditButtonInk, TextAlign.Center, TextAlign.Center)
                                 .WStar().HStar().Bg(EditButtonBg).BgHover(GuiTheme.Hover(EditButtonBg))
                                 .Clickable(new HitResult.ButtonHit(hit), _ => cycle()))
                         .RowH(BaseButtonHeight);
@@ -477,7 +439,7 @@ namespace TianWen.UI.Abstractions
 
             return Layout.Builder.HStack(
                     Layout.Builder.Text("  " + EquipmentActions.DescribeMountLimits(pd.MountLimits), BaseFontSize * 0.9f, SiteText).Stretch(),
-                    Layout.Builder.Text("[>]", BaseFontSize * 0.85f, DimText, TextAlign.Center, TextAlign.Center).WFixed(BaseArrowWidth).HStar())
+                    Layout.Builder.Text("[>]", BaseFontSize * 0.85f, SlotDimText, TextAlign.Center, TextAlign.Center).WFixed(BaseArrowWidth).HStar())
                 .RowH(BaseItemHeight).Bg(SlotNormal).BgHover(GuiTheme.Hover(SlotNormal))
                 .Clickable(new HitResult.ButtonHit("EditMountLimits"), _ => PostSignal(new EditMountLimitsSignal()));
         }
@@ -512,7 +474,7 @@ namespace TianWen.UI.Abstractions
             };
             return Layout.Builder.HStack(
                     Layout.Builder.Text($"  Blind solve ({BlindSolveService.Name}): {status}", BaseFontSize * 0.9f, SiteText).Stretch(),
-                    Layout.Builder.Text("[>]", BaseFontSize * 0.85f, DimText, TextAlign.Center, TextAlign.Center).WFixed(BaseArrowWidth).HStar())
+                    Layout.Builder.Text("[>]", BaseFontSize * 0.85f, SlotDimText, TextAlign.Center, TextAlign.Center).WFixed(BaseArrowWidth).HStar())
                 .RowH(BaseItemHeight).Bg(SlotNormal).BgHover(GuiTheme.Hover(SlotNormal))
                 .Clickable(new HitResult.ButtonHit("EditBlindSolveKey"), _ => PostSignal(new EditBlindSolveKeySignal()));
         }
@@ -640,11 +602,6 @@ namespace TianWen.UI.Abstractions
             var arrowW = BaseArrowWidth * dpiScale;
             var isActive = State.ActiveAssignment == slot;
 
-            // Device name -- pre-truncate to the name column width the slot row divides into.
-            var nameW = (1f - EquipmentPanelLayout.LabelShare) * (innerW - padding - arrowW);
-            var deviceLabel = EquipmentActions.DeviceLabel(deviceUri);
-            var truncated = TextFit.TrimToWidth(Renderer, deviceLabel, fontPath, FontFallback, fontSize, nameW, TextTrim.End);
-
             // Right-edge indicator. When a device is assigned + we have the live hub + discovery snapshot,
             // draw a coloured reachability square; the active-assignment highlight always wins and shows [>].
             EquipmentActions.DeviceReachability? slotReach = null;
@@ -659,7 +616,7 @@ namespace TianWen.UI.Abstractions
 
             var capturedSlot = slot;
             var capturedAppState = appState;
-            var arrowColor = isActive ? AccentInstruct : DimText;
+            var arrowColor = isActive ? GuiTheme.ReadableInk(SlotActive, AccentInstruct) : SlotDimText;
             var isAssigned = deviceUri is not null && deviceUri != NoneDevice.Instance.DeviceUri;
             var indKey = $"slotInd:{slot}";
 
@@ -693,7 +650,7 @@ namespace TianWen.UI.Abstractions
             };
 
             return EquipmentPanelLayout.SlotRow(
-                new DeviceSlotRow(label, truncated, isAssigned, slot),
+                new DeviceSlotRow(label, EquipmentActions.DeviceLabel(deviceUri), isAssigned, slot),
                 EquipmentPanelStyle.Default,
                 activeSlot: isActive ? slot : null,
                 onSlotClick: _ => _ =>
@@ -749,7 +706,7 @@ namespace TianWen.UI.Abstractions
             var designLabel = $"  Design: {ota.OpticalDesign}";
             var designBtnW = Renderer.MeasureText(designLabel.AsSpan(), fontPath, BaseFontSize * 0.9f).Width + BasePadding * 4f;
             var designRow = Layout.Builder.HStack(
-                    Layout.Builder.Text(designLabel, BaseFontSize * 0.9f, BodyText, TextAlign.Center, TextAlign.Center)
+                    Layout.Builder.Text(designLabel, BaseFontSize * 0.9f, EditButtonInk, TextAlign.Center, TextAlign.Center)
                         .WFixed(designBtnW).HStar().Bg(EditButtonBg).BgHover(GuiTheme.Hover(EditButtonBg))
                         .Clickable(new HitResult.ButtonHit($"CycleDesign{otaIndex}"), _ =>
                         {

@@ -64,8 +64,10 @@ namespace TianWen.UI.Abstractions
         // A pin is a positive state, so it borrows Success rather than a teal of its own.
         private static RGBAColor32 PinnedBg                 => GuiTheme.Mix(GuiTheme.Palette.PanelBg, GuiTheme.Palette.Success, 0.25f);
         private static RGBAColor32 PinnedText               => GuiTheme.Palette.Success;
-        private static RGBAColor32 RemoveBtnBg              => GuiTheme.Mix(GuiTheme.Palette.PanelBg, GuiTheme.Palette.Error, 0.4f);
-        private static RGBAColor32 RemoveBtnText            => GuiTheme.Palette.Error;
+        // Unpin on the map's panel does the same and wears the same.
+        private static RGBAColor32 RemoveBtnBg              => GuiTheme.DangerButtonBg;
+        private static RGBAColor32 RemoveMark               => GuiTheme.ReadableInkWhenLit(RemoveBtnBg, GuiTheme.DangerButtonHoverBg, GuiTheme.Palette.Error);
+        private static RGBAColor32 AddMark                  => GuiTheme.ReadableInkWhenLit(PinnedBg, PinnedText);
         private static RGBAColor32 DimText                  => GuiTheme.Palette.DimText;
         private static RGBAColor32 DetailsBg                => GuiTheme.Palette.ContentBg;
         private static RGBAColor32 DetailsNameText          => GuiTheme.Palette.BodyText;
@@ -444,11 +446,13 @@ namespace TianWen.UI.Abstractions
             var filterBtnLabel = state.MinRatingFilter > 0f
                 ? $"\u2605{state.MinRatingFilter:F0}+"
                 : "All";
-            var filterBtnBg = state.MinRatingFilter > 0f ? ActiveFilterBg : FilterBtnBg;
+            var (filterBtnBg, filterBtnInk, filterBtnHover) = state.MinRatingFilter > 0f
+                ? (ActiveFilterBg, GuiTheme.PrimaryButtonInk, GuiTheme.PrimaryButtonHoverBg)
+                : (FilterBtnBg, FilterBtnText, GuiTheme.Hover(FilterBtnBg));
             var headerContent = Layout.Builder.HStack(
                     Layout.Builder.Text("Tonight's Best", BaseFontSize, HeaderText).WStar().HStar(),
-                    Layout.Builder.Text(filterBtnLabel, BaseFontSize * 0.9f, FilterBtnText, TextAlign.Center, TextAlign.Center)
-                        .WFixed(60f).HStar().Bg(filterBtnBg).BgHover(GuiTheme.Hover(filterBtnBg))
+                    Layout.Builder.Text(filterBtnLabel, BaseFontSize * 0.9f, filterBtnInk, TextAlign.Center, TextAlign.Center)
+                        .WFixed(60f).HStar().Bg(filterBtnBg).BgHover(filterBtnHover)
                         .Clickable(new HitResult.ButtonHit("CycleFilter"), _ =>
                         {
                             PlannerActions.CycleRatingFilter(state);
@@ -488,9 +492,11 @@ namespace TianWen.UI.Abstractions
                 var rowBg = isSelected ? SelectedBg
                           : isPinned   ? PinnedBg
                                        : PanelBgOpaque;
-                var rowTextColor = isSelected ? SelectedText
-                                 : isPinned   ? PinnedText
-                                              : ItemText;
+                // Each in an ink that is read on the row's own ground: a pin's green on its wash was 3.6:1 in Light.
+                var rowTextColor = GuiTheme.ReadableInk(rowBg, isSelected ? SelectedText
+                                                             : isPinned   ? PinnedText
+                                                                          : ItemText);
+                var infoTextColor = GuiTheme.ReadableInk(rowBg, isSelected ? SelectedText : DimText);
 
                 // Altitude / peak time shown right-aligned (start time for pinned, peak altitude otherwise).
                 string infoStr;
@@ -514,7 +520,7 @@ namespace TianWen.UI.Abstractions
                 if (isPinned)
                 {
                     var capturedPinIdx = PlannerActions.FindProposalIndex(state.Proposals, scored.Target);
-                    pinLeaf = Layout.Builder.Icon(Layout.IconKind.Minus, BaseFontSize * Layout.Content.Icon.TextSizeRatio, RemoveBtnText)
+                    pinLeaf = Layout.Builder.Icon(Layout.IconKind.Minus, BaseFontSize * Layout.Content.Icon.TextSizeRatio, RemoveMark)
                         .WFixed(BaseFontSize * 1.5f).HStar().Bg(RemoveBtnBg)
                         .Clickable(
                             capturedPinIdx >= 0 ? new HitResult.ButtonHit("RemoveProposal") : null,
@@ -526,12 +532,12 @@ namespace TianWen.UI.Abstractions
                                     state.SelectedTargetIndex = Math.Max(0, state.SelectedTargetIndex - 1);
                                 }
                             }) : null);
-                    if (capturedPinIdx >= 0) pinLeaf = pinLeaf.BgHover(GuiTheme.Hover(RemoveBtnBg));
+                    if (capturedPinIdx >= 0) pinLeaf = pinLeaf.BgHover(GuiTheme.DangerButtonHoverBg);
                 }
                 else
                 {
                     var capturedTarget = scored.Target;
-                    pinLeaf = Layout.Builder.Icon(Layout.IconKind.Plus, BaseFontSize * Layout.Content.Icon.TextSizeRatio, PinnedText)
+                    pinLeaf = Layout.Builder.Icon(Layout.IconKind.Plus, BaseFontSize * Layout.Content.Icon.TextSizeRatio, AddMark)
                         .WFixed(BaseFontSize * 1.5f).HStar().Bg(PinnedBg).BgHover(GuiTheme.Hover(PinnedBg))
                         .Clickable(new HitResult.ButtonHit("AddProposal"), _ =>
                         {
@@ -544,8 +550,9 @@ namespace TianWen.UI.Abstractions
 
                 // Whole row: [pad | name * | type | info | pad | pin]. Column widths + fonts are raw design
                 // units (the engine applies dpiScale); the row is arranged into rowRect (the controller's
-                // per-atom content rect) so the Star name cell fills the remaining width. Only pinLeaf carries
-                // a hit; the row body is unclaimed so a press falls through to the controller (tap selects).
+                // per-atom content rect) so the Star name cell fills the remaining width. Only pinLeaf acts on a
+                // press; the row body is unclaimed so a press falls through to the controller (tap selects), and
+                // the name, a region for its hover text, hands its presses on to it.
                 Layout.Node Spacer() => Layout.Builder.Spacer().ColW(BasePadding);
                 Layout.Node Cell(string text, float fontMul, RGBAColor32 color, TextAlign halign, float widthDesign) =>
                     widthDesign > 0f
@@ -556,9 +563,10 @@ namespace TianWen.UI.Abstractions
                 // clickable and wins first via HitTestAndDispatch (topmost / later-registration).
                 var row = Layout.Builder.HStack(
                     Spacer(),
-                    Cell(scored.Target.Name, 1f, rowTextColor, TextAlign.Near, 0f),
-                    Cell(scored.ObjectType.ToAbbreviation(), 0.85f, DimText, TextAlign.Near, BaseFontSize * 3.2f),
-                    Cell(infoStr, 1f, isSelected ? SelectedText : DimText, TextAlign.Far, BaseFontSize * 3.5f),
+                    Cell(scored.Target.Name, 1f, rowTextColor, TextAlign.Near, 0f).WithTooltip(scored.Target.Name) // the column may cut a long name
+                        .InScrolledRow(new HitResult.ListItemHit("TargetName", i), _targetScroll, () => state.NeedsRedraw = true),
+                    Cell(scored.ObjectType.ToAbbreviation(), 0.85f, GuiTheme.ReadableInk(rowBg, DimText), TextAlign.Near, BaseFontSize * 3.2f),
+                    Cell(infoStr, 1f, infoTextColor, TextAlign.Far, BaseFontSize * 3.5f),
                     Spacer(),
                     pinLeaf)
                     .Bg(rowBg);
@@ -803,10 +811,10 @@ namespace TianWen.UI.Abstractions
                 var rowH = i == 0 ? nameH : restH;
 
                 // First line is the name (larger, white), rest are info (normal, grey)
-                var fs = i == 0 ? fontSize * 1.25f : fontSize;
+                var fs = i == 0 ? BaseFontSize * 1.25f : BaseFontSize;
                 var color = i == 0 ? DetailsNameText
                     : line.StartsWith("Imaging:") && line.Contains("m)") && !line.Contains("h ")
-                        ? new RGBAColor32(0xff, 0xd7, 0x00, 0xff) // warning color for short imaging windows
+                        ? GuiTheme.ReadableInk(DetailsBg, GuiTheme.Palette.Warn) // warning color for short imaging windows
                         : line.StartsWith("Also:") ? DimText
                         : DetailsInfoText;
 
@@ -817,34 +825,29 @@ namespace TianWen.UI.Abstractions
                 var lineW = i == 0 ? nameW : text.Width - padding * 2f;
                 // Under the large view's canvas scrim the line is plain raster text: a host that draws selectable
                 // text as DOM spans would otherwise leave it at full brightness above the scrim.
-                if (largePictureOpen)
+                // A node, so a line longer than its room ends in an ellipsis: a long name ran on under the button.
+                var words = Layout.Builder.Text(line, fs, color, TextAlign.Near, TextAlign.Center).Selectable(!largePictureOpen).Stretch();
+                if (i == 0)
                 {
-                    DrawText(line.AsSpan(), fontPath, rect.X + padding, y, lineW, rowH,
-                        fs, color, TextAlign.Near, TextAlign.Center);
-                }
-                else
-                {
-                    DrawSelectableText(line, fontPath,
-                        rect.X + padding, y, lineW, rowH,
-                        fs, color, TextAlign.Near, TextAlign.Center,
-                        i == 0 ? nameHref : null);
+                    words = words.WithTooltip(line); // whole on hover, where the button leaves it too little room
+
+                    // Desktop realization of the same link: register the name as a LinkHit region. The host
+                    // owns what a link does -- the SDL/Vulkan chrome opens the OS browser on click; on the web
+                    // the DOM <a> sits on top and intercepts the click, so this canvas region never dispatches
+                    // there (no double open). No per-region OnClick: the host's central dispatch maps LinkHit
+                    // uniformly, so every link behaves the same.
+                    //
+                    // The hand cursor is DECLARED here rather than derived by the host. A host that answers
+                    // "is this a link?" with its own predicate is keeping a second copy of what the region
+                    // list already knows, and every overlay drawn later silently invalidates it (see
+                    // DIR.Lib's CursorKind remarks); stating it beside the click binds the two together.
+                    if (nameHref is { } href && !largePictureOpen)
+                    {
+                        words = words.Clickable(new HitResult.LinkHit(href), cursor: CursorKind.Pointer);
+                    }
                 }
 
-                // Desktop realization of the same link: register the name as a LinkHit region. The host
-                // owns what a link does -- the SDL/Vulkan chrome opens the OS browser on click; on the web
-                // the DOM <a> sits on top and intercepts the click, so this canvas region never dispatches
-                // there (no double open). No per-region OnClick: the host's central dispatch maps LinkHit
-                // uniformly, so every link behaves the same.
-                //
-                // The hand cursor is DECLARED here rather than derived by the host. A host that answers
-                // "is this a link?" with its own predicate is keeping a second copy of what the region
-                // list already knows, and every overlay drawn later silently invalidates it (see
-                // DIR.Lib's CursorKind remarks); stating it beside the click binds the two together.
-                if (i == 0 && nameHref is { } href)
-                {
-                    RegisterClickable(rect.X + padding, y, lineW, rowH,
-                        new HitResult.LinkHit(href), cursor: CursorKind.Pointer);
-                }
+                RenderLayout(words, new RectF32(rect.X + padding, y, lineW, rowH));
             }
         }
 

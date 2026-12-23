@@ -40,8 +40,7 @@ public sealed class SaturatedPhotometryProbe(ITestOutputHelper output)
         var ct = TestContext.Current.CancellationToken;
         var psfStore = await DatasetPsfStore.ReadAsync(Path.Combine(bake, "stats", DatasetPsfStore.FileName), null, ct);
         var context = new DatasetDegradationExporter.StarsContext(Path.Combine(platesRoot, "plates"), psfStore);
-        var db = new CelestialObjectDB();
-        await db.InitDBAsync(waitForTycho2BulkLoad: true, cancellationToken: ct);
+        var db = await SharedCatalogDB.InitAsync(ct);
         Directory.CreateDirectory(outDir);
 
         foreach (var prefix in sessions.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))

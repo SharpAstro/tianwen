@@ -717,13 +717,14 @@ public sealed class GuiWindowChrome<TSurface> : CompositeWidget<TSurface>
         }
         // A pinned planning date is the one thing in this bar that differs from "now", so it takes the
         // accent; an unpinned date is ordinary de-emphasised chrome.
-        var dateColor = plannerState.PlanningDate.HasValue ? Palette.Accent : StatusText;
+        var dateColor = TianWen.UI.Abstractions.GuiTheme.ReadableInkWhenLit(StatusBarBg, plannerState.PlanningDate.HasValue ? Palette.Accent : StatusText);
 
         // The whole bar is one layout tree: three star-weighted zones (left | centre | right), so
         // placement is "weights + spacers", not pixel arithmetic. Sizes/fonts are design units;
         // RenderLayout scales them by DpiScale. Every leaf is .HStar() so it fills the bar height and
         // VAlign=Center centres the glyph (a horizontal stack top-aligns Auto-height children).
         var arrowBg = Palette.HeaderBg;
+        var arrowInk = TianWen.UI.Abstractions.GuiTheme.ReadableInkWhenLit(arrowBg, StatusText);
         const float gapDu = 6f; // design-unit inter-element gap
 
         // LEFT: the (truncated) status message.
@@ -786,7 +787,7 @@ public sealed class GuiWindowChrome<TSurface> : CompositeWidget<TSurface>
         if (plannedVerdict is { } verdict)
         {
             verdictNode = Layout.Builder.Text(verdict.Label, BaseFontSize * 0.9f,
-                    NightCalendarActions.VerdictColour(verdict.Outlook),
+                    TianWen.UI.Abstractions.GuiTheme.ReadableInk(StatusBarBg, NightCalendarActions.VerdictColour(verdict.Outlook)),
                     TextAlign.Center, TextAlign.Center)
                 .WAuto().HStar();
         }
@@ -794,11 +795,11 @@ public sealed class GuiWindowChrome<TSurface> : CompositeWidget<TSurface>
         Layout.Node? next = null;
         if (!sessionRunning)
         {
-            prev = FormRowLayout.StepMark("◀", BaseFontSize * 0.9f, StatusText)
+            prev = FormRowLayout.StepMark("◀", BaseFontSize * 0.9f, arrowInk)
                 .WFixed(BaseStatusBarHeight).HStar().Bg(arrowBg).BgHover(TianWen.UI.Abstractions.GuiTheme.Hover(arrowBg))
                 .Clickable(new HitResult.ButtonHit("DatePrev"),
                     _ => { PlannerActions.ShiftPlanningDate(plannerState, timeProvider, -1, skyMapState); });
-            next = FormRowLayout.StepMark("▶", BaseFontSize * 0.9f, StatusText)
+            next = FormRowLayout.StepMark("▶", BaseFontSize * 0.9f, arrowInk)
                 .WFixed(BaseStatusBarHeight).HStar().Bg(arrowBg).BgHover(TianWen.UI.Abstractions.GuiTheme.Hover(arrowBg))
                 .Clickable(new HitResult.ButtonHit("DateNext"),
                     _ => { PlannerActions.ShiftPlanningDate(plannerState, timeProvider, +1, skyMapState); });
@@ -827,11 +828,12 @@ public sealed class GuiWindowChrome<TSurface> : CompositeWidget<TSurface>
                 // connecting the rig is an action, and green is kept for a state. Disabled is a plain rule fill.
                 // Enabled is a FILLED chip, so its label is ink chosen from the fill, not a text role:
                 // DimText on the green Success fill measured about 1.4:1 and was effectively unreadable.
-                // Disabled is a plain rule fill, where the ordinary de-emphasised role is right.
+                // Disabled is a plain rule fill, where the ordinary de-emphasised role is right, as strong as its words need
+                // to be read there: they say what to do first.
                 var caBg = ca.Enabled ? TianWen.UI.Abstractions.GuiTheme.GoButtonBg : Palette.Separator;
                 var caLabelColor = ca.Enabled
                     ? TianWen.UI.Abstractions.GuiTheme.InkOn(caBg)
-                    : Palette.DimText;
+                    : TianWen.UI.Abstractions.GuiTheme.ReadableInk(caBg, Palette.DimText);
                 var caButton = Layout.Builder.HStack(
                         Layout.Builder.Spacer().WFixed(gapDu * 2f),
                         Layout.Builder.Text(ca.Label, BaseFontSize * 0.9f, caLabelColor, TextAlign.Center, TextAlign.Center).WAuto().HStar(),

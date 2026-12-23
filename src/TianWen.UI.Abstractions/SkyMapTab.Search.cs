@@ -24,7 +24,7 @@ namespace TianWen.UI.Abstractions
         private static readonly RGBAColor32 SearchHeaderBg   = new(0x30, 0x30, 0x38, 0xFF);
         private static readonly RGBAColor32 SearchRowHover   = new(0xC0, 0x90, 0x30, 0xD0);
         private static readonly RGBAColor32 SearchText       = new(0xDD, 0xDD, 0xDD, 0xFF);
-        private static readonly RGBAColor32 SearchDimText    = new(0x80, 0x80, 0x88, 0xFF);
+        private static readonly RGBAColor32 SearchDimText    = new(0x8C, 0x8C, 0x94, 0xFF); // 4.7:1 on SearchPanelBg
         private static readonly RGBAColor32 SelectionMarker  = new(0xFF, 0xEE, 0x60, 0xFF);
         private static readonly RGBAColor32 PinButtonBg      = new(0x3A, 0x5A, 0x3A, 0xFF);
         private static readonly RGBAColor32 UnpinButtonBg    = new(0x5A, 0x3A, 0x3A, 0xFF);
@@ -81,8 +81,9 @@ namespace TianWen.UI.Abstractions
                 PinBg: PinButtonBg,
                 UnpinBg: UnpinButtonBg,
                 // The one colour here from the theme: a link colour is new, so there is no shipped literal
-                // to keep, and the accent is what follows the palette into Night.
-                Link: GuiTheme.Palette.Accent);
+                // to keep, and the accent is what follows the palette into Night. The dark theme's by day: this panel
+                // is dark in Light too, whose own accent is made for a white page (3.3:1 here).
+                Link: GuiTheme.DarkTheme.Palette.Accent);
 
         /// <summary>Dismisses the info panel. The <c>Close</c> action handed to the shared panel.</summary>
         private void CloseInfoPanel()

@@ -47,14 +47,9 @@ namespace TianWen.Lib.Tests
         /// not one. It cost a false failure here (312 objects, all "missing" from the last gather in the
         /// sequence) before the cause was found.
         /// </summary>
-        private static async Task<CelestialObjectDB> LoadAsync()
-        {
-            var db = new CelestialObjectDB();
-            await db.InitDBAsync(waitForTycho2BulkLoad: true);
-            return db;
-        }
+        private static Task<ICelestialObjectDB> LoadAsync() => SharedCatalogDB.InitAsync(TestContext.Current.CancellationToken);
 
-        private static List<OverlayCandidate> GatherAt(CelestialObjectDB db, double fov)
+        private static List<OverlayCandidate> GatherAt(ICelestialObjectDB db, double fov)
         {
             var state = new SkyMapState { CenterRA = 18.0, CenterDec = -25.0, FieldOfViewDeg = fov };
             var candidates = new List<OverlayCandidate>(16384);

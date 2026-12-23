@@ -1960,8 +1960,7 @@ public static class PlannerActions
         {
             var s = state.TonightsBest[i];
             var proposed = IsProposed(state.Proposals, s.Target) ? "*" : " ";
-            var typeName = s.Target.CatalogIndex?.ToCatalog().ToString() ?? "?";
-            if (typeName.Length > 10) typeName = typeName[..10];
+            var typeName = ColumnText.Of(s.Target.CatalogIndex?.ToCatalog().ToString() ?? "?", 10);
 
             var window = $"{s.OptimalStart.ToOffset(state.SiteTimeZone):HH:mm}-{(s.OptimalStart + s.OptimalDuration).ToOffset(state.SiteTimeZone):HH:mm}";
             var rating = ScoreToRating(s.CombinedScore, maxScore);

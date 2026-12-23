@@ -69,7 +69,7 @@ internal static class CloudRejection
             if ((causes & GradeCause.Cloud) != GradeCause.None)
             {
                 var byPatchiness = patchinessPerRig.GetValueOrDefault((grade.Key, grade.Rig)) >= MinGradedForCloud &&(LightGrading.PatchyCloud(verdict.Patchiness, verdict.LocalPatchiness, verdict.LocalNoise, verdict.StarRatio) || verdict.InCloudRun || verdict.SkyRising);
-                var bySky = verdict.NightSky >= LightGrading.NightSkyCloudFrom && perRigNight.GetValueOrDefault((grade.Rig, grade.Night)) >= MinGradedForCloud;
+                var bySky = verdict.BrightSky && perRigNight.GetValueOrDefault((grade.Rig, grade.Night)) >= MinGradedForCloud;
                 if (!byPatchiness && !bySky)
                 {
                     causes &= ~GradeCause.Cloud;

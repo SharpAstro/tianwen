@@ -8,6 +8,9 @@ namespace TianWen.Lib.Tests;
 /// Process-wide cached <see cref="ICelestialObjectDB"/> for tests. Tycho-2
 /// bulk load is ~3 s of one-off cost, so every test class that needs a
 /// catalog (plate solving, SPCC, etc.) shares this single instance.
+/// It also stays at about 100 MB: six classes that kept a loaded one of their own
+/// held them all for the life of the process (#2895), so which file may load one is
+/// a rule now, <see cref="OneStarCatalogueForAllTests"/>.
 /// </summary>
 public static class SharedCatalogDB
 {

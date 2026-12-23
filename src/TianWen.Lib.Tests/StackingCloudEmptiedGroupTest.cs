@@ -26,6 +26,12 @@ public class StackingCloudEmptiedGroupTest(ITestOutputHelper output)
 {
     private const int FrameSize = 512;
     private const int FrameCount = CloudRejection.MinGradedForCloud;
+    /// <summary>
+    /// A midnight with the Moon new and under the ground, for the lights a clear night on file is asked about. At <see cref="WriteFrames"/>'s own date it is
+    /// 90 % lit and up, and a sky twice as bright as a reference that does not know its Moon may then be the Moon's and not a cloud's.
+    /// </summary>
+    private static readonly DateTimeOffset MoonlessMidnight = new(2026, 12, 9, 0, 0, 0, TimeSpan.Zero);
+
     private const float Latitude = 51f;
     private const float Longitude = 0f;
 
@@ -115,7 +121,7 @@ public class StackingCloudEmptiedGroupTest(ITestOutputHelper output)
         const int Cloudy = 3;
         using var workspace = new TempStackingWorkspace();
         var first = WriteFrames(workspace.LightsDir, FrameType.Light, skyBackground: 100.0, count: Lights, SensorType.RGGB,
-            skyOf: static i => i >= Lights - Cloudy ? 250.0 : 100.0);
+            skyOf: static i => i >= Lights - Cloudy ? 250.0 : 100.0, midnight: MoonlessMidnight);
 
         var external = new FakeExternal(output);
         await WriteClearReferenceAsync(external, first, nightDarkestSky: 80f, ct);
@@ -178,7 +184,7 @@ public class StackingCloudEmptiedGroupTest(ITestOutputHelper output)
     {
         var ct = TestContext.Current.CancellationToken;
         using var workspace = new TempStackingWorkspace();
-        var first = WriteFrames(workspace.LightsDir, FrameType.Light, skyBackground: 160.0);
+        var first = WriteFrames(workspace.LightsDir, FrameType.Light, skyBackground: 160.0, midnight: MoonlessMidnight);
         var darks = Path.Combine(workspace.RootDir, "DARK");
         Directory.CreateDirectory(darks);
         WriteFrames(darks, FrameType.Dark, skyBackground: 60.0);
@@ -248,11 +254,14 @@ public class StackingCloudEmptiedGroupTest(ITestOutputHelper output)
 
     /// <summary>
     /// Frames of one rig and night (lights carry 60 stars, darks none), ten unless <paramref name="count"/> says otherwise,
-    /// the sky at <paramref name="skyBackground"/> counts or what <paramref name="skyOf"/> gives a frame.
+    /// the sky at <paramref name="skyBackground"/> counts or what <paramref name="skyOf"/> gives a frame. The first is taken at
+    /// <paramref name="midnight"/>, by default 2026-12-21's, the others a minute after one another.
     /// </summary>
     internal static string WriteFrames(string dir, FrameType frameType, double skyBackground, int count = FrameCount,
-        SensorType sensor = SensorType.Monochrome, Func<int, double>? skyOf = null, Func<int, double>? defocusOf = null, string target = "SynthTarget")
+        SensorType sensor = SensorType.Monochrome, Func<int, double>? skyOf = null, Func<int, double>? defocusOf = null, string target = "SynthTarget",
+        DateTimeOffset? midnight = null)
     {
+        var from = midnight ?? new DateTimeOffset(2026, 12, 21, 0, 0, 0, TimeSpan.Zero);
         var light = frameType == FrameType.Light;
         var paths = new List<string>();
         for (var i = 0; i < count; i++)
@@ -268,7 +277,7 @@ public class StackingCloudEmptiedGroupTest(ITestOutputHelper output)
             {
                 Instrument = "Synth",
                 // Midnight at 0 E in December: the Sun is far below -18 degrees, so no light is twilight.
-                ExposureStartTime = new DateTimeOffset(2026, 12, 21, 0, i, 0, TimeSpan.Zero),
+                ExposureStartTime = from.AddMinutes(i),
                 ExposureDuration = TimeSpan.FromSeconds(1),
                 FrameType = frameType,
                 PixelSizeX = 3.76f,

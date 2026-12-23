@@ -95,6 +95,89 @@ crop; `SolveOperation.WriteSolved` takes the file the image was read from; `Step
 `WorkbenchWorkflows` take the image as it was shown, not its name; `ApplyAsync` takes the operation catalog; `StepStore.FolderOf` is gone;
 `MasterFrameBuilder.InputSetFingerprint` and `AddInputSetCards` take the pedestal's frames and the contents' digest too.
 
+**Moonlight is no longer taken for cloud.** The cloud grade reads a light's sky against its night's darkest, which is taken with the
+Moon down where it is down for part of the night, so clear moonlit lights were named `MAYBE_CLOUD_`, left out of the stack, and
+cost the run its target after a quarter of an hour. The grade now works out how much the Moon adds to this rig's sky and calls a light
+cloud only past that. A rig's clear nights on file (`Viewer/clear-sky.json`) keep their moonlight from now on. Measured in
+`docs/measurements/moonlit-sky-2026-12.md`, with what the rule still cannot tell.
+
+**Sharpening a planet is faster and takes about a third of the memory.** Working out what the telescope's diffraction leaves of the detail took
+448 MB for each channel of a coarse capture, and was done again at every stop of a dial. It takes one grid now, on every core, and the last few
+are kept. The viewer's four hungriest planetary tests took 51 to 145 s and held 0.9 to 2.7 GB at their highest. They take 32 to 59 s and
+hold 0.3 to 0.6 GB, and every result is the same to the bit (`docs/plans/planetary-restoration.md`, "The memory the sharpening works in").
+
+**A pause for cloud ends when the sky is clear.** The check that ends it counted the stars of one 5 s frame, which showed a clear sky as cloudy on
+five fields of nine, so the run gave the target up, and a real cloud as clear on one of them. It now compares the light of the field's
+brightest stars with that of the target's clearest light (`docs/measurements/cloud-recovery-2026-12.md`), waits for a camera that reads out
+slowly, and keeps the mount's safety limits while it waits. The setting reads "Imaging pauses below this share of a clear sky's starlight",
+and a wait that nobody set says how long it is ("Auto (10min)"), where the settings page said "None".
+With it:
+- an overcast that closes within one exposure is cloud, where its lights used to be saved as good ones and the run never paused;
+- telescopes whose exposures are out of step are dithered, refocused and paused for cloud, where they got none of the three;
+- a target given up for cloud keeps every light it took, where the last ones could be missing on disk;
+- a target whose spare was imaged first is no longer compared with the stars of the spare's field, which could end it at its first light;
+- the hold for cloud before the first target ends when any telescope sees a clear sky, where only the first one was asked.
+
+**"Pause before the meridian" pauses.** The log said that it did, on every tick, while exposures went on starting. With the setting on, none now
+starts from that many minutes before the meridian until the flip. Without it a run images on up to the flip as before, and no longer goes without
+its dithers and its look for cloud in the minutes between the meridian and the flip. While a run waits for the flip or for the sky, the status
+line says so and the camera is shown as idle, where it was shown as downloading its last frame.
+
+**Rough focus goes on when the sky clears.** After a quarter of an hour without stars it took no new frame, so a run that began under cloud
+stayed there for good, covers open into the day. It now looks on until the night ends and then says so, and always gives the camera its own gain
+back. Its gain for looking is three quarters up the camera's range; on a camera whose gain starts at 0 it was 0.
+
+**The session settings page shows its words whole.** Its longest descriptions ended in an ellipsis however wide the window was; now only a narrow
+window cuts them, and the row says the whole of them on hover. The focus filter's value can be read at night (it stood at 1.8:1 on its fill, now at
+5.8:1) and is named in words: Auto, Luminance or Scheduled. So can the description of the chosen row (2.9:1 before, 4.1:1 now). While a session runs
+the cameras' setpoints and gains and the targets' exposures are locked with the rest of the page: their steppers took presses beside a banner that
+says the settings are locked, and nothing of the run changed. A target's name and its time window stand level with the rest of their rows.
+
+**A button as wide as its row has its words in the middle again**: Start Session, the answers of a question, the flats', polar alignment's and
+planetary panel's own buttons, and the workbench's offer to read the unknown files. They had stood at the left edge since every text button got the engine's look.
+
+**The live session's sentences are whole.** What the flats' source does, what a flat run is at, and what a polar alignment says, the reason it failed
+among them, were each one line that ended in an ellipsis. They wrap now, and in a window too short for a panel's rows these scroll above its
+buttons, where an alignment's error gauges ran on over Cancel and Done. Why a live view ended is whole on hover.
+
+**A question is read whole before it is answered.** A session's prompt, the quit's question and a request for control had each sentence on one
+line, so a window narrower than the longest cut it off: at 150 % that was one under 1950 px for a request for control, and what went was what
+allowing it gives. They wrap on a card now. The equipment tab's refusal to switch profiles stands on the same card. In a small window it had run
+over its own OK button, and a press beside it reached the devices' switches under it.
+
+**Every word can be read, in every theme.** What was chosen on the planetary panel was written in the accent on a wash of it, at 2.3:1. Measured on what
+each stands on, so were many more: the word for what a run is at (from 1.0:1), the atlas' time steps in the light theme, camera temperatures, guide
+numbers and target names in it, the slot being assigned and the devices offered for it, the names of the twilight zones on the planner's chart, and
+white words at night. All of them reach 4.5:1 by day now, and 3:1 in a control that takes no press. The night, red on black, has 3.4:1 for its floor, and keeps one gap: what is chosen stands
+at 2.9:1 there, as good as an ink gets on that fill. The seconds left of an exposure stand beside its bar, where its fill had run under them; "Settled"
+and "Aligned" are told by a filled light and an empty one, not by its colour alone; and an alignment's camera says why it cannot be changed while one runs.
+The same holds for a control the pointer is on, which lights and used to lose its words by it: the marks that pin a target, the date and its arrows in the
+window's bar, the night calendar, the home board's cards. The FITS viewer's toolbar, sliders, file list and playback bar follow the theme too, where they
+were grey and blue with white words in every one of them; a button that is on is the app's orange there now, not blue, and the panels over the picture let
+less of it through.
+
+**A running session's view keeps its rows.** In a window under 885 units (with two telescopes) the right panel was painted over the second one's
+readouts, and before a session over the capture buttons; the panel with the buttons keeps its width now and the other gives way. In a short window the
+cooling chart gives way, where how far the exposure is had been pushed off. The focus curve is drawn at last: it had a place in each telescope's column
+and no height there. Names in the log and on the timeline end in an ellipsis and are whole on hover, where they were cut after so many letters or ran
+over each other; the timeline's first and last hour are whole, and its needle no longer runs through the time under it. Before a session the
+timeline's twilights say on hover which they are and when, where only their shade told them apart. At night the cooling chart and the temperatures
+spend no blue. A focus run whose fit fails no longer leaves its samples standing as a run in progress. On the Equipment tab a device's name that its
+column cuts is whole on hover, among the found devices and in the profile's slots; nothing told the rest of it.
+
+**The planner's chart can be read on a full night.** The names at the tops of the curves lay over each other, over the degree scale and past the
+window's edge, handoffs a quarter of an hour apart hid each other's hours, and the hours that had passed took their words with them into the shade.
+Each word has a place and a ground of its own now, over the shade. The row under the chart names a target whole where there is room, says how many
+more there are, and stands beside a line in each one's colour; it had cut names after eleven letters and left targets out without a word. A target's
+shaded window ends at its curve, where it had stood up to a quarter of an hour beside it, the forecast's first hour no longer lies over the names of
+its rows, and in a short or narrow window the scales name every second step. In the list a pinned target's name can be read on its green (3.6:1 in the
+light theme before) and in the details the warning of a short window on the light strip. A name that is cut is whole on hover in both, where a long one
+had run on under the button. The terminal's exposure log ends a name it cuts in an ellipsis.
+
+What breaks: `LightGradeVerdict` and `LightGradeReference` have new optional members, so a program built against an older TianWen.Lib
+that constructs them has to be built again. `Fft2D.ForwardOnEveryCore` and `Fft2D.InverseOnEveryCore` take a `Memory<Complex>` where they took
+an array: source that passes an array still compiles, a built program has to be built again. `BitVectorExtensions` is gone; nothing used it any more.
+
 ## 11.0
 
 **The packages move under the `SharpAstro.` prefix** (SharpAstro/.github#20): `TianWen.Lib` is now

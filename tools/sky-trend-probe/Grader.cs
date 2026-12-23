@@ -174,16 +174,7 @@ public static class Grader
         {
             var judge = judges.GetOrAdd(g.Rig, _ => new LiveCloudJudge(references));
             var verdict = judge.Add($"f{n++}", g.Live);
-            var liveOverTrend = float.NaN;
-            var liveRising = false;
-#if SKY_TREND
-            if (verdict is { } lv)
-            {
-                liveOverTrend = lv.SkyOverTrend;
-                liveRising = lv.SkyRising;
-            }
-#endif
-            live[g.Path] = (verdict is not null, LiveCloudJudge.IsCloud(verdict), liveOverTrend, liveRising);
+            live[g.Path] = (verdict is not null, LiveCloudJudge.IsCloud(verdict), verdict?.SkyOverTrend ?? float.NaN, verdict?.SkyRising ?? false);
         }
 
         List<FrameRow> rows = [];
@@ -193,13 +184,8 @@ public static class Grader
             var v = LightGrading.Verdict(snapshot, grade, references);
             var (mark, markedCloud) = MarkOf(g.Path);
             var cloud = (v.Causes & GradeCause.Cloud) != 0;
-            var night = float.IsFinite(v.NightSky) && v.NightSky >= LightGrading.NightSkyCloudFrom;
-            float overTrend = float.NaN;
-            var rising = false;
-#if SKY_TREND
-            overTrend = v.SkyOverTrend;
-            rising = v.SkyRising;
-#endif
+            var night = v.BrightSky;
+            var (overTrend, rising) = (v.SkyOverTrend, v.SkyRising);
             var (judged, liveCloud, liveOverTrend2, liveRising2) = live.GetValueOrDefault(g.Path, (false, false, float.NaN, false));
             var a = g.Astro;
             rows.Add(new FrameRow(g.Series, System.IO.Path.GetFileName(g.Path), mark, markedCloud, g.Meta.ExposureStartTime,

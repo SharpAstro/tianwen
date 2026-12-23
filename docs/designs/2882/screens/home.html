@@ -1,0 +1,123 @@
+<!doctype html>
+<html>
+<head><title>Rejected tiles</title><link rel="stylesheet" href="style.css"></head>
+<body style="display:flex; flex-direction:column; gap:0">
+  <div class="topbar">
+    <span class="brand">Training board</span>
+    <div class="pages">
+      <span class="page-on">Review 1,284</span>
+      <span class="page" data-action="goto:tiles">Tiles</span>
+      <span class="page" data-action="call:open_runs">Runs</span>
+      <span class="page" data-action="call:open_arms">Arms</span>
+    </div>
+    <div class="grow"></div>
+    <span class="dim small">Indexed 4:26 pm in 2.1 s: 337 runs, 414 tile sources, 413 arms</span>
+  </div>
+
+  <div class="filters">
+    <a href="#queue">Queue</a>
+    <span class="dim">/</span>
+    <span class="cap">Rejected 43</span>
+    <span class="flabel">Goal</span>
+    <div role="radiogroup" data-style="segmented">
+      <label><input type="radio" name="goal" value="All goals"> All goals</label>
+      <label><input type="radio" name="goal" value="Denoiser"> Denoiser</label>
+      <label><input type="radio" name="goal" value="Star removal"> Star removal</label>
+      <label><input type="radio" name="goal" value="Deconvolution"> Deconvolution</label>
+    </div>
+    <span class="flabel">Reason</span>
+    <select name="reason">
+      <option>All reasons</option>
+      <option>Speckle</option>
+      <option>Star residue</option>
+      <option>Halo or ring</option>
+      <option>Other</option>
+    </select>
+    <span class="flabel">Order</span>
+    <select name="order">
+      <option>Newest first</option>
+      <option>Oldest first</option>
+      <option>Plate position</option>
+    </select>
+    <div class="grow"></div>
+    <span class="dim">Rejected tiles stay out of every training run.</span>
+  </div>
+
+  <div style="display:flex; gap:16px; padding:16px; flex-grow:1; align-items:start">
+    <div class="panel" style="display:flex; flex-direction:column; gap:12px; width:380px">
+      <span class="cap">Why tiles were rejected</span>
+      <span class="flabel">Star removal: 39</span>
+      <div class="row"><span style="width:110px">Speckle</span><progress value="29" max="39" style="width:150px; color:#e5484d"></progress><span class="dim">29</span></div>
+      <div class="row"><span style="width:110px">Star residue</span><progress value="8" max="39" style="width:150px; color:#e5484d"></progress><span class="dim">8</span></div>
+      <div class="row"><span style="width:110px">Halo or ring</span><progress value="2" max="39" style="width:150px; color:#e5484d"></progress><span class="dim">2</span></div>
+      <span class="flabel">Denoiser: 4</span>
+      <div class="row"><span style="width:110px">Speckle</span><progress value="2" max="4" style="width:150px; color:#e5484d"></progress><span class="dim">2</span></div>
+      <div class="row"><span style="width:110px">Halo or ring</span><progress value="1" max="4" style="width:150px; color:#e5484d"></progress><span class="dim">1</span></div>
+      <div class="row"><span style="width:110px">Other</span><progress value="1" max="4" style="width:150px; color:#e5484d"></progress><span class="dim">1</span></div>
+      <span class="flabel">Deconvolution: none</span>
+      <span class="dim small">Speckle is most of what gets rejected, and on the</span>
+      <span class="dim small">plates it sits beside bright nebula: that points at</span>
+      <span class="dim small">the step that makes the truth, not at the draws.</span>
+    </div>
+
+    <div style="display:flex; flex-direction:column; gap:8px; flex-grow:1">
+      <table>
+        <thead>
+          <tr><th style="width:120px">Input | tile</th><th>Tile</th><th style="width:120px">Goal</th><th style="width:150px">Reason</th><th style="width:140px">Rejected</th><th style="width:120px"></th></tr>
+        </thead>
+        <tbody>
+          <tr style="height:56px" data-action="goto:cell">
+            <td><div class="row-tight"><img src="art/input-231.svg" width="44" height="44"><img src="art/half-glow.svg" width="44" height="44"></div></td>
+            <td><div class="col-tight" style="gap:2px"><span style="font-weight:bold">cell 232</span><span class="dim small">r25/cache-short-qc | x 2558, y 912</span></div></td>
+            <td><span class="goal">Star removal</span></td>
+            <td><span class="st-bad">Speckle</span></td>
+            <td><div class="col-tight" style="gap:2px"><span>05:40</span><span class="dim small">6 min ago</span></div></td>
+            <td><button onclick="reopen">Reopen</button></td>
+          </tr>
+          <tr style="height:56px" data-action="goto:cell">
+            <td><div class="row-tight"><img src="art/input-231.svg" width="44" height="44"><img src="art/half-231.svg" width="44" height="44"></div></td>
+            <td><div class="col-tight" style="gap:2px"><span style="font-weight:bold">cell 202</span><span class="dim small">r25/cache-short-qc | x 2558, y 656</span></div></td>
+            <td><span class="goal">Star removal</span></td>
+            <td><span class="st-bad">Speckle</span></td>
+            <td><div class="col-tight" style="gap:2px"><span>05:38</span><span class="dim small">8 min ago</span></div></td>
+            <td><button onclick="reopen">Reopen</button></td>
+          </tr>
+          <tr style="height:56px" data-action="goto:cell">
+            <td><div class="row-tight"><img src="art/input-231.svg" width="44" height="44"><img src="art/half-dust.svg" width="44" height="44"></div></td>
+            <td><div class="col-tight" style="gap:2px"><span style="font-weight:bold">cell 207</span><span class="dim small">r25/cache-short-qc | x 3838, y 656</span></div></td>
+            <td><span class="goal">Star removal</span></td>
+            <td><span class="st-bad">Star residue</span></td>
+            <td><div class="col-tight" style="gap:2px"><span>05:35</span><span class="dim small">11 min ago</span></div></td>
+            <td><button onclick="reopen">Reopen</button></td>
+          </tr>
+          <tr style="height:56px" data-action="goto:cell">
+            <td><div class="row-tight"><img src="art/input-231.svg" width="44" height="44"><img src="art/half-glow.svg" width="44" height="44"></div></td>
+            <td><div class="col-tight" style="gap:2px"><span style="font-weight:bold">cell 1402</span><span class="dim small">dn-r7/export-osc | x 512, y 1280</span></div></td>
+            <td><span class="goal">Denoiser</span></td>
+            <td><span class="st-bad">Halo or ring</span></td>
+            <td><div class="col-tight" style="gap:2px"><span>20 Dec 23:10</span><span class="dim small">7 h ago</span></div></td>
+            <td><button onclick="reopen">Reopen</button></td>
+          </tr>
+          <tr style="height:56px" data-action="goto:cell">
+            <td><div class="row-tight"><img src="art/input-231.svg" width="44" height="44"><img src="art/half-231.svg" width="44" height="44"></div></td>
+            <td><div class="col-tight" style="gap:2px"><span style="font-weight:bold">cell 33</span><span class="dim small">r16-smoke/cache | x 1024, y 768</span></div></td>
+            <td><span class="goal">Star removal</span></td>
+            <td><span class="st-bad">Speckle</span></td>
+            <td><div class="col-tight" style="gap:2px"><span>20 Dec 18:30</span><span class="dim small">12 h ago</span></div></td>
+            <td><button onclick="reopen">Reopen</button></td>
+          </tr>
+          <tr style="height:56px" data-action="goto:cell">
+            <td><div class="row-tight"><img src="art/input-231.svg" width="44" height="44"><img src="art/half-dust.svg" width="44" height="44"></div></td>
+            <td><div class="col-tight" style="gap:2px"><span style="font-weight:bold">cell 4410</span><span class="dim small">from-c/...-synth32r14 | x 3840, y 2048</span></div></td>
+            <td><span class="goal">Star removal</span></td>
+            <td><span class="st-bad">Other: wrong plate</span></td>
+            <td><div class="col-tight" style="gap:2px"><span>3 Dec 10:02</span><span class="dim small">18 days ago</span></div></td>
+            <td><button onclick="reopen">Reopen</button></td>
+          </tr>
+        </tbody>
+      </table>
+      <span class="dim small">Each row: the real input crop, then draw 1 | truth. Click a row to compare it in depth; Reopen puts it back in the queue.</span>
+    </div>
+  </div>
+</body>
+</html>

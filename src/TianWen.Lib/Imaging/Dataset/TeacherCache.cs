@@ -17,6 +17,38 @@ namespace TianWen.Lib.Imaging.Dataset;
 public readonly record struct TeacherCacheKey(string Session, int X, int Y);
 
 /// <summary>
+/// The black point's rule a cache's <c>meta.json</c> records for its tiles' stretch, as <c>n2n_smoke.py --prepare</c> took it
+/// from its export: a depth in sky-noise sigma under each channel's median (<see cref="Sigma"/>, #2309), a quantile of its
+/// pixels (<see cref="Quantile"/>, R11), or both, the depth then bounded by the quantile
+/// (<see cref="Image.TryBoundedSkyNoiseBlackPoint"/>, #2870). Neither is each channel's minimum, or a cache made before the
+/// settings were recorded.
+/// </summary>
+/// <param name="Sigma"><c>stretch_black_point_sigma</c>, or null where none is recorded or it is no depth.</param>
+/// <param name="Quantile"><c>stretch_black_point_quantile</c>, or null where none is recorded or it is no quantile.</param>
+/// <param name="WellCovered"><c>stretch_well_covered</c>: whether the stretch's statistics were read over the frame's
+/// well-covered area alone (<see cref="WellCoveredStretch"/>).</param>
+public readonly record struct CacheBlackPoint(double? Sigma, double? Quantile, bool WellCovered)
+{
+    /// <summary>Reads the rule from <paramref name="metaJson"/>, a cache's whole <c>meta.json</c>; nothing recorded where its
+    /// root is not an object.</summary>
+    /// <exception cref="JsonException">The bytes are not JSON.</exception>
+    public static CacheBlackPoint Read(ReadOnlyMemory<byte> metaJson)
+    {
+        using var doc = JsonDocument.Parse(metaJson);
+        var root = doc.RootElement;
+        return root.ValueKind != JsonValueKind.Object
+            ? default
+            : new CacheBlackPoint(
+                NumberOf(root, "stretch_black_point_sigma") is { } depth && depth > 0 && double.IsFinite(depth) ? depth : null,
+                NumberOf(root, "stretch_black_point_quantile") is { } quantile && quantile > 0 && quantile < 0.5 ? quantile : null,
+                root.TryGetProperty("stretch_well_covered", out var area) && area.ValueKind == JsonValueKind.True);
+    }
+
+    private static double? NumberOf(JsonElement root, string key)
+        => root.TryGetProperty(key, out var value) && value.ValueKind == JsonValueKind.Number ? value.GetDouble() : null;
+}
+
+/// <summary>
 /// A trainer's tile cache (<c>training/denoise/n2n_smoke.py --prepare</c>) read for its meta and, one slot of one cell at a
 /// time, its <c>tiles.f16</c> ([cells, slots, channels, 256, 256] float16, little-endian), and beside them each slot's noise
 /// plane (<see cref="SigmaFileName"/>) and the draws' loss masks (<see cref="KeepFileName"/>) where the cache holds them.

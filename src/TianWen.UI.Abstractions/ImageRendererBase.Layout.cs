@@ -159,7 +159,7 @@ namespace TianWen.UI.Abstractions
                     dividerThickness: BaseFileListDividerWidth,
                     grabThickness: BaseSplitGrabWidth,
                     dividerHit: new ResizeHandleHit(FileListId),
-                    dividerColor: state.IsResizingFileList ? ResizeHandleActiveColor : ResizeHandleIdleColor)
+                    dividerColor: state.IsResizingFileList ? ViewerTheme.Palette.Accent : ViewerTheme.Palette.SeparatorStrong)
                 : content;
 
             // Outer chrome as part of the SAME arrangement: toolbar pinned top, status bar pinned bottom

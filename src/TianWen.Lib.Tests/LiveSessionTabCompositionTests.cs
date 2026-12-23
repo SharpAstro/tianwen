@@ -11,7 +11,8 @@ namespace TianWen.Lib.Tests;
 
 /// <summary>
 /// What the Live Session tab draws over and inside itself must answer the pointer, found in the ZWO live check of
-/// #813 (2026-09-28): the planetary view's Start did nothing and lit late, and the quit's message ran out of its card.
+/// #813 (2026-09-28): the planetary view's Start did nothing and lit late. The quit's message, which ran out of its card
+/// in the same check, is held by <see cref="QuestionCardTests"/>.
 /// </summary>
 public class LiveSessionTabCompositionTests
 {
@@ -218,33 +219,5 @@ public class LiveSessionTabCompositionTests
         lastRowBottom.ShouldBeLessThanOrEqualTo(panelBottom + 0.5f, "the last row is inside the section's rect");
         (panelBottom - lastRowBottom).ShouldBeLessThanOrEqualTo(MountPadding * dpiScale + 1.5f,
             "the section is no taller than its rows and padding need");
-    }
-
-    [Theory]
-    [InlineData(1f)]
-    [InlineData(1.5f)]
-    public void TheQuitsMessageStaysInsideItsCard(float dpiScale)
-    {
-        using var renderer = new RgbaImageRenderer(SurfaceW, SurfaceH);
-        var tab = new LiveSessionTab<RgbaImage>(renderer) { DpiScale = dpiScale, FontPath = AppFace.Text };
-        var dialog = QuitDialog.DevicesConnected(1, aCameraNeedsWarming: true);
-        tab.Render(new LiveSessionState { QuitDialog = dialog }, new RectF32(0f, 0f, SurfaceW, SurfaceH), SystemTimeProvider.Instance);
-
-        var regions = tab.GetRegisteredRegions();
-        var other = regions.Single(r => r.Result is HitResult.ButtonHit { Action: "QuitOther" });
-        var @default = regions.Single(r => r.Result is HitResult.ButtonHit { Action: "QuitDefault" });
-        var nodes = new List<Layout.ArrangedNode<float>>();
-        tab.CollectPaintedNodes(nodes);
-
-        foreach (var line in new[] { dialog.Title, dialog.Message, dialog.KeyHint })
-        {
-            var text = nodes.Single(n => n.Node is Layout.Node.Leaf { Content: Layout.Content.Text t } && t.Value == line);
-            text.Bounds.X.ShouldBeGreaterThanOrEqualTo(other.X - 0.5f, $"'{line}' starts inside the card");
-            (text.Bounds.X + text.Bounds.Width).ShouldBeLessThanOrEqualTo(@default.X + @default.Width + 0.5f,
-                $"'{line}' ends inside the card, no further right than its answers");
-            var content = (Layout.Content.Text)((Layout.Node.Leaf)text.Node).Content;
-            renderer.MeasureText(line, tab.FontPath, content.FontSize * dpiScale).Width
-                .ShouldBeLessThanOrEqualTo(text.Bounds.Width + 0.5f, $"'{line}' is given its whole width, not trimmed");
-        }
     }
 }

@@ -27,6 +27,42 @@ public static class ATrousWaveletTransform
     /// </summary>
     public static WaveletDecomposition Decompose(ReadOnlySpan<float> plane, int width, int height, int scaleCount)
     {
+        Validate(plane, width, height, scaleCount);
+        var detail = new float[scaleCount][];
+        var planes = new Memory<float>[scaleCount];
+        for (var j = 0; j < scaleCount; j++)
+        {
+            planes[j] = detail[j] = new float[plane.Length];
+        }
+
+        var residual = new float[plane.Length];
+        Peel(plane, width, height, planes, residual, new float[plane.Length], new float[plane.Length]);
+        return new WaveletDecomposition(detail, residual, width, height);
+    }
+
+    /// <summary>
+    /// <see cref="Decompose"/>, to the bit, into one block of <see cref="ScratchMemory"/>: for a caller that is done with the layers when it
+    /// returns (<c>using</c>). A planetary gain fit splits seven planes into forty layers a time, and made anew they were garbage that only a
+    /// full collection takes away (#2895).
+    /// </summary>
+    internal static RentedWaveletLayers RentLayers(ReadOnlySpan<float> plane, int width, int height, int scaleCount)
+    {
+        Validate(plane, width, height, scaleCount);
+        var cells = plane.Length;
+        var block = ScratchMemory.Rent<float>((scaleCount + 1) * cells);
+        var planes = new Memory<float>[scaleCount];
+        for (var j = 0; j < scaleCount; j++)
+        {
+            planes[j] = block.AsMemory().Slice(j * cells, cells);
+        }
+
+        using var work = ScratchMemory.Rent<float>(2 * cells);
+        Peel(plane, width, height, planes, block.AsMemory()[(scaleCount * cells)..], work.AsMemory()[..cells], work.AsMemory()[cells..]);
+        return new RentedWaveletLayers(block, cells, scaleCount);
+    }
+
+    private static void Validate(ReadOnlySpan<float> plane, int width, int height, int scaleCount)
+    {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(width);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(height);
         ArgumentOutOfRangeException.ThrowIfNegative(scaleCount);
@@ -34,31 +70,30 @@ public static class ATrousWaveletTransform
         {
             throw new ArgumentException($"Plane length {plane.Length} does not match {width}x{height}.", nameof(plane));
         }
+    }
 
+    // Peels the layers off `plane` into `details`, finest first, and leaves in `residual` the smoothest approximation, after all detail was
+    // peeled off. Every plane is as large as `plane` and is overwritten in full.
+    private static void Peel(ReadOnlySpan<float> plane, int width, int height, ReadOnlySpan<Memory<float>> details, Memory<float> residual, Memory<float> other, Memory<float> scratch)
+    {
         // c holds the current approximation c_j; next receives the smoother c_{j+1}; scratch is the
-        // horizontal-pass intermediate. Buffers are swapped between scales so we allocate only three.
-        var c = plane.ToArray();
-        var next = new float[plane.Length];
-        var scratch = new float[plane.Length];
-        var detail = new float[scaleCount][];
-
-        for (var j = 0; j < scaleCount; j++)
+        // horizontal-pass intermediate. The two are swapped between scales so there are only three, and c starts on the one that
+        // the swaps bring back to `residual`.
+        var (c, next) = details.Length % 2 == 0 ? (residual, other) : (other, residual);
+        plane.CopyTo(c.Span);
+        for (var j = 0; j < details.Length; j++)
         {
-            var step = 1 << j;
-            ConvolveSeparable(c, next, scratch, width, height, step);
-
-            var d = new float[plane.Length];
+            ConvolveSeparable(c, next, scratch, width, height, 1 << j);
+            ReadOnlySpan<float> rough = c.Span;
+            ReadOnlySpan<float> smooth = next.Span;
+            var d = details[j].Span;
             for (var i = 0; i < d.Length; i++)
             {
-                d[i] = c[i] - next[i];
+                d[i] = rough[i] - smooth[i];
             }
 
-            detail[j] = d;
             (c, next) = (next, c); // c_{j+1} becomes the input for the next scale; reuse the old buffer
         }
-
-        // c is now the residual c_N (the smoothest approximation left after all detail was peeled off).
-        return new WaveletDecomposition(detail, c, width, height);
     }
 
     /// <summary>
@@ -114,23 +149,7 @@ public static class ATrousWaveletTransform
         Flat(c, n).CopyTo(result);
         for (var j = 0; j < details.Length; j++)
         {
-            var g = gains[j];
-            var t = thresholds.IsEmpty ? 0f : thresholds[j];
-            ReadOnlySpan<float> d = Flat(details[j], n);
-            if (t > 0f)
-            {
-                for (var i = 0; i < n; i++)
-                {
-                    result[i] += g * WaveletDecomposition.SoftThreshold(d[i], t);
-                }
-            }
-            else if (g != 0f)
-            {
-                for (var i = 0; i < n; i++)
-                {
-                    result[i] += g * d[i];
-                }
-            }
+            WaveletDecomposition.AddLayer(result, Flat(details[j], n), gains[j], thresholds.IsEmpty ? 0f : thresholds[j]);
         }
     }
 
@@ -139,13 +158,13 @@ public static class ATrousWaveletTransform
     /// <summary>
     /// Separable B3 convolution with a hole step (dilation): horizontal pass <paramref name="src"/> -&gt;
     /// <paramref name="scratch"/>, vertical pass <paramref name="scratch"/> -&gt; <paramref name="dst"/>.
-    /// Mirror (reflect-101) boundary. Arrays are flat row-major of length width*height.
+    /// Mirror (reflect-101) boundary. Planes are flat row-major of length width*height.
     /// </summary>
-    internal static void ConvolveSeparable(float[] src, float[] dst, float[] scratch, int width, int height, int step)
+    internal static void ConvolveSeparable(Memory<float> src, Memory<float> dst, Memory<float> scratch, int width, int height, int step)
     {
         var s2 = step * 2;
-        Parallel.For(0, height, y => HorizontalRow(src, scratch, y, width, step, s2));
-        Parallel.For(0, height, y => VerticalRow(scratch, dst, y, width, height, step, s2));
+        Parallel.For(0, height, y => HorizontalRow(src.Span, scratch.Span, y, width, step, s2));
+        Parallel.For(0, height, y => VerticalRow(scratch.Span, dst.Span, y, width, height, step, s2));
     }
 
     /// <summary>The same convolution over 2-D planes, as <see cref="DecomposeAndReconstructInto"/> rents them.</summary>

@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <!-- Half-half of a tile across a dust lane: draw 1 left, truth right, a little speckle along the lane. -->
+  <defs>
+    <radialGradient id="g" cx="0" cy="0" r="260" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#b8937a"/>
+      <stop offset="0.35" stop-color="#6a4f41"/>
+      <stop offset="0.8" stop-color="#33261f"/>
+      <stop offset="1" stop-color="#271d19"/>
+    </radialGradient>
+    <clipPath id="l"><rect x="0" y="0" width="128" height="256"/></clipPath>
+    <g id="s" fill="#f4f6ff">
+      <circle cx="12" cy="18" r="1.4"/><circle cx="27" cy="44" r="1"/><circle cx="41" cy="12" r="1.8"/>
+      <circle cx="55" cy="33" r="1.1"/><circle cx="68" cy="58" r="2.4"/><circle cx="83" cy="21" r="1.2"/>
+      <circle cx="97" cy="47" r="1.6"/><circle cx="110" cy="15" r="1"/><circle cx="121" cy="62" r="1.3"/>
+      <circle cx="9" cy="77" r="1.7"/><circle cx="24" cy="96" r="1.1"/><circle cx="38" cy="71" r="1"/>
+      <circle cx="52" cy="88" r="2.1"/><circle cx="66" cy="103" r="1.2"/><circle cx="79" cy="79" r="1.5"/>
+      <circle cx="93" cy="98" r="1"/><circle cx="106" cy="84" r="1.9"/><circle cx="119" cy="109" r="1.1"/>
+      <circle cx="16" cy="128" r="1.2"/><circle cx="31" cy="141" r="2.6"/><circle cx="46" cy="119" r="1"/>
+      <circle cx="60" cy="134" r="1.4"/><circle cx="75" cy="152" r="1.1"/><circle cx="89" cy="127" r="1.7"/>
+      <circle cx="103" cy="146" r="1"/><circle cx="117" cy="133" r="1.3"/><circle cx="8" cy="166" r="1"/>
+      <circle cx="22" cy="183" r="1.5"/><circle cx="36" cy="160" r="1.1"/><circle cx="50" cy="176" r="1.8"/>
+      <circle cx="64" cy="194" r="1.2"/><circle cx="78" cy="171" r="1"/><circle cx="92" cy="188" r="2"/>
+      <circle cx="107" cy="206" r="1.1"/><circle cx="120" cy="179" r="1.4"/><circle cx="14" cy="214" r="1.2"/>
+      <circle cx="29" cy="231" r="1"/><circle cx="43" cy="205" r="1.3"/><circle cx="57" cy="222" r="1.1"/>
+      <circle cx="71" cy="240" r="1.6"/><circle cx="85" cy="218" r="1"/><circle cx="99" cy="236" r="1.2"/>
+      <circle cx="113" cy="224" r="1"/>
+    </g>
+  </defs>
+  <rect width="256" height="256" fill="url(#g)"/>
+  <g fill="#120b09" opacity="0.7">
+    <ellipse cx="128" cy="150" rx="150" ry="26" transform="rotate(-35 128 150)"/>
+    <ellipse cx="170" cy="120" rx="60" ry="12" transform="rotate(-30 170 120)"/>
+    <ellipse cx="80" cy="200" rx="50" ry="10" transform="rotate(-40 80 200)"/>
+  </g>
+  <g clip-path="url(#l)">
+    <use href="#s" transform="translate(0,-40)"/>
+    <use href="#s" transform="translate(0,216)"/>
+  </g>
+  <g fill="#0b0605">
+    <circle cx="150" cy="142" r="1.2"/><circle cx="166" cy="128" r="1"/><circle cx="182" cy="112" r="1.4"/>
+    <circle cx="140" cy="160" r="1"/><circle cx="198" cy="100" r="1.1"/>
+  </g>
+  <line x1="128" y1="0" x2="128" y2="256" stroke="#ffffff" stroke-opacity="0.9" stroke-width="2"/>
+  <polygon points="122,0 134,0 128,8" fill="#ffffff"/>
+  <polygon points="122,256 134,256 128,248" fill="#ffffff"/>
+</svg>

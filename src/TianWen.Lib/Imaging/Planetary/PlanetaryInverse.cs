@@ -47,8 +47,10 @@ public static class PlanetaryInverse
         double? sectorDeg = null, double sectorHalfWidthDeg = 30)
     {
         var n = GridFor(width, height, 0);
-        var s = Transform(stack, width, height, n);
-        var t = Transform(truth, width, height, n);
+        using var stackField = RentTransform(stack, width, height, n);
+        using var truthField = RentTransform(truth, width, height, n);
+        var s = stackField.AsSpan();
+        var t = truthField.AsSpan();
         var rings = (n / 2) + 1;
         var (cross, power) = (new double[rings], new double[rings]);
         for (var ky = 0; ky < n; ky++)
@@ -88,22 +90,26 @@ public static class PlanetaryInverse
     /// 25 % short past the limb; on a window's reach it matched a rendered truth within 2.5 % out to 3 radii, and an obstructed pupil's
     /// transfer O'Neill's within 0.003 (#1398). Without a reach, the 128-sample grid as before, which loses the wing and so reads every
     /// frequency past zero high, by about 0.009 at a quarter of the cutoff on a clear pupil and an obstructed one alike: near enough for a
-    /// diagnostic, not for a scorer.
+    /// diagnostic, not for a scorer. The last few curves are kept (<see cref="DiffractionCurves"/>).
     /// </remarks>
     public static RadialTransfer Diffraction(in Pupil pupil, double wavelengthM, double arcsecPerPixel, int? reachPx = null)
+        => Curves.Of(new DiffractionCurves.Asked(pupil, wavelengthM, arcsecPerPixel, reachPx));
+
+    // Eight: three channels on two plate scales, a live stack's old fit and its new one, and two over.
+    private static readonly DiffractionCurves Curves = new(kept: 8, static asked => WorkOutDiffraction(asked.Pupil, asked.WavelengthM, asked.ArcsecPerPixel, asked.ReachPx));
+
+    /// <summary><see cref="Diffraction"/>, worked out anew.</summary>
+    internal static RadialTransfer WorkOutDiffraction(in Pupil pupil, double wavelengthM, double arcsecPerPixel, int? reachPx)
     {
         var nyquistArcsec = wavelengthM / (2 * pupil.DiameterM) * ShortExposurePsf.ArcsecPerRadian;
         var factor = Math.Max(1, (int)Math.Ceiling(arcsecPerPixel / nyquistArcsec));
         var psfSize = reachPx is { } reach ? PlanetaryRender.DiffractionGridFor(reach * factor, reach * factor) : 128;
-        var transmission = pupil.Rasterise(psfSize, ShortExposurePsf.PupilSpacingFor(wavelengthM, arcsecPerPixel / factor, psfSize));
-        var psf = new double[psfSize * psfSize];
-        ShortExposurePsf.Compute(transmission, [], psfSize, psf);
-        var field = new Complex[psfSize * psfSize];
-        for (var i = 0; i < psf.Length; i++)
-        {
-            field[i] = psf[i];
-        }
-        Fft2D.Forward(field, psfSize, psfSize);
+        // One grid for all of it, and it can be a large one: a window of 256 samples on a capture as coarse as 0.9 arcsec a pixel is 4096 of the
+        // fine ones, 256 MB (#2895).
+        using var grid = ScratchMemory.Rent<Complex>(psfSize * psfSize);
+        ShortExposurePsf.ComputeInPlace(pupil, ShortExposurePsf.PupilSpacingFor(wavelengthM, arcsecPerPixel / factor, psfSize), grid.AsMemory(), psfSize);
+        Fft2D.ForwardBySize(grid.AsMemory(), psfSize, psfSize);
+        var field = grid.AsSpan();
         var rings = (psfSize / 2) + 1;
         var (sum, count) = (new double[rings], new int[rings]);
         for (var ky = 0; ky < psfSize; ky++)
@@ -147,7 +153,8 @@ public static class PlanetaryInverse
     {
         ArgumentNullException.ThrowIfNull(transfer);
         var n = GridFor(width, height, 32);
-        RichardsonLucy(plane, width, height, KernelGrid(transfer, n), n, iterations, each, offset);
+        using var kernel = RentKernelGrid(transfer, n);
+        RichardsonLucy(plane, width, height, kernel.AsSpan(), n, iterations, each, offset);
     }
 
     /// <summary>
@@ -158,37 +165,45 @@ public static class PlanetaryInverse
     {
         ArgumentNullException.ThrowIfNull(transfer);
         var n = GridFor(width, height, 32);
-        RichardsonLucy(plane, width, height, KernelGrid(transfer, n), n, iterations, each, offset);
+        using var kernel = RentKernelGrid(transfer, n);
+        RichardsonLucy(plane, width, height, kernel.AsSpan(), n, iterations, each, offset);
     }
 
-    private static void RichardsonLucy(ReadOnlySpan<float> plane, int width, int height, double[] kernel, int n, int iterations, Action<int, float[]> each, double offset)
+    // Every plane but the results is rented, and each step's two passes work in the same ones: only what `each` is handed is new.
+    private static void RichardsonLucy(ReadOnlySpan<float> plane, int width, int height, ReadOnlySpan<double> kernel, int n, int iterations, Action<int, float[]> each, double offset)
     {
         ArgumentNullException.ThrowIfNull(each);
-        var observed = new double[width * height];
-        var estimate = new double[width * height];
+        var cells = width * height;
+        using var observedPlane = ScratchMemory.Rent<double>(cells);
+        using var estimatePlane = ScratchMemory.Rent<double>(cells);
+        using var passed = ScratchMemory.Rent<float>(cells);
+        using var filtered = ScratchMemory.Rent<float>(cells);
+        var observed = observedPlane.AsSpan();
+        var estimate = estimatePlane.AsSpan();
+        // What a pass is given, the estimate and then its ratio to what was seen; and what it gives, the estimate blurred and the correction.
+        var given = passed.AsSpan();
+        var through = filtered.AsSpan();
         for (var i = 0; i < observed.Length; i++)
         {
             observed[i] = Math.Max(plane[i] + offset, 1e-6);
             estimate[i] = observed[i];
         }
-        var ratio = new float[width * height];
-        var current = new float[width * height];
         for (var step = 1; step <= iterations; step++)
         {
-            for (var i = 0; i < current.Length; i++)
+            for (var i = 0; i < given.Length; i++)
             {
-                current[i] = (float)estimate[i];
+                given[i] = (float)estimate[i];
             }
-            var blurred = Filter(current, width, height, kernel, n);
-            for (var i = 0; i < ratio.Length; i++)
+            FilterInto(given, width, height, kernel, n, through);
+            for (var i = 0; i < given.Length; i++)
             {
-                ratio[i] = (float)(observed[i] / Math.Max(blurred[i], 1e-6));
+                given[i] = (float)(observed[i] / Math.Max(through[i], 1e-6));
             }
-            var correction = Filter(ratio, width, height, kernel, n);
-            var result = new float[width * height];
+            FilterInto(given, width, height, kernel, n, through);
+            var result = new float[cells];
             for (var i = 0; i < estimate.Length; i++)
             {
-                estimate[i] = Math.Max(estimate[i] * correction[i], 1e-9);
+                estimate[i] = Math.Max(estimate[i] * through[i], 1e-9);
                 result[i] = (float)(estimate[i] - offset);
             }
             each(step, result);
@@ -203,7 +218,8 @@ public static class PlanetaryInverse
     {
         ArgumentNullException.ThrowIfNull(transfer);
         var n = GridFor(width, height, 32);
-        var gain = new double[n * n];
+        using var grid = ScratchMemory.Rent<double>(n * n);
+        var gain = grid.AsSpan();
         for (var ky = 0; ky < n; ky++)
         {
             var fy = (ky < n / 2 ? ky : ky - n) / (double)n;
@@ -224,7 +240,8 @@ public static class PlanetaryInverse
     public static double WhiteNoise(ReadOnlySpan<float> plane, int width, int height, double fromCyclesPerPixel = 0.4)
     {
         var n = GridFor(width, height, 32);
-        var field = Transform(plane, width, height, n);
+        using var grid = RentTransform(plane, width, height, n);
+        var field = grid.AsSpan();
         double sum = 0;
         var count = 0;
         for (var i = 0; i < field.Length; i++)
@@ -248,7 +265,8 @@ public static class PlanetaryInverse
     {
         ArgumentNullException.ThrowIfNull(transfer);
         var n = GridFor(width, height, 32);
-        var field = Transform(plane, width, height, n);
+        using var grid = RentTransform(plane, width, height, n);
+        var field = grid.AsSpan();
         var rings = n;
         var (sum, count) = (new double[rings], new int[rings]);
         for (var i = 0; i < field.Length; i++)
@@ -294,7 +312,8 @@ public static class PlanetaryInverse
     {
         ArgumentNullException.ThrowIfNull(transfer);
         var n = GridFor(width, height, 32);
-        var gain = new double[n * n];
+        using var grid = ScratchMemory.Rent<double>(n * n);
+        var gain = grid.AsSpan();
         for (var i = 0; i < gain.Length; i++)
         {
             var f = Frequency(i, n);
@@ -317,11 +336,11 @@ public static class PlanetaryInverse
     {
         ArgumentNullException.ThrowIfNull(transfer);
         var n = GridFor(width, height, 32);
-        var kernel = KernelGrid(transfer, n);
+        using var kernel = RentKernelGrid(transfer, n);
         var cells = width * height;
         var data = plane.ToArray();
         // H is real and even in frequency, so it is its own adjoint on the window: the right-hand side is H d.
-        var rhs = ToDouble(Filter(data, width, height, kernel, n));
+        var rhs = ToDouble(Filter(data, width, height, kernel.AsSpan(), n));
         var x = new double[cells];
         for (var i = 0; i < cells; i++)
         {
@@ -332,8 +351,8 @@ public static class PlanetaryInverse
 
         double[] Operator(double[] v)
         {
-            var hv = Filter(ToFloat(v), width, height, kernel, n);
-            var hhv = Filter(hv, width, height, kernel, n);
+            var hv = Filter(ToFloat(v), width, height, kernel.AsSpan(), n);
+            var hhv = Filter(hv, width, height, kernel.AsSpan(), n);
             Gradient(v, width, height, gx, gy);
             for (var i = 0; i < cells; i++)
             {
@@ -449,7 +468,8 @@ public static class PlanetaryInverse
     {
         ArgumentNullException.ThrowIfNull(transfer);
         var n = GridFor(width, height, 32);
-        return Filter(plane, width, height, KernelGrid(transfer, n), n);
+        using var kernel = RentKernelGrid(transfer, n);
+        return Filter(plane, width, height, kernel.AsSpan(), n);
     }
 
     /// <summary><paramref name="plane"/> through the 2-D <paramref name="transfer"/> of (fx, fy), cycles a pixel, real and even.</summary>
@@ -457,13 +477,15 @@ public static class PlanetaryInverse
     {
         ArgumentNullException.ThrowIfNull(transfer);
         var n = GridFor(width, height, 32);
-        return Filter(plane, width, height, KernelGrid(transfer, n), n);
+        using var kernel = RentKernelGrid(transfer, n);
+        return Filter(plane, width, height, kernel.AsSpan(), n);
     }
 
-    // A 2-D transfer on an n-by-n grid, frequency by frequency.
-    private static double[] KernelGrid(Func<double, double, double> transfer, int n)
+    // A 2-D transfer on an n-by-n grid, frequency by frequency, in a rented grid the caller gives back.
+    private static ScratchMemory<double> RentKernelGrid(Func<double, double, double> transfer, int n)
     {
-        var grid = new double[n * n];
+        var rented = ScratchMemory.Rent<double>(n * n);
+        var grid = rented.AsSpan();
         for (var ky = 0; ky < n; ky++)
         {
             var fy = (ky < n / 2 ? ky : ky - n) / (double)n;
@@ -472,13 +494,14 @@ public static class PlanetaryInverse
                 grid[(ky * n) + kx] = transfer((kx < n / 2 ? kx : kx - n) / (double)n, fy);
             }
         }
-        return grid;
+        return rented;
     }
 
-    // The transfer on an n-by-n grid, frequency by frequency.
-    private static double[] KernelGrid(Func<double, double> transfer, int n)
+    // The transfer on an n-by-n grid, frequency by frequency, in a rented grid the caller gives back.
+    private static ScratchMemory<double> RentKernelGrid(Func<double, double> transfer, int n)
     {
-        var grid = new double[n * n];
+        var rented = ScratchMemory.Rent<double>(n * n);
+        var grid = rented.AsSpan();
         for (var ky = 0; ky < n; ky++)
         {
             var fy = (ky < n / 2 ? ky : ky - n) / (double)n;
@@ -488,26 +511,27 @@ public static class PlanetaryInverse
                 grid[(ky * n) + kx] = transfer(Math.Sqrt((fx * fx) + (fy * fy)));
             }
         }
-        return grid;
+        return rented;
     }
 
     // A plane multiplied in frequency by a real grid, on the padded grid, cropped back.
-    private static float[] Filter(ReadOnlySpan<float> plane, int width, int height, double[] grid, int n)
+    private static float[] Filter(ReadOnlySpan<float> plane, int width, int height, ReadOnlySpan<double> grid, int n)
     {
-        var field = Transform(plane, width, height, n);
+        var result = new float[width * height];
+        FilterInto(plane, width, height, grid, n, result);
+        return result;
+    }
+
+    // As Filter, into a plane of the caller's, which may be the one it is given.
+    private static void FilterInto(ReadOnlySpan<float> plane, int width, int height, ReadOnlySpan<double> grid, int n, Span<float> result)
+    {
+        using var rented = RentTransform(plane, width, height, n);
+        var field = rented.AsSpan();
         for (var i = 0; i < field.Length; i++)
         {
             field[i] *= grid[i];
         }
-        if (n >= EveryCoreFrom)
-        {
-            Fft2D.InverseOnEveryCore(field, n, n);
-        }
-        else
-        {
-            Fft2D.Inverse(field, n, n);
-        }
-        var result = new float[width * height];
+        Fft2D.InverseBySize(rented.AsMemory(), n, n);
         for (var y = 0; y < height; y++)
         {
             for (var x = 0; x < width; x++)
@@ -515,18 +539,25 @@ public static class PlanetaryInverse
                 result[(y * width) + x] = (float)field[(y * n) + x].Real;
             }
         }
-        return result;
     }
 
     /// <summary>
-    /// A grid this wide or wider is transformed on every core, the same to the bit (#1577: a 20-step deblur's 1024-wide grids held one core
-    /// for 66 s); a smaller one stays on its caller's thread, which may already be one of many.
+    /// <paramref name="plane"/>'s frequencies on an <paramref name="n"/>-wide grid, zero outside the plane, in a rented grid the caller gives
+    /// back (<c>using</c>): a sharpening transforms several planes a channel, 4 or 16 MB a grid, and a new one each time was garbage that
+    /// only a full collection takes away (#2895).
     /// </summary>
-    internal const int EveryCoreFrom = 512;
-
-    internal static Complex[] Transform(ReadOnlySpan<float> plane, int width, int height, int n)
+    internal static ScratchMemory<Complex> RentTransform(ReadOnlySpan<float> plane, int width, int height, int n)
     {
-        var field = new Complex[n * n];
+        var rented = ScratchMemory.Rent<Complex>(n * n);
+        TransformInto(plane, width, height, n, rented.AsMemory());
+        return rented;
+    }
+
+    /// <summary>As <see cref="RentTransform"/>, into a grid of the caller's: one that is kept.</summary>
+    internal static void TransformInto(ReadOnlySpan<float> plane, int width, int height, int n, Memory<Complex> grid)
+    {
+        var field = grid.Span;
+        field.Clear();
         for (var y = 0; y < height; y++)
         {
             for (var x = 0; x < width; x++)
@@ -534,15 +565,7 @@ public static class PlanetaryInverse
                 field[(y * n) + x] = plane[(y * width) + x];
             }
         }
-        if (n >= EveryCoreFrom)
-        {
-            Fft2D.ForwardOnEveryCore(field, n, n);
-        }
-        else
-        {
-            Fft2D.Forward(field, n, n);
-        }
-        return field;
+        Fft2D.ForwardBySize(grid, n, n);
     }
 
     internal static int GridFor(int width, int height, int margin)

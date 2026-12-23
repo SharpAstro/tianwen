@@ -534,6 +534,19 @@ namespace TianWen.Lib.Tests
             hit.ShouldBeOfType<HitResult.LinkHit>().Url.ShouldBe("https://en.wikipedia.org/wiki/Andromeda_Galaxy");
         }
 
+        /// <summary>The name over the details is whole on hover: beside the strip's button a long one ends in an ellipsis.</summary>
+        [Fact]
+        public void TheNameOverTheDetailsIsWholeOnHover()
+        {
+            var state = PlannerNight.Build();
+            using var renderer = new RgbaImageRenderer(1280, 900);
+            var tab = new PlannerTab<RgbaImage>(renderer) { FontPath = AppFace.Text };
+            tab.Render(state, new RectF32(0, 0, 1280, 900), new FakeTimeProviderWrapper(PlannerNight.Now));
+
+            tab.GetRegisteredRegions().Where(r => r.Y >= tab.DetailsRect.Y && r.X >= tab.DetailsRect.X).Select(static r => r.Tooltip)
+                .ShouldContain(tip => tip != null && tip.StartsWith(PlannerNight.Names[state.SelectedTargetIndex], StringComparison.Ordinal));
+        }
+
         [Fact]
         public async Task DetailsName_ForUnverifiedObject_RegistersNoLink()
         {

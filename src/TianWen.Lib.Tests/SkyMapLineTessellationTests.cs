@@ -1,7 +1,6 @@
 using Shouldly;
 using System;
 using System.Collections.Generic;
-using System.Threading;
 using System.Threading.Tasks;
 using TianWen.Lib.Astrometry.Catalogs;
 using TianWen.Lib.Astrometry.SOFA;
@@ -124,7 +123,7 @@ public sealed class SkyMapLineTessellationTests(ITestOutputHelper output)
     public async Task BuildConstellationFigure_Orion_MatchesHipCatalogProjections()
     {
         var ct = TestContext.Current.CancellationToken;
-        var db = await InitHipDbAsync(ct);
+        var db = await SharedCatalogDB.InitAsync(ct);
 
         var floats = new List<float>();
         var skippedHipCount = 0;
@@ -171,33 +170,6 @@ public sealed class SkyMapLineTessellationTests(ITestOutputHelper output)
     }
 
     // ----- Helpers -----
-
-    private static ICelestialObjectDB? _cachedDb;
-    private static readonly SemaphoreSlim _dbSem = new(1, 1);
-
-    /// <summary>
-    /// Loads a <see cref="CelestialObjectDB"/> with <c>waitForTycho2BulkLoad: false</c> -- the
-    /// constellation figures only need the HIP cross-reference, not the ~2.5M Tycho-2 bulk,
-    /// so we skip that load and the catalog ready callback. Cached across tests in this
-    /// class so the cost is paid once.
-    /// </summary>
-    private static async Task<ICelestialObjectDB> InitHipDbAsync(CancellationToken ct)
-    {
-        if (_cachedDb is { } cached) return cached;
-        await _dbSem.WaitAsync(ct);
-        try
-        {
-            if (_cachedDb is { } cached2) return cached2;
-            var db = new CelestialObjectDB();
-            await db.InitDBAsync(waitForTycho2BulkLoad: false, cancellationToken: ct);
-            _cachedDb = db;
-            return db;
-        }
-        finally
-        {
-            _dbSem.Release();
-        }
-    }
 
     private void AssertAllUnitSphere(List<float> floats, string label)
     {

@@ -161,14 +161,7 @@ public partial class Image
         var width = Width;
         var height = Height;
 
-        // A known full scale rejects one saturated photosite; without it the data's own peak stands in, and a single
-        // photosite at the peak is the brightest star, so only a flat top of two counts.
-        var saturationLevel = imageMeta.SensorFullScaleAdu is { } fullScale && fullScale > 0f ? fullScale * SaturationFraction : MaxValue * SaturationFraction;
-        var saturatedPixelsAllowed = imageMeta.SensorFullScaleAdu is > 0f ? 0 : 1;
-        if (float.IsNaN(saturationLevel))
-        {
-            saturationLevel = float.PositiveInfinity;
-        }
+        var (saturationLevel, saturatedPixelsAllowed) = SaturationOfStars;
 
         // Every star, by x, for the crowding test; the candidates, brightest first, for the read.
         var all = stars.ToArray();
@@ -252,6 +245,42 @@ public partial class Image
             CfaChannel.Green => new ChannelOffsetsResult(reference, first, zero, second, stars.Count),
             _ => new ChannelOffsetsResult(reference, first, second, zero, stars.Count),
         };
+    }
+
+    /// <summary>
+    /// The level from which a sample of a star counts as saturated, and how many of a star's samples may reach it. A known full scale
+    /// (<see cref="ImageMeta.SensorFullScaleAdu"/>) rejects one saturated photosite; without it the data's own peak stands in, and a single
+    /// photosite at the peak is the brightest star, so only a flat top of two counts.
+    /// </summary>
+    private (float Level, int SamplesAllowed) SaturationOfStars
+    {
+        get
+        {
+            var declared = imageMeta.SensorFullScaleAdu is > 0f;
+            var level = (imageMeta.SensorFullScaleAdu is { } fullScale && declared ? fullScale : MaxValue) * SaturationFraction;
+            return (float.IsNaN(level) ? float.PositiveInfinity : level, declared ? 0 : 1);
+        }
+    }
+
+    /// <summary>Whether a star centred at (<paramref name="x"/>, <paramref name="y"/>) is saturated, so that its light is cut off: the samples within two pixels of its centre are asked.</summary>
+    internal bool IsSaturatedAt(int channel, float x, float y)
+    {
+        const int reach = 2;
+        var (level, allowed) = SaturationOfStars;
+        var plane = GetChannelSpan(channel);
+        var (cx, cy) = ((int)MathF.Round(x), (int)MathF.Round(y));
+        var reached = 0;
+        for (var row = Math.Max(0, cy - reach); row <= Math.Min(Height - 1, cy + reach); row++)
+        {
+            for (var column = Math.Max(0, cx - reach); column <= Math.Min(Width - 1, cx + reach); column++)
+            {
+                if (plane[row * Width + column] >= level && ++reached > allowed)
+                {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     /// <summary>The two colours that are not <paramref name="reference"/>, in the order red, green, blue.</summary>

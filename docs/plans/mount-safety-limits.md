@@ -624,7 +624,7 @@ so the axis model, the measured pointing state and the mechanical tier are the o
   ends 66 min past the meridian with the verdict CLEAR and tracking on. This is the exact scenario the
   hour-angle-only decider ended 30 min after the flip.
 - **The limit is the ultimate clamp.** The flip configured LATER than the limit (earliest 60 / latest 90 vs
-  act at 20): the flip window collapses, the loop sits in the pre-flip obstruction pause while the mount
+  act at 20): the flip window collapses, the loop images on while the mount
   tracks through the pole, and at 20 min the limit acts -- verdict `Meridian`, `Basis = AxisAngle`, tracking
   off, hour angle frozen at 20-30 min, no flip, no advance to the next target, phase not `Failed`.
 - **P5, a driver's own stop.** No limits configured; the mount is stopped from outside after the third

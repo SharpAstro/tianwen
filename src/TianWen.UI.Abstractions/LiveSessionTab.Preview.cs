@@ -79,9 +79,9 @@ namespace TianWen.UI.Abstractions
             for (var oi = 0; oi < otaButtonCount; oi++)
             {
                 var idx = oi; // capture
-                var bg = vs.SelectedCameraIndex == idx ? GuiTheme.PrimaryButtonBg : GuiTheme.NeutralButtonBg;
-                nodes.Add(Layout.Builder.Text($"#{idx + 1}", btnFs, BodyText, TextAlign.Center, TextAlign.Center)
-                    .WFixed(btnW).HStar().Bg(bg).BgHover(GuiTheme.Hover(bg))
+                var (bg, ink, hover) = ChoiceColors(chosen: vs.SelectedCameraIndex == idx);
+                nodes.Add(Layout.Builder.Text($"#{idx + 1}", btnFs, ink, TextAlign.Center, TextAlign.Center)
+                    .WFixed(btnW).HStar().Bg(bg).BgHover(hover)
                     .Clickable(new HitResult.ButtonHit($"ViewerOTA{idx}"),
                         _ => { vs.SelectedCameraIndex = vs.SelectedCameraIndex == idx ? -1 : idx; }));
             }
@@ -90,9 +90,6 @@ namespace TianWen.UI.Abstractions
             var inner = new RectF32(rect.X + pad, rect.Y + 2f * dpiScale, rect.Width - pad * 2f, rect.Height - 4f * dpiScale);
             RenderLayout(Layout.Builder.HStack([.. nodes]).WithGap(pad), inner, scale: DesignScale.One);
         }
-
-        // Preview-mode twilight timeline moved to the paint-owning SessionTimelineRenderer
-        // (RenderTwilightTimeline); RenderTimeline dispatches to it.
 
         // -----------------------------------------------------------------------
         // Bottom strip: per-OTA capture controls + mount section (ONE arranged tree)
@@ -136,7 +133,7 @@ namespace TianWen.UI.Abstractions
             var columnsRow = Layout.Builder.HStack([.. columns]);
 
             // Mount section pinned to the bottom, its height the engine's measurement of its own rows.
-            var tree = DockMountSection(columnsRow, BuildPreviewMountSection(state), rect, columnsMustFit: true);
+            var tree = DockMountSection(columnsRow, BuildPreviewMountSection(state), rect);
 
             PushClip(rect.X, rect.Y, rect.Width, rect.Height);
             var arranged = ArrangeLayout(tree, rect);
@@ -172,7 +169,7 @@ namespace TianWen.UI.Abstractions
             // Temperature
             if (!double.IsNaN(tel.CcdTempC))
             {
-                var tempColor = CameraTempColors[i % CameraTempColors.Length];
+                var (tempColor, _) = CoolingColors(i);
                 // An uncooled camera (an ASI462MC) reports no cooler power, which reads back as NaN: say nothing
                 // rather than "NaN%", as the TUI row does.
                 var tempText = double.IsNaN(tel.CoolerPowerPct)
@@ -182,7 +179,7 @@ namespace TianWen.UI.Abstractions
                 {
                     tempText += $"  \u2192 {tel.SetpointC:F0}\u00b0C";
                 }
-                rows.Add(Layout.Builder.Text(tempText, BaseFontSize * 0.85f, tempColor).RowH(BaseRowHeight));
+                rows.Add(Layout.Builder.Text(tempText, BaseFontSize * 0.85f, GuiTheme.ReadableInk(PanelBg, tempColor)).RowH(BaseRowHeight));
             }
             rows.Add(Layout.Builder.Spacer().RowH(BasePadding));
 
@@ -251,7 +248,7 @@ namespace TianWen.UI.Abstractions
                 // the window's quit.
                 rows.Add(Layout.Builder.Button("Stop", Layout.ButtonKind.Destructive,
                     () => PostSignal(new StopPreviewSignal(otaIndex)), GuiTheme.Theme,
-                    hit: new HitResult.ButtonHit($"PreviewStop{otaIndex}")).RowH(buttonRowH));
+                    hit: new HitResult.ButtonHit($"PreviewStop{otaIndex}"), fill: true).RowH(buttonRowH));
                 return Layout.Builder.VStack([.. rows]).WStar();
             }
 
@@ -383,7 +380,13 @@ namespace TianWen.UI.Abstractions
                     ? $"{fps:0.#} fps, {live.ShownFps:0} shown  {s.Width}x{s.Height}"
                     : "Starting…"
                 : s.FailureReason ?? "";
-            return Layout.Builder.HStack(button, Layout.Builder.Text(status, BaseFontSize * 0.8f, DimText).WStar().HStar())
+            var words = Layout.Builder.Text(status, BaseFontSize * 0.8f, DimText).WStar().HStar();
+            // Why a live view ended is a sentence in the width the button leaves: the whole of it on hover, as for a mount's lost position.
+            if (!isLive && status.Length > 0)
+            {
+                words = words.WithTooltip(status);
+            }
+            return Layout.Builder.HStack(button, words)
                 .WithGap(4f).RowH(MathF.Max(BaseRowHeight, GuiTheme.Metrics.ButtonHeight));
         }
 
@@ -401,17 +404,17 @@ namespace TianWen.UI.Abstractions
 
             Layout.Node Step(LensFocusStep step)
             {
-                var bg = held == step ? GuiTheme.PrimaryButtonBg : GuiTheme.NeutralButtonBg;
+                var (bg, ink, hover) = ChoiceColors(chosen: held == step);
                 var size = Math.Abs((int)step);
                 var kind = (sbyte)step < 0 ? Layout.IconKind.CaretLeft : Layout.IconKind.CaretRight;
                 var marks = new List<Layout.Node> { Layout.Builder.Spacer().WStar() };
                 for (var m = 0; m < size; m++)
                 {
-                    marks.Add(Layout.Builder.Icon(kind, iconSize, BodyText).HStar());
+                    marks.Add(Layout.Builder.Icon(kind, iconSize, ink).HStar());
                 }
                 marks.Add(Layout.Builder.Spacer().WStar());
                 return Layout.Builder.HStack([.. marks])
-                    .WFixed(28f).HStar().Bg(bg).BgHover(GuiTheme.Hover(bg))
+                    .WFixed(28f).HStar().Bg(bg).BgHover(hover)
                     .Pressable(new HitResult.ButtonHit($"Lens{step}"), _ =>
                     {
                         live.BeginLensHold(step);

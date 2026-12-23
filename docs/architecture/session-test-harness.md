@@ -30,6 +30,8 @@ var loopTask = ctx.Track(Task.Run(async () => await ctx.Session.ImagingLoopAsync
 await ctx.TimeProvider.PumpUntilCompletedAsync(loopTask, TimeSpan.FromHours(4),
     progress: () => ctx.Session.ImagingLoopTicks, cancellationToken: ct);
 ```
+The order matters: `ExternalTimePump` first, then the time a test measures from, then the task. A task started before that sleeps on a
+clock that still moves by itself. `SessionCloudGateTests` started its hold first, and on a busy runner a hold of a minute read as 15 s (#2895).
 
 **Pump only what waits on the fake clock.** Work that waits on nothing the clock drives (a disconnect waiting for a
 stream's task, a stream that ends on a flag) is awaited on the test's token, bounded by the fact's `Timeout`, and never
@@ -177,6 +179,17 @@ a loop that has genuinely stopped still trips it. A real hang stays bounded by `
 Pinned by `FakeTimePumpTests`, whose no-probe case is the old pump kept green as the shape of that
 failure. The pump **throws** with the counters on give-up, so do not read a downstream
 `IsCompleted.ShouldBeTrue` as the diagnosis.
+
+**A test is held to what the run did, never to how much fake time it took.** The clock does not wait for a loop that
+computes: with nothing parked the pump advances after 50 ms of real time, by up to its coarsest step, so a loop that
+finds stars or writes a file on a busy machine comes back minutes later by the clock. Measured on 2026-12-23 with four
+runs of the same tests at once: lights of 30 s began one to four minutes apart. Two minutes of cloud then held two
+lights where a test asked for three, one minute two where another asked for three to five, and the nine minutes around
+the meridian four where a third asked for more than eight; six more tests gave a wait a few minutes of room and had
+only not met such a machine yet. So a count is taken against the run's own record (every light until the pause is
+cloud; no exposure starts while the run says that it waits), and where a time has to be asked, it is that a wait ended
+long before it would have by itself (within half an hour, of an hour and a half), not that it took what it takes on a
+quiet machine. How many lights a whole observation has may be asked: the loop measures it in its own ticks.
 
 **The pump advances on its own thread, so a fake device that reads the clock twice for one event can see it move
 in between.** The fake camera reported its start from one reading and armed the timer that ends the exposure from a
@@ -468,6 +481,13 @@ it is the camera's, and an abort during the render gives the camera back idle an
 synth"), which needs no seam in the fake. A real camera was checked for the same fault and does not have
 it (`ToupTekHandBackProbe`: no early picture in 142 hand-backs on a G3M678M); what it has instead is in
 `docs/architecture/driver-resilience.md`, "A stop asks the camera first".
+
+**It hands each picture over once, as a native camera does** (2026-12). After a fetch `DALCameraDriver` still says that a
+picture is ready but has none to give, until the next exposure starts. The fake said that none was ready, so a loop that
+went on asking about a frame it had already fetched behaved here in a way no native camera does. Rough focus did that
+after a quarter of an hour without stars and never exposed again (`docs/architecture/session-invariants.md`, "Rough focus
+under a cloudy sky"). A loop that wants another picture starts another exposure; `GetImageReadyAsync` alone does not say
+that there is one to come.
 
 ## Moved from CLAUDE.md, 2026-11-15
 

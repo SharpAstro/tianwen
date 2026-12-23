@@ -810,9 +810,7 @@ public class FakeCameraMountCouplingTests(ITestOutputHelper output)
     {
         var ct = TestContext.Current.CancellationToken;
         var external = new FakeExternal(output, now: new DateTimeOffset(2025, 6, 15, 22, 0, 0, TimeSpan.Zero));
-        var db = new CelestialObjectDB();
-        await db.InitDBAsync(waitForTycho2BulkLoad: true, cancellationToken: ct);
-        external.CelestialObjectDB = db;
+        external.CelestialObjectDB = await SharedCatalogDB.InitAsync(ct);
 
         await using var sp = BuildHubServiceProvider(external);
         var hub = sp.GetRequiredService<IDeviceHub>();
@@ -866,9 +864,7 @@ public class FakeCameraMountCouplingTests(ITestOutputHelper output)
     {
         var ct = TestContext.Current.CancellationToken;
         var external = new FakeExternal(output, now: new DateTimeOffset(2025, 6, 15, 22, 0, 0, TimeSpan.Zero));
-        var db = new CelestialObjectDB();
-        await db.InitDBAsync(waitForTycho2BulkLoad: true, cancellationToken: ct);
-        external.CelestialObjectDB = db;
+        external.CelestialObjectDB = await SharedCatalogDB.InitAsync(ct);
 
         await using var sp = BuildHubServiceProvider(external);
         var hub = sp.GetRequiredService<IDeviceHub>();
@@ -1007,9 +1003,7 @@ public class FakeCameraMountCouplingTests(ITestOutputHelper output)
     {
         var ct = TestContext.Current.CancellationToken;
         var external = new FakeExternal(output, now: new DateTimeOffset(2025, 6, 15, 22, 0, 0, TimeSpan.Zero));
-        var db = new CelestialObjectDB();
-        await db.InitDBAsync(waitForTycho2BulkLoad: true, cancellationToken: ct);
-        external.CelestialObjectDB = db;
+        external.CelestialObjectDB = await SharedCatalogDB.InitAsync(ct);
 
         await using var sp = BuildHubServiceProvider(external);
         var hub = sp.GetRequiredService<IDeviceHub>();
@@ -1108,9 +1102,7 @@ public class FakeCameraMountCouplingTests(ITestOutputHelper output)
     {
         var ct = TestContext.Current.CancellationToken;
         var external = new FakeExternal(output, now: new DateTimeOffset(2025, 6, 15, 22, 0, 0, TimeSpan.Zero));
-        var db = new CelestialObjectDB();
-        await db.InitDBAsync(waitForTycho2BulkLoad: true, cancellationToken: ct);
-        external.CelestialObjectDB = db;
+        external.CelestialObjectDB = await SharedCatalogDB.InitAsync(ct);
 
         await using var sp = BuildHubServiceProvider(external);
         var hub = sp.GetRequiredService<IDeviceHub>();

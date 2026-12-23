@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Immutable;
 using System.Linq;
+using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 using Shouldly;
 using TianWen.Lib.Imaging.Grading;
@@ -44,7 +45,8 @@ public class LightGradeReferenceStoreTests(ITestOutputHelper output) : IDisposab
 
     private static LightGrade Frame(string target, float sky, float patchiness, DateOnly night, int minute)
         => new(new LightGradeKey(4, 4, SensorType.Monochrome, "", target, 30_000, 1), new FrameMetrics(2f, 2.2f, 0.1f, 1000), 10f,
-            Patchiness: patchiness, SkyLevel: sky, Night: night, Taken: new DateTimeOffset(night.Year, night.Month, night.Day, 12, 0, 0, TimeSpan.Zero).AddMinutes(minute));
+            Patchiness: patchiness, SkyLevel: sky, Night: night, Taken: new DateTimeOffset(night.Year, night.Month, night.Day, 12, 0, 0, TimeSpan.Zero).AddMinutes(minute),
+            SiteLatitude: LightGradingTests.SiteLat, SiteLongitude: LightGradingTests.SiteLon);
 
     private static ImmutableDictionary<string, LightGrade> Table(string folder, params LightGrade[] frames)
         => ImmutableDictionary.CreateRange(StringComparer.OrdinalIgnoreCase,
@@ -73,7 +75,30 @@ public class LightGradeReferenceStoreTests(ITestOutputHelper output) : IDisposab
         read[0].Key.ObjectKey.ShouldBeEmpty("the sky level is the rig's, not the target's");
         read[0].NightDarkestSky.ShouldBeInRange(1000f, 1020f);
         read[0].Objects.Select(o => o.ObjectKey).ShouldBe(["LMC"]);
-        double.IsNaN(read[0].SiteLatitude).ShouldBeTrue("an unknown site survives JSON as NaN");
+        (read[0].SiteLatitude, read[0].SiteLongitude).ShouldBe((LightGradingTests.SiteLat, LightGradingTests.SiteLon));
+        read[0].Moonlight.ShouldBe(0f, "the Moon was down");
+        read[0].MoonResponse.ShouldBe(float.NaN, "so nothing says what its light adds, and that survives JSON as NaN");
+    }
+
+    /// <summary>A file an older program wrote has no word of the Moon: its nights are read, and say that they do not know.</summary>
+    [Fact(Timeout = 60_000)]
+    public async Task AFileWrittenBeforeTheMoonlightWasKeptIsReadAsNotKnowingIt()
+    {
+        var external = MakeExternal();
+        var ct = TestContext.Current.CancellationToken;
+        await LightGradeReferenceStore.RecordAsync(external, Table("a", ClearNight(new DateOnly(2026, 6, 1))), [], ct);
+        var path = LightGradeReferenceStore.PathFor(external);
+        var root = JsonNode.Parse(await System.IO.File.ReadAllTextAsync(path, ct)).ShouldNotBeNull();
+        var night = root["References"].ShouldNotBeNull()[0].ShouldNotBeNull().AsObject();
+        night.Remove("Moonlight").ShouldBeTrue();
+        night.Remove("MoonResponse").ShouldBeTrue();
+        await System.IO.File.WriteAllTextAsync(path, root.ToJsonString(), ct);
+
+        var read = (await LightGradeReferenceStore.LoadAsync(external, ct)).ShouldHaveSingleItem();
+
+        read.NightDarkestSky.ShouldBeInRange(1000f, 1020f);
+        read.Moonlight.ShouldBe(float.NaN);
+        read.MoonResponse.ShouldBe(float.NaN);
     }
 
     [Fact(Timeout = 60_000)]

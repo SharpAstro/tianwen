@@ -135,6 +135,59 @@ public class WellCoveredStretchTests
         afterBalances.ShouldBe(beforeBalances);
     }
 
+    /// <summary>
+    /// The training board's photo beside a truth stretched by a depth and a quantile over the well-covered area (#2870): the
+    /// board's steps (the area, the mask, <see cref="Image.TryBoundedSkyNoiseBlackPoint"/>) give the runner's parameters to the
+    /// bit. Over the whole frame the same rule goes by the thin border's darker pixels, and its black point lies far lower.
+    /// </summary>
+    [Fact]
+    public void TheBoundedRuleOverTheAreaIsTheRunnersAndOverTheWholeFrameItIsAnother()
+    {
+        const int size = 224;
+        const float sky = 0.05f, sigma = 0.0005f;
+        const double depth = 10.5, quantile = 1e-3;
+        var rng = new Random(23);
+        var data = new float[3][,];
+        for (var c = 0; c < 3; c++)
+        {
+            data[c] = new float[size, size];
+        }
+        var counts = new float[size, size];
+        for (var y = 0; y < size; y++)
+        {
+            for (var x = 0; x < size; x++)
+            {
+                var thin = x < Border || y < Border || x >= size - Border || y >= size - Border;
+                counts[y, x] = thin ? 3f : 40f;
+                for (var c = 0; c < 3; c++)
+                {
+                    // Box-Muller: a Gaussian sky, 20 sigma darker in the thin border.
+                    var g = Math.Sqrt(-2.0 * Math.Log(1.0 - rng.NextDouble())) * Math.Cos(2.0 * Math.PI * rng.NextDouble());
+                    data[c][y, x] = (float)(sky - (thin ? 20.0 * sigma : 0.0) + (sigma * g));
+                }
+            }
+        }
+        var frame = new Image(data, BitDepth.Float32, 1f, 0f, 0f, default);
+        var coverage = new Image([counts], BitDepth.Float32, 40f, 0f, 0f, default);
+
+        var (applied, min, balances) = ChunkedNafnetRunner.InputStretchParameters(frame, frame.AbsentPixels(), depth, wellCovered: true, coverage,
+            blackPointQuantile: quantile);
+
+        applied.ShouldBeTrue();
+        min.ShouldNotBeNull();
+        balances.ShouldNotBeNull();
+        var outside = WellCoveredStretch.Excluding(frame, frame.AbsentPixels(), coverage, WellCoveredStretch.Area(frame, coverage));
+        for (var c = 0; c < 3; c++)
+        {
+            frame.TryBoundedSkyNoiseBlackPoint(c, depth, quantile, outside, out var black, out var medianAbove).ShouldBeTrue();
+            black.ShouldBe(min[c]);
+            Image.MidtonesBalanceFor(medianAbove, AiNafnetInputs.TargetMedian).ShouldBe(balances[c]);
+
+            frame.TryBoundedSkyNoiseBlackPoint(c, depth, quantile, exclude: null, out var wholeFrame, out _).ShouldBeTrue();
+            wholeFrame.ShouldBeLessThan(black - (10f * sigma), $"channel {c}: the border's sky sets the whole frame's black point");
+        }
+    }
+
     /// <summary>A flat 0.5 frame with an interior peak of 2 and, in its thin border, one pixel 8 times that.</summary>
     private static Image PeakFrame()
     {

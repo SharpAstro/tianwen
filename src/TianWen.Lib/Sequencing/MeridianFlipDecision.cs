@@ -11,7 +11,7 @@ public enum HourAngleZone
 {
     /// <summary>HA is east of the obstruction zone (or zone disabled). Imaging is fine.</summary>
     EastOfMeridian,
-    /// <summary>HA is inside the configured no-imaging zone immediately before meridian. Tracking should be paused.</summary>
+    /// <summary>HA is inside the configured no-imaging zone immediately before the meridian, or past the meridian with the flip not due yet.</summary>
     InObstructionZone,
     /// <summary>HA is past meridian and inside the configured flip window. A flip may be commanded.</summary>
     InFlipWindow,
@@ -22,9 +22,9 @@ public enum HourAngleZone
 /// <summary>Outcome of <see cref="MeridianFlipDecision.DecideFlipAction"/>.</summary>
 public enum FlipAction
 {
-    /// <summary>Continue imaging as normal: HA is east of the zone.</summary>
+    /// <summary>Continue imaging as normal: HA is east of the zone, no zone is configured, or there is nothing (left) to flip.</summary>
     Continue,
-    /// <summary>HA has entered the obstruction zone: pause exposures and tracking until clear.</summary>
+    /// <summary>HA has entered the configured obstruction zone: start no exposure until the flip. The mount tracks on; what stops it is its limits (<see cref="MountLimits"/>).</summary>
     WaitForObstructionClear,
     /// <summary>Pier side is unchanged but HA reached the flip window. Command a flip ourselves.</summary>
     CommandFlip,
@@ -50,8 +50,8 @@ public static class MeridianFlipDecision
     /// HA &lt;= -ObsZone | -ObsZone &lt; HA &lt; 0 |          | EarliestAfter &lt;= HA &lt;= LatestAfter | HA &gt; LatestAfter
     /// </code>
     /// The narrow gap <c>0 &lt; HA &lt; EarliestAfter</c> is treated as <see cref="HourAngleZone.InObstructionZone"/>:
-    /// the rig is past the mechanical risk but not yet at the earliest sanctioned flip; keep waiting,
-    /// don't start new exposures.
+    /// the rig is not yet at the earliest sanctioned flip. Whether exposures wait for it is <see cref="DecideFlipAction"/>'s answer: where a zone is
+    /// configured they do, and where none is, imaging goes on up to the flip.
     /// </remarks>
     public static HourAngleZone ClassifyHourAngle(
         double hourAngleHours, SessionConfiguration config, MountLimitConfiguration? limits = null)
@@ -153,7 +153,11 @@ public static class MeridianFlipDecision
         return zone switch
         {
             HourAngleZone.EastOfMeridian => FlipAction.Continue,
-            HourAngleZone.InObstructionZone => FlipAction.WaitForObstructionClear,
+            // Only a configured zone holds exposures back, and past the meridian only a tube that still has to flip: one slewed straight to a target
+            // that had already crossed is clear of the pier. East of the meridian every tube is on its destination side, so there that says nothing.
+            HourAngleZone.InObstructionZone => config.MeridianFlipObstructionZoneMinutesBefore > 0 && (hourAngleHours < 0 || !alreadyOnCorrectSide)
+                ? FlipAction.WaitForObstructionClear
+                : FlipAction.Continue,
             // Past the meridian: only command a flip if the mount is actually on the wrong pier side for
             // where it points. If it already sits on the destination side (slewed straight to a target that
             // had already crossed), there is nothing to flip; continue imaging.

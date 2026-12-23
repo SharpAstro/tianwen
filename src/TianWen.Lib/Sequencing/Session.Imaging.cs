@@ -2,7 +2,6 @@
 using Microsoft.Extensions.Logging;
 using System;
 using System.Collections.Generic;
-using System.Collections.Specialized;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -79,7 +78,7 @@ internal partial record Session
                 (var postCondition, hourAngleAtSlewTime) = await BeginSlewOrPointAsync(observation, observation.Target, cancellationToken).ConfigureAwait(false);
                 if (postCondition is SlewPostCondition.SlewNotPossible or SlewPostCondition.TargetBelowHorizonLimit)
                 {
-                    var maxWait = Configuration.MaxWaitForRisingTarget ?? TimeSpan.FromMinutes(15);
+                    var maxWait = Configuration.MaxWaitForRisingTarget ?? SessionConfiguration.DefaultMaxWaitForRisingTarget;
 
                     // If target is rising and will clear the horizon soon, wait for it
                     if (postCondition is SlewPostCondition.TargetBelowHorizonLimit
@@ -331,8 +330,9 @@ internal partial record Session
     /// </summary>
     /// <param name="patience">How long to ask a camera that is not reading out.</param>
     /// <param name="downloadPatience">How long to ask one that is.</param>
+    /// <param name="isLight">Whether the frame is a light of the OTA, which carries how well it was guided; a test frame does not.</param>
     private async ValueTask<Image?> FetchFrameAsync(
-        ICameraDriver camDriver, int otaIndex, TimeSpan patience, TimeSpan downloadPatience, CancellationToken cancellationToken)
+        ICameraDriver camDriver, int otaIndex, TimeSpan patience, TimeSpan downloadPatience, bool isLight, CancellationToken cancellationToken)
     {
         var spinDuration = TimeSpan.FromMilliseconds(100);
         for (var polled = TimeSpan.Zero; !cancellationToken.IsCancellationRequested; polled += spinDuration)
@@ -344,7 +344,7 @@ internal partial record Session
             // one place an ImageMeta is built, so the try that takes the frame carries every guide sample
             // recorded by then. One whose guide frame straddles the close may be reported later and missed
             // (#1414). Null on an unguided rig, which writes no cards.
-            camDriver.GuideStats = ExposureGuideStats(otaIndex);
+            camDriver.GuideStats = isLight ? ExposureGuideStats(otaIndex) : null;
             if (await ResilientInvokeAsync(
                     camDriver, camDriver.GetImageAsync,
                     ResilientCallOptions.IdempotentRead, cancellationToken) is { Width: > 0, Height: > 0 } image)
@@ -366,6 +366,54 @@ internal partial record Session
 
     /// <summary>Failed fetches of an idle camera's ready picture after which its frame is given up as lost (#2706).</summary>
     internal const int MaxFailedFetches = 3;
+
+    /// <summary>The countdown of a camera with no frame to fetch: one held back from its next exposure is asked for no picture meanwhile.</summary>
+    private const int NothingToFetch = int.MaxValue;
+
+    /// <summary>What <see cref="CurrentActivity"/> says while no exposure starts until the meridian flip.</summary>
+    internal const string WaitingForFlip = "Paused: waiting for the meridian flip…";
+
+    /// <summary>What <see cref="CurrentActivity"/> says while imaging waits for the sky.</summary>
+    internal const string WaitingForSky = "Paused: waiting for the sky to clear…";
+
+    /// <summary>
+    /// What the run knows of the sky over <paramref name="observation"/>: one cloud judge per OTA (#1977) and the light each took through the clearest sky.
+    /// A new target starts with none. The loop starts again for the same one when a guider would not restart, a flip did not finish or the mount was
+    /// put back where it was, and goes on with what it knew. With no clear light left to wait for, cloud over its first light would give the target up
+    /// without a look at the sky.
+    /// </summary>
+    private async ValueTask<ObservationSky> SkyOfAsync(ScheduledObservation observation, CancellationToken cancellationToken)
+    {
+        if (Sky is { } known)
+        {
+            if (known.Observation == observation)
+            {
+                return known;
+            }
+            if (known.Index == ActiveObservationIndex)
+            {
+                // A spare stood in for this target, or this one does. The stars of the one field are no measure of the other's.
+                for (var i = 0; i < Setup.Telescopes.Length; i++)
+                {
+                    ForgetDriftBaselines(i);
+                    _frameMetricsHistory[i].Clear();
+                }
+            }
+        }
+
+        // The rig's clear nights the viewer recorded (#1976) let a target cloudy from its first light be judged against one;
+        // an absent or unreadable file is none, and the run's own frames decide.
+        var clearNights = Configuration.DetectCloudWhileImaging
+            ? await LightGradeReferenceStore.LoadAsync(External, cancellationToken)
+            : [];
+        var storedSky = Configuration.DetectCloudWhileImaging
+            ? await ExpectedSkyStore.LoadAsync(External, cancellationToken)
+            : [];
+        _cloudySince = new DateTimeOffset?[Setup.Telescopes.Length];
+        return Sky = new ObservationSky(observation, ActiveObservationIndex,
+            [.. Setup.Telescopes.Select(_ => new LiveCloudJudge(clearNights, storedSky))],
+            [.. Setup.Telescopes.Select(static _ => new ClearSky())]);
+    }
 
     internal async ValueTask<ImageLoopNextAction> ImagingLoopAsync(ScheduledObservation observation, double hourAngleAtSlewTime, PointingState pierSideAtSlewTime = PointingState.Unknown, CancellationToken cancellationToken = default)
     {
@@ -390,23 +438,9 @@ internal partial record Session
         }
         var frameNumbers = new int[scopes];
 
-        // Live cloud judgement (#1977): one judge per OTA for this observation, so a new target starts with none, and the
-        // newest clear light's metrics as the recovery baseline when cloud outlasts the wait and no drift baseline exists yet.
-        // The rig's clear nights the viewer recorded (#1976) let a target cloudy from its first light be judged against one;
-        // an absent or unreadable file is none, and the run's own frames decide.
-        var clearNights = Configuration.DetectCloudWhileImaging
-            ? await LightGradeReferenceStore.LoadAsync(External, cancellationToken)
-            : [];
-        var storedSky = Configuration.DetectCloudWhileImaging
-            ? await ExpectedSkyStore.LoadAsync(External, cancellationToken)
-            : [];
-        var cloudJudges = new LiveCloudJudge[scopes];
-        var lastClearMetrics = new FrameMetrics[scopes];
-        for (var i = 0; i < scopes; i++)
-        {
-            cloudJudges[i] = new LiveCloudJudge(clearNights, storedSky);
-        }
-        _cloudySince = new DateTimeOffset?[scopes];
+        // Live cloud judgement (#1977): one judge per OTA for this observation, and the light each OTA took through the clearest sky, which is what a
+        // pause for cloud waits to see again.
+        var (_, _, cloudJudges, clearSky) = await SkyOfAsync(observation, cancellationToken);
 
         // Per-telescope filter plan state
         // The plan is an altitude ladder: narrowband first (index 0), broadband last.
@@ -473,14 +507,23 @@ internal partial record Session
         var gcdSec = (int)GCD(allExposuresArray);
         var tickSec = Math.Clamp(gcdSec / 6, 1, 5);
         var tickDuration = TimeSpan.FromSeconds(tickSec);
-        var framesSinceDither = 0;
+        var framesSinceDither = new int[scopes];
         var expStartTimes = new DateTimeOffset[scopes];
+        // Ticks to the fetch of each camera's frame, NothingToFetch from when it is in or lost to the next exposure.
         var expTicks = new int[scopes];
         // An exposure started whose frame is neither fetched, saved nor given up: the next one would clear it in the camera (#2706).
         var framePending = new bool[scopes];
         // Fetches in a row (a tick that finds the camera not idle starts the count again) that found the camera idle with a picture it said was ready but could not give: past MaxFailedFetches the
         // frame is lost, so a bad frame costs one frame and not the night.
         var failedFetches = new int[scopes];
+        // The starlight of each OTA's newest light, and whether that light is still to be looked at (the looks at the end of a tick).
+        var newestLight = new Starlight?[scopes];
+        var toLookAt = new bool[scopes];
+        // A pause for cloud, a refocus or a dither is due, and waits for the frames still under way; or the run waits for the flip. No exposure starts
+        // meanwhile.
+        var holdExposures = false;
+        // The run is in the pause the user asked for before the meridian (MeridianFlipObstructionZoneMinutesBefore), which lasts to the flip.
+        var pausedForFlip = false;
         var tickCount = 0;
 
         var imageWriteQueue = new Queue<QueuedImageWrite>();
@@ -629,6 +672,12 @@ internal partial record Session
                         continue;
                     }
 
+                    if (holdExposures)
+                    {
+                        ShowIdle(i);
+                        continue;
+                    }
+
                     // Advance filter cursor if the current batch is complete
                     var plan = filterPlans[i];
                     var cursor = filterCursors[i];
@@ -748,20 +797,12 @@ internal partial record Session
 
             await ticker.WaitForNextTickAsync(cancellationToken);
 
-            // Zero, not `scopes`: BitVector32(int) seeds the DATA, so the old form started with the
-            // bit pattern of the OTA count already set. Combined with the indexer taking a MASK
-            // rather than an index (below), a single-OTA rig started "one flag set" and never
-            // changed it.
-            var imageFetchSuccess = new BitVector32(0);
+            var anyLanded = false;
             for (var i = 0; i < scopes && !cancellationToken.IsCancellationRequested; i++)
             {
                 var tick = --expTicks[i];
 
                 var camDriver = Setup.Telescopes[i].Camera.Driver;
-                // 1 << i, not i: BitVector32's int indexer is a bit MASK. Mask 0 -- what `i` is for
-                // the first OTA -- reads false forever and writes nothing, so on a single-OTA rig this
-                // whole flag set was inert and `fetchImagesSuccessAll` was a constant.
-                imageFetchSuccess[1 << i] = false;
                 if (tick <= 0)
                 {
                     var frameExpTime = TimeSpan.FromSeconds(currentSubExposuresSec[i]);
@@ -782,10 +823,13 @@ internal partial record Session
                     {
                         await _timeProvider.SleepAsync(untilClosed, cancellationToken);
                     }
-                    if (await FetchFrameAsync(camDriver, i, tickDuration / 5, tickDuration / 5, cancellationToken) is { } image)
+                    if (await FetchFrameAsync(camDriver, i, tickDuration / 5, tickDuration / 5, isLight: true, cancellationToken) is { } image)
                     {
-                        imageFetchSuccess[1 << i] = true;
+                        anyLanded = true;
+                        toLookAt[i] = true;
+                        framesSinceDither[i]++;
                         framePending[i] = false;
+                        expTicks[i] = NothingToFetch;
                         failedFetches[i] = 0;
                         _cameraStates[i] = _cameraStates[i] with { State = Devices.CameraState.Download };
 
@@ -812,15 +856,16 @@ internal partial record Session
                             var currentGain = await camDriver.GetGainAsync(cancellationToken);
                             metrics = FrameMetrics.FromStarList(stars, frameExpTime, currentGain, frameFilterPositions[i], image.Width, image.Height);
                             _lastFrameMetrics[i] = metrics;
+                            newestLight[i] = Starlight.Of(image, stars, frameExpTime);
 
                             // Is this light cloud? A cloud light is kept out of the focus trend and baselines, since its
                             // HFD and star count describe the sky, not the focus (#1977).
                             JudgeCloud(i, frameNo, image, stars, queuedWrite);
 
-                            if (!IsCloudy(i))
+                            // So is one with next to no stars, judged or not.
+                            if (!IsCloudy(i) && metrics.IsValid)
                             {
                                 _frameMetricsHistory[i].Add(metrics);
-                                lastClearMetrics[i] = metrics;
                             }
                         }
 
@@ -860,13 +905,15 @@ internal partial record Session
                         {
                             failedFetches[i] = 0;
                         }
+                        if (!framePending[i] && state is CameraState.Idle)
+                        {
+                            expTicks[i] = NothingToFetch;
+                        }
                         _logger.LogError("Failed fetching camera #{CameraNumber)} {CameraName} {ExposureStartTime} exposure of frame #{FrameNo}, camera state: {CameraState}",
                             i + 1, camDriver.Name, frameExpTime, frameNo, state);
                     }
                 }
             }
-
-            var fetchImagesSuccessAll = imageFetchSuccess.AllSet(scopes);
 
             // Check if scheduled observation duration has elapsed (tick-based to avoid clock drift)
             if (tickCount >= maxTicks)
@@ -897,7 +944,8 @@ internal partial record Session
             //   trust observed state so a firmware auto-flip / handbox / track-past-meridian all work.
             // For non-AcrossMeridian targets: keep the legacy HA-jump detection, if the pier side
             //   changes unexpectedly, abort the target.
-            var flipAction = FlipAction.Continue;
+            // A tick that cannot tell (the hour angle does not read, the mount is slewing) leaves the pause before the flip as it is.
+            var flipAction = pausedForFlip ? FlipAction.WaitForObstructionClear : FlipAction.Continue;
             if (isGermanEquatorial && !await CatchAsync(mount.Driver.IsSlewingAsync, cancellationToken))
             {
                 if (observation.AcrossMeridian)
@@ -948,15 +996,30 @@ internal partial record Session
 
             if (flipAction is FlipAction.WaitForObstructionClear)
             {
-                _logger.LogInformation(
-                    "Obstruction zone entered for {Target}: pausing exposure starts until HA clears the {ObsMin:F1}-min pre-meridian zone.",
-                    observation.Target, Configuration.MeridianFlipObstructionZoneMinutesBefore);
-                // Skip the exposure-start block by short-circuiting to the next tick.
+                if (!pausedForFlip)
+                {
+                    pausedForFlip = true;
+                    _currentActivity = WaitingForFlip;
+                    _logger.LogInformation(
+                        "{Target} is within {ObsMin:F1} min of the meridian: no exposure starts until the flip.",
+                        observation.Target, Configuration.MeridianFlipObstructionZoneMinutesBefore);
+                }
+                // Exposures start at the top of the loop, so skipping the rest of this tick holds none of them back: the hold does. A frame under way
+                // is fetched and saved as ever.
+                ForgetLooks();
+                holdExposures = true;
                 continue;
+            }
+            if (pausedForFlip)
+            {
+                pausedForFlip = false;
+                _currentActivity = null;
             }
 
             if (flipAction is FlipAction.CommandFlip or FlipAction.AlreadyFlipped)
             {
+                ForgetLooks();
+
                 // write all images before stopping
                 await WriteQueuedImagesToFitsFilesAsync();
 
@@ -992,7 +1055,7 @@ internal partial record Session
                             // Nearly done: wait for it to finish and save the frame
                             _logger.LogInformation("Waiting for exposure on camera #{CameraNumber} to finish ({Remaining:F0}s remaining).", i + 1, remaining.TotalSeconds);
                             await _timeProvider.SleepAsync(remaining > TimeSpan.Zero ? remaining : TimeSpan.Zero, cancellationToken);
-                            if (await FetchFrameAsync(camDriver, i, tickDuration / 5, longestWait, cancellationToken) is { } image)
+                            if (await FetchFrameAsync(camDriver, i, tickDuration / 5, longestWait, isLight: true, cancellationToken) is { } image)
                             {
                                 var lastWrite = new QueuedImageWrite(image, observation, expStartTimes[i], frameNumbers[i], total, i);
                                 imageWriteQueue.Enqueue(lastWrite);
@@ -1055,12 +1118,23 @@ internal partial record Session
                     break;
                 }
             }
-            else if (fetchImagesSuccessAll)
+            else
             {
+                // Each OTA's newest light is looked at once it has landed, whatever the others are doing. Looked at only on a tick on which every
+                // OTA landed one, two cameras that fell out of step (a slower readout, another sub length) got no pause for cloud, no refocus
+                // and no dither any more for as long as they stayed on the target. All three stop the guiding, though, so they wait for the
+                // frames still under way (WaitsForFramesUnderWay), and the look is taken again once those are in.
+                holdExposures = false;
+                var paused = false;
                 // Check for focus drift using pre-computed frame results (no duplicate star detection)
                 {
                     for (var i = 0; i < scopes && i < _lastFrameMetrics.Length; i++)
                     {
+                        if (!toLookAt[i])
+                        {
+                            continue;
+                        }
+                        toLookAt[i] = false;
                         var currentMetrics = _lastFrameMetrics[i];
 
                         // A cloud light says nothing about focus: no drift check, no baseline sample, no star-count test of
@@ -1069,31 +1143,19 @@ internal partial record Session
                         if (_cloudySince[i] is { } cloudySince)
                         {
                             var cloudWait = Configuration.CloudWaitTimeout ?? SessionConfiguration.DefaultCloudWaitTimeout;
-                            if (_timeProvider.GetUtcNow() - cloudySince < cloudWait)
+                            if (_timeProvider.GetUtcNow() - cloudySince < cloudWait || WaitsForFramesUnderWay(i))
                             {
                                 continue;
                             }
 
-                            var cloudBaseline = TryGetDriftBaseline(i, lastClearMetrics[i], out var driftBaseline) ? driftBaseline : lastClearMetrics[i];
                             _logger.LogWarning("Cloud on telescope #{TelescopeNumber} has lasted {Duration}, past {Timeout}: treating it as a condition deterioration.",
                                 i + 1, _timeProvider.GetUtcNow() - cloudySince, cloudWait);
-                            _cloudySince[i] = null;
-                            if (!cloudBaseline.IsValid)
-                            {
-                                // Never saw a clear light: nothing to recover to, so give the target up.
-                                ConditionDeteriorationCount++;
-                                return ImageLoopNextAction.AdvanceToNextObservation;
-                            }
-                            if (!await PauseForConditionRecoveryAsync(i, cloudBaseline))
+                            if (!await PauseForConditionRecoveryAsync(i))
                             {
                                 return ImageLoopNextAction.AdvanceToNextObservation;
                             }
-                            continue;
-                        }
-
-                        if (currentMetrics.StarCount <= 3)
-                        {
-                            continue;
+                            paused = true;
+                            break; // what the other OTAs' lights show is from before the pause too
                         }
 
                         // A frame is compared with the baseline of ITS OWN acquisition setting (filter slot,
@@ -1102,23 +1164,37 @@ internal partial record Session
                         // science sub is never comparable to, so one baseline per telescope switched drift
                         // detection off after every AutoFocus, and a ladder changing slot every frame never
                         // finished collecting one (#820).
+                        // A light with next to no stars makes no baseline and says nothing about focus. Against the baseline of its
+                        // setting it says that the sky has gone, so it skips the drift check and meets the star count below.
+                        var readsFocus = currentMetrics.StarCount > 3;
                         if (!TryGetDriftBaseline(i, currentMetrics, out var baseline))
                         {
-                            AccumulateBaselineSample(i, currentMetrics);
+                            if (readsFocus)
+                            {
+                                AccumulateBaselineSample(i, currentMetrics);
+                                RecordClearLight(i, currentMetrics);
+                            }
                             continue;
                         }
 
                         // Trend-based drift detection: least-squares fit over the recent comparable
                         // frames (FocusDriftDetector) instead of a single-frame comparison, so one
                         // bloated frame (wind, passing haze) does not trigger a spurious refocus.
-                        var trendHfd = FocusDriftDetector.EstimateTrendHfd(
-                            _frameMetricsHistory[i].Snapshot.AsSpan(), baseline,
-                            fallbackHfd: currentMetrics.MedianHfd, Configuration.FocusDriftMinSamples);
+                        var trendHfd = readsFocus
+                            ? FocusDriftDetector.EstimateTrendHfd(
+                                _frameMetricsHistory[i].Snapshot.AsSpan(), baseline,
+                                fallbackHfd: currentMetrics.MedianHfd, Configuration.FocusDriftMinSamples)
+                            : float.NaN;
 
                         var ratio = trendHfd / baseline.MedianHfd;
 
                         if (ratio > Configuration.FocusDriftThreshold)
                         {
+                            if (WaitsForFramesUnderWay(i))
+                            {
+                                continue;
+                            }
+
                             _logger.LogWarning("Focus drift detected on telescope #{TelescopeNumber}: trend HFD={TrendHFD:F2} (current={CurrentHFD:F2}) vs baseline={BaselineHFD:F2} (ratio={Ratio:F2}), triggering auto-refocus.",
                                 i + 1, trendHfd, currentMetrics.MedianHfd, baseline.MedianHfd, ratio);
                             DriftRefocusCount++;
@@ -1146,24 +1222,49 @@ internal partial record Session
                                 guider.Driver,
                                 ct => guider.Driver.StartGuidingLoopAsync(Configuration.GuidingTries, ct),
                                 ResilientCallOptions.NonIdempotentAction, cancellationToken).ConfigureAwait(false);
-                            break; // restart imaging loop after refocus
+                            continue; // this OTA's next light is looked at with the new focus
                         }
 
                         // Check for condition deterioration (clouds, fog, dew):
                         // star count drop relative to baseline indicates sky transparency loss
                         var starCountRatio = (float)currentMetrics.StarCount / baseline.StarCount;
-                        if (starCountRatio < Configuration.ConditionDeteriorationThreshold)
+                        if (starCountRatio >= Configuration.ConditionDeteriorationThreshold)
                         {
-                            _logger.LogWarning(
-                                "Condition deterioration detected on telescope #{TelescopeNumber}: {CurrentStars} stars vs baseline {BaselineStars} (ratio={Ratio:F2}), pausing guiding.",
-                                i + 1, currentMetrics.StarCount, baseline.StarCount, starCountRatio);
-
-                            if (!await PauseForConditionRecoveryAsync(i, baseline))
-                            {
-                                return ImageLoopNextAction.AdvanceToNextObservation;
-                            }
+                            RecordClearLight(i, currentMetrics);
+                            continue;
                         }
+
+                        // The number of stars falls under a bright Moon or towards dawn as well, with every star as bright as before. That is no loss
+                        // of transparency: the check that ends a pause would find the sky clear, and each light after it would pause again.
+                        var starlight = newestLight[i] is { } light ? clearSky[i].ShareOf(currentMetrics, light) : null;
+                        if (starlight >= Configuration.ConditionDeteriorationThreshold)
+                        {
+                            _logger.LogInformation(
+                                "Telescope #{TelescopeNumber}: {CurrentStars} stars vs baseline {BaselineStars} (ratio={Ratio:F2}), but {Starlight:P0} of their light: a brighter sky, not a less transparent one. Imaging goes on.",
+                                i + 1, currentMetrics.StarCount, baseline.StarCount, starCountRatio, starlight);
+                            continue;
+                        }
+
+                        if (WaitsForFramesUnderWay(i))
+                        {
+                            continue;
+                        }
+
+                        _logger.LogWarning(
+                            "Condition deterioration detected on telescope #{TelescopeNumber}: {CurrentStars} stars vs baseline {BaselineStars} (ratio={Ratio:F2}), pausing guiding.",
+                            i + 1, currentMetrics.StarCount, baseline.StarCount, starCountRatio);
+                        if (!await PauseForConditionRecoveryAsync(i))
+                        {
+                            return ImageLoopNextAction.AdvanceToNextObservation;
+                        }
+                        paused = true;
+                        break; // what the other OTAs' lights show is from before the pause too
                     }
+                }
+
+                if (paused)
+                {
+                    continue;
                 }
 
                 // Counted in FRAMES, which is what the setting is named for. It used to be
@@ -1174,13 +1275,17 @@ internal partial record Session
                 // 6 coincides with them only when the phase happens to be 0, and otherwise never
                 // dithers at all. Counting the frames this block actually sees needs no phase to line
                 // up and no conversion to be right.
+                // Per OTA, since each lands its own: DitherIsDue says when their counts together ask for one.
                 if (Configuration.DitherEveryNthFrame > 0)
                 {
-                    framesSinceDither++;
-                    var shouldDither = framesSinceDither >= Configuration.DitherEveryNthFrame;
-                    if (shouldDither)
+                    var shouldDither = DitherIsDue();
+                    if (shouldDither && AnyFrameUnderWay())
                     {
-                        framesSinceDither = 0;
+                        holdExposures = true;
+                    }
+                    else if (shouldDither)
+                    {
+                        Array.Clear(framesSinceDither);
                         _ditherPending = true;
                         if (await ResilientInvokeAsync(
                                 guider.Driver,
@@ -1194,10 +1299,10 @@ internal partial record Session
                             _logger.LogWarning("Dithering using \"{GuiderName}\" failed.", guider.Driver);
                         }
                     }
-                    else
+                    else if (anyLanded)
                     {
                         _logger.LogInformation("Skipping dithering ({DitheringRound}/{DitherEveryNthFrame} frames)",
-                            framesSinceDither, Configuration.DitherEveryNthFrame);
+                            framesSinceDither.Max(), Configuration.DitherEveryNthFrame);
                     }
                 }
             }
@@ -1238,40 +1343,153 @@ internal partial record Session
             TotalFramesWritten, TotalExposureTime);
         return next ?? ImageLoopNextAction.AdvanceToNextObservation;
 
+        // Whether an OTA's frame is still to come. One that is more than SlowReadoutPatience late is waited for no longer: a camera that
+        // hangs must not stop the others.
+        bool IsUnderWay(int telescopeIndex)
+            => framePending[telescopeIndex]
+                && _timeProvider.GetUtcNow() < expStartTimes[telescopeIndex] + TimeSpan.FromSeconds(currentSubExposuresSec[telescopeIndex]) + SlowReadoutPatience;
+
+        bool AnyFrameUnderWay()
+        {
+            for (var i = 0; i < scopes; i++)
+            {
+                if (IsUnderWay(i))
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        // What an OTA's newest light asks for stops the guiding, which would spoil a frame another OTA is exposing. So while one is under way
+        // no exposure starts, and the look at this light is taken again.
+        bool WaitsForFramesUnderWay(int telescopeIndex)
+        {
+            if (!AnyFrameUnderWay())
+            {
+                return false;
+            }
+            toLookAt[telescopeIndex] = true;
+            holdExposures = true;
+            return true;
+        }
+
+        void ForgetLooks()
+        {
+            holdExposures = false;
+            Array.Clear(toLookAt);
+        }
+
+        // A landed frame leaves its camera shown as downloading until the next exposure starts, which is at once unless something holds it back.
+        void ShowIdle(int telescopeIndex)
+        {
+            if (_cameraStates[telescopeIndex] is { State: not CameraState.Idle } shown)
+            {
+                _cameraStates[telescopeIndex] = shown with { State = CameraState.Idle };
+            }
+        }
+
+        // Whether a dither is due, by what each OTA has landed and has under way (DitherDecision).
+        bool DitherIsDue()
+        {
+            var telescopes = new DitherDecision.Telescope[scopes];
+            for (var i = 0; i < scopes; i++)
+            {
+                telescopes[i] = new(framesSinceDither[i],
+                    IsUnderWay(i) ? expStartTimes[i] + TimeSpan.FromSeconds(currentSubExposuresSec[i]) - _timeProvider.GetUtcNow() : null as TimeSpan?,
+                    NextSubExposure(i));
+            }
+            return DitherDecision.IsDue(telescopes, Configuration.DitherEveryNthFrame);
+        }
+
+        // The sub of the light an OTA would start next: the next filter's where the batch of this one is complete.
+        TimeSpan NextSubExposure(int telescopeIndex)
+        {
+            var plan = filterPlans[telescopeIndex];
+            var cursor = filterCursors[telescopeIndex];
+            return filterFrameCounters[telescopeIndex] >= plan[cursor].Count && plan.Length > 1
+                ? plan[AdvanceFilterCursor(ref cursor, plan.Length, filterAscending)].SubExposure
+                : plan[cursor].SubExposure;
+        }
+
+        // A light that was not judged cloud and shows the stars it should is one a pause may wait to see again.
+        void RecordClearLight(int telescopeIndex, in FrameMetrics metrics)
+        {
+            if (newestLight[telescopeIndex] is { } light)
+            {
+                clearSky[telescopeIndex].Add(metrics, light);
+            }
+        }
+
         // The one condition-deterioration path (star-count loss and, past CloudWaitTimeout, cloud): pause guiding, wait for the
         // sky to recover, resume or give the observation up. True when imaging may resume.
-        async ValueTask<bool> PauseForConditionRecoveryAsync(int telescopeIndex, FrameMetrics recoveryBaseline)
+        async ValueTask<bool> PauseForConditionRecoveryAsync(int telescopeIndex)
         {
             ConditionDeteriorationCount++;
+            // All OTAs look through the one sky: a pause ends the run of cloud of each, and what the others' newest lights show is from before it.
+            Array.Clear(_cloudySince);
+            ForgetLooks();
 
+            // The newest lights are still in memory alone.
             await WriteQueuedImagesToFitsFilesAsync();
+
+            var camera = Setup.Telescopes[telescopeIndex].Camera.Driver;
+            var gain = await ResilientInvokeAsync(camera, camera.GetGainAsync, ResilientCallOptions.IdempotentRead, cancellationToken);
+            var filterPosition = await GetCurrentFilterPositionAsync(telescopeIndex, cancellationToken);
+            if (!clearSky[telescopeIndex].TryGetForTest(filterPosition, gain, out var testThrough, out var clear))
+            {
+                _logger.LogWarning("Telescope #{TelescopeNumber} has taken no clear light of {Target} to compare the sky with, advancing to next observation.",
+                    telescopeIndex + 1, observation.Target);
+                return false;
+            }
+
+            for (var i = 0; i < scopes; i++)
+            {
+                ShowIdle(i);
+            }
+            _currentActivity = WaitingForSky;
             await guider.Driver.PauseAsync(cancellationToken).ConfigureAwait(false);
-
-            var recoveryTimeout = Configuration.ConditionRecoveryTimeout ?? TimeSpan.FromMinutes(10);
-            var recovered = await WaitForConditionRecoveryAsync(
-                telescopeIndex, recoveryBaseline, recoveryTimeout, cancellationToken);
-
-            if (recovered)
+            try
             {
-                _logger.LogInformation("Conditions recovered on telescope #{TelescopeNumber}, resuming imaging.", telescopeIndex + 1);
-                ConditionRecoveryCount++;
+                if (testThrough != filterPosition && Setup.Telescopes[telescopeIndex].FilterWheel?.Driver is { Connected: true } filterWheelDriver)
+                {
+                    // The ladder stands on a filter that no clear light was taken through. The next exposure turns the wheel back.
+                    await SwitchFilterIfNeededAsync(telescopeIndex, filterWheelDriver, testThrough, cancellationToken);
+                }
+
+                var recoveryTimeout = Configuration.ConditionRecoveryTimeout ?? SessionConfiguration.DefaultConditionRecoveryTimeout;
+                switch (await WaitForConditionRecoveryAsync(telescopeIndex, clear, recoveryTimeout, cancellationToken))
+                {
+                    case ConditionWaitOutcome.Recovered:
+                        _logger.LogInformation("Conditions recovered on telescope #{TelescopeNumber}, resuming imaging.", telescopeIndex + 1);
+                        ConditionRecoveryCount++;
+                        return true;
+
+                    case ConditionWaitOutcome.RunNeedsAttention:
+                        _logger.LogWarning("The wait for telescope #{TelescopeNumber}'s sky to clear ended early: the rig needs the run's attention.", telescopeIndex + 1);
+                        return true; // the loop's next pass ends or repeats the observation, and says why
+
+                    default:
+                        _logger.LogWarning("Conditions did not recover within {Timeout} on telescope #{TelescopeNumber}, advancing to next observation.",
+                            recoveryTimeout, telescopeIndex + 1);
+                        return false;
+                }
             }
-            else
+            finally
             {
-                _logger.LogWarning("Conditions did not recover within {Timeout} on telescope #{TelescopeNumber}, advancing to next observation.",
-                    recoveryTimeout, telescopeIndex + 1);
+                _currentActivity = null;
+                await guider.Driver.UnpauseAsync(cancellationToken).ConfigureAwait(false);
             }
-            await guider.Driver.UnpauseAsync(cancellationToken).ConfigureAwait(false);
-            return recovered;
         }
 
         // The live cloud judgement of one light (#1977), on the stars already found on it, by the viewer's own measures: a cloud
-        // light is written MAYBE_CLOUD_ and starts (or continues) the OTA's run of cloud, a clear one ends it. A light with no
-        // grade is "not judged", which leaves the state as it was.
+        // light is written MAYBE_CLOUD_ and starts (or continues) the OTA's run of cloud, a clear one ends it. A light that cannot
+        // be judged leaves the state as it was.
         void JudgeCloud(int telescopeIndex, int frameNo, Image image, StarList stars, QueuedImageWrite write)
         {
+            // Named by when it began: a loop that starts again for the same target counts its frames from one again.
             if (!Configuration.DetectCloudWhileImaging
-                || cloudJudges[telescopeIndex].Add($"ota{telescopeIndex + 1}_{frameNo}", LightGrading.Grade(image, stars)) is not { } verdict)
+                || cloudJudges[telescopeIndex].Add($"ota{telescopeIndex + 1}_{write.ExpStartTime:O}", image, stars) is not { } verdict)
             {
                 return;
             }
@@ -1760,76 +1978,147 @@ internal partial record Session
     }
 
     /// <summary>
-    /// Waits for sky conditions to recover by periodically taking short exposures and checking star count.
-    /// Returns true if star count recovers to at least <see cref="SessionConfiguration.ConditionDeteriorationThreshold"/>
-    /// of the baseline within <paramref name="timeout"/>.
+    /// Waits up to <paramref name="timeout"/> for the sky to let the starlight through again: once a minute a short test frame is compared with the
+    /// light this telescope took through the clearest sky (<see cref="Starlight"/>), and at <see cref="SessionConfiguration.ConditionDeteriorationThreshold"/>
+    /// of its starlight the sky has recovered.
     /// </summary>
-    private async ValueTask<bool> WaitForConditionRecoveryAsync(
-        int telescopeIndex, FrameMetrics baseline, TimeSpan timeout, CancellationToken cancellationToken)
+    /// <remarks>
+    /// The stars used to be counted, on 5 s frames. A clear sky failed that on five of nine real fields, since so short a frame shows few of the stars of a
+    /// light of minutes; and a camera that had not delivered its picture 2 s after the exposure was never read at all.
+    /// </remarks>
+    private async ValueTask<ConditionWaitOutcome> WaitForConditionRecoveryAsync(
+        int telescopeIndex, Starlight clear, TimeSpan timeout, CancellationToken cancellationToken)
     {
         var pollInterval = TimeSpan.FromMinutes(1);
-        var elapsed = TimeSpan.Zero;
+        var testExposure = clear.TestExposure;
+        var startedAt = _timeProvider.GetTimestamp();
+        TimeSpan elapsed;
 
-        while (elapsed < timeout && !cancellationToken.IsCancellationRequested)
+        do
         {
-            await _timeProvider.SleepAsync(pollInterval, cancellationToken);
-            elapsed += pollInterval;
-
-            var camera = Setup.Telescopes[telescopeIndex].Camera.Driver;
-
-            // Abort any in-progress exposure before taking a short test exposure
-            if (await ResilientInvokeAsync(camera, camera.GetCameraStateAsync, ResilientCallOptions.IdempotentRead, cancellationToken) is CameraState.Exposing)
-            {
-                await ResilientInvokeAsync(camera, camera.AbortExposureAsync, ResilientCallOptions.NonIdempotentAction, cancellationToken);
-                await _timeProvider.SleepAsync(TimeSpan.FromSeconds(1), cancellationToken);
-            }
-
-            var testExposure = TimeSpan.FromSeconds(Math.Min(baseline.Exposure.TotalSeconds, 5));
-            await ResilientInvokeAsync(
-                camera,
-                ct => camera.StartExposureAsync(testExposure, cancellationToken: ct),
-                ResilientCallOptions.NonIdempotentAction, cancellationToken);
-            await _timeProvider.SleepAsync(testExposure + TimeSpan.FromSeconds(2), cancellationToken);
-
-            if (!await ResilientInvokeAsync(camera, camera.GetImageReadyAsync, ResilientCallOptions.IdempotentRead, cancellationToken))
-            {
-                continue;
-            }
-
-            var image = await ResilientInvokeAsync(
-                camera, ((ICameraDriver)camera).GetImageAsync,
-                ResilientCallOptions.IdempotentRead, cancellationToken);
+            await SleepWatchingTheRigAsync(pollInterval, cancellationToken);
+            var image = RunNeedsAttention ? null : await TryTakeTestFrameAsync(telescopeIndex, testExposure, cancellationToken);
+            elapsed = _timeProvider.GetElapsedTime(startedAt);
             if (image is null)
             {
+                if (RunNeedsAttention)
+                {
+                    return ConditionWaitOutcome.RunNeedsAttention;
+                }
+
+                _logger.LogWarning("Condition check: no test frame from camera #{CameraNumber} ({Elapsed}/{Timeout}).", telescopeIndex + 1, elapsed, timeout);
                 continue;
             }
 
-            var stars = await image.FindStarsAsync(image.ReferenceStarChannel, snrMin: 10, maxStars: 100, cancellationToken: cancellationToken);
-            var imgW = image.Width;
-            var imgH = image.Height;
-            image.Release();
-            var currentGain = await ResilientInvokeAsync(camera, camera.GetGainAsync, ResilientCallOptions.IdempotentRead, cancellationToken);
-            var filterPosition = await GetCurrentFilterPositionAsync(telescopeIndex, cancellationToken);
-            var metrics = FrameMetrics.FromStarList(stars, testExposure, currentGain, filterPosition, imgW, imgH);
-
-            if (!metrics.IsValid)
+            float share;
+            int starCount;
+            try
             {
-                _logger.LogInformation("Condition check: {Stars} stars detected (waiting for recovery, {Elapsed}/{Timeout}).",
-                    stars.Count, elapsed, timeout);
-                continue;
+                var stars = await image.FindStarsAsync(image.ReferenceStarChannel, snrMin: Starlight.DetectionSnr, maxStars: 1000, cancellationToken: cancellationToken);
+                starCount = stars.Count;
+                share = Starlight.Of(image, stars, testExposure).ShareOf(clear) ?? 0f;
+            }
+            finally
+            {
+                image.Release();
             }
 
-            var starCountRatio = (float)metrics.StarCount / baseline.StarCount;
-            _logger.LogInformation("Condition check: {Stars} stars (ratio={Ratio:F2} vs baseline {Baseline}, {Elapsed}/{Timeout}).",
-                metrics.StarCount, starCountRatio, baseline.StarCount, elapsed, timeout);
-
-            if (starCountRatio >= Configuration.ConditionDeteriorationThreshold)
+            _logger.LogInformation("Condition check: {Share:P0} of the starlight of a clear sky, {Needed:P0} needed ({Stars} stars in {Exposure}, {Elapsed}/{Timeout}).",
+                share, Configuration.ConditionDeteriorationThreshold, starCount, testExposure, elapsed, timeout);
+            if (share >= Configuration.ConditionDeteriorationThreshold)
             {
-                return true;
+                return ConditionWaitOutcome.Recovered;
             }
         }
+        while (elapsed < timeout);
 
-        return false;
+        return ConditionWaitOutcome.TimedOut;
+    }
+
+    /// <summary>How <see cref="WaitForConditionRecoveryAsync"/> ended.</summary>
+    private enum ConditionWaitOutcome
+    {
+        /// <summary>The sky let enough starlight through again.</summary>
+        Recovered,
+        /// <summary>It did not within the time given.</summary>
+        TimedOut,
+        /// <summary>The rig needs the run before the sky does (<see cref="RunNeedsAttention"/>).</summary>
+        RunNeedsAttention,
+    }
+
+    /// <summary>
+    /// How long a frame may take to arrive once its shutter has closed before the run goes on without it: an old or a large camera reads out for
+    /// tens of seconds.
+    /// </summary>
+    private static readonly TimeSpan SlowReadoutPatience = TimeSpan.FromMinutes(1);
+
+    /// <summary>
+    /// Whether the poll of the rig found something that ends or repeats the observation, which the imaging loop acts on at its next pass: a
+    /// mechanical limit reached, a mount that lost its position, a driver given up.
+    /// </summary>
+    private bool RunNeedsAttention
+        => Volatile.Read(ref _limitReached) || PositionLostEndsRun || RepointAfterPositionRestorePending || TryFindEscalatedDriver() is not null;
+
+    /// <summary>
+    /// Sleeps for <paramref name="duration"/> while the mount tracks, polling the rig as often as the imaging loop does: the poll alone checks the
+    /// mount's limits, and a wait of minutes without it let the mount track past them. Ends early when the poll finds something the run has to act
+    /// on (<see cref="RunNeedsAttention"/>).
+    /// </summary>
+    private async ValueTask SleepWatchingTheRigAsync(TimeSpan duration, CancellationToken cancellationToken)
+    {
+        var step = TimeSpan.FromSeconds(5);
+        for (var left = duration; left > TimeSpan.Zero && !RunNeedsAttention; left -= step)
+        {
+            await _timeProvider.SleepAsync(left < step ? left : step, cancellationToken);
+            await PollDeviceStatesAsync(cancellationToken);
+        }
+    }
+
+    /// <summary>A <see cref="TakeTestFrameAsync"/> whose failure is a missing frame and no more: the next one is a minute away.</summary>
+    private async ValueTask<Image?> TryTakeTestFrameAsync(int telescopeIndex, TimeSpan exposure, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await TakeTestFrameAsync(telescopeIndex, exposure, cancellationToken);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogWarning(ex, "Condition check: the test frame of camera #{CameraNumber} failed.", telescopeIndex + 1);
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// A short frame to look at the sky with and not to keep (<see cref="FrameType.Scout"/>), which the caller releases; null when the camera gave none.
+    /// Whatever the camera is exposing is ended first.
+    /// </summary>
+    private async ValueTask<Image?> TakeTestFrameAsync(int telescopeIndex, TimeSpan exposure, CancellationToken cancellationToken)
+    {
+        var camera = Setup.Telescopes[telescopeIndex].Camera.Driver;
+
+        // Cancel any in-progress exposure left over from prior phases
+        if (await ResilientInvokeAsync(camera, camera.GetCameraStateAsync, ResilientCallOptions.IdempotentRead, cancellationToken) is CameraState.Exposing)
+        {
+            if (camera.CanAbortExposure)
+            {
+                await ResilientInvokeAsync(camera, camera.AbortExposureAsync, ResilientCallOptions.NonIdempotentAction, cancellationToken);
+            }
+            else if (camera.CanStopExposure)
+            {
+                await ResilientInvokeAsync(camera, camera.StopExposureAsync, ResilientCallOptions.NonIdempotentAction, cancellationToken);
+            }
+            await _timeProvider.SleepAsync(TimeSpan.FromSeconds(1), cancellationToken);
+        }
+
+        await ResilientInvokeAsync(
+            camera,
+            ct => camera.StartExposureAsync(exposure, FrameType.Scout, ct),
+            ResilientCallOptions.NonIdempotentAction, cancellationToken);
+        await SleepWatchingTheRigAsync(exposure, cancellationToken);
+
+        return RunNeedsAttention
+            ? null
+            : await FetchFrameAsync(camera, telescopeIndex, TimeSpan.FromSeconds(2), SlowReadoutPatience, isLight: false, cancellationToken);
     }
 
     /// <summary>

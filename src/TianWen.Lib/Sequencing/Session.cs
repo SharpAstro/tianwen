@@ -217,8 +217,9 @@ internal partial record Session(
     internal int MeridianFlipCount { get; private set; }
 
     /// <summary>
-    /// Times the imaging loop saw the star count fall through
-    /// <see cref="SessionConfiguration.ConditionDeteriorationThreshold"/> and paused for cloud. Test
+    /// Times the imaging loop paused for cloud: the star count and the starlight fell through
+    /// <see cref="SessionConfiguration.ConditionDeteriorationThreshold"/>, or the lights were judged cloud past
+    /// <see cref="SessionConfiguration.CloudWaitTimeout"/>. Test
     /// seam: a cloud test that only sets <c>CloudCoverage</c> and counts frames cannot tell "the
     /// deterioration branch ran" from "the sky never dimmed enough to notice", and the session-level
     /// outcome is the same either way -- which is how a test named for detecting a condition ran for
@@ -228,7 +229,7 @@ internal partial record Session(
 
     /// <summary>
     /// Times <see cref="WaitForConditionRecoveryAsync"/> answered that conditions came back, so
-    /// imaging resumed rather than the target being abandoned. Paired with
+    /// imaging resumed rather than the target being abandoned. A wait that the rig ended early counts as none. Paired with
     /// <see cref="ConditionDeteriorationCount"/> it pins the whole arc; on its own, neither half
     /// distinguishes a recovery from a give-up (both advance to the next observation).
     /// </summary>
@@ -256,9 +257,15 @@ internal partial record Session(
 
     /// <summary>
     /// Per OTA, when the run of cloud lights that is going on began, or null while its latest judged light was clear (#1977).
-    /// Set and read on the imaging loop's thread only; replaced for each observation.
+    /// Set and read on the imaging loop's thread only; replaced for each observation, and kept when the loop starts again for the same one.
     /// </summary>
     private DateTimeOffset?[] _cloudySince = [];
+
+    /// <summary>
+    /// What the run knows of the sky over the observation its imaging loop last ran for (<see cref="SkyOfAsync"/>). Set and read on that loop's thread;
+    /// internal so a test can see what the judge went by.
+    /// </summary>
+    internal ObservationSky? Sky { get; private set; }
 
     /// <summary>Whether the latest judged light of an OTA was cloud: what a plate solve outside the loop's own frames asks first.</summary>
     private bool IsCloudy(int telescopeIndex) => (uint)telescopeIndex < (uint)_cloudySince.Length && _cloudySince[telescopeIndex] is not null;

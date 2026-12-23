@@ -64,6 +64,9 @@ public sealed class PlanetaryControlPanel
     private static RGBAColor32 JogBg => GuiTheme.NeutralButtonBg;
     // A choice that is ON is a selection, not an action: the selected segment's fill, where the go button's is the action's (#2125).
     private static RGBAColor32 CheckOnBg => GuiTheme.PrimaryButtonBg;
+    // The panel's choices of a few (a filter, a planet, a depth): the chosen one on the selection's fill, in the ink that reads on it.
+    private static Layout.ButtonGroupStyle ChoiceStyle
+        => new Layout.ButtonGroupStyle(CheckOnBg, StepBtnBg, GuiTheme.PrimaryButtonInk, DimText, GuiTheme.Hover(StepBtnBg));
 
     // Capture settings, edited by the steppers and posted on Start.
     private static readonly double[] ExposurePresetsMs = [0.5, 1, 2, 5, 10, 20, 50, 100, 200, 500];
@@ -227,7 +230,7 @@ public sealed class PlanetaryControlPanel
                         BitDepth: _bitDepth,
                         HighSpeed: telemetry.CanFastReadout ? _highSpeed : null));
                 }
-            }, GuiTheme.Theme, hit: new HitResult.ButtonHit("PlanetaryCaptureToggle")).RowH(ButtonRowH);
+            }, GuiTheme.Theme, hit: new HitResult.ButtonHit("PlanetaryCaptureToggle"), fill: true).RowH(ButtonRowH);
 
         var exposureMs = ExposurePresetsMs[_exposureIdx];
 
@@ -307,8 +310,8 @@ public sealed class PlanetaryControlPanel
             rows.Add(Layout.Builder.Text($"Drag the window on the frame: {p.Width}x{p.Height} at ({p.X}, {p.Y})", PanelFontSize * 0.8f,
                 DimText, TextAlign.Near, TextAlign.Center).RowH(BaseRowHeight));
             rows.Add(Layout.Builder.HStack(
-                    PanelButton("Move window", "ReframeCommit", Layout.ButtonKind.Accent, () => bus?.Post(new CommitReframeSignal())).WStar(),
-                    PanelButton("Cancel", "ReframeCancel", Layout.ButtonKind.Standard, () => bus?.Post(new CancelReframeSignal())).WStar())
+                    PanelButton("Move window", "ReframeCommit", Layout.ButtonKind.Accent, () => bus?.Post(new CommitReframeSignal())),
+                    PanelButton("Cancel", "ReframeCancel", Layout.ButtonKind.Standard, () => bus?.Post(new CancelReframeSignal())))
                 .RowH(ButtonRowH).WithGap(BaseGap * 0.6f));
         }
         else
@@ -455,7 +458,6 @@ public sealed class PlanetaryControlPanel
         var inBeam = telemetry.FilterPosition;
         rows.Add(Layout.Builder.Text(inBeam >= 0 && inBeam < filters.Length ? $"In the beam: {filters[inBeam]}" : "The wheel is turning",
             PanelFontSize, HeaderText, TextAlign.Near, TextAlign.Center).RowH(BaseRowHeight));
-        var style = new Layout.ButtonGroupStyle(CheckOnBg, StepBtnBg, HeaderText, DimText, GuiTheme.Hover(StepBtnBg));
         for (var start = 0; start < filters.Length; start += FiltersPerRow)
         {
             var count = Math.Min(FiltersPerRow, filters.Length - start);
@@ -471,7 +473,7 @@ public sealed class PlanetaryControlPanel
                     {
                         bus?.Post(new ChangeFilterSignal(PlanetaryOtaIndex, slot));
                     }
-                }, style, PanelFontSize * 0.9f)
+                }, ChoiceStyle, PanelFontSize * 0.9f)
                 .RowH(BaseRowHeight));
         }
     }
@@ -516,7 +518,7 @@ public sealed class PlanetaryControlPanel
         }
 
         rows.Add(Layout.Builder.HStack(
-                PanelButton("Add step", "SeqAdd", Layout.ButtonKind.Standard, () => draft.Add(slots.Length, ExposurePresetsMs[_exposureIdx], (short)_gain)).WStar(),
+                PanelButton("Add step", "SeqAdd", Layout.ButtonKind.Standard, () => draft.Add(slots.Length, ExposurePresetsMs[_exposureIdx], (short)_gain)),
                 Stepper("Sets", draft.Sets.ToString(System.Globalization.CultureInfo.InvariantCulture), "SeqSets",
                     () => draft.StepSets(-1), () => draft.StepSets(1), alignedLabel: false).WStar().HStar())
             .RowH(ButtonRowH).WithGap(BaseGap * 0.6f));
@@ -546,14 +548,13 @@ public sealed class PlanetaryControlPanel
     {
         var draft = Sequence;
         var planet = draft.Planet ?? capture.Planet;
-        var planetStyle = new Layout.ButtonGroupStyle(CheckOnBg, StepBtnBg, HeaderText, DimText, GuiTheme.Hover(StepBtnBg));
         ReadOnlySpan<Layout.ButtonGroupOption<CatalogIndex>> planets =
         [
             new(TurningPlanets[0], "Mars") { Hit = new HitResult.ButtonHit("PlanetMars") },
             new(TurningPlanets[1], "Jupiter") { Hit = new HitResult.ButtonHit("PlanetJupiter") },
             new(TurningPlanets[2], "Saturn") { Hit = new HitResult.ButtonHit("PlanetSaturn") },
         ];
-        rows.Add(Layout.Builder.ButtonGroup(planets, planet ?? default, chosen => draft.Planet = chosen, planetStyle, PanelFontSize * 0.9f)
+        rows.Add(Layout.Builder.ButtonGroup(planets, planet ?? default, chosen => draft.Planet = chosen, ChoiceStyle, PanelFontSize * 0.9f)
             .RowH(BaseRowHeight));
         if (!capturing || !capture.MountConnected)
         {
@@ -636,9 +637,10 @@ public sealed class PlanetaryControlPanel
         var filter => filter.DisplayName,
     };
 
-    // A labelled button of the panel's: its fill lit under the pointer, a press runs the action.
+    // A labelled button of the panel's: its fill lit under the pointer, a press runs the action. It is as wide as its row gives it, its words in
+    // the middle; one that stands beside something else is given .WAuto() and is as wide as its words.
     private static Layout.Node PanelButton(string label, string id, Layout.ButtonKind kind, Action onClick)
-        => Layout.Builder.Button(label, kind, onClick, GuiTheme.Theme, hit: new HitResult.ButtonHit(id));
+        => Layout.Builder.Button(label, kind, onClick, GuiTheme.Theme, hit: new HitResult.ButtonHit(id), fill: true);
 
     /// <summary>A row that holds a button: at least a button tall, so the button is never cropped.</summary>
     private static float ButtonRowH => MathF.Max(BaseRowHeight, GuiTheme.Metrics.ButtonHeight);
@@ -683,7 +685,6 @@ public sealed class PlanetaryControlPanel
             options[i] = new Layout.ButtonGroupOption<BitDepth>(depths[i], $"{depths[i].BitSize} bit") { Hit = new HitResult.ButtonHit($"Depth{depths[i].BitSize}") };
         }
         var selected = _bitDepth is { } chosen && depths.Contains(chosen) ? chosen : depths[^1];
-        var style = new Layout.ButtonGroupStyle(CheckOnBg, StepBtnBg, HeaderText, DimText, GuiTheme.Hover(StepBtnBg));
         return Layout.Builder.HStack(
                 RowLabel("Depth"),
                 Layout.Builder.ButtonGroup<BitDepth>(options, selected, depth =>
@@ -693,7 +694,7 @@ public sealed class PlanetaryControlPanel
                     {
                         capture.SetBitDepth(depth);
                     }
-                }, style, PanelFontSize * 0.9f).Stretch())
+                }, ChoiceStyle, PanelFontSize * 0.9f).Stretch())
             .RowH(ButtonRowH).WithGap(BaseGap * 0.6f);
     }
 
@@ -751,13 +752,13 @@ public sealed class PlanetaryControlPanel
         }
     }
 
-    // A checkbox row: green bg when on, neutral when off, and a DRAWN tick in a well (DIR.Lib's declared Checkbox), the whole
-    // row toggling.
+    // A checkbox row: the selection's fill when on, neutral when off, and a DRAWN tick in a well (DIR.Lib's declared Checkbox), the
+    // whole row toggling. The tick is the accent itself: in the row's wash of it, it was 2.3:1 on the well in Light.
     private static Layout.Node CheckRow(string label, bool on, string id, Action onClick)
     {
-        var style = new Layout.CheckboxStyle(ContentBg, CheckOnBg, DimText, GuiTheme.Hover(on ? CheckOnBg : StepBtnBg))
+        var style = new Layout.CheckboxStyle(ContentBg, GuiTheme.Palette.Accent, DimText, on ? GuiTheme.PrimaryButtonHoverBg : GuiTheme.Hover(StepBtnBg))
         {
-            CheckedLabelColor = HeaderText,
+            CheckedLabelColor = GuiTheme.PrimaryButtonInk,
             RowFill = StepBtnBg,
             CheckedRowFill = CheckOnBg,
             BoxSize = PanelFontSize * 0.9f,

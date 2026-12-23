@@ -1,0 +1,158 @@
+<!doctype html>
+<html>
+<head><title>Review queue</title><link rel="stylesheet" href="style.css"></head>
+<body style="display:flex; flex-direction:column; gap:0">
+  <div class="topbar">
+    <span class="brand">Training board</span>
+    <div class="pages">
+      <span class="page-on">Review 1,284</span>
+      <span class="page" data-action="goto:tiles">Tiles</span>
+      <span class="page" data-action="call:open_runs">Runs</span>
+      <span class="page" data-action="call:open_arms">Arms</span>
+    </div>
+    <div class="grow"></div>
+    <span class="dim small">Indexed 4:26 pm in 2.1 s: 337 runs, 414 tile sources, 413 arms</span>
+  </div>
+
+  <div class="filters">
+    <span class="flabel">Goal</span>
+    <div role="radiogroup" data-style="segmented">
+      <label><input type="radio" name="goal" value="All goals"> All goals</label>
+      <label><input type="radio" name="goal" value="Denoiser"> Denoiser</label>
+      <label><input type="radio" name="goal" value="Star removal"> Star removal</label>
+      <label><input type="radio" name="goal" value="Deconvolution"> Deconvolution</label>
+    </div>
+    <span class="flabel">Show</span>
+    <div role="radiogroup" data-style="segmented">
+      <label><input type="radio" name="show" value="Open"> Open</label>
+      <label><input type="radio" name="show" value="Rejected"> Rejected</label>
+      <label><input type="radio" name="show" value="Clean"> Clean</label>
+    </div>
+    <span class="flabel">Order</span>
+    <select name="order">
+      <option>Newest first</option>
+      <option>Oldest first</option>
+      <option>Plate position</option>
+    </select>
+    <input type="text" name="folder" placeholder="Filter by folder">
+    <div class="grow"></div>
+    <span class="st-open">1,284 open</span>
+    <span class="st-clean">316 clean</span>
+    <a href="#home">43 rejected</a>
+  </div>
+
+  <div style="display:flex; gap:16px; padding:16px; flex-grow:1; align-items:start">
+    <div class="panel" style="display:flex; flex-direction:column; gap:10px; width:430px; height:100%">
+      <div class="row">
+        <span class="cap">Queue</span>
+        <span class="dim small">open tiles, newest first</span>
+      </div>
+      <table>
+        <thead>
+          <tr><th>Tile</th><th style="width:96px">Goal</th><th style="width:64px">Age</th></tr>
+        </thead>
+        <tbody>
+          <tr style="height:54px" data-action="set:pick=231" data-selected-when="pick=231">
+            <td><div class="row-tight"><img src="art/half-231.svg" width="40" height="40"><div class="col-tight" style="gap:0"><span style="color:var(--Accent); font-weight:bold">cell 231 (now)</span><span class="dim small">r25/cache-short-qc</span></div></div></td>
+            <td>Star removal</td><td>34 min</td>
+          </tr>
+          <tr style="height:54px" data-action="set:pick=232" data-selected-when="pick=232">
+            <td><div class="row-tight"><img src="art/half-glow.svg" width="40" height="40"><div class="col-tight" style="gap:0"><span>cell 232</span><span class="dim small">r25/cache-short-qc</span></div></div></td>
+            <td>Star removal</td><td>34 min</td>
+          </tr>
+          <tr style="height:54px" data-action="set:pick=233" data-selected-when="pick=233">
+            <td><div class="row-tight"><img src="art/half-dust.svg" width="40" height="40"><div class="col-tight" style="gap:0"><span>cell 233</span><span class="dim small">r25/cache-short-qc</span></div></div></td>
+            <td>Star removal</td><td>34 min</td>
+          </tr>
+          <tr style="height:54px" data-action="set:pick=12" data-selected-when="pick=12">
+            <td><div class="row-tight"><img src="art/half-dark.svg" width="40" height="40"><div class="col-tight" style="gap:0"><span>cell 12</span><span class="dim small">r25/cache-short-c</span></div></div></td>
+            <td>Star removal</td><td>48 min</td>
+          </tr>
+          <tr style="height:54px" data-action="set:pick=13" data-selected-when="pick=13">
+            <td><div class="row-tight"><img src="art/half-dust.svg" width="40" height="40"><div class="col-tight" style="gap:0"><span>cell 13</span><span class="dim small">r25/cache-short-c</span></div></div></td>
+            <td>Star removal</td><td>48 min</td>
+          </tr>
+          <tr style="height:54px" data-action="set:pick=880" data-selected-when="pick=880">
+            <td><div class="row-tight"><img src="art/half-dark.svg" width="40" height="40"><div class="col-tight" style="gap:0"><span>cell 880</span><span class="dim small">dn-r7/export-osc</span></div></div></td>
+            <td>Denoiser</td><td>7 h</td>
+          </tr>
+          <tr style="height:54px" data-action="set:pick=881" data-selected-when="pick=881">
+            <td><div class="row-tight"><img src="art/half-glow.svg" width="40" height="40"><div class="col-tight" style="gap:0"><span>cell 881</span><span class="dim small">dn-r7/export-osc</span></div></div></td>
+            <td>Denoiser</td><td>7 h</td>
+          </tr>
+          <tr style="height:54px" data-action="set:pick=40" data-selected-when="pick=40">
+            <td><div class="row-tight"><img src="art/half-231.svg" width="40" height="40"><div class="col-tight" style="gap:0"><span>cell 40</span><span class="dim small">r10/prepcheck/cache</span></div></div></td>
+            <td>Star removal</td><td>4 d</td>
+          </tr>
+          <tr style="height:54px" data-action="set:pick=41" data-selected-when="pick=41">
+            <td><div class="row-tight"><img src="art/half-dust.svg" width="40" height="40"><div class="col-tight" style="gap:0"><span>cell 41</span><span class="dim small">r10/prepcheck/cache</span></div></div></td>
+            <td>Star removal</td><td>4 d</td>
+          </tr>
+          <tr style="height:54px" data-action="set:pick=5001" data-selected-when="pick=5001">
+            <td><div class="row-tight"><img src="art/half-glow.svg" width="40" height="40"><div class="col-tight" style="gap:0"><span>cell 5001</span><span class="dim small">from-c/...-synth32r14</span></div></div></td>
+            <td>Star removal</td><td>19 d</td>
+          </tr>
+        </tbody>
+      </table>
+      <span class="dim small">A tile is unclean until someone confirms it clean.</span>
+      <span class="dim small">Only clean tiles go to training.</span>
+    </div>
+
+    <div style="display:flex; flex-direction:column; gap:12px; flex-grow:1">
+      <div class="panel" style="display:flex; gap:16px">
+        <div class="col-tight" style="flex-grow:1">
+          <div class="row-tight">
+            <span class="goal">Star removal</span>
+            <span class="st-open">Open: counts as unclean</span>
+            <span class="dim small">cut 21 Dec 05:12, 34 min ago</span>
+          </div>
+          <h2>r25/cache-short-qc, cell 231</h2>
+          <span class="dim">Ophiuchus Molecular Cloud, 2024-05-28 | ZWO ASI533MC Pro | IDAS LPS D3 | 120 s F2.8 | origin x 2302, y 912</span>
+        </div>
+        <div class="col-tight" style="align-items:end">
+          <span class="dim small">1 of 1,284 open</span>
+          <progress value="316" max="1643" style="width:200px; color:#4cc96f"></progress>
+          <span class="dim small">316 of 1,643 tiles confirmed clean</span>
+        </div>
+      </div>
+
+      <div style="display:flex; gap:12px; align-items:start">
+        <div class="frame">
+          <div class="row-tight"><span class="cap">Input</span><span class="real">REAL</span></div>
+          <img src="art/input-231.svg" width="320" height="320">
+          <span class="dim small">The stacked, stretched plate, cropped here.</span>
+          <span class="dim small">Nothing synthetic: this is what the sky did.</span>
+        </div>
+        <div class="frame-key">
+          <div class="row-tight"><span class="cap">draw 1</span><span class="synth">SYNTHETIC</span><span class="dim">|</span><span class="cap">truth</span><span class="synth">SYNTHETIC</span></div>
+          <img src="art/half-231.svg" width="320" height="320">
+          <span class="dim small">Left of the line: draw 1, what the network sees.</span>
+          <span class="dim small">Right: truth (slot 0), what it must give back.</span>
+        </div>
+        <div class="frame" style="flex-grow:1">
+          <div class="row-tight"><span class="cap">On the plate</span><span class="real">REAL</span></div>
+          <img src="art/plate.svg" width="330" height="220">
+          <span class="dim small">Plate 1 of 3, 46 subs stacked, stretched</span>
+          <div class="row-tight"><div class="legend-here"></div><span class="dim small">cell 231</span></div>
+          <a href="#source">All 747 tiles of this source</a>
+        </div>
+      </div>
+
+      <div class="verdict">
+        <span class="cap">Is the truth clean?</span>
+        <i data-icon="Check" style="color:#4cc96f; font-size:18px"></i>
+        <button onclick="mark_clean">Clean (C)</button>
+        <i data-icon="Close" style="color:#e5484d; font-size:16px"></i>
+        <span class="dim">Unclean:</span>
+        <button onclick="mark_speckle">Speckle (S)</button>
+        <button onclick="mark_residue">Star residue (R)</button>
+        <button onclick="mark_halo">Halo or ring (H)</button>
+        <button onclick="mark_other">Other (X)</button>
+        <div class="grow"></div>
+        <button onclick="skip">Skip (Space)</button>
+        <a href="#cell">Compare in depth</a>
+      </div>
+    </div>
+  </div>
+</body>
+</html>

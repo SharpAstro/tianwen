@@ -105,7 +105,7 @@ without running it.
 `-p:Version` regenerates AssemblyInfo and turns a ~1 min incremental compile into a full rebuild of the
 graph.
 
-## Releasing a sibling: three traps the org doc does not cover
+## Releasing a sibling: four traps the org doc does not cover
 
 - **`DOTNET_NOLOGO: 1` must be in the workflow `env:`.** The version is captured from `dotnet msbuild
   -getProperty` stdout, so the SDK's first-run banner must not be able to land in it. Pair it with a
@@ -125,6 +125,9 @@ graph.
   fifteen releases. Pass `--no-build` to `dotnet test` (what most repos do) or
   `-p:GeneratePackageOnBuild=false`. To audit: list a package's versions and look for a bare `X.Y.0`
   beside the run-numbered ones.
+- **nuget.org serves the packages of one release minutes apart, in no order.** A restore of a floating pin that falls
+  into the gap fails with NU1102 ("Unable to find package"), in whatever is being built at that moment. In tianwen's CI
+  only the five jobs that build can still meet it: `ci-test-times.md`, "The shards restore nothing".
 
 `LALR.CC` is deliberately exempt from the shared shape (tag-driven, version guarded against the pushed
 `vX.Y.Z`); leave it alone.

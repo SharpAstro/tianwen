@@ -139,7 +139,7 @@ namespace TianWen.UI.Abstractions
                 }
 
                 Layout.Node OffBtn(Layout.IconKind icon, string action, int delta) =>
-                    Layout.Builder.Icon(icon, BaseFontSize * 0.8f * Layout.Content.Icon.TextSizeRatio, BodyText)
+                    Layout.Builder.Icon(icon, BaseFontSize * 0.8f * Layout.Content.Icon.TextSizeRatio, EditButtonInk)
                         .WFixed(24f).HStar().Bg(EditButtonBg).BgHover(GuiTheme.Hover(EditButtonBg))
                         .Clickable(new HitResult.ButtonHit(action), _ =>
                         {

@@ -127,8 +127,7 @@ public class RealFrameSolveTests(ITestOutputHelper output)
         var hint = new Astrometry.WCS(image.ImageMeta.TargetRA, image.ImageMeta.TargetDec);
         Assert.Null(unscaled.GetImageDim(hint));
 
-        var db = new CelestialObjectDB();
-        await db.InitDBAsync(waitForTycho2BulkLoad: true, cancellationToken: ct);
+        var db = await SharedCatalogDB.InitAsync(ct);
         // The figure the no-scale solve is held to comes from a solver of its own: a solver remembers what a light
         // path answered (its parity, its scale ratio), and this fixture names its telescope and camera, so one solver
         // for both would hand the second solve the first one's answers and the no-scale solve would not be a cold one.
@@ -195,8 +194,7 @@ public class RealFrameSolveTests(ITestOutputHelper output)
         var dim = image.GetImageDim();
         Assert.NotNull(dim);
 
-        var db = new CelestialObjectDB();
-        await db.InitDBAsync(waitForTycho2BulkLoad: true, cancellationToken: ct);
+        var db = await SharedCatalogDB.InitAsync(ct);
         var solver = new CatalogPlateSolver(db, NullLogger<CatalogPlateSolver>.Instance);
 
         var hint = new Astrometry.WCS(image.ImageMeta.TargetRA, image.ImageMeta.TargetDec);

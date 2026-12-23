@@ -7,6 +7,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using TianWen.Lib.Devices;
 using TianWen.Lib.Imaging;
+using TianWen.Lib.Sequencing;
 using TianWen.UI.Abstractions;
 using Xunit;
 
@@ -171,5 +172,17 @@ public class LiveSessionActionsTests
     public void FormatGainLabel_NoGainCapabilities_ReturnsEmpty()
     {
         LiveSessionActions.FormatGainLabel(100, PreviewOTATelemetry.Unknown).ShouldBe(string.Empty);
+    }
+
+    // ── FormatExposureLogRow ──
+
+    [Theory]
+    [InlineData("M8, the Lagoon Nebula", "Hydrogen alpha", "11:05 M8, the Lag\u2026 Hydro\u2026  2.3\"  812\u2605")]
+    [InlineData("NGC 1365", "Ha", "11:05 NGC 1365     Ha      2.3\"  812\u2605")]
+    [InlineData("M8, Lagoon A", "SII 6n", "11:05 M8, Lagoon A SII 6n  2.3\"  812\u2605")] // as long as their columns: nothing to cut
+    public void ALogRowKeepsItsColumnsAndSaysThatANameIsCut(string target, string filter, string row)
+    {
+        var entry = new ExposureLogEntry(new DateTimeOffset(2026, 12, 23, 0, 5, 0, TimeSpan.Zero), target, filter, TimeSpan.FromSeconds(120), 10, 2.3f, 812);
+        LiveSessionActions.FormatExposureLogRow(entry, TimeSpan.FromHours(11)).ShouldBe(row);
     }
 }

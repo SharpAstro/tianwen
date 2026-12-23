@@ -92,14 +92,14 @@ namespace TianWen.UI.Abstractions
                 var labelWeight = desc.Kind == DeviceSettingKind.StringEditor ? 0.25f : 0.45f;
 
                 Layout.Node Btn(string label, string action, RGBAColor32 bg, Action<InputModifier> onClick) =>
-                    Layout.Builder.Text(label, BaseFontSize * 0.85f, BodyText, TextAlign.Center, TextAlign.Center)
+                    Layout.Builder.Text(label, BaseFontSize * 0.85f, GuiTheme.ReadableInk(bg, BodyText), TextAlign.Center, TextAlign.Center)
                         .Bg(bg).BgHover(GuiTheme.Hover(bg)).Clickable(new HitResult.ButtonHit(action), onClick);
 
                 // The stepper's dec/inc mark, an Icon rather than a "-"/"+" run in Btn's text (CLAUDE.md's
                 // rule that a mark is an Icon, never a symbol character in a Text run) -- Btn stays
                 // text-based because it also carries an arbitrary VALUE label for the cycle/toggle case.
                 Layout.Node IconBtn(Layout.IconKind icon, string action, RGBAColor32 bg, Action<InputModifier> onClick) =>
-                    Layout.Builder.Icon(icon, BaseFontSize * 0.85f * Layout.Content.Icon.TextSizeRatio, BodyText)
+                    Layout.Builder.Icon(icon, BaseFontSize * 0.85f * Layout.Content.Icon.TextSizeRatio, GuiTheme.ReadableInk(bg, BodyText))
                         .Bg(bg).BgHover(GuiTheme.Hover(bg)).Clickable(new HitResult.ButtonHit(action), onClick);
 
                 Layout.Node control;

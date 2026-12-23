@@ -33,6 +33,29 @@ namespace TianWen.UI.Abstractions
             float ButtonFontSize, float ButtonDesignW,
             RGBAColor32? ButtonEdge = null, float ButtonRadius = 0f);
 
+        /// <summary>A sentence on as many lines as its column needs: a word a node in a flow, a third of the font between words.</summary>
+        /// <remarks>
+        /// <para>
+        /// <b>A <see cref="Layout.Content.Text"/> is one line, however tall its box is</b>, and ends in an ellipsis where it does not fit. The flats
+        /// panel's hint, a flat run's status and the polar alignment's were given two or three rows and lost their ends all the same, the
+        /// reason an alignment failed among them.
+        /// </para>
+        /// <para>
+        /// Star in WIDTH only: its height is what the wrap measures, and a Star height shared a column's leftover between its sentences, so one
+        /// wrapped to two lines was laid over the next.
+        /// </para>
+        /// </remarks>
+        public static Layout.Node Paragraph(string text, float fontSize, RGBAColor32 color)
+        {
+            var words = text.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            var nodes = new Layout.Node[words.Length];
+            for (var i = 0; i < words.Length; i++)
+            {
+                nodes[i] = Layout.Builder.Text(words[i], fontSize, color);
+            }
+            return Layout.Builder.WrapH(nodes).WithGap(fontSize / 3f).WStar();
+        }
+
         /// <summary>
         /// Builds a control-only stepper <c>[dec | value | inc]</c> as one <see cref="Layout.Node"/>.
         /// The buttons are <c>Fixed</c> at <see cref="StepperStyle.ButtonDesignW"/> design units (the
@@ -142,7 +165,7 @@ namespace TianWen.UI.Abstractions
             RGBAColor32 bg, RGBAColor32 textColor, float fontSize,
             HitResult hit, Action<InputModifier>? onClick)
         {
-            return Layout.Builder.Text(label, fontSize, textColor)
+            return Layout.Builder.Text(label, fontSize, GuiTheme.ReadableInkWhenLit(bg, textColor))
                 .RowH(rowH).Bg(bg).BgHover(GuiTheme.Hover(bg)).Clickable(hit, onClick);
         }
 

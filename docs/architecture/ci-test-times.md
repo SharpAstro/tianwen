@@ -568,10 +568,52 @@ test AFTER the one that left it, so the test named here is the one that ran just
 | 382 to 439 MiB | `StretchTests_DebayeredImageUnlinked.GivenFitsFileWhenStretchingItShouldDisplay`, an RGGB frame's case |
 | 438 to 644 MiB | the same test's case on a real 60 s light, or what `PlanetaryLimbFitTests` builds before its first test |
 
-The first is the star catalogues, loaded once for the process and meant to be kept. What holds the other three (a
-static, a cache, a fixture that outlives its class) is NOT looked up: the probe says when the heap stepped, not who
-holds it. They cost memory and nothing else measured here: a held plane of floats has no references for the collector
-to walk.
+The first is the star catalogues, loaded once for the process and meant to be kept. The probe says when the heap stepped,
+not who holds it. A heap dump and the code behind each step said that on 2026-12-23 (#2895). There were three holders:
+
+- **DIR.Lib kept every finished layout tree, and with it the renderer that drew it**: 75 finished pictures, 389 MB of the
+  dump's 709 MB. Fixed in DIR.Lib 14.7.16471.
+- **Star catalogues of a test's own**: 26 places loaded one, 3 s and about 100 MB each, and six classes kept theirs for the
+  life of the process. `StretchTests_NewPipeline`, the second step above, was one of them. Every test takes the shared one
+  now (`OneStarCatalogueForAllTests`).
+- **The calls a substitute remembers, with their arguments**: about 245 MB after a grading test that asked a catalogue
+  substitute for every star. `FakeCelestialObjectDB` is written by hand and keeps none.
+
+Who holds the last two steps (`StretchTests_DebayeredImageUnlinked`) is still not looked up.
+
+What it came to, on DE1 (16 processors, win-x64), over 134 viewer, tab and atlas classes:
+
+| | before | after |
+|---|---:|---:|
+| held between tests at most (128 of them, one at a time) | 1,257 MB | 197 MB |
+| all 134 on four threads: memory committed at most | 5,131 MB | 764 MB |
+| the same run: time | 524 s | 229 s |
+
+The six classes left out of the first row sharpen a planet. They are most of what the four threads needed, and that was the
+product's own work, not the tests' (`docs/plans/planetary-restoration.md`, "The memory the sharpening works in"). All 134 also
+pass under the 1,200 MB of `tools/run-capped.ps1`, the test program at 853 MB at most.
+
+## The shards restore nothing (#2896)
+
+A shard runs the test program that `build-linux` or `build-windows` handed it: `dotnet test --test-modules <program>`,
+which reads no project and so needs no package. It used to run `dotnet test <project> --no-build`, which reads the project
+first, and the project cannot be read without its packages. So each of the 19 shards restored them all:
+
+| median of six green runs | Linux, unit | Linux, functional | Windows |
+|---|---:|---:|---:|
+| the NuGet cache | | | 15 s |
+| `dotnet restore` | 19 s | 18 s | 11 s |
+
+That was about 7.5 minutes of runner time a run. The restore also looked the floating pins (`14.7.*`) up again, which could
+fail the whole run. nuget.org serves the packages of one release one by one, in no order: `SharpAstro.DIR` 14.7.16271 was
+there 4m12s before `SharpAstro.DIR.Html` 14.7.16271, which it depends on. A restore in between fails with NU1102 ("Unable
+to find package"). Run 51110346840 lost all 19 shards to it, while the five jobs that build had restored a few minutes
+earlier and were green. It is not rare: of the last 14 releases of `SharpAstro.Png`, 10 were served before a package of the
+same release that they depend on, the longest 3m40s before.
+
+The five jobs that build (`build`, `build-linux` twice, `build-windows`, `test-unit (debug)`) still restore, all in the
+run's first minute. One that meets such a gap fails at "Restore dependencies" with NU1102. Rerun the failed jobs once
+`https://api.nuget.org/v3-flatcontainer/<package id in lower case>/index.json` lists the version.
 
 ## A job cancelled after its steps finished (#2493)
 
@@ -595,6 +637,28 @@ a job it depends on did not succeed). The annotation carries the job id (`test-f
 
 A second occurrence: comment on #2493 with the run id and job id, and file it upstream with GitHub as a hosted runner
 that stopped reporting after its last step.
+
+## A shard on a machine that is slow from its first second
+
+Run 51110346840, attempt 2, `test-windows (functional 2/3)` (job 157840313019) was cancelled at its 15 minute limit, and `gate`
+failed with it. The 91 tests that had ended by then took 1283 s of test time, against 373 s in the green run 51101477258. Of those
+over half a second the median was 8 times slower, from the first to the last, and one ran into its own 120 s limit (19.9 s in the
+green run). So no test did it, and no change either.
+
+The step "The machine as the tests start" tells such a machine before a single test has run, by the CPU seconds its processes have
+used so far:
+
+| | green run | this machine |
+|---|---:|---:|
+| `System` | 11 | 77 |
+| WindowsTerminal | 7 | 107 |
+| explorer | 4 | 37 |
+| Runner.Worker | 3 | 28 |
+
+Defender's real-time protection was off on both, with over 13 GB free. In the 268 pull request runs between 2026-12-16 and
+2026-12-22 that shard's tests took a median of 179 s, 90 % of them under 195 s and the longest 208 s, so the limit is four times
+what the slowest one needed: it is not to be raised for this, and the tests are not to be split. Look at that step first; where
+its numbers are several times the green run's, rerun the job, which gets another machine. Where they are not, it is a test.
 
 ## The trainer's tests (`test-training`)
 

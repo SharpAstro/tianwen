@@ -370,10 +370,10 @@ public class LightGradingTests
 
     private static LightGrade Run(string target, float sky, float patchiness, DateOnly night, DateTimeOffset taken = default)
         => new(new LightGradeKey(4, 4, SensorType.Monochrome, "", target, 30_000, 1), new FrameMetrics(2f, 2.2f, 0.1f, 1000), 10f,
-            Patchiness: patchiness, SkyLevel: sky, Night: night, Taken: taken);
+            Patchiness: patchiness, SkyLevel: sky, Night: night, Taken: taken, SiteLatitude: SiteLat, SiteLongitude: SiteLon);
 
     private static ImmutableArray<LightGradeReference> ClearReference(string target, DateOnly night, float sky, float clearest, string rig = "")
-        => [new LightGradeReference(new LightGradeKey(4, 4, SensorType.Monochrome, "", target, 30_000, 1), rig, double.NaN, double.NaN, night,
+        => [new LightGradeReference(new LightGradeKey(4, 4, SensorType.Monochrome, "", target, 30_000, 1), rig, SiteLat, SiteLon, night,
             [new LightGradeObjectClearest(target, clearest)], sky)];
 
     /// <summary>
@@ -441,7 +441,7 @@ public class LightGradingTests
         var lmc = Enumerable.Range(0, 10).Select(i => ($"lmc{i}", Run("LMC", 2200f + i * 20, 1f, night))).ToArray();
         var grades = Grades(lmc);
         ImmutableArray<LightGradeReference> references =
-            [new LightGradeReference(new LightGradeKey(4, 4, SensorType.Monochrome, "", "LMC", 30_000, 1), "", double.NaN, double.NaN,
+            [new LightGradeReference(new LightGradeKey(4, 4, SensorType.Monochrome, "", "LMC", 30_000, 1), "", SiteLat, SiteLon,
                 referenceNight, default, 1000f)];
 
         var verdict = LightGrading.Verdict(grades, lmc[0].Item2, references);

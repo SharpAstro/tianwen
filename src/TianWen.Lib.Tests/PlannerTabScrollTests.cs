@@ -75,15 +75,22 @@ namespace TianWen.Lib.Tests
         private static void HostPress(PlannerTab<RgbaImage> tab, float x, float y)
             => UiRouting.RoutePress(tab, x, y);
 
-        // A point on the top visible row's body (just left of its pin button), derived from the registered
-        // pin-button region so no private geometry is needed.
-        private static (float X, float Y) TopRowBodyPoint(PlannerTab<RgbaImage> tab)
+        // A point on the top visible row: on its name, which is a region of its own for its hover text, or on its body
+        // (just left of its pin button), derived from the registered pin-button region so no private geometry is needed.
+        private static (float X, float Y) TopRowPoint(PlannerTab<RgbaImage> tab, bool onTheName)
         {
             var pin = tab.GetRegisteredRegions()
                 .Where(r => r.Result is HitResult.ButtonHit { Action: "AddProposal" or "RemoveProposal" })
                 .OrderBy(r => r.Y)
                 .First();
-            return (pin.X - 5f, pin.Y + pin.Height / 2f);
+            var y = pin.Y + pin.Height / 2f;
+            if (!onTheName)
+            {
+                return (pin.X - 5f, y);
+            }
+
+            var name = tab.GetRegisteredRegions().Single(r => r.Tooltip is { Length: > 0 } && r.X < pin.X && r.Y <= y && y < r.Y + r.Height);
+            return (name.X + 5f, y);
         }
 
         [Fact]
@@ -108,8 +115,10 @@ namespace TianWen.Lib.Tests
             tab.ScrollOffset.ShouldBeGreaterThan(0);
         }
 
-        [Fact]
-        public void Tap_SelectsRowUnderPress_WithoutScrolling()
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void Tap_SelectsRowUnderPress_WithoutScrolling(bool onTheName)
         {
             using var r = new RgbaImageRenderer(1600, 400);
             var state = BuildState(40);
@@ -125,7 +134,7 @@ namespace TianWen.Lib.Tests
             var offset = tab.ScrollOffset;
             offset.ShouldBeGreaterThan(0);
 
-            var (px, py) = TopRowBodyPoint(tab);
+            var (px, py) = TopRowPoint(tab, onTheName);
             HostPress(tab, px, py);                              // unclaimed body press -> controller arms
             tab.HandleInput(new InputEvent.MouseUp(px, py));     // release without moving -> tap
 
@@ -133,8 +142,10 @@ namespace TianWen.Lib.Tests
             tab.ScrollOffset.ShouldBe(offset);                   // a tap never scrolls
         }
 
-        [Fact]
-        public void Drag_ScrollsList_WithoutSelecting()
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void Drag_ScrollsList_WithoutSelecting(bool onTheName)
         {
             using var r = new RgbaImageRenderer(1600, 400);
             var state = BuildState(40);
@@ -142,7 +153,7 @@ namespace TianWen.Lib.Tests
             RenderInto(tab, r, state);
             state.SelectedTargetIndex = 0;
 
-            var (px, py) = TopRowBodyPoint(tab);
+            var (px, py) = TopRowPoint(tab, onTheName);
             HostPress(tab, px, py);                                    // arm
             tab.HandleInput(new InputEvent.MouseMove(px, py - 132f));  // drag up well past the 4px slop
             tab.HandleInput(new InputEvent.MouseUp(px, py - 132f));

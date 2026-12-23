@@ -100,9 +100,10 @@ margin on the sleep duration absorbs ephemeris drift between estimate and realit
 
 Transparency intentionally falls through to `ScoutOutcome.Proceed` rather than
 running its own recovery sequence; `WaitForConditionRecoveryAsync` already has
-the right behaviour (poll, baseline-driven recovery threshold, clean exit on
-timeout) and the imaging loop will route into it as soon as the per-target
-baseline is established.
+the right behaviour (a short frame a minute, its starlight held against the
+target's clearest light, a clean exit on timeout) and the imaging loop will route
+into it as soon as the target has a clear light. Rules:
+`docs/architecture/session-invariants.md`, "Cloud while imaging".
 
 ## Trajectory clear-time estimation
 

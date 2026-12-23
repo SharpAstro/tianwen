@@ -427,36 +427,7 @@ internal partial record Session
         int telescopeIndex, TimeSpan scoutExposure, CancellationToken cancellationToken)
     {
         var camera = Setup.Telescopes[telescopeIndex].Camera.Driver;
-
-        // Cancel any in-progress exposure left over from prior phases
-        if (await ResilientInvokeAsync(camera, camera.GetCameraStateAsync, ResilientCallOptions.IdempotentRead, cancellationToken) is CameraState.Exposing)
-        {
-            if (camera.CanAbortExposure)
-            {
-                await ResilientInvokeAsync(camera, camera.AbortExposureAsync, ResilientCallOptions.NonIdempotentAction, cancellationToken);
-            }
-            else if (camera.CanStopExposure)
-            {
-                await ResilientInvokeAsync(camera, camera.StopExposureAsync, ResilientCallOptions.NonIdempotentAction, cancellationToken);
-            }
-            await _timeProvider.SleepAsync(TimeSpan.FromSeconds(1), cancellationToken);
-        }
-
-        await ResilientInvokeAsync(
-            camera,
-            ct => camera.StartExposureAsync(scoutExposure, FrameType.Scout, ct),
-            ResilientCallOptions.NonIdempotentAction, cancellationToken);
-        await _timeProvider.SleepAsync(scoutExposure + TimeSpan.FromSeconds(2), cancellationToken);
-
-        if (!await ResilientInvokeAsync(camera, camera.GetImageReadyAsync, ResilientCallOptions.IdempotentRead, cancellationToken))
-        {
-            return default;
-        }
-
-        var image = await ResilientInvokeAsync(
-            camera, ((ICameraDriver)camera).GetImageAsync,
-            ResilientCallOptions.IdempotentRead, cancellationToken);
-        if (image is null)
+        if (await TakeTestFrameAsync(telescopeIndex, scoutExposure, cancellationToken) is not { } image)
         {
             return default;
         }
@@ -483,16 +454,8 @@ internal partial record Session
                     cancellationToken).ConfigureAwait(false);
             }
 
-            // Preserve exposure on 0-star results: see TakeScoutFrameAsync rationale.
-            // FrameMetrics.FromStarList returns default(FrameMetrics) when stars.Count == 0,
-            // which collapses Exposure to TimeSpan.Zero and looks identical to "exposure
-            // never ran". Build the metric directly when we know the exposure completed.
-            if (stars.Count == 0)
-            {
-                return new FrameMetrics(StarCount: 0, MedianHfd: 0, MedianFwhm: 0,
-                    Exposure: scoutExposure, Gain: gain, FilterPosition: filterPosition);
-            }
-
+            // A frame with no stars keeps its exposure here, which is what tells it from an exposure that never ran: see
+            // TakeScoutFrameAsync's rationale.
             return FrameMetrics.FromStarList(stars, scoutExposure, gain, filterPosition, image.Width, image.Height);
         }
         finally

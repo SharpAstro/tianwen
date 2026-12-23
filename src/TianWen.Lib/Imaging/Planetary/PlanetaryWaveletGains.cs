@@ -35,7 +35,8 @@ public static class PlanetaryWaveletGains
     public static ImmutableArray<double> RingPower(ReadOnlySpan<float> plane, int width, int height)
     {
         var n = PlanetaryInverse.GridFor(width, height, 32);
-        var field = PlanetaryInverse.Transform(plane, width, height, n);
+        using var grid = PlanetaryInverse.RentTransform(plane, width, height, n);
+        var field = grid.AsSpan();
         var (sum, count) = (new double[n], new int[n]);
         for (var i = 0; i < field.Length; i++)
         {
@@ -434,7 +435,8 @@ public static class PlanetaryWaveletGains
         {
             gainsF[j] = (float)gains[j];
         }
-        return ATrousWaveletTransform.Decompose(plane, width, height, gains.Length).Reconstruct(gainsF);
+        using var layers = ATrousWaveletTransform.RentLayers(plane, width, height, gains.Length);
+        return layers.Reconstruct(gainsF);
     }
 
     /// <summary>

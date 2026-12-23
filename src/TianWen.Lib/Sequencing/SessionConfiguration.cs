@@ -27,7 +27,17 @@ public record struct SessionConfiguration(
     FocusFilterStrategy FocusFilterStrategy = FocusFilterStrategy.Auto,
     double MosaicOverlap = 0.2,
     double MosaicMargin = 0.1,
+    /// <summary>
+    /// How much of a clear sky's starlight a telescope has to see for the run to go on imaging. Imaging pauses when a light shows less than this share
+    /// of its baseline's stars and of their light, and goes on once a test frame shows this share of the light again
+    /// (<see cref="Imaging.Grading.Starlight"/>). The default <c>0.5</c> is three quarters of a magnitude of cloud, more than the air
+    /// alone takes between 60 and 20 degrees of altitude.
+    /// </summary>
     float ConditionDeteriorationThreshold = 0.5f,
+    /// <summary>
+    /// The longest a pause for cloud waits for the sky to clear before the run moves on to the next observation. <c>null</c> =
+    /// <see cref="DefaultConditionRecoveryTimeout"/> (10 min). The cloud gate before the first observation holds for as long.
+    /// </summary>
     TimeSpan? ConditionRecoveryTimeout = null,
     bool WarmCamerasOnSessionEnd = true,
     /// <summary>
@@ -76,9 +86,10 @@ public record struct SessionConfiguration(
     float ObstructionClearFractionOfRemaining = 0.2f,
     /// <summary>
     /// Minutes <em>before</em> meridian crossing where the OTA / cables / focuser physically
-    /// risk hitting the pier. Tracking is paused on entry and resumed only after the obstruction
-    /// has cleared (HA &gt;= <see cref="MeridianFlipEarliestMinutesAfter"/>). Default <c>0</c>
-    /// = no obstruction zone (refractor-on-tripod, side-by-side rigs with clean clearance).
+    /// risk hitting the pier. For a target whose slot crosses the meridian no exposure starts from there to the flip, which is due at
+    /// HA &gt;= <see cref="MeridianFlipEarliestMinutesAfter"/>; one under way is finished and saved. The mount tracks
+    /// on: what stops it is its limits (<see cref="MountLimits"/>). Default <c>0</c>
+    /// = no obstruction zone (refractor-on-tripod, side-by-side rigs with clean clearance): imaging goes on up to the flip.
     /// Typical SCT-on-pier values: 5-10 min.
     /// </summary>
     double MeridianFlipObstructionZoneMinutesBefore = 0,
@@ -323,6 +334,12 @@ public record struct SessionConfiguration(
 
     /// <summary>Effective default for <see cref="CloudWaitTimeout"/> when unset.</summary>
     public static readonly TimeSpan DefaultCloudWaitTimeout = TimeSpan.FromMinutes(15);
+
+    /// <summary>Effective default for <see cref="ConditionRecoveryTimeout"/> when unset.</summary>
+    public static readonly TimeSpan DefaultConditionRecoveryTimeout = TimeSpan.FromMinutes(10);
+
+    /// <summary>Effective default for <see cref="MaxWaitForRisingTarget"/> when unset.</summary>
+    public static readonly TimeSpan DefaultMaxWaitForRisingTarget = TimeSpan.FromMinutes(15);
 
     /// <summary>Effective default for <see cref="GuiderRecoveryGrace"/> when unset.</summary>
     public static readonly TimeSpan DefaultGuiderRecoveryGrace = TimeSpan.FromMinutes(3);

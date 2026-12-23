@@ -739,22 +739,25 @@ public static class PlanetaryMetrics
     public static ImmutableArray<(int X, int Y)> CompactSources(ReadOnlySpan<float> plane, int width, int height, MetricDisk disk, int count = 3,
         double sigmas = 20, int apartPx = 12, double minimumPeak = 0.01)
     {
-        var sky = new List<float>();
+        // Rented: a live view asks for every channel of every master it draws, and the sky is most of a plane.
+        using var sky = ScratchMemory.Rent<float>(width * height);
+        var values = sky.AsSpan();
+        var skyCount = 0;
         for (var y = 0; y < height; y++)
         {
             for (var x = 0; x < width; x++)
             {
                 if (disk.ClearRadiiAt(x, y) >= SkyRadii)
                 {
-                    sky.Add(plane[(y * width) + x]);
+                    values[skyCount++] = plane[(y * width) + x];
                 }
             }
         }
-        if (sky.Count == 0)
+        if (skyCount == 0)
         {
             return [];
         }
-        var values = sky.ToArray();
+        values = values[..skyCount];
         var median = StatisticsHelper.MedianFast(values);
         for (var i = 0; i < values.Length; i++)
         {

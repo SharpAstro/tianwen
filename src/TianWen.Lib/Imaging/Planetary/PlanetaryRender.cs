@@ -275,10 +275,9 @@ public static class PlanetaryRender
         var scene = Render(map, aspect, fine, fineWidth, fineHeight, minnaertK, supersample, moons, rings);
 
         var psfSize = DiffractionGridFor(fineWidth, fineHeight);
-        var psf = new double[psfSize * psfSize];
-        var transmission = pupil.Rasterise(psfSize, ShortExposurePsf.PupilSpacingFor(wavelengthM, fineScale, psfSize));
-        ShortExposurePsf.Compute(transmission, [], psfSize, psf);
-        var blurred = ConvolvePeriodic(scene, fineWidth, fineHeight, psf, psfSize);
+        using var psf = ScratchMemory.Rent<Complex>(psfSize * psfSize);
+        ShortExposurePsf.ComputeInPlace(pupil, ShortExposurePsf.PupilSpacingFor(wavelengthM, fineScale, psfSize), psf.AsMemory(), psfSize, centred: false);
+        var blurred = ConvolvePeriodic(scene, fineWidth, fineHeight, psf.AsMemory(), psfSize);
 
         var image = new float[width * height];
         var norm = 1.0 / (factor * factor);
@@ -309,13 +308,15 @@ public static class PlanetaryRender
     /// </summary>
     internal static int DiffractionGridFor(int width, int height) => Math.Max(128, NextPowerOfTwo(2 * Math.Max(width, height)));
 
-    // Convolves `image` with a kernel of `size` squared samples centred on (size / 2, size / 2) over the kernel's own period: the
+    // Convolves `image` with a kernel of `size` squared samples about sample (0, 0) over the kernel's own period: the
     // kernel is the whole PSF on that grid, at least twice the image (DiffractionGridFor), so the scene outside the frame is black sky
-    // and what wraps comes from a frame away.
-    private static float[] ConvolvePeriodic(float[] image, int width, int height, double[] kernel, int size)
+    // and what wraps comes from a frame away. The kernel's grid is worked in, so the kernel is gone afterwards.
+    private static float[] ConvolvePeriodic(float[] image, int width, int height, Memory<Complex> kernel, int size)
     {
-        var a = new Complex[size * size];
-        var b = new Complex[size * size];
+        using var imageGrid = ScratchMemory.Rent<Complex>(size * size);
+        var a = imageGrid.AsSpan();
+        // The image covers part of its grid only; the kernel covers all of its own.
+        a.Clear();
         for (var y = 0; y < height; y++)
         {
             for (var x = 0; x < width; x++)
@@ -323,22 +324,14 @@ public static class PlanetaryRender
                 a[(y * size) + x] = new Complex(image[(y * width) + x], 0);
             }
         }
-        var half = size / 2;
-        for (var y = 0; y < size; y++)
-        {
-            var ty = (y - half + size) % size;
-            for (var x = 0; x < size; x++)
-            {
-                b[(ty * size) + ((x - half + size) % size)] = new Complex(kernel[(y * size) + x], 0);
-            }
-        }
-        Fft2D.Forward(a, size, size);
-        Fft2D.Forward(b, size, size);
+        Fft2D.ForwardBySize(imageGrid.AsMemory(), size, size);
+        Fft2D.ForwardBySize(kernel, size, size);
+        var b = kernel.Span;
         for (var i = 0; i < a.Length; i++)
         {
             a[i] *= b[i];
         }
-        Fft2D.Inverse(a, size, size);
+        Fft2D.InverseBySize(imageGrid.AsMemory(), size, size);
         var result = new float[width * height];
         for (var y = 0; y < height; y++)
         {
@@ -356,8 +349,12 @@ public static class PlanetaryRender
     {
         var paddedWidth = NextPowerOfTwo(width + size);
         var paddedHeight = NextPowerOfTwo(height + size);
-        var a = new Complex[paddedWidth * paddedHeight];
-        var b = new Complex[paddedWidth * paddedHeight];
+        using var imageGrid = ScratchMemory.Rent<Complex>(paddedWidth * paddedHeight);
+        using var kernelGrid = ScratchMemory.Rent<Complex>(paddedWidth * paddedHeight);
+        var a = imageGrid.AsSpan();
+        var b = kernelGrid.AsSpan();
+        a.Clear();
+        b.Clear();
         for (var y = 0; y < height; y++)
         {
             for (var x = 0; x < width; x++)

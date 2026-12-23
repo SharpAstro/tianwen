@@ -352,6 +352,12 @@ the target's altitude in it, so a rise the geometry predicts is not a deviation.
 synthetic data and a margin of 0.02. Until #1974, nothing in the real archive needs it (seven moonrises, no firing). If a Moon
 false call is seen on a real night first, the star-flux gate above is the interim candidate.
 
+*Added 2026-12-22:* there is a Moon term now, of another kind than the one advised against here: it takes nothing from the star flux and has no
+margin tuned on this table. It asks how much the Moon CAN have added to this rig's sky and calls a rise only past that
+(`docs/measurements/moonlit-sky-2026-12.md`). It was added because the other rule on the sky's level, the night's darkest tenth, was found to
+leave whole clear moonlit nights for cloud, the more the darker the site. This archive barely shows it: every night is from one suburban
+site, and the one under a nearly full Moon (08-31) was moonlit almost from its first frame, so its darkest tenth was too.
+
 ## Does the brightened sky fall back?
 
 Every SkyRising stretch (a run of `SkyRising` frames in one series, from the probe's `rise-stretches.csv`) is FELL-BACK when the
@@ -428,8 +434,12 @@ not recovered by the end of the run at frame 0199.
 4. **The Moon (question 4).** Add no term. Seven real moonrises produced no firing (largest ratio 1.043, a twilight artefact),
    while a synthetic Moon fools SkyRising in all four scenarios and holds the live judge open past the wait, with star flux
    (1.00 to 1.06 against 0.82 to 0.98) the only discriminator and a margin of 0.02.
+   *Added 2026-12-23:* a term of another kind was added since: a rise counts only past the most the Moon can have added to this rig's sky. Under the
+   half-lit Moons of the four scenarios the live judge calls 0 lights, where it called 58 and 35
+   ([moonlit-sky-2026-12.md](moonlit-sky-2026-12.md), "On the recorded nights").
 5. **Base the trend on the expected sky once #1974 lands (the owner's request).** Yes. It is the one change that handles the
    Moon and the target's altitude together, and the only one that does not need tuning on synthetic frames. All eight
    SkyRising stretches here are cloud or a blip with flux down, so the expected-sky trend should keep them and shed what the
    Moon and altitude explain. When it lands, re-run `tools/sky-trend-probe` over the same nights and the four synthetic
    scenarios: SkyRising should stay at 9 live spells, none on the Moon.
+   *Added 2026-12-23:* `tools/sky-trend-probe --replay` runs this check from the tables, without the frames.

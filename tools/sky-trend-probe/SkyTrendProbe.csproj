@@ -14,11 +14,6 @@
     <AssemblyName>TianWen.Lib.Tests</AssemblyName>
   </PropertyGroup>
 
-  <!-- -p:SkyTrend=true reads #2030's fields (SkyOverTrend, SkyRising, SkyRiseFrom); without it those columns are blank. -->
-  <PropertyGroup Condition="'$(SkyTrend)' == 'true'">
-    <DefineConstants>$(DefineConstants);SKY_TREND</DefineConstants>
-  </PropertyGroup>
-
   <ItemGroup>
     <ProjectReference Include="..\..\src\TianWen.Lib\TianWen.Lib.csproj" />
   </ItemGroup>

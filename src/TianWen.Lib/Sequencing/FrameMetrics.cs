@@ -36,11 +36,15 @@ public readonly record struct FrameMetrics(int StarCount, float MedianHfd, float
     /// </summary>
     public const float BorderMargin = 0.1f;
 
+    /// <summary>
+    /// The metrics of a frame from the stars found on it. One with none keeps the settings it was taken with (and is not <see cref="IsValid"/>),
+    /// so a frame that shows no star is told from no frame at all, and is read against the baseline of its own setting.
+    /// </summary>
     public static FrameMetrics FromStarList(StarList stars, TimeSpan exposure, short gain, int filterPosition, int imageWidth = 0, int imageHeight = 0)
     {
         if (stars.Count == 0)
         {
-            return default;
+            return new FrameMetrics(0, 0f, 0f, exposure, gain, filterPosition);
         }
 
         var count = stars.Count;
