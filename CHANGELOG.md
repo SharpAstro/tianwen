@@ -137,6 +137,8 @@ counts as not set. A value the camera does not take ends the run at its start, a
 - the terminal's Session tab follows the same rules, names a Canon's ISO speeds, gives a value back to the camera with Delete, and locks during a run;
 - the exposure set for a target on the Session tab is saved with the plan, and so are the three settings of the meridian flip;
 - a target that was waited for to rise, and a spare, are centred before their first frame, where the mount was still on its way to them;
+- two telescopes at different temperatures are both warmed up to the end: the time allowed was made for the warmer camera's shorter way, and the
+  colder one was let go early;
 - the API takes all of it: `CameraSettings` in a session's configuration.
 
 **Native cameras have their gain in the Preview, and a camera that lacks something works without it.** ZWO, QHY, Player One, ToupTek and SVBony

@@ -79,9 +79,14 @@ public class RunsThroughTheNodeTests(ITestOutputHelper output)
         h.Hub.TryGetConnectedDriver<ICameraDriver>(h.CameraUri, out var camera).ShouldBeTrue();
         await camera.SetGainAsync(111, ct);
 
-        await h.Local.RefreshDevicesNowAsync(ct);
+        // The node answers with its last reading of the camera, which may be from before the change.
+        await NodeWait.UntilAsync("the view to hold the gain the camera stands at", async token =>
+        {
+            await h.Local.RefreshDevicesNowAsync(token);
+            var gain = h.AppState.CameraReadingOf(h.CameraUri)?.KnownGain;
+            return (gain == 111, gain is { } known ? $"it holds {known}" : "it holds none");
+        }, ct);
 
-        h.AppState.CameraReadingOf(h.CameraUri).ShouldNotBeNull().KnownGain.ShouldBe((short)111);
         h.AppState.CameraReadingOf(new FakeDevice(DeviceType.Camera, 7).DeviceUri).ShouldBeNull();
     }
 
