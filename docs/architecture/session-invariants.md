@@ -320,12 +320,15 @@ What bites:
   `PollDeviceStatesAsync`** and routes to `ImageLoopNextAction.LimitReached`, NOT `DeviceUnrecoverable`;
   **parking is opt-in for both limits**.
 - **A limit reached outside the imaging loop ends the run at the top of the observation loop** (`MountEndsTheRun`, which a
-  lost position is as well), as while the guider started or in a gap between targets. The next target switches the
-  tracking on again (`EnsureMountTracksAsync`).
+  lost position is as well), as while the guider started, in a gap between targets, or as the loop waited there for the mount or
+  for the guider to stop. The look comes after all of these, right before the goto.
+- **A run's mount is set going in one place, `Session.Goto.cs`**: every goto is sent by `GotoAsync`, and `EnsureMountTracksAsync` alone switches
+  the tracking on. Both ask last thing whether the mount has ended the run and do nothing then, so no caller asks, and none can
+  forget to. `OnePlaceSetsTheMountGoingTests` holds it. The plan, "One place sets a run's mount going".
 - **A goto is judged on its way only where the RA axis is read, else where it lands** (`MountLimits.CanBeJudged`), and **a mount at rest past
   its limit is reported and left alone** (`MountDoesNotTrack`), as is the goto that takes it out. A limit stops a mount through
-  `MountLimitAction.CarryOutAsync` alone, which ends the goto first; it latches once the mount has stopped. No goto of a run is commanded
-  after a limit ended one (`MountEndsTheRun`). The plan, "A mount on its way, and one that stands past its limit".
+  `MountLimitAction.CarryOutAsync` alone, which ends the goto first; it latches once the mount has stopped. The plan, "A mount on its way, and
+  one that stands past its limit".
 - **A mount that stops tracking unasked is a LIMIT EVENT, not a fault** (`Session.DetectDriverEnforcedStop`;
   `_raPulseOnStoppedAxis`).
 - **Test traps:** `default(PointingState)` is `Normal`, SILENT for the meridian test, so place the mount by SYNC;

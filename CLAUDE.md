@@ -261,6 +261,8 @@ Full rules: `docs/architecture/session-invariants.md`, `docs/architecture/driver
 - **A wait of more than seconds over a tracking mount sleeps through `SleepWatchingTheRigAsync`**: the poll is what keeps the mount's limits. One that looks
   at nothing (dark, a gap between targets) rests the mount (`WaitAtRestAsync`).
 - **What keeps exposures from starting is `holdExposures`**: they start at the top of the imaging loop's pass, so leaving a pass early holds none back.
+- **A run's mount is set going in one place, `Session.Goto.cs`** (every goto by `GotoAsync`, the tracking by `EnsureMountTracksAsync`; `OnePlaceSetsTheMountGoingTests`):
+  it asks last thing whether the mount has ended the run (`MountEndsTheRun`), so no caller does.
 - **Mount limits are not the meridian flip** (`MountLimits.Evaluate`): horizon keys on hour angle; only a measured or
   session-verified pointing state may drive the meridian test; `alreadyActed` latches; config is on
   `ProfileData.MountLimits`; a limit routes to `ImageLoopNextAction.LimitReached`; a mount that stops tracking unasked is

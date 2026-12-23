@@ -44,6 +44,9 @@ internal partial record Session
             return ++failedAttempts < MaxSlewAttemptsPerObservation;
         }
 
+        // The observation whose target was waited for until it had risen. Once: one that is too low even then gives way to a spare.
+        var waitedToRiseIndex = -1;
+
         ScheduledObservation? observation;
         while ((observation = ActiveObservation) is not null
             && await GetMountUtcNowAsync(cancellationToken) < sessionEndTime
@@ -64,32 +67,26 @@ internal partial record Session
                 break;
             }
 
-            // Found outside the imaging loop, which ends the run itself: as the guider started, on the way back from a flip, or in the wait above. What
-            // follows switches the tracking on again, for a target that is reached from the same mount.
+            // The mount first: one that is gone keeps the guiding from stopping too, and is what the person has to be told of.
+            var refusal = await EnsureMountTracksAsync(cancellationToken);
+            if (refusal is null)
+            {
+                _logger.LogInformation("Stop guiding to start slewing mount to target {Observation}.", observation);
+                refusal = await EnsureGuidingStoppedAsync(cancellationToken);
+            }
+
+            // Found outside the imaging loop, which ends the run itself: as the guider started, on the way back from a flip, or in one of the waits above. A clean
+            // end, whatever else those came to: every further target is reached from the same mount.
             if (MountEndsTheRun is { } reason)
             {
                 _logger.LogError("The mount ends the run before {Observation} ({Reason}); ending observation loop cleanly.", observation, reason);
                 await StopGuidingAsync(cancellationToken);
                 break;
             }
-
-            if (await EnsureMountTracksAsync(cancellationToken) is { } refusal)
+            if (refusal is not null)
             {
                 _observingEndedBy = refusal;
                 return;
-            }
-
-            _logger.LogInformation("Stop guiding to start slewing mount to target {Observation}.", observation);
-            if (await EnsureGuidingStoppedAsync(cancellationToken) is { } guiderRefusal)
-            {
-                _observingEndedBy = guiderRefusal;
-                return;
-            }
-
-            // The wait for a guider can take minutes, and a limit reached in it has acted once: it would not stop the slew below.
-            if (MountEndsTheRun is not null)
-            {
-                continue; // the next pass ends the loop
             }
 
             _currentActivity = $"Slewing to {observation.Target.Name}\u2026";
@@ -97,77 +94,58 @@ internal partial record Session
             // Set camera target early so centering plate-solve has correct metadata
             TakeFramesOf(observation);
 
-            double hourAngleAtSlewTime;
+            var hourAngleAtSlewTime = double.NaN;
             var pierSideAtSlewTime = PointingState.Unknown;
             try
             {
-                (var postCondition, hourAngleAtSlewTime) = await BeginSlewOrPointAsync(observation, observation.Target, cancellationToken).ConfigureAwait(false);
-                if (postCondition is SlewPostCondition.SlewNotPossible or SlewPostCondition.TargetBelowHorizonLimit)
+                var outcome = await GotoForObservationAsync(observation, observation.Target, cancellationToken).ConfigureAwait(false);
+                if (outcome is GotoOutcome.NotPossible or GotoOutcome.BelowHorizonLimit)
                 {
                     var maxWait = Configuration.MaxWaitForRisingTarget ?? SessionConfiguration.DefaultMaxWaitForRisingTarget;
 
                     // If target is rising and will clear the horizon soon, wait for it
-                    if (postCondition is SlewPostCondition.TargetBelowHorizonLimit
+                    if (outcome is GotoOutcome.BelowHorizonLimit
+                        && waitedToRiseIndex != ActiveObservationIndex
                         && await EstimateTimeUntilTargetRisesAsync(observation.Target, Configuration.MinHeightAboveHorizon, maxWait, cancellationToken) is { } waitTime
                         && waitTime > TimeSpan.Zero)
                     {
                         _logger.LogInformation(
                             "Target {Target} is rising, waiting {WaitMinutes:F0} min until it clears {MinAlt}°.",
                             observation.Target, waitTime.TotalMinutes, Configuration.MinHeightAboveHorizon);
-                        if (await WaitAtRestAsync(await GetMountUtcNowAsync(cancellationToken) + waitTime, GetMountUtcNowAsync, cancellationToken) is not null)
-                        {
-                            continue; // the next pass ends the loop
-                        }
-                        if (await EnsureMountTracksAsync(cancellationToken) is { } refusalAfterTheWait)
-                        {
-                            _observingEndedBy = refusalAfterTheWait;
-                            return;
-                        }
-
-                        // Retry slew after waiting
-                        (postCondition, hourAngleAtSlewTime) = await BeginSlewOrPointAsync(observation, observation.Target, cancellationToken).ConfigureAwait(false);
+                        waitedToRiseIndex = ActiveObservationIndex;
+                        await WaitAtRestAsync(await GetMountUtcNowAsync(cancellationToken) + waitTime, GetMountUtcNowAsync, cancellationToken);
+                        continue; // the next pass goes there
                     }
 
                     // Still not available: try spare targets, then advance
-                    if (postCondition is SlewPostCondition.SlewNotPossible or SlewPostCondition.TargetBelowHorizonLimit)
+                    if (Observations.TryGetNextSpare(_activeObservation, ref _spareIndex) is { } spare)
                     {
-                        if (Observations.TryGetNextSpare(_activeObservation, ref _spareIndex) is { } spare)
-                        {
-                            _logger.LogInformation("Primary target {Target} not available ({PostCondition}), trying spare target {SpareTarget}.",
-                                observation.Target, postCondition, spare.Target);
-                            observation = spare;
-                            TakeFramesOf(spare);
+                        _logger.LogInformation("Primary target {Target} not available ({Outcome}), trying spare target {SpareTarget}.",
+                            observation.Target, outcome, spare.Target);
+                        observation = spare;
+                        TakeFramesOf(spare);
 
-                            (postCondition, hourAngleAtSlewTime) = await BeginSlewOrPointAsync(spare, spare.Target, cancellationToken).ConfigureAwait(false);
-                            if (postCondition is SlewPostCondition.SlewNotPossible or SlewPostCondition.TargetBelowHorizonLimit)
-                            {
-                                _ = AdvanceObservation();
-                                continue;
-                            }
-                        }
-                        else
-                        {
-                            _ = AdvanceObservation();
-                            continue;
-                        }
+                        outcome = await GotoForObservationAsync(spare, spare.Target, cancellationToken).ConfigureAwait(false);
                     }
+                    if (outcome is GotoOutcome.NotPossible or GotoOutcome.BelowHorizonLimit)
+                    {
+                        _ = AdvanceObservation();
+                        continue;
+                    }
+                }
+
+                if (outcome is GotoOutcome.NotFinished)
+                {
+                    _logger.LogError("Failed to complete slewing of mount {Mount}", mount);
+
+                    throw new InvalidOperationException($"Failed to complete slewing of mount {mount} while slewing to {observation.Target}");
                 }
 
                 // Every slew is waited for and centred: the target's own, the one after a wait for it to rise, and a spare's. The last two
                 // were not, so the scout and the guider started on a mount still on its way.
-                if (postCondition is SlewPostCondition.Slewing)
+                if (outcome is GotoOutcome.Arrived)
                 {
-                    if (!await ResilientInvokeAsync(
-                            mount.Driver,
-                            ct => mount.Driver.WaitForSlewCompleteAsync(PollDeviceStatesAsync, ct),
-                            ResilientCallOptions.IdempotentRead, cancellationToken).ConfigureAwait(false))
-                    {
-                        _logger.LogError("Failed to complete slewing of mount {Mount}", mount);
-
-                        throw new InvalidOperationException($"Failed to complete slewing of mount {mount} while slewing to {observation.Target}");
-                    }
-
-                    // Recompute hour angle now that the mount is pointing at the target
+                    // Read now that the mount is pointing at the target
                     // (BeginSlewToTargetAsync returns the pre-slew HA, which may be on a different pier side)
                     hourAngleAtSlewTime = await ResilientInvokeAsync(
                         mount.Driver, mount.Driver.GetHourAngleAsync,
@@ -188,15 +166,11 @@ internal partial record Session
                     {
                         break;
                     }
-
-                    if (MountEndsTheRun is not null)
-                    {
-                        continue; // the next pass ends the loop
-                    }
                 }
-                else
+
+                if (MountEndsTheRun is not null)
                 {
-                    throw new InvalidOperationException($"Unknown post condition {postCondition} after slewing to target {observation.Target}");
+                    continue; // the next pass ends the loop
                 }
             }
             catch (Exception ex)
@@ -220,19 +194,28 @@ internal partial record Session
             // commitment. Catches "behind a tree" cases that would otherwise burn through
             // auto-focus + several full-length exposures before the deterioration check trips.
             // First observation has no previous baseline → ScoutAndProbeAsync returns Healthy.
-            if (await RunObstructionScoutAsync(observation, cancellationToken) is { } scoutDecision)
+            var scoutDecision = await RunObstructionScoutAsync(observation, cancellationToken);
+            if (MountEndsTheRun is not null)
             {
-                if (MountEndsTheRun is not null)
-                {
-                    continue; // the next pass ends the loop
-                }
-                if (scoutDecision == ScoutOutcome.Advance)
-                {
-                    _ = AdvanceObservation();
-                    continue;
-                }
-                // ScoutOutcome.Proceed → fall through to guider start
+                continue; // the next pass ends the loop
             }
+            if (scoutDecision is null)
+            {
+                // The mount stands beside the target. The next pass points it there again, as often as one whose slew throws.
+                if (!MayTryAgain())
+                {
+                    _logger.LogError("Skipping target {Observation} as the mount did not come back to it from the scout's nudge {Max} times.",
+                        observation, MaxSlewAttemptsPerObservation);
+                    _ = AdvanceObservation();
+                }
+                continue;
+            }
+            if (scoutDecision == ScoutOutcome.Advance)
+            {
+                _ = AdvanceObservation();
+                continue;
+            }
+            // ScoutOutcome.Proceed → fall through to guider start
 
             _currentActivity = $"Starting guider on {observation.Target.Name}\u2026";
             var guidingSuccess = await StartGuidingAsync(cancellationToken).ConfigureAwait(false);
@@ -1768,36 +1751,18 @@ internal partial record Session
                 // Ensure no slew is in progress before starting the flip slew. A mount that does not say is waited for like one that says so.
                 if (await CatchAsync(mount.Driver.IsSlewingAsync, cancellationToken, true))
                 {
-                    await ResilientInvokeAsync(
-                        mount.Driver,
-                        ct => mount.Driver.WaitForSlewCompleteAsync(PollDeviceStatesAsync, ct),
-                        ResilientCallOptions.IdempotentRead, cancellationToken).ConfigureAwait(false);
+                    await WaitForSlewAsync(cancellationToken).ConfigureAwait(false);
                 }
 
-                // A limit that stopped the mount on its way over, or in the wait above, acts once: it would not stop the next goto.
-                if (MountEndsTheRun is { } reason)
+                var outcome = await GotoTargetAsync(slewTarget, cancellationToken).ConfigureAwait(false);
+                if (outcome is GotoOutcome.MountEndsTheRun)
                 {
-                    _logger.LogError("Meridian flip: given up for {Target}: {Reason}", observation.Target, reason);
+                    _logger.LogError("Meridian flip: given up for {Target}: {Reason}", observation.Target, MountEndsTheRun);
                     return MeridianFlipResult.Failed;
                 }
-
-                var (postCondition, _) = await ResilientInvokeAsync(
-                    mount.Driver,
-                    ct => mount.Driver.BeginSlewToTargetAsync(slewTarget,Configuration.MinHeightAboveHorizon, ct),
-                    ResilientCallOptions.NonIdempotentAction, cancellationToken).ConfigureAwait(false);
-
-                if (postCondition is not SlewPostCondition.Slewing)
+                if (outcome is not GotoOutcome.Arrived)
                 {
-                    _logger.LogError("Meridian flip: slew failed with {PostCondition} on attempt {Attempt}.", postCondition, attempt);
-                    continue;
-                }
-
-                if (!await ResilientInvokeAsync(
-                        mount.Driver,
-                        ct => mount.Driver.WaitForSlewCompleteAsync(PollDeviceStatesAsync, ct),
-                        ResilientCallOptions.IdempotentRead, cancellationToken).ConfigureAwait(false))
-                {
-                    _logger.LogError("Meridian flip: slew did not complete on attempt {Attempt}.", attempt);
+                    _logger.LogError("Meridian flip: slew failed with {Outcome} on attempt {Attempt}.", outcome, attempt);
                     continue;
                 }
             }
@@ -2125,12 +2090,6 @@ internal partial record Session
     /// </summary>
     private bool RunNeedsAttention
         => MountEndsTheRun is not null || RepointAfterPositionRestorePending || TryFindEscalatedDriver() is not null;
-
-    /// <summary>Why nothing is to move the mount any more: it lost its position and nobody restored it, or it reached a limit. Null where neither is so.</summary>
-    private string? MountEndsTheRun
-        => PositionLostEndsRun ? _failureReason ?? "The mount lost its position."
-            : Volatile.Read(ref _limitReached) ? _limitVerdict.Describe()
-            : null;
 
     /// <summary>
     /// Sleeps for <paramref name="duration"/> while the mount tracks, polling the rig as often as the imaging loop does: the poll alone checks the

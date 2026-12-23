@@ -279,12 +279,12 @@ internal partial record Session
         if (!pointsWithoutGoto)
         {
             // coordinates not quite accurate at this point (we have not plate-solved yet) but good enough for this purpose.
-            if (await SlewForRunAsync(
+            if (await GotoForStageAsync(
                     "the zenith, where the run looks for its focus first",
                     async ct =>
                     {
-                        await mount.Driver.BeginSlewToZenithAsync(distMeridian, ct);
                         slewTime = await GetMountUtcNowAsync(ct);
+                        return await GotoZenithAsync(distMeridian, leavesTheLimits: false, ct);
                     },
                     cancellationToken).ConfigureAwait(false) is { } refusal)
             {
@@ -1172,8 +1172,7 @@ internal partial record Session
             return await PointWithoutGotoAsync(target, telescopeIndex, thresholdArcmin, giveUpAt, cancellationToken) is SlewLessArrival.Arrived;
         }
 
-        // A limit that stopped the mount on its way is not answered by sending it there again.
-        for (var attempt = 1; attempt <= maxAttempts && MountEndsTheRun is null; attempt++)
+        for (var attempt = 1; attempt <= maxAttempts; attempt++)
         {
             _currentActivity = $"Centering {target.Name} (attempt {attempt}/{maxAttempts})\u2026";
 
@@ -1206,24 +1205,11 @@ internal partial record Session
             // Re-slew to the target (mount model is now corrected by sync). A mount that does not take it, or does not say that it arrived, costs this
             // attempt: the next one solves where it stands.
             _currentActivity = $"Re-slewing to {target.Name}\u2026";
-            if (!await CatchAsync(
-                    async ValueTask (CancellationToken token) =>
-                    {
-                        var (postCondition, _) = await ResilientInvokeAsync(
-                            mount.Driver,
-                            ct => mount.Driver.BeginSlewToTargetAsync(target, Configuration.MinHeightAboveHorizon, ct),
-                            ResilientCallOptions.NonIdempotentAction, token).ConfigureAwait(false);
-                        if (postCondition is SlewPostCondition.Slewing)
-                        {
-                            await ResilientInvokeAsync(
-                                mount.Driver,
-                                ct => mount.Driver.WaitForSlewCompleteAsync(PollDeviceStatesAsync, ct),
-                                ResilientCallOptions.IdempotentRead, token).ConfigureAwait(false);
-                        }
-                    },
-                    cancellationToken).ConfigureAwait(false))
+            var reslew = await CatchAsync(ct => GotoTargetAsync(target, ct), cancellationToken, GotoOutcome.NotFinished).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+            if (reslew is GotoOutcome.MountEndsTheRun)
             {
-                cancellationToken.ThrowIfCancellationRequested();
+                break; // there is nothing left to centre
             }
         }
 

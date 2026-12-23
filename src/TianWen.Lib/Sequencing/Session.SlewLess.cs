@@ -49,38 +49,29 @@ internal partial record Session
     }
 
     /// <summary>
-    /// Points the mount at <paramref name="target"/> for <paramref name="observation"/>: a goto on a mount that has one, the
-    /// slew-less routine on a mount that does not. The routine finishes before this returns and answers
-    /// <see cref="SlewPostCondition.Slewing"/>, so the caller's wait for the slew returns at once and its centring confirms
-    /// in one solve; a target it could not reach answers <see cref="SlewPostCondition.SlewNotPossible"/>, so the caller
-    /// moves to a spare or the next observation as for a goto that cannot start. Unattended, the Dec wait lasts the
-    /// observation's slot: from its start, or from now if it starts late, for its duration.
+    /// Points the mount at <paramref name="target"/> for <paramref name="observation"/>, for <see cref="GotoForObservationAsync"/>. The
+    /// routine finishes before this returns and answers <see cref="SlewPostCondition.Slewing"/>, so the wait for the slew that
+    /// follows returns at once and the observation loop's centring confirms in one solve; a target it could not reach answers
+    /// <see cref="SlewPostCondition.SlewNotPossible"/>, so the loop moves to a spare or the next observation as for a goto that
+    /// cannot start. Unattended, the Dec wait lasts the observation's slot: from its start, or from now if it starts late, for
+    /// its duration.
     /// </summary>
-    private async ValueTask<SlewResult> BeginSlewOrPointAsync(ScheduledObservation observation, Target target, CancellationToken cancellationToken)
+    private async ValueTask<SlewPostCondition> PointForObservationAsync(ScheduledObservation observation, Target target, CancellationToken cancellationToken)
     {
         var mount = Setup.Mount;
-        if (!MountPointsWithoutGoto)
-        {
-            return await ResilientInvokeAsync(
-                mount.Driver,
-                ct => mount.Driver.BeginSlewToTargetAsync(target, Configuration.MinHeightAboveHorizon, ct),
-                ResilientCallOptions.NonIdempotentAction, cancellationToken).ConfigureAwait(false);
-        }
-
         if (await ResilientInvokeAsync(
                 mount.Driver,
                 ct => mount.Driver.RefuseTargetAsync(target, Configuration.MinHeightAboveHorizon, ct),
                 ResilientCallOptions.IdempotentRead, cancellationToken).ConfigureAwait(false) is { } refused)
         {
-            return new SlewResult(refused, double.NaN);
+            return refused;
         }
 
         var now = await GetMountUtcNowAsync(cancellationToken);
         var giveUpAt = (observation.Start > now ? observation.Start : now) + observation.Duration;
         return await PointWithoutGotoAsync(target, 0, CenteringThresholdArcmin, giveUpAt, cancellationToken) is SlewLessArrival.Arrived
-            ? new SlewResult(SlewPostCondition.Slewing,
-                await ResilientInvokeAsync(mount.Driver, mount.Driver.GetHourAngleAsync, ResilientCallOptions.IdempotentRead, cancellationToken))
-            : new SlewResult(SlewPostCondition.SlewNotPossible, double.NaN);
+            ? SlewPostCondition.Slewing
+            : SlewPostCondition.SlewNotPossible;
     }
 
     /// <summary>How close the observation loop centres a target, the threshold <c>CenterOnTargetAsync</c> is given there.</summary>

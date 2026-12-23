@@ -30,25 +30,29 @@ internal partial record Session
     /// proceed if healthy, otherwise advance.</item>
     /// <item><see cref="ScoutClassification.Obstruction"/> with no usable clear time →
     /// <see cref="ScoutOutcome.Advance"/>.</item>
+    /// <item>No decision (null) where the mount did not come back to the target from the nudge: the caller has to point it there again.</item>
     /// </list>
     /// </summary>
     internal async ValueTask<ScoutOutcome?> RunObstructionScoutAsync(
         ScheduledObservation observation, CancellationToken cancellationToken)
     {
-        _currentActivity = $"Scouting {observation.Target.Name}\u2026";
-
         // Defence in depth: if the scout itself blows up (driver fault that ResilientCall +
         // the per-frame retry both couldn't recover, ephemeris transform unavailable,
         // anything unexpected), don't let it kill the session. Default to Proceed and let
         // the imaging loop's existing condition-deterioration check be the safety net for
         // real environmental problems. Cancellation still propagates.
         ScoutResult scoutResult;
+        ScoutOutcome outcome;
         try
         {
-            scoutResult = await ScoutAndProbeAsync(observation, cancellationToken);
+            if (await ScoutAndProbeAsync(observation, cancellationToken) is not { } scouted
+                || await ResolveOutcome(scouted, observation, cancellationToken) is not { } resolved)
+            {
+                return null;
+            }
+            (scoutResult, outcome) = (scouted, resolved);
         }
-        catch (OperationCanceledException) { throw; }
-        catch (Exception ex)
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
             _logger.LogError(ex,
                 "Scout: ScoutAndProbeAsync threw for {Target}; proceeding with imaging "
@@ -62,7 +66,6 @@ internal partial record Session
 
         // Event fires AFTER ResolveOutcome so the UI sees the final routing decision, not
         // an intermediate "Obstruction → wait-then-retry → Healthy → Proceed" pair.
-        var outcome = await ResolveOutcome(scoutResult, observation, cancellationToken);
         FireScoutCompleted(observation.Target, scoutResult.Classification,
             scoutResult.EstimatedClearIn, outcome, scoutResult.Metrics);
         return outcome;
@@ -77,7 +80,7 @@ internal partial record Session
             target, classification, estimatedClearIn, outcome, starCounts));
     }
 
-    private async ValueTask<ScoutOutcome> ResolveOutcome(
+    private async ValueTask<ScoutOutcome?> ResolveOutcome(
         ScoutResult scoutResult, ScheduledObservation observation, CancellationToken cancellationToken)
     {
         switch (scoutResult.Classification)
@@ -105,13 +108,17 @@ internal partial record Session
                     _logger.LogInformation(
                         "Scout: obstruction on {Target} expected to clear in {Clear}; waiting {Wait} then re-scouting.",
                         observation.Target, clearIn, waitFor);
+                    _currentActivity = $"Waiting for a clear view of {observation.Target.Name}\u2026";
                     await SleepWatchingTheRigAsync(waitFor, cancellationToken); // on the target, so the mount tracks on
                     if (RunNeedsAttention)
                     {
                         return ScoutOutcome.Proceed; // to where the run acts on it
                     }
 
-                    var retry = await ScoutAndProbeAsync(observation, cancellationToken);
+                    if (await ScoutAndProbeAsync(observation, cancellationToken) is not { } retry)
+                    {
+                        return null;
+                    }
                     if (retry.Classification == ScoutClassification.Healthy)
                     {
                         return ScoutOutcome.Proceed;
@@ -139,16 +146,17 @@ internal partial record Session
     /// observation's baseline (exposure-scaled). If healthy, return immediately.</item>
     /// <item>Otherwise nudge the mount up in altitude by <c>ObstructionNudgeRadii × half-FOV</c>
     /// of the widest OTA, scout again, and classify: recovery → obstruction; still bad →
-    /// transparency. The mount is always re-slewed back to the target before returning.</item>
+    /// transparency. The mount is always re-slewed back to the target before returning; null where it did not get there.</item>
     /// </list>
     /// When the result is <see cref="ScoutClassification.Obstruction"/>, the trajectory is
     /// projected to estimate when the target's natural altitude reaches the nudged altitude;
     /// the caller decides whether to wait or advance based on
     /// <see cref="SessionConfiguration.ObstructionClearFractionOfRemaining"/>.
     /// </summary>
-    internal async ValueTask<ScoutResult> ScoutAndProbeAsync(
+    internal async ValueTask<ScoutResult?> ScoutAndProbeAsync(
         ScheduledObservation observation, CancellationToken cancellationToken)
     {
+        _currentActivity = $"Scouting {observation.Target.Name}\u2026";
         var scoutExposure = Configuration.ScoutExposure ?? TimeSpan.FromSeconds(10);
         var scopes = Setup.Telescopes.Length;
 
@@ -203,7 +211,11 @@ internal partial record Session
         }
 
         // Phase 2: nudge test (shared by the same-night baseline path and the first-scout oracle path)
-        var (postMetrics, refinedClassification) = await NudgeTestAsync(observation, preMetrics, scoutExposure, cancellationToken);
+        if (await NudgeTestAsync(observation, preMetrics, scoutExposure, cancellationToken) is not { } nudge)
+        {
+            return null;
+        }
+        var (postMetrics, refinedClassification) = nudge;
         if (refinedClassification == ScoutClassification.Transparency)
         {
             _logger.LogWarning(
@@ -271,12 +283,11 @@ internal partial record Session
     /// <summary>
     /// Slew up by <c>ObstructionNudgeRadii × half-FOV</c>, take a second scout, then
     /// re-slew to the original target. Recovery (post stars &gt;&gt; pre stars) classifies
-    /// as obstruction; otherwise as transparency.
+    /// as obstruction; otherwise as transparency. Null where the mount did not get back to the target.
     /// </summary>
-    private async ValueTask<(FrameMetrics[] PostMetrics, ScoutClassification Classification)> NudgeTestAsync(
+    private async ValueTask<(FrameMetrics[] PostMetrics, ScoutClassification Classification)?> NudgeTestAsync(
         ScheduledObservation observation, FrameMetrics[] preMetrics, TimeSpan scoutExposure, CancellationToken cancellationToken)
     {
-        var mount = Setup.Mount;
         var scopes = Setup.Telescopes.Length;
 
         if (MountPointsWithoutGoto)
@@ -297,61 +308,34 @@ internal partial record Session
             return (preMetrics, ScoutClassification.Transparency);
         }
 
-        // A limit reached during the scout exposures has acted once: it would not stop the goto up.
-        if (MountEndsTheRun is not null)
-        {
-            _logger.LogWarning("Scout: the mount is not to be moved any more, so no nudge test.");
-            return (preMetrics, ScoutClassification.Transparency);
-        }
-
         var nudgeTarget = observation.Target with { Dec = observation.Target.Dec + nudgeDeg };
         _logger.LogInformation(
             "Scout nudge: slewing +{NudgeDeg:F2}° in declination to {NudgeTarget}.",
             nudgeDeg, nudgeTarget);
 
-        // Slew up
+        // Slew up. What goes wrong from here on is logged and no more: the mount has to come back.
+        var nudged = await CatchAsync(ct => GotoTargetAsync(nudgeTarget, ct), cancellationToken, GotoOutcome.NotFinished);
         var postMetrics = new FrameMetrics[scopes];
-        try
+        for (var i = 0; i < scopes && nudged is GotoOutcome.Arrived; i++)
         {
-            var (postCondition, _) = await ResilientInvokeAsync(
-                mount.Driver,
-                ct => mount.Driver.BeginSlewToTargetAsync(nudgeTarget, Configuration.MinHeightAboveHorizon, ct),
-                ResilientCallOptions.NonIdempotentAction, cancellationToken).ConfigureAwait(false);
-
-            if (postCondition is SlewPostCondition.Slewing)
-            {
-                await ResilientInvokeAsync(
-                    mount.Driver,
-                    ct => mount.Driver.WaitForSlewCompleteAsync(PollDeviceStatesAsync, ct),
-                    ResilientCallOptions.IdempotentRead, cancellationToken).ConfigureAwait(false);
-            }
-            else
-            {
-                // Nudge slew refused (e.g. above pole crossing): bail out as inconclusive
-                _logger.LogWarning("Scout nudge slew rejected ({PostCondition}); classifying as Transparency.", postCondition);
-                return (preMetrics, ScoutClassification.Transparency);
-            }
-
-            for (var i = 0; i < scopes; i++)
-            {
-                postMetrics[i] = await TakeScoutFrameAsync(i, scoutExposure, cancellationToken);
-            }
+            var ota = i;
+            postMetrics[i] = await CatchAsync(ct => TakeScoutFrameAsync(ota, scoutExposure, ct), cancellationToken);
         }
-        finally
+        cancellationToken.ThrowIfCancellationRequested();
+
+        // Always re-slew to the target's actual coordinates. Leaving the mount mispointed
+        // after a nudge is bad hygiene even if we're about to advance. One that a limit stopped on the way up stays where it is.
+        if (await GotoForStageAsync(
+            $"{observation.Target.Name} again after the scout's nudge", ct => GotoTargetAsync(observation.Target, ct), cancellationToken) is not null)
         {
-            // Always re-slew to the target's actual coordinates. Leaving the mount mispointed
-            // after a nudge is bad hygiene even if we're about to advance. One that a limit stopped on the way up stays where it is.
-            if (MountEndsTheRun is null)
-            {
-                await ResilientInvokeAsync(
-                    mount.Driver,
-                    ct => mount.Driver.BeginSlewToTargetAsync(observation.Target, Configuration.MinHeightAboveHorizon, ct),
-                    ResilientCallOptions.NonIdempotentAction, cancellationToken).ConfigureAwait(false);
-                await ResilientInvokeAsync(
-                    mount.Driver,
-                    ct => mount.Driver.WaitForSlewCompleteAsync(PollDeviceStatesAsync, ct),
-                    ResilientCallOptions.IdempotentRead, cancellationToken).ConfigureAwait(false);
-            }
+            return null;
+        }
+
+        if (nudged is not GotoOutcome.Arrived)
+        {
+            // Nudge slew refused (e.g. above pole crossing), or ended on its way: bail out as inconclusive
+            _logger.LogWarning("Scout: the mount did not go up for the nudge ({Outcome}); classifying as Transparency.", nudged);
+            return (preMetrics, ScoutClassification.Transparency);
         }
 
         // Recovery decision: if any OTA's post-nudge star count clearly exceeded its pre-nudge

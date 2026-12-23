@@ -16,8 +16,6 @@ internal partial record Session
 {
     internal async ValueTask CalibrateGuiderAsync(CancellationToken cancellationToken)
     {
-        var mount = Setup.Mount;
-
         // TODO: maybe slew slightly above/below 0 declination to avoid trees, etc.
         // Slew to 30 min of hour-angle EAST of the meridian (HA = -0.5h) at the celestial
         // equator: the target is approaching the meridian but has not yet crossed it, so the GEM
@@ -33,9 +31,9 @@ internal partial record Session
             // a slew-less run never images past a flip unasked (docs/plans/slew-less-mount.md).
             _logger.LogInformation("Guider calibration: the mount cannot goto, calibrating where the rig points.");
         }
-        else if (await SlewForRunAsync(
+        else if (await GotoForStageAsync(
             $"where the guider calibrates (near the meridian, {DegreesToDMS(dec)} declination)",
-            ct => mount.Driver.BeginSlewHourAngleDecAsync(-TimeSpan.FromMinutes(30).TotalHours, dec, ct),
+            ct => GotoHourAngleDecAsync(-TimeSpan.FromMinutes(30).TotalHours, dec, ct),
             cancellationToken).ConfigureAwait(false) is { } refusal)
         {
             throw new SessionFailedException(refusal);
@@ -79,62 +77,6 @@ internal partial record Session
                     : $"The guider did not start guiding ({guider.Device.DisplayName}). Check that its camera is in focus and sees stars, then start again.");
             }
             _logger.LogError("Guider \"{GuiderName}\" was lost while it calibrated (attempt {Attempt} of {Max}).", guider.Driver, attempt, MaxSlewAttemptsPerObservation);
-        }
-    }
-
-    /// <summary>
-    /// Slews for a stage of the run that cannot go on without it, and waits for the end of the slew. Null once the mount is there; else, logged, what to tell the
-    /// person. A mount that goes silent on the way is waited for as before a target (<see cref="EnsureMountTracksAsync"/>), and told again; one that its limit
-    /// stopped on the way is not (<see cref="MountEndsTheRun"/>).
-    /// </summary>
-    /// <param name="where">Where to, in the words of a sentence: "the mount did not get to ...".</param>
-    private async ValueTask<string?> SlewForRunAsync(string where, Func<CancellationToken, ValueTask> begin, CancellationToken cancellationToken)
-    {
-        var mount = Setup.Mount.Driver;
-        for (var attempt = 1; ; attempt++)
-        {
-            // A limit that acted in an earlier stage, or in the wait below for the mount to track, would not stop this goto.
-            if (MountEndsTheRun is { } ended)
-            {
-                return ended;
-            }
-
-            Exception? failure = null;
-            try
-            {
-                await ResilientInvokeAsync(mount, begin,ResilientCallOptions.AbsoluteMove, cancellationToken).ConfigureAwait(false);
-
-                _currentActivity = "Waiting for slew to complete\u2026";
-                if (await ResilientInvokeAsync(
-                        mount,
-                        ct => mount.WaitForSlewCompleteAsync(PollDeviceStatesAsync, ct),
-                        ResilientCallOptions.IdempotentRead, cancellationToken).ConfigureAwait(false))
-                {
-                    _currentActivity = null;
-                    return MountEndsTheRun;
-                }
-            }
-            catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
-            {
-                failure = ex;
-            }
-
-            cancellationToken.ThrowIfCancellationRequested();
-            _logger.LogError(failure, "Mount {Mount} did not get to {Where} (attempt {Attempt} of {Max}).", Setup.Mount, where, attempt, MaxSlewAttemptsPerObservation);
-            if (MountEndsTheRun is { } reason)
-            {
-                return reason;
-            }
-            if (attempt >= MaxSlewAttemptsPerObservation)
-            {
-                return failure is null
-                    ? $"The mount did not get to {where}. Check it, then start again."
-                    : $"The mount did not get to {where}: {failure.Message}";
-            }
-            if (await EnsureMountTracksAsync(cancellationToken).ConfigureAwait(false) is { } refusal)
-            {
-                return refusal;
-            }
         }
     }
 
@@ -444,63 +386,6 @@ internal partial record Session
             _logger.LogError(ex, "Mount {Mount} does not say whether it is parked: {Message}", Setup.Mount, ex.Message);
             _failureReason = "The mount does not say whether it is parked. Check its connection, then start again.";
             return null;
-        }
-    }
-
-    /// <summary>
-    /// Null when the mount tracks, set to if it did not; else, logged, what to tell the person. A mount that does not answer is asked for as long as the imaging
-    /// loop goes on without it (<see cref="MaxDeviceSilence"/>): it stops the guiding within seconds, which brings the run back here, before the next slew.
-    /// A mount that its limit stopped, or that lost its position, is not set to track (<see cref="MountEndsTheRun"/>).
-    /// </summary>
-    internal async ValueTask<string?> EnsureMountTracksAsync(CancellationToken cancellationToken)
-    {
-        var mount = Setup.Mount.Driver;
-        var askedSince = _timeProvider.GetTimestamp();
-        var refusals = 0;
-        while (true)
-        {
-            if (MountEndsTheRun is { } ended)
-            {
-                return ended;
-            }
-
-            Exception? failure = null;
-            try
-            {
-                if (await ResilientInvokeAsync(mount, ct => mount.EnsureTrackingAsync(cancellationToken: ct), ResilientCallOptions.IdempotentRead, cancellationToken)
-                    .ConfigureAwait(false))
-                {
-                    return null;
-                }
-            }
-            catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
-            {
-                failure = ex;
-            }
-
-            if (await PollSignOfLifeAsync(mount, mount.IsTrackingAsync, cancellationToken) is not null && mount.Connected)
-            {
-                // It is there, and does not do as it is told. Where the call failed, that may have been one lost reply: it is told once more.
-                if (failure is null || ++refusals > 1)
-                {
-                    _logger.LogError(failure, "Failed to enable tracking of {Mount}.", Setup.Mount);
-                    return failure is null
-                        ? "The mount does not track, and did not start when it was told to. Check it, then start again."
-                        : $"The mount could not be set to track: {failure.Message}";
-                }
-            }
-            else if (SilentFor(mount) >= MaxDeviceSilence || _timeProvider.GetElapsedTime(askedSince) >= MaxDeviceSilence
-                // The mount's own count: a camera or a focuser past its threshold says nothing about the mount.
-                || GetFaultCount(mount) >= Configuration.DeviceFaultEscalationThreshold)
-            {
-                _logger.LogError(failure, "Mount {Mount} does not answer about its tracking, and has been asked long enough.", Setup.Mount);
-                return DoesNotAnswer(mount);
-            }
-
-            // Not SleepWatchingTheRigAsync, which returns at once while a device needs attention: this would spin. The poll below keeps the mount's limits.
-            _currentActivity = "Waiting for the mount to answer\u2026";
-            await _timeProvider.SleepAsync(TimeSpan.FromSeconds(5), cancellationToken);
-            await PollDeviceStatesAsync(cancellationToken);
         }
     }
 

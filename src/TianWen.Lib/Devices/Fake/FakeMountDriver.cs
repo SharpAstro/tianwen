@@ -346,7 +346,7 @@ internal sealed class FakeMountDriver(FakeDevice fakeDevice, IServiceProvider se
     /// <summary>A goto is refused while the mount does not track, as by an ASCOM one. By default it starts the tracking.</summary>
     internal bool RefusesToSlewAtRest { get; set; }
 
-    /// <summary>How many slews <see cref="SlewFault"/> or <see cref="RefusesToSlewAtRest"/> refused.</summary>
+    /// <summary>How many slews <see cref="SlewFault"/> or <see cref="RefusesToSlewAtRest"/> refused, or got lost (<see cref="LostGotos"/>).</summary>
     internal int RefusedSlewCount { get; private set; }
 
     /// <summary>Test seam: a mount that ignores a request to start tracking, as one that will not track does.</summary>
@@ -354,6 +354,9 @@ internal sealed class FakeMountDriver(FakeDevice fakeDevice, IServiceProvider se
 
     /// <summary>Test seam: how many more times the command to stop the tracking gets lost on its way.</summary>
     internal int LostStops { get; set; }
+
+    /// <summary>Test seam: how many more gotos get lost on their way.</summary>
+    internal int LostGotos { get; set; }
 
     public ValueTask<AlignmentMode> GetAlignmentAsync(CancellationToken cancellationToken)
         => ValueTask.FromResult(Alignment);
@@ -663,6 +666,13 @@ internal sealed class FakeMountDriver(FakeDevice fakeDevice, IServiceProvider se
         {
             RefusedSlewCount++;
             throw fault;
+        }
+
+        if (LostGotos > 0)
+        {
+            LostGotos--;
+            RefusedSlewCount++;
+            throw new System.IO.IOException($"{Name} did not answer (test seam)");
         }
 
         if (RefusesToSlewAtRest && !_isTracking)

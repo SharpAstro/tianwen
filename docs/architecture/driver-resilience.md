@@ -330,7 +330,7 @@ reconnect a device that comes back is a decision in #1224, the issue about telli
 - **A night that ended this way is told as one.** The flats are still taken, and then the run ends as failed with the device for its reason
   (`_observingEndedBy`), where it read as complete. So does one whose driver used up its reconnects.
 - **So is it on the way there, and before the first target.** The slew to where the run focuses and the one to where the guider calibrates
-  (`SlewForRunAsync`) wait for a mount that goes silent under way like the one before a target, and are told again, three times at most. They ended
+  (`GotoForStageAsync`) wait for a mount that goes silent under way like the one before a target, and are told again, three times at most. They ended
   the night at the mount's first silence. A mount that goes silent while it flips fails the flip, and the target is repeated: that waits for the mount,
   and points it at the target from the side it is on by then.
 - A focuser or a filter wheel is not watched like this: the autofocus or the filter change that needs it fails by itself.

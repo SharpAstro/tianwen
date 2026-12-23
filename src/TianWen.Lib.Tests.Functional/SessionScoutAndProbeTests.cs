@@ -101,7 +101,7 @@ public class SessionScoutAndProbeTests(ITestOutputHelper output)
 
         await RunScoutWithTimePumpAsync(ctx, async ct2 =>
         {
-            var result = await ctx.Session.ScoutAndProbeAsync(ctx.Session.ActiveObservation!, ct2);
+            var result = (await ctx.Session.ScoutAndProbeAsync(ctx.Session.ActiveObservation!, ct2)).ShouldNotBeNull();
             result.Classification.ShouldBe(ScoutClassification.Healthy);
             result.EstimatedClearIn.ShouldBeNull();
         }, ct);
@@ -223,7 +223,7 @@ public class SessionScoutAndProbeTests(ITestOutputHelper output)
 
         await RunScoutWithTimePumpAsync(ctx, async ct2 =>
         {
-            var result = await ctx.Session.ScoutAndProbeAsync(ctx.Session.ActiveObservation!, ct2);
+            var result = (await ctx.Session.ScoutAndProbeAsync(ctx.Session.ActiveObservation!, ct2)).ShouldNotBeNull();
             output.WriteLine($"Result: {result.Classification}, scout stars: {result.Metrics[0].StarCount}");
             result.Classification.ShouldBe(ScoutClassification.Healthy);
         }, ct);
@@ -258,7 +258,7 @@ public class SessionScoutAndProbeTests(ITestOutputHelper output)
 
         await RunScoutWithTimePumpAsync(ctx, async ct2 =>
         {
-            var result = await ctx.Session.ScoutAndProbeAsync(ctx.Session.ActiveObservation!, ct2);
+            var result = (await ctx.Session.ScoutAndProbeAsync(ctx.Session.ActiveObservation!, ct2)).ShouldNotBeNull();
             output.WriteLine($"Result: {result.Classification}, stars: {result.Metrics[0].StarCount}");
             result.Classification.ShouldBe(ScoutClassification.Transparency);
             result.EstimatedClearIn.ShouldBeNull();
@@ -352,7 +352,7 @@ public class SessionScoutAndProbeTests(ITestOutputHelper output)
 
         await RunScoutWithTimePumpAsync(ctx, async ct2 =>
         {
-            var result = await ctx.Session.ScoutAndProbeAsync(ctx.Session.ActiveObservation!, ct2);
+            var result = (await ctx.Session.ScoutAndProbeAsync(ctx.Session.ActiveObservation!, ct2)).ShouldNotBeNull();
             output.WriteLine($"Result: {result.Classification}, scout stars: {result.Metrics[0].StarCount}");
             result.Classification.ShouldBe(ScoutClassification.Healthy);
             ctx.Camera.TransientStartExposureFailures.ShouldBe(0); // counter exhausted exactly once
@@ -444,35 +444,16 @@ public class SessionScoutAndProbeTests(ITestOutputHelper output)
     public async Task AMountThatStopsWhileATreeIsWaitedOutEndsTheRunThere()
     {
         var ct = TestContext.Current.CancellationToken;
-        var seagull = new Target(7.06, -10.7, "Seagull", null);
-        await using var ctx = await CreateScoutSessionAsync([Obs(3.79, 24.1, "M45 prev"), Obs(seagull.RA, seagull.Dec, seagull.Name)], cancellationToken: ct);
-        ctx.Session.SetBaselineForObservationForTest(0,
-        [
-            new FrameMetrics(StarCount: 50, MedianHfd: 2.5f, MedianFwhm: 3.0f,
-                Exposure: TimeSpan.FromSeconds(2), Gain: 0, FilterPosition: -1),
-        ]);
-        ctx.Session.AdvanceObservationForTest();
-        ctx.Session.AdvanceObservationForTest();
-        await ctx.Mount.SetTrackingAsync(true, ct);
-        var transform = (await ctx.Mount.TryGetTransformAsync(ct)).ShouldNotBeNull();
-        var topOfTheTree = (await ctx.Mount.TryTransformJ2000ToMountNativeAsync(transform, seagull.RA, seagull.Dec, updateTime: true, ct)).ShouldNotBeNull().DecMount
-            + 0.03; // the nudge looks over it by as much again
+        var (ctx, _, dec) = await CreateOnAHiddenTargetAsync(TimeSpan.FromSeconds(2), ct);
+        await using var context = ctx;
+        var tree = new Tree(ctx, dec);
 
-        var isBehindIt = false;
-        var looksOverIt = false;
         DateTimeOffset? stoppedAt = null;
         ctx.TimeProvider.ExternalTimePump = true;
         var observing = ctx.Track(Task.Run(async () => await ctx.Session.ObservationLoopAsync(ctx.Token), ctx.Token));
         await ctx.TimeProvider.PumpUntilCompletedAsync(observing, TimeSpan.FromHours(3), onIteration: async _ =>
         {
-            var isAbove = await ctx.Mount.GetDeclinationAsync(ct) > topOfTheTree;
-            ctx.Camera.CloudCoverage = isAbove ? 0 : 0.98;
-            // The goto from home comes from above it too, so the target comes first, then the look over the tree, then the target again and the wait.
-            var isBack = looksOverIt && !isAbove;
-            looksOverIt |= isBehindIt && isAbove;
-            var stands = !await ctx.Mount.IsSlewingAsync(ct);
-            isBehindIt |= !isAbove && stands;
-            if (stoppedAt is null && isBack && stands)
+            if (await tree.IsWaitedOutAsync(ct) && stoppedAt is null)
             {
                 await ctx.Mount.SetTrackingAsync(false, ct);
                 stoppedAt = ctx.TimeProvider.GetUtcNow();
@@ -488,37 +469,50 @@ public class SessionScoutAndProbeTests(ITestOutputHelper output)
         ctx.Session.CurrentObservationIndex.ShouldBe(1);
     }
 
+    /// <summary>A camera that fails as the scout looks again after the wait does not end the run, as it does not at the scout's first look.</summary>
+    [Fact(Timeout = 60_000)]
+    public async Task ACameraThatFailsAfterATreeWasWaitedOutDoesNotEndTheRun()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var (ctx, seagull, dec) = await CreateOnAHiddenTargetAsync(TimeSpan.FromSeconds(2), ct);
+        await using var context = ctx;
+        var tree = new Tree(ctx, dec);
+
+        const int Failures = 100;
+        ctx.TimeProvider.ExternalTimePump = true;
+        var scouting = ctx.Track(Task.Run(async () => await ctx.Session.RunObstructionScoutAsync(seagull, ctx.Token), ctx.Token));
+        var isWaitedOut = false;
+        await ctx.TimeProvider.PumpUntilCompletedAsync(scouting, TimeSpan.FromHours(3), onIteration: async _ =>
+        {
+            if (await tree.IsWaitedOutAsync(ct) && !isWaitedOut)
+            {
+                isWaitedOut = true;
+                ctx.Camera.TransientStartExposureFailures = Failures;
+            }
+        }, cancellationToken: ct);
+
+        (await scouting).ShouldBe(ScoutOutcome.Proceed);
+        isWaitedOut.ShouldBeTrue("premise: the target was found behind the tree, and waited for");
+        ctx.Camera.TransientStartExposureFailures.ShouldBeLessThan(Failures, "premise: the scout looked again");
+    }
+
     /// <summary>A mount that stops while the scout looks beside the target, as at a limit, stays where it stopped: the way back is a goto like any other.</summary>
     [Fact(Timeout = 60_000)]
     public async Task AMountThatStopsBesideTheTargetIsNotSentBack()
     {
         var ct = TestContext.Current.CancellationToken;
-        var seagull = Obs(7.06, -10.7, "Seagull");
-        await using var ctx = await CreateScoutSessionAsync([Obs(3.79, 24.1, "M45 prev"), seagull],
-            SessionTestHelper.DefaultConfiguration with { ScoutExposure = TimeSpan.FromSeconds(30) }, cancellationToken: ct);
-        ctx.Session.SetBaselineForObservationForTest(0,
-        [
-            new FrameMetrics(StarCount: 50, MedianHfd: 2.5f, MedianFwhm: 3.0f,
-                Exposure: TimeSpan.FromSeconds(2), Gain: 0, FilterPosition: -1),
-        ]);
-        ctx.Session.AdvanceObservationForTest();
-        ctx.Session.AdvanceObservationForTest();
-        ctx.Camera.CloudCoverage = 0.98;
-        var transform = (await ctx.Mount.TryGetTransformAsync(ct)).ShouldNotBeNull();
-        var target = (await ctx.Mount.TryTransformJ2000ToMountNativeAsync(transform, seagull.Target.RA, seagull.Target.Dec, updateTime: true, ct)).ShouldNotBeNull();
-        await ctx.Mount.SyncRaDecAsync(target.RaMount, target.DecMount, ct);
-        await ctx.Mount.SetTrackingAsync(true, ct);
+        var (ctx, seagull, dec) = await CreateOnAHiddenTargetAsync(TimeSpan.FromSeconds(30), ct);
+        await using var context = ctx;
 
         double? stoppedAt = null;
         ctx.TimeProvider.ExternalTimePump = true;
         var scouting = ctx.Track(Task.Run(async () => await ctx.Session.ScoutAndProbeAsync(seagull, ctx.Token), ctx.Token));
         await ctx.TimeProvider.PumpUntilCompletedAsync(scouting, TimeSpan.FromMinutes(20), onIteration: async _ =>
         {
-            var declination = await ctx.Mount.GetDeclinationAsync(ct);
-            if (stoppedAt is null && declination > target.DecMount + 0.03 && !await ctx.Mount.IsSlewingAsync(ct))
+            if (stoppedAt is null && await StandsBesideAsync(ctx, dec, ct))
             {
                 await ctx.Mount.SetTrackingAsync(false, ct);
-                stoppedAt = declination;
+                stoppedAt = await ctx.Mount.GetDeclinationAsync(ct);
             }
         }, cancellationToken: ct);
         await scouting;
@@ -534,21 +528,8 @@ public class SessionScoutAndProbeTests(ITestOutputHelper output)
     public async Task AMountThatStopsWhileTheScoutExposesIsNotNudged()
     {
         var ct = TestContext.Current.CancellationToken;
-        var seagull = Obs(7.06, -10.7, "Seagull");
-        await using var ctx = await CreateScoutSessionAsync([Obs(3.79, 24.1, "M45 prev"), seagull],
-            SessionTestHelper.DefaultConfiguration with { ScoutExposure = TimeSpan.FromSeconds(30) }, cancellationToken: ct);
-        ctx.Session.SetBaselineForObservationForTest(0,
-        [
-            new FrameMetrics(StarCount: 50, MedianHfd: 2.5f, MedianFwhm: 3.0f,
-                Exposure: TimeSpan.FromSeconds(2), Gain: 0, FilterPosition: -1),
-        ]);
-        ctx.Session.AdvanceObservationForTest();
-        ctx.Session.AdvanceObservationForTest();
-        ctx.Camera.CloudCoverage = 0.98;
-        var transform = (await ctx.Mount.TryGetTransformAsync(ct)).ShouldNotBeNull();
-        var target = (await ctx.Mount.TryTransformJ2000ToMountNativeAsync(transform, seagull.Target.RA, seagull.Target.Dec, updateTime: true, ct)).ShouldNotBeNull();
-        await ctx.Mount.SyncRaDecAsync(target.RaMount, target.DecMount, ct);
-        await ctx.Mount.SetTrackingAsync(true, ct);
+        var (ctx, seagull, _) = await CreateOnAHiddenTargetAsync(TimeSpan.FromSeconds(30), ct);
+        await using var context = ctx;
 
         double? stoppedAt = null;
         ctx.TimeProvider.ExternalTimePump = true;
@@ -567,6 +548,113 @@ public class SessionScoutAndProbeTests(ITestOutputHelper output)
         ctx.Session.MountLimitVerdict.Kind.ShouldBe(MountLimitKind.DriverEnforced);
         (await ctx.Mount.IsTrackingAsync(ct)).ShouldBeFalse();
         (await ctx.Mount.GetDeclinationAsync(ct)).ShouldBe(whereItStopped, 0.001);
+    }
+
+    /// <summary>
+    /// The guider starts on the target, whatever goes wrong beside it: the goto back gets lost, once or each time that the scout sends it, or the camera fails up
+    /// there. After a lost goto the run went on from where the mount stood, about half a field beside the target, for as long as the target was due.
+    /// </summary>
+    [Theory(Timeout = 60_000)]
+    [InlineData(1, 0)]
+    [InlineData(Session.MaxSlewAttemptsPerObservation, 0)]
+    [InlineData(0, 5)]
+    public async Task TheMountComesBackToTheTargetFromTheLookBesideIt(int lostGotos, int failedExposures)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var (ctx, _, dec) = await CreateOnAHiddenTargetAsync(TimeSpan.FromSeconds(30), ct);
+        await using var context = ctx;
+        var guider = ctx.Session.Setup.Guider.Driver.ShouldBeOfType<FakeGuider>();
+        guider.StartFault = "no star"; // passes the target over, which is the last one: the mount stays where the guider was started
+        var mount = ctx.Mount.ShouldBeOfType<FakeMountDriver>();
+
+        var isBeside = false;
+        ctx.TimeProvider.ExternalTimePump = true;
+        var observing = ctx.Track(Task.Run(async () => await ctx.Session.ObservationLoopAsync(ctx.Token), ctx.Token));
+        await ctx.TimeProvider.PumpUntilCompletedAsync(observing, TimeSpan.FromHours(1), onIteration: async _ =>
+        {
+            if (!isBeside && await StandsBesideAsync(ctx, dec, ct))
+            {
+                isBeside = true;
+                mount.LostGotos = lostGotos;
+                ctx.Camera.TransientStartExposureFailures = failedExposures;
+            }
+        }, progress: () => ctx.Session.ImagingLoopTicks, cancellationToken: ct);
+        await observing;
+
+        isBeside.ShouldBeTrue("premise: the scout looked beside the target");
+        mount.RefusedSlewCount.ShouldBe(lostGotos, "premise: the way back got lost");
+        guider.GuideStartAttempts.ShouldBeGreaterThan(0);
+        (await mount.GetDeclinationAsync(ct)).ShouldBe(dec, 0.01);
+        ctx.Camera.TransientStartExposureFailures.ShouldBeLessThan(Math.Max(failedExposures, 1), "premise: the camera failed");
+    }
+
+    /// <summary>A target that the mount never comes back to is passed over after as many tries as one whose goto fails, and not imaged from beside it.</summary>
+    [Fact(Timeout = 60_000)]
+    public async Task ATargetTheMountNeverComesBackToIsPassedOver()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var (ctx, _, dec) = await CreateOnAHiddenTargetAsync(TimeSpan.FromSeconds(30), ct);
+        await using var context = ctx;
+        var mount = ctx.Mount.ShouldBeOfType<FakeMountDriver>();
+
+        ctx.TimeProvider.ExternalTimePump = true;
+        var observing = ctx.Track(Task.Run(async () => await ctx.Session.ObservationLoopAsync(ctx.Token), ctx.Token));
+        await ctx.TimeProvider.PumpUntilCompletedAsync(observing, TimeSpan.FromHours(1), onIteration: async _ =>
+        {
+            if (await StandsBesideAsync(ctx, dec, ct))
+            {
+                mount.LostGotos = Session.MaxSlewAttemptsPerObservation; // the scout's own tries, each time; the goto that points the target again arrives
+            }
+        }, progress: () => ctx.Session.ImagingLoopTicks, cancellationToken: ct);
+        await observing;
+
+        ctx.Session.CurrentObservationIndex.ShouldBe(2, "it was the last one");
+        ctx.Session.Setup.Guider.Driver.ShouldBeOfType<FakeGuider>().GuideStartAttempts.ShouldBe(0);
+        mount.RefusedSlewCount.ShouldBe(Session.MaxSlewAttemptsPerObservation * Session.MaxSlewAttemptsPerObservation);
+    }
+
+    /// <summary>A run whose mount stands on the second target, the Seagull, where the scout sees next to no stars. <c>Dec</c> is where that is for the mount.</summary>
+    private async Task<(SessionTestContext Ctx, ScheduledObservation Seagull, double Dec)> CreateOnAHiddenTargetAsync(
+        TimeSpan scoutExposure, CancellationToken cancellationToken)
+    {
+        var seagull = Obs(7.06, -10.7, "Seagull");
+        var ctx = await CreateScoutSessionAsync([Obs(3.79, 24.1, "M45 prev"), seagull],
+            SessionTestHelper.DefaultConfiguration with { ScoutExposure = scoutExposure }, cancellationToken);
+        ctx.Session.SetBaselineForObservationForTest(0,
+        [
+            new FrameMetrics(StarCount: 50, MedianHfd: 2.5f, MedianFwhm: 3.0f,
+                Exposure: TimeSpan.FromSeconds(2), Gain: 0, FilterPosition: -1),
+        ]);
+        ctx.Session.AdvanceObservationForTest();
+        ctx.Session.AdvanceObservationForTest();
+        ctx.Camera.CloudCoverage = 0.98;
+        var transform = (await ctx.Mount.TryGetTransformAsync(cancellationToken)).ShouldNotBeNull();
+        var (ra, dec, _, _) = (await ctx.Mount.TryTransformJ2000ToMountNativeAsync(transform, seagull.Target.RA, seagull.Target.Dec, updateTime: true, cancellationToken))
+            .ShouldNotBeNull();
+        await ctx.Mount.SyncRaDecAsync(ra, dec, cancellationToken);
+        await ctx.Mount.SetTrackingAsync(true, cancellationToken);
+        return (ctx, seagull, dec);
+    }
+
+    /// <summary>How far above the target the nudge is certain to have the mount, in degrees: it goes about twice as far.</summary>
+    private const double Beside = 0.03;
+
+    private static async ValueTask<bool> StandsBesideAsync(SessionTestContext ctx, double targetDec, CancellationToken cancellationToken)
+        => await ctx.Mount.GetDeclinationAsync(cancellationToken) > targetDec + Beside && !await ctx.Mount.IsSlewingAsync(cancellationToken);
+
+    /// <summary>A tree in front of the target: the sky is clear above it alone, where the nudge looks.</summary>
+    private sealed class Tree(SessionTestContext ctx, double targetDec)
+    {
+        private bool _wasLookedOver;
+
+        /// <summary>Whether the scout has looked over the tree and the mount stands on the target again, which is waited for. Sets the sky for where the mount points now.</summary>
+        public async ValueTask<bool> IsWaitedOutAsync(CancellationToken cancellationToken)
+        {
+            var isAbove = await ctx.Mount.GetDeclinationAsync(cancellationToken) > targetDec + Beside;
+            ctx.Camera.CloudCoverage = isAbove ? 0 : 0.98;
+            _wasLookedOver |= isAbove;
+            return _wasLookedOver && !isAbove && !await ctx.Mount.IsSlewingAsync(cancellationToken);
+        }
     }
 
     [Fact(Timeout = 30_000)]

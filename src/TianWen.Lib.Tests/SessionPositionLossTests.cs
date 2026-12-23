@@ -17,9 +17,10 @@ namespace TianWen.Lib.Tests;
 [Collection("Session")]
 public class SessionPositionLossTests(ITestOutputHelper output)
 {
-    private async Task<(SessionTestContext Ctx, FakeSkywatcherSerialDevice Board, (int Ra, int Dec) Before)> TrackingRigThatLosesPowerAsync(CancellationToken ct)
+    private async Task<(SessionTestContext Ctx, FakeSkywatcherSerialDevice Board, (int Ra, int Dec) Before)> TrackingRigThatLosesPowerAsync(
+        CancellationToken ct, SessionConfiguration? configuration = null)
     {
-        var ctx = await SessionTestHelper.CreateSessionAsync(output, mountPort: "SkyWatcher", cancellationToken: ct);
+        var ctx = await SessionTestHelper.CreateSessionAsync(output, configuration, mountPort: "SkyWatcher", cancellationToken: ct);
         await ctx.Mount.SetSiteLatitudeAsync(48.2, ct);
         await ctx.Mount.SetSiteLongitudeAsync(16.3, ct);
         var lst = await ctx.Mount.GetSiderealTimeAsync(ct);
@@ -130,6 +131,21 @@ public class SessionPositionLossTests(ITestOutputHelper output)
         var failure = await Should.ThrowAsync<SessionFailedException>(async () => await ctx.Session.CalibrateGuiderAsync(ct));
 
         failure.Message.ShouldBe(ctx.Session.FailureReason.ShouldNotBeNull());
+        board.Steps.ShouldBe((0, 0));
+    }
+
+    /// <summary>Nor do the flats at dawn send it near the zenith, as they do after a mount limit: where it would go from here is not known.</summary>
+    [Fact(Timeout = 60_000)]
+    public async Task TheSkyFlatsAfterAPowerLossLeaveTheMountWhereItIs()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var (ctx, board, _) = await TrackingRigThatLosesPowerAsync(ct,
+            SessionTestHelper.DefaultConfiguration with { FlatSkySunAltitudeBrightDeg = 90, FlatSkySunAltitudeDarkDeg = -90 }); // the window is never past
+        await ctx.Session.PollDeviceStatesAsync(ct);
+        ctx.Session.PositionLostEndsRun.ShouldBeTrue("premise: nobody was there to restore it");
+
+        (await ctx.Session.TakeSkyFlatsAsync(TwilightPeriod.Dawn, ct)).ShouldBeFalse();
+
         board.Steps.ShouldBe((0, 0));
     }
 }

@@ -729,15 +729,30 @@ stood past its limit as it began ended at its first target. Three faults, all of
   off, and then the park where one is asked for.
 - **A stop that gets lost is told again at the next look.** The latch is set once the mount has stopped. It was set as the stop was asked
   for, and said "tracking is stopped" of a mount that turned on. A park that fails on a stopped mount is not repeated.
-- **A run whose goto a limit ended does not try again** (`Session.MountEndsTheRun`): not the centring, not a flip, not a stage before the
-  first target, not the scout's way back. The limit acts once, so it would not stop the next goto. The flats at dawn and the park at the
-  end of the run are still commanded: they take the mount out of there.
+- **A run does not set its mount going again once a limit has stopped it**, in a goto or not. The limit acts once, so nothing would stop the
+  next goto. See "One place sets a run's mount going" below.
 - **The poll asks whether the mount slews before it asks where it points.** All that is read after a "no" is of one pose. Asked last, a
   flip that ended in between had the hour angle of the one side and the pier side of the other.
 - **The limit's own park takes the mount out of the limit, and the run still ends on what it reached.**
 
 **Not covered:** on a mount without an axis to read, a goto that passes through the limit on its way and lands clear of it. The way is the
 driver's own, and nothing here can see it.
+
+### One place sets a run's mount going
+
+`Session.Goto.cs` holds it: every goto of a run is sent by `GotoAsync`, and `EnsureMountTracksAsync` alone switches the tracking on. **Both
+ask, last thing before they tell the mount, whether it has ended the run** (`MountEndsTheRun`: a limit was reached, or the position was lost
+and nobody restored it), and do nothing then. A goto that a limit stopped on its way says so as well (`GotoOutcome.MountEndsTheRun`), since
+that mount stands still like one that has arrived. A caller has nothing to ask, only to act on the answer.
+
+**Why.** Each caller asked for itself, some time before its goto, and what lies between can be long: a guider that is gone is waited for up to
+five minutes, a silent mount as long, a flip waits for a slew that is still under way, the scout exposes. All of that polls the rig, so any
+of it can be where the limit acts, and the goto that followed sent the mount out with nothing left to stop it. Five places had that gap, and
+a sixth would have been the next one written. `OnePlaceSetsTheMountGoingTests` reads the session's sources for a call beside the one place.
+
+**Two moves are still made after a limit**, both out of it: the goto near the zenith for the sky flats at dawn, where the tracking is off
+(`leavesTheLimits`; a lost position hinders that one too), and the park at the end of the run. A mount that cannot goto is moved by its
+own routine (`Session.SlewLess.cs`), which `GotoAsync` starts like a goto.
 
 Pinned in `SessionMountLimitTests` and `MountLimitWatcherTests` (at rest, on the way out, on the way in, landed without a word of the
 side or while the mount is being read, a stop that gets lost, a flip), `SessionObservationLoopTests.AGotoFromTheEastToTheWestReachesNoLimit` (the plain fake, LX200, OnStep and

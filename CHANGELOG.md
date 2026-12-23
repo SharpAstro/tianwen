@@ -275,7 +275,8 @@ now and tracks again for the next target. One that cannot be stopped is watched,
 **Mount limits stop what goes past them, and nothing else.** With the limits switched on, a run with a mount of the LX200 family ended at its first goto, a goto
 from the east to the west or a meridian flip could end one on other mounts, and so did a mount that merely stood past its limit as the run began, parked or stopped
 there earlier. A goto that did go past the limit was not stopped by it. Now a goto is judged where it lands, or on its way where the mount tells the angle of its
-axis, and is ended where it goes past; a mount at rest is reported and left alone; and a stop command that gets lost is sent again.
+axis, and is ended where it goes past; a mount at rest is reported and left alone; and a stop command that gets lost is sent again. A run does not send its mount
+out again once a limit has stopped it, whatever it was waiting for just then.
 
 **An LX200 or an OnStep on its cable or its Wi-Fi takes the command after the guiding.** The built-in guider stopped in the middle of a correction and
 left the mount carrying it out, and neither takes a goto or a stop of its tracking meanwhile, nor an OnStep a park. A change of target that fell into a
@@ -289,6 +290,10 @@ is waited for as it is before a target.
 **A focuser that never arrives no longer holds a run.** One that is stuck, or whose driver goes on saying that it moves, was waited for without an end by an
 autofocus, a filter change and a move by hand. Once it has stood in one place for five minutes it is halted, and the move has failed: an autofocus is
 given up and the run goes on.
+
+**A run no longer images beside its target after a look for a tree.** A new target with too few stars is looked at again about half a field higher, which tells
+a tree from cloud. Where the goto back got lost, the run went on from up there for as long as the target was due. The goto is sent again now, and where that
+does not help the target is pointed and centred anew. A camera that failed as the scout looked again, once the tree had been waited out, ended the run.
 
 **PHD2 guides with the profile chosen in the Equipment tab.** It guided with whichever one stood in PHD2, since TianWen compared the chosen name with itself.
 A chosen profile that PHD2 does not have ends the start of a run, which says so. A profile with `#`, `?` or `%` in its name has to be chosen once more: its
