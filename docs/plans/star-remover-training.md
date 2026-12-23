@@ -18709,8 +18709,10 @@ within 30 px of the star, against the same plate 110 px away, both blurred by 2 
   coloured dots at its companion (2.6 against 9.8), and two in the Running Chicken nebula with a few faint red patches (2.4 against 1.8
   alone and 2.2 against 8.9).
 - **The two deep photos of the Pleiades, by themselves:** of 34 and 41 giants, 25 and 27 stand out with our remover alone, 9 and 12
-  with the step. The giant itself is gone at each of the 21. What stands out are the small stars beside it, which our model leaves
-  all over these two photos, giant or not (some nine in ten of those under 30 noises), and at one place a faint purple arc.
+  with the step. The giant itself is gone at each of the 21. What stands out are the small stars beside it, and at one place a faint
+  purple arc. Our model leaves small stars all over these two photos, giant or not (#2899). They are drawn two to three times as wide
+  there as on 36 other photos measured. Of 4,415 small ones on 2022-01-04 34 % keep more than half their height: 84 % of those 15 to 19
+  noises high, 1 % of those over 80. Two photos through the 61 mm refractor keep none.
 - **How many there are:** the rules find 258 giants on 81 of the 201 session masters, one on 40 of them and at most nine, but for
   the two deep photos of the Pleiades (34 and 41).
 - **Giants with a nebula of their own** (#2897): the rules find 22 on five photos, which the step left standing before. The number is
@@ -18788,9 +18790,9 @@ giant's own entry leaves the catalogue planes with it (`CatalogueScene.WithoutGi
 no longer there (kept, the filled middle comes out 0.1 noise darker). The dig fill and the hold at the photo read the photo
 without its giants. **Which cores are protected is read off the photo as it came:** a giant's glow and the nebula round it are one
 source that peaks on a star, which gets no core, and with lambda Centauri gone the brightest hundredth of its nebula passed for
-one, so its small stars came back as white dots. A step's key moved with it, and again with #2897: `remove-stars` is Version 9, the enhance Version 10,
-`combine` Version 8 and `remove-giants` Version 2. The scoring and training scripts pass `--no-giant-step`, so every number in this document is still the
-model's own.
+one, so its small stars came back as white dots. A step's key moved with it, and again with #2897: `remove-stars` is Version 9,
+the enhance Version 10, `combine` Version 8 and `remove-giants` Version 2. The scoring and training scripts pass
+`--no-giant-step`, so every number in this document is still the model's own.
 
 **Several masters of one sky** (`image remove-stars` with R, G, B and H-alpha, `combine`). Each master finds its own giants, so a star
 could be taken out of red and left in H-alpha, and `add-line` would then put its remnant into red. Measured on LDN 1622 (QSI 683, the

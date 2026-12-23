@@ -113,12 +113,12 @@ internal sealed class NebulaUnderGlare
         var parts = new AllColours(cells, colours, NebulaTexture.Read(without, known, window));
 
         // All the times there are, and once doubtful cells say less those next to the ones found.
-        var best = times ?? parts.Likeliest(near: null);
+        var best = times ?? parts.Likeliest(near: null, cancellationToken);
         for (var round = 0; round < DoubtRounds; round++)
         {
             cancellationToken.ThrowIfCancellationRequested();
             parts.Doubt(best);
-            best = times ?? parts.Likeliest(near: best);
+            best = times ?? parts.Likeliest(near: best, cancellationToken);
         }
         cancellationToken.ThrowIfCancellationRequested();
         return parts.TakeApart(best, window, fromPx);
@@ -381,7 +381,7 @@ internal sealed class NebulaUnderGlare
         private static Span<double> Row(double[] triangle, int row) => triangle.AsSpan(row * (row + 1) / 2, row + 1);
 
         /// <summary>The times the photo is likeliest with: of all there are, or of those next to some.</summary>
-        public (double Off, double Lit) Likeliest((double Off, double Lit)? near)
+        public (double Off, double Lit) Likeliest((double Off, double Lit)? near, CancellationToken cancellationToken)
         {
             var tried = new List<(double Off, double Lit)>();
             for (var off = 0; off < OffTimes.Length; off++)
@@ -395,7 +395,7 @@ internal sealed class NebulaUnderGlare
                 }
             }
             var likely = new double[tried.Count];
-            Parallel.For(0, likely.Length, k => likely[k] = Likelihood(tried[k]));
+            Parallel.For(0, likely.Length, new ParallelOptions { CancellationToken = cancellationToken }, k => likely[k] = Likelihood(tried[k]));
             var best = 0;
             for (var k = 1; k < likely.Length; k++)
             {

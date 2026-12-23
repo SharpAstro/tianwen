@@ -56,8 +56,9 @@ internal static class GiantMath
     /// </summary>
     public static double ByWeight(Span<double> values, Span<double> says, double share)
     {
+        const int mostOnTheStack = 512;
         values.Sort(says);
-        Span<double> places = stackalloc double[values.Length];
+        Span<double> places = values.Length <= mostOnTheStack ? stackalloc double[values.Length] : new double[values.Length];
         var sum = 0.0;
         for (var i = 0; i < places.Length; i++)
         {
