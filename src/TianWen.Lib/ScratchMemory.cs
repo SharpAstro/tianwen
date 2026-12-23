@@ -1,6 +1,7 @@
 using System;
 using System.Buffers;
 using System.Runtime.InteropServices;
+using System.Threading;
 
 namespace TianWen.Lib;
 
@@ -22,11 +23,29 @@ internal static class ScratchMemory
     /// <summary>The bytes from which on a block is the system's own memory.</summary>
     internal const int SystemFrom = 1 << 20;
 
+    private static int _asNaN;
+
     /// <summary>
-    /// Set by a test: every block starts with all its bits set, which is not-a-number in every floating point type, so an answer that reads what
-    /// was never written shows it.
+    /// Whether every block starts with all its bits set, which is not-a-number in every floating point type, so an answer that reads what
+    /// was never written shows it. So for as long as a test holds <see cref="HoldStartsAsNaN"/>.
     /// </summary>
-    internal static bool StartsAsNaN { get; set; }
+    internal static bool StartsAsNaN => Volatile.Read(ref _asNaN) > 0;
+
+    /// <summary>
+    /// For a test: blocks start as NaN until the answer is disposed, and until every other holder's is. Tests run beside each other, and one
+    /// that ends must not turn it off under another (#2900). Dispose it once.
+    /// </summary>
+    internal static NaNHold HoldStartsAsNaN()
+    {
+        Interlocked.Increment(ref _asNaN);
+        return default;
+    }
+
+    /// <summary>One test's hold, always in a <c>using</c>.</summary>
+    internal readonly struct NaNHold : IDisposable
+    {
+        public void Dispose() => Interlocked.Decrement(ref _asNaN);
+    }
 
     /// <summary>
     /// A block of <paramref name="length"/> values, the caller's until it is disposed. It holds whatever was there before: a caller that needs

@@ -188,10 +188,10 @@ public class GiantStarRemovalTests(GiantStarRemovalFixture measured, LitGiantFix
     internal static readonly ImmutableArray<(double Dx, double Dy, double Share)> FourOthers = [(-360, -340, .9), (350, 365, .6), (-355, 345, 1.3), (365, -350, .7)];
 
     [Theory]
-    [InlineData(30, 120, 0, 0)]
+    [InlineData(30, 120, 0, 0, Traits = ["Category", "Heavy"])] // 30.9 s on CI
     [InlineData(LitGiantFixture.WidePx, LitGiantFixture.Light, 0, 0)]
     [InlineData(110, 60, 0, 0)]
-    [InlineData(90, 40, .25, .03)]
+    [InlineData(90, 40, .25, .03, Traits = ["Category", "Heavy"])] // 34.9 s on CI
     public void AGiantWithANebulaOfItsOwnIsTakenOutAndTheNebulaStays(double widePx, double light, double wisps, double lobes)
     {
         // As Merope has on every photo of the Pleiades: a glow round the star that no other star of the photo has, wisps in it, and the
@@ -226,21 +226,17 @@ public class GiantStarRemovalTests(GiantStarRemovalFixture measured, LitGiantFix
     }
 
     [Fact]
+    [Trait("Category", "Heavy")] // 30.4 s on CI
     public void WhatIsTakenApartDoesNotDependOnWhatARentedGridHeldBefore()
     {
         // The solve and the ground under its light work in ScratchMemory, which starts with whatever was there. The fixture's run
         // started so; this one starts with NaN in every block.
         float[] second;
-        ScratchMemory.StartsAsNaN = true;
-        try
+        using (ScratchMemory.HoldStartsAsNaN())
         {
             var (plate, giants) = GiantStarRemoval.Apply(litGiant.Scene.PhotoImage, catalogue: null, progress: null, TestContext.Current.CancellationToken);
             giants.Count(static giant => giant.HasNebula).ShouldBe(1);
             second = plate.GetChannelSpan(0).ToArray();
-        }
-        finally
-        {
-            ScratchMemory.StartsAsNaN = false;
         }
 
         litGiant.Giants.Count(static giant => giant.HasNebula).ShouldBe(1);
@@ -256,7 +252,7 @@ public class GiantStarRemovalTests(GiantStarRemovalFixture measured, LitGiantFix
 
     [Theory]
     [InlineData(2.9, 53)]
-    [InlineData(.8, 54)]
+    [InlineData(.8, 54, Traits = ["Category", "Heavy"])] // 36.9 s on CI
     public void ABrightKnotOfTheNebulaStaysAsItIs(double towards, int seed)
     {
         // As IC 349 stands beside Merope: as bright there as the star's own light, and twice as wide as a star.
