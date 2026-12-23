@@ -209,7 +209,7 @@ public class ClassicalStarRemoverCatalogueTests(AskedSkyFixture sky, ITestOutput
         {
             Say($"by form, within 2 px {ByForm(x, y, 2.0):F1} noises off", Around(sky.ByForm, x, y, 3));
             Say($"asked, within 2 px {Asked(x, y, 2.0):F1} noises off", Around(sky.Asked, x, y, 3));
-            Around(sky.Asked, x, y, 1).ShouldContain(static s => s.Outcome == StarFitOutcome.Subtracted && s.Catalogue == CatalogueWord.Star);
+            Around(sky.Asked, x, y, 1).ShouldContain(static s => s.Outcome == StarFitOutcome.Subtracted && s.Catalogue == CatalogueWord.Star && s.CatalogueShare == 1f);
         }
         AskedSkyFixture.OnTheFlank.Average(at => Asked(at.X, at.Y, 2.0)).ShouldBeLessThan(0.4 * AskedSkyFixture.OnTheFlank.Average(at => ByForm(at.X, at.Y, 2.0)));
     }
@@ -333,6 +333,7 @@ public class ClassicalStarRemoverCatalogueTests(AskedSkyFixture sky, ITestOutput
     }
 
     [Fact(Timeout = 300_000)]
+    [Trait("Category", "Heavy")]
     public async Task WhereTooFewStarsBurnOutTheCatalogueSaysWhichFlatTopIsAStars()
     {
         // Two burnt-out stars, too few to read a height off, one of them a giant whose brightest pixel lies far from its middle; and a nebula

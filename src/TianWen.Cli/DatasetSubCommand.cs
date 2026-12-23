@@ -980,11 +980,11 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
                           "(<stem>_plate.profile.json), where it has none (every one with --force), checked against the store's record.",
         };
 
-        // The conversion and the range check are one custom parser: reading a converted value in a validator throws
-        // InvalidOperationException out of Parse when the token is not a number.
         var catalogueOpt = ImageSubCommand.CoreCatalogueOption();
         catalogueOpt.Description = "The star catalogue asked, on a plate-solved master, which points of light can be stars: a small nebula it has no star for "
             + "stays in the plate, a catalogued star on a nebula goes (auto: the star database ASTAP installs, else the embedded catalogue; none: by form alone).";
+        // The conversion and the range check are one custom parser: reading a converted value in a validator throws
+        // InvalidOperationException out of Parse when the token is not a number.
         var detectionSigmaOpt = new Option<float?>("--detection-sigma")
         {
             CustomParser = result =>

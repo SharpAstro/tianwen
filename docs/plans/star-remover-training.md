@@ -1641,7 +1641,9 @@ remover two faults, and the two are its own known ones:
 
 **What asks now.** Every master is plate-solved, and the star database that ASTAP installs is on the computer. So the builder asks
 it about each spot (`CatalogueWitness`; `dataset starless-plates --core-catalogue`, on by default; our own reader, the largest
-database found). Without a solution or a database the form decides, as before.
+database found). Without a solution or a database the catalogue is asked nothing and the form decides. That is not quite the form of
+before: the burnt-out height under **A flat top** below is a rule of the form, new here and applied with or without a catalogue, and
+so are the four fixes under **Four older faults**.
 
 - **The catalogue's stars are put where the photo has them** (`CataloguePlaces`). Most of the solutions have no distortion terms, so
   they are right in the middle and off towards the corners: the worst of 25 regions is off by more than 2 px on 17 of 140 photos
@@ -1667,7 +1669,8 @@ database found). Without a solution or a database the form decides, as before.
   in it, such as the hump of a nebula, and it is fitted once more over a sky that bends. What that leaves is the star's height, and
   where it leaves none there is no star. On five photos 533 of 3,494 such places are asked twice: 157 hold a star of less light, 47
   none, and the others are taken at the most a star may be. The sky may not bend everywhere: in a crowd it takes a part of the star.
-- **A flat top** is a burnt-out star's only from half the height at which the photo burns out, over the photo's darkest sky. Where
+- **A flat top** is a burnt-out star's only from half the height at which the photo burns out, over the photo's darkest sky, with or
+  without a catalogue; one under it that is wider than a star is judged as any other spot is. Where
   fewer than five stars burn out near the photo's highest top, the catalogue is asked of each flat top. It is asked at the top's
   middle: the brightest pixel of a giant may lie anywhere on it.
 - **A core dimmer than its own wings say** is how a star undersampled and burnt out looks, and how every galaxy does. Where the
@@ -1685,7 +1688,7 @@ database found). Without a solution or a database the form decides, as before.
 - **A galaxy's core** is in the star database as a star of its own. Those are left out by the catalogued galaxies' places
   (`GalaxyNuclei.WithoutNuclei`).
 
-**Three older faults, found on the way.** Between two holes a pixel or two could stay unfilled that had lain under a star's
+**Four older faults, found on the way.** Between two holes a pixel or two could stay unfilled that had lain under a star's
 light; the fill spread them over both holes as a coloured patch. And the grain drawn into a hole was read off first differences,
 which count a slope as noise, so on a nebula's ridge it was up to seven times the photo's. It is now held to what second
 differences say just round the hole, which a slope does not touch.
@@ -1697,7 +1700,11 @@ Nothing came off the plate for that star, and the fill, which goes as far as a s
 over, 560 px from there. The height a star was fitted at is held to the same bound now. That refuses 2 of 969,437 taken stars, both
 on this photo.
 
-**A fourth, #2907: a dead pixel coloured the whole hole beside it.** The push-pull pyramid gives a block with one known pixel that
+The fourth is on a colour plate: each channel's height of a fitted star, single or one of a pair, was read in a window 2 px wider than
+the one the luminance was fitted in. Five pixels from a bright pair over a ridge the colours came out at less than half of the star, and
+the rest of it stayed. The channels are now read in the luminance fit's own window, which changes the colour heights of fitted stars.
+
+**A fifth, #2907: a dead pixel coloured the whole hole beside it.** The push-pull pyramid gives a block with one known pixel that
 pixel's value at its full weight. Three dead pixels at the edge of a hole, 14 to 17 noises too dark in red, left its middle 7 noises
 too dark: a turquoise disc 20 px wide on the Large Magellanic Cloud of 2021-12-11. Once a plate is done, what a small island of such
 pixels gave the holes beside it is now taken out of them again (`HoleFill.TakeIslandsOut`): the difference between two fills of those
@@ -1733,7 +1740,7 @@ stands on either.
 | Small Magellanic Cloud 2026-08-01, narrowband | 1.4 to 0.2 % | 1.2 to 0.1 % | 0.4 to 0.0 % | 0.0 % |
 | Carina Nebula 2024-03-07, S II alone | 3.4 to 0.4 % | 2.4 to 0.1 % | 2.0 to 0.0 % | 0.0 % |
 | Large Magellanic Cloud 2021-12-11 | 2.9 to 0.9 % | 2.3 to 0.8 % | 1.2 to 0.6 % | 0.0 % |
-| Large Magellanic Cloud 2021-12-29 | 2.9 to 0.6 % | 2.0 to 0.4 % | 1.2 to 0.5 % | 0.5 % |
+| Large Magellanic Cloud 2021-12-29 | 2.9 to 0.7 % | 2.0 to 0.4 % | 1.2 to 0.5 % | 0.5 % |
 | Lagoon Nebula 2025-05-25 | 1.4 to 0.6 % | 0.9 to 0.1 % | 0.9 to 0.1 % | 0.0 % |
 | Running Chicken Nebula 2026-02-20 | 0.0 % | 0.4 to 0.0 % | 0.5 to 0.0 % | 0.1 to 0.0 % |
 | Orion Nebula 2022-12-03 | 1.0 to 0.1 % | 0.6 to 0.1 % | 0.3 % | 0.0 % |
@@ -1750,7 +1757,7 @@ What the plates keep of the light of catalogued nebulae, clusters and galaxies:
 
 | object | photo | stored plate | new plate |
 |---|---|---|---|
-| Ghost Head (NGC 2080) | Tarantula Nebula | 0 % | 99 % |
+| Ghost Head (NGC 2080) | Tarantula Nebula | 0 % | 100 % |
 | IC 2145 | Tarantula Nebula | 2 % | 96 % |
 | nebula at 1662, 706 | Tarantula Nebula | 1 % | 98 % |
 | Bug Nebula | Bug Nebula | 0 % | 100 % |
