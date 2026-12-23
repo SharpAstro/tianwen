@@ -156,7 +156,7 @@ internal abstract partial class DALCameraDriver<TDevice, TDeviceInfo> : DALDevic
 
     public bool UsesOffsetValue { get; private set; }
 
-    public bool UsesOffsetMode => true;
+    public bool UsesOffsetMode => false;
 
     public double PixelSizeX { get; private set; } = double.NaN;
 
@@ -751,9 +751,11 @@ internal abstract partial class DALCameraDriver<TDevice, TDeviceInfo> : DALDevic
         {
             OffsetMin = offsetMin;
             OffsetMax = offsetMax;
+            UsesOffsetValue = true;
         }
         else
         {
+            UsesOffsetValue = false;
             OffsetMin = int.MinValue;
             OffsetMax = int.MinValue;
         }
@@ -762,9 +764,11 @@ internal abstract partial class DALCameraDriver<TDevice, TDeviceInfo> : DALDevic
         {
             GainMin = gainMin <= short.MaxValue ? (short)gainMin : short.MinValue;
             GainMax = gainMax <= short.MaxValue ? (short)gainMax : short.MaxValue;
+            UsesGainValue = true;
         }
         else
         {
+            UsesGainValue = false;
             GainMin = short.MinValue;
             GainMax = short.MinValue;
         }

@@ -49,6 +49,9 @@ namespace TianWen.UI.Abstractions
         // What a sequence's rotation light reads a planet's turn in (#1340).
         double PixelScaleArcsec = double.NaN)
     {
+        /// <summary>The gain the camera stands at, or null when it has none or cannot say (<see cref="CameraReading.Gain"/>).</summary>
+        public short? KnownGain => CurrentGain == short.MinValue ? null : CurrentGain;
+
         /// <summary>Default instance with NaN temperatures and no connections.</summary>
         public static readonly PreviewOTATelemetry Unknown = new PreviewOTATelemetry(
             "", "", double.NaN, double.NaN, double.NaN,

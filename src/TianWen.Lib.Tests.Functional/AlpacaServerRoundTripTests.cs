@@ -4,6 +4,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Shouldly;
 using System;
+using System.IO;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using System.Net.Http;
@@ -293,6 +294,131 @@ namespace TianWen.Lib.Tests.Functional
                 await client.PutAsync(_baseUrl, "camera", 0, "setccdtemperature", [new("SetCCDTemperature", "-15")], ct));
 
             refused.ErrorNumber.ShouldBe(0x400, "NotImplemented");
+        }
+
+        /// <summary>A gain or an offset outside the camera's range is an InvalidValue that says the range, and the old one stays.</summary>
+        [Theory]
+        [InlineData("gain", "Gain", "takes a gain between")]
+        [InlineData("offset", "Offset", "takes an offset between")]
+        public async Task AGainOrAnOffsetTheCameraDoesNotTakeIsAnInvalidValueAndTheOldOneStays(string member, string parameter, string words)
+        {
+            var client = NewAlpacaClient();
+            var ct = TestContext.Current.CancellationToken;
+            await client.PutAsync(_baseUrl, "camera", 0, "connected", [new("Connected", "true")], ct);
+            var min = await client.GetIntAsync(_baseUrl, "camera", 0, $"{member}min", ct);
+            var max = await client.GetIntAsync(_baseUrl, "camera", 0, $"{member}max", ct);
+            await client.PutAsync(_baseUrl, "camera", 0, member, [new(parameter, $"{max - 1}")], ct);
+
+            var refused = await Should.ThrowAsync<AlpacaException>(async () =>
+                await client.PutAsync(_baseUrl, "camera", 0, member, [new(parameter, $"{max + 1}")], ct));
+
+            refused.ErrorNumber.ShouldBe(0x401, "InvalidValue");
+            refused.Message.ShouldContain($"{words} {min} and {max}");
+            (await client.GetIntAsync(_baseUrl, "camera", 0, member, ct)).ShouldBe(max - 1);
+        }
+
+        /// <summary>ASCOM knows two ways to a gain, a number and the place of a name in a list, and a camera has one of them: the other's members are NotImplemented.</summary>
+        [Fact]
+        public async Task ACameraThatTakesANumberHasNoNamesForItsGainOrItsOffset()
+        {
+            var client = NewAlpacaClient();
+            var ct = TestContext.Current.CancellationToken;
+            await client.PutAsync(_baseUrl, "camera", 0, "connected", [new("Connected", "true")], ct);
+
+            foreach (var member in (string[])["gains", "offsets"])
+            {
+                (await Should.ThrowAsync<AlpacaException>(async () => await client.GetStringArrayAsync(_baseUrl, "camera", 0, member, ct)))
+                    .ErrorNumber.ShouldBe(0x400, $"NotImplemented: {member}");
+            }
+        }
+
+        /// <summary>A camera with neither answers each of their members with NotImplemented, as ASCOM does, and never with a number it is not at.</summary>
+        [Fact]
+        public async Task ACameraWithoutAGainAndAnOffsetHasNoneOfTheirMembers()
+        {
+            var client = NewAlpacaClient();
+            var ct = TestContext.Current.CancellationToken;
+            await client.PutAsync(_baseUrl, "camera", 0, "connected", [new("Connected", "true")], ct);
+            _hub.ShouldNotBeNull().TryGetConnectedDriver<FakeCameraDriver>(new Uri("Camera://FakeDevice/FakeCamera1"), out var camera).ShouldBeTrue();
+            camera.ShouldNotBeNull().MakeWithoutGainAndOffset();
+
+            foreach (var member in (string[])["gain", "gainmin", "gainmax", "offset", "offsetmin", "offsetmax"])
+            {
+                (await Should.ThrowAsync<AlpacaException>(async () => await client.GetIntAsync(_baseUrl, "camera", 0, member, ct)))
+                    .ErrorNumber.ShouldBe(0x400, $"NotImplemented: {member}");
+            }
+            foreach (var (member, parameter) in ((string, string)[])[("gain", "Gain"), ("offset", "Offset")])
+            {
+                (await Should.ThrowAsync<AlpacaException>(async () => await client.PutAsync(_baseUrl, "camera", 0, member, [new(parameter, "0")], ct)))
+                    .ErrorNumber.ShouldBe(0x400, $"NotImplemented: a set of {member}");
+            }
+        }
+
+        /// <summary>
+        /// Our own Alpaca camera driver on a camera that has not everything: the fake refuses to say its full well, which the contract lets a
+        /// camera do and which failed the connect, and without a gain and an offset it reads as a camera without them, not as one at 0.
+        /// </summary>
+        [Fact]
+        public async Task OurOwnDriverConnectsToACameraWithoutAFullWellAGainOrAnOffset()
+        {
+            var client = NewAlpacaClient();
+            var ct = TestContext.Current.CancellationToken;
+            await client.PutAsync(_baseUrl, "camera", 0, "connected", [new("Connected", "true")], ct);
+            _hub.ShouldNotBeNull().TryGetConnectedDriver<FakeCameraDriver>(new Uri("Camera://FakeDevice/FakeCamera1"), out var camera).ShouldBeTrue();
+            camera.ShouldNotBeNull().MakeWithoutGainAndOffset();
+
+            var node = new Uri(_baseUrl);
+            var device = new AlpacaDevice(DeviceType.Camera, "node-camera", node.Host, node.Port, deviceNumber: 0, "The node's camera") { Client = client };
+            var driver = new AlpacaCameraDriver(device, _app.ShouldNotBeNull().Services);
+            await driver.ConnectAsync(ct);
+
+            driver.Connected.ShouldBeTrue();
+            double.IsNaN(driver.FullWellCapacity).ShouldBeTrue("not said is not a number");
+            (driver.HasGain, driver.HasOffset).ShouldBe((false, false));
+            ((int)await driver.GetGainAsync(ct), await driver.GetOffsetAsync(ct)).ShouldBe(((int)short.MinValue, int.MinValue));
+        }
+
+        /// <summary>
+        /// A gain and an offset changed on the server, past our driver, are what our driver reads: a run looks before every exposure, and a driver
+        /// that answered what it last set would leave the change in place for the night.
+        /// </summary>
+        [Fact]
+        public async Task OurOwnDriverReadsTheGainAndTheOffsetTheCameraStandsAtNow()
+        {
+            var client = NewAlpacaClient();
+            var ct = TestContext.Current.CancellationToken;
+            await client.PutAsync(_baseUrl, "camera", 0, "connected", [new("Connected", "true")], ct);
+            _hub.ShouldNotBeNull().TryGetConnectedDriver<FakeCameraDriver>(new Uri("Camera://FakeDevice/FakeCamera1"), out var camera).ShouldBeTrue();
+
+            var node = new Uri(_baseUrl);
+            var device = new AlpacaDevice(DeviceType.Camera, "node-camera", node.Host, node.Port, deviceNumber: 0, "The node's camera") { Client = client };
+            var driver = new AlpacaCameraDriver(device, _app.ShouldNotBeNull().Services);
+            await driver.ConnectAsync(ct);
+            await driver.SetGainAsync(100, ct);
+            await driver.SetOffsetAsync(20, ct);
+
+            await camera.ShouldNotBeNull().SetGainAsync(200, ct);
+            await camera.SetOffsetAsync(30, ct);
+
+            ((int)await driver.GetGainAsync(ct), await driver.GetOffsetAsync(ct)).ShouldBe((200, 30));
+        }
+
+        /// <summary>A gain the server will not say throws, so that a resilient call tries again; a value would be taken for the camera's.</summary>
+        [Fact]
+        public async Task OurOwnDriverThrowsForAGainAndAnOffsetTheServerDoesNotSay()
+        {
+            var client = NewAlpacaClient();
+            var ct = TestContext.Current.CancellationToken;
+            await client.PutAsync(_baseUrl, "camera", 0, "connected", [new("Connected", "true")], ct);
+
+            var node = new Uri(_baseUrl);
+            var device = new AlpacaDevice(DeviceType.Camera, "node-camera", node.Host, node.Port, deviceNumber: 0, "The node's camera") { Client = client };
+            var driver = new AlpacaCameraDriver(device, _app.ShouldNotBeNull().Services);
+            await driver.ConnectAsync(ct);
+            await client.PutAsync(_baseUrl, "camera", 0, "connected", [new("Connected", "false")], ct);
+
+            await Should.ThrowAsync<IOException>(async () => await driver.GetGainAsync(ct));
+            await Should.ThrowAsync<IOException>(async () => await driver.GetOffsetAsync(ct));
         }
 
         [Fact]

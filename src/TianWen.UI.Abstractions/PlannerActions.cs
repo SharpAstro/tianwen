@@ -1555,6 +1555,25 @@ public static class PlannerActions
     }
 
     /// <summary>
+    /// Sets the exposure <paramref name="target"/> is taken at, or null for none of its own, and asks for the plan to be saved: an exposure set on
+    /// the Session tab used to last until the program closed. Nothing happens where <paramref name="proposalIndex"/> holds another target by now,
+    /// since the plan can change under a field that is open on it.
+    /// </summary>
+    public static void SetSubExposure(PlannerState state, int proposalIndex, Target target, TimeSpan? subExposure)
+    {
+        var proposals = state.Proposals;
+        if (proposalIndex < 0 || proposalIndex >= proposals.Length || !IsSameObject(proposals[proposalIndex].Target, target)
+            || proposals[proposalIndex].SubExposure == subExposure)
+        {
+            return;
+        }
+
+        state.Proposals = proposals.SetItem(proposalIndex, proposals[proposalIndex] with { SubExposure = subExposure });
+        state.IsDirty = true;
+        state.NeedsRedraw = true;
+    }
+
+    /// <summary>
     /// Cycles the priority of a proposal.
     /// </summary>
     public static void CyclePriority(PlannerState state, int proposalIndex)

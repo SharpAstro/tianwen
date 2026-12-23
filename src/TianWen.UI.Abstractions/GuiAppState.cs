@@ -164,6 +164,10 @@ public class GuiAppState
     /// </summary>
     public CameraCapabilities? CameraCapabilitiesOf(Uri camera) => LocalNode?.CameraCapabilitiesOf(camera);
 
+    /// <summary>What the camera <paramref name="camera"/> last read on this computer's node (its gain, and its range of them); null while it is not connected.</summary>
+    public CameraReading? CameraReadingOf(Uri? camera)
+        => camera is not null && LocalNode?.Device(camera) is { Connected: true, Camera: { } state } ? state.ToReading() : null;
+
     /// <summary>Live LAN peer table (rigs running tianwen-server), from LAN.Lib's symmetric
     /// discovery beacon (docs/plans/remote-profile.md). Null only if a host never wired
     /// AddLanDiscovery (never true for the GUI today). A fresh snapshot on every read -- no

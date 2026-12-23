@@ -162,11 +162,11 @@ public class SessionSettingsSwitchTests
         return (tab, renderer.Frame);
     }
 
-    private static GuiAppState OneTelescope() => new GuiAppState
+    private static GuiAppState OneTelescope(string cameraQuery = "") => new GuiAppState
     {
         ActiveProfile = new Profile(Guid.NewGuid(), "Observatory",
             new ProfileData(Mount: NoneDevice.Instance.DeviceUri, Guider: NoneDevice.Instance.DeviceUri,
-                OTAs: [new OTAData("Main telescope", 530, Camera: new Uri("Camera://FakeDevice/FakeCamera1#Camera"), Cover: null, Focuser: null,
+                OTAs: [new OTAData("Main telescope", 530, Camera: new Uri($"Camera://FakeDevice/FakeCamera1{cameraQuery}#Camera"), Cover: null, Focuser: null,
                     FilterWheel: null, PreferOutwardFocus: null, OutwardIsPositive: null)])),
     };
 
@@ -330,10 +330,14 @@ public class SessionSettingsSwitchTests
     [InlineData(true)]
     public void ARunningSessionLocksItsCamerasAndItsExposuresToo(bool running)
     {
-        foreach (var stepper in new[] { "Dec:Setpoint:0", "Inc:Setpoint:0", "Dec:Gain:0", "Inc:Gain:0", "Dec:Exp:0", "Inc:Exp:0" })
+        foreach (var stepper in new[]
+        {
+            "Dec:Setpoint:0", "Inc:Setpoint:0", "Dec:Gain:0", "Inc:Gain:0", "Dec:Offset:0", "Inc:Offset:0", "Dec:Exp:0", "Inc:Exp:0",
+        })
         {
             var planner = OneTarget("M42");
-            var (tab, _) = Drawn(1500f, Height, 1f, running: running, app: OneTelescope(), planner: planner);
+            // A gain and an offset the profile states, which a press of either button moves off: one that nobody knows has no "less".
+            var (tab, _) = Drawn(1500f, Height, 1f, running: running, app: OneTelescope("?gain=100&offset=20"), planner: planner);
             var before = Values();
 
             var (x, y) = Centre(Region(tab, stepper));
@@ -341,8 +345,11 @@ public class SessionSettingsSwitchTests
 
             (Values() == before).ShouldBe(running, stepper);
 
-            (sbyte, int, TimeSpan?) Values()
-                => (tab.State.CameraSettings[0].SetpointTempC, tab.State.CameraSettings[0].Gain, planner.Proposals[0].SubExposure);
+            (sbyte, int?, int?, TimeSpan?) Values()
+            {
+                var camera = tab.State.CameraSettings[0];
+                return (camera.SetpointTempC, camera.Gain, camera.Offset, planner.Proposals[0].SubExposure);
+            }
         }
     }
 

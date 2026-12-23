@@ -37,7 +37,10 @@ Issue: #1839.
 **Shipped (#1839).** A step moves the setpoint min(1 °C, rate x step interval) past the sensor, so the ceiling holds on
 the fake clock and a small drop is not slowed; a rate of 4 °C a minute or more is a degree a step, the ramp as it was, so the
 GUI offers nothing faster. The default of 2 °C a minute is about half the 4.5 °C a minute measured above. A planned ramp is
-drop / rate, planned as a 30 °C drop when the sensor's first reading fails. The safety cap is twice the plan plus the four
+drop / rate, planned as a 30 °C drop when the sensor's first reading fails, and also for a camera that warms to where its heat
+sink stands: how far that is shows only on the way, so it is planned long whatever the other cameras of the ramp have to go. (Until
+2026-12-23 it was planned long only where no other camera had a way of its own. Two telescopes at -10 and 5 °C, a setpoint each,
+warmed under a cap made for the second one's 10 °C, and the colder camera was let go at 14 °C.) The safety cap is twice the plan plus the four
 steps that confirm the target once there, and never under 5 minutes (a 30 °C warm-up plans 15 minutes and is capped at 31), so
 a ramp whose sensor follows its setpoint always ends on its own exit and only a cooler that does not follow reaches the cap. A
 rate that is not finite, or not above zero, is its direction's default, checked once in `CameraCoolingRamp.RunAsync` for

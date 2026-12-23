@@ -40,8 +40,9 @@ public sealed class NinaCameraInfoDto
             CanSetTemperature = driver.CanSetCCDTemperature,
             BinX = driver.BinX,
             BinY = driver.BinY,
-            Gain = await driver.GetGainAsync(ct),
-            Offset = await driver.GetOffsetAsync(ct),
+            // -1 is N.I.N.A.'s own answer for a camera that has none, or cannot say.
+            Gain = (short)(await driver.TryReadGainAsync(ct) ?? -1),
+            Offset = await driver.TryReadOffsetAsync(ct) ?? -1,
         };
     }
 

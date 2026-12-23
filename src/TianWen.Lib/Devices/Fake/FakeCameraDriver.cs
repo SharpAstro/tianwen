@@ -471,11 +471,11 @@ internal sealed class FakeCameraDriver : FakeDeviceDriverBase, ICameraDriver, IV
         return (dRaArcsec / pixelScaleArcsec, dDecArcsec / pixelScaleArcsec);
     }
 
-    public bool UsesGainValue { get; } = true;
+    public bool UsesGainValue { get; private set; } = true;
 
     public bool UsesGainMode { get; } = false;
 
-    public bool UsesOffsetValue { get; } = true;
+    public bool UsesOffsetValue { get; private set; } = true;
 
     public bool UsesOffsetMode { get; } = false;
 
@@ -716,11 +716,33 @@ internal sealed class FakeCameraDriver : FakeDeviceDriverBase, ICameraDriver, IV
     public ValueTask SetBitDepthAsync(BitDepth? value, CancellationToken cancellationToken = default)
         => throw new InvalidOperationException("Cannot change bit depth");
 
+    /// <summary>Test seam: a camera with neither a gain nor an offset, as a CCD is: none to set, and none it can say.</summary>
+    internal void MakeWithoutGainAndOffset() => (UsesGainValue, UsesOffsetValue) = (false, false);
+
+    /// <summary>Test seam: the camera takes a gain without a word and stays at the one it had, as a Canon's driver does with one its body has not.</summary>
+    internal bool DropsGains { get; set; }
+
+    private readonly List<short> _gainsGiven = [];
+
+    /// <summary>Test seam: every gain this camera was given, in order.</summary>
+    internal IReadOnlyList<short> GainsGiven => _gainsGiven;
+
+    /// <summary>Test seam: the camera does not answer when asked its gain, as one behind a lost network does not.</summary>
+    internal bool FailsGainReads { get; set; }
+
+    /// <summary>Test seam: the camera answers that it cannot say its gain, as an ASCOM or a native one does where a read fails.</summary>
+    internal bool AnswersGainUnknown { get; set; }
+
     public ValueTask<short> GetGainAsync(CancellationToken cancellationToken = default)
     {
+        if (FailsGainReads)
+        {
+            return ValueTask.FromException<short>(new System.IO.IOException("The camera does not answer for its gain"));
+        }
+
         lock (_lock)
         {
-            return ValueTask.FromResult(_gain);
+            return ValueTask.FromResult(UsesGainValue && !AnswersGainUnknown ? _gain : short.MinValue);
         }
     }
 
@@ -733,7 +755,8 @@ internal sealed class FakeCameraDriver : FakeDeviceDriverBase, ICameraDriver, IV
 
         lock (_lock)
         {
-            _gain = value;
+            _gainsGiven.Add(value);
+            _gain = DropsGains ? _gain : value;
         }
         return ValueTask.CompletedTask;
     }
@@ -748,7 +771,7 @@ internal sealed class FakeCameraDriver : FakeDeviceDriverBase, ICameraDriver, IV
     {
         lock (_lock)
         {
-            return ValueTask.FromResult(_offset);
+            return ValueTask.FromResult(UsesOffsetValue ? _offset : int.MinValue);
         }
     }
 
@@ -1026,6 +1049,9 @@ internal sealed class FakeCameraDriver : FakeDeviceDriverBase, ICameraDriver, IV
     /// <c>TakeScoutFrameAsync</c>'s Layer 2 retry recovers correctly.
     /// </summary>
     internal int TransientStartExposureFailures;
+
+    /// <summary>Test seam: told of each exposure as it starts, with the gain and the offset it is taken at.</summary>
+    internal Action<ExposureData>? ExposureStarted { get; set; }
 
     /// <summary>
     /// Test seam: whether the sensor is still being read out, asked each time somebody reads the state or the picture of an exposure
@@ -1354,6 +1380,7 @@ internal sealed class FakeCameraDriver : FakeDeviceDriverBase, ICameraDriver, IV
         // reader between the two would end this exposure on the last one's start.
         CameraState previousState;
         var startTime = default(DateTimeOffset);
+        var started = default(ExposureData);
         lock (_lock)
         {
             previousState = (CameraState)Interlocked.CompareExchange(ref _cameraState, (int)CameraState.Exposing, (int)CameraState.Idle);
@@ -1363,7 +1390,8 @@ internal sealed class FakeCameraDriver : FakeDeviceDriverBase, ICameraDriver, IV
                 _exposureNumber++;
                 (_lastImageData, _handedOver) = (null, false); // Clear previous image so GetImageReadyAsync returns false
                 _exposureSettings = _cameraSettings;
-                _exposureData = new ExposureData(startTime, intentedDuration, null, frameType, _gain, _offset);
+                started = new ExposureData(startTime, intentedDuration, null, frameType, _gain, _offset);
+                _exposureData = started;
 
                 var timer = _exposureTimer ??= TimeProvider.CreateTimer(_ => OnExposureTimer(), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
                 timer.Change(intentedDuration, Timeout.InfiniteTimeSpan);
@@ -1372,6 +1400,7 @@ internal sealed class FakeCameraDriver : FakeDeviceDriverBase, ICameraDriver, IV
 
         if (previousState is CameraState.Idle)
         {
+            ExposureStarted?.Invoke(started);
             return startTime;
         }
         else

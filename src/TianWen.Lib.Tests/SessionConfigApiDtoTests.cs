@@ -79,7 +79,12 @@ public class SessionConfigApiDtoTests
         SaveIntermediates: true,
         UnparkMount: false,
         DetectCloudWhileImaging: false,
-        CloudWaitTimeout: TimeSpan.FromMinutes(25));
+        CloudWaitTimeout: TimeSpan.FromMinutes(25),
+        CameraSettings:
+        [
+            new TelescopeCameraSettings(0, new SetpointTemp(-20, SetpointTempKind.CCD), Gain: 139, Offset: 21),
+            new TelescopeCameraSettings(2, Gain: 0),
+        ]);
 
     [Fact]
     public void EveryFieldSurvivesTheWire()
@@ -87,7 +92,10 @@ public class SessionConfigApiDtoTests
         var json = JsonSerializer.Serialize(SessionConfigApiDto.FromConfiguration(EveryFieldSet), HostingJsonContext.Default.SessionConfigApiDto);
         var back = JsonSerializer.Deserialize(json, HostingJsonContext.Default.SessionConfigApiDto).ShouldNotBeNull();
 
-        back.ToConfiguration().ShouldBe(EveryFieldSet);
+        var read = back.ToConfiguration();
+        read.CameraSettings.ShouldBe(EveryFieldSet.CameraSettings);
+        // The record compares that array by reference, so it is held out here.
+        (read with { CameraSettings = default }).ShouldBe(EveryFieldSet with { CameraSettings = default });
     }
 
     [Fact]

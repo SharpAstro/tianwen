@@ -197,51 +197,6 @@ public sealed class ObservationSchedulerTests
     }
 
     [Fact]
-    public void ResolveGain_ExplicitValue_TakesPrecedence()
-    {
-        var result = ObservationScheduler.ResolveGain(200, null, 0, 256, true);
-        result.ShouldBe(200);
-    }
-
-    [Fact]
-    public void ResolveGain_FromUri_UsedWhenNoExplicit()
-    {
-        var uri = new Uri("Camera://FakeDevice/FakeCamera1?gain=150#Test Camera");
-        var result = ObservationScheduler.ResolveGain(null, uri, 0, 256, true);
-        result.ShouldBe(150);
-    }
-
-    [Fact]
-    public void ResolveGain_Interpolation_FallbackWhenNoUri()
-    {
-        var result = ObservationScheduler.ResolveGain(null, null, 0, 256, true);
-        // 40% from 0 toward 256 ≈ 102
-        result.ShouldBe((int)MathF.FusedMultiplyAdd(256, 0.4f, 0));
-    }
-
-    [Fact]
-    public void ResolveOffset_ExplicitValue_TakesPrecedence()
-    {
-        var result = ObservationScheduler.ResolveOffset(50, null);
-        result.ShouldBe(50);
-    }
-
-    [Fact]
-    public void ResolveOffset_FromUri_UsedWhenNoExplicit()
-    {
-        var uri = new Uri("Camera://FakeDevice/FakeCamera1?offset=25#Test Camera");
-        var result = ObservationScheduler.ResolveOffset(null, uri);
-        result.ShouldBe(25);
-    }
-
-    [Fact]
-    public void ResolveOffset_Default_ZeroWhenNothingAvailable()
-    {
-        var result = ObservationScheduler.ResolveOffset(null, null);
-        result.ShouldBe(0);
-    }
-
-    [Fact]
     public void ScheduledObservationTree_TryGetNextSpare_ReturnsNullWhenNoSpares()
     {
         var tree = new ScheduledObservationTree(
