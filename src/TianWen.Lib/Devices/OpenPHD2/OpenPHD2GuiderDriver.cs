@@ -69,6 +69,9 @@ internal class OpenPHD2GuiderDriver : IGuider, IDeviceSource<OpenPHD2GuiderDevic
     // That PHD2 was told to connect its equipment. A connection that is opened anew tells it again: a PHD2 that was started afresh has neither camera nor mount.
     private volatile bool _equipmentConnected;
 
+    // When PHD2 was last heard, by an event or an answer. What this driver says of PHD2 is what PHD2 said last (AskWhereSilentAsync).
+    private long _heardAt;
+
     /// <summary>
     /// How long PHD2 may take to answer a request, which is a matter of milliseconds. One that hangs, or crashed and still stands on the screen, keeps its
     /// connection and answers nothing: without a limit whoever asked waited for ever, a run's end (parking, warming up, closing the covers) included. A PHD2
@@ -474,6 +477,7 @@ internal class OpenPHD2GuiderDriver : IGuider, IDeviceSource<OpenPHD2GuiderDevic
             Stats = null;
             IsAccumActive = false;
             Volatile.Write(ref _guideStarSNR, double.NaN);
+            NoteHeard();
 
             // The shared JsonRpcClient owns id-correlation + the receive loop over this connection.
             // PHD2 supplies: notifications -> HandleEventAsync (which then owns/disposes the doc), and
@@ -482,6 +486,7 @@ internal class OpenPHD2GuiderDriver : IGuider, IDeviceSource<OpenPHD2GuiderDevic
                 connection,
                 onNotification: async (doc, ct) =>
                 {
+                    NoteHeard();
                     try { await HandleEventAsync(doc, ct).ConfigureAwait(false); }
                     finally { doc.Dispose(); }
                 },
@@ -598,10 +603,12 @@ internal class OpenPHD2GuiderDriver : IGuider, IDeviceSource<OpenPHD2GuiderDevic
         using var call = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, deadline.Token);
         try
         {
-            return await client.CallAsync(
+            var response = await client.CallAsync(
                 method,
                 @params is { Length: > 0 } ? writer => WriteParams(writer, @params) : null,
                 call.Token).ConfigureAwait(false);
+            NoteHeard();
+            return response;
         }
         catch (JsonRpcException ex)
         {
@@ -797,6 +804,7 @@ internal class OpenPHD2GuiderDriver : IGuider, IDeviceSource<OpenPHD2GuiderDevic
     public async ValueTask<bool> IsSettlingAsync(CancellationToken cancellationToken = default)
     {
         EnsureConnected();
+        await AskWhereSilentAsync(cancellationToken).ConfigureAwait(false);
 
         using (var @lock = await _sync.AcquireLockAsync(cancellationToken).ConfigureAwait(false))
         {
@@ -945,14 +953,7 @@ internal class OpenPHD2GuiderDriver : IGuider, IDeviceSource<OpenPHD2GuiderDevic
         }
 
         // hack! workaround bug where PHD2 sends a GuideStep after stop request and fails to send GuidingStopped
-        var appState = await AskAppStateAsync(cancellationToken).ConfigureAwait(false);
-
-        using (var @lock = await _sync.AcquireLockAsync(cancellationToken).ConfigureAwait(false))
-        {
-            AppState = appState;
-        }
-
-        if (appState == "Stopped")
+        if (await AskAndNoteAppStateAsync(cancellationToken).ConfigureAwait(false) == "Stopped")
             return;
         // end workaround
 
@@ -963,6 +964,27 @@ internal class OpenPHD2GuiderDriver : IGuider, IDeviceSource<OpenPHD2GuiderDevic
     {
         using var response = await CallAsync("get_app_state", cancellationToken).ConfigureAwait(false);
         return response.RootElement.GetProperty("result").GetString();
+    }
+
+    private async ValueTask<string?> AskAndNoteAppStateAsync(CancellationToken cancellationToken)
+    {
+        var appState = await AskAppStateAsync(cancellationToken).ConfigureAwait(false);
+        using var @lock = await _sync.AcquireLockAsync(cancellationToken).ConfigureAwait(false);
+        return AppState = appState;
+    }
+
+    private void NoteHeard() => Volatile.Write(ref _heardAt, TimeProvider.GetTimestamp());
+
+    /// <summary>
+    /// PHD2 speaks at every exposure while it guides, calibrates or settles, and nobody asks it anything then. One that has said nothing for as long as an answer
+    /// may take is asked what it does: it may hang, and what it said last stood for good. A start that was still settling was waited for by it for hours.
+    /// </summary>
+    private async ValueTask AskWhereSilentAsync(CancellationToken cancellationToken)
+    {
+        if (TimeProvider.GetElapsedTime(Volatile.Read(ref _heardAt)) >= ReplyTimeout)
+        {
+            await AskAndNoteAppStateAsync(cancellationToken).ConfigureAwait(false);
+        }
     }
 
     public async ValueTask<bool> LoopAsync(TimeSpan timeout, CancellationToken cancellationToken = default)
@@ -1225,6 +1247,7 @@ internal class OpenPHD2GuiderDriver : IGuider, IDeviceSource<OpenPHD2GuiderDevic
     public async ValueTask<(string? AppState, double AvgDist)> GetStatusAsync(CancellationToken cancellationToken = default)
     {
         EnsureConnected();
+        await AskWhereSilentAsync(cancellationToken).ConfigureAwait(false);
 
         using var @lock = await _sync.AcquireLockAsync(cancellationToken).ConfigureAwait(false);
 
@@ -1248,9 +1271,7 @@ internal class OpenPHD2GuiderDriver : IGuider, IDeviceSource<OpenPHD2GuiderDevic
         using var response = await CallAsync("set_paused", cancellationToken, false).ConfigureAwait(false);
 
         // PHD2 says that it goes on, but not what it does: asked, or "Paused" stood until the next guide step.
-        var appState = await AskAppStateAsync(cancellationToken).ConfigureAwait(false);
-        using var @lock = await _sync.AcquireLockAsync(cancellationToken).ConfigureAwait(false);
-        AppState = appState;
+        await AskAndNoteAppStateAsync(cancellationToken).ConfigureAwait(false);
     }
 
     public async ValueTask<string?> SaveImageAsync(string outputFolder, CancellationToken cancellationToken)

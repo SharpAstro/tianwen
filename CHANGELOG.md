@@ -257,7 +257,7 @@ own has to expect that; `ReadStatusAsync` on a driver asks up to three times.
 
 **PHD2 that is closed, hangs or is started again.** TianWen went by the network connection, which goes on saying that it is connected after PHD2 was
 closed, and no request to PHD2 had a time limit: while PHD2 hung, a run stood still, with the mount tracking on and the end of the run, its parking,
-warm-up and covers, never reached. A PHD2 that was closed, or leaves a request unanswered for 30 s, now counts as gone. When it is back its camera and its
+warm-up and covers, never reached. A PHD2 that was closed, or leaves a request unanswered for 30 s, now counts as gone, and one that falls silent is asked. When it is back its camera and its
 mount are connected again, without which it does not guide. Starting to guide while PHD2 took exposures without guiding (its Loop button) stood still for good, too.
 Clearing PHD2's calibration over the N.I.N.A.-compatible API failed every time.
 

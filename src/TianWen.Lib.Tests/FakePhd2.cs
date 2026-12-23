@@ -118,6 +118,15 @@ internal sealed class FakePhd2
         }
     }
 
+    /// <summary>Stops, and does not say so.</summary>
+    public void StopWithoutAWord()
+    {
+        lock (_gate)
+        {
+            AppState = "Stopped";
+        }
+    }
+
     /// <summary>Says a line as it is.</summary>
     public void Say(string line)
     {

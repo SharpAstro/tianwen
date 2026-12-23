@@ -195,6 +195,9 @@ unasked what it does, and answers one request after another on the thread of its
   other side closed it in good order, and "Guiding" stands as the last word of a PHD2 that hangs. The driver goes by its reader (`HasEnded`), and gives a
   connection up over a request that got no answer within 30 s (`ReplyTimeout`), or two minutes for connecting the equipment (`EquipmentTimeout`). Until 12.0
   no request had a limit: whoever asked a PHD2 that hung waited for as long as it did, the end of a run with its parking and its covers included.
+- **A PHD2 that falls silent is asked what it does** (`AskWhereSilentAsync`). It speaks at every exposure while it guides, calibrates or settles, and nobody
+  asks it anything then. One that hung after it had taken a start was waited for by its last word, 1,000 times ten seconds, before it was asked again. That
+  word is good for 30 s now, which also finds the "Stopped" that PHD2 sometimes fails to send.
 - **Requests go to it one after another**, so that the time limit runs from when PHD2 has the request. One that would wait behind the connecting of the
   equipment is not taken for lost.
 - **The lock on what PHD2 said last is never held across a request.** PHD2 may speak before it answers: a `guide` while it loops chooses a star and says so

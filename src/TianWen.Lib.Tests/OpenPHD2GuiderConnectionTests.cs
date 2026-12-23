@@ -412,6 +412,54 @@ public class OpenPHD2GuiderConnectionTests
         _clock.GetUtcNow().ShouldBe(before, "nothing in there connects it again, so there is nothing to wait for");
     }
 
+    /// <summary>
+    /// From the answer to a start until it has settled nobody asks PHD2 anything. One that hung then was waited for by what it had said last, 1,000 times ten
+    /// seconds, over a mount that tracks on.
+    /// </summary>
+    [Fact(Timeout = Limit)]
+    public async Task APhd2ThatHangsWhileItSettlesIsGivenUp()
+    {
+        await using var driver = await ReadyAsync();
+        var hung = new TaskCompletionSource<(FakePhd2.HeldRequest Request, DateTimeOffset Since)>(TaskCreationOptions.RunContinuationsAsynchronously);
+        driver.GuiderStateChangedEvent += (_, e) =>
+        {
+            if (e.Event is "SettleBegin")
+            {
+                hung.TrySetResult((_phd2.Hang(), _clock.GetUtcNow()));
+            }
+        };
+
+        var start = ((IGuider)driver).StartGuidingLoopAsync(3, Token).AsTask();
+        var (request, since) = await hung.Task;
+        await request.Asked;
+        _clock.Advance(OpenPHD2GuiderDriver.ReplyTimeout);
+
+        (await start).ShouldBeFalse();
+        driver.Connected.ShouldBeFalse();
+        (_clock.GetUtcNow() - since).ShouldBeLessThan(3 * OpenPHD2GuiderDriver.ReplyTimeout);
+    }
+
+    /// <summary>What PHD2 said last stands for what it does while it goes on talking, and is asked for anew when it does not.</summary>
+    [Fact(Timeout = Limit)]
+    public async Task APhd2ThatFallsSilentIsAskedWhatItDoes()
+    {
+        await using var driver = await ReadyAsync();
+        await driver.GuideAsync(0.5, 10, 50, Token);
+        _phd2.SettleDone();
+        await driver.ExposureTimeAsync(Token); // what it said before is read by then
+        _phd2.StopWithoutAWord();
+        var requests = _phd2.Requests.Length;
+
+        _clock.Advance(OpenPHD2GuiderDriver.ReplyTimeout - TimeSpan.FromSeconds(1));
+        (await driver.IsGuidingAsync(Token)).ShouldBeTrue();
+        _phd2.Requests.Length.ShouldBe(requests, "it was heard a moment ago");
+
+        _clock.Advance(TimeSpan.FromSeconds(1));
+        (await driver.IsGuidingAsync(Token)).ShouldBeFalse();
+        (await driver.GetStatusAsync(Token)).AppState.ShouldBe("Stopped");
+        _phd2.Requests.Length.ShouldBe(requests + 1, "once per silence, not at every look");
+    }
+
     [Fact(Timeout = Limit)]
     public async Task AStartPhd2RefusesIsTriedAgainAfterAPause()
     {
