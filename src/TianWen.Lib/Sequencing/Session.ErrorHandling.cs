@@ -132,6 +132,9 @@ internal partial record Session
         return null;
     }
 
+    // The cameras whose last picture failed and has been said to (TryGetImageAsync), until they give one.
+    private readonly ConcurrentDictionary<ICameraDriver, bool> _saidWithoutPicture = new();
+
     // For how many polls, and since when, a device has given no sign of life (PollSignOfLifeAsync). Absent while it gives one.
     private readonly ConcurrentDictionary<IDeviceDriver, (int Polls, long Since)> _silent = new();
 
@@ -279,6 +282,7 @@ internal partial record Session
     /// <summary>
     /// The picture of <paramref name="camera"/>, or <c>null</c> when it has none yet or did not answer, which is logged and is no sign of life
     /// (<see cref="SilentFor"/>). For the loops that wait for a picture: they ask again, and one that never comes is a missing frame, not the end of the run.
+    /// It is said once until the camera gives a picture again, then only in detail: the loops ask every 100 ms.
     /// </summary>
     internal async ValueTask<Image?> TryGetImageAsync(ICameraDriver camera, CancellationToken cancellationToken)
     {
@@ -286,6 +290,10 @@ internal partial record Session
         {
             var image = await ResilientInvokeAsync(camera, camera.GetImageAsync, ResilientCallOptions.PolledRead, cancellationToken);
             NoteSignOfLife(camera, given: true);
+            if (image is not null)
+            {
+                _saidWithoutPicture.TryRemove(camera, out _);
+            }
             return image;
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -294,7 +302,8 @@ internal partial record Session
         }
         catch (Exception ex)
         {
-            _logger.LogWarning(ex, "Camera {CameraName} did not give its picture: {Message}", camera.Name, ex.Message);
+            _logger.Log(_saidWithoutPicture.TryAdd(camera, true) ? LogLevel.Warning : LogLevel.Debug, ex,
+                "Camera {CameraName} did not give its picture: {Message}", camera.Name, ex.Message);
             await OnPollFailedAsync(camera, ex, cancellationToken);
             NoteSignOfLife(camera, given: false);
             return null;

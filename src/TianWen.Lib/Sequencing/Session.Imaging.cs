@@ -55,7 +55,7 @@ internal partial record Session
                 break;
             }
 
-            if (!await EnsureMountTracksAsync(cancellationToken))
+            if (await EnsureMountTracksAsync(cancellationToken) is not null)
             {
                 return;
             }

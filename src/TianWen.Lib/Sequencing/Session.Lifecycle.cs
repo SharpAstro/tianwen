@@ -365,6 +365,13 @@ internal partial record Session
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
+            // A mount that can neither park nor unpark is not parked, and a goto does not even ask it (MountGoto.IsParkedAsync): a driver that fails on the
+            // question there must not end a run that works.
+            if (!mount.CanPark && !mount.CanUnpark)
+            {
+                _logger.LogWarning(ex, "Mount {Mount} cannot park, and fails on whether it is parked; taken for not parked: {Message}", Setup.Mount, ex.Message);
+                return false;
+            }
             _logger.LogError(ex, "Mount {Mount} does not say whether it is parked: {Message}", Setup.Mount, ex.Message);
             _failureReason = "The mount does not say whether it is parked. Check its connection, then start again.";
             return null;
@@ -372,20 +379,26 @@ internal partial record Session
     }
 
     /// <summary>
-    /// Whether the mount tracks, set to if it did not. False, and logged, when it does not, or does not say so.
+    /// Null when the mount tracks, set to if it did not; else, logged, what to tell the person where it does not, or does not answer.
     /// </summary>
-    private async ValueTask<bool> EnsureMountTracksAsync(CancellationToken cancellationToken)
+    private async ValueTask<string?> EnsureMountTracksAsync(CancellationToken cancellationToken)
     {
         var mount = Setup.Mount;
-        var tracks = await CatchAsync(
-            ct => ResilientInvokeAsync(mount.Driver, c => mount.Driver.EnsureTrackingAsync(cancellationToken: c), ResilientCallOptions.IdempotentRead, ct),
-            cancellationToken).ConfigureAwait(false);
-        if (!tracks)
+        try
         {
-            cancellationToken.ThrowIfCancellationRequested();
+            if (await ResilientInvokeAsync(mount.Driver, c => mount.Driver.EnsureTrackingAsync(cancellationToken: c), ResilientCallOptions.IdempotentRead, cancellationToken)
+                .ConfigureAwait(false))
+            {
+                return null;
+            }
             _logger.LogError("Failed to enable tracking of {Mount}.", mount);
+            return "The mount does not track, and did not start when it was told to. Check it, then start again.";
         }
-        return tracks;
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+        {
+            _logger.LogError(ex, "Mount {Mount} does not answer about its tracking: {Message}", mount, ex.Message);
+            return "The mount does not answer about its tracking. Check its connection, then start again.";
+        }
     }
 
     /// <summary>

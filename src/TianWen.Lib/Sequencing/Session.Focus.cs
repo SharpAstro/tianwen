@@ -186,8 +186,10 @@ internal partial record Session
         var mount = Setup.Mount;
         var distMeridian = TimeSpan.FromMinutes(15);
 
-        if (!await EnsureMountTracksAsync(cancellationToken))
+        // The run would otherwise end with words about covers and the sky, over a mount that does not track.
+        if (await EnsureMountTracksAsync(cancellationToken) is { } refusal)
         {
+            _failureReason = refusal;
             return false;
         }
 
@@ -317,6 +319,12 @@ internal partial record Session
     }
 
     /// <summary>
+    /// How long after the end of its exposure an idle camera may still keep rough focus waiting for its picture. Past that the picture is lost and the next one
+    /// is taken, as the imaging loop does (<see cref="MaxFailedFetches"/>); until then the frame to come held up the whole quarter of an hour.
+    /// </summary>
+    private static readonly TimeSpan RoughFocusPicturePatience = TimeSpan.FromSeconds(10);
+
+    /// <summary>
     /// The part of <see cref="InitialRoughFocusAsync"/> that takes frames: longer and longer ones at a high gain, until every telescope shows 15 stars.
     /// A quarter of an hour without them slews back to the zenith and begins again with short ones, for as long as the night lasts. Each camera's own
     /// gain is kept in <paramref name="gainBefore"/> until it has it back.
@@ -333,10 +341,13 @@ internal partial record Session
         // Whether a telescope's frame is still to be read. One that has been is not asked for again: a native driver hands a frame over once, and
         // through ASCOM or Alpaca the whole of it would be read out again every time round, each time as one more without stars.
         var frameToCome = new bool[count];
+        // When each telescope's exposure is over, by this computer's clock.
+        var exposureEnds = new DateTimeOffset[count];
 
         async ValueTask ExposeAsync(int telescopeIndex)
         {
             frameToCome[telescopeIndex] = true;
+            exposureEnds[telescopeIndex] = _timeProvider.GetUtcNow() + TimeSpan.FromSeconds(expTimesSec[telescopeIndex]);
             await Setup.Telescopes[telescopeIndex].Camera.Driver.StartExposureAsync(
                 TimeSpan.FromSeconds(expTimesSec[telescopeIndex]), cancellationToken: cancellationToken);
         }
@@ -420,6 +431,13 @@ internal partial record Session
 
                         hasRoughFocus[i] = true;
                     }
+                }
+                // A camera that answers its state, and gives no picture though it is idle long after its exposure: the picture is lost.
+                else if (frameToCome[i] && _timeProvider.GetUtcNow() > exposureEnds[i] + RoughFocusPicturePatience
+                    && await PollSignOfLifeAsync(camDriver, camDriver.GetCameraStateAsync, cancellationToken) is CameraState.Idle or CameraState.Error)
+                {
+                    _logger.LogWarning("RoughFocus: telescope #{TelescopeNumber} is idle and has not given its {ExpTime}s picture; taking it again.", i + 1, expTimesSec[i]);
+                    await ExposeAsync(i);
                 }
             }
 

@@ -212,7 +212,7 @@ internal sealed class FakeMountDriver(FakeDevice fakeDevice, IServiceProvider se
     /// </summary>
     public bool CanPark { get; set; } = true;
     public bool CanSetPark { get; } = false;
-    public bool CanUnpark { get; } = true;
+    public bool CanUnpark { get; set; } = true;
     public bool CanSlew { get; } = true;
     public bool CanSlewAsync { get; } = true;
     public bool CanSync { get; } = true;
@@ -391,8 +391,18 @@ internal sealed class FakeMountDriver(FakeDevice fakeDevice, IServiceProvider se
 
     private bool _isParked;
 
+    /// <summary>Test seam: how many more times the connected mount says it is not parked once told to park, as one on its way there does.</summary>
+    internal int ParkTakesPolls { get; set; }
+
     public ValueTask<bool> AtParkAsync(CancellationToken cancellationToken)
-        => Answer(_isParked);
+    {
+        if (_isParked && Connected && ParkTakesPolls > 0)
+        {
+            ParkTakesPolls--;
+            return Answer(false);
+        }
+        return Answer(_isParked);
+    }
 
     public ValueTask ParkAsync(CancellationToken cancellationToken)
     {

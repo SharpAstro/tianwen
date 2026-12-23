@@ -1,6 +1,9 @@
+using Microsoft.Extensions.Logging;
 using Shouldly;
 using System;
+using System.Collections.Concurrent;
 using System.IO;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using TianWen.Lib.Devices;
@@ -246,5 +249,56 @@ public class SessionFaultCounterTests(ITestOutputHelper output)
         ctx.Session.SilentFor(ctx.Camera).ShouldBe(TimeSpan.Zero);
         ctx.Session.TryFindSilentDriver().ShouldBeNull();
         ctx.Session.GetConsecutivePollFailures(ctx.Camera).ShouldBe(0);
+    }
+
+    /// <summary>
+    /// The loops that wait for a picture ask for it every 100 ms, so a camera that gave none wrote some 9,000 warnings with their stack traces in one window
+    /// of rough focus (#1901 was the same of a camera without a readable gain).
+    /// </summary>
+    [Fact]
+    public async Task APictureThatDoesNotComeIsSaidOnceUntilOneDoes()
+    {
+        const int Asks = 5;
+        const string LostPicture = "did not give its picture";
+        var ct = TestContext.Current.CancellationToken;
+        var log = new RecordingLog();
+        var ctx = await SessionTestHelper.CreateSessionAsync(output, logsTo: log, cancellationToken: ct);
+
+        ctx.Camera.UnansweredReads[nameof(ICameraDriver.GetImageReadyAsync)] = Asks;
+        for (var ask = 0; ask < Asks; ask++)
+        {
+            (await ctx.Session.TryGetImageAsync(ctx.Camera, ct)).ShouldBeNull();
+        }
+        log.Count(LogLevel.Warning, LostPicture).ShouldBe(1);
+        log.Count(LogLevel.Debug, LostPicture).ShouldBe(Asks - 1, "every ask is there for whoever reads the detail");
+
+        await ctx.Camera.StartExposureAsync(TimeSpan.FromSeconds(1), cancellationToken: ct);
+        await ctx.TimeProvider.SleepAsync(TimeSpan.FromSeconds(5), ct);
+        (await ctx.Session.TryGetImageAsync(ctx.Camera, ct)).ShouldNotBeNull("premise: the next picture comes").Release();
+
+        ctx.Camera.UnansweredReads[nameof(ICameraDriver.GetImageReadyAsync)] = 1;
+        (await ctx.Session.TryGetImageAsync(ctx.Camera, ct)).ShouldBeNull();
+        log.Count(LogLevel.Warning, LostPicture).ShouldBe(2, "the one after it is said again");
+    }
+
+    /// <summary>Keeps every line that a session and its devices write, so a test can count what was said and how loudly.</summary>
+    private sealed class RecordingLog : ILoggerProvider, ILogger
+    {
+        private readonly ConcurrentQueue<(LogLevel Level, string Message)> _lines = new ConcurrentQueue<(LogLevel Level, string Message)>();
+
+        public int Count(LogLevel level, string words) => _lines.Count(line => line.Level == level && line.Message.Contains(words, StringComparison.Ordinal));
+
+        public ILogger CreateLogger(string categoryName) => this;
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+            => _lines.Enqueue((logLevel, formatter(state, exception)));
+
+        public void Dispose()
+        {
+        }
     }
 }
