@@ -274,7 +274,8 @@ public class ControlLookTests
     [InlineData(true, new[] { "ObjectInfoViewInPlanner" })]
     public void TheObjectPanelsButtonsHaveTheEdgeItsPaletteStates(bool pinned, string[] withEdge)
     {
-        var actions = new ObjectInfoPanel.PanelActions(ViewInPlanner: static () => { }, TogglePin: static () => { }, IsPinned: pinned);
+        // Orrery is the engine's Standard button, the neighbour whose corners the other two are to have.
+        var actions = new ObjectInfoPanel.PanelActions(ViewInPlanner: static () => { }, TogglePin: static () => { }, IsPinned: pinned, Orrery: static () => { });
         var edge = new RGBAColor32(0xb8, 0x3c, 0x00, 0xff);
         var bare = new ObjectInfoPanel.PanelPalette(
             Background: new RGBAColor32(0x0c, 0x04, 0x00, 0xff), Border: edge, Text: edge, DimText: edge, ButtonText: new RGBAColor32(0xe0, 0x4a, 0x00, 0xff),
@@ -282,10 +283,11 @@ public class ControlLookTests
 
         var (none, square) = Edged(bare);
         none.ShouldBeEmpty();
-        square.ShouldBe([0f, 0f]);
+        var radius = GuiTheme.Metrics.ControlRadius;
+        square.ShouldBe([0f, 0f, radius]);
         var (edged, round) = Edged(bare with { ButtonEdge = edge });
         edged.ShouldBe(withEdge);
-        round.ShouldBe([GuiTheme.Metrics.CornerRadius, GuiTheme.Metrics.CornerRadius]);
+        round.ShouldBe([radius, radius, radius]);
 
         (List<string> Edged, List<float> Corners) Edged(ObjectInfoPanel.PanelPalette palette)
         {

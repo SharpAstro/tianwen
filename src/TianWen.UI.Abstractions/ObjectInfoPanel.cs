@@ -873,7 +873,7 @@ namespace TianWen.UI.Abstractions
             var others = actions.ViewInPlanner is not null || actions.TogglePin is not null || actions.Orrery is not null || actions.Centre is not null;
 
             // A palette that gives View and Pin an edge has them stand as Goto, Orrery and Centre in the same row, which are the engine's: round corners too.
-            var corners = palette.ButtonEdge is null ? 0f : GuiTheme.Metrics.CornerRadius;
+            var corners = palette.ButtonEdge is null ? 0f : GuiTheme.Metrics.ControlRadius;
             var leadingTaken = false;
             void Add(Layout.Node node)
             {
