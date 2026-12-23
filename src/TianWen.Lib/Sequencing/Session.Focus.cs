@@ -49,7 +49,10 @@ internal partial record Session
     /// </summary>
     private FocuserMotion ResilientMotion(IFocuserDriver focuser) => new(
         (position, ct) => ResilientInvokeAsync(focuser, c => focuser.BeginMoveAsync(position, c), ResilientCallOptions.AbsoluteMove, ct),
-        ct => ResilientInvokeAsync(focuser, focuser.GetIsMovingAsync, ResilientCallOptions.IdempotentRead, ct));
+        ct => ResilientInvokeAsync(focuser, focuser.GetIsMovingAsync, ResilientCallOptions.IdempotentRead, ct))
+    {
+        WhileItMovesAsync = PollDeviceStatesAsync,
+    };
 
     /// <summary>
     /// Loads the persisted backlash EWMA for <paramref name="focuser"/> from the sidecar
@@ -814,11 +817,7 @@ internal partial record Session
                     ct => focuser.BeginMoveAsync(targetPos, ct),
                     ResilientCallOptions.AbsoluteMove, cancellationToken);
             }
-            while (await ResilientInvokeAsync(focuser, focuser.GetIsMovingAsync, ResilientCallOptions.IdempotentRead, cancellationToken) && !cancellationToken.IsCancellationRequested)
-            {
-                await PollDeviceStatesAsync(cancellationToken);
-                await _timeProvider.SleepAsync(TimeSpan.FromMilliseconds(100), cancellationToken);
-            }
+            await ResilientMotion(focuser).WaitUntilItStandsAsync(focuser, _timeProvider, cancellationToken);
 
             camera.FocusPosition = targetPos;
             await PollDeviceStatesAsync(cancellationToken);

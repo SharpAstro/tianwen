@@ -228,6 +228,12 @@ A caller must not take it for the state it is waiting for, nor for one that stop
 | `MountLimitWatcher` | The last verdict and its latch stand, and so does "it tracks" |
 | The node's device readings (`DeviceHubReadingExtensions`) | A cooler counts as on, the pier side as unknown |
 
+**An answer that never changes needs an end as well.** A focuser that something holds, or whose driver has lost sight of it, says for ever that it moves. The
+autofocus, a filter change and a move by hand each waited for it without a limit, a run over a tracking mount included. They share one wait now
+(`FocuserMotion.WaitUntilItStandsAsync`): a focuser that has stood in one place for five minutes (`MaxStandstill`) is halted, and the move has failed. The
+limit is on standing still and never on the whole move, which may be long; it is as long as it is because a driver may give its old position until the
+move is over. A run looks after its devices, and with them the mount's limits, for as long as the focuser moves (`WhileItMovesAsync`).
+
 ## Per-driver fault counter
 
 Each `IDeviceDriver` has a session-scoped reconnect counter, incremented by

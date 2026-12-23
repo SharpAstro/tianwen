@@ -266,6 +266,10 @@ night with "Unexpected error". The run waits up to five minutes for it now, conn
 the run ends and says so. A mount that stops answering on its way to where the run focuses, to where the guider calibrates, or over the meridian
 is waited for as it is before a target.
 
+**A focuser that never arrives no longer holds a run.** One that is stuck, or whose driver goes on saying that it moves, was waited for without an end by an
+autofocus, a filter change and a move by hand. Once it has stood in one place for five minutes it is halted, and the move has failed: an autofocus is
+given up and the run goes on.
+
 **PHD2 guides with the profile chosen in the Equipment tab.** It guided with whichever one stood in PHD2, since TianWen compared the chosen name with itself.
 A chosen profile that PHD2 does not have ends the start of a run, which says so. A profile with `#`, `?` or `%` in its name has to be chosen once more: its
 name was cut or changed in the guider's address.
