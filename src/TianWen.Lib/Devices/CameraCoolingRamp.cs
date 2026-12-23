@@ -161,7 +161,7 @@ public static class CameraCoolingRamp
             }
         }
         // For CCD/Ambient kinds: check if cooler is even on before ramping
-        if (anyNotNormal && maxDelta <= 1)
+        if (anyNotNormal)
         {
             // Check if any camera's cooler is actually on
             var anyCoolerOn = false;
@@ -177,12 +177,15 @@ public static class CameraCoolingRamp
                     break;
                 }
             }
-            if (!anyCoolerOn)
+            if (!anyCoolerOn && maxDelta <= 1)
             {
                 logger.LogInformation("Cooling: all cameras already at ambient, skipping warmup ramp.");
                 return true;
             }
-            maxDelta = UnknownDropC;
+            // Such a camera's way was counted as nothing above, so the long one is planned for it whatever the others have to go. Planned
+            // only where no other camera had a way of its own, two telescopes at -10 and 5 C warmed by the shorter one's cap, and the
+            // colder camera was let go at 14 C, its cooler still at work.
+            maxDelta = Math.Max(maxDelta, UnknownDropC);
         }
         // The ceiling bounds how far one step may move the setpoint; a rate at or above a degree per step is the old whole degree.
         var maxStepC = MaxStepOf(maxRateCPerMinute);

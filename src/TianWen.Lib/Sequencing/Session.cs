@@ -999,7 +999,7 @@ internal partial record Session(
             if (Configuration.TakeSkyFlatsAtDusk)
             {
                 SetPhase(SessionPhase.Cooling);
-                await CoolCamerasToSetpointAsync(Configuration.SetpointCCDTemperature, Configuration.CooldownMaxRate, 80, SetupointDirection.Down, cancellationToken).ConfigureAwait(false);
+                await CoolCamerasForImagingAsync(cancellationToken).ConfigureAwait(false);
 
                 SetPhase(SessionPhase.Flats);
                 if (!await TakeSkyFlatsAsync(TwilightPeriod.Dusk, cancellationToken).ConfigureAwait(false))
@@ -1020,7 +1020,7 @@ internal partial record Session(
             }
 
             SetPhase(SessionPhase.Cooling);
-            await CoolCamerasToSetpointAsync(Configuration.SetpointCCDTemperature, Configuration.CooldownMaxRate, 80, SetupointDirection.Down, cancellationToken).ConfigureAwait(false);
+            await CoolCamerasForImagingAsync(cancellationToken).ConfigureAwait(false);
 
             SetPhase(SessionPhase.RoughFocus);
             if (!await InitialRoughFocusAsync(cancellationToken))
@@ -1047,6 +1047,8 @@ internal partial record Session(
 
             SetPhase(SessionPhase.Observing);
             await ObservationLoopAsync(cancellationToken).ConfigureAwait(false);
+            // What follows (flats) is no observation's: its own gain and offset end with it.
+            _observationUnderWay = null;
 
             // The mount lost its position and the run ended on it (#1954): a failure with its reason, and no end-of-night
             // flats, which may slew a mount nobody knows the position of.

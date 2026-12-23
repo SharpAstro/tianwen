@@ -116,6 +116,7 @@ namespace TianWen.UI.Abstractions
             var dpiScale = DpiScale;
             _timeProvider = timeProvider;
             RenderLayout(Layout.Builder.Spacer().Bg(ContentBg), contentRect);
+            CloseFieldsWithoutTheKeyboard();
 
             // Reinitialize per-OTA settings when the profile changes
             if (State.NeedsReinitialization(appState.ActiveProfile))
@@ -162,7 +163,7 @@ namespace TianWen.UI.Abstractions
             // The form's floor is the measure of the SCROLLED node, so it holds the bar's column beside the widest
             // row (DIR.Lib 11.66; measured bare, the floor was one bar short of what the arrange then reserved).
             var formNeed = WidthOf(form);
-            var panel = BuildRightPanel(plannerState);
+            var panel = BuildRightPanel(appState, plannerState);
             var rule = Layout.Builder.Spacer().Bg(SeparatorColor);
             // Each floor is stated once: the side-by-side tree declares them and the fit test below reads the same
             // values (a star's floor is not part of the engine's measure of the row, so the test cannot ask it).
@@ -292,35 +293,54 @@ namespace TianWen.UI.Abstractions
         /// </summary>
         private void BeginExposureEdit(PlannerState plannerState, int proposalIdx)
         {
-            var defaultExpSec = SessionContent.DefaultExposureSeconds(State);
-            var p = plannerState.Proposals[proposalIdx];
-            var cur = p.SubExposure ?? TimeSpan.FromSeconds(defaultExpSec);
-
+            var (target, before) = (plannerState.Proposals[proposalIdx].Target, plannerState.Proposals[proposalIdx].SubExposure);
             State.EditingExposureIndex = proposalIdx;
-            State.ExposureInput.OnCommit = text =>
-            {
-                if (SessionTabState.TryParseExposureInput(text, out var newExp))
+            EditInPlace(State.ExposureInput, $"{(int)(before ?? SessionContent.EffectiveDefaultSubExposure(State)).TotalSeconds}",
+                take: text =>
                 {
-                    plannerState.Proposals = plannerState.Proposals.SetItem(
-                        proposalIdx, plannerState.Proposals[proposalIdx] with { SubExposure = newExp });
-                }
-                State.EditingExposureIndex = -1;
+                    if (SessionTabState.TryParseExposureInput(text, out var exposure))
+                    {
+                        PlannerActions.SetSubExposure(plannerState, proposalIdx, target, exposure);
+                    }
+                },
+                putBack: () => PlannerActions.SetSubExposure(plannerState, proposalIdx, target, before));
+        }
+
+        /// <summary>
+        /// Opens <paramref name="input"/> in the place of a value. What is typed is taken as it is typed, so that Start, pressed beside an open
+        /// field, sends what the field says; it used to send the value from before, unless Enter came first. Enter, Escape, which puts back what
+        /// was there, and a press elsewhere each take the keyboard from the field, and one without it closes
+        /// (<see cref="CloseFieldsWithoutTheKeyboard"/>).
+        /// </summary>
+        private void EditInPlace(TextInputState input, string seed, Action<string> take, Action putBack)
+        {
+            input.OnTextChanged = take;
+            // Called on a thread of the pool, so it touches nothing of the page: the signal is the window's to take the keyboard away on.
+            input.OnCommit = _ =>
+            {
                 PostSignal(new DeactivateTextInputSignal());
-                State.NeedsRedraw = true;
                 return Task.CompletedTask;
             };
-            State.ExposureInput.OnCancel = () =>
-            {
-                State.EditingExposureIndex = -1;
-                PostSignal(new DeactivateTextInputSignal());
-                State.NeedsRedraw = true;
-            };
+            input.OnCancel = putBack;
             // Through the focus owner, seeded and selected in one call. This was three spellings of
             // one act -- Activate, SelectAll, and a DEFERRED ActivateTextInputSignal that re-focused
             // the field a frame later -- from before the tab had a route to the owner; it has one
             // now, Ui.Focus being the window's own.
-            Ui.Focus.Focus(State.ExposureInput, $"{(int)cur.TotalSeconds}");
+            Ui.Focus.Focus(input, seed);
             State.NeedsRedraw = true;
+        }
+
+        /// <summary>Puts the value back in the place of a field that has lost the keyboard.</summary>
+        private void CloseFieldsWithoutTheKeyboard()
+        {
+            if (!State.ExposureInput.IsActive)
+            {
+                State.EditingExposureIndex = -1;
+            }
+            if (!State.CameraSettingInput.IsActive)
+            {
+                State.EditingCameraSetting = null;
+            }
         }
 
         // -----------------------------------------------------------------------
@@ -363,14 +383,14 @@ namespace TianWen.UI.Abstractions
         /// foot. Its height is the engine's measure of these, which the stacked tab serves first; it used to be
         /// carved by a dock from a camera band summed by hand and a list that counted its rows into what was left.
         /// </summary>
-        private Layout.Node BuildRightPanel(PlannerState plannerState)
+        private Layout.Node BuildRightPanel(GuiAppState appState, PlannerState plannerState)
         {
             var bands = new List<Layout.Node>
             {
                 // Each band declares its width: a child of a stack is Auto across it, so rows whose columns are
                 // stars would sit at their natural width (each band was the root of its own arrange before, and a
                 // root fills its rect).
-                BuildCameraSettings().WStar(),
+                BuildCameraSettings(appState).WStar(),
                 Layout.Builder.Spacer().RowH(BaseSeparatorW).Bg(SeparatorColor),
                 BuildObservationList(plannerState).WStar().HStarUpToContent(),
             };
@@ -398,86 +418,106 @@ namespace TianWen.UI.Abstractions
         // Per-OTA camera settings
         // -----------------------------------------------------------------------
 
-        private Layout.Node BuildCameraSettings()
+        private Layout.Node BuildCameraSettings(GuiAppState appState)
         {
-            // ONE arranged tree: "Camera Settings" header + per-OTA (name header, optional setpoint row,
-            // gain row). The stepper value cells are Star, so every row is the same width and the value
-            // columns align with no measured-width pass. Was a cursor walk with a MeasureValueColumnWidth
-            // pre-pass. Label column fixed; the stepper fills the rest.
-            const float labelW = 80f;
-            // Locked while a session runs, as the banner over the form says of all the settings: a run reads none of them once it has started.
-            var locked = State.IsSessionRunning;
-            var valueInk = locked ? DimText : BodyText;
+            // ONE arranged tree: "Camera Settings" header + per-OTA (name header, a row a setting). The stepper value cells are Star, so
+            // every row is the same width and the value columns align with no measured-width pass. Was a cursor walk with a
+            // MeasureValueColumnWidth pre-pass. Label column fixed; the stepper fills the rest.
             var rows = new List<Layout.Node>
             {
                 SessionConfigLayout.Header("Camera Settings", ConfigStyle),
             };
 
-            if (State.CameraSettings.Count == 0)
+            var cameras = State.CameraSettings;
+            if (cameras.Length == 0)
             {
                 rows.Add(Layout.Builder.Text("No cameras configured.", BaseFontSize * 0.9f, HintText, TextAlign.Center, TextAlign.Center)
                     .RowH(BaseItemHeight));
                 return Layout.Builder.VStack([.. rows]);
             }
 
-            for (var i = 0; i < State.CameraSettings.Count; i++)
+            for (var i = 0; i < cameras.Length; i++)
             {
-                var cam = State.CameraSettings[i];
-                var capturedI = i;
+                var cam = cameras[i];
 
                 // OTA header: name + f-ratio
                 var fRatioStr = !double.IsNaN(cam.FRatio) ? $"  f/{cam.FRatio:0.#}" : "";
                 rows.Add(Layout.Builder.HStack(Layout.Builder.Text($"{cam.OtaName}{fRatioStr}", BaseFontSize, BodyText).Stretch())
                     .Pad(BasePadding, 0f).RowH(BaseItemHeight).Bg(OtaHeaderBg));
 
-                // Setpoint row (hidden for uncooled cameras like DSLRs)
-                if (cam.HasCooling)
+                foreach (var kind in CameraSettingsForm.Kinds)
                 {
-                    var setCtrl = FormRowLayout.StepperControl(SessionStepperStyle,
-                        "\u2212", $"Dec:Setpoint:{i}",
-                        _ => { State.CameraSettings[capturedI].SetpointTempC = (sbyte)Math.Max(State.CameraSettings[capturedI].SetpointTempC - 1, -40); State.IsDirty = true; State.NeedsRedraw = true; },
-                        "+", $"Inc:Setpoint:{i}",
-                        _ => { State.CameraSettings[capturedI].SetpointTempC = (sbyte)Math.Min(State.CameraSettings[capturedI].SetpointTempC + 1, 30); State.IsDirty = true; State.NeedsRedraw = true; },
-                        $"{cam.SetpointTempC}\u00b0C", BaseFontSize, valueInk, enabled: !locked);
-                    rows.Add(Layout.Builder.HStack(
-                            Layout.Builder.Text("Setpoint", BaseFontSize * 0.9f, DimText).WFixed(labelW).HStar(),
-                            setCtrl.Stretch())
-                        .Pad(BasePadding, 0f).RowH(BaseItemHeight).Bg(PanelBg));
+                    if (CameraSettingsForm.Has(cam, kind))
+                    {
+                        rows.Add(BuildCameraSetting(appState, i, cam, kind).Bg(kind is CameraSettingKind.Gain ? RowAltBg : PanelBg));
+                    }
                 }
-
-                // Gain row: mode camera (< label >) or numeric (- value +)
-                Layout.Node gainCtrl;
-                if (cam.UsesGainMode && cam.GainModes.Count > 0)
-                {
-                    var modeName = cam.Gain >= 0 && cam.Gain < cam.GainModes.Count
-                        ? cam.GainModes[cam.Gain]
-                        : $"Mode {cam.Gain}";
-                    gainCtrl = FormRowLayout.StepperControl(SessionStepperStyle,
-                        "\u25c0", $"Dec:Gain:{i}",
-                        _ => { var c = State.CameraSettings[capturedI]; c.Gain = (c.Gain - 1 + c.GainModes.Count) % c.GainModes.Count; State.IsDirty = true; State.NeedsRedraw = true; },
-                        "\u25b6", $"Inc:Gain:{i}",
-                        _ => { var c = State.CameraSettings[capturedI]; c.Gain = (c.Gain + 1) % c.GainModes.Count; State.IsDirty = true; State.NeedsRedraw = true; },
-                        modeName, BaseFontSize * 0.9f, valueInk, enabled: !locked);
-                }
-                else
-                {
-                    gainCtrl = FormRowLayout.StepperControl(SessionStepperStyle,
-                        "\u2212", $"Dec:Gain:{i}",
-                        _ => { State.CameraSettings[capturedI].Gain = Math.Max(State.CameraSettings[capturedI].Gain - 10, 0); State.IsDirty = true; State.NeedsRedraw = true; },
-                        "+", $"Inc:Gain:{i}",
-                        _ => { State.CameraSettings[capturedI].Gain = Math.Min(State.CameraSettings[capturedI].Gain + 10, 600); State.IsDirty = true; State.NeedsRedraw = true; },
-                        $"{cam.Gain}", BaseFontSize, valueInk, enabled: !locked);
-                }
-                rows.Add(Layout.Builder.HStack(
-                        Layout.Builder.Text("Gain", BaseFontSize * 0.9f, DimText).WFixed(labelW).HStar(),
-                        gainCtrl.Stretch())
-                    .Pad(BasePadding, 0f).RowH(BaseItemHeight).Bg(RowAltBg));
 
                 // Gap between OTAs
                 rows.Add(Layout.Builder.Spacer().RowH(BasePadding * 0.5f));
             }
 
             return Layout.Builder.VStack([.. rows]);
+        }
+
+        /// <summary>
+        /// One setting of a camera: its name and a stepper, whose value opens a field on a double-click where it is a number. A value nobody set is
+        /// dimmed and in brackets, and says on hover where it comes from.
+        /// </summary>
+        private Layout.Node BuildCameraSetting(GuiAppState appState, int ota, PerOtaCameraSettings camera, CameraSettingKind kind)
+        {
+            const float labelW = 80f;
+            var now = appState.CameraReadingOf(camera.Camera);
+            var shown = CameraSettingsForm.Show(camera, kind, now);
+            // Locked while a session runs, as the banner over the form says of all the settings: a run reads none of them once it has started.
+            var canChange = shown.CanChange && !State.IsSessionRunning;
+            var canType = CameraSettingsForm.CanType(camera, kind);
+
+            Layout.Node value;
+            if (State.EditingCameraSetting is { } editing && editing == (ota, kind))
+            {
+                value = Layout.Builder.TextInput(State.CameraSettingInput, BaseFontSize * 0.9f);
+            }
+            else
+            {
+                // A name can be longer than the column, a number cannot.
+                value = Layout.Builder.Text(shown.Text, canType ? BaseFontSize : BaseFontSize * 0.9f, canChange && shown.IsSet ? BodyText : DimText,
+                    TextAlign.Center, TextAlign.Center).WithTooltip(canType ? shown.Hint : $"{shown.Text}: {shown.Hint}");
+                if (canChange && canType)
+                {
+                    value = value.Clickable(new HitResult.ButtonHit($"Edit:{kind}:{ota}")).DoubleClickable(_ => BeginCameraSettingEdit(appState, ota, kind));
+                }
+            }
+
+            void Step(bool up, InputModifier modifiers) => State.ChangeCamera(ota, before => CameraSettingsForm.Step(before, kind, up,
+                fine: (modifiers & InputModifier.Shift) != 0, appState.CameraReadingOf(before.Camera)));
+
+            var stepper = FormRowLayout.StepperControl(SessionStepperStyle,
+                canType ? "\u2212" : "\u25c0", $"Dec:{kind}:{ota}", modifiers => Step(up: false, modifiers),
+                canType ? "+" : "\u25b6", $"Inc:{kind}:{ota}", modifiers => Step(up: true, modifiers),
+                value,
+                decEnabled: canChange && CameraSettingsForm.CanStep(camera, kind, up: false, now),
+                incEnabled: canChange && CameraSettingsForm.CanStep(camera, kind, up: true, now));
+            return Layout.Builder.HStack(
+                    Layout.Builder.Text($"{kind}", BaseFontSize * 0.9f, DimText).WFixed(labelW).HStar(),
+                    stepper.Stretch())
+                .Pad(BasePadding, 0f).RowH(BaseItemHeight);
+        }
+
+        /// <summary>Opens the field on one setting of a camera, with what is set of it; an empty field takes the setting back.</summary>
+        private void BeginCameraSettingEdit(GuiAppState appState, int ota, CameraSettingKind kind)
+        {
+            if (ota >= State.CameraSettings.Length)
+            {
+                return;
+            }
+
+            var before = CameraSettingsForm.ValueOf(State.CameraSettings[ota], kind);
+            State.EditingCameraSetting = (ota, kind);
+            State.CameraSettingInput.Placeholder = kind is CameraSettingKind.Setpoint ? "\u00b0C" : CameraSettingsForm.CamerasOwn;
+            EditInPlace(State.CameraSettingInput, $"{before}",
+                take: text => State.ChangeCamera(ota, camera => CameraSettingsForm.Type(camera, kind, text, appState.CameraReadingOf(camera.Camera))),
+                putBack: () => State.ChangeCamera(ota, camera => CameraSettingsForm.With(camera, kind, before)));
         }
 
         // -----------------------------------------------------------------------
@@ -528,9 +568,9 @@ namespace TianWen.UI.Abstractions
             var sliders = plannerState.HandoffSliders;
             var dark = plannerState.AstroDark;
             var twilight = plannerState.AstroTwilight;
-            var defaultExpSec = State.CameraSettings.Count > 0
-                ? SessionTabState.DefaultExposureFromFRatio(State.CameraSettings[0].FRatio)
-                : 120;
+            // What a target without an exposure of its own is taken at, the configured default included: the rows used to say the f-ratio's
+            // while the run took the configured one.
+            var defaultExposure = SessionContent.EffectiveDefaultSubExposure(State);
 
             // Every proposal is a row of the scrolling list below the headers, which the engine clips to the room
             // the panel gives it; it used to build only the rows that fit and drop the rest without a word.
@@ -554,7 +594,7 @@ namespace TianWen.UI.Abstractions
                     ? windowEnd - effectiveStart
                     : TimeSpan.Zero;
 
-                var subExp = proposal.SubExposure ?? TimeSpan.FromSeconds(defaultExpSec);
+                var subExp = proposal.SubExposure ?? defaultExposure;
                 var expStr = SessionContent.FormatExposure(subExp);
 
                 // Exposure value cell. The two states are two different NODES rather than one Fill that
@@ -583,22 +623,20 @@ namespace TianWen.UI.Abstractions
 
                 var expStepper = Layout.Builder.HStack(
                     ExpButton(Layout.IconKind.Minus, $"Dec:Exp:{i}",
-                        _ =>
-                        {
-                            var p = plannerState.Proposals[capturedI];
-                            var cur = p.SubExposure ?? TimeSpan.FromSeconds(defaultExpSec);
-                            plannerState.Proposals = plannerState.Proposals.SetItem(capturedI, p with { SubExposure = SessionTabState.StepExposure(cur, false) });
-                            State.NeedsRedraw = true;
-                        }),
+                        _ => Step(up: false)),
                     expCell.Stretch(),
                     ExpButton(Layout.IconKind.Plus, $"Inc:Exp:{i}",
-                        _ =>
-                        {
-                            var p = plannerState.Proposals[capturedI];
-                            var cur = p.SubExposure ?? TimeSpan.FromSeconds(defaultExpSec);
-                            plannerState.Proposals = plannerState.Proposals.SetItem(capturedI, p with { SubExposure = SessionTabState.StepExposure(cur, true) });
-                            State.NeedsRedraw = true;
-                        }));
+                        _ => Step(up: true)));
+
+                void Step(bool up)
+                {
+                    if (capturedI < plannerState.Proposals.Length)
+                    {
+                        PlannerActions.SetSubExposure(plannerState, capturedI, proposal.Target,
+                            SessionTabState.StepExposure(plannerState.Proposals[capturedI].SubExposure ?? defaultExposure, up));
+                        State.NeedsRedraw = true;
+                    }
+                }
 
                 var frameCount = window > TimeSpan.Zero ? SessionTabState.EstimateFrameCount(window, subExp) : 0;
                 var frameStr = frameCount > 0 ? $"~{frameCount}" : "\u2014";

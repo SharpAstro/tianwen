@@ -10,7 +10,7 @@ namespace TianWen.UI.Abstractions;
 /// <summary>
 /// What a session start sends this computer's node (P6 of docs/plans/hardware-in-the-server.md, #936): the schedule, built
 /// here where the plan is (the planner's pinned proposals, their altitude-optimised windows, the session tab's per-filter
-/// plan), and the configuration the session tab holds, with the planner's site and the first OTA's setpoint. The node runs
+/// plan), and the configuration the session tab holds, with the planner's site and what each OTA's camera is kept at. The node runs
 /// it (its connects, cooling, focus, guiding, imaging, flats, finalise, and the backlash mirror into the profile at the end),
 /// so a window that dies or wedges takes none of the night with it.
 /// </summary>
@@ -48,15 +48,11 @@ public readonly record struct SessionStartPlan(ImmutableArray<ScheduledObservati
             return null;
         }
 
-        // The site the plan was made at, and the first OTA's setpoint.
-        var setpointTempC = session.CameraSettings is { Count: > 0 }
-            ? session.CameraSettings[0].SetpointTempC
-            : session.Configuration.SetpointCCDTemperature.TempC;
-        var configuration = session.Configuration with
+        // The site the plan was made at, and what the cameras are kept at.
+        var configuration = WithCameras(session, profileData.OTAs) with
         {
             SiteLatitude = planner.SiteLatitude,
             SiteLongitude = planner.SiteLongitude,
-            SetpointCCDTemperature = new SetpointTemp(setpointTempC, SetpointTempKind.Normal),
         };
 
         problem = null;
@@ -65,19 +61,39 @@ public readonly record struct SessionStartPlan(ImmutableArray<ScheduledObservati
 
     /// <summary>
     /// The configuration a flat run started from the Live Session starts from, the session tab's as a session's is, so on-demand
-    /// flats cool to the setpoint the lights are taken at; the flat knobs of the request are laid over it on the node.
+    /// flats are taken at the setpoint, the gain and the offset of the lights; the flat knobs of the request are laid over it on the node.
     /// </summary>
-    public static SessionConfiguration ForFlats(SessionTabState session, ProfileData profile)
+    public static SessionConfiguration ForFlats(SessionTabState session, ProfileData profile) => WithCameras(session, profile.OTAs) with
     {
-        var setpointTempC = session.CameraSettings is { Count: > 0 }
-            ? session.CameraSettings[0].SetpointTempC
-            : session.Configuration.SetpointCCDTemperature.TempC;
+        // NaN falls back to the mount's own site on the node, as the CLI's flats do.
+        SiteLatitude = profile.SiteLatitude ?? double.NaN,
+        SiteLongitude = profile.SiteLongitude ?? double.NaN,
+    };
+
+    /// <summary>
+    /// The tab's configuration with what the camera of each of <paramref name="otas"/> is kept at: its own setpoint where it cools (only the first
+    /// OTA's used to be sent, for every camera of the rig), and a gain and an offset only where somebody set them.
+    /// </summary>
+    /// <remarks>
+    /// The run can be another rig's, started from here, while the tab's settings are for the cameras of this computer's profile. So they are found
+    /// by the camera and never by the OTA's place: a rig's camera this tab knows nothing of gets no gain, and the first OTA's setpoint as before.
+    /// </remarks>
+    private static SessionConfiguration WithCameras(SessionTabState session, ImmutableArray<OTAData> otas)
+    {
+        var asked = ImmutableArray.CreateBuilder<TelescopeCameraSettings>();
+        for (var ota = 0; ota < otas.Length; ota++)
+        {
+            if (session.SettingsOf(ota, otas[ota].Camera) is { } camera)
+            {
+                asked.Add(new TelescopeCameraSettings(ota, camera.HasCooling ? Setpoint(camera.SetpointTempC) : null, camera.Gain, camera.Offset));
+            }
+        }
         return session.Configuration with
         {
-            // NaN falls back to the mount's own site on the node, as the CLI's flats do.
-            SiteLatitude = profile.SiteLatitude ?? double.NaN,
-            SiteLongitude = profile.SiteLongitude ?? double.NaN,
-            SetpointCCDTemperature = new SetpointTemp(setpointTempC, SetpointTempKind.Normal),
+            SetpointCCDTemperature = Setpoint(session.CameraSettings is [var first, ..] ? first.SetpointTempC : session.Configuration.SetpointCCDTemperature.TempC),
+            CameraSettings = asked.ToImmutable(),
         };
+
+        static SetpointTemp Setpoint(sbyte tempC) => new SetpointTemp(tempC, SetpointTempKind.Normal);
     }
 }

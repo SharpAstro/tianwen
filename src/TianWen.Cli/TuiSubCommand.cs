@@ -168,7 +168,7 @@ internal class TuiSubCommand(
             [GuiTab.Home] = new TuiHomeTab(appState, contexts, signalHandler.Rigs, consoleHost.TimeProvider, bus),
             [GuiTab.Equipment] = new TuiEquipmentTab(appState, eqState, equipmentContent, bus),
             [GuiTab.Planner] = new TuiPlannerTab(appState, plannerState, fontPath, consoleHost.TimeProvider, bus),
-            [GuiTab.Session] = new TuiSessionTab(appState, sessionState, plannerState, bus),
+            [GuiTab.Session] = new TuiSessionTab(appState, sessionState, plannerState, contexts, bus),
             [GuiTab.LiveSession] = new TuiLiveSessionTab(appState, contexts, terminal, consoleHost.TimeProvider, bus),
             [GuiTab.Guider] = new TuiGuiderTab(appState, contexts, terminal, fontPath, consoleHost.TimeProvider),
             [GuiTab.Notifications] = new TuiNotificationsTab(appState, contexts),

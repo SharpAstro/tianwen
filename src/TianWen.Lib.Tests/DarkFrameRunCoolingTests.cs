@@ -4,6 +4,7 @@ using NSubstitute;
 using Shouldly;
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 using TianWen.Lib.Devices;
@@ -170,6 +171,27 @@ public class DarkFrameRunCoolingTests(ITestOutputHelper output)
             .Message.ShouldContain("cannot regulate its sensor temperature");
         hub.DidNotReceiveWithAnyArgs().SetCoolerIntent(default!, default);
         await camera.DidNotReceiveWithAnyArgs().StartExposureAsync(default, default, default);
+    }
+
+    /// <summary>A dark's file names its gain and offset where the camera has them, and leaves them out where it has none: an unknown is a number no camera is at.</summary>
+    [Theory(Timeout = 30_000)]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ADarksFileNamesTheGainOnlyOfACameraThatHasOne(bool hasGain)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var (_, hub, run) = Build();
+        var device = new FakeDevice(DeviceType.Camera, 1);
+        var camera = (FakeCameraDriver)await hub.ConnectAsync(device, ct);
+        var (gain, offset) = (await camera.GetGainAsync(ct), await camera.GetOffsetAsync(ct));
+        if (!hasGain)
+        {
+            camera.MakeWithoutGainAndOffset();
+        }
+
+        var frames = await run.RunAsync(hub, device.DeviceUri, Darks(1, setpointC: null), cancellationToken: ct);
+
+        Path.GetFileName(frames[0].Path).ShouldStartWith(hasGain ? $"dark_1s_g{gain}_o{offset}_20.0C_" : "dark_1s_20.0C_");
     }
 
     [Fact(Timeout = 30_000)]

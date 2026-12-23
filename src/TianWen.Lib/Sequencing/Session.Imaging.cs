@@ -66,10 +66,7 @@ internal partial record Session
             await guider.Driver.StopCaptureAsync(TimeSpan.FromSeconds(15), cancellationToken).ConfigureAwait(false);
 
             // Set camera target early so centering plate-solve has correct metadata
-            for (var i = 0; i < Setup.Telescopes.Length; i++)
-            {
-                Setup.Telescopes[i].Camera.Driver.Target = observation.Target;
-            }
+            TakeFramesOf(observation);
 
             double hourAngleAtSlewTime;
             var pierSideAtSlewTime = PointingState.Unknown;
@@ -102,6 +99,7 @@ internal partial record Session
                             _logger.LogInformation("Primary target {Target} not available ({PostCondition}), trying spare target {SpareTarget}.",
                                 observation.Target, postCondition, spare.Target);
                             observation = spare;
+                            TakeFramesOf(spare);
 
                             (postCondition, hourAngleAtSlewTime) = await BeginSlewOrPointAsync(spare, spare.Target, cancellationToken).ConfigureAwait(false);
                             if (postCondition is SlewPostCondition.SlewNotPossible or SlewPostCondition.TargetBelowHorizonLimit)
@@ -117,7 +115,10 @@ internal partial record Session
                         }
                     }
                 }
-                else if (postCondition is SlewPostCondition.Slewing)
+
+                // Every slew is waited for and centred: the target's own, the one after a wait for it to rise, and a spare's. The last two
+                // were not, so the scout and the guider started on a mount still on its way.
+                if (postCondition is SlewPostCondition.Slewing)
                 {
                     if (!await ResilientInvokeAsync(
                             mount.Driver,
@@ -471,11 +472,9 @@ internal partial record Session
         // has landed, so the frame's FrameMetrics names the filter it was actually taken through.
         var frameFilterPositions = new int[scopes];
 
+        TakeFramesOf(observation);
         for (var i = 0; i < scopes; i++)
         {
-            var camera = Setup.Telescopes[i].Camera;
-            camera.Driver.Target = observation.Target;
-
             // Each telescope gets its own copy of the filter plan.
             // Single-position filter wheels (manual holders) get a single-entry plan
             // using the observation's first sub-exposure: they can't switch filters.
@@ -721,10 +720,7 @@ internal partial record Session
                     var subExposureSec = (int)Math.Ceiling(currentEntry.SubExposure.TotalSeconds);
                     currentSubExposuresSec[i] = subExposureSec;
                     var frameExpTime = TimeSpan.FromSeconds(subExposureSec);
-                    expStartTimes[i] = await ResilientInvokeAsync(
-                        camerDriver,
-                        ct => camerDriver.StartExposureAsync(frameExpTime, cancellationToken: ct),
-                        ResilientCallOptions.NonIdempotentAction, cancellationToken);
+                    expStartTimes[i] = await StartRunExposureAsync(i, frameExpTime, FrameType.Light, cancellationToken);
                     framePending[i] = true;
                     // This exposure's guide tally: every correction from here to the close is counted, not the ring's last 300 (#2100)
                     OpenExposureGuideWindow(i, expStartTimes[i], frameExpTime);
@@ -853,7 +849,7 @@ internal partial record Session
                             PublishCapturedImage(i, image);
 
                             var stars = await image.FindStarsAsync(image.ReferenceStarChannel, snrMin: 10, maxStars: 1000, cancellationToken: cancellationToken);
-                            var currentGain = await camDriver.GetGainAsync(cancellationToken);
+                            var currentGain = await GainOfFramesAsync(i, cancellationToken);
                             metrics = FrameMetrics.FromStarList(stars, frameExpTime, currentGain, frameFilterPositions[i], image.Width, image.Height);
                             _lastFrameMetrics[i] = metrics;
                             newestLight[i] = Starlight.Of(image, stars, frameExpTime);
@@ -1434,7 +1430,7 @@ internal partial record Session
             await WriteQueuedImagesToFitsFilesAsync();
 
             var camera = Setup.Telescopes[telescopeIndex].Camera.Driver;
-            var gain = await ResilientInvokeAsync(camera, camera.GetGainAsync, ResilientCallOptions.IdempotentRead, cancellationToken);
+            var gain = await GainOfFramesAsync(telescopeIndex, cancellationToken);
             var filterPosition = await GetCurrentFilterPositionAsync(telescopeIndex, cancellationToken);
             if (!clearSky[telescopeIndex].TryGetForTest(filterPosition, gain, out var testThrough, out var clear))
             {
@@ -2110,10 +2106,7 @@ internal partial record Session
             await _timeProvider.SleepAsync(TimeSpan.FromSeconds(1), cancellationToken);
         }
 
-        await ResilientInvokeAsync(
-            camera,
-            ct => camera.StartExposureAsync(exposure, FrameType.Scout, ct),
-            ResilientCallOptions.NonIdempotentAction, cancellationToken);
+        await StartRunExposureAsync(telescopeIndex, exposure, FrameType.Scout, cancellationToken);
         await SleepWatchingTheRigAsync(exposure, cancellationToken);
 
         return RunNeedsAttention

@@ -27,11 +27,8 @@ namespace TianWen.Cli.Tui
         /// <summary>Label for OTA fields (when Field is null but this is still editable).</summary>
         public string? OtaLabel { get; init; }
 
-        /// <summary>Increment callback for OTA fields.</summary>
-        public Action? Increment { get; init; }
-
-        /// <summary>Decrement callback for OTA fields.</summary>
-        public Action? Decrement { get; init; }
+        /// <summary>Which of the camera's settings an OTA field is, and of which OTA; null for any other row.</summary>
+        public (int Ota, CameraSettingKind Kind)? CameraSetting { get; init; }
 
         /// <summary>
         /// Selection is the row's own fact -- it mirrors <c>TuiSessionState.SelectedFieldIndex</c>, which
@@ -62,13 +59,17 @@ namespace TianWen.Cli.Tui
 
             var pen = TuiRowPalette.ForRow(IsSelected);
 
+            // A camera's setting can say "Camera's own" where another field has a number, and half of a narrow terminal's list is too little for
+            // that between its two arrows: such a row keeps its value whole, and its label, which is one short word, gives way.
+            var (labelMin, controlMin) = CameraSetting is null ? (TuiRowPalette.LabelMinColumns, 0) : (label.Length + 1, control.Length);
+
             // The label column was `Math.Max(18, width / 2)`, which is what two equal Stars with an
             // 18-column floor on the label mean -- and a min-clamped Star holds its floor when the row is
             // too narrow to halve, exactly as the Max did. The row no longer sees `width` at all.
             return Layout.Builder.HStack(
                 pen.Gap(2),
-                pen.Text(label).WStar(1f, TuiRowPalette.LabelMinColumns),
-                pen.Text(control).WStar())
+                pen.Text(label).WStar(1f, labelMin),
+                pen.Text(control).WStar(1f, controlMin))
                 .RowH(1).Bg(pen.Background);
         }
     }

@@ -128,6 +128,17 @@ internal class AscomCameraDriver : AscomDeviceDriverBase, ICameraDriver
             }
         }
 
+        try
+        {
+            // A camera with a fast readout has to throw here, by the ASCOM contract, and one of interface version 1 does not know the name.
+            _ = _camera.ReadoutModes;
+            _hasReadoutModes = true;
+        }
+        catch
+        {
+            _hasReadoutModes = false;
+        }
+
         return ValueTask.FromResult(true);
     }
 
@@ -215,8 +226,9 @@ internal class AscomCameraDriver : AscomDeviceDriverBase, ICameraDriver
 
     public int CameraYSize => Connected ? SafeGet(() => _camera.CameraYSize, 0) : throw new InvalidOperationException("Camera is not connected");
 
+    /// <remarks>As <see cref="GetGainAsync"/>: an unknown is <see cref="int.MinValue"/>, and a camera without an offset is not asked.</remarks>
     public ValueTask<int> GetOffsetAsync(CancellationToken cancellationToken = default)
-        => ValueTask.FromResult(SafeGet(() => _camera.Offset, 0));
+        => ValueTask.FromResult(UsesOffsetValue || UsesOffsetMode ? SafeGet(() => _camera.Offset, int.MinValue) : int.MinValue);
 
     public ValueTask SetOffsetAsync(int value, CancellationToken cancellationToken = default)
         => SafeValueTask(() => _camera.Offset = value);
@@ -227,8 +239,12 @@ internal class AscomCameraDriver : AscomDeviceDriverBase, ICameraDriver
 
     public IReadOnlyList<string> Offsets => Connected && UsesOffsetMode ? SafeGet(() => (IReadOnlyList<string>)_camera.Offsets.AsReadOnly(), []) : [];
 
+    /// <remarks>
+    /// A camera without a gain, which the connect found out, is not asked again: its driver throws each time, and a poll every two seconds logged
+    /// each as a warning with its stack trace (#1901). The temperatures, the cooler, the offset and the readout modes are read the same way.
+    /// </remarks>
     public ValueTask<short> GetGainAsync(CancellationToken cancellationToken = default)
-        => ValueTask.FromResult(SafeGet(() => _camera.Gain, (short)0));
+        => ValueTask.FromResult(UsesGainValue || UsesGainMode ? SafeGet(() => _camera.Gain, short.MinValue) : short.MinValue);
 
     public ValueTask SetGainAsync(short value, CancellationToken cancellationToken = default)
         => SafeValueTask(() => _camera.Gain = value);
@@ -258,11 +274,15 @@ internal class AscomCameraDriver : AscomDeviceDriverBase, ICameraDriver
         }
     }
 
+    /// <summary>Whether the camera named its readout modes at the connect.</summary>
+    private bool _hasReadoutModes;
+
     public IReadOnlyList<string> ReadoutModes
-        => Connected ? SafeGet(() => (IReadOnlyList<string>)_camera.ReadoutModes.AsReadOnly(), []) : [];
+        => Connected && _hasReadoutModes ? SafeGet(() => (IReadOnlyList<string>)_camera.ReadoutModes.AsReadOnly(), []) : [];
 
     public ValueTask<string?> GetReadoutModeAsync(CancellationToken cancellationToken = default)
-        => ValueTask.FromResult(SafeGet(() => _camera.ReadoutMode, (short)-1) is var readoutMode && readoutMode >= 0 && ReadoutModes is { Count: > 0 } modes && readoutMode < modes.Count ? modes[readoutMode] : (string?)null);
+        => ValueTask.FromResult(ReadoutModes is { Count: > 0 } modes
+            && SafeGet(() => _camera.ReadoutMode, (short)-1) is var readoutMode && readoutMode >= 0 && readoutMode < modes.Count ? modes[readoutMode] : (string?)null);
 
     public ValueTask SetReadoutModeAsync(string? value, CancellationToken cancellationToken = default)
     {
@@ -383,9 +403,10 @@ internal class AscomCameraDriver : AscomDeviceDriverBase, ICameraDriver
 
     public ValueTask<BitDepth?> GetBitDepthAsync(CancellationToken cancellationToken = default)
     {
-        // MaxADU already carries the SharpCap-ported QHYCCD 255-misreport correction (see there).
+        // MaxADU already carries the SharpCap-ported QHYCCD 255-misreport correction (see there). The full well is not asked: the ASCOM contract
+        // lets a camera do without one, and a camera that did had no bit depth here, so not one of its pictures was ever read.
         var maxADU = MaxADU;
-        if (maxADU is <= 0 || double.IsNaN(FullWellCapacity))
+        if (maxADU <= 0)
         {
             return ValueTask.FromResult<BitDepth?>(null);
         }
@@ -422,16 +443,17 @@ internal class AscomCameraDriver : AscomDeviceDriverBase, ICameraDriver
         => ValueTask.FromResult(Connected ? SafeGet(() => (CameraState)_camera.CameraState, CameraState.Error) : CameraState.NotConnected);
 
     public ValueTask<double> GetCCDTemperatureAsync(CancellationToken cancellationToken = default)
-        => ValueTask.FromResult(SafeGet(() => _camera.CCDTemperature, double.NaN));
+        => ValueTask.FromResult(CanGetCCDTemperature ? SafeGet(() => _camera.CCDTemperature, double.NaN) : double.NaN);
 
     public ValueTask<double> GetHeatSinkTemperatureAsync(CancellationToken cancellationToken = default)
-        => ValueTask.FromResult(SafeGet(() => _camera.HeatSinkTemperature, double.NaN));
+        => ValueTask.FromResult(CanGetHeatsinkTemperature ? SafeGet(() => _camera.HeatSinkTemperature, double.NaN) : double.NaN);
 
     public ValueTask<double> GetCoolerPowerAsync(CancellationToken cancellationToken = default)
-        => ValueTask.FromResult(Connected ? SafeGet(() => _camera.CoolerPower, double.NaN) : throw new InvalidOperationException("Camera is not connected"));
+        => ValueTask.FromResult(!Connected ? throw new InvalidOperationException("Camera is not connected")
+            : CanGetCoolerPower ? SafeGet(() => _camera.CoolerPower, double.NaN) : double.NaN);
 
     public ValueTask<bool> GetCoolerOnAsync(CancellationToken cancellationToken = default)
-        => ValueTask.FromResult(Connected && SafeGet(() => _camera.CoolerOn, false));
+        => ValueTask.FromResult(Connected && CanGetCoolerOn && SafeGet(() => _camera.CoolerOn, false));
 
     public ValueTask SetCoolerOnAsync(bool value, CancellationToken cancellationToken = default)
     {

@@ -355,6 +355,36 @@ public class CameraCoolingRampTests(ITestOutputHelper output)
         (await camera.GetCCDTemperatureAsync(ct)).ShouldBe(12, 1.0, "the sensor reached its target, not let go cold");
     }
 
+    /// <summary>
+    /// Two telescopes with a setpoint each: a camera with a heat sink warms from -10 C to wherever that stands, and one without from 5 C to
+    /// the 15 C it is given. The cap was sized by the second one's 10 C, since the first one's way is not known before it is walked, and the
+    /// colder camera was let go at 14 C.
+    /// </summary>
+    [Theory(Timeout = 60_000)]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task TheCameraWithTheLongerWayIsNotLetGoByTheShorterOnesCap(bool coldestFirst)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var colder = await ConnectedCameraAsync(ct);
+        await SettleAtAsync(colder, -10, ct);
+        var warmer = await ConnectedCameraAsync(ct);
+        warmer.MakeHeatsinkless(ambientC: 25, sensorCannotPassAmbient: true);
+        await SettleAtAsync(warmer, 5, ct);
+        var ambient = new SetpointTemp(sbyte.MinValue, SetpointTempKind.Ambient);
+        var given = new SetpointTemp(15, SetpointTempKind.Normal);
+        var logger = new WarningLogger(FakeExternal.CreateLogger(output));
+
+        var reached = await CameraCoolingRamp.RunAsync(coldestFirst ? [colder, warmer] : [warmer, colder], ambient, FastRate,
+            CameraCoolingRamp.WarmUpPowerThreshold, SetupointDirection.Up, EquipmentWarmUpTests.RecordingClock([]), logger,
+            afterStep: null, onSensorAmbient: null, targets: coldestFirst ? [ambient, given] : [given, ambient], ct);
+
+        logger.Warnings.ShouldNotContain(w => w.Contains("safety cap"));
+        (await colder.GetCCDTemperatureAsync(ct)).ShouldBe(20, 1.0, "the heat sink's temperature");
+        (await warmer.GetCCDTemperatureAsync(ct)).ShouldBe(15, 0.5, "the setpoint it was given");
+        reached.ShouldBeTrue();
+    }
+
     /// <summary>#1839: a rate that is not finite, or not above zero, is the direction's default, checked once in the ramp for every caller.</summary>
     [Theory(Timeout = 60_000)]
     [InlineData(double.NaN, SetupointDirection.Down)]

@@ -247,6 +247,7 @@ Full rules: `docs/architecture/session-invariants.md`, `docs/architecture/driver
   `SessionConfiguration.UnparkMount`, at its first move. Going home is `DeviceOperations.GoHomeAsync`.
 - **Guider calibration slews to HA -0.5h, EAST of the meridian.**
 - The loop waits for `ScheduledObservation.Start - ScheduledStartLeadTime` on the MOUNT clock.
+- **A run keeps each camera at one gain and one offset**: the observation's, else the run's, else the profile's; where nobody asked nothing is sent, and what the camera stands at is kept. Every exposure of a run but the rough focus's starts through `Session.StartRunExposureAsync`; an unknown gain is null, never 0 (`CameraGainExtensions`).
 - **A started exposure's frame is pending until it is fetched, saved or lost**; every fetch of the imaging loop's frames is `Session.FetchFrameAsync`; an idle camera whose picture fails to fetch `MaxFailedFetches` times loses that frame (#2706).
 - **Never re-introduce an HA-only meridian flip check** (`MeridianFlipDecision.DecideFlipAction`). Where the pointing
   state is `Computed`, whether a flip happened is read off the image (`MeridianFlipVerification.FromSolves`).

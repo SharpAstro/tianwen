@@ -29,7 +29,7 @@ public class RigDevicesTests
         var camera = new CameraReading(-10.5, double.NaN, -10, 42, CoolerOn: true, CameraState.Idle, UsesGainValue: true,
             UsesGainMode: false, GainMin: 0, GainMax: 300, Gain: 120, GainModes: ["Low", "High"], SensorWidth: 4144,
             SensorHeight: 2822, new RoiConstraints(4144, 2822, 64, 64, 8, 2, 4, 2),
-            VideoBitDepths: [BitDepth.Int8, BitDepth.Int16], CanFastReadout: true, ReadoutModes: ["11M MODE", "47M MODE"], ReadoutMode: "47M MODE");
+            VideoBitDepths: [BitDepth.Int8, BitDepth.Int16], CanFastReadout: true, ReadoutModes: ["11M MODE", "47M MODE"], ReadoutMode: "47M MODE") { Offset = 30, OffsetMin = 5, OffsetMax = 240 };
         var focuser = new FocuserReading(12345, double.NaN, IsMoving: true);
         var filterWheel = new FilterWheelReading(2, "Ha");
         var mount = new MountState(5.5, 20.25, -0.75, PointingState.ThroughThePole, IsSlewing: false, IsTracking: true, 5.49, 20.2);

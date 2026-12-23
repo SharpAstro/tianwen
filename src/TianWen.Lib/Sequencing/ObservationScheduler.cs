@@ -696,60 +696,6 @@ internal static class ObservationScheduler
         return true;
     }
 
-    /// <summary>
-    /// Resolves gain from available sources. Priority:
-    /// 1. Explicit proposed value
-    /// 2. Camera URI query "gain" value
-    /// 3. Interpolation from MinGain/MaxGain (40% from min, same as DAL default)
-    /// </summary>
-    public static int ResolveGain(int? proposedGain, Uri? cameraUri, short gainMin, short gainMax, bool usesGainValue)
-    {
-        if (proposedGain.HasValue)
-        {
-            return proposedGain.Value;
-        }
-
-        if (cameraUri is not null)
-        {
-            if (cameraUri.QueryValue(DeviceQueryKey.Gain) is { Length: > 0 } gainStr && int.TryParse(gainStr, out var uriGain))
-            {
-                return uriGain;
-            }
-        }
-
-        if (usesGainValue && gainMin >= 0 && gainMax > gainMin)
-        {
-            // 40% from min toward max: reasonable default for most CMOS cameras
-            return (int)MathF.FusedMultiplyAdd(gainMax - gainMin, 0.4f, gainMin);
-        }
-
-        return 0;
-    }
-
-    /// <summary>
-    /// Resolves offset from available sources. Priority:
-    /// 1. Explicit proposed value
-    /// 2. Camera URI query "offset" value
-    /// 3. Zero (safe default)
-    /// </summary>
-    public static int ResolveOffset(int? proposedOffset, Uri? cameraUri)
-    {
-        if (proposedOffset.HasValue)
-        {
-            return proposedOffset.Value;
-        }
-
-        if (cameraUri is not null)
-        {
-            if (cameraUri.QueryValue(DeviceQueryKey.Offset) is { Length: > 0 } offsetStr && int.TryParse(offsetStr, out var uriOffset))
-            {
-                return uriOffset;
-            }
-        }
-
-        return 0;
-    }
-
     /// <summary>The spacing of the night's sample grid: what one counting sample is worth in time (the atlas's night curve reads it).</summary>
     public static readonly TimeSpan AstromGridStep = TimeSpan.FromMinutes(15);
 

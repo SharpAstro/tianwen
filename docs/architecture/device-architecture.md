@@ -602,6 +602,26 @@ the photosite and the converter's depth. A QHY294PROC reads out 4212 x 2850 at 4
 
 Pinned by `DALCameraReadoutModeTests` and `CalibrationReadoutModeTests`.
 
+### What an ASCOM or Alpaca camera may do without
+
+The ASCOM contract lets a camera do without a gain, an offset, a full well, electrons per ADU, a cooler and its temperatures,
+and one with a fast readout has to refuse its readout modes: the driver throws for each. So:
+
+- **What the connect found missing is not asked again** (`AscomCameraDriver`: gain, offset, both temperatures, the cooler, its
+  power, the readout modes). The poll asked each of them every two seconds, and each refusal was a warning with its stack trace in
+  the log (#1901).
+- **It reads as unknown, never as a number**: NaN for a temperature, a full well and electrons per ADU, `short.MinValue` for a gain,
+  `int.MinValue` for an offset. A camera whose read fails is unknown too, where it used to stand at gain 0.
+- **It never costs the camera its connect or its pictures.** An Alpaca camera without a full well could not be connected, and an
+  ASCOM one had no bit depth for want of it, so not one of its pictures was read. `ExposureResolution`, which the contract
+  demands, is still asked outright.
+- **A native camera takes a number for its gain and its offset, where it lists the controls** (`DALCameraDriver.InitCamera`). ZWO,
+  QHY, Player One, ToupTek and SVBony cameras said that they took no gain at all, and an offset out of a list they do not have: the
+  Preview offered no gain, and the rough focus never raised it.
+
+Pinned by `AscomCameraMembersTests` (a transport that stands in for the driver, `DispatchTransportStandIn`), `CameraGainTests` and
+`OurOwnDriverConnectsToACameraWithoutAFullWellAGainOrAnOffset` (`AlpacaServerRoundTripTests`).
+
 ### A focuser's travel: MinStep to MaxStep
 
 A focuser's position lies in `[IFocuserDriver.MinStep, IFocuserDriver.MaxStep]` (#1763). **`MinStep` is the FLOOR of

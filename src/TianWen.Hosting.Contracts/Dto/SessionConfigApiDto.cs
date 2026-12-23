@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using TianWen.Lib.Devices;
 using TianWen.Lib.Sequencing;
 
@@ -85,6 +86,8 @@ public sealed class SessionConfigApiDto
     public bool? UnparkMount { get; init; }
     public bool? DetectCloudWhileImaging { get; init; }
     public double? CloudWaitTimeoutMinutes { get; init; }
+    /// <summary>What the main cameras are kept at, for the telescopes something is stated of; absent, the run states nothing.</summary>
+    public SessionCameraSettingsDto[]? CameraSettings { get; init; }
 
     /// <summary>The configuration: every set field over the declared defaults.</summary>
     public SessionConfiguration ToConfiguration()
@@ -157,6 +160,7 @@ public sealed class SessionConfigApiDto
             UnparkMount = UnparkMount ?? d.UnparkMount,
             DetectCloudWhileImaging = DetectCloudWhileImaging ?? d.DetectCloudWhileImaging,
             CloudWaitTimeout = Minutes(CloudWaitTimeoutMinutes) ?? d.CloudWaitTimeout,
+            CameraSettings = CameraSettings is { Length: > 0 } cameras ? [.. cameras.Select(static c => c.ToSettings())] : d.CameraSettings,
         };
     }
 
@@ -228,6 +232,7 @@ public sealed class SessionConfigApiDto
         UnparkMount = config.UnparkMount,
         DetectCloudWhileImaging = config.DetectCloudWhileImaging,
         CloudWaitTimeoutMinutes = config.CloudWaitTimeout?.TotalMinutes,
+        CameraSettings = config.CameraSettings.IsDefaultOrEmpty ? null : [.. config.CameraSettings.Select(SessionCameraSettingsDto.FromSettings)],
     };
 
     private static TimeSpan? Seconds(double? seconds) => seconds is { } s ? TimeSpan.FromSeconds(s) : null;

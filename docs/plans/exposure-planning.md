@@ -6,7 +6,8 @@ reducer (270 mm) from the SVBONY SV605CC to the ZWO ASI585MC Pro: is 12 bits eno
 an automatic suggestion would have to compute. Milestone: `exposure-planning`.
 
 What a frame plan holds today: per target, a list of `FilterExposure` (filter, sub length, count) plus the observation's
-gain and offset (`ScheduledObservation`), all typed by hand in the session tab (`SessionConfigGroups`, `SessionContent`).
+gain and offset (`ScheduledObservation`), all typed by hand in the session tab (`SessionConfigGroups`, `SessionContent`). A run takes
+its frames at them since 12.0 (`../architecture/session-invariants.md`, "One gain and one offset through the night").
 Nothing proposes a value.
 
 ## Measured on the SH61 with both cameras (2026-10-20)
