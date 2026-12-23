@@ -128,24 +128,31 @@ internal partial record Session
     }
 
     /// <summary>
-    /// The gain the frames of telescope <paramref name="telescopeIndex"/> are taken at, to compare them by. A camera that will not say it, after
-    /// the resilient call has tried again, is taken to stand where the run keeps it, so that one lost answer gives no target up.
-    /// <see cref="short.MinValue"/> where neither is known.
+    /// The gain the frames of telescope <paramref name="telescopeIndex"/> are taken at, to compare them by. A camera with a gain that will not
+    /// say it is taken to stand where the run keeps it, so that one lost answer gives no target up: one that throws, after the resilient call has
+    /// tried again (Alpaca), and one that answers <see cref="short.MinValue"/> (ASCOM, native). <see cref="short.MinValue"/> where neither is known.
     /// </summary>
     internal async ValueTask<short> GainOfFramesAsync(int telescopeIndex, CancellationToken cancellationToken)
     {
         var camera = Setup.Telescopes[telescopeIndex].Camera.Driver;
+        Exception? failure = null;
         try
         {
-            return await ResilientInvokeAsync(camera, camera.GetGainAsync, ResilientCallOptions.IdempotentRead, cancellationToken).ConfigureAwait(false);
+            var read = await ResilientInvokeAsync(camera, camera.GetGainAsync, ResilientCallOptions.IdempotentRead, cancellationToken).ConfigureAwait(false);
+            if (read != short.MinValue || !camera.HasGain)
+            {
+                return read;
+            }
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
-            var kept = telescopeIndex < _keptCameraSettings.Length ? _keptCameraSettings[telescopeIndex].Gain : null;
-            var gain = (short)((_observationUnderWay?.Gain ?? kept) ?? short.MinValue);
-            _logger.LogWarning(ex, "The gain of {Camera} could not be read; going on with the one the run keeps it at, {Gain}.", camera.Name, gain);
-            return gain;
+            failure = ex;
         }
+
+        var kept = telescopeIndex < _keptCameraSettings.Length ? _keptCameraSettings[telescopeIndex].Gain : null;
+        var gain = (short)((_observationUnderWay?.Gain ?? kept) ?? short.MinValue);
+        _logger.LogWarning(failure, "The gain of {Camera} could not be read; going on with the one the run keeps it at, {Gain}.", camera.Name, gain);
+        return gain;
     }
 
     private IEnumerable<ScheduledObservation> ObservationsAndSpares()
