@@ -24,6 +24,10 @@ public sealed class AskedSkyFixture : IAsyncLifetime
     internal static readonly (double X, double Y) FlatNebula = (600, 800), FlatPair = (250, 700), NebulaLikeAStar = (200, 250), StarLikeTheNebula = (300, 250),
         HotPixel = (400, 250), NarrowStar = (500, 250), Galaxy = (800, 250), Flank = (900, 500), Group = (600, 650), SoftNebula = (100, 600);
 
+    // Five stars within two star widths, of which the catalogue lacks the last two, as it does in most groups on real photos.
+    internal static readonly (double X, double Y)[] InTheGroup =
+        [(Group.X - 2.0, Group.Y - 1.5), (Group.X + 1.5, Group.Y - 2.0), (Group.X - 0.5, Group.Y + 2.5), (Group.X + 2.5, Group.Y + 1.0), (Group.X - 3.2, Group.Y + 1.2)];
+
     // Three stars about a nebula, on its flank.
     internal static readonly (double X, double Y)[] OnTheFlank = [(Flank.X + 10, Flank.Y), (Flank.X - 5, Flank.Y + 8.7), (Flank.X - 5, Flank.Y - 8.7)];
 
@@ -47,7 +51,7 @@ public sealed class AskedSkyFixture : IAsyncLifetime
             .. BesideAStar.Select(static s => (s.X + s.Off, s.Y, s.Height * Sigma, s.Wide))],
         extra: [new(FlatPair.X, FlatPair.Y, Bright, false), new(FlatPair.X + 1.5, FlatPair.Y, Bright, false), new(SoftNebula.X, SoftNebula.Y, Bright / 2, false),
             .. OnTheFlank.Select(static at => new Injected(at.X, at.Y, Bright / 5, false)),
-            .. new[] { (-2.0, -1.5), (1.5, -2.0), (2.5, 1.0), (-0.5, 2.5), (-3.2, 1.2) }.Select(static d => new Injected(Group.X + d.Item1, Group.Y + d.Item2, Small, false)),
+            .. InTheGroup.Select(static at => new Injected(at.X, at.Y, Small, false)),
             .. StarOnNebula.Select(static n => new Injected(n.X, n.Y, n.Share * Small, false)),
             .. StarByLobes.Select(static n => new Injected(n.X + n.Dx, n.Y + n.Dy, n.Share * Small, false)),
             .. BesideAStar.Select(static s => new Injected(s.X, s.Y, 300 * Sigma, false))],
@@ -62,7 +66,7 @@ public sealed class AskedSkyFixture : IAsyncLifetime
     {
         var ct = TestContext.Current.CancellationToken;
         // What the photo has as stars, and a star at the second of each two that look alike.
-        List<FrameStar> catalogue = [.. ClassicalStarRemoverCatalogueTests.CatalogueOf(Field),
+        List<FrameStar> catalogue = [.. ClassicalStarRemoverCatalogueTests.CatalogueOf(Field, lacks: InTheGroup[3..]),
             ClassicalStarRemoverCatalogueTests.CatalogueStarOf(StarLikeTheNebula.X + 0.2, StarLikeTheNebula.Y + 0.1, Small),
             ClassicalStarRemoverCatalogueTests.CatalogueStarOf(NarrowStar.X + 0.2, NarrowStar.Y + 0.1, Bright * 2 * Narrow * Narrow / (1 + (Narrow * Narrow)))];
         _byForm = await ClassicalStarRemover.BuildAsync(Field.Image, cancellationToken: ct);
@@ -78,12 +82,13 @@ public sealed class AskedSkyFixture : IAsyncLifetime
 /// </summary>
 public class ClassicalStarRemoverCatalogueTests(AskedSkyFixture sky, ITestOutputHelper output) : IClassFixture<AskedSkyFixture>
 {
-    // The drawn stars as a catalogue has them, each up to 0.2 magnitudes and 0.3 px off.
-    internal static List<FrameStar> CatalogueOf(Field field)
+    // The drawn stars as a catalogue has them, each up to 0.2 magnitudes and 0.3 px off, without those at the places it lacks.
+    internal static List<FrameStar> CatalogueOf(Field field, (double X, double Y)[]? lacks = null)
     {
         var rng = new Random(11);
-        return [.. field.Stars.Select(s => new FrameStar((float)(s.X + 0.6 * (rng.NextDouble() - 0.5)), (float)(s.Y + 0.6 * (rng.NextDouble() - 0.5)),
-            (float)(20.0 - 2.5 * Math.Log10(s.Peak / Sigma) + 0.4 * (rng.NextDouble() - 0.5))))];
+        var entries = field.Stars.Select(s => (s.X, s.Y, Entry: new FrameStar((float)(s.X + 0.6 * (rng.NextDouble() - 0.5)), (float)(s.Y + 0.6 * (rng.NextDouble() - 0.5)),
+            (float)(20.0 - 2.5 * Math.Log10(s.Peak / Sigma) + 0.4 * (rng.NextDouble() - 0.5))))).ToList();
+        return [.. entries.Where(e => lacks?.Contains((e.X, e.Y)) is not true).Select(static e => e.Entry)];
     }
 
     internal static FrameStar CatalogueStarOf(double x, double y, double peak) => new((float)x, (float)y, (float)(20.0 - 2.5 * Math.Log10(peak / Sigma)));
@@ -251,7 +256,8 @@ public class ClassicalStarRemoverCatalogueTests(AskedSkyFixture sky, ITestOutput
     [Fact]
     public void AGroupOfStarsTooCloseToPartGoesWholeWhereTheCatalogueHasThem()
     {
-        // Five stars within two star widths: one source, too wide for a star, which by form alone is a knot of a nebula.
+        // Five stars within two star widths: one source, too wide for a star, which by form alone is a knot of a nebula. The catalogue has three
+        // of them, over half of its light. Taken star by star, the other two would stand.
         var (x, y) = AskedSkyFixture.Group;
         var (left, now) = (ByForm(x, y, 5.0), Asked(x, y, 5.0));
         Say("by form", Around(sky.ByForm, x, y, 6));
