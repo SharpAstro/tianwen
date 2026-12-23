@@ -324,10 +324,11 @@ ever evaluated the horizon test (`MountLimitsTests` pins the decider directly).
 `SessionLifecycleTests.GivenNoConfiguredSiteWhenInitialisedThenTheHorizonLimitIsEvaluatedOnTheMountsSite`
 now does, and fails with the poll back on the configured site.
 
-**The per-entry latch is keyed on mount URI** (`ConcurrentDictionary<Uri, byte>`, the per-key
-in-flight-set shape from CLAUDE.md's background-task-state table), not a single field like `Session`
-uses for its one rig: the hub can have more than one mount connected across profiles, and each needs
-its own "have I already acted since the last clear verdict" memory.
+**The per-entry latch is per mount** (`MountLimitWatcher.LastTick`, keyed by `Uri.DeviceKey`), not a single field like
+`Session` uses for its one rig: the hub can have more than one mount connected across profiles, and each needs
+its own "have I already acted since the last clear verdict" memory. It is forgotten with the verdict where the watcher does
+not look at the mount, as while a run holds it: kept through the run, it left a mount alone that came back past its limit
+and tracking.
 
 **Respecting the lease is a plain skip, not a softer action.** `hub.TryGetLease(deviceUri, out _)`
 returning true means a session already owns this mount and is already evaluating the same
@@ -699,6 +700,48 @@ wrong-way goto or a bad sync, is swinging its tube back toward the pier, and the
 reads that as CLEAR. `TheLimitActsOnTheVerifiedPointingStateNotTheDriversReport` drives it by SYNC
 (west first to latch `Normal`, then east) and was seen to fail with the wiring reverted, reporting
 "Within all configured mount limits" while the hazard was live.
+
+## A mount on its way, and one that stands past its limit (2026-12-24)
+
+**What was wrong.** With limits switched on, a run with an LX200 type mount ended at its first goto, and a run whose mount
+stood past its limit as it began ended at its first target. Three faults, all of them in the poll of a goto, which looks four times a second:
+
+- **A goto was judged by the side the tube came from.** Without an axis to read, the offset toward the pier is the hour angle, signed
+  by the pier side. Over the pole the hour angle jumps by twelve hours, and the side is not read in the same moment, or is worked out
+  from the hour angle and known again only where the goto lands. From home, the first goto read 317 minutes past the limit; a meridian
+  flip, or a goto from the east to the west, read hours past it.
+- **A mount at rest was stopped.** Where the tube is, is a fact whether or not the motors run, so a mount that the node had stopped at its
+  limit in the evening, or that is parked level, was past it as the run began. The run took that for a limit reached, and stopped the
+  goto that would have taken the mount out of there, which the invariants above forbid.
+- **The stop did not end a goto.** It switched the tracking off and nothing else. An LX200 and an OnStep refuse that while they slew, an
+  ASCOM mount goes on to its target, and a SkyWatcher took its goto up again at the next question whether it still slews. So a goto that
+  did go past the limit went past it.
+
+**The rules now**, one for the session and the watcher:
+
+- **A goto is judged on its way only where the RA axis is read** (SkyWatcher, OnStep), and where it lands on every other mount
+  (`MountLimits.CanBeJudged`). Until the mount has landed and has said its pier side, the last verdict stands: neither clear nor past
+  anything. A jog by hand reads as a slew too, so on a mount without an axis it is judged where it ends. (The stop did not end a jog on
+  these mounts before either.) The horizon test rests in a goto on every mount.
+- **A mount that stands past its limit is reported and left alone** (`MountLimitVerdict.MountDoesNotTrack`, a warning), and a run goes on.
+  The goto that follows is left alone too until it has been clear of the limits once. The limit acts as soon as the mount tracks there.
+- **The stop ends the goto first** (`MountLimitAction.CarryOutAsync`, one routine for both): abort, wait until the mount stands, tracking
+  off, and then the park where one is asked for.
+- **A stop that gets lost is told again at the next look.** The latch is set once the mount has stopped. It was set as the stop was asked
+  for, and said "tracking is stopped" of a mount that turned on. A park that fails on a stopped mount is not repeated.
+- **A run whose goto a limit ended does not try again** (`Session.MountEndsTheRun`): not the centring, not a flip, not a stage before the
+  first target, not the scout's way back. The limit acts once, so it would not stop the next goto. The flats at dawn and the park at the
+  end of the run are still commanded: they take the mount out of there.
+- **The poll asks whether the mount slews before it asks where it points.** All that is read after a "no" is of one pose. Asked last, a
+  flip that ended in between had the hour angle of the one side and the pier side of the other.
+- **The limit's own park takes the mount out of the limit, and the run still ends on what it reached.**
+
+**Not covered:** on a mount without an axis to read, a goto that passes through the limit on its way and lands clear of it. The way is the
+driver's own, and nothing here can see it.
+
+Pinned in `SessionMountLimitTests` and `MountLimitWatcherTests` (at rest, on the way out, on the way in, landed without a word of the
+side or while the mount is being read, a stop that gets lost, a flip), `SessionObservationLoopTests.AGotoFromTheEastToTheWestReachesNoLimit` (the plain fake, LX200, OnStep and
+SkyWatcher) and `AMountThatStandsPastItsLimitAsTheRunBeginsIsTakenOutOfThere`.
 
 ## What is still open
 

@@ -268,6 +268,15 @@ passed for one that guides. Such a start ends now, after five minutes where PHD2
 without its guider names PHD2's reason. The mount's limits are kept while the guider starts, and a mount that stops at one ends the run, where it went on to
 the next target with the tracking switched on again. A PHD2 that does not know its pixel scale is told of with what to enter in it.
 
+**The mount stands still while a run waits.** In the wait for dark, in a gap between two targets and while a target rises, the mount tracked on, for hours in a
+long gap, and its limits were not checked: it could come to the pier. At best the run ended at the next target, for a limit passed long before. The mount rests
+now and tracks again for the next target. One that cannot be stopped is watched, and ends the run as it comes to its limit.
+
+**Mount limits stop what goes past them, and nothing else.** With the limits switched on, a run with a mount of the LX200 family ended at its first goto, a goto
+from the east to the west or a meridian flip could end one on other mounts, and so did a mount that merely stood past its limit as the run began, parked or stopped
+there earlier. A goto that did go past the limit was not stopped by it. Now a goto is judged where it lands, or on its way where the mount tells the angle of its
+axis, and is ended where it goes past; a mount at rest is reported and left alone; and a stop command that gets lost is sent again.
+
 **An LX200 or an OnStep on its cable or its Wi-Fi takes the command after the guiding.** The built-in guider stopped in the middle of a correction and
 left the mount carrying it out, and these mounts refuse a goto, a stop of the tracking or a park meanwhile. A change of target that fell into a correction
 lost the target, and a run that ended in one left the mount tracking. The stop now waits for the correction to end, two or three seconds at most.

@@ -4,6 +4,7 @@ using System.Collections.Immutable;
 using System.Collections.Specialized;
 using System.Threading;
 using System.Threading.Tasks;
+using TianWen.Lib.Astrometry;
 using TianWen.Lib.Astrometry.Focus;
 using TianWen.Lib.Devices;
 using TianWen.Lib.Devices.Fake;
@@ -81,8 +82,76 @@ public class WaitForDarkTests(ITestOutputHelper output)
         waited.TotalMinutes.ShouldBeLessThan(1, "should skip when within 10-min buffer");
     }
 
+    /// <summary>A mount that was left tracking comes to its limits, and to the pier, in the hours a run waits for dark.</summary>
+    [Theory(Timeout = 60_000)]
+    [InlineData(120)]
+    [InlineData(-30)]
+    public async Task AMountLeftTrackingRestsUntilTheRunNeedsIt(int minutesToTheFirstObservation)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var now = new DateTimeOffset(2025, 12, 15, 18, 0, 0, TimeSpan.Zero);
+        await using var ctx = await CreateSessionAsync(now.AddMinutes(minutesToTheFirstObservation), now, ct);
+        await ctx.Mount.SetTrackingAsync(true, ct);
+        await ctx.Session.PollDeviceStatesAsync(ct); // as the run does before it waits
+
+        await ctx.Session.WaitUntilTenMinutesBeforeAmateurAstroTwilightEndsAsync(ct);
+
+        (await ctx.Mount.IsTrackingAsync(ct)).ShouldBeFalse();
+        await ctx.Session.PollDeviceStatesAsync(ct);
+        await ctx.Session.PollDeviceStatesAsync(ct);
+        ctx.Session.MountState.IsTracking.ShouldBeFalse();
+        ctx.Session.MountLimitVerdict.IsBreached.ShouldBeFalse("the run stopped it, not a limit of its own");
+    }
+
+    /// <summary>A mount that stands past its limit, where the node stopped it in the evening, goes no further, and is no reason not to wait for dark.</summary>
+    [Fact(Timeout = 60_000)]
+    public async Task AMountThatStandsPastItsLimitWaitsForDark()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var now = new DateTimeOffset(2025, 12, 15, 18, 0, 0, TimeSpan.Zero);
+        await using var ctx = await CreateSessionAsync(now.AddHours(2), now, ct, new MountLimitConfiguration(Enabled: true));
+        await ctx.Mount.SyncRaDecAsync(CoordinateUtils.ConditionRA(await ctx.Mount.GetSiderealTimeAsync(ct) - 1), 20.0, ct);
+        await ctx.Mount.SetSideOfPierAsync(PointingState.ThroughThePole, ct);
+
+        await ctx.Session.WaitUntilTenMinutesBeforeAmateurAstroTwilightEndsAsync(ct);
+
+        ctx.Session.MountLimitVerdict.MountDoesNotTrack.ShouldBeTrue("premise: past its limit, and at rest");
+        (ctx.TimeProvider.GetUtcNow() - now).TotalMinutes.ShouldBe(110, 2);
+    }
+
+    /// <summary>A mount with no tracking-off tracks on through the wait: its limits are kept there, and the run ends with what it came to.</summary>
+    [Fact(Timeout = 60_000)]
+    public async Task AMountThatCannotBeStoppedEndsTheRunWhereItComesToItsLimit()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var now = new DateTimeOffset(2025, 12, 15, 14, 0, 0, TimeSpan.Zero);
+        await using var ctx = await SessionTestHelper.CreateSessionAsync(
+            output,
+            observations: [new ScheduledObservation(
+                new Target(6.75, 16.7, "M42", null),
+                now.AddHours(6),
+                TimeSpan.FromMinutes(30),
+                AcrossMeridian: false,
+                FilterPlan: FilterPlanBuilder.BuildSingleFilterPlan(TimeSpan.FromSeconds(120)),
+                Gain: 0,
+                Offset: 0)],
+            now: now,
+            mountLimits: new MountLimitConfiguration(Enabled: true),
+            cancellationToken: ct);
+        ctx.Mount.ShouldBeOfType<FakeMountDriver>().CanSetTracking = false;
+        // On the meridian: 40 minutes from the limit.
+        await ctx.Mount.SyncRaDecAsync(await ctx.Mount.GetSiderealTimeAsync(ct), 20.0, ct);
+        await ctx.Mount.SetTrackingAsync(true, ct);
+
+        var ended = await Should.ThrowAsync<SessionFailedException>(
+            async () => await ctx.Session.WaitUntilTenMinutesBeforeAmateurAstroTwilightEndsAsync(ct));
+
+        ended.Message.ShouldStartWith("Stop the mount by hand. Meridian limit reached");
+        (ctx.TimeProvider.GetUtcNow() - now).ShouldBeLessThan(TimeSpan.FromHours(1), "said as it comes there, not once it is dark");
+    }
+
     private static async Task<SessionTestContext> CreateSessionAsync(
-        DateTimeOffset observationStart, DateTimeOffset now, CancellationToken ct)
+        DateTimeOffset observationStart, DateTimeOffset now, CancellationToken ct, MountLimitConfiguration? mountLimits = null)
     {
         var timeProvider = new FakeTimeProviderWrapper(now);
         var external = new FakeExternal(null!, timeProvider);
@@ -114,7 +183,7 @@ public class WaitForDarkTests(ITestOutputHelper output)
         await mount.Driver.ConnectAsync(ct);
         await mount.Driver.SetUTCDateAsync(now.UtcDateTime, ct);
 
-        var setup = new Setup(mount, guider, new GuiderSetup(), [ota]);
+        var setup = new Setup(mount, guider, new GuiderSetup(), [ota], MountLimits: mountLimits);
         var plateSolver = new FakePlateSolver();
         var config = SessionTestHelper.DefaultConfiguration;
 

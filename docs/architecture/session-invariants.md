@@ -164,7 +164,15 @@ landed a few seconds after its shutter closed.
 neither the recovery wait nor the cloud gate polled, so the mount tracked on past a limit for as long as they lasted. Both now sleep through
 this one, and end early when the poll finds something the run has to act on (`RunNeedsAttention`). A new wait of more than seconds owes the same.
 A guider's start is such a wait, minutes for a calibration and more with its tries: it asks the same poll every ten seconds (`StartGuidingAsync`,
-`IGuider.StartGuidingLoopAsync`'s `goOn`), and gives up early only for a mount that stands at its limit.
+`IGuider.StartGuidingLoopAsync`'s `goOn`), and gives up early only for a mount that ends the run (`MountEndsTheRun`).
+
+**A wait that looks at nothing rests the mount** (`WaitAtRestAsync`): the wait for dark, a gap before a target's scheduled start, a target that is still
+rising. They last hours, slept through without a poll, and the node's `MountLimitWatcher` leaves a mount to the run that holds it: tracked on with the last
+target, or left tracking before the run, a mount came to its limits and past them with nobody looking. The run found that at its next slew and ended there,
+with the targets after the gap never taken. Now the guiding and the tracking stop first, and whoever waits switches the tracking on again
+(`EnsureMountTracksAsync`; a goto at rest is refused by an ASCOM mount). The rig is polled every minute, so that what is shown of the mount stays true, and
+because one mount tracks on all the same: one with no tracking-off, or one aimed by hand, which would lose what it is aimed at. That one ends the wait, and
+the run, as it comes to its limit. The wait that a target needs to clear an obstruction is spent on the target and tracks on (`SleepWatchingTheRigAsync`).
 
 **The cloud gate asks every OTA that can say something** (`Session.Imaging.SkyGauge.cs`): the ones with a gauge from rough focus, best first, and
 one that sees the sky clear ends the hold. Only the first was asked, and one on a narrowband filter can never be gauged, so the night waited the
@@ -311,8 +319,13 @@ What bites:
 - **Config lives on `ProfileData.MountLimits`**, never `SessionConfiguration`; **enforcement is in
   `PollDeviceStatesAsync`** and routes to `ImageLoopNextAction.LimitReached`, NOT `DeviceUnrecoverable`;
   **parking is opt-in for both limits**.
-- **A limit reached outside the imaging loop ends the run at the top of the observation loop** (`_limitReached`), as
-  while the guider started. The next target switches the tracking on again (`EnsureMountTracksAsync`).
+- **A limit reached outside the imaging loop ends the run at the top of the observation loop** (`MountEndsTheRun`, which a
+  lost position is as well), as while the guider started or in a gap between targets. The next target switches the
+  tracking on again (`EnsureMountTracksAsync`).
+- **A goto is judged on its way only where the RA axis is read, else where it lands** (`MountLimits.CanBeJudged`), and **a mount at rest past
+  its limit is reported and left alone** (`MountDoesNotTrack`), as is the goto that takes it out. A limit stops a mount through
+  `MountLimitAction.CarryOutAsync` alone, which ends the goto first; it latches once the mount has stopped. No goto of a run is commanded
+  after a limit ended one (`MountEndsTheRun`). The plan, "A mount on its way, and one that stands past its limit".
 - **A mount that stops tracking unasked is a LIMIT EVENT, not a fault** (`Session.DetectDriverEnforcedStop`;
   `_raPulseOnStoppedAxis`).
 - **Test traps:** `default(PointingState)` is `Normal`, SILENT for the meridian test, so place the mount by SYNC;

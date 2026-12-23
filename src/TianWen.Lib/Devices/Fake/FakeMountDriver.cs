@@ -194,7 +194,7 @@ internal sealed class FakeMountDriver(FakeDevice fakeDevice, IServiceProvider se
 
     // --- IMountDriver implementation ---
 
-    public bool CanSetTracking { get; } = true;
+    public bool CanSetTracking { get; internal set; } = true;
     public bool CanSetSideOfPier { get; } = false;
     public bool CanSetRightAscensionRate { get; } = false;
     public bool CanSetDeclinationRate { get; } = false;
@@ -343,11 +343,17 @@ internal sealed class FakeMountDriver(FakeDevice fakeDevice, IServiceProvider se
     /// </summary>
     internal Exception? SlewFault { get; set; }
 
-    /// <summary>How many slews <see cref="SlewFault"/> refused.</summary>
+    /// <summary>A goto is refused while the mount does not track, as by an ASCOM one. By default it starts the tracking.</summary>
+    internal bool RefusesToSlewAtRest { get; set; }
+
+    /// <summary>How many slews <see cref="SlewFault"/> or <see cref="RefusesToSlewAtRest"/> refused.</summary>
     internal int RefusedSlewCount { get; private set; }
 
     /// <summary>Test seam: a mount that ignores a request to start tracking, as one that will not track does.</summary>
     internal bool RefusesTracking { get; set; }
+
+    /// <summary>Test seam: how many more times the command to stop the tracking gets lost on its way.</summary>
+    internal int LostStops { get; set; }
 
     public ValueTask<AlignmentMode> GetAlignmentAsync(CancellationToken cancellationToken)
         => ValueTask.FromResult(Alignment);
@@ -362,6 +368,11 @@ internal sealed class FakeMountDriver(FakeDevice fakeDevice, IServiceProvider se
         if (tracking && RefusesTracking)
         {
             return;
+        }
+        if (!tracking && LostStops > 0)
+        {
+            LostStops--;
+            throw new System.IO.IOException($"{Name} did not answer (test seam)");
         }
         if (tracking && !_isTracking)
         {
@@ -652,6 +663,12 @@ internal sealed class FakeMountDriver(FakeDevice fakeDevice, IServiceProvider se
         {
             RefusedSlewCount++;
             throw fault;
+        }
+
+        if (RefusesToSlewAtRest && !_isTracking)
+        {
+            RefusedSlewCount++;
+            throw new InvalidOperationException("Mount does not track");
         }
 
         using (await _sem.AcquireLockAsync(cancellationToken))

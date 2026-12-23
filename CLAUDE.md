@@ -258,13 +258,15 @@ Full rules: `docs/architecture/session-invariants.md`, `docs/architecture/driver
   `Session.RecordLatestLightCloud`).
 - **Whether the sky is clear again is asked of starlight, never of a count of stars** (`Starlight`), against the target's clearest light
   (`ClearSky`), never its newest. What stops the guiding waits for the frames under way (`WaitsForFramesUnderWay`).
-- **A wait of more than seconds over a tracking mount sleeps through `SleepWatchingTheRigAsync`**: the poll is what keeps the mount's limits.
+- **A wait of more than seconds over a tracking mount sleeps through `SleepWatchingTheRigAsync`**: the poll is what keeps the mount's limits. One that looks
+  at nothing (dark, a gap between targets) rests the mount (`WaitAtRestAsync`).
 - **What keeps exposures from starting is `holdExposures`**: they start at the top of the imaging loop's pass, so leaving a pass early holds none back.
 - **Mount limits are not the meridian flip** (`MountLimits.Evaluate`): horizon keys on hour angle; only a measured or
   session-verified pointing state may drive the meridian test; `alreadyActed` latches; config is on
   `ProfileData.MountLimits`; a limit routes to `ImageLoopNextAction.LimitReached`; a mount that stops tracking unasked is
   a limit event. `default(PointingState)` is `Normal`: place a test mount by sync. `MountLimitWatcher` enforces with no
-  session running.
+  session running. A goto is judged on its way only where the RA axis is read, a mount at rest past its limit is left alone, and the stop is
+  `MountLimitAction`, which ends the goto first.
 - **A guide pulse is two methods**: `StartPulseGuideAsync` starts and returns; `PulseGuideAsync` starts and waits, for the pulse's end
   when it is cancelled too: a mount refuses its next command during one. A test of the non-blocking starter needs `ExternalTimePump`
   and a `[Fact(Timeout=...)]`. A driver that times a pulse itself holds it through `PulseHold.RunAsync`: the timer is armed before the

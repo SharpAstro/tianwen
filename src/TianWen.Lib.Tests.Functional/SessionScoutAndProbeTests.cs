@@ -4,7 +4,9 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using TianWen.Lib.Astrometry;
 using TianWen.Lib.Devices;
+using TianWen.Lib.Devices.Fake;
 using TianWen.Lib.Imaging;
 using TianWen.Lib.Sequencing;
 using TianWen.Lib.Tests;
@@ -30,6 +32,8 @@ public class SessionScoutAndProbeTests(ITestOutputHelper output)
     private async Task<SessionTestContext> CreateScoutSessionAsync(
         ScheduledObservation[] observations,
         SessionConfiguration? configuration = null,
+        string? mountPort = null,
+        MountLimitConfiguration? mountLimits = null,
         CancellationToken cancellationToken = default)
     {
         var config = configuration ?? SessionTestHelper.DefaultConfiguration with
@@ -39,7 +43,8 @@ public class SessionScoutAndProbeTests(ITestOutputHelper output)
         };
 
         var ctx = await SessionTestHelper.CreateSessionAsync(
-            output, config, observations, now: WinterNightStart, focalLength: 480, cancellationToken: cancellationToken);
+            output, config, observations, now: WinterNightStart, focalLength: 480, mountPort: mountPort, mountLimits: mountLimits,
+            cancellationToken: cancellationToken);
 
         ctx.Camera.TrueBestFocus = TrueBestFocusPosition;
         ctx.Camera.FocusPosition = TrueBestFocusPosition;
@@ -433,6 +438,83 @@ public class SessionScoutAndProbeTests(ITestOutputHelper output)
             var outcome = await ctx.Session.RunObstructionScoutAsync(ctx.Session.ActiveObservation!, ct2);
             outcome.ShouldBe(ScoutOutcome.Proceed); // session lives; imaging loop will catch real issues
         }, ct);
+    }
+
+    /// <summary>
+    /// The mount is watched while a target clears a tree. It stops by itself here, as at a limit of its own: the wait slept through that, and the scout after it
+    /// sent the mount on its way again.
+    /// </summary>
+    [Fact(Timeout = 60_000)]
+    public async Task AMountThatStopsWhileATreeIsWaitedOutEndsTheRunThere()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var seagull = new Target(7.06, -10.7, "Seagull", null);
+        await using var ctx = await CreateScoutSessionAsync([Obs(3.79, 24.1, "M45 prev"), Obs(seagull.RA, seagull.Dec, seagull.Name)], cancellationToken: ct);
+        ctx.Session.SetBaselineForObservationForTest(0,
+        [
+            new FrameMetrics(StarCount: 50, MedianHfd: 2.5f, MedianFwhm: 3.0f,
+                Exposure: TimeSpan.FromSeconds(2), Gain: 0, FilterPosition: -1),
+        ]);
+        ctx.Session.AdvanceObservationForTest();
+        ctx.Session.AdvanceObservationForTest();
+        await ctx.Mount.SetTrackingAsync(true, ct);
+        var transform = (await ctx.Mount.TryGetTransformAsync(ct)).ShouldNotBeNull();
+        var topOfTheTree = (await ctx.Mount.TryTransformJ2000ToMountNativeAsync(transform, seagull.RA, seagull.Dec, updateTime: true, ct)).ShouldNotBeNull().DecMount
+            + 0.03; // the nudge looks over it by as much again
+
+        var looksOverIt = false;
+        var stopped = false;
+        ctx.TimeProvider.ExternalTimePump = true;
+        var observing = ctx.Track(Task.Run(async () => await ctx.Session.ObservationLoopAsync(ctx.Token), ctx.Token));
+        await ctx.TimeProvider.PumpUntilCompletedAsync(observing, TimeSpan.FromHours(3), onIteration: async _ =>
+        {
+            var isAbove = await ctx.Mount.GetDeclinationAsync(ct) > topOfTheTree;
+            ctx.Camera.CloudCoverage = isAbove ? 0 : 0.98;
+            looksOverIt |= isAbove;
+            if (!stopped && looksOverIt && !isAbove && !await ctx.Mount.IsSlewingAsync(ct))
+            {
+                await ctx.Mount.SetTrackingAsync(false, ct);
+                stopped = true;
+            }
+        }, progress: () => ctx.Session.ImagingLoopTicks, cancellationToken: ct);
+        await observing;
+
+        stopped.ShouldBeTrue("premise: the target was found behind the tree, and waited for");
+        ctx.Session.MountLimitVerdict.Kind.ShouldBe(MountLimitKind.DriverEnforced);
+        (await ctx.Mount.IsTrackingAsync(ct)).ShouldBeFalse();
+        ctx.Session.Setup.Guider.Driver.ShouldBeOfType<FakeGuider>().GuideStartAttempts.ShouldBe(0);
+        ctx.Session.CurrentObservationIndex.ShouldBe(1);
+    }
+
+    /// <summary>A mount that its limit stops while the scout looks beside the target stays where it stopped: the way back is a goto like any other.</summary>
+    [Fact(Timeout = 60_000)]
+    public async Task AMountThatItsLimitStopsInTheNudgeIsNotSentBack()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        // The limit is two hours before the meridian here, and the target a minute before that: the scout's first frame of five minutes takes the mount past it.
+        await using var ctx = await CreateScoutSessionAsync([Obs(3.79, 24.1, "Before"), Obs(6.7, 10.0, "East")],
+            SessionTestHelper.DefaultConfiguration with { ScoutExposure = TimeSpan.FromMinutes(5) }, mountPort: "SkyWatcher",
+            mountLimits: new MountLimitConfiguration(Enabled: true, MeridianWarnMinutes: -120, MeridianActionExtraMinutes: 0), cancellationToken: ct);
+        await ctx.Mount.SetSiteLatitudeAsync(48.2, ct);
+        await ctx.Mount.SetSiteLongitudeAsync(16.3, ct);
+        var east = Obs(CoordinateUtils.ConditionRA(await ctx.Mount.GetSiderealTimeAsync(ct) + 121.0 / 60), 10.0, "East");
+        await ctx.Mount.SyncRaDecAsync(east.Target.RA, east.Target.Dec, ct);
+        await ctx.Mount.SetTrackingAsync(true, ct);
+        await ctx.Session.PollDeviceStatesAsync(ct);
+        ctx.Session.MountLimitVerdict.IsBreached.ShouldBeFalse("premise: a minute before its limit");
+        ctx.Session.SetBaselineForObservationForTest(0,
+        [
+            new FrameMetrics(StarCount: 50, MedianHfd: 2.5f, MedianFwhm: 3.0f,
+                Exposure: TimeSpan.FromSeconds(2), Gain: 0, FilterPosition: -1),
+        ]);
+        ctx.Session.AdvanceObservationForTest();
+        ctx.Session.AdvanceObservationForTest();
+        ctx.Camera.CloudCoverage = 0.98;
+
+        await RunScoutWithTimePumpAsync(ctx, async token => await ctx.Session.ScoutAndProbeAsync(east, token), ct);
+
+        ctx.Session.MountLimitVerdict.Kind.ShouldBe(MountLimitKind.Meridian);
+        (await ctx.Mount.IsTrackingAsync(ct)).ShouldBeFalse();
     }
 
     [Fact(Timeout = 30_000)]

@@ -50,6 +50,9 @@ internal abstract class FakeDeviceDriverBase(FakeDevice fakeDevice, IServiceProv
     /// </summary>
     internal ConcurrentDictionary<string, int> UnansweredReads { get; } = new();
 
+    /// <summary>Test seam: told of a status read as it is asked, by the name of its method, for what happens between two of them.</summary>
+    internal Action<string>? ReadAsked { get; set; }
+
     /// <summary>
     /// Test seam: the device answers no status read at all, as one that lost its cable or its power, while its driver goes on saying it is connected, as an
     /// ASCOM or an Alpaca one does. What the driver knows without asking it goes on being answered.
@@ -97,6 +100,7 @@ internal abstract class FakeDeviceDriverBase(FakeDevice fakeDevice, IServiceProv
 
     private bool GoesUnanswered(string read)
     {
+        ReadAsked?.Invoke(read);
         if (AnswersNothing)
         {
             return true;

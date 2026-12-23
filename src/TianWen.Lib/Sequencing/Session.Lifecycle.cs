@@ -68,9 +68,9 @@ internal partial record Session
             }
 
             cancellationToken.ThrowIfCancellationRequested();
-            if (Volatile.Read(ref _limitReached))
+            if (MountEndsTheRun is { } reason)
             {
-                throw new SessionFailedException(_limitVerdict.Describe());
+                throw new SessionFailedException(reason);
             }
             if (guider.Driver.Connected || attempt >= MaxSlewAttemptsPerObservation)
             {
@@ -84,7 +84,8 @@ internal partial record Session
 
     /// <summary>
     /// Slews for a stage of the run that cannot go on without it, and waits for the end of the slew. Null once the mount is there; else, logged, what to tell the
-    /// person. A mount that goes silent on the way is waited for as before a target (<see cref="EnsureMountTracksAsync"/>), and told again.
+    /// person. A mount that goes silent on the way is waited for as before a target (<see cref="EnsureMountTracksAsync"/>), and told again; one that its limit
+    /// stopped on the way is not (<see cref="MountEndsTheRun"/>).
     /// </summary>
     /// <param name="where">Where to, in the words of a sentence: "the mount did not get to ...".</param>
     private async ValueTask<string?> SlewForRunAsync(string where, Func<CancellationToken, ValueTask> begin, CancellationToken cancellationToken)
@@ -104,7 +105,7 @@ internal partial record Session
                         ResilientCallOptions.IdempotentRead, cancellationToken).ConfigureAwait(false))
                 {
                     _currentActivity = null;
-                    return null;
+                    return MountEndsTheRun;
                 }
             }
             catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
@@ -114,6 +115,10 @@ internal partial record Session
 
             cancellationToken.ThrowIfCancellationRequested();
             _logger.LogError(failure, "Mount {Mount} did not get to {Where} (attempt {Attempt} of {Max}).", Setup.Mount, where, attempt, MaxSlewAttemptsPerObservation);
+            if (MountEndsTheRun is { } reason)
+            {
+                return reason;
+            }
             if (attempt >= MaxSlewAttemptsPerObservation)
             {
                 return failure is null
@@ -485,6 +490,27 @@ internal partial record Session
             await _timeProvider.SleepAsync(TimeSpan.FromSeconds(5), cancellationToken);
             await PollDeviceStatesAsync(cancellationToken);
         }
+    }
+
+    /// <summary>
+    /// Stops the guiding and the tracking for a wait in which the run looks at nothing. A mount that tracks on through one comes to its limits, and in hours to
+    /// the pier, and the node leaves it to the run that holds it (<see cref="MountLimitWatcher"/>). <see cref="EnsureMountTracksAsync"/> starts it again.
+    /// One that was aimed by hand tracks on, as it would lose what it is aimed at, and so does one that cannot be stopped.
+    /// </summary>
+    private async ValueTask RestMountAsync(CancellationToken cancellationToken)
+    {
+        var mount = Setup.Mount.Driver;
+        if (MountPointsWithoutGoto || !mount.CanSetTracking
+            || await PollDriverReadOrNullAsync(mount, mount.IsTrackingAsync, cancellationToken) is false)
+        {
+            return;
+        }
+
+        await StopGuidingAsync(cancellationToken);
+        _logger.LogInformation("Stop tracking of {Mount} while the run waits.", Setup.Mount);
+        _mountStopCommanded = true; // ours, as in Finalise
+        await CatchAsync(
+            ct => ResilientInvokeAsync(mount, stop => mount.SetTrackingAsync(false, stop), ResilientCallOptions.IdempotentRead, ct), cancellationToken);
     }
 
     /// <summary>What a person is told of a device the run has given up waiting for.</summary>

@@ -361,6 +361,163 @@ public class MountLimitWatcherTests
         watcher.VerdictFor(MountUri).Kind.ShouldBe(MountLimitKind.Horizon);
     }
 
+    /// <summary>A mount that stands past its limit goes no further: it is reported, and stopped once it tracks there.</summary>
+    [Fact]
+    public async Task AMountAtRestPastItsLimitIsLeftAloneUntilItTracks()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var mount = MountAt(hourAngleHours: 1.0, isTracking: false);
+        var (hub, discovery) = HubAndDiscoveryFor(mount, StopTrackingPastTheMeridian);
+        var watcher = WatcherFor(hub, discovery);
+
+        await watcher.TickAsync(ct);
+        await mount.DidNotReceive().SetTrackingAsync(Arg.Any<bool>(), Arg.Any<CancellationToken>());
+        watcher.VerdictFor(MountUri).MountDoesNotTrack.ShouldBeTrue();
+
+        mount.IsTrackingAsync(Arg.Any<CancellationToken>()).Returns(ValueTask.FromResult(true));
+        await watcher.TickAsync(ct);
+        await mount.Received(1).SetTrackingAsync(false, Arg.Any<CancellationToken>());
+        watcher.VerdictFor(MountUri).MountDoesNotTrack.ShouldBeFalse();
+    }
+
+    /// <summary>The goto that takes a mount out of its limit is left alone, and ended where it comes to the limit on the other side.</summary>
+    [Fact]
+    public async Task AGotoIsEndedWhereItComesToTheLimitAndNotWhereItLeavesIt()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var mount = MountAt(hourAngleHours: 1.0, isTracking: false, axisAngleDeg: 105.0);
+        var slewing = false;
+        var axis = 105.0;
+        mount.IsSlewingAsync(Arg.Any<CancellationToken>()).Returns(_ => ValueTask.FromResult(slewing));
+        mount.GetAxisAngleAsync(TelescopeAxis.Primary, Arg.Any<CancellationToken>()).Returns(_ => ValueTask.FromResult<double?>(axis));
+        mount.When(m => m.AbortSlewAsync(Arg.Any<CancellationToken>())).Do(_ => slewing = false);
+        var (hub, discovery) = HubAndDiscoveryFor(mount, StopTrackingPastTheMeridian);
+        var watcher = WatcherFor(hub, discovery);
+        await watcher.TickAsync(ct);
+
+        slewing = true;
+        foreach (var onItsWay in (double[])[104.0, 95.0, 45.0, -45.0])
+        {
+            axis = onItsWay;
+            await watcher.TickAsync(ct);
+        }
+        await mount.DidNotReceive().AbortSlewAsync(Arg.Any<CancellationToken>());
+        await mount.DidNotReceive().SetTrackingAsync(Arg.Any<bool>(), Arg.Any<CancellationToken>());
+
+        axis = -95.0;
+        await watcher.TickAsync(ct);
+        await mount.Received(1).AbortSlewAsync(Arg.Any<CancellationToken>());
+        await mount.Received(1).SetTrackingAsync(false, Arg.Any<CancellationToken>());
+    }
+
+    /// <summary>
+    /// Without an axis to read, a goto is judged where it lands: on its way the hour angle and the pier side do not belong together. A mount that does not say
+    /// whether it slews has not landed.
+    /// </summary>
+    [Fact]
+    public async Task WithoutAnAxisAGotoIsJudgedWhereItLands()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var mount = MountAt(hourAngleHours: 1.0);
+        var (hub, discovery) = HubAndDiscoveryFor(mount, StopTrackingPastTheMeridian);
+        var watcher = WatcherFor(hub, discovery);
+
+        mount.IsSlewingAsync(Arg.Any<CancellationToken>()).Returns(ValueTask.FromResult(true));
+        await watcher.TickAsync(ct);
+        mount.IsSlewingAsync(Arg.Any<CancellationToken>()).Returns(ValueTask.FromException<bool>(new IOException("no answer")));
+        await watcher.TickAsync(ct);
+        await mount.DidNotReceive().SetTrackingAsync(Arg.Any<bool>(), Arg.Any<CancellationToken>());
+
+        mount.IsSlewingAsync(Arg.Any<CancellationToken>()).Returns(ValueTask.FromResult(false));
+        await watcher.TickAsync(ct);
+        await mount.Received(1).SetTrackingAsync(false, Arg.Any<CancellationToken>());
+    }
+
+    /// <summary>A goto that lands while the mount is being read: the hour angle is still of the west, the pier side is of the east already.</summary>
+    [Fact]
+    public async Task AGotoThatLandsWhileTheMountIsReadIsJudgedAtTheNextTick()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var mount = MountAt(hourAngleHours: 1.0, pointingState: PointingState.Normal);
+        var slewing = true;
+        mount.IsSlewingAsync(Arg.Any<CancellationToken>()).Returns(_ => ValueTask.FromResult(slewing));
+        mount.GetHourAngleAsync(Arg.Any<CancellationToken>()).Returns(_ => ValueTask.FromResult(slewing ? 1.0 : -1.0));
+        mount.GetSideOfPierAsync(Arg.Any<CancellationToken>()).Returns(_ =>
+        {
+            slewing = false;
+            return ValueTask.FromResult(PointingState.ThroughThePole);
+        });
+        var (hub, discovery) = HubAndDiscoveryFor(mount, StopTrackingPastTheMeridian);
+        var watcher = WatcherFor(hub, discovery);
+
+        await watcher.TickAsync(ct);
+        slewing.ShouldBeFalse("premise: it landed as the pier side was asked for");
+        await watcher.TickAsync(ct);
+
+        await mount.DidNotReceive().SetTrackingAsync(Arg.Any<bool>(), Arg.Any<CancellationToken>());
+        watcher.VerdictFor(MountUri).ShouldBe(MountLimitVerdict.Clear);
+    }
+
+    /// <summary>A goto leaves a low place through low places, which is not what the horizon limit is for.</summary>
+    [Fact]
+    public async Task AGotoPastALowPlaceIsLeftAlone()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        // 8 degrees up in the north west, on a mount that says it tracks on its way too.
+        var mount = MountAt(hourAngleHours: 9.0, pointingState: PointingState.Normal, axisAngleDeg: 45.0);
+        var (hub, discovery) = HubAndDiscoveryFor(mount, new MountLimitConfiguration(Enabled: true));
+        var watcher = WatcherFor(hub, discovery);
+
+        mount.IsSlewingAsync(Arg.Any<CancellationToken>()).Returns(ValueTask.FromResult(true));
+        await watcher.TickAsync(ct);
+        watcher.VerdictFor(MountUri).ShouldBe(MountLimitVerdict.Clear);
+
+        mount.IsSlewingAsync(Arg.Any<CancellationToken>()).Returns(ValueTask.FromResult(false));
+        await watcher.TickAsync(ct);
+        watcher.VerdictFor(MountUri).Kind.ShouldBe(MountLimitKind.Horizon);
+    }
+
+    /// <summary>A stop that gets lost is told again at the next tick, and latched once it got there.</summary>
+    [Fact]
+    public async Task AStopThatGetsLostIsToldAgainAtTheNextTick()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var mount = MountAt(hourAngleHours: 1.0);
+        var getsLost = true;
+        mount.SetTrackingAsync(false, Arg.Any<CancellationToken>())
+            .Returns(_ => getsLost ? ValueTask.FromException(new IOException("no answer")) : ValueTask.CompletedTask);
+        var (hub, discovery) = HubAndDiscoveryFor(mount, StopTrackingPastTheMeridian);
+        var watcher = WatcherFor(hub, discovery);
+        await watcher.TickAsync(ct);
+
+        getsLost = false;
+        mount.ClearReceivedCalls();
+        await watcher.TickAsync(ct);
+        await watcher.TickAsync(ct);
+
+        await mount.Received(1).SetTrackingAsync(false, Arg.Any<CancellationToken>());
+        watcher.VerdictFor(MountUri).Latched.ShouldBeTrue();
+    }
+
+    /// <summary>What the limit did about a mount before a run says nothing of how the run left it.</summary>
+    [Fact]
+    public async Task AMountThatComesBackFromARunPastItsLimitIsStoppedAgain()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var mount = MountAt(hourAngleHours: 1.0);
+        var (hub, discovery) = HubAndDiscoveryFor(mount, StopTrackingPastTheMeridian);
+        var watcher = WatcherFor(hub, discovery);
+        await watcher.TickAsync(ct);
+
+        hub.TryGetLease(MountUri, out Arg.Any<DeviceLease>()).Returns(true);
+        await watcher.TickAsync(ct);
+        hub.TryGetLease(MountUri, out Arg.Any<DeviceLease>()).Returns(false);
+        mount.ClearReceivedCalls();
+        await watcher.TickAsync(ct);
+
+        await mount.Received(1).SetTrackingAsync(false, Arg.Any<CancellationToken>());
+    }
+
     [Fact]
     public async Task LimitsThatAreNotConfiguredDoNothingAtAll()
     {

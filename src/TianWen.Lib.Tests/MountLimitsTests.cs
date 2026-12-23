@@ -497,6 +497,23 @@ public class MountLimitsTests
         new MountLimitVerdict(MountLimitKind.Meridian, MountLimitResponse.Warn, 3.0, Latched: true).Describe().ShouldContain("tracking is stopped");
     }
 
+    /// <summary>A mount that stands past its limit is not said to have been stopped by it, nor to be about to be, and nobody is sent to stop it.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AMountAtRestPastItsLimitReadsAsThat(bool cannotBeStopped)
+    {
+        var atRest = new MountLimitVerdict(MountLimitKind.Meridian, MountLimitResponse.Warn, 3.0, Latched: true)
+        {
+            MountCannotBeStopped = cannotBeStopped,
+            MountDoesNotTrack = true,
+        };
+
+        atRest.Describe().ShouldBe("Meridian limit reached: the tube is 3 min of hour angle past the limit (estimated from the hour angle). "
+            + "The mount does not track, so nothing is done; the limit acts once it does.");
+        atRest.ActingNote().ShouldBe("No command is sent: the mount does not track.");
+    }
+
     /// <summary>
     /// #2333: the log line that acts says what is done. It said "Responding with StopTracking" of a mount that takes no
     /// stop, and a second line then repeated the verdict's own words, which no test told apart from the first.

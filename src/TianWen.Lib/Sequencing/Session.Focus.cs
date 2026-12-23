@@ -1172,7 +1172,8 @@ internal partial record Session
             return await PointWithoutGotoAsync(target, telescopeIndex, thresholdArcmin, giveUpAt, cancellationToken) is SlewLessArrival.Arrived;
         }
 
-        for (var attempt = 1; attempt <= maxAttempts; attempt++)
+        // A limit that stopped the mount on its way is not answered by sending it there again.
+        for (var attempt = 1; attempt <= maxAttempts && MountEndsTheRun is null; attempt++)
         {
             _currentActivity = $"Centering {target.Name} (attempt {attempt}/{maxAttempts})\u2026";
 

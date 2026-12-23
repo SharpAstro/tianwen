@@ -50,15 +50,6 @@ internal partial record Session
             && !cancellationToken.IsCancellationRequested
         )
         {
-            // Reached outside the imaging loop, which ends the run itself: as the guider started, or on the way back from a flip. What follows switches the
-            // tracking on again, for a target that is reached from the same mount.
-            if (Volatile.Read(ref _limitReached))
-            {
-                _logger.LogError("Mount safety limit reached before {Observation} ({Verdict}); ending observation loop cleanly.", observation, _limitVerdict.Describe());
-                await StopGuidingAsync(cancellationToken);
-                break;
-            }
-
             // Honor the scheduler's allocated start: wait until (Start - lead) before committing
             // to the slew, so the altitude-optimised slot allocation actually happens at the
             // allocated time. Waiting BEFORE the slew (not after) avoids running the RA worm toward
@@ -70,6 +61,15 @@ internal partial record Session
             {
                 _logger.LogInformation(
                     "Scheduled start of {Observation} is beyond session end; ending observation loop.", observation);
+                break;
+            }
+
+            // Found outside the imaging loop, which ends the run itself: as the guider started, on the way back from a flip, or in the wait above. What
+            // follows switches the tracking on again, for a target that is reached from the same mount.
+            if (MountEndsTheRun is { } reason)
+            {
+                _logger.LogError("The mount ends the run before {Observation} ({Reason}); ending observation loop cleanly.", observation, reason);
+                await StopGuidingAsync(cancellationToken);
                 break;
             }
 
@@ -108,7 +108,15 @@ internal partial record Session
                         _logger.LogInformation(
                             "Target {Target} is rising, waiting {WaitMinutes:F0} min until it clears {MinAlt}°.",
                             observation.Target, waitTime.TotalMinutes, Configuration.MinHeightAboveHorizon);
-                        await _timeProvider.SleepAsync(waitTime, cancellationToken);
+                        if (await WaitAtRestAsync(await GetMountUtcNowAsync(cancellationToken) + waitTime, GetMountUtcNowAsync, cancellationToken) is not null)
+                        {
+                            continue; // the next pass ends the loop
+                        }
+                        if (await EnsureMountTracksAsync(cancellationToken) is { } refusalAfterTheWait)
+                        {
+                            _observingEndedBy = refusalAfterTheWait;
+                            return;
+                        }
 
                         // Retry slew after waiting
                         (postCondition, hourAngleAtSlewTime) = await BeginSlewOrPointAsync(observation, observation.Target, cancellationToken).ConfigureAwait(false);
@@ -174,6 +182,11 @@ internal partial record Session
                     {
                         break;
                     }
+
+                    if (MountEndsTheRun is not null)
+                    {
+                        continue; // the next pass ends the loop
+                    }
                 }
                 else
                 {
@@ -203,6 +216,10 @@ internal partial record Session
             // First observation has no previous baseline → ScoutAndProbeAsync returns Healthy.
             if (await RunObstructionScoutAsync(observation, cancellationToken) is { } scoutDecision)
             {
+                if (MountEndsTheRun is not null)
+                {
+                    continue; // the next pass ends the loop
+                }
                 if (scoutDecision == ScoutOutcome.Advance)
                 {
                     _ = AdvanceObservation();
@@ -226,7 +243,7 @@ internal partial record Session
                     guider.Driver, observation, failedAttempts, MaxSlewAttemptsPerObservation);
                 continue;
             }
-            else if (!guidingSuccess && Volatile.Read(ref _limitReached))
+            else if (!guidingSuccess && MountEndsTheRun is not null)
             {
                 continue; // the next pass ends the loop
             }
@@ -1731,6 +1748,13 @@ internal partial record Session
 
         for (var attempt = 1; attempt <= maxFlipAttempts; attempt++)
         {
+            // A limit that stopped the mount on its way over acts once, so it would not stop the next goto.
+            if (MountEndsTheRun is { } reason)
+            {
+                _logger.LogError("Meridian flip: given up for {Target}: {Reason}", observation.Target, reason);
+                return MeridianFlipResult.Failed;
+            }
+
             // Offset RA slightly westward (lower RA = more positive HA) to ensure
             // the mount doesn't land right on the meridian and flip back
             var offsetRA = observation.Target.RA - raOffsetHours * attempt;
@@ -2094,7 +2118,13 @@ internal partial record Session
     /// mechanical limit reached, a mount that lost its position, a driver given up.
     /// </summary>
     private bool RunNeedsAttention
-        => Volatile.Read(ref _limitReached) || PositionLostEndsRun || RepointAfterPositionRestorePending || TryFindEscalatedDriver() is not null;
+        => MountEndsTheRun is not null || RepointAfterPositionRestorePending || TryFindEscalatedDriver() is not null;
+
+    /// <summary>Why nothing is to move the mount any more: it lost its position and nobody restored it, or it reached a limit. Null where neither is so.</summary>
+    private string? MountEndsTheRun
+        => PositionLostEndsRun ? _failureReason ?? "The mount lost its position."
+            : Volatile.Read(ref _limitReached) ? _limitVerdict.Describe()
+            : null;
 
     /// <summary>
     /// Sleeps for <paramref name="duration"/> while the mount tracks, polling the rig as often as the imaging loop does: the poll alone checks the

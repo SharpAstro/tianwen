@@ -771,11 +771,10 @@ internal class FakeMeadeLX200SerialDevice: ISerialConnection
         var targetHA = ConditionHA(SiderealTime - _targetRa);
         var targetDecAxis = _targetDec;
 
-        // For GEM, determine pier side: when target is east of meridian (HA < 0)
-        // and Dec is on the pole side (positive in NH, negative in SH), the mount
+        // For GEM, determine pier side: when target is east of meridian (HA < 0), whatever its Dec, the mount
         // must use the "through the pole" pier side to avoid the meridian limit.
         var isNorthernHemisphere = _transform.SiteLatitude >= 0;
-        if (isNorthernHemisphere ? (_targetDec > 0 && targetHA < 0) : (_targetDec < 0 && targetHA < 0))
+        if (targetHA < 0)
         {
             targetDecAxis = isNorthernHemisphere ? 180 - _targetDec : -180 - _targetDec;
             targetHA = ConditionHA(targetHA + 12);

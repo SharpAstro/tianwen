@@ -105,7 +105,11 @@ internal partial record Session
                     _logger.LogInformation(
                         "Scout: obstruction on {Target} expected to clear in {Clear}; waiting {Wait} then re-scouting.",
                         observation.Target, clearIn, waitFor);
-                    await _timeProvider.SleepAsync(waitFor, cancellationToken);
+                    await SleepWatchingTheRigAsync(waitFor, cancellationToken); // on the target, so the mount tracks on
+                    if (RunNeedsAttention)
+                    {
+                        return ScoutOutcome.Proceed; // to where the run acts on it
+                    }
 
                     var retry = await ScoutAndProbeAsync(observation, cancellationToken);
                     if (retry.Classification == ScoutClassification.Healthy)
@@ -329,15 +333,18 @@ internal partial record Session
         finally
         {
             // Always re-slew to the target's actual coordinates. Leaving the mount mispointed
-            // after a nudge is bad hygiene even if we're about to advance.
-            await ResilientInvokeAsync(
-                mount.Driver,
-                ct => mount.Driver.BeginSlewToTargetAsync(observation.Target, Configuration.MinHeightAboveHorizon, ct),
-                ResilientCallOptions.NonIdempotentAction, cancellationToken).ConfigureAwait(false);
-            await ResilientInvokeAsync(
-                mount.Driver,
-                ct => mount.Driver.WaitForSlewCompleteAsync(PollDeviceStatesAsync, ct),
-                ResilientCallOptions.IdempotentRead, cancellationToken).ConfigureAwait(false);
+            // after a nudge is bad hygiene even if we're about to advance. One that a limit stopped on the way up stays where it is.
+            if (MountEndsTheRun is null)
+            {
+                await ResilientInvokeAsync(
+                    mount.Driver,
+                    ct => mount.Driver.BeginSlewToTargetAsync(observation.Target, Configuration.MinHeightAboveHorizon, ct),
+                    ResilientCallOptions.NonIdempotentAction, cancellationToken).ConfigureAwait(false);
+                await ResilientInvokeAsync(
+                    mount.Driver,
+                    ct => mount.Driver.WaitForSlewCompleteAsync(PollDeviceStatesAsync, ct),
+                    ResilientCallOptions.IdempotentRead, cancellationToken).ConfigureAwait(false);
+            }
         }
 
         // Recovery decision: if any OTA's post-nudge star count clearly exceeded its pre-nudge

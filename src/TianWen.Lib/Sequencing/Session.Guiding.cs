@@ -59,7 +59,7 @@ internal partial record Session
         async ValueTask<bool> MountMayTrackOnAsync(CancellationToken ct)
         {
             await PollDeviceStatesAsync(ct);
-            return !Volatile.Read(ref _limitReached);
+            return MountEndsTheRun is null;
         }
     }
 

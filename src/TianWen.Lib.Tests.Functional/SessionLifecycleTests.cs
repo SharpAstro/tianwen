@@ -798,6 +798,41 @@ public class SessionLifecycleTests(ITestOutputHelper output)
         output.WriteLine($"Guider focus loop succeeded, plate solved at RA={mountRa:F4}h, Dec={mountDec:F2}°");
     }
 
+    /// <summary>
+    /// A stage before the first target whose goto comes to the mount's limit ends the run with that. Taken to have arrived, it went on from where the mount
+    /// stood, and the rough focus then told a person to check the covers.
+    /// </summary>
+    [Theory(Timeout = 120_000)]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AStageWhoseGotoComesToTheLimitEndsTheRunWithThat(bool toFocus)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        // The limit is an hour before the meridian here, at 75 degrees of the RA axis. Both stages go to half an hour from it.
+        await using var ctx = await SessionTestHelper.CreateSessionAsync(output, now: WinterNight, mountPort: "SkyWatcher",
+            mountLimits: new MountLimitConfiguration(Enabled: true, MeridianWarnMinutes: -60, MeridianActionExtraMinutes: 0), cancellationToken: ct);
+        await ctx.Mount.SetSiteLatitudeAsync(48.2, ct);
+        await ctx.Mount.SetSiteLongitudeAsync(16.3, ct);
+        string? reason = null;
+
+        await await PumpedAsync(ctx.TimeProvider, () => ctx.Track(Task.Run(async () =>
+        {
+            if (toFocus)
+            {
+                (await ctx.Session.InitialRoughFocusAsync(ctx.Token)).ShouldBeFalse();
+                reason = ctx.Session.FailureReason;
+            }
+            else
+            {
+                reason = (await Should.ThrowAsync<SessionFailedException>(async () => await ctx.Session.CalibrateGuiderAsync(ctx.Token))).Message;
+            }
+        }, ctx.Token)), ct);
+
+        reason.ShouldNotBeNull().ShouldStartWith("Meridian limit reached");
+        (await ctx.Mount.IsTrackingAsync(ct)).ShouldBeFalse();
+        Math.Abs((await ctx.Mount.GetAxisAngleAsync(TelescopeAxis.Primary, ct)).ShouldNotBeNull()).ShouldBeInRange(75, 81);
+    }
+
     // --- InitialRoughFocusAsync ---
 
     [Fact(Timeout = 120_000)]
