@@ -63,4 +63,70 @@ public static class ShortExposurePsf
             }
         }
     }
+
+    /// <summary>
+    /// <see cref="Compute"/> for a pupil under no phase screen, in one <paramref name="n"/> by <paramref name="n"/> grid: the pupil, its field and
+    /// the PSF, as the real part, follow one another in <paramref name="grid"/>. The same values to the bit. A curve's PSF can be 4096 wide, where
+    /// the pupil and the PSF in planes of their own took 192 MB beside the field's 256 (#2895), and the rows are spread over every core.
+    /// </summary>
+    /// <param name="pupil">The aperture.</param>
+    /// <param name="spacingM">The pupil samples' spacing (<see cref="PupilSpacingFor"/>).</param>
+    /// <param name="grid">The grid, written over in full.</param>
+    /// <param name="n">The grid's side, a power of two.</param>
+    /// <param name="centred">Whether the PSF's peak is put on sample (n/2, n/2), as <see cref="Compute"/> puts it, or left on (0, 0), where a
+    /// convolution wants it.</param>
+    internal static void ComputeInPlace(in Pupil pupil, double spacingM, Memory<Complex> grid, int n, bool centred = true)
+    {
+        ArgumentOutOfRangeException.ThrowIfNotEqual(grid.Length, n * n);
+        var aperture = pupil;
+        ParallelFor.RunBands(n, (from, to) =>
+        {
+            using var open = ScratchMemory.Rent<float>(n);
+            var row = open.AsSpan();
+            var samples = grid.Span;
+            for (var y = from; y < to; y++)
+            {
+                aperture.RasteriseRow(row, y, spacingM);
+                for (var x = 0; x < n; x++)
+                {
+                    samples[(y * n) + x] = new Complex(row[x], 0);
+                }
+            }
+        });
+        Fft2D.ForwardBySize(grid, n, n);
+
+        // Summed in the order Compute sums it, so the sum is the same number.
+        var field = grid.Span;
+        var sum = 0.0;
+        for (var i = 0; i < field.Length; i++)
+        {
+            var value = field[i];
+            var power = (value.Real * value.Real) + (value.Imaginary * value.Imaginary);
+            field[i] = power;
+            sum += power;
+        }
+
+        var over = sum > 0 ? sum : 1;
+        if (!centred)
+        {
+            for (var i = 0; i < field.Length; i++)
+            {
+                field[i] = field[i].Real / over;
+            }
+            return;
+        }
+
+        // Compute's shift by half the grid both ways puts every sample where another one stood and that one here: the two change places.
+        var half = n / 2;
+        for (var y = 0; y < half; y++)
+        {
+            var row = field.Slice(y * n, n);
+            var opposite = field.Slice((y + half) * n, n);
+            for (var x = 0; x < n; x++)
+            {
+                var across = x < half ? x + half : x - half;
+                (row[x], opposite[across]) = (opposite[across].Real / over, row[x].Real / over);
+            }
+        }
+    }
 }

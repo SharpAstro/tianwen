@@ -52,12 +52,6 @@ namespace TianWen.UI.Abstractions
         private static RGBAColor32 DimText        => GuiTheme.Palette.DimText;
         private static RGBAColor32 SeparatorColor => GuiTheme.Palette.Separator;
         private static RGBAColor32 StepperBg      => GuiTheme.Palette.Separator;
-        // A toggle's two states are "this is on" and "this is off", not two arbitrary tints, so they
-        // sit on Success and Error muted back into the panel: saturated enough to read at a glance,
-        // dark enough to carry the label.
-        private static RGBAColor32 ToggleOnBg     => GuiTheme.Mix(GuiTheme.Palette.PanelBg, GuiTheme.Palette.Success, 0.45f);
-        private static RGBAColor32 ToggleOffBg    => GuiTheme.Mix(GuiTheme.Palette.PanelBg, GuiTheme.Palette.Error, 0.35f);
-        private static RGBAColor32 CycleBg        => GuiTheme.Mix(GuiTheme.Palette.PanelBg, GuiTheme.Palette.Accent, 0.55f);
         private static RGBAColor32 RowAltBg       => GuiTheme.AltRowBg;
         private static RGBAColor32 AccentColor    => GuiTheme.Palette.Accent;
         private static RGBAColor32 WarningColor   => GuiTheme.Palette.Warn;
@@ -79,11 +73,6 @@ namespace TianWen.UI.Abstractions
 
         /// <summary>The observation list's scroll, for tests.</summary>
         internal ListScrollController ObservationScroll => _obsScroll;
-
-        /// <summary>Reused scratch buffer for measuring the shared stepper value-column width (no per-frame alloc).</summary>
-        private readonly List<string> _stepperValueScratch = [];
-        private readonly List<string> _nameScratch = [];
-        private readonly List<string> _descriptionScratch = [];
 
         /// <summary>Cached reference to time provider for observation list rendering.</summary>
         private ITimeProvider? _timeProvider;
@@ -146,34 +135,33 @@ namespace TianWen.UI.Abstractions
             // panel declared in it alike, and each of the two scrolls in the engine (WithScroll).
             // A caveat beside a value is a star, which adds nothing to the measure, so it coming and going does not
             // move the split.
-            CollectStepperValues();
             // The tab's width in design units, the unit every node below is declared in.
             var tabW = contentRect.Width / dpiScale;
+            var style = ConfigStyle;
+            // What a row of the form holds beside its words and its value, as the engine measures one with nothing in the two,
+            // and the column it reserves for the form's scroll bar.
+            var rowRest = WidthOf(Layout.Builder.VStack(SessionConfigLayout.RowOfEmptyColumns(style)).WithScroll(_configScroll));
+            var (widestValue, widestWords) = MeasureColumns(style);
             // The value column is bounded by the whole tab, so even stacked (where the form has the tab's width) a
             // long value cannot push a row's steppers past its edge.
-            _stepperValueW = MeasureValueColumnWidth(
-                _stepperValueScratch, FontPath, BaseFontSize,
-                minWidth: BaseValueW,
-                maxWidth: tabW - BasePadding * 3f - BaseLabelW - BaseStepperBtnW * 2f,
-                horizontalPadding: BasePadding);
-            // The words column: the widest name, and the widest description at its own size, bounded by what the
-            // tab leaves beside the widest control (a longer line ends in an ellipsis).
-            var wordsMax = Math.Max(BaseLabelW, tabW - BasePadding * 4f - BaseStepperBtnW * 2f - _stepperValueW);
-            _labelColW = Math.Max(
-                MeasureValueColumnWidth(_nameScratch, FontPath, BaseFontSize, BaseLabelW, wordsMax, 0f),
-                MeasureValueColumnWidth(_descriptionScratch, FontPath, BaseFontSize * SessionConfigLayout.DescriptionScale, BaseLabelW, wordsMax, 0f));
+            _stepperValueW = Math.Min(widestValue, Math.Max(BaseValueW, tabW - rowRest - BaseLabelW));
+            // The words column is bounded by what the tab leaves beside the widest control: there a longer line ends in an
+            // ellipsis, and its row says the whole of it on hover.
+            // A unit over: the painter fits a line to its column without a tolerance, and a width that goes to design units
+            // and back can come out a hair under the text's own.
+            _labelColW = Math.Min(widestWords + 1f, Math.Max(BaseLabelW, tabW - rowRest - _stepperValueW));
             // The form scrolls in the engine, one atom a form line: the engine measures it, slides it and clips it,
             // and the row an arrow key lands on is brought into view by the widget base (RevealListRow). It used to
             // sum its own rows into a height and a Y per field, to feed a hand-fed controller and scroll a field
             // into view, beside a panel the engine already scrolled.
             _configScroll.TrackColor = SeparatorColor;
             _configScroll.ThumbColor = GuiTheme.Palette.SeparatorStrong;
-            var form = BuildConfigTree().WithScroll(_configScroll).Bg(ContentBg);
+            var form = BuildConfigTree(
+                    wordsCut: widestWords > _labelColW ? field => WidthOfWords(field, style) > _labelColW : null)
+                .WithScroll(_configScroll).Bg(ContentBg);
             // The form's floor is the measure of the SCROLLED node, so it holds the bar's column beside the widest
             // row (DIR.Lib 11.66; measured bare, the floor was one bar short of what the arrange then reserved).
-            // The engine measures in device px; the tree below is in design units.
-            var formNeed = MeasureLayout(
-                form, new Layout.Size<float>(float.MaxValue, float.MaxValue)).Width / dpiScale;
+            var formNeed = WidthOf(form);
             var panel = BuildRightPanel(plannerState);
             var rule = Layout.Builder.Spacer().Bg(SeparatorColor);
             // Each floor is stated once: the side-by-side tree declares them and the fit test below reads the same
@@ -356,10 +344,6 @@ namespace TianWen.UI.Abstractions
         // DSN-1 v4's rounded, edged stepper buttons (design units).
         private const float StepperRadius = 6f;
 
-        // Design-unit toggle / cycle button widths (the config form's two non-stepper control kinds).
-        private const float BaseToggleBtnW = 60f;
-        private const float BaseCycleBtnW  = 140f;
-
         // Bundles every colour + design-unit metric the config form needs into one value so
         // SessionConfigLayout.Build reads them from a single place (mirrors EquipmentPanelStyle).
         // Computed for the reason SessionStepperStyle is.
@@ -368,12 +352,10 @@ namespace TianWen.UI.Abstractions
             HeaderBg: HeaderBg, HeaderText: HeaderText,
             BodyText: BodyText, DimText: DimText,
             RowBg: ContentBg, RowAltBg: RowAltBg, SelectedRowBg: SelectedRowBg,
-            ToggleOnBg: ToggleOnBg, ToggleOffBg: ToggleOffBg, CycleBg: CycleBg,
             DisabledBg: DisabledBtnBg,
             WarnText: GuiTheme.Palette.Warn,
             FontSize: BaseFontSize, HeaderHeight: BaseHeaderHeight, ItemHeight: BaseItemHeight,
-            LabelWidth: BaseLabelW, Padding: BasePadding,
-            ToggleButtonWidth: BaseToggleBtnW, CycleButtonWidth: BaseCycleBtnW);
+            LabelWidth: BaseLabelW, Padding: BasePadding);
 
         /// <summary>
         /// The right panel as ONE tree in design units: the camera settings at their own height, a rule, the
@@ -401,7 +383,7 @@ namespace TianWen.UI.Abstractions
                     State.IsSessionRunning ? "Session running…" : isTonight ? "▶ Start Session" : "Start (tonight only)",
                     Layout.ButtonKind.Accent, () => PostSignal(new StartSessionSignal()), GuiTheme.Theme,
                     disabledReason: State.IsSessionRunning ? "A session is already running" : isTonight ? null : "A session can only start for tonight",
-                    hit: new HitResult.ButtonHit("StartSession"));
+                    hit: new HitResult.ButtonHit("StartSession"), fill: true);
 
                 // A plain star above the button takes what the list leaves, so the button rests at the foot of a
                 // tall panel as it did when it was docked there.
@@ -423,9 +405,12 @@ namespace TianWen.UI.Abstractions
             // columns align with no measured-width pass. Was a cursor walk with a MeasureValueColumnWidth
             // pre-pass. Label column fixed; the stepper fills the rest.
             const float labelW = 80f;
+            // Locked while a session runs, as the banner over the form says of all the settings: a run reads none of them once it has started.
+            var locked = State.IsSessionRunning;
+            var valueInk = locked ? DimText : BodyText;
             var rows = new List<Layout.Node>
             {
-                Layout.Builder.Text("Camera Settings", BaseFontSize, HeaderText).RowH(BaseHeaderHeight).Bg(HeaderBg),
+                SessionConfigLayout.Header("Camera Settings", ConfigStyle),
             };
 
             if (State.CameraSettings.Count == 0)
@@ -442,7 +427,8 @@ namespace TianWen.UI.Abstractions
 
                 // OTA header: name + f-ratio
                 var fRatioStr = !double.IsNaN(cam.FRatio) ? $"  f/{cam.FRatio:0.#}" : "";
-                rows.Add(Layout.Builder.Text($"{cam.OtaName}{fRatioStr}", BaseFontSize, BodyText).RowH(BaseItemHeight).Bg(OtaHeaderBg));
+                rows.Add(Layout.Builder.HStack(Layout.Builder.Text($"{cam.OtaName}{fRatioStr}", BaseFontSize, BodyText).Stretch())
+                    .Pad(BasePadding, 0f).RowH(BaseItemHeight).Bg(OtaHeaderBg));
 
                 // Setpoint row (hidden for uncooled cameras like DSLRs)
                 if (cam.HasCooling)
@@ -452,11 +438,11 @@ namespace TianWen.UI.Abstractions
                         _ => { State.CameraSettings[capturedI].SetpointTempC = (sbyte)Math.Max(State.CameraSettings[capturedI].SetpointTempC - 1, -40); State.IsDirty = true; State.NeedsRedraw = true; },
                         "+", $"Inc:Setpoint:{i}",
                         _ => { State.CameraSettings[capturedI].SetpointTempC = (sbyte)Math.Min(State.CameraSettings[capturedI].SetpointTempC + 1, 30); State.IsDirty = true; State.NeedsRedraw = true; },
-                        $"{cam.SetpointTempC}\u00b0C", BaseFontSize, BodyText, enabled: true);
+                        $"{cam.SetpointTempC}\u00b0C", BaseFontSize, valueInk, enabled: !locked);
                     rows.Add(Layout.Builder.HStack(
                             Layout.Builder.Text("Setpoint", BaseFontSize * 0.9f, DimText).WFixed(labelW).HStar(),
                             setCtrl.Stretch())
-                        .RowH(BaseItemHeight).Bg(PanelBg));
+                        .Pad(BasePadding, 0f).RowH(BaseItemHeight).Bg(PanelBg));
                 }
 
                 // Gain row: mode camera (< label >) or numeric (- value +)
@@ -471,7 +457,7 @@ namespace TianWen.UI.Abstractions
                         _ => { var c = State.CameraSettings[capturedI]; c.Gain = (c.Gain - 1 + c.GainModes.Count) % c.GainModes.Count; State.IsDirty = true; State.NeedsRedraw = true; },
                         "\u25b6", $"Inc:Gain:{i}",
                         _ => { var c = State.CameraSettings[capturedI]; c.Gain = (c.Gain + 1) % c.GainModes.Count; State.IsDirty = true; State.NeedsRedraw = true; },
-                        modeName, BaseFontSize * 0.9f, BodyText, enabled: true);
+                        modeName, BaseFontSize * 0.9f, valueInk, enabled: !locked);
                 }
                 else
                 {
@@ -480,12 +466,12 @@ namespace TianWen.UI.Abstractions
                         _ => { State.CameraSettings[capturedI].Gain = Math.Max(State.CameraSettings[capturedI].Gain - 10, 0); State.IsDirty = true; State.NeedsRedraw = true; },
                         "+", $"Inc:Gain:{i}",
                         _ => { State.CameraSettings[capturedI].Gain = Math.Min(State.CameraSettings[capturedI].Gain + 10, 600); State.IsDirty = true; State.NeedsRedraw = true; },
-                        $"{cam.Gain}", BaseFontSize, BodyText, enabled: true);
+                        $"{cam.Gain}", BaseFontSize, valueInk, enabled: !locked);
                 }
                 rows.Add(Layout.Builder.HStack(
                         Layout.Builder.Text("Gain", BaseFontSize * 0.9f, DimText).WFixed(labelW).HStar(),
                         gainCtrl.Stretch())
-                    .RowH(BaseItemHeight).Bg(RowAltBg));
+                    .Pad(BasePadding, 0f).RowH(BaseItemHeight).Bg(RowAltBg));
 
                 // Gap between OTAs
                 rows.Add(Layout.Builder.Spacer().RowH(BasePadding * 0.5f));
@@ -516,7 +502,7 @@ namespace TianWen.UI.Abstractions
             // text input while editing -- dispatched through _obsFills. Was a y += rowH cursor walk.
             var rows = new List<Layout.Node>
             {
-                Layout.Builder.Text("Observations", BaseFontSize, HeaderText).RowH(BaseHeaderHeight).Bg(HeaderBg),
+                SessionConfigLayout.Header("Observations", ConfigStyle),
             };
 
             if (plannerState.Proposals.Length == 0)
@@ -529,12 +515,15 @@ namespace TianWen.UI.Abstractions
             // Column header row
             rows.Add(Layout.Builder.HStack(
                     Layout.Builder.Text("#", BaseFontSize * 0.85f, DimText, TextAlign.Near, TextAlign.Center).WFixed(colNumW).HStar(),
-                    Layout.Builder.Text("Target", BaseFontSize * 0.85f, DimText, TextAlign.Near, TextAlign.Center).WStar(),
+                    Layout.Builder.Text("Target", BaseFontSize * 0.85f, DimText, TextAlign.Near, TextAlign.Center).Stretch(),
                     Layout.Builder.Text("Exp", BaseFontSize * 0.85f, DimText, TextAlign.Center, TextAlign.Center).WFixed(colExpW).HStar(),
                     Layout.Builder.Text("~N", BaseFontSize * 0.85f, DimText, TextAlign.Center, TextAlign.Center).WFixed(colFrameW).HStar())
-                .RowH(BaseObsRowHeight));
+                .Pad(BasePadding, 0f).RowH(BaseObsRowHeight));
             rows.Add(Layout.Builder.Spacer().RowH(BaseSeparatorW).Bg(SeparatorColor));
 
+            // A run's plan is the one it started with, so the exposures are locked with the rest of the page.
+            var locked = State.IsSessionRunning;
+            var valueInk = locked ? DimText : BodyText;
             var proposals = plannerState.Proposals;
             var sliders = plannerState.HandoffSliders;
             var dark = plannerState.AstroDark;
@@ -574,20 +563,23 @@ namespace TianWen.UI.Abstractions
                 // reaches this cell's own proposal index and no host arm has to find the cell again.
                 var expKey = $"exp:{i}";
                 _obsFills[expKey] = r =>
-                    DrawText(expStr, fontPath, r.X, r.Y, r.Width, r.Height, BaseFontSize * 0.9f * dpiScale, BodyText, TextAlign.Center, TextAlign.Center);
+                    DrawText(expStr, fontPath, r.X, r.Y, r.Width, r.Height, BaseFontSize * 0.9f * dpiScale, valueInk, TextAlign.Center, TextAlign.Center);
                 var expCell = State.EditingExposureIndex == capturedI
                     ? Layout.Builder.TextInput(State.ExposureInput, BaseFontSize * 0.9f)
-                    : State.IsSessionRunning
+                    : locked
                         ? Layout.Builder.Fill(key: expKey)
                         : Layout.Builder.Fill(key: expKey)
                             .Clickable(new HitResult.ButtonHit($"EditExp:{i}"))
                             .DoubleClickable(_ => BeginExposureEdit(plannerState, capturedI))
                             .WithTooltip("Double-click to type an exposure");
 
-                Layout.Node ExpButton(Layout.IconKind icon, string hit, Action<InputModifier> onClick) =>
-                    Layout.Builder.Icon(icon, BaseFontSize * 0.85f * Layout.Content.Icon.TextSizeRatio, BodyText)
-                        .WFixed(expBtnW).HStar().Bg(StepperBg).BgHover(GuiTheme.Hover(StepperBg))
-                        .Clickable(new HitResult.ButtonHit(hit), onClick);
+                Layout.Node ExpButton(Layout.IconKind icon, string hit, Action<InputModifier> onClick)
+                {
+                    var button = Layout.Builder.Icon(icon, BaseFontSize * 0.85f * Layout.Content.Icon.TextSizeRatio, valueInk)
+                        .WFixed(expBtnW).HStar().Bg(locked ? DisabledBtnBg : StepperBg)
+                        .Clickable(new HitResult.ButtonHit(hit), locked ? null : onClick);
+                    return locked ? button : button.BgHover(GuiTheme.Hover(StepperBg));
+                }
 
                 var expStepper = Layout.Builder.HStack(
                     ExpButton(Layout.IconKind.Minus, $"Dec:Exp:{i}",
@@ -614,10 +606,11 @@ namespace TianWen.UI.Abstractions
                 // Row 1: # | target | exposure stepper | frames
                 items.Add(Layout.Builder.HStack(
                         Layout.Builder.Text($"{i + 1}", BaseFontSize * 0.85f, DimText, TextAlign.Near, TextAlign.Center).WFixed(colNumW).HStar(),
-                        Layout.Builder.Text(proposal.Target.Name, BaseFontSize, BodyText, TextAlign.Near, TextAlign.Center).WStar(),
+                        Layout.Builder.Text(proposal.Target.Name, BaseFontSize, BodyText, TextAlign.Near, TextAlign.Center).Stretch()
+                            .WithTooltip(proposal.Target.Name), // the column may cut a long name
                         expStepper.WFixed(colExpW).HStar(),
                         Layout.Builder.Text(frameStr, BaseFontSize * 0.9f, FrameCountText, TextAlign.Center, TextAlign.Center).WFixed(colFrameW).HStar())
-                    .RowH(BaseObsRowHeight).Bg(bgColor));
+                    .Pad(BasePadding, 0f).RowH(BaseObsRowHeight).Bg(bgColor));
 
                 // Row 2: time window + duration (indented past the # column), or an empty bg row
                 if (window > TimeSpan.Zero)
@@ -631,8 +624,8 @@ namespace TianWen.UI.Abstractions
                         : $"{(int)window.TotalMinutes}m";
                     items.Add(Layout.Builder.HStack(
                             Layout.Builder.Spacer().WFixed(colNumW).HStar(),
-                            Layout.Builder.Text($"{startStr}-{endStr}  ({durStr})", BaseFontSize * 0.85f, durColor, TextAlign.Near, TextAlign.Center).WStar())
-                        .RowH(BaseObsRowHeight * 0.8f).Bg(bgColor));
+                            Layout.Builder.Text($"{startStr}-{endStr}  ({durStr})", BaseFontSize * 0.85f, durColor, TextAlign.Near, TextAlign.Center).Stretch())
+                        .Pad(BasePadding, 0f).RowH(BaseObsRowHeight * 0.8f).Bg(bgColor));
                 }
                 else
                 {
@@ -657,41 +650,35 @@ namespace TianWen.UI.Abstractions
         // Configuration form panel (left side, scrollable)
         // -----------------------------------------------------------------------
 
-        // --- Shared stepper value column (design units) ---------------------------------------
-        // Size the [-] value [+] cell to the widest current stepper value (e.g. "Auto (3min)") so
-        // long strings neither clip nor collide with the buttons, while every stepper aligns in one
-        // column. Measured in DESIGN units (BaseFontSize + design min/max) so it slots straight into
-        // the design-unit tree below -- the single RenderLayout(dpiScale) scales the whole form at
-        // once. MeasureValueColumnWidth returns the minimum when no font is available (headless tests).
-        private void CollectStepperValues()
+        /// <summary>
+        /// The widths of the form's two columns in design units, the least a column has included: the widest value (e.g. "Auto (3min)") with its padding, so
+        /// long ones neither clip nor collide with the buttons while every stepper aligns in one column, and the widest name or description. Both as the
+        /// engine measures the rows' own text at the size it is drawn at: a renderer rounds its glyphs' size, so a line measured in design units was drawn
+        /// 3 % wider at 150 % than its column.
+        /// </summary>
+        private (float Value, float Words) MeasureColumns(in SessionConfigStyle style)
         {
-            var groups = SessionConfigGroups.Groups;
-            _stepperValueScratch.Clear();
-            _nameScratch.Clear();
-            _descriptionScratch.Clear();
-            var totalFields = 0;
-            for (var gi = 0; gi < groups.Length; gi++)
+            var (value, words, fields) = (BaseValueW, BaseLabelW, 0);
+            foreach (var group in SessionConfigGroups.Groups)
             {
-                var fields = groups[gi].Fields;
-                for (var fi = 0; fi < fields.Length; fi++)
+                foreach (var field in group.Fields)
                 {
-                    totalFields++;
-                    _nameScratch.Add(fields[fi].Name);
-                    _descriptionScratch.Add(fields[fi].Description);
-                    if (fields[fi].Kind is ConfigFieldKind.BoolToggle or ConfigFieldKind.EnumCycle)
+                    fields++;
+                    words = Math.Max(words, WidthOfWords(field, style));
+                    if (field.Kind is not ConfigFieldKind.BoolToggle) // a switch shows no value and has a size of its own
                     {
-                        continue; // toggles / cycles size their own button, not the value cell
+                        var shown = Layout.Builder.Text(SessionConfigLayout.FormatStepperDisplay(field, State.Configuration), style.FontSize, style.BodyText);
+                        value = Math.Max(value, WidthOf(shown) + 2f * BasePadding);
                     }
-
-                    _stepperValueScratch.Add(SessionConfigLayout.FormatStepperDisplay(fields[fi], State.Configuration));
                 }
             }
 
-            State.FieldCount = totalFields;
+            State.FieldCount = fields;
+            return (value, words);
         }
 
         /// <summary>
-        /// The stepper value column's width in design units: the widest collected value, measured once a frame by
+        /// The stepper value column's width in design units: the widest value, measured once a frame by
         /// <see cref="Render"/>, so the form is arranged with the column it was measured with.
         /// </summary>
         private float _stepperValueW = BaseValueW;
@@ -699,12 +686,22 @@ namespace TianWen.UI.Abstractions
         /// <summary>The width of the name-and-description column in design units, measured with the value column.</summary>
         private float _labelColW = BaseLabelW;
 
-        private Layout.Node BuildConfigTree() => SessionConfigLayout.Build(
+        /// <summary>How wide a field's words are drawn, in design units.</summary>
+        private float WidthOfWords(ConfigFieldDescriptor field, in SessionConfigStyle style) => WidthOf(SessionConfigLayout.Words(field, style));
+
+        /// <summary>
+        /// The width the engine measures a tree to need, in design units, the unit the tab's tree is declared in. The engine measures at the size the
+        /// tree is drawn at, in device px.
+        /// </summary>
+        private float WidthOf(Layout.Node node) => MeasureLayout(node, new Layout.Size<float>(float.MaxValue, float.MaxValue)).Width / DpiScale;
+
+        private Layout.Node BuildConfigTree(Func<ConfigFieldDescriptor, bool>? wordsCut) => SessionConfigLayout.Build(
             SessionConfigGroups.Groups, State.Configuration, State.SelectedFieldIndex, State.IsSessionRunning,
             _stepperValueW, ConfigStyle with { LabelWidth = _labelColW },
             onSelectField: idx => _ => { State.SelectedFieldIndex = idx; State.NeedsRedraw = true; },
             onDecrement: field => _ => { State.Configuration = field.Decrement(State.Configuration); State.IsDirty = true; State.NeedsRedraw = true; },
             onIncrement: field => _ => { State.Configuration = field.Increment(State.Configuration); State.IsDirty = true; State.NeedsRedraw = true; },
-            profile: State.ActiveProfileData);
+            profile: State.ActiveProfileData,
+            wordsCut: wordsCut);
     }
 }

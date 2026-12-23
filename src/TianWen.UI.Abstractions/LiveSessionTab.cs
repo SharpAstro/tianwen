@@ -127,6 +127,21 @@ namespace TianWen.UI.Abstractions
         // 280, not 240: the Preview's mount block (Track, Speed, the moves and Home / Park / Unpark / Set park) shares it.
         private const float BaseOtaPanelW       = 280f;
         private const float BaseRightPanelW    = 325f;
+        // What a telescope's panel is squeezed to at the most while a session runs: it holds readouts then, which end in an ellipsis. Before one it holds buttons.
+        private const float LeastRunningOtaPanelW = 180f;
+        // Narrower than this the right panel, and the sentence that stands where the preview would, hold nothing that could be read.
+        private const float LeastRightPanelW   = 200f;
+
+        // The parts of the tab's Frame, each a leaf that is painted where it was arranged.
+        private const string TopStripPart = "topStrip";
+        private const string PlanetaryPart = "planetary";
+        private const string TimelinePart = "timeline";
+        private const string TelescopesPart = "telescopes";
+        private const string PickerPart = "picker";
+        private const string PicturePart = "picture";
+        private const string RightPart = "right";
+        private const string BottomStripPart = "bottomStrip";
+
         private const float BaseGuideRmsH      = 20f;
         private const float BasePadding        = 6f;
         private const float BaseRowHeight      = 20f;
@@ -154,7 +169,6 @@ namespace TianWen.UI.Abstractions
         private static readonly RGBAColor32 RaColor          = new RGBAColor32(0x44, 0x88, 0xff, 0xff); // blue
         private static readonly RGBAColor32 DecColor         = new RGBAColor32(0xff, 0x88, 0x44, 0xff); // orange
         private static RGBAColor32 AbortBg          => GuiTheme.Palette.Error;
-        private static RGBAColor32 AbortText        => GuiTheme.InkOn(GuiTheme.Palette.Error);
         private static RGBAColor32 RowAltBg         => GuiTheme.AltRowBg;
         private static RGBAColor32 ProgressBg       => GuiTheme.Palette.Separator;
         private static RGBAColor32 ProgressFill     => GuiTheme.Palette.Success;
@@ -184,6 +198,21 @@ namespace TianWen.UI.Abstractions
             new RGBAColor32(0xff, 0xaa, 0x66, 0xff), // peach
         ];
 
+        /// <summary>
+        /// The colours of camera <paramref name="i"/>'s temperature and of its cooler's power. At night they are the accent and its lesser weight: the night
+        /// spends no blue, and which camera it is stands over its column.
+        /// </summary>
+        private static (RGBAColor32 Temp, RGBAColor32 Power) CoolingColors(int i)
+            => GuiTheme.State is UiThemeState.Night
+                ? (GuiTheme.Palette.Accent, DimText)
+                : (CameraTempColors[i % CameraTempColors.Length], CameraPowerColors[i % CameraPowerColors.Length]);
+
+        /// <summary>The fill, the ink and the hover fill of a cell that is one of several to press: a wash of the accent while it is the chosen one.</summary>
+        private static (RGBAColor32 Bg, RGBAColor32 Ink, RGBAColor32 Hover) ChoiceColors(bool chosen)
+            => chosen
+                ? (GuiTheme.PrimaryButtonBg, GuiTheme.PrimaryButtonInk, GuiTheme.PrimaryButtonHoverBg)
+                : (GuiTheme.NeutralButtonBg, BodyText, GuiTheme.Hover(GuiTheme.NeutralButtonBg));
+
         // Shared stepper button styling for the preview capture controls (exposure / gain). Values are
         // design units -- the layout engine scales the [-]/[+] button width and glyph font by dpiScale.
         // The disabled colours are unused (the preview steppers are always enabled) but the style record
@@ -206,19 +235,16 @@ namespace TianWen.UI.Abstractions
             var fontPath = FontPath;
             var dpiScale = DpiScale;
             var fs = BaseFontSize * dpiScale;
-            var topH = BaseTopStripHeight * dpiScale;
-            var timelineH = BaseTimelineHeight * dpiScale;
-            var botH = BaseBotStripHeight * dpiScale;
-            var rightW = BaseRightPanelW * dpiScale;
             var pad = BasePadding * dpiScale;
             var rowH = BaseRowHeight * dpiScale;
 
             // Background (layout-DSL node, not a hand-drawn FillRect -- the DeviceList row-leaf idiom)
             RenderLayout(Layout.Builder.Spacer().Bg(ContentBg), contentRect);
 
+            var frame = ArrangeLayout(Frame(state, hasPicker: state.OtaCount > 1 && PreviewView is not null), contentRect);
+
             // Top strip: phase pill + activity + clock
-            var topRect = new RectF32(contentRect.X, contentRect.Y, contentRect.Width, topH);
-            RenderTopStrip(state, topRect, fs, timeProvider);
+            RenderTopStrip(state, PartOf(frame, TopStripPart), fs, timeProvider);
 
             // Planetary mode: the full image viewer + capture strip own everything below the top strip and
             // reuse the focuser/mount controls via signals -- the session timeline / OTA / exposure-log panels
@@ -226,8 +252,7 @@ namespace TianWen.UI.Abstractions
             // dropdown overlay is re-drawn here so mode switching still works.
             if (state.Mode == LiveSessionMode.Planetary)
             {
-                var planetaryRect = new RectF32(contentRect.X, contentRect.Y + topH,
-                    contentRect.Width, contentRect.Height - topH);
+                var planetaryRect = PartOf(frame, PlanetaryPart);
                 if (PlanetaryView is { } planetaryView)
                 {
                     // Planetary captures a single OTA (index 0); hand its focuser telemetry to the view so the
@@ -269,26 +294,14 @@ namespace TianWen.UI.Abstractions
             }
 
             // Timeline: phase bars + observation segments + now needle
-            var timelineRect = new RectF32(contentRect.X, contentRect.Y + topH, contentRect.Width, timelineH);
-            RenderTimeline(state, timelineRect, fs, timeProvider);
+            RenderTimeline(state, PartOf(frame, TimelinePart), fs, timeProvider);
 
             // Bottom strip: compact guide graph + RMS + ABORT
-            var botRect = new RectF32(contentRect.X, contentRect.Y + contentRect.Height - botH, contentRect.Width, botH);
-            RenderBottomStrip(state, botRect);
-
-            // Main area between timeline and bottom strip
-            var mainY = contentRect.Y + topH + timelineH;
-            var mainH = contentRect.Height - topH - timelineH - botH;
-
-            // Layout dimensions
-            var otaCount = state.OtaCount;
-            var otaTotalW = BaseOtaPanelW * dpiScale * otaCount;
-            var logW = BaseRightPanelW * dpiScale;
-            var viewerX = contentRect.X + otaTotalW;
-            var viewerW = contentRect.Width - otaTotalW - logW;
+            RenderBottomStrip(state, PartOf(frame, BottomStripPart));
 
             // Center: mini viewer; rendered FIRST so panels paint over any overflow
-            if (viewerW > 100 && PreviewView is { } viewer)
+            var pictureRect = PartOf(frame, PicturePart);
+            if (pictureRect.Width > 100 && PreviewView is { } viewer)
             {
                 var pst = _previewState;
 
@@ -413,50 +426,47 @@ namespace TianWen.UI.Abstractions
 
                 // The viewer arranges its own toolbar, picture and status line within this rect, and projects over
                 // the full surface. With more than one OTA, the picker row above it says whose frame it is.
-                var pickerH = state.OtaCount > 1 ? BaseRowHeight * dpiScale : 0f;
-                var imageRect = new RectF32(viewerX, mainY + pickerH, viewerW, mainH - pickerH);
-                _viewerImageRect = imageRect;
+                _viewerImageRect = pictureRect;
 
                 viewer.SetSurfaceSize((uint)Renderer.Width, (uint)Renderer.Height);
-                viewer.SetContentRegion(imageRect);
+                viewer.SetContentRegion(pictureRect);
                 // The texture upload NeedsTextureUpdate asks for happens inside Render's PrepareFrame,
                 // before anything in the frame samples the channel views; see the remarks there.
                 viewer.Render(liveSource ?? _previewSource, pst);
                 // Its toolbar registers on the viewer itself, so the router has to be told it is here.
                 _children.Add(viewer);
             }
-            else if (viewerW > 0)
+            else if (pictureRect.Width > 0)
             {
-                RenderLayout(Layout.Builder.Spacer().Bg(GraphBg), new RectF32(viewerX, mainY, viewerW, mainH));
                 var placeholderText = state.IsRunning && state.Phase is SessionPhase.Observing
                     ? "Waiting for first frame\u2026"
                     : !state.IsRunning
-                        ? "Take a preview exposure \u2192"
-                        : null;
-                if (placeholderText is not null)
-                {
-                    DrawText(placeholderText, fontPath,
-                        viewerX, mainY, viewerW, mainH,
-                        fs, DimText, TextAlign.Center, TextAlign.Center);
-                }
+                        ? "\u2190 Take a preview exposure"
+                        : "";
+                // Whole or not at all: what is left between the panels can be narrower than the sentence.
+                RenderLayout(
+                    Layout.Builder.HStack(
+                            Layout.Builder.Text(placeholderText, BaseFontSize, DimText, TextAlign.Center, TextAlign.Center).Stretch().CollapseBelow(LeastRightPanelW))
+                        .Bg(GraphBg),
+                    pictureRect);
             }
 
             // Left: per-OTA panels (paints over viewer overflow on the left)
-            var otaRect = new RectF32(contentRect.X, mainY, otaTotalW, mainH);
-            RenderOTAPanels(state, otaRect, fs, pad, rowH, timeProvider);
+            if (PartOf(frame, TelescopesPart) is { Width: > 0 } otaRect)
+            {
+                RenderOTAPanels(state, otaRect, fs, pad, rowH, timeProvider);
+            }
 
             // Right: exposure log (paints over viewer overflow on the right)
-            var logX = contentRect.X + contentRect.Width - logW;
-            if (logW > 0)
+            if (PartOf(frame, RightPart) is { Width: > 0 } rightRect)
             {
-                var rightRect = new RectF32(logX, mainY, logW, mainH);
                 RenderExposureLog(state, rightRect, fs, pad, rowH);
             }
 
             // The OTA picker over the preview, with more than one OTA (after panels). The viewer's toolbar is its own.
-            if (viewerW > 100 && PreviewView is not null && state.OtaCount > 1)
+            if (PartOf(frame, PickerPart) is { Width: > 100 } pickerRect)
             {
-                RenderOtaPicker(_previewState, new RectF32(viewerX, mainY, viewerW, BaseRowHeight * dpiScale), fs);
+                RenderOtaPicker(_previewState, pickerRect, fs);
             }
 
             // Mode dropdown overlay -- rendered LAST so its hit regions win paint-order
@@ -487,15 +497,55 @@ namespace TianWen.UI.Abstractions
             }
         }
 
-        // -----------------------------------------------------------------------
-        // Mini viewer toolbar: [Fit] [1:1] [T] [S] [B]
-        // -----------------------------------------------------------------------
-
         /// <summary>
-        /// Cycles the preview viewer's stretch mode None -&gt; Unlinked -&gt; Linked -&gt; Luma -&gt; None (the
-        /// embedded preview's [T] button + key). Preserves the old mini viewer's 4-way cycle; the full viewer's
-        /// own [T] is a 2-way toggle, but the preview keeps the cycle so all modes stay reachable chromeless.
+        /// The tab's frame: its strips, and between them the telescopes' panels, the picture (under its picker, with <paramref name="hasPicker"/>) and the right
+        /// panel. The picture has what the panels leave. Where there is no room for both of those, the one with the buttons keeps its width and the other
+        /// gives way: narrower first, and left out once nothing on it could be read. (Each kept its own width in every window, and the right panel was
+        /// painted over the telescopes': a second telescope's readouts, or the preview's buttons.)
         /// </summary>
+        private static Layout.Node Frame(LiveSessionState state, bool hasPicker)
+        {
+            var topStrip = Layout.Builder.Fill(key: TopStripPart).RowH(BaseTopStripHeight);
+            if (state.Mode == LiveSessionMode.Planetary)
+            {
+                return Layout.Builder.VStack(topStrip, Layout.Builder.Fill(key: PlanetaryPart).Stretch());
+            }
+
+            var picture = Layout.Builder.Fill(key: PicturePart).Stretch();
+            if (hasPicker)
+            {
+                picture = Layout.Builder.VStack(Layout.Builder.Fill(key: PickerPart).RowH(BaseRowHeight), picture).Stretch();
+            }
+
+            // Each panel is as wide as what it says of itself, which a stack serves before the picture.
+            var whole = state.OtaCount * BaseOtaPanelW;
+            var least = state.IsRunning ? state.OtaCount * LeastRunningOtaPanelW : whole;
+            var telescopes = Layout.Builder.Fill(minWidth: whole, key: TelescopesPart).HStar();
+            var right = Layout.Builder.Fill(minWidth: BaseRightPanelW, key: RightPart).WStarUpToContent().HStar();
+            var rightHasTheButtons = state.Mode is LiveSessionMode.Flats || (state.Mode is LiveSessionMode.PolarAlign && !state.IsRunning);
+            var middle = rightHasTheButtons
+                ? Layout.Builder.HStack(Layout.Builder.HStack(telescopes.WStarUpToContent().CollapseBelow(least), picture).Stretch(), right)
+                : Layout.Builder.HStack(telescopes.WStarUpToContent(min: least), picture, right.CollapseBelow(LeastRightPanelW));
+
+            return Layout.Builder.VStack(
+                topStrip,
+                Layout.Builder.Fill(key: TimelinePart).RowH(BaseTimelineHeight),
+                middle.Stretch(),
+                Layout.Builder.Fill(key: BottomStripPart).RowH(BaseBotStripHeight));
+        }
+
+        /// <summary>Where a part of the <see cref="Frame"/> stands; empty where it gave way.</summary>
+        private static RectF32 PartOf(ImmutableArray<Layout.ArrangedNode<float>> frame, string part)
+        {
+            foreach (var (node, bounds) in frame)
+            {
+                if (node is Layout.Node.Leaf { Content: Layout.Content.Fill fill } && fill.Key == part)
+                {
+                    return new RectF32(bounds.X, bounds.Y, bounds.Width, bounds.Height);
+                }
+            }
+            return default;
+        }
 
         /// <summary>
         /// The mode menu, declared. Both call sites went through <c>RenderDropdownMenu</c> with the same
@@ -516,7 +566,7 @@ namespace TianWen.UI.Abstractions
                     fontSize: fontSize,
                     textColor: BodyText,
                     background: GuiTheme.Palette.HeaderBg,
-                    highlight: new RGBAColor32(0x44, 0x66, 0x99, 0xff),
+                    highlight: GuiTheme.Palette.Selection,
                     maxHeight: MathF.Max(fontSize, viewport.Size.Y - menu.AnchorY)),
                 viewport,
                 // The font size and the anchor are device pixels (the mode pill's arranged rect), so the

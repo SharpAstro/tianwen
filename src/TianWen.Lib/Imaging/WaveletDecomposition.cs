@@ -47,40 +47,46 @@ public sealed class WaveletDecomposition
     /// </param>
     public float[] Reconstruct(ReadOnlySpan<float> gains, ReadOnlySpan<float> thresholds = default)
     {
-        if (gains.Length != ScaleCount)
-        {
-            throw new ArgumentException($"Expected {ScaleCount} gains, got {gains.Length}.", nameof(gains));
-        }
-
-        if (!thresholds.IsEmpty && thresholds.Length != ScaleCount)
-        {
-            throw new ArgumentException($"Expected 0 or {ScaleCount} thresholds, got {thresholds.Length}.", nameof(thresholds));
-        }
-
+        Validate(ScaleCount, gains, thresholds);
         float[] result = [.. _residual];
-        for (var j = 0; j < ScaleCount; j++)
+        for (var j = 0; j < _detail.Length; j++)
         {
-            var g = gains[j];
-            var t = thresholds.IsEmpty ? 0f : thresholds[j];
-            var d = _detail[j];
-
-            if (t > 0f)
-            {
-                for (var i = 0; i < result.Length; i++)
-                {
-                    result[i] += g * SoftThreshold(d[i], t);
-                }
-            }
-            else if (g != 0f)
-            {
-                for (var i = 0; i < result.Length; i++)
-                {
-                    result[i] += g * d[i];
-                }
-            }
+            AddLayer(result, _detail[j], gains[j], thresholds.IsEmpty ? 0f : thresholds[j]);
         }
 
         return result;
+    }
+
+    internal static void Validate(int scaleCount, ReadOnlySpan<float> gains, ReadOnlySpan<float> thresholds)
+    {
+        if (gains.Length != scaleCount)
+        {
+            throw new ArgumentException($"Expected {scaleCount} gains, got {gains.Length}.", nameof(gains));
+        }
+
+        if (!thresholds.IsEmpty && thresholds.Length != scaleCount)
+        {
+            throw new ArgumentException($"Expected 0 or {scaleCount} thresholds, got {thresholds.Length}.", nameof(thresholds));
+        }
+    }
+
+    // One layer put back into the plane being recomposed: the one place for kept layers, rented ones and the sharpener's own planes.
+    internal static void AddLayer(Span<float> result, ReadOnlySpan<float> detail, float gain, float threshold)
+    {
+        if (threshold > 0f)
+        {
+            for (var i = 0; i < result.Length; i++)
+            {
+                result[i] += gain * SoftThreshold(detail[i], threshold);
+            }
+        }
+        else if (gain != 0f)
+        {
+            for (var i = 0; i < result.Length; i++)
+            {
+                result[i] += gain * detail[i];
+            }
+        }
     }
 
     // Soft threshold: zero below t, shrink the remainder toward zero by t (continuous, no step artefacts).
@@ -90,4 +96,37 @@ public sealed class WaveletDecomposition
         var a = MathF.Abs(v);
         return a <= t ? 0f : MathF.CopySign(a - t, v);
     }
+}
+
+/// <summary>
+/// The layers of an <see cref="ATrousWaveletTransform.RentLayers"/>, one after another in a block of <see cref="ScratchMemory"/>, the residual
+/// last: a <see cref="WaveletDecomposition"/> for a caller that is done with it when it returns. Nothing read off it may be kept past
+/// <see cref="Dispose"/>.
+/// </summary>
+internal readonly struct RentedWaveletLayers(ScratchMemory<float> block, int cells, int scaleCount) : IDisposable
+{
+    /// <summary>As <see cref="WaveletDecomposition.Detail"/>.</summary>
+    public ReadOnlySpan<float> Detail(int scale)
+    {
+        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual((uint)scale, (uint)scaleCount);
+        return block.AsSpan().Slice(scale * cells, cells);
+    }
+
+    /// <summary>As <see cref="WaveletDecomposition.Residual"/>.</summary>
+    public ReadOnlySpan<float> Residual => block.AsSpan().Slice(scaleCount * cells, cells);
+
+    /// <summary>As <see cref="WaveletDecomposition.Reconstruct"/>: a new plane, the caller's.</summary>
+    public float[] Reconstruct(ReadOnlySpan<float> gains, ReadOnlySpan<float> thresholds = default)
+    {
+        WaveletDecomposition.Validate(scaleCount, gains, thresholds);
+        float[] result = [.. Residual];
+        for (var j = 0; j < scaleCount; j++)
+        {
+            WaveletDecomposition.AddLayer(result, Detail(j), gains[j], thresholds.IsEmpty ? 0f : thresholds[j]);
+        }
+
+        return result;
+    }
+
+    public void Dispose() => ((IDisposable)block).Dispose();
 }

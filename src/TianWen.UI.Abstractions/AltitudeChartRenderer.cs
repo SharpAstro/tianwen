@@ -43,6 +43,13 @@ public static class AltitudeChartRenderer
     // Background fill for the whole chart surface
     private static RGBAColor32 BackgroundColor    => Sky(0.09f);
 
+    // A colour that says something (a target's, a limit's, how humid the hour is) as a WORD on the chart, which is dark in every state: Light's
+    // roles are made for a white page and the blues and teals of the targets for a line, and neither is read here as it is.
+    private static RGBAColor32 WordInk(RGBAColor32 color) => GuiTheme.ReadableInk(BackgroundColor, color);
+
+    // A lesser word on the chart: its ink at a weight, and no lighter than it is read at.
+    private static RGBAColor32 LesserInk(byte weight) => WordInk(GuiTheme.Mix(BackgroundColor, SkyInk, weight / 255f));
+
     // Twilight zone colours
     private static RGBAColor32 CivilZoneColor     => Sky(0.26f);
     private static RGBAColor32 NauticalZoneColor  => Sky(0.19f);
@@ -53,15 +60,16 @@ public static class AltitudeChartRenderer
     private static RGBAColor32 AxisColor          => SkyInkAlpha(96);
     private static RGBAColor32 TextColor          => SkyInkAlpha(204);
     private static RGBAColor32 WhiteColor         => SkyInk;
-    private static RGBAColor32 GrayColor          => SkyInkAlpha(180);
-    private static RGBAColor32 ZoneLabelColor     => SkyInkAlpha(80);
+    private static RGBAColor32 GrayColor          => LesserInk(180);
+    private static RGBAColor32 ZoneLabelColor     => LesserInk(80);
+    private static RGBAColor32 ZoneEdgeColor      => SkyInkAlpha(80);
 
     // Subtle solar-midnight marker (a touch brighter than the plain hourly grid)
     private static RGBAColor32 SolarMidnightColor => GuiTheme.Palette.Info.WithAlpha(110);
 
     // Min-altitude threshold line colour
     private static RGBAColor32 MinAltColor        => GuiTheme.Palette.Error.WithAlpha(200);
-    private static RGBAColor32 MinAltLabelColor   => GuiTheme.Palette.Error;
+    private static RGBAColor32 MinAltLabelColor   => WordInk(GuiTheme.Palette.Error);
     private static RGBAColor32 MinAltShade        => GuiTheme.Palette.Error.WithAlpha(30);
 
     // Slider / handoff colours
@@ -132,6 +140,7 @@ public static class AltitudeChartRenderer
     /// Renders the chart within a specific area of the renderer surface.
     /// Use this when the chart is embedded in a tab layout with surrounding panels.
     /// </summary>
+    /// <param name="withPlotWords">False for a chart a host keeps as a picture and lays the elapsed time's shade over: it calls <see cref="DrawPlotWords"/> after that.</param>
     public static void Render<TSurface>(
         Renderer<TSurface> renderer,
         PlannerState state,
@@ -141,7 +150,8 @@ public static class AltitudeChartRenderer
         DateTimeOffset? currentTime = null,
         (float X, float Y)? mouseScreenPosition = null,
         string? emojiFontPath = null,
-        float dpiScale = 1f)
+        float dpiScale = 1f,
+        bool withPlotWords = true)
     {
         // Guard: no data loaded yet (AstroDark is default = 0001-01-01)
         if (state.AstroDark == default)
@@ -211,12 +221,11 @@ public static class AltitudeChartRenderer
         if (state.PinnedCount >= 1)
         {
             DrawPinnedTargetWindows(renderer, state, allTargets, targetColorMap,
-                TimeToX, AltToY, plotX, plotY, plotW, plotH, fontFamily, h, dpiScale);
+                tStart, tEnd, TimeToX, AltToY, plotX, plotY, plotW, plotH);
         }
 
         // --- Altitude curves ---
-        DrawAltitudeCurves(renderer, state, allTargets, targetColorMap,
-            TimeToX, AltToY, fontFamily, h, highlightInList, dpiScale);
+        DrawAltitudeCurves(renderer, state, allTargets, TimeToX, AltToY, highlightInList);
 
         // --- Moon curve ---
         if (state.MoonAltitudeProfile is { Count: > 1 } moonProfile)
@@ -259,6 +268,12 @@ public static class AltitudeChartRenderer
             }
         }
 
+        // --- The words in the plot, over the shade: an elapsed hour's are read like any other ---
+        if (withPlotWords)
+        {
+            DrawPlotWords(renderer, state, fontFamily, highlightTargetIndex, areaX, areaY, areaW, areaH, dpiScale);
+        }
+
         // --- Mouse follower (vertical line with time label near 90° mark) ---
         if (mouseScreenPosition is { } follower)
         {
@@ -270,8 +285,7 @@ public static class AltitudeChartRenderer
             .OrderByDescending(t => state.ScoredTargets.TryGetValue(t, out var s) ? s.CombinedScore : 0)
             .ToArray();
         DrawLegend(renderer, legendTargets, targetColorMap,
-            plotX, areaY + h - legendH - 4, legendH, fontFamily, h, areaX + w,
-            WeatherCredit(state), plotX + plotW, dpiScale);
+            new RectF32(plotX, areaY + h - legendH - 4, plotW, legendH), fontFamily, h, WeatherCredit(state), dpiScale);
 
         // --- Weather hover, last so its box lies over the plot and the legend ---
         if (mouseScreenPosition is { } mouse)
@@ -382,8 +396,8 @@ public static class AltitudeChartRenderer
             // Thin boundary lines (even for narrow zones)
             if (bandW > 3)
             {
-                DrawVLine(renderer, x1, labelRow0Y + 4, plotY, ZoneLabelColor);
-                DrawVLine(renderer, x2, labelRow0Y + 4, plotY, ZoneLabelColor);
+                DrawVLine(renderer, x1, labelRow0Y + 4, plotY, ZoneEdgeColor);
+                DrawVLine(renderer, x2, labelRow0Y + 4, plotY, ZoneEdgeColor);
             }
 
             if (bandW < 10) continue;
@@ -425,14 +439,20 @@ public static class AltitudeChartRenderer
     {
         var h = (int)renderer.Height;
 
-        // Altitude grid lines every 10°
+        // Altitude grid lines every 10°, each with its degrees where the lines are a line of text apart: in a short chart every second or third is named.
+        var degreeFontSize = FontSize(h, 10, dpiScale);
+        var degreesEvery = NameEvery(plotH / 9f, degreeFontSize * 1.3f, DegreeSteps);
         for (var alt = 0; alt <= 90; alt += 10)
         {
             var y = altToY(alt);
             DrawHLine(renderer, plotX, plotX + plotW, y, GridColor);
+            if (alt / 10 % degreesEvery != 0)
+            {
+                continue;
+            }
 
             var labelRect = MakeRect(plotX - Px(44, dpiScale), y - Px(8, dpiScale), Px(40, dpiScale), Px(16, dpiScale));
-            renderer.DrawText($"{alt}°", fontFamily, FontSize(h, 10, dpiScale), TextColor,
+            renderer.DrawText($"{alt}°", fontFamily, degreeFontSize, TextColor,
                 labelRect, TextAlign.Far, TextAlign.Center);
         }
 
@@ -447,15 +467,7 @@ public static class AltitudeChartRenderer
         var hourFontSize = FontSize(h, 10, dpiScale);
         var hourPitch = timeToX(firstHour.AddHours(1)) - timeToX(firstHour);
         var hourLabelW = fontFamily.Length > 0 ? InkWidth(renderer, "00:00", fontFamily, hourFontSize) + Px(6, dpiScale) : 0;
-        var labelEvery = 1;
-        foreach (var every in (ReadOnlySpan<int>)[1, 2, 3, 4, 6, 12])
-        {
-            labelEvery = every;
-            if (hourPitch * every >= hourLabelW)
-            {
-                break;
-            }
-        }
+        var labelEvery = NameEvery(hourPitch, hourLabelW, HourSteps);
 
         for (var t = firstHour; t < tEnd; t = t.AddHours(1))
         {
@@ -497,6 +509,27 @@ public static class AltitudeChartRenderer
             axisLabelRect, TextAlign.Center, TextAlign.Near);
     }
 
+    private static ReadOnlySpan<int> HourSteps => [1, 2, 3, 4, 6, 12];
+
+    private static ReadOnlySpan<int> DegreeSteps => [1, 2, 3, 9];
+
+    /// <summary>
+    /// Every how many steps of a scale one is named, of the round numbers <paramref name="of"/>: the first at which names that take
+    /// <paramref name="room"/> keep clear of each other where the steps are <paramref name="pitch"/> apart.
+    /// </summary>
+    private static int NameEvery(float pitch, float room, ReadOnlySpan<int> of)
+    {
+        foreach (var every in of)
+        {
+            if (pitch * every >= room)
+            {
+                return every;
+            }
+        }
+
+        return of[^1];
+    }
+
     // -----------------------------------------------------------------------
     // Pinned target windows + handoff sliders
     // -----------------------------------------------------------------------
@@ -506,10 +539,11 @@ public static class AltitudeChartRenderer
         PlannerState state,
         Target[] allTargets,
         Dictionary<Target, int> colorMap,
+        DateTimeOffset tStart,
+        DateTimeOffset tEnd,
         Func<DateTimeOffset, int> timeToX,
         Func<double, int> altToY,
-        int plotX, int plotY, int plotW, int plotH,
-        string fontFamily, int h, float dpiScale)
+        int plotX, int plotY, int plotW, int plotH)
     {
         var pinnedCount = state.PinnedCount;
         var minAlt = (double)state.MinHeightAboveHorizon;
@@ -555,13 +589,9 @@ public static class AltitudeChartRenderer
             // Column-by-column fill between curve and min-altitude line
             for (var px = Math.Max(xStart, plotX); px < Math.Min(xEnd, plotX + plotW); px++)
             {
-                // Interpolate altitude at this pixel's time
-                var fraction = (px - plotX) / (double)plotW;
-                var t = profile[0].Time + TimeSpan.FromSeconds(
-                    (profile[^1].Time - profile[0].Time).TotalSeconds * fraction);
-
-                // Find bracketing profile samples
-                var alt = InterpolateAltitude(profile, t);
+                // Interpolate altitude at this pixel's time: the axis', which starts before the profile and ends after it. (Taken over the
+                // profile's own hours, the window stood up to a quarter of an hour beside its curve.)
+                var alt = InterpolateAltitude(profile, XToTime(px, tStart, tEnd, plotX, plotW));
 
                 if (alt > minAlt)
                 {
@@ -594,20 +624,9 @@ public static class AltitudeChartRenderer
 
                 DrawVLine(renderer, sliderX, plotY, plotY + plotH, lineColor);
 
-                // Handle diamonds at top and bottom
+                // Handle diamonds at top and bottom (its hour is one of the plot's words)
                 FillRect(renderer, sliderX - 2, plotY - 2, 5, 5, lineColor);
                 FillRect(renderer, sliderX - 2, plotY + plotH - 3, 5, 5, lineColor);
-
-                // Time label above the min-altitude line
-                var minAltLabelY = altToY(state.MinHeightAboveHorizon);
-                var sliderTime = state.HandoffSliders[i].ToOffset(state.SiteTimeZone);
-                var labelText = sliderTime.ToString("HH:mm");
-                var labelRect = MakeRect(sliderX - Px(22, dpiScale), minAltLabelY - Px(18, dpiScale), Px(44, dpiScale), Px(14, dpiScale));
-                // Dark background for readability
-                FillRect(renderer, (int)labelRect.UpperLeft.X, (int)labelRect.UpperLeft.Y,
-                    (int)labelRect.Width, (int)labelRect.Height, Sky(0.06f).WithAlpha(200));
-                renderer.DrawText(labelText, fontFamily, FontSize(h, 10, dpiScale), SliderLabelColor,
-                    labelRect, TextAlign.Center, TextAlign.Center);
             }
         }
     }
@@ -751,9 +770,15 @@ public static class AltitudeChartRenderer
         renderer.PushClip(extent);
         DrawVLine(renderer, (int)mx, plotY, plotY + plotH, SkyInkAlpha(50));
         var label = XToTime(mx, tStart, tEnd, plotX, plotW).ToOffset(state.SiteTimeZone).ToString("HH:mm");
-        var labelRect = MakeRect(extent.UpperLeft.X, plotY + 2, (int)extent.Width, Px(14, dpiScale));
-        renderer.DrawText(label, fontFamily, FontSize(areaH, FollowerLabelFont, dpiScale), SkyInkAlpha(160),
-            labelRect, TextAlign.Center, TextAlign.Near);
+        // On a ground of its own, as every word in the plot is: a target that culminates high has its name there.
+        var painter = ChartLayout<TSurface>.For(renderer);
+        painter.FontPath = fontFamily;
+        painter.Paint(
+            Layout.Builder.HStack(
+                Layout.Builder.Spacer().WStar(),
+                Layout.Builder.Text(label, FontSize(areaH, FollowerLabelFont, dpiScale), LesserInk(160)).PadX(Px(2, dpiScale)).Bg(BackgroundColor),
+                Layout.Builder.Spacer().WStar()),
+            new RectF32(extent.UpperLeft.X, plotY + 2, extent.Width, plotH - 2));
         renderer.PopClip();
     }
 
@@ -802,6 +827,13 @@ public static class AltitudeChartRenderer
     // -----------------------------------------------------------------------
     // Weather band
     // -----------------------------------------------------------------------
+
+    /// <summary>The part of an hour's slot on the band that lies on the axis, for an hour at <paramref name="x"/>: the axis' ends cut the first and the last.</summary>
+    private static (int X, int Width) HourSlot(int x, int slotW, int plotX, int plotW)
+    {
+        var left = Math.Max(x - slotW / 2, plotX);
+        return (left, Math.Min(x - slotW / 2 + slotW, plotX + plotW) - left);
+    }
 
     /// <summary>Returns the weather icon band height, proportional to chart height.</summary>
     private static int WeatherBandHeight(int chartH, float dpiScale) => Math.Max(Px(18, dpiScale), chartH / 36);
@@ -951,6 +983,10 @@ public static class AltitudeChartRenderer
                 MakeRect(plotX - Px(44, dpiScale), seeingRowY, Px(40, dpiScale), humRowH), TextAlign.Far, TextAlign.Center);
         }
 
+        // A number an hour where an hour is as wide as one, else every second, third... hour, as the hours under the plot are named.
+        var numberW = fontFamily.Length > 0 ? InkWidth(renderer, "100%", fontFamily, humFontSize) + Px(2, dpiScale) : 0;
+        var numberEvery = NameEvery(slotW, numberW, HourSteps);
+
         for (var i = 0; i < forecast.Count; i++)
         {
             var entry = forecast[i];
@@ -968,18 +1004,18 @@ public static class AltitudeChartRenderer
             var (layers, bgColor) = ClassifyWeather(entry, state);
 
             // Draw background rectangle
-            var bgX = x - slotW / 2;
-            var bgW = slotW;
-            // Clip to plot area
-            if (bgX < plotX) { bgW -= plotX - bgX; bgX = plotX; }
-            if (bgX + bgW > plotX + plotW) { bgW = plotX + plotW - bgX; }
-            if (bgW > 0)
+            var (bgX, bgW) = HourSlot(x, slotW, plotX, plotW);
+            FillRect(renderer, bgX, bandY, bgW, bandH, bgColor);
+
+            // An hour the axis does not reach shows the end of its slot, which has no room to say more.
+            if (entry.Time < tStart || entry.Time > tEnd)
             {
-                FillRect(renderer, bgX, bandY, bgW, bandH, bgColor);
+                continue;
             }
 
-            // Draw icon layers back-to-front, each with its own offset and size
-            var baseRect = MakeRect(x - slotW / 2, bandY + 1, slotW, bandH - 2);
+            // Draw icon layers back-to-front, each with its own offset and size. What an hour says stands in the middle of the part of its slot
+            // that is shown: the first hour's numbers, centred on the axis' start, lay over their rows' names.
+            var baseRect = MakeRect(bgX, bandY + 1, bgW, bandH - 2);
             foreach (var (layerIcon, xOffsetFrac, sizeScale) in layers)
             {
                 var layerSize = iconSize * sizeScale;
@@ -990,19 +1026,24 @@ public static class AltitudeChartRenderer
                     layerRect, TextAlign.Center, TextAlign.Center);
             }
 
+            if (entry.Time.ToOffset(state.SiteTimeZone).Hour % numberEvery != 0)
+            {
+                continue;
+            }
+
             // Per-hour relative humidity, dew-risk coloured (NaN = unsupported by the source)
             if (!double.IsNaN(entry.Humidity))
             {
-                var humRect = MakeRect(x - slotW / 2, humRowY, slotW, humRowH);
-                renderer.DrawText($"{entry.Humidity:F0}%", fontFamily, humFontSize, HumidityColor(entry.Humidity),
+                var humRect = MakeRect(bgX, humRowY, bgW, humRowH);
+                renderer.DrawText($"{entry.Humidity:F0}%", fontFamily, humFontSize, WordInk(HumidityColor(entry.Humidity)),
                     humRect, TextAlign.Center, TextAlign.Center);
             }
 
             if (showSeeing && SeeingForecast.For(entry) is { Class: not SeeingClass.Unknown } seeing)
             {
                 renderer.DrawText(((int)seeing.Class).ToString(System.Globalization.CultureInfo.InvariantCulture),
-                    fontFamily, humFontSize, SeeingColor(seeing.Class),
-                    MakeRect(x - slotW / 2, seeingRowY, slotW, humRowH), TextAlign.Center, TextAlign.Center);
+                    fontFamily, humFontSize, WordInk(SeeingColor(seeing.Class)),
+                    MakeRect(bgX, seeingRowY, bgW, humRowH), TextAlign.Center, TextAlign.Center);
             }
         }
     }
@@ -1185,7 +1226,8 @@ public static class AltitudeChartRenderer
         }
 
         // The hovered hour's column, for feedback.
-        FillRect(renderer, (int)(bestX - (slotW / 2)), bandY, (int)slotW, bandH, SkyInkAlpha(30));
+        var (columnX, columnW) = HourSlot((int)Math.Round(bestX), (int)slotW, plotX, plotW);
+        FillRect(renderer, columnX, bandY, columnW, bandH, SkyInkAlpha(30));
 
         var lines = BuildWeatherTooltipLines(f, state.SiteTimeZone, state.WeatherForecastOrigin);
         if (lines.Count == 0)
@@ -1213,7 +1255,7 @@ public static class AltitudeChartRenderer
             PadY = Px(8, dpiScale),
             Margin = Px(6, dpiScale),
         };
-        var column = new RectF32((float)(bestX - (slotW / 2)), bandY, (float)slotW, bandH);
+        var column = new RectF32(columnX, bandY, columnW, bandH);
 
         var painter = ChartLayout<TSurface>.For(renderer);
         painter.FontPath = fontFamily;
@@ -1355,19 +1397,22 @@ public static class AltitudeChartRenderer
         }
 
         // Draw moon phase emoji at the peak altitude
-        if (state.MoonPhaseEmoji is { } emoji && moonProfile.Count > 0)
+        if (state.MoonPhaseEmoji is { } emoji && MoonGlyphRect(state, timeToX, altToY, dpiScale) is { } emojiRect)
         {
-            var peak = moonProfile.MaxBy(p => p.Alt);
-            if (peak.Alt > 0)
-            {
-                var peakX = timeToX(peak.Time);
-                var peakY = altToY(peak.Alt);
-                var emojiSize = FontSize(chartH, 16, dpiScale);
-                var emojiRect = MakeRect(peakX - Px(12, dpiScale), peakY - Px(20, dpiScale), Px(24, dpiScale), Px(18, dpiScale));
-                renderer.DrawText(emoji, emojiFontPath, emojiSize, WhiteColor,
-                    emojiRect, TextAlign.Center, TextAlign.Center);
-            }
+            renderer.DrawText(emoji, emojiFontPath, FontSize(chartH, 16, dpiScale), WhiteColor,
+                emojiRect, TextAlign.Center, TextAlign.Center);
         }
+    }
+
+    /// <summary>Where the Moon's phase stands, over the highest point of its curve; null where it has none to show.</summary>
+    private static RectInt? MoonGlyphRect(PlannerState state, Func<DateTimeOffset, int> timeToX, Func<double, int> altToY, float dpiScale)
+    {
+        if (state.MoonPhaseEmoji is null || state.MoonAltitudeProfile is not { Count: > 1 } profile || profile.MaxBy(static p => p.Alt) is not { Alt: > 0 } peak)
+        {
+            return null;
+        }
+
+        return MakeRect(timeToX(peak.Time) - Px(12, dpiScale), altToY(peak.Alt) - Px(20, dpiScale), Px(24, dpiScale), Px(18, dpiScale));
     }
 
     /// <summary>
@@ -1410,25 +1455,30 @@ public static class AltitudeChartRenderer
     // Altitude curves
     // -----------------------------------------------------------------------
 
+    /// <summary>The colour of the <paramref name="index"/>th target's curve and of its name beside it, the selected one's a step brighter.</summary>
+    private static RGBAColor32 CurveColor(int index, bool isHighlight)
+    {
+        var color = TargetColors[index % TargetColors.Length];
+        return isHighlight
+            ? new RGBAColor32(
+                (byte)Math.Min(255, color.Red   + 40),
+                (byte)Math.Min(255, color.Green + 40),
+                (byte)Math.Min(255, color.Blue  + 40),
+                255)
+            : color;
+    }
+
     private static void DrawAltitudeCurves<TSurface>(
         Renderer<TSurface> renderer,
         PlannerState state,
         Target[] allTargets,
-        Dictionary<Target, int> targetColorMap,
         Func<DateTimeOffset, int> timeToX,
         Func<double, int> altToY,
-        string fontFamily,
-        int rendererH,
-        int highlightIndex,
-        float dpiScale)
+        int highlightIndex)
     {
         for (var i = 0; i < allTargets.Length; i++)
         {
-            var target   = allTargets[i];
-            var colorIdx = targetColorMap.GetValueOrDefault(target, 0) % TargetColors.Length;
-            var color    = TargetColors[colorIdx];
-
-            if (!state.AltitudeProfiles.TryGetValue(target, out var profile) || profile.Count < 2)
+            if (!state.AltitudeProfiles.TryGetValue(allTargets[i], out var profile) || profile.Count < 2)
             {
                 continue;
             }
@@ -1449,29 +1499,119 @@ public static class AltitudeChartRenderer
 
             // highlightIndex is in allTargets space (-1 = none); i is never negative.
             var isHighlight = highlightIndex == i;
-            var dotSize     = isHighlight ? 3 : 2;
-            var curveColor  = isHighlight
-                ? new RGBAColor32(
-                    (byte)Math.Min(255, color.Red   + 40),
-                    (byte)Math.Min(255, color.Green + 40),
-                    (byte)Math.Min(255, color.Blue  + 40),
-                    255)
-                : color;
-
-            DrawSolidCurve(renderer, smoothed, curveColor, dotSize);
-
-            // Label at the peak altitude point: name above, peak time below
-            var peak     = profile.MaxBy(p => p.Alt);
-            var peakX    = timeToX(peak.Time);
-            var peakY    = altToY(peak.Alt);
-            var nameRect = MakeRect(peakX - Px(60, dpiScale), peakY - Px(18, dpiScale), Px(120, dpiScale), Px(14, dpiScale));
-            renderer.DrawText(target.Name, fontFamily, FontSize(rendererH, 12, dpiScale), curveColor,
-                nameRect, TextAlign.Center, TextAlign.Far);
-            var peakTimeStr = peak.Time.ToOffset(state.SiteTimeZone).ToString("HH:mm");
-            var timeRect = MakeRect(peakX - Px(30, dpiScale), peakY + Px(4, dpiScale), Px(60, dpiScale), Px(12, dpiScale));
-            renderer.DrawText(peakTimeStr, fontFamily, FontSize(rendererH, 9, dpiScale), GrayColor,
-                timeRect, TextAlign.Center, TextAlign.Near);
+            DrawSolidCurve(renderer, smoothed, CurveColor(i, isHighlight), lineWidth: isHighlight ? 3 : 2);
         }
+    }
+
+    // -----------------------------------------------------------------------
+    // The words in the plot
+    // -----------------------------------------------------------------------
+
+    /// <summary>
+    /// The words that stand in the plot beside what they name: each target at the highest point of its curve, the hour of that point, and each handoff's
+    /// hour on the altitude limit's line. Over the elapsed time's shade, so a host that lays the shade over a chart it keeps as a picture calls this after it.
+    /// </summary>
+    public static void DrawPlotWords<TSurface>(
+        Renderer<TSurface> renderer,
+        PlannerState state,
+        string fontFamily,
+        int? highlightTargetIndex,
+        int areaX, int areaY, int areaW, int areaH,
+        float dpiScale = 1f)
+    {
+        var (tStart, tEnd, plotX, plotY, plotW, plotH) = GetChartPlotLayout(state, areaX, areaY, areaW, areaH, dpiScale);
+        var tRange = (tEnd - tStart).TotalHours;
+        if (tRange <= 0 || plotW <= 0 || plotH <= 0)
+        {
+            return;
+        }
+
+        int TimeToX(DateTimeOffset t) => plotX + (int)Math.Round((t - tStart).TotalHours / tRange * plotW);
+        int AltToY(double alt) => (plotY + plotH) - (int)Math.Round(alt / 90.0 * plotH);
+        string HourOf(DateTimeOffset t) => t.ToOffset(state.SiteTimeZone).ToString("HH:mm");
+
+        var words = new PlotWords<TSurface>(renderer, fontFamily, new RectF32(plotX, plotY, plotW, plotH), dpiScale);
+        if (MoonGlyphRect(state, TimeToX, AltToY, dpiScale) is { } moon)
+        {
+            words.KeepOff(new RectF32(moon.UpperLeft.X, moon.UpperLeft.Y, moon.Width, moon.Height));
+        }
+
+        // What matters most is written first and has its place: the handoff in hand, which says where a drag stands, the selected target's name, the others'.
+        void WriteHandoffs(bool inHand)
+        {
+            for (var i = 0; i < state.HandoffSliders.Length; i++)
+            {
+                var x = TimeToX(state.HandoffSliders[i]);
+                if ((state.DraggingSliderIndex == i || state.SelectedSliderIndex == i) == inHand && x >= plotX && x <= plotX + plotW)
+                {
+                    words.Write(HourOf(state.HandoffSliders[i]), FontSize(areaH, 10, dpiScale), SliderLabelColor, Sky(0.06f),
+                        x, AltToY(state.MinHeightAboveHorizon), Layout.DockSide.Top, rows: 3);
+                }
+            }
+        }
+
+        var (targets, selected) = BuildTargetList(state, highlightTargetIndex);
+        var peaks = new List<(int Index, DateTimeOffset Time, double Alt)>(targets.Length);
+        for (var i = 0; i < targets.Length; i++)
+        {
+            // A target with a curve: two points of it over the horizon, as the curve's own rule is.
+            if (state.AltitudeProfiles.TryGetValue(targets[i], out var profile) && profile.Count(static p => p.Alt >= 0) > 1)
+            {
+                var (time, alt) = profile.MaxBy(static p => p.Alt);
+                peaks.Insert(i == selected ? 0 : peaks.Count, (i, time, alt));
+            }
+        }
+
+        WriteHandoffs(inHand: true);
+        foreach (var (i, time, alt) in peaks)
+        {
+            words.Write(targets[i].Name, FontSize(areaH, 12, dpiScale), WordInk(CurveColor(i, i == selected)), BackgroundColor,
+                TimeToX(time), AltToY(alt), Layout.DockSide.Top, rows: 3);
+        }
+
+        WriteHandoffs(inHand: false);
+        foreach (var (_, time, alt) in peaks)
+        {
+            words.Write(HourOf(time), FontSize(areaH, 9, dpiScale), GrayColor, BackgroundColor, TimeToX(time), AltToY(alt), Layout.DockSide.Bottom, rows: 1);
+        }
+    }
+
+    /// <summary>
+    /// Words placed by the layout engine beside a point of the plot: inside the plot, on a ground of their own so that no curve runs through them, and never
+    /// over each other. One whose place is taken stands a row further off, and is left out where there is no row for it: the legend names every target.
+    /// </summary>
+    private sealed class PlotWords<TSurface>(Renderer<TSurface> renderer, string fontFamily, RectF32 plot, float dpiScale)
+    {
+        private readonly List<RectF32> _taken = [];
+
+        /// <summary>Keeps the words off a place something else has.</summary>
+        public void KeepOff(RectF32 place) => _taken.Add(place);
+
+        public void Write(string words, float fontSize, RGBAColor32 ink, RGBAColor32 ground, int x, int y, Layout.DockSide side, int rows)
+        {
+            var painter = ChartLayout<TSurface>.For(renderer);
+            painter.FontPath = fontFamily;
+            var word = Layout.Builder.Text(words, fontSize, ink).PadX(Px(2, dpiScale)).Bg(ground);
+            var away = (float)Px(4, dpiScale);
+            for (var row = 0; row < rows; row++)
+            {
+                var arranged = painter.Arrange(
+                    new Layout.Node.Anchored(word, side, Margin: away, Anchor: new RectF32(x, y, 0f, 0f)) { CenterAlong = true, FlipWhenCramped = true }, plot);
+                var at = arranged.First(static n => n.Node is Layout.Node.Leaf { Content: Layout.Content.Text }).Bounds;
+                var place = new RectF32(at.X, at.Y, at.Width, at.Height);
+                if (!_taken.Exists(taken => Overlap(taken, place)))
+                {
+                    _taken.Add(place);
+                    painter.Paint(arranged);
+                    return;
+                }
+
+                away += place.Height;
+            }
+        }
+
+        private static bool Overlap(RectF32 a, RectF32 b)
+            => a.X < b.X + b.Width && b.X < a.X + a.Width && a.Y < b.Y + b.Height && b.Y < a.Y + a.Height;
     }
 
     // -----------------------------------------------------------------------
@@ -1498,84 +1638,86 @@ public static class AltitudeChartRenderer
             BeginFrame();
             return RenderLayout(tree, rect, scale: DesignScale.One);
         }
+
+        /// <summary>Where the engine puts a tree, for a caller that paints it only where nothing else stands.</summary>
+        public System.Collections.Immutable.ImmutableArray<Layout.ArrangedNode<float>> Arrange(Layout.Node tree, RectF32 rect)
+            => ArrangeLayout(tree, rect, scale: DesignScale.One);
+
+        /// <summary>Paints what <see cref="Arrange"/> gave.</summary>
+        public void Paint(System.Collections.Immutable.ImmutableArray<Layout.ArrangedNode<float>> arranged)
+        {
+            BeginFrame();
+            PaintLayout(arranged, scale: DesignScale.One);
+        }
     }
+
+    /// <summary>The most targets the legend names. Those past them are counted, as are those the row has no room for.</summary>
+    private const int LegendMaxTargets = 6;
+
+    /// <summary>The least room a target has in the legend, in design units: the line in its colour and the start of its name.</summary>
+    private const int LegendTargetMinWidth = 100;
 
     private static void DrawLegend<TSurface>(
         Renderer<TSurface> renderer,
         Target[] allTargets,
         Dictionary<Target, int> targetColorMap,
-        int plotX,
-        int legendY,
-        int legendH,
+        RectF32 rowRect,
         string fontFamily,
         int rendererH,
-        int rendererW,
         string? credit,
-        int plotRight,
         float dpiScale)
     {
-        var fs       = FontSize(rendererH, 10, dpiScale);
-        var cursorX  = plotX;
-        var lineY    = legendY + legendH / 2;
-        var availW   = rendererW - plotX * 2;
-
-        // Reserve space at the end, never less than the old Primary/Spare labels'
-        var targetW  = availW - Px(180, dpiScale);
+        var row = ChartLayout<TSurface>.For(renderer);
+        row.FontPath = fontFamily;
 
         // The weather source's credit, right-aligned under the plot's right edge. It is a node, so the engine
         // measures it, and the targets give way to the fill it leaves them.
+        var targetsRect = rowRect;
         if (credit is not null)
         {
-            var row = ChartLayout<TSurface>.For(renderer);
-            row.FontPath = fontFamily;
             var arranged = row.Paint(
                 Layout.Builder.HStack(
-                    Layout.Builder.Fill(key: LegendTargetsKey).WStar(),
+                    Layout.Builder.Fill(key: LegendTargetsKey).Stretch(),
                     Layout.Builder.Spacer().WFixed(Px(8, dpiScale)),
-                    Layout.Builder.Text(credit, FontSize(rendererH, 8, dpiScale), GrayColor, TextAlign.Far, TextAlign.Center).HStar()),
-                new RectF32(plotX, legendY, plotRight - plotX, legendH));
-            targetW = Math.Min(targetW, (int)ArrangedFills.RectOf(arranged, LegendTargetsKey).Width);
+                    Layout.Builder.Text(credit, FontSize(rendererH, 8, dpiScale), GrayColor, TextAlign.Far, TextAlign.Center).WStarUpToContent().HStar()),
+                rowRect);
+            targetsRect = ArrangedFills.RectOf(arranged, LegendTargetsKey);
         }
 
-        // Show top-scored targets that fit (max 6 for readability)
-        var maxTargets = Math.Min(allTargets.Length, 6);
-        var itemW = maxTargets > 0 ? Math.Max(Px(100, dpiScale), targetW / maxTargets) : Px(100, dpiScale);
-
-        for (var i = 0; i < maxTargets; i++)
+        // The top-scored targets that fit (max 6 for readability), and how many more there are. A gap stands between two of them.
+        var fs  = FontSize(rendererH, 10, dpiScale);
+        var gap = Px(12, dpiScale);
+        int Fitting(float width) => Math.Min(Math.Min(allTargets.Length, LegendMaxTargets), (int)((width + gap) / (Px(LegendTargetMinWidth, dpiScale) + gap)));
+        var named = Fitting(targetsRect.Width);
+        if (named > 1 && named < allTargets.Length)
         {
-            if (cursorX + itemW > plotX + targetW)
-            {
-                break;
-            }
-
-            var colorIdx = targetColorMap.GetValueOrDefault(allTargets[i], 0) % TargetColors.Length;
-            var color    = TargetColors[colorIdx];
-
-            // Short coloured sample line (3px tall rect)
-            FillRect(renderer, cursorX, lineY - 1, Px(20, dpiScale), 3, color);
-
-            // Truncate long names
-            var name = allTargets[i].Name;
-            if (name.Length > 12)
-            {
-                name = name[..11] + ".";
-            }
-
-            var labelRect = MakeRect(cursorX + Px(22, dpiScale), legendY, itemW - Px(24, dpiScale), legendH);
-            renderer.DrawText(name, fontFamily, fs, color,
-                labelRect, TextAlign.Near, TextAlign.Center);
-
-            cursorX += itemW;
+            // The number of the others stands in the row too, and has its room first. The only name there is room for stays, and gives way to it.
+            named = Fitting(targetsRect.Width - gap - InkWidth(renderer, $"+{allTargets.Length}", fontFamily, fs));
         }
 
-        if (maxTargets < allTargets.Length)
+        if (named < 1)
         {
-            var moreRect = MakeRect(cursorX, legendY, Px(60, dpiScale), legendH);
-            renderer.DrawText($"+{allTargets.Length - maxTargets}", fontFamily, fs, GrayColor,
-                moreRect, TextAlign.Near, TextAlign.Center);
-            cursorX += Px(60, dpiScale);
+            return;
         }
 
+        // Each is as wide as its name at the most and they share a row that is short, so a name is cut only where the row is full.
+        var cells = new List<Layout.Node>(named + 1);
+        foreach (var target in allTargets.AsSpan(0, named))
+        {
+            var color = TargetColors[targetColorMap.GetValueOrDefault(target, 0) % TargetColors.Length];
+            cells.Add(Layout.Builder.HStack(
+                    // Short coloured sample line (3px tall rect)
+                    Layout.Builder.Box(Px(20, dpiScale), 3, color),
+                    Layout.Builder.Text(target.Name, fs, WordInk(color), TextAlign.Near, TextAlign.Center).WStarUpToContent())
+                .WithGap(Px(4, dpiScale)).CrossCenter().WStarUpToContent());
+        }
+
+        if (named < allTargets.Length)
+        {
+            cells.Add(Layout.Builder.Text($"+{allTargets.Length - named}", fs, GrayColor, TextAlign.Near, TextAlign.Center));
+        }
+
+        row.Paint(Layout.Builder.HStack([.. cells]).WithGap(gap).CrossCenter(), targetsRect);
     }
 
     // -----------------------------------------------------------------------
@@ -1745,11 +1887,12 @@ public static class AltitudeChartRenderer
     private static int Px(float design, float dpiScale) => (int)MathF.Round(design * dpiScale);
 
     /// <summary>
-    /// How wide a label's ink is, for the two places the chart drops a label that would run into its neighbour: the
-    /// twilight zones' names and the hours along the axis. Both are placed by the night, not by a layout, so the
-    /// engine has no node for the budget.
+    /// How wide a label's ink is, for the places a label that would run into its neighbour is dropped: the chart's
+    /// twilight zones' names and hours, and the hours of <see cref="SessionTimelineRenderer"/>. All are placed by the
+    /// night, not by a layout, so the engine has no node for the budget. And for the number at the legend's end, which decides
+    /// how many names the row is built with.
     /// </summary>
-    private static int InkWidth<TSurface>(Renderer<TSurface> renderer, string label, string fontFamily, float fontSize)
+    internal static int InkWidth<TSurface>(Renderer<TSurface> renderer, string label, string fontFamily, float fontSize)
         => (int)MathF.Ceiling(renderer.MeasureText(label.AsSpan(), fontFamily, fontSize).Width);
 
     /// <summary>Scales a nominal font size proportionally to the renderer height, never under the physical floor.</summary>

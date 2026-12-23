@@ -64,14 +64,14 @@ public static class GuideScatterRenderer
         // Axis labels
         var labelSize = fontSize * 0.7f;
         DrawText(renderer, "RA", fontPath, rect.X + rect.Width - padding - 20 * dpiScale, cy + 2, 20 * dpiScale, labelSize,
-            labelSize, GuideGraphRenderer.RaColor, TextAlign.Far, TextAlign.Near);
+            labelSize, GuiTheme.ReadableInk(GuideGraphRenderer.GraphBg, GuideGraphRenderer.RaColor), TextAlign.Far, TextAlign.Near);
         DrawText(renderer, "Dec", fontPath, cx + 2, rect.Y + padding, 30 * dpiScale, labelSize,
-            labelSize, GuideGraphRenderer.DecColor, TextAlign.Near, TextAlign.Near);
+            labelSize, GuiTheme.ReadableInk(GuideGraphRenderer.GraphBg, GuideGraphRenderer.DecColor), TextAlign.Near, TextAlign.Near);
 
         // Scale label
         DrawText(renderer, $"±{targetScaleArcsec:F0}\"", fontPath,
             rect.X + padding, rect.Y + rect.Height - labelSize * 1.5f, 50 * dpiScale, labelSize,
-            labelSize, GuideGraphRenderer.ZeroLineColor, TextAlign.Near, TextAlign.Far);
+            labelSize, GuiTheme.Palette.DimText, TextAlign.Near, TextAlign.Far);
 
         // RMS circle
         if (stats is { TotalRMS: > 0 } gs)

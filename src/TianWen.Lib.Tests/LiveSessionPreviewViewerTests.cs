@@ -124,6 +124,22 @@ public class LiveSessionPreviewViewerTests
         }
     }
 
+    /// <summary>Why a live view ended stands beside [Live] in the width that is left there, and is whole on hover.</summary>
+    [Fact]
+    public void Why_a_live_view_ended_is_whole_on_hover()
+    {
+        const string why = "The camera stopped delivering frames, and it did not come back within 10 s: check its USB cable and its power";
+        using var renderer = new RgbaImageRenderer(SurfaceW, SurfaceH);
+        var pane = PreviewPane(renderer);
+        var live = new LiveViewController(new FakeTimeProviderWrapper(), Microsoft.Extensions.Logging.Abstractions.NullLogger<LiveViewController>.Instance);
+        // What the node last said of this telescope's view, which has ended: the one going on is another telescope's.
+        live.Began(1, new LiveViewStateDto { OtaIndex = 0, Camera = "ZWO ASI533MC Pro", FailureReason = why });
+        pane.Tab.LiveView = live;
+        Render(pane);
+
+        pane.Tab.GetRegisteredRegions().Select(static r => r.Tooltip).ShouldContain(why);
+    }
+
     /// <summary>
     /// The Lens row (#681) while a camera that drives its own lens is live: a click is ONE step (what a user expects of a
     /// focus button), a button held repeats its step once it has been held for the hold delay and is lit while it does, and

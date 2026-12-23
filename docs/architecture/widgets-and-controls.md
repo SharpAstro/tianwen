@@ -40,10 +40,10 @@ to be out of date: it counted inline scroll, drag and gesture math, and the hand
 
 | Widget | Project | Interactive surfaces | Hand-rolled logic left |
 |---|---|---|---|
-| `PlannerTab` | UI.Abstractions | target list, handoff sliders, search box + autocomplete, chart (display) | the details panel (lines at `rect.Height / lines.Count`, a hand `LinkHit`) and the list header strips placed by offset; sliders/search are controls |
-| `EquipmentTab` | UI.Abstractions | device list, segment buttons, confirm strips | the device-list rows (badge, name, source and dot as hand columns) and the profile-switch notice, a hand-placed modal whose backdrop does not swallow a press (#1444) |
-| `SessionTab` | UI.Abstractions | config panel, text inputs | the config form's scroll (field y recomputed beside the tree) and the observation list, which stops at the panel edge and does not scroll (#1445) |
-| `LiveSessionTab` | UI.Abstractions | exposure log, preview pan/zoom, charts (display) | the exposure log's rows, the running Flats / Polar rows and the frame split, all placed by hand (`viewer-layout-engine.md` P3); the abort confirm's backdrop does not swallow a press (#1444). Scroll is `ListScrollController` (P4), preview `PanZoomController` (P5) |
+| `PlannerTab` | UI.Abstractions | target list, handoff sliders, search box + autocomplete, chart (display) | the details panel's rows (nodes, but their heights are shared out beside the tree) and the list header strips placed by offset; sliders/search are controls |
+| `EquipmentTab` | UI.Abstractions | device list, segment buttons, confirm strips | the device-list rows (badge, name, source and dot as hand columns) |
+| `SessionTab` | UI.Abstractions | config panel, text inputs | whether a row's words are cut, asked by a second measurement (`WidthOfWords`) for the tooltip that says them whole; the form and the observation list both scroll in the engine |
+| `LiveSessionTab` | UI.Abstractions | exposure log, preview pan/zoom, charts (display) | the solve readout, and the cursor the exposure log and the focus history stand by (`viewer-layout-engine.md` P3). Scroll is `ListScrollController` (P4), preview `PanZoomController` (P5) |
 | `NotificationsTab` | UI.Abstractions | DIR.Lib's list frame (`NotificationsLayout.BuildList`, drawn from `NotificationsProjection`: heading, Clear, scrolled rows), the desktop-alert choice above it | none. It has no row, heading, Clear or scroll code; above the list it keeps only the alert choice and, on a rig's view, the rig's name. Clear on a rig's view hides its notes on this computer only (the node keeps them) |
 | `GuiderTab` | UI.Abstractions | none (`HandleInput => false`) | none |
 | `SkyMapTab` | UI.Abstractions | map pan + click-vs-drag, wheel/pinch FOV zoom, F3 search modal | none (click-vs-drag on `TapOrDragGesture`, P5); FOV zoom stays custom by design (unproject-based, not pixel pan-zoom) |
@@ -200,6 +200,12 @@ Two consequences worth knowing before building anything draggable:
   node can now declare `.Pressable(hit, onPress)` instead, which IS handed a `PointerPress` (position,
   button, modifiers, click count) and may return a `DragCapture` that owns every move until the button
   comes up. That is the seam a draggable control should use; `OnClick` stays the answer for a button.
+- **A hover text makes a region, and a press ends there.** In a list whose rows are taken by its `ListScrollController`
+  through the tab's `HandleInput` (a tap chooses, a drag scrolls), `.WithTooltip` on a part of a row takes the presses that
+  land on it: a tap on a target's name would have chosen nothing, and a drag begun on a line of the exposure log scrolled
+  nothing. Such a part is `.WithTooltip(...).InScrolledRow(hit, list, redraw)` (`ScrolledRows.cs`), which hands the press on to
+  the controller. Over a region of the same widget (a button's label, a clickable row) the router passes it on by itself. A test
+  presses ON the part, through the router: `PlannerTabScrollTests` pressed beside it and `HandleInput` never saw a region.
 
 ## The layout DSL: the engine features TianWen relies on
 
@@ -251,6 +257,35 @@ form of each rule; the reasoning is here.
   (DIR.Lib 7.23) are the drop-chip marks -- filled, not chevrons, because at the ten-or-fewer pixels
   a chip affords a stroked mark is two hairlines and the hole between them disappears first.
   Consumer: the Live Session mode pill.
+- **A sentence that may need more than one line is `FormRowLayout.Paragraph`, never a `Text` in a tall row.** A
+  `Layout.Content.Text` is ONE line however tall its box is, and ends in an ellipsis where it does not fit. The flats panel's
+  hint, a flat run's status and a polar alignment's were given two or three rows and lost their ends all the same, the reason
+  an alignment failed among them. `Paragraph` is a word a node in a `WrapH`, star in width only, so its height is what the
+  wrap measures. `.HClamp(min)` keeps what stands under it in place while the sentence changes, and a panel whose rows can
+  outgrow a short window has them in a scroll with its buttons docked outside it, in a strip the engine measures
+  (`LiveSessionTab.SidePanel`: the flats' setup and run, a polar alignment's setup and run). What such a panel paints is one
+  `Fill` a mark, in a row of the mark's own height. An alignment's gauges were one `Fill` with ten rows of text in it that took
+  what the rows above left, so in a short window they were painted on over Cancel and Done. Where there is room for
+  one line only, the text keeps its ellipsis and has the whole sentence as its tooltip. `LiveSessionSentencesTests`.
+- **What is asked over a tab, or refused there, stands on a `QuestionCard`**: a session's prompt, the quit's question, a request
+  for control, the equipment tab's refused profile switch. It is one tree of a dimmed backdrop that takes a press itself and a
+  card up to 560 units wide, centred, whose sentences are `Paragraph`s and whose height is the engine's measure of them. There
+  were two before it. The questions' card was as wide as its longest line, 1290 units for a request for control, so at 150 % a
+  window under 1950 px cut off what allowing it gives. The refusal's was six rows high whatever it said, so in a window under
+  about 740 units its notice ran over the OK button, and a press beside it reached the switches of the devices under it.
+  `QuestionCardTests`.
+- **The words in a plot are placed by the engine, on a ground of their own, and painted last.** The altitude chart's
+  (`AltitudeChartRenderer.DrawPlotWords`: a target's name and its hour at the top of its curve, a handoff's hour on the
+  altitude limit's line) are `Anchored` leaves inside the plot, written in the order of what matters most. One whose place is
+  taken stands a row further off, or is left out, since the list names every target (the legend up to six, by its room, and the
+  number of the others, whose room comes off first except where one name is all there is room for). They come after the shade
+  over the hours that have passed, which takes a word from 4.5:1 to about 2.2:1. So a host that keeps the chart as a picture and
+  lays the shade over it (`VkPlannerTab`) renders it with `withPlotWords: false` and calls `DrawPlotWords` after the shade. A
+  scale names every step, every second, every third, by the room its names need (`NameEvery`). `AltitudeChartPlotTests`,
+  `AltitudeChartLegendTests` and the sweep's night of pinned targets.
+- **A name cut to a column of letters says so**: `ColumnText.Of` (the terminal's exposure log, the `plan` table's types, the
+  workbench's step titles). On a pixel surface no name is cut by its letters at all: a `Text` in a star column ends in the
+  engine's ellipsis, with the whole of it on hover.
 - **`.PadX(u)` / `.Pad(across, down)` for a FIXED-height bar** (DIR.Lib 7.24; `PaddingY` null =
   "same as `Padding`", so every existing tree is unchanged). A bar with no vertical room to give
   away, padded symmetrically, loses its icon first: text overflows its rect and goes on looking
@@ -349,8 +384,8 @@ carries no handler. The Session config form runs on it now (`SessionTab.SyncFiel
 
 **Two of our lists still do not fit, for reasons that are theirs rather than the cursor's:**
 
-- **The GUI planner's target list registers NOTHING for a row body, on purpose.** An unclaimed press
-  falls through to `ListScrollController` for tap-on-release and drag-to-scroll, pinned by
+- **The GUI planner's target list registers NOTHING for a row body, on purpose**, but its name, a region
+  for its hover text that hands its press on (`InScrolledRow`). An unclaimed press falls through to `ListScrollController` for tap-on-release and drag-to-scroll, pinned by
   `PlannerTabScrollTests.RowBodyIsUnclaimed_ButPinButtonStaysRegistered`. A cursor cannot walk a list
   nothing painted, counted or not, and registering the rows to give it one would claim the press and
   take the scroll gesture away. What it needs is a row declaration that is reachable by the keyboard
@@ -443,7 +478,9 @@ no code in tianwen. These are the rules for using them, and the places that do.
 Every text button is `Layout.Builder.Button`, never a `Builder.Text` leaf made clickable with a `HitResult.ButtonHit` (#2611). Its
 kind says what it does: `Accent` for a page's one primary action, `Destructive` for one that destroys, `Standard` or `Subtle` for
 the rest (a toolbar or a time step is `Subtle`). A button that cannot be pressed now takes `disabledReason`, never a dimmed leaf, and
-its width comes from its label (`.WAuto()`), never `WFixed` or a hand-scaled font. A row that holds a button is at least a button tall
+its width comes from its label (`.WAuto()`), never `WFixed` or a hand-scaled font. A button that takes its row's width instead (a panel's
+one action, the two answers of a question) is given `fill: true`, which keeps its words in the middle: a `.WStar()`, `.RowH(...)` or
+`.Stretch()` on the finished button leaves them at its left edge (`AButtonWiderThanItsWordsCentresThem`). A row that holds a button is at least a button tall
 (`MathF.Max(its height, GuiTheme.Metrics.ButtonHeight)` or `HAuto`), so nothing is cropped at DPI 1 or 1.5.
 `EveryTextButtonIsABuilderButtonTests` guards it: it fails on a hand-made text button outside its `NotAButton` list, whose every entry
 says why it is not a button (a list row, a cycle or step cell, a glyph mark). A strip is a design-unit tree arranged at the tab's scale
@@ -525,12 +562,26 @@ one size can fail at the next, and nothing else in the suite looks.
 message, everything connected, a session running, a pinned date with a verdict, the night calendar open under the top bar),
 the Notifications tab, and the FITS viewer's chrome with its popovers open in turn. The states that stress a layout are
 scenarios of their own: the Sky Map with its search window open, its layer palette up and an object selected (the info
-panel), the Planner with its suggestion dropdown open, and the Equipment and Live Session tabs on a rig whose device names
+panel), the Planner with its suggestion dropdown open and with a night as the app computes one (`PlannerNight`: five targets
+pinned in Melbourne, two of them highest at either end of the chart and two at one time and height, and a forecast with an hour
+on the axis' first minutes) alone and with the pointer on a name and on the forecast, and the Equipment and Live Session tabs on a rig whose device names
 are what a vendor gives (model, serial number, port). DSN-1's stateful controls are swept in the states that open them: the
-Session tab running, the polar setup, and each question asked in place after the press a host routes (`PressThenRedraw`: a
+Session tab running, the polar setup, the flats' setup and a run of them, an alignment that failed and one being refined, the
+four questions that stand on a card, and each question asked in place after the press a host routes (`PressThenRedraw`: a
 cooled camera's switch turned off, its device rows shown through the tab's `ReachabilityOverride`; an OTA's Remove; the
-Sun's Goto; Abort). `MustShow` names what a tab is opened for and must be on screen whole at every size: a row left
+Sun's Goto; Abort). A session is swept at work with two telescopes, waiting for dark and just focused: until those three were
+added only its question was, and the right panel stood on the second telescope's readouts in a window under 885 units. The
+Planner was swept with a chart that held no curve, and passed with names over each other and past the window's edge. `MustShow` names what a tab is opened for and must be on screen whole at every size: a row left
 undrawn overlaps nothing, so the overlap rules cannot see it go.
+
+**The words' colours.** `EveryWordIsReadOnWhatItStandsOn` draws each scenario once more in each theme, painted, and asks of every
+word whether it is read on the pixels behind it: `GuiTheme.WordContrast`, and 3:1 in a control that takes no press. What is
+painted over a word since does not count against it, and neither does the map's own text. The one word let off is one on a wash
+of Night's accent, which has to have the best ink there is. `WhatStandsOnAControlIsReadWhenItIsLit` asks the same of what no pointer
+is there to light: it walks the nodes the frame painted (`IPixelWidget.CollectPaintedNodes`) and reads each word and each icon
+against the declared fill round it, resting and lit (`HoverBackground`, `HitHoverBackground`), a mark at 3:1. Both run over
+`Frames`: the tabs, the window's chrome, the notifications and the viewer's chrome. How to pick an ink, and what they found:
+`docs/plans/colour-theme.md`, "Every word is measured where it stands".
 
 **The Sky Map's own text.** The map draws where the sky puts things, so most of its text is not a layout: a constellation name
 runs off the edge, a grid number sits under the palette. `SkyChromeOnly` keeps everything painted before the first control
@@ -566,8 +617,10 @@ it cannot be swept beside other tests), and the planetary capture panel's recent
 (`PlanetaryControlPanelTests.TheChosenRecenterModeIsThePill`; the planetary panels are not swept).
 
 **What it cannot see.** Anything a GPU pipeline draws (the image quad, the histogram quad, the GPU atlas and its labels), the
-planetary panels, the help panel and the context menu, a colour (contrast is judged by eye and by `ui-changes.md`), and any
-state no scenario puts on screen. A sweep that is green says that the states it draws fit at the sizes it draws, no more.
+planetary panels, the help panel and the context menu, the contrast of a line, a control's edge or a mark drawn by hand (the
+words' is measured, and a declared icon's on a declared fill; `ui-changes.md` has the rest), what a word painted by hand stands on
+once the pointer lights it, a fill drawn over a chart or a bar that holds no text, and any state no scenario puts on screen. A sweep
+that is green says that the states it draws fit at the sizes it draws, no more.
 
 ### The face it measures in
 
@@ -897,7 +950,8 @@ per rule and points here.
   across targets (`NightSkyCloudFrom` 1.8x, grouped per rig, `LightGrading.RigOf`: gain, offset, ISO, instrument and telescope as well as the
   group's sensor, filter, exposure (to two figures, `LightGradeKey.ExposureKeyMs`) and bin, since a level in counts scales with all of them; the patchiness baselines
   (`ClearestPatchiness`, `LocalFloor`) are per rig too; it sees a target cloudy from
-  its first frame to its last) and by twilight (`SolarAltitude.Twilight`, the frame's DATE-OBS and site, past -18 degrees;
+  its first frame to its last; a frame the Moon lit more than the night's darkest is cloud only where its sky is also 1.5x what the Moon
+  makes expected, `MoonlitSkyCloudFrom`, below) and by twilight (`SolarAltitude.Twilight`, the frame's DATE-OBS and site, past -18 degrees;
   the Sun is a twilight frame's ONLY cause, neither cloud term judges it). A row's marks
   are colour emoji in the file list, and baked masks only in Night or with no emoji face, and on the verdict buttons
   (`ImageRendererBase.GradeMarks.cs`, `GradeMarksInColour`); a reject is the `BAD_` rename the stacker reads, its CAUSE in the
@@ -906,6 +960,13 @@ per rule and points here.
   (`SkyOverTrend`, `SkyRiseFrom` 4 % and 6x the line's scatter, the line fitted to the hour before, from ten clear frames or four spanning 20 minutes, so a held rise reads for 51 minutes at 1 minute subs, about 30 at 10 and none at 20 minute subs; a smooth climb or fall is a
   target, never cloud), **and every frame between two cloud frames within `CloudBracketSpan` (15 min) is cloud** (broken cloud
   leaves clear-looking frames inside a bank): on the owner's 2026-09-12 marks 17 of 42 caught became 37, 09-10 40 of 44 became 42.
+  **A sky the Moon lit is not a cloudy one** (2026-12, `LightGrading.Moon.cs`, `docs/measurements/moonlit-sky-2026-12.md`). A night's darkest
+  tenth is taken with the Moon down where it is down for part of the night, so whole clear moonlit runs read as cloud. What a frame's own moonlight
+  is comes from where it pointed and the Moon stood (`Astrometry/Moonlight.cs`, 0 where the frame does not say); what a nanolambert of it adds in
+  counts is the rig's own, so it is read off the night's frames, never off a sky model. The tooltip says both, "3.1x as bright as the
+  night's darkest, 1.9x what the Moon explains". A rise of the sky the Moon can have made is no rise (`MostTheMoonAdded`). A clear night on file
+  keeps its darkest sky's moonlight and what a nanolambert added (`LightGradeReference.Moonlight`, `MoonResponse`), and is asked before the
+  newest where it was as moonlit as this one; with none that can say, the run is judged on its own baselines alone and says so.
   **A thin smooth veil is read against the EXPECTED sky** (#1974, `LightGrade.Surface`/`Covariates`, `ExpectedSkyModel`): the summed level and gradient excess, in the model's own clear sigma, at `ExpectedSkyCloudFrom` (5) is Cloud; the site's stored model for the rig first (`ViewerState.ExpectedSky`, loaded off the render thread once per folder), else one fitted robustly from the night's, rig's and OBJECT's own frames (`SelfFitMinFrames` 30 over `SelfFitMinAirmassSpan`), fitted OFF the render thread, a FIRST fit reading NO term until it lands and a refit the object-night's previous fit (#2069: `LightGrading`'s `SelfFitMemo`, one fit per object-night reused while its samples are unchanged, the viewer's idle loop woken by `SelfFitGeneration`, `ViewerController.SelfFitWantsFrame`), else NO term, never a guess. A stored model reads only frames inside its `SkyCoverage`, else NaN; the session's judge reads the stored models, the stacker and the judge never self-fit (`selfFit: false`). **Transparency is absolute and read from the STORED model only** (`PhotometricZeroPoint`, shared with SPCC: median of V + 2.5 log10 flux over Tycho-2 matches, against the rig's clear line `zp0 - k X`; `LightGradeVerdict.Transparency`, `TransparencyCloudBelow` 0.7): a frame needs a WCS, a group is never its own reference, so a uniformly dim run reads Cloud where its own baseline would not.
   **A `MAYBE_CLOUD_` name is the session's SUSPICION, never a reject** (#1977, `CaptureRejection.IsSuspectedCloud`;
   `IsRejectedAtCapture` is false for it): the stacker leaves it out unless `--include-maybe-cloud`; the row carries its own mark

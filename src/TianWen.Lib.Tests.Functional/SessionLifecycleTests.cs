@@ -1,6 +1,8 @@
 using Microsoft.Extensions.DependencyInjection;
 using Shouldly;
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using TianWen.Lib.Astrometry.Focus;
@@ -704,9 +706,27 @@ public class SessionLifecycleTests(ITestOutputHelper output)
     public async Task GivenSyntheticStarsWhenInitialRoughFocusThenDetectsStars()
     {
         var ct = TestContext.Current.CancellationToken;
+        await using var ctx = await ReadyForRoughFocusAsync(WinterNight, ct);
+
+        // InitialRoughFocusAsync: slews to zenith, guider plate solve, then takes
+        // short exposures looking for ≥15 stars. With synthetic star field at best
+        // focus (1000mm FL, 512×512 sensor), we should detect enough stars.
+        var roughFocusTask = await PumpedAsync(ctx.TimeProvider, () => ctx.Track(Task.Run(async () => await ctx.Session.InitialRoughFocusAsync(ctx.Token), ctx.Token)), ct);
+
+        roughFocusTask.IsCompleted.ShouldBeTrue("InitialRoughFocusAsync should complete within timeout");
+        var result = await roughFocusTask;
+
+        result.ShouldBeTrue("rough focus should succeed with synthetic star field at best focus");
+
+        output.WriteLine("Initial rough focus completed, enough stars detected");
+    }
+
+    /// <summary>A rig in focus and tracking, as rough focus finds it.</summary>
+    private async Task<SessionTestContext> ReadyForRoughFocusAsync(DateTimeOffset now, CancellationToken ct)
+    {
         // LX200 mount needed: InitialRoughFocusAsync slews internally via WaitForSlewCompleteAsync
         // which requires the serial protocol's timer-based slew to interleave with SleepAsync pumping.
-        await using var ctx = await SessionTestHelper.CreateSessionAsync(output, now: WinterNight, mountPort: "LX200", cancellationToken: ct);
+        var ctx = await SessionTestHelper.CreateSessionAsync(output, now: now, mountPort: "LX200", cancellationToken: ct);
 
         // Enable synthetic star field rendering at best focus
         ctx.Camera.TrueBestFocus = 1000;
@@ -720,18 +740,114 @@ public class SessionLifecycleTests(ITestOutputHelper output)
 
         IMountDriver mount = ctx.Mount;
         await mount.EnsureTrackingAsync(cancellationToken: ct);
+        return ctx;
+    }
 
-        // InitialRoughFocusAsync: slews to zenith, guider plate solve, then takes
-        // short exposures looking for ≥15 stars. With synthetic star field at best
-        // focus (1000mm FL, 512×512 sensor), we should detect enough stars.
-        var roughFocusTask = await PumpedAsync(ctx.TimeProvider, () => ctx.Track(Task.Run(async () => await ctx.Session.InitialRoughFocusAsync(ctx.Token), ctx.Token)), ct);
+    /// <summary>
+    /// Whether rough focus saw its stars, <paramref name="onStep"/> run after each step of the clock; false also when <paramref name="stop"/> ended it. It looks
+    /// at its cameras ten times a second for as long as it lasts, which is minutes here, so the clock takes longer steps, each still short enough that
+    /// one ends inside the shortest exposure.
+    /// </summary>
+    private static async Task<bool> RoughFocusAsync(SessionTestContext ctx, Func<ValueTask> onStep, CancellationToken stop, CancellationToken ct)
+    {
+        ctx.TimeProvider.ExternalTimePump = true;
+        var work = ctx.Track(Task.Run(async () => await ctx.Session.InitialRoughFocusAsync(stop), stop));
+        await ctx.TimeProvider.PumpUntilCompletedAsync(work, TimeSpan.FromHours(2), onIteration: _ => onStep(), finestStep: TimeSpan.FromMilliseconds(500), cancellationToken: ct);
+        ctx.TimeProvider.ExternalTimePump = false;
+        return !work.IsCanceled && await work;
+    }
 
-        roughFocusTask.IsCompleted.ShouldBeTrue("InitialRoughFocusAsync should complete within timeout");
-        var result = await roughFocusTask;
+    /// <summary>
+    /// Rough focus looks for stars at a high gain and gives the camera its own back, whether it saw any or was stopped while it looked. The high gain was worked
+    /// out from the lowest one twice over, so on a camera whose gain starts at 0 it was 0; and a run that ended here left it for the next run's lights.
+    /// </summary>
+    [Theory(Timeout = 120_000)]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task RoughFocusLooksAtAHighGainAndGivesTheCameraItsOwnBack(bool clear)
+    {
+        const short Own = 100;
+        var ct = TestContext.Current.CancellationToken;
+        await using var ctx = await ReadyForRoughFocusAsync(WinterNight, ct);
+        await ctx.Camera.SetGainAsync(Own, ct);
+        ctx.Camera.CloudCoverage = clear ? 0 : 1.0;
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(ctx.Token);
+        var began = ctx.TimeProvider.GetUtcNow();
+        var gains = new HashSet<short>();
 
-        result.ShouldBeTrue("rough focus should succeed with synthetic star field at best focus");
+        var found = await RoughFocusAsync(ctx, async () =>
+        {
+            gains.Add(await ctx.Camera.GetGainAsync(ct));
+            if (!clear && ctx.TimeProvider.GetUtcNow() > began + TimeSpan.FromMinutes(5))
+            {
+                await stop.CancelAsync();
+            }
+        }, stop.Token, ct);
 
-        output.WriteLine("Initial rough focus completed, enough stars detected");
+        found.ShouldBe(clear, "premise");
+        gains.Max().ShouldBeGreaterThan((short)(ctx.Camera.GainMax / 2), "what the frames were taken at");
+        (await ctx.Camera.GetGainAsync(ct)).ShouldBe(Own);
+    }
+
+    /// <summary>
+    /// The run begins under cloud. After a quarter of an hour without stars no exposure was started any more: the last frame had been handed over, which a native
+    /// camera does once, so the run sat there for good however clear the sky became.
+    /// </summary>
+    [Fact(Timeout = 120_000)]
+    public async Task RoughFocusLooksOnUntilTheSkyHasCleared()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var ctx = await ReadyForRoughFocusAsync(WinterNight, ct);
+        ctx.Camera.CloudCoverage = 1.0;
+        var began = ctx.TimeProvider.GetUtcNow();
+        var exposures = new List<(TimeSpan At, TimeSpan Asked, double Ra)>();
+        var cleared = default(TimeSpan?);
+
+        var found = await RoughFocusAsync(ctx, () =>
+        {
+            var at = ctx.TimeProvider.GetUtcNow() - began;
+            if (cleared is null && at >= TimeSpan.FromMinutes(20))
+            {
+                (ctx.Camera.CloudCoverage, cleared) = (0, at);
+            }
+            if (ctx.Camera.LastExposureStartTime is { } started && ctx.Camera.LastExposureIntended is { } asked
+                && (exposures.Count == 0 || exposures[^1].At != started - began))
+            {
+                exposures.Add((started - began, asked, ctx.Camera.Target?.RA ?? double.NaN));
+            }
+            return ValueTask.CompletedTask;
+        }, ctx.Token, ct);
+
+        output.WriteLine($"{(found ? "stars" : "none")} after {ctx.TimeProvider.GetUtcNow() - began}, exposures: "
+            + string.Join(", ", exposures.Select(static e => $"{e.At:mm\\:ss} {e.Asked.TotalSeconds:0} s")));
+        found.ShouldBeTrue();
+        exposures.Count(e => e.At > cleared).ShouldBeLessThanOrEqualTo(1, "seen as soon as the sky had cleared");
+        // How many frames the quarter of an hour holds is not asked: the clock runs on while a busy machine is late with the run.
+        var again = exposures.FindIndex(1, static e => e.Asked == TimeSpan.FromSeconds(1));
+        again.ShouldBeGreaterThan(1, "it begins again, with a short one");
+        exposures[again].At.ShouldBeGreaterThan(TimeSpan.FromMinutes(15));
+        exposures.Take(again - 1).Zip(exposures.Skip(1)).ShouldAllBe(static pair => pair.First.Asked < pair.Second.Asked, "longer and longer ones until then");
+        // The gauge taken here asks the catalogue what the zenith should show, and the zenith has moved on by the quarter of an hour since the first frame.
+        (exposures[again].Ra - exposures[0].Ra).ShouldBeGreaterThan(0.2);
+    }
+
+    /// <summary>A sky that never clears ends the look with the night. Nothing did, and the rig stood open under the day's sky until somebody came.</summary>
+    [Fact(Timeout = 120_000)]
+    public async Task RoughFocusGivesUpWhenTheNightIsOver()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        DateTimeOffset dawn;
+        await using (var evening = await ReadyForRoughFocusAsync(WinterNight, ct))
+        {
+            dawn = await evening.Session.SessionEndTimeAsync(WinterNight.UtcDateTime, ct);
+        }
+        await using var ctx = await ReadyForRoughFocusAsync(dawn - TimeSpan.FromMinutes(5), ct);
+        ctx.Camera.CloudCoverage = 1.0;
+
+        var found = await RoughFocusAsync(ctx, () => ValueTask.CompletedTask, ctx.Token, ct);
+
+        found.ShouldBeFalse();
+        ctx.TimeProvider.GetUtcNow().ShouldBeGreaterThanOrEqualTo(dawn, "with the night, and not before it");
     }
 
     // --- RunAsync (full end-to-end) ---

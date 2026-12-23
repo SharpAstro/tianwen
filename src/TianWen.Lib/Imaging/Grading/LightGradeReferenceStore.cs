@@ -16,7 +16,8 @@ namespace TianWen.Lib.Imaging.Grading;
 /// (two viewers cannot lose each other's nights) and read through <c>TryReadJsonAsync</c>. What counts as clear enough to record is
 /// <see cref="LightGrading.ClearNights"/>'s: a night with at least <see cref="LightGrading.MinClearFramesPerReference"/> frames
 /// whose verdict carries no cloud and no twilight cause, none of them judged against another night's reference; a cloudy run is
-/// never recorded. Each rig and site keeps its <see cref="LightGrading.MaxReferenceNightsPerRig"/> most recent nights.
+/// never recorded, nor is a night whose frames do not say where they were taken. Each rig and site keeps its
+/// <see cref="LightGrading.MaxReferenceNightsPerRig"/> most recent nights, each with the moonlight its sky held and what more of it added.
 /// </summary>
 public static class LightGradeReferenceStore
 {

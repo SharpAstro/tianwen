@@ -1,5 +1,6 @@
 using Shouldly;
 using System;
+using TianWen.Lib.Imaging;
 using TianWen.Lib.Sequencing;
 using Xunit;
 
@@ -36,6 +37,20 @@ public class FrameMetricsTests
     {
         Metrics(filterPosition: 0).IsComparableTo(Metrics(filterPosition: 0, exposureSeconds: 2f)).ShouldBeFalse();
         Metrics(filterPosition: 0).IsComparableTo(Metrics(filterPosition: 0, gain: 300)).ShouldBeFalse();
+    }
+
+    /// <summary>
+    /// A frame that shows no star was taken all the same: it keeps its setting, so it is held against the baseline of that setting (which is how a
+    /// sky that closed is noticed), and it is not valid, so it makes no baseline itself.
+    /// </summary>
+    [Fact]
+    public void AFrameWithNoStarsKeepsTheSettingItWasTakenWith()
+    {
+        var none = FrameMetrics.FromStarList(StarList.Empty, TimeSpan.FromSeconds(30), gain: 100, filterPosition: 2);
+
+        none.StarCount.ShouldBe(0);
+        none.IsValid.ShouldBeFalse();
+        none.IsComparableTo(Metrics(filterPosition: 2)).ShouldBeTrue();
     }
 
     /// <summary>

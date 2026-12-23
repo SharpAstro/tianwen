@@ -37,8 +37,8 @@ public enum FrameType
     /// existing members' values are load-bearing.</para></summary>
     Focus,
 
-    /// <summary>A scout / probe exposure: a short frame of the target taken to COUNT STARS, not to
-    /// integrate -- the FOV-obstruction probe and the nudge test.
+    /// <summary>A scout / probe exposure: a short frame of the target taken to look at its STARS, not to
+    /// integrate -- the FOV-obstruction probe, the nudge test, and the test of whether cloud has gone.
     ///
     /// <para>Unlike <see cref="Focus"/> this one is in focus and points where the lights point, which
     /// is exactly why it needs saying: it differs from a light only in exposure, so nothing about the

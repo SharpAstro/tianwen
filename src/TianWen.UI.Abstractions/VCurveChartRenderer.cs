@@ -21,6 +21,7 @@ public static class VCurveChartRenderer
     private static RGBAColor32 DotColor  => GuiTheme.Palette.Info;                 // measured HFD samples
     private static RGBAColor32 FitColor  => GuiTheme.Palette.Warn.WithAlpha(0xcc); // the fitted hyperbola
     private static RGBAColor32 BestColor => GuiTheme.Palette.Success.WithAlpha(0xaa); // best focus
+    private static RGBAColor32 BestInk   => GuiTheme.ReadableInk(GraphBg, GuiTheme.Palette.Success);
 
     /// <summary>Renders the V-curve: scatter dots for measured HFD + the fitted hyperbola + best-focus line.</summary>
     public static void Render<TSurface>(
@@ -110,10 +111,12 @@ public static class VCurveChartRenderer
             var bestX = PosToX(bestPos);
             FillRect(renderer, bestX, chartY, 1, chartH, BestColor);
 
-            // Best focus label
+            // Best focus label, on the side of the line that has more room: at the right end of the scan it ran past the chart's edge.
+            var labelW = chartW / 2 - 2 * dpiScale;
+            var toTheRight = bestX <= chartX + chartW / 2;
             DrawText(renderer, $"↓ {bestPos} (HFD {a:F2})", fontPath,
-                bestX + 2 * dpiScale, chartY, chartW * 0.4f, fontSize,
-                fontSize * 0.8f, BestColor, TextAlign.Near, TextAlign.Near);
+                toTheRight ? bestX + 2 * dpiScale : bestX - 2 * dpiScale - labelW, chartY, labelW, fontSize,
+                fontSize * 0.8f, BestInk, toTheRight ? TextAlign.Near : TextAlign.Far, TextAlign.Near);
         }
 
         // X-axis label

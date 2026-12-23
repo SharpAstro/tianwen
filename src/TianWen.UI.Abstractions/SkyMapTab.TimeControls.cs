@@ -128,9 +128,11 @@ public partial class SkyMapTab<TSurface>
         var fill = fillColour ?? InfoPanelBg;
         var ink = inkColour ?? InfoText;
         var padX = 6f;
+        // The strip's own fill is dark in every theme, so by day its buttons are the dark theme's: Light's write near-black on it.
+        var theme = fillColour is null && GuiTheme.State is not UiThemeState.Night ? GuiTheme.DarkTheme : GuiTheme.Theme;
 
         Layout.Node Step((string Label, TimeSpan Delta) step)
-            => Layout.Builder.Button(step.Label, Layout.ButtonKind.Subtle, () => StepTime(step.Delta), GuiTheme.Theme,
+            => Layout.Builder.Button(step.Label, Layout.ButtonKind.Subtle, () => StepTime(step.Delta), theme,
                 hit: new HitResult.ButtonHit("SkyTimeStep:" + step.Label)).WAuto();
 
         var children = ImmutableArray.CreateBuilder<Layout.Node>(BackSteps.Length + ForwardSteps.Length + 2);
@@ -138,7 +140,7 @@ public partial class SkyMapTab<TSurface>
         // every step the next press was aimed at.
         if (showNow ?? State.TimeOffset != TimeSpan.Zero)
         {
-            children.Add(Layout.Builder.Button("Now", Layout.ButtonKind.Subtle, ResetTimeOffset, GuiTheme.Theme,
+            children.Add(Layout.Builder.Button("Now", Layout.ButtonKind.Subtle, ResetTimeOffset, theme,
                 hit: new HitResult.ButtonHit("SkyTimeNow")).WAuto());
         }
 

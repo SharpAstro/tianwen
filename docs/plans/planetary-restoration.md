@@ -6483,12 +6483,35 @@ every arm through the comma lists of `--deconvolve-iterations` and `--kolivas-am
   - The CLI's scores 29 s: two more limb fits for its report.
   - The sharpening's own limb fit 11.5 s, already on about ten cores.
 - **The step.** `Fft2D.ForwardOnEveryCore` / `InverseOnEveryCore` transform the rows, then the columns, in bands over every core.
-  `PlanetaryInverse` takes them for a grid of 512 or more (`EveryCoreFrom`); a smaller grid's caller may already be one of many.
+  `PlanetaryInverse` takes them for a grid of 512 or more (`Fft2D.EveryCoreFrom`); a smaller grid's caller may already be one of many.
   Every row and column is transformed alone, so the result is the same to the bit (`OnEveryCoreIsTheSerialTransformToTheBit`, and the
   twin's sharpened master is unchanged bit for bit).
 - **The gain.** Read in one process, on the loaded desktop: a 1024 transform falls from 392 ms to 57 ms. One channel's 20 steps now
   take 4.6 to 5.3 s, the transforms 4.2 to 4.5 s of it, where their 80 transforms serial would take about 31 s.
 - **What a GPU would still save** is that remainder: about 15 s for three channels on this box. That gain is read again before any port.
+
+**The memory the sharpening works in (#2895, 2026-12-23).**
+- **What was found.** The viewer's four hungriest planetary tests, each alone, threw away 7 to 20 GB and held 0.9 to 2.7 GB at their highest, and a
+  test run on four threads starved a 16 GB laptop. It is the app's own work: every Derive, every stacked live view and every sharpening does the same.
+- **Most of it was one routine**, a pupil's transfer (`PlanetaryInverse.Diffraction`). On a capture as coarse as 0.9 arcsec a pixel its grid is 4096
+  wide, and the pupil, the PSF and the field had a plane each: 448 MB for one channel, 4 to 5 s on a busy desktop. It was worked out again at every
+  stop of a dial, 25 times for 4 different curves.
+- **What it does now.** One grid holds the three in turn (`ShortExposurePsf.ComputeInPlace`), its transforms run on every core, and the last eight curves
+  are kept (`DiffractionCurves`). The other grids and planes these routines only work in are `ScratchMemory`'s, the system's own memory, given back
+  at once (the rule: `docs/architecture/coding-rules.md`). Every answer is the same to the bit.
+
+  | Each test alone, four processes at once on a 16-core desktop | seconds | thrown away, MB | heap at its highest, MB | working set at its highest, MB |
+  |---|---|---|---|---|
+  | the auto view at each stop of its dial | 145 to 59 | 19,746 to 2,253 | 2,639 to 205 | 2,741 to 569 |
+  | the gains derived on a colour capture | 51 to 32 | 6,838 to 2,001 | 1,458 to 214 | 1,604 to 570 |
+  | the live stacked view | 56 to 33 | 7,475 to 2,372 | 1,107 to 228 | 1,272 to 551 |
+  | a colour master at each stop | 83 to 51 | 9,199 to 1,836 | 778 to 211 | 933 to 338 |
+
+- **The shared array pool was tried first and is worse.** The same grids rented from `ArrayPool<T>.Shared` threw away half as much as before and held
+  up to 4.6 GB, since the pool keeps an array of each size for every thread that gave one back. With all of the rest in place, the pool still
+  holds 1.6 to 2 times what the system's memory does.
+- **What still makes its planes anew** are the studies behind the command line (the limb kernel, the multi-frame bound, the degradation, the
+  reference judge): they run once.
 
 ##### L-DECONV-L: the deblur after the derived gains, and the deblur of a combined image
 

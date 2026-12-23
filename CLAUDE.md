@@ -68,7 +68,7 @@ the dump and TRX ones: `docs/architecture/testing.md`.
 
 **A whole suite is CI's to run, not a workstation's**: locally, build the test project and run the tests of the change
 by `--filter`; the PR's checks are the full run. A whole local run needs the owner's ask or an intermittent failure to
-hunt (`docs/architecture/testing.md`).
+hunt. On a computer that is also in use, run them through `tools/run-capped.ps1`, a hard memory limit (`docs/architecture/testing.md`).
 
 Packages are versioned centrally in `Directory.Packages.props` (at the repo root), never in a `.csproj`.
 
@@ -106,6 +106,8 @@ Full rules: `docs/architecture/testing.md`, `docs/architecture/session-test-harn
 - **A test makes its timers on `FakeTimeProviderWrapper`, never on a `FakeTimeProvider` two threads use** (its timer can
   be queued with no callback and kill the clock: `session-test-harness.md`).
 - **A shared fixture plus an assertion about a FIRST write is an order dependency**: establish the precondition in the test.
+- **A test that reads the star catalogue takes `SharedCatalogDB.InitAsync`** (`OneStarCatalogueForAllTests`); what the code asks often is a stand-in
+  written by hand (`FakeCelestialObjectDB`), never a substitute, which keeps every call (#2895).
 - **A zero-allocation bound is asserted on the least of several readings** (`AllocationReadings.Least`), never on one.
 - **Any test that drives a `Session` is `[Collection("Session")]`** (it calls `SessionTestHelper.CreateSessionAsync`).
 - **No wall-clock timeout inside a test**: `[Fact(Timeout = ...)]` plus `TestContext.Current.CancellationToken`. A
@@ -113,9 +115,12 @@ Full rules: `docs/architecture/testing.md`, `docs/architecture/session-test-harn
 - A fake-clock `SleepAsync` throws on a cancelled token; a guider's `StopCaptureAsync` returns only once its loop exited.
 - Every test project carries `xunit.runner.json` AND copies it to the output. Diagnose a slow suite from one TRX, not reruns;
   what a test allocates from `TIANWEN_TEST_COST_FILE` (`docs/architecture/ci-test-times.md`).
+- **A test shard in CI runs the program it was handed and restores nothing** (`dotnet test --test-modules`, #2896; same doc).
 - **Drive a session loop with `FakeTimeProviderWrapper.PumpUntilCompletedAsync` and its progress probe**; never choose a
   step, never `SleepAsync(subExposure)` in a pump loop. **A test that guides a SkyWatcher mount also passes `clockHeld`**,
   over a `ClockPerDevice` hub (#2330).
+- **A session test asserts what the run did, never how many lights or minutes of the test clock it took**: the clock runs on
+  while a busy machine is late with the loop (`session-test-harness.md`).
 - **A change under `training/` runs `python training/run_tests.py`** (CI's `test-training`, CPU only, required by `gate`). A check in
   `test_n2n_functional.py` is also given its fault and must see it; a tiny run goes through `script_run.run_script`, not a new process.
 - **A long job handed to pilot prints `pilot: progress` and `pilot: state` lines**, worded only by `training/denoise/pilot_progress.py`, `training/denoise/pilot-progress.ps1` and `PilotJobProgress` (`training/README.md`, "Progress lines for pilot jobs").
@@ -250,6 +255,10 @@ Full rules: `docs/architecture/session-invariants.md`, `docs/architecture/driver
   count, the window clears on a drift refocus and a target change, one baseline per `AcquisitionSetting`.
 - **A light judged cloud as it lands is a suspicion, never a reject** (`MAYBE_CLOUD_`, `LiveCloudJudge`,
   `Session.RecordLatestLightCloud`).
+- **Whether the sky is clear again is asked of starlight, never of a count of stars** (`Starlight`), against the target's clearest light
+  (`ClearSky`), never its newest. What stops the guiding waits for the frames under way (`WaitsForFramesUnderWay`).
+- **A wait of more than seconds over a tracking mount sleeps through `SleepWatchingTheRigAsync`**: the poll is what keeps the mount's limits.
+- **What keeps exposures from starting is `holdExposures`**: they start at the top of the imaging loop's pass, so leaving a pass early holds none back.
 - **Mount limits are not the meridian flip** (`MountLimits.Evaluate`): horizon keys on hour angle; only a measured or
   session-verified pointing state may drive the meridian test; `alreadyActed` latches; config is on
   `ProfileData.MountLimits`; a limit routes to `ImageLoopNextAction.LimitReached`; a mount that stops tracking unasked is
@@ -458,7 +467,8 @@ Full rules: `docs/architecture/widgets-and-controls.md`, `docs/architecture/view
 - **The star overlay shows `FrameFindings.Marks` (found and catalogued), never `Stars`, which is what a frame is measured by**
   (#2206, `widgets-and-controls.md`).
 - **A light's grade is judged in one place, `LightGrading.Verdict`** (Lib); a reject is the `BAD_<CAUSE>_` rename;
-  `MAYBE_CLOUD_` is a suspicion the stacker leaves out unless `--include-maybe-cloud`.
+  `MAYBE_CLOUD_` is a suspicion the stacker leaves out unless `--include-maybe-cloud`. A measure of the sky's LEVEL asks the Moon first
+  (`LightGrading.Moon.cs`).
 - **Stretch: wire a new stage into BOTH `image.frag` and the CPU kernel `StretchedPixel`** (`StretchTests_NewPipeline`).
   `Image.StretchValue()` is the one scalar stretch. `StretchMode.Auto` and `.Planetary` are UI intents resolved before
   any `StretchUniforms`, by every renderer. Background neutralisation is solved post-WB. Luma weights come from
@@ -473,8 +483,10 @@ Full rules: `docs/architecture/widgets-and-controls.md`, `docs/architecture/view
   waits at least 1 ms and loops. `docs/plans/web-host-carve-out.md`.
 - **An idle window owes no frame**: a redraw question asks `ViewerController.TextureUploadWantsFrame`, never `NeedsTextureUpdate` alone
   (`RedrawAsksTheUploadTests`); measure idle with `SDLVK_FRAME_LOG=1` (`docs/plans/damage-based-repaint.md`).
+- **A word on anything but the panel or the page names what it stands on** (`GuiTheme.InkOn`, `ReadableInk`; `EveryWordIsReadOnWhatItStandsOn`), and on a
+  control its lit fill too (`ReadableInkWhenLit`, a mark `SeenOn`; `WhatStandsOnAControlIsReadWhenItIsLit`).
 - **Theme** (`GuiTheme`): a cache of palette colours keys on `GuiTheme.PaletteGeneration`; Night has zero blue and is
-  judged at night; the accent is the colour of an action (`GoButtonBg`); a TUI row asks `TuiRowPalette`. A colour glyph's night colours are the palette's `ColorGlyphTint`, handed over by `Renderer.UsePalette` where a frame picks its palette; never set a renderer's tint (`GlyphTintSourceTests`).
+  judged at night; the accent is the colour of an action (`GoButtonBg`), and never the words on its own wash (`PrimaryButtonInk`); a TUI row asks `TuiRowPalette`. A colour glyph's night colours are the palette's `ColorGlyphTint`, handed over by `Renderer.UsePalette` where a frame picks its palette; never set a renderer's tint (`GlyphTintSourceTests`).
 - **Desktop shell:** the single-instance gate is `InstanceGate`; activation is `sdlWindow.Activate()`; an app's
   identity is `DesktopAppIdentity`, claimed before its first window (one id for Windows and SDL); `DesktopAlerts` is the one place an alert is decided; a thumbnail
   provider reads nothing in `Initialize`; every file in a macOS bundle's `Contents/MacOS` is signed.
@@ -486,10 +498,12 @@ it before layout work.
 
 - Build trees with `Layout.Builder` and the fluent methods; `global using Layout = DIR.Lib.Layout;`.
 - A text field is `Layout.Builder.TextInput(state, fontSize)`; a choice, checkbox and double-click are declarations; a
-  mark is a `Layout.Content.Icon`; a tooltip is `.WithTooltip`; a control's key is `.WithShortcut`.
+  mark is a `Layout.Content.Icon`; a tooltip is `.WithTooltip` (with `.InScrolledRow` in a row whose presses are its list's, or it takes them); a control's key is `.WithShortcut`.
 - **DSN-1's family**: an on/off preference is a `Switch`, a cost asks in place, a long task is a `BusyButton`, a host
-  that paints motion sets the clock; **every text button is `Builder.Button`, in a row at least a button tall**
+  that paints motion sets the clock; **every text button is `Builder.Button`, in a row at least a button tall, and `fill: true` where it takes its row's width**
   (`EveryTextButtonIsABuilderButtonTests`).
+- **A sentence that may wrap is `FormRowLayout.Paragraph`**, never a `Text` in a tall row: a `Text` is one line however tall its box. What is asked
+  or refused over a tab stands on a `QuestionCard`.
 - **A box is the engine's measurement of its content**, never a sum of constants. **A declared node takes design units**
   (`DeclaredLayoutTakesDesignUnitsTests`).
 - **Every host routes press, move and release through `DIR.Lib.InputRouter`** and calls `AfterPaint()`; a press on a
@@ -515,5 +529,7 @@ Full rules: `docs/architecture/coding-rules.md`.
 - **Never build the value for a `CompareExchange` inside the call.**
 - **No null-forgiving `!` in production code**; state the invariant (`[MemberNotNullWhen]`, a pattern bind, `?? throw`).
 - **Never copy an array through a cast `Clone()`** (`NoCastArrayCloneTests`).
+- **A grid or plane of a megabyte or more that a routine only works in is `ScratchMemory.Rent` in a `using`**, never `new` and never the shared
+  array pool, which keeps one for every thread (#2895); a test fills it with NaN (`ScratchMemory.StartsAsNaN`).
 - **No JSON type holds a nullable struct whose last property can be null** (`JsonStreamReadTrapTests`).
 - Pure math in `TianWen.Lib`, UI state in `TianWen.UI.Abstractions`, GPU calls only in `TianWen.UI.Shared` / `.Gui`.

@@ -227,7 +227,7 @@ public static class GuideGraphRenderer
             }
         }
 
-        // Legend (full pane only): RA/Dec colour swatches + labels.
+        // Legend (full pane only): RA/Dec colour swatches + labels. The swatch is the trace's colour; its word is that hue as it is read on the page.
         if (showLegend && !string.IsNullOrEmpty(fontPath))
         {
             var padding = GuiTheme.Metrics.Padding * dpiScale;
@@ -235,11 +235,11 @@ public static class GuideGraphRenderer
             FillRect(renderer, (int)(rect.X + padding), (int)legendY, (int)(8 * dpiScale), (int)(3 * dpiScale), RaColor);
             DrawText(renderer, "RA", fontPath,
                 rect.X + padding + 10 * dpiScale, legendY - fontSize * 0.3f, 30 * dpiScale, fontSize,
-                fontSize * 0.8f, RaColor, TextAlign.Near, TextAlign.Center);
+                fontSize * 0.8f, GuiTheme.ReadableInk(GraphBg, RaColor), TextAlign.Near, TextAlign.Center);
             FillRect(renderer, (int)(rect.X + padding + 50 * dpiScale), (int)legendY, (int)(8 * dpiScale), (int)(3 * dpiScale), DecColor);
             DrawText(renderer, "Dec", fontPath,
                 rect.X + padding + 60 * dpiScale, legendY - fontSize * 0.3f, 30 * dpiScale, fontSize,
-                fontSize * 0.8f, DecColor, TextAlign.Near, TextAlign.Center);
+                fontSize * 0.8f, GuiTheme.ReadableInk(GraphBg, DecColor), TextAlign.Near, TextAlign.Center);
         }
     }
 

@@ -286,7 +286,8 @@ public static class PlanetaryDering
     public static float[] Sharpen(ReadOnlySpan<float> plane, int width, int height, ReadOnlySpan<double> gains, ReadOnlySpan<double> thresholds = default)
     {
         var (g, t) = (ToFloat(gains), thresholds.IsEmpty ? [] : ToFloat(thresholds));
-        return ATrousWaveletTransform.Decompose(plane, width, height, g.Length).Reconstruct(g, t);
+        using var layers = ATrousWaveletTransform.RentLayers(plane, width, height, g.Length);
+        return layers.Reconstruct(g, t);
     }
 
     /// <summary>
@@ -383,11 +384,10 @@ public static class PlanetaryDering
     internal static (double[][] Rows, double[] Offsets) CompositeRows(Func<double, double> blur, int fitted, int reach = 15, int n = 256)
     {
         ArgumentNullException.ThrowIfNull(blur);
-        var fields = new Complex[fitted + 1][];
-        for (var j = 0; j <= fitted; j++)
-        {
-            fields[j] = new Complex[n * n];
-        }
+        // One rented block holds every band's grid, one after another: grid j starts at j * cells. Every cell of each is written.
+        var cells = n * n;
+        using var grids = ScratchMemory.Rent<Complex>((fitted + 1) * cells);
+        var fields = grids.AsSpan();
         for (var ky = 0; ky < n; ky++)
         {
             var fy = (ky < n / 2 ? ky : ky - n) / (double)n;
@@ -400,15 +400,15 @@ public static class PlanetaryDering
                 for (var j = 0; j < fitted; j++)
                 {
                     var next = PlanetaryWaveletGains.Scaling(j + 1, fx, fy);
-                    fields[j][i] = (previous - next) * h;
+                    fields[(j * cells) + i] = (previous - next) * h;
                     previous = next;
                 }
-                fields[fitted][i] = previous * h;
+                fields[(fitted * cells) + i] = previous * h;
             }
         }
-        foreach (var field in fields)
+        for (var j = 0; j <= fitted; j++)
         {
-            Fft2D.Inverse(field, n, n);
+            Fft2D.Inverse(fields.Slice(j * cells, cells), n, n);
         }
         var rows = new System.Collections.Generic.List<double[]>();
         var offsets = new System.Collections.Generic.List<double>();
@@ -424,10 +424,10 @@ public static class PlanetaryDering
                 var row = new double[fitted];
                 for (var j = 0; j < fitted; j++)
                 {
-                    row[j] = fields[j][i].Real;
+                    row[j] = fields[(j * cells) + i].Real;
                 }
                 rows.Add(row);
-                offsets.Add(fields[fitted][i].Real);
+                offsets.Add(fields[(fitted * cells) + i].Real);
             }
         }
         return ([.. rows], [.. offsets]);

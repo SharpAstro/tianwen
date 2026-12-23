@@ -284,30 +284,6 @@ public class StretchTests_NewPipeline(ITestOutputHelper output)
         output.WriteLine($"Wrote {pngBytes.Length} bytes -> {pngPath}");
     }
 
-    // Cache the catalog DB across all SPCC runs in this assembly; InitDBAsync waits for the
-    // Tycho-2 bulk load (~seconds) which dominates wall-clock when run cold.
-    private static ICelestialObjectDB? _cachedDb;
-    private static readonly SemaphoreSlim _dbSem = new(1, 1);
-
-    private static async Task<ICelestialObjectDB> InitDbAsync(CancellationToken ct)
-    {
-        if (_cachedDb is { } cached) return cached;
-        await _dbSem.WaitAsync(ct);
-        try
-        {
-            if (_cachedDb is { } cached2) return cached2;
-            var db = new CelestialObjectDB();
-            // SPCC + plate-solving both query CoordinateGrid which needs Tycho-2 fully loaded.
-            await db.InitDBAsync(waitForTycho2BulkLoad: true, cancellationToken: ct);
-            _cachedDb = db;
-            return db;
-        }
-        finally
-        {
-            _dbSem.Release();
-        }
-    }
-
     /// <summary>
     /// End-to-end SPCC (spectrophotometric color calibration): synthesise a star field at a
     /// known sky position by projecting Tycho-2 stars and rendering them through Sony CFA
@@ -328,7 +304,8 @@ public class StretchTests_NewPipeline(ITestOutputHelper output)
 
         // Heavyweight init: catalog DB + filter/SED database. Both are cached process-wide.
         var loadFilterDb = FilterCurveDatabase.LoadAsync(ct);
-        var dbTask = InitDbAsync(ct);
+        // SPCC + plate-solving both query CoordinateGrid which needs Tycho-2 fully loaded, as the shared one is.
+        var dbTask = SharedCatalogDB.InitAsync(ct);
         await loadFilterDb;
         var db = await dbTask;
 

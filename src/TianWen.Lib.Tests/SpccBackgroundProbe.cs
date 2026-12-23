@@ -1,6 +1,5 @@
 using System;
 using System.IO;
-using System.Threading;
 using System.Threading.Tasks;
 using TianWen.Lib.Astrometry.Catalogs;
 using TianWen.Lib.Imaging;
@@ -23,9 +22,6 @@ namespace TianWen.Lib.Tests;
 public class SpccBackgroundProbe(ITestOutputHelper output)
 {
     private const string EnvVar = "TIANWEN_SPCC_BG_PROBE";
-
-    private static ICelestialObjectDB? _cachedDb;
-    private static readonly SemaphoreSlim _dbSem = new(1, 1);
 
     [Fact]
     public async Task WhatSpccDoesToTheSky()
@@ -81,7 +77,7 @@ public class SpccBackgroundProbe(ITestOutputHelper output)
             output.WriteLine($"stats[{ci}]   pedestal={s.Pedestal:G5} median={s.Median:G5} mad={s.Mad:G5}");
         }
 
-        var db = await InitDbAsync(ct);
+        var db = await SharedCatalogDB.InitAsync(ct);
         var (matched, diag) = await doc.ComputeSpccColorCalibrationAsync(db, ct);
         output.WriteLine($"SPCC       matched={matched} diag={diag ?? "(none)"}");
         output.WriteLine($"           calibration={(doc.ColorCalibration is { } c ? $"({c.R:F4}, {c.G:F4}, {c.B:F4})" : "NULL")}");
@@ -172,21 +168,4 @@ public class SpccBackgroundProbe(ITestOutputHelper output)
         return Spread(f);
     }
 
-    private static async Task<ICelestialObjectDB> InitDbAsync(CancellationToken ct)
-    {
-        if (_cachedDb is { } cached) return cached;
-        await _dbSem.WaitAsync(ct);
-        try
-        {
-            if (_cachedDb is { } cached2) return cached2;
-            var db = new CelestialObjectDB();
-            await db.InitDBAsync(waitForTycho2BulkLoad: true, cancellationToken: ct);
-            _cachedDb = db;
-            return db;
-        }
-        finally
-        {
-            _dbSem.Release();
-        }
-    }
 }

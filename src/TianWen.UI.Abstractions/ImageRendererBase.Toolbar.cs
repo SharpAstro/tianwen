@@ -419,32 +419,38 @@ namespace TianWen.UI.Abstractions
         // The painter, bound once so a frame allocates no closure per button.
         private Action<Layout.Content.Fill, RectF32>? _paintToolbarMark;
 
-        /// <summary>Draws the mark a fill names: which button, and whether it is enabled, come from the fill's own key
+        /// <summary>Draws the mark a fill names: which button, and how it stands, come from the fill's own key
         /// (<see cref="ToolbarMarkKeys"/>), so nothing carries the button across the paint call.</summary>
         private void PaintToolbarMark(Layout.Content.Fill fill, RectF32 rect)
         {
             if (CurrentViewerState is { } state && fill.Key is { } key && ToolbarMarks.TryGetValue(key, out var mark))
             {
-                DrawToolbarMark(mark.Action, rect.X, rect.Y, rect.Height, state,
-                    mark.Enabled ? ToolbarInk : ToolbarInkDisabled, mark.Enabled);
+                DrawToolbarMark(mark.Action, rect.X, rect.Y, rect.Height, state, LookOf(mark.Look));
             }
         }
 
-        /// <summary>A mark's fill key per action and enabled state, built once so a frame formats no strings.</summary>
-        private static readonly FrozenDictionary<(ToolbarAction Action, bool Enabled), string> ToolbarMarkKeys =
+        /// <summary>How a toolbar button stands: nothing to do for this frame, pressable, or on.</summary>
+        private enum ToolbarLook { Disabled, Off, On }
+
+        /// <summary>A mark's fill key per action and look, built once so a frame formats no strings.</summary>
+        private static readonly FrozenDictionary<(ToolbarAction Action, ToolbarLook Look), string> ToolbarMarkKeys =
             Enum.GetValues<ToolbarAction>()
-                .SelectMany(a => new[] { (a, true), (a, false) })
-                .ToFrozenDictionary(k => k, k => k.Item2 ? $"toolbarMark:{k.Item1}" : $"toolbarMark:{k.Item1}:off");
+                .SelectMany(a => Enum.GetValues<ToolbarLook>().Select(look => (a, look)))
+                .ToFrozenDictionary(k => k, k => $"toolbarMark:{k.a}:{k.look}");
 
         /// <summary>The reverse of <see cref="ToolbarMarkKeys"/>, which the mark's painter reads.</summary>
-        private static readonly FrozenDictionary<string, (ToolbarAction Action, bool Enabled)> ToolbarMarks =
+        private static readonly FrozenDictionary<string, (ToolbarAction Action, ToolbarLook Look)> ToolbarMarks =
             ToolbarMarkKeys.ToFrozenDictionary(kv => kv.Value, kv => kv.Key);
 
-        /// <summary>A button's ink, by whether it can be pressed.</summary>
-        private static readonly RGBAColor32 ToolbarInk = RGBAColor32.FromFloat(0.9f, 0.9f, 0.9f, 1f);
+        /// <summary>A button of the viewer that is on or off: its fill, the fill under the pointer and the ink of its words and marks.</summary>
+        private static (RGBAColor32 Fill, RGBAColor32 Lit, RGBAColor32 Ink) ToggleLook(bool on) => on
+            ? (ToolbarButtonActiveBg, GuiTheme.PrimaryButtonHoverBg, GuiTheme.PrimaryButtonInk)
+            : (ToolbarButtonBg, ToolbarButtonHoverBg, ViewerTheme.Palette.BodyText);
 
-        /// <inheritdoc cref="ToolbarInk"/>
-        private static readonly RGBAColor32 ToolbarInkDisabled = RGBAColor32.FromFloat(0.45f, 0.45f, 0.45f, 1f);
+        /// <summary><see cref="ToggleLook"/>, and a button that does nothing for this frame: its own fill, which never lights, and a lesser ink.</summary>
+        private static (RGBAColor32 Fill, RGBAColor32 Lit, RGBAColor32 Ink) LookOf(ToolbarLook look) => look is ToolbarLook.Disabled
+            ? (ToolbarButtonDisabledBg, ToolbarButtonDisabledBg, GuiTheme.ReadableInk(ToolbarButtonDisabledBg, ViewerTheme.Palette.DimText))
+            : ToggleLook(look is ToolbarLook.On);
 
         /// <summary>
         /// One toolbar button as a node: its mark (a fill <see cref="PaintToolbarMark"/> draws), the gap between
@@ -469,30 +475,30 @@ namespace TianWen.UI.Abstractions
         /// </remarks>
         private Layout.Node ToolbarButtonNode(ToolbarButtonBox box, ViewerState state)
         {
+            var look = !box.Enabled ? ToolbarLook.Disabled : box.Active ? ToolbarLook.On : ToolbarLook.Off;
+            var (fill, lit, ink) = LookOf(look);
             var label = Layout.Builder.VStack(
                     Layout.Builder.Spacer().Stretch(),
-                    Layout.Builder.Text(box.Label, ToolbarFontSize, box.Enabled ? ToolbarInk : ToolbarInkDisabled,
+                    Layout.Builder.Text(box.Label, ToolbarFontSize, ink,
                         TextAlign.Near, TextAlign.Near).HFixed(ToolbarFontSize),
                     Layout.Builder.Spacer().Stretch())
                 .Stretch();
             var row = box.MarkWidth > 0f
                 ? Layout.Builder.HStack(
-                    Layout.Builder.Fill(key: ToolbarMarkKeys[(box.Action, box.Enabled)]).WFixed(box.MarkWidth).HStar(),
+                    Layout.Builder.Fill(key: ToolbarMarkKeys[(box.Action, look)]).WFixed(box.MarkWidth).HStar(),
                     Layout.Builder.Spacer().WFixed(MarkGap(box.MarkWidth, box.Label)).HStar(),
                     label)
                 : Layout.Builder.HStack(label);
-            row = row.PadX(ButtonPaddingH).Stretch();
+            row = row.PadX(ButtonPaddingH).Stretch().Bg(fill);
 
             if (!box.Pressable)
             {
-                return row.Bg(ToolbarButtonDisabledBg);
+                return row;
             }
 
             var action = box.Action;
-            // Active + lit is the brightest selection blue (ViewerTheme's selected role); a dim-but-pressable
-            // button keeps the disabled fill and no hover wash, since only its press (a pin) still acts.
-            row = (box.Enabled ? row.Bg(box.Active ? ToolbarButtonActiveBg : ToolbarButtonBg) : row.Bg(ToolbarButtonDisabledBg))
-                .BgHover(!box.Enabled ? ToolbarButtonDisabledBg : box.Active ? ViewerTheme.Palette.Selection : ToolbarButtonHoverBg)
+            // A dim-but-pressable button keeps the disabled fill under the pointer, since only its press (a pin) still acts.
+            row = row.BgHover(lit)
                 .Pressable(new HitResult.ButtonHit(action.ToString()), press =>
                 {
                     PressToolbarButton(state, action, press.Button);
@@ -1235,7 +1241,7 @@ namespace TianWen.UI.Abstractions
         /// how the Crop button shipped reserving 13 px for a picture that had no case (P25).</summary>
         internal void DrawToolbarMarkForTest(ToolbarAction action, float x, float btnY, float btnH,
             ViewerState state, RGBAColor32 ink)
-            => DrawToolbarMark(action, x, btnY, btnH, state, ink, enabled: true);
+            => DrawToolbarMark(action, x, btnY, btnH, state, ToggleLook(on: false) with { Ink = ink });
 
         /// <summary>Whether a button paints lit for this state. Test seam: the highlight is paint-only.</summary>
         internal bool IsToolbarButtonActiveForTest(ToolbarAction action, ViewerState state)
@@ -1254,16 +1260,18 @@ namespace TianWen.UI.Abstractions
         /// <summary>Whether A | B is drawn dim for want of anything to compare. Test seam.</summary>
         internal bool CompareDimForTest => IsToolbarButtonEnabled(ToolbarAction.Compare, _document) && !CompareState.Compares;
 
+        /// <param name="look">The button the mark stands on: a mark of one colour is drawn in its ink, one whose colours are what it says in shades seen on its fills.</param>
         private void DrawToolbarMark(ToolbarAction action, float x, float btnY, float btnH,
-            ViewerState state, RGBAColor32 ink, bool enabled)
+            ViewerState state, (RGBAColor32 Fill, RGBAColor32 Lit, RGBAColor32 Ink) look)
         {
+            var ink = look.Ink;
             switch (action)
             {
                 case ToolbarAction.FileList: DrawFileListMark(x, btnY, btnH, ink); break;
                 case ToolbarAction.Open: DrawFolderMark(x, btnY, btnH, ink); break;
                 case ToolbarAction.Save: DrawSaveMark(x, btnY, btnH, ink); break;
-                case ToolbarAction.Debayer: DrawBayerSwatch(x, btnY, btnH, enabled); break;
-                case ToolbarAction.Channel: DrawChannelBars(x, btnY, btnH, state, enabled); break;
+                case ToolbarAction.Debayer: DrawBayerSwatch(x, btnY, btnH, SwatchesOn(look)); break;
+                case ToolbarAction.Channel: DrawChannelBars(x, btnY, btnH, state, SwatchesOn(look)); break;
                 // The ladder's rung IS the mark: a globe for the grid, a galaxy for the objects. Off,
                 // it shows the rung a press would land on, so the button says what it does rather
                 // than what it did.
@@ -1281,7 +1289,7 @@ namespace TianWen.UI.Abstractions
                 case ToolbarAction.PlateSolve: DrawBakedMark(BakedIcons.Telescope, x, btnY, btnH, ink); break;
                 case ToolbarAction.AutoCrop: DrawCropMark(x, btnY, btnH, ink); break;
                 case ToolbarAction.Compare: DrawCompareMark(x, btnY, btnH, ink); break;
-                case ToolbarAction.WhiteBalance: DrawWhiteBalanceMark(x, btnY, btnH, enabled); break;
+                case ToolbarAction.WhiteBalance: DrawWhiteBalanceMark(x, btnY, btnH, SwatchesOn(look)); break;
             }
         }
 
@@ -1295,7 +1303,7 @@ namespace TianWen.UI.Abstractions
         /// "colour" at a glance where "WB" would need reading. The three swatch colours are the Bayer
         /// swatch's, so the bar's marks share one red, one green and one blue.
         /// </remarks>
-        private void DrawWhiteBalanceMark(float x, float btnY, float btnH, bool enabled)
+        private void DrawWhiteBalanceMark(float x, float btnY, float btnH, in Swatches swatches)
         {
             var size = BaseToolbarMarkSize * DpiScale;
             var top = btnY + ((btnH - size) / 2f);
@@ -1304,9 +1312,9 @@ namespace TianWen.UI.Abstractions
             // Two above, one below, each overlapping the others by about a third of its radius.
             var upperY = top + (size * 0.36f);
             var lowerY = top + (size * 0.68f);
-            DrawEllipseOverlay(x + (size * 0.34f), upperY, radius, radius, 0f, DimIfDisabled(BayerSwatchRed, enabled), 0f);
-            DrawEllipseOverlay(x + (size * 0.66f), upperY, radius, radius, 0f, DimIfDisabled(BayerSwatchGreen, enabled), 0f);
-            DrawEllipseOverlay(x + (size * 0.50f), lowerY, radius, radius, 0f, DimIfDisabled(BayerSwatchBlue, enabled), 0f);
+            DrawEllipseOverlay(x + (size * 0.34f), upperY, radius, radius, 0f, swatches.Red, 0f);
+            DrawEllipseOverlay(x + (size * 0.66f), upperY, radius, radius, 0f, swatches.Green, 0f);
+            DrawEllipseOverlay(x + (size * 0.50f), lowerY, radius, radius, 0f, swatches.Blue, 0f);
         }
 
         /// <summary>
@@ -1319,7 +1327,7 @@ namespace TianWen.UI.Abstractions
         /// than omitted so the mark keeps ONE silhouette in every state: the eye then reads a colour
         /// change, which is quick, instead of a shape change, which is a re-read.
         /// </remarks>
-        private void DrawChannelBars(float x, float btnY, float btnH, ViewerState state, bool enabled)
+        private void DrawChannelBars(float x, float btnY, float btnH, ViewerState state, in Swatches swatches)
         {
             var size = BaseToolbarMarkSize * DpiScale;
             var y = btnY + (btnH - size) / 2f;
@@ -1331,15 +1339,11 @@ namespace TianWen.UI.Abstractions
                 // Red = 1, Green = 2, Blue = 3 in ChannelView, so the enum's own order indexes the bars.
                 var lit = state.ChannelView is ChannelView.Composite || (int)state.ChannelView == i + 1;
                 var color = lit
-                    ? i switch { 0 => BayerSwatchRed, 1 => BayerSwatchGreen, _ => BayerSwatchBlue }
-                    : ChannelBarUnlit;
-                FillRect(x + i * (barW + gap), y, barW, size, DimIfDisabled(color, enabled));
+                    ? i switch { 0 => swatches.Red, 1 => swatches.Green, _ => swatches.Blue }
+                    : swatches.Unlit;
+                FillRect(x + i * (barW + gap), y, barW, size, color);
             }
         }
-
-        // Dark enough to read as "off" against the button, but not invisible -- the unlit bars are what
-        // keep the mark the same shape in every state.
-        private static readonly RGBAColor32 ChannelBarUnlit = RGBAColor32.FromFloat(0.28f, 0.30f, 0.33f, 1f);
 
         /// <summary>
         /// A barred spiral: a central bar with two arms sweeping off its ends.
@@ -1726,28 +1730,7 @@ namespace TianWen.UI.Abstractions
         /// belongs in a Content.Fill the app draws itself". The colour here is not styling, it is the
         /// information, which is exactly why the single-colour icon model cannot carry it.</para>
         /// </remarks>
-        /// <summary>The factor a colour-carrying mark is scaled by when its button is disabled.</summary>
-        /// <remarks>
-        /// A monochrome mark just takes the dimmed ink the label takes. A colour mark cannot -- its hue is
-        /// the information, so it has to dim by losing brightness rather than by losing hue. The ratio is
-        /// the label's own (0.45 / 0.9), so a disabled mark and a disabled word fade together.
-        /// <para>Without this a disabled button with NO label reads as live, which is exactly what the
-        /// Channel button did the moment its text was removed: a one-channel frame disables channel
-        /// selection (there is no red to pick out of a mono image), the button correctly registers no
-        /// click region at all, and it still painted three fully saturated bars.</para>
-        /// </remarks>
-        private const float DisabledMarkScale = 0.5f;
-
-        private static RGBAColor32 DimIfDisabled(RGBAColor32 c, bool enabled)
-            => enabled
-                ? c
-                : new RGBAColor32(
-                    (byte)(c.Red * DisabledMarkScale),
-                    (byte)(c.Green * DisabledMarkScale),
-                    (byte)(c.Blue * DisabledMarkScale),
-                    c.Alpha);
-
-        private void DrawBayerSwatch(float x, float btnY, float btnH, bool enabled)
+        private void DrawBayerSwatch(float x, float btnY, float btnH, in Swatches swatches)
         {
             var size = BaseToolbarMarkSize * DpiScale;
             var cell = size / 2f;
@@ -1763,13 +1746,39 @@ namespace TianWen.UI.Abstractions
                     var sy = (cy + BayerOffsetY) & 1;
                     var color = (sx, sy) switch
                     {
-                        (0, 0) => BayerSwatchRed,
-                        (1, 1) => BayerSwatchBlue,
-                        _ => BayerSwatchGreen,
+                        (0, 0) => swatches.Red,
+                        (1, 1) => swatches.Blue,
+                        _ => swatches.Green,
                     };
-                    FillRect(x + cx * cell, y + cy * cell, cell, cell, DimIfDisabled(color, enabled));
+                    FillRect(x + cx * cell, y + cy * cell, cell, cell, color);
                 }
             }
+        }
+
+        /// <summary>The colours of the marks whose colour is what they say, as they are drawn on one button.</summary>
+        private readonly record struct Swatches(RGBAColor32 Red, RGBAColor32 Green, RGBAColor32 Blue, RGBAColor32 Unlit);
+
+        /// <summary>
+        /// The swatches on <paramref name="look"/>: the three hues, each as much darker or lighter as it takes to be seen on the button at rest and lit, and
+        /// the bar of a channel that is not shown, which is there to keep the mark's shape and stands only a step off the button.
+        /// </summary>
+        /// <remarks>
+        /// A mark of one colour on a button that does nothing takes the dimmed ink its label takes. These cannot, since the hue is what they say, so there they
+        /// go half way back to the button. Without it a disabled button with NO label reads as live, which is exactly what the Channel button did the moment
+        /// its text was removed: a one-channel frame disables channel selection (there is no red to pick out of a mono image), the button correctly registers
+        /// no click region at all, and it still painted three fully saturated bars.
+        /// </remarks>
+        private static Swatches SwatchesOn((RGBAColor32 Fill, RGBAColor32 Lit, RGBAColor32 Ink) look)
+        {
+            // Only a button that does nothing has one fill for both.
+            var disabled = look.Fill == look.Lit;
+            RGBAColor32 Seen(RGBAColor32 hue)
+            {
+                var seen = GuiTheme.SeenOn(look.Fill, look.Lit, hue);
+                return disabled ? GuiTheme.Mix(seen, look.Fill, 0.5f) : seen;
+            }
+
+            return new Swatches(Seen(BayerSwatchRed), Seen(BayerSwatchGreen), Seen(BayerSwatchBlue), GuiTheme.Mix(look.Fill, look.Ink, 0.25f));
         }
 
         // Muted rather than saturated: the swatch sits in a row of text and must read as a label, not

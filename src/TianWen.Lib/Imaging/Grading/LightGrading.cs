@@ -124,8 +124,17 @@ public readonly record struct LightGradeObjectClearest(string ObjectKey, float C
 /// rounded to 0.1 degree (<see cref="LightGrading.RoundSite"/>), NaN where unknown. <see cref="NightDarkestSky"/> is the night's
 /// darkest tenth of sky level in counts and <see cref="Objects"/> each object's clearest patchiness, where known.
 /// </summary>
+/// <remarks>
+/// <see cref="Moonlight"/> is the moonlight that darkest sky held (nanolamberts, <see cref="Astrometry.Moonlight.SkyNl"/>) and <see cref="MoonResponse"/>
+/// what each nanolambert more added to it in counts, read from the night's lit frames: what a night under another Moon needs to be compared with this one.
+/// Both are NaN in a file written before 2026-12-22, and the second on a night that had too few lit frames to say.
+/// </remarks>
+// Read through THIS constructor, so what an older file lacks takes the parameter's default (NaN, not known). Without the attribute a struct is
+// built by its implicit parameterless constructor and what is missing arrives as 0, which for the moonlight says that the Moon was down
+// (LightGradeReferenceStoreTests; HourlyWeatherForecast met the same).
+[method: System.Text.Json.Serialization.JsonConstructor]
 public readonly record struct LightGradeReference(LightGradeKey Key, string Rig, double SiteLatitude, double SiteLongitude, DateOnly Night,
-    ImmutableArray<LightGradeObjectClearest> Objects, float NightDarkestSky);
+    ImmutableArray<LightGradeObjectClearest> Objects, float NightDarkestSky, float Moonlight = float.NaN, float MoonResponse = float.NaN);
 
 /// <summary>Why a frame's grade colour was held down, beside what its stars say. A frame may have both.</summary>
 [Flags]
@@ -135,7 +144,7 @@ public enum GradeCause
     /// <summary>
     /// Cloud: a sky patchier than its group's clearest (<see cref="LightGrading.CloudFrom"/>) and than the frames taken either
     /// side of it (<see cref="LightGrading.LocalCloudFrom"/>), or brighter than its night's
-    /// darkest across every target (<see cref="LightGrading.NightSkyCloudFrom"/>).
+    /// darkest across every target (<see cref="LightGrading.NightSkyCloudFrom"/>) by more than the Moon explains (<see cref="LightGrading.MoonlitSkyCloudFrom"/>).
     /// </summary>
     Cloud = 1,
     /// <summary>Taken past astronomical dark as the Sun rose.</summary>
@@ -145,13 +154,20 @@ public enum GradeCause
 }
 
 /// <summary>
+/// The stars a light has <see cref="Left"/> of the many its run's lights had <see cref="Before"/> it (their median). The default, none before, is
+/// a light that was not judged by them.
+/// </summary>
+public readonly record struct StarsLost(int Left, int Before);
+
+/// <summary>
 /// What a graded frame reads as: its <see cref="Relative"/> sharpness against the best of its group, its
 /// <see cref="Patchiness"/> as a multiple of its group's clearest tenth (NaN where unread), the causes that hold it down,
 /// its <see cref="NightSky"/> as a multiple of its night's darkest tenth (NaN where unread), its <see cref="LocalPatchiness"/>
 /// against the frames taken within an hour of it (NaN where unread), and the share it is SHOWN at, which those causes cap so a
 /// sharp frame through cloud or in twilight cannot read good. <see cref="ReferenceNight"/> is the night of the rig's clear reference
 /// the cloud was judged against because the run's own baselines were implausible (default when they were its own), and
-/// <see cref="CloudUnjudged"/> says references were asked and the rig has none, so cloud is judged on the run's own baselines alone (the colour is unchanged).
+/// <see cref="CloudUnjudged"/> says references were asked and the rig has none this night can be compared with, so cloud is judged on the run's own baselines
+/// alone (the colour is unchanged).
 /// </summary>
 /// <remarks>
 /// <see cref="LevelSigma"/> and <see cref="GradientSigma"/> are the frame's sky level and gradient strength above the expected sky
@@ -160,15 +176,24 @@ public enum GradeCause
 /// the site's stored one (true) or the night's own frames fitted (false). <see cref="Transparency"/> is the share of a clear night's
 /// light the frame transmits (<see cref="ExpectedSkyModel.Transparency"/>), read only against the site's STORED model and only for a
 /// frame with a WCS; NaN otherwise. Below <see cref="LightGrading.TransparencyCloudBelow"/> the frame is Cloud, whatever its group.
+/// <see cref="OverMoonlight"/> is the frame's sky as a multiple of the clear sky the Moon makes expected, NaN where the Moon added nothing to it:
+/// <see cref="NightSky"/> alone reads a clear frame under a bright Moon as several times the night's darkest. <see cref="StarsLost"/> is set
+/// for a light of a live run that was judged by the stars it no longer has (<see cref="LightGrading.StarsLostVerdict"/>), and says no more than that.
 /// </remarks>
 public readonly record struct LightGradeVerdict(float Relative, float Patchiness, GradeCause Causes, float Shown, float NightSky = float.NaN,
     float LocalPatchiness = float.NaN, DateOnly ReferenceNight = default, bool CloudUnjudged = false, float LocalNoise = float.NaN,
     float StarRatio = float.NaN, bool InCloudRun = false,
     float LevelSigma = float.NaN, float GradientSigma = float.NaN, bool ExpectedFromStore = false, float Transparency = float.NaN,
-    float SkyOverTrend = float.NaN, bool SkyRising = false)
+    float SkyOverTrend = float.NaN, bool SkyRising = false, float OverMoonlight = float.NaN, StarsLost StarsLost = default)
 {
     /// <summary>The summed level and gradient excess over the expected sky, NaN where either is unread.</summary>
     public float ExpectedSkySigma => LevelSigma + GradientSigma;
+
+    /// <summary>
+    /// Whether the sky is bright enough to be cloud: <see cref="NightSky"/> from <see cref="LightGrading.NightSkyCloudFrom"/>, and where the Moon was up
+    /// also <see cref="OverMoonlight"/> from <see cref="LightGrading.MoonlitSkyCloudFrom"/>. The one test for whoever asks (the verdict, its words, the stacker).
+    /// </summary>
+    public bool BrightSky => LightGrading.SkyReadsBright(NightSky, OverMoonlight);
 }
 
 /// <summary>
@@ -199,10 +224,7 @@ public static partial class LightGrading
     public static LightGrade? Grade(Image image, StarList stars, float? fullScaleAdu = null, WCS? wcs = null, ICelestialObjectDB? catalogue = null)
     {
         var meta = image.ImageMeta;
-        // A default time is a frame that never said when it was taken (an in-memory frame, a header with no DATE-OBS).
-        var twilight = meta.ExposureStartTime == default || !SiteKnown(meta)
-            ? null
-            : SolarAltitude.Twilight(meta.ExposureStartTime, meta.Latitude, meta.Longitude);
+        var twilight = TwilightOf(meta);
         if (stars.Count == 0)
         {
             return twilight is not null && meta.FrameType == FrameType.Light
@@ -317,6 +339,15 @@ public static partial class LightGrading
     }
 
     /// <summary>
+    /// The twilight a frame was taken in, or null for a dark sky and for a frame that never said when (an in-memory frame, a header with no
+    /// DATE-OBS) or where it was taken.
+    /// </summary>
+    private static TwilightPeriod? TwilightOf(in ImageMeta meta)
+        => meta.ExposureStartTime == default || !SiteKnown(meta)
+            ? null
+            : SolarAltitude.Twilight(meta.ExposureStartTime, meta.Latitude, meta.Longitude);
+
+    /// <summary>
     /// Whether the header names a site: a finite latitude and longitude that are not both exactly 0, which is what a capture
     /// profile with no site set writes. Read as unknown like NaN, since nothing else lies at (0, 0) and every frame of a night
     /// far from it would read as taken in twilight.
@@ -370,14 +401,20 @@ public static partial class LightGrading
         var skyRising = SkyRising(grades, grade);
         var causes = GradeCause.None;
         var shown = relative;
+        var group = new NightGroup(grade.Key with { ObjectKey = string.Empty }, grade.Rig, grade.Night);
+        var night = grade.Night != default ? BaselinesOf(grades).Nights.GetValueOrDefault(group) : null;
+        var onFile = RigReferences.For(references, group, grade.SiteLatitude, grade.SiteLongitude, night?.MoonAtDarkest ?? 0);
         var nightSky = RelativeNightSky(grades, grade);
+        var overMoonlight = night is not null && float.IsFinite(nightSky)
+            ? night.OverMoonlight(grade.SkyLevel, FrameMoon.Of(grade), onFile.MoonResponse)
+            : float.NaN;
         DateOnly referenceNight = default;
         var unjudged = false;
         var (levelSigma, gradientSigma, fromStore) = ExpectedSkyExcess(grades, grade, expectedSky, selfFit);
         var transparency = TransparencyOf(grade, expectedSky);
         if (!references.IsDefault && grade.Twilight is null)
         {
-            (patchiness, local, nightSky, referenceNight, unjudged) = AgainstReferences(grades, grade, references, patchiness, local, nightSky);
+            (patchiness, local, nightSky, overMoonlight, referenceNight, unjudged) = AgainstReferences(grades, grade, night, onFile, patchiness, local, nightSky, overMoonlight);
         }
         // A frame in twilight has a bright sky of its own cause, the Sun: neither cloud term judges it (its patchiness and sky
         // level are left out of the baselines the same way), or one dawn frame would read Cloud as well as Sunrise.
@@ -393,7 +430,7 @@ public static partial class LightGrading
                 causes |= GradeCause.Cloud;
                 shown = MathF.Min(shown, patchiness >= HeavyCloudFrom ? PoorBelow : (PoorBelow + GoodFrom) * 0.5f);
             }
-            if (nightSky >= NightSkyCloudFrom)
+            if (SkyReadsBright(nightSky, overMoonlight))
             {
                 causes |= GradeCause.Cloud;
                 shown = MathF.Min(shown, PoorBelow);
@@ -411,7 +448,8 @@ public static partial class LightGrading
             }
         }
         return new LightGradeVerdict(relative, patchiness, causes, shown, nightSky, local, referenceNight, unjudged, localNoise, starRatio,
-            inRun && referenceNight == default, levelSigma, gradientSigma, fromStore, transparency, skyOverTrend, skyRising && referenceNight == default);
+            inRun && referenceNight == default, levelSigma, gradientSigma, fromStore, transparency, skyOverTrend, skyRising && referenceNight == default,
+            overMoonlight);
     }
 
     /// <summary>
@@ -478,44 +516,36 @@ public static partial class LightGrading
     /// <summary>
     /// A run is not its own clear baseline (#1976). The group's night darkest tenth of sky and clearest tenth of patchiness are a
     /// run's own frames, so a run cloudy from first frame to last (the 2026-07-06 LMC, with only its folder open) reads clear against
-    /// itself. When the darkest tenth sits <see cref="NightSkyCloudFrom"/> or more above the most recent OTHER night's clear
-    /// reference of the same rig and site, and the clearest patchiness <see cref="CloudFrom"/> or more above that reference's for the
+    /// itself. When the darkest tenth sits <see cref="NightSkyCloudFrom"/> or more above another night's clear
+    /// reference of the same rig and site, and by more than this night's Moon explains (<see cref="Against"/>), and the clearest patchiness
+    /// <see cref="CloudFrom"/> or more above that reference's for the
     /// same object (where it knows the object), the frame is judged against the reference instead, with no local test (a local floor
-    /// of the same cloudy run is no floor). With no reference for the rig the run is judged for cloud on its own baselines alone, and says so; nothing
+    /// of the same cloudy run is no floor). Which night is asked is <see cref="RigReferences"/>'s. With none for the rig, or none that can say
+    /// what this night's Moon makes of its sky, the run is judged for cloud on its own baselines alone, and says so; nothing
     /// else about the verdict changes. A run whose baselines are plausible keeps its numbers exactly.
     /// </summary>
-    private static (float Patchiness, float Local, float NightSky, DateOnly ReferenceNight, bool Unjudged) AgainstReferences(
-        ImmutableDictionary<string, LightGrade> grades, in LightGrade grade, ImmutableArray<LightGradeReference> references,
-        float patchiness, float local, float nightSky)
+    private static (float Patchiness, float Local, float NightSky, float OverMoonlight, DateOnly ReferenceNight, bool Unjudged) AgainstReferences(
+        ImmutableDictionary<string, LightGrade> grades, in LightGrade grade, NightOfRig? night, in RigReferences onFile,
+        float patchiness, float local, float nightSky, float overMoonlight)
     {
         var readable = (float.IsFinite(grade.SkyLevel) && grade.SkyLevel > 0f) || float.IsFinite(grade.OnReferenceScale);
         if (!readable)
         {
-            return (patchiness, local, nightSky, default, false);
+            return (patchiness, local, nightSky, overMoonlight, default, false);
         }
-        var groupKey = grade.Key with { ObjectKey = string.Empty };
-        LightGradeReference? best = null;
-        foreach (var reference in references)
+        if (onFile.Night is not { } chosen)
         {
-            if (reference.Key with { ObjectKey = string.Empty } == groupKey && reference.Rig == grade.Rig
-                && SameSite(reference.SiteLatitude, grade.SiteLatitude) && SameSite(reference.SiteLongitude, grade.SiteLongitude)
-                && reference.Night != grade.Night && reference.NightDarkestSky > 0f
-                && (best is null || reference.Night > best.Value.Night))
-            {
-                best = reference;
-            }
+            return (patchiness, local, nightSky, overMoonlight, default, true);
         }
-        if (best is not { } chosen)
+        if (night is null || !float.IsFinite(grade.SkyLevel) || grade.SkyLevel <= 0f)
         {
-            return (patchiness, local, nightSky, default, true);
+            return (patchiness, local, nightSky, overMoonlight, default, false);
         }
 
-        var baselines = BaselinesOf(grades);
-        if (grade.Night == default || !float.IsFinite(grade.SkyLevel) || grade.SkyLevel <= 0f
-            || !baselines.NightDarkest.TryGetValue(new NightGroup(groupKey, grade.Rig, grade.Night), out var darkest)
-            || darkest / chosen.NightDarkestSky < NightSkyCloudFrom)
+        var (nightOver, nightOverMoonlight) = Against(chosen, night.Darkest, night.MoonAtDarkest);
+        if (!SkyReadsBright(nightOver, nightOverMoonlight))
         {
-            return (patchiness, local, nightSky, default, false);
+            return (patchiness, local, nightSky, overMoonlight, default, !onFile.Decides);
         }
         var referenceClearest = 0f;
         foreach (var o in chosen.Objects.IsDefault ? [] : chosen.Objects)
@@ -530,11 +560,12 @@ public static partial class LightGrading
         var onReferenceScale = grade.OnReferenceScale;
         var patchinessKnown = referenceClearest > 0f && float.IsFinite(onReferenceScale);
         if (patchinessKnown
-            && !(baselines.ClearestOnReferenceScale.TryGetValue(new RigGroup(grade.Key, grade.Rig), out var clearest) && clearest / referenceClearest >= CloudFrom))
+            && !(BaselinesOf(grades).ClearestOnReferenceScale.TryGetValue(new RigGroup(grade.Key, grade.Rig), out var clearest) && clearest / referenceClearest >= CloudFrom))
         {
-            return (patchiness, local, nightSky, default, false);
+            return (patchiness, local, nightSky, overMoonlight, default, false);
         }
-        return (patchinessKnown ? onReferenceScale / referenceClearest : patchiness, float.NaN, grade.SkyLevel / chosen.NightDarkestSky, chosen.Night, false);
+        var (over, overMoon) = Against(chosen, grade.SkyLevel, FrameMoon.Of(grade).Clean);
+        return (patchinessKnown ? onReferenceScale / referenceClearest : patchiness, float.NaN, over, overMoon, chosen.Night, false);
     }
 
     /// <summary>The fewest clear frames of one night and rig that make a reference of it (#1976).</summary>
@@ -552,25 +583,28 @@ public static partial class LightGrading
     /// the run's own baselines (a frame taken in twilight never counts); a night is a reference only when it has at least
     /// <see cref="MinClearFramesPerReference"/> such frames and NONE of its frames was judged against another night's reference,
     /// since a night that needed one is not itself clear. Where the rig has no reference from another night to check against, the
-    /// night must also look clear on its own terms: its median sky within <see cref="NightSkyCloudFrom"/> of its darkest tenth, and
+    /// night must also look clear on its own terms: its median sky within <see cref="NightSkyCloudFrom"/> of its darkest tenth, the Moon's share of
+    /// each taken out, and
     /// at least half its frames clear (a night that clears and then clouds over is evidence its clear stretch is clear: 2026-09-10
     /// had two clear hours and cloud after midnight, and the rule that demanded no cloud at all left that rig with no reference
     /// ever). A uniform overcast cannot be told from a clear night by one night alone, so the first reference
     /// of a rig can be wrong; it is replaced as soon as a later clear night of the rig is graded, since the most recent other
-    /// night wins. The sky level is the clear frames' darkest tenth, and each object's clearest patchiness their tenth for it.
+    /// night wins. The sky level is the clear frames' darkest tenth, and each object's clearest patchiness their tenth for it. A night whose
+    /// frames do not say where they were taken makes none: the same rig under another sky would be read against it.
     /// </summary>
     public static ImmutableArray<LightGradeReference> ClearNights(ImmutableDictionary<string, LightGrade> grades,
         ImmutableArray<LightGradeReference> references = default)
     {
-        Dictionary<NightGroup, (List<LightGrade> Clear, int Frames, bool Needed)> nights = [];
+        Dictionary<NightGroup, (List<(LightGrade Grade, LightGradeVerdict Verdict)> Clear, int Frames, bool Needed, bool Alone)> nights = [];
         foreach (var grade in grades.Values)
         {
-            if (grade.Twilight is not null || grade.Night == default || !float.IsFinite(grade.SkyLevel) || grade.SkyLevel <= 0f)
+            if (grade.Twilight is not null || grade.Night == default || !float.IsFinite(grade.SkyLevel) || grade.SkyLevel <= 0f
+                || !double.IsFinite(grade.SiteLatitude) || !double.IsFinite(grade.SiteLongitude))
             {
                 continue;
             }
             var group = new NightGroup(grade.Key with { ObjectKey = string.Empty }, grade.Rig, grade.Night);
-            var (clear, frames, needed) = nights.GetValueOrDefault(group, ([], 0, false));
+            var (clear, frames, needed, alone) = nights.GetValueOrDefault(group, ([], 0, false, references.IsDefault));
             var verdict = Verdict(grades, grade, references);
             if (verdict.ReferenceNight != default)
             {
@@ -578,41 +612,33 @@ public static partial class LightGrading
             }
             else if ((verdict.Causes & GradeCause.Cloud) == 0)
             {
-                clear.Add(grade);
+                clear.Add((grade, verdict));
             }
-            nights[group] = (clear, frames + 1, needed);
+            nights[group] = (clear, frames + 1, needed, alone || verdict.CloudUnjudged);
         }
 
         var made = ImmutableArray.CreateBuilder<LightGradeReference>();
-        foreach (var (group, (clear, frames, needed)) in nights)
+        foreach (var (group, (clear, frames, needed, alone)) in nights)
         {
             if (needed || clear.Count < MinClearFramesPerReference)
             {
                 continue;
             }
-            var site = (clear[0].SiteLatitude, clear[0].SiteLongitude);
-            var checkedAgainstAnother = false;
-            if (!references.IsDefault)
+            if (alone)
             {
-                foreach (var reference in references)
+                // No other night vouches for this one. The Moon's share is taken out of each frame by the night's own measure of it.
+                List<float> moonless = [.. clear.Select(static c => float.IsFinite(c.Verdict.OverMoonlight)
+                    ? c.Grade.SkyLevel * c.Verdict.OverMoonlight / c.Verdict.NightSky
+                    : c.Grade.SkyLevel)];
+                moonless.Sort();
+                if (clear.Count * 2 < frames || moonless[moonless.Count / 2] / moonless[moonless.Count / 10] >= NightSkyCloudFrom)
                 {
-                    if (reference.Key with { ObjectKey = string.Empty } == group.Key && reference.Rig == group.Rig && reference.Night != group.Night
-                        && reference.NightDarkestSky > 0f && SameSite(reference.SiteLatitude, site.SiteLatitude) && SameSite(reference.SiteLongitude, site.SiteLongitude))
-                    {
-                        checkedAgainstAnother = true;
-                        break;
-                    }
+                    continue;
                 }
-            }
-            List<float> sky = [.. clear.Select(static g => g.SkyLevel)];
-            sky.Sort();
-            if (!checkedAgainstAnother && (clear.Count * 2 < frames || sky[sky.Count / 2] / sky[sky.Count / 10] >= NightSkyCloudFrom))
-            {
-                continue;
             }
 
             Dictionary<string, List<float>> byObject = [];
-            foreach (var grade in clear)
+            foreach (var (grade, _) in clear)
             {
                 var onReferenceScale = grade.OnReferenceScale;
                 if (float.IsFinite(onReferenceScale) && onReferenceScale > 0f)
@@ -633,22 +659,26 @@ public static partial class LightGrading
                     objects.Add(new LightGradeObjectClearest(objectKey, values[values.Count / 10]));
                 }
             }
+            List<(float Level, FrameMoon Moon)> sky = [.. clear.Select(static c => (c.Grade.SkyLevel, FrameMoon.Of(c.Grade)))];
+            var night = new NightOfRig(sky);
+            var site = clear[0].Grade;
             made.Add(new LightGradeReference(group.Key, group.Rig, RoundSite(site.SiteLatitude), RoundSite(site.SiteLongitude), group.Night,
-                objects.ToImmutable(), sky[sky.Count / 10]));
+                objects.ToImmutable(), night.Darkest, (float)night.MoonAtDarkest, MoonResponseOf(sky, night.Darkest, night.MoonAtDarkest)));
         }
         return made.ToImmutable();
     }
 
     /// <summary>
     /// <paramref name="added"/> over <paramref name="existing"/>: a night of the same rig and site is replaced, and each rig and site
-    /// keeps only its <see cref="MaxReferenceNightsPerRig"/> most recent nights. Ordered by rig, then newest night first.
+    /// keeps only its <see cref="MaxReferenceNightsPerRig"/> most recent nights. Ordered by rig, then newest night first. A night with no site, which an
+    /// older program could write, is dropped: nothing may be read against it.
     /// </summary>
     public static ImmutableArray<LightGradeReference> MergeReferences(IEnumerable<LightGradeReference> existing, IEnumerable<LightGradeReference> added)
     {
         static (LightGradeKey, string, double, double) RigOfReference(LightGradeReference r)
             => (r.Key with { ObjectKey = string.Empty }, r.Rig, r.SiteLatitude, r.SiteLongitude);
         var merged = new Dictionary<((LightGradeKey, string, double, double), DateOnly), LightGradeReference>();
-        foreach (var reference in existing.Concat(added))
+        foreach (var reference in existing.Concat(added).Where(static r => double.IsFinite(r.SiteLatitude) && double.IsFinite(r.SiteLongitude)))
         {
             merged[(RigOfReference(reference), reference.Night)] = reference with { Key = reference.Key with { ObjectKey = string.Empty } };
         }
@@ -658,8 +688,8 @@ public static partial class LightGrading
             .OrderBy(static r => r.Rig, StringComparer.Ordinal).ThenByDescending(static r => r.Night)];
     }
 
-    private static bool SameSite(double a, double b)
-        => double.IsNaN(a) ? double.IsNaN(b) : !double.IsNaN(b) && Math.Abs(a - b) < 0.05;
+    /// <summary>Whether two coordinates are one site's. An unknown one (NaN) is no site: the skies of two places a rig was at differ by more than a cloud makes.</summary>
+    private static bool SameSite(double a, double b) => Math.Abs(a - b) < 0.05;
 
     /// <summary>
     /// Whether a patchiness reads as cloud: past <see cref="CloudFrom"/> against the group's clearest AND past
@@ -697,14 +727,64 @@ public static partial class LightGrading
     /// <summary>The share of its neighbours' stars (over <see cref="ScoredSnrFloor"/>) under which a frame has lost starlight, a second sign of cloud.</summary>
     public const float StarLossFrom = 0.9f;
 
+    /// <summary>The most stars a light may show and still count as having lost them.</summary>
+    internal const int StarsLostUpTo = 3;
+
+    /// <summary>The fewest lights of a run that must have shown <see cref="MinScoredStars"/> stars before one without any is cloud.</summary>
+    internal const int StarsLostMinLights = 3;
+
+    /// <summary>
+    /// The verdict on a light of a run that shows no stars (<see cref="StarsLostUpTo"/> at most) where the lights like it did: cloud. Null where it
+    /// has stars, was taken in twilight, or where fewer than <see cref="StarsLostMinLights"/> of <paramref name="run"/>'s lights of its group and
+    /// rig ever showed <see cref="MinScoredStars"/>, since a field that has none under a clear sky has lost nothing.
+    /// </summary>
+    /// <remarks>
+    /// For a run still arriving, never for a folder: such a light has no grade (<see cref="Grade"/>), so an overcast that closed within one exposure
+    /// was "not judged" for as long as it lasted, its lights were saved as good ones and the run never paused. What took the stars may as well be
+    /// dew, a closed cover or a dome, and the light is as lost: the name it gets is a suspicion, and the run looks again before it goes on. The lights
+    /// that had stars are counted, not averaged, so a long cloud does not make its own thin frames the standard.
+    /// </remarks>
+    internal static LightGradeVerdict? StarsLostVerdict(ImmutableDictionary<string, LightGrade> run, Image image, int stars)
+    {
+        if (stars > StarsLostUpTo)
+        {
+            return null;
+        }
+        var meta = image.ImageMeta;
+        if (TwilightOf(meta) is not null)
+        {
+            return null;
+        }
+        var (key, rig) = (LightGradeKey.Of(image), RigOf(meta));
+        var before = new List<int>();
+        foreach (var (_, light) in run)
+        {
+            if (light.Key == key && string.Equals(light.Rig, rig, StringComparison.Ordinal) && light.Metrics.StarCount >= MinScoredStars)
+            {
+                before.Add(light.Metrics.StarCount);
+            }
+        }
+        if (before.Count < StarsLostMinLights)
+        {
+            return null;
+        }
+        before.Sort();
+        return new LightGradeVerdict(0f, float.NaN, GradeCause.Cloud, 0f, StarsLost: new StarsLost(stars, before[before.Count / 2]));
+    }
+
     /// <summary>The cloud cause in words, saying which measure found it, for the Grade line and the file list's mark alike.</summary>
     public static string CloudInWords(in LightGradeVerdict verdict)
     {
+        if (verdict.StarsLost is { Before: > 0 } lost)
+        {
+            return string.Create(System.Globalization.CultureInfo.InvariantCulture,
+                $"Cloud: {lost.Left} {(lost.Left == 1 ? "star" : "stars")}, where this run's lights had {lost.Before}");
+        }
         // A frame that joined a run frame by frame is past the plain patchiness bar; one the bracket filled need not be, so it is
         // worded by the cloud around it, never by a patchiness that reads clear.
         var patchy = PatchyCloud(verdict.Patchiness, verdict.LocalPatchiness, verdict.LocalNoise, verdict.StarRatio)
             || (verdict.InCloudRun && verdict.Patchiness >= CloudFrom);
-        var bright = verdict.NightSky >= NightSkyCloudFrom;
+        var bright = verdict.BrightSky;
         var dim = verdict.Transparency < TransparencyCloudBelow;
         var transmits = string.Create(System.Globalization.CultureInfo.InvariantCulture,
             $"transmits {verdict.Transparency * 100:0} % of a clear night's light");
@@ -731,9 +811,8 @@ public static partial class LightGrading
             (false, false) when verdict.InCloudRun => string.Create(System.Globalization.CultureInfo.InvariantCulture,
                 $"Cloud: between cloud frames of this group at most {CloudBracketSpan.TotalMinutes:0} minutes apart"),
             (true, true) => string.Create(System.Globalization.CultureInfo.InvariantCulture,
-                $"Cloud: the sky is {verdict.Patchiness:0.0}x as patchy as the group's clearest and {verdict.NightSky:0.0}x as bright as the night's darkest"),
-            (false, true) => string.Create(System.Globalization.CultureInfo.InvariantCulture,
-                $"Cloud: the sky is {verdict.NightSky:0.0}x as bright as the night's darkest"),
+                $"Cloud: the sky is {verdict.Patchiness:0.0}x as patchy as the group's clearest and {BrightInWords(verdict)}"),
+            (false, true) => $"Cloud: the sky is {BrightInWords(verdict)}",
             _ => string.Create(System.Globalization.CultureInfo.InvariantCulture,
                 $"Cloud: the sky is {verdict.Patchiness:0.0}x as patchy as the group's clearest"),
         };
@@ -743,8 +822,16 @@ public static partial class LightGrading
                 $"{skyWords}; no clear frame in this run: judged against {verdict.ReferenceNight:yyyy-MM-dd}");
     }
 
-    /// <summary>The state of a run whose rig has no clear reference, for the Grade line and a cloud mark's tooltip alike.</summary>
-    public const string CloudUnjudgedInWords = "Cloud judged on this night alone: no clear night of this rig on file yet";
+    /// <summary>How bright a sky is, and with the Moon up how much of that the Moon does not explain.</summary>
+    private static string BrightInWords(in LightGradeVerdict verdict)
+        => float.IsFinite(verdict.OverMoonlight)
+            ? string.Create(System.Globalization.CultureInfo.InvariantCulture,
+                $"{verdict.NightSky:0.0}x as bright as the night's darkest, {verdict.OverMoonlight:0.0}x what the Moon explains")
+            : string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{verdict.NightSky:0.0}x as bright as the night's darkest");
+
+    /// <summary>The state of a run whose rig has no clear reference this night can be compared with (none, or none that knows this much
+    /// moonlight), for the Grade line and a cloud mark's tooltip alike.</summary>
+    public const string CloudUnjudgedInWords = "Cloud judged on this night alone: no clear night of this rig on file to compare it with";
 
     /// <summary>
     /// A frame's sky level as a multiple of its NIGHT's darkest tenth (the 10th percentile of the night's sky levels): every
@@ -753,7 +840,7 @@ public static partial class LightGrading
     /// frames left out. A target cloudy from its first frame to its last is invisible against its own group (its clearest tenth
     /// is cloud too) and plain against the night: on 2026-07-06 the owner's LMC run read 1.89 to 3.17 times the night's
     /// darkest, against at most 1.57 for any clear frame. NaN where the frame's sky was not read or the night has nothing to
-    /// compare with.
+    /// compare with. A bright Moon lifts a clear frame as far: <see cref="LightGradeVerdict.OverMoonlight"/> says what is left of it.
     /// </summary>
     public static float RelativeNightSky(ImmutableDictionary<string, LightGrade> grades, in LightGrade grade)
     {
@@ -761,8 +848,8 @@ public static partial class LightGrading
         {
             return float.NaN;
         }
-        return BaselinesOf(grades).NightDarkest.TryGetValue(new NightGroup(grade.Key with { ObjectKey = string.Empty }, grade.Rig, grade.Night), out var darkest)
-            ? grade.SkyLevel / darkest
+        return BaselinesOf(grades).Nights.TryGetValue(new NightGroup(grade.Key with { ObjectKey = string.Empty }, grade.Rig, grade.Night), out var night)
+            ? grade.SkyLevel / night.Darkest
             : float.NaN;
     }
 
@@ -823,6 +910,8 @@ public static partial class LightGrading
     /// moves smoothly all night as it climbs or sets, so a sky that turns against its own line is something else: on 2026-09-12 the
     /// second target's sky fell from 1.39 to 1.12 times the night's darkest over three hours, then turned at 03:55 and climbed to
     /// 1.21 by 04:37, the owner's end-of-night cloud marks, with the Moon down (new on 09-11) and the Sun still below -18 degrees.
+    /// <para>The Moon turns a sky too, as it rises and as it leaves the thick air near the horizon: a rise counts as cloud only where it also
+    /// stands past the bar with the most the Moon can have added taken off (<see cref="SkyRising"/>). The ratio itself is the plain one.</para>
     /// <para>It sees a CHANGE, so a haze that stays is caught for its first hour or so only: a risen frame leaves every later frame's
     /// line, and once too few clear frames remain in the window the frame is not read (at least <see cref="SkyTrendMinFrames"/>, or
     /// <see cref="SkyTrendMinFramesOverSpan"/> spanning <see cref="SkyTrendMinSpan"/>). The reach therefore depends on the cadence: a
@@ -837,7 +926,8 @@ public static partial class LightGrading
             ? ratio : float.NaN;
 
     /// <summary>Whether <paramref name="grade"/>'s sky stands above its trend (<see cref="SkyOverTrend"/>) by at least
-    /// <see cref="SkyRiseFrom"/> and by <see cref="SkyRiseSigmas"/> times the trend's own scatter, which the baselines then call cloud.</summary>
+    /// <see cref="SkyRiseFrom"/> and by <see cref="SkyRiseSigmas"/> times the trend's own scatter, whatever the Moon can have added to it since,
+    /// which the baselines then call cloud.</summary>
     public static bool SkyRising(ImmutableDictionary<string, LightGrade> grades, in LightGrade grade)
         => grade.Taken != default && BaselinesOf(grades).SkyRise.Contains(new TimedGroup(new RigGroup(grade.Key, grade.Rig), grade.Taken));
 
@@ -910,7 +1000,7 @@ public static partial class LightGrading
         public Dictionary<LightGradeKey, float> BestScore { get; } = [];
         public Dictionary<RigGroup, float> ClearestPatchiness { get; } = [];
         public Dictionary<RigGroup, float> ClearestOnReferenceScale { get; } = [];
-        public Dictionary<NightGroup, float> NightDarkest { get; } = [];
+        public Dictionary<NightGroup, NightOfRig> Nights { get; } = [];
         public Dictionary<TimedGroup, float> LocalFloor { get; } = [];
         public Dictionary<TimedGroup, float> LocalNoise { get; } = [];
         public Dictionary<TimedGroup, float> LocalStars { get; } = [];
@@ -925,7 +1015,7 @@ public static partial class LightGrading
         /// baselines are built, on the one thread that builds them.
         /// </summary>
         public long SideWindowFramesRead { get; private set; }
-        private readonly Dictionary<TimedGroup, float> _sky = [];
+        private readonly Dictionary<TimedGroup, (float Level, FrameMoon Moon, DateOnly Night)> _sky = [];
 
         /// <summary>
         /// The samples of each night, rig and OBJECT that a self-fitted expected sky is made from (the non-twilight frames that read a
@@ -940,7 +1030,7 @@ public static partial class LightGrading
             Dictionary<ObjectNight, List<(DateTimeOffset Taken, SkySample Sample)>> samples = [];
             Dictionary<RigGroup, List<float>> patchiness = [];
             Dictionary<RigGroup, List<float>> onReferenceScale = [];
-            Dictionary<NightGroup, List<float>> sky = [];
+            Dictionary<NightGroup, List<(float Level, FrameMoon Moon)>> sky = [];
             Dictionary<RigGroup, List<(DateTimeOffset Taken, float Patchiness)>> timed = [];
             Dictionary<RigGroup, List<(DateTimeOffset Taken, float Patchiness)>> timedStars = [];
             foreach (var grade in grades.Values)
@@ -953,6 +1043,7 @@ public static partial class LightGrading
                 {
                     continue;
                 }
+                var moon = FrameMoon.Of(grade);
                 if (float.IsFinite(grade.OnReferenceScale))
                 {
                     Add(onReferenceScale, new RigGroup(grade.Key, grade.Rig), grade.OnReferenceScale);
@@ -966,13 +1057,13 @@ public static partial class LightGrading
                         Add(timedStars, new RigGroup(grade.Key, grade.Rig), (grade.Taken, (float)grade.Metrics.StarCount));
                         if (float.IsFinite(grade.SkyLevel) && grade.SkyLevel > 0f)
                         {
-                            _sky[new TimedGroup(new RigGroup(grade.Key, grade.Rig), grade.Taken)] = grade.SkyLevel;
+                            _sky[new TimedGroup(new RigGroup(grade.Key, grade.Rig), grade.Taken)] = (grade.SkyLevel, moon, grade.Night);
                         }
                     }
                 }
                 if (float.IsFinite(grade.SkyLevel) && grade.SkyLevel > 0f && grade.Night != default)
                 {
-                    Add(sky, new NightGroup(grade.Key with { ObjectKey = string.Empty }, grade.Rig, grade.Night), grade.SkyLevel);
+                    Add(sky, new NightGroup(grade.Key with { ObjectKey = string.Empty }, grade.Rig, grade.Night), (grade.SkyLevel, moon));
                 }
                 if (grade.Night != default && grade.SurfaceRead)
                 {
@@ -1000,7 +1091,7 @@ public static partial class LightGrading
             }
             foreach (var (key, values) in sky)
             {
-                NightDarkest[key] = Tenth(values);
+                Nights[key] = new NightOfRig(values);
             }
             foreach (var (key, frames) in timed)
             {
@@ -1042,14 +1133,14 @@ public static partial class LightGrading
             var local = float.IsFinite(grade.Patchiness) && grade.Taken != default
                 && LocalFloor.TryGetValue(new TimedGroup(rig, grade.Taken), out var floor) && floor > 0f
                 ? grade.Patchiness / floor : float.NaN;
-            var nightSky = grade.Night != default && float.IsFinite(grade.SkyLevel) && grade.SkyLevel > 0f
-                && NightDarkest.TryGetValue(new NightGroup(grade.Key with { ObjectKey = string.Empty }, grade.Rig, grade.Night), out var darkest) && darkest > 0f
-                ? grade.SkyLevel / darkest : float.NaN;
+            var bright = grade.Night != default && float.IsFinite(grade.SkyLevel) && grade.SkyLevel > 0f
+                && Nights.TryGetValue(new NightGroup(grade.Key with { ObjectKey = string.Empty }, grade.Rig, grade.Night), out var night)
+                && SkyReadsBright(grade.SkyLevel / night.Darkest, night.OverMoonlight(grade.SkyLevel, FrameMoon.Of(grade)));
             var timed = new TimedGroup(rig, grade.Taken);
             var noise = grade.Taken != default && LocalNoise.TryGetValue(timed, out var n) ? n : float.NaN;
             var starRatio = grade.Taken != default && grade.Metrics.StarCount > 0 && LocalStars.TryGetValue(timed, out var st) && st > 0f
                 ? grade.Metrics.StarCount / st : float.NaN;
-            return PatchyCloud(patchiness, local, noise, starRatio) || CloudRun.Contains(timed) || SkyRise.Contains(timed) || nightSky >= NightSkyCloudFrom;
+            return PatchyCloud(patchiness, local, noise, starRatio) || CloudRun.Contains(timed) || SkyRise.Contains(timed) || bright;
         }
 
         // A window sliding over the group's frames in time order: O(n w log w) for w frames in a window, never a scan of the
@@ -1190,14 +1281,20 @@ public static partial class LightGrading
         // earlier frames' minutes, its scatter the MAD of their residuals.
         private void AddSkyRises(RigGroup key, List<(DateTimeOffset Taken, float Patchiness)> frames, bool[] cloud)
         {
-            List<(double Minutes, double Sky)> prior = [];
+            // Every frame's sky once, not once per frame whose window it stands in: a lookup hashes the group's names.
+            var skies = new (float Level, FrameMoon Moon, DateOnly Night)[frames.Count];
+            for (var k = 0; k < frames.Count; k++)
+            {
+                skies[k] = _sky.GetValueOrDefault(new TimedGroup(key, frames[k].Taken));
+            }
+            List<(double Minutes, double Sky, FrameMoon Moon)> prior = [];
             List<double> residuals = [];
             var risen = new bool[frames.Count];
             var start = 0;
             for (var k = 0; k < frames.Count; k++)
             {
-                var timed = new TimedGroup(key, frames[k].Taken);
-                if (!_sky.TryGetValue(timed, out var sky))
+                var (sky, moon, night) = skies[k];
+                if (!(sky > 0f))
                 {
                     continue;
                 }
@@ -1208,9 +1305,9 @@ public static partial class LightGrading
                 prior.Clear();
                 for (var i = start; i < k; i++)
                 {
-                    if (!cloud[i] && !risen[i] && _sky.TryGetValue(new TimedGroup(key, frames[i].Taken), out var earlier))
+                    if (!cloud[i] && !risen[i] && skies[i].Level > 0f)
                     {
-                        prior.Add(((frames[i].Taken - frames[k].Taken).TotalMinutes, earlier));
+                        prior.Add(((frames[i].Taken - frames[k].Taken).TotalMinutes, skies[i].Level, skies[i].Moon));
                     }
                 }
                 if (prior.Count < SkyTrendMinFrames
@@ -1219,7 +1316,7 @@ public static partial class LightGrading
                     continue;
                 }
                 double mx = 0, my = 0;
-                foreach (var (x, y) in prior)
+                foreach (var (x, y, _) in prior)
                 {
                     mx += x;
                     my += y;
@@ -1227,7 +1324,7 @@ public static partial class LightGrading
                 mx /= prior.Count;
                 my /= prior.Count;
                 double sxx = 0, sxy = 0;
-                foreach (var (x, y) in prior)
+                foreach (var (x, y, _) in prior)
                 {
                     sxx += (x - mx) * (x - mx);
                     sxy += (x - mx) * (y - my);
@@ -1240,18 +1337,43 @@ public static partial class LightGrading
                     continue;
                 }
                 residuals.Clear();
-                foreach (var (x, y) in prior)
+                foreach (var (x, y, _) in prior)
                 {
                     residuals.Add(y - (my + slope * (x - mx)));
                 }
                 var scatter = 1.4826 * MedianAbsoluteDeviation(residuals);
-                var ratio = (float)(sky / at);
-                SkyTrend[timed] = ratio;
-                if (!cloud[k] && ratio >= 1f + MathF.Max(SkyRiseFrom, (float)(SkyRiseSigmas * scatter / at)))
+                var timed = new TimedGroup(key, frames[k].Taken);
+                SkyTrend[timed] = (float)(sky / at);
+                var bar = 1 + Math.Max(SkyRiseFrom, SkyRiseSigmas * scatter / at);
+                if (!cloud[k] && sky / at >= bar && sky / (at + MostTheMoonAdded(moon, night, mx, sxx)) >= bar)
                 {
                     risen[k] = true;
                     SkyRise.Add(timed);
                 }
+            }
+
+            // The most the Moon can have turned this frame's sky off its line: the light it holds over the line its OWN light followed on the
+            // same earlier frames. A Moon that rises, or clears the thick air of the horizon, turns a sky up as a haze does, and what a
+            // nanolambert adds is not known before the night's frames have shown it, so the most it can add is allowed. A Moon that SETS does it
+            // too: the sky had been falling with its light and stops where it is, over the line that goes on falling, so a frame taken with the
+            // Moon down is asked as any other. Asked only where the sky has risen, so a clear night without a rise never pays for it.
+            double MostTheMoonAdded(in FrameMoon moon, DateOnly night, double meanMinutes, double spread)
+            {
+                if (night == default || !Nights.TryGetValue(new NightGroup(key.Key with { ObjectKey = string.Empty }, key.Rig, night), out var read))
+                {
+                    return 0;
+                }
+                double clean = 0, hazy = 0, perClean = 0, perHazy = 0;
+                foreach (var (x, _, m) in prior)
+                {
+                    clean += m.Clean;
+                    hazy += m.Hazy;
+                    perClean += (x - meanMinutes) * m.Clean;
+                    perHazy += (x - meanMinutes) * m.Hazy;
+                }
+                // The line at the frame's own time, minute 0, as the sky's own is read.
+                var back = spread > 0 ? meanMinutes / spread : 0;
+                return read.MostAdded(new FrameMoon(moon.Clean - (clean / prior.Count - perClean * back), moon.Hazy - (hazy / prior.Count - perHazy * back)));
             }
         }
 
@@ -1400,7 +1522,8 @@ public static partial class LightGrading
     /// <summary>
     /// From this multiple of its night's darkest tenth, a frame's sky reads as cloud and its colour is held at poor
     /// (<see cref="RelativeNightSky"/>). On the owner's marks of 2026-07-06 it caught all 75 frames of a run cloudy from start
-    /// to end and flagged no clear frame: the brightest clear sky that night, a target low in the town's glow, read 1.57.
+    /// to end and flagged no clear frame: the brightest clear sky that night, a target low in the town's glow, read 1.57. With the Moon up
+    /// a frame must also stand <see cref="MoonlitSkyCloudFrom"/> over what the Moon explains.
     /// </summary>
     public const float NightSkyCloudFrom = 1.8f;
 

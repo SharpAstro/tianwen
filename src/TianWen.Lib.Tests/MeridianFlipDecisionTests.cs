@@ -91,6 +91,20 @@ public class MeridianFlipDecisionTests
         action.ShouldBe(FlipAction.WaitForObstructionClear);
     }
 
+    /// <summary>Between the start of the zone and the flip exposures wait only where a zone is configured and the tube still has to flip.</summary>
+    [Theory]
+    [InlineData(0, 3, false, FlipAction.Continue)]                  // no zone: the run images on up to the flip
+    [InlineData(5, 3, false, FlipAction.WaitForObstructionClear)]
+    [InlineData(5, -3, true, FlipAction.WaitForObstructionClear)]   // east of the meridian every tube is on its destination side
+    [InlineData(5, 3, true, FlipAction.Continue)]                   // slewed straight to a target that had already crossed
+    public void OnlyAConfiguredZoneAndATubeThatHasToFlipHoldExposuresBack(double zoneMinutes, double minutesPastMeridian, bool alreadyOnCorrectSide, FlipAction expected)
+    {
+        var config = MakeConfig(obstructionMinutesBefore: zoneMinutes);
+
+        MeridianFlipDecision.DecideFlipAction(minutesPastMeridian / 60.0, pierSideChanged: false, alreadyOnCorrectSide, hasFlipped: false, config)
+            .ShouldBe(expected);
+    }
+
     [Fact]
     public void GivenInFlipWindowWhenDecideThenCommandFlip()
     {

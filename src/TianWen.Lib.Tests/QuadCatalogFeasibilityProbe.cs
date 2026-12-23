@@ -885,8 +885,7 @@ namespace TianWen.Lib.Tests
             try
             {
                 var dim = image.GetImageDim() ?? throw new InvalidOperationException("the crop carries no plate scale");
-                var db = new CelestialObjectDB();
-                await db.InitDBAsync(waitForTycho2BulkLoad: true, cancellationToken: ct);
+                var db = await SharedCatalogDB.InitAsync(ct);
                 var solver = new CatalogPlateSolver(db, NullLogger<CatalogPlateSolver>.Instance);
                 var hint = new WCS(image.ImageMeta.TargetRA, image.ImageMeta.TargetDec);
                 var exposureStart = image.ImageMeta.ExposureStartTime;

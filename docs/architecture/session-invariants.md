@@ -57,6 +57,14 @@ the state it was slewed in and a naive "flip when HA > 0" is trivially true fore
 zero exposures. **Never re-introduce an HA-only flip check**; gate on the *destination* side + the
 `hasFlipped` memory. Pinned by `MeridianFlipDecisionTests` + a `mountPort:"SkyWatcher"` loop test.
 
+**What keeps exposures from starting is `holdExposures`, never leaving a pass early.** Exposures start at the top of the imaging loop's pass, so
+a `continue` at its foot only skips the looks. The pause before the meridian (`MeridianFlipObstructionZoneMinutesBefore`, "Pause before the
+meridian") was such a `continue`: the log said on every tick that exposures were paused, and each went on starting. A configured pause now holds
+them from there to the flip; a frame under way is fetched and saved, and the status line says what the run waits for. With none, the default, the
+run images on up to the flip. The mount tracks on through the pause: what stops it is its limits. A camera held back is asked for no picture
+(`NothingToFetch`; each tick logged a failed fetch) and is shown as idle, not as downloading its last frame. Pinned by
+`SessionObservationLoopTests.GivenAPauseBeforeTheMeridianThenNoExposureStartsFromThereToTheFlip`.
+
 **A started exposure's frame is pending until it is fetched, saved or lost (#2706):** `ImagingLoopAsync` starts an exposure on a camera
 that reads `Idle`, and fetches when the tick countdown runs out. The ticker drops the ticks a late pass missed, so after a hold-up (a
 settle, a guider recovery) a shutter can have closed with the countdown still running, and `StartExposureAsync` clears the picture in the
@@ -85,11 +93,17 @@ worst, so the session asks of every light, as it lands, whether it was shot thro
 **One judge, the viewer's.** `LiveCloudJudge` (`TianWen.Lib.Imaging.Grading`) grades each light on the stars the imaging loop
 already found on it (`LightGrading.Grade`) and answers through `LightGrading.Verdict`, the one place the viewer's file list
 and Grade section judge a frame too, so the session and the viewer cannot disagree. One judge per OTA per observation (a new
-target starts with none). It is handed the rig's clear nights the viewer recorded (`LightGradeReferenceStore`,
+target starts with none; one whose loop starts again, after a guider that would not restart, say, goes on with its own and with its clearest
+light, `Session.SkyOfAsync`). It is handed the rig's clear nights the viewer recorded (`LightGradeReferenceStore`,
 `Viewer/clear-sky.json`, #1976), so a target cloudy from its first light is judged against another night rather than being
-its own clear baseline; with none on file the run's own frames decide, exactly as before. A light with no grade (no stars, no
-usable score) is NOT JUDGED, which leaves the state as it was: never read it as clear. On by default,
+its own clear baseline; with none on file the run's own frames decide, exactly as before. A light with no grade (no usable score) is
+NOT JUDGED, which leaves the state as it was: never read it as clear. On by default,
 `SessionConfiguration.DetectCloudWhileImaging`; `false` images through cloud as before #1977.
+
+**A light that lost its stars is cloud** (`LightGrading.StarsLostVerdict`): up to 3 stars, where at least 3 of this run's lights of its
+group and rig showed 20 or more. It has nothing to be graded by, so an overcast that closed within one exposure was not judged for as
+long as it lasted: its lights were saved under their normal names and the run never paused. A field that shows no stars under a clear sky
+has lost nothing, and twilight is not asked.
 
 **What a cloud light changes, and what a clear one gives back.** Every verdict lands through ONE method,
 `Session.RecordLatestLightCloud`, which keeps, per OTA, when the run of cloud began (null while the latest judged light was
@@ -98,7 +112,8 @@ clear). While an OTA's latest light is cloud:
 - the light is written `MAYBE_CLOUD_frame_...fits` (`CaptureRejection.SuspectedCloudPrefix`, `QueuedImageWrite.SuspectedCloud`),
   the nearly-done frame kept before a flip included;
 - it adds no sample to the focus-drift window (`_frameMetricsHistory`) and runs no drift check, no baseline and no star-count
-  test of its own: its HFD and star count describe the sky, not the focus;
+  test of its own: its HFD and star count describe the sky, not the focus. A light with next to no stars is kept out of the window and
+  the baseline whatever it was judged;
 - a meridian flip skips its recentre and its field-rotation check (`CompleteMeridianFlipAsync`): the verdict is
   `FlipEvidence.Inconclusive` and the mount's own report is believed. Pinned, with a clear-again positive control, by
   `MeridianFlipVerificationSessionTests.AFlipUnderCloudRunsNoPlateSolveAndOnceClearTheSolvesResume`.
@@ -108,15 +123,50 @@ clears, so the target stays where the flip's goto left it for the rest of that o
 usual). Accepted, since the issue asks only that the solve be skipped; a recentre on the first clear light would be its own change.
 
 **Cloud that lasts is a condition deterioration.** Cloud on an OTA for longer than `SessionConfiguration.CloudWaitTimeout`
-(null is `DefaultCloudWaitTimeout`, 15 minutes) takes the existing path (`PauseForConditionRecoveryAsync`, shared with the
-star-count test): guiding paused, a wait up to `ConditionRecoveryTimeout` for the sky to come back to the drift baseline (or,
-with none yet, the last clear light's metrics; never a clear light at all gives the target up at once), then imaging
-resumes or the observation is given up. Parking stays with the safety and weather paths. **This is a behaviour change for
-every run on the defaults**: a sudden cloud-over used to pause guiding at once through the star-count test (no frames
-written); it now images on for up to 15 minutes, every frame saved `MAYBE_CLOUD_`, before the same pause. Long enough that a
-passing cloud does not abandon the target, short enough that an overcast hour does not burn the observation into suspect
-files. `SessionImagingTests.GivenCloudsRollingInWhenStarCountDropsThenConditionDetected` keeps the star-count path covered
+(null is `DefaultCloudWaitTimeout`, 15 minutes) takes the one path there is for a sky that has gone
+(`PauseForConditionRecoveryAsync`, shared with the star-count test): the lights still in the write queue are saved, guiding is paused,
+and the run waits up to `ConditionRecoveryTimeout` (null is 10 minutes) for the starlight to come back; then imaging resumes, or the
+observation is given up. A target with no clear light to compare the sky with is given up at once. Parking stays with the safety
+and weather paths. **A sudden cloud-over is imaged through for up to 15 minutes**, every frame saved `MAYBE_CLOUD_`, before that
+pause. Long enough that a passing cloud does not abandon the target, short enough that an overcast hour does not burn the observation
+into suspect files. `SessionImagingTests.GivenCloudsRollingInWhenStarCountDropsThenConditionDetected` keeps the star-count path covered
 by turning the judge off; `SessionCloudTests` covers the cloud path.
+
+**The pause ends on starlight, never on a count of stars** (`WaitForConditionRecoveryAsync`). Once a minute the telescope that asked for
+the pause takes a short frame, and the light of its brightest stars is compared with that of a light it took of the same target
+(`Starlight.ShareOf`): `ConditionDeteriorationThreshold` (0.5) of it, second for second, is a clear sky.
+- A count says little about the sky. 5 s of nine real skies showed between 3 and 97 % of the stars of their light while it was clear, and
+  between 1 and 100 % under a magnitude of cloud; the light of thirty stars told clear from cloud on all nine
+  (`docs/measurements/cloud-recovery-2026-12.md`). By the count a clear sky read as cloudy on five of them, so the run gave the target up.
+- The light it is held against is the one through the CLEAREST sky, by filter and gain (`ClearSky`), never the newest: fog or dew that thickens
+  from light to light would take the newest along with it. Where the filter in place has seen no clear sky, the wheel goes to one that has.
+- The test frame is as long as the field needs (`Starlight.TestExposure`, 5 s to a minute) and is fetched however slowly the camera reads out
+  (`SlowReadoutPatience`, a minute). A camera that needed over 2 s was never read at all, so its run never recovered.
+
+**A star count that falls alone pauses nothing.** Under a rising Moon or towards dawn it falls with every star as bright as before. So a light
+under the threshold by its count is asked for its starlight too, and pauses the run only where that is under it as well. Otherwise
+the check above would find the sky clear, and each light after it would pause again.
+
+**Each OTA's light is looked at when it lands, and what stops the guiding waits for the others.** The looks for cloud, focus and dither
+were taken only on a tick on which every OTA landed a light, so two cameras out of step (a slower readout, another sub length) got none of
+the three for as long as the target lasted. Now each OTA's newest light is looked at by itself. A pause, a refocus and a dither stop the
+guiding, though, which would spoil a frame another OTA is exposing: each waits for the frames under way, and no exposure starts meanwhile
+(`WaitsForFramesUnderWay`). A camera more than a minute late is waited for no longer. A dither is due once an OTA has landed
+`DitherEveryNthFrame` lights (`DitherDecision`). Another OTA may then still be on its first light since the last dither. With a third of the light that
+would start next or more to go, the OTA that landed starts that light and the dither waits; with less, or when the first light is only being read out,
+no exposure starts until it has landed. Going by whether a light was still under way let one camera start another just before the other's landed, and
+the late camera sat idle for that whole sub every cycle. It is the next light's sub that counts, as that is what the late camera would wait for: at a
+ladder's step from 60 s to 300 s the landed one's says nothing. And the limit is not the half at which either choice idles a camera for as long: with
+another light that time falls into a longer cycle with one dither in it. At a half, 120 s beside 180 s was held every time, as a light is noticed as
+landed a few seconds after its shutter closed.
+
+**A wait over a tracking mount watches the rig** (`SleepWatchingTheRigAsync`). The poll of the devices is what checks the mount's limits, and
+neither the recovery wait nor the cloud gate polled, so the mount tracked on past a limit for as long as they lasted. Both now sleep through
+this one, and end early when the poll finds something the run has to act on (`RunNeedsAttention`). A new wait of more than seconds owes the same.
+
+**The cloud gate asks every OTA that can say something** (`Session.Imaging.SkyGauge.cs`): the ones with a gauge from rough focus, best first, and
+one that sees the sky clear ends the hold. Only the first was asked, and one on a narrowband filter can never be gauged, so the night waited the
+whole hold out.
 
 **`MAYBE_CLOUD_` is a suspicion, never a reject.** `CaptureRejection.IsRejectedAtCapture` is false for it, so every `BAD_`
 reader keeps its meaning. The stacker leaves such frames out by default and says how many (`StackingOptions.IncludeSuspectedCloud`,
@@ -130,10 +180,28 @@ same rename). The Grade section counts the folder's suspected frames apart from 
 simulated clear sky the fixed structure a real one carries. Without it a clear fake sky is shot noise alone, whose
 patchiness is the ratio of two noise draws, and the judge called about one clear frame in five cloud: every fake-driven
 session, the functional suites and an unattended GUI or TUI run alike, would write `MAYBE_CLOUD_` files and thin its focus
-history at that rate. **The field must be smooth**: a block keeps its gain across its interior and eases to its
+history at that rate. **Its cloud is on every frame it draws**, a colour camera's catalogue field included: that one alone stayed clear
+under any cloud, so no test of a colour rig saw one. **The field must be smooth**: a block keeps its gain across its interior and eases to its
 neighbour's over 8 px either side of the edge. A hard step there was found as faint "stars" on a starless overcast frame,
 and the built-in guider re-acquired one every frame where it should have failed acquisition
 (`FakeCameraMountCouplingTests.GivenCloudWhenGuidingRestartsWithReusedCalibrationThenAcquisitionFailsLoudly` hung).
+
+## Rough focus under a cloudy sky
+
+`InitialRoughFocusAsync` points near the zenith and takes longer and longer frames at a high gain until every telescope shows 15 stars. What it
+does when they do not come:
+
+- **It looks on until the night ends.** Every quarter of an hour it points near the zenith again and starts over with 1 s frames. It used to
+  start none after the first quarter of an hour, so a run that began under cloud sat there for good, however clear the sky became, with its
+  covers open under the day's sky. At the night's end (`SessionEndTimeAsync`) it fails and says how many telescopes saw no stars.
+- **Each frame is read once.** A native driver hands a frame over once and has none after it; an ASCOM or Alpaca camera gives the same one again,
+  each time as one more without stars. So a frame that has been read is not asked for again (`frameToCome`), and the fake camera now hands each
+  over once too, as the native drivers do.
+- **The gain is the camera's own again whatever ends the look**, a failure and a stop included. The high gain is three quarters of the way up
+  the camera's range (`RoughFocusGain`); it was worked out from the lowest gain twice, which on a camera that starts at 0 was 0.
+
+Pinned by `RoughFocusLooksOnUntilTheSkyHasCleared`, `RoughFocusGivesUpWhenTheNightIsOver` and
+`RoughFocusLooksAtAHighGainAndGivesTheCameraItsOwnBack` (`SessionLifecycleTests`).
 
 ## Moved from CLAUDE.md, 2026-11-15
 

@@ -196,7 +196,6 @@ internal partial record Session
         // A mount that cannot goto focuses wherever the operator aimed it at setup: its zenith slew threw and failed the
         // whole run (docs/plans/slew-less-mount.md).
         var pointsWithoutGoto = MountPointsWithoutGoto;
-        var slewTime = await GetMountUtcNowAsync(cancellationToken);
         if (pointsWithoutGoto)
         {
             _logger.LogInformation("RoughFocus: the mount {Mount} cannot goto, focusing where the rig points.", mount);
@@ -204,46 +203,11 @@ internal partial record Session
         else
         {
             _logger.LogInformation("Slew mount {Mount} near zenith to verify that we have rough focus.", mount);
-
-            // coordinates not quite accurate at this point (we have not plate-solved yet) but good enough for this purpose.
-            await mount.Driver.BeginSlewToZenithAsync(distMeridian, cancellationToken).ConfigureAwait(false);
-            slewTime = await GetMountUtcNowAsync(cancellationToken);
-
-            _currentActivity = "Waiting for slew to complete\u2026";
-            _logger.LogInformation("RoughFocus: waiting for slew to complete...");
-            if (!await ResilientInvokeAsync(
-                    mount.Driver,
-                    ct => mount.Driver.WaitForSlewCompleteAsync(PollDeviceStatesAsync, ct),
-                    ResilientCallOptions.IdempotentRead, cancellationToken).ConfigureAwait(false))
-            {
-                _logger.LogError("Failed to complete slewing of mount {Mount}", mount);
-
-                return false;
-            }
         }
 
-        // Update camera targets with current mount position for FITS headers and synthetic star
-        // rendering. Target is a J2000 quantity, so convert from the mount's native frame.
-        if (await ResilientInvokeAsync(
-                mount.Driver, ct => mount.Driver.GetRaDecJ2000Async(ct),
-                ResilientCallOptions.IdempotentRead, cancellationToken) is not { } zenithJ2000)
+        if (await PointNearZenithAsync(distMeridian, pointsWithoutGoto, cancellationToken) is not { } pointed)
         {
-            _logger.LogError("RoughFocus: could not read mount pointing in J2000 (transform unavailable).");
             return false;
-        }
-        var zenithTarget = new Target(zenithJ2000.RaJ2000, zenithJ2000.DecJ2000, pointsWithoutGoto ? "Where the rig points" : "Zenith", null);
-        for (var i = 0; i < Setup.Telescopes.Length; i++)
-        {
-            var cam = Setup.Telescopes[i].Camera.Driver;
-            cam.Target = zenithTarget;
-
-            // Sync camera's FocusPosition from the focuser so defocus-dependent rendering is correct
-            if (Setup.Telescopes[i].Focuser?.Driver is { Connected: true } foc)
-            {
-                cam.FocusPosition = await ResilientInvokeAsync(
-                    foc, foc.GetPositionAsync,
-                    ResilientCallOptions.IdempotentRead, cancellationToken);
-            }
         }
 
         _currentActivity = "Guider plate-solve (60s timeout)\u2026";
@@ -269,29 +233,131 @@ internal partial record Session
             }
         }
 
-        var origGain = new short[count];
+        // What each camera's gain is put back to, null once it is or where it was never changed.
+        var gainBefore = new short?[count];
+        try
+        {
+            return await LookForStarsAtZenithAsync(gainBefore, pointed, distMeridian, pointsWithoutGoto, cancellationToken);
+        }
+        finally
+        {
+            // A rough focus that fails or is stopped leaves no camera at the gain it looked for stars with: the next run would take its lights at it.
+            for (var i = 0; i < count; i++)
+            {
+                if (gainBefore[i] is { } gain)
+                {
+                    var camera = Setup.Telescopes[i].Camera.Driver;
+                    await CatchAsync(ct => camera.SetGainAsync(gain, ct), CancellationToken.None).ConfigureAwait(false);
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// The gain rough focus looks for stars at: three quarters of the way up the camera's range, or its present one where that is higher. Null where
+    /// the camera does not say its range or its present gain, since a gain that cannot be put back is not changed.
+    /// </summary>
+    internal static short? RoughFocusGain(short present, short lowest, short highest)
+        => present >= 0 && lowest > short.MinValue && highest > lowest
+            ? Math.Max(present, (short)(lowest + (highest - lowest) * 3 / 4))
+            : null;
+
+    /// <summary>Where the rig points for the rough focus (J2000), and since when.</summary>
+    private readonly record struct ZenithPointing(double RaHours, double DecDeg, DateTime Since);
+
+    /// <summary>
+    /// Slews near the zenith, or stays where it is on a mount that cannot goto, and tells the cameras where that is. Null, and logged, when the mount
+    /// does not get there or cannot say where it points.
+    /// </summary>
+    private async ValueTask<ZenithPointing?> PointNearZenithAsync(TimeSpan distMeridian, bool pointsWithoutGoto, CancellationToken cancellationToken)
+    {
+        var mount = Setup.Mount;
+        var slewTime = await GetMountUtcNowAsync(cancellationToken);
+        if (!pointsWithoutGoto)
+        {
+            // coordinates not quite accurate at this point (we have not plate-solved yet) but good enough for this purpose.
+            await mount.Driver.BeginSlewToZenithAsync(distMeridian, cancellationToken).ConfigureAwait(false);
+            slewTime = await GetMountUtcNowAsync(cancellationToken);
+
+            _currentActivity = "Waiting for slew to complete\u2026";
+            _logger.LogInformation("RoughFocus: waiting for slew to complete...");
+            if (!await ResilientInvokeAsync(
+                    mount.Driver,
+                    ct => mount.Driver.WaitForSlewCompleteAsync(PollDeviceStatesAsync, ct),
+                    ResilientCallOptions.IdempotentRead, cancellationToken).ConfigureAwait(false))
+            {
+                _logger.LogError("Failed to complete slewing of mount {Mount}", mount);
+
+                return null;
+            }
+        }
+
+        // Update camera targets with current mount position for FITS headers and synthetic star
+        // rendering. Target is a J2000 quantity, so convert from the mount's native frame.
+        if (await ResilientInvokeAsync(
+                mount.Driver, ct => mount.Driver.GetRaDecJ2000Async(ct),
+                ResilientCallOptions.IdempotentRead, cancellationToken) is not { } zenithJ2000)
+        {
+            _logger.LogError("RoughFocus: could not read mount pointing in J2000 (transform unavailable).");
+            return null;
+        }
+        var zenithTarget = new Target(zenithJ2000.RaJ2000, zenithJ2000.DecJ2000, pointsWithoutGoto ? "Where the rig points" : "Zenith", null);
+        for (var i = 0; i < Setup.Telescopes.Length; i++)
+        {
+            var cam = Setup.Telescopes[i].Camera.Driver;
+            cam.Target = zenithTarget;
+
+            // Sync camera's FocusPosition from the focuser so defocus-dependent rendering is correct
+            if (Setup.Telescopes[i].Focuser?.Driver is { Connected: true } foc)
+            {
+                cam.FocusPosition = await ResilientInvokeAsync(
+                    foc, foc.GetPositionAsync,
+                    ResilientCallOptions.IdempotentRead, cancellationToken);
+            }
+        }
+        return new ZenithPointing(zenithJ2000.RaJ2000, zenithJ2000.DecJ2000, slewTime);
+    }
+
+    /// <summary>
+    /// The part of <see cref="InitialRoughFocusAsync"/> that takes frames: longer and longer ones at a high gain, until every telescope shows 15 stars.
+    /// A quarter of an hour without them slews back to the zenith and begins again with short ones, for as long as the night lasts. Each camera's own
+    /// gain is kept in <paramref name="gainBefore"/> until it has it back.
+    /// </summary>
+    private async ValueTask<bool> LookForStarsAtZenithAsync(short?[] gainBefore, ZenithPointing pointed, TimeSpan distMeridian,
+        bool pointsWithoutGoto, CancellationToken cancellationToken)
+    {
+        var count = Setup.Telescopes.Length;
+        // Nothing else ends a run that never sees a star: it stood under the day's sky with its covers open until somebody stopped it.
+        var nightEnds = await SessionEndTimeAsync(pointed.Since, cancellationToken);
+
+        var expTimesSec = new int[count];
+        var hasRoughFocus = new bool[count];
+        // Whether a telescope's frame is still to be read. One that has been is not asked for again: a native driver hands a frame over once, and
+        // through ASCOM or Alpaca the whole of it would be read out again every time round, each time as one more without stars.
+        var frameToCome = new bool[count];
+
+        async ValueTask ExposeAsync(int telescopeIndex)
+        {
+            frameToCome[telescopeIndex] = true;
+            await Setup.Telescopes[telescopeIndex].Camera.Driver.StartExposureAsync(
+                TimeSpan.FromSeconds(expTimesSec[telescopeIndex]), cancellationToken: cancellationToken);
+        }
+
         for (var i = 0; i < count; i++)
         {
             var camDriver = Setup.Telescopes[i].Camera.Driver;
 
-            if (camDriver.UsesGainValue)
+            if (camDriver.UsesGainValue
+                && await camDriver.GetGainAsync(cancellationToken) is var present
+                && RoughFocusGain(present, camDriver.GainMin, camDriver.GainMax) is { } high)
             {
-                origGain[i] = await camDriver.GetGainAsync(cancellationToken);
-
-                // set high gain
-                await camDriver.SetGainAsync((short)MathF.Truncate((camDriver.GainMin + camDriver.GainMin) * 0.75f), cancellationToken);
-            }
-            else
-            {
-                origGain[i] = short.MinValue;
+                gainBefore[i] = present;
+                await camDriver.SetGainAsync(high, cancellationToken);
             }
 
-            await camDriver.StartExposureAsync(TimeSpan.FromSeconds(1), cancellationToken: cancellationToken);
+            expTimesSec[i] = 1;
+            await ExposeAsync(i);
         }
-
-        var expTimesSec = new int[count];
-        var hasRoughFocus = new bool[count];
-        Array.Fill(expTimesSec, 1);
 
         while (!cancellationToken.IsCancellationRequested)
         {
@@ -303,8 +369,9 @@ internal partial record Session
 
                 await PollDeviceStatesAsync(cancellationToken);
 
-                if (await camDriver.GetImageAsync(cancellationToken) is { Width: > 0, Height: > 0 } image)
+                if (frameToCome[i] && await camDriver.GetImageAsync(cancellationToken) is { Width: > 0, Height: > 0 } image)
                 {
+                    frameToCome[i] = false;
                     PublishCapturedImage(i, image);
 
                     // The star count is all rough focus reads from the frame, so its own hold ends there;
@@ -328,16 +395,17 @@ internal partial record Session
                     {
                         expTimesSec[i]++;
 
-                        if (await GetMountUtcNowAsync(cancellationToken) - slewTime + TimeSpan.FromSeconds(count * 5 + expTimesSec[i]) < distMeridian)
+                        if (await GetMountUtcNowAsync(cancellationToken) - pointed.Since + TimeSpan.FromSeconds(count * 5 + expTimesSec[i]) < distMeridian)
                         {
-                            await camDriver.StartExposureAsync(TimeSpan.FromSeconds(expTimesSec[i]), cancellationToken: cancellationToken);
+                            await ExposeAsync(i);
                         }
                     }
                     else
                     {
-                        if (camDriver.UsesGainValue && origGain[i] is >= 0)
+                        if (gainBefore[i] is { } gain)
                         {
-                            await camDriver.SetGainAsync(origGain[i], cancellationToken);
+                            await camDriver.SetGainAsync(gain, cancellationToken);
+                            gainBefore[i] = null;
                         }
 
                         // Capture the zenith night-sky gauge from this rough-focus frame (detected vs
@@ -347,7 +415,7 @@ internal partial record Session
                         // zenith the gauge is anchored to.
                         if (!hasRoughFocus[i] && !pointsWithoutGoto)
                         {
-                            await CaptureZenithGaugeAsync(i, stars.Count, expTimesSec[i], zenithJ2000.RaJ2000, zenithJ2000.DecJ2000, cancellationToken);
+                            await CaptureZenithGaugeAsync(i, stars.Count, expTimesSec[i], pointed.RaHours, pointed.DecDeg, cancellationToken);
                         }
 
                         hasRoughFocus[i] = true;
@@ -357,30 +425,38 @@ internal partial record Session
 
             if (cancellationToken.IsCancellationRequested) break;
 
-            // slew back to start position (a mount that cannot goto stays where it points, so its window just restarts)
-            if (await GetMountUtcNowAsync(cancellationToken) - slewTime > distMeridian)
-            {
-                if (!pointsWithoutGoto)
-                {
-                    await mount.Driver.BeginSlewToZenithAsync(distMeridian, cancellationToken).ConfigureAwait(false);
-                }
-
-                slewTime = await GetMountUtcNowAsync(cancellationToken);
-
-                if (!pointsWithoutGoto && !await ResilientInvokeAsync(
-                        mount.Driver,
-                        ct => mount.Driver.WaitForSlewCompleteAsync(PollDeviceStatesAsync, ct),
-                        ResilientCallOptions.IdempotentRead, cancellationToken).ConfigureAwait(false))
-                {
-                    _logger.LogError("Failed to complete slewing of mount {Mount}", mount);
-
-                    return false;
-                }
-            }
-
             if (hasRoughFocus.All(v => v))
             {
                 return true;
+            }
+
+            var now = await GetMountUtcNowAsync(cancellationToken);
+            if (now >= nightEnds)
+            {
+                _logger.LogError("RoughFocus: the night is over and {Without} of {Count} telescopes never showed 15 stars.",
+                    hasRoughFocus.Count(static v => !v), count);
+                return false;
+            }
+
+            // slew back to start position (a mount that cannot goto stays where it points, so its window just restarts)
+            if (now - pointed.Since > distMeridian)
+            {
+                if (await PointNearZenithAsync(distMeridian, pointsWithoutGoto, cancellationToken) is not { } again)
+                {
+                    return false;
+                }
+                pointed = again;
+
+                // The last frame before this had none after it, so without a new one here nobody would look at the sky again, however clear it got.
+                // Short ones first: a long one under a sky that has cleared may show nothing but its own glow.
+                for (var i = 0; i < count; i++)
+                {
+                    if (!hasRoughFocus[i] && await Setup.Telescopes[i].Camera.Driver.GetCameraStateAsync(cancellationToken) is CameraState.Idle)
+                    {
+                        expTimesSec[i] = 1;
+                        await ExposeAsync(i);
+                    }
+                }
             }
 
             await _timeProvider.SleepAsync(TimeSpan.FromMilliseconds(100), cancellationToken);
@@ -881,6 +957,8 @@ internal partial record Session
         }
 
         _logger.LogWarning("Auto-focus telescope #{TelescopeNumber}: hyperbola fit did not converge.", telescopeIndex + 1);
+        // This run is over too, and what is left here is shown as the run in progress.
+        _activeFocusSamples = [];
         return (false, default);
     }
 

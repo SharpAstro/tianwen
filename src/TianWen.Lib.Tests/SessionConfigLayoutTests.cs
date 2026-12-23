@@ -29,13 +29,10 @@ namespace TianWen.Lib.Tests
             BodyText: new RGBAColor32(0xff, 0xff, 0xff, 0xff), DimText: new RGBAColor32(0x80, 0x80, 0x80, 0xff),
             RowBg: new RGBAColor32(0x10, 0x10, 0x18, 0xff), RowAltBg: new RGBAColor32(0x1a, 0x1a, 0x24, 0xff),
             SelectedRowBg: new RGBAColor32(0x2a, 0x6b, 0xb8, 0xff),
-            ToggleOnBg: new RGBAColor32(0x30, 0x60, 0x40, 0xff), ToggleOffBg: new RGBAColor32(0x40, 0x30, 0x30, 0xff),
-            CycleBg: new RGBAColor32(0x30, 0x50, 0x80, 0xff),
             DisabledBg: new RGBAColor32(0x33, 0x33, 0x3a, 0xff),
             WarnText: new RGBAColor32(0xff, 0xa0, 0x40, 0xff),
             FontSize: 14f, HeaderHeight: 28f, ItemHeight: 26f,
-            LabelWidth: 160f, Padding: 8f,
-            ToggleButtonWidth: 60f, CycleButtonWidth: 140f);
+            LabelWidth: 160f, Padding: 8f);
 
         private static ImmutableArray<ConfigGroup> Groups => SessionConfigGroups.Groups;
         private static SessionConfiguration Config => SessionTabState.DefaultConfiguration;

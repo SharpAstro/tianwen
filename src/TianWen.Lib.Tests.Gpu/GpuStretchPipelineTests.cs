@@ -5,7 +5,6 @@ using Shouldly;
 using System;
 using System.Collections.Immutable;
 using System.Diagnostics;
-using System.Threading;
 using System.Threading.Tasks;
 using TianWen.Lib.Astrometry;
 using TianWen.Lib.Astrometry.Catalogs;
@@ -42,10 +41,6 @@ public sealed class GpuStretchPipelineTests : IClassFixture<OffscreenGpuFixture>
     // synthesised, so this exercises the GPU path on production-shaped data.
     private const string VelaFixture = "Vela_SNR_Panel_10-Multi-NB-color-Hydrogen-alpha-Oxygen_III-crop";
 
-    // Same catalog DB cache as StretchTests_NewPipeline -- Tycho-2 bulk load is heavy.
-    private static ICelestialObjectDB? _cachedDb;
-    private static readonly SemaphoreSlim _dbSem = new(1, 1);
-
     private readonly OffscreenGpuFixture _gpu;
     private readonly ITestOutputHelper output;
 
@@ -57,24 +52,6 @@ public sealed class GpuStretchPipelineTests : IClassFixture<OffscreenGpuFixture>
     {
         _gpu = gpu;
         this.output = output;
-    }
-
-    private static async Task<ICelestialObjectDB> InitDbAsync(CancellationToken ct)
-    {
-        if (_cachedDb is { } cached) return cached;
-        await _dbSem.WaitAsync(ct);
-        try
-        {
-            if (_cachedDb is { } cached2) return cached2;
-            var db = new CelestialObjectDB();
-            await db.InitDBAsync(waitForTycho2BulkLoad: true, cancellationToken: ct);
-            _cachedDb = db;
-            return db;
-        }
-        finally
-        {
-            _dbSem.Release();
-        }
     }
 
     /// <summary>
@@ -154,7 +131,8 @@ public sealed class GpuStretchPipelineTests : IClassFixture<OffscreenGpuFixture>
         // -------- Build the same synthetic field + uniforms as StretchTests_NewPipeline --------
 
         var loadFilterDb = FilterCurveDatabase.LoadAsync(ct);
-        var dbTask = InitDbAsync(ct);
+        // Same catalog DB cache as StretchTests_NewPipeline -- Tycho-2 bulk load is heavy.
+        var dbTask = SharedCatalogDB.InitAsync(ct);
         await loadFilterDb;
         var db = await dbTask;
 

@@ -254,12 +254,14 @@ public static class PlanetaryGhost
                 objectPlane[i] = Mask[i] ? plane[i] : 0;
             }
             _n = PlanetaryInverse.GridFor(width, height, 96);
-            _object = PlanetaryInverse.Transform(objectPlane, width, height, _n);
+            _object = new Complex[_n * _n];
+            PlanetaryInverse.TransformInto(objectPlane, width, height, _n, _object);
             for (var i = 0; i < objectPlane.Length; i++)
             {
                 objectPlane[i] = Planet[i] ? plane[i] : 0;
             }
-            _planet = PlanetaryInverse.Transform(objectPlane, width, height, _n);
+            _planet = new Complex[_n * _n];
+            PlanetaryInverse.TransformInto(objectPlane, width, height, _n, _planet);
             var fitted = new List<int>();
             for (var y = Border; y < height - Border; y++)
             {
@@ -382,7 +384,8 @@ public static class PlanetaryGhost
         // The object through a round kernel given by its value at each radius, normalised to unit sum and scaled by strength.
         private float[] Convolve(Func<double, double> kernelAt, double strength)
         {
-            var kernel = new Complex[_n * _n];
+            using var kernelGrid = ScratchMemory.Rent<Complex>(_n * _n);
+            var kernel = kernelGrid.AsSpan();
             double sum = 0;
             for (var y = 0; y < _n; y++)
             {
@@ -396,7 +399,8 @@ public static class PlanetaryGhost
                 }
             }
             Fft2D.Forward(kernel, _n, _n);
-            var field = new Complex[_object.Length];
+            using var grid = ScratchMemory.Rent<Complex>(_object.Length);
+            var field = grid.AsSpan();
             for (var i = 0; i < field.Length; i++)
             {
                 field[i] = _object[i] * kernel[i] * (strength / sum);
@@ -406,7 +410,8 @@ public static class PlanetaryGhost
 
         private float[] Through(Complex[] source, Func<double, double, Complex> transfer)
         {
-            var field = new Complex[source.Length];
+            using var grid = ScratchMemory.Rent<Complex>(source.Length);
+            var field = grid.AsSpan();
             for (var ky = 0; ky < _n; ky++)
             {
                 var fy = (ky < _n / 2 ? ky : ky - _n) / (double)_n;
@@ -420,7 +425,7 @@ public static class PlanetaryGhost
             return Back(field);
         }
 
-        private float[] Back(Complex[] field)
+        private float[] Back(Span<Complex> field)
         {
             Fft2D.Inverse(field, _n, _n);
             var result = new float[Width * Height];

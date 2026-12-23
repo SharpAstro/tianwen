@@ -321,7 +321,7 @@ public sealed class NightCalendarPopover<TSurface>(Renderer<TSurface> renderer) 
         var verdict = known ? NightVerdict.For(summary) : (NightVerdict?)null;
 
         var fill = verdict is { } v ? CellTint(v) : GuiTheme.Mix(palette.PanelBg, palette.Separator, 0.35f);
-        var dayColour = night == tonight ? palette.Accent : inMonth ? palette.BodyText : palette.DimText;
+        var dayColour = GuiTheme.ReadableInkWhenLit(fill, night == tonight ? palette.Accent : inMonth ? palette.BodyText : palette.DimText);
 
         // The mark joins the row only on a night with a shower, so every other cell keeps its old geometry.
         var topChildren = new List<Layout.Node>(4)
@@ -344,7 +344,7 @@ public sealed class NightCalendarPopover<TSurface>(Renderer<TSurface> renderer) 
             .WStar();
 
         var word = verdict is { } w
-            ? Layout.Builder.Text(w.Label, SmallFontSize, w.IsForecast ? palette.BodyText : palette.DimText,
+            ? Layout.Builder.Text(w.Label, SmallFontSize, GuiTheme.ReadableInkWhenLit(fill, w.IsForecast ? palette.BodyText : palette.DimText),
                 TextAlign.Near, TextAlign.Center)
             : Layout.Builder.Text(string.Empty, SmallFontSize, palette.DimText);
 
@@ -461,14 +461,16 @@ public sealed class NightCalendarPopover<TSurface>(Renderer<TSurface> renderer) 
         => [.. showers.OrderBy(s => s.IsMajorPeak ? 0 : s.IsPeakNight ? 1 : 2)];
 
     /// <summary>The verdict's tint, from the palette: green, amber and red for a forecast, none for the Moon alone.</summary>
+    /// <remarks>At night a shallower one, as deep as the night's text is read on, lit or not: the day's depth left the days that are a go 2.8:1.</remarks>
     private static RGBAColor32 CellTint(NightVerdict verdict)
     {
         var palette = GuiTheme.Palette;
+        var depth = GuiTheme.State is UiThemeState.Night ? 0.55f : 1f;
         return verdict.Outlook switch
         {
-            NightOutlook.Go => GuiTheme.Mix(palette.PanelBg, palette.Success, 0.35f),
-            NightOutlook.Marginal => GuiTheme.Mix(palette.PanelBg, palette.Warn, 0.3f),
-            NightOutlook.NoGo => GuiTheme.Mix(palette.PanelBg, palette.Error, 0.25f),
+            NightOutlook.Go => GuiTheme.Mix(palette.PanelBg, palette.Success, 0.35f * depth),
+            NightOutlook.Marginal => GuiTheme.Mix(palette.PanelBg, palette.Warn, 0.3f * depth),
+            NightOutlook.NoGo => GuiTheme.Mix(palette.PanelBg, palette.Error, 0.25f * depth),
             _ => GuiTheme.Mix(palette.PanelBg, palette.Separator, 0.35f),
         };
     }

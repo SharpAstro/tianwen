@@ -1,6 +1,6 @@
 using System;
-using System.IO;
 using System.Linq;
+using System.Threading.Tasks;
 using Shouldly;
 using TianWen.Lib.Astrometry.Catalogs;
 using TianWen.UI.Abstractions;
@@ -177,20 +177,12 @@ namespace TianWen.Lib.Tests
         /// a catalog refresh must not turn this red. The measured figures are logged.</para>
         /// </summary>
         [Fact]
-        public void OnTheRealCatalogTheDefaultLimitDrawsASmallFractionOfTheBuffer()
+        public async Task OnTheRealCatalogTheDefaultLimitDrawsASmallFractionOfTheBuffer()
         {
-            var asm = Tycho2TestCatalog.AssemblyWith(".tyc2.bin.lz");
-            var name = asm.GetManifestResourceNames().FirstOrDefault(n => n.EndsWith(".tyc2.bin.lz", StringComparison.Ordinal));
-            name.ShouldNotBeNull("tyc2.bin.lz must be embedded in the (non-Lightweight) test build");
+            var db = await SharedCatalogDB.InitAsync(TestContext.Current.CancellationToken);
 
-            using var stream = asm.GetManifestResourceStream(name).ShouldNotBeNull();
-            using var ms = new MemoryStream();
-            stream.CopyTo(ms);
-
-            var db = new CelestialObjectDB();
-            db.TryLoadTycho2BulkFromCompressed(ms.ToArray()).ShouldBeTrue();
-
-            var total = ((ICelestialObjectDB)db).Tycho2StarCount;
+            var total = db.Tycho2StarCount;
+            total.ShouldBeGreaterThan(0, "tyc2.bin.lz must be embedded in the (non-Lightweight) test build");
             var verts = new float[total * Stride];
             var written = SkyMapState.FillTycho2StarVertices(db, dtJulianYears: 0.0, verts);
             var span = verts.AsSpan(0, written * Stride);

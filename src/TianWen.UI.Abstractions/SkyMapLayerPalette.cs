@@ -53,7 +53,7 @@ namespace TianWen.UI.Abstractions
             KeyChipBg: new(0x2C, 0x2C, 0x36, 0xC8),
             OnInk: new(0xE8, 0xE8, 0xF0, 0xFF),
             OffInk: new(0x9A, 0x9A, 0xA6, 0xFF),
-            DisabledInk: new(0x5A, 0x5A, 0x64, 0xFF));
+            DisabledInk: new(0x74, 0x74, 0x80, 0xFF)); // 3.8:1 on a row that is off, over the map
 
         /// <summary>The action a layer's row carries, keyed by its key label so a test can name a row
         /// without depending on its index.</summary>

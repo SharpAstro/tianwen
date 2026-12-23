@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
+using System.Text.RegularExpressions;
 using DIR.Lib.Testing;
 using Shouldly;
 using Xunit;
@@ -49,12 +51,9 @@ public class EveryTextButtonIsABuilderButtonTests
         ("EquipmentTab.cs", "$\"SwitchProfile:{id}\"", "a row of the profile list that happens to be centred: a press picks that profile"),
         ("ImageRendererBase.TonePanel.cs", "\"ToneCurveMode\"", "a cell that cycles the curve mode (steps a value) and is inert while the mode is not live"),
         ("LiveSessionTab.Flats.cs", "\"FlatsSetupSource\"", "a cycle cell: a press steps the flat source to the other value"),
-        ("LiveSessionTab.Polar.cs", "\"PolarSrcGuider\"", "half of a Main/Guider choice pair, a segmented control in all but name"),
-        ("LiveSessionTab.Polar.cs", "\"PolarSrcMain\"", "half of a Main/Guider choice pair, a segmented control in all but name"),
         ("LiveSessionTab.Polar.cs", "action", "ChoiceRow's value cell: a press steps the setting to its next value"),
         ("LiveSessionTab.Preview.cs", "$\"ViewerOTA{idx}\"", "one of a row of #1, #2.. choosers that selects a camera: a segmented control in all but name"),
         ("PlannerTab.cs", "\"CycleFilter\"", "a cycle cell: a press steps the minimum-rating filter to the next value"),
-        ("SessionConfigLayout.cs", "$\"Cycle:{field.Label}\"", "an enum cycle cell of the config form: a press steps the value"),
         ("SkyMapTab.Orrery.cs", "OrreryCentreAction", "a toggle whose label names the mode in force (Centre: Sun or the body): it steps a value"),
         ("SkyMapTab.Orrery.cs", "OrreryScaleAction", "a toggle whose label names the mode in force (Distances: auto or true): it steps a value"),
         ("WorkbenchScreen.NewProject.cs", "KindHitPrefix + place", "the compact kind cell of a file row: dim text that opens the kind menu, a dropdown row"),
@@ -99,5 +98,104 @@ public class EveryTextButtonIsABuilderButtonTests
     public void EveryNotAButtonEntrySaysWhy()
     {
         NotAButtonSites.Where(e => e.Why.Length < 12).ShouldBeEmpty("every NotAButton entry says why it is not a button");
+    }
+
+    /// <summary>
+    /// A button wider than its words has them in its middle: it takes its row's width by <c>fill: true</c>, or a width of its own by <c>width:</c>.
+    /// A width set on the finished button leaves them at its left edge, which is where eleven of them stood after #2611 made them engine buttons.
+    /// A button that a helper builds and the helper's caller widens is not seen.
+    /// </summary>
+    [Fact]
+    public void AButtonWiderThanItsWordsCentresThem()
+    {
+        if (ChromeMeasuresThroughTheEngineTests.FindSourceRoot() is not { } root)
+        {
+            return;
+        }
+
+        var offCentre = HandMadeTextButtonScan.SourceFiles(root, Projects)
+            .SelectMany(static file => WidenedOnceBuilt(File.ReadAllText(file)).Select(line => $"{Path.GetFileName(file)}:{line}"));
+
+        string.Join(Environment.NewLine, offCentre).ShouldBeEmpty(
+            "a Builder.Button is given its width once it is built, so its words stand at its left edge. Pass fill: true (its row's width) "
+            + "or width: (its own) to it instead.");
+    }
+
+    [Theory]
+    [InlineData("Layout.Builder.Button(\"Go\", kind, go, theme).WStar();", true)]
+    [InlineData("Layout.Builder.Button(\"Go\", kind, go, theme)\n    .RowH(28f);", true)]
+    [InlineData("Layout.Builder.Button(\"Go\", kind, go, theme).WithTooltip(\"now (or never\").Stretch();", true)]
+    [InlineData("Layout.Builder.Button(\"Go\", kind, () => { // the tab's own (\n Say(\")\", ')'); }, theme).WFixed(90f);", true)]
+    [InlineData("Layout.Builder.Button(\"Go\", kind, go, theme, fill: true).RowH(28f);", false)]
+    [InlineData("Layout.Builder.Button(\"Go\", kind, go, theme, width: 90f).HStar();", false)]
+    [InlineData("Layout.Builder.Button(\"Go\", kind, go, theme).WAuto();", false)]
+    [InlineData("Layout.Builder.HStack(Layout.Builder.Button(\"Go\", kind, go, theme)).WStar();", false)]
+    public void AWidthSetOnAFinishedButtonIsSeen(string source, bool seen) => WidenedOnceBuilt(source).Any().ShouldBe(seen);
+
+    private static readonly Regex Chained = new Regex(@"\G\s*\.\s*(\w+)\(");
+
+    /// <summary>The lines of <paramref name="source"/> where a <c>Builder.Button</c> begins that is given a width after its call and none in it.</summary>
+    private static IEnumerable<int> WidenedOnceBuilt(string source)
+    {
+        const string call = "Builder.Button(";
+        for (var at = source.IndexOf(call, StringComparison.Ordinal); at >= 0; at = source.IndexOf(call, at + call.Length, StringComparison.Ordinal))
+        {
+            var open = at + call.Length - 1;
+            var close = CloseOf(source, open);
+            if (Regex.IsMatch(source[open..close], @"\b(fill|width):"))
+            {
+                continue;
+            }
+
+            for (var next = Chained.Match(source, close + 1); next.Success; next = Chained.Match(source, CloseOf(source, next.Index + next.Length - 1) + 1))
+            {
+                if (next.Groups[1].Value is "WStar" or "WFixed" or "RowH" or "Stretch")
+                {
+                    yield return source[..at].Count(static c => c == '\n') + 1;
+                    break;
+                }
+            }
+        }
+    }
+
+    /// <summary>The parenthesis that closes the one at <paramref name="open"/>, past those that strings, characters and line comments hold.</summary>
+    private static int CloseOf(string source, int open)
+    {
+        var depth = 0;
+        for (var i = open; i < source.Length; i++)
+        {
+            var c = source[i];
+            if (c == '(')
+            {
+                depth++;
+            }
+            else if (c == ')')
+            {
+                depth--;
+                if (depth == 0)
+                {
+                    return i;
+                }
+            }
+            else if (c is '"' or '\'')
+            {
+                for (i++; i < source.Length && source[i] != c; i++)
+                {
+                    if (source[i] == '\\')
+                    {
+                        i++;
+                    }
+                }
+            }
+            else if (c == '/' && i + 1 < source.Length && source[i + 1] == '/')
+            {
+                while (i < source.Length && source[i] != '\n')
+                {
+                    i++;
+                }
+            }
+        }
+
+        throw new InvalidOperationException($"no closing parenthesis found for: {source[open..Math.Min(source.Length, open + 80)]}");
     }
 }

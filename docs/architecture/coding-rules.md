@@ -144,6 +144,17 @@ Canonical example: `AppSignalHandler.PollCameraTelemetry` and `EquipmentTabState
   `ReadOnlySpan<T>`, a routine that reorders its input (a median, a selection) reads a scratch from `ArrayPoolHelper`, and
   a solver whose caller is done with the system runs in place (`PlanetaryCeilings.SolveInPlace`). A copy that is needed is
   typed: `float[] copy = [.. source];`, or `Copy()` (`ArrayCopyExtensions`) for a 2-D array.
+- **A grid or plane of a megabyte or more that a routine only works in is `ScratchMemory.Rent` in a `using`**
+  (`TianWen.Lib`, #2895), never `new` and never the shared array pool. Made with `new` it is garbage that only a full
+  collection takes away. The pool keeps one array of each size for EVERY thread that gave one back, until that thread has left it
+  alone for half a minute and two full collections have run, so a routine called from many threads is held once a thread:
+  the planetary Fourier work moved to the pool threw away half the memory and held almost three times as much at its
+  highest. `ScratchMemory` takes such a block from the system and gives it straight back; below a megabyte it is the pool's
+  array, which is right for a small one. A block holds whatever was there before. `ScratchMemory.StartsAsNaN` fills every new one with
+  not-a-number for a test, so an answer that reads what was never written shows it (`PlanetaryScratchTests`). A plane
+  that is handed on to the caller is still `new`.
+  - **What a routine throws away and what it holds at its highest are two numbers: measure both**, the heap and the working
+    set (`TIANWEN_TEST_COST_PEAKS=1`, `docs/architecture/ci-test-times.md`): the system's blocks show in the working set alone.
 - **Immutability with controlled mutability**: types immutable by default; private mutable state with read-only views
 - **Correct abstraction levels**: pure math/data in `TianWen.Lib`, UI state in `TianWen.UI.Abstractions`,
   Vulkan-specific rendering in `TianWen.UI.Shared` / `TianWen.UI.Gui`. Never put GPU calls in Lib or Abstractions.

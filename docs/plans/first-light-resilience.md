@@ -67,7 +67,8 @@ Before adding anything, the baseline the sub-plans build on:
   `MaxWaitForRisingTarget`).
 - Spare fallback (`Observations.TryGetNextSpare`).
 - In-flight deterioration detection + `WaitForConditionRecoveryAsync`
-  (`Session.Imaging.cs:665-691`, default `ConditionRecoveryTimeout = 10 min`).
+  (`Session.Imaging.cs:665-691`, default `ConditionRecoveryTimeout = 10 min`). Both went by the number of stars; since
+  2026-12 they go by the starlight (`docs/architecture/session-invariants.md`, "Cloud while imaging").
 - Focus drift detection via HFD regression on per-observation baselines.
 - `LoggerCatchExtensions.CatchAsync`: single-shot swallow-and-log, used
   for telemetry in `PollDeviceStatesAsync`.

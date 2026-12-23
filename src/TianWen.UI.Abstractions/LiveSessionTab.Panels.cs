@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Threading.Tasks;
 using DIR.Lib;
+using SharpAstro.Raster;
 using TianWen.Lib.Devices;
 using TianWen.Lib.Imaging;
 using TianWen.Lib.Sequencing;
@@ -54,11 +55,20 @@ namespace TianWen.UI.Abstractions
                 {
                     columns.Add(Layout.Builder.Box(1f, 0f, SeparatorColor).WFixed(1f).HStar());
                 }
-                columns.Add(BuildRunningOtaColumn(state, session, i, fontSize, timeProvider).WStar());
+                // Star in height too: a column no higher than its rows had nothing left for the sparkline, the one row that takes what is left.
+                columns.Add(BuildRunningOtaColumn(state, session, i, timeProvider).WStar().HStar());
             }
             var columnsRow = Layout.Builder.HStack([.. columns]);
+            var panel = columnsRow;
+            if (BuildFocusCurve(state, fontSize) is { } curve)
+            {
+                // The columns keep their rows, and the sparkline over them at the most; the curve has the rest, and goes where that is too little to read.
+                // Measured beside the tree: that a stack's floor is its content without the one row that gives way is nothing a node can say.
+                var rowsH = MeasureLayout(columnsRow, new Layout.Size<float>(rect.Width, float.MaxValue)).Height / DpiScale;
+                panel = Layout.Builder.VStack(columnsRow.WStar().HStar(min: rowsH, max: rowsH + CoolingSparklineH), curve.Stretch().CollapseBelow(LeastFocusCurveH));
+            }
 
-            var tree = DockMountSection(columnsRow, BuildRunningMountSection(state, session), rect);
+            var tree = DockMountSection(panel, BuildRunningMountSection(state, session), rect);
 
             PushClip(rect.X, rect.Y, rect.Width, rect.Height);
             RenderLayout(tree, rect, drawFill: DispatchOtaPanelFill);
@@ -68,17 +78,16 @@ namespace TianWen.UI.Abstractions
         /// <summary>
         /// Docks a mount section to the bottom of the per-OTA columns, sized by the engine's own measurement of the
         /// section at this width (an Auto strip), so the height can never disagree with the rows it holds. Left out
-        /// when it would eat more than 65% of the height.
+        /// when it would eat more than 65% of the height, or run into the columns' rows.
         /// </summary>
-        private Layout.Node DockMountSection(Layout.Node columns, Layout.Node mount, RectF32 rect, bool columnsMustFit = false)
+        private Layout.Node DockMountSection(Layout.Node columns, Layout.Node mount, RectF32 rect)
         {
             // The one measure beside the tree: "drop the strip if it would eat the panel" is a decision about whether to
             // build the dock at all, which the engine has no declaration for; the strip's own height is still the engine's.
             var measuredH = MeasureLayout(mount, new Layout.Size<float>(rect.Width, float.MaxValue)).Height;
-            // The Preview's columns hold buttons a button tall that must not run into the strip: with no room for both, the
-            // columns win, never a button drawn over the strip.
-            var columnsFit = !columnsMustFit
-                || MeasureLayout(columns, new Layout.Size<float>(rect.Width, float.MaxValue)).Height <= rect.Height - measuredH;
+            // The Preview's columns hold buttons a button tall that must not run into the strip, a running session's end in how far the exposure
+            // is: with no room for both, the columns win, never a button drawn over the strip.
+            var columnsFit = MeasureLayout(columns, new Layout.Size<float>(rect.Width, float.MaxValue)).Height <= rect.Height - measuredH;
             return columnsFit && rect.Height - measuredH > rect.Height * 0.35f
                 ? Layout.Builder.Dock(columns, new Layout.DockChild(Layout.DockSide.Bottom, mount, Layout.Sizing.Auto))
                 : columns;
@@ -86,17 +95,14 @@ namespace TianWen.UI.Abstractions
 
         /// <summary>
         /// Builds one running-session per-OTA column as a padded VStack: camera name, temperature + cooling
-        /// sparkline (a keyed <see cref="Layout.Content.Fill"/> raster), focuser + filter readouts, the
-        /// exposure state (label + progress bar), and the V-curve chart (raster) filling the remaining height
-        /// during focus phases.
+        /// sparkline (a keyed <see cref="Layout.Content.Fill"/> raster), focuser + filter readouts, and the
+        /// exposure state (label + progress bar).
         /// </summary>
-        private Layout.Node BuildRunningOtaColumn(LiveSessionState state, ISessionTelemetry session, int i,
-            float fontSize, ITimeProvider timeProvider)
+        private Layout.Node BuildRunningOtaColumn(LiveSessionState state, ISessionTelemetry session, int i, ITimeProvider timeProvider)
         {
-                        var display = session.TelescopeDisplays[i];
+            var display = session.TelescopeDisplays[i];
             var cameraStates = state.CameraStates;
             var coolingSamples = state.CoolingSamples;
-            var smallFsDevice = fontSize * 0.85f; // device px for the V-curve raster painter
             var rows = new List<Layout.Node>();
 
             // OTA header (camera name)
@@ -119,18 +125,18 @@ namespace TianWen.UI.Abstractions
 
             if (!double.IsNaN(lastTemp))
             {
-                var tempColor = CameraTempColors[i % CameraTempColors.Length];
+                var (tempColor, powerColor) = CoolingColors(i);
                 var tempText = $"{lastTemp:F0}\u00b0C  {lastPower:F0}%";
                 if (!double.IsNaN(lastSetpoint))
                 {
                     tempText += $"  \u2192 {lastSetpoint:F0}\u00b0C";
                 }
-                rows.Add(Layout.Builder.Text(tempText, BaseFontSize * 0.85f, tempColor).RowH(BaseRowHeight));
+                rows.Add(Layout.Builder.Text(tempText, BaseFontSize * 0.85f, GuiTheme.ReadableInk(PanelBg, tempColor)).RowH(BaseRowHeight));
 
                 var sparkKey = $"otaSpark:{i}";
-                _otaPanelFills[sparkKey] = r => CoolingSparklineRenderer.Render(Renderer, r, coolingSamples, i, DpiScale,
-                    tempColor, CameraPowerColors[i % CameraPowerColors.Length]);
-                rows.Add(Layout.Builder.Fill(key: sparkKey).RowH(60f));
+                _otaPanelFills[sparkKey] = r => CoolingSparklineRenderer.Render(Renderer, r, coolingSamples, i, DpiScale, tempColor, powerColor);
+                // The one row that gives way in a short window: at a fixed height it pushed the exposure's bar off the panel.
+                rows.Add(Layout.Builder.Fill(key: sparkKey).WStar().HStar(max: CoolingSparklineH));
             }
             rows.Add(Layout.Builder.Spacer().RowH(BasePadding));
 
@@ -162,41 +168,44 @@ namespace TianWen.UI.Abstractions
             // Exposure state (label + progress bar) or Idle
             rows.Add(Layout.Builder.Spacer().RowH(BasePadding));
             rows.Add(i < cameraStates.Length
-                ? BuildExposureState(cameraStates[i], fontSize, timeProvider)
+                ? BuildExposureState(cameraStates[i], timeProvider)
                 : Layout.Builder.Text("Idle", BaseFontSize * 0.85f, DimText).RowH(BaseRowHeight));
-
-            // V-curve chart (fills the remaining column height) during focus phases.
-            var activeSamples = state.ActiveFocusSamples;
-            var lastFocusRun = state.FocusHistory is { Length: > 0 } fh ? fh[^1] : default(FocusRunRecord?);
-            var showVCurve = activeSamples.Length >= 2
-                || (lastFocusRun?.Curve.Length >= 2
-                    && state.Phase is SessionPhase.AutoFocus or SessionPhase.CalibratingGuider or SessionPhase.RoughFocus);
-            if (showVCurve)
-            {
-                var chartSamples = activeSamples.Length >= 2
-                    ? activeSamples
-                    : lastFocusRun?.Curve ?? [];
-                var vcurveKey = $"otaVCurve:{i}";
-                _otaPanelFills[vcurveKey] = r =>
-                {
-                    if (r.Height > 40)
-                    {
-                        VCurveChartRenderer.Render(Renderer, r, chartSamples, lastFocusRun, DpiScale, FontPath, smallFsDevice);
-                    }
-                };
-                rows.Add(Layout.Builder.Fill(key: vcurveKey).Stretch());
-            }
 
             return Layout.Builder.VStack([.. rows]).Pad(BasePadding);
         }
 
+        private const float CoolingSparklineH = 60f;
+
+        // Under this the curve's dots and its axis' words share a strip in which neither is read.
+        private const float LeastFocusCurveH = 60f;
+
+        /// <summary>
+        /// The focus curve of the run in progress, or, while the night is still being set up, of the last one with its fit; null with neither. One for all of
+        /// the telescopes: they are focused one after the other, and the samples do not say whose they are, which the activity line does.
+        /// </summary>
+        private Layout.Node? BuildFocusCurve(LiveSessionState state, float fontSize)
+        {
+            var lastRun = state.FocusHistory is { Length: > 0 } runs ? runs[^1] : default(FocusRunRecord?);
+            var isRunning = state.ActiveFocusSamples.Length >= 2;
+            if (!isRunning && !(lastRun?.Curve.Length >= 2 && state.Phase is SessionPhase.AutoFocus or SessionPhase.CalibratingGuider or SessionPhase.RoughFocus))
+            {
+                return null;
+            }
+
+            // A run in progress has no fit yet: the last one's is another run's, if not another telescope's.
+            var samples = isRunning ? state.ActiveFocusSamples : lastRun?.Curve ?? [];
+            var fit = isRunning ? null : lastRun;
+            const string key = "focusCurve";
+            _otaPanelFills[key] = r => VCurveChartRenderer.Render(Renderer, r, samples, fit, DpiScale, FontPath, fontSize * 0.85f);
+            return Layout.Builder.Fill(key: key);
+        }
+
         /// <summary>
         /// Builds the exposure-state node for one OTA: "Idle" / "Downloading #n" text, or (while exposing) a
-        /// VStack of a countdown label + a <see cref="Layout.Builder.Progress"/> with the remaining seconds
-        /// centred on it. The bar is a declarative node (track + fractional fill + label), not a hand-drawn
-        /// FillRect gauge.
+        /// VStack of a label, with the seconds left beside it, + a <see cref="Layout.Builder.Progress"/>. The bar is a
+        /// declarative node (track + fractional fill), not a hand-drawn FillRect gauge.
         /// </summary>
-        private Layout.Node BuildExposureState(CameraExposureState cs, float fontSize, ITimeProvider timeProvider)
+        private Layout.Node BuildExposureState(CameraExposureState cs, ITimeProvider timeProvider)
         {
             if (cs.State == CameraState.Idle)
             {
@@ -208,21 +217,24 @@ namespace TianWen.UI.Abstractions
                 return Layout.Builder.Text($"Downloading #{cs.FrameNumber}\u2026", BaseFontSize * 0.85f, HeaderText).RowH(BaseRowHeight);
             }
 
-            // Exposing -- countdown label + progress bar with the remaining time overlaid.
+            // Exposing -- label, seconds left and progress bar.
             var elapsed = timeProvider.GetUtcNow() - cs.ExposureStart;
             var totalSec = cs.SubExposure.TotalSeconds;
             var elapsedSec = Math.Min(elapsed.TotalSeconds, totalSec);
             var fraction = totalSec > 0 ? (float)(elapsedSec / totalSec) : 0f;
 
             var filterLabel = LiveSessionActions.FilterDisplayLabel(cs.FilterName, "L");
-            var expLabel = $"{filterLabel} #{cs.FrameNumber} ({elapsedSec:F0}/{totalSec:F0}s)";
+            // What is left stands beside the label and not on the bar, whose fill passes under it half way through: no one ink is read both on
+            // the fill and on what it has not reached (1.8:1 in the dark theme for the second half of every exposure).
             var remaining = cs.SubExposure - elapsed;
-            var remText = remaining.TotalSeconds > 0 ? $"{remaining.TotalSeconds:F0}s" : null;
+            var left = remaining > TimeSpan.Zero ? $"{remaining.TotalSeconds:F0}s left" : "";
 
             return Layout.Builder.VStack(
-                    Layout.Builder.Text(expLabel, BaseFontSize * 0.85f, BodyText).RowH(BaseRowHeight),
-                    Layout.Builder.Progress(fraction, ProgressBg, ProgressFill, remText, BaseFontSize * 0.65f, BrightText)
-                        .RowH(BaseProgressBarH))
+                    Layout.Builder.HStack(
+                            Layout.Builder.Text($"{filterLabel} #{cs.FrameNumber} \u00b7 {totalSec:F0}s", BaseFontSize * 0.85f, BodyText).WStar().HStar(),
+                            Layout.Builder.Text(left, BaseFontSize * 0.85f, BodyText).HStar())
+                        .WithGap(BasePadding).RowH(BaseRowHeight),
+                    Layout.Builder.Progress(fraction, ProgressBg, ProgressFill).RowH(BaseProgressBarH))
                 .WStar();
         }
 
@@ -296,7 +308,7 @@ namespace TianWen.UI.Abstractions
 
             if (!state.IsRunning && state.Mode == LiveSessionMode.PolarAlign)
             {
-                RenderPolarSidePanel(state, rect, fontSize, pad, rowH);
+                RenderPolarSidePanel(state, rect);
                 return;
             }
 
@@ -305,7 +317,7 @@ namespace TianWen.UI.Abstractions
             // (IsFlatRunGoingOn) and PollSession snapshots it.
             if (state.Mode == LiveSessionMode.Flats)
             {
-                RenderFlatsSidePanel(state, rect, fontSize, pad, rowH);
+                RenderFlatsSidePanel(state, rect);
                 return;
             }
 
@@ -354,24 +366,9 @@ namespace TianWen.UI.Abstractions
                 rect.X + pad, rect.Y, rect.Width - pad * 2, rowH,
                 fontSize * 0.85f, HeaderText, TextAlign.Near, TextAlign.Center);
 
-            // Column layout -- fixed pixel positions for alignment with proportional fonts
             var colY = rect.Y + rowH;
-            var x0 = rect.X + pad;
-            var w = rect.Width;
-            var colTime = x0;
-            var colTarget = x0 + w * 0.14f;
-            var colFilter = x0 + w * 0.55f;
-            var colHfd = x0 + w * 0.73f;
-            var colStars = x0 + w * 0.88f;
-            var smallFs = fontSize * 0.75f;
-            var rowFs = fontSize * 0.8f;
-
-            RenderLayout(Layout.Builder.Spacer().Bg(HeaderBg), new RectF32(rect.X, colY, rect.Width, rowH));
-            DrawText("Time", fontPath, colTime, colY, colTarget - colTime, rowH, smallFs, DimText, TextAlign.Near, TextAlign.Center);
-            DrawText("Target", fontPath, colTarget, colY, colFilter - colTarget, rowH, smallFs, DimText, TextAlign.Near, TextAlign.Center);
-            DrawText("Filter", fontPath, colFilter, colY, colHfd - colFilter, rowH, smallFs, DimText, TextAlign.Near, TextAlign.Center);
-            DrawText("HFD", fontPath, colHfd, colY, colStars - colHfd, rowH, smallFs, DimText, TextAlign.Near, TextAlign.Center);
-            DrawText("\u2605", fontPath, colStars, colY, rect.X + rect.Width - colStars - pad, rowH, smallFs, DimText, TextAlign.Near, TextAlign.Center);
+            RenderLayout(LogLine("Time", "Target", "Filter", "HFD", "\u2605", BaseFontSize * 0.75f, DimText, DimText).Bg(HeaderBg),
+                new RectF32(rect.X, colY, rect.Width, rowH));
 
             var log = state.ExposureLog;
 
@@ -395,23 +392,26 @@ namespace TianWen.UI.Abstractions
             foreach (var (i, rowRect) in _logScroll.VisibleRows())
             {
                 var entry = log[i];
-                var rowY = rowRect.Y;
-                var bg = (i % 2 == 0) ? PanelBg : RowAltBg;
-                RenderLayout(Layout.Builder.Spacer().Bg(bg), new RectF32(rowRect.X, rowY, rowRect.Width, rowRect.Height));
-
-                var target = entry.TargetName.Length > 10 ? entry.TargetName[..10] : entry.TargetName;
-                var filterRaw = LiveSessionActions.FilterDisplayLabel(entry.FilterName, "L");
-                var filter = filterRaw.Length > 6 ? filterRaw[..6] : filterRaw;
-                var hfd = entry.MedianHfd > 0 ? $"{entry.MedianHfd:F1}\"" : "--";
-                var stars = entry.StarCount > 0 ? $"{entry.StarCount}" : "--";
-
-                DrawText(entry.Timestamp.ToOffset(state.SiteTimeZone).ToString("HH:mm"), fontPath, colTime, rowY, colTarget - colTime, rowH, rowFs, DimText, TextAlign.Near, TextAlign.Center);
-                DrawText(target, fontPath, colTarget, rowY, colFilter - colTarget, rowH, rowFs, BodyText, TextAlign.Near, TextAlign.Center);
-                DrawText(filter, fontPath, colFilter, rowY, colHfd - colFilter, rowH, rowFs, DimText, TextAlign.Near, TextAlign.Center);
-                DrawText(hfd, fontPath, colHfd, rowY, colStars - colHfd, rowH, rowFs, BodyText, TextAlign.Far, TextAlign.Center);
-                DrawText(stars, fontPath, colStars, rowY, rect.X + rect.Width - colStars - pad, rowH, rowFs, BodyText, TextAlign.Far, TextAlign.Center);
-                y = rowY + rowH;
+                var filter = LiveSessionActions.FilterDisplayLabel(entry.FilterName, "L");
+                RenderLayout(LogLine(entry.Timestamp.ToOffset(state.SiteTimeZone).ToString("HH:mm"), entry.TargetName, filter,
+                            entry.MedianHfd > 0 ? $"{entry.MedianHfd:F1}\"" : "--", entry.StarCount > 0 ? $"{entry.StarCount}" : "--",
+                            BaseFontSize * 0.8f, BodyText, DimText)
+                        .Bg(i % 2 == 0 ? PanelBg : RowAltBg).WithTooltip($"{entry.TargetName}, {filter}")
+                        .InScrolledRow(new HitResult.ListItemHit("ExposureLog", i), _logScroll, () => state.NeedsRedraw = true),
+                    rowRect);
+                y = rowRect.Y + rowH;
             }
+
+            // A line of the log, its header included, so a value stands under its word. A target's or a filter's name that is too long ends in an ellipsis
+            // and is whole on hover; they were cut after ten and six letters, with nothing to say so.
+            static Layout.Node LogLine(string time, string target, string filter, string hfd, string stars, float size, RGBAColor32 ink, RGBAColor32 lesser)
+                => Layout.Builder.HStack(
+                        Layout.Builder.Text(time, size, lesser).WStar(0.13f).HStar(),
+                        Layout.Builder.Text(target, size, ink).WStar(0.42f).HStar(),
+                        Layout.Builder.Text(filter, size, lesser).WStar(0.2f).HStar(),
+                        Layout.Builder.Text(hfd, size, ink, TextAlign.Far).WStar(0.12f).HStar(),
+                        Layout.Builder.Text(stars, size, ink, TextAlign.Far).WStar(0.13f).HStar())
+                    .WithGap(BasePadding).PadX(BasePadding);
 
             // Focus history below exposure log if space allows
             var remainH = rect.Y + rect.Height - y;
@@ -430,18 +430,12 @@ namespace TianWen.UI.Abstractions
                 for (var i = focusStartIdx; i < history.Length && y < rect.Y + rect.Height - rowH; i++)
                 {
                     var row = LiveSessionActions.FormatFocusHistoryRow(history[i], state.SiteTimeZone);
-                    var bg = (i % 2 == 0) ? PanelBg : RowAltBg;
-                    RenderLayout(Layout.Builder.Spacer().Bg(bg), new RectF32(rect.X, y, rect.Width, rowH));
-                    DrawText(row, fontPath,
-                        rect.X + pad, y, rect.Width - pad * 2, rowH,
-                        fontSize * 0.75f, BodyText, TextAlign.Near, TextAlign.Center);
+                    RenderLayout(Layout.Builder.HStack(Layout.Builder.Text(row, BaseFontSize * 0.75f, BodyText).Stretch())
+                            .PadX(BasePadding).Bg(i % 2 == 0 ? PanelBg : RowAltBg).WithTooltip(row),
+                        new RectF32(rect.X, y, rect.Width, rowH));
                     y += rowH;
                 }
             }
         }
-
-        // -----------------------------------------------------------------------
-        // Abort confirmation overlay
-        // -----------------------------------------------------------------------
     }
 }

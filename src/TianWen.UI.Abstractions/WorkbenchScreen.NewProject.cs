@@ -306,7 +306,7 @@ public sealed partial class WorkbenchScreen<TSurface>
                 var unknown = import.KindUnknown;
                 var ask = Layout.Builder.Button(unknown == 1 ? "Read the pixels of the 1 unknown file" : $"Read the pixels of the {unknown} unknown files",
                     Layout.ButtonKind.Standard, actions.ReadPixelsOfUnknown, GuiTheme.Theme,
-                    tooltip: "Guess their kind from the pixels (an even field is a flat, near black a dark or bias); a guess is marked with a ?, and your own answer stands over it").WStar();
+                    tooltip: "Guess their kind from the pixels (an even field is a flat, near black a dark or bias); a guess is marked with a ?, and your own answer stands over it", fill: true);
                 rows.Add(DimmedFor(import.Detecting ? "The folder is being read" : null, ask));
             }
         }

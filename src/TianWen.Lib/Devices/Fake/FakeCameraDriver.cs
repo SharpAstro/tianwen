@@ -80,6 +80,7 @@ internal sealed class FakeCameraDriver : FakeDeviceDriverBase, ICameraDriver, IV
     }
 
     private Imaging.Channel? _lastImageData;
+    private bool _handedOver; // the last exposure's picture was taken (ReleaseImageData) and is no longer here
 
     // Recycled buffers returned by consumers via ChannelBuffer.onRelease.
     // Camera picks from here before allocating fresh in Render(dest:).
@@ -702,10 +703,10 @@ internal sealed class FakeCameraDriver : FakeDeviceDriverBase, ICameraDriver, IV
     {
         lock (_lock)
         {
-            // Strip the channel's buffer: ownership was transferred to the Image in GetImageAsync,
-            // so a second GetImageAsync must not harvest the same (already-transferred) ref.
-            // Keep _lastImageData so GetImageReadyAsync still returns true until next StartExposureAsync.
-            _lastImageData = _lastImageData is { } channel ? channel with { Buffer = null } : null;
+            // The picture went to the Image in GetImageAsync, buffer and all, so there is none to hand over a second time: a native
+            // driver's reads as absent from here on too (DALCameraDriver). GetImageReadyAsync still returns true until the next StartExposureAsync.
+            _handedOver |= _lastImageData is not null;
+            _lastImageData = null;
         }
     }
 
@@ -801,6 +802,18 @@ internal sealed class FakeCameraDriver : FakeDeviceDriverBase, ICameraDriver, IV
         }
     }
 
+    /// <summary>Test seam: how long the last exposure was asked to be, known from its start on; <see cref="LastExposureDuration"/> is how long it was, once it is over.</summary>
+    internal TimeSpan? LastExposureIntended
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _exposureData?.IntendedDuration;
+            }
+        }
+    }
+
     public FrameType LastExposureFrameType
     {
         get
@@ -876,6 +889,25 @@ internal sealed class FakeCameraDriver : FakeDeviceDriverBase, ICameraDriver, IV
     /// a star detector.
     /// </summary>
     public CloudLayer CloudLayer { get; set; } = CloudLayer.Altocumulus;
+
+    /// <summary>
+    /// Test seam: how many times as bright as a dark sky the sky is, as a Moon or a dawn makes it. The light it adds carries its own shot noise, so fewer
+    /// stars stand out of it, and those that do are as bright as before.
+    /// </summary>
+    internal double SkyBrightness { get; set; } = 1.0;
+
+    /// <summary>Test seam: how many stars the field holds that is drawn where no catalogue is bound. A smaller number leaves out the last of the same stars.</summary>
+    internal int FieldStarCount { get; set; } = 50;
+
+    /// <summary>The sky's level per second and the width of the band its noise is drawn from, for the renderers: <see cref="SkyBrightness"/> times the dark sky's.</summary>
+    private (double Level, double NoiseWidth) SkyOf(double exposureSeconds)
+    {
+        const double darkLevel = 100.0;
+        const double darkNoiseWidth = 5.0;
+        // The variance of an even band is a twelfth of its width squared, and of shot noise the light itself.
+        var added = Math.Max(0.0, SkyBrightness - 1.0) * darkLevel * exposureSeconds;
+        return (darkLevel * SkyBrightness, Math.Sqrt(darkNoiseWidth * darkNoiseWidth + 12.0 * added));
+    }
 
     /// <summary>
     /// Fixed sky mottle, as a fraction of the sky level (0 = off): a gain per 64 px block drawn once from a fixed hash, so it
@@ -1013,7 +1045,7 @@ internal sealed class FakeCameraDriver : FakeDeviceDriverBase, ICameraDriver, IV
 
         lock (_lock)
         {
-            return ValueTask.FromResult(_lastImageData is not null);
+            return ValueTask.FromResult(_handedOver || _lastImageData is not null);
         }
     }
 
@@ -1329,7 +1361,7 @@ internal sealed class FakeCameraDriver : FakeDeviceDriverBase, ICameraDriver, IV
             {
                 startTime = TimeProvider.GetUtcNow();
                 _exposureNumber++;
-                _lastImageData = null; // Clear previous image so GetImageReadyAsync returns false
+                (_lastImageData, _handedOver) = (null, false); // Clear previous image so GetImageReadyAsync returns false
                 _exposureSettings = _cameraSettings;
                 _exposureData = new ExposureData(startTime, intentedDuration, null, frameType, _gain, _offset);
 
@@ -1567,15 +1599,19 @@ internal sealed class FakeCameraDriver : FakeDeviceDriverBase, ICameraDriver, IV
                         offsetX += seeingX;
                         offsetY += seeingY;
                         var cloudSeed = _frameRng.Next();
+                        var sky = SkyOf(exposureSec);
                         var starSpan = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(stars);
                         array = SensorType is Imaging.SensorType.RGGB
                             ? SyntheticStarFieldRenderer.RenderBayer(imgWidth, imgHeight, defocus, starSpan,
                                 offsetX: offsetX, offsetY: offsetY,
                                 exposureSeconds: exposureSec, noiseSeed: _frameRng.Next(),
+                                skyBackground: sky.Level, readNoise: sky.NoiseWidth,
+                                cloudCoverage: CloudCoverage, cloudSeed: cloudSeed, cloudLayer: CloudLayer,
                                 apertureScaleFactor: apertureScale, dest: dest)
                             : SyntheticStarFieldRenderer.Render(imgWidth, imgHeight, defocus,
                                 stars: starSpan, offsetX: offsetX, offsetY: offsetY,
                                 exposureSeconds: exposureSec, noiseSeed: _frameRng.Next(),
+                                skyBackground: sky.Level, readNoise: sky.NoiseWidth,
                                 cloudCoverage: CloudCoverage, cloudSeed: cloudSeed, cloudLayer: CloudLayer,
                                 apertureScaleFactor: apertureScale, dest: dest);
                     }
@@ -1587,12 +1623,14 @@ internal sealed class FakeCameraDriver : FakeDeviceDriverBase, ICameraDriver, IV
                         // session/polar-align flow that *should* have wired up
                         // a catalog.
                         Logger.LogDebug(
-                            "FakeCamera synth: no catalog binding (catalogDb={HasDb} target={HasTarget} focalLen={FocalLength}) -- rendering 50 random stars",
-                            CelestialObjectDB is not null, Target is not null, FocalLength);
+                            "FakeCamera synth: no catalog binding (catalogDb={HasDb} target={HasTarget} focalLen={FocalLength}) -- rendering {StarCount} random stars",
+                            CelestialObjectDB is not null, Target is not null, FocalLength, FieldStarCount);
                         var cloudSeed = _frameRng.Next();
+                        var sky = SkyOf(exposureSec);
                         array = SyntheticStarFieldRenderer.Render(imgWidth, imgHeight, defocusSteps: defocus,
                             offsetX: TotalStarOffset.X, offsetY: TotalStarOffset.Y,
                             exposureSeconds: exposureSec, noiseSeed: _frameRng.Next(),
+                            skyBackground: sky.Level, readNoise: sky.NoiseWidth, starCount: FieldStarCount,
                             cloudCoverage: CloudCoverage, cloudSeed: cloudSeed, cloudLayer: CloudLayer, dest: dest);
                     }
 

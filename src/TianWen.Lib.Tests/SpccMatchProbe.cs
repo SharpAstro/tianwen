@@ -41,8 +41,7 @@ public class SpccMatchProbe(ITestOutputHelper output)
         wcs.ShouldNotBeNull();
         var w = wcs.Value;
         await FilterCurveDatabase.LoadAsync(ct);
-        ICelestialObjectDB db = new CelestialObjectDB();
-        await db.InitDBAsync(waitForTycho2BulkLoad: true, ct);
+        var db = await SharedCatalogDB.InitAsync(ct);
 
         // Known stars: is the catalogue's B-V on the Johnson scale?
         foreach (var (name, lit) in new[] { ("TYC 3105-2070-1", 0.00), ("TYC 1472-1436-1", 1.23), ("TYC 1266-1416-1", 1.54), ("TYC 3358-3141-1", 0.80), ("TYC 5547-1518-1", -0.24), ("TYC 6803-2158-1", 1.83), ("TYC 3574-3347-1", 0.09), ("TYC 4004-2138-1", 0.00) })

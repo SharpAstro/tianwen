@@ -299,7 +299,7 @@ partial class ImageRendererBase<TSurface>
         rows.Add(Layout.Builder.HStack(
                 Layout.Builder.Text(string.Empty, BaseFontSize, widthSample: ToneLabelWidthSample),
                 Layout.Builder.Text(curveLabel, BaseFontSize,
-                        curveModeLive ? ViewerTheme.Palette.BodyText : ViewerTheme.Palette.DimText,
+                        curveModeLive ? ViewerTheme.Palette.BodyText : GuiTheme.ReadableInk(ToolbarButtonBg, ViewerTheme.Palette.DimText),
                         hAlign: TextAlign.Center, widthSample: CurveModeWidthSample)
                     .PadX(ToneGap)
                     .Bg(ToolbarButtonBg)

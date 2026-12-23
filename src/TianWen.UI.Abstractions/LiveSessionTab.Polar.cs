@@ -48,12 +48,10 @@ namespace TianWen.UI.Abstractions
         /// Done buttons. Replaces the right-hand exposure-log panel while
         /// <see cref="LiveSessionMode.PolarAlign"/> is active.
         /// </summary>
-        private void RenderPolarSidePanel(LiveSessionState state, RectF32 rect,
-            float fontSize, float pad, float rowH)
+        private void RenderPolarSidePanel(LiveSessionState state, RectF32 rect)
         {
             // Setup phase: routine not yet started -> the whole panel is ONE arranged tree (header +
-            // source + config + bottom-pinned Cancel/Start). The running phase keeps its status/gauge
-            // flow (raster gauges) below.
+            // source + config + bottom-pinned Cancel/Start).
             if (PolarSetupOnScreen(state))
             {
                 RenderPolarSetupPanel(state, rect);
@@ -61,8 +59,8 @@ namespace TianWen.UI.Abstractions
             }
 
             // Running phase: header + source toggle + phase pill + status + phase-A readout + error gauges
-            // as ONE arranged tree, with Cancel / Done docked to the bottom. The error gauges stay a raster
-            // block (needles + LEDs) painted into a keyed Fill; everything else is declarative. Was a
+            // as ONE arranged tree, with Cancel / Done docked to the bottom. Only the needles are painted, each
+            // into the keyed Fill of its own bar; everything else is declarative. Was a
             // y += rowH cursor with per-row RenderLayout / DrawText calls.
             var (phaseLabel, phaseColor) = state.PolarPhase switch
             {
@@ -82,14 +80,14 @@ namespace TianWen.UI.Abstractions
                 Layout.Builder.Text("Polar Alignment", BaseFontSize, HeaderText).RowH(BaseRowHeight),
                 PolarSourceRow(state),
                 Layout.Builder.Spacer().RowH(BasePadding),
-                Layout.Builder.Text(phaseLabel, BaseFontSize * 0.95f, BrightText, TextAlign.Center, TextAlign.Center)
-                    .RowH(BaseRowHeight).Bg(phaseColor),
+                PhasePill(phaseLabel, phaseColor),
                 Layout.Builder.Spacer().RowH(BasePadding),
             };
 
             if (state.PolarStatusMessage is { Length: > 0 } status)
             {
-                rows.Add(Layout.Builder.Text(status, BaseFontSize * 0.8f, BodyText, TextAlign.Near, TextAlign.Near).RowH(BaseRowHeight * 2f));
+                // Two rows are kept for it whatever it says, so what stands under it stays put while it changes; a reason for a failure takes more.
+                rows.Add(FormRowLayout.Paragraph(status, BaseFontSize * 0.8f, BodyText).HClamp(BaseRowHeight * 2f));
                 rows.Add(Layout.Builder.Spacer().RowH(BasePadding));
             }
 
@@ -109,14 +107,11 @@ namespace TianWen.UI.Abstractions
                 rows.Add(Layout.Builder.Spacer().RowH(BasePadding));
             }
 
-            // Live solve gauges (Az / Alt error needles + Settled/Aligned LEDs) as a raster Fill that fills
-            // the remaining height above the docked buttons.
-            if (state.LastPolarSolve is not null)
+            // Live solve gauges (Az / Alt error needles + Settled/Aligned lights).
+            if (state.LastPolarSolve is { } lastSolve)
             {
-                rows.Add(Layout.Builder.Fill(key: "polarGauges").Stretch());
+                rows.AddRange(PolarGaugeRows(lastSolve));
             }
-
-            var content = Layout.Builder.VStack([.. rows]);
 
             // Cancel / Done buttons. The Cancel button gates on three states: idle (greyed), active (red,
             // clickable), and cancellation-in-flight (amber, disabled, "Cancelling..."). The intermediate
@@ -132,32 +127,70 @@ namespace TianWen.UI.Abstractions
             var cancelBtn = Layout.Builder.Button(cancelInFlight ? "Cancelling…" : "Cancel", Layout.ButtonKind.Destructive,
                 () => PostSignal(new CancelPolarAlignmentSignal()), GuiTheme.Theme,
                 disabledReason: canCancel ? null : cancelInFlight ? "Cancelling" : "No alignment is running",
-                hit: new HitResult.ButtonHit("PolarCancel")).WStar();
+                hit: new HitResult.ButtonHit("PolarCancel"), fill: true);
 
             var doneBtn = Layout.Builder.Button("Done", Layout.ButtonKind.Accent,
                 () => PostSignal(new DonePolarAlignmentSignal()), GuiTheme.Theme,
                 disabledReason: canDone ? null : "Not aligned yet",
-                hit: new HitResult.ButtonHit("PolarDone")).WStar();
+                hit: new HitResult.ButtonHit("PolarDone"), fill: true);
 
             var buttonRow = Layout.Builder.HStack(cancelBtn, doneBtn)
-                .WithGap(BasePadding);
+                .WithGap(BasePadding)
+                .RowH(MathF.Max(BaseRowHeight * 1.5f, GuiTheme.Metrics.ButtonHeight) + BasePadding);
 
-            var tree = Layout.Builder.Dock(content, Layout.Builder.Bottom(buttonRow, MathF.Max(BaseRowHeight * 1.5f, GuiTheme.Metrics.ButtonHeight) + BasePadding)).Pad(BasePadding);
-            RenderLayout(tree, rect, drawFill: (fill, r) =>
+            RenderLayout(SidePanel(Layout.Builder.VStack([.. rows]), _polarRunScroll, buttonRow), rect, drawFill: (fill, r) =>
             {
-                if (fill.Key == "polarGauges" && state.LastPolarSolve is { } solve)
+                if (state.LastPolarSolve is not { } solve)
                 {
-                    RenderPolarErrorGauges(state, solve, r.X, r.Y, r.Width, rowH, fontSize, pad);
+                    return;
+                }
+                switch (fill.Key)
+                {
+                    case PolarAzBar:
+                        PaintErrorNeedle(solve.AzErrorRad * RadToArcmin, r);
+                        break;
+                    case PolarAltBar:
+                        PaintErrorNeedle(solve.AltErrorRad * RadToArcmin, r);
+                        break;
                 }
             });
         }
 
         /// <summary>
-        /// The setup panel's rows scroll where the panel is shorter than they are (a short window at 1.5): in a plain stack
-        /// they ran under the docked Cancel and Start. Its viewport is the rect the engine last arranged the rows to.
+        /// A side panel's rows scroll where the panel is shorter than they are (a short window at 1.5): in a plain stack
+        /// they ran under the docked Cancel and Start. Its viewport is the rect the engine last arranged the rows to. One a panel, so
+        /// none opens scrolled to where another was left.
         /// </summary>
-        private readonly ListScrollController _polarSetupScroll =
-            new ListScrollController { Mode = ScrollBarMode.Decorative, AtomDesignUnits = BaseRowHeight };
+        private readonly ListScrollController _polarSetupScroll = NewSideScroll();
+        private readonly ListScrollController _polarRunScroll = NewSideScroll();
+        private readonly ListScrollController _flatsSetupScroll = NewSideScroll();
+        private readonly ListScrollController _flatsRunScroll = NewSideScroll();
+
+        // Counted in surface units: these rows are of many heights, and a list counted in rows of one height scrolls on for up to two of them past its last.
+        private static ListScrollController NewSideScroll() => new ListScrollController { Mode = ScrollBarMode.Decorative };
+
+        /// <summary>One side panel, polar alignment's or the flats': its rows, which scroll, above its buttons, which are as high as the engine measures them.</summary>
+        private static Layout.Node SidePanel(Layout.Node rows, ListScrollController scroll, Layout.Node buttons)
+        {
+            scroll.TrackColor = GuiTheme.Palette.Separator;
+            scroll.ThumbColor = GuiTheme.Palette.SeparatorStrong;
+            return Layout.Builder.Dock(rows.WithScroll(scroll), new Layout.DockChild(Layout.DockSide.Bottom, buttons, Layout.Sizing.Auto)).Pad(BasePadding);
+        }
+
+        /// <summary>
+        /// The word for what a run is at, across the panel on the colour of that state. Its ink is chosen for that colour: a state's is light in one
+        /// theme and dark in another, and in the body text the word stood at 1.0 to 3.6:1 on it.
+        /// </summary>
+        private static Layout.Node PhasePill(string label, RGBAColor32 color)
+            => Layout.Builder.Text(label, BaseFontSize * 0.95f, GuiTheme.InkOn(color), TextAlign.Center, TextAlign.Center).RowH(BaseRowHeight).Bg(color);
+
+        /// <summary>The scroll of the rows the side panel shows, or null for a panel that has none.</summary>
+        private ListScrollController? SideScrollOnScreen(LiveSessionState state) => state.Mode switch
+        {
+            LiveSessionMode.PolarAlign when !state.IsRunning => PolarSetupOnScreen(state) ? _polarSetupScroll : _polarRunScroll,
+            LiveSessionMode.Flats => state.IsFlatRunGoingOn ? _flatsRunScroll : _flatsSetupScroll,
+            _ => null,
+        };
 
         /// <summary>Whether the side panel shows the setup panel (the routine not started), as <see cref="RenderPolarSidePanel"/> decides.</summary>
         private static bool PolarSetupOnScreen(LiveSessionState state)
@@ -173,7 +206,6 @@ namespace TianWen.UI.Abstractions
         {
             var (canStart, startReason) = EvaluatePolarPreconditions(state);
             var cfg = state.PolarSetupConfig;
-            var toggleActiveBg = GuiTheme.PrimaryButtonBg;
             var buttonRowH = MathF.Max(BaseRowHeight * 1.2f, GuiTheme.Metrics.ButtonHeight);
 
             Layout.Node ConfigRow(string label, string valueText, string minusAction, Action onMinus, string plusAction, Action onPlus)
@@ -191,11 +223,11 @@ namespace TianWen.UI.Abstractions
                     .RowH(BaseRowHeight);
             }
 
-            Layout.Node ChoiceRow(string label, string valueText, RGBAColor32 bg, string action, Action onClick) =>
+            Layout.Node ChoiceRow(string label, string valueText, string action, Action onClick) =>
                 Layout.Builder.HStack(
                         Layout.Builder.Text(label, BaseFontSize * 0.78f, DimText).WStar(0.42f).HStar(),
-                        Layout.Builder.Text(valueText, BaseFontSize * 0.78f, BodyText, TextAlign.Center, TextAlign.Center)
-                            .WStar(0.58f).HStar().Bg(bg).BgHover(GuiTheme.Hover(bg))
+                        Layout.Builder.Text(valueText, BaseFontSize * 0.78f, GuiTheme.PrimaryButtonInk, TextAlign.Center, TextAlign.Center)
+                            .WStar(0.58f).HStar().Bg(GuiTheme.PrimaryButtonBg).BgHover(GuiTheme.PrimaryButtonHoverBg)
                             .Clickable(new HitResult.ButtonHit(action), _ => { onClick(); }))
                     .RowH(BaseRowHeight);
 
@@ -237,7 +269,7 @@ namespace TianWen.UI.Abstractions
                     "PolarSetupReseedMinus", () => { state.PolarSetupConfig = state.PolarSetupConfig with { RefineFullSolveInterval = Math.Max(0, state.PolarSetupConfig.RefineFullSolveInterval - 10) }; state.NeedsRedraw = true; },
                     "PolarSetupReseedPlus", () => { state.PolarSetupConfig = state.PolarSetupConfig with { RefineFullSolveInterval = Math.Min(200, state.PolarSetupConfig.RefineFullSolveInterval + 10) }; state.NeedsRedraw = true; }),
                 Layout.Builder.Spacer().RowH(BasePadding),
-                ChoiceRow("On done", onDoneLabel, toggleActiveBg, "PolarSetupOnDone", () =>
+                ChoiceRow("On done", onDoneLabel, "PolarSetupOnDone", () =>
                 {
                     var next = state.PolarSetupConfig.OnDone switch
                     {
@@ -270,7 +302,7 @@ namespace TianWen.UI.Abstractions
                         Configuration: state.PolarSetupConfig));
                 }, GuiTheme.Theme,
                 disabledReason: canStart ? null : startReason,
-                hit: new HitResult.ButtonHit("PolarSetupStart")).RowH(buttonRowH);
+                hit: new HitResult.ButtonHit("PolarSetupStart"), fill: true).RowH(buttonRowH);
 
             var buttons = Layout.Builder.VStack(
                 Layout.Builder.Button("Cancel", Layout.ButtonKind.Standard, () =>
@@ -278,141 +310,119 @@ namespace TianWen.UI.Abstractions
                         state.Mode = LiveSessionMode.Preview;
                         state.PolarStatusMessage = "";
                         state.NeedsRedraw = true;
-                    }, GuiTheme.Theme, hit: new HitResult.ButtonHit("PolarSetupBack")).RowH(buttonRowH),
+                    }, GuiTheme.Theme, hit: new HitResult.ButtonHit("PolarSetupBack"), fill: true).RowH(buttonRowH),
                 Layout.Builder.Spacer().RowH(BasePadding),
                 startBtn);
 
-            var bottomH = buttonRowH * 2f + BasePadding;
-            _polarSetupScroll.TrackColor = GuiTheme.Palette.Separator;
-            _polarSetupScroll.ThumbColor = GuiTheme.Palette.SeparatorStrong;
-            var tree = Layout.Builder.Dock(content.WithScroll(_polarSetupScroll), Layout.Builder.Bottom(buttons, bottomH)).Pad(BasePadding);
-            RenderLayout(tree, rect);
+            RenderLayout(SidePanel(content, _polarSetupScroll, buttons), rect);
         }
 
+        // The segmented control asks for a cursor and never moves it: each choice keeps the hit it had, which puts it off the arrow keys' walk.
+        private readonly ListCursor _polarSourceCursor = new ListCursor();
+
         /// <summary>
-        /// The [Source | Main | Guider] toggle as a Layout.Node, shared by the setup tree and the running
-        /// panel. Switching is inert while a run is in flight (only Idle / Failed can switch source).
+        /// The camera the alignment looks through, a choice of two shared by the setup panel and the running one. It is fixed while a run is in flight
+        /// (only Idle and Failed can switch), and the control says so then instead of taking a press that does nothing.
         /// </summary>
         private Layout.Node PolarSourceRow(LiveSessionState state)
         {
-            var canSwitchSource = state.PolarPhase == PolarAlignmentPhase.Idle
-                || state.PolarPhase == PolarAlignmentPhase.Failed;
-            var activeSrcBg = GuiTheme.PrimaryButtonBg;
-            var inactiveSrcBg = GuiTheme.NeutralButtonBg;
-            var srcFg = canSwitchSource ? BodyText : DimText;
-            var mainFill = state.PolarAlignUseGuider ? inactiveSrcBg : activeSrcBg;
-            var mainBtn = Layout.Builder.Text("Main", BaseFontSize * 0.85f, srcFg, TextAlign.Center, TextAlign.Center)
-                .WStar(0.35f).HStar().Bg(mainFill)
-                .Clickable(new HitResult.ButtonHit("PolarSrcMain"), _ =>
-                {
-                    if (canSwitchSource && state.PolarAlignUseGuider) { state.PolarAlignUseGuider = false; state.NeedsRedraw = true; }
-                });
-            // Lit only where a press switches: the source already in use does nothing when pressed.
-            if (canSwitchSource && state.PolarAlignUseGuider) mainBtn = mainBtn.BgHover(GuiTheme.Hover(mainFill));
-
-            var guiderFill = state.PolarAlignUseGuider ? activeSrcBg : inactiveSrcBg;
-            var guiderBtn = Layout.Builder.Text("Guider", BaseFontSize * 0.85f, srcFg, TextAlign.Center, TextAlign.Center)
-                .WStar(0.35f).HStar().Bg(guiderFill)
-                .Clickable(new HitResult.ButtonHit("PolarSrcGuider"), _ =>
-                {
-                    if (canSwitchSource && !state.PolarAlignUseGuider) { state.PolarAlignUseGuider = true; state.NeedsRedraw = true; }
-                });
-            if (canSwitchSource && !state.PolarAlignUseGuider) guiderBtn = guiderBtn.BgHover(GuiTheme.Hover(guiderFill));
-
+            ReadOnlySpan<Layout.ButtonGroupOption<bool>> sources =
+            [
+                new(false, "Main") { Hit = new HitResult.ButtonHit("PolarSrcMain") },
+                new(true, "Guider") { Hit = new HitResult.ButtonHit("PolarSrcGuider") },
+            ];
+            var canSwitchSource = state.PolarPhase is PolarAlignmentPhase.Idle or PolarAlignmentPhase.Failed;
             return Layout.Builder.HStack(
-                    Layout.Builder.Text("Source", BaseFontSize * 0.8f, DimText).WStar(0.30f).HStar(),
-                    mainBtn,
-                    guiderBtn)
-                .WithGap(2f).RowH(BaseRowHeight);
+                    Layout.Builder.Text("Source", BaseFontSize * 0.78f, DimText).WStar(0.42f),
+                    Layout.Builder.Segmented(sources, state.PolarAlignUseGuider, useGuider =>
+                        {
+                            state.PolarAlignUseGuider = useGuider;
+                            state.NeedsRedraw = true;
+                        }, GuiTheme.Theme, _polarSourceCursor, "polar-source",
+                        canSwitchSource ? null : "The source is fixed while an alignment runs.", fillTrack: true, BaseFontSize * 0.85f).WStar(0.58f))
+                .CrossCenter().WStar();
         }
 
-        private float RenderPolarErrorGauges(
-            LiveSessionState state,
-            LiveSolveResult solve,
-            float x0, float y, float w, float rowH, float fontSize, float pad)
+        private const double RadToArcmin = 60.0 * 180.0 / Math.PI;
+        private const string PolarAzBar = "polarAzBar";
+        private const string PolarAltBar = "polarAltBar";
+
+        /// <summary>
+        /// The last solve as rows of the panel: each axis' error on its bar, which way its knob goes, the exposure, and whether the solves have
+        /// settled and the mount is aligned. The panel's rows are as long as they come out, so a row more here only scrolls sooner.
+        /// </summary>
+        private static Layout.Node[] PolarGaugeRows(LiveSolveResult solve)
         {
-            var fontPath = FontPath;
-            const double radToArcmin = 60.0 * 180.0 / Math.PI;
-            // Use raw (per-frame) errors on the gauge so the user sees their
-            // knob nudges land within one solve cycle (~250ms). The smoothed
-            // values are still consumed by the IsSettled / IsAligned latches
-            // -- the gauge needs responsiveness, the latches need stability.
             // Stale solve (lost lock near pole, FOV slewed away from catalog
             // window): NaN errors / null WCS. Surface a "Solve lost" badge
             // and skip the gauge so the user knows the readout isn't tracking
             // their knob nudges anymore.
             if (solve.Wcs is null || double.IsNaN(solve.AzErrorRad))
             {
-                DrawText($"Solve lost ({solve.ConsecutiveFailedSolves} fail)",
-                    fontPath, x0, y, w, rowH,
-                    fontSize * 0.85f, AbortBg, TextAlign.Near, TextAlign.Center);
-                y += rowH + pad;
-                DrawText("Move mount slightly off pole and re-solve",
-                    fontPath, x0, y, w, rowH,
-                    fontSize * 0.78f, DimText, TextAlign.Near, TextAlign.Center);
-                y += rowH + pad;
-                return y;
+                return
+                [
+                    Row($"Solve lost ({solve.ConsecutiveFailedSolves} fail)", 0.85f, AbortBg),
+                    Gap(),
+                    FormRowLayout.Paragraph("Move mount slightly off pole and re-solve", BaseFontSize * 0.78f, DimText),
+                ];
             }
-            var azArcmin = solve.AzErrorRad * radToArcmin;
-            var altArcmin = solve.AltErrorRad * radToArcmin;
 
-            DrawText("Az error", fontPath,
-                x0, y, w, rowH,
-                fontSize * 0.8f, DimText, TextAlign.Near, TextAlign.Center);
-            y = RenderErrorBar(azArcmin, x0, y + rowH, w, rowH * 0.6f, fontSize);
-            y += pad;
-
-            DrawText("Alt error", fontPath,
-                x0, y, w, rowH,
-                fontSize * 0.8f, DimText, TextAlign.Near, TextAlign.Center);
-            y = RenderErrorBar(altArcmin, x0, y + rowH, w, rowH * 0.6f, fontSize);
-            y += pad;
+            // Use raw (per-frame) errors on the gauge so the user sees their
+            // knob nudges land within one solve cycle (~250ms). The smoothed
+            // values are still consumed by the IsSettled / IsAligned latches
+            // -- the gauge needs responsiveness, the latches need stability.
+            var azArcmin = solve.AzErrorRad * RadToArcmin;
+            var altArcmin = solve.AltErrorRad * RadToArcmin;
 
             // Direction hint badges (where to push the knobs).
             var azHint = azArcmin >= 0 ? "\u2192 East" : "\u2190 West";
             var altHint = altArcmin >= 0 ? "\u2191 Up" : "\u2193 Down";
-            DrawText($"Az: {azHint} {Math.Abs(azArcmin):F1}\u2032", fontPath,
-                x0, y, w, rowH,
-                fontSize * 0.85f, BodyText, TextAlign.Near, TextAlign.Center);
-            y += rowH;
-            DrawText($"Alt: {altHint} {Math.Abs(altArcmin):F1}\u2032", fontPath,
-                x0, y, w, rowH,
-                fontSize * 0.85f, BodyText, TextAlign.Near, TextAlign.Center);
-            y += rowH + pad;
 
-            // Exposure / star indicator
-            DrawText(
-                $"{solve.ExposureUsed.TotalMilliseconds:F0}ms  {solve.StarsMatched} stars"
-                + (solve.ConsecutiveFailedSolves > 0 ? $"  ({solve.ConsecutiveFailedSolves} fail)" : ""),
-                fontPath,
-                x0, y, w, rowH,
-                fontSize * 0.78f, DimText, TextAlign.Near, TextAlign.Center);
-            y += rowH;
+            return
+            [
+                Row("Az error", 0.8f, DimText),
+                Bar(PolarAzBar, azArcmin),
+                Gap(),
+                Row("Alt error", 0.8f, DimText),
+                Bar(PolarAltBar, altArcmin),
+                Gap(),
+                Row($"Az: {azHint} {Math.Abs(azArcmin):F1}\u2032", 0.85f, BodyText),
+                Row($"Alt: {altHint} {Math.Abs(altArcmin):F1}\u2032", 0.85f, BodyText),
+                Gap(),
+                // Exposure / star indicator
+                Row($"{solve.ExposureUsed.TotalMilliseconds:F0}ms  {solve.StarsMatched} stars"
+                    + (solve.ConsecutiveFailedSolves > 0 ? $"  ({solve.ConsecutiveFailedSolves} fail)" : ""), 0.78f, DimText),
+                Light("Settled", solve.IsSettled),
+                Light("Aligned", solve.IsAligned),
+            ];
 
-            // IsSettled / IsAligned LEDs
-            var ledY = y;
-            var ledSize = rowH * 0.6f;
-            var settledColor = solve.IsSettled ? StatusTracking : DimText;
-            var alignedColor = solve.IsAligned ? GuiTheme.Palette.Success : DimText;
-            FillRect(x0, ledY + (rowH - ledSize) / 2, ledSize, ledSize, settledColor);
-            DrawText("Settled", fontPath,
-                x0 + ledSize + pad, ledY, w - ledSize - pad, rowH,
-                fontSize * 0.8f, BodyText, TextAlign.Near, TextAlign.Center);
-            ledY += rowH;
-            FillRect(x0, ledY + (rowH - ledSize) / 2, ledSize, ledSize, alignedColor);
-            DrawText("Aligned", fontPath,
-                x0 + ledSize + pad, ledY, w - ledSize - pad, rowH,
-                fontSize * 0.8f, BodyText, TextAlign.Near, TextAlign.Center);
-            return ledY + rowH;
+            static Layout.Node Row(string text, float size, RGBAColor32 color) => Layout.Builder.Text(text, BaseFontSize * size, color).RowH(BaseRowHeight);
+
+            static Layout.Node Gap() => Layout.Builder.Spacer().RowH(BasePadding);
+
+            // The value stands on the bar, over the needle.
+            static Layout.Node Bar(string key, double arcmin) => Layout.Builder.Overlay(
+                    Layout.Builder.Fill(key: key).Stretch(),
+                    Layout.Builder.Text($"{arcmin:+0.0;-0.0}\u2032", BaseFontSize * 0.8f, BodyText, TextAlign.Center, TextAlign.Center).Stretch())
+                .RowH(BaseRowHeight * 0.6f);
+
+            // Filled once it is so and empty until then, so that the colour alone does not tell it.
+            static Layout.Node Light(string label, bool lit)
+            {
+                var lamp = Layout.Builder.Spacer().WFixed(BaseRowHeight * 0.6f).HFixed(BaseRowHeight * 0.6f);
+                return Layout.Builder.HStack(
+                        lit ? lamp.Bg(StatusTracking) : lamp.Border(DimText, GuiTheme.Metrics.ControlEdgeWidth),
+                        Layout.Builder.Text(label, BaseFontSize * 0.8f, BodyText).WStar())
+                    .WithGap(BasePadding).CrossCenter().RowH(BaseRowHeight);
+            }
         }
 
-        private float RenderErrorBar(double arcmin, float x, float y, float w, float h, float fontSize)
+        /// <summary>An error's bar: its zero in the middle, and the needle as far to one side as the error, up to 30'.</summary>
+        private void PaintErrorNeedle(double arcmin, RectF32 bar)
         {
-            var fontPath = FontPath;
-            // Centred zero-line bar; needle position scaled to a +/- 30' span (clamped).
-            FillRect(x, y, w, h, GraphBg);
-            var midX = x + w / 2;
-            FillRect(midX, y, 1, h, SeparatorColor);
+            FillRect(bar.X, bar.Y, bar.Width, bar.Height, GraphBg);
+            var midX = bar.X + bar.Width / 2;
+            FillRect(midX, bar.Y, 1, bar.Height, SeparatorColor);
 
             const double FullScaleArcmin = 30.0;
             var clamped = Math.Clamp(arcmin, -FullScaleArcmin, FullScaleArcmin);
@@ -422,14 +432,9 @@ namespace TianWen.UI.Abstractions
             var color = absArcmin < 1.0 ? StatusTracking
                 : absArcmin < 5.0 ? StatusSlewing
                 : AbortBg;
-            var needleX = midX + fraction * (w / 2);
-            var needleW = Math.Max(2f, h * 0.25f);
-            FillRect(needleX - needleW / 2, y, needleW, h, color);
-
-            DrawText($"{arcmin:+0.0;-0.0}\u2032", fontPath,
-                x, y, w, h,
-                fontSize * 0.8f, BrightText, TextAlign.Center, TextAlign.Center);
-            return y + h;
+            var needleX = midX + fraction * (bar.Width / 2);
+            var needleW = Math.Max(2f, bar.Height * 0.25f);
+            FillRect(needleX - needleW / 2, bar.Y, needleW, bar.Height, color);
         }
     }
 }

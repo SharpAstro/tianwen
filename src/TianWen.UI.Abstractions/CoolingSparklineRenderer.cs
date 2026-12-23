@@ -15,7 +15,7 @@ namespace TianWen.UI.Abstractions;
 /// </summary>
 public static class CoolingSparklineRenderer
 {
-    private static readonly RGBAColor32 GraphBg = new RGBAColor32(0x12, 0x12, 0x1a, 0xff);
+    private static RGBAColor32 GraphBg => GuiTheme.Palette.ContentBg;
 
     /// <summary>Renders the last ~20 cooling samples for <paramref name="cameraIndex"/> as a temp-over-power sparkline.</summary>
     public static void Render<TSurface>(
@@ -65,30 +65,27 @@ public static class CoolingSparklineRenderer
         minT -= 1;
         maxT = minT + range + 2;
 
-        var stepX = rect.Width / Math.Max(count - 1, 1);
+        // Draw power line first (behind temp). The temperature's is the heavier one, so the two are told apart without their colours.
+        Line(powerSlice, 0f, 100f, MathF.Max(1f, dpiScale), powerColor);
+        Line(tempSlice, minT, maxT, MathF.Max(2f, 2f * dpiScale), tempColor);
 
-        // Draw power line first (behind temp)
-        for (var i = 1; i < count; i++)
+        // A step line, kept inside the chart with its whole thickness. Its colour is picked for a dark ground, and the chart's is the theme's.
+        void Line(ReadOnlySpan<float> values, float min, float max, float thick, RGBAColor32 color)
         {
-            var x1 = rect.X + (i - 1) * stepX;
-            var x2 = rect.X + i * stepX;
-            var y1 = rect.Y + rect.Height - (powerSlice[i - 1] / 100f) * rect.Height;
-            var y2 = rect.Y + rect.Height - (powerSlice[i] / 100f) * rect.Height;
+            var ink = GuiTheme.ReadableInk(GraphBg, color);
+            var stepX = (rect.Width - thick) / (values.Length - 1);
+            for (var i = 1; i < values.Length; i++)
+            {
+                var x1 = rect.X + (i - 1) * stepX;
+                var x2 = rect.X + i * stepX;
+                var y1 = YOf(values[i - 1]);
+                var y2 = YOf(values[i]);
 
-            FillRect(renderer, x1, y1, x2 - x1, Math.Max(1, dpiScale), powerColor);
-            FillRect(renderer, x2, Math.Min(y1, y2), Math.Max(1, dpiScale), Math.Abs(y2 - y1) + dpiScale, powerColor);
-        }
+                FillRect(renderer, x1, y1, x2 - x1, thick, ink);
+                FillRect(renderer, x2, Math.Min(y1, y2), thick, Math.Abs(y2 - y1) + thick, ink);
+            }
 
-        // Draw temp line on top
-        for (var i = 1; i < count; i++)
-        {
-            var x1 = rect.X + (i - 1) * stepX;
-            var x2 = rect.X + i * stepX;
-            var y1 = rect.Y + rect.Height - ((tempSlice[i - 1] - minT) / (maxT - minT)) * rect.Height;
-            var y2 = rect.Y + rect.Height - ((tempSlice[i] - minT) / (maxT - minT)) * rect.Height;
-
-            FillRect(renderer, x1, y1, x2 - x1, Math.Max(1, dpiScale), tempColor);
-            FillRect(renderer, x2, Math.Min(y1, y2), Math.Max(1, dpiScale), Math.Abs(y2 - y1) + dpiScale, tempColor);
+            float YOf(float value) => rect.Y + (1f - (value - min) / (max - min)) * (rect.Height - thick);
         }
     }
 

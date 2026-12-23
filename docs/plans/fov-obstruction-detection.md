@@ -15,7 +15,9 @@ Already in `Session.Imaging.cs`:
 - In-flight deterioration check at `Session.Imaging.cs:665-691`: if
   `starCountRatio < Configuration.ConditionDeteriorationThreshold` (default
   `0.5f`), pause guiding, call `WaitForConditionRecoveryAsync`
-  (default `ConditionRecoveryTimeout = 10 min`), resume or advance.
+  (default `ConditionRecoveryTimeout = 10 min`), resume or advance. (As of this plan. Since 2026-12 a falling
+  count alone pauses nothing, and the wait ends by the starlight: `docs/architecture/session-invariants.md`,
+  "Cloud while imaging".)
 - `FrameMetrics.FromStarList` + `CircularBuffer<FrameMetrics>` history per OTA.
 
 What's missing:

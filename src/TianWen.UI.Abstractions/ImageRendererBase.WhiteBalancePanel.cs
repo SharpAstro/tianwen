@@ -196,12 +196,13 @@ namespace TianWen.UI.Abstractions
         /// reach the backdrop behind them and CLOSE the panel -- so pressing a busy or unavailable
         /// control made the whole popover vanish, which reads as a crash rather than as a refusal.
         /// </remarks>
+        /// <param name="on">The button is a switch and it is on: drawn as every button that is on (<see cref="ToggleLook"/>).</param>
         private Layout.Node PanelButton(string label, string hit, bool enabled,
-            Action onPress, string? widthSample = null, RGBAColor32? background = null)
+            Action onPress, string? widthSample = null, bool on = false)
         {
-            var fill = background ?? ToolbarButtonBg;
+            var (fill, lit, ink) = ToggleLook(on);
             var button = Layout.Builder.Text(label, BaseFontSize,
-                    enabled ? ViewerTheme.Palette.BodyText : ViewerTheme.Palette.DimText,
+                    enabled ? ink : GuiTheme.ReadableInk(fill, ViewerTheme.Palette.DimText),
                     hAlign: TextAlign.Center, widthSample: widthSample)
                 // The button is its padding: a text node measures its face's line box (DIR.Lib 11.20), so
                 // "Calibrate" and "Auto" beside it are one height whatever glyphs each holds.
@@ -219,7 +220,7 @@ namespace TianWen.UI.Abstractions
 
             // Lit under the pointer only when a press would do something: a dim button that lit up would
             // promise the action its dimness is refusing.
-            return enabled ? button.BgHover(GuiTheme.Hover(fill)) : button;
+            return enabled ? button.BgHover(lit) : button;
         }
 
         /// <summary>
@@ -366,7 +367,7 @@ namespace TianWen.UI.Abstractions
 
                 state.NeedsRedraw = true;
             }, SpccWidthSample,
-                calibrated && state.ColorCalibrationEnabled ? ToolbarButtonActiveBg : ToolbarButtonBg);
+                on: calibrated && state.ColorCalibrationEnabled);
 
             // The trailing spacer is what keeps the three buttons at their reserved widths instead of
             // sharing the row: it takes the slack a wider box leaves over.

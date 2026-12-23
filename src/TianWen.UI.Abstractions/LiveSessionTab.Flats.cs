@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using DIR.Lib;
 using TianWen.Lib.Sequencing;
 
@@ -43,21 +44,26 @@ namespace TianWen.UI.Abstractions
             _ => "?"
         };
 
+        /// <summary>What a run with this source does, for the setup panel.</summary>
+        internal static string FlatSourceHint(FlatIlluminationChoice choice) => choice switch
+        {
+            FlatIlluminationChoice.Calibrator => "Uses the OTA's cover/calibrator (flip-flat, panel, or manual light panel). Converge once, then shoot.",
+            FlatIlluminationChoice.SkyDusk => "Slews near the anti-solar zenith (tracking off) and re-meters each frame as the sky darkens.",
+            FlatIlluminationChoice.SkyDawn => "Slews near the anti-solar zenith (tracking off) and re-meters each frame as the sky brightens.",
+            _ => ""
+        };
+
         /// <summary>
         /// Side panel for Flats mode, replacing the exposure-log panel while
         /// <see cref="LiveSessionMode.Flats"/> is active. Setup form when idle, phase + status + Cancel
         /// while a run is in flight.
         /// </summary>
-        private void RenderFlatsSidePanel(LiveSessionState state, RectF32 rect,
-            float fontSize, float pad, float rowH)
+        private void RenderFlatsSidePanel(LiveSessionState state, RectF32 rect)
         {
-            var fontPath = FontPath;
             // A run is in flight while the view's node runs one (the mirror's report). Running -> phase/status/Cancel.
             if (state.IsFlatRunGoingOn)
             {
-                DrawText("Flat Capture", fontPath,
-                    rect.X + pad, rect.Y, rect.Width - pad * 2, rowH, fontSize, HeaderText, TextAlign.Near, TextAlign.Center);
-                RenderFlatsRunningRows(state, rect, rect.X + pad, rect.Y + rowH + pad, rect.Width - pad * 2, rowH, fontSize, pad);
+                RenderFlatsRunPanel(state, rect);
                 return;
             }
 
@@ -65,13 +71,6 @@ namespace TianWen.UI.Abstractions
             // x0/y cursor and no per-row `new RectF32`. Header + source + count + hint stack from the top
             // (the Dock fill); Cancel/Start pin to the bottom (Dock.Bottom). Every sub-rect the panel draws
             // comes from the arrangement, not hand-computed pixels; the only rect passed is the panel's own.
-            var hint = state.FlatSetupSource switch
-            {
-                FlatIlluminationChoice.Calibrator => "Uses the OTA's cover/calibrator (flip-flat, panel, or manual light panel). Converge once, then shoot.",
-                FlatIlluminationChoice.SkyDusk => "Slews near the anti-solar zenith (tracking off) and re-meters each frame as the sky darkens.",
-                FlatIlluminationChoice.SkyDawn => "Slews near the anti-solar zenith (tracking off) and re-meters each frame as the sky brightens.",
-                _ => ""
-            };
             var (canStart, reason) = EvaluateFlatsPreconditions(state);
 
             Layout.Node LabeledRow(string label, Layout.Node control) =>
@@ -91,8 +90,8 @@ namespace TianWen.UI.Abstractions
                 Layout.Builder.Text("Flat Capture", BaseFontSize, HeaderText).RowH(BaseRowHeight),
                 Layout.Builder.Spacer().RowH(BasePadding),
                 LabeledRow("Source",
-                    Layout.Builder.Text(FlatSourceLabel(state.FlatSetupSource), BaseFontSize * 0.78f, BodyText, TextAlign.Center, TextAlign.Center)
-                        .Bg(GuiTheme.PrimaryButtonBg).BgHover(GuiTheme.Hover(GuiTheme.PrimaryButtonBg))
+                    Layout.Builder.Text(FlatSourceLabel(state.FlatSetupSource), BaseFontSize * 0.78f, GuiTheme.PrimaryButtonInk, TextAlign.Center, TextAlign.Center)
+                        .Bg(GuiTheme.PrimaryButtonBg).BgHover(GuiTheme.PrimaryButtonHoverBg)
                         .Clickable(new HitResult.ButtonHit("FlatsSetupSource"), _ =>
                         {
                             state.FlatSetupSource = state.FlatSetupSource switch
@@ -109,32 +108,27 @@ namespace TianWen.UI.Abstractions
                         Layout.Builder.Text($"{state.FlatSetupPerFilter}", BaseFontSize * 0.78f, BrightText, TextAlign.Center, TextAlign.Center).Stretch(),
                         CountStep(Layout.IconKind.Plus, "FlatsSetupCountPlus", () => { state.FlatSetupPerFilter = Math.Min(100, state.FlatSetupPerFilter + 1); state.NeedsRedraw = true; }))),
                 Layout.Builder.Spacer().RowH(BasePadding),
-                Layout.Builder.Text(hint, BaseFontSize * 0.78f, DimText, TextAlign.Near, TextAlign.Near).RowH(BaseRowHeight * 3f));
+                FormRowLayout.Paragraph(FlatSourceHint(state.FlatSetupSource), BaseFontSize * 0.78f, DimText));
 
             var buttons = Layout.Builder.VStack(
                 Layout.Builder.Button("Cancel", Layout.ButtonKind.Standard,
                     () => { state.Mode = LiveSessionMode.Preview; state.FlatStatusMessage = ""; state.NeedsRedraw = true; },
-                    GuiTheme.Theme, hit: new HitResult.ButtonHit("FlatsSetupBack")).WStar().RowH(buttonRowH),
+                    GuiTheme.Theme, hit: new HitResult.ButtonHit("FlatsSetupBack"), fill: true).RowH(buttonRowH),
                 Layout.Builder.Button("Start", Layout.ButtonKind.Accent,
                     () => PostSignal(new StartFlatsSignal(state.FlatSetupSource, state.FlatSetupPerFilter)),
                     GuiTheme.Theme, disabledReason: canStart ? null : reason,
-                    hit: new HitResult.ButtonHit("FlatsSetupStart")).WStar().RowH(buttonRowH)).WithGap(BasePadding);
+                    hit: new HitResult.ButtonHit("FlatsSetupStart"), fill: true).RowH(buttonRowH)).WithGap(BasePadding);
 
-            var bottomH = buttonRowH * 2f + BasePadding;
-            var tree = Layout.Builder.Dock(content, Layout.Builder.Bottom(buttons, bottomH)).Pad(BasePadding);
-            RenderLayout(tree, rect);
+            RenderLayout(SidePanel(content, _flatsSetupScroll, buttons), rect);
         }
 
         /// <summary>
         /// Running-phase rendering: a phase pill driven by the session phase (Cooling / Flats /
         /// Finalising), the current-activity status line, and a Cancel button. The kept + metering
-        /// frames appear in the centre preview viewer.
+        /// frames appear in the centre preview viewer. ONE tree, as the setup is.
         /// </summary>
-        private void RenderFlatsRunningRows(
-            LiveSessionState state, RectF32 rect,
-            float x0, float y, float w, float rowH, float fontSize, float pad)
+        private void RenderFlatsRunPanel(LiveSessionState state, RectF32 rect)
         {
-            var fontPath = FontPath;
             var (phaseLabel, phaseColor) = state.Phase switch
             {
                 SessionPhase.Initialising => ("CONNECTING", StatusSlewing),
@@ -146,15 +140,14 @@ namespace TianWen.UI.Abstractions
                 SessionPhase.Failed => ("FAILED", AbortBg),
                 _ => (state.Phase.ToString().ToUpperInvariant(), DimText)
             };
-            RenderLayout(
-                Layout.Builder.Text(phaseLabel, BaseFontSize * 0.95f, BrightText, TextAlign.Center, TextAlign.Center).Bg(phaseColor),
-                new RectF32(x0, y, w, rowH));
-            y += rowH + pad;
-
-            // Source line
-            DrawText($"Source: {FlatSourceLabel(state.FlatSetupSource)}", fontPath,
-                x0, y, w, rowH, fontSize * 0.8f, DimText, TextAlign.Near, TextAlign.Center);
-            y += rowH;
+            var rows = new List<Layout.Node>
+            {
+                Layout.Builder.Text("Flat Capture", BaseFontSize, HeaderText).RowH(BaseRowHeight),
+                Layout.Builder.Spacer().RowH(BasePadding),
+                PhasePill(phaseLabel, phaseColor),
+                Layout.Builder.Spacer().RowH(BasePadding),
+                Layout.Builder.Text($"Source: {FlatSourceLabel(state.FlatSetupSource)}", BaseFontSize * 0.8f, DimText).RowH(BaseRowHeight),
+            };
 
             // Status line: the session's per-filter current-activity (set during the flat capture loop)
             // is the live progress signal -- flat frames don't flow through TotalFramesWritten, so there
@@ -165,21 +158,18 @@ namespace TianWen.UI.Abstractions
                 : state.FlatStatusMessage;
             if (!string.IsNullOrEmpty(status))
             {
-                DrawText(status, fontPath, x0, y, w, rowH * 3, fontSize * 0.85f, BodyText, TextAlign.Near, TextAlign.Near);
+                rows.Add(FormRowLayout.Paragraph(status, BaseFontSize * 0.85f, BodyText));
             }
 
             // Cancel (bottom). A terminal phase disables it (nothing left to cancel).
-            // The button's own height (the theme's, at the tab's scale): a rect taller than that stretches it.
-            var buttonH = GuiTheme.Metrics.ButtonHeight * DpiScale;
-            var buttonY = rect.Y + rect.Height - buttonH - pad * 2;
             var terminal = state.Phase is SessionPhase.Complete or SessionPhase.Aborted or SessionPhase.Failed;
             var cancelInFlight = state.FlatCancelRequested;
             var canCancel = !terminal && !cancelInFlight;
             var cancelNode = Layout.Builder.Button(cancelInFlight ? "Cancelling…" : "Cancel", Layout.ButtonKind.Destructive,
                 () => PostSignal(new CancelFlatsSignal()), GuiTheme.Theme,
                 disabledReason: canCancel ? null : cancelInFlight ? "Cancelling" : "Nothing left to cancel",
-                hit: new HitResult.ButtonHit("FlatsCancel")).WStar();
-            RenderLayout(cancelNode, new RectF32(x0, buttonY, w, buttonH));
+                hit: new HitResult.ButtonHit("FlatsCancel"), fill: true);
+            RenderLayout(SidePanel(Layout.Builder.VStack([.. rows]), _flatsRunScroll, cancelNode), rect);
         }
     }
 }

@@ -354,31 +354,26 @@ namespace TianWen.UI.Abstractions
         //
         // The shared/role colours (toolbar strip, panel backgrounds, header text,
         // separators, file-selection highlight) live on ViewerTheme. These are the
-        // per-widget *state* colours -- button hover/active lerps, the file-list
-        // hover band, scrollbar, resize handle, grid-label green, histogram LOG
-        // toggle states -- which ViewerTheme deliberately keeps at the draw site.
-        // Values match the float literals they replaced (via RGBAColor32.FromFloat)
-        // so adopting them is a pure dedup with no visual change.
+        // per-widget *state* colours -- a button at rest, lit, on and off, the file
+        // list's hover band, the resize handle, the slider's track. They are the
+        // palette's too, read per paint: as fixed greys and blues they were dark
+        // blocks on Light's strip, with file names at 1.6:1, and spent blue at Night.
+        // Only what is drawn on the PICTURE is a colour of its own (the grid's green).
         // -----------------------------------------------------------------------
 
-        private static readonly RGBAColor32 ToolbarButtonBg = RGBAColor32.FromFloat(0.25f, 0.25f, 0.28f, 1f);
-        private static readonly RGBAColor32 ToolbarButtonHoverBg = RGBAColor32.FromFloat(0.35f, 0.35f, 0.40f, 1f);
-        private static readonly RGBAColor32 ToolbarButtonActiveBg = RGBAColor32.FromFloat(0.20f, 0.30f, 0.50f, 1f);
-        private static readonly RGBAColor32 ToolbarButtonDisabledBg = RGBAColor32.FromFloat(0.20f, 0.20f, 0.22f, 1f);
+        /// <summary>A toolbar button that can be pressed: a step off the strip it stands on.</summary>
+        private static RGBAColor32 ToolbarButtonBg => GuiTheme.Hover(ViewerTheme.ToolbarBg);
 
-        private static readonly RGBAColor32 FileListHoverBg = RGBAColor32.FromFloat(0.22f, 0.22f, 0.28f, 1f);
-        private static readonly RGBAColor32 FileListItemText = RGBAColor32.FromFloat(0.80f, 0.80f, 0.80f, 1f);
-        private static readonly RGBAColor32 FileListItemTextSelected = RGBAColor32.FromFloat(1f, 1f, 1f, 1f);
-        private static readonly RGBAColor32 ScrollBarColor = RGBAColor32.FromFloat(0.40f, 0.40f, 0.45f, 0.8f);
-        private static readonly RGBAColor32 ResizeHandleActiveColor = RGBAColor32.FromFloat(0.45f, 0.55f, 0.70f, 1f);
-        private static readonly RGBAColor32 ResizeHandleIdleColor = RGBAColor32.FromFloat(0.30f, 0.30f, 0.35f, 0.7f);
+        /// <summary>The same under the pointer: a second step.</summary>
+        private static RGBAColor32 ToolbarButtonHoverBg => GuiTheme.Hover(ToolbarButtonBg);
+
+        /// <summary>A button that is ON: the app's one fill for what is on or chosen, with <see cref="GuiTheme.PrimaryButtonInk"/> on it.</summary>
+        private static RGBAColor32 ToolbarButtonActiveBg => GuiTheme.PrimaryButtonBg;
+
+        /// <summary>A button that does nothing for this frame: half way back to the strip.</summary>
+        private static RGBAColor32 ToolbarButtonDisabledBg => GuiTheme.Mix(ViewerTheme.ToolbarBg, ToolbarButtonBg, 0.5f);
 
         private static readonly RGBAColor32 GridLabelColor = RGBAColor32.FromFloat(0f, 0.85f, 0f, 1f);
-
-        // SER transport bar: strip background, scrub track (unfilled), played-portion fill, and handle.
-        private static readonly RGBAColor32 TransportBg = RGBAColor32.FromFloat(0.16f, 0.16f, 0.18f, 0.95f);
-        private static readonly RGBAColor32 TransportTrackBg = RGBAColor32.FromFloat(0.30f, 0.30f, 0.34f, 1f);
-        private static readonly RGBAColor32 TransportTrackFill = RGBAColor32.FromFloat(0.30f, 0.50f, 0.80f, 1f);
 
         /// <summary>
         /// The idle fill of a choice: the palette's panel colour moved a step toward its ink, so a segment reads as a button on the
@@ -420,17 +415,10 @@ namespace TianWen.UI.Abstractions
 
         /// <summary>The cursor every <see cref="PopoverChoice{T}"/> hands Segmented; never moved (no option is on the arrow walk).</summary>
         private readonly ListCursor _popoverChoiceCursor = new();
-        private static readonly RGBAColor32 TransportHandle = RGBAColor32.FromFloat(0.85f, 0.85f, 0.90f, 1f);
         // Shared chrome for every track slider (WB / wavelet / scrub) -- identical at all call sites; the
-        // DrawTrackSlider control lives in DIR.Lib PixelWidgetBase and takes these two colours as a param.
-        private static readonly TrackSliderChrome TrackChrome = new TrackSliderChrome(TransportTrackBg, TransportHandle);
-
-        // Histogram LOG-scale toggle button: log-on (blue) and log-off (grey) families,
-        // each with a hover-brightened variant. Alpha 0.9 (the histogram is an overlay).
-        private static readonly RGBAColor32 HistogramLogOnBg = RGBAColor32.FromFloat(0.20f, 0.30f, 0.50f, 0.9f);
-        private static readonly RGBAColor32 HistogramLogOnHoverBg = RGBAColor32.FromFloat(0.25f, 0.35f, 0.55f, 0.9f);
-        private static readonly RGBAColor32 HistogramLogOffBg = RGBAColor32.FromFloat(0.25f, 0.25f, 0.28f, 0.9f);
-        private static readonly RGBAColor32 HistogramLogOffHoverBg = RGBAColor32.FromFloat(0.35f, 0.35f, 0.40f, 0.9f);
+        // DrawTrackSlider control lives in DIR.Lib PixelWidgetBase and takes these two colours as a param:
+        // the track that is not filled, and the handle, which is what a hand looks for.
+        private static TrackSliderChrome TrackChrome => new TrackSliderChrome(ViewerTheme.Palette.SeparatorStrong, ViewerTheme.Palette.BodyText);
 
         // -----------------------------------------------------------------------
         // Abstract methods: GPU-specific rendering
@@ -1942,9 +1930,9 @@ namespace TianWen.UI.Abstractions
         /// <summary>Design-unit gap between the divider and the label on either side of it.</summary>
         private const float BaseSplitLabelGap = 10f;
 
-        // Both halves get the SAME grey, deliberately. Colouring them differently would read as one
+        // Both halves get the SAME ink, deliberately. Colouring them differently would read as one
         // side being the good one, and the entire point of the control is to let the eye decide that.
-        private static readonly RGBAColor32 SplitLabelText = RGBAColor32.FromFloat(0.78f, 0.78f, 0.78f, 1f);
+        private static RGBAColor32 SplitLabelText => ViewerTheme.Palette.BodyText;
 
         /// <summary>Design-unit width of the divider's grab band -- wider than the line it draws, so the
         /// thing is actually catchable with a mouse.</summary>
@@ -1981,7 +1969,7 @@ namespace TianWen.UI.Abstractions
                 dividerThickness: lineW,
                 grabThickness: grabW,
                 dividerHit: new ResizeHandleHit("Split"),
-                dividerColor: Split.IsDragging ? ResizeHandleActiveColor : ResizeHandleIdleColor);
+                dividerColor: Split.IsDragging ? ViewerTheme.Palette.Accent : ViewerTheme.Palette.SeparatorStrong);
             RenderLayout(divider, area, scale: DesignScale.One);
         }
 

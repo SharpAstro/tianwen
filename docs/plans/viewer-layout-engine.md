@@ -216,11 +216,12 @@ hand-placed:
 
 | file | what is still placed by hand |
 |---|---|
-| `LiveSessionTab.Panels.cs` | the exposure log, the solve readout and the focus history (about 150 lines: column x positions as fractions of the width, `[..10]` cuts where `TextTrim` would do, a `y +=` cursor, a hand-computed first row) |
-| `LiveSessionTab.Flats.cs` | the running rows (`RenderFlatsRunningRows`: a `y` cursor and a hand `buttonY`; the setup half of the same panel is a tree) |
-| `LiveSessionTab.Polar.cs` | about ten text and LED rows drawn inside the raster `Fill`; only the error bar is raster |
+| `LiveSessionTab.Panels.cs` | the solve readout, and the `y +=` cursor and hand-computed first row the exposure log and the focus history stand by. **Their lines are declared since 2026-12-23** (columns as shares, a name's ellipsis with the whole of it on hover, where `[..10]` cut it) |
+| `LiveSessionTab.Flats.cs` | **Done 2026-12-23**, with the other half of the same panel: the running rows were a `y` cursor and a hand `buttonY` |
+| `LiveSessionTab.Polar.cs` | **Done 2026-12-23**: about ten text and LED rows were drawn inside one raster `Fill`; only a bar's needle is painted now |
 | `GuiderTab.cs` | the calibration table (`RenderCalibrationText`, `y` anchored from the bottom, `y += lineH`) |
-| `LiveSessionTab.cs` | the frame (top rect, timeline, bottom strip, the OTA / viewer / log columns, the picker) carved by arithmetic, where `GuiderTab` already uses one `Dock` |
+| `LiveSessionTab.cs` | **Done 2026-12-23**: the frame (strips, the telescopes' panels, picker, picture, right panel) was carved by arithmetic and is one tree of leaves (`Frame`). The panels are `WStarUpToContent`, so the picture gives way first, then the panel without the buttons |
+| `SessionTimelineRenderer.cs` | **Done 2026-12-23**: the bars, the needle and the hours each worked out the strip's place; it is one tree (`Strip`) with two leaves left to paint, the needle over the bars and the hours under them |
 
 **Tracked by #367; the live-session and guider panels by #1455.** Re-counted 2026-10-11: `MeasureText` 39 calls
 across 11 files (`VkSkyMapTab.cs` down to 4, `ImageRendererBase.Overlays.cs` to 3), and `ref float y` in 8
