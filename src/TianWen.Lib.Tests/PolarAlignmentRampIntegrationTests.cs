@@ -3,7 +3,6 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Shouldly;
 using System;
-using System.Threading;
 using System.Threading.Tasks;
 using TianWen.Lib;
 using TianWen.Lib.Astrometry;
@@ -30,25 +29,6 @@ namespace TianWen.Lib.Tests;
 [Collection("Astrometry")]
 public class PolarAlignmentRampIntegrationTests(ITestOutputHelper output)
 {
-    private static ICelestialObjectDB? _cachedDB;
-    private static readonly SemaphoreSlim _dbSem = new(1, 1);
-
-    private static async Task<ICelestialObjectDB> InitDBAsync(CancellationToken ct)
-    {
-        if (_cachedDB is { } db) return db;
-        await _dbSem.WaitAsync(ct);
-        try
-        {
-            if (_cachedDB is { } db2) return db2;
-            var newDb = new CelestialObjectDB();
-            // Polar alignment runs the plate solver, which queries CoordinateGrid (Tycho-2).
-            await newDb.InitDBAsync(waitForTycho2BulkLoad: true, cancellationToken: ct);
-            _cachedDB = newDb;
-            return newDb;
-        }
-        finally { _dbSem.Release(); }
-    }
-
     /// <summary>
     /// Drive the real ProbeAsync flow at SCP and assert each rung respects
     /// its budget. The threshold is generous (3x budget) so we catch the
@@ -59,7 +39,8 @@ public class PolarAlignmentRampIntegrationTests(ITestOutputHelper output)
     public async Task ProbeAsync_AtScp_EachRungRespectsItsBudget()
     {
         var ct = TestContext.Current.CancellationToken;
-        var db = await InitDBAsync(ct);
+        // Polar alignment runs the plate solver, which queries CoordinateGrid (Tycho-2).
+        var db = await SharedCatalogDB.InitAsync(ct);
 
         var loggerFactory = LoggerFactory.Create(builder => builder
             .AddProvider(new Meziantou.Extensions.Logging.Xunit.v3.XUnitLoggerProvider(output, appendScope: false)));

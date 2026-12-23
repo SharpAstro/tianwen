@@ -5,7 +5,6 @@ using System.Collections.Immutable;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
-using NSubstitute;
 using Shouldly;
 using TianWen.Lib.Astrometry;
 using TianWen.Lib.Astrometry.Catalogs;
@@ -59,10 +58,8 @@ public class PhotometricTransparencyTests(ITestOutputHelper output) : IDisposabl
     {
         var wcs = FieldWcs();
         var random = new Random(seed);
-        var byIndex = new Dictionary<CatalogIndex, CelestialObject>();
-        var byCell = new Dictionary<(int, int), List<CatalogIndex>>();
+        var db = new FakeCelestialObjectDB();
         var stars = new (double X, double Y, double V)[count];
-        static (int, int) Cell(double raHours, double decDeg) => ((int)Math.Floor(raHours * 60.0 * 15.0 / 6.0), (int)Math.Floor(decDeg * 60.0 / 6.0));
         for (var i = 0; i < count; i++)
         {
             // Away from the edge and from each other (a 24 px grid cell holds at most one), so a measured aperture holds one star.
@@ -70,45 +67,11 @@ public class PhotometricTransparencyTests(ITestOutputHelper output) : IDisposabl
             var y = 20 + (i / 9) * 26 + random.Next(-3, 4);
             var v = 8.0 + 3.0 * random.NextDouble();
             stars[i] = (x, y, v);
-            var sky = wcs.PixelToSky(x, y)!.Value;
+            var sky = wcs.PixelToSky(x, y) ?? throw new InvalidOperationException("the field's WCS has a CD matrix, so every pixel has a place on the sky");
             var idx = (CatalogIndex)(ulong)(i + 1);
-            byIndex[idx] = new CelestialObject(idx, ObjectType.Star, sky.RA, sky.Dec, Constellation.Centaurus, (Half)(float)v, Half.NaN, (Half)0.6f, new HashSet<string>());
-            var key = Cell(sky.RA, sky.Dec);
-            if (!byCell.TryGetValue(key, out var list))
-            {
-                byCell[key] = list = [];
-            }
-            list.Add(idx);
+            db.AddObject(new CelestialObject(idx, ObjectType.Star, sky.RA, sky.Dec, Constellation.Centaurus, (Half)(float)v, Half.NaN, (Half)0.6f, new HashSet<string>()),
+                gridRA: sky.RA, gridDec: sky.Dec);
         }
-        var grid = Substitute.For<IRaDecIndex>();
-        grid[Arg.Any<double>(), Arg.Any<double>()].Returns(call =>
-        {
-            var key = Cell((double)call[0], (double)call[1]);
-            var result = new List<CatalogIndex>();
-            for (var dRa = -1; dRa <= 1; dRa++)
-            {
-                for (var dDec = -1; dDec <= 1; dDec++)
-                {
-                    if (byCell.TryGetValue((key.Item1 + dRa, key.Item2 + dDec), out var list))
-                    {
-                        result.AddRange(list);
-                    }
-                }
-            }
-            return (IReadOnlyCollection<CatalogIndex>)result;
-        });
-        var db = Substitute.For<ICelestialObjectDB>();
-        db.CoordinateGrid.Returns(grid);
-        db.TryLookupByIndex(Arg.Any<CatalogIndex>(), out Arg.Any<CelestialObject>()).Returns(call =>
-        {
-            if (byIndex.TryGetValue((CatalogIndex)call[0], out var obj))
-            {
-                call[1] = obj;
-                return true;
-            }
-            call[1] = default(CelestialObject);
-            return false;
-        });
         return new Field { Db = db, Stars = stars };
     }
 

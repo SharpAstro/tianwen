@@ -45,8 +45,7 @@ public class PoleMasterFrameSolveTests(ITestOutputHelper output) : IDisposable
         image.Width.ShouldBe(1280);
         image.Height.ShouldBe(960);
 
-        var db = new CelestialObjectDB();
-        await db.InitDBAsync(waitForTycho2BulkLoad: true, cancellationToken: ct);
+        var db = await SharedCatalogDB.InitAsync(ct);
         var solver = new CatalogPlateSolver(db, NullLogger<CatalogPlateSolver>.Instance);
 
         var result = await solver.SolveImageAsync(image, new ImageDim(NominalScaleArcsec, image.Width, image.Height), range: 0.1f,

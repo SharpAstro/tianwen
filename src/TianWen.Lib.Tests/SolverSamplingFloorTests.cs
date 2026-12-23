@@ -31,8 +31,7 @@ namespace TianWen.Lib.Tests
             var image = await SharedTestData.ExtractGZippedFitsImageAsync(
                 "Vela_SNR_Panel_8_1-Multi-NB-mono-Hydrogen-alpha-Oxygen_III-crop", isReadOnly: false, cancellationToken: ct);
 
-            var db = new CelestialObjectDB();
-            await db.InitDBAsync(waitForTycho2BulkLoad: true, cancellationToken: ct);
+            var db = await SharedCatalogDB.InitAsync(ct);
             var solver = new CatalogPlateSolver(db, NullLogger<CatalogPlateSolver>.Instance);
 
             // 0.6"/px asks for a 3x bin (ceil(1.5 / 0.6)). The pixels are unchanged, so the stars are
@@ -66,8 +65,7 @@ namespace TianWen.Lib.Tests
             var dim = image.GetImageDim();
             Assert.NotNull(dim);
 
-            var db = new CelestialObjectDB();
-            await db.InitDBAsync(waitForTycho2BulkLoad: true, cancellationToken: ct);
+            var db = await SharedCatalogDB.InitAsync(ct);
             var solver = new CatalogPlateSolver(db, NullLogger<CatalogPlateSolver>.Instance);
 
             var hint = new Astrometry.WCS(image.ImageMeta.TargetRA, image.ImageMeta.TargetDec);

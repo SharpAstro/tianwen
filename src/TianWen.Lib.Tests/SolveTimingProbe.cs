@@ -190,8 +190,7 @@ namespace TianWen.Lib.Tests
                 output.WriteLine($"   {ch}ch {w}x{h} -> {png}");
             }
 
-            var db = new CelestialObjectDB();
-            await db.InitDBAsync(waitForTycho2BulkLoad: true, cancellationToken: ct);
+            var db = await SharedCatalogDB.InitAsync(ct);
             var capture = new StageCapture();
             var solver = new CatalogPlateSolver(db, capture);
 
@@ -263,8 +262,7 @@ namespace TianWen.Lib.Tests
                 "Set TIANWEN_SOLVE_TIMING=1 to run the solve timing probe");
 
             var ct = TestContext.Current.CancellationToken;
-            var db = new CelestialObjectDB();
-            await db.InitDBAsync(waitForTycho2BulkLoad: true, cancellationToken: ct);
+            var db = await SharedCatalogDB.InitAsync(ct);
 
             // (named object, header OBJCTRA hours, header OBJCTDEC deg, ASTAP centre hours/deg)
             var cases = new[]
@@ -338,8 +336,7 @@ namespace TianWen.Lib.Tests
                 "Set TIANWEN_SOLVE_TIMING=1 to run the solve timing probe");
 
             var ct = TestContext.Current.CancellationToken;
-            var db = new CelestialObjectDB();
-            await db.InitDBAsync(waitForTycho2BulkLoad: true, cancellationToken: ct);
+            var db = await SharedCatalogDB.InitAsync(ct);
             var solver = new CatalogPlateSolver(db, new StageCapture());
 
             var origin = new WCS(8.54889, -47.6047);

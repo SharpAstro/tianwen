@@ -2,7 +2,6 @@
 using Shouldly;
 using System;
 using System.Linq;
-using System.Threading;
 using System.Threading.Tasks;
 using Xunit;
 
@@ -11,32 +10,15 @@ namespace TianWen.Lib.Tests;
 [Collection("Catalog")]
 public class CelestialObjectDBTests
 {
-    private static CelestialObjectDB? _cachedDB;
-    private static readonly SemaphoreSlim _sem = new SemaphoreSlim(1, 1);
-
     private static async Task<ICelestialObjectDB> InitDBAsync()
     {
-        if (_cachedDB is { LastInitProcessed: > 0 } cached)
-        {
-            cached.LastInitFailed.ShouldBe(0);
-            return cached;
-        }
-        await _sem.WaitAsync();
-        try
-        {
-            var db = _cachedDB = new CelestialObjectDB();
-            // Tests built on this shared cache poke Tycho-2 features (CoordinateGrid,
-            // plate solver, sky map): wait for the bulk decode so every consumer sees a
-            // fully-loaded DB regardless of which test runs first.
-            await db.InitDBAsync(waitForTycho2BulkLoad: true, cancellationToken: TestContext.Current.CancellationToken);
-            db.LastInitProcessed.ShouldBeGreaterThan(13000);
-            db.LastInitFailed.ShouldBe(0);
-            return db;
-        }
-        finally
-        {
-            _sem.Release();
-        }
+        // Tests built on this shared cache poke Tycho-2 features (CoordinateGrid,
+        // plate solver, sky map): it waits for the bulk decode, so every consumer sees a
+        // fully-loaded DB regardless of which test runs first.
+        var db = await SharedCatalogDB.InitAsync(TestContext.Current.CancellationToken);
+        db.LastInitProcessed.ShouldBeGreaterThan(13000);
+        db.LastInitFailed.ShouldBe(0);
+        return db;
     }
 
     [Theory]

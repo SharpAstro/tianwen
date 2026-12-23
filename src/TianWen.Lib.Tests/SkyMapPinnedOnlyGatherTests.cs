@@ -43,12 +43,7 @@ namespace TianWen.Lib.Tests
         private const double CentreRa = 18.2;
         private const double CentreDec = -20.0;
 
-        private static async Task<CelestialObjectDB> LoadAsync()
-        {
-            var db = new CelestialObjectDB();
-            await db.InitDBAsync(waitForTycho2BulkLoad: true);
-            return db;
-        }
+        private static Task<ICelestialObjectDB> LoadAsync() => SharedCatalogDB.InitAsync(TestContext.Current.CancellationToken);
 
         private static IReadOnlySet<CatalogIndex> Pins(params string[] names)
         {
@@ -63,7 +58,7 @@ namespace TianWen.Lib.Tests
         }
 
         private static List<OverlayCandidate> Gather(
-            CelestialObjectDB db, double fov, IReadOnlySet<CatalogIndex>? pinned, bool pinnedOnly)
+            ICelestialObjectDB db, double fov, IReadOnlySet<CatalogIndex>? pinned, bool pinnedOnly)
         {
             var state = new SkyMapState { CenterRA = CentreRa, CenterDec = CentreDec, FieldOfViewDeg = fov };
             var candidates = new List<OverlayCandidate>(16384);

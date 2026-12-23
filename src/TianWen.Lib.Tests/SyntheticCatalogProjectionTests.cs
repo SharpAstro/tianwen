@@ -23,27 +23,8 @@ namespace TianWen.Lib.Tests;
 [Collection("Astrometry")]
 public class SyntheticCatalogProjectionTests(ITestOutputHelper output)
 {
-    private static ICelestialObjectDB? _cachedDB;
-    private static readonly SemaphoreSlim _dbSem = new(1, 1);
-
-    private static async Task<ICelestialObjectDB> InitDBAsync(CancellationToken cancellationToken)
-    {
-        if (_cachedDB is { } db) return db;
-        await _dbSem.WaitAsync(cancellationToken);
-        try
-        {
-            if (_cachedDB is { } db2) return db2;
-            var newDb = new CelestialObjectDB();
-            // Synthetic catalog projection enumerates CoordinateGrid (Tycho-2 included).
-            await newDb.InitDBAsync(waitForTycho2BulkLoad: true, cancellationToken: cancellationToken);
-            _cachedDB = newDb;
-            return newDb;
-        }
-        finally
-        {
-            _dbSem.Release();
-        }
-    }
+    // Synthetic catalog projection enumerates CoordinateGrid (Tycho-2 included).
+    private static Task<ICelestialObjectDB> InitDBAsync(CancellationToken cancellationToken) => SharedCatalogDB.InitAsync(cancellationToken);
 
     /// <summary>
     /// Pure-catalog reference scan: walk every catalog object via the

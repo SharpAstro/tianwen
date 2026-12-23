@@ -27,12 +27,7 @@ public class SkyMapDeepLinkTests
     private static readonly DateTimeOffset ViewingUtc = new(2026, 8, 6, 14, 0, 0, TimeSpan.Zero);
     private const double SiteLat = -37.8769, SiteLon = 145.1774;
 
-    private static async Task<ICelestialObjectDB> LoadedDbAsync()
-    {
-        var db = new CelestialObjectDB();
-        await db.InitDBAsync();
-        return db;
-    }
+    private static Task<ICelestialObjectDB> LoadedDbAsync() => SharedCatalogDB.InitAsync(TestContext.Current.CancellationToken);
 
     private static bool Select(ICelestialObjectDB db, SkyMapState state, string token)
         => SkyMapSearchActions.TrySelectByToken(

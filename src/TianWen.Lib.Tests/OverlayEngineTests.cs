@@ -215,7 +215,7 @@ public class OverlayEngineTests
     public void BuildOverlayLabel_ZoomedOut_ShowsBestNameOnly()
     {
         var obj = MakeObject(CatalogIndex.NGC1976, commonNames: new HashSet<string> { "Orion Nebula", "42 Ori" });
-        var db = new FakeDB(obj);
+        var db = new FakeCelestialObjectDB(obj);
 
         var lines = OverlayEngine.BuildOverlayLabel(obj, CatalogIndex.NGC1976, db, zoom: 0.3f);
 
@@ -227,7 +227,7 @@ public class OverlayEngineTests
     public void BuildOverlayLabel_ZoomedOut_NoName_ShowsCanonical()
     {
         var obj = MakeObject(CatalogIndex.NGC1976);
-        var db = new FakeDB(obj);
+        var db = new FakeCelestialObjectDB(obj);
 
         var lines = OverlayEngine.BuildOverlayLabel(obj, CatalogIndex.NGC1976, db, zoom: 0.3f);
 
@@ -251,7 +251,7 @@ public class OverlayEngineTests
     {
         var obj = MakeObject(CatalogIndex.NGC1976,
             commonNames: new HashSet<string> { "Orion Nebula", "42 Ori" });
-        var db = new FakeDB(obj);
+        var db = new FakeCelestialObjectDB(obj);
 
         var inside = OverlayEngine.BuildOverlayLabel(obj, CatalogIndex.NGC1976, db, zoom: 2f, inFrame: true);
         var outside = OverlayEngine.BuildOverlayLabel(obj, CatalogIndex.NGC1976, db, zoom: 2f, inFrame: false);
@@ -271,7 +271,7 @@ public class OverlayEngineTests
     public void BuildOverlayLabel_BelowFullZoom_TheFrameGateChangesNothing(float zoom)
     {
         var obj = MakeObject(CatalogIndex.NGC1976, commonNames: new HashSet<string> { "Orion Nebula" });
-        var db = new FakeDB(obj);
+        var db = new FakeCelestialObjectDB(obj);
 
         OverlayEngine.BuildOverlayLabel(obj, CatalogIndex.NGC1976, db, zoom, inFrame: false)
             .ShouldBe(OverlayEngine.BuildOverlayLabel(obj, CatalogIndex.NGC1976, db, zoom, inFrame: true));
@@ -281,7 +281,7 @@ public class OverlayEngineTests
     public void BuildOverlayLabel_MediumZoom_ShowsNameAndCanonical()
     {
         var obj = MakeObject(CatalogIndex.NGC1976, commonNames: new HashSet<string> { "Orion Nebula" });
-        var db = new FakeDB(obj);
+        var db = new FakeCelestialObjectDB(obj);
 
         var lines = OverlayEngine.BuildOverlayLabel(obj, CatalogIndex.NGC1976, db, zoom: 0.7f);
 
@@ -294,7 +294,7 @@ public class OverlayEngineTests
     public void BuildOverlayLabel_MediumZoom_NoName_ShowsCanonicalOnce()
     {
         var obj = MakeObject(CatalogIndex.NGC1976);
-        var db = new FakeDB(obj);
+        var db = new FakeCelestialObjectDB(obj);
 
         var lines = OverlayEngine.BuildOverlayLabel(obj, CatalogIndex.NGC1976, db, zoom: 0.7f);
 
@@ -308,7 +308,7 @@ public class OverlayEngineTests
         var names = new HashSet<string> { "Orion Nebula", "42 Ori" };
         var obj = MakeObject(CatalogIndex.NGC1976, commonNames: names);
         var crossIndices = new HashSet<CatalogIndex> { CatalogIndex.M042 };
-        var db = new FakeDB(obj, crossIndices);
+        var db = new FakeCelestialObjectDB(obj, crossIndices);
 
         var lines = OverlayEngine.BuildOverlayLabel(obj, CatalogIndex.NGC1976, db, zoom: 1.5f);
 
@@ -325,7 +325,7 @@ public class OverlayEngineTests
         // Bayer should come before Flamsteed
         var names = new HashSet<string> { "28 Ori", "eta Ori" };
         var obj = MakeObject(CatalogIndex.HIP025281, ObjectType.Star, names);
-        var db = new FakeDB(obj);
+        var db = new FakeCelestialObjectDB(obj);
 
         var lines = OverlayEngine.BuildOverlayLabel(obj, CatalogIndex.HIP025281, db, zoom: 1.5f);
 
@@ -344,7 +344,7 @@ public class OverlayEngineTests
         // (SkyMapInfoPanelData.FromCatalogObject, which reads DisplayName) said the full name.
         var names = new HashSet<string> { "OPHIUCUS", "Oph Cloud", "Ophiuchus Molecular Cloud" };
         var obj = MakeObject(CatalogIndex.NGC1976, ObjectType.StarFormingReg, names);
-        var db = new FakeDB(obj);
+        var db = new FakeCelestialObjectDB(obj);
 
         var lines = OverlayEngine.BuildOverlayLabel(obj, CatalogIndex.NGC1976, db, zoom: 0.3f);
 
@@ -570,7 +570,7 @@ public class OverlayEngineTests
     {
         var layout = new ViewportLayout(1920, 1080, 0, 0, 1.0f, (0, 0), 0, 40, 1920, 1000, 1.0f);
         var wcs = MakeSimpleWCS();
-        var db = new FakeDB();
+        var db = new FakeCelestialObjectDB();
 
         var items = OverlayEngine.ComputeOverlays(layout, wcs, db, (_, _) => 50f, 18f);
 
@@ -583,7 +583,7 @@ public class OverlayEngineTests
         var wcs = MakeSimpleWCS();
         var obj = MakeObject(CatalogIndex.NGC1976, commonNames: new HashSet<string> { "Orion Nebula" });
         var shape = new CelestialObjectShape((Half)7.0, (Half)5.0, (Half)45.0);
-        var db = new FakeDB(obj, shape: shape, gridRA: 5.0, gridDec: -2.0);
+        var db = new FakeCelestialObjectDB(obj, shape: shape, gridRA: 5.0, gridDec: -2.0);
 
         var layout = new ViewportLayout(1920, 1080, 1000, 1000, 0.5f, (0, 0), 0, 40, 1920, 1000, 1.0f);
 
@@ -603,7 +603,7 @@ public class OverlayEngineTests
         var obj = new CelestialObject(
             CatalogIndex.HIP025281, ObjectType.Star, 5.0, -2.0,
             Constellation.Orion, (Half)0.5, Half.NaN, (Half)0.65, names);
-        var db = new FakeDB(obj, gridRA: 5.0, gridDec: -2.0);
+        var db = new FakeCelestialObjectDB(obj, gridRA: 5.0, gridDec: -2.0);
 
         var layout = new ViewportLayout(1920, 1080, 1000, 1000, 0.5f, (0, 0), 0, 40, 1920, 1000, 1.0f);
 
@@ -629,7 +629,7 @@ public class OverlayEngineTests
             Constellation.Orion, (Half)0.9, Half.NaN, (Half)1.84, names);
         // A bogus (cross-linked) extended shape large enough to draw as an ellipse.
         var shape = new CelestialObjectShape((Half)7.0, (Half)5.0, (Half)45.0);
-        var db = new FakeDB(antares, shape: shape, gridRA: 5.0, gridDec: -2.0);
+        var db = new FakeCelestialObjectDB(antares, shape: shape, gridRA: 5.0, gridDec: -2.0);
 
         var layout = new ViewportLayout(1920, 1080, 1000, 1000, 0.5f, (0, 0), 0, 40, 1920, 1000, 1.0f);
 
@@ -647,7 +647,7 @@ public class OverlayEngineTests
         var wcs = MakeSimpleWCS();
         var obj = MakeObject(CatalogIndex.NGC1976);
         // No shape data
-        var db = new FakeDB(obj, gridRA: 5.0, gridDec: -2.0);
+        var db = new FakeCelestialObjectDB(obj, gridRA: 5.0, gridDec: -2.0);
 
         var layout = new ViewportLayout(1920, 1080, 1000, 1000, 0.5f, (0, 0), 0, 40, 1920, 1000, 1.0f);
 
@@ -665,7 +665,7 @@ public class OverlayEngineTests
         var obj = new CelestialObject(
             CatalogIndex.HIP025281, ObjectType.Star, 5.0, -2.0,
             Constellation.Orion, (Half)5.0, Half.NaN, (Half)0.65, new HashSet<string>());
-        var db = new FakeDB(obj, gridRA: 5.0, gridDec: -2.0);
+        var db = new FakeCelestialObjectDB(obj, gridRA: 5.0, gridDec: -2.0);
 
         // Very small zoom = very wide FOV → star mag cutoff is ~1.0
         var layout = new ViewportLayout(1920, 1080, 1000, 1000, 0.01f, (0, 0), 0, 40, 1920, 1000, 1.0f);
@@ -688,7 +688,7 @@ public class OverlayEngineTests
         var obj = MakeObject(CatalogIndex.NGC1976);
         // Very tiny shape: well under 3 px at this zoom
         var shape = new CelestialObjectShape((Half)0.01, (Half)0.005, (Half)0.0);
-        var db = new FakeDB(obj, shape: shape, gridRA: 5.0, gridDec: -2.0);
+        var db = new FakeCelestialObjectDB(obj, shape: shape, gridRA: 5.0, gridDec: -2.0);
 
         var layout = new ViewportLayout(1920, 1080, 1000, 1000, 0.5f, (0, 0), 0, 40, 1920, 1000, 1.0f);
 
@@ -713,7 +713,7 @@ public class OverlayEngineTests
             Constellation.Orion, (Half)2.0, Half.NaN, (Half)0.65, new HashSet<string> { "eta Ori" });
 
         var crossIndices = new HashSet<CatalogIndex> { CatalogIndex.HIP025281, CatalogIndex.HD035411 };
-        var db = new FakeDB();
+        var db = new FakeCelestialObjectDB();
         db.AddObject(obj1, crossIndices: crossIndices, gridRA: 5.0, gridDec: -2.0);
         db.AddObject(obj2, crossIndices: crossIndices, gridRA: 5.0, gridDec: -2.0);
 
@@ -739,7 +739,7 @@ public class OverlayEngineTests
             CatalogIndex.M042, ObjectType.Galaxy, 5.001, -2.001,
             Constellation.Orion, (Half)4.0, Half.NaN, Half.NaN, new HashSet<string> { "Orion Nebula" });
 
-        var db = new FakeDB();
+        var db = new FakeCelestialObjectDB();
         db.AddObject(faint, gridRA: 5.0, gridDec: -2.0);
         db.AddObject(bright, gridRA: 5.0, gridDec: -2.0);
 
@@ -759,7 +759,7 @@ public class OverlayEngineTests
         var obj = new CelestialObject(
             CatalogIndex.HIP025281, ObjectType.Star, 5.0, -2.0,
             Constellation.Orion, (Half)0.5, Half.NaN, (Half)0.65, new HashSet<string> { "Betelgeuse" });
-        var db = new FakeDB(obj, gridRA: 5.0, gridDec: -2.0);
+        var db = new FakeCelestialObjectDB(obj, gridRA: 5.0, gridDec: -2.0);
 
         var layout = new ViewportLayout(1920, 1080, 1000, 1000, 0.5f, (0, 0), 0, 40, 1920, 1000, 1.0f);
 
@@ -775,7 +775,7 @@ public class OverlayEngineTests
     {
         var wcs = MakeSimpleWCS();
         var obj = MakeObject(CatalogIndex.NGC1976); // V_Mag = 8.0, no common name in test helper
-        var db = new FakeDB(obj, gridRA: 5.0, gridDec: -2.0);
+        var db = new FakeCelestialObjectDB(obj, gridRA: 5.0, gridDec: -2.0);
 
         var layout = new ViewportLayout(1920, 1080, 1000, 1000, 0.5f, (0, 0), 0, 40, 1920, 1000, 1.0f);
 
@@ -1041,7 +1041,7 @@ public class OverlayEngineTests
             CatalogIndex.HIP025281, ObjectType.Star, 5.001, -2.001,
             Constellation.Orion, (Half)4.5, Half.NaN, (Half)0.65, new HashSet<string>());
 
-        var db = new FakeDB();
+        var db = new FakeCelestialObjectDB();
         db.AddObject(figure, gridRA: 5.0, gridDec: -2.0);
         db.AddObject(plain, gridRA: 5.0, gridDec: -2.0);
 
@@ -1085,7 +1085,7 @@ public class OverlayEngineTests
             CatalogIndex.NGC1976, ObjectType.StarFormingReg, 12.0, 0.0,
             default, Half.NaN, Half.NaN, Half.NaN,
             new HashSet<string> { "Ophiuchus Molecular Cloud" });
-        var db = new FakeDB(cloud, gridRA: 12.0, gridDec: 0.0);
+        var db = new FakeCelestialObjectDB(cloud, gridRA: 12.0, gridDec: 0.0);
 
         var state = new SkyMapState
         {
@@ -1111,127 +1111,5 @@ public class OverlayEngineTests
         var gathered = output.ShouldHaveSingleItem();
         gathered.CatalogIndex.ShouldBe(cloud.Index);
         gathered.IsPinned.ShouldBeTrue("a pinned target must render regardless of its object type");
-    }
-
-    /// <summary>
-    /// Minimal fake DB for testing overlay logic without loading the full catalog.
-    /// </summary>
-    private sealed class FakeDB : ICelestialObjectDB
-    {
-        private readonly Dictionary<CatalogIndex, CelestialObject> _objects = new Dictionary<CatalogIndex, CelestialObject>();
-        private readonly Dictionary<CatalogIndex, IReadOnlySet<CatalogIndex>> _crossIndices = new Dictionary<CatalogIndex, IReadOnlySet<CatalogIndex>>();
-        private readonly Dictionary<CatalogIndex, CelestialObjectShape> _shapes = new Dictionary<CatalogIndex, CelestialObjectShape>();
-        private readonly FakeGrid _grid;
-
-        public FakeDB()
-        {
-            _grid = new FakeGrid();
-        }
-
-        public FakeDB(CelestialObject obj, IReadOnlySet<CatalogIndex>? crossIndices = null,
-            CelestialObjectShape? shape = null, double gridRA = 0, double gridDec = 0)
-        {
-            _grid = new FakeGrid();
-            AddObject(obj, crossIndices, shape, gridRA, gridDec);
-        }
-
-        public void AddObject(CelestialObject obj, IReadOnlySet<CatalogIndex>? crossIndices = null,
-            CelestialObjectShape? shape = null, double gridRA = 0, double gridDec = 0)
-        {
-            _objects[obj.Index] = obj;
-            if (crossIndices is not null)
-            {
-                _crossIndices[obj.Index] = crossIndices;
-            }
-            if (shape is { } s)
-            {
-                _shapes[obj.Index] = s;
-            }
-            _grid.Add(obj.Index, gridRA, gridDec);
-        }
-
-        public IReadOnlySet<CatalogIndex> AllObjectIndices => new HashSet<CatalogIndex>(_objects.Keys);
-        public IReadOnlySet<Catalog> Catalogs => new HashSet<Catalog>();
-        public IReadOnlyCollection<string> CommonNames => Array.Empty<string>();
-        public IRaDecIndex CoordinateGrid => _grid;
-        public IRaDecIndex DeepSkyCoordinateGrid => _grid;
-
-        public System.Threading.Tasks.Task InitDBAsync(
-            bool waitForTycho2BulkLoad = false,
-            System.Threading.CancellationToken cancellationToken = default)
-        {
-            return System.Threading.Tasks.Task.CompletedTask;
-        }
-
-        public System.Threading.Tasks.Task EnsureTycho2DataLoadedAsync(System.Threading.CancellationToken cancellationToken = default)
-            => System.Threading.Tasks.Task.CompletedTask;
-
-        public int LastInitProcessed => 0;
-        public int LastInitFailed => 0;
-
-        public bool TryGetCrossIndices(CatalogIndex catalogIndex, out IReadOnlySet<CatalogIndex> crossIndices)
-        {
-            return _crossIndices.TryGetValue(catalogIndex, out crossIndices!);
-        }
-
-        public bool TryGetShape(CatalogIndex index, out CelestialObjectShape shape)
-        {
-            return _shapes.TryGetValue(index, out shape);
-        }
-
-        public int HipStarCount => 0;
-
-        public bool TryLookupHIP(int hipNumber, out double ra, out double dec, out float vMag, out float bv)
-        {
-            ra = 0;
-            dec = 0;
-            vMag = float.NaN;
-            bv = float.NaN;
-            return false;
-        }
-
-        public int Tycho2StarCount => 0;
-
-        public int CopyTycho2Stars(Span<Tycho2StarLite> destination, int startIndex = 0) => 0;
-
-        public bool TryLookupByIndex(CatalogIndex index, out CelestialObject celestialObject)
-        {
-            return _objects.TryGetValue(index, out celestialObject);
-        }
-
-        public bool TryResolveCommonName(string name, out IReadOnlyList<CatalogIndex> matches)
-        {
-            matches = Array.Empty<CatalogIndex>();
-            return false;
-        }
-
-        private sealed class FakeGrid : IRaDecIndex
-        {
-            private readonly List<(CatalogIndex Index, double RA, double Dec)> _entries = new List<(CatalogIndex, double, double)>();
-
-            public FakeGrid() { }
-
-            public void Add(CatalogIndex index, double ra, double dec)
-            {
-                _entries.Add((index, ra, dec));
-            }
-
-            public IReadOnlyCollection<CatalogIndex> this[double raHours, double decDeg]
-            {
-                get
-                {
-                    var result = new List<CatalogIndex>();
-                    foreach (var (idx, ra, dec) in _entries)
-                    {
-                        if (Math.Abs(Math.Floor(raHours * 15.0) / 15.0 - Math.Floor(ra * 15.0) / 15.0) < 0.1 &&
-                            Math.Abs(Math.Floor(decDeg) - Math.Floor(dec)) < 1.1)
-                        {
-                            result.Add(idx);
-                        }
-                    }
-                    return result;
-                }
-            }
-        }
     }
 }
