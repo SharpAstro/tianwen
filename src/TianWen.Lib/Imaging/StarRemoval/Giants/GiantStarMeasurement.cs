@@ -615,12 +615,16 @@ internal sealed class GiantStarMeasurement
             }
 
             // What it stands on: the nebula as it was told from the light, and further out, where the light is weak, as the photo has it.
-            var plane = _left[c].AsSpan().ToArray();
-            for (var i = 0; i < plane.Length; i++)
+            double[] surface;
+            using (var without = ScratchMemory.Rent<float>(_left[c].Length))
             {
-                plane[i] -= (float)profile.At(_whole.Distance[i]);
+                var plane = without.AsSpan();
+                for (var i = 0; i < plane.Length; i++)
+                {
+                    plane[i] = _left[c][i] - (float)profile.At(_whole.Distance[i]);
+                }
+                surface = halo.FitGround(plane, _sigma[c]);
             }
-            var surface = halo.FitGround(plane, _sigma[c]);
             var (smooth, weight) = (DigFill.Gaussian(rest, InnerSide, InnerSide, blurPx), DigFill.Gaussian(share, InnerSide, InnerSide, blurPx));
             var ground = new float[known.Length];
             for (var i = 0; i < ground.Length; i++)

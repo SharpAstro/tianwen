@@ -110,7 +110,7 @@ internal sealed class NebulaUnderGlare
             colours[c] = new Colour(photo[c], shared, c, window, cells, sigma[c], fromPx);
             without[c] = colours[c].WithoutTheStar(photo[c], known);
         });
-        var parts = new AllColours(cells, colours, NebulaTexture.Read(without, known, window));
+        using var parts = new AllColours(cells, colours, NebulaTexture.Read(without, known, window));
 
         // All the times there are, and once doubtful cells say less those next to the ones found.
         var best = times ?? parts.Likeliest(near: null, cancellationToken);
@@ -314,7 +314,7 @@ internal sealed class NebulaUnderGlare
     }
 
     /// <summary>All colours of the photo, solved as one: how every two cells of every two colours go together.</summary>
-    private sealed class AllColours
+    private sealed class AllColours : IDisposable
     {
         private readonly Cells _cells;
         private readonly Colour[] _colours;
@@ -325,15 +325,16 @@ internal sealed class NebulaUnderGlare
 
         // By every two cells, a line of the one with all others: how alike the nebula is, how alike what the star lights up, and per colour
         // what the light is off by in both, less the round light of the first.
-        private readonly double[] _nebula, _lit;
-        private readonly double[][] _off;
+        // These and the triangles are megabytes worked in only, so they are not the collector's (#2895).
+        private readonly ScratchMemory<double> _nebula, _lit;
+        private readonly ScratchMemory<double>[] _off;
         private readonly double[] _waves;
 
         // Per cell of every colour: the photo less the borrowed light, and how far off it may be by itself.
         private readonly double[] _rest, _error;
 
         // The triangles that were solved, for the next.
-        private readonly ConcurrentBag<double[]> _spare = [];
+        private readonly ConcurrentBag<ScratchMemory<double>> _spare = [];
 
         public AllColours(Cells cells, Colour[] colours, NebulaTexture texture)
         {
@@ -347,8 +348,8 @@ internal sealed class NebulaUnderGlare
                     _error[(c * _count) + k] = (2.0 / cells.Pixels[k]) + (CellNoise * CellNoise);
                 }
             }
-            (_nebula, _lit, _waves) = (new double[_count * _count], new double[_count * _count], new double[_count * Waves]);
-            _off = Array.ConvertAll(colours, _ => new double[_count * _count]);
+            (_nebula, _lit, _waves) = (ScratchMemory.Rent<double>(_count * _count), ScratchMemory.Rent<double>(_count * _count), new double[_count * Waves]);
+            _off = Array.ConvertAll(colours, _ => ScratchMemory.Rent<double>(_count * _count));
             for (var k = 0; k < _count; k++)
             {
                 WavesAt(cells.Angle[k], WavesOf(k));
@@ -374,11 +375,20 @@ internal sealed class NebulaUnderGlare
 
         private static double AlikeIn(int colour, int other) => ColoursAlike[Math.Min(Math.Abs(colour - other), ColoursAlike.Length - 1)];
 
-        private Span<double> Line(double[] square, int k) => square.AsSpan(k * _count, _count);
+        public void Dispose()
+        {
+            foreach (var block in (ScratchMemory<double>[])[_nebula, _lit, .. _off, .. _spare])
+            {
+                ((IDisposable)block).Dispose();
+            }
+            _spare.Clear();
+        }
+
+        private Span<double> Line(ScratchMemory<double> square, int k) => square.AsSpan().Slice(k * _count, _count);
 
         private Span<double> WavesOf(int cell) => _waves.AsSpan(cell * Waves, Waves);
 
-        private static Span<double> Row(double[] triangle, int row) => triangle.AsSpan(row * (row + 1) / 2, row + 1);
+        private static Span<double> Row(Span<double> triangle, int row) => triangle.Slice(row * (row + 1) / 2, row + 1);
 
         /// <summary>The times the photo is likeliest with: of all there are, or of those next to some.</summary>
         public (double Off, double Lit) Likeliest((double Off, double Lit)? near, CancellationToken cancellationToken)
@@ -410,15 +420,15 @@ internal sealed class NebulaUnderGlare
             var triangle = Triangle();
             try
             {
-                if (!Factor(triangle, times))
+                if (!Factor(triangle.AsSpan(), times))
                 {
                     return double.NegativeInfinity;
                 }
-                var half = Halfway(triangle);
+                var half = Halfway(triangle.AsSpan());
                 var sum = -.5 * TensorPrimitives.Dot<double>(half, half);
                 for (var i = 0; i < _all; i++)
                 {
-                    sum -= Math.Log(Row(triangle, i)[i]);
+                    sum -= Math.Log(Row(triangle.AsSpan(), i)[i]);
                 }
                 return sum;
             }
@@ -428,22 +438,23 @@ internal sealed class NebulaUnderGlare
             }
         }
 
-        private double[] Triangle() => _spare.TryTake(out var used) ? used : new double[_all * (_all + 1) / 2];
+        // A spare one holds what was solved in it last; Factor writes every cell of it before reading any.
+        private ScratchMemory<double> Triangle() => _spare.TryTake(out var used) ? used : ScratchMemory.Rent<double>(_all * (_all + 1) / 2);
 
         /// <summary>Cells that nothing of this explains say less from now on: a star not taken out, a dust lane's edge.</summary>
         public void Doubt((double Off, double Lit) times)
         {
             var triangle = Triangle();
-            if (Factor(triangle, times))
+            if (Factor(triangle.AsSpan(), times))
             {
-                var shares = Solve(triangle);
+                var shares = Solve(triangle.AsSpan());
                 Parallel.For(0, _all, () => new double[_all], (k, _, column) =>
                 {
                     // The inverse's own entry: how sure a cell is once all the others are known.
                     var sum = 0.0;
                     for (var i = k; i < column.Length; i++)
                     {
-                        var row = Row(triangle, i);
+                        var row = Row(triangle.AsSpan(), i);
                         column[i] = (i == k ? 1 : -TensorPrimitives.Dot<double>(row[k..i], column.AsSpan(k, i - k))) / row[i];
                         sum += column[i] * column[i];
                     }
@@ -459,7 +470,7 @@ internal sealed class NebulaUnderGlare
         }
 
         // How every two cells go together, as the product of a triangle with itself (Cholesky). False where rounding leaves none.
-        private bool Factor(double[] triangle, (double Off, double Lit) times)
+        private bool Factor(Span<double> triangle, (double Off, double Lit) times)
         {
             for (var i = 0; i < _all; i++)
             {
@@ -507,7 +518,7 @@ internal sealed class NebulaUnderGlare
         }
 
         // The photo through the triangle once: its square is how far off the photo is.
-        private double[] Halfway(double[] triangle)
+        private double[] Halfway(Span<double> triangle)
         {
             var half = new double[_all];
             for (var i = 0; i < half.Length; i++)
@@ -519,7 +530,7 @@ internal sealed class NebulaUnderGlare
         }
 
         // What each cell adds to the answer.
-        private double[] Solve(double[] triangle)
+        private double[] Solve(Span<double> triangle)
         {
             var shares = Halfway(triangle);
             for (var i = shares.Length - 1; i >= 0; i--)
@@ -535,11 +546,12 @@ internal sealed class NebulaUnderGlare
         public NebulaUnderGlare? TakeApart((double Off, double Lit) times, GiantWindow window, double fromPx)
         {
             var triangle = Triangle();
-            if (!Factor(triangle, times))
+            var solved = Factor(triangle.AsSpan(), times) ? Solve(triangle.AsSpan()) : null;
+            _spare.Add(triangle);
+            if (solved is not { } all)
             {
                 return null;
             }
-            var all = Solve(triangle);
             var shares = new double[_colours.Length][];
             for (var c = 0; c < shares.Length; c++)
             {

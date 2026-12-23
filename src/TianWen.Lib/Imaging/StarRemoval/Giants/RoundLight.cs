@@ -158,7 +158,7 @@ internal sealed class RoundLight
     /// <summary>The ground alone, one colour's, where the giant's light is known and taken off.</summary>
     /// <param name="plane">The photo less that light and all else that is known.</param>
     /// <param name="sigma">The sky's noise.</param>
-    public double[] FitGround(float[] plane, double sigma)
+    public double[] FitGround(ReadOnlySpan<float> plane, double sigma)
     {
         var evenly = new double[_cells.Length];
         Array.Fill(evenly, 1 / sigma);
@@ -166,7 +166,7 @@ internal sealed class RoundLight
     }
 
     // The middle light of every cell.
-    private double[] CellMiddles(float[] plane)
+    private double[] CellMiddles(ReadOnlySpan<float> plane)
     {
         var values = new double[_cells.Length];
         var cell = new float[CellPx * CellPx];

@@ -188,9 +188,39 @@ public class GiantStarRemovalTests(GiantStarRemovalFixture measured, ITestOutput
         giant.X.ShouldBe(scene.X, .5);
         giant.Y.ShouldBe(scene.Y, .5);
         // Nothing is seen of the nebula within 13 px of the star: how high it goes on there is a guess, a twelfth of it off at most, and
-        // a wisp that runs through is known to a third of its height.
+        // a wisp that runs through is known to a third of its height. So the filled middle alone is held to wider limits than the other
+        // drawn scenes, which #2897 asked for all of it: the three round ones leave 2.3, 2.3 and 7 noises there.
         ShouldLeaveTheRest(scene, plate, giant, often: 2.7, filledLevel: 1.5 + (light / 12),
             filledSpread: Math.Sqrt((2.2 * 2.2) + (.03 * light * .03 * light) + (wisps * light * wisps * light / 9)));
+    }
+
+    [Fact]
+    public void WhatIsTakenApartDoesNotDependOnWhatARentedGridHeldBefore()
+    {
+        // The solve and the ground under its light work in ScratchMemory, which starts with whatever was there.
+        var scene = GiantStarScene.Draw(size: 1000, channels: 1, spikes: false, reflection: false, stars: 500, nebula: 0, seed: 53,
+            lit: (60, 25), others: FourOthers);
+        float[] Plate()
+        {
+            var (plate, giants) = GiantStarRemoval.Apply(scene.PhotoImage, catalogue: null, progress: null, TestContext.Current.CancellationToken);
+            giants.Count(static giant => giant.HasNebula).ShouldBe(1);
+            return plate.GetChannelSpan(0).ToArray();
+        }
+
+        var first = Plate();
+        ScratchMemory.StartsAsNaN = true;
+        float[] second;
+        try
+        {
+            second = Plate();
+        }
+        finally
+        {
+            ScratchMemory.StartsAsNaN = false;
+        }
+
+        var changed = Enumerable.Range(0, first.Length).Count(i => BitConverter.SingleToInt32Bits(first[i]) != BitConverter.SingleToInt32Bits(second[i]));
+        changed.ShouldBe(0, $"of {first.Length} pixels, with every block full of NaN to begin with");
     }
 
     [Theory]
@@ -231,9 +261,12 @@ public class GiantStarRemovalTests(GiantStarRemovalFixture measured, ITestOutput
         var catalogue = new CatalogueScene(true, 2.0, [new FrameStar((float)scene.X, (float)scene.Y, 1.1f),
             new FrameStar((float)(scene.X + FourOthers[1].Dx), (float)(scene.Y + FourOthers[1].Dy), 1.6f)], [], []);
 
-        var (plate, giants) = GiantStarRemoval.Apply(scene.PhotoImage, catalogue, progress: null, TestContext.Current.CancellationToken);
+        var progress = new Steps();
+
+        var (plate, giants) = GiantStarRemoval.Apply(scene.PhotoImage, catalogue, progress, TestContext.Current.CancellationToken);
 
         giants.ShouldHaveSingleItem().X.ShouldBe(scene.X + FourOthers[1].Dx, .5);
+        progress.Reported.ShouldBe([.5f, 1f], "the one left standing is done with too");
         // But for the last of the light that the other one, 505 px off, throws there.
         foreach (var (dx, dy) in (ReadOnlySpan<(int, int)>)[(0, 0), (20, 0), (0, -60)])
         {

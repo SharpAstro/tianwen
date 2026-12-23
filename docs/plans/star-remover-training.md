@@ -18746,7 +18746,7 @@ within 30 px of the star, against the same plate 110 px away, both blurred by 2 
 - **Drawn scenes**, where the photo without the giant is known: what is left is under a third of a sky noise from the filled
   middle out, on plain sky and in mono; beside a nebula 9 noises high at most 0.8 (`GiantStarRemovalTests`). A nebula of the star's own,
   25 to 120 noises high at the star and 30 to 110 px wide, comes back to 1.3 noises from 18 px out. Under the filled middle, where
-  nothing of it can be seen, it comes back to 2.2, and the one 120 noises high and 30 px wide to 6.6.
+  nothing of it can be seen, it comes back to 2.3, and the one 120 noises high and 30 px wide to 7.
 
 **What it cannot do.**
 

@@ -75,6 +75,11 @@ public static class GiantStarRemoval
             {
                 Take(giant, shared);
             }
+            else
+            {
+                // Left standing, and done with all the same.
+                Done();
+            }
         }
         if (taken.Count == 0)
         {
@@ -99,8 +104,10 @@ public static class GiantStarRemoval
                 // Too much of what lies round it is hidden: it stays, and its glow with it.
                 stars.Add(giant);
             }
-            progress?.Report((float)++done / found);
+            Done();
         }
+
+        void Done() => progress?.Report((float)++done / found);
 
         var plate = new float[channels][,];
         for (var c = 0; c < channels; c++)
