@@ -32,12 +32,12 @@ internal static class HoleFill
     private const int MostGrainReach = 4 * GrainReach;
     private const int MinGrainDifferences = 60;
 
-    // A pixel this near a hole has no say in the fill where it lies so many times their scatter off the middle of so many neighbours at least, looked
-    // for within so many pixels of it, or twice as far.
+    // A pixel this near a hole has no say in its fill where it is one of an island: so few together at most (under half of those round them), each of
+    // them so many noises off the middle of the pixels within so many of it.
     internal const int EdgeReach = 4;
-    private const int EdgeNeighbours = 2;
-    private const int MinEdgeNeighbours = 8;
-    private const double EdgeOutlierSigma = 4.0;
+    private const int MostInAnIsland = 24;
+    private const double IslandSigma = 4.0;
+    private const int IslandSurroundings = 4;
 
     /// <summary>Fills <paramref name="holes"/> in every plane in place; returns each channel's measured noise correlation.</summary>
     public static ImmutableArray<float> Fill(
@@ -111,60 +111,95 @@ internal static class HoleFill
         return correlation.ToImmutableArray();
     }
 
-    // The pixels that have no say in the fill of one channel: the absent ones, and near a hole those far off their own neighbours. The pyramid gives
-    // a block with one known pixel that pixel's value at its full weight: three pixels 14 to 17 noises too dark in red at a hole's edge left the
-    // middle of it 7 noises too dark, a turquoise disc (the Large Magellanic Cloud of 2021-12-11, #2907). Far off is measured in the neighbours' own scatter
-    // too: on the steep edge of a nebula a sound pixel lies many noises off the middle of them.
+    // The pixels that have no say in the fill of one channel: the absent ones, and near a hole small islands far off what is round them. The pyramid
+    // gives a block with one known pixel that pixel's value at its full weight: three dead pixels at a hole's edge, 14 to 17 noises too dark in red, left
+    // the middle of it 7 noises too dark, a turquoise disc (the Large Magellanic Cloud of 2021-12-11, #2907; others are trails of 15 pixels). The steep
+    // edge of a nebula and a filament are far off as well, but no islands.
     internal static BitMatrix WithoutASay(float[] plane, float[] rms, int width, int height, BitMatrix excluded, BitMatrix nearAHole, BitMatrix? absent, CancellationToken ct)
     {
-        var silent = new BitMatrix(height, width);
-        Span<float> neighbours = stackalloc float[(4 * EdgeNeighbours + 1) * (4 * EdgeNeighbours + 1)];
+        var (silent, judged) = (new BitMatrix(height, width), new BitMatrix(height, width));
+        var (asked, farOff) = (new BitMatrix(height, width), new BitMatrix(height, width));
+        var round = new float[(2 * IslandSurroundings + 1) * (2 * IslandSurroundings + 1)];
+        var island = new List<(int X, int Y)>(MostInAnIsland + 1);
         for (var y = 0; y < height; y++)
         {
             ct.ThrowIfCancellationRequested();
             for (var x = 0; x < width; x++)
             {
-                if (excluded[y, x] || !nearAHole[y, x])
+                if (excluded[y, x])
                 {
                     silent[y, x] = absent is { } a && a[y, x];
-                    continue;
                 }
-                var at = y * width + x;
-                var (count, sum) = Gather(neighbours, x, y, EdgeNeighbours);
-                if (count < MinEdgeNeighbours)
+                else if (nearAHole[y, x] && !judged[y, x] && IsFarOff(x, y))
                 {
-                    (count, sum) = Gather(neighbours, x, y, 2 * EdgeNeighbours);
+                    Judge(x, y);
                 }
-                // Most pixels lie near the mean of their neighbours and need no more than that; a few dead ones move it by a part of their depth.
-                if (count < MinEdgeNeighbours || !(Math.Abs(plane[at] - sum / count) > EdgeOutlierSigma / 2 * rms[at]))
-                {
-                    continue;
-                }
-                var of = neighbours[..count];
-                var middle = StatisticsHelper.MedianFast(of);
-                for (var i = 0; i < of.Length; i++)
-                {
-                    of[i] = Math.Abs(of[i] - middle);
-                }
-                silent[y, x] = Math.Abs(plane[at] - middle) > EdgeOutlierSigma * Math.Max(rms[at], 1.4826 * StatisticsHelper.MedianFast(of));
             }
         }
         return silent;
 
-        (int Count, double Sum) Gather(Span<float> into, int x, int y, int reach)
+        // Goes from pixel to pixel that touch until the island ends or is too large for one. What it meets that was judged before is of such a large one.
+        void Judge(int x, int y)
         {
-            var (count, sum) = (0, 0.0);
-            for (var ny = Math.Max(0, y - reach); ny <= Math.Min(height - 1, y + reach); ny++)
+            island.Clear();
+            Take(x, y);
+            var isIsland = true;
+            for (var i = 0; isIsland && i < island.Count; i++)
             {
-                for (var nx = Math.Max(0, x - reach); nx <= Math.Min(width - 1, x + reach); nx++)
+                var (cx, cy) = island[i];
+                for (var ny = Math.Max(0, cy - 1); ny <= Math.Min(height - 1, cy + 1); ny++)
                 {
-                    if ((nx != x || ny != y) && !excluded[ny, nx])
+                    for (var nx = Math.Max(0, cx - 1); nx <= Math.Min(width - 1, cx + 1); nx++)
                     {
-                        sum += into[count++] = plane[ny * width + nx];
+                        if (excluded[ny, nx] || !IsFarOff(nx, ny))
+                        {
+                            continue;
+                        }
+                        if (!judged[ny, nx])
+                        {
+                            Take(nx, ny);
+                        }
+                        else if (!island.Contains((nx, ny)))
+                        {
+                            isIsland = false;
+                        }
+                    }
+                }
+                isIsland &= island.Count <= MostInAnIsland;
+            }
+            foreach (var (ix, iy) in island)
+            {
+                silent[iy, ix] = isIsland;
+            }
+        }
+
+        void Take(int x, int y)
+        {
+            judged[y, x] = true;
+            island.Add((x, y));
+        }
+
+        bool IsFarOff(int x, int y)
+        {
+            if (asked[y, x])
+            {
+                return farOff[y, x];
+            }
+            asked[y, x] = true;
+            var (at, count, sum) = (y * width + x, 0, 0.0);
+            for (var ny = Math.Max(0, y - IslandSurroundings); ny <= Math.Min(height - 1, y + IslandSurroundings); ny++)
+            {
+                for (var nx = Math.Max(0, x - IslandSurroundings); nx <= Math.Min(width - 1, x + IslandSurroundings); nx++)
+                {
+                    if (!excluded[ny, nx])
+                    {
+                        sum += round[count++] = plane[ny * width + nx];
                     }
                 }
             }
-            return (count, sum);
+            // Most pixels lie near the mean of those round them and need no more than that: an island moves it by less than half of its depth.
+            return farOff[y, x] = Math.Abs(plane[at] - sum / count) > IslandSigma / 2 * rms[at]
+                && Math.Abs(plane[at] - StatisticsHelper.MedianFast(round.AsSpan(0, count))) > IslandSigma * rms[at];
         }
     }
 

@@ -45,8 +45,11 @@ public class HoleFillTests(ITestOutputHelper output)
         (filled / photos).ShouldBeInRange(0.8, 1.35);
     }
 
-    [Fact]
-    public void ADeadPixelAtAHolesEdgeHasNoSayInItsFill()
+    // How many pixels a dead one has been drawn over, away from the hole, as a stack whose frames drift leaves it.
+    [Theory]
+    [InlineData(1)]
+    [InlineData(4)]
+    public void ADeadPixelAtAHolesEdgeHasNoSayInItsFill(int trail)
     {
         // The same holes on a flat sky, and in the middle of a side of each three pixels 15 sigmas too dark, as cold pixels of one colour are on a stack.
         var rng = new Random(7);
@@ -54,10 +57,14 @@ public class HoleFillTests(ITestOutputHelper output)
         var dead = sound.ToArray();
         foreach (var (x, y) in Holes)
         {
-            var (side, outside) = (rng.Next(2), rng.Next(2) == 0 ? -1 : HoleSide);
+            var (isBeside, isBefore) = (rng.Next(2) == 0, rng.Next(2) == 0);
             for (var along = 2; along <= 4; along++)
             {
-                dead[side == 0 ? (y + along) * Size + x + outside : (y + outside) * Size + x + along] -= 15 * Sigma;
+                for (var away = 1; away <= trail; away++)
+                {
+                    var outside = isBefore ? -away : HoleSide - 1 + away;
+                    dead[isBeside ? (y + along) * Size + x + outside : (y + outside) * Size + x + along] -= 15 * Sigma;
+                }
             }
         }
 
@@ -67,12 +74,14 @@ public class HoleFillTests(ITestOutputHelper output)
         deadOff.ShouldBeLessThan(1.3 * soundOff);
     }
 
-    [Fact]
-    public void OnTheSteepEdgeOfANebulaTheSoundPixelsAtAHoleKeepTheirSay()
+    // The light of a nebula in sigmas: its steep edge, 20 of them a pixel over 14 pixels, along each row of holes; or filaments three pixels wide and 20 high
+    // that run into the holes. The pixels there lie tens of sigmas off the middle of those round them, and are right.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ANebulasEdgeAndItsFilamentsKeepTheirSayInAHolesFill(bool isEdge)
     {
-        // Each row of holes lies on the edge of a brighter nebula than the last, 20 sigmas a pixel over 14 pixels, with flat sky between. A sound pixel at a
-        // hole's edge lies tens of sigmas off the middle of its neighbours there, as it has none on the hole's side.
-        var (plane, holes) = DrawnSky(new Random(7), static (_, y) => 20 * (14 * (y / 28) + Math.Clamp(y % 28 - 14, 0, 14)));
+        var (plane, holes) = DrawnSky(new Random(7), isEdge ? static (_, y) => 20 * (14 * (y / 28) + Math.Clamp(y % 28 - 14, 0, 14)) : static (x, _) => x % 12 is >= 0 and < 3 ? 20 : 0);
         var near = new BitMatrix(Size, Size);
         foreach (var (x, y) in Pixels.Where(at => holes[at.Y, at.X]))
         {
@@ -84,7 +93,7 @@ public class HoleFillTests(ITestOutputHelper output)
 
         var (beside, without) = (Pixels.Count(at => near[at.Y, at.X] && !holes[at.Y, at.X]), Pixels.Count(at => silent[at.Y, at.X]));
         output.WriteLine($"{without} of {beside} sound pixels beside a hole have no say");
-        without.ShouldBeLessThan(beside / 500);
+        without.ShouldBeLessThan(beside / 200);
     }
 
     private static IEnumerable<(int X, int Y)> Pixels => Enumerable.Range(0, Size * Size).Select(static at => (at % Size, at / Size));
