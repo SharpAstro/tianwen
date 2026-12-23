@@ -248,7 +248,7 @@ public class PlanetaryControlPanelFitTests
 
     /// <summary>
     /// A 1080-line screen at 150 %: the panel is given the same 935 device pixels, about 623 design units, which its
-    /// capturing state (909) does not fit, so there it scrolls even while a capture runs, and the wheel reaches every
+    /// capturing state (927) does not fit, so there it scrolls even while a capture runs, and the wheel reaches every
     /// control and every row a notch at a time. The chrome above the panel grows at 150 % too, so the real room is less
     /// still; the wheel covers that all the same.
     /// </summary>

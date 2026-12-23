@@ -636,7 +636,7 @@ public sealed partial class WorkbenchScreen<TSurface> : CompositeWidget<TSurface
     private readonly Dictionary<string, DropdownMenuState<string>> _settingMenus = new(StringComparer.Ordinal);
     private readonly Dictionary<string, TextInputState> _settingInputs = new(StringComparer.Ordinal);
 
-    // One setting as the control its kind asks for (OperationSettingsForm): a checkbox for on/off, a dropdown for one of a few, a field for a
+    // One setting as the control its kind asks for (OperationSettingsForm): a switch for on/off, a dropdown for one of a few, a field for a
     // number or text, and the value in words for a list or a record, which is edited in the project file. What it does stands under it.
     private Layout.Node SettingControl(WorkbenchSettingControl control, WorkbenchState state, WorkbenchActions actions, string? waits, HashSet<string> live)
     {
