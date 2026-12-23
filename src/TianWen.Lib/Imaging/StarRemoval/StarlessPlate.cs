@@ -71,7 +71,8 @@ public enum StarFitModel
 /// moves the sky within a few pixels; 1.6 in the Orion master's M42 core. NaN where the centre is off the frame.</param>
 /// <param name="Catalogue">What the star catalogue says of it. A source left as structure (<see cref="StarFitOutcome.Knot"/>) that it has no
 /// star for is a nebula to keep, whatever removes the stars.</param>
-/// <param name="CatalogueShare">The part of its light that the catalogued stars about it bring at its place.</param>
+/// <param name="CatalogueShare">The part of its light that the catalogued stars about it bring at its place: 1 for a star looked for at
+/// the catalogue's own place, whose light is the catalogue's word.</param>
 public readonly record struct FittedStar(
     float X, float Y, float Significance, float Amplitude, float WidthScale, float Sky, float LocalSigma,
     StarFitOutcome Outcome, bool Saturated, bool Inpainted, float CoreResidual, float CoreBias, bool SecondPass, float HoleDepth,

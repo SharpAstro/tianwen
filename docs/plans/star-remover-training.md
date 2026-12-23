@@ -1641,7 +1641,9 @@ remover two faults, and the two are its own known ones:
 
 **What asks now.** Every master is plate-solved, and the star database that ASTAP installs is on the computer. So the builder asks
 it about each spot (`CatalogueWitness`; `dataset starless-plates --core-catalogue`, on by default; our own reader, the largest
-database found). Without a solution or a database the form decides, as before.
+database found). Without a solution or a database the catalogue is asked nothing and the form decides. That is not quite the form of
+before: the burnt-out height under **A flat top** below is a rule of the form, new here and applied with or without a catalogue, and
+so are the three fixes under **Three older faults**.
 
 - **The catalogue's stars are put where the photo has them** (`CataloguePlaces`). Most of the solutions have no distortion terms, so
   they are right in the middle and off towards the corners: the worst of 25 regions is off by more than 2 px on 17 of 140 photos
@@ -1667,7 +1669,8 @@ database found). Without a solution or a database the form decides, as before.
   in it, such as the hump of a nebula, and it is fitted once more over a sky that bends. What that leaves is the star's height, and
   where it leaves none there is no star. On five photos 533 of 3,494 such places are asked twice: 157 hold a star of less light, 47
   none, and the others are taken at the most a star may be. The sky may not bend everywhere: in a crowd it takes a part of the star.
-- **A flat top** is a burnt-out star's only from half the height at which the photo burns out, over the photo's darkest sky. Where
+- **A flat top** is a burnt-out star's only from half the height at which the photo burns out, over the photo's darkest sky, with or
+  without a catalogue; one under it that is wider than a star is judged as any other spot is. Where
   fewer than five stars burn out near the photo's highest top, the catalogue is asked of each flat top. It is asked at the top's
   middle: the brightest pixel of a giant may lie anywhere on it.
 - **A core dimmer than its own wings say** is how a star undersampled and burnt out looks, and how every galaxy does. Where the
@@ -1710,7 +1713,7 @@ stands on either.
 | Small Magellanic Cloud 2026-08-01, narrowband | 1.4 to 0.2 % | 1.2 to 0.1 % | 0.4 to 0.0 % | 0.0 % |
 | Carina Nebula 2024-03-07, S II alone | 3.4 to 0.4 % | 2.4 to 0.1 % | 2.0 to 0.0 % | 0.0 % |
 | Large Magellanic Cloud 2021-12-11 | 2.9 to 0.9 % | 2.3 to 0.8 % | 1.2 to 0.6 % | 0.0 % |
-| Large Magellanic Cloud 2021-12-29 | 2.9 to 0.6 % | 2.0 to 0.4 % | 1.2 to 0.5 % | 0.5 % |
+| Large Magellanic Cloud 2021-12-29 | 2.9 to 0.7 % | 2.0 to 0.4 % | 1.2 to 0.5 % | 0.5 % |
 | Lagoon Nebula 2025-05-25 | 1.4 to 0.6 % | 0.9 to 0.1 % | 0.9 to 0.1 % | 0.0 % |
 | Running Chicken Nebula 2026-02-20 | 0.0 % | 0.4 to 0.0 % | 0.5 to 0.0 % | 0.1 to 0.0 % |
 | Orion Nebula 2022-12-03 | 1.0 to 0.1 % | 0.6 to 0.1 % | 0.3 % | 0.0 % |
@@ -1727,7 +1730,7 @@ What the plates keep of the light of catalogued nebulae, clusters and galaxies:
 
 | object | photo | stored plate | new plate |
 |---|---|---|---|
-| Ghost Head (NGC 2080) | Tarantula Nebula | 0 % | 99 % |
+| Ghost Head (NGC 2080) | Tarantula Nebula | 0 % | 100 % |
 | IC 2145 | Tarantula Nebula | 2 % | 96 % |
 | nebula at 1662, 706 | Tarantula Nebula | 1 % | 98 % |
 | Bug Nebula | Bug Nebula | 0 % | 100 % |
