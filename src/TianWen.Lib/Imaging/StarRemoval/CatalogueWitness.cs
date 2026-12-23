@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.InteropServices;
 using Microsoft.Extensions.Logging;
+using TianWen.Lib.Stat;
 
 namespace TianWen.Lib.Imaging.StarRemoval;
 
@@ -374,8 +376,8 @@ internal sealed class CatalogueWitness
                     near.Add(_stars[k].Magnitude);
                 }
             }
-            near.Sort();
-            depth = near.Count < MinDepthStars ? double.NegativeInfinity : near[(int)(DepthRank * (near.Count - 1))] - DepthMargin;
+            depth = near.Count < MinDepthStars ? double.NegativeInfinity
+                : StatisticsHelper.NthSmallest(CollectionsMarshal.AsSpan(near), (int)(DepthRank * (near.Count - 1))) - DepthMargin;
             _depths.Add(cell, depth);
         }
         return depth;
@@ -383,12 +385,7 @@ internal sealed class CatalogueWitness
 
     private static double FluxOf(double magnitude) => double.IsFinite(magnitude) ? Math.Pow(10.0, -0.4 * magnitude) : 0.0;
 
-    private static double Median(List<double> values)
-    {
-        var sorted = values.ToArray();
-        Array.Sort(sorted);
-        return sorted[sorted.Length / 2];
-    }
+    private static double Median(List<double> values) => StatisticsHelper.NthSmallest(values.ToArray(), values.Count / 2);
 
     /// <summary>Points by position, for what lies within a radius of a place.</summary>
     internal sealed class CellList
