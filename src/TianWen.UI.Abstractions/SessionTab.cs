@@ -141,7 +141,7 @@ namespace TianWen.UI.Abstractions
             var style = ConfigStyle;
             // What a row of the form holds beside its words and its value, as the engine measures one with nothing in the two,
             // and the column it reserves for the form's scroll bar.
-            var rowRest = WidthOf(Layout.Builder.VStack(SessionConfigLayout.RowOfEmptyColumns(style)).WithScroll(_configScroll));
+            var rowRest = WidthOf(Layout.Builder.VStack(SessionConfigLayout.RowOfEmptyColumns(style)).WithScroll(GuiTheme.Themed(_configScroll)));
             var (widestValue, widestWords) = MeasureColumns(style);
             // The value column is bounded by the whole tab, so even stacked (where the form has the tab's width) a
             // long value cannot push a row's steppers past its edge.
@@ -155,11 +155,9 @@ namespace TianWen.UI.Abstractions
             // and the row an arrow key lands on is brought into view by the widget base (RevealListRow). It used to
             // sum its own rows into a height and a Y per field, to feed a hand-fed controller and scroll a field
             // into view, beside a panel the engine already scrolled.
-            _configScroll.TrackColor = SeparatorColor;
-            _configScroll.ThumbColor = GuiTheme.Palette.SeparatorStrong;
             var form = BuildConfigTree(
                     wordsCut: widestWords > _labelColW ? field => WidthOfWords(field, style) > _labelColW : null)
-                .WithScroll(_configScroll).Bg(ContentBg);
+                .WithScroll(GuiTheme.Themed(_configScroll)).Bg(ContentBg);
             // The form's floor is the measure of the SCROLLED node, so it holds the bar's column beside the widest
             // row (DIR.Lib 11.66; measured bare, the floor was one bar short of what the arrange then reserved).
             var formNeed = WidthOf(form);
@@ -674,9 +672,7 @@ namespace TianWen.UI.Abstractions
                 items.Add(Layout.Builder.Spacer().RowH(BaseSeparatorW).Bg(SeparatorColor));
             }
 
-            _obsScroll.TrackColor = SeparatorColor;
-            _obsScroll.ThumbColor = GuiTheme.Palette.SeparatorStrong;
-            rows.Add(Layout.Builder.VStack([.. items]).WithScroll(_obsScroll).WStar().HStarUpToContent());
+            rows.Add(Layout.Builder.VStack([.. items]).WithScroll(GuiTheme.Themed(_obsScroll)).WStar().HStarUpToContent());
             return Layout.Builder.VStack([.. rows]);
         }
 

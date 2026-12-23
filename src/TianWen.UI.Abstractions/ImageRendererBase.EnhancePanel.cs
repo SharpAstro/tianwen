@@ -239,11 +239,12 @@ namespace TianWen.UI.Abstractions
 
         /// <summary>
         /// The damage of a frame drawn only because something painted moves (<see cref="WindowUiSettings.IsMoving"/>), which a host
-        /// declares instead of a full frame. What the viewer paints that moves is in the Enhance popover: its busy button's spinner
-        /// and the running step's, so a motion frame repaints the run control's rect and the step list's (the step list is one
+        /// declares instead of a full frame. What the viewer paints that goes on moving is in the Enhance popover: its busy button's
+        /// spinner and the running step's, so a motion frame repaints the run control's rect and the step list's (the step list is one
         /// node from DIR.Lib, so its whole rect, a few rows); with neither painted the whole surface repaints, as every
-        /// undescribed frame does. A host calls it only for a frame nothing else asked for: another reason's change lies
-        /// outside the rects.
+        /// undescribed frame does. That is so while a switch's knob slides, in a popover that stands without the Enhance one: a handful of
+        /// frames after a press that has changed the picture anyway. A host calls it only for a frame nothing else asked for: another
+        /// reason's change lies outside the rects.
         /// </summary>
         internal void RequestMotionDamage()
         {

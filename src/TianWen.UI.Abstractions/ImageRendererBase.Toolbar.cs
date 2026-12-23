@@ -442,14 +442,14 @@ namespace TianWen.UI.Abstractions
         private static readonly FrozenDictionary<string, (ToolbarAction Action, ToolbarLook Look)> ToolbarMarks =
             ToolbarMarkKeys.ToFrozenDictionary(kv => kv.Value, kv => kv.Key);
 
-        /// <summary>A button of the viewer that is on or off: its fill, the fill under the pointer and the ink of its words and marks.</summary>
-        private static (RGBAColor32 Fill, RGBAColor32 Lit, RGBAColor32 Ink) ToggleLook(bool on) => on
-            ? (ToolbarButtonActiveBg, GuiTheme.PrimaryButtonHoverBg, GuiTheme.PrimaryButtonInk)
-            : (ToolbarButtonBg, ToolbarButtonHoverBg, ViewerTheme.Palette.BodyText);
+        /// <summary>How a button of the viewer that is on or off stands: on, as everything in the app that is on or chosen (<see cref="GuiTheme.Chosen"/>).</summary>
+        private static ControlLook ToggleLook(bool on) => on
+            ? GuiTheme.Chosen
+            : new ControlLook(ToolbarButtonBg, ToolbarButtonHoverBg, ViewerTheme.Palette.BodyText);
 
         /// <summary><see cref="ToggleLook"/>, and a button that does nothing for this frame: its own fill, which never lights, and a lesser ink.</summary>
-        private static (RGBAColor32 Fill, RGBAColor32 Lit, RGBAColor32 Ink) LookOf(ToolbarLook look) => look is ToolbarLook.Disabled
-            ? (ToolbarButtonDisabledBg, ToolbarButtonDisabledBg, GuiTheme.ReadableInk(ToolbarButtonDisabledBg, ViewerTheme.Palette.DimText))
+        private static ControlLook LookOf(ToolbarLook look) => look is ToolbarLook.Disabled
+            ? new ControlLook(ToolbarButtonDisabledBg, ToolbarButtonDisabledBg, GuiTheme.ReadableInk(ToolbarButtonDisabledBg, ViewerTheme.Palette.DimText))
             : ToggleLook(look is ToolbarLook.On);
 
         /// <summary>
@@ -476,10 +476,10 @@ namespace TianWen.UI.Abstractions
         private Layout.Node ToolbarButtonNode(ToolbarButtonBox box, ViewerState state)
         {
             var look = !box.Enabled ? ToolbarLook.Disabled : box.Active ? ToolbarLook.On : ToolbarLook.Off;
-            var (fill, lit, ink) = LookOf(look);
+            var stands = LookOf(look);
             var label = Layout.Builder.VStack(
                     Layout.Builder.Spacer().Stretch(),
-                    Layout.Builder.Text(box.Label, ToolbarFontSize, ink,
+                    Layout.Builder.Text(box.Label, ToolbarFontSize, stands.Ink,
                         TextAlign.Near, TextAlign.Near).HFixed(ToolbarFontSize),
                     Layout.Builder.Spacer().Stretch())
                 .Stretch();
@@ -489,16 +489,16 @@ namespace TianWen.UI.Abstractions
                     Layout.Builder.Spacer().WFixed(MarkGap(box.MarkWidth, box.Label)).HStar(),
                     label)
                 : Layout.Builder.HStack(label);
-            row = row.PadX(ButtonPaddingH).Stretch().Bg(fill);
+            row = row.PadX(ButtonPaddingH).Stretch().Bg(stands.Fill);
 
             if (!box.Pressable)
             {
-                return row;
+                return row.WithEdgeOf(stands, DpiScale);
             }
 
             var action = box.Action;
             // A dim-but-pressable button keeps the disabled fill under the pointer, since only its press (a pin) still acts.
-            row = row.BgHover(lit)
+            row = row.BgHover(stands.Lit)
                 .Pressable(new HitResult.ButtonHit(action.ToString()), press =>
                 {
                     PressToolbarButton(state, action, press.Button);
@@ -507,9 +507,12 @@ namespace TianWen.UI.Abstractions
 
             // The tooltip is the node's too, so the router decides when it is due (after its hover delay, never
             // under an open popover) and the host's one painter draws it (Layout.Builder.Tooltip, #1446).
-            return ToolbarTooltip(action, state) is { Length: > 0 } tip
-                ? row.WithTooltip(tip)
-                : row;
+            if (ToolbarTooltip(action, state) is { Length: > 0 } tip)
+            {
+                row = row.WithTooltip(tip);
+            }
+
+            return row.WithEdgeOf(stands, DpiScale);
         }
 
         // -----------------------------------------------------------------------
@@ -1262,7 +1265,7 @@ namespace TianWen.UI.Abstractions
 
         /// <param name="look">The button the mark stands on: a mark of one colour is drawn in its ink, one whose colours are what it says in shades seen on its fills.</param>
         private void DrawToolbarMark(ToolbarAction action, float x, float btnY, float btnH,
-            ViewerState state, (RGBAColor32 Fill, RGBAColor32 Lit, RGBAColor32 Ink) look)
+            ViewerState state, ControlLook look)
         {
             var ink = look.Ink;
             switch (action)
@@ -1768,7 +1771,7 @@ namespace TianWen.UI.Abstractions
         /// its text was removed: a one-channel frame disables channel selection (there is no red to pick out of a mono image), the button correctly registers
         /// no click region at all, and it still painted three fully saturated bars.
         /// </remarks>
-        private static Swatches SwatchesOn((RGBAColor32 Fill, RGBAColor32 Lit, RGBAColor32 Ink) look)
+        private static Swatches SwatchesOn(ControlLook look)
         {
             // Only a button that does nothing has one fill for both.
             var disabled = look.Fill == look.Lit;

@@ -12,7 +12,8 @@ using Xunit;
 namespace TianWen.Lib.Tests;
 
 /// <summary>
-/// The Enhance popover's busy button turns a spinner, the one thing tianwen-fits paints that moves. Its host sets the motion
+/// The Enhance popover's busy button turns a spinner for as long as an enhance runs, where the other thing tianwen-fits paints
+/// that moves, a switch's knob, is there in 150 ms (<see cref="ViewerBackgroundPopoverTests"/>). Its host sets the motion
 /// clock each frame and asks for a frame while the spinner is painted: twenty a second, not the display's rate (the enhance runs
 /// on the GPU the window draws with), and each one repaints the button's rect alone, never the picture under it.
 /// </summary>
@@ -79,8 +80,13 @@ public class ViewerEnhanceSpinnerTests
                 "a rect inside the popover, never the picture beside it");
         }
 
-        e2e.Host.WantsFrame().ShouldBeFalse("no second spinner frame within 50 ms");
-        e2e.Clock.Advance(TimeSpan.FromMilliseconds(StandaloneViewerHost<RgbaImage>.MotionFrameMilliseconds));
+        // The loop asks once a refresh: 16 ms on a 60 Hz display.
+        for (var since = 0L; since < StandaloneViewerHost<RgbaImage>.MotionFrameMilliseconds; since += 16)
+        {
+            e2e.Host.WantsFrame().ShouldBeFalse($"no second spinner frame {since} ms after the first");
+            e2e.Clock.Advance(TimeSpan.FromMilliseconds(16));
+        }
+
         e2e.Host.WantsFrame().ShouldBeTrue("50 ms on, the next one");
     }
 

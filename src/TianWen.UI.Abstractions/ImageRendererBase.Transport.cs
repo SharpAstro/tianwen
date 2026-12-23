@@ -110,7 +110,7 @@ namespace TianWen.UI.Abstractions
             {
                 segmentText = MathF.Max(segmentText, MeasureText(label, fs));
             }
-            var viewStyle = PlanetaryChoiceStyle with
+            var viewStyle = PlanetaryChoiceStyle(DpiScale) with
             {
                 Gap = pad,
                 SegmentWidth = segmentText + pad * 2,

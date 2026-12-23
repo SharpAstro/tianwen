@@ -50,7 +50,8 @@ public class GlyphTintSourceTests
         return begin >= 0 && use.Success && use.Index > begin && content > use.Index;
     }
 
-    private static (string Path, string Code)[] Sources(string root)
+    /// <summary>The UI projects' sources, their comments blanked.</summary>
+    internal static (string Path, string Code)[] Sources(string root)
     {
         var sep = Path.DirectorySeparatorChar;
         return [.. Directory.EnumerateDirectories(root, "TianWen.UI.*")

@@ -23,10 +23,10 @@ public class PlanetaryControlPanelFitTests
     /// <summary>What the left half of a 1080-line screen leaves the panel, in design units (#1612).</summary>
     private const float LeftHalfHeight = 935f;
 
-    /// <summary>Every control's row is this tall, so a region the viewport cut short is shorter.</summary>
+    /// <summary>A button's row is this tall and no control's is less, so a region the viewport cut short is shorter.</summary>
     private const float RowHeight = 26f;
 
-    // A segmented control's segments sit inside its track, 2 design units in on each side.
+    // A segmented control's segments sit inside its track, 2 design units in on each side, and a switch's track is as tall as they are.
     private const float SegmentInset = 4f;
 
     // Every control the panel offers in its tallest states, by the hit it registers.
@@ -248,7 +248,7 @@ public class PlanetaryControlPanelFitTests
 
     /// <summary>
     /// A 1080-line screen at 150 %: the panel is given the same 935 device pixels, about 623 design units, which its
-    /// capturing state (909) does not fit, so there it scrolls even while a capture runs, and the wheel reaches every
+    /// capturing state (927) does not fit, so there it scrolls even while a capture runs, and the wheel reaches every
     /// control and every row a notch at a time. The chrome above the panel grows at 150 % too, so the real room is less
     /// still; the wheel covers that all the same.
     /// </summary>

@@ -130,7 +130,8 @@ namespace TianWen.UI.Abstractions
                 // and a mode changed under a run would change the frames it is taking.
                 var heldBy = cameraDevice.LeaseOwner;
                 var current = Array.FindIndex(modes, m => string.Equals(m, cameraState.ReadoutMode, StringComparison.OrdinalIgnoreCase));
-                var stepStyle = new FormRowLayout.StepperStyle(EditButtonBg, EditButtonInk, EditButtonBg, DimText, BaseFontSize * 0.78f, 24f);
+                var edit = EditButton;
+                var stepStyle = new FormRowLayout.StepperStyle(edit.Fill, edit.Ink, edit.Fill, DimText, BaseFontSize * 0.78f, 24f, ButtonEdge: edit.Edge);
                 rows.Add(Layout.Builder.HStack(
                         Layout.Builder.Text("    Readout:", BaseFontSize * 0.85f, DimText).WFixed(80f).HStar(),
                         FormRowLayout.StepperControl(stepStyle,
@@ -184,7 +185,7 @@ namespace TianWen.UI.Abstractions
             float innerW)
         {
             if (mountUri is null || mountUri == NoneDevice.Instance.DeviceUri) return null;
-            if (appState.LocalNode?.IsConnected(mountUri) is not true) return null;
+            if (!IsConnectedOnNode(appState, mountUri)) return null;
             if (liveSessionState is null) return null;
 
             var dpiScale = DpiScale;
@@ -208,8 +209,8 @@ namespace TianWen.UI.Abstractions
 
             var (statusLabel, statusColor) =
                   ms.PositionLost is not null ? ("Position lost", GuiTheme.Palette.Error)  // a power loss, #1954
-                : ms.IsSlewing  ? ("Slewing",  new RGBAColor32(0xff, 0xc8, 0x66, 0xff))  // amber
-                : ms.IsTracking ? ("Tracking", new RGBAColor32(0x66, 0xdd, 0x66, 0xff))  // green
+                : ms.IsSlewing  ? ("Slewing",  GuiTheme.Palette.Warn)     // the Live Session tab's two colours for the same words
+                : ms.IsTracking ? ("Tracking", GuiTheme.Palette.Success)
                 :                 ("Idle",     DimText);
 
             // Status badge row + RA/Dec/HA readout. Cells stay truncated so a long coord can't bleed.

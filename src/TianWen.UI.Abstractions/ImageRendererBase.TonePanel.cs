@@ -183,7 +183,8 @@ partial class ImageRendererBase<TSurface>
                 Layout.Builder.Text(label, BaseFontSize,
                     dial.Enabled ? ViewerTheme.Palette.BodyText : ViewerTheme.Palette.DimText,
                     widthSample: ToneLabelWidthSample),
-                Layout.Builder.Slider(dial, accent, TrackChrome).WStar(1f, ToneTrackMinWidth).HStar(),
+                // The night's rule for a hue stands here and not at each colour, so that the dials of every popover keep to it.
+                Layout.Builder.Slider(dial, DialFill(accent), TrackChrome).WStar(1f, ToneTrackMinWidth).HStar(),
                 Layout.Builder.Text(valueText, BaseFontSize, ViewerTheme.Palette.DimText,
                     hAlign: TextAlign.Far, widthSample: ToneValueWidthSample))
             .WithGap(ToneGap)
@@ -421,7 +422,7 @@ partial class ImageRendererBase<TSurface>
                     .Clickable(new HitResult.ButtonHit("TonePanelBackground"), _ => { })
                     // A window shorter than the panel scrolls it (the engine's wheel, bar and clamp) instead of
                     // running the rows' tail off the bottom of the surface.
-                    .WithScroll(_toneScroll)
+                    .WithScroll(GuiTheme.Themed(_toneScroll))
                     .HClamp(0f, MathF.Max(0f, roomBelowAnchor - 2f))
                     .WStar())
             .Pad(1f)

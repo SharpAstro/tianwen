@@ -255,7 +255,7 @@ public partial class SkyMapTab<TSurface>
 
         var anchor = new RectF32(menu.AnchorX, menu.AnchorY, menu.AnchorWidth, 0f);
         RenderLayout(
-            Layout.Builder.Dropdown(anchor, menu,
+            Layout.Builder.Dropdown(anchor, GuiTheme.Themed(menu),
                 fontSize: fontSize,
                 textColor: inkColour ?? InfoText,
                 background: fill with { Alpha = 0xFF },

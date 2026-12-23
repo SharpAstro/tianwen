@@ -60,7 +60,7 @@ chromeless Live Session / polar / guide-cam previews (`ViewerState.HideChrome`).
 
 | Control | Lives in | Used by | Notes |
 |---|---|---|---|
-| `ListScrollController` | DIR.Lib | Planner, Equipment, Session config, LiveSession log, FITS FileList | the "atom" scroll model; fully adopted (5/5 lists; the Notifications tab's list scrolls through DIR.Lib's `NotificationsState`) |
+| `ListScrollController` | DIR.Lib | Planner, Equipment, Session config, LiveSession log, FITS FileList | the "atom" scroll model; fully adopted (5/5 lists; the Notifications tab's list scrolls through DIR.Lib's `NotificationsState`). Its bar has the library's fixed blue-grey unless the palette's colours are stated: `GuiTheme.Themed(scroll)`, and `GuiTheme.Themed(menu)` for a drop-down (`EveryScrollBarIsThemedTests`) |
 | `TapOrDragGesture` | DIR.Lib | `ListScrollController` (internal), `SkyMapTab` click-vs-drag | adopted (P5) |
 | `PanZoomController` | DIR.Lib | `ImageRendererBase` viewport, `LiveSessionTab` preview | adopted (P5); gesture on the controller, display transform stays on `ViewerState` (seed per gesture, write back) |
 | `ClickableRegion` / `HitResult` + Layout `.Clickable` | DIR.Lib | everything | the universal button/row primitive |
@@ -75,7 +75,7 @@ chromeless Live Session / polar / guide-cam previews (`ViewerState.HideChrome`).
 | `AltitudeChartRenderer`, `GuideGraphRenderer` | tianwen (UI.Abstractions) | planner, guider | display-only |
 | `ScrollableList` | Console.Lib | TUI tabs | keyboard row scroller; thumb formula already unified into `ListScrollController` at P1 |
 | `Layout.Builder.ButtonGroup<T>` | **DIR.Lib** (11.1) | Home view selector, Tie breaker, device On/Off | segmented control; the style owns the chosen fill, every segment swallows its press, only an actionable one lights, a null `onSelect` is a display (press falls through) |
-| `Layout.Builder.Checkbox` | **DIR.Lib** (11.1) | planetary recenter / ROI rows | drawn `IconKind.Check` in a well, whole row toggles; same hover / disabled / display rules as the group |
+| `Layout.Builder.Checkbox` | **DIR.Lib** (11.1) | none: what is on or off is a `Switch` (DSN-1's family, below) | drawn `IconKind.Check` in a well, whole row toggles; same hover / disabled / display rules as the group |
 | `Node.DoubleClickable` | **DIR.Lib** (11.1) | Home cards and rows, Session exposure cell | runs on the second press IN PLACE of the click; no press handler reading `Clicks` |
 
 ## Rules
@@ -113,7 +113,8 @@ chromeless Live Session / polar / guide-cam previews (`ViewerState.HideChrome`).
    **A choice, a checkbox and a double-click are declarations, not patterns** (DIR.Lib 11.1). A row of
    buttons where one is "active" is `Layout.Builder.ButtonGroup`; a hand-picked fill per segment is how
    the site tie-breaker drew both halves in the same colour and said nothing about which side won
-   (2026-09-23). A checkbox is `Layout.Builder.Checkbox`, never `"[x] "` in a label. A double-click is
+   (2026-09-23). What is on or off is a `Switch` (DSN-1's family, below), and a tick among several is
+   `Layout.Builder.Checkbox`, never `"[x] "` in a label. A double-click is
    `.DoubleClickable(...)` on the node that was pressed, never a host arm on `clicks >= 2` that then
    searches the arranged tree for what was under the pointer (the Session tab did exactly that, by Fill
    key prefix). Still hand-built, deliberately or pending: the polar panel's cycling pills (a cycle, not a
@@ -408,9 +409,13 @@ no code in tianwen. These are the rules for using them, and the places that do.
 - **An on/off preference is a `Switch`, and only the switch is the hit**, never its row or its label. A state that the
   switch alone does not say is spelt in words beside it (`Connected`, `Connecting…`, `Not connected`), so the state never
   rests on colour. Regular size for settings (the Session tab's Unpark mount, Refocus on a new target and Save
-  intermediate frames, the polar setup's Save frames and Incremental), Small for dense rows (the Equipment tab's connect
-  switch). A running session locks the page: the switches take the locked look and keep their value. A change in flight
-  shows the knob in the middle and takes no press.
+  intermediate frames, the polar setup's Save frames and Incremental, the planetary panel's High speed, the viewer's Reduce
+  background), Small for dense rows (the Equipment tab's connect switch). A running session locks the page: the switches take
+  the locked look and keep their value. A change in flight shows the knob in the middle and takes no press.
+- **A setting's row across a panel is `FormRowLayout.SwitchRow`**: its name at the left, the switch at the right edge, 30 units
+  high. A switch that is locked has its reason on the name as well, where the pointer is as likely to rest. The knob slides
+  for 150 ms after a press, so a host that paints it draws a frame a refresh meanwhile: tianwen-fits holds what moves to twenty a
+  second only while an enhance runs (`StandaloneViewerHost.MotionFrameMilliseconds`).
 - **An action with a cost asks in place**, through `ConfirmStrip` (the button turns into a question, the confirming button
   after it, Cancel last) or `ConfirmChoices` (a question with several answers under the row). Never a relabel
   ("Confirm?"), a status-bar warning or a second click inside a time window. The second press of a double-click never
@@ -576,12 +581,14 @@ undrawn overlaps nothing, so the overlap rules cannot see it go.
 
 **The words' colours.** `EveryWordIsReadOnWhatItStandsOn` draws each scenario once more in each theme, painted, and asks of every
 word whether it is read on the pixels behind it: `GuiTheme.WordContrast`, and 3:1 in a control that takes no press. What is
-painted over a word since does not count against it, and neither does the map's own text. The one word let off is one on a wash
-of Night's accent, which has to have the best ink there is. `WhatStandsOnAControlIsReadWhenItIsLit` asks the same of what no pointer
-is there to light: it walks the nodes the frame painted (`IPixelWidget.CollectPaintedNodes`) and reads each word and each icon
-against the declared fill round it, resting and lit (`HoverBackground`, `HitHoverBackground`), a mark at 3:1. Both run over
-`Frames`: the tabs, the window's chrome, the notifications and the viewer's chrome. How to pick an ink, and what they found:
-`docs/plans/colour-theme.md`, "Every word is measured where it stands".
+painted over a word since does not count against it, and neither does the map's own text. `WhatStandsOnAControlIsReadWhenItIsLit`
+asks the same of what no pointer is there to light: it walks the nodes the frame painted (`IPixelWidget.CollectPaintedNodes`) and
+reads each word and each icon against the declared fill round it, resting and lit (`HoverBackground`, `HitHoverBackground`), a mark at
+3:1. It also asks that what is chosen at night has the edge that goes with its fill. Both run over `Frames`: the tabs, the window's
+chrome, the notifications and the viewer's chrome, and the states of `Dressed`, which are drawn for their colours alone and are not
+swept over the sizes. **They see a control's look only in a state some frame shows**: a new one goes into `Dressed`, with the names of
+the buttons that have to have an edge at night. How to pick an ink, and what they found: `docs/plans/colour-theme.md`, "Every word is
+measured where it stands".
 
 **The Sky Map's own text.** The map draws where the sky puts things, so most of its text is not a layout: a constellation name
 runs off the edge, a grid number sits under the palette. `SkyChromeOnly` keeps everything painted before the first control

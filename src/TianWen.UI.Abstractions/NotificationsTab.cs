@@ -47,7 +47,8 @@ namespace TianWen.UI.Abstractions
                 RenderLayout(strip, new RectF32(contentRect.X, contentRect.Y, contentRect.Width, stripH));
             }
 
-            // The list is DIR.Lib's frame (heading, Clear, scrolled rows); colours are read per frame so a theme switch repaints.
+            // The list is DIR.Lib's frame (heading, Clear, scrolled rows); colours are read per frame so a theme switch repaints, its scroll bar's too.
+            GuiTheme.Themed(_projection.State.ListScroll);
             var list = DIR.Lib.Notifications.NotificationsLayout.BuildList(
                 _projection.Feed, _projection.State, NotificationsProjection.Colors, NotificationsProjection.Style);
             RenderLayout(list, new RectF32(contentRect.X, contentRect.Y + stripH, contentRect.Width, contentRect.Height - stripH));
@@ -59,6 +60,9 @@ namespace TianWen.UI.Abstractions
 
         // Room a segment of the alert choice keeps around its word, design units.
         private const float AlertSegmentSlack = 8f;
+
+        // The chosen segment's edge lies inside the segment, over that room: where there is one (the night), its two sides are added, so that it stands clear of the word.
+        private static float AlertEdgeRoom => GuiTheme.Chosen is { Edge: not null, EdgeWidth: var width } ? 2f * width : 0f;
 
         // The alert choice's font, design units: smaller than the heading so it reads as a control.
         private const float AlertChoiceFontSize = BaseFontSize * 0.85f;
@@ -92,7 +96,7 @@ namespace TianWen.UI.Abstractions
         /// </summary>
         internal static (float SegmentWidth, float FontSize) FitSegments(float widestWord, float surfaceWidthDesign)
         {
-            var wanted = widestWord + AlertSegmentSlack;
+            var wanted = widestWord + AlertSegmentSlack + AlertEdgeRoom;
             var overhead = 2f * BasePadding + HeaderRowGap + 2f * GuiTheme.Metrics.ControlEdgeWidth + 2f * AlertSegmentGap;
             var room = MathF.Max(0f, (surfaceWidthDesign - overhead) / 3f);
             if (wanted <= room || wanted <= 0f)
@@ -151,16 +155,16 @@ namespace TianWen.UI.Abstractions
         internal static RGBAColor32 HeaderControlFill => GuiTheme.Mix(HeaderBg, BodyText, 0.14f);
 
         /// <summary>
-        /// How the alert choice shows its levels: the chosen segment is the accent, its word in the ink that measures best on it
-        /// (the design language's segmented control), and the others <see cref="HeaderControlFill"/> with the body text. The
-        /// chosen segment was a mix of the accent into the header, which carried its word at 1.7:1 at night.
+        /// How the alert choice shows its levels: by day the chosen segment is the accent, its word in the ink that measures best on it
+        /// (the design language's segmented control), and the others <see cref="HeaderControlFill"/> with the body text. At night it
+        /// is what everything chosen is (<see cref="GuiTheme.Chosen"/>), not a patch of the full accent.
         /// </summary>
         /// <param name="segmentWidth">Design units each segment takes (see <c>AlertChoiceFit</c>).</param>
         internal static Layout.ButtonGroupStyle AlertChoiceStyle(float segmentWidth)
         {
-            var chosen = GuiTheme.Palette.Accent;
+            var accent = GuiTheme.Palette.Accent;
             var rest = HeaderControlFill;
-            return new Layout.ButtonGroupStyle(chosen, rest, GuiTheme.InkOn(chosen), BodyText, GuiTheme.Hover(rest))
+            return GuiTheme.ChosenOr(new ControlLook(accent, accent, GuiTheme.InkOn(accent))).InGroup(rest, BodyText, GuiTheme.Hover(rest)) with
             {
                 Gap = AlertSegmentGap,
                 InsetFraction = 0.7f,

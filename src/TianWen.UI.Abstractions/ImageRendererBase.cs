@@ -367,9 +367,6 @@ namespace TianWen.UI.Abstractions
         /// <summary>The same under the pointer: a second step.</summary>
         private static RGBAColor32 ToolbarButtonHoverBg => GuiTheme.Hover(ToolbarButtonBg);
 
-        /// <summary>A button that is ON: the app's one fill for what is on or chosen, with <see cref="GuiTheme.PrimaryButtonInk"/> on it.</summary>
-        private static RGBAColor32 ToolbarButtonActiveBg => GuiTheme.PrimaryButtonBg;
-
         /// <summary>A button that does nothing for this frame: half way back to the strip.</summary>
         private static RGBAColor32 ToolbarButtonDisabledBg => GuiTheme.Mix(ViewerTheme.ToolbarBg, ToolbarButtonBg, 0.5f);
 
@@ -386,8 +383,13 @@ namespace TianWen.UI.Abstractions
         /// transport's Raw / Stack / Auto switch. A choice of four or fewer is a <see cref="PopoverChoice{T}"/>. Fills, text and hover
         /// all come from the palette, read per paint since the palette changes with the theme.
         /// </summary>
-        private static Layout.ButtonGroupStyle PlanetaryChoiceStyle => new Layout.ButtonGroupStyle(ViewerTheme.Palette.Selection, ChoiceFill,
-            ViewerTheme.Palette.BodyText, ViewerTheme.Palette.BodyText, GuiTheme.Hover(ChoiceFill));
+        /// <param name="scale">The pixels per design unit of a tree laid out in device pixels; 1 in a popover, whose tree is in design units.</param>
+        private static Layout.ButtonGroupStyle PlanetaryChoiceStyle(float scale = 1f)
+        {
+            var palette = ViewerTheme.Palette;
+            return GuiTheme.ChosenOr(new ControlLook(palette.Selection, palette.Selection, palette.BodyText))
+                .InGroup(ChoiceFill, palette.BodyText, GuiTheme.Hover(ChoiceFill), scale);
+        }
 
         /// <summary>
         /// A choice of four or fewer in a viewer popover: DSN-1's segmented control (<see cref="Layout.Builder.Segmented{T}(ReadOnlySpan{Layout.ButtonGroupOption{T}}, T, Action{T}?, UiTheme, ListCursor, string, string?, bool, float)"/>)
@@ -419,6 +421,14 @@ namespace TianWen.UI.Abstractions
         // DrawTrackSlider control lives in DIR.Lib PixelWidgetBase and takes these two colours as a param:
         // the track that is not filled, and the handle, which is what a hand looks for.
         private static TrackSliderChrome TrackChrome => new TrackSliderChrome(ViewerTheme.Palette.SeparatorStrong, ViewerTheme.Palette.BodyText);
+
+        /// <summary>
+        /// The played part of a dial whose hue only sets its group apart (the Tone and the Background popover's, the wavelets'):
+        /// <paramref name="byDay"/>, and at night the accent or the shade given, since the hues spend blue there and the words beside the
+        /// dials name them. A channel's own hue (the white balance's) is not one of these.
+        /// </summary>
+        private static RGBAColor32 DialFill(RGBAColor32 byDay, RGBAColor32? atNight = null)
+            => GuiTheme.State is UiThemeState.Night ? atNight ?? ViewerTheme.Palette.Accent : byDay;
 
         // -----------------------------------------------------------------------
         // Abstract methods: GPU-specific rendering
@@ -1464,7 +1474,7 @@ namespace TianWen.UI.Abstractions
                 var menu = state.ToolbarDropdown;
                 RenderLayout(
                     Layout.Builder.Dropdown(
-                        new RectF32(menu.AnchorX, menu.AnchorY, menu.AnchorWidth, 0f), menu,
+                        new RectF32(menu.AnchorX, menu.AnchorY, menu.AnchorWidth, 0f), GuiTheme.Themed(menu),
                         fontSize: ToolbarFontSize,
                         textColor: GuiTheme.Palette.BodyText,
                         background: GuiTheme.Palette.PanelBg,
@@ -2060,7 +2070,7 @@ namespace TianWen.UI.Abstractions
                 ChoiceOption(SplitCompare.LiveVsFull, $"{Split.PeerName} | {Split.OwnName}", SplitLiveVsFullHit),
             ];
             var pad = PanelPadding;
-            var style = PlanetaryChoiceStyle with { Gap = pad }; // each segment as wide as its own label: the engine measures it
+            var style = PlanetaryChoiceStyle(DpiScale) with { Gap = pad }; // each segment as wide as its own label: the engine measures it
             var group = Layout.Builder.ButtonGroup(choices, Split.Mode, mode =>
             {
                 Split.ChoosePlanetary(mode);

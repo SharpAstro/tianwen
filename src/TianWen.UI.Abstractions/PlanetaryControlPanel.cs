@@ -45,10 +45,13 @@ public sealed class PlanetaryControlPanel
     private const float BasePanelPad = 8f;
     private const float BaseGap = 5f;
 
+    // At its sides the panel's padding also holds the scroll bar and, between the bar and the rows, the ring round the control the keyboard is on, which stands out
+    // from that control by its gap and its width. At the padding above and below, the bar lay on the ring's right side.
+    private static float PanelPadAcross => MathF.Max(BasePanelPad, ListScrollController.ScrollBarBaseWidthPx + GuiTheme.Metrics.FocusRingGap + GuiTheme.Metrics.FocusRingWidth);
+
     // Planetary captures a single OTA; its focuser jog targets OTA index 0 (mirrors the single-OTA focus path).
     private const int PlanetaryOtaIndex = 0;
 
-    private static RGBAColor32 ContentBg => GuiTheme.Palette.ContentBg;
     private static RGBAColor32 PanelBg => GuiTheme.Palette.HeaderBg;
     private static RGBAColor32 HeaderText => GuiTheme.Palette.HeaderText;
     private static RGBAColor32 DimText => GuiTheme.Palette.DimText;
@@ -62,11 +65,12 @@ public sealed class PlanetaryControlPanel
     private static RGBAColor32 MovingText => GuiTheme.Palette.Warn;
     private static RGBAColor32 StepBtnBg => GuiTheme.NeutralButtonBg;
     private static RGBAColor32 JogBg => GuiTheme.NeutralButtonBg;
-    // A choice that is ON is a selection, not an action: the selected segment's fill, where the go button's is the action's (#2125).
-    private static RGBAColor32 CheckOnBg => GuiTheme.PrimaryButtonBg;
-    // The panel's choices of a few (a filter, a planet, a depth): the chosen one on the selection's fill, in the ink that reads on it.
-    private static Layout.ButtonGroupStyle ChoiceStyle
-        => new Layout.ButtonGroupStyle(CheckOnBg, StepBtnBg, GuiTheme.PrimaryButtonInk, DimText, GuiTheme.Hover(StepBtnBg));
+    // The panel's choices of a few (a filter, a planet, a depth). A choice that is ON is a selection, not an action, so it stands as what is chosen, where the
+    // go button is the action's accent (#2125).
+    private static Layout.ButtonGroupStyle ChoiceStyle => GuiTheme.Chosen.InGroup(StepBtnBg, StepBtnDimText, GuiTheme.Hover(StepBtnBg));
+
+    /// <summary>The dim ink on a button's fill, as far as it is read there at rest and under the pointer: the panel's own was 3.1:1 there at night, and 2.5:1 lit.</summary>
+    private static RGBAColor32 StepBtnDimText => GuiTheme.ReadableInkWhenLit(StepBtnBg, DimText);
 
     // Capture settings, edited by the steppers and posted on Start.
     private static readonly double[] ExposurePresetsMs = [0.5, 1, 2, 5, 10, 20, 50, 100, 200, 500];
@@ -208,11 +212,6 @@ public sealed class PlanetaryControlPanel
         // point picks up the initial default and any change, no per-click plumbing).
         PushRecenter(capture);
 
-        // The bar in the palette's own colours, read each frame so a theme switch reaches it: DIR.Lib's default is a
-        // blue-grey, which Night, holding blue at zero, cannot show.
-        _scroll.TrackColor = GuiTheme.Palette.Separator;
-        _scroll.ThumbColor = GuiTheme.Palette.SeparatorStrong;
-
         // --- Capture section ---
         var startStop = Layout.Builder.Button(capturing ? "Stop" : "Start", capturing ? Layout.ButtonKind.Destructive : Layout.ButtonKind.Accent, () =>
             {
@@ -252,14 +251,14 @@ public sealed class PlanetaryControlPanel
         }
         if (telemetry.CanFastReadout)
         {
-            rows.Add(CheckRow("High speed", _highSpeed, "HighSpeed", () =>
+            rows.Add(FormRowLayout.SwitchRow("High speed", _highSpeed, "HighSpeed", on =>
             {
-                _highSpeed = !_highSpeed;
+                _highSpeed = on;
                 if (capturing)
                 {
-                    capture.SetHighSpeed(_highSpeed);
+                    capture.SetHighSpeed(on);
                 }
-            }));
+            }, PanelFontSize, DimText));
         }
         if (capturing)
         {
@@ -439,7 +438,7 @@ public sealed class PlanetaryControlPanel
                 .RowH(BaseRowHeight));
         }
 
-        return Layout.Builder.VStack(rows.ToArray()).Pad(BasePanelPad).WithGap(BaseGap).Bg(PanelBg).WithScroll(_scroll);
+        return Layout.Builder.VStack(rows.ToArray()).Pad(PanelPadAcross, BasePanelPad).WithGap(BaseGap).Bg(PanelBg).WithScroll(GuiTheme.Themed(_scroll));
     }
 
     /// <summary>The wheel's filters a row at a time, as a choice each row declares, the one in the beam lit.</summary>
@@ -750,22 +749,6 @@ public sealed class PlanetaryControlPanel
         {
             capture.SetExposure(TimeSpan.FromMilliseconds(ExposurePresetsMs[_exposureIdx]));
         }
-    }
-
-    // A checkbox row: the selection's fill when on, neutral when off, and a DRAWN tick in a well (DIR.Lib's declared Checkbox), the
-    // whole row toggling. The tick is the accent itself: in the row's wash of it, it was 2.3:1 on the well in Light.
-    private static Layout.Node CheckRow(string label, bool on, string id, Action onClick)
-    {
-        var style = new Layout.CheckboxStyle(ContentBg, GuiTheme.Palette.Accent, DimText, on ? GuiTheme.PrimaryButtonHoverBg : GuiTheme.Hover(StepBtnBg))
-        {
-            CheckedLabelColor = GuiTheme.PrimaryButtonInk,
-            RowFill = StepBtnBg,
-            CheckedRowFill = CheckOnBg,
-            BoxSize = PanelFontSize * 0.9f,
-        };
-        return Layout.Builder.Checkbox(label, on, _ => onClick(), style, PanelFontSize * 0.9f, new HitResult.ButtonHit(id))
-            .PadX(4f)
-            .RowH(BaseRowHeight);
     }
 
     // "0.5x", "1x", "32x": a speed as the choice shows it.

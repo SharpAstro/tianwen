@@ -171,11 +171,7 @@ namespace TianWen.UI.Abstractions
 
         /// <summary>One side panel, polar alignment's or the flats': its rows, which scroll, above its buttons, which are as high as the engine measures them.</summary>
         private static Layout.Node SidePanel(Layout.Node rows, ListScrollController scroll, Layout.Node buttons)
-        {
-            scroll.TrackColor = GuiTheme.Palette.Separator;
-            scroll.ThumbColor = GuiTheme.Palette.SeparatorStrong;
-            return Layout.Builder.Dock(rows.WithScroll(scroll), new Layout.DockChild(Layout.DockSide.Bottom, buttons, Layout.Sizing.Auto)).Pad(BasePadding);
-        }
+            => Layout.Builder.Dock(rows.WithScroll(GuiTheme.Themed(scroll)), new Layout.DockChild(Layout.DockSide.Bottom, buttons, Layout.Sizing.Auto)).Pad(BasePadding);
 
         /// <summary>
         /// The word for what a run is at, across the panel on the colour of that state. Its ink is chosen for that colour: a state's is light in one
@@ -223,23 +219,15 @@ namespace TianWen.UI.Abstractions
                     .RowH(BaseRowHeight);
             }
 
+            var choice = GuiTheme.ValueButtonOr(GuiTheme.Chosen);
             Layout.Node ChoiceRow(string label, string valueText, string action, Action onClick) =>
                 Layout.Builder.HStack(
                         Layout.Builder.Text(label, BaseFontSize * 0.78f, DimText).WStar(0.42f).HStar(),
-                        Layout.Builder.Text(valueText, BaseFontSize * 0.78f, GuiTheme.PrimaryButtonInk, TextAlign.Center, TextAlign.Center)
-                            .WStar(0.58f).HStar().Bg(GuiTheme.PrimaryButtonBg).BgHover(GuiTheme.PrimaryButtonHoverBg)
-                            .Clickable(new HitResult.ButtonHit(action), _ => { onClick(); }))
+                        Layout.Builder.Text(valueText, BaseFontSize * 0.78f, choice.Ink, TextAlign.Center, TextAlign.Center)
+                            .WStar(0.58f).HStar().Bg(choice.Fill).BgHover(choice.Lit)
+                            .Clickable(new HitResult.ButtonHit(action), _ => { onClick(); })
+                            .WithEdgeOf(choice))
                     .RowH(BaseRowHeight);
-
-            // A true/false preference is a label at the left and a Regular switch at the right edge; only the switch
-            // flips it, never its row or label (DSN-1 v4). The row spans the panel (WStar): left to its content, the star
-            // label would get no width and the switch would sit on it.
-            Layout.Node SwitchRow(string label, bool on, string action, Action<bool> onToggle) =>
-                Layout.Builder.HStack(
-                        Layout.Builder.Text(label, BaseFontSize * 0.78f, DimText, TextAlign.Near, TextAlign.Center).WStar(),
-                        Layout.Builder.Switch(on, onToggle, GuiTheme.Theme, Layout.SwitchSize.Regular,
-                            hit: new HitResult.ButtonHit(action)))
-                    .CrossCenter().WStar();
 
             var onDoneLabel = cfg.OnDone switch
             {
@@ -280,16 +268,16 @@ namespace TianWen.UI.Abstractions
                     state.PolarSetupConfig = state.PolarSetupConfig with { OnDone = next };
                     state.NeedsRedraw = true;
                 }),
-                SwitchRow("Save frames", cfg.SaveFrames, "PolarSetupSaveFrames", on =>
+                FormRowLayout.SwitchRow("Save frames", cfg.SaveFrames, "PolarSetupSaveFrames", on =>
                 {
                     state.PolarSetupConfig = state.PolarSetupConfig with { SaveFrames = on };
                     state.NeedsRedraw = true;
-                }),
-                SwitchRow("Incremental", cfg.UseIncrementalSolver, "PolarSetupUseIncremental", on =>
+                }, BaseFontSize * 0.78f, DimText),
+                FormRowLayout.SwitchRow("Incremental", cfg.UseIncrementalSolver, "PolarSetupUseIncremental", on =>
                 {
                     state.PolarSetupConfig = state.PolarSetupConfig with { UseIncrementalSolver = on };
                     state.NeedsRedraw = true;
-                }));
+                }, BaseFontSize * 0.78f, DimText));
 
             var startBtn = Layout.Builder.Button("Start", Layout.ButtonKind.Accent, () =>
                 {
