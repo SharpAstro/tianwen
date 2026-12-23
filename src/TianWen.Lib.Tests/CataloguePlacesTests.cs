@@ -49,13 +49,16 @@ public class CataloguePlacesTests(ITestOutputHelper output)
     private static double[] Off(IReadOnlyList<FrameStar> stars, List<(double X, double Y)> shown) =>
         [.. stars.Select((s, k) => Math.Sqrt((s.X - shown[k].X) * (s.X - shown[k].X) + (s.Y - shown[k].Y) * (s.Y - shown[k].Y)))];
 
-    [Fact]
-    public void StarsTheLensPutElsewhereAreMovedToWhereThePhotoHasThem()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)] // the Milky Way through a wide lens: some faint star is close to any place
+    public void StarsTheLensPutElsewhereAreMovedToWhereThePhotoHasThem(bool crowded)
     {
         var (found, stars, shown) = Sky(Lens);
+        FrameStar[] all = [.. stars, .. found.Where(_ => crowded).Select(static s => new FrameStar(s.X + 1f, s.Y - 0.5f, 21f))];
 
         var before = Off(stars, shown);
-        var after = Off(CataloguePlaces.OnThePhoto(stars, found, MatchPx), shown);
+        var after = Off([.. CataloguePlaces.OnThePhoto(all, found, MatchPx).Take(stars.Count)], shown);
 
         output.WriteLine($"off by up to {before.Max():F1} px, {before.Count(static d => d > MatchPx)} of {before.Length} by more than a star is looked for within; moved, by up to {after.Max():F2} px");
         before.Count(static d => d > MatchPx).ShouldBeGreaterThan(before.Length / 20, "or it shows nothing");

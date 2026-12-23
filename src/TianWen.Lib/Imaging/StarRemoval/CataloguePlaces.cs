@@ -15,8 +15,10 @@ namespace TianWen.Lib.Imaging.StarRemoval;
 /// <remarks>
 /// The photo's bright sources and the catalogue's bright stars are paired by place, a cubic in both directions is fitted to how far apart
 /// the pairs lie (a lens bends by the cube of the distance from its axis), and the pairs are looked for again round where it puts them,
-/// nearer each time. The stars are moved only where that gives more of the bright sources a star of their own, so a solution that is
-/// right, or one that is wrong altogether, is left as it is.
+/// nearer each time. The stars are moved only where that gives more of the bright sources a star of their own brightness close by, so a
+/// solution that is right, or one that is wrong altogether, is left as it is. Of their own brightness, for in a crowded field a faint one is
+/// close to any place: counted with those, the 24 mm photo of the Carina Nebula of 2025-01-14 (2.9 million stars) had nothing to gain, and
+/// two of its brightest corner stars, 3.4 and 3.9 px off, stayed in the plate.
 /// </remarks>
 internal static class CataloguePlaces
 {
@@ -66,8 +68,10 @@ internal static class CataloguePlaces
             }
         }
 
-        var asSolved = Matched(stars, bright, sources, null, matchPx);
-        var asMoved = Matched(stars, bright, sources, field, matchPx);
+        // Within half of what a star is looked for in: a star at the end of that is found, but brings its source next to no light.
+        var close = matchPx / 2.0;
+        var asSolved = Matched(catalogued, bright, sources, null, close);
+        var asMoved = Matched(catalogued, bright, sources, field, close);
         if (asMoved <= asSolved)
         {
             return stars;
@@ -81,7 +85,7 @@ internal static class CataloguePlaces
             moved[k] = stars[k] with { X = (float)(stars[k].X + dx), Y = (float)(stars[k].Y + dy) };
         }
         logger?.LogInformation("CataloguePlaces: the catalogue's stars are moved by up to {Furthest:F1} px: {Moved} of the photo's {Count} brightest sources have one within {Match:F1} px, {Solved} had where the plate solution puts them.",
-            furthest, asMoved, bright.Length, matchPx, asSolved);
+            furthest, asMoved, bright.Length, close, asSolved);
         return moved;
     }
 

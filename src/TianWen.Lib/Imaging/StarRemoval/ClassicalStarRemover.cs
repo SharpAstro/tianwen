@@ -108,16 +108,21 @@ public static class ClassicalStarRemover
     // covered sample. Each channel against its own ceiling, with no sky taken off: a luminance sky taken off a colour channel's
     // ceiling left a channel whose brightest sample sat under the other channels' sky a threshold of 0, and refused nearly every star
     // of a field with unequal channel skies (#1873's review: 286 of 297 NoFit). The margin dwarfs any sky against a divergence of 1e12.
-    internal static bool AmplitudeOvershoots(ReadOnlySpan<double> amplitudes, ReadOnlySpan<float> fullScale)
+    // The height the star was fitted at is held to the brightest channel's ceiling as well (#2903). Off the photo no channel has a pixel to
+    // say anything by, so each says 0: a fit that ran 132 px past a corner to a height of 8e7, on a photo whose brightest sample is 0.97,
+    // passed. Nothing came off the plate for it, and the fill, which goes as far as a star of that height would reach, painted the corner over.
+    internal static bool AmplitudeOvershoots(double fitted, ReadOnlySpan<double> amplitudes, ReadOnlySpan<float> fullScale)
     {
+        var brightest = 0f;
         for (var c = 0; c < amplitudes.Length; c++)
         {
             if (!double.IsFinite(amplitudes[c]) || amplitudes[c] > OvershootMargin * fullScale[c])
             {
                 return true;
             }
+            brightest = Math.Max(brightest, fullScale[c]);
         }
-        return false;
+        return !double.IsFinite(fitted) || fitted > OvershootMargin * brightest;
     }
 
     private const int MaxFitRadius = 96;
@@ -264,6 +269,9 @@ public static class ClassicalStarRemover
     // Where that the catalogue has no star proves nothing: this many of a giant's radii (its plateau and rim) from its centre, and this
     // near where the photo ends.
     private const double GiantFlankRadii = 4.0, EndReachPx = 10.0;
+
+    // How many times as bright a star is as what it leaves behind of itself, at least.
+    private const double LeftoverOf = 2.0;
     private const double HaloSkySigma = 5.0;
     private const double FullScaleFraction = 0.95;
     private const double ProfileFlagSigma = 10.0;
@@ -724,7 +732,7 @@ public static class ClassicalStarRemover
             }
 
             MergeCoreFragments(all, fitList);
-            var nebulae = witness is null ? (BitMatrix?)null : NebulaeKept(fitList, said);
+            var nebulae = witness is null ? (BitMatrix?)null : NebulaeKept(fitList, said, secondFrom);
             var inpainted = BuildInpaintMask(fitList, nebulae);
             var subtracted = BuildSubtractedMask(fitList);
             var correlation = FillHoles(inpainted);
@@ -1491,7 +1499,7 @@ public static class ClassicalStarRemover
             return fit;
         }
 
-        private bool Overshoots(Fit fit) => AmplitudeOvershoots(fit.ChannelAmplitudes, _fullScale);
+        private bool Overshoots(Fit fit) => AmplitudeOvershoots(fit.Amplitude, fit.ChannelAmplitudes, _fullScale);
 
         // A core fainter than its own wings predict is saturated, hard or soft: the wings alone (below half the peak)
         // fitted at the field's PSF, their predicted peak against the observed one. The flat-top test needs five pixels
@@ -3062,7 +3070,7 @@ public static class ClassicalStarRemover
             }
             // The pair passes the same overshoot guard as a single fit (#1867): either star past OvershootMargin times its channel's
             // ceiling is a pair that ran away, not two stars, and the source stays a knot.
-            if (AmplitudeOvershoots(fit.ChannelAmplitudes, _fullScale) || AmplitudeOvershoots(fit.CompanionAmplitudes, _fullScale))
+            if (AmplitudeOvershoots(fit.Amplitude, fit.ChannelAmplitudes, _fullScale) || AmplitudeOvershoots(fit.Amplitude, fit.CompanionAmplitudes, _fullScale))
             {
                 return null;
             }
@@ -3301,18 +3309,63 @@ public static class ClassicalStarRemover
         // stars enough there for all of its light, or where the fit of one it has no star for slid off, each out to the light's own width about
         // where the fit came to. What stands there is no star's leftover, though a star beside it or in it was taken: a small double nebula by
         // the Tarantula lost half of itself to the clean-up after its neighbour, and the Ghost Head a lobe after its own star.
-        private BitMatrix NebulaeKept(List<Fit> fits, List<CatalogueFinding> said)
+        private BitMatrix NebulaeKept(List<Fit> fits, List<CatalogueFinding> said, int secondFrom)
         {
             var kept = new BitMatrix(_height, _width);
             for (var i = 0; i < fits.Count; i++)
             {
                 var f = fits[i];
-                if (f.StructureWidth > 0 && (f.Outcome == StarFitOutcome.Knot ? said[i].Word is not CatalogueWord.Silent && !IsGroup(said[i], f.StructureWidth) : f.Outcome == StarFitOutcome.NoFit && said[i].Word is CatalogueWord.NoStar))
+                if (f.StructureWidth > 0 && (f.Outcome == StarFitOutcome.Knot ? said[i].Word is not CatalogueWord.Silent && !IsGroup(said[i], f.StructureWidth) : f.Outcome == StarFitOutcome.NoFit && said[i].Word is CatalogueWord.NoStar)
+                    && !(i >= secondFrom && IsLeftOfAStar(f, fits)))
                 {
                     StampDisc(kept, (int)Math.Round(f.X), (int)Math.Round(f.Y), Math.Min(f.StructureWidth * lumPsf.Fwhm, SkyAnnulusMax));
                 }
             }
             return kept;
+        }
+
+        // What only shows once a star is taken out, where the fill looks after that star, no wider than the star's own disc and at most half as
+        // bright: the star's form left it, and no nebula did. It is the arc of a star's coma, or the red that a lens throws out of focus beside
+        // the rest (three times as wide as the green, and up to 6 px off, on the 24 mm photo of the Carina Nebula of 2025-01-14). Kept from the
+        // fill such smudges stood beside the bright stars of every photo (measured 2026-12-24). A glow wider than the star's disc stays kept.
+        private bool IsLeftOfAStar(in Fit found, List<Fit> fits)
+        {
+            var width = found.StructureWidth * lumPsf.Fwhm;
+            foreach (ref readonly var star in CollectionsMarshal.AsSpan(fits))
+            {
+                if (star.Outcome != StarFitOutcome.Subtracted || star.FromCatalogue || star.Significance < LeftoverOf * found.Significance)
+                {
+                    continue;
+                }
+                var (dx, dy) = (star.X - found.X, star.Y - found.Y);
+                if (dx * dx + dy * dy > MaxSubtractRadius * MaxSubtractRadius)
+                {
+                    continue;
+                }
+                var reach = FillReach(star, Math.Max(_rms[CentreIndex(star)], 1e-12));
+                if (dx * dx + dy * dy <= reach * reach && width <= 2.0 * reach)
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        // The pixel under a fit's centre, or the photo's nearest to it.
+        private int CentreIndex(in Fit f) => (int)Math.Clamp(Math.Round(f.Y), 0, _height - 1) * _width + (int)Math.Clamp(Math.Round(f.X), 0, _width - 1);
+
+        // How far from a star the fill looks for what its subtraction left. A profile star's model is its own light, so only its residual where
+        // it dominates is a failure worth filling, judged against the plate around that: flagged out to its full reach against the far sky its
+        // profile was measured from, the M42 nebula under an Orion star was filled as a disc 110 px across.
+        private double FillReach(in Fit f, double sigma)
+        {
+            var psf = LumPsf(f.Width, f.Beta);
+            var reach = f.Profile is not null
+                ? Math.Max(ReachAt(f, ProfileFlagSigma * sigma), f.PlateauRadius + 1.5 * psf.Fwhm)
+                : Math.Max(ReachAt(f, sigma), 1.5 * psf.Fwhm);
+            return f.CompanionAmplitudes is null
+                ? reach
+                : reach + Math.Sqrt((f.CompanionX - f.X) * (f.CompanionX - f.X) + (f.CompanionY - f.Y) * (f.CompanionY - f.Y));
         }
 
         // Per subtracted star: the smoothed residual beyond the threshold inside where its model passes one sigma, and
@@ -3338,20 +3391,11 @@ public static class ClassicalStarRemover
                 }
                 var cx = (int)Math.Round(f.X);
                 var cy = (int)Math.Round(f.Y);
-                var centre = Math.Clamp(cy, 0, _height - 1) * _width + Math.Clamp(cx, 0, _width - 1);
+                var centre = CentreIndex(f);
                 var sigma = Math.Max(_rms[centre], 1e-12);
                 var psf = LumPsf(f.Width, f.Beta);
-                // A profile star's model is its own light, so only its residual where it dominates is a failure worth
-                // filling, judged against the plate around that: flagged out to its full reach against the far sky its
-                // profile was measured from, the M42 nebula under an Orion star was filled as a disc 110 px across.
                 var profileStar = f.Profile is not null;
-                var reach = profileStar
-                    ? Math.Max(ReachAt(f, ProfileFlagSigma * sigma), f.PlateauRadius + 1.5 * psf.Fwhm)
-                    : Math.Max(ReachAt(f, sigma), 1.5 * psf.Fwhm);
-                if (f.CompanionAmplitudes is not null)
-                {
-                    reach += Math.Sqrt((f.CompanionX - f.X) * (f.CompanionX - f.X) + (f.CompanionY - f.Y) * (f.CompanionY - f.Y));
-                }
+                var reach = FillReach(f, sigma);
                 var around = profileStar ? AnnulusMedian(f.X, f.Y, reach, reach + 4.0, _frame) : double.NaN;
                 var r = f.FromCatalogue ? -1 : (int)Math.Ceiling(reach);
                 for (var y = Math.Max(0, cy - r); y <= Math.Min(_height - 1, cy + r); y++)

@@ -571,6 +571,34 @@ public class ClassicalStarRemoverTests(ITestOutputHelper output)
     }
 
     [Fact(Timeout = 300_000)]
+    public async Task WhatABrightStarLeavesOfItselfIsFilledAndAGlowWiderThanItStays()
+    {
+        // A lens throws a star's red out of focus and beside the rest: a soft disc that only shows once the star is taken out. The catalogue has
+        // no star for it, as it has none for a small nebula. A glow wider than the star's own disc is a nebula with the star on it.
+        (double X, double Y, double Off, double Height, double Wide)[] drawn = [(600, 800, 4, 50, 2.2), (700, 640, 5, 90, 2.5), (420, 700, 0, 60, 8)];
+        var field = MakeField(1, extra: [.. drawn.Select(static d => new Injected(d.X, d.Y, 300 * Sigma, false))],
+            blobs: [.. drawn.Select(static d => (d.X + d.Off, d.Y, d.Height * Sigma, d.Wide))]);
+
+        var plate = await ClassicalStarRemover.BuildAsync(field.Image, CatalogueOf(field), options: null, cancellationToken: TestContext.Current.CancellationToken);
+
+        foreach (var (x, y, off, height, wide) in drawn)
+        {
+            // The mean light over 5 x 5 pixels, over the sky, by what was drawn there.
+            var left = Enumerable.Range(0, 25).Average(i => plate.Plate.GetChannelSpan(0)[((int)y - 2 + (i / 5)) * Size + (int)(x + off) - 2 + (i % 5)] - Sky) / (height * Sigma);
+            Say($"beside the star, {off} px off and {wide} stars wide: {left:F2} of it stands", Around(plate, x, y, 8));
+            Around(plate, x, y, 8).Any(static s => s.SecondPass && s.Outcome is StarFitOutcome.Knot or StarFitOutcome.NoFit).ShouldBeTrue("or there is nothing to tell apart");
+            if (off > 0)
+            {
+                left.ShouldBeLessThan(0.3, "0.6 and 0.7 of them stood, kept as nebulae");
+            }
+            else
+            {
+                left.ShouldBeGreaterThan(0.45, "the star takes a part of it with itself, and the fill took most of the rest");
+            }
+        }
+    }
+
+    [Fact(Timeout = 300_000)]
     public async Task ACatalogueOfThePhotosOwnStarsTakesNoFewerOfThem()
     {
         var field = MakeField(1);
@@ -720,14 +748,20 @@ public class ClassicalStarRemoverTests(ITestOutputHelper output)
 
     // #1867 review: the plate builder's margin, applied as the builder applies it: each channel against OvershootMargin (4) times its
     // own brightest covered sample, a row just under admitted and one just over refused, in any channel, and a non-number refused.
+    // And the height the star was fitted at against the brighter of the two (#2903), which is all there is to go by where no channel
+    // has a pixel: the last row is a fit that ran 132 px past the corner of a wide photo of the Carina Nebula.
     [Theory]
-    [InlineData(3.59, 0.2, false)]   // just under 4 x 0.9 in red
-    [InlineData(3.61, 0.2, true)]    // just over in red
-    [InlineData(0.5, 2.01, true)]    // just over 4 x 0.5 in green, the dimmer channel
-    [InlineData(0.5, 1.99, false)]   // just under in green
-    [InlineData(double.NaN, 0.2, true)]
-    public void TheOvershootMarginRefusesJustOverItAndAdmitsJustUnderItPerChannel(double red, double green, bool refused)
-        => ClassicalStarRemover.AmplitudeOvershoots([red, green], [0.9f, 0.5f]).ShouldBe(refused);
+    [InlineData(0.5, 3.59, 0.2, false)]   // just under 4 x 0.9 in red
+    [InlineData(0.5, 3.61, 0.2, true)]    // just over in red
+    [InlineData(0.5, 0.5, 2.01, true)]    // just over 4 x 0.5 in green, the dimmer channel
+    [InlineData(0.5, 0.5, 1.99, false)]   // just under in green
+    [InlineData(0.5, double.NaN, 0.2, true)]
+    [InlineData(3.59, 0.5, 0.2, false)]   // the star's own height just under 4 x 0.9, the brighter channel's
+    [InlineData(3.61, 0.5, 0.2, true)]    // just over
+    [InlineData(double.NaN, 0.5, 0.2, true)]
+    [InlineData(8.34e7, 0.0, 0.0, true)]
+    public void TheOvershootMarginRefusesJustOverItAndAdmitsJustUnderItPerChannel(double fitted, double red, double green, bool refused)
+        => ClassicalStarRemover.AmplitudeOvershoots(fitted, [red, green], [0.9f, 0.5f]).ShouldBe(refused);
 
     // #2352: a fit may end 32 px from its star (the tiles' reach of 128 less a window's 96) or, for a saturated star
     // with a plateau wider than that, the plateau's radius. Past the larger of the two, on either axis, it has left its
