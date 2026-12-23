@@ -258,7 +258,7 @@ public interface IMountDriver : IDeviceDriver
             throw new ArgumentException("Declination must be in [-90..90]", nameof(dec));
         }
 
-        await BeginSlewRaDecAsync(ConditionRA(await GetSiderealTimeAsync(cancellationToken) - ha), dec, cancellationToken);
+        await BeginSlewRaDecAsync(ConditionRA(await this.ReadStatusAsync(GetSiderealTimeAsync, cancellationToken) - ha), dec, cancellationToken);
     }
 
     /// <summary>
@@ -286,7 +286,7 @@ public interface IMountDriver : IDeviceDriver
             throw new InvalidOperationException("Device does not support syncing");
         }
 
-        if (await TryGetTransformAsync(cancellationToken) is not { } transform)
+        if (await this.ReadStatusAsync(TryGetTransformAsync, cancellationToken) is not { } transform)
         {
             throw new InvalidOperationException("Failed intialize coordinate transform function");
         }
@@ -649,14 +649,15 @@ public interface IMountDriver : IDeviceDriver
     /// Uses hour angle comparison with a deadband to detect clear meridian crossings, which works
     /// reliably across all mount types (including LX200 mounts that cannot report physical pier side).
     /// A crossing is only detected when the slew-time HA was clearly on one side (&gt; 6 min from meridian)
-    /// and the current HA is clearly on the opposite side.
+    /// and the current HA is clearly on the opposite side. A mount that does not say its hour angle has not been seen to
+    /// cross, so the answer is yes: a caller takes no for a flip to command.
     /// </summary>
     public async Task<bool> IsOnSamePierSideAsync(double hourAngleAtSlewTime, CancellationToken cancellationToken)
     {
         var currentHourAngle = await Logger.CatchAsync(GetHourAngleAsync, cancellationToken, double.NaN);
         if (double.IsNaN(currentHourAngle))
         {
-            return false;
+            return true;
         }
 
         // Only detect a meridian crossing when both the slew-time and current HA
@@ -681,7 +682,7 @@ public interface IMountDriver : IDeviceDriver
             throw new InvalidOperationException("Device does not support slewing");
         }
 
-        await BeginSlewHourAngleDecAsync(distMeridian.TotalHours, await GetSiteLatitudeAsync(cancellationToken), cancellationToken);
+        await BeginSlewHourAngleDecAsync(distMeridian.TotalHours, await this.ReadStatusAsync(GetSiteLatitudeAsync, cancellationToken), cancellationToken);
     }
 
     /// <summary>
@@ -708,7 +709,7 @@ public interface IMountDriver : IDeviceDriver
             return new SlewResult(SlewPostCondition.SlewNotPossible, double.NaN);
         }
 
-        var hourAngle = await GetHourAngleAsync(cancellationToken);
+        var hourAngle = await this.ReadStatusAsync(GetHourAngleAsync, cancellationToken);
         await BeginSlewRaDecAsync(nativeCoords.RaMount, nativeCoords.DecMount, cancellationToken);
 
         return new SlewResult(SlewPostCondition.Slewing, hourAngle);
@@ -727,7 +728,7 @@ public interface IMountDriver : IDeviceDriver
     private async ValueTask<(SlewPostCondition? Refusal, (double RaMount, double DecMount, double Az, double Alt) Native)> ResolveTargetAsync(
         Target target, int minAboveHorizonDegrees, CancellationToken cancellationToken)
     {
-        if (await TryGetTransformAsync(cancellationToken) is not { } transform
+        if (await this.ReadStatusAsync(TryGetTransformAsync, cancellationToken) is not { } transform
             || await TryTransformJ2000ToMountNativeAsync(transform, target.RA, target.Dec, updateTime: false, cancellationToken) is not { } nativeCoords)
         {
             Logger.LogError("Failed to slew {MountName} to target {TargetName}, coordinate transform unavailable.", Name, target.Name);
@@ -747,20 +748,26 @@ public interface IMountDriver : IDeviceDriver
     public ValueTask<bool> WaitForSlewCompleteAsync(CancellationToken cancellationToken)
         => WaitForSlewCompleteAsync(null, cancellationToken);
 
+    /// <summary>
+    /// Waits until the mount says that it has stopped slewing: true then, false when it is not connected, is still slewing
+    /// after <see cref="IDeviceDriver.MAX_FAILSAFE"/> seconds, or was cancelled. One lost reply is asked again, never taken for
+    /// the end of the slew; a mount that does not answer any more throws.
+    /// </summary>
     public async ValueTask<bool> WaitForSlewCompleteAsync(Func<CancellationToken, ValueTask>? onPoll, CancellationToken cancellationToken)
     {
         var period = TimeSpan.FromMilliseconds(251);
         var maxSlewTime = TimeSpan.FromSeconds(MAX_FAILSAFE);
 
-        if (await TryGetUTCDateFromMountAsync(cancellationToken) is not { } slewStartTime)
+        if (!Connected)
         {
             return false;
         }
 
+        // Measured on this computer's clock: a mount whose own clock does not answer can still say whether it slews.
+        var started = TimeProvider.GetTimestamp();
         while (!cancellationToken.IsCancellationRequested
-            && await IsSlewingAsync(cancellationToken)
-            && await TryGetUTCDateFromMountAsync(cancellationToken) is { } now
-            && now - slewStartTime < maxSlewTime
+            && await this.ReadStatusAsync(IsSlewingAsync, cancellationToken)
+            && TimeProvider.GetElapsedTime(started) < maxSlewTime
         )
         {
             if (onPoll is not null)
@@ -770,7 +777,7 @@ public interface IMountDriver : IDeviceDriver
             await TimeProvider.SleepAsync(period, cancellationToken);
         }
 
-        var isStillSlewing = await IsSlewingAsync(cancellationToken);
+        var isStillSlewing = await this.ReadStatusAsync(IsSlewingAsync, cancellationToken);
         if (isStillSlewing && cancellationToken.IsCancellationRequested)
         {
             await AbortSlewAsync(cancellationToken);
@@ -818,12 +825,13 @@ public interface IMountDriver : IDeviceDriver
             return false;
         }
 
-        if (CanSetTracking && ((await GetTrackingSpeedAsync(cancellationToken)) != speed || !await IsTrackingAsync(cancellationToken)))
+        if (CanSetTracking
+            && (await this.ReadStatusAsync(GetTrackingSpeedAsync, cancellationToken) != speed || !await this.ReadStatusAsync(IsTrackingAsync, cancellationToken)))
         {
             await SetTrackingSpeedAsync(speed, cancellationToken);
             await SetTrackingAsync(true, cancellationToken);
         }
-        else if (!CanSetTracking && (await GetTrackingSpeedAsync(cancellationToken)) != speed && OffersSpeed(speed))
+        else if (!CanSetTracking && await this.ReadStatusAsync(GetTrackingSpeedAsync, cancellationToken) != speed && OffersSpeed(speed))
         {
             // A mount whose tracking cannot be switched may still take a rate: the SkyGuider Pro tracks whenever it is
             // powered, at the rate it is set to. Left as it was found, a run on one set to lunar or half-sidereal imaged
@@ -831,7 +839,7 @@ public interface IMountDriver : IDeviceDriver
             await SetTrackingSpeedAsync(speed, cancellationToken);
         }
 
-        return await IsTrackingAsync(cancellationToken);
+        return await this.ReadStatusAsync(IsTrackingAsync, cancellationToken);
     }
 }
 

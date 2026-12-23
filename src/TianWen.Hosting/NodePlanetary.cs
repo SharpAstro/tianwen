@@ -378,13 +378,23 @@ internal sealed class NodePlanetary(IDeviceHub hub, NodeJobs jobs, IHostedSessio
 
         return ResponseEnvelope<JobDto>.Accepted(jobs.StartOrJoin(FindJob, async (step, ct) =>
         {
-            // Where the mount believes it points: the baseline its error is measured from, never a hint. A read only.
+            // Where the mount believes it points: the baseline its error is measured from, never a hint. A read only, and a mount that does not answer it
+            // costs the baseline and not the find.
             var (believedRa, believedDec) = (double.NaN, double.NaN);
             if (data.Mount is { Scheme: not "none" } mountUri && hub.TryGetConnectedDriver<IMountDriver>(mountUri, out var mount)
-                && TransformFactory.FromProfile(profile, timeProvider, out _) is { } transform
-                && await mount.GetRaDecJ2000Async(transform, updateTime: false, ct) is { } believed)
+                && TransformFactory.FromProfile(profile, timeProvider, out _) is { } transform)
             {
-                (believedRa, believedDec) = believed;
+                try
+                {
+                    if (await mount.ReadStatusAsync(token => mount.GetRaDecJ2000Async(transform, updateTime: false, token), ct) is { } believed)
+                    {
+                        (believedRa, believedDec) = believed;
+                    }
+                }
+                catch (Exception ex) when (!ct.IsCancellationRequested)
+                {
+                    logger.LogWarning(ex, "{Mount} does not say where it points, so the find measures no error of it", mount.Name);
+                }
             }
 
             step.Report($"Taking a {exposure.TotalSeconds:0.#} s full frame");

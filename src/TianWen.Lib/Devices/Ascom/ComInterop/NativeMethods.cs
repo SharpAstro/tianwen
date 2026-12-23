@@ -21,6 +21,9 @@ internal static partial class NativeMethods
 
     internal const int LOCALE_SYSTEM_DEFAULT = 0x0800;
 
+    /// <summary>The object raised an exception of its own, which <c>IDispatch::Invoke</c> describes in the <c>EXCEPINFO</c> it was handed.</summary>
+    internal const int DISP_E_EXCEPTION = unchecked((int)0x80020009);
+
     [LibraryImport("ole32.dll")]
     internal static partial int CoCreateInstance(
         in Guid rclsid,
@@ -39,7 +42,7 @@ internal static partial class NativeMethods
 
     // --- SAFEARRAY (VT_ARRAY) read APIs. ComVariant.As<T[]>() does NOT marshal SAFEARRAYs (it throws
     // "Unsupported type"), so array-typed ASCOM properties (camera ImageArray, filter-wheel Names /
-    // FocusOffsets, gains/offsets) are marshaled by hand via these OLE Automation calls in
+    // FocusOffsets) are marshaled by hand via these OLE Automation calls in
     // SafeArrayMarshal. See docs/plans/ascom-safearray-marshaling.md. ---
     [LibraryImport("oleaut32.dll")]
     internal static partial uint SafeArrayGetDim(nint psa);

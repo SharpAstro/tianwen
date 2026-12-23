@@ -68,6 +68,23 @@ public class SessionAutoFocusTests(ITestOutputHelper output)
         Math.Abs(finalPos - TrueBestFocusPosition).ShouldBeLessThan(30, "focuser should be within 30 steps of true best focus");
     }
 
+    /// <summary>
+    /// A focuser that stops saying whether it moves costs this autofocus, not the run. An ASCOM one's lost reply read as "not moving", and the V was measured
+    /// while the focuser was on its way; any other driver's was thrown out of the run.
+    /// </summary>
+    [Fact(Timeout = 60_000)]
+    public async Task AFocuserThatStopsAnsweringCostsTheAutoFocusAndNotTheRun()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var ctx = await CreateAutoFocusSessionAsync(ct);
+        ctx.Focuser.UnansweredReads[nameof(IFocuserDriver.GetIsMovingAsync)] = int.MaxValue;
+
+        var (converged, _) = await ctx.Session.AutoFocusAsync(0, ct);
+
+        converged.ShouldBeFalse();
+        ctx.Session.ActiveFocusSamples.ShouldBeEmpty();
+    }
+
     [Fact(Timeout = 60_000)]
     public async Task GivenAFocuserWhoseCounterGoesNegativeWhenBestFocusIsBelowZeroThenAutoFocusFindsIt()
     {

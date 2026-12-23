@@ -29,10 +29,10 @@ internal class FakeCoverDriver(FakeDevice fakeDevice, IServiceProvider servicePr
     public int MaxBrightness => 255;
 
     public ValueTask<CoverStatus> GetCoverStateAsync(CancellationToken cancellationToken = default)
-        => ValueTask.FromResult(_coverState);
+        => Answer((CoverStatus)_coverState);
 
     public ValueTask<CalibratorStatus> GetCalibratorStateAsync(CancellationToken cancellationToken = default)
-        => ValueTask.FromResult(_calibratorState);
+        => Answer((CalibratorStatus)_calibratorState);
 
     public ValueTask<int> GetBrightnessAsync(CancellationToken cancellationToken = default)
         => ValueTask.FromResult(_brightness);

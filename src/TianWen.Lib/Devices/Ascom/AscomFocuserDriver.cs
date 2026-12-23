@@ -5,6 +5,7 @@ using System.Runtime.Versioning;
 using System.Threading;
 using System.Threading.Tasks;
 using TianWen.Lib.Devices.Ascom.ComInterop;
+using TianWen.Lib.Extensions;
 
 [SupportedOSPlatform("windows")]
 internal class AscomFocuserDriver : AscomDeviceDriverBase, IFocuserDriver
@@ -28,16 +29,22 @@ internal class AscomFocuserDriver : AscomDeviceDriverBase, IFocuserDriver
         StepSize = SafeGet(() => _focuser.StepSize, double.NaN);
         CanGetStepSize = !double.IsNaN(StepSize);
 
+        _hasTemperature = Answers(() => _focuser.Temperature, "temperature");
+
         return ValueTask.FromResult(true);
     }
 
+    /// <summary>Whether the focuser gave a temperature at the connect: it may have no sensor.</summary>
+    private bool _hasTemperature;
+
+    // A read that a connected focuser does not answer faults (ReadOrFaultAsync): answered with a value, "not moving" ended a move's wait on its way.
     public ValueTask<int> GetPositionAsync(CancellationToken cancellationToken = default)
-        => ValueTask.FromResult(Connected && Absolute ? SafeGet(() => _focuser.Position, int.MinValue) : int.MinValue);
+        => Connected && Absolute ? ReadOrFaultAsync(() => _focuser.Position, "position", int.MinValue) : ValueTask.FromResult(int.MinValue);
 
     public bool Absolute { get; private set; }
 
     public ValueTask<bool> GetIsMovingAsync(CancellationToken cancellationToken = default)
-        => ValueTask.FromResult(Connected && SafeGet(() => _focuser.IsMoving, false));
+        => Connected ? ReadOrFaultAsync(() => _focuser.IsMoving, "moving state", false) : ValueTask.FromResult(false);
 
     public int MaxIncrement { get; private set; } = int.MaxValue;
 
@@ -48,7 +55,7 @@ internal class AscomFocuserDriver : AscomDeviceDriverBase, IFocuserDriver
     public bool CanGetStepSize { get; private set; }
 
     public ValueTask<bool> GetTempCompAsync(CancellationToken cancellationToken = default)
-        => ValueTask.FromResult(Connected && TempCompAvailable && SafeGet(() => _focuser.TempComp, false));
+        => Connected && TempCompAvailable ? ReadOrFaultAsync(() => _focuser.TempComp, "temperature compensation", false) : ValueTask.FromResult(false);
 
     public ValueTask SetTempCompAsync(bool value, CancellationToken cancellationToken = default)
     {
@@ -66,7 +73,7 @@ internal class AscomFocuserDriver : AscomDeviceDriverBase, IFocuserDriver
     public int BacklashStepsOut { get; set; } = -1;
 
     public ValueTask<double> GetTemperatureAsync(CancellationToken cancellationToken = default)
-        => ValueTask.FromResult(Connected ? SafeGet(() => _focuser.Temperature, double.NaN) : double.NaN);
+        => Connected && _hasTemperature ? ReadOrFaultAsync(() => _focuser.Temperature, "temperature", double.NaN) : ValueTask.FromResult(double.NaN);
 
     public Task BeginMoveAsync(int position, CancellationToken cancellationToken = default)
     {
@@ -92,9 +99,10 @@ internal class AscomFocuserDriver : AscomDeviceDriverBase, IFocuserDriver
         {
             throw new InvalidOperationException("Focuser not connected");
         }
-        else if (await GetIsMovingAsync(cancellationToken))
+        // One that does not say whether it moves is halted: it may well be moving, and a halt of a focuser at rest does nothing. A halt that fails is told.
+        else if (await Logger.CatchAsync(GetIsMovingAsync, cancellationToken, true))
         {
-            SafeDo(() => _focuser.Halt());
+            await SafeTask(() => _focuser.Halt());
         }
     }
 }

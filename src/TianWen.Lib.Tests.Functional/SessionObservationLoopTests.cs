@@ -187,6 +187,41 @@ public class SessionObservationLoopTests(ITestOutputHelper output)
         ctx.Session.TotalFramesWritten.ShouldBe(0);
     }
 
+    /// <summary>
+    /// A mount that answers nothing stops the guiding within seconds, which brings the run back to where it asks whether the mount tracks. A second without an
+    /// answer ended the night there, and a minute of the same did not a moment before, while a frame was exposed.
+    /// </summary>
+    [Fact(Timeout = 120_000)]
+    public async Task AMountThatAnswersNothingForTwoMinutesBeforeATargetIsWaitedFor()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var observations = new[]
+        {
+            new ScheduledObservation(new Target(3.79, 24.1, "M45", null), WinterNightStart, TimeSpan.FromMinutes(10),
+                AcrossMeridian: false, FilterPlan: FilterPlanBuilder.BuildSingleFilterPlan(TimeSpan.FromSeconds(30)), Gain: 0, Offset: 0),
+        };
+        // A run knows its site before the first target, whether or not the mount answers then.
+        var configuration = SessionTestHelper.DefaultConfiguration with { SiteLatitude = 48.2, SiteLongitude = 16.3 };
+        await using var ctx = await CreateWinterSessionAsync(observations, configuration, cancellationToken: ct);
+        var mount = ctx.Mount.ShouldBeOfType<FakeMountDriver>();
+        var answersFrom = ctx.TimeProvider.GetUtcNow() + TimeSpan.FromMinutes(2);
+        mount.AnswersNothing = true;
+
+        ctx.TimeProvider.ExternalTimePump = true;
+        var loopTask = ctx.Track(Task.Run(async () => await ctx.Session.ObservationLoopAsync(ctx.Token), ctx.Token));
+        await ctx.TimeProvider.PumpUntilCompletedAsync(loopTask, TimeSpan.FromHours(24),
+            onIteration: _ =>
+            {
+                mount.AnswersNothing &= ctx.TimeProvider.GetUtcNow() < answersFrom;
+                return ValueTask.CompletedTask;
+            },
+            progress: () => ctx.Session.ImagingLoopTicks, cancellationToken: ct);
+        await loopTask;
+
+        mount.AnswersNothing.ShouldBeFalse("premise: the loop did not end before the mount was back");
+        ctx.Session.TotalFramesWritten.ShouldBeGreaterThan(0);
+    }
+
     [Fact(Timeout = 120_000)]
     public async Task GivenThreeWinterTargetsWhenAllVisibleThenAllObservationsAdvanced()
     {

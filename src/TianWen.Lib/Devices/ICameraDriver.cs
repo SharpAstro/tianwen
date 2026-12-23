@@ -192,7 +192,7 @@ public interface ICameraDriver : IDeviceDriver
     /// <summary>
     /// The gain the camera stands at: a number between <see cref="GainMin"/> and <see cref="GainMax"/>, or the place of its name in
     /// <see cref="Gains"/>. <see cref="short.MinValue"/>, never 0, where it has none or cannot say: <c>ReadGainAsync</c>
-    /// (<see cref="CameraGainExtensions"/>) answers null for that.
+    /// (<see cref="CameraGainExtensions"/>) answers null for that. A connected camera that does not answer the read throws, as for every status.
     /// </summary>
     ValueTask<short> GetGainAsync(CancellationToken cancellationToken = default);
 
@@ -377,8 +377,8 @@ public interface ICameraDriver : IDeviceDriver
         if (await GetBitDepthAsync(cancellationToken) is not { } bitDepth || !bitDepth.IsIntegral) return null;
         if (LastExposureStartTime is not { } startTime) return null;
 
-        var ccdTemp = await GetCCDTemperatureAsync(cancellationToken);
         // A read the camera did not answer throws; the frame is worth more than the card it then lacks.
+        var ccdTemp = await Logger.CatchAsync(GetCCDTemperatureAsync, cancellationToken, double.NaN);
         var offset = await Logger.CatchAsync(GetOffsetAsync, cancellationToken, int.MinValue);
         var gain = await Logger.CatchAsync(GetGainAsync, cancellationToken, short.MinValue);
         // Only a camera with a choice says which: READOUTM on a single-mode body would name nothing.
@@ -597,7 +597,10 @@ public interface ICameraDriver : IDeviceDriver
     /// </summary>
     (double MinC, double MaxC)? SetpointRangeC => null;
 
-    /// <summary>How many setpoints in a row a camera may fail to take before the cooling ramp gives up on it; one transient is tolerated.</summary>
+    /// <summary>
+    /// How many setpoints in a row a camera may fail to take, or fail to say its temperature for, before the cooling ramp gives up on it; one
+    /// transient is tolerated.
+    /// </summary>
     const int MaxRefusedSetpoints = 3;
 
     /// <param name="maxStepC">How far one step moves the setpoint past the sensor's own reading, degrees C (a ramp's rate
@@ -606,9 +609,31 @@ public interface ICameraDriver : IDeviceDriver
     {
         if (IsCoolable)
         {
-            var ccdTemp = await GetCCDTemperatureAsync(cancellationToken);
+            double ccdTemp;
+            try
+            {
+                ccdTemp = await this.ReadStatusAsync(GetCCDTemperatureAsync, cancellationToken);
+            }
+            catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+            {
+                // Which way to step, and whether the target is reached, is not known without a temperature. Taken as NaN it read as reached,
+                // and a warm-up ended on a cold sensor.
+                var missed = WithStepMissed(coolingState);
+                if (missed.IsRamping)
+                {
+                    Logger.LogWarning(ex, "Camera {Name} does not say its sensor's temperature; it is asked again at the next setpoint step: {LastError}",
+                        Name, ex.Message);
+                }
+                else
+                {
+                    Logger.LogWarning(ex, "Camera {Name} did not say its sensor's temperature {Refused} times in a row; giving up on it: {LastError}",
+                        Name, missed.RefusedSetpoints, ex.Message);
+                }
+                return missed;
+            }
             var hasCCDTemp = !double.IsNaN(ccdTemp) && ccdTemp is >= -40 and <= 50;
-            var heatSinkTemp = await GetHeatSinkTemperatureAsync(cancellationToken);
+            // The heat sink only helps to choose a warm-up's target, so one that does not answer is one the camera does not have.
+            var heatSinkTemp = await Logger.CatchAsync(ct => this.ReadStatusAsync(GetHeatSinkTemperatureAsync, ct), cancellationToken, double.NaN);
             var hasHeatSinkTemp = !double.IsNaN(heatSinkTemp) && heatSinkTemp is >= -40 and <= 50;
 
             var coolerPower = await Logger.CatchAsyncIf(CanGetCoolerPower, GetCoolerPowerAsync, cancellationToken, double.NaN);
@@ -673,30 +698,18 @@ public interface ICameraDriver : IDeviceDriver
                     // that refuses MaxRefusedSetpoints in a row is not going to take it: it is let go (not ramping, target not reached) and the
                     // ramp goes on with the others. Nothing is thrown; a set that works resets the count.
                     // The cooler is not switched on for it, which would drive the sensor to whatever setpoint the camera still holds.
-                    var refused = coolingState.RefusedSetpoints + 1;
-                    if (refused >= MaxRefusedSetpoints)
+                    var missed = WithStepMissed(coolingState);
+                    if (missed.IsRamping)
+                    {
+                        Logger.LogWarning(ex, "Camera {Name} did not take the setpoint {ActualSetpointTemp:0.00} °C (CCD={CCDTemp:0.00} °C); it is asked again at the next setpoint step.",
+                            Name, actualSetpointTemp, ccdTemp);
+                    }
+                    else
                     {
                         Logger.LogWarning(ex, "Camera {Name} did not take the setpoint {ActualSetpointTemp:0.00} °C {Refused} times in a row (CCD={CCDTemp:0.00} °C); giving up on it: {LastError}",
-                            Name, actualSetpointTemp, refused, ccdTemp, ex.Message);
-                        return coolingState with
-                        {
-                            RefusedSetpoints = refused,
-                            IsRamping = false,
-                            ThresholdReachedConsecutiveCounts = 0,
-                            TargetSetpointReached = false,
-                            IsCoolable = true
-                        };
+                            Name, actualSetpointTemp, missed.RefusedSetpoints, ccdTemp, ex.Message);
                     }
-                    Logger.LogWarning(ex, "Camera {Name} did not take the setpoint {ActualSetpointTemp:0.00} °C (CCD={CCDTemp:0.00} °C); it is asked again at the next setpoint step.",
-                        Name, actualSetpointTemp, ccdTemp);
-                    return coolingState with
-                    {
-                        RefusedSetpoints = refused,
-                        IsRamping = true,
-                        ThresholdReachedConsecutiveCounts = 0,
-                        TargetSetpointReached = false,
-                        IsCoolable = true
-                    };
+                    return missed;
                 }
 
                 // turn cooler on if required
@@ -772,8 +785,21 @@ public interface ICameraDriver : IDeviceDriver
         }
 
     }
+
+    /// <summary>
+    /// A cooling state after a step that did not happen, since the camera did not say its temperature or did not take the setpoint: neither reached nor
+    /// confirming, and no longer ramping once <see cref="MaxRefusedSetpoints"/> steps in a row were lost.
+    /// </summary>
+    private static CameraCoolingState WithStepMissed(CameraCoolingState before) => before with
+    {
+        RefusedSetpoints = before.RefusedSetpoints + 1,
+        IsRamping = before.RefusedSetpoints + 1 < MaxRefusedSetpoints,
+        ThresholdReachedConsecutiveCounts = 0,
+        TargetSetpointReached = false,
+        IsCoolable = true
+    };
 }
-/// <param name="RefusedSetpoints">How many setpoints in a row the camera has failed to take; a ramp gives up on the camera at
+/// <param name="RefusedSetpoints">How many steps in a row were lost, the camera not taking the setpoint or not saying its temperature; a ramp gives up on the camera at
 /// <see cref="ICameraDriver.MaxRefusedSetpoints"/> (#426).</param>
 public record struct CameraCoolingState(bool IsRamping, int ThresholdReachedConsecutiveCounts, bool? TargetSetpointReached, bool? IsCoolable, int RefusedSetpoints = 0);
 

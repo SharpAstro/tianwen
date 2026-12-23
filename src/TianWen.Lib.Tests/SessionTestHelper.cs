@@ -1,4 +1,5 @@
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using NSubstitute;
 using System;
 using System.Collections.Concurrent;
@@ -84,6 +85,7 @@ internal static class SessionTestHelper
         SiteTieBreaker siteTieBreaker = SiteTieBreaker.Mount,
         NameValueCollection? cameraQuery = null,
         ImmutableDictionary<int, ImmutableArray<ScheduledObservation>>? spares = null,
+        ILoggerProvider? logsTo = null,
         CancellationToken cancellationToken = default)
     {
         var timeProvider = new FakeTimeProviderWrapper(now ?? new DateTimeOffset(2025, 6, 15, 22, 0, 0, TimeSpan.Zero));
@@ -101,7 +103,8 @@ internal static class SessionTestHelper
         var focuserDevice = new FakeDevice(DeviceType.Focuser, 1);
         // The session's own log goes to the test's output, so a failed assertion has the session's account beside it (#2151:
         // a deterioration counted once on CI, and no line anywhere said which path counted it).
-        var sp = external.BuildServiceProvider(output);
+        // A test that counts what is said hands in its own, at every level.
+        var sp = logsTo is null ? external.BuildServiceProvider(output) : external.BuildServiceProvider(logsTo, LogLevel.Trace);
         var camera = new Camera(cameraDevice, sp);
         var focuser = new Focuser(focuserDevice, sp);
 

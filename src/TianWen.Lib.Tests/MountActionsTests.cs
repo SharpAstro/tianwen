@@ -3,6 +3,7 @@ using Shouldly;
 using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
+using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -42,6 +43,23 @@ public class MountActionsTests
 
         post.ShouldBe(SlewPostCondition.SlewNotPossible);
         msg.ShouldBe("Mount is not connected");
+        await mount.DidNotReceiveWithAnyArgs().EnsureTrackingAsync(Arg.Any<TrackingSpeed>(), Arg.Any<CancellationToken>());
+        await mount.DidNotReceiveWithAnyArgs().BeginSlewRaDecAsync(default, default, Arg.Any<CancellationToken>());
+    }
+
+    /// <summary>Nothing unparks a mount but the operator. A lost reply was taken for "not parked", and the goto moved the mount.</summary>
+    [Fact]
+    public async Task AGotoIsRefusedWhereTheMountDoesNotSayWhetherItIsParked()
+    {
+        var mount = SetupMount([TrackingSpeed.Sidereal]);
+        mount.Name.Returns("Scripted mount");
+        mount.AtParkAsync(Arg.Any<CancellationToken>()).Returns(ValueTask.FromException<bool>(new IOException("no answer")));
+
+        var (post, msg) = await InvokeAsync(mount, "M31", NonSolarSystem);
+
+        post.ShouldBe(SlewPostCondition.SlewNotPossible);
+        msg.ShouldBe("Scripted mount does not say whether it is parked: check its connection before slewing to M31");
+        await mount.Received(3).AtParkAsync(Arg.Any<CancellationToken>());
         await mount.DidNotReceiveWithAnyArgs().EnsureTrackingAsync(Arg.Any<TrackingSpeed>(), Arg.Any<CancellationToken>());
         await mount.DidNotReceiveWithAnyArgs().BeginSlewRaDecAsync(default, default, Arg.Any<CancellationToken>());
     }

@@ -362,6 +362,31 @@ internal sealed class GuideLoop
     }
 
     /// <summary>
+    /// Where an axis stands in its worm's turn, 0 to 2 pi, or NaN where that is not known: the mount shows no encoder, or did not answer for it this time.
+    /// A feature of the correction and never a condition of it, so a lost reply costs this frame its phase and not the guiding.
+    /// </summary>
+    private async ValueTask<double> ReadWormPhaseAsync(
+        Func<TelescopeAxis, CancellationToken, ValueTask<long?>>? getAxisPosition, TelescopeAxis axis, uint wormStepsPerCycle, CancellationToken cancellationToken)
+    {
+        if (getAxisPosition is null || wormStepsPerCycle == 0)
+        {
+            return double.NaN;
+        }
+
+        try
+        {
+            return await getAxisPosition(axis, cancellationToken) is { } position
+                ? (position % wormStepsPerCycle + wormStepsPerCycle) % wormStepsPerCycle / (double)wormStepsPerCycle * 2.0 * Math.PI
+                : double.NaN;
+        }
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+        {
+            _logger?.LogDebug(ex, "GuideLoop: no worm phase of the {Axis} axis for this frame: {Message}", axis, ex.Message);
+            return double.NaN;
+        }
+    }
+
+    /// <summary>
     /// Runs the guide loop: capture frame → compute error → send correction.
     /// Continues until cancelled. When online learning is enabled, periodically
     /// trains the neural model from accumulated experience.
@@ -554,23 +579,8 @@ internal sealed class GuideLoop
                 }
 
                 // Read encoder positions for PE phase features (non-blocking, best-effort)
-                var raPhase = double.NaN;
-                var decPhase = double.NaN;
-                if (getAxisPosition is not null)
-                {
-                    var raPos = await getAxisPosition(TelescopeAxis.Primary, cancellationToken);
-                    if (raPos is { } rp && wormStepsPerCycleRa > 0)
-                    {
-                        raPhase = ((rp % wormStepsPerCycleRa + wormStepsPerCycleRa) % wormStepsPerCycleRa)
-                            / (double)wormStepsPerCycleRa * 2.0 * Math.PI;
-                    }
-                    var decPos = await getAxisPosition(TelescopeAxis.Seconary, cancellationToken);
-                    if (decPos is { } dp && wormStepsPerCycleDec > 0)
-                    {
-                        decPhase = ((dp % wormStepsPerCycleDec + wormStepsPerCycleDec) % wormStepsPerCycleDec)
-                            / (double)wormStepsPerCycleDec * 2.0 * Math.PI;
-                    }
-                }
+                var raPhase = await ReadWormPhaseAsync(getAxisPosition, TelescopeAxis.Primary, wormStepsPerCycleRa, cancellationToken);
+                var decPhase = await ReadWormPhaseAsync(getAxisPosition, TelescopeAxis.Seconary, wormStepsPerCycleDec, cancellationToken);
 
                 // Compute P-controller correction (always, for shadow comparison and experience recording)
                 var pCorrection = _pController.Compute(calibration, result.Value.DeltaX, result.Value.DeltaY);

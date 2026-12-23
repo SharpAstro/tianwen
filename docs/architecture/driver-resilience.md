@@ -71,7 +71,7 @@ stateDiagram-v2
     RunOp --> Return: op returns
     RunOp --> Cancelled: OperationCanceledException (caller ct)
     RunOp --> NonTransient: ArgumentException / InvalidOp / NotSupported / ...
-    RunOp --> Transient: IOException / SocketException / ObjectDisposed /<br/>TimeoutException / COMException / AggregateException(all transient)
+    RunOp --> Transient: IOException / SocketException / ObjectDisposed /<br/>TimeoutException / COMException / HttpRequestException /<br/>AlpacaException(driver failed) / AggregateException(all transient)
 
     Return --> [*]
     Cancelled --> [*]: rethrow
@@ -94,9 +94,15 @@ stateDiagram-v2
 
 | Preset | Attempts | Backoff | Use case |
 |--------|---------:|---------|----------|
-| `IdempotentRead` | 3 | 250 ms × 3.0 | Status polls, position reads, `WaitForSlewCompleteAsync`, `GetImageAsync` |
+| `IdempotentRead` | 3 | 250 ms × 3.0 | A run's status and position reads, `WaitForSlewCompleteAsync` |
+| `StatusRead` | 3 | 250 ms × 3.0 | The same for a caller that is not a run, through `driver.ReadStatusAsync(driver.XAsync, ct)`: a job of the node, a preview, the limit watcher, a device helper. It never connects the device (below) |
+| `PolledRead` | 1 | none | One ask of a loop that asks again within the second whatever the answer: a picture that is waited for (`TryGetImageAsync`) |
 | `NonIdempotentAction` | 1 | none | Slew issue, exposure start, dither, guider start (retry would double-issue) |
 | `AbsoluteMove` | 2 | 500 ms × 1.0 | Focuser / filter-wheel moves: target is an absolute coordinate, retry lands on the same position |
+
+**Only a run connects a device again.** It holds the device's lease, so nobody else can have disconnected it on purpose. For
+everybody else a disconnect may be one somebody asked for, and a device connected anew has lost what the caller had set on it.
+So `StatusRead` asks as often and does not connect: a driver found gone between two attempts throws its last failure.
 
 ### Transient exception filter
 
@@ -109,6 +115,9 @@ cable bump) defeat the whole helper.
 - `ObjectDisposedException`: driver transport recreated its handle
 - `TimeoutException` / `TaskCanceledException` wrapping `TimeoutException`; driver's own timeout, not ours
 - `COMException`: ASCOM hub disconnects surface here via `AscomDeviceDriverBase.SafeTask`
+- `HttpRequestException`: an Alpaca server that cannot be reached, or broke off
+- `AlpacaException` with a number of 0x4FF or more: the Alpaca driver itself failed. The numbers below are refusals of the
+  contract (not implemented, invalid value, parked), which it would give again
 - `AggregateException` where every inner is transient
 
 Anything else rethrows immediately.
@@ -120,6 +129,62 @@ that is the wrong answer rather than no answer: the Gemini focuser's `:01#` read
 lost reply, so a compensated move-wait stopped polling while the focuser travelled on (#781). Not
 connected is a different case and keeps its neutral value; connected with no valid reply is an
 `IOException`, which the filter above already treats as transient.
+
+### What counts as an answer, by driver family
+
+The hard part is a member the device does not have: it fails as a lost reply does, and must not fault every poll. Each family
+finds that out once, when it connects.
+
+**ASCOM** (`AscomDeviceDriverBase.ReadOrFaultAsync`, `Answers`). Until 12.0 every read went through `SafeGet`, which answered any
+failure with a value: a focuser that did not answer read "not moving", a mount "not slewing", "not parked" and "not tracking".
+
+- **A member the ASCOM contract makes mandatory faults** while the device is connected: the mount's `AtHome`, `AtPark`, `Tracking`,
+  `TrackingRate`, position, rates and `SiderealTime`; the focuser's `IsMoving`, and `Position` of an absolute one; the filter wheel's
+  `Position`; the cover's two states; the camera's `ImageReady` and `CameraState`.
+- **A member behind a capability is asked for where the driver has it** (`CanGetCoolerPower`, `CanPulseGuide`, `TempCompAvailable`), and faults there.
+- **An optional member is asked for once, at connect** (`Answers`): the mount's `SideOfPier`, `AlignmentMode`, guide rates, site and `UTCDate`, its
+  `Slewing` where it can slew neither way, the focuser's `Temperature`, the cover's `Brightness`. The camera's connect tries its gain, offset, readout
+  modes, temperatures and cooler itself (#1901). One that fails there, for whatever reason, counts as missing until the next connect and keeps its
+  neutral value; one that answered faults from then on. Setting the site or the clock makes it one the mount has: a mount may refuse to tell what
+  nobody has set yet. The warning the connect logs is worth reading: from March to December 2026 no ASCOM mount's clock could be
+  read, since a COM date is not a number (`DispatchObject.GetDateTime`), and it passed for a mount without one.
+- **A driver that says it has no such member has answered**, whenever it says so: `DISP_E_UNKNOWNNAME`, `DISP_E_MEMBERNOTFOUND`, ASCOM's
+  0x80040400 and `E_NOTIMPL` give the neutral value. Any other failure is the `IOException`: the driver's own words are in its message and the
+  driver's error code is on the inner exception. The call through `IDispatch` used to replace both by "Exception occurred" (#1900).
+- **Left as they were**: `DestinationSideOfPier` (#1899), and what is a property of the driver and not a task, such as the pixel size and the binning,
+  which cannot fault a task.
+
+**Alpaca** (`AlpacaDeviceDriverBase.AnswersAsync`, `IsSetAsync`). The server's error number tells the two apart, so most reads threw already. The
+focuser's temperature is asked for at connect like ASCOM's; the mount's clock is null only where the mount has none or it is not set; `athome` and
+`atpark` of a mount that does not implement them read false. A camera's heat sink and its pulse state are asked for where the connect found them.
+
+**Native cameras** (`DALCameraDriver.ReadControlAsync`): gain, offset, sensor temperature and cooler state fault with the SDK's own code. A camera
+that is closed, or being closed, keeps the neutral value.
+
+**Native serial drivers**: each protocol document says which of its reads break the rule; #810 has the list.
+
+### A failed read is an unknown, and the caller says what to do with it
+
+A caller must not take it for the state it is waiting for, nor for one that stops something. What each does:
+
+| Who asks | A read that failed on every try |
+|---|---|
+| A slew's wait (`WaitForSlewCompleteAsync`) | Fails the wait; it is never the end of the slew |
+| A goto or home, "is it parked?" (`MountGoto.IsParkedAsync`) | Refuses, and says that the mount does not say. A mount that can neither park nor unpark is not asked |
+| The start of a run, "is it parked?" | Ends the run with those words; a mount that can neither park nor unpark counts as not parked |
+| The run's clock (`GetMountUtcNowAsync`) | Goes on by this computer's clock and the last difference to the mount's, said once |
+| Imaging: "does it still track?", "has the exposure ended?" | Goes on, and asks again at the next pass; the pier side latches nothing |
+| Autofocus | Costs the autofocus, not the run: the focuser goes back to where it stood |
+| Rough focus, a picture an idle camera does not give | Takes the picture again 10 s after its exposure ended (`RoughFocusPicturePatience`) |
+| A filter change (`FilterChange.WaitForSlotAsync`) | Asks on until `ArrivalTimeout` (2 min) |
+| A cover's move, a flat panel's light, in a run | Asks on for `MaxCoverSilence` (1 min) |
+| A light that is to go out (`TurnOffCalibratorAndWaitAsync`) | Tells it to all the same, and asks on until 20 asks in a row got no answer |
+| A cooling step (`CoolToSetpointAsync`) | Costs its step; after `MaxRefusedSetpoints` (3) in a row the camera is given up |
+| A guide pulse's end (`StillPulsingAsync`) | Counts as still pulsing, within a wait that is bounded |
+| The worm's phase (`GuideLoop.ReadWormPhaseAsync`) | Costs the frame its phase, not the guiding |
+| The end of a run | The park is waited for over failed reads; a cooler that does not say whether it is on is switched off |
+| `MountLimitWatcher` | The last verdict and its latch stand, and so does "it tracks" |
+| The node's device readings (`DeviceHubReadingExtensions`) | A cooler counts as on, the pier side as unknown |
 
 ## Per-driver fault counter
 
@@ -179,6 +244,28 @@ PR-B6 also routed the three `Session.Cooling.cs` ramp polls (CCD temp, setpoint,
 cooler power) through `PollDriverReadAsyncIf`, the capability-gated variant,
 so a USB drop during a 30-minute cooldown no longer silently freezes the live
 cooling graph.
+
+`PollDriverReadOrNullAsync` is the same poll for a caller that has to know that no answer came: it gives null, not a fallback.
+
+## A device that is gone and still says it is connected
+
+The fault counter above never catches it. An ASCOM or an Alpaca driver whose device has gone stays `Connected`, so its reconnect "succeeds" at
+once: one fault is counted and no more, while five are needed. Until 12.0 that did not show, since the failed reads were answered with values; once
+they fault, a run would poll such a mount until dawn.
+
+- **One read says whether a device is there at all: its sign of life** (`PollSignOfLifeAsync`), the status no driver has without asking the
+  device. It is whether the mount tracks, what a camera does or whether it has a picture, where a cover or its light stands. Every other read may be
+  answered by the driver alone, a member it found missing or an axis angle it has no model of, and proves nothing: counted as a success, one such
+  answer in every round of polls would begin the failures anew and count another fault, and five of those ended the night within half a minute.
+- **Five minutes and at least ten polls without one** (`MaxDeviceSilence`) and the mount or the camera is given up (`TryFindSilentDriver`): the
+  imaging loop returns `DeviceUnrecoverable`, rough focus ends the run and names the device. The first sign of life begins it all anew. Ten polls,
+  because a loop that comes by only every few minutes would otherwise give a device up over two lost replies.
+- **Before a target the mount is waited for as long** (`EnsureMountTracksAsync`). A mount that is gone stops the guiding within seconds, since its
+  pulses fail, and that brings the run back to where it asks whether the mount tracks. One that does answer, and does not take the tracking, ends the
+  observing at once, in its own words.
+- **A night that ended this way is told as one.** The flats are still taken, and then the run ends as failed with the device for its reason
+  (`_observingEndedBy`), where it read as complete. So does one whose driver used up its reconnects.
+- A focuser or a filter wheel is not watched like this: the autofocus or the filter change that needs it fails by itself.
 
 ## Composite operations: layering retry on top of `ResilientCall`
 
@@ -257,13 +344,19 @@ the worked example with its specific failure-class table.
 |---|---|---|
 | Hot-path driver call (slew, expose, get image, position read, dither, guide start) | `ResilientInvokeAsync` → `ResilientCall` | Classify → retry idempotent ones with backoff + reconnect, count fault, escalate at threshold |
 | Telemetry poll (`PollDeviceStatesAsync`, cooling ramp) | `PollDriverReadAsync` / `PollDriverReadAsyncIf` | Return fallback + count consecutive failures; fire proactive reconnect at threshold |
+| The same, where the caller decides by the answer | `PollDriverReadOrNullAsync`; for a device's sign of life `PollSignOfLifeAsync` | Null, and the caller goes on as before |
+| A picture that is waited for | `TryGetImageAsync` | Null, as with no picture yet. Logged as a warning once until the camera gives a picture again, then as debug: the loops ask every 100 ms |
+| A status outside a run (a job of the node, a preview, a device helper) | `driver.ReadStatusAsync` | Three tries, no reconnect, then what the driver threw |
 | Best-effort / decision input / metadata read | `CatchAsync` (unchanged) | Log + return fallback, move on |
 | Finaliser (warm, disconnect, close covers, park) | `CatchAsync` (unchanged) | Swallow: every step runs regardless of prior failures |
 
-`CatchAsync` is deliberately kept for predicate decisions (`IsSlewingAsync`,
-`IsTrackingAsync`) where `false` is a strictly safer default on fault, for FITS
-header metadata reads where a missing value is annoying but a retry storm is
-worse, and for all finaliser steps.
+`CatchAsync` is deliberately kept for FITS header metadata reads, where a missing
+value is annoying but a retry storm is worse, and for all finaliser steps. For a
+decision its default has to be the answer that is safe when nothing is known, and
+that is seldom `default`: "not slewing" sends a mount off that is still on its way,
+"not tracking" ends a target, "not parked" moves a parked mount, and
+`default(PointingState)` is `Normal`, the flipped state. It also swallows a
+cancellation.
 
 ## A lost exposure: the driver's own rung, below all of the above
 
@@ -416,15 +509,18 @@ and FC.SDK's `ShutterPressesTests`.
   `ResilientInvokeAsync`.
 - **Don't forget the `onReconnect` callback.** `ResilientInvokeAsync` is
   preferred over `ResilientCall.InvokeAsync` because it auto-wires
-  `OnDriverReconnect`. The raw `ResilientCall` exists for tests and for a future
-  non-Session consumer.
+  `OnDriverReconnect`. Outside a run a status is read through
+  `driver.ReadStatusAsync`, which never connects the device.
 - **Pick the preset deliberately.** Most reads are `IdempotentRead`. Anything
   effectful (slew issue, exposure start, dither, guide start) is
   `NonIdempotentAction`. Absolute-target moves (focuser, filter wheel) are
   `AbsoluteMove` (2 attempts, safe to re-issue).
-- **Keep `CatchAsync` for the right cases.** See the table above; finaliser,
-  predicate decisions, and metadata reads legitimately want swallow-and-default
-  semantics.
+- **Keep `CatchAsync` for the right cases.** See the table above; the finaliser and
+  metadata reads legitimately want swallow-and-default semantics.
+- **A new read of a status says what a failed one means for it** (the table under
+  "A failed read is an unknown"), and has a test over a device that loses replies:
+  `UnansweredReads` and `AnswersNothing` on every fake driver
+  (`FakeDeviceDriverBase`), `ScriptedAscomObject` for a COM driver.
 
 ## Not shipped in this branch
 

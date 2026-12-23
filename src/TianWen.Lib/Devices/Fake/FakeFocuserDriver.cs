@@ -76,11 +76,11 @@ internal class FakeFocuserDriver(FakeDevice fakeDevice, IServiceProvider service
         set => _tempCoefficient = value;
     }
 
-    public ValueTask<int> GetPositionAsync(CancellationToken cancellationToken = default) => ValueTask.FromResult(_position);
+    public ValueTask<int> GetPositionAsync(CancellationToken cancellationToken = default) => Answer((int)_position);
 
     public bool Absolute => true;
 
-    public ValueTask<bool> GetIsMovingAsync(CancellationToken cancellationToken = default) => ValueTask.FromResult(IsMoving);
+    public ValueTask<bool> GetIsMovingAsync(CancellationToken cancellationToken = default) => Answer(IsMoving);
 
     public int MaxIncrement => -1;
 
@@ -98,7 +98,7 @@ internal class FakeFocuserDriver(FakeDevice fakeDevice, IServiceProvider service
     public bool TempCompAvailable => false;
 
     public ValueTask<double> GetTemperatureAsync(CancellationToken cancellationToken = default)
-        => ValueTask.FromResult(GetCurrentTemperature());
+        => Answer(GetCurrentTemperature());
 
     public Task BeginHaltAsync(CancellationToken cancellationToken = default) => BeginStopMovingAsync(cancellationToken);
 

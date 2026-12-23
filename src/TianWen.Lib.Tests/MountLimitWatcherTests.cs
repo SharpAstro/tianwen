@@ -3,6 +3,7 @@ using NSubstitute;
 using Shouldly;
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -303,6 +304,61 @@ public class MountLimitWatcherTests
         hub.TryGetLease(MountUri, out Arg.Any<DeviceLease>()).Returns(true);
         await watcher.TickAsync(ct);
         watcher.VerdictFor(MountUri).ShouldBe(MountLimitVerdict.Clear, "a verdict must not outlive the tick that produced it");
+    }
+
+    /// <summary>
+    /// A mount that cannot be read has not left its limit. A tick without an answer cleared the verdict and the latch with it, so the operator read that all was
+    /// well, and the next tick that got through commanded the same stop, or the same park, again.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ATickThatCannotReadTheMountLeavesTheVerdictAndTheLatchStanding(bool onlyWhereItPoints)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var mount = MountAt(hourAngleHours: 1.0);
+        var (hub, discovery) = HubAndDiscoveryFor(mount, StopTrackingPastTheMeridian);
+        var watcher = WatcherFor(hub, discovery);
+        await watcher.TickAsync(ct);
+        await watcher.TickAsync(ct);
+        var standing = watcher.VerdictFor(MountUri);
+        (standing.Kind, standing.Latched).ShouldBe((MountLimitKind.Meridian, true), "premise: in the limit, and already stopped");
+
+        mount.GetHourAngleAsync(Arg.Any<CancellationToken>()).Returns(ValueTask.FromException<double>(new IOException("no answer")));
+        mount.GetDeclinationAsync(Arg.Any<CancellationToken>()).Returns(ValueTask.FromException<double>(new IOException("no answer")));
+        if (!onlyWhereItPoints)
+        {
+            mount.IsTrackingAsync(Arg.Any<CancellationToken>()).Returns(ValueTask.FromException<bool>(new IOException("no answer")));
+        }
+        await watcher.TickAsync(ct);
+        watcher.VerdictFor(MountUri).ShouldBe(standing);
+
+        mount.GetHourAngleAsync(Arg.Any<CancellationToken>()).Returns(ValueTask.FromResult(1.0));
+        mount.GetDeclinationAsync(Arg.Any<CancellationToken>()).Returns(ValueTask.FromResult(45.0));
+        mount.IsTrackingAsync(Arg.Any<CancellationToken>()).Returns(ValueTask.FromResult(true));
+        await watcher.TickAsync(ct);
+        await mount.Received(1).SetTrackingAsync(false, Arg.Any<CancellationToken>());
+    }
+
+    /// <summary>"Not tracking" switches the horizon limit off, so a mount that does not say whether it tracks is taken to do what it did when it last said so.</summary>
+    [Fact]
+    public async Task AMountThatDoesNotSayWhetherItTracksIsTakenToGoOnAsItWas()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        // East of the meridian and clear of its limit: the horizon alone is what this mount can meet.
+        var mount = MountAt(hourAngleHours: -1.0);
+        var (hub, discovery) = HubAndDiscoveryFor(mount, new MountLimitConfiguration(Enabled: true));
+        var watcher = WatcherFor(hub, discovery);
+        await watcher.TickAsync(ct);
+        watcher.VerdictFor(MountUri).IsBreached.ShouldBeFalse("premise: high up, and tracking");
+
+        // West and sinking, and from now on the mount does not say whether it tracks.
+        mount.GetHourAngleAsync(Arg.Any<CancellationToken>()).Returns(ValueTask.FromResult(9.0));
+        mount.GetSideOfPierAsync(Arg.Any<CancellationToken>()).Returns(ValueTask.FromResult(PointingState.Normal));
+        mount.IsTrackingAsync(Arg.Any<CancellationToken>()).Returns(ValueTask.FromException<bool>(new IOException("no answer")));
+        await watcher.TickAsync(ct);
+
+        watcher.VerdictFor(MountUri).Kind.ShouldBe(MountLimitKind.Horizon);
     }
 
     [Fact]
