@@ -592,7 +592,9 @@ public class SessionLifecycleTests(ITestOutputHelper output)
         finaliseTask.IsCompleted.ShouldBeTrue("Finalise should complete within timeout");
         await finaliseTask; // propagate any exceptions
 
-        // After finalise, guider should be stopped
+        // After finalise, guider should be stopped. It answers only while it is connected, and one that was merely disconnected guides on.
+        guider.Connected.ShouldBeFalse("guider should be disconnected after finalise");
+        await guider.ConnectAsync(ct);
         (await guider.IsGuidingAsync(ct)).ShouldBeFalse("guider should not be guiding after finalise");
 
         // Mount should be disconnected

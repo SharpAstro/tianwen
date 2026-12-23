@@ -313,7 +313,35 @@ reconnect a device that comes back is a decision in #1224, the issue about telli
   observing at once, in its own words.
 - **A night that ended this way is told as one.** The flats are still taken, and then the run ends as failed with the device for its reason
   (`_observingEndedBy`), where it read as complete. So does one whose driver used up its reconnects.
+- **So is it on the way there, and before the first target.** The slew to where the run focuses and the one to where the guider calibrates
+  (`SlewForRunAsync`) wait for a mount that goes silent under way like the one before a target, and are told again, three times at most. They ended
+  the night at the mount's first silence. A mount that goes silent while it flips fails the flip, and the target is repeated: that waits for the mount,
+  and points it at the target from the side it is on by then.
 - A focuser or a filter wheel is not watched like this: the autofocus or the filter change that needs it fails by itself.
+
+## A guider that is gone
+
+PHD2 is a program of its own, on another computer perhaps. A person closes it, it crashes or hangs, the network goes, and its driver knows (above). Each
+command a run gave it then was thrown out of the run and ended the night with "Unexpected error", though somebody who starts PHD2 again puts all of it
+right. **So a run gives the guider no command but through `Session.Guiding.cs`:**
+
+| Who asks | A guider that does not answer |
+|---|---|
+| Before the slew to a target, and before the guider calibrates (`EnsureGuidingStoppedAsync`) | Is connected again as soon as it is there, and waited for up to five minutes (`MaxDeviceSilence`), with the mount's limits kept meanwhile. Then the run ends: "The guider is gone and did not come back", or "The guider did not stop, so the mount could not be moved", with what it said |
+| A start (`StartGuidingAsync`) | Connects it first. On a target one that was lost as it started repeats the target, three times at most, where a start that failed for another reason passes on to the next: that says something of the target, a lost guider does not. At the calibration the same three times, and then the run ends with what to check |
+| A stop for a refocus or a meridian flip (`StopGuidingAsync`) | Is noted and nothing waits: the focus is put right and the mount goes over all the same |
+| A dither, the pause for cloud and its end (`TryGuiderAsync`) | Is noted. The imaging loop's next pass asks whether it guides and starts it, as after any loss of the star |
+
+- **A guider that owes a stop is stopped before it starts** (`_guiderOwesAStop`). Where only the connection was lost, PHD2 guides on while the mount goes
+  over the meridian, and says "Guiding" when it is asked again: a start that takes that for done guides on with the calibration of the other side.
+- `EnsureGuidingStoppedAsync` connects by itself and not through a resilient call, which counts a fault for each connect: five of them end the night as
+  "unrecoverable" within half a minute.
+- **A guider that cannot be had at the start of a run ends it in the guider's own words**, "Start PHD2, and check that "Enable Server" in its Tools menu is
+  ticked", and not with whether it is plugged in and powered (`ConnectOrFailAsync`).
+- The run listens to the guider's errors from its start to its end, and no longer: the node keeps the driver for the next run, and the driver kept every
+  run that had listened to it.
+
+`SessionGuiderLossTests` takes the guider away at each of these (`FakeGuider.IsGoneWhenAskedTo`), and brings it back two minutes later or not at all.
 
 ## Composite operations: layering retry on top of `ResilientCall`
 

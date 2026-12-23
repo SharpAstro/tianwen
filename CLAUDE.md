@@ -272,6 +272,7 @@ Full rules: `docs/architecture/session-invariants.md`, `docs/architecture/driver
   `NonIdempotentAction`, `AbsoluteMove`). A lost exposure throws nothing: `DALCameraDriver` gives it up itself.
 - **A failed read is an unknown, never "arrived", "not parked" or "stopped tracking"** (`PollDriverReadOrNullAsync`; outside a run
   `ReadStatusAsync`). A mount or a camera that gives no sign of life for five minutes ends the run (`PollSignOfLifeAsync`).
+- **A run commands its guider only through `Session.Guiding.cs`**: one that is gone is waited for before a slew, and is never the end of the night by itself.
 - **A command that fails backward needs verified retry** (`SendCommandVerifiedAsync`); do not widen it to every command.
 - Canon: every announced object goes through one queue; mirror lockup is per exposure.
 - Backlash is inferred from each autofocus (`BacklashEstimator`). Polar alignment is one routine, `PolarAlignmentRun`,

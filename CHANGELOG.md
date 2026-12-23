@@ -261,6 +261,11 @@ warm-up and covers, never reached. A PHD2 that was closed, or leaves a request u
 mount are connected again, without which it does not guide. Starting to guide while PHD2 took exposures without guiding (its Loop button) stood still for good, too.
 Clearing PHD2's calibration over the N.I.N.A.-compatible API failed every time.
 
+**A run outlasts a guider that is gone for a while.** A PHD2 that was closed when a run was about to slew, dither, refocus, flip, or pause for cloud ended the
+night with "Unexpected error". The run waits up to five minutes for it now, connects it as soon as it is back and guides on; where it stays away
+the run ends and says so. A mount that stops answering on its way to where the run focuses, to where the guider calibrates, or over the meridian
+is waited for as it is before a target.
+
 **PHD2 guides with the profile chosen in the Equipment tab.** It guided with whichever one stood in PHD2, since TianWen compared the chosen name with itself.
 A chosen profile that PHD2 does not have ends the start of a run, which says so. A profile with `#`, `?` or `%` in its name has to be chosen once more: its
 name was cut or changed in the guider's address.

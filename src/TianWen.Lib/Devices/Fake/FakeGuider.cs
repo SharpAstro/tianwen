@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
@@ -138,6 +139,59 @@ internal class FakeGuider(FakeDevice fakeDevice, IServiceProvider serviceProvide
             c.RaPulseMs, c.DecPulseMs));
     }
 
+    private string? _goneWhenAskedTo;
+    private int _asksUntilGone;
+
+    /// <summary>
+    /// Test hook: the guider is gone (<see cref="FakeDeviceDriverBase.IsGone"/>) the moment it is asked for <paramref name="command"/> the
+    /// <paramref name="time"/>th time from now, as PHD2 is that was closed just before.
+    /// </summary>
+    internal void IsGoneWhenAskedTo(string command, int time = 1)
+    {
+        Volatile.Write(ref _asksUntilGone, time);
+        Volatile.Write(ref _goneWhenAskedTo, command);
+    }
+
+    /// <summary>Test hook: only the connection is gone (<see cref="FakeDeviceDriverBase.IsGone"/>). The guider guides on, and says so once it is connected again.</summary>
+    internal bool GuidesOnWhileGone { get; set; }
+
+    /// <summary>Test hook: the guider answers, and does not stop when it is told to.</summary>
+    internal bool RefusesToStop { get; set; }
+
+    /// <summary>Whether anybody still listens for what goes wrong. The node keeps the driver when a run is over, and with it whoever listens.</summary>
+    internal bool HasErrorListener => GuidingErrorEvent is not null;
+
+    /// <summary>What every guider refuses that is not connected (<see cref="IGuider"/>).</summary>
+    private void EnsureConnected([CallerMemberName] string command = "")
+    {
+        if (command == Volatile.Read(ref _goneWhenAskedTo) && Interlocked.Decrement(ref _asksUntilGone) == 0)
+        {
+            IsGone = true;
+        }
+
+        if (!Connected)
+        {
+            throw new GuiderException($"{Name} is not connected");
+        }
+    }
+
+    /// <inheritdoc/>
+    protected override Exception NotThere() => new GuiderException($"{Name} takes no connection. Start it.");
+
+    /// <inheritdoc/>
+    protected override void OnGone()
+    {
+        if (GuidesOnWhileGone)
+        {
+            return;
+        }
+
+        _loopCts?.Cancel();
+        _loopCts = null;
+        _paused = false;
+        ForceState(GuiderState.Idle);
+    }
+
     private GuiderState CurrentState => (GuiderState)Interlocked.CompareExchange(ref _state, 0, 0);
 
     private bool TryTransition(GuiderState from, GuiderState to)
@@ -158,6 +212,7 @@ internal class FakeGuider(FakeDevice fakeDevice, IServiceProvider serviceProvide
 
     public ValueTask ConnectEquipmentAsync(CancellationToken cancellationToken = default)
     {
+        EnsureConnected();
         _equipmentConnected = true;
         return ValueTask.CompletedTask;
     }
@@ -179,6 +234,8 @@ internal class FakeGuider(FakeDevice fakeDevice, IServiceProvider serviceProvide
 
     public ValueTask DitherAsync(double ditherPixels, double settlePixels, double settleTime, double settleTimeout, bool raOnly = false, CancellationToken cancellationToken = default)
     {
+        EnsureConnected();
+
         var current = CurrentState;
         if (current is not GuiderState.Guiding)
         {
@@ -198,7 +255,10 @@ internal class FakeGuider(FakeDevice fakeDevice, IServiceProvider serviceProvide
     }
 
     public ValueTask<TimeSpan> ExposureTimeAsync(CancellationToken cancellationToken = default)
-        => ValueTask.FromResult(TimeSpan.FromSeconds(2));
+    {
+        EnsureConnected();
+        return ValueTask.FromResult(TimeSpan.FromSeconds(2));
+    }
 
     public ValueTask<string?> GetActiveProfileNameAsync(CancellationToken cancellationToken = default)
         => ValueTask.FromResult<string?>("FakeProfile");
@@ -208,6 +268,7 @@ internal class FakeGuider(FakeDevice fakeDevice, IServiceProvider serviceProvide
 
     public ValueTask<SettleProgress?> GetSettleProgressAsync(CancellationToken cancellationToken = default)
     {
+        EnsureConnected();
         var state = CurrentState;
 
         if (state is GuiderState.Settling or GuiderState.Calibrating)
@@ -249,6 +310,7 @@ internal class FakeGuider(FakeDevice fakeDevice, IServiceProvider serviceProvide
 
     public ValueTask<GuideStats?> GetStatsAsync(CancellationToken cancellationToken = default)
     {
+        EnsureConnected();
         if (CurrentState is not GuiderState.Guiding and not GuiderState.Settling)
         {
             return ValueTask.FromResult<GuideStats?>(null);
@@ -272,6 +334,7 @@ internal class FakeGuider(FakeDevice fakeDevice, IServiceProvider serviceProvide
 
     public ValueTask<(string? AppState, double AvgDist)> GetStatusAsync(CancellationToken cancellationToken = default)
     {
+        EnsureConnected();
         if (InSimulatedRecovery)
         {
             // Recovering a lock in place -- report "Calibrating" (not guiding) as the real driver does.
@@ -302,6 +365,7 @@ internal class FakeGuider(FakeDevice fakeDevice, IServiceProvider serviceProvide
     public ValueTask GuideAsync(double settlePixels, double settleTime, double settleTimeout, CancellationToken cancellationToken)
     {
         Interlocked.Increment(ref _guideStartAttempts);
+        EnsureConnected();
 
         if (InSimulatedRecovery)
         {
@@ -354,7 +418,13 @@ internal class FakeGuider(FakeDevice fakeDevice, IServiceProvider serviceProvide
             // it shows up as a CI-only failure that passes every time it is run on its own.
             var loopCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             _loopCts = loopCts;
-            _loopTask = Task.Run(() => RunCaptureLoopAsync(camera, mount, loopCts.Token), loopCts.Token);
+            // There is one from before only where the guider was gone meanwhile. It ends first: the guide camera has one consumer.
+            var before = _loopTask ?? Task.CompletedTask;
+            _loopTask = Task.Run(async () =>
+            {
+                await before.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+                await RunCaptureLoopAsync(camera, mount, loopCts.Token).ConfigureAwait(false);
+            }, loopCts.Token);
         }
 
         return ValueTask.CompletedTask;
@@ -426,6 +496,7 @@ internal class FakeGuider(FakeDevice fakeDevice, IServiceProvider serviceProvide
 
     public ValueTask<bool> IsGuidingAsync(CancellationToken cancellationToken = default)
     {
+        EnsureConnected();
         TryCompleteSettle();
         return ValueTask.FromResult(!InSimulatedRecovery && CurrentState is GuiderState.Guiding && !_paused);
     }
@@ -435,12 +506,15 @@ internal class FakeGuider(FakeDevice fakeDevice, IServiceProvider serviceProvide
 
     public ValueTask<bool> IsSettlingAsync(CancellationToken cancellationToken = default)
     {
+        EnsureConnected();
         TryCompleteSettle();
         return ValueTask.FromResult(InSimulatedRecovery || CurrentState is GuiderState.Settling or GuiderState.Calibrating);
     }
 
     public async ValueTask<bool> LoopAsync(TimeSpan timeout, CancellationToken cancellationToken = default)
     {
+        EnsureConnected();
+
         var current = CurrentState;
         if (current is GuiderState.Idle)
         {
@@ -571,6 +645,7 @@ internal class FakeGuider(FakeDevice fakeDevice, IServiceProvider serviceProvide
 
     public ValueTask PauseAsync(CancellationToken cancellationToken = default)
     {
+        EnsureConnected();
         _paused = true;
         return ValueTask.CompletedTask;
     }
@@ -656,6 +731,12 @@ internal class FakeGuider(FakeDevice fakeDevice, IServiceProvider serviceProvide
     /// </summary>
     public async ValueTask StopCaptureAsync(TimeSpan timeout, CancellationToken cancellationToken = default)
     {
+        EnsureConnected();
+        if (RefusesToStop)
+        {
+            throw new GuiderException($"{Name} did not stop within {timeout.TotalSeconds:0} s");
+        }
+
         _loopCts?.Cancel();
         _loopCts = null;
         if (_loopTask is { } loop)
@@ -675,6 +756,7 @@ internal class FakeGuider(FakeDevice fakeDevice, IServiceProvider serviceProvide
 
     public ValueTask UnpauseAsync(CancellationToken cancellationToken = default)
     {
+        EnsureConnected();
         _paused = false;
         return ValueTask.CompletedTask;
     }

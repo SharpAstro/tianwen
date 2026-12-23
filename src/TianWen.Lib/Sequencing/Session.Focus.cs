@@ -276,20 +276,17 @@ internal partial record Session
         if (!pointsWithoutGoto)
         {
             // coordinates not quite accurate at this point (we have not plate-solved yet) but good enough for this purpose.
-            await ResilientInvokeAsync(
-                mount.Driver, ct => mount.Driver.BeginSlewToZenithAsync(distMeridian, ct),
-                ResilientCallOptions.AbsoluteMove, cancellationToken).ConfigureAwait(false);
-            slewTime = await GetMountUtcNowAsync(cancellationToken);
-
-            _currentActivity = "Waiting for slew to complete\u2026";
-            _logger.LogInformation("RoughFocus: waiting for slew to complete...");
-            if (!await ResilientInvokeAsync(
-                    mount.Driver,
-                    ct => mount.Driver.WaitForSlewCompleteAsync(PollDeviceStatesAsync, ct),
-                    ResilientCallOptions.IdempotentRead, cancellationToken).ConfigureAwait(false))
+            if (await SlewForRunAsync(
+                    "the zenith, where the run looks for its focus first",
+                    async ct =>
+                    {
+                        await mount.Driver.BeginSlewToZenithAsync(distMeridian, ct);
+                        slewTime = await GetMountUtcNowAsync(ct);
+                    },
+                    cancellationToken).ConfigureAwait(false) is { } refusal)
             {
-                _logger.LogError("Failed to complete slewing of mount {Mount}", mount);
-
+                // Without a reason of its own the run would end with rough focus's, which tells the user to check the covers and the sky.
+                _failureReason = refusal;
                 return null;
             }
         }

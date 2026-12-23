@@ -31,7 +31,7 @@ internal partial record Session(
 
     const int UNINITIALIZED_OBSERVATION_INDEX = -1;
 
-    private readonly ConcurrentQueue<GuiderEventArgs> _guiderEvents = [];
+    private readonly ConcurrentQueue<GuidingErrorEventArgs> _guidingErrors = [];
     private readonly ConcurrentDictionary<int, FrameMetrics[]> _baselineByObservation = [];
     // Focus-drift baselines, and the samples collecting them, one per acquisition setting (#820).
     private readonly ConcurrentDictionary<DriftBaselineKey, FrameMetrics> _driftBaselines = [];
