@@ -255,6 +255,16 @@ built again. `BitVectorExtensions` is gone; nothing used it any more. So are `Ob
 A read that a connected ASCOM device does not answer throws an `IOException` where it returned a value, so a program that asks a driver in a loop of its
 own has to expect that; `ReadStatusAsync` on a driver asks up to three times.
 
+**PHD2 that is closed, hangs or is started again.** TianWen went by the network connection, which goes on saying that it is connected after PHD2 was
+closed, and no request to PHD2 had a time limit: while PHD2 hung, a run stood still, with the mount tracking on and the end of the run, its parking,
+warm-up and covers, never reached. A PHD2 that was closed, or leaves a request unanswered for 30 s, now counts as gone. When it is back its camera and its
+mount are connected again, without which it does not guide. Starting to guide while PHD2 took exposures without guiding (its Loop button) stood still for good, too.
+Clearing PHD2's calibration over the N.I.N.A.-compatible API failed every time.
+
+**PHD2 guides with the profile chosen in the Equipment tab.** It guided with whichever one stood in PHD2, since TianWen compared the chosen name with itself.
+A chosen profile that PHD2 does not have ends the start of a run, which says so. A profile with `#`, `?` or `%` in its name has to be chosen once more: its
+name was cut or changed in the guider's address.
+
 ## 11.0
 
 **The packages move under the `SharpAstro.` prefix** (SharpAstro/.github#20): `TianWen.Lib` is now

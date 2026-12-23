@@ -188,6 +188,23 @@ camera's cable, whose binding answers -1 both for a wheel that turns and for a q
 
 **Native serial drivers**: each protocol document says which of its reads break the rule; #810 has the list.
 
+**PHD2** (`OpenPHD2GuiderDriver`, `JsonRpcClient`; `OpenPHD2GuiderConnectionTests` against `FakePhd2`, which follows PHD2's public source). It says
+unasked what it does, and answers one request after another on the thread of its window.
+
+- **A PHD2 that was closed, or leaves a request unanswered, is not connected.** The socket does not tell: it goes on saying that it is connected after the
+  other side closed it in good order, and "Guiding" stands as the last word of a PHD2 that hangs. The driver goes by its reader (`HasEnded`), and gives a
+  connection up over a request that got no answer within 30 s (`ReplyTimeout`), or two minutes for connecting the equipment (`EquipmentTimeout`). Until 12.0
+  no request had a limit: whoever asked a PHD2 that hung waited for as long as it did, the end of a run with its parking and its covers included.
+- **Requests go to it one after another**, so that the time limit runs from when PHD2 has the request. One that would wait behind the connecting of the
+  equipment is not taken for lost.
+- **The lock on what PHD2 said last is never held across a request.** PHD2 may speak before it answers: a `guide` while it loops chooses a star and says so
+  first. The reader waited for the lock, the lock for the answer, and the answer for the reader.
+- **A connect is one that answered.** The system takes a connection for a PHD2 that hangs, too. A driver whose equipment was connected connects it again: a
+  PHD2 that was started afresh has neither camera nor mount and refuses to guide. Where that fails, the new connection is closed again.
+- **A new connection knows nothing of the last one.** A PHD2 that was closed while it settled never says that it is done, and every later start was refused
+  with "cannot guide while settling". A start or a dither that failed or was cancelled takes its settling back for the same reason.
+- What fails is a `GuiderException`, which no resilient call asks again: starting to guide and dithering have tries of their own, and a cancel is a cancel.
+
 ### A failed read is an unknown, and the caller says what to do with it
 
 A caller must not take it for the state it is waiting for, nor for one that stops something. What each does:
@@ -280,7 +297,7 @@ they fault, a run would poll such a mount until dawn.
 
 **This is so for nearly every driver, not for ASCOM and Alpaca alone.** `DeviceDriverBase` leaves `Connected` only through a disconnect or a connect that
 failed, and `ConnectAsync` returns at once while it is `Connected`, so neither a resilient call's reconnect nor the proactive one opens anything again.
-What does come back has a way of its own: a native camera (`DALCameraDriver.Recovery.cs`), PHD2 (its TCP state), Gemini's focuser and flat panel (their
+What does come back has a way of its own: a native camera (`DALCameraDriver.Recovery.cs`), PHD2 (above), Gemini's focuser and flat panel (their
 connect asks the port they hold whether anybody is there) and its power box (its reader gives a port up after three failed writes). Whether a run may
 reconnect a device that comes back is a decision in #1224, the issue about telling a person that a connected device dropped off.
 

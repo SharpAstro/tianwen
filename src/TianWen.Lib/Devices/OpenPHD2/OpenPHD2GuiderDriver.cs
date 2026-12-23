@@ -34,6 +34,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Net;
+using System.Net.Sockets;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
@@ -46,14 +47,37 @@ internal class OpenPHD2GuiderDriver : IGuider, IDeviceSource<OpenPHD2GuiderDevic
 {
     private readonly OpenPHD2GuiderDevice _guiderDevice;
     private readonly SemaphoreSlim _sync = new(1, 1);
+
+    // PHD2 answers one request after another, on the thread of its window, so they go to it one after another: the patience with one (ReplyTimeout) then runs
+    // from when PHD2 has it, and one that would wait behind the connecting of the equipment is not taken for lost. Never asked for while _sync is held.
+    private readonly SemaphoreSlim _request = new(1, 1);
+
+    // One connect at a time: a second one finds the first one's connection, where it would have replaced it under its first request.
+    private readonly SemaphoreSlim _connect = new(1, 1);
+
     private IUtf8TextBasedConnection? _connection;
     // JSON-RPC id-correlation + the receive loop now live in the shared JsonRpcClient; this driver
     // supplies only the PHD2-specific concerns (event handling, param serialization, error wrapping).
     private JsonRpcClient? _rpcClient;
+
+    // The profile this driver's events name: the one its device names, else the one PHD2 stood at when the equipment was connected.
     private string? _selectedProfileName;
     private List<OpenPHD2GuiderDevice> _equipmentProfiles = [];
     private CancellationTokenSource _cts = new();
     private Task? _receiveTask;
+
+    // That PHD2 was told to connect its equipment. A connection that is opened anew tells it again: a PHD2 that was started afresh has neither camera nor mount.
+    private volatile bool _equipmentConnected;
+
+    /// <summary>
+    /// How long PHD2 may take to answer a request, which is a matter of milliseconds. One that hangs, or crashed and still stands on the screen, keeps its
+    /// connection and answers nothing: without a limit whoever asked waited for ever, a run's end (parking, warming up, closing the covers) included. A PHD2
+    /// that ran out of it is gone (<see cref="Connected"/>), and with it the "Guiding" it said last, until a new connection is answered.
+    /// </summary>
+    internal static readonly TimeSpan ReplyTimeout = TimeSpan.FromSeconds(30);
+
+    /// <summary>As <see cref="ReplyTimeout"/>, for connecting the equipment: that is answered once the camera and the mount are connected.</summary>
+    internal static readonly TimeSpan EquipmentTimeout = TimeSpan.FromMinutes(2);
 
     private Accum AccumRA { get; } = new Accum();
     private Accum AccumDEC { get; } = new Accum();
@@ -102,6 +126,9 @@ internal class OpenPHD2GuiderDriver : IGuider, IDeviceSource<OpenPHD2GuiderDevic
         }
     }
 
+    /// <summary>PHD2 in the words of a message. The device's own name is that of the profile in PHD2.</summary>
+    private string Who => _guiderDevice.InstanceId is 1 ? $"PHD2 on {_guiderDevice.Host}" : $"PHD2 instance {_guiderDevice.InstanceId} on {_guiderDevice.Host}";
+
     private OpenPHD2GuiderDevice ActiveGuiderDevice => _selectedProfileName is { } ? _guiderDevice.WithProfile(_selectedProfileName) : _guiderDevice;
 
     private static OpenPHD2GuiderDevice MakeDefaultRootDevice(IExternal external)
@@ -131,9 +158,9 @@ internal class OpenPHD2GuiderDriver : IGuider, IDeviceSource<OpenPHD2GuiderDevic
 
             Interlocked.Exchange(ref _equipmentProfiles, equipmentProfiles);
         }
-        catch (Exception ex) when (ex is System.Net.Sockets.SocketException or System.IO.IOException)
+        catch (Exception ex) when (ex is SocketException or IOException or GuiderException)
         {
-            // PHD2 not running, not an error during discovery, just means no guider available
+            // PHD2 not running (or not answering), not an error during discovery, just means no guider available
             Logger.LogDebug(ex, "PHD2 not reachable during discovery");
         }
     }
@@ -323,6 +350,10 @@ internal class OpenPHD2GuiderDriver : IGuider, IDeviceSource<OpenPHD2GuiderDevic
                         req.WriteNumberValue((double)param);
                         break;
 
+                    case TypeCode.String:
+                        req.WriteStringValue((string)param);
+                        break;
+
                     case TypeCode.Object:
                         if (param is SettleRequest settleRequest)
                         {
@@ -379,84 +410,160 @@ internal class OpenPHD2GuiderDriver : IGuider, IDeviceSource<OpenPHD2GuiderDevic
         GC.SuppressFinalize(this);
     }
 
-    public bool Connected => _connection?.IsConnected ?? false;
+    // The socket alone does not tell: it goes on saying that it is connected after PHD2 was closed (JsonRpcClient.HasEnded).
+    public bool Connected => _connection is { IsConnected: true } && _rpcClient is { HasEnded: false };
 
-    public ValueTask ConnectAsync(CancellationToken cancellationToken = default) => SetConnectedAsync(true, cancellationToken);
-    public ValueTask DisconnectAsync(CancellationToken cancellationToken = default) => SetConnectedAsync(false, cancellationToken);
-
-    private async ValueTask SetConnectedAsync(bool connect, CancellationToken cancellationToken = default)
+    public async ValueTask ConnectAsync(CancellationToken cancellationToken = default)
     {
-        if (Connected == connect)
+        using var turn = await _connect.AcquireLockAsync(cancellationToken).ConfigureAwait(false);
+        if (Connected)
         {
             return;
         }
 
-        if (connect)
+        await OpenAsync(cancellationToken).ConfigureAwait(false);
+        try
         {
-            var instanceId = _guiderDevice.InstanceId;
-            var host = _guiderDevice.Host;
-            var port = (ushort)(4400 + instanceId - 1);
-            EndPoint endPoint = IPAddress.TryParse(host, out var ipAddress)
-                ? new IPEndPoint(ipAddress, port)
-                : new DnsEndPoint(host, port);
-
-            var connection = await External.ConnectGuiderAsync(endPoint, CommunicationProtocol.JsonRPC, cancellationToken);
-            using var @lock = await _sync.AcquireLockAsync(cancellationToken).ConfigureAwait(false);
-            try
+            // The system takes the connection also for a PHD2 that hangs, so connected is one that answers. What it does at the moment it says first thing on a
+            // new connection, so that is known by the time the answer is here.
+            var appState = await AskAppStateAsync(cancellationToken).ConfigureAwait(false);
+            using (var @lock = await _sync.AcquireLockAsync(cancellationToken).ConfigureAwait(false))
             {
-                Interlocked.Exchange(ref _connection, connection)?.Dispose();
-
-                // The shared JsonRpcClient owns id-correlation + the receive loop over this connection.
-                // PHD2 supplies: notifications -> HandleEventAsync (which then owns/disposes the doc), and
-                // read/parse faults -> a guiding-error event. Reconnect makes a fresh client each time.
-                var rpcClient = new JsonRpcClient(
-                    connection,
-                    onNotification: async (doc, ct) =>
-                    {
-                        try { await HandleEventAsync(doc, ct).ConfigureAwait(false); }
-                        finally { doc.Dispose(); }
-                    },
-                    onError: (ex, context) => OnGuidingErrorEvent(
-                        new GuidingErrorEventArgs(ActiveGuiderDevice, $"Error {ex.Message} while {context}", ex)));
-                Interlocked.Exchange(ref _rpcClient, rpcClient)?.Dispose();
-
-                var cts = new CancellationTokenSource();
-                var oldCts = Interlocked.Exchange(ref _cts, cts);
-                var oldTask = Interlocked.Exchange(ref _receiveTask, rpcClient.ReceiveLoopAsync(cts.Token));
-                try
-                {
-                    if (oldTask is { IsCanceled: false })
-                    {
-                        await oldCts.CancelAsync();
-                    }
-                }
-                finally
-                {
-                    oldCts.Dispose();
-                }
+                AppState ??= appState;
             }
-            catch (Exception e)
+
+            if (_equipmentConnected)
             {
-                throw new GuiderException($"Failed to connect to {_guiderDevice.DisplayName}: {e.Message}", e);
+                await ConnectEquipmentAsync(cancellationToken).ConfigureAwait(false);
             }
         }
-        else
+        catch
         {
-            using var @lock = await _sync.AcquireLockAsync(cancellationToken).ConfigureAwait(false);
+            // All or nothing: left open it would pass for connected, and nobody would ask for the equipment again.
+            await CloseAsync(CancellationToken.None).ConfigureAwait(false);
+            throw;
+        }
+    }
 
-            var oldCts = Interlocked.Exchange(ref _cts, new CancellationTokenSource());
+    public async ValueTask DisconnectAsync(CancellationToken cancellationToken = default)
+    {
+        _equipmentConnected = false;
+        await CloseAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    private async ValueTask OpenAsync(CancellationToken cancellationToken)
+    {
+        var instanceId = _guiderDevice.InstanceId;
+        var host = _guiderDevice.Host;
+        var port = (ushort)(4400 + instanceId - 1);
+        EndPoint endPoint = IPAddress.TryParse(host, out var ipAddress)
+            ? new IPEndPoint(ipAddress, port)
+            : new DnsEndPoint(host, port);
+
+        var connection = await ReachAsync(endPoint, cancellationToken).ConfigureAwait(false);
+        // Held for moments only, and a connect given up here would leave the connection open.
+        using var @lock = await _sync.AcquireLockAsync(CancellationToken.None).ConfigureAwait(false);
+        try
+        {
+            Interlocked.Exchange(ref _connection, connection)?.Dispose();
+
+            // What PHD2 did on the last connection is over: one that was closed while it settled never says that it is done, and every later start was
+            // refused with "cannot guide while settling". What it does now it says first thing.
+            AppState = null;
+            Settle = null;
+            Stats = null;
+            IsAccumActive = false;
+            Volatile.Write(ref _guideStarSNR, double.NaN);
+
+            // The shared JsonRpcClient owns id-correlation + the receive loop over this connection.
+            // PHD2 supplies: notifications -> HandleEventAsync (which then owns/disposes the doc), and
+            // read/parse faults -> a guiding-error event. Reconnect makes a fresh client each time.
+            var rpcClient = new JsonRpcClient(
+                connection,
+                onNotification: async (doc, ct) =>
+                {
+                    try { await HandleEventAsync(doc, ct).ConfigureAwait(false); }
+                    finally { doc.Dispose(); }
+                },
+                onError: (ex, context) => OnGuidingErrorEvent(new GuidingErrorEventArgs(
+                    ActiveGuiderDevice,
+                    ex is EndOfStreamException ? $"{Who} closed the connection" : $"Error {ex.Message} while {context}",
+                    ex)));
+            Interlocked.Exchange(ref _rpcClient, rpcClient)?.Dispose();
+
+            var cts = new CancellationTokenSource();
+            var oldCts = Interlocked.Exchange(ref _cts, cts);
+            var oldTask = Interlocked.Exchange(ref _receiveTask, rpcClient.ReceiveLoopAsync(cts.Token));
             try
             {
-                await oldCts.CancelAsync();
+                if (oldTask is { IsCanceled: false })
+                {
+                    await oldCts.CancelAsync();
+                }
             }
             finally
             {
                 oldCts.Dispose();
             }
-            Interlocked.Exchange(ref _rpcClient, null)?.Dispose();
-            Interlocked.Exchange(ref _connection, null)?.Dispose();
-            Volatile.Write(ref _guideStarSNR, double.NaN);
         }
+        catch (Exception e)
+        {
+            throw new GuiderException($"Failed to connect to {Who}: {e.Message}", e);
+        }
+    }
+
+    /// <summary>The connection to PHD2's port, or what to do where there is none.</summary>
+    private async ValueTask<IUtf8TextBasedConnection> ReachAsync(EndPoint endPoint, CancellationToken cancellationToken)
+    {
+        using var deadline = TimeProvider.CancelAfter(ReplyTimeout);
+        using var attempt = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, deadline.Token);
+        try
+        {
+            return await External.ConnectGuiderAsync(endPoint, CommunicationProtocol.JsonRPC, attempt.Token).ConfigureAwait(false);
+        }
+        catch (SocketException ex) when (ex.SocketErrorCode is SocketError.ConnectionRefused)
+        {
+            throw new GuiderException($"{Who} takes no connection. Start PHD2, and check that \"Enable Server\" in its Tools menu is ticked.", ex);
+        }
+        catch (Exception ex) when (ex is SocketException or IOException)
+        {
+            throw new GuiderException($"{Who} cannot be reached: {ex.Message}", ex);
+        }
+        catch (OperationCanceledException ex) when (!cancellationToken.IsCancellationRequested)
+        {
+            throw new GuiderException($"{Who} cannot be reached: nothing answered within {ReplyTimeout.TotalSeconds:0} s", ex);
+        }
+    }
+
+    /// <summary>
+    /// Lets go of the connection, of the one <paramref name="only"/> speaks over when given: a newer one is somebody else's. A driver with none has nothing to
+    /// let go of.
+    /// </summary>
+    private async ValueTask CloseAsync(CancellationToken cancellationToken, JsonRpcClient? only = null)
+    {
+        if (_connection is null)
+        {
+            return;
+        }
+
+        using var @lock = await _sync.AcquireLockAsync(cancellationToken).ConfigureAwait(false);
+        if (only is not null && !ReferenceEquals(only, _rpcClient))
+        {
+            return;
+        }
+
+        var oldCts = Interlocked.Exchange(ref _cts, new CancellationTokenSource());
+        try
+        {
+            await oldCts.CancelAsync();
+        }
+        finally
+        {
+            oldCts.Dispose();
+        }
+        Interlocked.Exchange(ref _rpcClient, null)?.Dispose();
+        Interlocked.Exchange(ref _connection, null)?.Dispose();
+        Volatile.Write(ref _guideStarSNR, double.NaN);
     }
 
     static GuideStats AccumulateGuidingStats(Accum ra, Accum dec) => new()
@@ -478,24 +585,36 @@ internal class OpenPHD2GuiderDriver : IGuider, IDeviceSource<OpenPHD2GuiderDevic
     /// <returns></returns>
     protected async ValueTask<JsonDocument> CallAsync(string method, CancellationToken cancellationToken, params object[] @params)
     {
+        using var turn = await _request.AcquireLockAsync(cancellationToken).ConfigureAwait(false);
         EnsureConnected();
 
         if (_rpcClient is not { } client)
         {
-            throw new GuiderException($"Not connected to {_guiderDevice.DisplayName}; cannot send '{method}'");
+            throw new GuiderException($"Not connected to {Who}; cannot send '{method}'");
         }
 
+        var limit = method is "set_connected" ? EquipmentTimeout : ReplyTimeout;
+        using var deadline = TimeProvider.CancelAfter(limit);
+        using var call = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, deadline.Token);
         try
         {
             return await client.CallAsync(
                 method,
                 @params is { Length: > 0 } ? writer => WriteParams(writer, @params) : null,
-                cancellationToken).ConfigureAwait(false);
+                call.Token).ConfigureAwait(false);
         }
         catch (JsonRpcException ex)
         {
             // Preserve the driver's existing exception contract (callers catch GuiderException).
             throw new GuiderException(ex.Message, ex);
+        }
+        catch (OperationCanceledException ex) when (!cancellationToken.IsCancellationRequested)
+        {
+            var noAnswer = $"{Who} did not answer '{method}' within {limit.TotalSeconds:0} s";
+            Logger.LogWarning("{NoAnswer}. The connection is given up.", noAnswer);
+            await CloseAsync(CancellationToken.None, client).ConfigureAwait(false);
+            OnGuidingErrorEvent(new GuidingErrorEventArgs(ActiveGuiderDevice, noAnswer, ex));
+            throw new GuiderException(noAnswer, ex);
         }
     }
 
@@ -574,30 +693,50 @@ internal class OpenPHD2GuiderDriver : IGuider, IDeviceSource<OpenPHD2GuiderDevic
             Logger.LogWarning(ex, "PHD2: could not read the guide exposure; guide steps will be stamped at their arrival.");
         }
 
-        using var @lock = await _sync.AcquireLockAsync(cancellationToken).ConfigureAwait(false);
-
-        if (Settle != null && !Settle.Done)
+        using (var @lock = await _sync.AcquireLockAsync(cancellationToken).ConfigureAwait(false))
         {
-            throw new GuiderException("cannot guide while settling");
+            if (Settle != null && !Settle.Done)
+            {
+                throw new GuiderException("cannot guide while settling");
+            }
+            Settle = settleProgress;
         }
-        Settle = settleProgress;
 
+        // Never under the lock: a PHD2 that is looping already says what it does (a star chosen, the calibration begun, a start that failed) before it answers,
+        // and the reader, which has to bring the answer too, waits for the lock to note that. Neither ever came to an end.
         try
         {
             var recalibrate = _forceCalibration;
-            _forceCalibration = false;
             using var response = await CallAsync("guide", cancellationToken, new SettleRequest(settlePixels, settleTime, settleTimeout), recalibrate);
             SettlePixels = settlePixels;
+            if (recalibrate)
+            {
+                _forceCalibration = false; // once PHD2 has taken it: a start it refused leaves the new calibration to the next one
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            await ForgetSettleAsync().ConfigureAwait(false);
+            throw;
         }
         catch (Exception ex)
         {
+            // Told once the settle state is gone, so that whoever starts anew on hearing it can.
+            await ForgetSettleAsync().ConfigureAwait(false);
             var guidingErrorEventArgs = new GuidingErrorEventArgs(ActiveGuiderDevice, $"while calling guide({settlePixels}, {settleTime}, {settleTimeout}): {ex.Message}", ex);
             OnGuidingErrorEvent(guidingErrorEventArgs);
-            // failed - remove the settle state
-
-            Settle = null;
             throw new GuiderException(guidingErrorEventArgs.Message, guidingErrorEventArgs.Exception);
         }
+    }
+
+    /// <summary>
+    /// Takes back the settle state of a start or a dither that failed or was given up. Left standing it refused every later one with "cannot guide while
+    /// settling", so it goes whatever became of the caller.
+    /// </summary>
+    private async ValueTask ForgetSettleAsync()
+    {
+        using var @lock = await _sync.AcquireLockAsync(CancellationToken.None).ConfigureAwait(false);
+        Settle = null;
     }
 
     public async ValueTask DitherAsync(double ditherPixels, double settlePixels, double settleTime, double settleTimeout, bool raOnly = false, CancellationToken cancellationToken = default)
@@ -627,8 +766,14 @@ internal class OpenPHD2GuiderDriver : IGuider, IDeviceSource<OpenPHD2GuiderDevic
             using var response = await CallAsync("dither", cancellationToken, ditherPixels, raOnly, new SettleRequest(settlePixels, settleTime, settleTimeout)).ConfigureAwait(false);
             SettlePixels = settlePixels;
         }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            await ForgetSettleAsync().ConfigureAwait(false);
+            throw;
+        }
         catch (Exception ex)
         {
+            await ForgetSettleAsync().ConfigureAwait(false);
             var guidingErrorEventArgs = new GuidingErrorEventArgs(
                 ActiveGuiderDevice,
                 $"while calling dither(ditherPixels: {ditherPixels}, raOnly: {raOnly}, " +
@@ -636,11 +781,6 @@ internal class OpenPHD2GuiderDriver : IGuider, IDeviceSource<OpenPHD2GuiderDevic
                 ex
             );
             OnGuidingErrorEvent(guidingErrorEventArgs);
-            // call failed - remove the settle state
-            using (var @lock = await _sync.AcquireLockAsync(cancellationToken).ConfigureAwait(false))
-            {
-                Settle = null;
-            }
             throw new GuiderException(guidingErrorEventArgs.Message, guidingErrorEventArgs.Exception);
         }
     }
@@ -805,8 +945,7 @@ internal class OpenPHD2GuiderDriver : IGuider, IDeviceSource<OpenPHD2GuiderDevic
         }
 
         // hack! workaround bug where PHD2 sends a GuideStep after stop request and fails to send GuidingStopped
-        using var appStateResponse = await CallAsync("get_app_state", cancellationToken).ConfigureAwait(false);
-        string? appState = appStateResponse.RootElement.GetProperty("result").GetString();
+        var appState = await AskAppStateAsync(cancellationToken).ConfigureAwait(false);
 
         using (var @lock = await _sync.AcquireLockAsync(cancellationToken).ConfigureAwait(false))
         {
@@ -818,6 +957,12 @@ internal class OpenPHD2GuiderDriver : IGuider, IDeviceSource<OpenPHD2GuiderDevic
         // end workaround
 
         throw new GuiderException($"Guider did not stop capture after {totalSeconds} seconds!");
+    }
+
+    private async ValueTask<string?> AskAppStateAsync(CancellationToken cancellationToken)
+    {
+        using var response = await CallAsync("get_app_state", cancellationToken).ConfigureAwait(false);
+        return response.RootElement.GetProperty("result").GetString();
     }
 
     public async ValueTask<bool> LoopAsync(TimeSpan timeout, CancellationToken cancellationToken = default)
@@ -1029,9 +1174,8 @@ internal class OpenPHD2GuiderDriver : IGuider, IDeviceSource<OpenPHD2GuiderDevic
     public async ValueTask ConnectEquipmentAsync(CancellationToken cancellationToken = default)
     {
         // this allows us to reuse the connection if we just want to connect to whatever profile has been selected by the user
-        if (await GetActiveProfileNameAsync(cancellationToken).ConfigureAwait(false) is { } activeProfileName
-            && (_selectedProfileName ??= activeProfileName) !=  _selectedProfileName
-        )
+        var activeProfileName = await GetActiveProfileNameAsync(cancellationToken).ConfigureAwait(false);
+        if (activeProfileName is not null && _guiderDevice.ProfileName is { } chosenProfileName && !IsSameProfile(activeProfileName, chosenProfileName))
         {
             using var profilesResponse = await CallAsync("get_profiles", cancellationToken).ConfigureAwait(false);
             var profiles = profilesResponse.RootElement.GetProperty("result");
@@ -1040,7 +1184,7 @@ internal class OpenPHD2GuiderDriver : IGuider, IDeviceSource<OpenPHD2GuiderDevic
             {
                 string? name = profile.GetProperty("name").GetString();
                 Debug.WriteLine($"found profile {name}");
-                if (name == _selectedProfileName)
+                if (IsSameProfile(name, chosenProfileName))
                 {
                     profileId = profile.TryGetProperty("id", out var id) ? id.GetInt32() : -1;
                     Debug.WriteLine($"found profid {profileId}");
@@ -1050,20 +1194,30 @@ internal class OpenPHD2GuiderDriver : IGuider, IDeviceSource<OpenPHD2GuiderDevic
 
             if (profileId == -1)
             {
-                throw new GuiderException("invalid phd2 profile name: " + _selectedProfileName + " active is: " + activeProfileName);
+                throw new GuiderException($"{Who} has no profile named \"{chosenProfileName}\". Choose another guider in the Equipment tab, or give the profile that name in PHD2.");
             }
 
             await StopCaptureAsync(DEFAULT_STOPCAPTURE_TIMEOUT, cancellationToken).ConfigureAwait(false);
 
             using var disconnectResponse = await CallAsync("set_connected", cancellationToken, false).ConfigureAwait(false);
             using var updateProfileResponse = await CallAsync("set_profile", cancellationToken, profileId).ConfigureAwait(false);
+            Logger.LogInformation("{Who} was at the profile \"{Active}\" and is now at \"{Chosen}\".", Who, activeProfileName, chosenProfileName);
+            activeProfileName = chosenProfileName;
         }
 
+        // Only a name: the profile a guider is told to take is its device's, and one that names none goes with what is chosen in PHD2 by then.
+        _selectedProfileName = activeProfileName ?? _selectedProfileName;
+
         using var connectResponse = await CallAsync("set_connected", cancellationToken, true).ConfigureAwait(false);
+        _equipmentConnected = true;
     }
+
+    /// <summary>PHD2 keeps a space before or after a profile's name, an address does not.</summary>
+    private static bool IsSameProfile(string? name, string other) => string.Equals(name?.Trim(), other.Trim(), StringComparison.Ordinal);
 
     public async ValueTask DisconnectEquipmentAsync(CancellationToken cancellationToken = default)
     {
+        _equipmentConnected = false;
         await StopCaptureAsync(DEFAULT_STOPCAPTURE_TIMEOUT, cancellationToken).ConfigureAwait(false);
         using var disconnectResponse = await CallAsync("set_connected", cancellationToken, false).ConfigureAwait(false);
     }

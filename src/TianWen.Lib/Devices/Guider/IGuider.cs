@@ -303,11 +303,14 @@ public interface IGuider : IDeviceDriver
         bool guidingSuccess = false;
         int startGuidingTries = 0;
 
-        var activeProfile = await GetActiveProfileNameAsync(cancellationToken).ConfigureAwait(false) ?? Name;
+        var activeProfile = Name;
         while (!guidingSuccess && ++startGuidingTries <= maxTries && !cancellationToken.IsCancellationRequested)
         {
             try
             {
+                // Within the try, since only the log wants it: a guider that is gone was the end of the run here, and it is a start that failed.
+                activeProfile = await GetActiveProfileNameAsync(cancellationToken).ConfigureAwait(false) ?? Name;
+
                 // Check if already guiding (e.g. from a previous attempt whose settle completed during the wait)
                 if (await IsGuidingAsync(cancellationToken).ConfigureAwait(false))
                 {
@@ -351,6 +354,15 @@ public interface IGuider : IDeviceDriver
             {
                 Logger.LogError(e, "Exception while on try #{StartGuidingTries} checking if \"{ProfileName}\" is guiding.", startGuidingTries, activeProfile);
                 guidingSuccess = false;
+                if (!Connected)
+                {
+                    break; // nothing in here connects it again
+                }
+                else if (startGuidingTries < maxTries)
+                {
+                    // A guider that refuses is busy with something, and asked again at once it was all tries at the same moment.
+                    await TimeProvider.SleepAsync(TimeSpan.FromSeconds(10), cancellationToken).ConfigureAwait(false);
+                }
             }
         }
 
