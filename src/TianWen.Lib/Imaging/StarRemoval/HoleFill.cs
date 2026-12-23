@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Threading;
 using TianWen.Lib.Imaging.Sources;
+using TianWen.Lib.Stat;
 
 namespace TianWen.Lib.Imaging.StarRemoval;
 
@@ -31,6 +32,13 @@ internal static class HoleFill
     private const int MostGrainReach = 4 * GrainReach;
     private const int MinGrainDifferences = 60;
 
+    // A pixel this near a hole has no say in the fill where it lies so many times their scatter off the middle of so many neighbours at least, looked
+    // for within so many pixels of it, or twice as far.
+    internal const int EdgeReach = 4;
+    private const int EdgeNeighbours = 2;
+    private const int MinEdgeNeighbours = 8;
+    private const double EdgeOutlierSigma = 4.0;
+
     /// <summary>Fills <paramref name="holes"/> in every plane in place; returns each channel's measured noise correlation.</summary>
     public static ImmutableArray<float> Fill(
         float[][] planes, int width, int height, BitMatrix holes, BitMatrix? absent, double fwhm, int seed, float[][]? ceiling, CancellationToken ct)
@@ -40,14 +48,16 @@ internal static class HoleFill
         {
             return correlation.ToImmutableArray();
         }
-        var excluded = new BitMatrix(height, width);
+        var (excluded, nearAHole) = (new BitMatrix(height, width), new BitMatrix(height, width));
         for (var y = 0; y < height; y++)
         {
             for (var x = 0; x < width; x++)
             {
                 excluded[y, x] = holes[y, x] || (absent is { } a && a[y, x]);
+                nearAHole[y, x] = holes[y, x];
             }
         }
+        nearAHole.DilateSquare(EdgeReach);
         for (var c = 0; c < planes.Length; c++)
         {
             ct.ThrowIfCancellationRequested();
@@ -66,7 +76,7 @@ internal static class HoleFill
             var norm = 1.0 + 2.0 * k * k;
             // What the second differences of the grain drawn below spread by, at a sigma of 1.
             CapByTheGrainRound(rms, plane, width, height, holes, excluded, Math.Sqrt(6.0 - 8.0 * rho + 2.0 * k * k / norm), ct);
-            PushPullFill.Fill(plane, width, height, holes, absent);
+            PushPullFill.Fill(plane, width, height, holes, WithoutASay(plane, rms, width, height, excluded, nearAHole, absent, ct));
             for (var y = 0; y < height; y++)
             {
                 for (var x = 0; x < width; x++)
@@ -99,6 +109,63 @@ internal static class HoleFill
             }
         }
         return correlation.ToImmutableArray();
+    }
+
+    // The pixels that have no say in the fill of one channel: the absent ones, and near a hole those far off their own neighbours. The pyramid gives
+    // a block with one known pixel that pixel's value at its full weight: three pixels 14 to 17 noises too dark in red at a hole's edge left the
+    // middle of it 7 noises too dark, a turquoise disc (the Large Magellanic Cloud of 2021-12-11, #2907). Far off is measured in the neighbours' own scatter
+    // too: on the steep edge of a nebula a sound pixel lies many noises off the middle of them.
+    internal static BitMatrix WithoutASay(float[] plane, float[] rms, int width, int height, BitMatrix excluded, BitMatrix nearAHole, BitMatrix? absent, CancellationToken ct)
+    {
+        var silent = new BitMatrix(height, width);
+        Span<float> neighbours = stackalloc float[(4 * EdgeNeighbours + 1) * (4 * EdgeNeighbours + 1)];
+        for (var y = 0; y < height; y++)
+        {
+            ct.ThrowIfCancellationRequested();
+            for (var x = 0; x < width; x++)
+            {
+                if (excluded[y, x] || !nearAHole[y, x])
+                {
+                    silent[y, x] = absent is { } a && a[y, x];
+                    continue;
+                }
+                var at = y * width + x;
+                var (count, sum) = Gather(neighbours, x, y, EdgeNeighbours);
+                if (count < MinEdgeNeighbours)
+                {
+                    (count, sum) = Gather(neighbours, x, y, 2 * EdgeNeighbours);
+                }
+                // Most pixels lie near the mean of their neighbours and need no more than that; a few dead ones move it by a part of their depth.
+                if (count < MinEdgeNeighbours || !(Math.Abs(plane[at] - sum / count) > EdgeOutlierSigma / 2 * rms[at]))
+                {
+                    continue;
+                }
+                var of = neighbours[..count];
+                var middle = StatisticsHelper.MedianFast(of);
+                for (var i = 0; i < of.Length; i++)
+                {
+                    of[i] = Math.Abs(of[i] - middle);
+                }
+                silent[y, x] = Math.Abs(plane[at] - middle) > EdgeOutlierSigma * Math.Max(rms[at], 1.4826 * StatisticsHelper.MedianFast(of));
+            }
+        }
+        return silent;
+
+        (int Count, double Sum) Gather(Span<float> into, int x, int y, int reach)
+        {
+            var (count, sum) = (0, 0.0);
+            for (var ny = Math.Max(0, y - reach); ny <= Math.Min(height - 1, y + reach); ny++)
+            {
+                for (var nx = Math.Max(0, x - reach); nx <= Math.Min(width - 1, x + reach); nx++)
+                {
+                    if ((nx != x || ny != y) && !excluded[ny, nx])
+                    {
+                        sum += into[count++] = plane[ny * width + nx];
+                    }
+                }
+            }
+            return (count, sum);
+        }
     }
 
     // Holds the grain to the photo's own just round each hole, by the second differences (a pixel against the two beside it), which a slope leaves

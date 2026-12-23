@@ -33,7 +33,7 @@ public class HoleFillTests(ITestOutputHelper output)
                 var at = y * (Size + 2) + x + 1;
                 var noise = (0.2 * white[at - 1] + white[at] + 0.2 * white[at + 1]) / Math.Sqrt(1.08);
                 plane[y * Size + x] = 0.1f + Sigma * (float)(slope * (y - x) + noise);
-                holes[y, x] = IsHoleRow(y) && x is >= 10 and < 250 && (x - 10) % 12 < HoleSide;
+                holes[y, x] = IsInAHole(x, y);
             }
         }
         var photos = Grain(plane, holes, inHoles: false);
@@ -44,6 +44,80 @@ public class HoleFillTests(ITestOutputHelper output)
         output.WriteLine($"slope {slope}: the grain in the holes is {filled / photos:F2} times the photo's");
         (filled / photos).ShouldBeInRange(0.8, 1.35);
     }
+
+    [Fact]
+    public void ADeadPixelAtAHolesEdgeHasNoSayInItsFill()
+    {
+        // The same holes on a flat sky, and in the middle of a side of each three pixels 15 sigmas too dark, as cold pixels of one colour are on a stack.
+        var rng = new Random(7);
+        var (sound, holes) = DrawnSky(rng, static (_, _) => 0);
+        var dead = sound.ToArray();
+        foreach (var (x, y) in Holes)
+        {
+            var (side, outside) = (rng.Next(2), rng.Next(2) == 0 ? -1 : HoleSide);
+            for (var along = 2; along <= 4; along++)
+            {
+                dead[side == 0 ? (y + along) * Size + x + outside : (y + outside) * Size + x + along] -= 15 * Sigma;
+            }
+        }
+
+        var (soundOff, deadOff) = (OffTheSky(sound, holes, static (_, _) => 0).Max(Math.Abs), OffTheSky(dead, holes, static (_, _) => 0).Max(Math.Abs));
+
+        output.WriteLine($"the middle of the worst hole is {soundOff:F2} sigmas off the sky, with dead pixels at a side of each {deadOff:F2}");
+        deadOff.ShouldBeLessThan(1.3 * soundOff);
+    }
+
+    [Fact]
+    public void OnTheSteepEdgeOfANebulaTheSoundPixelsAtAHoleKeepTheirSay()
+    {
+        // Each row of holes lies on the edge of a brighter nebula than the last, 20 sigmas a pixel over 14 pixels, with flat sky between. A sound pixel at a
+        // hole's edge lies tens of sigmas off the middle of its neighbours there, as it has none on the hole's side.
+        var (plane, holes) = DrawnSky(new Random(7), static (_, y) => 20 * (14 * (y / 28) + Math.Clamp(y % 28 - 14, 0, 14)));
+        var near = new BitMatrix(Size, Size);
+        foreach (var (x, y) in Pixels.Where(at => holes[at.Y, at.X]))
+        {
+            near[y, x] = true;
+        }
+        near.DilateSquare(HoleFill.EdgeReach);
+
+        var silent = HoleFill.WithoutASay(plane, [.. Enumerable.Repeat(Sigma, plane.Length)], Size, Size, holes, near, absent: null, CancellationToken.None);
+
+        var (beside, without) = (Pixels.Count(at => near[at.Y, at.X] && !holes[at.Y, at.X]), Pixels.Count(at => silent[at.Y, at.X]));
+        output.WriteLine($"{without} of {beside} sound pixels beside a hole have no say");
+        without.ShouldBeLessThan(beside / 500);
+    }
+
+    private static IEnumerable<(int X, int Y)> Pixels => Enumerable.Range(0, Size * Size).Select(static at => (at % Size, at / Size));
+
+    private static (float[] Plane, BitMatrix Holes) DrawnSky(Random rng, Func<int, int, double> light)
+    {
+        var (plane, holes) = (new float[Size * Size], new BitMatrix(Size, Size));
+        for (var y = 0; y < Size; y++)
+        {
+            for (var x = 0; x < Size; x++)
+            {
+                var noise = Math.Sqrt(-2.0 * Math.Log(1.0 - rng.NextDouble())) * Math.Cos(2.0 * Math.PI * rng.NextDouble());
+                plane[y * Size + x] = 0.1f + Sigma * (float)(light(x, y) + noise);
+                holes[y, x] = IsInAHole(x, y);
+            }
+        }
+        return (plane, holes);
+    }
+
+    // Fills the holes: how many sigmas the middle of each lies off the sky without its noise.
+    private static double[] OffTheSky(float[] plane, BitMatrix holes, Func<int, int, double> light)
+    {
+        HoleFill.Fill([plane], Size, Size, holes, absent: null, fwhm: 2.5, seed: 1, ceiling: null, CancellationToken.None);
+        var inside = Enumerable.Range(1, HoleSide - 2).ToArray();
+        return [.. Holes.Select(h => inside.SelectMany(dy => inside.Select(dx => (X: h.X + dx, Y: h.Y + dy)))
+            .Average(at => (plane[at.Y * Size + at.X] - 0.1) / Sigma - light(at.X, at.Y)))];
+    }
+
+    // The upper left corners.
+    private static readonly (int X, int Y)[] Holes =
+        [.. Enumerable.Range(0, 8).SelectMany(static row => Enumerable.Range(0, 20).Select(column => (10 + 12 * column, 18 + 28 * row)))];
+
+    private static bool IsInAHole(int x, int y) => IsHoleRow(y) && x is >= 10 and < 250 && (x - 10) % 12 < HoleSide;
 
     private static bool IsHoleRow(int y) => y is >= 18 and < 242 && (y - 18) % 28 < HoleSide;
 
