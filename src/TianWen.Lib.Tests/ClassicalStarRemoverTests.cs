@@ -410,6 +410,26 @@ public class ClassicalStarRemoverTests(ITestOutputHelper output)
         Around(plate, 200, 300, 4).ShouldContain(static s => s.Outcome == StarFitOutcome.Subtracted);
     }
 
+    [Fact(Timeout = 300_000)]
+    public async Task AStarOfHardlyMoreThanAPixelGoesWhereTheCatalogueHasItAndAHotPixelStays()
+    {
+        // Two of them alike, 0.4 times as wide as a star of this field. The catalogue has a star of that light at the second.
+        const double height = 200 * Sigma, wide = 0.4;
+        var field = MakeField(1, blobs: [(600.0, 800.0, height, wide), (200.0, 300.0, height, wide)]);
+        List<FrameStar> stars = [.. CatalogueOf(field), CatalogueStarOf(200.2, 300.1, height * 2 * wide * wide / (1 + (wide * wide)))];
+
+        var plate = await ClassicalStarRemover.BuildAsync(field.Image, stars, options: null, cancellationToken: TestContext.Current.CancellationToken);
+
+        Say("no star", Around(plate, 600, 800, 4));
+        Say("a star", Around(plate, 200, 300, 4));
+        var plane = plate.Plate.GetChannelSpan(0);
+        output.WriteLine($"over the sky, in noises: {(plane[800 * Size + 600] - Sky) / Sigma:F0} and {(plane[300 * Size + 200] - Sky) / Sigma:F1}");
+        Around(plate, 600, 800, 4).ShouldContain(static s => s.Outcome == StarFitOutcome.TooNarrow);
+        plane[800 * Size + 600].ShouldBe(field.Image.GetChannelSpan(0)[800 * Size + 600], (float)(0.1 * Sigma));
+        Around(plate, 200, 300, 4).ShouldContain(static s => s.Outcome == StarFitOutcome.Subtracted && !s.SecondPass);
+        ((plane[300 * Size + 200] - Sky) / Sigma).ShouldBe(0.0, 6.0);
+    }
+
     [Theory(Timeout = 300_000)]
     [InlineData(5.0, 1.0)]
     [InlineData(8.0, 0.4)]

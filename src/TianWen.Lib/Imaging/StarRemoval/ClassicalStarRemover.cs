@@ -1380,7 +1380,8 @@ public static class ClassicalStarRemover
                 fit.Outcome = StarFitOutcome.Knot;
                 return fit;
             }
-            if (ratio < options.MinWidthScale)
+            // Narrower than a star is a hot pixel, unless the catalogue has a star there of about its light: that one goes at the width it has.
+            if (ratio < options.MinWidthScale && !(catalogue.IsOnlyStars && catalogue.IsNotBurntOut && !fit.Saturated))
             {
                 fit.Outcome = StarFitOutcome.TooNarrow;
                 return fit;
