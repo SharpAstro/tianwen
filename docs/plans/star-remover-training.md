@@ -1643,7 +1643,7 @@ remover two faults, and the two are its own known ones:
 it about each spot (`CatalogueWitness`; `dataset starless-plates --core-catalogue`, on by default; our own reader, the largest
 database found). Without a solution or a database the catalogue is asked nothing and the form decides. That is not quite the form of
 before: the burnt-out height under **A flat top** below is a rule of the form, new here and applied with or without a catalogue, and
-so are the three fixes under **Three older faults**.
+so are the four fixes under **Four older faults**.
 
 - **The catalogue's stars are put where the photo has them** (`CataloguePlaces`). Most of the solutions have no distortion terms, so
   they are right in the middle and off towards the corners: the worst of 25 regions is off by more than 2 px on 17 of 140 photos
@@ -1688,7 +1688,7 @@ so are the three fixes under **Three older faults**.
 - **A galaxy's core** is in the star database as a star of its own. Those are left out by the catalogued galaxies' places
   (`GalaxyNuclei.WithoutNuclei`).
 
-**Three older faults, found on the way.** Between two holes a pixel or two could stay unfilled that had lain under a star's
+**Four older faults, found on the way.** Between two holes a pixel or two could stay unfilled that had lain under a star's
 light; the fill spread them over both holes as a coloured patch. And the grain drawn into a hole was read off first differences,
 which count a slope as noise, so on a nebula's ridge it was up to seven times the photo's. It is now held to what second
 differences say just round the hole, which a slope does not touch.
@@ -1699,6 +1699,10 @@ against such fits (#1867) asked each channel for its height, and off the photo n
 Nothing came off the plate for that star, and the fill, which goes as far as a star of that height would reach, painted the corner
 over, 560 px from there. The height a star was fitted at is held to the same bound now. That refuses 2 of 969,437 taken stars, both
 on this photo.
+
+The fourth is on a colour plate: each channel's height of a fitted star, single or one of a pair, was read in a window 2 px wider than
+the one the luminance was fitted in. Five pixels from a bright pair over a ridge the colours came out at less than half of the star, and
+the rest of it stayed. The channels are now read in the luminance fit's own window, which changes the colour heights of fitted stars.
 
 **Measured on fifteen whole photos**, from eight cameras. What stands of a star's light, over the ring round it, at the 98,385 lone
 stars the catalogue confirms: the share of them left standing, on the stored plate and on the new one. Over 400 noises none
