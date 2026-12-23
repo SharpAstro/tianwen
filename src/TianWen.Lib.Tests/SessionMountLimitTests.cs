@@ -458,6 +458,60 @@ public class SessionMountLimitTests(ITestOutputHelper output)
         Math.Abs(await PrimaryAxisAsync(ctx, ct)).ShouldBeInRange(7.5, 15, "where the limit stopped it; a flip lands at 88 degrees");
     }
 
+    /// <summary>A goto that is still under way as the flip begins is waited for, and the limit can end it in that wait. The flip's own goto must not follow.</summary>
+    [Fact(Timeout = 60_000)]
+    public async Task AFlipWhoseWaitForAGotoTheLimitEndedSendsNoGotoOfItsOwn()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var ctx = await SkyWatcherRigAsync(StopTrackingPastTheMeridian, hourAngleHours: 1.0, ct);
+        await ctx.Session.PollDeviceStatesAsync(ct);
+        // As in AGotoPastTheLimitIsEndedWhereItComesToIt: a goto to an hour past the limit, which nothing has looked at yet.
+        await ctx.Mount.SetSideOfPierAsync(PointingState.ThroughThePole, ct);
+        (await ctx.Mount.IsSlewingAsync(ct)).ShouldBeTrue("premise: a goto is under way");
+        ctx.Session.MountLimitVerdict.IsBreached.ShouldBeFalse("premise: the limit has not acted yet");
+
+        var lst = await ctx.Mount.GetSiderealTimeAsync(ct);
+        var acrossTheMeridian = new ScheduledObservation(
+            new Target(CoordinateUtils.ConditionRA(lst - 0.05), -15.0, "Past the meridian", null), ctx.TimeProvider.GetUtcNow(), TimeSpan.FromHours(1),
+            AcrossMeridian: true, FilterPlan: FilterPlanBuilder.BuildSingleFilterPlan(TimeSpan.FromSeconds(30)), Gain: null, Offset: null);
+        var flip = await ctx.Session.PerformMeridianFlipAsync(acrossTheMeridian, alreadyFlipped: false, ct);
+
+        flip.Success.ShouldBeFalse();
+        ctx.Session.MountLimitVerdict.Kind.ShouldBe(MountLimitKind.Meridian);
+        (await ctx.Mount.IsTrackingAsync(ct)).ShouldBeFalse();
+        Math.Abs(await PrimaryAxisAsync(ctx, ct)).ShouldBeInRange(92.5, 98, "where the limit ended the goto");
+    }
+
+    /// <summary>A run that waits for a silent mount looks at the limits, so one can act there. The mount is not to be set to track again after it.</summary>
+    [Fact(Timeout = 60_000)]
+    public async Task AMountItsLimitStoppedIsNotSetToTrackAgain()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var ctx = await TrackingRigAsync(output, StopTrackingPastTheMeridian, 1.0, ct);
+        await ctx.Session.PollDeviceStatesAsync(ct);
+        var limit = ctx.Session.MountLimitVerdict.Describe();
+
+        (await ctx.Session.EnsureMountTracksAsync(ct)).ShouldBe(limit);
+
+        (await ctx.Mount.IsTrackingAsync(ct)).ShouldBeFalse();
+    }
+
+    /// <summary>A limit that acted before the guider is calibrated, in the autofocus or the cloud gate, is not answered by the goto to where it calibrates.</summary>
+    [Fact(Timeout = 60_000)]
+    public async Task AStageAfterALimitSendsNoGoto()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var ctx = await TrackingRigAsync(output, StopTrackingPastTheMeridian, 1.0, ct);
+        await ctx.Session.PollDeviceStatesAsync(ct);
+        var limit = ctx.Session.MountLimitVerdict.Describe();
+
+        var failure = await Should.ThrowAsync<SessionFailedException>(async () => await ctx.Session.CalibrateGuiderAsync(ct));
+
+        failure.Message.ShouldBe(limit);
+        (await ctx.Mount.IsSlewingAsync(ct)).ShouldBeFalse();
+        (await ctx.Mount.GetDeclinationAsync(ct)).ShouldBe(45.0, tolerance: 1e-3, "where the limit stopped it; the guider calibrates at 0");
+    }
+
     /// <summary>
     /// The side the tube came from says nothing of where a goto put it down. Judged by it, as the question for the new one got no answer, a mount two hours west
     /// of the meridian was two hours past its limit.

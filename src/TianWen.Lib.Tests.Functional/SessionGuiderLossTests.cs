@@ -155,6 +155,37 @@ public class SessionGuiderLossTests(ITestOutputHelper output)
     }
 
     /// <summary>
+    /// The mount stops at a limit of its own while the run waits for the guider to stop before a target. The limit has acted once, so the slew that followed the
+    /// wait sent the mount on its way, tracking again.
+    /// </summary>
+    [Fact(Timeout = 120_000)]
+    public async Task AMountThatStopsAtItsLimitWhileTheGuiderIsWaitedForIsNotSlewed()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var ctx = await CreateAsync(ct);
+        var guider = GuiderOf(ctx);
+        guider.IsGone = true;
+        double? stoppedAt = null;
+
+        await RunAsync(ctx, Observing(ctx), ct, onIteration: async () =>
+        {
+            if (stoppedAt is null && ctx.Session.CurrentActivity is WaitingForTheGuider)
+            {
+                await ctx.Mount.SetTrackingAsync(false, ct);
+                stoppedAt = await ctx.Mount.GetDeclinationAsync(ct);
+            }
+        });
+
+        var whereItStopped = stoppedAt.ShouldNotBeNull("premise: the guider was waited for");
+        ctx.Session.MountLimitVerdict.Kind.ShouldBe(MountLimitKind.DriverEnforced);
+        (await ctx.Mount.GetDeclinationAsync(ct)).ShouldBe(whereItStopped, 0.001, "no slew to the target");
+        (await ctx.Mount.IsTrackingAsync(ct)).ShouldBeFalse("nobody switched it on again");
+        ctx.Session.TotalFramesWritten.ShouldBe(0);
+        guider.GuideStartAttempts.ShouldBe(0);
+        ctx.Session.ActiveObservation.ShouldNotBeNull("no target is passed over for it");
+    }
+
+    /// <summary>
     /// Each command a run gives while it observes, to a guider that was closed a moment before. The run takes lights again once somebody has started it, and
     /// passes over no target for it.
     /// </summary>

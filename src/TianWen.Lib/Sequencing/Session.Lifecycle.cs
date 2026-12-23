@@ -93,10 +93,16 @@ internal partial record Session
         var mount = Setup.Mount.Driver;
         for (var attempt = 1; ; attempt++)
         {
+            // A limit that acted in an earlier stage, or in the wait below for the mount to track, would not stop this goto.
+            if (MountEndsTheRun is { } ended)
+            {
+                return ended;
+            }
+
             Exception? failure = null;
             try
             {
-                await ResilientInvokeAsync(mount, begin, ResilientCallOptions.AbsoluteMove, cancellationToken).ConfigureAwait(false);
+                await ResilientInvokeAsync(mount, begin,ResilientCallOptions.AbsoluteMove, cancellationToken).ConfigureAwait(false);
 
                 _currentActivity = "Waiting for slew to complete\u2026";
                 if (await ResilientInvokeAsync(
@@ -444,6 +450,7 @@ internal partial record Session
     /// <summary>
     /// Null when the mount tracks, set to if it did not; else, logged, what to tell the person. A mount that does not answer is asked for as long as the imaging
     /// loop goes on without it (<see cref="MaxDeviceSilence"/>): it stops the guiding within seconds, which brings the run back here, before the next slew.
+    /// A mount that its limit stopped, or that lost its position, is not set to track (<see cref="MountEndsTheRun"/>).
     /// </summary>
     internal async ValueTask<string?> EnsureMountTracksAsync(CancellationToken cancellationToken)
     {
@@ -452,6 +459,11 @@ internal partial record Session
         var refusals = 0;
         while (true)
         {
+            if (MountEndsTheRun is { } ended)
+            {
+                return ended;
+            }
+
             Exception? failure = null;
             try
             {

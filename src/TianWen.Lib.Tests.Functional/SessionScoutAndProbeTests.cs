@@ -529,6 +529,46 @@ public class SessionScoutAndProbeTests(ITestOutputHelper output)
         (await ctx.Mount.GetDeclinationAsync(ct)).ShouldBe(besideIt, 0.001);
     }
 
+    /// <summary>A mount that stops while the scout exposes on the target, as at a limit, is not sent to look beside it.</summary>
+    [Fact(Timeout = 60_000)]
+    public async Task AMountThatStopsWhileTheScoutExposesIsNotNudged()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var seagull = Obs(7.06, -10.7, "Seagull");
+        await using var ctx = await CreateScoutSessionAsync([Obs(3.79, 24.1, "M45 prev"), seagull],
+            SessionTestHelper.DefaultConfiguration with { ScoutExposure = TimeSpan.FromSeconds(30) }, cancellationToken: ct);
+        ctx.Session.SetBaselineForObservationForTest(0,
+        [
+            new FrameMetrics(StarCount: 50, MedianHfd: 2.5f, MedianFwhm: 3.0f,
+                Exposure: TimeSpan.FromSeconds(2), Gain: 0, FilterPosition: -1),
+        ]);
+        ctx.Session.AdvanceObservationForTest();
+        ctx.Session.AdvanceObservationForTest();
+        ctx.Camera.CloudCoverage = 0.98;
+        var transform = (await ctx.Mount.TryGetTransformAsync(ct)).ShouldNotBeNull();
+        var target = (await ctx.Mount.TryTransformJ2000ToMountNativeAsync(transform, seagull.Target.RA, seagull.Target.Dec, updateTime: true, ct)).ShouldNotBeNull();
+        await ctx.Mount.SyncRaDecAsync(target.RaMount, target.DecMount, ct);
+        await ctx.Mount.SetTrackingAsync(true, ct);
+
+        double? stoppedAt = null;
+        ctx.TimeProvider.ExternalTimePump = true;
+        var scouting = ctx.Track(Task.Run(async () => await ctx.Session.ScoutAndProbeAsync(seagull, ctx.Token), ctx.Token));
+        await ctx.TimeProvider.PumpUntilCompletedAsync(scouting, TimeSpan.FromMinutes(20), onIteration: async _ =>
+        {
+            if (stoppedAt is null && ctx.Camera.LastExposureStartTime is not null)
+            {
+                await ctx.Mount.SetTrackingAsync(false, ct);
+                stoppedAt = await ctx.Mount.GetDeclinationAsync(ct);
+            }
+        }, cancellationToken: ct);
+        await scouting;
+
+        var whereItStopped = stoppedAt.ShouldNotBeNull("premise: the scout exposed");
+        ctx.Session.MountLimitVerdict.Kind.ShouldBe(MountLimitKind.DriverEnforced);
+        (await ctx.Mount.IsTrackingAsync(ct)).ShouldBeFalse();
+        (await ctx.Mount.GetDeclinationAsync(ct)).ShouldBe(whereItStopped, 0.001);
+    }
+
     [Fact(Timeout = 30_000)]
     public async Task GivenRisingTargetWhenEstimateObstructionClearTimeThenReturnsPositive()
     {

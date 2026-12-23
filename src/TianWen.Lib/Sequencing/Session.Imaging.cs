@@ -86,6 +86,12 @@ internal partial record Session
                 return;
             }
 
+            // The wait for a guider can take minutes, and a limit reached in it has acted once: it would not stop the slew below.
+            if (MountEndsTheRun is not null)
+            {
+                continue; // the next pass ends the loop
+            }
+
             _currentActivity = $"Slewing to {observation.Target.Name}\u2026";
 
             // Set camera target early so centering plate-solve has correct metadata
@@ -1748,13 +1754,6 @@ internal partial record Session
 
         for (var attempt = 1; attempt <= maxFlipAttempts; attempt++)
         {
-            // A limit that stopped the mount on its way over acts once, so it would not stop the next goto.
-            if (MountEndsTheRun is { } reason)
-            {
-                _logger.LogError("Meridian flip: given up for {Target}: {Reason}", observation.Target, reason);
-                return MeridianFlipResult.Failed;
-            }
-
             // Offset RA slightly westward (lower RA = more positive HA) to ensure
             // the mount doesn't land right on the meridian and flip back
             var offsetRA = observation.Target.RA - raOffsetHours * attempt;
@@ -1775,9 +1774,16 @@ internal partial record Session
                         ResilientCallOptions.IdempotentRead, cancellationToken).ConfigureAwait(false);
                 }
 
+                // A limit that stopped the mount on its way over, or in the wait above, acts once: it would not stop the next goto.
+                if (MountEndsTheRun is { } reason)
+                {
+                    _logger.LogError("Meridian flip: given up for {Target}: {Reason}", observation.Target, reason);
+                    return MeridianFlipResult.Failed;
+                }
+
                 var (postCondition, _) = await ResilientInvokeAsync(
                     mount.Driver,
-                    ct => mount.Driver.BeginSlewToTargetAsync(slewTarget, Configuration.MinHeightAboveHorizon, ct),
+                    ct => mount.Driver.BeginSlewToTargetAsync(slewTarget,Configuration.MinHeightAboveHorizon, ct),
                     ResilientCallOptions.NonIdempotentAction, cancellationToken).ConfigureAwait(false);
 
                 if (postCondition is not SlewPostCondition.Slewing)

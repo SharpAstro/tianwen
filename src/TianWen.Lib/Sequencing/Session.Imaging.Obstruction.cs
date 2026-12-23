@@ -297,6 +297,13 @@ internal partial record Session
             return (preMetrics, ScoutClassification.Transparency);
         }
 
+        // A limit reached during the scout exposures has acted once: it would not stop the goto up.
+        if (MountEndsTheRun is not null)
+        {
+            _logger.LogWarning("Scout: the mount is not to be moved any more, so no nudge test.");
+            return (preMetrics, ScoutClassification.Transparency);
+        }
+
         var nudgeTarget = observation.Target with { Dec = observation.Target.Dec + nudgeDeg };
         _logger.LogInformation(
             "Scout nudge: slewing +{NudgeDeg:F2}° in declination to {NudgeTarget}.",
