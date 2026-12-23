@@ -1432,8 +1432,8 @@ public static class ClassicalStarRemover
         }
 
         // Whether a fit holds a fair part of the light its source was found by. The finder's filter is as wide as a star, so a star of another
-        // width, in stars, shows in it at 2w^2 / (1 + w^2) of its height. On the photos of 2026-12-24 the small stars held half or more (561 of
-        // 576 on the wide Carina photo), and what a pair leaves a tenth or less.
+        // width, in stars, shows in it at 2w^2 / (1 + w^2) of its height. Of the 576 small stars of the wide Carina photo of 2025-01-14, 561
+        // held half or more; what a pair leaves holds a tenth or less.
         private bool HoldsItsLight(PointSource s, double amplitude, double width)
             => amplitude * 2.0 * width * width / (1.0 + width * width) >= CatalogueWitness.ExplainedShare * Light(s);
 

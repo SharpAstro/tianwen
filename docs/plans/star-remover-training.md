@@ -1658,9 +1658,9 @@ database found). Without a solution or a database the form decides, as before.
   others may be 1.6. Of the 6,738 such spots the stored plates have taken, 103 are wider.
 - **A wide spot whose stars bring half its light or more** is a group too close to part, and goes whole.
 - **A spot narrower than half a star** is a hot pixel by its form. Where the catalogue has a star of about its light, and the fit holds
-  at least a quarter of the light the spot was found by, it is a star that fills hardly more than a pixel, and goes: 570 on the wide
-  Carina photo of 2025-01-14, whose stars are 1.5 px wide in green and blue. Of 584 such stars the stored plate has left 306. What two
-  stars taken as a pair leave is narrow too, but holds a tenth of that light or less, and is left alone.
+  at least a quarter of the light the spot was found by, it is a star that fills hardly more than a pixel, and goes. The wide Carina
+  photo of 2025-01-14, whose stars are 1.5 px wide in green and blue, has 584 of them: 306 stand on the stored plate, none on the new
+  one. What two stars taken as a pair leave is narrow too, but holds a tenth of that light or less, and is left alone.
 - **A catalogued star that still stands** after the search is looked for at its own place and held to its catalogued brightness. The
   solution is off by a tenth of a pixel or so, the same for stars near each other; with that read off the lone stars, their
   places agree to 0.03 px.
