@@ -9,6 +9,7 @@ using System.Text.Json.Serialization;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
+using TianWen.Lib.Astrometry.Catalogs;
 using TianWen.Lib.Imaging.Sources;
 using TianWen.Lib.Imaging.StarRemoval;
 
@@ -60,9 +61,11 @@ public static class DatasetStarlessReport
     /// (<see cref="StarlessFieldProfile"/>), measured as the builder measures it, where it has none (every one with
     /// <paramref name="Force"/>), and check it against the beta the store recorded for the plate.</param>
     /// <param name="Plate">The builder's knobs; null is the design's defaults.</param>
+    /// <param name="Catalogue">The star catalogue asked, on a plate-solved master, which point sources can be stars
+    /// (<see cref="ClassicalStarRemover.BuildAsync(Image, IReadOnlyList{FrameStar}, StarlessPlateOptions, ILogger, CancellationToken)"/>).</param>
     public sealed record RunOptions(
         ImmutableArray<string> Masters, string OutputRoot, bool WritePlates = true, int ProbeHoles = 100, bool Force = false, bool ProfilesOnly = false,
-        StarlessPlateOptions? Plate = null);
+        StarlessPlateOptions? Plate = null, CoreCatalogueChoice Catalogue = CoreCatalogueChoice.None);
 
     /// <summary>What a run did.</summary>
     public sealed record RunResult(int Measured, int Skipped, int Failed, string ReportPath, bool Stopped = false);
@@ -78,9 +81,11 @@ public static class DatasetStarlessReport
     /// <param name="WritePlates">Whether it writes the plates, or measures only.</param>
     /// <param name="Force">Whether it builds masters the store already holds again.</param>
     /// <param name="ProfilesOnly">Whether it builds no plate and writes field profiles only.</param>
+    /// <param name="Catalogue">The star catalogue asked about each solved master's sources (<see cref="CoreCatalogue.Source"/>); null for a
+    /// run from before one was.</param>
     public sealed record StarlessRunProvenance(
         DateTimeOffset StartedUtc, string Version, string? Commit, DateTime? BuiltUtc, StarlessPlateOptions Builder,
-        int Masters, bool WritePlates, bool Force, bool ProfilesOnly);
+        int Masters, bool WritePlates, bool Force, bool ProfilesOnly, string? Catalogue = null);
 
     /// <summary>One master's record in the store.</summary>
     /// <param name="Master">The master's file name.</param>
@@ -92,9 +97,9 @@ public static class DatasetStarlessReport
         int Found, int Subtracted, int Knots, int TooNarrow, int NoFit, int Merged, int Saturated, int SecondPass,
         StarlessPlateStatistics Statistics, ImmutableArray<FillProbeBand> Fill, ImmutableArray<float> CoreRadii);
 
-    /// <summary>Runs the report.</summary>
+    /// <summary>Runs the report. <paramref name="embedded"/> is the catalogue asked where no star database is installed.</summary>
     public static async Task<RunResult> RunAsync(
-        RunOptions options, ILogger? logger = null, IProgress<string>? progress = null, CancellationToken cancellationToken = default)
+        RunOptions options, ILogger? logger = null, IProgress<string>? progress = null, ICelestialObjectDB? embedded = null, CancellationToken cancellationToken = default)
     {
         var statsDir = Path.Combine(options.OutputRoot, "stats");
         var platesDir = Path.Combine(options.OutputRoot, "plates");
@@ -119,7 +124,7 @@ public static class DatasetStarlessReport
         await JsonLinesFile.AppendRecordAsync(
             Path.Combine(statsDir, ProvenanceFileName),
             new StarlessRunProvenance(DateTimeOffset.UtcNow, BuildInfo.Version, BuildInfo.CommitSha, BuildInfo.BuiltUtc, builder,
-                options.Masters.Length, options.WritePlates, options.Force, options.ProfilesOnly),
+                options.Masters.Length, options.WritePlates, options.Force, options.ProfilesOnly, CoreCatalogue.Source(options.Catalogue)),
             DatasetStarlessJsonContext.Default.StarlessRunProvenance, cancellationToken);
 
         if (options.ProfilesOnly)
@@ -155,7 +160,17 @@ public static class DatasetStarlessReport
                     failed++;
                     continue;
                 }
-                var plate = await ClassicalStarRemover.BuildAsync(image, builder, logger, cancellationToken);
+                var stars = await CoreCatalogue.ReadAsync(options.Catalogue, wcs, image.Width, image.Height, embedded, say: null, cancellationToken);
+                if (stars is not null && wcs is { } solution && embedded is not null)
+                {
+                    await embedded.InitDBAsync(waitForTycho2BulkLoad: false, cancellationToken);
+                    stars = GalaxyNuclei.WithoutNuclei(stars, embedded, solution, image.Width, image.Height);
+                }
+                if (options.Catalogue is not CoreCatalogueChoice.None)
+                {
+                    progress?.Report($"[starless] {name}: " + (stars is null ? "no catalogued stars, each source is judged by its form alone" : $"{stars.Count} catalogued stars"));
+                }
+                var plate = await ClassicalStarRemover.BuildAsync(image, stars, builder, logger, cancellationToken);
                 var fill = options.ProbeHoles > 0
                     ? StarlessFillProbe.Measure(plate, StarlessFillProbe.DefaultRadii, options.ProbeHoles, cancellationToken: cancellationToken)
                     : ImmutableArray<FillProbeBand>.Empty;
@@ -178,17 +193,17 @@ public static class DatasetStarlessReport
                     }
                 }
                 var (channels, width, height) = image.Shape;
-                var stars = plate.Stars;
+                var sources = plate.Stars;
                 var record = new StarlessMasterRecord(
                     name, width, height, channels, DateTimeOffset.UtcNow,
-                    stars.Length,
-                    stars.Count(static s => s.Outcome == StarFitOutcome.Subtracted),
-                    stars.Count(static s => s.Outcome == StarFitOutcome.Knot),
-                    stars.Count(static s => s.Outcome == StarFitOutcome.TooNarrow),
-                    stars.Count(static s => s.Outcome == StarFitOutcome.NoFit),
-                    stars.Count(static s => s.Outcome == StarFitOutcome.Merged),
-                    stars.Count(static s => s.Saturated),
-                    stars.Count(static s => s.SecondPass),
+                    sources.Length,
+                    sources.Count(static s => s.Outcome == StarFitOutcome.Subtracted),
+                    sources.Count(static s => s.Outcome == StarFitOutcome.Knot),
+                    sources.Count(static s => s.Outcome == StarFitOutcome.TooNarrow),
+                    sources.Count(static s => s.Outcome == StarFitOutcome.NoFit),
+                    sources.Count(static s => s.Outcome == StarFitOutcome.Merged),
+                    sources.Count(static s => s.Saturated),
+                    sources.Count(static s => s.SecondPass),
                     plate.Statistics, fill, Summarise(cores));
                 await JsonLinesFile.AppendRecordAsync(storePath, record, DatasetStarlessJsonContext.Default.StarlessMasterRecord, cancellationToken);
                 store[name] = record;

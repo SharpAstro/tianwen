@@ -18,7 +18,7 @@ public sealed class CataloguePlanesTests
 {
     private const int Size = 400;
 
-    private static WCS FrameAt(double raHours, double decDeg, double arcsecPerPx, int size = Size)
+    internal static WCS FrameAt(double raHours, double decDeg, double arcsecPerPx, int size = Size)
     {
         var scale = arcsecPerPx / 3600.0;
         return new WCS(raHours, decDeg)

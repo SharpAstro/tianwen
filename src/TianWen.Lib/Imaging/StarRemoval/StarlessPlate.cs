@@ -69,11 +69,14 @@ public enum StarFitModel
 /// <param name="Texture">The structure under the star: the sky map's spread over the pixels' own noise, the factor the
 /// hole tests' noise was cut by. 1 on a smooth sky or glow, above it where a nebula's texture (or a crowd of fainter stars)
 /// moves the sky within a few pixels; 1.6 in the Orion master's M42 core. NaN where the centre is off the frame.</param>
+/// <param name="Catalogue">What the star catalogue says of it. A source left as structure (<see cref="StarFitOutcome.Knot"/>) that it has no
+/// star for is a nebula to keep, whatever removes the stars.</param>
+/// <param name="CatalogueShare">The part of its light that the catalogued stars about it bring at its place.</param>
 public readonly record struct FittedStar(
     float X, float Y, float Significance, float Amplitude, float WidthScale, float Sky, float LocalSigma,
     StarFitOutcome Outcome, bool Saturated, bool Inpainted, float CoreResidual, float CoreBias, bool SecondPass, float HoleDepth,
     StarFitModel Model = StarFitModel.None, ImmutableArray<float> ChannelAmplitudes = default, float SkyAbove = float.NaN,
-    float Texture = float.NaN);
+    float Texture = float.NaN, CatalogueWord Catalogue = CatalogueWord.Silent, float CatalogueShare = 0f);
 
 /// <summary>One significance band of the report. Bands are on the finder's first-pass significance.</summary>
 /// <param name="SigmaLow">Lower edge, inclusive.</param>
@@ -155,6 +158,9 @@ public sealed record StarlessPlate(
 /// inpainted.</param>
 /// <param name="Seed">The fill's noise seed; the same seed gives the same plate.</param>
 /// <param name="SecondPass">Run the finder again on the first pass's residual.</param>
+/// <param name="MaxWidthScaleWithoutStar"><paramref name="MaxWidthScale"/> for a source the star catalogue has no star for, though it goes
+/// deeper than the source is bright (<see cref="CatalogueWitness"/>): the photo's own stars reach 1.2 to 1.4 where they only look burnt
+/// out, the Ghost Head's knots 3 to 5, IC 2145 2.7 and the Magellanic Clouds' globular clusters 2.</param>
 public sealed record StarlessPlateOptions(
     float DetectionSigma = 5f,
     float LeftoverSigma = 4f,
@@ -165,7 +171,8 @@ public sealed record StarlessPlateOptions(
     float MinPeakExplained = 0.5f,
     float InpaintSigma = 3f,
     int Seed = 0x5EED,
-    bool SecondPass = true)
+    bool SecondPass = true,
+    float MaxWidthScaleWithoutStar = 1.3f)
 {
     /// <summary>The design's defaults.</summary>
     public static StarlessPlateOptions Default { get; } = new StarlessPlateOptions();

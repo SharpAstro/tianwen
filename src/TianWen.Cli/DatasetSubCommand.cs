@@ -982,6 +982,9 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
 
         // The conversion and the range check are one custom parser: reading a converted value in a validator throws
         // InvalidOperationException out of Parse when the token is not a number.
+        var catalogueOpt = ImageSubCommand.CoreCatalogueOption();
+        catalogueOpt.Description = "The star catalogue asked, on a plate-solved master, which points of light can be stars: a small nebula it has no star for "
+            + "stays in the plate, a catalogued star on a nebula goes (auto: the star database ASTAP installs, else the embedded catalogue; none: by form alone).";
         var detectionSigmaOpt = new Option<float?>("--detection-sigma")
         {
             CustomParser = result =>
@@ -1010,7 +1013,7 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
             "Resumes: a master already in the store is skipped. Create <out>/" + DatasetStarlessReport.StopFileName +
             " to stop before the next master.")
         {
-            Options = { mastersOpt, outOpt, noPlatesOpt, probeOpt, forceOpt, profilesOnlyOpt, detectionSigmaOpt },
+            Options = { mastersOpt, outOpt, noPlatesOpt, probeOpt, forceOpt, profilesOnlyOpt, catalogueOpt, detectionSigmaOpt },
         };
         // --profiles-only builds no plate, so a threshold there would be recorded as the one the plates were made with.
         command.Validators.Add(result =>
@@ -1054,9 +1057,11 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
                     ProfilesOnly: parseResult.GetValue(profilesOnlyOpt),
                     Plate: parseResult.GetValue(detectionSigmaOpt) is { } detectionSigma
                         ? StarlessPlateOptions.Default with { DetectionSigma = detectionSigma }
-                        : null),
+                        : null,
+                    Catalogue: CoreCatalogue.Parse(parseResult.GetValue(catalogueOpt))),
                 logger,
                 progress: new Progress<string>(line => consoleHost.WriteScrollable(line)),
+                embedded: objectDb,
                 cancellationToken: ct);
 
             consoleHost.WriteScrollable(
