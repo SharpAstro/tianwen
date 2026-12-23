@@ -279,12 +279,17 @@ internal class AscomCameraDriver : AscomDeviceDriverBase, ICameraDriver
 
     public ValueTask SetReadoutModeAsync(string? value, CancellationToken cancellationToken = default)
     {
-        int idx;
-        if (Connected && value is { Length: > 0 } && (idx = ReadoutModes.IndexOf(value)) is >= 0 and <= short.MaxValue)
+        if (value is not { Length: > 0 })
         {
-            return SafeValueTask(() => _camera.ReadoutMode = (short)idx);
+            return ValueTask.CompletedTask;
         }
-        return ValueTask.CompletedTask;
+        if (!Connected)
+        {
+            throw new InvalidOperationException("Camera is not connected");
+        }
+
+        var index = (short)CameraReadoutMode.Find(_readoutModes, value);
+        return SafeValueTask(() => _camera.ReadoutMode = index);
     }
 
     // Cached on first read: _camera.ImageArray marshals the ENTIRE frame over COM on every access,

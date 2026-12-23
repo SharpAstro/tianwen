@@ -159,7 +159,10 @@ public interface ICameraDriver : IDeviceDriver
 
     ValueTask<string?> GetReadoutModeAsync(CancellationToken cancellationToken = default);
 
-    /// <summary>Switches to the readout mode named <paramref name="value"/>, one of <see cref="ReadoutModes"/>; null changes nothing.</summary>
+    /// <summary>
+    /// Switches to the readout mode named <paramref name="value"/>, one of <see cref="ReadoutModes"/> in any case; null changes nothing, and a mode the
+    /// camera does not have is refused.
+    /// </summary>
     ValueTask SetReadoutModeAsync(string? value, CancellationToken cancellationToken = default);
 
     ValueTask<bool> GetFastReadoutAsync(CancellationToken cancellationToken = default);

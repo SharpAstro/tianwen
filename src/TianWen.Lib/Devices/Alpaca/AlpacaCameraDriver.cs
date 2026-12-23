@@ -327,10 +327,8 @@ internal class AlpacaCameraDriver(AlpacaDevice device, IServiceProvider serviceP
 
     public async ValueTask SetReadoutModeAsync(string? value, CancellationToken cancellationToken = default)
     {
-        if (value is null) return;
-        var idx = Array.IndexOf(_readoutModes, value);
-        if (idx < 0) return;
-        await PutPropertyAsync("readoutmode", "ReadoutMode", idx);
+        if (value is not { Length: > 0 }) return;
+        await PutPropertyAsync("readoutmode", "ReadoutMode", CameraReadoutMode.Find(_readoutModes, value));
     }
 
     // Frame downloaded + decoded once when the server first reports the image ready
