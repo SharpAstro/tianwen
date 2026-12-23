@@ -350,6 +350,8 @@ public class WireframeSweepTests
             state.AdvancedDeviceSettingsExpanded = true;
         }), [$"Cycle_{DeviceQueryKey.PulseGuideSource.Key}", $"Inc_{DeviceQueryKey.MaxCalibrationAttempts.Key}"]),
         ["equipment, the mount's limits being edited"] = (Equipment(static (state, _) => state.IsEditingMountLimits = true), ["CycleLimitsEnabled"]),
+        ["equipment, the mount tracks"] = (MountStatus(slewing: false), []),
+        ["equipment, the mount slews"] = (MountStatus(slewing: true), []),
         // High speed's switch is on from the start.
         ["planetary, the capture panel"] = (CapturePanel(press: null), []),
         ["planetary, high speed off"] = (CapturePanel(press: "HighSpeed"), []),
@@ -377,6 +379,22 @@ public class WireframeSweepTests
         ["viewer, white balance popover with its calibration on"] = (ViewerScenario("white balance popover, calibrated"), ["ToggleColorCalibration"]),
         ["viewer, enhance popover of a planet"] = (ViewerScenario("enhance popover of a planet, sharpened"), ["WaveletToggle"]),
         ["viewer, background popover of a stretched picture"] = (ViewerScenario("background popover, stretched"), []),
+    };
+
+    // The long-named rig with its mount connected and the section open that says what the mount does.
+    private static Draw MountStatus(bool slewing) => (renderer, content, scale) =>
+    {
+        var app = LongNamedRig();
+        var mount = app.ActiveProfile?.Data?.Mount ?? throw new InvalidOperationException("the rig has a mount");
+        var tab = new EquipmentTab<RgbaImage>(renderer)
+        {
+            DpiScale = scale,
+            FontPath = AppFace.Text,
+            ReachabilityOverride = uri => DeviceBase.SameDevice(uri, mount) ? EquipmentActions.DeviceReachability.Connected : EquipmentActions.DeviceReachability.Disconnected,
+        };
+        tab.State.ExpandedDeviceSettingsUri = $"MountStatusPane:{mount.DeviceKey}";
+        tab.Render(app, content, new LiveSessionState { MountState = new MountState(5.59, -5.39, -1.2, PointingState.Normal, IsSlewing: slewing, IsTracking: true) });
+        return Drawn(tab);
     };
 
     private static Draw CapturePanel(string? press) => (renderer, content, scale) =>
@@ -547,6 +565,8 @@ public class WireframeSweepTests
         ["live session, the quit asks with a camera to warm up"] = ["Quit TianWen", "Escape: stay", "Warm up and disconnect"],
         ["live session, control is asked for"] = [ControlRequestQuestion.Title, "Escape: answer later, on the Home card", "Allow", "Decline"],
         ["equipment, a profile switch is refused"] = ["Cannot switch profile", "OK"],
+        ["equipment, the mount tracks"] = ["Tracking"],
+        ["equipment, the mount slews"] = ["Slewing"],
     };
 
     /// <summary>
@@ -751,6 +771,12 @@ public class WireframeSweepTests
                 HashSet<string> greyed = ofTheSky && _sky is { State: var sky }
                     ? [.. SkyMapLayers.All.Where(l => !l.Available(sky)).SelectMany(l => new[] { l.Label, l.KeyLabel })]
                     : [];
+                // A state drawn for the sake of a word says it, or that word is read nowhere.
+                foreach (var must in MustShow.TryGetValue(tab, out var said) && Dressed.ContainsKey(tab) ? said : [])
+                {
+                    frame.Texts.ShouldContain(t => t.Text == must && t.Visible.Width > 0f && t.Visible.Height > 0f, $"{tab}, {theme}");
+                }
+
                 var seen = new HashSet<(RGBAColor32, RGBAColor32)>();
                 foreach (var word in renderer.Words())
                 {
@@ -871,8 +897,9 @@ public class WireframeSweepTests
     }
 
     /// <summary>
-    /// The dials of the Tone popover and of the wavelets are told apart by a hue for each group by day. At night, which spends no blue, they are the accent, and the
-    /// dim ink where the sharpening is off. Read off the dials, not off the frame's pixels: the toolbar's swatches keep their blue there (#2858).
+    /// The dials of the Tone and the Background popover and of the wavelets are told apart by a hue for each group by day. At night, which spends
+    /// no blue, they are the accent, and the dim ink where the sharpening is off. Read off the dials, not off the frame's pixels: the toolbar's
+    /// swatches keep their blue there (#2858).
     /// </summary>
     [Theory]
     [InlineData(UiThemeState.Light)]
@@ -884,16 +911,19 @@ public class WireframeSweepTests
         {
             GuiTheme.Apply(theme, true);
             var tone = await Fills("tone popover");
+            var background = await Fills("background popover, stretched");
             var on = (await Fills("enhance popover of a planet, sharpened")).ShouldHaveSingleItem();
             var off = (await Fills("enhance popover of a planet")).ShouldHaveSingleItem();
             if (theme is UiThemeState.Night)
             {
                 tone.ShouldBe([GuiTheme.Palette.Accent]);
+                background.ShouldBe([GuiTheme.Palette.Accent]);
                 (on, off).ShouldBe((GuiTheme.Palette.Accent, GuiTheme.Palette.DimText));
             }
             else
             {
                 tone.Length.ShouldBeGreaterThan(2);
+                background.Length.ShouldBe(2, "the strength and the sky level");
                 new[] { on, off, GuiTheme.Palette.Accent }.ShouldBeUnique();
             }
         }

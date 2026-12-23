@@ -146,9 +146,9 @@ over its own OK button, and a press beside it reached the devices' switches unde
 
 **Every word can be read, in every theme.** What was chosen on the planetary panel was written in the accent on a wash of it, at 2.3:1. Measured on what
 each stands on, so were many more: the word for what a run is at (from 1.0:1), the atlas' time steps in the light theme, camera temperatures, guide
-numbers and target names in it, the slot being assigned and the devices offered for it, the names of the twilight zones on the planner's chart, and
-white words at night. All of them reach 4.5:1 by day now, and 3:1 in a control that takes no press. The night, red on black, has 3.4:1 for its
-floor. The seconds left of an exposure stand beside its bar, where its fill had run under them; "Settled"
+numbers and target names in it, whether the mount tracks or slews on the Equipment tab (1.6:1), the slot being assigned and the devices offered for it,
+the names of the twilight zones on the planner's chart, and white words at night. All of them reach 4.5:1 by day now, and 3:1 in a control that takes no
+press. The night, red on black, has 3.4:1 for its floor. The seconds left of an exposure stand beside its bar, where its fill had run under them; "Settled"
 and "Aligned" are told by a filled light and an empty one, not by its colour alone; and an alignment's camera says why it cannot be changed while one runs.
 The same holds for a control the pointer is on, which lights and used to lose its words by it: the marks that pin a target, the date and its arrows in the
 window's bar, the night calendar, the home board's cards, the choices of the planetary panel. The FITS viewer's toolbar, sliders, file list and playback bar follow the theme too, where they
@@ -159,7 +159,7 @@ less of it through.
 6.8:1): the chosen one of a few, a button of the viewer that is on, the slot being filled on the Equipment tab, the planner's rating filter. The buttons that
 show a value and change it, on the Equipment tab, the flats and the polar alignment, look as every other button does at night. The control the keyboard is on and
 the field being typed in are ringed in amber there, so that they are not taken for what is chosen. Scroll bars and the sliders of the viewer's Tone
-popover and wavelets spent blue at night and do not any more. The light and the dark theme are as they were, but for the scroll bars of the device list,
+and Background popovers and wavelets spent blue at night and do not any more. The light and the dark theme are as they were, but for the scroll bars of the device list,
 the planner's targets, the notifications, the viewer's file list and the menus, which were near black on a light page.
 
 **High speed and Reduce background are switches,** in every theme, as every other setting that is on or off: the one on the planetary panel, the

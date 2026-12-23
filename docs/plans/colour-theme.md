@@ -657,9 +657,9 @@ units or a field's border and nowhere a fill. By day the focus stays the accent,
   too. A list had to state the palette's colours for itself, and five of them did not (the device list, the viewer's file list, the Tone
   popover, the notifications, the planner's targets), nor did any menu. All of them go through `GuiTheme.Themed(scroll)` or
   `GuiTheme.Themed(menu)` now, and `EveryScrollBarIsThemedTests` reads the source for one that does not.
-- **The dials of the Tone popover and the wavelets.** Their hue sets a group of dials apart (violet, gold, blue, teal), and the words beside
-  them name each. At night the played part is the accent, and the dim ink for a wavelet band that is off. The white balance's red, green and
-  blue stay, as the guide graph's do: there the hue is what the dial is.
+- **The dials of the Tone and the Background popover and the wavelets.** Their hue sets a group of dials apart (violet, gold, blue, teal,
+  green), and the words beside them name each. At night the played part is the accent, and the dim ink for a wavelet band that is off. The
+  white balance's red, green and blue stay, as the guide graph's do: there the hue is what the dial is.
 
 The sky atlas keeps its own colours at night, as decided below ("The sky map keeps its own colours entirely"). Only its info panel, which
 follows Night's palette, takes part: "View in Planner" and "Pin" stand there as the standard buttons beside them do, round corners too.

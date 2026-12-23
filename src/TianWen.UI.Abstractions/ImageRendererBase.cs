@@ -423,8 +423,9 @@ namespace TianWen.UI.Abstractions
         private static TrackSliderChrome TrackChrome => new TrackSliderChrome(ViewerTheme.Palette.SeparatorStrong, ViewerTheme.Palette.BodyText);
 
         /// <summary>
-        /// The played part of a dial whose hue only sets its group apart (the Tone popover's, the wavelets'): <paramref name="byDay"/>, and at night the accent or
-        /// the shade given, since the hues spend blue there and the words beside the dials name them. A channel's own hue (the white balance's) is not one of these.
+        /// The played part of a dial whose hue only sets its group apart (the Tone and the Background popover's, the wavelets'):
+        /// <paramref name="byDay"/>, and at night the accent or the shade given, since the hues spend blue there and the words beside the
+        /// dials name them. A channel's own hue (the white balance's) is not one of these.
         /// </summary>
         private static RGBAColor32 DialFill(RGBAColor32 byDay, RGBAColor32? atNight = null)
             => GuiTheme.State is UiThemeState.Night ? atNight ?? ViewerTheme.Palette.Accent : byDay;

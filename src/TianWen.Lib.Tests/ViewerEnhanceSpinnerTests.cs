@@ -80,8 +80,13 @@ public class ViewerEnhanceSpinnerTests
                 "a rect inside the popover, never the picture beside it");
         }
 
-        e2e.Host.WantsFrame().ShouldBeFalse("no second spinner frame within 50 ms");
-        e2e.Clock.Advance(TimeSpan.FromMilliseconds(StandaloneViewerHost<RgbaImage>.MotionFrameMilliseconds));
+        // The loop asks once a refresh: 16 ms on a 60 Hz display.
+        for (var since = 0L; since < StandaloneViewerHost<RgbaImage>.MotionFrameMilliseconds; since += 16)
+        {
+            e2e.Host.WantsFrame().ShouldBeFalse($"no second spinner frame {since} ms after the first");
+            e2e.Clock.Advance(TimeSpan.FromMilliseconds(16));
+        }
+
         e2e.Host.WantsFrame().ShouldBeTrue("50 ms on, the next one");
     }
 
