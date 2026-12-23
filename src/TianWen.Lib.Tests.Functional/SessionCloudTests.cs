@@ -600,24 +600,32 @@ public class SessionCloudTests(ITestOutputHelper output)
     }
 
     /// <summary>
-    /// With a dither after every light, a camera that hands its light over late is waited for. The faster one used to start one more light just
-    /// before it landed, so the dither fell due over a frame under way and the late camera sat idle for that whole sub, every time.
+    /// With a dither after every light, a light that is about to land is waited for. A camera used to start one more just before the other's landed,
+    /// so the dither fell due over a frame under way and the late camera sat idle for that whole sub, every time.
     /// </summary>
-    /// <param name="lateSubSec">The sub of the camera that reads out 7 s late; the other's is 30 s.</param>
-    /// <param name="lightsPerLate">The lights the other takes for each of the late one's.</param>
+    /// <remarks>
+    /// Held to what the other's light had left when the camera's last one closed, by the lights' own times. How soon the loop notices a landed light,
+    /// and with it whether it starts another, is the machine's speed; <c>DitherDecisionTests</c> has the limit itself.
+    /// </remarks>
+    /// <param name="subSec">The sub of the camera that hands over at once, and of the first light of the one that reads out 7 s late.</param>
+    /// <param name="lateSubsSec">The subs of the late camera's next lights, the last of them for the rest of the run.</param>
+    /// <param name="another">Whether that last one is so long that another light is started beside it on any machine.</param>
     [Theory(Timeout = 240_000)]
-    [InlineData(30, 1)]
-    [InlineData(90, 3)]
-    public async Task ADitherAfterEveryLightWaitsForTheCameraThatReadsOutLate(int lateSubSec, int lightsPerLate)
+    [InlineData(30, new[] { 30 }, false)]
+    [InlineData(60, new[] { 135 }, false)]
+    [InlineData(60, new[] { 600 }, true)]
+    [InlineData(120, new[] { 60, 300 }, false)] // the ladder's step from 60 s to 300 s waits for the other's 120 s
+    public async Task ADitherAfterEveryLightWaitsForALightThatIsAboutToLand(int subSec, int[] lateSubsSec, bool another)
     {
         var ct = TestContext.Current.CancellationToken;
         var night = new DateTimeOffset(2025, 12, 15, 22, 0, 0, TimeSpan.Zero);
-        var lateSub = TimeSpan.FromSeconds(lateSubSec);
         // The telescope without a filter wheel takes the plan's first sub throughout, the one with a wheel walks the plan.
+        int[] subsSec = [subSec, .. lateSubsSec];
         var observations = new[]
         {
-            new ScheduledObservation(new Target(5.6, -3.0, "M42", null), night, TimeSpan.FromMinutes(20), AcrossMeridian: false,
-                FilterPlan: [new FilterExposure(0, SubExposure, Count: 1), new FilterExposure(0, lateSub, Count: 1000)], Gain: 0, Offset: 0)
+            new ScheduledObservation(new Target(5.6, -3.0, "M42", null), night, TimeSpan.FromMinutes(12), AcrossMeridian: false,
+                FilterPlan: [.. subsSec.Select((sec, i) => new FilterExposure(0, TimeSpan.FromSeconds(sec), Count: i == subsSec.Length - 1 ? 1000 : 1))],
+                Gain: 0, Offset: 0)
         };
         var config = Config() with { DitherEveryNthFrame = 1, MinHeightAboveHorizon = 10 };
         await using var ctx = await SessionTestHelper.CreateDualOTASessionAsync(output, config, observations, night, ct);
@@ -637,20 +645,22 @@ public class SessionCloudTests(ITestOutputHelper output)
         await ctx.TimeProvider.SleepAsync(TimeSpan.FromSeconds(4), ct);
         var hourAngle = await mount.GetHourAngleAsync(ct);
 
-        // Each light's start, and how long it was asked to be.
-        var fast = new Dictionary<DateTimeOffset, TimeSpan>();
-        var slow = new Dictionary<DateTimeOffset, TimeSpan>();
+        // Each camera's lights: when one started, its sub, and the dithers made before it.
+        var cameras = new[] { ctx.OSCCamera, ctx.MonoCamera };
+        var lights = new[] { new List<(DateTimeOffset Start, TimeSpan Sub, int Dithers)>(), new List<(DateTimeOffset Start, TimeSpan Sub, int Dithers)>() };
         ctx.TimeProvider.ExternalTimePump = true;
         var loop = ctx.Track(Task.Run(async () => await ctx.Session.ImagingLoopAsync(observation, hourAngle, cancellationToken: ctx.Token), ctx.Token));
         await ctx.TimeProvider.PumpUntilCompletedAsync(loop, TimeSpan.FromHours(1),
             onIteration: _ =>
             {
-                foreach (var (camera, starts) in new[] { (ctx.OSCCamera, fast), (ctx.MonoCamera, slow) })
+                for (var i = 0; i < cameras.Length; i++)
                 {
-                    if (camera.LastExposureFrameType is FrameType.Light && camera.LastExposureStartTime is { } started
-                        && camera.LastExposureIntended is { } sub)
+                    // The start is asked twice, as the run can begin the next light between two questions.
+                    if (cameras[i].LastExposureFrameType is FrameType.Light && cameras[i].LastExposureStartTime is { } start
+                        && cameras[i].LastExposureIntended is { } sub && cameras[i].LastExposureStartTime == start
+                        && (lights[i] is not [.., var last] || last.Start != start))
                     {
-                        starts[started] = sub;
+                        lights[i].Add((start, sub, guider.DitherCount));
                     }
                 }
                 return ValueTask.CompletedTask;
@@ -658,15 +668,25 @@ public class SessionCloudTests(ITestOutputHelper output)
             progress: () => ctx.Session.ImagingLoopTicks, cancellationToken: ct);
         await loop;
 
-        output.WriteLine($"{fast.Count} lights started on the faster camera, {slow.Count} on the slower, {guider.DitherCount} dithers");
-        guider.DitherCount.ShouldBeGreaterThanOrEqualTo(4);
-        // No light of the faster camera starts while the other's is all but done or is being read out: the dither waits for that one, and a new
-        // light would keep the camera that has just landed idle for the whole of it. Nine seconds either side of the shutter closing: a light
-        // starts a tick after the loop decides on it, and a dither settles for three seconds at least before both start again.
-        var nearly = TimeSpan.FromSeconds(9);
-        fast.Keys.Where(start => slow.Any(late => start > late.Key + late.Value - nearly && start < late.Key + late.Value + nearly))
-            .ShouldBeEmpty("a light started beside one that was about to land");
-        fast.Count.ShouldBeInRange(lightsPerLate * (slow.Count - 2), lightsPerLate * slow.Count + 1, "neither camera sits out a sub for the other");
+        output.WriteLine($"{lights[0].Count} lights on the camera that hands over at once, {lights[1].Count} on the late one, {guider.DitherCount} dithers");
+        guider.DitherCount.ShouldBeGreaterThan(0);
+        for (var i = 0; i < cameras.Length; i++)
+        {
+            foreach (var between in lights[i].GroupBy(static light => light.Dithers))
+            {
+                foreach (var (closed, next) in between.Zip(between.Skip(1)))
+                {
+                    // A second light between two dithers stands beside the other camera's first: had that landed too, the dither would have come.
+                    var underWay = lights[1 - i].First(light => light.Dithers == between.Key);
+                    (underWay.Start + underWay.Sub - (closed.Start + closed.Sub)).ShouldBeGreaterThanOrEqualTo(next.Sub / 3,
+                        $"camera {i + 1} started {next.Sub.TotalSeconds:0} s beside a light that was about to land");
+                }
+            }
+        }
+        if (another)
+        {
+            lights[0].GroupBy(static light => light.Dithers).ShouldContain(static between => between.Count() > 1, "a camera sat idle beside a long light");
+        }
     }
 
     /// <summary>
