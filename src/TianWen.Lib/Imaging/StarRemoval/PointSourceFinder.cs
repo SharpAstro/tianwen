@@ -278,7 +278,7 @@ internal static class PointSourceFinder
     }
 
     // 1.4826 x the MAD about the median of every value (RobustSigma's estimator on a short list).
-    private static double RobustSigmaOf(List<float> values)
+    internal static double RobustSigmaOf(List<float> values)
     {
         return 1.4826 * StatisticsHelper.UpperMedianAndMad(CollectionsMarshal.AsSpan(values)).Mad;
     }

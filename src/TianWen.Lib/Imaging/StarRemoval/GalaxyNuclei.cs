@@ -109,6 +109,21 @@ public static class GalaxyNuclei
     public static IEnumerable<Candidate> InFrame(ICelestialObjectDB db, WCS wcs, int width, int height)
         => GalaxiesInFrame(db, wcs, width, height, 0.0).Select(static g => new Candidate(g.Index.ToCanonical(), g.X, g.Y));
 
+    // How near a galaxy's catalogued centre a star's place is the galaxy's own core: the catalogue's error, and at least a pixel and a half.
+    private const double NucleusReachArcsec = 4.0, NucleusReachPx = 1.5;
+
+    /// <summary>
+    /// The catalogue's <paramref name="stars"/> less those that are a catalogued galaxy's core. A survey of point sources lists the
+    /// bright middle of many a galaxy as a star of its own, and a remover that believed it would cut the core out of the galaxy.
+    /// </summary>
+    public static IReadOnlyList<FrameStar> WithoutNuclei(IReadOnlyList<FrameStar> stars, ICelestialObjectDB db, WCS wcs, int width, int height)
+    {
+        var reach = Math.Max(NucleusReachPx, NucleusReachArcsec / wcs.PixelScaleArcsec);
+        var galaxies = InFrame(db, wcs, width, height).ToList();
+        return galaxies.Count == 0 ? stars
+            : [.. stars.Where(s => !galaxies.Exists(g => (g.X - s.X) * (g.X - s.X) + (g.Y - s.Y) * (g.Y - s.Y) <= reach * reach))];
+    }
+
     /// <summary>
     /// A catalogued galaxy's extent on a frame (<see cref="EllipsesInFrame"/>): its centre, its semi-axes and the angle of its
     /// major axis from the frame's +x axis towards +y, all in frame pixels. <paramref name="Shaped"/> is false where the

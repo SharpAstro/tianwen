@@ -346,6 +346,9 @@ Full rules: `docs/plans/ai-enhancement.md`, `docs/plans/rc-astro-enhancers.md`, 
   `TakesGiantStep` says so; a score of the model alone passes `--no-giant-step`. A pixel without data leaves the step exactly as it came.
 - **Nothing trains a star remover before `dataset check-training` has passed its data**, export and cache alike, against the shipped model's
   (#2813; `docs/plans/star-remover-training.md`, "Nothing trains before its finished tiles are checked").
+- **A change to the builder of the truth plates (`ClassicalStarRemover`) is judged by the light that known nebulae and galaxies keep, never
+  by counted stars alone** (#2903): the versions that counted best had erased the Ghost Head (`docs/plans/star-remover-training.md`, "The star
+  catalogue says what is a star in the truth plates").
 - RC-Astro is driven through its CLI's NDJSON protocol, never ORT; it gets its plate marked `TOP-DOWN`, and an answer that is upside
   down is refused (`RcAstroRowAgreement`). A vendor's weights are read where the vendor put them.
   **Never make a shipped capability depend on a script only a checkout can run.**
