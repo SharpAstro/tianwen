@@ -709,18 +709,27 @@ public class WireframeSweepTests
 
     private static string Hex(RGBAColor32 c) => $"#{c.Red:x2}{c.Green:x2}{c.Blue:x2}{(c.Alpha == 0xff ? "" : $"{c.Alpha:x2}")}";
 
-    /// <summary>The controls of a frame that stand and light as what is chosen (<see cref="GuiTheme.Chosen"/>) without its edge round them; none by day, when it has no edge.</summary>
-    private static IEnumerable<string> ChosenWithoutItsEdge(IPixelWidget widget)
+    /// <summary>
+    /// The controls of a frame that stand and light as one of Night's looks with an edge (<see cref="GuiTheme.Chosen"/>, <see cref="GuiTheme.ValueButtonOr"/>) and
+    /// have no such edge round them; none by day, when no look has one.
+    /// </summary>
+    private static IEnumerable<string> WithoutTheirEdge(IPixelWidget widget)
     {
-        if (GuiTheme.Chosen is not { Edge: { } edge } chosen)
-        {
-            return [];
-        }
-
         var nodes = new List<Layout.ArrangedNode<float>>();
         widget.CollectPaintedNodes(nodes);
-        var edged = nodes.Where(n => n.Node.BorderStyle is { Width: > 0f } border && border.Color == edge).Select(static n => n.Bounds).ToHashSet();
-        return nodes.Where(n => n.Node.Background == chosen.Fill && n.Node.HoverBackground == chosen.Lit && !edged.Contains(n.Bounds)).Select(static n => $"{n.Node.Hit}");
+        foreach (var look in new[] { GuiTheme.Chosen, GuiTheme.ValueButtonOr(GuiTheme.Chosen) })
+        {
+            if (look.Edge is not { } edge)
+            {
+                continue;
+            }
+
+            var edged = nodes.Where(n => n.Node.BorderStyle is { Width: > 0f } border && border.Color == edge).Select(static n => n.Bounds).ToHashSet();
+            foreach (var bare in nodes.Where(n => n.Node.Background == look.Fill && n.Node.HoverBackground == look.Lit && !edged.Contains(n.Bounds)))
+            {
+                yield return $"{bare.Node.Hit} stands on {Hex(look.Fill)}";
+            }
+        }
     }
 
     /// <summary>
@@ -728,7 +737,8 @@ public class WireframeSweepTests
     /// </summary>
     /// <remarks>
     /// Read off the nodes the frame painted, so nothing has to be pointed at. <see cref="EveryWordIsReadOnWhatItStandsOn"/> sees neither: no pointer is in its
-    /// frames, and a mark is drawn as a shape. What is chosen at night stands on a dark fill that says nothing alone, so its edge is asked for here too.
+    /// frames, and a mark is drawn as a shape. At night what is chosen, and a button that shows a value, stand on a dark fill that says nothing alone, so their edges are
+    /// asked for here too.
     /// </remarks>
     [Theory(Timeout = 120_000)]
     [MemberData(nameof(Frames))]
@@ -766,9 +776,9 @@ public class WireframeSweepTests
                     }
                 }
 
-                foreach (var bare in ChosenWithoutItsEdge(widget))
+                foreach (var bare in WithoutTheirEdge(widget))
                 {
-                    unread.AppendLine($"{theme}: {bare} is chosen and has no edge that says so");
+                    unread.AppendLine($"{theme}: {bare} and has not the edge that goes with it");
                 }
             }
         }
