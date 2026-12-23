@@ -654,7 +654,7 @@ namespace TianWen.UI.Abstractions
                 FillRect(innerX, r.Y + r.Height - 1f, innerW, 1f, SeparatorColor);
             };
 
-            return EquipmentPanelLayout.SlotRow(
+            var row = EquipmentPanelLayout.SlotRow(
                 new DeviceSlotRow(label, truncated, isAssigned, slot),
                 EquipmentPanelStyle.Default,
                 activeSlot: isActive ? slot : null,
@@ -666,6 +666,8 @@ namespace TianWen.UI.Abstractions
                     capturedAppState.NeedsRedraw = true;
                 },
                 indicatorFillKey: indKey);
+            // A name the column cut stands whole on hover.
+            return truncated == deviceLabel ? row : row.WithTooltip(deviceLabel);
         }
 
         // -----------------------------------------------------------------------

@@ -127,8 +127,11 @@ namespace TianWen.UI.Abstractions
                             GuiTheme.ReadableInk(BadgeBg, isWrongType ? DimmedText : HeaderText), TextAlign.Center, TextAlign.Center)
                         .WFixed(BaseBadgeWidth - BasePadding).HFixed(BaseItemHeight * 0.7f).Bg(BadgeBg));
                 }
-                cells.Add(Layout.Builder.Text(device.DisplayName, BaseFontSize, GuiTheme.ReadableInk(rowBg, isWrongType ? DimmedText : BodyText),
-                    TextAlign.Near, TextAlign.Center, trim: TextTrim.Middle).WStar(2f));
+                // The name and the state words stand whole on hover, where the column cuts them. Each is a region for that, and hands its presses
+                // on to the list, whose they are: a tap assigns, a drag scrolls.
+                Layout.Node OfTheList(Layout.Node cell, string part) => cell.InScrolledRow(new HitResult.ListItemHit(part, i), _deviceScroll, () => appState.NeedsRedraw = true);
+                cells.Add(OfTheList(Layout.Builder.Text(device.DisplayName, BaseFontSize, GuiTheme.ReadableInk(rowBg, isWrongType ? DimmedText : BodyText),
+                    TextAlign.Near, TextAlign.Center, trim: TextTrim.Middle).WStar(2f).WithTooltip(device.DisplayName), "DeviceName"));
                 if (!string.IsNullOrEmpty(device.Source))
                 {
                     cells.Add(Layout.Builder.Text(device.Source, BaseFontSize * 0.75f, GuiTheme.ReadableInk(rowBg, DimmedText), TextAlign.Near, TextAlign.Center));
@@ -145,7 +148,7 @@ namespace TianWen.UI.Abstractions
                 else
                 {
                     var (words, connectSwitch) = ConnectSwitch(connectUri, reach, pending, rowBg);
-                    cells.Add(words.WStar());
+                    cells.Add(OfTheList(words.WStar(), "DeviceState"));
                     cells.Add(connectSwitch);
 
                     // An unsafe Off opens the choices under the row (drawn after the row loop, over the rows below).
@@ -289,7 +292,8 @@ namespace TianWen.UI.Abstractions
                 hit: new HitResult.ButtonHit(isConnected ? "Disconnect" : "Connect"));
             // The words right-aligned before the switch, which sits at the column's right edge (renders/equipment.png); cut
             // with an ellipsis where the row is too narrow for them.
-            return (Layout.Builder.Text(words, BaseFontSize * 0.85f, GuiTheme.ReadableInk(rowBg, ink), TextAlign.Far, TextAlign.Center, trim: TextTrim.End), sw);
+            return (Layout.Builder.Text(words, BaseFontSize * 0.85f, GuiTheme.ReadableInk(rowBg, ink), TextAlign.Far, TextAlign.Center, trim: TextTrim.End)
+                .WithTooltip(words), sw);
         }
 
         private void OpenDisconnectAsk(Uri deviceUri, DisconnectSafety safety)

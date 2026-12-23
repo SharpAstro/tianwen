@@ -161,7 +161,8 @@ cooling chart gives way, where how far the exposure is had been pushed off. The 
 and no height there. Names in the log and on the timeline end in an ellipsis and are whole on hover, where they were cut after so many letters or ran
 over each other; the timeline's first and last hour are whole, and its needle no longer runs through the time under it. Before a session the
 timeline's twilights say on hover which they are and when, where only their shade told them apart. At night the cooling chart and the temperatures
-spend no blue. A focus run whose fit fails no longer leaves its samples standing as a run in progress.
+spend no blue. A focus run whose fit fails no longer leaves its samples standing as a run in progress. On the Equipment tab a device's name that its
+column cuts is whole on hover, among the found devices and in the profile's slots; nothing told the rest of it.
 
 **The planner's chart can be read on a full night.** The names at the tops of the curves lay over each other, over the degree scale and past the
 window's edge, handoffs a quarter of an hour apart hid each other's hours, and the hours that had passed took their words with them into the shade.

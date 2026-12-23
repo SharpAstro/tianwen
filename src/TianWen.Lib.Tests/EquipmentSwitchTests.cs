@@ -188,6 +188,43 @@ public class EquipmentSwitchTests
         assigned.Count.ShouldBe(1, "a tap on the row body beside it assigns");
     }
 
+    /// <summary>
+    /// The list cuts a long name, and in a narrow window the words before the switch too. Both stand whole on hover, and a tap on either is still
+    /// the row's: it assigns.
+    /// </summary>
+    [Theory]
+    [InlineData("DeviceName")]
+    [InlineData("DeviceState")]
+    public void ADevicesNameAndStateStandWholeOnHoverAndATapOnThemAssigns(string part)
+    {
+        using var rig = new Rig(EquipmentActions.DeviceReachability.Connected, ccd: -10.2);
+        var assigned = new List<AssignDeviceSignal>();
+        rig.Bus.Subscribe<AssignDeviceSignal>(s => assigned.Add(s));
+
+        var cell = rig.Tab.GetRegisteredRegions().Single(r => r.Result is HitResult.ListItemHit li && li.ListId == part);
+        cell.Tooltip.ShouldBe(part == "DeviceName" ? Camera.DisplayName : "Connected \u00b7 -10 \u00b0C");
+
+        var (x, y) = (cell.X + cell.Width / 2f, cell.Y + cell.Height / 2f);
+        UiRouting.Route(rig.Tab, new InputEvent.MouseDown(x, y), new InputEvent.MouseUp(x, y));
+        rig.Pump().ShouldBeEmpty("neither is the switch");
+        assigned.ShouldBe([new AssignDeviceSignal(0)]);
+    }
+
+    /// <summary>A slot of the profile cuts a long name at its column and says it whole on hover. A name that fits is not said twice.</summary>
+    [Fact]
+    public void ASlotSaysTheNameItCutOnHover()
+    {
+        const string mount = "Sky-Watcher EQ6-R Pro (serial EQ6R-20230417-00981) via EQMOD on COM12";
+        using var rig = new Rig(EquipmentActions.DeviceReachability.Disconnected);
+        rig.App.ActiveProfile = new Profile(Guid.NewGuid(), "Test", ProfileData.Empty with { Mount = new Uri($"Mount://FakeDevice/FakeMount1#{mount}") });
+        rig.Paint();
+
+        string? OnHover(string field) => rig.Tab.GetRegisteredRegions()
+            .Single(r => r.Result is HitResult.SlotHit<AssignTarget> { Slot: AssignTarget.ProfileLevel p } && p.Field == field).Tooltip;
+        OnHover("Mount").ShouldBe(mount);
+        OnHover("Weather").ShouldBeNull();
+    }
+
     [Fact]
     public void APressOnTheRowOrTheNameNeverConnects()
     {
