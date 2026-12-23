@@ -203,6 +203,53 @@ does when they do not come:
 Pinned by `RoughFocusLooksOnUntilTheSkyHasCleared`, `RoughFocusGivesUpWhenTheNightIsOver` and
 `RoughFocusLooksAtAHighGainAndGivesTheCameraItsOwnBack` (`SessionLifecycleTests`).
 
+## One gain and one offset through the night
+
+A light is calibrated with darks taken at its gain and its offset, so a run keeps each main camera at one of each, from its first frame to its
+last. Nothing did. The Session tab showed a gain of 120 and an offset of 0 for every camera and sent neither, a target's own gain in the plan
+went nowhere, and the first telescope's setpoint was sent for every camera of the rig. `Session.CameraSettings.cs` does it, in two places:
+
+- **Settled where the run connects a camera** (`SettleCameraSettingsAsync`, on-demand flats included). What counts is, in this order: the
+  observation's own `Gain` and `Offset`, for its own frames alone; the run's (`SessionConfiguration.CameraSettings`, one
+  `TelescopeCameraSettings` for each telescope somebody stated anything of); the profile's, on the camera's address (`gain=` and `offset=`,
+  which `tianwen profile set-camera-defaults` writes). **Where nobody asked, nothing is sent**: a new gain needs darks of its own, so a default
+  nobody chose must not change a camera. What the camera stands at is then read once, and kept like a value somebody asked for.
+- **Held where the run starts an exposure** (`StartRunExposureAsync`: lights, scouts, focus and solving frames, flats). The camera is read
+  first, and set back where it stands elsewhere. A native camera that drops out comes back at 40 % of its gain's range (`DALCameraDriver`), and
+  the lights after it would need darks nobody has. The look is part of the resilient call, behind its reconnect, since that is what loses the
+  settings. The rough focus alone starts exposures of its own: it looks at a high gain and puts the camera's back.
+
+**What the camera does not take ends the run at its start**, in words that say who asked ("The session's settings ask for gain 700 on telescope
+'RC8', but ZWO ASI533MM Pro takes a gain between 0 and 570."): a value out of its range, one it refuses, and one it reads differently after it
+was set, since a driver may drop a value without a word. The targets' and the spares' own values are checked then too, not when their turn comes at
+three in the morning. Two things are a line in the log and no more: a setting for a camera that has none, which has one state to take its frames
+in, and a camera that does not answer when it is looked at before an exposure, since a frame that says in its header what it was taken at is
+worth more than none.
+
+**Each telescope is cooled to its own setpoint** (`SessionConfiguration.SetpointOf`, `CoolCamerasForImagingAsync`), for the lights and for the
+flats that have to match them, and that setpoint is recorded as its camera's cooler intent.
+
+**What a camera may be asked is said once** (`CameraGainExtensions`): whether it has a gain, which values it takes, and what it reads. A gain is
+a number out of a range (`UsesGainValue`), the place of a name in a list (`UsesGainMode`, a Canon's ISO), or there is none. **An unknown is never
+a number**: it is `short.MinValue` for a gain and `int.MinValue` for an offset at the driver, and null above it. An ASCOM camera that failed to
+answer read as gain 0, which is a real one.
+
+**The forms say what the run will do** (`CameraSettingsForm`, one for the window and the terminal). A value nobody set is in brackets and is the
+profile's, or the one the camera stands at now; with neither known it reads "Camera's own". **A setting belongs to its camera**: an edit of the
+profile, a discovery and a saved file find it by the device, also where it moved to another telescope. They used to go by the place in the list
+or by the whole address, so each of them put a camera back to its defaults. A run started from here on another rig is sent only what was set for a
+camera that rig has.
+
+Pinned by `SessionCameraSettingsTests` (the run), `CameraGainTests` and `AscomCameraMembersTests` (the drivers), `CameraSettingsFormTests`,
+`SessionTabCameraSettingsTests`, `SessionPersistenceTests` and `TuiSessionTabTests` (the forms).
+
+## A target is reached and centred before its first frame, whichever slew brought it
+
+The observation loop waits for a slew and centres its target after the slew it began with, after the one that follows a wait for the target to
+rise, and after a spare's. The last two went straight on: the scout and the guider started on a mount still on its way, and the target was never
+centred. A new way to a target owes both. Pinned by `ATargetWaitedForToRiseIsReachedAndCentredBeforeItsFirstFrame` and
+`ASpareIsReachedAndCentredBeforeItsFirstFrame` (`SessionCameraSettingsTests`).
+
 ## Moved from CLAUDE.md, 2026-11-15
 
 The text `CLAUDE.md` carried until 2026-11-15, where this document did not already hold it; `CLAUDE.md` keeps one line

@@ -126,6 +126,24 @@ line says so and the camera is shown as idle, where it was shown as downloading 
 stayed there for good, covers open into the day. It now looks on until the night ends and then says so, and always gives the camera its own gain
 back. Its gain for looking is three quarters up the camera's range; on a camera whose gain starts at 0 it was 0.
 
+**The gain, the offset and the temperature you set on the Session tab reach the cameras.** The tab showed a gain of 120 and an offset of 0 for every
+camera, and no run was ever sent either. A target's own gain went nowhere, and the first telescope's temperature went to every camera of the rig.
+A run now keeps each camera at what was asked of it from the first frame to the last, and looks before every exposure, since a camera that drops
+out comes back at another gain. **A gain you set is really used now, so your lights need darks taken at it.** Where you set nothing, nothing is
+sent: the camera stays as it stands, and the tab shows that value in brackets. A 120 or a 0 in saved settings, which the tab had put there itself,
+counts as not set. A value the camera does not take ends the run at its start, and the reason says what it does take. With it:
+- what you set stays when the profile is edited, a telescope is added or devices are looked for, where each of these put it back to the defaults;
+- double-click a gain, an offset or a temperature to type it, or hold Shift to step by one: steps of ten could not reach a gain of 56 or 139;
+- the terminal's Session tab follows the same rules, names a Canon's ISO speeds, gives a value back to the camera with Delete, and locks during a run;
+- the exposure set for a target on the Session tab is saved with the plan, and so are the three settings of the meridian flip;
+- a target that was waited for to rise, and a spare, are centred before their first frame, where the mount was still on its way to them;
+- the API takes all of it: `CameraSettings` in a session's configuration.
+
+**Native cameras have their gain in the Preview, and a camera that lacks something works without it.** ZWO, QHY, Player One, ToupTek and SVBony
+cameras said that they took no gain, so the Preview had no control for it and rough focus never raised it. An ASCOM camera without a gain was asked
+for one every two seconds, with a warning in the log each time (#1901). One that does not state its full well never handed over a picture, and an
+Alpaca one could not be connected. A gain that cannot be read is said to be unknown, where it stood as 0 or -32768.
+
 **The session settings page shows its words whole.** Its longest descriptions ended in an ellipsis however wide the window was; now only a narrow
 window cuts them, and the row says the whole of them on hover. The focus filter's value can be read at night (it stood at 1.8:1 on its fill, now at
 5.8:1) and is named in words: Auto, Luminance or Scheduled. So can the description of the chosen row (2.9:1 before, 4.1:1 now). While a session runs
@@ -174,8 +192,9 @@ light theme before) and in the details the warning of a short window on the ligh
 had run on under the button. The terminal's exposure log ends a name it cuts in an ellipsis.
 
 What breaks: `LightGradeVerdict` and `LightGradeReference` have new optional members, so a program built against an older TianWen.Lib
-that constructs them has to be built again. `Fft2D.ForwardOnEveryCore` and `Fft2D.InverseOnEveryCore` take a `Memory<Complex>` where they took
-an array: source that passes an array still compiles, a built program has to be built again. `BitVectorExtensions` is gone; nothing used it any more.
+that constructs them has to be built again, and so does one that constructs a `SessionConfiguration`, for the same reason. `Fft2D.ForwardOnEveryCore`
+and `Fft2D.InverseOnEveryCore` take a `Memory<Complex>` where they took an array: source that passes an array still compiles, a built program has to be
+built again. `BitVectorExtensions` is gone; nothing used it any more. So are `ObservationScheduler.ResolveGain` and `ResolveOffset`, which only tests used.
 
 ## 11.0
 

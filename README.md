@@ -169,6 +169,9 @@ tianwen profile set-camera-defaults --ota <N> [--gain <N>] [--offset <N>]
 tianwen profile set-filters --ota <N> --filters Luminance:0 Ha:+21 OIII:-3 SII:+25
 ```
 
+A run takes its frames at this gain and offset, unless the Session tab or a target asks for others. Without
+any, it leaves the camera at the ones it finds, so that your darks still fit.
+
 Filter specs are `Name:FocusOffset` pairs. Offset is in focuser steps relative to the
 reference filter (typically Luminance=0).
 
