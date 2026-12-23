@@ -3610,7 +3610,9 @@ public static class ClassicalStarRemover
         private ImmutableArray<float> FillHoles(BitMatrix holes)
             => HoleFill.Fill(_work, _width, _height, holes, _absent, lumPsf.Fwhm, options.Seed, Ceiling(), ct);
 
-        // Where the giants' light was taken out, as BuildSubtractedMask has it of the stars, and their filled middles.
+        // Where the giants' light was taken out, as BuildSubtractedMask has it of the stars, and their filled middles. Those are a guess and
+        // no truth: a training pair counts what was subtracted (RealPairMask), and the 30 px it leaves out round a burnt-out star are fewer
+        // than some giants have filled.
         private void MarkGiants(BitMatrix subtracted, BitMatrix inpainted)
         {
             if (Taken is not { From: var photo })
@@ -3646,7 +3648,7 @@ public static class ClassicalStarRemover
                     {
                         if (giant.Filled(x, y) && !IsAbsent(x, y))
                         {
-                            inpainted[y, x] = true;
+                            (inpainted[y, x], subtracted[y, x]) = (true, false);
                         }
                     }
                 }

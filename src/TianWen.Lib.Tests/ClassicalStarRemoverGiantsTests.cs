@@ -101,7 +101,7 @@ public class ClassicalStarRemoverGiantsTests(GiantFirstFixture built, ITestOutpu
         var (x, y) = ((int)Scene.X, (int)Scene.Y);
         built.Plate.Inpainted[y, x].ShouldBeTrue("its middle is filled");
         built.Plate.Inpainted[y, x + 60].ShouldBeFalse();
-        built.Plate.Subtracted[y, x].ShouldBeTrue();
+        built.Plate.Subtracted[y, x].ShouldBeFalse("a guess, which no training pair may count");
         built.Plate.Subtracted[y, x + 60].ShouldBeTrue("eleven noises of its light were there");
         built.NeverThere.Giants.ShouldBe(0);
     }
