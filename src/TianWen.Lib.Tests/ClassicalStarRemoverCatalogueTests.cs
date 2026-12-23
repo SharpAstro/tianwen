@@ -333,7 +333,6 @@ public class ClassicalStarRemoverCatalogueTests(AskedSkyFixture sky, ITestOutput
     }
 
     [Fact(Timeout = 300_000)]
-    [Trait("Category", "Heavy")]
     public async Task WhereTooFewStarsBurnOutTheCatalogueSaysWhichFlatTopIsAStars()
     {
         // Two burnt-out stars, too few to read a height off, one of them a giant whose brightest pixel lies far from its middle; and a nebula
