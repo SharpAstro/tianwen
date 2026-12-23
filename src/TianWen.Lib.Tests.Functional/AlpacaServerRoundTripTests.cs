@@ -4,6 +4,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Shouldly;
 using System;
+using System.IO;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using System.Net.Http;
@@ -400,6 +401,24 @@ namespace TianWen.Lib.Tests.Functional
             await camera.SetOffsetAsync(30, ct);
 
             ((int)await driver.GetGainAsync(ct), await driver.GetOffsetAsync(ct)).ShouldBe((200, 30));
+        }
+
+        /// <summary>A gain the server will not say throws, so that a resilient call tries again; a value would be taken for the camera's.</summary>
+        [Fact]
+        public async Task OurOwnDriverThrowsForAGainAndAnOffsetTheServerDoesNotSay()
+        {
+            var client = NewAlpacaClient();
+            var ct = TestContext.Current.CancellationToken;
+            await client.PutAsync(_baseUrl, "camera", 0, "connected", [new("Connected", "true")], ct);
+
+            var node = new Uri(_baseUrl);
+            var device = new AlpacaDevice(DeviceType.Camera, "node-camera", node.Host, node.Port, deviceNumber: 0, "The node's camera") { Client = client };
+            var driver = new AlpacaCameraDriver(device, _app.ShouldNotBeNull().Services);
+            await driver.ConnectAsync(ct);
+            await client.PutAsync(_baseUrl, "camera", 0, "connected", [new("Connected", "false")], ct);
+
+            await Should.ThrowAsync<IOException>(async () => await driver.GetGainAsync(ct));
+            await Should.ThrowAsync<IOException>(async () => await driver.GetOffsetAsync(ct));
         }
 
         [Fact]

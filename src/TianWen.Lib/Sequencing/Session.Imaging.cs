@@ -849,7 +849,7 @@ internal partial record Session
                             PublishCapturedImage(i, image);
 
                             var stars = await image.FindStarsAsync(image.ReferenceStarChannel, snrMin: 10, maxStars: 1000, cancellationToken: cancellationToken);
-                            var currentGain = await camDriver.GetGainAsync(cancellationToken);
+                            var currentGain = await GainOfFramesAsync(i, cancellationToken);
                             metrics = FrameMetrics.FromStarList(stars, frameExpTime, currentGain, frameFilterPositions[i], image.Width, image.Height);
                             _lastFrameMetrics[i] = metrics;
                             newestLight[i] = Starlight.Of(image, stars, frameExpTime);
@@ -1430,7 +1430,7 @@ internal partial record Session
             await WriteQueuedImagesToFitsFilesAsync();
 
             var camera = Setup.Telescopes[telescopeIndex].Camera.Driver;
-            var gain = await ResilientInvokeAsync(camera, camera.GetGainAsync, ResilientCallOptions.IdempotentRead, cancellationToken);
+            var gain = await GainOfFramesAsync(telescopeIndex, cancellationToken);
             var filterPosition = await GetCurrentFilterPositionAsync(telescopeIndex, cancellationToken);
             if (!clearSky[telescopeIndex].TryGetForTest(filterPosition, gain, out var testThrough, out var clear))
             {

@@ -727,8 +727,16 @@ internal sealed class FakeCameraDriver : FakeDeviceDriverBase, ICameraDriver, IV
     /// <summary>Test seam: every gain this camera was given, in order.</summary>
     internal IReadOnlyList<short> GainsGiven => _gainsGiven;
 
+    /// <summary>Test seam: the camera does not answer when asked its gain, as one behind a lost network does not.</summary>
+    internal bool FailsGainReads { get; set; }
+
     public ValueTask<short> GetGainAsync(CancellationToken cancellationToken = default)
     {
+        if (FailsGainReads)
+        {
+            return ValueTask.FromException<short>(new System.IO.IOException("The camera does not answer for its gain"));
+        }
+
         lock (_lock)
         {
             return ValueTask.FromResult(UsesGainValue ? _gain : short.MinValue);

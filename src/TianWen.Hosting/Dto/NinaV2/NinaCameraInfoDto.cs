@@ -41,8 +41,8 @@ public sealed class NinaCameraInfoDto
             BinX = driver.BinX,
             BinY = driver.BinY,
             // -1 is N.I.N.A.'s own answer for a camera that has none, or cannot say.
-            Gain = (short)(await driver.ReadGainAsync(ct) ?? -1),
-            Offset = await driver.ReadOffsetAsync(ct) ?? -1,
+            Gain = (short)(await driver.TryReadGainAsync(ct) ?? -1),
+            Offset = await driver.TryReadOffsetAsync(ct) ?? -1,
         };
     }
 

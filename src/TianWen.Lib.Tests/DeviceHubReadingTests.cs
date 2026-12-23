@@ -64,6 +64,26 @@ public class DeviceHubReadingTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public async Task ACameraSaysTheRangeItsOffsetTakes()
+    {
+        var uri = new FakeDevice(DeviceType.Camera, 1).DeviceUri;
+        var camera = Substitute.For<ICameraDriver>();
+        camera.UsesOffsetValue.Returns(true);
+        camera.OffsetMin.Returns(5);
+        camera.OffsetMax.Returns(240);
+        var hub = Substitute.For<IDeviceHub>();
+        hub.TryGetConnectedDriver(uri, out Arg.Any<ICameraDriver?>()).Returns(call =>
+        {
+            call[1] = camera;
+            return true;
+        });
+
+        var reading = (await hub.ReadCameraAsync(uri, FakeExternal.CreateLogger(output), TestContext.Current.CancellationToken)).ShouldNotBeNull();
+
+        (reading.OffsetMin, reading.OffsetMax).ShouldBe((5, 240));
+    }
+
+    [Fact]
     public async Task AFocuserReadsWhereItIs()
     {
         var ct = TestContext.Current.CancellationToken;

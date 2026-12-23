@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging;
 using System;
 using System.Globalization;
 using System.Threading;
@@ -63,6 +64,37 @@ public static class CameraGainExtensions
         /// <summary>The offset the camera reads; null where it has none, or cannot say.</summary>
         public async ValueTask<int?> ReadOffsetAsync(CancellationToken cancellationToken)
             => camera.HasOffset && await camera.GetOffsetAsync(cancellationToken).ConfigureAwait(false) is var offset && offset != int.MinValue ? offset : null;
+    }
+
+    extension(ICameraDriver camera)
+    {
+        /// <summary>As <c>ReadGainAsync</c>, for a place that only shows the gain: a read the camera does not answer is null and a log line.</summary>
+        public async ValueTask<int?> TryReadGainAsync(CancellationToken cancellationToken)
+        {
+            try
+            {
+                return await camera.ReadGainAsync(cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+            {
+                camera.Logger.LogWarning(ex, "Could not read the gain of {Camera}", camera.Name);
+                return null;
+            }
+        }
+
+        /// <summary>As <c>TryReadGainAsync</c>, for the offset.</summary>
+        public async ValueTask<int?> TryReadOffsetAsync(CancellationToken cancellationToken)
+        {
+            try
+            {
+                return await camera.ReadOffsetAsync(cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+            {
+                camera.Logger.LogWarning(ex, "Could not read the offset of {Camera}", camera.Name);
+                return null;
+            }
+        }
     }
 
     extension(Uri cameraAddress)

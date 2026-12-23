@@ -108,6 +108,15 @@ public class CameraSettingsFormTests
     }
 
     [Fact]
+    public void AnOffsetIsHeldInTheRangeTheCameraSays()
+    {
+        var now = Reads(139) with { Offset = 95, OffsetMin = 0, OffsetMax = 100 };
+
+        CameraSettingsForm.Step(Camera(), Offset, up: true, fine: false, now).Offset.ShouldBe(100);
+        CameraSettingsForm.Type(Camera(), Offset, "700", now).Offset.ShouldBe(100);
+    }
+
+    [Fact]
     public void BelowTheLowestValueThereIsOnlyTheCamerasOwn()
     {
         var lowest = Camera() with { Gain = 0, Offset = 0 };

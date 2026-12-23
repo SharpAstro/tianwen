@@ -186,14 +186,14 @@ namespace TianWen.Hosting.Api.Alpaca
 
         private static async ValueTask<int> GainAsync(ICameraDriver camera, CancellationToken cancellationToken)
             => !camera.HasGain ? throw Lacks(camera, "gain")
-                : await camera.ReadGainAsync(cancellationToken) ?? throw new AlpacaFault(AlpacaError.InvalidOperation, $"{camera.Name} cannot say its gain now");
+                : await camera.TryReadGainAsync(cancellationToken) ?? throw new AlpacaFault(AlpacaError.InvalidOperation, $"{camera.Name} cannot say its gain now");
 
         private static ValueTask SetGainAsync(ICameraDriver camera, int gain, CancellationToken cancellationToken)
             => camera.GainRefusal(gain) is { } refusal ? throw Refused(refusal, camera.HasGain) : camera.SetGainAsync((short)gain, cancellationToken);
 
         private static async ValueTask<int> OffsetAsync(ICameraDriver camera, CancellationToken cancellationToken)
             => !camera.HasOffset ? throw Lacks(camera, "offset")
-                : await camera.ReadOffsetAsync(cancellationToken) ?? throw new AlpacaFault(AlpacaError.InvalidOperation, $"{camera.Name} cannot say its offset now");
+                : await camera.TryReadOffsetAsync(cancellationToken) ?? throw new AlpacaFault(AlpacaError.InvalidOperation, $"{camera.Name} cannot say its offset now");
 
         private static ValueTask SetOffsetAsync(ICameraDriver camera, int offset, CancellationToken cancellationToken)
             => camera.OffsetRefusal(offset) is { } refusal ? throw Refused(refusal, camera.HasOffset) : camera.SetOffsetAsync(offset, cancellationToken);

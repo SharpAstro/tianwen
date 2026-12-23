@@ -164,8 +164,8 @@ public static class CameraSettingsForm
     };
 
     /// <summary>
-    /// The values it can take and how far a press goes. The camera's own range where it is connected; without one any number is taken, since a
-    /// gain can go to 570 or to 10000, and the run refuses in words what the camera does not take.
+    /// The values it can take and how far a press goes. The camera's own range where it is connected and says one; without one any number is
+    /// taken, since a gain can go to 570 or to 10000, and the run refuses in words what the camera does not take.
     /// </summary>
     private static (int Least, int Most, int Step) RangeOf(PerOtaCameraSettings camera, CameraSettingKind kind, CameraReading? now) => kind switch
     {
@@ -173,6 +173,8 @@ public static class CameraSettingsForm
         CameraSettingKind.Gain when camera.UsesGainMode => (0, camera.GainModes.Count - 1, 1),
         CameraSettingKind.Gain when now is { UsesGainValue: true } reading && reading.GainMax > reading.GainMin
             => (reading.GainMin, reading.GainMax, StepOver(reading.GainMax - reading.GainMin)),
+        CameraSettingKind.Offset when now is { OffsetMin: { } least, OffsetMax: { } most } && most > least
+            => (least, most, StepOver(most - least)),
         _ => (0, short.MaxValue, 10),
     };
 

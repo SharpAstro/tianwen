@@ -394,4 +394,19 @@ public class SessionCameraSettingsTests(ITestOutputHelper output)
         (await Task.WhenAll(shots.Select(static shot => shot.OnItsWay))).ShouldAllBe(static onItsWay => !onItsWay, "no exposure begins while the mount is on its way");
         ctx.Session.PlateSolveHistory.ShouldContain(static solve => solve.Context == PlateSolveContext.Centering && solve.Succeeded);
     }
+
+    /// <summary>
+    /// A camera that will not say its gain, as one behind a lost network will not, is taken to stand where the run keeps it: a sky test keyed on
+    /// an unknown gain found no clear light and gave the target up.
+    /// </summary>
+    [Fact(Timeout = 60_000)]
+    public async Task AGainTheCameraWillNotSayIsTheOneTheRunKeeps()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var ctx = await CreateAsync(Config(new TelescopeCameraSettings(0, Gain: 120, Offset: 30)), [Observe(M42, 5)], ct);
+        await InitialiseAsync(ctx, ct);
+        ctx.Camera.FailsGainReads = true;
+
+        (await PumpedAsync(ctx, token => ctx.Session.GainOfFramesAsync(0, token), ct)).ShouldBe((short)120);
+    }
 }

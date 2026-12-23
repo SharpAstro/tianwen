@@ -130,8 +130,8 @@ internal sealed partial class DeviceOperations
 
         return ResponseEnvelope<CameraSettingsDto>.Ok(new CameraSettingsDto
         {
-            Gain = (short?)await camera.ReadGainAsync(cancellationToken),
-            Offset = await camera.ReadOffsetAsync(cancellationToken),
+            Gain = (short?)await camera.TryReadGainAsync(cancellationToken),
+            Offset = await camera.TryReadOffsetAsync(cancellationToken),
             BinX = camera.BinX,
             BinY = camera.BinY,
             Frame = new FrameDto { X = camera.StartX, Y = camera.StartY, Width = camera.NumX, Height = camera.NumY },

@@ -438,7 +438,7 @@ internal partial record Session
             // first-scout oracle's absolute catalog expectation (a 200-cap would falsely depress the
             // detected/expected ratio in the Milky Way and flag a clear field as obstructed).
             var stars = await image.FindStarsAsync(image.ReferenceStarChannel, snrMin: 10, maxStars: 1000, cancellationToken: cancellationToken);
-            var gain = await ResilientInvokeAsync(camera, camera.GetGainAsync, ResilientCallOptions.IdempotentRead, cancellationToken);
+            var gain = await GainOfFramesAsync(telescopeIndex, cancellationToken);
             var filterPosition = await GetCurrentFilterPositionAsync(telescopeIndex, cancellationToken);
 
             // Kept BEFORE the star count is judged, and whatever it turns out to be: the frame is only

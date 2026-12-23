@@ -378,8 +378,9 @@ public interface ICameraDriver : IDeviceDriver
         if (LastExposureStartTime is not { } startTime) return null;
 
         var ccdTemp = await GetCCDTemperatureAsync(cancellationToken);
-        var offset = await GetOffsetAsync(cancellationToken);
-        var gain = await GetGainAsync(cancellationToken);
+        // A read the camera did not answer throws; the frame is worth more than the card it then lacks.
+        var offset = await Logger.CatchAsync(GetOffsetAsync, cancellationToken, int.MinValue);
+        var gain = await Logger.CatchAsync(GetGainAsync, cancellationToken, short.MinValue);
         // Only a camera with a choice says which: READOUTM on a single-mode body would name nothing.
         string? readoutMode = null;
         if (ReadoutModes.Count > 1)

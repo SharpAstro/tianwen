@@ -127,6 +127,27 @@ internal partial record Session
             : asked ?? read;
     }
 
+    /// <summary>
+    /// The gain the frames of telescope <paramref name="telescopeIndex"/> are taken at, to compare them by. A camera that will not say it, after
+    /// the resilient call has tried again, is taken to stand where the run keeps it, so that one lost answer gives no target up.
+    /// <see cref="short.MinValue"/> where neither is known.
+    /// </summary>
+    internal async ValueTask<short> GainOfFramesAsync(int telescopeIndex, CancellationToken cancellationToken)
+    {
+        var camera = Setup.Telescopes[telescopeIndex].Camera.Driver;
+        try
+        {
+            return await ResilientInvokeAsync(camera, camera.GetGainAsync, ResilientCallOptions.IdempotentRead, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+        {
+            var kept = telescopeIndex < _keptCameraSettings.Length ? _keptCameraSettings[telescopeIndex].Gain : null;
+            var gain = (short)((_observationUnderWay?.Gain ?? kept) ?? short.MinValue);
+            _logger.LogWarning(ex, "The gain of {Camera} could not be read; going on with the one the run keeps it at, {Gain}.", camera.Name, gain);
+            return gain;
+        }
+    }
+
     private IEnumerable<ScheduledObservation> ObservationsAndSpares()
     {
         for (var i = 0; i < Observations.Count; i++)

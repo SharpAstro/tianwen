@@ -212,7 +212,7 @@ public sealed class DarkFrameRun(IExternal external, ITimeProvider timeProvider,
         logger.LogInformation(
             "Capturing {Count} {FrameType} at bin {Bin}, ROI {Width}x{Height}, gain {Gain}, offset {Offset}",
             options.Count, options.FrameType, camera.BinX, camera.NumX, camera.NumY,
-            await camera.GetGainAsync(cancellationToken), await camera.GetOffsetAsync(cancellationToken));
+            await camera.TryReadGainAsync(cancellationToken), await camera.TryReadOffsetAsync(cancellationToken));
 
         var folder = Path.Combine(
             external.ImageOutputFolder.FullName,

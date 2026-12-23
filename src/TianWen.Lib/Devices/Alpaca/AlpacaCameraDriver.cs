@@ -3,6 +3,7 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Globalization;
+using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 using TianWen.DAL;
@@ -264,9 +265,9 @@ internal class AlpacaCameraDriver(AlpacaDevice device, IServiceProvider serviceP
         set { _numY = value; _ = PutPropertyAsync("numy", "NumY", value); }
     }
 
-    /// <remarks>As <see cref="GetGainAsync"/>: an unknown is <see cref="int.MinValue"/>.</remarks>
+    /// <remarks>As <see cref="GetGainAsync"/>; a camera with no offset is not asked and says <see cref="int.MinValue"/>.</remarks>
     public async ValueTask<int> GetOffsetAsync(CancellationToken cancellationToken = default)
-        => UsesOffsetValue || UsesOffsetMode ? await ReadSettingAsync("offset", cancellationToken) ?? int.MinValue : int.MinValue;
+        => Connected && (UsesOffsetValue || UsesOffsetMode) ? await ReadSettingAsync("offset", cancellationToken) : int.MinValue;
 
     public async ValueTask SetOffsetAsync(int value, CancellationToken cancellationToken = default)
         => await PutPropertyAsync("offset", "Offset", value);
@@ -277,30 +278,25 @@ internal class AlpacaCameraDriver(AlpacaDevice device, IServiceProvider serviceP
 
     /// <remarks>
     /// Asked of the server each time, never remembered: the driver's own window, another client or a reconnect on the server changes it, and a run
-    /// looks before every exposure to put it back (<c>Session.StartRunExposureAsync</c>). A server that does not answer is an unknown,
-    /// <see cref="short.MinValue"/>, as the ASCOM driver says it.
+    /// looks before every exposure to put it back (<c>Session.StartRunExposureAsync</c>). A camera with no gain, or one not connected, says
+    /// <see cref="short.MinValue"/>; a connected one the server does not answer for is an <see cref="IOException"/>, never a value, so that a
+    /// resilient call tries again (<c>docs/architecture/driver-resilience.md</c>).
     /// </remarks>
     public async ValueTask<short> GetGainAsync(CancellationToken cancellationToken = default)
-        => (UsesGainValue || UsesGainMode) && await ReadSettingAsync("gain", cancellationToken) is { } gain ? (short)gain : short.MinValue;
+        => Connected && (UsesGainValue || UsesGainMode) ? (short)await ReadSettingAsync("gain", cancellationToken) : short.MinValue;
 
     public async ValueTask SetGainAsync(short value, CancellationToken cancellationToken = default)
         => await PutPropertyAsync("gain", "Gain", (int)value);
 
-    private async ValueTask<int?> ReadSettingAsync(string endpoint, CancellationToken cancellationToken)
+    private async ValueTask<int> ReadSettingAsync(string endpoint, CancellationToken cancellationToken)
     {
-        if (!Connected)
-        {
-            return null;
-        }
-
         try
         {
             return await Client.GetIntAsync(BaseUrl, AlpacaDeviceType, AlpacaDeviceNumber, endpoint, cancellationToken);
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
-            Logger.LogWarning(ex, "Could not read the {Setting} of {Camera}", endpoint, Name);
-            return null;
+            throw new IOException($"Could not read the {endpoint} of {Name}", ex);
         }
     }
 
