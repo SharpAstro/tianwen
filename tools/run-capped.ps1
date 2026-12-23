@@ -15,8 +15,8 @@
     its time was up.
 
 .PARAMETER LimitMB
-    What the program, everything it starts and this script (about 70 MB) may take together. 1200 when it is not given, enough for a few
-    classes on two threads.
+    What the program, everything it starts and this script (about 70 MB) may take together. 1200 when it is not given: those 134 classes
+    pass under it since (853 MB at most).
 
 .PARAMETER Seconds
     When to end it; 600 when it is not given.

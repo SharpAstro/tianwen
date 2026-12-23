@@ -568,10 +568,30 @@ test AFTER the one that left it, so the test named here is the one that ran just
 | 382 to 439 MiB | `StretchTests_DebayeredImageUnlinked.GivenFitsFileWhenStretchingItShouldDisplay`, an RGGB frame's case |
 | 438 to 644 MiB | the same test's case on a real 60 s light, or what `PlanetaryLimbFitTests` builds before its first test |
 
-The first is the star catalogues, loaded once for the process and meant to be kept. What holds the other three (a
-static, a cache, a fixture that outlives its class) is NOT looked up: the probe says when the heap stepped, not who
-holds it. They cost memory and nothing else measured here: a held plane of floats has no references for the collector
-to walk.
+The first is the star catalogues, loaded once for the process and meant to be kept. The probe says when the heap stepped,
+not who holds it. A heap dump and the code behind each step said that on 2026-12-23 (#2895). There were three holders:
+
+- **DIR.Lib kept every finished layout tree, and with it the renderer that drew it**: 75 finished pictures, 389 MB of the
+  dump's 709 MB. Fixed in DIR.Lib 14.7.16471.
+- **Star catalogues of a test's own**: 26 places loaded one, 3 s and about 100 MB each, and six classes kept theirs for the
+  life of the process. `StretchTests_NewPipeline`, the second step above, was one of them. Every test takes the shared one
+  now (`OneStarCatalogueForAllTests`).
+- **The calls a substitute remembers, with their arguments**: about 245 MB after a grading test that asked a catalogue
+  substitute for every star. `FakeCelestialObjectDB` is written by hand and keeps none.
+
+Who holds the last two steps (`StretchTests_DebayeredImageUnlinked`) is still not looked up.
+
+What it came to, on DE1 (16 processors, win-x64), over 134 viewer, tab and atlas classes:
+
+| | before | after |
+|---|---:|---:|
+| held between tests at most (128 of them, one at a time) | 1,257 MB | 197 MB |
+| all 134 on four threads: memory committed at most | 5,131 MB | 764 MB |
+| the same run: time | 524 s | 229 s |
+
+The six classes left out of the first row sharpen a planet. They are most of what the four threads needed, and that was the
+product's own work, not the tests' (`docs/plans/planetary-restoration.md`, "The memory the sharpening works in"). All 134 also
+pass under the 1,200 MB of `tools/run-capped.ps1`, the test program at 853 MB at most.
 
 ## The shards restore nothing (#2896)
 
