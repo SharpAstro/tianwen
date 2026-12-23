@@ -1246,6 +1246,11 @@ internal class OpenPHD2GuiderDriver : IGuider, IDeviceSource<OpenPHD2GuiderDevic
     public async ValueTask UnpauseAsync(CancellationToken cancellationToken = default)
     {
         using var response = await CallAsync("set_paused", cancellationToken, false).ConfigureAwait(false);
+
+        // PHD2 says that it goes on, but not what it does: asked, or "Paused" stood until the next guide step.
+        var appState = await AskAppStateAsync(cancellationToken).ConfigureAwait(false);
+        using var @lock = await _sync.AcquireLockAsync(cancellationToken).ConfigureAwait(false);
+        AppState = appState;
     }
 
     public async ValueTask<string?> SaveImageAsync(string outputFolder, CancellationToken cancellationToken)

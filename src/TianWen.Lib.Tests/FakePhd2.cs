@@ -24,6 +24,7 @@ internal sealed class FakePhd2
     private readonly Dictionary<string, HeldRequest> _held = [];
     private readonly List<string> _requests = [];
     private bool _runs = true;
+    private string? _pausedFrom;
 
     /// <summary>The profiles, each with the id PHD2 gives it.</summary>
     public List<(int Id, string Name)> Profiles { get; } = [(1, "Simulator"), (2, "My Equipment"), (5, "Rig #2")];
@@ -37,6 +38,12 @@ internal sealed class FakePhd2
 
     /// <summary>How often <c>guide</c> is refused before it is taken, as while PHD2 is still busy with a dither.</summary>
     public int GuideRefusals { get; set; }
+
+    /// <summary>Whether a new connection is told PHD2's version and state unasked, as PHD2 does; a proxy in front of it may not.</summary>
+    public bool Greets { get; set; } = true;
+
+    /// <summary>A request has come, by its method. The driver waits for the answer meanwhile.</summary>
+    public event Action<string>? RequestTaken;
 
     /// <summary>The state in the words PHD2 uses: Stopped, Selected, Calibrating, Guiding, LostLock, Paused, Looping.</summary>
     public string AppState { get; private set; } = "Stopped";
@@ -69,7 +76,7 @@ internal sealed class FakePhd2
             var connection = new Connection(this);
             _connections.Add(connection);
             // A PHD2 that hangs greets nobody: the connection is the system's doing.
-            if (!_held.ContainsKey(Everything))
+            if (Greets && !_held.ContainsKey(Everything))
             {
                 connection.Say(Event("Version", ("PHDVersion", "2.6.13"), ("PHDSubver", "dev7")));
                 connection.Say(Event("AppState", ("State", AppState)));
@@ -168,6 +175,7 @@ internal sealed class FakePhd2
         {
             var method = Parse(line)["method"]?.GetValue<string>() ?? "";
             _requests.Add(method);
+            RequestTaken?.Invoke(method);
             if (_held.GetValueOrDefault(Everything) is { } hung)
             {
                 hung.Take(connection, line);
@@ -248,6 +256,18 @@ internal sealed class FakePhd2
 
             case "get_settling":
                 Result(false);
+                break;
+
+            case "set_paused" when argument?.GetValue<bool>() is true:
+                (_pausedFrom, AppState) = (AppState, "Paused");
+                SayToAll(Event("Paused"));
+                Result(0);
+                break;
+
+            case "set_paused":
+                AppState = _pausedFrom ?? AppState;
+                SayToAll(Event("Resumed"));
+                Result(0);
                 break;
 
             case "clear_calibration" when argument is not null && argument.GetValue<string>() is not ("mount" or "ao" or "both"):

@@ -2,6 +2,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using Shouldly;
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Net;
@@ -236,6 +237,7 @@ public class OpenPHD2GuiderConnectionTests
         var first = driver.ConnectAsync(Token).AsTask();
         await asked.Asked;
         var second = driver.ConnectAsync(Token).AsTask();
+        second.IsCompleted.ShouldBeFalse("nobody knows yet whether PHD2 is there");
         _phd2.Release("get_app_state");
 
         await first;
@@ -252,6 +254,23 @@ public class OpenPHD2GuiderConnectionTests
         await driver.ConnectAsync(Token);
 
         (await driver.IsLoopingAsync(Token)).ShouldBeTrue();
+    }
+
+    [Fact(Timeout = Limit)]
+    public async Task WhatPhd2DidBeforeItWasClosedIsForgotten()
+    {
+        await using var driver = await ReadyAsync();
+        await driver.GuideAsync(0.5, 10, 50, Token);
+        _phd2.SettleDone();
+        await driver.ExposureTimeAsync(Token); // its answer comes after all PHD2 has said before
+        (await driver.IsGuidingAsync(Token)).ShouldBeTrue("premise");
+        await QuitAsync(driver);
+        _phd2.Start();
+        _phd2.Greets = false;
+
+        await driver.ConnectAsync(Token);
+
+        (await driver.IsGuidingAsync(Token)).ShouldBeFalse("the run would take unguided lights");
     }
 
     [Fact(Timeout = Limit)]
@@ -398,7 +417,14 @@ public class OpenPHD2GuiderConnectionTests
     {
         await using var driver = await ReadyAsync();
         _phd2.GuideRefusals = 1;
-        var before = _clock.GetUtcNow();
+        var askedAt = new List<DateTimeOffset>();
+        _phd2.RequestTaken += method =>
+        {
+            if (method is "guide")
+            {
+                askedAt.Add(_clock.GetUtcNow());
+            }
+        };
         driver.GuiderStateChangedEvent += (_, e) =>
         {
             if (e.Event is "SettleBegin")
@@ -409,8 +435,23 @@ public class OpenPHD2GuiderConnectionTests
 
         (await ((IGuider)driver).StartGuidingLoopAsync(3, Token)).ShouldBeTrue();
 
-        _phd2.Requests.Count(r => r is "guide").ShouldBe(2);
-        (_clock.GetUtcNow() - before).ShouldBeGreaterThanOrEqualTo(TimeSpan.FromSeconds(10));
+        askedAt.Count.ShouldBe(2);
+        (askedAt[1] - askedAt[0]).ShouldBeGreaterThanOrEqualTo(TimeSpan.FromSeconds(10));
+    }
+
+    /// <summary>PHD2 says that it goes on, not what it does then, and the next guide step is an exposure away: a run took it for paused and started it anew.</summary>
+    [Fact(Timeout = Limit)]
+    public async Task AGuiderThatGoesOnAfterAPauseIsGuidingAtOnce()
+    {
+        await using var driver = await ReadyAsync();
+        await driver.GuideAsync(0.5, 10, 50, Token);
+        _phd2.SettleDone();
+        await driver.PauseAsync(Token);
+        (await driver.IsGuidingAsync(Token)).ShouldBeFalse();
+
+        await driver.UnpauseAsync(Token);
+
+        (await driver.IsGuidingAsync(Token)).ShouldBeTrue();
     }
 
     [Fact(Timeout = Limit)]
