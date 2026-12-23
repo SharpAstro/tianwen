@@ -3,14 +3,76 @@ using System;
 using System.Threading;
 using System.Threading.Tasks;
 using TianWen.Lib.Astrometry;
+using TianWen.Lib.Astrometry.SOFA;
 using TianWen.Lib.Extensions;
 
 namespace TianWen.Lib.Sequencing;
 
 internal partial record Session
 {
+    // How far the mount's clock was ahead of this computer's when it last answered, and whether it did not answer since.
+    private long _mountClockAheadTicks;
+    private volatile bool _mountClockSilent;
+
+    /// <summary>
+    /// What the mount's clock says, or this computer's where the mount has none. A clock that does not answer is taken to have gone on as it was: it is looked
+    /// at many times a minute, all night, and one lost reply must not end the run, nor make the time jump.
+    /// </summary>
     internal async ValueTask<DateTime> GetMountUtcNowAsync(CancellationToken cancellationToken)
-        => await Setup.Mount.Driver.TryGetUTCDateFromMountAsync(cancellationToken) ?? _timeProvider.GetUtcNow().UtcDateTime;
+    {
+        try
+        {
+            var mountNow = await Setup.Mount.Driver.TryGetUTCDateFromMountAsync(cancellationToken);
+            var ahead = mountNow is { } answered ? answered - _timeProvider.GetUtcNow().UtcDateTime : TimeSpan.Zero;
+            Interlocked.Exchange(ref _mountClockAheadTicks, ahead.Ticks);
+            _mountClockSilent = false;
+            return mountNow ?? _timeProvider.GetUtcNow().UtcDateTime;
+        }
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+        {
+            // Said once, not on every look at the clock.
+            _logger.Log(_mountClockSilent ? LogLevel.Debug : LogLevel.Warning, ex,
+                "The mount does not say what time it is, so its clock is reckoned from this computer's: {Message}", ex.Message);
+            _mountClockSilent = true;
+            return _timeProvider.GetUtcNow().UtcDateTime + TimeSpan.FromTicks(Interlocked.Read(ref _mountClockAheadTicks));
+        }
+    }
+
+    /// <summary>
+    /// A transform for where and when the run is: the mount's own, or, where the mount gives none or does not answer, one for the run's <see cref="Site"/>,
+    /// which the mount was given. Null only with no site at all.
+    /// </summary>
+    private async ValueTask<Transform?> TryGetTransformAsync(CancellationToken cancellationToken)
+    {
+        var conditions = ResolveSiteConditions();
+        try
+        {
+            if (await Setup.Mount.Driver.TryGetTransformAsync(conditions, cancellationToken) is { } ofMount)
+            {
+                return ofMount;
+            }
+        }
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+        {
+            _logger.LogDebug(ex, "The mount gives no transform, taking the run's own site: {Message}", ex.Message);
+        }
+
+        if (Site is not { } site)
+        {
+            return null;
+        }
+
+        var ofRun = new Transform(_timeProvider)
+        {
+            SiteElevation = site.Elevation ?? 0,
+            SiteLatitude = site.Latitude,
+            SiteLongitude = site.Longitude,
+            DateTime = await GetMountUtcNowAsync(cancellationToken),
+            Refraction = true
+        };
+        conditions.ApplyTo(ofRun);
+        return ofRun;
+    }
 
     /// <summary>
     /// Resolves refraction inputs (site pressure + temperature) for transforms built on the
@@ -147,15 +209,10 @@ internal partial record Session
 
     internal async ValueTask<DateTime> SessionEndTimeAsync(DateTime startTime, CancellationToken cancellationToken)
     {
-        if (await Setup.Mount.Driver.TryGetTransformAsync(ResolveSiteConditions(), cancellationToken) is not { } transform)
+        if (await TryGetTransformAsync(cancellationToken) is not { } transform)
         {
-            // A mount with no site yields no transform, and without a site there is no night to plan by.
-            if (Site is null)
-            {
-                throw new SessionFailedException(NoSiteReason);
-            }
-
-            throw new InvalidOperationException("Failed to retrieve time transformation from mount");
+            // Without a site there is no night to plan by.
+            throw new SessionFailedException(NoSiteReason);
         }
 
         // The session runs until the night's morning twilight (when it gets too light). Delegate to

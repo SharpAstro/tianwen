@@ -4,6 +4,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using TianWen.Lib.Devices;
 using TianWen.Lib.Extensions;
+using TianWen.Lib.Imaging;
 
 namespace TianWen.Lib.Sequencing;
 
@@ -131,6 +132,39 @@ internal partial record Session
     }
 
     /// <summary>
+    /// How long the mount or a camera may leave every poll of a run without an answer before the run gives it up. An ASCOM or an Alpaca device that is gone
+    /// still says it is connected, so no reconnect ever counts against it (<see cref="TryFindEscalatedDriver"/>), and a failed read by itself says nothing
+    /// of what the device does.
+    /// </summary>
+    internal static readonly TimeSpan MaxDeviceSilence = TimeSpan.FromMinutes(5);
+
+    /// <summary>The failed polls in a row below which a device is late with an answer and not silent, however long ago the first of them was.</summary>
+    private const int MIN_POLLS_OF_SILENCE = 10;
+
+    /// <summary>How long <paramref name="driver"/> has answered none of the run's polls; zero while it answers.</summary>
+    internal TimeSpan SilentFor(IDeviceDriver driver)
+        => _consecutivePollFailures.TryGetValue(driver, out var failures) && failures.Count >= MIN_POLLS_OF_SILENCE
+            ? _timeProvider.GetElapsedTime(failures.Since)
+            : TimeSpan.Zero;
+
+    /// <summary>The mount, or else the first camera, that has been silent for <see cref="MaxDeviceSilence"/>, or <c>null</c>: without it no light is taken.</summary>
+    internal IDeviceDriver? TryFindSilentDriver()
+    {
+        if (SilentFor(Setup.Mount.Driver) >= MaxDeviceSilence)
+        {
+            return Setup.Mount.Driver;
+        }
+        foreach (var telescope in Setup.Telescopes)
+        {
+            if (SilentFor(telescope.Camera.Driver) >= MaxDeviceSilence)
+            {
+                return telescope.Camera.Driver;
+            }
+        }
+        return null;
+    }
+
+    /// <summary>
     /// Telemetry-poll read that tolerates transient faults AND triggers a proactive
     /// reconnect after <see cref="PROACTIVE_RECONNECT_THRESHOLD"/> consecutive
     /// failures. Returns <paramref name="fallback"/> on failure (the poll is always
@@ -149,6 +183,13 @@ internal partial record Session
         Func<CancellationToken, ValueTask<T>> op,
         T fallback,
         CancellationToken cancellationToken) where T : struct
+        => await PollDriverReadOrNullAsync(driver, op, cancellationToken) ?? fallback;
+
+    /// <summary><see cref="PollDriverReadAsync{T}"/> for a caller that has to know that the device gave no answer: <c>null</c> then.</summary>
+    internal async ValueTask<T?> PollDriverReadOrNullAsync<T>(
+        IDeviceDriver driver,
+        Func<CancellationToken, ValueTask<T>> op,
+        CancellationToken cancellationToken) where T : struct
     {
         try
         {
@@ -162,36 +203,67 @@ internal partial record Session
         }
         catch (Exception ex)
         {
-            var failures = _consecutivePollFailures.AddOrUpdate(driver, 1, static (_, c) => c + 1);
-            _logger.LogDebug(ex, "Telemetry poll for {Device} failed (consecutive: {Count}): {Message}",
-                driver.Name, failures, ex.Message);
+            await OnPollFailedAsync(driver, ex, cancellationToken);
+            return null;
+        }
+    }
 
-            // Only fire on the exact threshold crossing, not every subsequent failure.
-            // The counter stays above threshold until one poll succeeds, so a failed
-            // reconnect won't cause a storm of retries on every poll tick.
-            if (failures == PROACTIVE_RECONNECT_THRESHOLD)
+    private async ValueTask OnPollFailedAsync(IDeviceDriver driver, Exception ex, CancellationToken cancellationToken)
+    {
+        var failures = _consecutivePollFailures.AddOrUpdate(driver,
+            static (_, now) => (1, now),
+            static (_, failed, _) => (failed.Count + 1, failed.Since),
+            _timeProvider.GetTimestamp()).Count;
+        _logger.LogDebug(ex, "Telemetry poll for {Device} failed (consecutive: {Count}): {Message}",
+            driver.Name, failures, ex.Message);
+
+        // Only fire on the exact threshold crossing, not every subsequent failure.
+        // The counter stays above threshold until one poll succeeds, so a failed
+        // reconnect won't cause a storm of retries on every poll tick.
+        if (failures == PROACTIVE_RECONNECT_THRESHOLD)
+        {
+            _logger.LogWarning(
+                "Telemetry poll for {Device} failed {Count} consecutive times; triggering proactive reconnect.",
+                driver.Name, failures);
+            OnDriverReconnect(driver);
+            try
             {
-                _logger.LogWarning(
-                    "Telemetry poll for {Device} failed {Count} consecutive times; triggering proactive reconnect.",
-                    driver.Name, failures);
-                OnDriverReconnect(driver);
-                try
-                {
-                    await driver.ConnectAsync(cancellationToken);
-                }
-                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-                {
-                    throw;
-                }
-                catch (Exception reconnectEx)
-                {
-                    _logger.LogWarning(reconnectEx,
-                        "Proactive reconnect for {Device} threw {Type}: {Message}.",
-                        driver.Name, reconnectEx.GetType().Name, reconnectEx.Message);
-                }
+                await driver.ConnectAsync(cancellationToken);
             }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception reconnectEx)
+            {
+                _logger.LogWarning(reconnectEx,
+                    "Proactive reconnect for {Device} threw {Type}: {Message}.",
+                    driver.Name, reconnectEx.GetType().Name, reconnectEx.Message);
+            }
+        }
+    }
 
-            return fallback;
+    /// <summary>
+    /// The picture of <paramref name="camera"/>, or <c>null</c> when it has none yet or did not answer, which is logged and counts as a failed poll of it
+    /// (<see cref="SilentFor"/>). For the loops that wait for a picture: they ask again, and one that never comes is a missing frame, not the end of the run.
+    /// </summary>
+    internal async ValueTask<Image?> TryGetImageAsync(ICameraDriver camera, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var image = await ResilientInvokeAsync(camera, camera.GetImageAsync, ResilientCallOptions.PolledRead, cancellationToken);
+            _consecutivePollFailures.TryRemove(camera, out _);
+            return image;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Camera {CameraName} did not give its picture: {Message}", camera.Name, ex.Message);
+            await OnPollFailedAsync(camera, ex, cancellationToken);
+            return null;
         }
     }
 
@@ -213,5 +285,5 @@ internal partial record Session
 
     /// <summary>Current consecutive-poll-failure count for diagnostics / tests.</summary>
     internal int GetConsecutivePollFailures(IDeviceDriver driver)
-        => _consecutivePollFailures.TryGetValue(driver, out var count) ? count : 0;
+        => _consecutivePollFailures.TryGetValue(driver, out var failures) ? failures.Count : 0;
 }

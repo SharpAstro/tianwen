@@ -96,9 +96,12 @@ internal partial record Session
         // the twilight gradient across the frame.
         var haTilt = period == TwilightPeriod.Dawn ? tilt : tilt.Negate();
         _logger.LogInformation("Slewing near zenith (HA {Ha:F2}h, Dec = site latitude) for {Period} sky flats.", haTilt.TotalHours, period);
-        await mount.Driver.BeginSlewToZenithAsync(haTilt, cancellationToken).ConfigureAwait(false);
-        if (!await mount.Driver.WaitForSlewCompleteAsync(PollDeviceStatesAsync, cancellationToken).ConfigureAwait(false))
+        await ResilientInvokeAsync(
+            mount.Driver, ct => mount.Driver.BeginSlewToZenithAsync(haTilt, ct),
+            ResilientCallOptions.AbsoluteMove, cancellationToken).ConfigureAwait(false);
+        if (!await CatchAsync(ct => mount.Driver.WaitForSlewCompleteAsync(PollDeviceStatesAsync, ct), cancellationToken).ConfigureAwait(false))
         {
+            cancellationToken.ThrowIfCancellationRequested();
             _logger.LogWarning("Slew to the sky-flat zenith position did not complete cleanly; proceeding with current pointing.");
         }
 

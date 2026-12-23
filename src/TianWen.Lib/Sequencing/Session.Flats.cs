@@ -88,7 +88,7 @@ internal partial record Session
             // Read after the connect, which can switch the wrapper to a driver the hub already held.
             var coverDriver = cover.Driver;
 
-            if (await coverDriver.GetCalibratorStateAsync(cancellationToken) is CalibratorStatus.NotPresent)
+            if (await PollDriverReadAsync(coverDriver, coverDriver.GetCalibratorStateAsync, CalibratorStatus.Unknown, cancellationToken) is CalibratorStatus.NotPresent)
             {
                 _logger.LogWarning("Telescope #{TelescopeNumber} '{Name}': cover has no calibrator panel; skipping flats.", i + 1, telescope.Name);
                 continue;
@@ -253,9 +253,9 @@ internal partial record Session
     {
         var camera = Setup.Telescopes[otaIndex].Camera.Driver;
 
-        // Wait for the camera to be idle before arming the next exposure.
+        // Wait for the camera to be idle before arming the next exposure. One that does not say is not known to be.
         var idleGuard = 0;
-        while (await camera.GetCameraStateAsync(cancellationToken) is not CameraState.Idle and not CameraState.Error and not CameraState.NotConnected
+        while (await PollDriverReadAsync(camera, camera.GetCameraStateAsync, CameraState.Exposing, cancellationToken) is not CameraState.Idle and not CameraState.Error and not CameraState.NotConnected
             && ++idleGuard < IDeviceDriver.MAX_FAILSAFE
             && !cancellationToken.IsCancellationRequested)
         {
@@ -271,9 +271,7 @@ internal partial record Session
         var pollTimeout = exposure + TimeSpan.FromSeconds(10);
         do
         {
-            if (await ResilientInvokeAsync(
-                    camera, camera.GetImageAsync,
-                    ResilientCallOptions.IdempotentRead, cancellationToken).ConfigureAwait(false) is { Width: > 0, Height: > 0 } image)
+            if (await TryGetImageAsync(camera, cancellationToken).ConfigureAwait(false) is { Width: > 0, Height: > 0 } image)
             {
                 return image;
             }
@@ -282,7 +280,7 @@ internal partial record Session
             polled += TimeSpan.FromMilliseconds(100);
         }
         while (polled < pollTimeout
-            && await camera.GetCameraStateAsync(cancellationToken) is not CameraState.Error and not CameraState.NotConnected
+            && await PollDriverReadAsync(camera, camera.GetCameraStateAsync, CameraState.Exposing, cancellationToken) is not CameraState.Error and not CameraState.NotConnected
             && !cancellationToken.IsCancellationRequested);
 
         return null;
@@ -327,12 +325,16 @@ internal partial record Session
     private async ValueTask<bool> TurnCalibratorOnAndWaitAsync(ICoverDriver cover, int brightness, int otaIndex, CancellationToken cancellationToken)
     {
         _logger.LogInformation("Telescope #{TelescopeNumber}: turning calibrator on at brightness {Brightness}.", otaIndex + 1, brightness);
-        await cover.BeginCalibratorOn(brightness, cancellationToken).ConfigureAwait(false);
+        // A light that does not come on costs this OTA its flats, not the others theirs.
+        if (!await CatchAsync(ct => cover.BeginCalibratorOn(brightness, ct), cancellationToken).ConfigureAwait(false))
+        {
+            return false;
+        }
 
         var guard = 0;
-        while (!cancellationToken.IsCancellationRequested && ++guard < IDeviceDriver.MAX_FAILSAFE)
+        while (!cancellationToken.IsCancellationRequested && SilentFor(cover) < MaxCoverSilence && ++guard < IDeviceDriver.MAX_FAILSAFE)
         {
-            var state = await cover.GetCalibratorStateAsync(cancellationToken).ConfigureAwait(false);
+            var state = await PollDriverReadAsync(cover, cover.GetCalibratorStateAsync, CalibratorStatus.Unknown, cancellationToken).ConfigureAwait(false);
             if (state is CalibratorStatus.Ready)
             {
                 return true;

@@ -55,9 +55,8 @@ internal partial record Session
                 break;
             }
 
-            if (!await mount.Driver.EnsureTrackingAsync(cancellationToken: cancellationToken))
+            if (!await EnsureMountTracksAsync(cancellationToken))
             {
-                _logger.LogError("Failed to enable tracking of {Mount}.", mount);
                 return;
             }
 
@@ -339,16 +338,15 @@ internal partial record Session
         for (var polled = TimeSpan.Zero; !cancellationToken.IsCancellationRequested; polled += spinDuration)
         {
             // Read before the picture is asked for: a readout that ends in between is asked for at once, not given up as idle.
-            var state = await camDriver.GetCameraStateAsync(cancellationToken);
+            // A camera that does not say is asked for as long as an idle one.
+            var state = await PollDriverReadOrNullAsync(camDriver, camDriver.GetCameraStateAsync, cancellationToken);
 
             // How well THIS sub was guided, for its header: stamped before each try, since GetImageAsync is the
             // one place an ImageMeta is built, so the try that takes the frame carries every guide sample
             // recorded by then. One whose guide frame straddles the close may be reported later and missed
             // (#1414). Null on an unguided rig, which writes no cards.
             camDriver.GuideStats = isLight ? ExposureGuideStats(otaIndex) : null;
-            if (await ResilientInvokeAsync(
-                    camDriver, camDriver.GetImageAsync,
-                    ResilientCallOptions.IdempotentRead, cancellationToken) is { Width: > 0, Height: > 0 } image)
+            if (await TryGetImageAsync(camDriver, cancellationToken) is { Width: > 0, Height: > 0 } image)
             {
                 return image;
             }
@@ -550,9 +548,11 @@ internal partial record Session
         // whenever guiding is healthy or after a successful restart. See DecideGuiderIntervention.
         long? guiderRecoveryStartedTicks = null;
 
+        // A mount that does not answer has not said that it stopped: imaging goes on, and ends when it stays silent (TryFindSilentDriver below). One lost
+        // reply used to end the target here. The catch is for a read that is cancelled, so that the frames in the queue are still written.
         while (!cancellationToken.IsCancellationRequested
             && mount.Driver.Connected
-            && await CatchAsync(mount.Driver.IsTrackingAsync, cancellationToken)
+            && await CatchAsync(ct => PollDriverReadAsync(mount.Driver, mount.Driver.IsTrackingAsync, true, ct), cancellationToken)
         )
         {
             tickCount++;
@@ -659,7 +659,8 @@ internal partial record Session
             {
                 var telescope = Setup.Telescopes[i];
                 var camerDriver = telescope.Camera.Driver;
-                if (await camerDriver.GetCameraStateAsync(cancellationToken) is CameraState.Idle)
+                // One that does not say it is idle starts nothing on this tick.
+                if (await PollDriverReadOrNullAsync(camerDriver, camerDriver.GetCameraStateAsync, cancellationToken) is CameraState.Idle)
                 {
                     // Its shutter closed while the loop was held up (a settle, a guider recovery), and the ticks the ticker dropped
                     // meanwhile left the countdown behind: fetch on the next tick, and start nothing over the finished frame. A camera
@@ -791,6 +792,14 @@ internal partial record Session
                 break;
             }
 
+            if (TryFindSilentDriver() is { } silent)
+            {
+                _logger.LogError("{Device} has answered nothing for {Silence}; aborting observation as DeviceUnrecoverable.", silent.Name, SilentFor(silent));
+                await WriteQueuedImagesToFitsFilesAsync();
+                next = ImageLoopNextAction.DeviceUnrecoverable;
+                break;
+            }
+
             await ticker.WaitForNextTickAsync(cancellationToken);
 
             var anyLanded = false;
@@ -888,16 +897,17 @@ internal partial record Session
                     {
                         Interlocked.Increment(ref _fetchesGivenUp);
                         // Still reading out, or in place since the last try: the next tick asks again. Idle without a picture: it is lost.
-                        var state = await camDriver.GetCameraStateAsync(cancellationToken);
-                        framePending[i] = state is CameraState.Exposing or CameraState.Reading or CameraState.Download
-                            || await CatchAsync(camDriver.GetImageReadyAsync, cancellationToken);
+                        // A camera that does not say what it does, or whether it has the picture, may well have it: asked again too.
+                        var state = await PollDriverReadOrNullAsync(camDriver, camDriver.GetCameraStateAsync, cancellationToken);
+                        framePending[i] = state is null or CameraState.Exposing or CameraState.Reading or CameraState.Download
+                            || await PollDriverReadAsync(camDriver, camDriver.GetImageReadyAsync, true, cancellationToken);
                         if (framePending[i] && state is CameraState.Idle && ++failedFetches[i] >= MaxFailedFetches)
                         {
                             _logger.LogError("Camera #{CameraNumber} {CameraName} is idle with a picture it cannot give after {Fetches} fetches: frame #{FrameNo} is lost and the next exposure starts",
                                 i + 1, camDriver.Name, failedFetches[i], frameNo);
                             framePending[i] = false;
                         }
-                        if (!framePending[i] || state is not CameraState.Idle)
+                        if (!framePending[i] || state is not (null or CameraState.Idle))
                         {
                             failedFetches[i] = 0;
                         }
@@ -922,10 +932,10 @@ internal partial record Session
             }
 
             // Check if target has dropped below minimum altitude
-            if (await mount.Driver.TryGetTransformAsync(ResolveSiteConditions(), cancellationToken) is { } altTransform
+            if (await TryGetTransformAsync(cancellationToken) is { } altTransform
                 && await mount.Driver.TryTransformJ2000ToMountNativeAsync(
                     altTransform, observation.Target.RA, observation.Target.Dec,
-                    updateTime: true, cancellationToken) is { } altCoords
+                    updateTime: false, cancellationToken) is { } altCoords
                 && altCoords.Alt < Configuration.MinHeightAboveHorizon)
             {
                 _logger.LogInformation(
@@ -940,9 +950,9 @@ internal partial record Session
             //   trust observed state so a firmware auto-flip / handbox / track-past-meridian all work.
             // For non-AcrossMeridian targets: keep the legacy HA-jump detection, if the pier side
             //   changes unexpectedly, abort the target.
-            // A tick that cannot tell (the hour angle does not read, the mount is slewing) leaves the pause before the flip as it is.
+            // A tick that cannot tell (the hour angle does not read, the mount is slewing or does not say) leaves the pause before the flip as it is.
             var flipAction = pausedForFlip ? FlipAction.WaitForObstructionClear : FlipAction.Continue;
-            if (isGermanEquatorial && !await CatchAsync(mount.Driver.IsSlewingAsync, cancellationToken))
+            if (isGermanEquatorial && !await CatchAsync(mount.Driver.IsSlewingAsync, cancellationToken, true))
             {
                 if (observation.AcrossMeridian)
                 {
@@ -1028,22 +1038,25 @@ internal partial record Session
                     var remaining = total - (_timeProvider.GetUtcNow() - expStartTimes[i]);
                     // A frame whose shutter has closed and that no tick has fetched yet is saved like one about to close (#2706).
                     var closedUnfetched = framePending[i] && remaining <= TimeSpan.Zero;
+                    // A camera that does not say what it does is taken to be at the exposure it was given.
+                    var stateIfSilent = framePending[i] ? CameraState.Exposing : CameraState.Idle;
                     framePending[i] = false;
                     failedFetches[i] = 0;
-                    if (closedUnfetched || await camDriver.GetCameraStateAsync(cancellationToken) is CameraState.Exposing)
+                    if (closedUnfetched || await PollDriverReadAsync(camDriver, camDriver.GetCameraStateAsync, stateIfSilent, cancellationToken) is CameraState.Exposing)
                     {
                         if (remaining > longestWait)
                         {
                             // >30s remaining, abort to flip promptly; ≤30s, wait and save the frame to avoid wasting integration time
                             _logger.LogInformation("Aborting exposure on camera #{CameraNumber} ({Remaining:F0}s remaining of {Total}s).",
                                 i + 1, remaining.TotalSeconds, total.TotalSeconds);
+                            // One that is not ended ends by itself, after the flip.
                             if (camDriver.CanAbortExposure)
                             {
-                                await camDriver.AbortExposureAsync(cancellationToken);
+                                await CatchAsync(camDriver.AbortExposureAsync, cancellationToken);
                             }
                             else if (camDriver.CanStopExposure)
                             {
-                                await camDriver.StopExposureAsync(cancellationToken);
+                                await CatchAsync(camDriver.StopExposureAsync, cancellationToken);
                             }
                         }
                         else
@@ -1066,7 +1079,7 @@ internal partial record Session
                             else
                             {
                                 _logger.LogError("Camera #{CameraNumber} gave no picture for frame #{FrameNo} before the flip, camera state: {CameraState}",
-                                    i + 1, frameNumbers[i], await camDriver.GetCameraStateAsync(cancellationToken));
+                                    i + 1, frameNumbers[i], await PollDriverReadOrNullAsync(camDriver, camDriver.GetCameraStateAsync, cancellationToken));
                             }
                             await WriteQueuedImagesToFitsFilesAsync();
                         }
@@ -1684,12 +1697,6 @@ internal partial record Session
             return await FlipWithoutGotoAsync(observation, preFlipSolution, cancellationToken);
         }
 
-        // Wait for any ongoing slew to complete before attempting the flip
-        while (await CatchAsync(mount.Driver.IsSlewingAsync, cancellationToken) && !cancellationToken.IsCancellationRequested)
-        {
-            await _timeProvider.SleepAsync(TimeSpan.FromMilliseconds(500), cancellationToken);
-        }
-
         for (var attempt = 1; attempt <= maxFlipAttempts; attempt++)
         {
             // Offset RA slightly westward (lower RA = more positive HA) to ensure
@@ -1701,8 +1708,8 @@ internal partial record Session
             _logger.LogInformation("Meridian flip: slewing to {Target} (attempt {Attempt}/{MaxAttempts}, RA offset {Offset:F3}h).",
                 observation.Target, attempt, maxFlipAttempts, raOffsetHours * attempt);
 
-            // Ensure no slew is in progress before starting the flip slew
-            if (await CatchAsync(mount.Driver.IsSlewingAsync, cancellationToken))
+            // Ensure no slew is in progress before starting the flip slew. A mount that does not say is waited for like one that says so.
+            if (await CatchAsync(mount.Driver.IsSlewingAsync, cancellationToken, true))
             {
                 await ResilientInvokeAsync(
                     mount.Driver,
@@ -1921,8 +1928,7 @@ internal partial record Session
     internal async ValueTask<TimeSpan?> EstimateTimeUntilTargetRisesAsync(
         Target target, byte minAlt, TimeSpan maxLookahead, CancellationToken cancellationToken)
     {
-        var mount = Setup.Mount;
-        if (await mount.Driver.TryGetTransformAsync(ResolveSiteConditions(), cancellationToken) is not { } transform)
+        if (await TryGetTransformAsync(cancellationToken) is not { } transform)
         {
             return null;
         }

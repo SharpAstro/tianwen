@@ -186,10 +186,8 @@ internal partial record Session
         var mount = Setup.Mount;
         var distMeridian = TimeSpan.FromMinutes(15);
 
-        if (!await mount.Driver.EnsureTrackingAsync(cancellationToken: cancellationToken))
+        if (!await EnsureMountTracksAsync(cancellationToken))
         {
-            _logger.LogError("Failed to enable tracking of {Mount}.", mount);
-
             return false;
         }
 
@@ -276,7 +274,9 @@ internal partial record Session
         if (!pointsWithoutGoto)
         {
             // coordinates not quite accurate at this point (we have not plate-solved yet) but good enough for this purpose.
-            await mount.Driver.BeginSlewToZenithAsync(distMeridian, cancellationToken).ConfigureAwait(false);
+            await ResilientInvokeAsync(
+                mount.Driver, ct => mount.Driver.BeginSlewToZenithAsync(distMeridian, ct),
+                ResilientCallOptions.AbsoluteMove, cancellationToken).ConfigureAwait(false);
             slewTime = await GetMountUtcNowAsync(cancellationToken);
 
             _currentActivity = "Waiting for slew to complete\u2026";
@@ -310,9 +310,7 @@ internal partial record Session
             // Sync camera's FocusPosition from the focuser so defocus-dependent rendering is correct
             if (Setup.Telescopes[i].Focuser?.Driver is { Connected: true } foc)
             {
-                cam.FocusPosition = await ResilientInvokeAsync(
-                    foc, foc.GetPositionAsync,
-                    ResilientCallOptions.IdempotentRead, cancellationToken);
+                cam.FocusPosition = await PollDriverReadAsync(foc, foc.GetPositionAsync, cam.FocusPosition, cancellationToken);
             }
         }
         return new ZenithPointing(zenithJ2000.RaJ2000, zenithJ2000.DecJ2000, slewTime);
@@ -371,7 +369,7 @@ internal partial record Session
 
                 await PollDeviceStatesAsync(cancellationToken);
 
-                if (frameToCome[i] && await camDriver.GetImageAsync(cancellationToken) is { Width: > 0, Height: > 0 } image)
+                if (frameToCome[i] && await TryGetImageAsync(camDriver, cancellationToken) is { Width: > 0, Height: > 0 } image)
                 {
                     frameToCome[i] = false;
                     PublishCapturedImage(i, image);
@@ -432,6 +430,13 @@ internal partial record Session
                 return true;
             }
 
+            if (TryFindSilentDriver() is { } silent)
+            {
+                _logger.LogError("RoughFocus: {Device} has answered nothing for {Silence}.", silent.Name, SilentFor(silent));
+                _failureReason = $"{silent.Name} does not answer any more. Check its power and its connection, then start again.";
+                return false;
+            }
+
             var now = await GetMountUtcNowAsync(cancellationToken);
             if (now >= nightEnds)
             {
@@ -453,7 +458,8 @@ internal partial record Session
                 // Short ones first: a long one under a sky that has cleared may show nothing but its own glow.
                 for (var i = 0; i < count; i++)
                 {
-                    if (!hasRoughFocus[i] && await Setup.Telescopes[i].Camera.Driver.GetCameraStateAsync(cancellationToken) is CameraState.Idle)
+                    var camera = Setup.Telescopes[i].Camera.Driver;
+                    if (!hasRoughFocus[i] && await ResilientInvokeAsync(camera, camera.GetCameraStateAsync, ResilientCallOptions.IdempotentRead, cancellationToken) is CameraState.Idle)
                     {
                         expTimesSec[i] = 1;
                         await ExposeAsync(i);
@@ -648,7 +654,54 @@ internal partial record Session
     /// takes short exposures, measures median HFD, fits hyperbola, moves to best focus.
     /// </summary>
     /// <returns>Whether the fit converged, and the baseline metrics at best focus.</returns>
+    /// <remarks>
+    /// A device that stops answering in the middle of it costs this focus run and not the night: it has not converged, and the focuser goes back to where it
+    /// stood. Whether a silent device ends the run is the imaging loop's to say (<see cref="TryFindSilentDriver"/>).
+    /// </remarks>
     internal async ValueTask<(bool Converged, FrameMetrics Baseline)> AutoFocusAsync(int telescopeIndex, CancellationToken cancellationToken)
+    {
+        int? stoodAt = null;
+        try
+        {
+            return await RunAutoFocusAsync(telescopeIndex, position => stoodAt = position, cancellationToken);
+        }
+        catch (Exception ex) when (ex is not SessionFailedException && !cancellationToken.IsCancellationRequested)
+        {
+            _logger.LogError(ex, "Auto-focus telescope #{TelescopeNumber}: given up, and the run goes on without it: {Message}", telescopeIndex + 1, ex.Message);
+        }
+
+        // What it leaves half done: the curve and the camera's state are shown as those of a run in progress.
+        _activeFocusSamples = [];
+        ClearCapturedImage(telescopeIndex);
+        if (telescopeIndex < _cameraStates.Length)
+        {
+            _cameraStates[telescopeIndex] = CameraExposureState.Unset;
+        }
+
+        // And the focuser stands wherever the sweep had got to, up to half its range from the focus the night would go on with.
+        if (stoodAt is { } start && Setup.Telescopes[telescopeIndex] is { Focuser.Driver: { Connected: true } focuser } telescope)
+        {
+            var (backlashIn, backlashOut) = GetEffectiveBacklash(focuser);
+            if (!await CatchAsync(
+                    async ValueTask (CancellationToken token) =>
+                    {
+                        var position = await ResilientInvokeAsync(focuser, focuser.GetPositionAsync, ResilientCallOptions.IdempotentRead, token);
+                        await BacklashCompensation.MoveWithCompensationAsync(
+                            focuser, ResilientMotion(focuser), start, position, backlashIn, backlashOut, telescope.FocusDirection, _timeProvider, token);
+                    },
+                    cancellationToken))
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                _logger.LogError("Auto-focus telescope #{TelescopeNumber}: the focuser could not be put back to {Position}, where it stood before.",
+                    telescopeIndex + 1, start);
+            }
+        }
+
+        return (false, default);
+    }
+
+    // The focus run itself. sweepsFrom is told where the focuser stands before the sweep moves it, with the filter the run focuses on in place.
+    private async ValueTask<(bool Converged, FrameMetrics Baseline)> RunAutoFocusAsync(int telescopeIndex, Action<int> sweepsFrom, CancellationToken cancellationToken)
     {
         var telescope = Setup.Telescopes[telescopeIndex];
         var focuser = telescope.Focuser?.Driver;
@@ -710,6 +763,7 @@ internal partial record Session
         var currentPos = await ResilientInvokeAsync(
             focuser, focuser.GetPositionAsync,
             ResilientCallOptions.IdempotentRead, cancellationToken);
+        sweepsFrom(currentPos);
         var range = Configuration.AutoFocusRange;
         var stepCount = Configuration.AutoFocusStepCount;
         var stepSize = range / (stepCount - 1);
@@ -773,9 +827,7 @@ internal partial record Session
             var moveStarted = false;
             while (image is null && retries++ < 100 && !cancellationToken.IsCancellationRequested)
             {
-                image = await ResilientInvokeAsync(
-                    camera, camera.GetImageAsync,
-                    ResilientCallOptions.IdempotentRead, cancellationToken);
+                image = await TryGetImageAsync(camera, cancellationToken);
                 if (image is null)
                 {
                     // Start moving to next position during download (overlap)
@@ -891,9 +943,7 @@ internal partial record Session
             var retries = 0;
             while (verifyImage is null && retries++ < 100 && !cancellationToken.IsCancellationRequested)
             {
-                verifyImage = await ResilientInvokeAsync(
-                    camera, camera.GetImageAsync,
-                    ResilientCallOptions.IdempotentRead, cancellationToken);
+                verifyImage = await TryGetImageAsync(camera, cancellationToken);
                 if (verifyImage is null)
                 {
                     await _timeProvider.SleepAsync(TimeSpan.FromMilliseconds(100), cancellationToken);
@@ -1032,7 +1082,7 @@ internal partial record Session
             var maxPoll = exposureTime + exposureTime; // wait up to 2x exposure time
             while (polled < maxPoll && !cancellationToken.IsCancellationRequested)
             {
-                if (await camDriver.GetImageAsync(cancellationToken) is { Width: > 0, Height: > 0 } img)
+                if (await TryGetImageAsync(camDriver, cancellationToken) is { Width: > 0, Height: > 0 } img)
                 {
                     image = img;
                     break;
@@ -1070,8 +1120,16 @@ internal partial record Session
                 Astrometry.CoordinateUtils.HoursToHMS(mountRa), Astrometry.CoordinateUtils.DegreesToDMS(mountDec),
                 wcs.CenterRA - mountRa, wcs.CenterDec - mountDec);
 
-            // Sync mount to solved J2000 coordinates
-            await mount.Driver.SyncRaDecJ2000Async(wcs.CenterRA, wcs.CenterDec, cancellationToken);
+            // Sync mount to solved J2000 coordinates. A mount that does not take it stays where it believes it is, which a caller hears as a failed attempt.
+            if (!await CatchAsync(
+                    ct => ResilientInvokeAsync(mount.Driver, c => mount.Driver.SyncRaDecJ2000Async(wcs.CenterRA, wcs.CenterDec, c), ResilientCallOptions.AbsoluteMove, ct),
+                    cancellationToken))
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                _logger.LogWarning("Plate solve: the mount did not take the sync to the solved position.");
+                RecordPlateSolve(context, telescope.Name, succeeded: true, solution: wcs, result);
+                return (false, double.NaN, double.NaN);
+            }
 
             _logger.LogInformation("Plate solve: mount synced to solved position.");
             NoteMountSyncedBySolve();
@@ -1132,15 +1190,27 @@ internal partial record Session
                 return true;
             }
 
-            // Re-slew to the target (mount model is now corrected by sync)
+            // Re-slew to the target (mount model is now corrected by sync). A mount that does not take it, or does not say that it arrived, costs this
+            // attempt: the next one solves where it stands.
             _currentActivity = $"Re-slewing to {target.Name}\u2026";
-            var (postCondition, _) = await mount.Driver.BeginSlewToTargetAsync(target, Configuration.MinHeightAboveHorizon, cancellationToken).ConfigureAwait(false);
-            if (postCondition is SlewPostCondition.Slewing)
+            if (!await CatchAsync(
+                    async ValueTask (CancellationToken token) =>
+                    {
+                        var (postCondition, _) = await ResilientInvokeAsync(
+                            mount.Driver,
+                            ct => mount.Driver.BeginSlewToTargetAsync(target, Configuration.MinHeightAboveHorizon, ct),
+                            ResilientCallOptions.NonIdempotentAction, token).ConfigureAwait(false);
+                        if (postCondition is SlewPostCondition.Slewing)
+                        {
+                            await ResilientInvokeAsync(
+                                mount.Driver,
+                                ct => mount.Driver.WaitForSlewCompleteAsync(PollDeviceStatesAsync, ct),
+                                ResilientCallOptions.IdempotentRead, token).ConfigureAwait(false);
+                        }
+                    },
+                    cancellationToken).ConfigureAwait(false))
             {
-                await ResilientInvokeAsync(
-                    mount.Driver,
-                    ct => mount.Driver.WaitForSlewCompleteAsync(PollDeviceStatesAsync, ct),
-                    ResilientCallOptions.IdempotentRead, cancellationToken).ConfigureAwait(false);
+                cancellationToken.ThrowIfCancellationRequested();
             }
         }
 

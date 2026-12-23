@@ -206,8 +206,7 @@ internal partial record Session
 
         // Target air mass dims the clear-sky limiting magnitude relative to the zenith gauge.
         var airmass = 1.0;
-        var mount = Setup.Mount;
-        if (await mount.Driver.TryGetTransformAsync(ResolveSiteConditions(), cancellationToken) is { } transform)
+        if (await TryGetTransformAsync(cancellationToken) is { } transform)
         {
             transform.DateTime = await GetMountUtcNowAsync(cancellationToken);
             transform.SetJ2000(observation.Target.RA, observation.Target.Dec);

@@ -51,11 +51,11 @@ internal partial record Session(
     private readonly ConcurrentDictionary<IDeviceDriver, int> _driverFaultCounts = new();
     private int _framesSinceLastFaultDecay;
 
-    // Consecutive failed telemetry polls per driver. Reset on success. After
+    // Consecutive failed telemetry polls per driver, and since when. Reset on success. After
     // PROACTIVE_RECONNECT_THRESHOLD failures in a row, PollDriverReadAsync
     // kicks off a ConnectAsync so reconnect is already in flight by the time
     // the next exposure/slew is issued.
-    private readonly ConcurrentDictionary<IDeviceDriver, int> _consecutivePollFailures = new();
+    private readonly ConcurrentDictionary<IDeviceDriver, (int Count, long Since)> _consecutivePollFailures = new();
     private const int PROACTIVE_RECONNECT_THRESHOLD = 3;
 
     // Per-focuser EWMA of inferred backlash (in steps), measured opportunistically
@@ -558,7 +558,7 @@ internal partial record Session(
                 }
                 else if (mount.EquatorialSystem == EquatorialCoordinateType.Topocentric)
                 {
-                    _mountStateTransform ??= await mount.TryGetTransformAsync(ResolveSiteConditions(), cancellationToken);
+                    _mountStateTransform ??= await TryGetTransformAsync(cancellationToken);
                     if (_mountStateTransform is { } transform)
                     {
                         transform.DateTime = _timeProvider.GetUtcNow().UtcDateTime;
@@ -594,11 +594,14 @@ internal partial record Session(
                 mount, async ct => await mount.GetAxisAngleAsync(TelescopeAxis.Primary, ct) ?? double.NaN,
                 _mountState.PrimaryAxisAngleDeg, cancellationToken);
 
+            // Null where this poll got no answer: the last known side is shown on, and the latch below waits for a poll that got one.
+            var pierSide = await PollDriverReadOrNullAsync(mount, mount.GetSideOfPierAsync, cancellationToken);
+
             _mountState = new MountState(
                 RightAscension: ra,
                 Declination: dec,
                 HourAngle: hourAngle,
-                PierSide: await PollDriverReadAsync(mount, mount.GetSideOfPierAsync, _mountState.PierSide, cancellationToken),
+                PierSide: pierSide ?? _mountState.PierSide,
                 IsSlewing: isSlewing,
                 IsTracking: isTracking,
                 RaJ2000: raJ2000,
@@ -633,9 +636,9 @@ internal partial record Session(
             {
                 _pierSideMayHaveMoved = true;
             }
-            else if (_pierSideMayHaveMoved)
+            else if (_pierSideMayHaveMoved && pierSide is { } landed)
             {
-                _verifiedPointingState = _mountState.PierSide;
+                _verifiedPointingState = landed;
                 _pierSideMayHaveMoved = false;
             }
 
@@ -1002,10 +1005,18 @@ internal partial record Session(
                 await CoolCamerasForImagingAsync(cancellationToken).ConfigureAwait(false);
 
                 SetPhase(SessionPhase.Flats);
-                if (!await TakeSkyFlatsAsync(TwilightPeriod.Dusk, cancellationToken).ConfigureAwait(false))
+                try
                 {
-                    SetPhase(SessionPhase.Failed);
-                    return;
+                    if (!await TakeSkyFlatsAsync(TwilightPeriod.Dusk, cancellationToken).ConfigureAwait(false))
+                    {
+                        SetPhase(SessionPhase.Failed);
+                        return;
+                    }
+                }
+                catch (Exception ex) when (ex is not SessionFailedException && !cancellationToken.IsCancellationRequested)
+                {
+                    // As at the end of the night (below): flats that fail cost no exposure, so the night goes on without them.
+                    _logger.LogError(ex, "Dusk sky flats failed; the night goes on without them.");
                 }
             }
 
@@ -1026,7 +1037,7 @@ internal partial record Session(
             if (!await InitialRoughFocusAsync(cancellationToken))
             {
                 _logger.LogError("Failed to focus cameras (first time), aborting session.");
-                _failureReason = "Could not achieve initial focus. Check that the covers are open, the sky is clear, and the focuser is near focus.";
+                _failureReason ??= "Could not achieve initial focus. Check that the covers are open, the sky is clear, and the focuser is near focus.";
                 SetPhase(SessionPhase.Failed);
                 return;
             }
