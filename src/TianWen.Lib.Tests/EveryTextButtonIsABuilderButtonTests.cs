@@ -54,6 +54,7 @@ public class EveryTextButtonIsABuilderButtonTests
         ("LiveSessionTab.Polar.cs", "action", "ChoiceRow's value cell: a press steps the setting to its next value"),
         ("LiveSessionTab.Preview.cs", "$\"ViewerOTA{idx}\"", "one of a row of #1, #2.. choosers that selects a camera: a segmented control in all but name"),
         ("PlannerTab.cs", "\"CycleFilter\"", "a cycle cell: a press steps the minimum-rating filter to the next value"),
+        ("SessionTab.cs", "$\"Edit:{kind}:{ota}\"", "the value of a camera's setpoint, gain or offset between its \u2212 and +: a double click opens its field, one press does nothing"),
         ("SkyMapTab.Orrery.cs", "OrreryCentreAction", "a toggle whose label names the mode in force (Centre: Sun or the body): it steps a value"),
         ("SkyMapTab.Orrery.cs", "OrreryScaleAction", "a toggle whose label names the mode in force (Distances: auto or true): it steps a value"),
         ("WorkbenchScreen.NewProject.cs", "KindHitPrefix + place", "the compact kind cell of a file row: dim text that opens the kind menu, a dropdown row"),
