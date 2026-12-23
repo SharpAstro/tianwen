@@ -730,6 +730,9 @@ internal sealed class FakeCameraDriver : FakeDeviceDriverBase, ICameraDriver, IV
     /// <summary>Test seam: the camera does not answer when asked its gain, as one behind a lost network does not.</summary>
     internal bool FailsGainReads { get; set; }
 
+    /// <summary>Test seam: the camera answers that it cannot say its gain, as an ASCOM or a native one does where a read fails.</summary>
+    internal bool AnswersGainUnknown { get; set; }
+
     public ValueTask<short> GetGainAsync(CancellationToken cancellationToken = default)
     {
         if (FailsGainReads)
@@ -739,7 +742,7 @@ internal sealed class FakeCameraDriver : FakeDeviceDriverBase, ICameraDriver, IV
 
         lock (_lock)
         {
-            return ValueTask.FromResult(UsesGainValue ? _gain : short.MinValue);
+            return ValueTask.FromResult(UsesGainValue && !AnswersGainUnknown ? _gain : short.MinValue);
         }
     }
 

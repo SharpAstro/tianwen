@@ -409,4 +409,16 @@ public class SessionCameraSettingsTests(ITestOutputHelper output)
 
         (await PumpedAsync(ctx, token => ctx.Session.GainOfFramesAsync(0, token), ct)).ShouldBe((short)120);
     }
+
+    /// <summary>As <see cref="AGainTheCameraWillNotSayIsTheOneTheRunKeeps"/>, for a camera that answers unknown instead of throwing.</summary>
+    [Fact(Timeout = 60_000)]
+    public async Task AGainTheCameraAnswersAsUnknownIsTheOneTheRunKeeps()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var ctx = await CreateAsync(Config(new TelescopeCameraSettings(0, Gain: 120, Offset: 30)), [Observe(M42, 5)], ct);
+        await InitialiseAsync(ctx, ct);
+        ctx.Camera.AnswersGainUnknown = true;
+
+        (await PumpedAsync(ctx, token => ctx.Session.GainOfFramesAsync(0, token), ct)).ShouldBe((short)120);
+    }
 }
