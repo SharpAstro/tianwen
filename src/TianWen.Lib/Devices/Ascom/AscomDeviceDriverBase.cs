@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Logging;
 using System;
+using System.IO;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
@@ -36,7 +37,7 @@ internal abstract class AscomDeviceDriverBase(AscomDevice device, IServiceProvid
     // ASCOM drivers routinely throw COMException for unimplemented members, partially-connected
     // hubs, or transient hardware faults. Any such exception escaping to AOT's unhandled-exception
     // handler fail-fasts the process (STATUS_STACK_BUFFER_OVERRUN 0xc0000409). Every COM property/
-    // method call in a driver subclass goes through one of these three helpers.
+    // method call in a driver subclass goes through one of these helpers.
     protected T SafeGet<T>(Func<T> read, T fallback, [CallerMemberName] string? member = null)
     {
         try
@@ -94,6 +95,22 @@ internal abstract class AscomDeviceDriverBase(AscomDevice device, IServiceProvid
             Logger.LogWarning(ex, "ASCOM {DeviceId} {Member} threw {Type}: {Msg}",
                 _device.DeviceId, member, ex.GetType().Name, ex.Message);
             return ValueTask.FromException(ex);
+        }
+    }
+
+    /// <summary>
+    /// A read whose failure is told, where <see cref="SafeGet{T}"/> puts a value in its place: the returned task faults with an
+    /// <see cref="IOException"/>, so that a resilient call tries again (<c>docs/architecture/driver-resilience.md</c>). Logging it is the caller's.
+    /// </summary>
+    protected ValueTask<T> ReadOrFaultAsync<T>(Func<T> read, string setting)
+    {
+        try
+        {
+            return ValueTask.FromResult(read());
+        }
+        catch (Exception ex)
+        {
+            return ValueTask.FromException<T>(new IOException($"Could not read the {setting} of {_device.DisplayName}", ex));
         }
     }
 

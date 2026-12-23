@@ -226,9 +226,9 @@ internal class AscomCameraDriver : AscomDeviceDriverBase, ICameraDriver
 
     public int CameraYSize => Connected ? SafeGet(() => _camera.CameraYSize, 0) : throw new InvalidOperationException("Camera is not connected");
 
-    /// <remarks>As <see cref="GetGainAsync"/>: an unknown is <see cref="int.MinValue"/>, and a camera without an offset is not asked.</remarks>
+    /// <remarks>As <see cref="GetGainAsync"/>; a camera with no offset is not asked and says <see cref="int.MinValue"/>.</remarks>
     public ValueTask<int> GetOffsetAsync(CancellationToken cancellationToken = default)
-        => ValueTask.FromResult(UsesOffsetValue || UsesOffsetMode ? SafeGet(() => _camera.Offset, int.MinValue) : int.MinValue);
+        => Connected && (UsesOffsetValue || UsesOffsetMode) ? ReadOrFaultAsync(() => _camera.Offset, "offset") : ValueTask.FromResult(int.MinValue);
 
     public ValueTask SetOffsetAsync(int value, CancellationToken cancellationToken = default)
         => SafeValueTask(() => _camera.Offset = value);
@@ -242,9 +242,11 @@ internal class AscomCameraDriver : AscomDeviceDriverBase, ICameraDriver
     /// <remarks>
     /// A camera without a gain, which the connect found out, is not asked again: its driver throws each time, and a poll every two seconds logged
     /// each as a warning with its stack trace (#1901). The temperatures, the cooler, the offset and the readout modes are read the same way.
+    /// It says <see cref="short.MinValue"/>, as one not connected does. A connected camera that has a gain and does not answer for it is an
+    /// <see cref="System.IO.IOException"/>, never a value: a run compares frames by their gain.
     /// </remarks>
     public ValueTask<short> GetGainAsync(CancellationToken cancellationToken = default)
-        => ValueTask.FromResult(UsesGainValue || UsesGainMode ? SafeGet(() => _camera.Gain, short.MinValue) : short.MinValue);
+        => Connected && (UsesGainValue || UsesGainMode) ? ReadOrFaultAsync(() => _camera.Gain, "gain") : ValueTask.FromResult(short.MinValue);
 
     public ValueTask SetGainAsync(short value, CancellationToken cancellationToken = default)
         => SafeValueTask(() => _camera.Gain = value);

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Globalization;
+using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
@@ -56,6 +57,16 @@ public class AscomCameraMembersTests(ITestOutputHelper output)
         ["ImageArray"] = new int[3, 2] { { 1, 2 }, { 3, 4 }, { 5, 6 } },
     };
 
+    private static Dictionary<string, object> WithGainAndOffset() => new(Bare())
+    {
+        ["Gain"] = (short)139,
+        ["GainMin"] = (short)0,
+        ["GainMax"] = (short)570,
+        ["Offset"] = 21,
+        ["OffsetMin"] = 0,
+        ["OffsetMax"] = 100,
+    };
+
     [Fact(Timeout = 30_000)]
     public async Task APollDoesNotAskForWhatTheConnectFoundMissing()
     {
@@ -94,15 +105,7 @@ public class AscomCameraMembersTests(ITestOutputHelper output)
     public async Task APollReadsTheGainTheCameraStandsAt()
     {
         var ct = TestContext.Current.CancellationToken;
-        var com = new ScriptedAscomObject(new Dictionary<string, object>(Bare())
-        {
-            ["Gain"] = (short)139,
-            ["GainMin"] = (short)0,
-            ["GainMax"] = (short)570,
-            ["Offset"] = 21,
-            ["OffsetMin"] = 0,
-            ["OffsetMax"] = 100,
-        });
+        var com = new ScriptedAscomObject(WithGainAndOffset());
         var (camera, log) = await ConnectAsync(com, ct);
 
         (await PollAsync(camera, log, ct)).ShouldNotBeNull().KnownGain.ShouldBe((short)139);
@@ -111,12 +114,33 @@ public class AscomCameraMembersTests(ITestOutputHelper output)
         (await PollAsync(camera, log, ct)).ShouldNotBeNull().KnownGain.ShouldBe((short)200);
         (await camera.ReadOffsetAsync(ct)).ShouldBe(21);
 
-        // A read that fails is an unknown, and said: 0 is a gain a camera can stand at, and an offset too.
+        // To a poll, a read that fails is an unknown, and said: 0 is a gain a camera can stand at, and an offset too.
         com.Forget("Gain");
         com.Forget("Offset");
-        (await PollAsync(camera, log, ct)).ShouldNotBeNull().KnownGain.ShouldBeNull();
-        (await camera.ReadOffsetAsync(ct)).ShouldBeNull();
-        log.Messages.ShouldContain(static message => message.Contains("GetGainAsync threw"));
+        var unanswered = (await PollAsync(camera, log, ct)).ShouldNotBeNull();
+        (unanswered.KnownGain, unanswered.Offset).ShouldBe((null, null));
+        log.Messages.ShouldContain(static message => message.Contains("Could not read the gain of Bare camera"));
+    }
+
+    /// <summary>
+    /// A run compares frames by their gain. As a value, one lost answer during a pause for cloud found no clear light at that gain, and the target
+    /// was given up; as a fault it is asked for again (<c>docs/architecture/driver-resilience.md</c>).
+    /// </summary>
+    [Fact(Timeout = 30_000)]
+    public async Task AGainOrAnOffsetTheCameraDoesNotAnswerForIsAFaultAndNoValue()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var com = new ScriptedAscomObject(WithGainAndOffset());
+        var (camera, _) = await ConnectAsync(com, ct);
+
+        com.Forget("Gain");
+        com.Forget("Offset");
+        (await Should.ThrowAsync<IOException>(async () => await camera.GetGainAsync(ct))).Message.ShouldBe("Could not read the gain of Bare camera");
+        (await Should.ThrowAsync<IOException>(async () => await camera.GetOffsetAsync(ct))).Message.ShouldBe("Could not read the offset of Bare camera");
+
+        // One that is not connected has not failed to answer: nobody asked it.
+        await camera.DisconnectAsync(ct);
+        (await camera.GetGainAsync(ct), await camera.GetOffsetAsync(ct)).ShouldBe((short.MinValue, int.MinValue));
     }
 
     /// <summary>The contract lets a camera do without a full well and an electrons per ADU. One that did had no bit depth, so no picture of it was ever read.</summary>
