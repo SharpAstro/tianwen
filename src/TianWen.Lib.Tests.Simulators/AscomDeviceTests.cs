@@ -127,10 +127,9 @@ public class AscomDeviceTests(ITestOutputHelper testOutputHelper)
             await driver.ConnectAsync(ct);
             driver.Connected.ShouldBeTrue();
 
-            // The camera has a readout mode ("Default", says the Alpaca simulator). ASCOM's lists of names come over COM as an object and not as an array, and are
-            // read as empty ones.
+            // The camera's readout mode is out of a list of names, which comes over COM as an object and not as an array.
             string[] without = type is DeviceType.Camera
-                ? ["Gain", "Offset", "FastReadout", "ReadoutMode", "HeatSinkTemperature", "CoolerPower", "SetCCDTemperature"]
+                ? ["Gain", "Offset", "FastReadout", "HeatSinkTemperature", "CoolerPower", "SetCCDTemperature"]
                 : [];
             await SimulatorTestHelpers.AskEveryStatusReadAsync(type, driver, without, testOutputHelper, ct);
 

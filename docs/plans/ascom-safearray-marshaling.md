@@ -48,7 +48,8 @@ and no test exercised a real array property until this CI leg -- so the regressi
 
 - Camera `ImageArray` (`int[,]`)
 - FilterWheel `Names` (`string[]`), `FocusOffsets` (`int[]`)
-- Camera `Gains` / `Offsets` (`string[]`) and any other `Get{String,Int}Array` / `GetInt2DArray` caller
+- Camera `Gains` / `Offsets` (`string[]`) and any other `Get{String,Int}Array` / `GetInt2DArray` caller. (Found 2026-12-24: these two
+  and `ReadoutModes` are no SAFEARRAY but an `ArrayList`, an object that is asked for its names, and read as empty until then.)
 - Grep: `GetStringArray|GetIntArray|GetInt2DArray` usages, and the generator's array cases in
   `DispatchInterfaceGenerator.GetDispatchGetterCall` (`int[,]`/`string[]`/`int[]` -> those getters).
 

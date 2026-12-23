@@ -42,7 +42,7 @@ internal static partial class NativeMethods
 
     // --- SAFEARRAY (VT_ARRAY) read APIs. ComVariant.As<T[]>() does NOT marshal SAFEARRAYs (it throws
     // "Unsupported type"), so array-typed ASCOM properties (camera ImageArray, filter-wheel Names /
-    // FocusOffsets, gains/offsets) are marshaled by hand via these OLE Automation calls in
+    // FocusOffsets) are marshaled by hand via these OLE Automation calls in
     // SafeArrayMarshal. See docs/plans/ascom-safearray-marshaling.md. ---
     [LibraryImport("oleaut32.dll")]
     internal static partial uint SafeArrayGetDim(nint psa);

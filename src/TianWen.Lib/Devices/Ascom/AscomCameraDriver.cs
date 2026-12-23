@@ -78,25 +78,14 @@ internal class AscomCameraDriver : AscomDeviceDriverBase, ICameraDriver
                 OffsetMax = int.MinValue;
             }
 
-            if (!UsesOffsetValue)
-            {
-                try
-                {
-                    _ = _camera.Offset;
-                    _ = _camera.Offsets;
-                    UsesOffsetMode = true;
-                }
-                catch
-                {
-                    UsesOffsetMode = false;
-                }
-            }
+            _offsets = !UsesOffsetValue && Answers(() => _camera.Offset, "offset") ? NamesOf(() => _camera.Offsets, "names for its offsets") : [];
         }
         else
         {
             UsesOffsetValue = false;
-            UsesOffsetMode = false;
+            _offsets = [];
         }
+        UsesOffsetMode = _offsets.Count > 0;
 
         try
         {
@@ -114,33 +103,28 @@ internal class AscomCameraDriver : AscomDeviceDriverBase, ICameraDriver
             GainMax = short.MinValue;
         }
 
-        if (!UsesGainValue)
-        {
-            try
-            {
-                _ = _camera.Gain;
-                _ = _camera.Gains;
-                UsesGainMode = true;
-            }
-            catch
-            {
-                UsesGainMode = false;
-            }
-        }
+        _gains = !UsesGainValue && Answers(() => _camera.Gain, "gain") ? NamesOf(() => _camera.Gains, "names for its gains") : [];
+        UsesGainMode = _gains.Count > 0;
 
-        try
-        {
-            // A camera with a fast readout has to throw here, by the ASCOM contract, and one of interface version 1 does not know the name.
-            _ = _camera.ReadoutModes;
-            _hasReadoutModes = true;
-        }
-        catch
-        {
-            _hasReadoutModes = false;
-        }
+        // A camera with a fast readout has to throw here, by the ASCOM contract, and one of interface version 1 does not know the name.
+        _readoutModes = NamesOf(() => _camera.ReadoutModes, "readout modes");
 
         return ValueTask.FromResult(true);
     }
+
+    /// <summary>
+    /// A list of names of the camera's, empty where it gives none. Asked for once, at the connect: a list is one call over COM for each name in it, and a
+    /// poll of the camera asks for all of them every two seconds.
+    /// </summary>
+    private IReadOnlyList<string> NamesOf(Func<string[]> read, string what)
+    {
+        string[] names = [];
+        return Answers(() => names = read(), what) ? names.AsReadOnly() : [];
+    }
+
+    private IReadOnlyList<string> _gains = [];
+    private IReadOnlyList<string> _offsets = [];
+    private IReadOnlyList<string> _readoutModes = [];
 
     public bool CanGetCoolerPower { get; private set; }
 
@@ -239,7 +223,7 @@ internal class AscomCameraDriver : AscomDeviceDriverBase, ICameraDriver
 
     public int OffsetMax { get; private set; }
 
-    public IReadOnlyList<string> Offsets => Connected && UsesOffsetMode ? SafeGet(() => (IReadOnlyList<string>)_camera.Offsets.AsReadOnly(), []) : [];
+    public IReadOnlyList<string> Offsets => Connected ? _offsets : [];
 
     /// <remarks>
     /// A camera without a gain, which the connect found out, is not asked again: its driver throws each time, and a poll every two seconds logged
@@ -260,7 +244,7 @@ internal class AscomCameraDriver : AscomDeviceDriverBase, ICameraDriver
 
     public short GainMax { get; private set; }
 
-    public IReadOnlyList<string> Gains => Connected && UsesGainMode ? SafeGet(() => (IReadOnlyList<string>)_camera.Gains.AsReadOnly(), []) : [];
+    public IReadOnlyList<string> Gains => Connected ? _gains : [];
 
     public ValueTask<bool> GetFastReadoutAsync(CancellationToken cancellationToken = default)
         => !Connected ? NotConnected<bool>()
@@ -286,19 +270,11 @@ internal class AscomCameraDriver : AscomDeviceDriverBase, ICameraDriver
         }
     }
 
-    /// <summary>Whether the camera named its readout modes at the connect.</summary>
-    private bool _hasReadoutModes;
-
-    public IReadOnlyList<string> ReadoutModes
-        => Connected && _hasReadoutModes ? SafeGet(() => (IReadOnlyList<string>)_camera.ReadoutModes.AsReadOnly(), []) : [];
+    public IReadOnlyList<string> ReadoutModes => Connected ? _readoutModes : [];
 
     public ValueTask<string?> GetReadoutModeAsync(CancellationToken cancellationToken = default)
-        => Connected && _hasReadoutModes
-            ? ReadOrFaultAsync(() =>
-            {
-                var modes = _camera.ReadoutModes;
-                return _camera.ReadoutMode is var readoutMode && readoutMode >= 0 && readoutMode < modes.Length ? modes[readoutMode] : null;
-            }, "readout mode", null)
+        => ReadoutModes is { Count: > 0 } modes
+            ? ReadOrFaultAsync(() => _camera.ReadoutMode is var readoutMode && readoutMode >= 0 && readoutMode < modes.Count ? modes[readoutMode] : null, "readout mode", null)
             : ValueTask.FromResult<string?>(null);
 
     public ValueTask SetReadoutModeAsync(string? value, CancellationToken cancellationToken = default)

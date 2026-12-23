@@ -61,6 +61,18 @@ public class AscomCameraMembersTests(ITestOutputHelper output)
         ["OffsetMax"] = 100,
     };
 
+    /// <summary>A gain can be the place of a name in a list, as a DSLR's ISO is. Such a camera has no lowest and no highest one.</summary>
+    private static Dictionary<string, object> WithNames() => new(Bare())
+    {
+        ["CanFastReadout"] = false,
+        ["Gain"] = (short)1,
+        ["Gains"] = new[] { "ISO 100", "ISO 200", "ISO 400" },
+        ["Offset"] = 0,
+        ["Offsets"] = new[] { "Low", "High" },
+        ["ReadoutMode"] = (short)0,
+        ["ReadoutModes"] = new[] { "Normal", "Fast" },
+    };
+
     [Fact(Timeout = 30_000)]
     public async Task APollDoesNotAskForWhatTheConnectFoundMissing()
     {
@@ -114,6 +126,46 @@ public class AscomCameraMembersTests(ITestOutputHelper output)
         var unanswered = (await PollAsync(camera, log, ct)).ShouldNotBeNull();
         (unanswered.KnownGain, unanswered.Offset).ShouldBe((null, null));
         log.Messages.ShouldContain(static message => message.Contains("Could not read the gain of Bare camera"));
+    }
+
+    /// <summary>
+    /// What has a name is set by its place in the list. The list is asked for at the connect and not again: over COM it is one call for each name in it.
+    /// </summary>
+    [Fact(Timeout = 30_000)]
+    public async Task ACameraWhoseGainsHaveNamesTakesOneByItsPlaceInTheList()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var com = new ScriptedAscomObject(WithNames());
+        var (camera, log) = await ConnectAsync(com, ct);
+        var askedAtConnect = com.Asked.Length;
+
+        (camera.UsesGainMode, camera.UsesGainValue, camera.UsesOffsetMode, camera.UsesOffsetValue).ShouldBe((true, false, true, false));
+        (camera.GainRefusal(2), camera.OffsetRefusal(1)).ShouldBe((null, null));
+        camera.GainRefusal(3).ShouldBe("Bare camera takes a gain mode between 0 and 2");
+        (await camera.GetGainModeAsync(ct)).ShouldBe("ISO 200");
+        (await camera.GetOffsetModeAsync(ct)).ShouldBe("Low");
+        await camera.SetGainAsync(2, ct);
+        await camera.SetReadoutModeAsync("Fast", ct);
+
+        var read = (await PollAsync(camera, log, ct)).ShouldNotBeNull();
+        read.GainModes.ShouldBe(["ISO 100", "ISO 200", "ISO 400"]);
+        (read.KnownGain, read.OffsetMin, read.OffsetMax).ShouldBe(((short?)2, 0, 1));
+        read.ReadoutModes.ShouldBe(["Normal", "Fast"]);
+        read.ReadoutMode.ShouldBe("Fast");
+
+        com.Asked.Skip(askedAtConnect).ShouldNotContain(static member => member == "Gains" || member == "Offsets" || member == "ReadoutModes");
+    }
+
+    /// <summary>A gain with neither a range nor names is one nobody can set, and is not offered: every gain would be refused.</summary>
+    [Fact(Timeout = 30_000)]
+    public async Task ACameraThatGivesNoNamesForItsGainsHasNoneToSet()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var com = new ScriptedAscomObject(new Dictionary<string, object>(WithNames()) { ["Gains"] = Array.Empty<string>(), ["Offsets"] = Array.Empty<string>() });
+        var (camera, _) = await ConnectAsync(com, ct);
+
+        (camera.HasGain, camera.HasOffset).ShouldBe((false, false));
+        camera.GainRefusal(1).ShouldBe("Bare camera has no gain to set");
     }
 
     /// <summary>The contract lets a camera do without a full well and an electrons per ADU. One that did had no bit depth, so no picture of it was ever read.</summary>

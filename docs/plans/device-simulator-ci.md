@@ -81,7 +81,7 @@ A follow-up audit fixed the same class of latent stub in `AlpacaCameraDriver`, e
 - `ReadoutMode` get/set were local-only no-ops -- now round-trip through the server via the
   `readoutmodes` index list.
 
-Asking every status read (2026-12-24) found two more, and a third that is still there:
+Asking every status read (2026-12-24) found three more:
 
 - **No ASCOM mount's clock could be read**, in any release from 3.0 to 10.1. A date is a type of its own to COM (`VT_DATE`), and
   was read as the number it is kept as, which `ComVariant.As<double>()` refuses. That passed for "the mount has no clock", and
@@ -90,9 +90,10 @@ Asking every status read (2026-12-24) found two more, and a third that is still 
   from the app goes by the profile's site and this computer's clock, and worked. Pinned by `AscomDispatchDateTests` over a COM
   object, and here by the goto.
 - **The Alpaca camera was asked for a heat sink and a pulse state** that its connect had found it does not have.
-- **Open: ASCOM's lists of names read as empty.** `ReadoutModes`, `Gains` and `Offsets` are an `ArrayList`, which COM hands over as
-  an object and not as an array, and `DispatchObject.GetStringArray` answers an empty list for anything but an array. The same
-  camera names its readout mode over Alpaca and none over COM.
+- **ASCOM's lists of names read as empty.** `ReadoutModes`, `Gains` and `Offsets` are an `ArrayList`, which COM hands over as an
+  object and not as an array, and `DispatchObject.GetStringArray` answered an empty list for anything but an array. The same
+  camera named its readout mode over Alpaca and none over COM. Pinned by `AscomListOfNamesTests` over a COM object, through the
+  helper process by `RemoteDispatchTransportTests`, and here by the camera's readout mode.
 
 ## CI (`.github/workflows/simulators.yml`)
 

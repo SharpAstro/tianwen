@@ -98,16 +98,46 @@ internal sealed unsafe partial class DispatchObject : IDispatchTransport
     // ASCOM array properties come back as SAFEARRAYs. ComVariant.As<T[]>() throws "Unsupported type"
     // for SAFEARRAYs, so pull the parray out of the VARIANT and marshal it by hand (SafeArrayMarshal).
     // Marshal inside the try (copies the data out) BEFORE the finally VariantClears the SAFEARRAY.
+    // A camera's Gains, Offsets and ReadoutModes are declared as an ArrayList and not as an array: that is an object, which is asked for its names.
     public string[] GetStringArray(string name)
     {
         var variant = GetPropertyVariant(name);
         try
         {
-            return SafeArrayMarshal.ToStringArray(SafeArrayPtr(ref variant));
+            return variant.VarType is VarEnum.VT_DISPATCH or VarEnum.VT_UNKNOWN
+                ? StringsIn(name, variant)
+                : SafeArrayMarshal.ToStringArray(SafeArrayPtr(ref variant));
         }
         finally
         {
             variant.Dispose();
+        }
+    }
+
+    /// <summary>The strings of a list that is an object: its <c>Count</c>, and an <c>Item</c> for each, counted from 0.</summary>
+    private static string[] StringsIn(string name, ComVariant list)
+    {
+        using var items = UnwrapDispatch(name, list);
+        var strings = new string[items.Ask<int>("Count")];
+        for (var i = 0; i < strings.Length; i++)
+        {
+            strings[i] = items.Ask<string>("Item", ComVariant.Create(i)) ?? string.Empty;
+        }
+        return strings;
+    }
+
+    /// <summary>What a member of a collection answers, asked as VBScript asks: whether it is a property, as an <c>ArrayList</c>'s are, or a method is left open.</summary>
+    private T? Ask<T>(string name, params ComVariant[] args)
+    {
+        try
+        {
+            var answer = InvokeRawWithResult(name, NativeMethods.DISPATCH_PROPERTYGET | NativeMethods.DISPATCH_METHOD, args);
+            try { return answer.As<T>(); }
+            finally { answer.Dispose(); }
+        }
+        finally
+        {
+            DisposeVariants(args);
         }
     }
 
@@ -294,15 +324,28 @@ internal sealed unsafe partial class DispatchObject : IDispatchTransport
                 $"'{name}' returned VARIANT type {variant.VarType}; expected VT_DISPATCH or VT_UNKNOWN");
         }
 
-        // VT_DISPATCH and VT_UNKNOWN store a raw interface pointer in the variant union.
-        // DispatchObject's nint constructor AddRefs, so the pointer survives the caller's
-        // VariantClear on the source variant.
+        // VT_DISPATCH and VT_UNKNOWN store a raw interface pointer in the variant union. It is asked for its IDispatch: a VT_UNKNOWN need not be one
+        // (a .NET ArrayList, unlike the .NET Framework's, is not), and a call through the wrong table is a crash and not an error.
         var pUnk = variant.GetRawDataRef<nint>();
         if (pUnk == 0)
         {
             throw new InvalidOperationException($"'{name}' returned a null dispatch object");
         }
-        return new DispatchObject(pUnk);
+        if (Marshal.QueryInterface(pUnk, in NativeMethods.IID_IDispatch, out var pDispatch) is var hr and < 0)
+        {
+            throw new InvalidOperationException($"'{name}' returned an object that cannot be asked for anything by name (0x{hr:X8})");
+        }
+
+        // DispatchObject's nint constructor AddRefs, so the pointer survives the caller's
+        // VariantClear on the source variant.
+        try
+        {
+            return new DispatchObject(pDispatch);
+        }
+        finally
+        {
+            Marshal.Release(pDispatch);
+        }
     }
 
     #endregion

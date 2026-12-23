@@ -164,6 +164,10 @@ cover's move and the park at the end of a run. With it:
 run waited for its slews by that clock, so it ended at its first one with "Could not achieve initial focus", and it converts its targets by it. A goto from
 the sky atlas worked. The clock counts now, as every other mount's does; a run sets it when it starts.
 
+**A camera driven through ASCOM has its named gains, offsets and readout modes.** The lists of them read as empty, so a DSLR, whose gains are ISO speeds,
+had none to choose, and neither had a camera with several readout modes. The Session tab shows a gain by its name once the camera is connected, an
+Alpaca camera's too, where it stepped through numbers by ten.
+
 **The session settings page shows its words whole.** Its longest descriptions ended in an ellipsis however wide the window was; now only a narrow
 window cuts them, and the row says the whole of them on hover. The focus filter's value can be read at night (it stood at 1.8:1 on its fill, now at
 5.8:1) and is named in words: Auto, Luminance or Scheduled. So can the description of the chosen row (2.9:1 before, 4.1:1 now). While a session runs
