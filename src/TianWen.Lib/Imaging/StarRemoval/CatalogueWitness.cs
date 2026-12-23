@@ -36,6 +36,10 @@ internal readonly record struct CatalogueFinding(CatalogueWord Word, double Star
     /// soft star's.</summary>
     public bool IsNotBurntOut => Word is not CatalogueWord.Silent && Share < CatalogueWitness.BurntOutShare;
 
+    /// <summary>The catalogue goes deeper than the source is bright and has next to no light there: none of a star that burns out, nor of a
+    /// reddened one.</summary>
+    public bool IsWithoutLight => Word is CatalogueWord.NoStar && Share < CatalogueWitness.NextToNothingShare;
+
     /// <summary>The source is the catalogue's own: no star was taken out there for anything the search found.</summary>
     public bool IsStanding => StarPeak > 0;
 }
@@ -69,6 +73,10 @@ internal sealed class CatalogueWitness
     /// <summary>The share from which a star is burnt out: the photo shows less of it than the catalogue has. Those over 100 sigma that are not
     /// lie at 0.8 to 1.25 on the two photos of 2026-12-23, the Ghost Head and the Bug under 0.02.</summary>
     internal const double BurntOutShare = 1.3;
+
+    /// <summary>The share under which the catalogue has next to nothing of a source: 2.5 magnitudes. A star reddened by dust still has a
+    /// fifth of its light there through a narrow red filter.</summary>
+    internal const double NextToNothingShare = 0.1;
 
     /// <summary>Under this many lone stars with a catalogued one the photo has no brightness scale, and the catalogue says nothing.</summary>
     internal const int MinCalibrationStars = 20;
@@ -124,7 +132,7 @@ internal sealed class CatalogueWitness
     /// <summary>
     /// Reads the photo's brightness scale off its lone stars; null where it has too few of them with a catalogued star.
     /// </summary>
-    /// <param name="stars">The catalogue's stars, placed on the photo.</param>
+    /// <param name="stars">The catalogue's stars, where the plate solution puts them on the photo.</param>
     /// <param name="found">The point sources of the photo's first look.</param>
     /// <param name="light">A source's light over its sky, on any one linear scale.</param>
     /// <param name="fwhmPx">The width of the photo's stars.</param>
@@ -133,10 +141,11 @@ internal sealed class CatalogueWitness
     public static CatalogueWitness? Read(
         IReadOnlyList<FrameStar> stars, PointSource[] found, Func<PointSource, double> light, double fwhmPx, double burntPeak = double.PositiveInfinity, ILogger? logger = null)
     {
-        var grid = new CellList(stars.Count, k => (stars[k].X, stars[k].Y));
-        var sources = new CellList(found.Length, k => (found[k].X, found[k].Y));
         var match = Math.Max(MatchFloorPx, MatchFwhm * fwhmPx);
         var lone = Math.Max(LoneFloorPx, LoneFwhm * fwhmPx);
+        stars = CataloguePlaces.OnThePhoto(stars, found, match, logger);
+        var grid = new CellList(stars.Count, k => (stars[k].X, stars[k].Y));
+        var sources = new CellList(found.Length, k => (found[k].X, found[k].Y));
         var (zeroPoints, heights, calibrators) = (new List<double>(), new List<double>(), new HashSet<int>());
         for (var i = 0; i < found.Length; i++)
         {
@@ -382,7 +391,7 @@ internal sealed class CatalogueWitness
     }
 
     /// <summary>Points by position, for what lies within a radius of a place.</summary>
-    private sealed class CellList
+    internal sealed class CellList
     {
         private const double CellPx = 16.0;
         private readonly Dictionary<(int X, int Y), List<int>> _cells = [];

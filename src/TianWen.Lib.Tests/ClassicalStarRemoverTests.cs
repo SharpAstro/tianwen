@@ -528,6 +528,49 @@ public class ClassicalStarRemoverTests(ITestOutputHelper output)
     }
 
     [Fact(Timeout = 300_000)]
+    public async Task ACentreDimmerThanItsOwnWingsIsAGalaxysWhereTheCatalogueHasNoLight()
+    {
+        // The bright centre of M105: over half as high as the photo's stars burn out, not flat, in a wide halo that a star of its height has
+        // not. That is how a star undersampled and burnt out looks as well, so by its form it is one.
+        const double height = 0.6 * (Clip - Sky);
+        var field = MakeField(1, blobs: [(600.0, 800.0, 0.7 * height, 1.3), (600.0, 800.0, 0.3 * height, 4.0)]);
+        var ct = TestContext.Current.CancellationToken;
+
+        var byForm = await ClassicalStarRemover.BuildAsync(field.Image, cancellationToken: ct);
+        Say("by form", Around(byForm, 600, 800, 10));
+        Around(byForm, 600, 800, 3).ShouldContain(static s => s.Saturated && s.Outcome == StarFitOutcome.Subtracted, "kept by its form it shows nothing");
+
+        var plate = await ClassicalStarRemover.BuildAsync(field.Image, CatalogueOf(field), options: null, cancellationToken: ct);
+        Say("asked", Around(plate, 600, 800, 10));
+        output.WriteLine($"off the galaxy, within 10 px: {ErrorRms(byForm, field, 600, 800, 10.0):F1} noises by form, {ErrorRms(plate, field, 600, 800, 10.0):F1} asked");
+        Around(plate, 600, 800, 3).ShouldNotContain(static s => s.Outcome == StarFitOutcome.Subtracted);
+        ErrorRms(plate, field, 600, 800, 10.0).ShouldBeLessThan(1.0);
+    }
+
+    [Theory(Timeout = 300_000)]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ALumpBesideAGiantOrAtThePhotosEndIsJudgedByItsForm(bool catalogued)
+    {
+        // A little wider than a star, a lump is a nebula's where the catalogue has no star. Beside a giant it is the giant's own, whether or not
+        // the catalogue has the giant, and at the photo's end it is a star that is cut or has its centre past it.
+        const double height = 100 * Sigma, wide = 1.45;
+        var field = MakeField(1, giant: (512.0, 512.0, 5.0e3), blobs: [(540.0, 512.0, height, wide), (Size - Ring - 7.0, 640.0, height, wide), (600.0, 800.0, height, wide)]);
+        List<FrameStar> catalogue = [.. CatalogueOf(field).Where(s => catalogued || Math.Abs(s.X - 512.0f) > 1f || Math.Abs(s.Y - 512.0f) > 1f)];
+        catalogue.Count.ShouldBe(field.Stars.Count - (catalogued ? 0 : 1));
+
+        var plate = await ClassicalStarRemover.BuildAsync(field.Image, catalogue, options: null, cancellationToken: TestContext.Current.CancellationToken);
+
+        Say("beside the giant", Around(plate, 540, 512, 3));
+        Say("at the end", Around(plate, Size - Ring - 7, 640, 3));
+        Say("far from both", Around(plate, 600, 800, 3));
+        Around(plate, 540, 512, 3).ShouldContain(static s => s.Outcome == StarFitOutcome.Subtracted && s.Significance > 50f);
+        Around(plate, Size - Ring - 7, 640, 3).ShouldContain(static s => s.Outcome == StarFitOutcome.Subtracted && s.Significance > 50f);
+        Around(plate, 600, 800, 3).ShouldNotContain(static s => s.Outcome == StarFitOutcome.Subtracted);
+        Around(plate, 512, 512, 3).ShouldContain(static s => s.Saturated && s.Outcome == StarFitOutcome.Subtracted, "the giant itself goes either way");
+    }
+
+    [Fact(Timeout = 300_000)]
     public async Task ACatalogueOfThePhotosOwnStarsTakesNoFewerOfThem()
     {
         var field = MakeField(1);

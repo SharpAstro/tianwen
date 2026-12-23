@@ -62,6 +62,15 @@ public class CatalogueWitnessTests
     }
 
     [Fact]
+    public void OnlyASourceTheCatalogueHasNextToNothingOfIsWithoutLight()
+    {
+        Ask(310, 310, 200).IsWithoutLight.ShouldBeTrue();
+        Ask(310, 310, 200, Star(310, 310, 10)).IsWithoutLight.ShouldBeTrue();
+        // A star reddened by dust, through a narrow red filter.
+        Ask(310, 310, 200, Star(310, 310, 40)).IsWithoutLight.ShouldBeFalse();
+    }
+
+    [Fact]
     public void AStarOfAThirdOfTheLightIsStillTheSource()
         => Ask(70, 70, 300, Star(70.5, 70, 100)).Word.ShouldBe(CatalogueWord.Star);
 

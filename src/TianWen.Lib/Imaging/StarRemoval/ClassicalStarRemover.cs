@@ -260,6 +260,10 @@ public static class ClassicalStarRemover
     private const float RemnantSigma = 50f;
     private const float RemnantCleanSigma = 10f;
     private const double GiantPlateauRadius = 3.0;
+
+    // Where that the catalogue has no star proves nothing: this many of a giant's radii (its plateau and rim) from its centre, and this
+    // near where the photo ends.
+    private const double GiantFlankRadii = 4.0, EndReachPx = 10.0;
     private const double HaloSkySigma = 5.0;
     private const double FullScaleFraction = 0.95;
     private const double ProfileFlagSigma = 10.0;
@@ -620,6 +624,10 @@ public static class ClassicalStarRemover
             var fits = new Fit[found.Length];
             var firstCrowded = Crowding(found);
             var giants = FindGiants(found, said);
+            for (var i = 0; i < found.Length; i++)
+            {
+                said[i] = WhereItCounts(found[i], said[i], giants);
+            }
             RunTiled(found.Length, i => (found[i].X, found[i].Y), (i, ground) => fits[i] = InsideGiant(found[i], giants)
                 ? new Fit { X = found[i].X, Y = found[i].Y, Width = 1.0, Outcome = StarFitOutcome.Merged, ChannelAmplitudes = new double[_channels], Significance = found[i].Significance, Ground = ground }
                 : FitAndSubtract(found[i], null, firstCrowded[i], said[i], ground));
@@ -643,6 +651,10 @@ public static class ClassicalStarRemover
                 var freshFits = new Fit[fresh.Length];
                 var freshCrowded = Crowding(fresh, known);
                 var freshSaid = Ask(fresh);
+                for (var i = 0; i < fresh.Length; i++)
+                {
+                    freshSaid[i] = WhereItCounts(fresh[i], freshSaid[i], giants);
+                }
                 RunTiled(fresh.Length, i => (fresh[i].X, fresh[i].Y), (i, ground) => freshFits[i] = InsideGiant(fresh[i], giants)
                     ? new Fit { X = fresh[i].X, Y = fresh[i].Y, Width = 1.0, Outcome = StarFitOutcome.Merged, ChannelAmplitudes = new double[_channels], Significance = fresh[i].Significance, Ground = ground }
                     : FitAndSubtract(fresh[i], null, freshCrowded[i], freshSaid[i], ground));
@@ -1123,7 +1135,7 @@ public static class ClassicalStarRemover
             var flagged = 0;
             foreach (var (index, height) in tops)
             {
-                if (counts?.Invoke(index) != false && LooksBurnt(found[index], _frame, out _) && ++flagged == BurntOutLevel.LevelRank)
+                if (counts?.Invoke(index) != false && LooksBurnt(found[index], _frame, out _, out _) && ++flagged == BurntOutLevel.LevelRank)
                 {
                     return height;
                 }
@@ -1132,9 +1144,10 @@ public static class ClassicalStarRemover
         }
 
         // A source flagged as a burnt-out star by its form: a flat top, or a core lower than its own wings say.
-        private bool LooksBurnt(PointSource s, in PixelRect ground, out double plateau)
+        private bool LooksBurnt(PointSource s, in PixelRect ground, out double plateau, out bool flat)
         {
-            if (IsSaturated(s, out plateau, ground))
+            flat = IsSaturated(s, out plateau, ground);
+            if (flat)
             {
                 return true;
             }
@@ -1153,10 +1166,14 @@ public static class ClassicalStarRemover
         private double Light(PointSource s) => s.Significance * (double)_rms[s.PeakY * _width + s.PeakX];
 
         // A top this far under the height at which the photo's stars burn out is no burnt-out star's, and where the photo does not say how
-        // high that is, neither is one the catalogue has whole. It may still be a star's, a soft one's or a close pair's, so it is only asked
-        // for its width (FreeWidthFit) before it is taken for one.
-        private bool IsNoBurntTop(double top, CatalogueFinding catalogue) =>
-            top - _photoSky < BurntOutLevel.LevelFraction * _burntHeight || (_catalogueSaysWhatBurnsOut && catalogue.IsNotBurntOut);
+        // high that is, neither is one the catalogue has whole. Nor is one that is not even flat, where the catalogue has no light: a core
+        // lower than its own wings say is a galaxy's as well. M105 and NGC 3384 were gone from the plate of the Leo photo of 2022-03-26 for it,
+        // halo and all, and of the 195 spots the plates of 2026-10-12 took as burnt out with next to no light in the catalogue, 3 are flat. The
+        // source may still be a star, a soft one or a close pair, so it is only asked for its width (FreeWidthFit) before it is taken for one.
+        private bool IsNoBurntTop(double top, bool flat, CatalogueFinding catalogue) =>
+            top - _photoSky < BurntOutLevel.LevelFraction * _burntHeight
+            || (!flat && catalogue.IsWithoutLight)
+            || (_catalogueSaysWhatBurnsOut && catalogue.IsNotBurntOut);
 
         // A flat-topped source fitted as an unsaturated one is: its core in the window and its width free, the field's beta.
         // Null where no fit holds, and then nothing is said about its width.
@@ -1208,7 +1225,7 @@ public static class ClassicalStarRemover
             {
                 return TakeStanding(s, fit, catalogue, sigma, ground);
             }
-            fit.Saturated = LooksBurnt(s, ground, out var plateau);
+            fit.Saturated = LooksBurnt(s, ground, out var plateau, out var flat);
             fit.Plateau = plateau;
             // The widest a star may be here. Where the catalogue goes deeper than this source is bright and has no star for it, it is
             // held to a star's own width: catalogues lack a few stars, and those are as narrow as the others.
@@ -1217,7 +1234,7 @@ public static class ClassicalStarRemover
             // own, taken whole and filled: the Ghost Head beside the Tarantula was gone from its plate, at a fifth of the height its
             // photo's stars burn out at, as were 71 of the 176 catalogued nebulae the plates of 2026-10-12 had lost (measured
             // 2026-12-23). So such a top that is wider than a star is judged as any other source is.
-            if (fit.Saturated && IsNoBurntTop(plateau, catalogue)
+            if (fit.Saturated && IsNoBurntTop(plateau, flat, catalogue)
                 && PlateauCentre(s, plateau, sky, ground) is var top
                 && FreeWidthFit(s, top.X, top.Y, plateau - sky, sigma, ground) is { } free && FwhmRatio(free.Width, BetaOf(free)) > maxWidth)
             {
@@ -2102,7 +2119,7 @@ public static class ClassicalStarRemover
                     continue;
                 }
                 var (cx, cy, drift, _) = PlateauCentre(s, plateau, _sky[s.PeakY * _width + s.PeakX], _frame);
-                if (drift - 1.0 >= GiantPlateauRadius && !IsNoBurntTop(plateau, said[i]))
+                if (drift - 1.0 >= GiantPlateauRadius && !IsNoBurntTop(plateau, flat: true, said[i]))
                 {
                     giants.Add((cx, cy, drift - 1.0 + 2.0 * lumPsf.Fwhm, s.PeakX, s.PeakY));
                 }
@@ -2120,6 +2137,31 @@ public static class ClassicalStarRemover
                 if (d2 <= g.Radius * g.Radius)
                 {
                     return !(s.PeakX == g.SeedX && s.PeakY == g.SeedY);
+                }
+            }
+            return false;
+        }
+
+        // What the catalogue says of a source, without its "no star" where that proves nothing: there the source is judged by its form.
+        // On a giant's flank, its lumps and the roots of its spikes are sources of their own. The witness knows a star's flank as far as a common
+        // star's reaches, and Lambda Centauri's plateau alone is wider: what lay 12 to 25 px from its centre stayed as nebulae, and with it a
+        // part of its glow and a spike. And near where the photo ends, a star may have its centre past the end, or its image is cut.
+        private CatalogueFinding WhereItCounts(PointSource s, CatalogueFinding finding, List<(double X, double Y, double Radius, int SeedX, int SeedY)> giants) =>
+            finding.Word is CatalogueWord.NoStar
+            && (IsNearTheEnd(s) || giants.Exists(g => (g.X - s.X) * (g.X - s.X) + (g.Y - s.Y) * (g.Y - s.Y) <= GiantFlankRadii * GiantFlankRadii * g.Radius * g.Radius))
+                ? finding with { Word = CatalogueWord.Silent }
+                : finding;
+
+        // Whether the photo ends, or its data does, within EndReachPx of a source in any of eight directions.
+        private bool IsNearTheEnd(PointSource s)
+        {
+            for (var k = 0; k < 8; k++)
+            {
+                var (sin, cos) = Math.SinCos(k * Math.PI / 4.0);
+                var (x, y) = ((int)Math.Round(s.X + EndReachPx * cos), (int)Math.Round(s.Y + EndReachPx * sin));
+                if (x < 0 || y < 0 || x >= _width || y >= _height || IsAbsent(x, y))
+                {
+                    return true;
                 }
             }
             return false;
