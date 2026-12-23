@@ -579,8 +579,7 @@ public sealed class WorkbenchInspectPanelTests : IDisposable
         var panel = e2e.Host.Screen.PanelRect;
         var surface = e2e.Renderer.Surface;
         var kinds = new System.Collections.Generic.HashSet<string>(StringComparer.Ordinal);
-        foreach (var (text, bounds, ink) in e2e.TextInks().Where(t => t.Text.Trim().Length > 0 && t.Bounds.Width > 0
-            && t.Bounds.X >= panel.X && t.Bounds.X + t.Bounds.Width <= panel.X + panel.Width))
+        foreach (var (text, bounds, ink) in e2e.TextInksIn(panel).Where(static t => t.Text.Trim().Length > 0 && t.Bounds.Width > 0))
         {
             var (fx, fy) = (Math.Max(0, (int)bounds.X - 2), (int)(bounds.Y + (bounds.Height / 2f)));
             if (fy < 0 || fy >= (int)surface.Height || fx >= (int)surface.Width)
