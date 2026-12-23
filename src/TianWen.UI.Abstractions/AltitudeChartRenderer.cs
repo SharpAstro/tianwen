@@ -1689,9 +1689,9 @@ public static class AltitudeChartRenderer
         var gap = Px(12, dpiScale);
         int Fitting(float width) => Math.Min(Math.Min(allTargets.Length, LegendMaxTargets), (int)((width + gap) / (Px(LegendTargetMinWidth, dpiScale) + gap)));
         var named = Fitting(targetsRect.Width);
-        if (named < allTargets.Length)
+        if (named > 1 && named < allTargets.Length)
         {
-            // The number of the others stands in the row too, and has its room first.
+            // The number of the others stands in the row too, and has its room first. The only name there is room for stays, and gives way to it.
             named = Fitting(targetsRect.Width - gap - InkWidth(renderer, $"+{allTargets.Length}", fontFamily, fs));
         }
 

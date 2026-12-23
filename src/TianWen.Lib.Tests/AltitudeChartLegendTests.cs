@@ -33,7 +33,7 @@ public class AltitudeChartLegendTests
         var row = renderer.Frame.Texts.Where(t => t.Box.Y > height - 40 * scale).OrderBy(static t => t.Ink.X).ToArray();
         var said = string.Join(" | ", row.Select(static t => t.Text));
 
-        var named = row.Count(static t => PlannerNight.Names.Any(name => name == t.Text || (t.Text.EndsWith('\u2026') && name.StartsWith(t.Text[..^1].TrimEnd(), StringComparison.Ordinal))));
+        var named = row.Count(static t => NamesATarget(t.Text));
         var counted = row.Select(static t => t.Text).Where(static t => t.StartsWith('+')).Sum(static t => int.Parse(t[1..], CultureInfo.InvariantCulture));
         named.ShouldBeGreaterThan(0, said);
         (named + counted).ShouldBe(targets, said);
@@ -45,8 +45,8 @@ public class AltitudeChartLegendTests
         lines.ShouldNotContain(At(2, height - 2), said);
         lines.Distinct().Count().ShouldBe(named, said);
 
-        // A target has the least room it was counted with, or its whole name: the gaps and the number at the end came out of that room.
-        foreach (var cut in row.Take(named).Where(static t => t.Text.EndsWith('\u2026')))
+        // Of two or more, a target has the least room it was counted with, or its whole name: the gaps and the number at the end came out of that room.
+        foreach (var cut in row.Take(named > 1 ? named : 0).Where(static t => t.Text.EndsWith('\u2026')))
         {
             (cut.Box.Width + 24 * scale).ShouldBeGreaterThanOrEqualTo(99 * scale, said);
         }
@@ -59,6 +59,43 @@ public class AltitudeChartLegendTests
             (one.Ink.X + one.Ink.Width).ShouldBeLessThan(next.Ink.X, said);
         }
     }
+
+    /// <summary>
+    /// The number of the others takes its room from the names, and must not take the last one's: a row with room for one name and not for the number beside
+    /// it said nothing of the targets.
+    /// </summary>
+    [Fact]
+    public void ARowWithRoomForOneNameNamesOneAndCountsTheOthers()
+    {
+        const int targets = 4, height = 800;
+        var state = PlannerNight.Build(targets);
+        var tight = 0;
+        for (var width = 290; width <= 380; width += 3)
+        {
+            using var renderer = new WireframeRenderer((uint)width, height);
+            renderer.Begin();
+            AltitudeChartRenderer.Render(renderer, state, AppFace.Text, 0, 0, width, height);
+
+            var row = renderer.Frame.Texts.Where(static t => t.Box.Y > height - 40).OrderBy(static t => t.Ink.X).ToArray();
+            var said = $"{width}: {string.Join(" | ", row.Select(static t => t.Text))}";
+            // The weather source's credit stands at the row's end, and the targets have what is left of it.
+            var (_, _, plotX, _, _, _) = AltitudeChartRenderer.GetChartPlotLayout(state, 0, 0, width, height);
+            var room = row[^1].Box.X - 8 - plotX;
+            if (room < 100)
+            {
+                continue;
+            }
+
+            tight += room < 120 ? 1 : 0;
+            row.Count(static t => NamesATarget(t.Text)).ShouldBe(1, said);
+            row.ShouldContain(static t => t.Text == "+3", said);
+        }
+
+        tight.ShouldBeGreaterThan(0, "no width had room for one name and not for the number beside it");
+    }
+
+    private static bool NamesATarget(string text)
+        => PlannerNight.Names.Any(name => name == text || (text.EndsWith('\u2026') && name.StartsWith(text[..^1].TrimEnd(), StringComparison.Ordinal)));
 
     /// <summary>Where the row has the room, no name is cut: it stood in a sixth of the row however short its neighbours were.</summary>
     [Fact]
