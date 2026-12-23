@@ -1371,7 +1371,10 @@ async function reviewTilesView(ctx) {
     compare.href = `#/tiles/${item.export}/${item.cell}`;
 
     input.head.replaceChildren(el("span", { class: "frame-name", text: "Input" }), badge(item.photoBadge));
-    input.caption.textContent = shown.photo ? (shown.photoLabel ?? "") : "";
+    // At most the four lines the caption reserves, the whole label on hover: a longer one would move the verdict's buttons where
+    // the frames wrap.
+    const photoWords = shown.photo ? (shown.photoLabel ?? "") : "";
+    input.caption.replaceChildren(el("div", { class: "four-lines", text: photoWords, title: photoWords }));
     pair.head.replaceChildren(el("span", { class: "frame-name", text: "draw 1" }), badge(item.drawBadge),
       el("span", { class: "muted", text: "|" }), el("span", { class: "frame-name", text: "truth" }), badge(item.truthBadge));
     pair.caption.replaceChildren(el("div", { text: `Left of the line: ${shown.inputLabel ?? "draw 1"}, what the network sees.` }),

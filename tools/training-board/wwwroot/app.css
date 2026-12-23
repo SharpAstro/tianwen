@@ -318,6 +318,7 @@ a.count-chip:hover { background: var(--control-hover); }
 .frame-caption { margin-top: 6px; min-height: calc(4 * 1.45em); overflow-wrap: anywhere; }
 .frame-caption > * + * { margin-top: 2px; }
 .frame-caption .one-line { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.frame-caption .four-lines { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; line-clamp: 4; overflow: hidden; }
 .hh { position: relative; width: 256px; height: 256px; cursor: ew-resize; touch-action: none; }
 .hh canvas { position: absolute; left: 0; top: 0; }
 .hh [hidden] { display: none; }
