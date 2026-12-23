@@ -214,7 +214,7 @@ internal sealed class FakeMountDriver(FakeDevice fakeDevice, IServiceProvider se
     public bool CanSetPark { get; } = false;
     public bool CanUnpark { get; set; } = true;
     public bool CanSlew { get; } = true;
-    public bool CanSlewAsync { get; } = true;
+    public bool CanSlewAsync { get; internal set; } = true;
     public bool CanSync { get; } = true;
 
     // Axis motion: each axis at its own rate, in degrees a second, stepped by a timer of its own as a slew is. It reports

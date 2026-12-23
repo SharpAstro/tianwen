@@ -404,6 +404,33 @@ public class SessionMountLimitTests(ITestOutputHelper output)
         (await PrimaryAxisAsync(ctx, ct)).ShouldBe(stoppedAt);
     }
 
+    /// <summary>A goto leaves a low place through low places, which is not what the horizon limit is for. An OnStep says that it tracks on its way, too.</summary>
+    [Fact]
+    public async Task AGotoPastALowPlaceIsLeftAlone()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        // The run's own site, from which it works the altitude out: without one there is no horizon limit.
+        var ctx = await SessionTestHelper.CreateSessionAsync(output, SessionTestHelper.DefaultConfiguration with { SiteLatitude = 48.2, SiteLongitude = 16.3 },
+            mountPort: "OnStep", mountLimits: new MountLimitConfiguration(Enabled: true), cancellationToken: ct);
+        await ctx.Mount.SetSiteLatitudeAsync(48.2, ct);
+        await ctx.Mount.SetSiteLongitudeAsync(16.3, ct);
+        var lst = await ctx.Mount.GetSiderealTimeAsync(ct);
+        // 8 degrees up in the north west, where the limit is 10.
+        await ctx.Mount.SyncRaDecAsync(CoordinateUtils.ConditionRA(lst - 9.0), 41.4, ct);
+        await ctx.Mount.BeginSlewRaDecAsync(CoordinateUtils.ConditionRA(lst - 3.0), 45.0, ct);
+
+        await ctx.Session.PollDeviceStatesAsync(ct);
+
+        var onItsWay = ctx.Session.MountState;
+        (onItsWay.IsSlewing, onItsWay.IsTracking).ShouldBe((true, true), "premise");
+        onItsWay.Altitude.ShouldBeInRange(1, 9.5, "premise: below the limit");
+        ctx.Session.MountLimitVerdict.IsBreached.ShouldBeFalse(ctx.Session.MountLimitVerdict.Describe());
+        await PollUntilItStandsAsync(ctx, ct);
+        await ctx.Session.PollDeviceStatesAsync(ct);
+        (await ctx.Mount.GetHourAngleAsync(ct)).ShouldBe(3.0, 0.1, "it got there");
+        ctx.Session.MountLimitVerdict.IsBreached.ShouldBeFalse();
+    }
+
     /// <summary>
     /// A flip whose goto the limit ended is not tried again: the limit has acted, so nothing would stop the next goto. The limit lies far before the meridian
     /// here. So the goto comes to it with the tube still on its old side, which reads as a flip that fell short, and that is what another try is for.

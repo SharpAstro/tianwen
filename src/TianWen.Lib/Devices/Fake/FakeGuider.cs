@@ -167,6 +167,9 @@ internal class FakeGuider(FakeDevice fakeDevice, IServiceProvider serviceProvide
     /// <summary>Test hook: no start comes to guiding, and the guider says this of each, as after a calibration that failed.</summary>
     internal string? StartFault { get; set; }
 
+    /// <summary>Test hook: the guider tells whoever listens that something went wrong, as PHD2 does of itself.</summary>
+    internal void Say(string fault) => GuidingErrorEvent?.Invoke(this, new GuidingErrorEventArgs(new BuiltInGuiderDevice(), fault));
+
     /// <summary>Whether anybody still listens for what goes wrong. The node keeps the driver when a run is over, and with it whoever listens.</summary>
     internal bool HasErrorListener => GuidingErrorEvent is not null;
 
@@ -392,7 +395,7 @@ internal class FakeGuider(FakeDevice fakeDevice, IServiceProvider serviceProvide
 
         if (StartFault is { } fault)
         {
-            GuidingErrorEvent?.Invoke(this, new GuidingErrorEventArgs(new BuiltInGuiderDevice(), fault));
+            Say(fault);
             return ValueTask.CompletedTask;
         }
 

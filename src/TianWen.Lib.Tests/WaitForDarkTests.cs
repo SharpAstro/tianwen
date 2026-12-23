@@ -119,6 +119,23 @@ public class WaitForDarkTests(ITestOutputHelper output)
         (ctx.TimeProvider.GetUtcNow() - now).TotalMinutes.ShouldBe(110, 2);
     }
 
+    /// <summary>A mount that was aimed by hand would lose what it is aimed at, and there is no goto to find it again: it tracks on, though it could be stopped.</summary>
+    [Fact(Timeout = 60_000)]
+    public async Task AMountThatWasAimedByHandTracksOn()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var now = new DateTimeOffset(2025, 12, 15, 18, 0, 0, TimeSpan.Zero);
+        await using var ctx = await CreateSessionAsync(now.AddHours(2), now, ct);
+        ctx.Mount.ShouldBeOfType<FakeMountDriver>().CanSlewAsync = false;
+        ctx.Session.MountPointsWithoutGoto.ShouldBeTrue("premise");
+        ctx.Mount.CanSetTracking.ShouldBeTrue("premise: it could be stopped");
+        await ctx.Mount.SetTrackingAsync(true, ct);
+
+        await ctx.Session.WaitUntilTenMinutesBeforeAmateurAstroTwilightEndsAsync(ct);
+
+        (await ctx.Mount.IsTrackingAsync(ct)).ShouldBeTrue();
+    }
+
     /// <summary>A mount with no tracking-off tracks on through the wait: its limits are kept there, and the run ends with what it came to.</summary>
     [Fact(Timeout = 60_000)]
     public async Task AMountThatCannotBeStoppedEndsTheRunWhereItComesToItsLimit()

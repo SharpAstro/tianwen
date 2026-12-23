@@ -297,6 +297,31 @@ public class SessionGuiderLossTests(ITestOutputHelper output)
         GuiderOf(ctx).GuideStartAttempts.ShouldBe(ctx.Session.Configuration.GuidingTries);
     }
 
+    /// <summary>What the guider said earlier in the night is no reason why it does not start now.</summary>
+    [Fact(Timeout = 120_000)]
+    public async Task WhatAGuiderSaidEarlierIsNotWhyItDoesNotStart()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var ctx = await CreateAsync(ct);
+        var guider = GuiderOf(ctx);
+        guider.BeginSimulatedInPlaceRecovery(TimeSpan.FromDays(1)); // refuses each start, and says no more than that
+        var told = false;
+
+        await RunAsync(ctx, ctx.Session.RunAsync, ct, onIteration: () =>
+        {
+            if (!told && guider.HasErrorListener)
+            {
+                guider.Say("PHD2 on localhost: star lost");
+                told = true;
+            }
+            return ValueTask.CompletedTask;
+        });
+
+        told.ShouldBeTrue("premise: the run listens to its guider from the start");
+        ctx.Session.FailureReason.ShouldBe(
+            "The guider did not start guiding (Fake Guider 1). Check that its camera is in focus and sees stars, then start again.");
+    }
+
     /// <summary>
     /// A start that fails takes minutes, and the rig was not looked at meanwhile. The mount stops here at a limit of its own: the run ends, where it went on to the
     /// next target and switched the tracking on again.

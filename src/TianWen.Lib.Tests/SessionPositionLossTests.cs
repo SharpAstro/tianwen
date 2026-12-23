@@ -117,4 +117,19 @@ public class SessionPositionLossTests(ITestOutputHelper output)
         board.Steps.ShouldBe((0, 0), "and nothing moved it");
         ctx.Session.MountLimitVerdict.IsBreached.ShouldBeFalse("a power loss, not a limit");
     }
+
+    /// <summary>A stage that comes to move the mount after that ends with the loss, and not with a mount that would not be set to track.</summary>
+    [Fact(Timeout = 60_000)]
+    public async Task AStageAfterAPowerLossEndsWithTheLossAsItsReason()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var (ctx, board, _) = await TrackingRigThatLosesPowerAsync(ct);
+        await ctx.Session.PollDeviceStatesAsync(ct);
+        ctx.Session.PositionLostEndsRun.ShouldBeTrue("premise: nobody was there to restore it");
+
+        var failure = await Should.ThrowAsync<SessionFailedException>(async () => await ctx.Session.CalibrateGuiderAsync(ct));
+
+        failure.Message.ShouldBe(ctx.Session.FailureReason.ShouldNotBeNull());
+        board.Steps.ShouldBe((0, 0));
+    }
 }
