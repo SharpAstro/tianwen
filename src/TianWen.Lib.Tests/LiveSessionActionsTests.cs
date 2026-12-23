@@ -115,6 +115,13 @@ public class LiveSessionActionsTests
         LiveSessionActions.StepGain(100, tel, direction: +1).ShouldBe(100);
     }
 
+    [Fact]
+    public void StepGain_ACameraThatCannotSayItsGain_StartsAtItsLowest()
+    {
+        LiveSessionActions.StepGain(null, NumericGainTel(min: 10, current: short.MinValue), direction: +1).ShouldBe(10);
+        LiveSessionActions.StepGain(null, NumericGainTel(min: 10, current: short.MinValue), direction: -1).ShouldBe(10);
+    }
+
     // ── FormatExposureLabel ──
 
     [Theory]
@@ -166,6 +173,13 @@ public class LiveSessionActionsTests
     {
         var tel = ModeGainTel("ISO100", "ISO200"); // only indices 0, 1 valid
         LiveSessionActions.FormatGainLabel(7, tel).ShouldBe("#7");
+    }
+
+    [Fact]
+    public void FormatGainLabel_ACameraThatCannotSayItsGain_SaysSoInsteadOfANumber()
+    {
+        LiveSessionActions.FormatGainLabel(null, NumericGainTel(current: short.MinValue)).ShouldBe("Gain: camera");
+        LiveSessionActions.FormatGainLabel(null, ModeGainTel("ISO100", "ISO200") with { CurrentGain = short.MinValue }).ShouldBe("Gain: camera");
     }
 
     [Fact]

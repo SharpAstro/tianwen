@@ -56,8 +56,8 @@ internal class AlpacaCameraDriver(AlpacaDevice device, IServiceProvider serviceP
             CanSetCoolerOn = false;
         }
 
-        CanGetHeatsinkTemperature = await TryGetTemperatureAsync("heatsinktemperature", cancellationToken) is not double.NaN;
-        CanGetCCDTemperature = await TryGetTemperatureAsync("ccdtemperature", cancellationToken) is not double.NaN;
+        CanGetHeatsinkTemperature = await TryGetDoubleAsync("heatsinktemperature", cancellationToken) is not double.NaN;
+        CanGetCCDTemperature = await TryGetDoubleAsync("ccdtemperature", cancellationToken) is not double.NaN;
 
         // Cache static properties
         _pixelSizeX = await Client.GetDoubleAsync(BaseUrl, AlpacaDeviceType, AlpacaDeviceNumber, "pixelsizex", cancellationToken);
@@ -67,8 +67,9 @@ internal class AlpacaCameraDriver(AlpacaDevice device, IServiceProvider serviceP
         _cameraXSize = await Client.GetIntAsync(BaseUrl, AlpacaDeviceType, AlpacaDeviceNumber, "cameraxsize", cancellationToken);
         _cameraYSize = await Client.GetIntAsync(BaseUrl, AlpacaDeviceType, AlpacaDeviceNumber, "cameraysize", cancellationToken);
         _maxADU = await Client.GetIntAsync(BaseUrl, AlpacaDeviceType, AlpacaDeviceNumber, "maxadu", cancellationToken);
-        _fullWellCapacity = await Client.GetDoubleAsync(BaseUrl, AlpacaDeviceType, AlpacaDeviceNumber, "fullwellcapacity", cancellationToken);
-        _electronsPerADU = await Client.GetDoubleAsync(BaseUrl, AlpacaDeviceType, AlpacaDeviceNumber, "electronsperadu", cancellationToken);
+        // These two the ASCOM contract lets a camera do without, and one that does refuses them: that must not fail its connect.
+        _fullWellCapacity = await TryGetDoubleAsync("fullwellcapacity", cancellationToken);
+        _electronsPerADU = await TryGetDoubleAsync("electronsperadu", cancellationToken);
         _exposureResolution = await Client.GetDoubleAsync(BaseUrl, AlpacaDeviceType, AlpacaDeviceNumber, "exposureresolution", cancellationToken);
         _sensorType = (SensorType)await Client.GetIntAsync(BaseUrl, AlpacaDeviceType, AlpacaDeviceNumber, "sensortype", cancellationToken);
 
@@ -182,7 +183,7 @@ internal class AlpacaCameraDriver(AlpacaDevice device, IServiceProvider serviceP
         catch { return false; }
     }
 
-    private async Task<double> TryGetTemperatureAsync(string endpoint, CancellationToken cancellationToken)
+    private async Task<double> TryGetDoubleAsync(string endpoint, CancellationToken cancellationToken)
     {
         try { return await Client.GetDoubleAsync(BaseUrl, AlpacaDeviceType, AlpacaDeviceNumber, endpoint, cancellationToken); }
         catch { return double.NaN; }

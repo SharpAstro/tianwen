@@ -128,6 +128,17 @@ internal class AscomCameraDriver : AscomDeviceDriverBase, ICameraDriver
             }
         }
 
+        try
+        {
+            // A camera with a fast readout has to throw here, by the ASCOM contract, and one of interface version 1 does not know the name.
+            _ = _camera.ReadoutModes;
+            _hasReadoutModes = true;
+        }
+        catch
+        {
+            _hasReadoutModes = false;
+        }
+
         return ValueTask.FromResult(true);
     }
 
@@ -230,7 +241,7 @@ internal class AscomCameraDriver : AscomDeviceDriverBase, ICameraDriver
 
     /// <remarks>
     /// A camera without a gain, which the connect found out, is not asked again: its driver throws each time, and a poll every two seconds logged
-    /// each as a warning with its stack trace (#1901). The temperatures, the cooler and the offset below and above are read the same way.
+    /// each as a warning with its stack trace (#1901). The temperatures, the cooler, the offset and the readout modes are read the same way.
     /// </remarks>
     public ValueTask<short> GetGainAsync(CancellationToken cancellationToken = default)
         => ValueTask.FromResult(UsesGainValue || UsesGainMode ? SafeGet(() => _camera.Gain, short.MinValue) : short.MinValue);
@@ -263,11 +274,15 @@ internal class AscomCameraDriver : AscomDeviceDriverBase, ICameraDriver
         }
     }
 
+    /// <summary>Whether the camera named its readout modes at the connect.</summary>
+    private bool _hasReadoutModes;
+
     public IReadOnlyList<string> ReadoutModes
-        => Connected ? SafeGet(() => (IReadOnlyList<string>)_camera.ReadoutModes.AsReadOnly(), []) : [];
+        => Connected && _hasReadoutModes ? SafeGet(() => (IReadOnlyList<string>)_camera.ReadoutModes.AsReadOnly(), []) : [];
 
     public ValueTask<string?> GetReadoutModeAsync(CancellationToken cancellationToken = default)
-        => ValueTask.FromResult(SafeGet(() => _camera.ReadoutMode, (short)-1) is var readoutMode && readoutMode >= 0 && ReadoutModes is { Count: > 0 } modes && readoutMode < modes.Count ? modes[readoutMode] : (string?)null);
+        => ValueTask.FromResult(ReadoutModes is { Count: > 0 } modes
+            && SafeGet(() => _camera.ReadoutMode, (short)-1) is var readoutMode && readoutMode >= 0 && readoutMode < modes.Count ? modes[readoutMode] : (string?)null);
 
     public ValueTask SetReadoutModeAsync(string? value, CancellationToken cancellationToken = default)
     {
@@ -388,9 +403,10 @@ internal class AscomCameraDriver : AscomDeviceDriverBase, ICameraDriver
 
     public ValueTask<BitDepth?> GetBitDepthAsync(CancellationToken cancellationToken = default)
     {
-        // MaxADU already carries the SharpCap-ported QHYCCD 255-misreport correction (see there).
+        // MaxADU already carries the SharpCap-ported QHYCCD 255-misreport correction (see there). The full well is not asked: the ASCOM contract
+        // lets a camera do without one, and a camera that did had no bit depth here, so not one of its pictures was ever read.
         var maxADU = MaxADU;
-        if (maxADU is <= 0 || double.IsNaN(FullWellCapacity))
+        if (maxADU <= 0)
         {
             return ValueTask.FromResult<BitDepth?>(null);
         }

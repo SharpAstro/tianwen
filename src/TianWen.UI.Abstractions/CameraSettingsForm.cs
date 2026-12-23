@@ -139,7 +139,8 @@ public static class CameraSettingsForm
     /// <summary>Takes a setting back: a gain and an offset to what the run finds, the setpoint to its default.</summary>
     public static PerOtaCameraSettings Reset(PerOtaCameraSettings camera, CameraSettingKind kind) => With(camera, kind, null);
 
-    private static PerOtaCameraSettings With(PerOtaCameraSettings camera, CameraSettingKind kind, int? value) => kind switch
+    /// <summary>The settings with <paramref name="value"/> for one of them, as <see cref="ValueOf"/> answers it.</summary>
+    public static PerOtaCameraSettings With(PerOtaCameraSettings camera, CameraSettingKind kind, int? value) => kind switch
     {
         CameraSettingKind.Setpoint => camera with { SetpointTempC = (sbyte)(value ?? PerOtaCameraSettings.DefaultSetpointTempC) },
         CameraSettingKind.Gain => camera with { Gain = value },

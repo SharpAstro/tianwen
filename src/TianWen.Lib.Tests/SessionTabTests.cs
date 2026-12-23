@@ -395,12 +395,11 @@ namespace TianWen.Lib.Tests
         private static SessionTabState StateWithF3Ota()
         {
             var state = new SessionTabState();
-            state.CameraSettings.Add(new PerOtaCameraSettings
-            {
-                OtaName = "Telescope #0",
-                FocalLength = 300,
-                Aperture = 100,
-            });
+            state.InitializeFromProfile(new Profile(Guid.NewGuid(), "Observatory", new ProfileData(
+                Mount: NoneDevice.Instance.DeviceUri,
+                Guider: NoneDevice.Instance.DeviceUri,
+                OTAs: [new OTAData("Telescope #0", FocalLength: 300, Camera: new Uri("Camera://FakeDevice/1#Cam1"), Cover: null, Focuser: null,
+                    FilterWheel: null, PreferOutwardFocus: null, OutwardIsPositive: null, Aperture: 100)])));
             return state;
         }
 

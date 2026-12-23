@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
-using System.Threading.Tasks;
 using Console.Lib;
 using DIR.Lib;
 using SharpAstro.Raster;
@@ -33,44 +32,6 @@ public class TuiLiveSessionCaptureTests(ITestOutputHelper output)
     private static readonly DateTimeOffset Now = new(2026, 12, 12, 21, 0, 0, TimeSpan.Zero);
 
     private const double RadPerArcmin = Math.PI / (180.0 * 60.0);
-
-    /// <summary>A terminal whose cells land in a <see cref="CellBuffer"/>, so the screen reads back as text and colours.</summary>
-    private sealed class BufferTerminal : IVirtualTerminal
-    {
-        private readonly int _width, _height;
-
-        public BufferTerminal(int width, int height, ColorMode mode)
-        {
-            _width = width;
-            _height = height;
-            ColorMode = mode;
-            Buffer = new CellBuffer { ColorMode = mode };
-            Buffer.Resize(width, height);
-        }
-
-        public CellBuffer Buffer { get; }
-        public (int Column, int Row) Offset => (0, 0);
-        public (int Width, int Height) Size => (_width, _height);
-        public void SetCursorPosition(int left, int top) => Buffer.MoveTo(left, top);
-        public void Write(string text) => Buffer.Write(text);
-        public void WriteLine(string? text = null) { }
-        public void Flush() { }
-        public Stream OutputStream => Stream.Null;
-        public TermCell CellSize => new(10, 20);
-        public ColorMode ColorMode { get; }
-        public Task InitAsync() => Task.CompletedTask;
-        public ImageDisplayCapability ImageDisplayCapability => ImageDisplayCapability.NoColor;
-        public bool HasSixelSupport => false;
-        public bool HasColorSupport => true;
-        public bool IsInputRedirected => false;
-        public bool IsOutputRedirected => false;
-        public void EnterAlternateScreen() => IsAlternateScreen = true;
-        public bool IsAlternateScreen { get; private set; }
-        public void Clear() { }
-        public bool HasInput() => false;
-        public ConsoleInputEvent TryReadInput() => throw new InvalidOperationException("no input in a capture");
-        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
-    }
 
     private enum Kind { Preview, Polar }
 
@@ -133,9 +94,7 @@ public class TuiLiveSessionCaptureTests(ITestOutputHelper output)
         tab.Render();
 
         var buffer = terminal.Buffer;
-        var rows = Enumerable.Range(0, height)
-            .Select(y => string.Concat(Enumerable.Range(0, width).Select(x => buffer.BackAt(x, y).Glyph)).TrimEnd())
-            .ToList();
+        var rows = terminal.Rows().ToList();
         while (rows.Count > 0 && rows[^1].Length == 0)
         {
             rows.RemoveAt(rows.Count - 1);

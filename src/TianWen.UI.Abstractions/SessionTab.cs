@@ -116,6 +116,7 @@ namespace TianWen.UI.Abstractions
             var dpiScale = DpiScale;
             _timeProvider = timeProvider;
             RenderLayout(Layout.Builder.Spacer().Bg(ContentBg), contentRect);
+            CloseFieldsWithoutTheKeyboard();
 
             // Reinitialize per-OTA settings when the profile changes
             if (State.NeedsReinitialization(appState.ActiveProfile))
@@ -292,34 +293,67 @@ namespace TianWen.UI.Abstractions
         /// </summary>
         private void BeginExposureEdit(PlannerState plannerState, int proposalIdx)
         {
-            var p = plannerState.Proposals[proposalIdx];
-            var cur = p.SubExposure ?? SessionContent.EffectiveDefaultSubExposure(State);
-
+            var (target, before) = (plannerState.Proposals[proposalIdx].Target, plannerState.Proposals[proposalIdx].SubExposure);
             State.EditingExposureIndex = proposalIdx;
-            State.ExposureInput.OnCommit = text =>
-            {
-                if (SessionTabState.TryParseExposureInput(text, out var newExp))
+            EditInPlace(State.ExposureInput, $"{(int)(before ?? SessionContent.EffectiveDefaultSubExposure(State)).TotalSeconds}",
+                take: text =>
                 {
-                    plannerState.Proposals = plannerState.Proposals.SetItem(
-                        proposalIdx, plannerState.Proposals[proposalIdx] with { SubExposure = newExp });
-                }
-                State.EditingExposureIndex = -1;
-                PostSignal(new DeactivateTextInputSignal());
-                State.NeedsRedraw = true;
+                    if (SessionTabState.TryParseExposureInput(text, out var exposure))
+                    {
+                        PlannerActions.SetSubExposure(plannerState, proposalIdx, target, exposure);
+                    }
+                },
+                putBack: () => PlannerActions.SetSubExposure(plannerState, proposalIdx, target, before),
+                close: () => State.EditingExposureIndex = -1);
+        }
+
+        /// <summary>
+        /// Opens <paramref name="input"/> in the place of a value. What is typed is taken as it is typed, so that Start, pressed beside an open
+        /// field, sends what the field says; it used to send the value from before, unless Enter came first. Enter closes the field, and so does
+        /// a press elsewhere, which takes the keyboard from it (<see cref="CloseFieldsWithoutTheKeyboard"/>); Escape puts back what was there.
+        /// </summary>
+        private void EditInPlace(TextInputState input, string seed, Action<string> take, Action putBack, Action close)
+        {
+            // The exposures share a field, and the cameras' settings another. One that is open on another value is let go of first: the focus
+            // leaves a field alone that has the keyboard already, with the other value's text in it.
+            Ui.Focus.BlurIfFocused(input);
+            input.OnTextChanged = take;
+            input.OnCommit = _ =>
+            {
+                Close();
                 return Task.CompletedTask;
             };
-            State.ExposureInput.OnCancel = () =>
+            input.OnCancel = () =>
             {
-                State.EditingExposureIndex = -1;
-                PostSignal(new DeactivateTextInputSignal());
-                State.NeedsRedraw = true;
+                putBack();
+                Close();
             };
             // Through the focus owner, seeded and selected in one call. This was three spellings of
             // one act -- Activate, SelectAll, and a DEFERRED ActivateTextInputSignal that re-focused
             // the field a frame later -- from before the tab had a route to the owner; it has one
             // now, Ui.Focus being the window's own.
-            Ui.Focus.Focus(State.ExposureInput, $"{(int)cur.TotalSeconds}");
+            Ui.Focus.Focus(input, seed);
             State.NeedsRedraw = true;
+
+            void Close()
+            {
+                close();
+                PostSignal(new DeactivateTextInputSignal());
+                State.NeedsRedraw = true;
+            }
+        }
+
+        /// <summary>Puts the value back in the place of a field that has lost the keyboard.</summary>
+        private void CloseFieldsWithoutTheKeyboard()
+        {
+            if (!State.ExposureInput.IsActive)
+            {
+                State.EditingExposureIndex = -1;
+            }
+            if (!State.CameraSettingInput.IsActive)
+            {
+                State.EditingCameraSetting = null;
+            }
         }
 
         // -----------------------------------------------------------------------
@@ -483,7 +517,7 @@ namespace TianWen.UI.Abstractions
                 .Pad(BasePadding, 0f).RowH(BaseItemHeight);
         }
 
-        /// <summary>Opens the field on one setting of a camera, with what is set of it. Enter takes what is typed, and nothing typed takes the setting back.</summary>
+        /// <summary>Opens the field on one setting of a camera, with what is set of it; an empty field takes the setting back.</summary>
         private void BeginCameraSettingEdit(GuiAppState appState, int ota, CameraSettingKind kind)
         {
             if (ota >= State.CameraSettings.Length)
@@ -491,33 +525,13 @@ namespace TianWen.UI.Abstractions
                 return;
             }
 
-            // The settings share one field: what is typed in it for another one is taken as Enter would.
-            if (State.EditingCameraSetting is { } open)
-            {
-                Take(open.Ota, open.Kind, State.CameraSettingInput.Text);
-            }
-
+            var before = CameraSettingsForm.ValueOf(State.CameraSettings[ota], kind);
             State.EditingCameraSetting = (ota, kind);
             State.CameraSettingInput.Placeholder = kind is CameraSettingKind.Setpoint ? "\u00b0C" : CameraSettingsForm.CamerasOwn;
-            State.CameraSettingInput.OnCommit = text =>
-            {
-                Take(ota, kind, text);
-                Close();
-                return Task.CompletedTask;
-            };
-            State.CameraSettingInput.OnCancel = Close;
-            Ui.Focus.Focus(State.CameraSettingInput, $"{CameraSettingsForm.ValueOf(State.CameraSettings[ota], kind)}");
-            State.NeedsRedraw = true;
-
-            void Take(int ofOta, CameraSettingKind which, string text)
-                => State.ChangeCamera(ofOta, before => CameraSettingsForm.Type(before, which, text, appState.CameraReadingOf(before.Camera)));
-
-            void Close()
-            {
-                State.EditingCameraSetting = null;
-                PostSignal(new DeactivateTextInputSignal());
-                State.NeedsRedraw = true;
-            }
+            EditInPlace(State.CameraSettingInput, $"{before}",
+                take: text => State.ChangeCamera(ota, camera => CameraSettingsForm.Type(camera, kind, text, appState.CameraReadingOf(camera.Camera))),
+                putBack: () => State.ChangeCamera(ota, camera => CameraSettingsForm.With(camera, kind, before)),
+                close: () => State.EditingCameraSetting = null);
         }
 
         // -----------------------------------------------------------------------
@@ -623,22 +637,20 @@ namespace TianWen.UI.Abstractions
 
                 var expStepper = Layout.Builder.HStack(
                     ExpButton(Layout.IconKind.Minus, $"Dec:Exp:{i}",
-                        _ =>
-                        {
-                            var p = plannerState.Proposals[capturedI];
-                            var cur = p.SubExposure ?? defaultExposure;
-                            plannerState.Proposals = plannerState.Proposals.SetItem(capturedI, p with { SubExposure = SessionTabState.StepExposure(cur, false) });
-                            State.NeedsRedraw = true;
-                        }),
+                        _ => Step(up: false)),
                     expCell.Stretch(),
                     ExpButton(Layout.IconKind.Plus, $"Inc:Exp:{i}",
-                        _ =>
-                        {
-                            var p = plannerState.Proposals[capturedI];
-                            var cur = p.SubExposure ?? defaultExposure;
-                            plannerState.Proposals = plannerState.Proposals.SetItem(capturedI, p with { SubExposure = SessionTabState.StepExposure(cur, true) });
-                            State.NeedsRedraw = true;
-                        }));
+                        _ => Step(up: true)));
+
+                void Step(bool up)
+                {
+                    if (capturedI < plannerState.Proposals.Length)
+                    {
+                        PlannerActions.SetSubExposure(plannerState, capturedI, proposal.Target,
+                            SessionTabState.StepExposure(plannerState.Proposals[capturedI].SubExposure ?? defaultExposure, up));
+                        State.NeedsRedraw = true;
+                    }
+                }
 
                 var frameCount = window > TimeSpan.Zero ? SessionTabState.EstimateFrameCount(window, subExp) : 0;
                 var frameStr = frameCount > 0 ? $"~{frameCount}" : "\u2014";
