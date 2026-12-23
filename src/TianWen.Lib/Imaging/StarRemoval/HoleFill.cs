@@ -65,12 +65,14 @@ internal static class HoleFill
         }
         var (excluded, nearAHole) = (Either(holes, absent, width, height), Either(holes, null, width, height));
         nearAHole.DilateSquare(EdgeReach);
-        var (islands, noise) = (new BitMatrix(height, width), new float[planes.Length][]);
+        var islands = new BitMatrix(height, width);
+        var cells = width * height;
+        using var noise = ScratchMemory.Rent<float>(planes.Length * cells);
         for (var c = 0; c < planes.Length; c++)
         {
             ct.ThrowIfCancellationRequested();
-            noise[c] = Noise(planes[c], width, height, excluded, fwhm);
-            islands = Either(islands, Islands(planes[c], noise[c], width, height, excluded, nearAHole, ct), width, height);
+            Noise(planes[c], width, height, excluded, fwhm, NoiseOf(c));
+            islands = Either(islands, Islands(planes[c], noise.AsMemory().Slice(c * cells, cells), width, height, excluded, nearAHole, ct), width, height);
         }
         var beside = HolesBeside(islands, holes, width, height);
         if (!beside.Any())
@@ -108,7 +110,7 @@ internal static class HoleFill
             for (var i = 0; i < filled.Count; i++)
             {
                 var at = filled[i];
-                var (level, sigma) = (Held(without[at], c, at), Math.Max(noise[c][at], 1e-12));
+                var (level, sigma) = (Held(without[at], c, at), Math.Max(NoiseOf(c)[at], 1e-12));
                 given[i] = Held(with[at], c, at) - level;
                 inAll[i] += given[i] / sigma * (given[i] / sigma);
                 inHeld[i] += (planes[c][at] - level) / sigma * (given[i] / sigma);
@@ -152,7 +154,9 @@ internal static class HoleFill
 
         Span<float> Given(int c) => givenIn.AsSpan().Slice(c * filled.Count, filled.Count);
 
-        float Held(float level, int c, int at) => ceiling is { } top && IsOver(level, top[c][at], noise[c][at]) ? top[c][at] : level;
+        Span<float> NoiseOf(int c) => noise.AsSpan().Slice(c * cells, cells);
+
+        float Held(float level, int c, int at) => ceiling is { } top && IsOver(level, top[c][at], NoiseOf(c)[at]) ? top[c][at] : level;
 
         void Meet(int i)
         {
@@ -173,13 +177,11 @@ internal static class HoleFill
     // differences give: the map counts a crowded field's faint stars and a bright nebula's structure as noise
     // (in M42's core a fill sat 0.26 above data whose noise is a hundredth of that, inside a margin of three of
     // the map's sigmas).
-    private static float[] Noise(float[] plane, int width, int height, BitMatrix excluded, double fwhm)
+    private static void Noise(float[] plane, int width, int height, BitMatrix excluded, double fwhm, Span<float> rms)
     {
         var skyMap = BackgroundMap.Estimate(plane, width, height, excluded, new BackgroundMapOptions(BlockSize: PointSourceFinder.SkyBlockFor(fwhm)));
-        var rms = new float[plane.Length];
         skyMap.FillRms(rms);
         PointSourceFinder.CapByDifferenceNoise(rms, plane, width, height, excluded, PointSourceFinder.SkyBlockFor(fwhm));
-        return rms;
     }
 
     /// <summary>Fills <paramref name="holes"/> in every plane in place; returns each channel's measured noise correlation.</summary>
@@ -192,11 +194,13 @@ internal static class HoleFill
             return correlation.ToImmutableArray();
         }
         var excluded = Either(holes, absent, width, height);
+        using var noise = ScratchMemory.Rent<float>(width * height);
         for (var c = 0; c < planes.Length; c++)
         {
             ct.ThrowIfCancellationRequested();
             var plane = planes[c];
-            var rms = Noise(plane, width, height, excluded, fwhm);
+            var rms = noise.AsSpan();
+            Noise(plane, width, height, excluded, fwhm, rms);
             var rho = Math.Clamp(LagOneCorrelation(plane, width, height, rms, excluded), 0f, 0.7f);
             correlation[c] = rho;
             var k = rho > 1e-3f ? (1.0 - Math.Sqrt(1.0 - 2.0 * rho * rho)) / (2.0 * rho) : 0.0;
@@ -240,7 +244,7 @@ internal static class HoleFill
 
     // Near a hole, the small islands of pixels far off what is round them, in one channel. The steep edge of a nebula and a filament are far off as well,
     // but no islands, and where it is mottled no spot of it stands out.
-    internal static BitMatrix Islands(float[] plane, float[] rms, int width, int height, BitMatrix excluded, BitMatrix nearAHole, CancellationToken ct)
+    internal static BitMatrix Islands(float[] plane, ReadOnlyMemory<float> rms, int width, int height, BitMatrix excluded, BitMatrix nearAHole, CancellationToken ct)
     {
         var (islands, judged) = (new BitMatrix(height, width), new BitMatrix(height, width));
         var (asked, farOff) = (new BitMatrix(height, width), new BitMatrix(height, width));
@@ -318,8 +322,9 @@ internal static class HoleFill
                     sum += value;
                 }
                 // Most pixels lie near the mean of those round them and need no more than that: an island moves it by less than half of its depth.
-                farOff[y, x] = Math.Abs(plane[at] - sum / known.Length) > IslandSigma / 2 * rms[at]
-                    && Math.Abs(plane[at] - StatisticsHelper.MedianFast(known)) > IslandSigma * rms[at];
+                var sigma = rms.Span[at];
+                farOff[y, x] = Math.Abs(plane[at] - sum / known.Length) > IslandSigma / 2 * sigma
+                    && Math.Abs(plane[at] - StatisticsHelper.MedianFast(known)) > IslandSigma * sigma;
             }
             return farOff[y, x];
         }
@@ -406,7 +411,7 @@ internal static class HoleFill
     // at nothing. The differences of neighbours, the cap before this one, count a slope as noise, and their cells reach what stands beside a
     // hole: over bright red nebula the grain was 1.5 times the photo's (half of 19 holes of 40 px and more, 2026-12-23), above Pismis 24's ridge
     // 2.3 times, a red speckle where a pair of stars had been.
-    private static void CapByTheGrainRound(float[] rms, float[] plane, int width, int height, BitMatrix holes, BitMatrix excluded, double spread, CancellationToken ct)
+    private static void CapByTheGrainRound(Span<float> rms, float[] plane, int width, int height, BitMatrix holes, BitMatrix excluded, double spread, CancellationToken ct)
     {
         var differences = new List<float>();
         for (var top = 0; top < height; top += GrainCell)
@@ -479,7 +484,7 @@ internal static class HoleFill
     }
 
     // 1 - var(first difference) / (2 var) over present, unexcluded sky, both robust and in the rms map's units.
-    private static float LagOneCorrelation(float[] plane, int width, int height, float[] rms, BitMatrix excluded)
+    private static float LagOneCorrelation(float[] plane, int width, int height, ReadOnlySpan<float> rms, BitMatrix excluded)
     {
         var diffs = new List<float>();
         for (var y = 0; y < height; y += 2)
