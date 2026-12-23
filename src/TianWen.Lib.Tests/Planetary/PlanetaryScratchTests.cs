@@ -69,15 +69,10 @@ public class PlanetaryScratchTests
     {
         var run = Routines[routine].Run;
         var first = Cells(run());
-        ScratchMemory.StartsAsNaN = true;
         double[] second;
-        try
+        using (ScratchMemory.HoldStartsAsNaN())
         {
             second = Cells(run());
-        }
-        finally
-        {
-            ScratchMemory.StartsAsNaN = false;
         }
 
         first.Length.ShouldBeGreaterThan(0);

@@ -156,9 +156,11 @@ public sealed class RemoveGiantsOperation(ICelestialObjectDB? objectDb = null) :
     public const string Id = "remove-giants";
 
     /// <inheritdoc/>
+    /// <remarks>Version 2 (2026-12-23, #2897): a giant with a nebula of its own is taken out too, and the nebula stays; the same settings
+    /// give other pixels on a photo with one.</remarks>
     public override OperationDescription Description { get; } = new(
         Id,
-        Version: 1,
+        Version: 2,
         Title: "Remove giant stars",
         Verb: "image remove-giants",
         OperationOutputKind.Stored,

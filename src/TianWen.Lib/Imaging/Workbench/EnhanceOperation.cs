@@ -127,10 +127,11 @@ public sealed class EnhanceOperation(SharpenPipeline pipeline, ILogger<EnhanceOp
     /// other pixels on such a photo. Version 8 (2026-12-22): a crop's cut of the coverage reaches the denoise in the app's worker process
     /// too, where it was handed none and one key had two results; and a stated white balance is not multiplied into an input whose
     /// balance is in its pixels already. Version 9 (2026-12-23): a giant star is taken out by measurement before TianWen's own star
-    /// remover sees the photo (<see cref="StarRemoval.GiantStarRemoval"/>); the same settings give other pixels on a photo with one.</remarks>
+    /// remover sees the photo (<see cref="StarRemoval.GiantStarRemoval"/>); the same settings give other pixels on a photo with one.
+    /// Version 10 (2026-12-23, #2897): so is a giant with a nebula of its own, and the nebula stays.</remarks>
     public override OperationDescription Description { get; } = new(
         Id,
-        Version: 9,
+        Version: 10,
         Title: "Enhance",
         Verb: "image sharpen",
         OperationOutputKind.Stored,

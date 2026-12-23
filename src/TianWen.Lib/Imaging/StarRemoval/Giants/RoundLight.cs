@@ -155,6 +155,40 @@ internal sealed class RoundLight
         return best;
     }
 
+    /// <summary>The ground alone, one colour's, where the giant's light is known and taken off.</summary>
+    /// <param name="plane">The photo less that light and all else that is known.</param>
+    /// <param name="sigma">The sky's noise.</param>
+    public double[] FitGround(ReadOnlySpan<float> plane, double sigma)
+    {
+        var evenly = new double[_cells.Length];
+        Array.Fill(evenly, 1 / sigma);
+        return GiantMath.SolveRobust(_ground, CellMiddles(plane), evenly)?.Unknowns ?? new double[_ground.Length];
+    }
+
+    // The middle light of every cell.
+    private double[] CellMiddles(ReadOnlySpan<float> plane)
+    {
+        var values = new double[_cells.Length];
+        var cell = new float[CellPx * CellPx];
+        for (var i = 0; i < values.Length; i++)
+        {
+            var count = 0;
+            for (var y = 0; y < CellPx; y++)
+            {
+                for (var x = 0; x < CellPx; x++)
+                {
+                    var at = _cells[i] + (y * _width) + x;
+                    if (!_leftOut[at])
+                    {
+                        cell[count++] = plane[at];
+                    }
+                }
+            }
+            values[i] = StatisticsHelper.MedianFast(cell.AsSpan(0, count));
+        }
+        return values;
+    }
+
     // The cells the far ground's level is read off: all past FarPx, and the outermost where a photo cut close about the giant ends before.
     private List<int> FarCells()
     {
@@ -178,24 +212,7 @@ internal sealed class RoundLight
     // Every law fitted to one colour; none where the window shows nothing far out or a law cannot be told from the ground.
     private (HaloLaw Law, double[] Ground, double Cost)?[] FitLaws(float[] plane, double sigma)
     {
-        var values = new double[_cells.Length];
-        var cell = new float[CellPx * CellPx];
-        for (var i = 0; i < values.Length; i++)
-        {
-            var count = 0;
-            for (var y = 0; y < CellPx; y++)
-            {
-                for (var x = 0; x < CellPx; x++)
-                {
-                    var at = _cells[i] + (y * _width) + x;
-                    if (!_leftOut[at])
-                    {
-                        cell[count++] = plane[at];
-                    }
-                }
-            }
-            values[i] = StatisticsHelper.MedianFast(cell.AsSpan(0, count));
-        }
+        var values = CellMiddles(plane);
 
         // A cell's error: a quarter of the noise, and more where the light stands high over the far ground.
         if (FarCells() is not { Count: > 0 } far)

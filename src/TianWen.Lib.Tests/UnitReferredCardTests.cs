@@ -339,13 +339,14 @@ public sealed class UnitReferredCardTests(ITestOutputHelper output) : IDisposabl
     }
 
     [Fact]
-    public void TheCombineIsVersionSeven()
-        => new CombineOperation().Description.Version.ShouldBe(7,
+    public void TheCombineIsVersionEight()
+        => new CombineOperation().Description.Version.ShouldBe(8,
             "version 2: a combine with deblur keeps its masters' scale; version 3: its colour denoise runs the gated passes; "
             + "version 4: its star removal runs StarXTerminator at tile overlap 0.5 and TianWen's remover at two views; "
             + "version 5: its star split's hold is floored at the sky where a master is itself a hole (#2701); "
             + "version 6: a BOTTOM-UP photo no longer comes back from an RC-Astro tool upside down (#2820); "
-            + "version 7: its star split takes a giant star out by measurement before TianWen's own remover sees the photo (#2892)");
+            + "version 7: its star split takes a giant star out by measurement before TianWen's own remover sees the photo (#2892); "
+            + "version 8: a giant with a nebula of its own too, and the nebula stays (#2897)");
 
     [Fact]
     public void ScaleFloatValuesIntoModelRangeDividesADeclaredImageByItsPeakAndLeavesAnyOther()

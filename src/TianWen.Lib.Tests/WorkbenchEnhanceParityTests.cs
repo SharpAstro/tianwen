@@ -614,8 +614,9 @@ public sealed class WorkbenchEnhanceParityTests(ITestOutputHelper output) : IDis
         // what changed is that an RC-Astro tool no longer gives a photo marked BOTTOM-UP back upside down (#2820). Version 8 has version 7's program,
         // step for step; what changed is what the program is handed: a crop's coverage in the app's worker process, and no second white balance.
         // Version 9 has version 8's program, step for step; what changed is that a giant star is measured and taken out before our own remover
-        // sees the photo (docs/plans/star-remover-training.md, "Giant stars by measurement").
-        new EnhanceOperation(new SharpenPipeline()).Description.Version.ShouldBe(9, "this test pins version 9's program: pin the new one with the new number");
+        // sees the photo (docs/plans/star-remover-training.md, "Giant stars by measurement"). Version 10 has version 9's program, step for
+        // step; what changed is that a giant with a nebula of its own is taken out too (#2897).
+        new EnhanceOperation(new SharpenPipeline()).Description.Version.ShouldBe(10, "this test pins version 10's program: pin the new one with the new number");
 
         (await ProgramAsync(EnhanceCapabilities.AllRoles(deblur: false), new EnhanceSettings())).Program.ToSteps().ToArray().ShouldBe(
         [

@@ -52,9 +52,10 @@ Tianwen's own star remover, a pale stump with a coloured rim. They are now taken
 round light, rays, reflection and spider spikes are read off the photo itself, and only the burnt middle, 8 to 28 pixels, is
 filled in. It is on for `image remove-stars`, `sharpen`, `combine` and the apps' Enhance where our remover serves (RC-Astro's gets
 the photo as before); `image remove-stars --no-giant-step` leaves it out and `image remove-giants` is the step alone. Each giant
-costs 10 to 35 seconds of processor time, shared by all cores, and a photo without one is untouched. A giant in bright, uneven
-nebula, one that lights a nebula of its own (Merope), one on a photo cut closer than 230 pixels about it, an equal pair and a cluster
-are still left to the remover.
+costs 10 to 35 seconds of processor time, shared by all cores, and a photo without one is untouched. A giant that lights a nebula of
+its own (Merope, Maia) comes out as well and its nebula stays (#2897), for about 65 seconds: the photo's other giants, at least two,
+say how much of the light is the star's. A giant in bright, uneven nebula, one on a photo cut closer than 230 pixels about it, an equal
+pair and a cluster are still left to the remover.
 
 **A training store chooses its demosaic** (#2787): `dataset build --debayer` sets how a colour session it does not
 Bayer-drizzle is demosaiced, VNG by default as before. On small stars VNG makes red and blue about a fifth wider than

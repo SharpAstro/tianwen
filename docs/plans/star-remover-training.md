@@ -18500,7 +18500,7 @@ source's (`AKeptStarUnderAnInjectedOneStillHasItsWingsLeftOutOfTheLoss`); only t
 
 ### Giant stars by measurement (2026-12-22)
 
-Tracked by #2892.
+Tracked by #2892, and for a giant with a nebula of its own by #2897.
 
 **What it is.** A step with no model in it that runs before our star remover and takes the giant stars out of the linear
 photo: Antares, Alnitak, lambda Centauri, the stars whose glare fills a hundred pixels or more. The remover then sees a photo
@@ -18588,6 +18588,65 @@ Beside the giant a small star's own pixels are never more than 2.5 noises and th
 light taken off too strongly would leave black dots in it. At 2.5 noises alone, a star tens of thousands of noises high, whose fit is
 not that exact, had every pixel under it lifted up to the fit: a rim of coloured dots, 50 noises uneven on a drawn scene and now 20.
 
+**A giant that lights a nebula of its own** (#2897, 2026-12-23). Merope, Maia and Electra stand in dust that they light up, so the
+light round them falls off more slowly than a star's. Nothing about such a star says where its own light ends and the nebula begins,
+and measured like any other giant it took its nebula with it. The photo's other giants say it. How a telescope's glow falls off, and
+how much more or less of it there is in each direction, is the same beside every bright star of one photo (`SharedGlow`: the middle
+of up to 24 of them at every distance and in every direction, the near ones saying more, since the pattern changes over the field).
+So the plain giants are taken out first, and a star with a nebula is held against what those have in common. It takes two of them.
+
+The borrowed light is off by a few hundredths, and next to the star that is more than the whole nebula. Taken off as it was it left
+dark crescents beside the star, and a middle filled from round the hole had a rim. So the two are told apart in one solve over all
+colours (`NebulaUnderGlare`, a Gaussian process on some 1,100 cells, 7 px wide next to the star and 22 px where it ends, 130 px out).
+What tells them apart is how each of them goes:
+
+- **The nebula** goes on next to the star the way it goes 55 to 190 px out: as uneven, as far alike along its wisps and across them,
+  and brighter in one colour where it is brighter in the others (`NebulaTexture`).
+- **The star lights it up**, all the way round and smoothly (alike over 60 px, gone by 90), so many times as high as the nebula is
+  uneven: 0, 2, 8, 32 or 128 times, whichever explains the photo best. Without this a smooth bump round the star was taken for its light,
+  and 8 % too much came off. Twice is the likeliest for all ten such stars that were tried. While the table went from 0 to 8, which
+  were as unlikely as each other, Electra was given the one on one night and the other on the next, and had a pale disc on that one.
+- **What the borrowed light is off by** is as steep as the light, goes up and down a few times round the star, and is much the same in
+  all colours (.9 of it between neighbours, .75 between red and blue). It was read off 25 giants of a Pleiades photo, each held against
+  the others; how many times that, an eighth to four times, is again what explains the photo best.
+- **How strong the star is**, and where the middle of its glow lies, to a pixel and a half.
+
+So the nebula goes on under the burnt middle from all sides and has no edge. What else it needs:
+
+- **The star is read no nearer in than the others are known** (`SharedGlow.FromPx`). One weaker than they are can be read nearer in,
+  where the borrowed light is only what it was at its last place, half of what it should be. Such a star came out 19 % too strong and
+  its nebula too dark by a tenth of the star's light, on four drawn photos and at Maia, Merope and HD 37776 on the 61 mm photos.
+- **How uneven a nebula is gets read once the small stars are out**, in the second pass and in the last. Before, those passed for it, and
+  the middle came out 5 to 10 noises too dark.
+- **Rings and rays of the star's own**, which the others do not have. The rings (Electra) are a few thousandths of its light and a dozen
+  pixels apart. They run all the way round the star, which a wisp of nebula does not, so they are read in eighths of the circle and
+  taken as far as those agree. Without them Maia's middle comes out 3 noises apart on the two nights, with them 1. A fine ray and a wisp
+  that points at the star look alike. How high they are tells them apart: rays are a share of the star's light, some 3 % of it 40 px out
+  and a little more further on, and wisps are as high far from the star as near it (`GiantRays.ReadAmongWisps`). As much is taken as those
+  two say. With all of it taken, wisps beside Merope and Maia went with the rays; a 61 mm telescope, whose rays lie elsewhere, shows them.
+  A spike stands out of the star's usual rays, four times and more, where those still outweigh the wisps, and is followed outwards from
+  there. With every direction followed that way, not the spikes alone, Maia's middle is 4 noises apart on the two nights. Behind another
+  star's glow a ray goes on as the same share of the star's light: fading as slowly as a ray may, it was soon more than all of the light,
+  and drew a dark streak 4 noises deep. Where only an end of the stretch that a ray is read over can be seen, no more is taken than that
+  end and what was taken nearer the star both say. One pixel at the far rim of a bright knot drew a line 38 noises deep through it.
+- **A small star among wisps has to stand out of what is right round it** (`NearStarCheck`). A grain of noise on the ridge of a wisp is
+  as high as one. Such grains, taken for stars and so left out of the solve, left a drawn nebula's middle 6 noises too dark.
+- **The finish works over the known nebula**, not over the photo: smoothed with it, a nebula 120 noises high and 30 px wide came out 5
+  noises too low beside the filled middle. Every pixel counts for as much as it is sure. Next to the burnt middle the photo less the
+  light is off by a dozen noises, and counted like the others those pixels drew a dark crescent 6 noises deep, 21 to 29 px out, beside
+  a star of the Pleiades on one of two nights.
+- **Another star's glow has no edge in it.** What the finish takes off up to the edge of such a place it takes off less and less behind
+  it, or a step stands there (Maia, beside 21 Tauri). Nor is the place cut off where the filled middle ends: a small star 28 px from a
+  giant had lost its nearer half.
+- **What surely stands there stays as the photo has it.** A bright knot of the nebula is neither its ground nor a small star. IC 349,
+  26 px from Merope and as bright there as Merope's own light, was put back as the one to three small stars that fit it: up to three
+  times too bright in its middle, nothing of its rim, and others on the next night. So what the photo less the light has over the plate
+  by five times what it can be off by goes back as it is, with what hangs together with that down to half as much; and a small star that
+  the check doubts stays where the photo surely shows it. Beside eight giants of the Pleiades all that differed by three times and more
+  stood there on both nights. For the knot to be found, the first cover round a spot in the glare is 3 px beside such a star, not 2.
+  Read with the rest, its rim was taken for the star's light, and the knot stood out by 7.9 times the error where 8 are asked. No drawn
+  photo shows that difference; Merope does.
+
 **Which stars it takes** (`GiantStarFinder`). The unit is the photo's own sky noise, and a star's *glare* is its light 12 px
 from its centre over the ground 60 to 100 px out. Read over the 201 session masters of the 2026-10-12 bake (2,453 bright stars),
 settled on 92 stars of 15 of them, each scored with and without the step, and then on 38 whole photos, looked at wide:
@@ -18600,7 +18659,7 @@ settled on 92 stars of 15 of them, each scored with and without the step, and th
 | the darkest of eight directions at least .4 of the middle one, 12 px out | the light of a double, a group or a star drawn long in a corner of the photo is not round about any one place |
 | the tops of the other stars within 24 px, all together, at most .35 as big as its own | an equal pair is burnt as wide as the giant is, and one half was left standing in the middle of what was taken (Struve 747 beside iota Orionis, .66; a group in Carina and a trailed star in M33, over 2). A small companion is fitted and set aside like any small star: sigma Orionis (.19) comes out clean, where the model alone leaves a dark blob in a grey disc |
 | glare at least 50 times the unevenness of the ground 60 to 100 px out | in a nebula as uneven as the star is bright the star's glow cannot be told from the nebula's, and the step takes both. Every star it did badly stands at 41 or less; a few it did well do too, and are left to the remover with them |
-| no nebula of its own: 12 to 40 px out, in no colour, does it keep more of its light three times as far out than 1.7 times (from 24 px on, and on ground uneven by more than 5 noises, 1.3 times) what the photo's other stars keep there, and 6 noises | the glow is the telescope's, so it falls off alike beside every star. At 24 to 40 px ordinary stars keep up to 1.02 times the others' share and Alcyone 1.13, while the Pleiades that light the nebula they stand in begin at 1.48 (Electra) and go to 2.9 (Merope); at 12 and 18 px the two kinds end at 1.57 and begin at 1.84. It takes four other stars on the photo to say so, and has to hold with any one of them left out: beside a giant in Orion's sword the one other strong star stands in a hollow of the nebula, its glow seemed to end early, and on its word alone a giant was turned away that the step takes out cleanly and our model leaves as a green ring. The glow is read from 40 noises up, so that every giant's is: HD 37776, one of the weakest (55), has the nebula IC 432 round it, and at first the step took all of it. On uneven ground more is asked because a nebula is seen to stand there: eta Carinae in ionised sulphur, 1.35 times the others beside the Keyhole, came out as a dark hole |
+| no nebula of its own, or two giants on the photo that have none, to say what is the telescope's light (then the nebula stays, #2897). It has none if, 12 to 40 px out, in no colour does it keep more of its light three times as far out than 1.7 times (from 24 px on, and on ground uneven by more than 5 noises, 1.3 times) what the photo's other stars keep there, and 6 noises | the glow is the telescope's, so it falls off alike beside every star. At 24 to 40 px ordinary stars keep up to 1.02 times the others' share and Alcyone 1.13, while the Pleiades that light the nebula they stand in begin at 1.48 (Electra) and go to 2.9 (Merope); at 12 and 18 px the two kinds end at 1.57 and begin at 1.84. It takes four other stars on the photo to say so, and has to hold with any one of them left out: beside a giant in Orion's sword the one other strong star stands in a hollow of the nebula, its glow seemed to end early, and on its word alone a giant was turned away that the step takes out cleanly and our model leaves as a green ring. The glow is read from 40 noises up, so that every giant's is: HD 37776, one of the weakest (55), has the nebula IC 432 round it, and at first the step took all of it. On uneven ground more is asked because a nebula is seen to stand there: eta Carinae in ionised sulphur, 1.35 times the others beside the Keyhole, came out as a dark hole |
 | data 60 px out on every side | cut off nearer, too little of the glow is left to read. With one side cut at 60 px the plate moves by at most 2.1 noises, and six giants 68 to 186 px from an edge came out clean |
 | some sky more than 125 px from it, at least as much as a square of 80 px | the glow and the ground under it are told apart by how they change with the distance, and the less of that a photo shows the more is taken. On a photo cut closer than 230 px about its giant the giant is left to the remover |
 | a catalogued star there, on a photo with a plate solution | the shape alone cannot tell a far globular cluster. `image remove-giants` always asks it, the star removal where its model reads catalogue planes, as the shipped one does |
@@ -18650,19 +18709,57 @@ within 30 px of the star, against the same plate 110 px away, both blurred by 2 
   coloured dots at its companion (2.6 against 9.8), and two in the Running Chicken nebula with a few faint red patches (2.4 against 1.8
   alone and 2.2 against 8.9).
 - **The two deep photos of the Pleiades, by themselves:** of 34 and 41 giants, 25 and 27 stand out with our remover alone, 9 and 12
-  with the step. The giant itself is gone at each of the 21. What stands out are the small stars beside it, which our model leaves
-  all over these two photos, giant or not (some nine in ten of those under 30 noises), and at one place a faint purple arc.
+  with the step. The giant itself is gone at each of the 21. What stands out are the small stars beside it, and at one place a faint
+  purple arc. Our model leaves small stars all over these two photos, giant or not (#2899). They are drawn two to three times as wide
+  there as on 36 other photos measured. Of 4,415 small ones on 2022-01-04 34 % keep more than half their height: 84 % of those 15 to 19
+  noises high, 1 % of those over 80. Two photos through the 61 mm refractor keep none.
 - **How many there are:** the rules find 258 giants on 81 of the 201 session masters, one on 40 of them and at most nine, but for
   the two deep photos of the Pleiades (34 and 41).
+- **Giants with a nebula of their own** (#2897): the rules find 22 on five photos, which the step left standing before. The number is
+  the same roughness. It asks for a flat plane through the ground 34 to 60 px out, so a nebula with wisps, or one that is brightest where the
+  star stood, counts as rough too: a good plate is above 1 here.
+
+  | star | photo | our remover alone | the step first |
+  |---|---|---|---|
+  | Electra | the deep Pleiades photos, 2022-01-04 / 05 | 38 / 16 | 1.6 / 2.8 |
+  | Maia | the same | 16 / 17 | 0.5 / 0.6 |
+  | Merope, its knot IC 349 left out | the same | 15 / 13 | 1.9 / 2.7 |
+  | six fainter ones on each | the same; middle, worst | 4.3, 11 | 1.6, 3.0 |
+  | Maia | 61 mm refractor, 2025-10-28 | 4.4 | 7.1, its nebula |
+  | Merope | the same | 1.3 | 3.3, its nebula |
+  | HD 37776 | 61 mm refractor, 2025-10-28 | 3.4 | 7.1, its nebula |
+  | eta Carinae | SII, 360 mm, 2024-03-02 | 1.2 | 0.3 |
+
+  Over all 22 of them the middle goes from 5.2 to 1.7, the worst from 38 to 7.1, and those over 2 from
+  20 to 7. The three highest now are the refractor's, where our remover alone takes the nebula with the star. The 97 other
+  giants of the five photos are as they were, to .2 of that number, and 33 photos without such a star come out the
+  same to the bit.
+- **The same nebula on two nights.** The two deep photos of the Pleiades show one field, a night apart. What the step leaves where the
+  star stood, 40 px out and nearer, differs between them by at most 3 noises at Merope and Maia, and at Electra by 12 in
+  blue, a third of the glow it keeps there, under stars whose light is 23,000 noises high 12 px out. At the five fainter ones
+  that both photos have it is 2. By their magnitudes the light taken off the three is 2 to 20 % more than theirs should be, where
+  the plain giants of the same two photos stand between 12 % under and 23 % over.
+- **The same nebula through two telescopes.** A 61 mm refractor of 270 mm focal length and the deep photos' telescope of 635 mm leave
+  the same at Maia within .3 noises of the small one, where the nebula is 7.5 high, and at Merope within 1.7 of 5.3 under the filled
+  middle and 1.0 from 13 px out.
+- **IC 349**, the knot of nebula next to Merope, stays on both nights, round and soft; the two differ by a fifth of its light.
 - **Drawn scenes**, where the photo without the giant is known: what is left is under a third of a sky noise from the filled
-  middle out, on plain sky and in mono; beside a nebula 9 noises high at most 0.8 (`GiantStarRemovalTests`).
+  middle out, on plain sky and in mono; beside a nebula 9 noises high at most 0.8 (`GiantStarRemovalTests`). A nebula of the star's own,
+  25 to 120 noises high at the star and 30 to 110 px wide, comes back to 1.3 noises from 18 px out. Under the filled middle, where
+  nothing of it can be seen, it comes back to 2.3, and the one 120 noises high and 30 px wide to 7.
 
 **What it cannot do.**
 
 - The filled middle is a guess: right to 0.2 noise on plain sky, off by up to 1.7 on a bright band of nebula, and a star that
   touches the giant goes with it.
-- A giant in bright, uneven nebula (the Trapezium, eta Carinae), one with a nebula of its own (Merope, Maia and Electra, HD 37776)
-  and a close double are left to the remover, which leaves its usual remnant there.
+- A giant in bright, uneven nebula (the Trapezium; eta Carinae on every photo but the one in ionised sulphur) and a close double are left
+  to the remover, which leaves its usual remnant there. So is one with a nebula of its own on a photo without two giants that have none.
+- A nebula as peaked as the star's own light cannot be told from it and goes with the star. Of what is taken off Merope, Maia and
+  Electra a tenth may be that. And under the filled middle the nebula is a guess: on a drawn photo with one 120 noises high it is 7 off.
+- Next to the burnt middle, in the directions that a bright knot hides (IC 349, beside Merope), the star's light is a guess: 19 px out it
+  was 20 to 30 % too weak on one night, where it is right to 5 % in the directions that can be read. The knot's side towards the star is as
+  much too bright. And our remover, which gets the knot after the step, takes a bite out of it on one of the two nights and leaves a third
+  to a half of its light; on the other it leaves 96 to 98 %.
 - On the two deep photos of the Pleiades Alcyone keeps a faint brown ball on one night and a dark-looking spot beside its companion,
   and Taygeta's companion, 59 px from it, a brown disc with a blue edge (a green one with our model alone). An orange star of magnitude
   6.5 near the right edge is taken on one night and left standing on the other, where it is drawn long: .39 round, and .4 is asked.
@@ -18672,8 +18769,7 @@ within 30 px of the star, against the same plate 110 px away, both blurred by 2 
 - A star that touches the giant's filled middle may keep a few coloured dots round it (one in Orion's sword, 22 px from its giant).
 - With fewer than five giants on a photo nothing says how wide the telescope's glow is, and a nebula's light may go with its
   star. Sigma Scorpii keeps three times Antares' share of its light 50 to 60 px out, so about 4 noises of the nebula it lights go
-  with it on the photos of Antares, evenly enough not to be seen. Taking no more of a star than the photo's other giants show to be
-  the telescope's would leave such a nebula in place, and let the step take the stars of the line above too. That is not built.
+  with it on the photos of Antares, evenly enough not to be seen.
 - Close beside another bright star (some 60 px) a few of a giant's rays stay, thin light and dark lines in the other star's glow,
   2 to 3 noises deep: the rays cannot be seen there.
 - On a hazy night (Antares, 2026-04-21, the second half) the glow is not round, and a faint blue patch stays. On the 2023
@@ -18694,9 +18790,9 @@ giant's own entry leaves the catalogue planes with it (`CatalogueScene.WithoutGi
 no longer there (kept, the filled middle comes out 0.1 noise darker). The dig fill and the hold at the photo read the photo
 without its giants. **Which cores are protected is read off the photo as it came:** a giant's glow and the nebula round it are one
 source that peaks on a star, which gets no core, and with lambda Centauri gone the brightest hundredth of its nebula passed for
-one, so its small stars came back as white dots. A step's key moved with it: `remove-stars` is Version 8, the enhance Version 9,
-`combine` Version 7. The scoring and training scripts pass `--no-giant-step`, so every number in this document is still the
-model's own.
+one, so its small stars came back as white dots. A step's key moved with it, and again with #2897: `remove-stars` is Version 9,
+the enhance Version 10, `combine` Version 8 and `remove-giants` Version 2. The scoring and training scripts pass
+`--no-giant-step`, so every number in this document is still the model's own.
 
 **Several masters of one sky** (`image remove-stars` with R, G, B and H-alpha, `combine`). Each master finds its own giants, so a star
 could be taken out of red and left in H-alpha, and `add-line` would then put its remnant into red. Measured on LDN 1622 (QSI 683, the

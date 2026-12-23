@@ -544,6 +544,8 @@ per rule and points here.
   telescopes share, and a trained remover leaves its middle standing. So its round light, rays, reflection and spider spikes
   are read off the photo itself and taken out first; there is no model in the step. How it works, which stars it takes and what it
   was measured on: `docs/plans/star-remover-training.md`, "Giant stars by measurement".
+  - **A giant with a nebula of its own (Merope) comes out too, and the nebula stays** (#2897, 2026-12-23): the photo's plain giants, at
+    least two, say what of the light is the telescope's.
   - **Where it runs:** first in the split, `NarrowbandCombination.SplitStarsAsync(..., removeGiants)`, and only for a remover
     whose `IStarRemover.TakesGiantStep` says so (`OnnxTianWenStarRemover`, `TianWenStarRemover`); RC-Astro's remover takes the
     photo as it is. The dig fill and the hold at the photo then read the photo WITHOUT its giants, and the stars are still the
