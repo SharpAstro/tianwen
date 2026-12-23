@@ -50,6 +50,24 @@ internal static class GiantMath
         return ys[low] + ((ys[high] - ys[low]) * (x - xs[low]) / (xs[high] - xs[low]));
     }
 
+    /// <summary>
+    /// The value that this share of all the say lies under, straight between two of them; the middle one at a half. Both spans are
+    /// reordered, the least value first.
+    /// </summary>
+    public static double ByWeight(Span<double> values, Span<double> says, double share)
+    {
+        const int mostOnTheStack = 512;
+        values.Sort(says);
+        Span<double> places = values.Length <= mostOnTheStack ? stackalloc double[values.Length] : new double[values.Length];
+        var sum = 0.0;
+        for (var i = 0; i < places.Length; i++)
+        {
+            places[i] = sum + (says[i] / 2);
+            sum += says[i];
+        }
+        return Read(places, values, share * sum);
+    }
+
     /// <summary>The line's missing samples (NaN) filled straight between the ones it has; all zero for a line with none.</summary>
     public static double[] FillGaps(double[] line)
     {

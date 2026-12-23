@@ -9,12 +9,15 @@ namespace TianWen.Lib.Imaging.StarRemoval.Giants;
 /// The last step of taking a giant out. Its light is subtracted by now, and what is left near it is put in order:
 /// <list type="bullet">
 /// <item>Lines that run past the star, not at it (an edge in the light's way draws them side by side and in colours), and what is
-/// left of the reflection's edge, go: whatever is long and thin in some direction.</item>
+/// left of the reflection's edge, go: whatever is long and thin in some direction. Not where a nebula round the star is known: its wisps
+/// are long and thin.</item>
 /// <item>Detail is held to what the same photo shows elsewhere: a few hundredths of a light hundreds of times the sky are no
 /// sky.</item>
 /// <item>The middle, where nothing can be measured, gets the ground round it and the photo's own grain, copied from places
 /// without a star.</item>
 /// <item>A small star stays whole: it is put back as fitted, unless it does not stand out of the giant's glare.</item>
+/// <item>Where a nebula round the star is known, what stands out of it and of the giant's light for sure stays as the photo has it: a bright
+/// knot of the nebula is no star.</item>
 /// </list>
 /// </summary>
 internal sealed class GiantFinish
@@ -24,7 +27,14 @@ internal sealed class GiantFinish
     private readonly double _fillPx;
     private readonly bool[] _leftOut, _usable, _burnt;
     private readonly float[][] _giant, _noise;
+    private readonly Ground? _ground;
     private readonly Dictionary<double, float[]> _weights = [];
+
+    /// <summary>The nebula and the sky under a giant's light, where that was told from the light.</summary>
+    /// <param name="Planes">A plane per colour of the inner window.</param>
+    /// <param name="SeenFromPx">From here on the photo's own detail may show, held to the sky's.</param>
+    /// <param name="Elsewhere">Where another star's glow lies, or no data: nothing was read there.</param>
+    public sealed record Ground(float[][] Planes, double SeenFromPx, bool[] Elsewhere);
 
     /// <param name="window">The inner window.</param>
     /// <param name="sigma">The sky's noise, per colour.</param>
@@ -33,14 +43,15 @@ internal sealed class GiantFinish
     /// <param name="burnt">The burnt pixels.</param>
     /// <param name="giant">The giant's light, a plane per colour.</param>
     /// <param name="noise">What the photo less the giant is off by.</param>
-    public GiantFinish(GiantWindow window, double[] sigma, double fillPx, bool[] leftOut, bool[] burnt, float[][] giant, float[][] noise)
+    /// <param name="ground">What lies under the giant's light, where that is known; null to read it off what lies round the fill.</param>
+    public GiantFinish(GiantWindow window, double[] sigma, double fillPx, bool[] leftOut, bool[] burnt, float[][] giant, float[][] noise, Ground? ground = null)
     {
-        (_window, _sigma, _fillPx, _leftOut, _burnt, _giant, _noise) = (window, sigma, fillPx, leftOut, burnt, giant, noise);
+        (_window, _sigma, _fillPx, _leftOut, _burnt, _giant, _noise, _ground) = (window, sigma, fillPx, leftOut, burnt, giant, noise, ground);
         _usable = new bool[leftOut.Length];
         var share = new float[leftOut.Length];
         for (var i = 0; i < _usable.Length; i++)
         {
-            _usable[i] = !leftOut[i] && window.Distance[i] > fillPx - 1;
+            _usable[i] = !leftOut[i] && window.Distance[i] > (ground?.SeenFromPx ?? fillPx) - 1;
             share[i] = _usable[i] ? 1 : 0;
         }
         foreach (var blur in (double[])[2.5, 3, LinesGroundPx, 8, 9])
@@ -66,7 +77,34 @@ internal sealed class GiantFinish
         return result;
     }
 
+    // The same, every pixel counting for as much as it is sure. Next to a star's burnt middle the photo less its light is off by a dozen
+    // noises. Counted like the others, those pixels drew a dark crescent 6 noises deep a few pixels further out, where the light is weak and
+    // what the photo shows is believed.
+    private float[] SmoothSurest(int c, float[] plane, double blur)
+    {
+        var (used, sure) = (new float[plane.Length], new float[plane.Length]);
+        for (var i = 0; i < used.Length; i++)
+        {
+            if (_usable[i])
+            {
+                var wrong = LightWrong * Math.Max(_giant[c][i], 0);
+                sure[i] = (float)(_sigma[c] * _sigma[c] / ((_noise[c][i] * _noise[c][i]) + (wrong * wrong)));
+                used[i] = sure[i] * plane[i];
+            }
+        }
+        // Beside a strong giant every pixel weighs a ten thousandth and less, so only where there is none at all is the answer nothing.
+        var (result, weight) = (DigFill.Gaussian(used, _window.Side, _window.Side, blur), DigFill.Gaussian(sure, _window.Side, _window.Side, blur));
+        for (var i = 0; i < result.Length; i++)
+        {
+            result[i] = weight[i] > 0 ? result[i] / weight[i] : 0;
+        }
+        return result;
+    }
+
     private static float[] Floor(float[] weight) => Array.ConvertAll(weight, static w => Math.Max(w, 1e-3f));
+
+    // The share of itself the giant's light is off by.
+    private const double LightWrong = .035;
 
     /// <summary>The plate: the inner window without the giant, a plane per colour.</summary>
     /// <param name="photo">The photo less the giant, the small stars in it.</param>
@@ -78,14 +116,44 @@ internal sealed class GiantFinish
     /// <param name="top">The photo's highest value at the giant, per colour: nothing on the plate is above it.</param>
     public float[][] Plate(float[][] photo, float[][] rest, NearStar[]? stars, NearStarFit? fit, NearStarCheck? check, float[][] grain, double[] top)
     {
+        var (sure, glare) = stars is { Length: > 0 } && check is not null ? check.Judge(stars, rest, _giant, _noise) : ([], []);
+        var (plate, asSeen) = PutTogether(photo, rest, stars, sure, glare, fit, grain, top);
+        if (_ground is { } ground)
+        {
+            // The check asks whether a small star is one. What the photo surely shows over the plate is there, star or not, and stays as fitted:
+            // where it goes on behind the giant's burnt middle, nothing else says how. Of the three stars that fit the knot next to Merope the
+            // check doubted two on one night and none on the next, and the knot ended there in an arc round Merope.
+            var shown = SurelyShown(plate, photo, asSeen, ground);
+            var doubted = false;
+            for (var k = 0; stars is not null && k < sure.Length; k++)
+            {
+                if (!sure[k] && shown.IsMoreAt(stars[k], _window.Side))
+                {
+                    (sure[k], doubted) = (true, true);
+                }
+            }
+            if (doubted)
+            {
+                (plate, asSeen) = PutTogether(photo, rest, stars, sure, glare, fit, grain, top);
+                shown = SurelyShown(plate, photo, asSeen, ground);
+            }
+            Take(shown, plate, ground, top);
+        }
+        return plate;
+    }
+
+    // The plate with these small stars on it; and those of them that went back as the photo has them.
+    private (float[][] Plate, List<NearStar> AsSeen) PutTogether(float[][] photo, float[][] rest, NearStar[]? stars, bool[] sure, double[] glare, NearStarFit? fit,
+        float[][] grain, double[] top)
+    {
         var channels = _sigma.Length;
         var kept = Array.ConvertAll(_sigma, _ => new float[_usable.Length]);
         rest = Array.ConvertAll(rest, static plane => plane.AsSpan().ToArray());
-        if (stars is { Length: > 0 } && fit is not null && check is not null)
+        var asSeen = new List<NearStar>();
+        if (stars is not null && fit is not null && sure.Length > 0)
         {
             const double thousandsOfNoise = 150;
-            var (sure, glare) = check.Judge(stars, rest, _giant, _noise);
-            var (asFitted, asSeen, doubtful) = (new List<NearStar>(), new List<NearStar>(), new List<NearStar>());
+            var (asFitted, doubtful) = (new List<NearStar>(), new List<NearStar>());
             for (var k = 0; k < stars.Length; k++)
             {
                 (sure[k] ? stars[k].IsBurnt && glare[k] >= thousandsOfNoise ? asSeen : asFitted : doubtful).Add(stars[k]);
@@ -102,17 +170,85 @@ internal sealed class GiantFinish
                 PutBackAsSeen(star, photo, fit.Draw([star]), kept);
             }
         }
-        var lines = Lines(rest);
-        Parallel.For(0, channels, c =>
+        if (_ground is null)
         {
-            for (var i = 0; i < rest[c].Length; i++)
+            var lines = Lines(rest);
+            Parallel.For(0, channels, c =>
             {
-                rest[c][i] -= lines[c][i];
-            }
-        });
+                for (var i = 0; i < rest[c].Length; i++)
+                {
+                    rest[c][i] -= lines[c][i];
+                }
+            });
+        }
         var plate = new float[channels][];
         Parallel.For(0, channels, c => plate[c] = OneColour(c, photo[c], rest[c], kept[c], grain[c], top[c]));
-        return plate;
+        return (plate, asSeen);
+    }
+
+    // What the photo less the giant has over the plate, a plane per colour; by how many times what it can be off by, in the clearest colour; and what
+    // of it is surely there, down to its rim.
+    private sealed record Shown(float[][] More, float[] Clear, bool[] ItsOwn)
+    {
+        public bool IsMoreAt(NearStar star, int side)
+        {
+            var (x, y) = ((int)Math.Round(star.X), (int)Math.Round(star.Y));
+            return x >= 0 && y >= 0 && x < side && y < side && ItsOwn[(y * side) + x] && Array.TrueForAll(More, plane => plane[(y * side) + x] > 0);
+        }
+    }
+
+    // Over a known ground the plate has that, the small stars as fitted, and beside them the photo's detail held to the sky's. A bright knot of
+    // the nebula is neither: the one to three stars that fit it are up to three times too bright in its middle and have nothing of its rim,
+    // and they are others on the next night (IC 349, 26 px from Merope and as bright there as Merope's own light). So where the photo less
+    // the giant differs from the plate by several times what the giant's light can be off by, the photo is right, in all colours alike. Read
+    // on two nights beside eight giants of the Pleiades, all that differed by three times and more stood there on both.
+    private Shown SurelyShown(float[][] plate, float[][] photo, List<NearStar> asSeen, Ground ground)
+    {
+        const double blur = 1, surely = 5, asSeenPx = 9;
+        var side = _window.Side;
+        var more = Array.ConvertAll(plate, _ => new float[_usable.Length]);
+        var clear = new float[_usable.Length];
+        for (var c = 0; c < plate.Length; c++)
+        {
+            for (var i = 0; i < clear.Length; i++)
+            {
+                more[c][i] = Shows(i) ? photo[c][i] - plate[c][i] : 0;
+            }
+            var smooth = DigFill.Gaussian(more[c], side, side, blur);
+            for (var i = 0; i < clear.Length; i++)
+            {
+                var wrong = LightWrong * Math.Max(_giant[c][i], 0);
+                clear[i] = Math.Max(clear[i], (float)(Math.Abs(smooth[i]) / Math.Sqrt((_noise[c][i] * _noise[c][i]) + (wrong * wrong))));
+            }
+        }
+        // What hangs together with a sure place is its own, down to its rim.
+        return new Shown(more, clear, GiantFilters.Spread(Array.ConvertAll(clear, static v => v > surely), Array.ConvertAll(clear, static v => v > HangsOnTo), side, side));
+
+        // Not in the burnt middle, nor where another star's glow lies or no data. A burnt star was put back as seen already, its rim made
+        // the same all the way round.
+        bool Shows(int i)
+            => _window.Distance[i] > ground.SeenFromPx && !_burnt[i] && !ground.Elsewhere[i]
+                && !asSeen.Exists(star => Math.Pow((i % side) - star.X, 2) + Math.Pow((i / side) - star.Y, 2) < asSeenPx * asSeenPx);
+    }
+
+    // This many times what the photo can be off by, a rim still hangs together with what it is the rim of.
+    private const double HangsOnTo = 2.5;
+
+    // That much of the photo on the plate. It ends softly on all sides, or one pixel between two such places stays as it was, and a knot that goes on
+    // behind the star's burnt middle is cut off there with an edge.
+    private void Take(Shown shown, float[][] plate, Ground ground, double[] top)
+    {
+        const double hangsOnFrom = 1, rimPx = 2, beginsOverPx = 9;
+        var near = DigFill.Gaussian(Array.ConvertAll(shown.ItsOwn, static own => own ? 1f : 0f), _window.Side, _window.Side, rimPx);
+        for (var i = 0; i < near.Length; i++)
+        {
+            var share = GiantFilters.Step(hangsOnFrom, HangsOnTo, shown.Clear[i]) * Math.Min(2 * near[i], 1)
+                * GiantFilters.Step(ground.SeenFromPx, ground.SeenFromPx + beginsOverPx, _window.Distance[i]);
+            for (var c = 0; share > 0 && c < plate.Length; c++)
+            {
+                plate[c][i] = (float)Math.Min(plate[c][i] + (shown.More[c][i] * share), top[c]);
+            }
+        }
     }
 
     private static void Add(float[] plane, float[] more)
@@ -310,26 +446,44 @@ internal sealed class GiantFinish
     private float[] OneColour(int c, float[] photo, float[] rest, float[] kept, float[] grain, double top)
     {
         const int degree = 2;
-        const double scalePx = 40, wideBlur = 9, leastSeen = .02, starDoubt = .3;
+        const double scalePx = 40, lowBlur = 2.5, wideBlur = 9, leastSeen = .02, starDoubt = .3;
         var side = _window.Side;
         var (sigma, distance) = (_sigma[c], _window.Distance);
 
-        // The ground the middle gets: a surface through what lies just outside it.
-        var ring = new List<int>();
-        for (var i = 0; i < _usable.Length; i++)
-        {
-            if (_usable[i] && distance[i] > _fillPx + 1 && distance[i] < _fillPx + 45)
-            {
-                ring.Add(i);
-            }
-        }
+        // The ground the middle gets: what is known to lie there, or a surface through what lies just outside it.
         double X(int i) => ((i % side) - _window.X) / scalePx;
         double Y(int i) => ((i / side) - _window.Y) / scalePx;
-        var surface = SurfaceOver(ring, X, Y, degree, i => rest[i], i => 1 / _noise[c][i]) ?? new double[GiantMath.SurfaceTerms(degree)];
+        double[] surface = [];
+        if (_ground is null)
+        {
+            var ring = new List<int>();
+            for (var i = 0; i < _usable.Length; i++)
+            {
+                if (_usable[i] && distance[i] > _fillPx + 1 && distance[i] < _fillPx + 45)
+                {
+                    ring.Add(i);
+                }
+            }
+            surface = SurfaceOver(ring, X, Y, degree, i => rest[i], i => 1 / _noise[c][i]) ?? new double[GiantMath.SurfaceTerms(degree)];
+        }
+        // The surface was read this far out and says nothing further on; the ground that is known goes over into the photo's own by itself.
+        var (pastFrom, pastTo) = _ground is null ? (_fillPx + 30, _fillPx + 46) : (NebulaUnderGlare.HandsOverFromPx, NebulaUnderGlare.HandsOverToPx);
+        // How near the photo's own detail shows.
+        var (seenFrom, readFrom) = _ground is { SeenFromPx: var from } ? (from, from) : (_fillPx, _fillPx - 1);
 
-        // What the photo shows, in three widths: its grain, its small detail, and what is wider.
-        var low = Smooth(rest, 2.5);
-        var wide = Smooth(rest, wideBlur);
+        // What the photo shows, in three widths: its grain, its small detail, and what is wider. Where the ground is known, what it shows
+        // over that: smoothed along with it a steep nebula came out too low (120 noises high and 30 px wide, by 5 just past the fill).
+        var known = _ground?.Planes[c];
+        if (known is not null)
+        {
+            rest = rest.AsSpan().ToArray();
+            for (var i = 0; i < rest.Length; i++)
+            {
+                rest[i] -= known[i];
+            }
+        }
+        var low = known is null ? Smooth(rest, lowBlur) : SmoothSurest(c, rest, lowBlur);
+        var wide = known is null ? Smooth(rest, wideBlur) : SmoothSurest(c, rest, wideBlur);
         var fine = new float[rest.Length];
         var middle = new float[rest.Length];
         for (var i = 0; i < fine.Length; i++)
@@ -337,24 +491,29 @@ internal sealed class GiantFinish
             (fine[i], middle[i]) = (rest[i] - low[i], low[i] - wide[i]);
         }
         HoldToTheSky(c, fine, blur: 3, most: 3.2, from: 4, to: 14);
+        var asSeen = known is null ? null : middle.AsSpan().ToArray();
         HoldToTheSky(c, middle, blur: 8, most: 3, from: 12, to: 40);
         var glare = DigFill.Gaussian(_giant[c], side, side, 4);
 
         var result = new float[rest.Length];
         for (var i = 0; i < result.Length; i++)
         {
-            var ground = GiantMath.SurfaceAt(surface, X(i), Y(i), degree);
+            // All of it is over the known ground, where there is one, until it is put together.
+            var under = known is null ? 0 : known[i];
+            var ground = known is null ? GiantMath.SurfaceAt(surface, X(i), Y(i), degree) : 0;
             // Where the ground and the photo's wide light differ by no more than the giant's own error, the ground is believed.
             var off = wide[i] - ground;
-            var doubt = .035 * Math.Max(glare[i], 0);
-            // The ground was read this far out and says nothing further on.
-            var past = GiantFilters.Step(_fillPx + 30, _fillPx + 46, distance[i]);
+            var doubt = LightWrong * Math.Max(glare[i], 0);
+            var past = GiantFilters.Step(pastFrom, pastTo, distance[i]);
             var believe = Math.Max(off * off / ((off * off) + (doubt * doubt) + 1e-30), past);
             // Behind another star's glow there may be no wide light to be seen.
             var seesWide = _weights[wideBlur][i] > leastSeen;
             var broad = seesWide ? ground + (off * believe) : ground;
+            // Another star's glow is as far as it can be told no worse next to the fill than elsewhere, and shows less and less towards it like
+            // the rest. Cut off there, a small star in it lost its nearer half (28 px from a giant in the Pleiades).
+            var elsewhere = _ground is { Elsewhere: var hides } && hides[i];
             double value;
-            if (distance[i] <= _fillPx - 1 || (_leftOut[i] && distance[i] < _fillPx + 8))
+            if (distance[i] <= readFrom || (_leftOut[i] && !elsewhere && distance[i] < _fillPx + 8))
             {
                 value = broad;
             }
@@ -364,15 +523,27 @@ internal sealed class GiantFinish
                 // and a share of the star's own light: one thousands of noises high is not fitted to a few of them, and held to that it
                 // got a rim of coloured dots, every pixel where the fit is too high lifted up to the fit.
                 value = photo[i] - kept[i];
-                value += (Math.Max(value, broad - (2.5 * sigma) - (starDoubt * Math.Max(kept[i], 0))) - value) * GiantFilters.Step(4, 14, _giant[c][i] / sigma) * (seesWide ? 1 : 1 - past);
+                value -= under;
+                if (asSeen is not null && seesWide)
+                {
+                    // Beside them the known ground is believed over the photo's own wide light, and its small detail is held to the sky's. What
+                    // the two take off or add goes on into here, less and less, or there is an edge (Maia, where the glow of 21 Tauri begins).
+                    value -= (off * (1 - believe) * Math.Min(2 * _weights[wideBlur][i], 1)) + ((asSeen[i] - middle[i]) * Math.Min(2 * _weights[lowBlur][i], 1));
+                }
+                // Not where another star's glow lies: what is round that is too far off to say how dark the photo may be, and a nebula darker
+                // there than here got a flat patch with an edge (Maia, beside 21 Tauri).
+                if (!elsewhere)
+                {
+                    value += (Math.Max(value, broad - (2.5 * sigma) - (starDoubt * Math.Max(kept[i], 0))) - value) * GiantFilters.Step(4, 14, _giant[c][i] / sigma) * (seesWide ? 1 : 1 - past);
+                }
             }
             else
             {
                 value = broad + middle[i] + fine[i];
             }
-            var seen = GiantFilters.Step(_fillPx, _fillPx + 8, distance[i]);
+            var seen = GiantFilters.Step(seenFrom, _fillPx + 8, distance[i]);
             value = (ground * (1 - seen)) + (value * seen) + (grain[i] * Math.Sqrt(Math.Max(1 - (seen * seen), 0))) + kept[i];
-            result[i] = (float)Math.Min(value, top);
+            result[i] = (float)Math.Min(value + under, top);
         }
         return result;
     }

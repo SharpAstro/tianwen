@@ -107,6 +107,12 @@ Linux and 934 on Windows (against 1067 and 1228), and the x64 shards start about
   strength stop, once per DPI). The synthetic plate-solve theory's 7 s is 3.4 s of solve. `SaturnLimbFitTests`' and
   the rest of `PlanetarySharpeningTests`' time is the limb fit's Levenberg-Marquardt model evaluations (`DiskModel`'s
   `Evaluate` and `Blur`, from the same trace), work the tests are about.
+- **The last unit shard ran one test at a time for its second half** (#2900, run 51296167107). It takes every class no other
+  shard names, and by December it needed 13.6 minutes on Windows where the others needed 3 to 5, and hit the job's limit of 15 on
+  the next run. From the seventh minute one test ran on four cores: 227 of its classes are in the `Imaging` collection, 11.2 minutes
+  one after another, though the collection guards nothing. Its two longest left it, `GiantStarRemovalTests` (197 s: eight runs of the
+  step over five giants each) and `N2nDenoiserTests` (150 s), which leaves a chain of 5.4 minutes. A new test class of more than a few
+  seconds does not belong in `Imaging`.
 - **Round 4's test build skips analyzers and XML documentation**, which only report and which `build` still runs over
   the same sources: a full rebuild of the unit test project's graph took 1m55s against 3m50s. The catalog
   preprocessing comes from a cache keyed on its inputs (`.github/actions/catalog-cache`), the Linux x64 shards run

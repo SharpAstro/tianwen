@@ -150,8 +150,8 @@ Canonical example: `AppSignalHandler.PollCameraTelemetry` and `EquipmentTabState
   alone for half a minute and two full collections have run, so a routine called from many threads is held once a thread:
   the planetary Fourier work moved to the pool threw away half the memory and held almost three times as much at its
   highest. `ScratchMemory` takes such a block from the system and gives it straight back; below a megabyte it is the pool's
-  array, which is right for a small one. A block holds whatever was there before. `ScratchMemory.StartsAsNaN` fills every new one with
-  not-a-number for a test, so an answer that reads what was never written shows it (`PlanetaryScratchTests`). A plane
+  array, which is right for a small one. A block holds whatever was there before. `ScratchMemory.HoldStartsAsNaN()` fills every new one with
+  not-a-number while a test holds it (counted, so one test's end does not turn it off under another), so an answer that reads what was never written shows it (`PlanetaryScratchTests`). A plane
   that is handed on to the caller is still `new`.
   - **What a routine throws away and what it holds at its highest are two numbers: measure both**, the heap and the working
     set (`TIANWEN_TEST_COST_PEAKS=1`, `docs/architecture/ci-test-times.md`): the system's blocks show in the working set alone.

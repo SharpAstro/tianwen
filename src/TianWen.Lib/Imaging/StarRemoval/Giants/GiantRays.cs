@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Threading.Tasks;
 using TianWen.Lib.Stat;
 
@@ -55,6 +56,10 @@ internal sealed class GiantRays
     // How much light a ray may seem to gain on its way out before it is another star's, in noises.
     private const double SureNoises = .3;
 
+    // Beside a nebula: a spike is more than this many times as high as the star's usual rays, and all that is as fine is the star's where
+    // those are this many times as high as the wisps. The spikes of six such stars, by two telescopes, are 4 to 30 times as high there.
+    private const double SpikeOver = 4, RaysOutweigh = 2;
+
     // A ray may miss the star's middle by a pixel or so, and then its direction turns a little on its way out: one direction either
     // side every so many steps.
     private const int StepsATurn = 8;
@@ -62,7 +67,8 @@ internal sealed class GiantRays
     // Where the rays end.
     private const double EndFromPx = 120, EndToPx = 190;
 
-    private static readonly int Steps = (int)Math.Ceiling((Math.Log(ToPx) - Math.Log(FromPx)) / LogStep);
+    /// <summary>How many distances.</summary>
+    public static readonly int Steps = (int)Math.Ceiling((Math.Log(ToPx) - Math.Log(FromPx)) / LogStep);
 
     // The slow turns' cosines and sines, turn after turn.
     private static readonly double[] Cosines = Turns(Math.Cos), Sines = Turns(Math.Sin);
@@ -108,7 +114,36 @@ internal sealed class GiantRays
         }
     }
 
-    private static double DistanceOf(int step) => FromPx * Math.Exp(step * LogStep);
+    /// <summary>How far from the star a step is, pixels; the steps go on past the last as they went before.</summary>
+    public static double DistanceOf(int step) => FromPx * Math.Exp(step * LogStep);
+
+    /// <summary>Which step a distance is at, between two of them mostly.</summary>
+    public static double PlaceOf(double r) => (Math.Log(Math.Max(r, FromPx)) - Math.Log(FromPx)) / LogStep;
+
+    /// <summary>The first step that is this far out or further.</summary>
+    public static int StepAt(double r) => (int)Math.Ceiling(PlaceOf(r));
+
+    /// <summary>The direction on the photo, right and then down from the star, in radians.</summary>
+    public static double AngleOf(int direction) => (direction * 2 * Math.PI / Directions) - Math.PI;
+
+    /// <summary>What rays by direction and distance (<see cref="Along"/>) hold at a place, faded out towards the rays' end.</summary>
+    public static double At(float[] rays, double r, double angle)
+    {
+        var end = 1 - GiantFilters.Step(EndFromPx, EndToPx, r);
+        if (end <= 0)
+        {
+            return 0;
+        }
+        var (step, direction) = (Math.Min(PlaceOf(r), Steps - 1), (angle + Math.PI) / (2 * Math.PI) * Directions);
+        var (near, left) = ((int)step, (int)direction);
+        var (fr, ft) = (step - near, direction - left);
+        var far = Math.Min(near + 1, Steps - 1) * Directions;
+        near *= Directions;
+        left %= Directions;
+        var right = (left + 1) % Directions;
+        return end * ((((rays[near + left] * (1 - ft)) + (rays[near + right] * ft)) * (1 - fr))
+            + (((rays[far + left] * (1 - ft)) + (rays[far + right] * ft)) * fr));
+    }
 
     /// <summary>A plane read at every direction and distance.</summary>
     public float[] Unroll(float[] plane)
@@ -144,6 +179,149 @@ internal sealed class GiantRays
     /// <param name="glow">The round glow at a distance.</param>
     /// <param name="noise">The noise of the sky, one pixel's, in the glow's units.</param>
     public (float[] Rays, float[] Fine, double[] Lift) Read(float[] relative, bool[] seen, bool[] open, Func<double, double> glow, double noise)
+    {
+        var (whole, fine, lift, _) = ByDirection(relative, seen, open, glow, noise);
+        return (Roll(whole), Roll(fine), lift);
+    }
+
+    /// <summary>
+    /// The fine part of <see cref="Read"/> for a star that stands in a nebula, and of that only what is the star's own.
+    /// </summary>
+    /// <remarks>
+    /// A wisp of the nebula that points at the star is as fine as a ray and as long as one. How high they are tells them apart: the rays are a
+    /// share of the star's light, the wisps as high far from it as near it. Which share and which height is what explains best how high it all
+    /// is, ring by ring, and so much is taken as those two say. Beside Electra it is rays out to 120 px, beside Merope and Maia the nebula from
+    /// 60 px on, and a second telescope shows the same there. With all of it taken dark lanes went.
+    /// A spike is more than the star's usual rays, and stays so where the wisps outweigh those. It is known where they do not yet, and
+    /// followed outwards from there, never brighter than it can have become. What is taken at the edge of a hidden place goes on behind it, as
+    /// the same share of the star's light: three noises stood there as a step. Where only an end of a stretch is seen, no more of a ray is taken
+    /// than that and what was taken nearer the star say both: what hides a place shows past its edge. One pixel at the far rim of a bright knot
+    /// next to Merope, its light a share of a star twice as bright further in, drew a line 38 noises deep through the knot, and what the knot
+    /// adds at its near rim, taken for a ray that goes on behind it, took a tenth of the knot away.
+    /// </remarks>
+    /// <param name="relative">The light over the round glow, by direction and distance.</param>
+    /// <param name="seen">Where that was read.</param>
+    /// <param name="open">Where no other star's glow hides the giant's light, nor the photo ends.</param>
+    /// <param name="glow">The round glow at a distance.</param>
+    /// <param name="noise">The noise of the sky, one pixel's, in the glow's units.</param>
+    /// <param name="fromPx">How far out the light is known from.</param>
+    /// <returns>The rays; the share they are of the light 40 px out; and how high the wisps are, in noises.</returns>
+    public (float[] Fine, double Share, double Wisps) ReadAmongWisps(float[] relative, bool[] seen, bool[] open, Func<double, double> glow,
+        double noise, double fromPx)
+    {
+        var (_, fine, _, known) = ByDirection(relative, seen, open, glow, noise);
+        var light = new double[Steps];
+        for (var i = 0; i < Steps; i++)
+        {
+            light[i] = glow(DistanceOf(i)) / noise;
+        }
+        var from = StepAt(fromPx);
+        var (share, wisps) = OwnAndWisps(fine, known, light, from);
+        var fall = Math.Exp(-LeastFall * LogStep);
+        var mostly = MostlySeen(seen);
+        var (spike, beside, taken) = (new double[Directions], new double[Directions], new double[Directions]);
+        for (var i = 0; i < Steps; i++)
+        {
+            var usual = share * OwnShareAt(DistanceOf(i)) * light[i];
+            var rays = usual * usual / ((usual * usual) + (wisps * wisps));
+            var isOfTheStar = i <= from || usual > RaysOutweigh * wisps;
+            // As slowly as a ray may fade, one taken close to the burnt middle, where the light falls off steeply, was soon more than all of it.
+            var hiddenFall = i == 0 ? 1 : Math.Min(fall, OwnShareAt(DistanceOf(i)) * light[i] / (OwnShareAt(DistanceOf(i - 1)) * light[i - 1]));
+            for (var t = 0; t < Directions; t++)
+            {
+                var at = (i * Directions) + t;
+                var (spikeGoesOn, takenGoesOn) = (spike[t] * fall, taken[t] * hiddenFall);
+                if (known[at])
+                {
+                    var high = fine[at] * light[i];
+                    spike[t] = isOfTheStar ? Math.Abs(high) > SpikeOver * usual ? high : 0
+                        : high > 0 ? Math.Clamp(spike[t] * fall, 0, high) : Math.Clamp(spike[t] * fall, high, 0);
+                    taken[t] = spike[t] + ((high - spike[t]) * rays);
+                    if (!mostly[at])
+                    {
+                        (spike[t], taken[t]) = (WhatBothSay(spike[t], spikeGoesOn), WhatBothSay(taken[t], takenGoesOn));
+                    }
+                }
+                else
+                {
+                    (spike[t], taken[t]) = (spikeGoesOn, takenGoesOn);
+                }
+                if (i > from)
+                {
+                    fine[at] = (float)(taken[t] / light[i]);
+                }
+            }
+            // A spike's line need not go through the middle of the glow, and its direction moves a little as it goes.
+            if (!isOfTheStar && i % StepsATurn == 0)
+            {
+                for (var t = 0; t < Directions; t++)
+                {
+                    var (left, right) = (spike[(t + Directions - 1) % Directions], spike[(t + 1) % Directions]);
+                    beside[t] = spike[t] > 0 ? Math.Max(spike[t], Math.Max(left, right)) : spike[t] < 0 ? Math.Min(spike[t], Math.Min(left, right)) : 0;
+                }
+                (spike, beside) = (beside, spike);
+            }
+        }
+        return (Roll(fine), share, wisps);
+    }
+
+    // A star's own rays as a share of its light, against the share at 40 px: a ray falls off more slowly than the glow does.
+    private static double OwnShareAt(double r) => Math.Pow(r / 40, .4);
+
+    // How big a share of the light the star's own rays are, 40 px out, and how high in noises the wisps and the grain are that are as fine.
+    private static (double Share, double Wisps) OwnAndWisps(float[] fine, bool[] known, double[] light, int from)
+    {
+        const int eighths = 8, needs = 5;
+        const double toPx = 120, leastWisps = .05, mostWisps = 20, wispsStep = 1.25;
+        var rings = new List<(double Square, double Light)>();
+        Span<double> each = stackalloc double[eighths];
+        for (var i = from; i < Math.Min(StepAt(toPx), Steps); i++)
+        {
+            // The middle one of the eighths of the circle, or one bright knot would say it for the whole ring.
+            var seen = 0;
+            for (var e = 0; e < eighths; e++)
+            {
+                var (count, sum) = (0, 0.0);
+                for (var t = e * Directions / eighths; t < (e + 1) * Directions / eighths; t++)
+                {
+                    var at = (i * Directions) + t;
+                    if (known[at])
+                    {
+                        (count, sum) = (count + 1, sum + ((double)fine[at] * fine[at]));
+                    }
+                }
+                if (2 * count * eighths > Directions)
+                {
+                    each[seen++] = sum / count * light[i] * light[i];
+                }
+            }
+            if (seen >= needs)
+            {
+                rings.Add((StatisticsHelper.MedianFast(each[..seen]), OwnShareAt(DistanceOf(i)) * light[i]));
+            }
+        }
+        var (best, least) = ((Share: 0.0, Wisps: mostWisps), double.PositiveInfinity);
+        foreach (var share in (double[])[0, .005, .01, .015, .02, .03, .04, .06, .09])
+        {
+            for (var wisps = leastWisps; wisps < mostWisps; wisps *= wispsStep)
+            {
+                var unlikely = 0.0;
+                foreach (var (square, own) in rings)
+                {
+                    var expected = (share * own * share * own) + (wisps * wisps);
+                    unlikely += Math.Log(expected) + (square / expected);
+                }
+                if (unlikely < least)
+                {
+                    (best, least) = ((share, wisps), unlikely);
+                }
+            }
+        }
+        return best;
+    }
+
+    // What Read reads, by direction and distance, and where there was anything to read.
+    private (float[] Whole, float[] Fine, double[] Lift, bool[] Known) ByDirection(float[] relative, bool[] seen, bool[] open, Func<double, double> glow, double noise)
     {
         var (rays, known) = Along(relative, seen);
         // A stretch of a ray reaches a little way into a hidden place, and all it has there is the light at the edge: the light the place
@@ -210,7 +388,7 @@ internal sealed class GiantRays
         var heldShare = ShareWhere(light, HeldAtNoises * noise, HeldFromPx);
         HoldToTheRayWithin(whole, seen, light, heldShare, SureNoises * noise);
         HoldToTheRayWithin(fine, seen, light, heldShare, SureNoises * noise);
-        return (Roll(whole), Roll(fine), lift);
+        return (whole, fine, lift, known);
     }
 
     /// <summary>What <see cref="Read"/> says of the light a ring is too bright by, at any distance.</summary>
@@ -310,8 +488,41 @@ internal sealed class GiantRays
         }
     }
 
-    // The light along each ray, a middle value over a stretch of it, three times over what is left; and where there was anything to read.
-    private static (float[] Rays, bool[] Known) Along(float[] relative, bool[] seen)
+    private static double WhatBothSay(double one, double other) => one * other <= 0 ? 0 : Math.Abs(one) < Math.Abs(other) ? one : other;
+
+    // How many steps either side of a distance a ray's light is read over there.
+    private static int ReachAt(double r, double share)
+    {
+        var shortest = ShortestPx * Math.Min(1, r / ShortestFromPx * (r / ShortestFromPx)) / r;
+        return Math.Max(1, (int)Math.Round(Math.Max(share * GiantMath.Read(StretchAt, Stretch, Math.Log(r)), shortest) / LogStep));
+    }
+
+    // Where more than half of the stretch that a ray's light is read over can be seen.
+    private static bool[] MostlySeen(bool[] seen)
+    {
+        var mostly = new bool[seen.Length];
+        for (var i = 0; i < Steps; i++)
+        {
+            var reach = ReachAt(DistanceOf(i), Shares[0]);
+            var (first, last) = (Math.Max(0, i - reach), Math.Min(Steps - 1, i + reach));
+            for (var t = 0; t < Directions; t++)
+            {
+                var count = 0;
+                for (var k = first; k <= last; k++)
+                {
+                    count += seen[(k * Directions) + t] ? 1 : 0;
+                }
+                mostly[(i * Directions) + t] = 2 * count > last - first + 1;
+            }
+        }
+        return mostly;
+    }
+
+    /// <summary>The light along each ray, a middle value over a stretch of it, three times over what is left; and where there was
+    /// anything to read.</summary>
+    /// <param name="relative">The light over the round glow, by direction and distance.</param>
+    /// <param name="seen">Where that was read.</param>
+    public static (float[] Rays, bool[] Known) Along(float[] relative, bool[] seen)
     {
         var total = new float[relative.Length];
         var known = new bool[relative.Length];
@@ -326,8 +537,7 @@ internal sealed class GiantRays
             Parallel.For(0, Steps, () => new float[Math.Max(Steps, Directions)], (i, _, values) =>
             {
                 var r = DistanceOf(i);
-                var shortest = ShortestPx * Math.Min(1, r / ShortestFromPx * (r / ShortestFromPx)) / r;
-                var reach = Math.Max(1, (int)Math.Round(Math.Max(share * GiantMath.Read(StretchAt, Stretch, Math.Log(r)), shortest) / LogStep));
+                var reach = ReachAt(r, share);
                 var beside = (int)Math.Clamp(Math.Round(double.RadiansToDegrees(.4 / r) * Directions / 360), 1, MostBeside);
                 Span<float> along = stackalloc float[Directions];
                 Span<float> few = stackalloc float[(2 * MostBeside) + 1];

@@ -14,16 +14,25 @@ namespace TianWen.Lib.Imaging.StarRemoval.Giants;
 /// <param name="window">The inner window; the stars' places are on it.</param>
 /// <param name="sigma">The sky's noise, per colour.</param>
 /// <param name="burnt">The burnt pixels.</param>
-internal sealed class NearStarCheck(StarForm form, GiantWindow window, double[] sigma, bool[] burnt)
+/// <param name="giantWrong">The share of itself the giant's own light is off by.</param>
+/// <param name="amongWisps">Whether the photo less the giant has a nebula's wisps in it, narrower than its ground is drawn. A grain on the
+/// ridge of one stands as high as a small star, so a star has to stand out of what is right round it. Not closest in: there it has to be
+/// more than the giant's error by a wide margin, which no grain is.</param>
+internal sealed class NearStarCheck(StarForm form, GiantWindow window, double[] sigma, bool[] burnt, double giantWrong = NearStarCheck.GiantWrong,
+    bool amongWisps = false)
 {
     // The glare begins where the giant's light is this many times the noise, and closest in is where it is that many.
     private const double GlareFrom = 12, StrongGlareFrom = 150, GlareToPx = 203;
 
-    // The giant's own light is off by this share.
-    private const double GiantWrong = .04;
+    /// <summary>The share of itself a giant's own light is off by, mostly.</summary>
+    public const double GiantWrong = .04;
 
     // How far a star has to stand over that, in the glare and closest in, and when nothing else is asked of a burnt one.
     private const double LeastClear = 3, LeastClearInside = 8, SurelyBurnt = 50;
+
+    // How much of its light a star has over the level round it at the least, where there are wisps. A star has all of it, give or take
+    // the noise, and the ridge of a wisp some ten times as wide a fifth.
+    private const double LeastOver = .5;
 
     /// <summary>
     /// Whether each star is surely one, and how strong the giant's glare is at its place, in units of the sky's noise.
@@ -45,7 +54,7 @@ internal sealed class NearStarCheck(StarForm form, GiantWindow window, double[] 
             => typical[c][(int)window.Distance[i]] is var ring && ring > giant[c][i] ? ring : giant[c][i];
         double ErrorAt(int c, int i)
         {
-            var own = GiantWrong * Math.Max(GiantAt(c, i), 0);
+            var own = giantWrong * Math.Max(GiantAt(c, i), 0);
             return Math.Sqrt(((double)noise[c][i] * noise[c][i]) + (own * own));
         }
 
@@ -72,9 +81,10 @@ internal sealed class NearStarCheck(StarForm form, GiantWindow window, double[] 
             sure[k] = !inGlare
                 || (clear[k] > (strong ? LeastClearInside : LeastClear)
                     && (colours is not { } range || range.Outside(stars[k].Light, sigma) < .25 + (2 / Math.Max(clear[k], 1)))
-                    && OffForm(stars[k], rest, c => ErrorAt(c, at[k])) < Math.Sqrt((1.2 * 1.2) + (.12 * clear[k] * .12 * clear[k])))
+                    && AgainstItsForm(stars[k], rest, c => ErrorAt(c, at[k])).Off < Math.Sqrt((1.2 * 1.2) + (.12 * clear[k] * .12 * clear[k])))
                 // A burnt patch apart from the giant's own is a star, whatever colour its clipped light has.
                 || (stars[k].IsBurnt && (glare[k] < StrongGlareFrom || clear[k] > SurelyBurnt));
+            sure[k] &= !amongWisps || strong || stars[k].IsBurnt || AgainstItsForm(stars[k], rest, c => ErrorAt(c, at[k])).Over > LeastOver;
         }
         return (sure, glare);
     }
@@ -134,15 +144,16 @@ internal sealed class NearStarCheck(StarForm form, GiantWindow window, double[] 
     }
 
     // How badly the photo at a star agrees with a star's form: what is left of its light after its level and its height are taken
-    // out, in units of the error there. Burnt pixels do not count; a star with a burnt middle is judged by the light round it.
-    private double OffForm(NearStar star, float[][] rest, Func<int, double> errorOf)
+    // out, in units of the error there. Burnt pixels do not count; a star with a burnt middle is judged by the light round it. And that
+    // height, as a share of the light the star was fitted with.
+    private (double Off, double Over) AgainstItsForm(NearStar star, float[][] rest, Func<int, double> errorOf)
     {
         const int half = 4;
         const double plainPx = 3.6, burntPx = 5.6;
         var (mx, my) = ((int)Math.Round(star.X), (int)Math.Round(star.Y));
         if (Math.Min(mx, my) < half || Math.Max(mx, my) >= window.Side - half)
         {
-            return 0;
+            return (0, 1);
         }
         List<int> Within(double reach, bool leaveOutBurnt)
         {
@@ -172,7 +183,7 @@ internal sealed class NearStarCheck(StarForm form, GiantWindow window, double[] 
         {
             form.At((pixels[k] % window.Side) - star.X, (pixels[k] / window.Side) - star.Y, height.AsSpan(k * channels, channels));
         }
-        var off = 0.0;
+        var (off, over, all) = (0.0, 0.0, 0.0);
         for (var c = 0; c < channels; c++)
         {
             double meanForm = 0, meanLight = 0;
@@ -198,7 +209,9 @@ internal sealed class NearStarCheck(StarForm form, GiantWindow window, double[] 
             }
             var error = errorOf(c);
             off += sum / (error * error);
+            over += star.Light[c] * own / (error * error);
+            all += star.Light[c] * star.Light[c] * square / (error * error);
         }
-        return Math.Sqrt(off / channels);
+        return (Math.Sqrt(off / channels), over / Math.Max(all, 1e-30));
     }
 }

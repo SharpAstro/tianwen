@@ -50,10 +50,10 @@ public sealed class CombineOperation(
     /// #2820): a photo marked <c>BOTTOM-UP</c> no longer comes back from an RC-Astro tool upside down; the same settings give
     /// other pixels on such a photo. Version 7 (2026-12-22): its star split takes a giant star out by measurement before
     /// TianWen's own remover sees the master (<see cref="StarRemoval.GiantStarRemoval"/>); the same settings give other pixels on a
-    /// master with one.</remarks>
+    /// master with one. Version 8 (2026-12-23, #2897): so is a giant with a nebula of its own, and the nebula stays.</remarks>
     public override OperationDescription Description { get; } = new(
         Id,
-        Version: 7,
+        Version: 8,
         Title: "Combine",
         Verb: "image combine",
         OperationOutputKind.Stored,
