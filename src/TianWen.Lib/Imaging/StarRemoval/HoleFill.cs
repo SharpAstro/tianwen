@@ -42,6 +42,21 @@ internal static class HoleFill
     /// <summary>Fills <paramref name="holes"/> in every plane in place; returns each channel's measured noise correlation.</summary>
     public static ImmutableArray<float> Fill(
         float[][] planes, int width, int height, BitMatrix holes, BitMatrix? absent, double fwhm, int seed, float[][]? ceiling, CancellationToken ct)
+        => Fill(planes, width, height, holes, absent, fwhm, seed, ceiling, withoutIslands: false, ct);
+
+    /// <summary>
+    /// Fills once more, channel by channel, each of the filled <paramref name="holes"/> with a small island of pixels at its edge that lie far off
+    /// what is round them, and leaves the island out. The pyramid gives a block with one known pixel that pixel's value at its full weight: three dead
+    /// pixels, 14 to 17 noises too dark in red, left the middle of a hole 7 noises too dark, a turquoise disc (the Large Magellanic Cloud of
+    /// 2021-12-11, #2907; others are trails of 15 pixels). For the end only: what a star leaves at its hole's edge is such an island as well, and it is
+    /// by the wrong level of the fill that <see cref="ClassicalStarRemover"/> finds it and widens the hole.
+    /// </summary>
+    public static void FillAgainWithoutIslands(
+        float[][] planes, int width, int height, BitMatrix holes, BitMatrix? absent, double fwhm, int seed, float[][]? ceiling, CancellationToken ct)
+        => Fill(planes, width, height, holes, absent, fwhm, seed, ceiling, withoutIslands: true, ct);
+
+    private static ImmutableArray<float> Fill(
+        float[][] planes, int width, int height, BitMatrix holes, BitMatrix? absent, double fwhm, int seed, float[][]? ceiling, bool withoutIslands, CancellationToken ct)
     {
         var correlation = new float[planes.Length];
         if (!holes.Any())
@@ -57,7 +72,10 @@ internal static class HoleFill
                 nearAHole[y, x] = holes[y, x];
             }
         }
-        nearAHole.DilateSquare(EdgeReach);
+        if (withoutIslands)
+        {
+            nearAHole.DilateSquare(EdgeReach);
+        }
         for (var c = 0; c < planes.Length; c++)
         {
             ct.ThrowIfCancellationRequested();
@@ -70,18 +88,29 @@ internal static class HoleFill
             // (in M42's core a fill sat 0.26 above data whose noise is a hundredth of that, inside a margin of three of
             // the map's sigmas).
             PointSourceFinder.CapByDifferenceNoise(rms, plane, width, height, excluded, PointSourceFinder.SkyBlockFor(fwhm));
+            var (filled, silent) = (holes, absent);
+            if (withoutIslands)
+            {
+                var islands = Islands(plane, rms, width, height, excluded, nearAHole, ct);
+                filled = HolesBeside(islands, holes, width, height);
+                if (!filled.Any())
+                {
+                    continue;
+                }
+                silent = Either(islands, absent, width, height);
+            }
             var rho = Math.Clamp(LagOneCorrelation(plane, width, height, rms, excluded), 0f, 0.7f);
             correlation[c] = rho;
             var k = rho > 1e-3f ? (1.0 - Math.Sqrt(1.0 - 2.0 * rho * rho)) / (2.0 * rho) : 0.0;
             var norm = 1.0 + 2.0 * k * k;
             // What the second differences of the grain drawn below spread by, at a sigma of 1.
-            CapByTheGrainRound(rms, plane, width, height, holes, excluded, Math.Sqrt(6.0 - 8.0 * rho + 2.0 * k * k / norm), ct);
-            PushPullFill.Fill(plane, width, height, holes, WithoutASay(plane, rms, width, height, excluded, nearAHole, absent, ct));
+            CapByTheGrainRound(rms, plane, width, height, filled, excluded, Math.Sqrt(6.0 - 8.0 * rho + 2.0 * k * k / norm), ct);
+            PushPullFill.Fill(plane, width, height, filled, silent);
             for (var y = 0; y < height; y++)
             {
                 for (var x = 0; x < width; x++)
                 {
-                    if (!holes[y, x] || (absent is { } a && a[y, x]))
+                    if (!filled[y, x] || (absent is { } a && a[y, x]))
                     {
                         continue;
                     }
@@ -111,13 +140,11 @@ internal static class HoleFill
         return correlation.ToImmutableArray();
     }
 
-    // The pixels that have no say in the fill of one channel: the absent ones, and near a hole small islands far off what is round them. The pyramid
-    // gives a block with one known pixel that pixel's value at its full weight: three dead pixels at a hole's edge, 14 to 17 noises too dark in red, left
-    // the middle of it 7 noises too dark, a turquoise disc (the Large Magellanic Cloud of 2021-12-11, #2907; others are trails of 15 pixels). The steep
-    // edge of a nebula and a filament are far off as well, but no islands.
-    internal static BitMatrix WithoutASay(float[] plane, float[] rms, int width, int height, BitMatrix excluded, BitMatrix nearAHole, BitMatrix? absent, CancellationToken ct)
+    // Near a hole, the small islands of pixels far off what is round them, in one channel. The steep edge of a nebula and a filament are far off as well,
+    // but no islands.
+    internal static BitMatrix Islands(float[] plane, float[] rms, int width, int height, BitMatrix excluded, BitMatrix nearAHole, CancellationToken ct)
     {
-        var (silent, judged) = (new BitMatrix(height, width), new BitMatrix(height, width));
+        var (islands, judged) = (new BitMatrix(height, width), new BitMatrix(height, width));
         var (asked, farOff) = (new BitMatrix(height, width), new BitMatrix(height, width));
         var round = new float[(2 * IslandSurroundings + 1) * (2 * IslandSurroundings + 1)];
         var island = new List<(int X, int Y)>(MostInAnIsland + 1);
@@ -126,17 +153,13 @@ internal static class HoleFill
             ct.ThrowIfCancellationRequested();
             for (var x = 0; x < width; x++)
             {
-                if (excluded[y, x])
-                {
-                    silent[y, x] = absent is { } a && a[y, x];
-                }
-                else if (nearAHole[y, x] && !judged[y, x] && IsFarOff(x, y))
+                if (nearAHole[y, x] && !excluded[y, x] && !judged[y, x] && IsFarOff(x, y))
                 {
                     Judge(x, y);
                 }
             }
         }
-        return silent;
+        return islands;
 
         // Goes from pixel to pixel that touch until the island ends or is too large for one. What it meets that was judged before is of such a large one.
         void Judge(int x, int y)
@@ -169,7 +192,7 @@ internal static class HoleFill
             }
             foreach (var (ix, iy) in island)
             {
-                silent[iy, ix] = isIsland;
+                islands[iy, ix] = isIsland;
             }
         }
 
@@ -201,6 +224,54 @@ internal static class HoleFill
             return farOff[y, x] = Math.Abs(plane[at] - sum / count) > IslandSigma / 2 * rms[at]
                 && Math.Abs(plane[at] - StatisticsHelper.MedianFast(round.AsSpan(0, count))) > IslandSigma * rms[at];
         }
+    }
+
+    // The whole of every hole with one of these pixels within EdgeReach of it.
+    private static BitMatrix HolesBeside(BitMatrix pixels, BitMatrix holes, int width, int height)
+    {
+        var (near, beside) = (Either(pixels, null, width, height), new BitMatrix(height, width));
+        near.DilateSquare(EdgeReach);
+        var open = new Stack<(int X, int Y)>();
+        for (var y = 0; y < height; y++)
+        {
+            for (var x = 0; x < width; x++)
+            {
+                if (near[y, x])
+                {
+                    Take(x, y);
+                }
+                while (open.TryPop(out var at))
+                {
+                    for (var i = 0; i < 9; i++)
+                    {
+                        Take(at.X + i % 3 - 1, at.Y + i / 3 - 1);
+                    }
+                }
+            }
+        }
+        return beside;
+
+        void Take(int x, int y)
+        {
+            if (x >= 0 && y >= 0 && x < width && y < height && holes[y, x] && !beside[y, x])
+            {
+                beside[y, x] = true;
+                open.Push((x, y));
+            }
+        }
+    }
+
+    private static BitMatrix Either(BitMatrix one, BitMatrix? other, int width, int height)
+    {
+        var either = new BitMatrix(height, width);
+        for (var y = 0; y < height; y++)
+        {
+            for (var x = 0; x < width; x++)
+            {
+                either[y, x] = one[y, x] || (other is { } o && o[y, x]);
+            }
+        }
+        return either;
     }
 
     // Holds the grain to the photo's own just round each hole, by the second differences (a pixel against the two beside it), which a slope leaves

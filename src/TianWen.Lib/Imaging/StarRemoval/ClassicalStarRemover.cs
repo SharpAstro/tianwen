@@ -755,6 +755,8 @@ public static class ClassicalStarRemover
             RefreshLuminance();
             var dugCores = SweepHoles(fitList, inpainted, nebulae);
             CleanRemnants(subtracted, inpainted, nebulae);
+            HoleFill.FillAgainWithoutIslands(_work, _width, _height, inpainted, _absent, lumPsf.Fwhm, options.Seed, Ceiling(), ct);
+            RefreshLuminance();
 
             var stars = Describe(sources, fitList, secondFrom, inpainted, said);
             var statistics = Measure(stars, inpainted, subtracted, correlation, dugCores, sw);

@@ -89,11 +89,11 @@ public class HoleFillTests(ITestOutputHelper output)
         }
         near.DilateSquare(HoleFill.EdgeReach);
 
-        var silent = HoleFill.WithoutASay(plane, [.. Enumerable.Repeat(Sigma, plane.Length)], Size, Size, holes, near, absent: null, CancellationToken.None);
+        var islands = HoleFill.Islands(plane, [.. Enumerable.Repeat(Sigma, plane.Length)], Size, Size, holes, near, CancellationToken.None);
 
-        var (beside, without) = (Pixels.Count(at => near[at.Y, at.X] && !holes[at.Y, at.X]), Pixels.Count(at => silent[at.Y, at.X]));
-        output.WriteLine($"{without} of {beside} sound pixels beside a hole have no say");
-        without.ShouldBeLessThan(beside / 200);
+        var (beside, inIslands) = (Pixels.Count(at => near[at.Y, at.X] && !holes[at.Y, at.X]), Pixels.Count(at => islands[at.Y, at.X]));
+        output.WriteLine($"{inIslands} of {beside} sound pixels beside a hole are taken for islands");
+        inIslands.ShouldBeLessThan(beside / 200);
     }
 
     private static IEnumerable<(int X, int Y)> Pixels => Enumerable.Range(0, Size * Size).Select(static at => (at % Size, at / Size));
@@ -117,6 +117,7 @@ public class HoleFillTests(ITestOutputHelper output)
     private static double[] OffTheSky(float[] plane, BitMatrix holes, Func<int, int, double> light)
     {
         HoleFill.Fill([plane], Size, Size, holes, absent: null, fwhm: 2.5, seed: 1, ceiling: null, CancellationToken.None);
+        HoleFill.FillAgainWithoutIslands([plane], Size, Size, holes, absent: null, fwhm: 2.5, seed: 1, ceiling: null, CancellationToken.None);
         var inside = Enumerable.Range(1, HoleSide - 2).ToArray();
         return [.. Holes.Select(h => inside.SelectMany(dy => inside.Select(dx => (X: h.X + dx, Y: h.Y + dy)))
             .Average(at => (plane[at.Y * Size + at.X] - 0.1) / Sigma - light(at.X, at.Y)))];
