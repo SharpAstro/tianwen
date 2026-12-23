@@ -531,6 +531,6 @@ Full rules: `docs/architecture/coding-rules.md`.
 - **No null-forgiving `!` in production code**; state the invariant (`[MemberNotNullWhen]`, a pattern bind, `?? throw`).
 - **Never copy an array through a cast `Clone()`** (`NoCastArrayCloneTests`).
 - **A grid or plane of a megabyte or more that a routine only works in is `ScratchMemory.Rent` in a `using`**, never `new` and never the shared
-  array pool, which keeps one for every thread (#2895); a test fills it with NaN (`ScratchMemory.StartsAsNaN`).
+  array pool, which keeps one for every thread (#2895); a test fills it with NaN (`ScratchMemory.HoldStartsAsNaN()`).
 - **No JSON type holds a nullable struct whose last property can be null** (`JsonStreamReadTrapTests`).
 - Pure math in `TianWen.Lib`, UI state in `TianWen.UI.Abstractions`, GPU calls only in `TianWen.UI.Shared` / `.Gui`.

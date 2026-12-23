@@ -39,13 +39,14 @@ public sealed class GiantStarRemovalFixture
     }
 }
 
-/// <summary>The giant with a nebula of its own among four others that two tests look at: taken apart once for both, which spares a
-/// whole run of the step (#2900).</summary>
+/// <summary>The giant with a nebula of its own, and a bright knot in it, among four others: three tests look at it, and it is taken apart
+/// once for all of them, which spares two whole runs of the step (#2900).</summary>
 public sealed class LitGiantFixture
 {
-    internal const double WidePx = 60, Light = 25;
+    internal const double WidePx = 60, Light = 25, KnotTowards = 2.9;
+    internal const int Seed = 53;
 
-    internal GiantStarScene Scene { get; } = Draw(WidePx, Light, wisps: 0, lobes: 0);
+    internal GiantStarScene Scene { get; } = Draw(WidePx, Light, wisps: 0, lobes: 0, Knot(KnotTowards));
 
     internal Image Plate { get; }
 
@@ -54,9 +55,13 @@ public sealed class LitGiantFixture
     public LitGiantFixture()
         => (Plate, Giants) = GiantStarRemoval.Apply(Scene.PhotoImage, catalogue: null, progress: null, TestContext.Current.CancellationToken);
 
-    internal static GiantStarScene Draw(double widePx, double light, double wisps, double lobes)
-        => GiantStarScene.Draw(size: 1000, channels: 1, spikes: false, reflection: false, stars: 500, nebula: 0, seed: 53,
-            lit: (widePx, light), others: GiantStarRemovalTests.FourOthers, wisps: wisps, lobes: lobes);
+    internal static GiantStarScene Draw(double widePx, double light, double wisps, double lobes, (double Dx, double Dy, double WidePx, double Light)? knot = null)
+        => GiantStarScene.Draw(size: 1000, channels: 1, spikes: false, reflection: false, stars: 500, nebula: 0, seed: Seed,
+            lit: (widePx, light), others: GiantStarRemovalTests.FourOthers, wisps: wisps, lobes: lobes, knot: knot);
+
+    // As IC 349 stands beside Merope: at least as bright there as the star's own light, and twice as wide as a star.
+    internal static (double Dx, double Dy, double WidePx, double Light) Knot(double towards)
+        => (24 * Math.Cos(towards), 24 * Math.Sin(towards), 2.4, 300);
 }
 
 /// <summary>
@@ -190,7 +195,7 @@ public class GiantStarRemovalTests(GiantStarRemovalFixture measured, LitGiantFix
     [Theory]
     [InlineData(30, 120, 0, 0, Traits = ["Category", "Heavy"])] // 30.9 s on CI
     [InlineData(LitGiantFixture.WidePx, LitGiantFixture.Light, 0, 0)]
-    [InlineData(110, 60, 0, 0)]
+    [InlineData(110, 60, 0, 0, Traits = ["Category", "Heavy"])] // 25 to 47 s on CI, by what runs beside it
     [InlineData(90, 40, .25, .03, Traits = ["Category", "Heavy"])] // 34.9 s on CI
     public void AGiantWithANebulaOfItsOwnIsTakenOutAndTheNebulaStays(double widePx, double light, double wisps, double lobes)
     {
@@ -199,9 +204,13 @@ public class GiantStarRemovalTests(GiantStarRemovalFixture measured, LitGiantFix
         GiantStarScene scene;
         Image plate;
         ImmutableArray<RemovedGiant> giants;
+        (double X, double Y)? knotAt = null;
         if ((widePx, light, wisps, lobes) is (LitGiantFixture.WidePx, LitGiantFixture.Light, 0, 0))
         {
             (scene, plate, giants) = (litGiant.Scene, litGiant.Plate, litGiant.Giants);
+            // The knot in that one is ABrightKnotOfTheNebulaStaysAsItIs's to judge.
+            var (dx, dy, _, _) = LitGiantFixture.Knot(LitGiantFixture.KnotTowards);
+            knotAt = (scene.X + dx, scene.Y + dy);
         }
         else
         {
@@ -221,7 +230,7 @@ public class GiantStarRemovalTests(GiantStarRemovalFixture measured, LitGiantFix
         // Nothing is seen of the nebula within 13 px of the star: how high it goes on there is a guess, a twelfth of it off at most, and
         // a wisp that runs through is known to a third of its height. So the filled middle alone is held to wider limits than the other
         // drawn scenes, which #2897 asked for all of it: the three round ones leave 2.3, 2.3 and 7 noises there.
-        ShouldLeaveTheRest(scene, plate, giant, often: 2.7, filledLevel: 1.5 + (light / 12),
+        ShouldLeaveTheRest(scene, plate, giant, often: 2.7, butNot: knotAt, filledLevel: 1.5 + (light / 12),
             filledSpread: Math.Sqrt((2.2 * 2.2) + (.03 * light * .03 * light) + (wisps * light * wisps * light / 9)));
     }
 
@@ -251,16 +260,19 @@ public class GiantStarRemovalTests(GiantStarRemovalFixture measured, LitGiantFix
     }
 
     [Theory]
-    [InlineData(2.9, 53)]
+    [InlineData(LitGiantFixture.KnotTowards, LitGiantFixture.Seed)]
     [InlineData(.8, 54, Traits = ["Category", "Heavy"])] // 36.9 s on CI
     public void ABrightKnotOfTheNebulaStaysAsItIs(double towards, int seed)
     {
-        // As IC 349 stands beside Merope: as bright there as the star's own light, and twice as wide as a star.
-        const double off = 24, wide = 2.4, light = 300;
-        var (dx, dy) = (off * Math.Cos(towards), off * Math.Sin(towards));
-        var scene = GiantStarScene.Draw(size: 1000, channels: 1, spikes: false, reflection: false, stars: 300, nebula: 0, seed: seed, strength: 3,
-            lit: (60, 25), others: FourOthers, lobes: .03, knot: (dx, dy, wide, light));
-        var (plate, giants) = GiantStarRemoval.Apply(scene.PhotoImage, catalogue: null, progress: null, TestContext.Current.CancellationToken);
+        var (scene, plate, giants) = (litGiant.Scene, litGiant.Plate, litGiant.Giants);
+        if (seed != LitGiantFixture.Seed)
+        {
+            // And where the star is three times as bright, with lobes in its glow.
+            scene = GiantStarScene.Draw(size: 1000, channels: 1, spikes: false, reflection: false, stars: 300, nebula: 0, seed: seed, strength: 3,
+                lit: (LitGiantFixture.WidePx, LitGiantFixture.Light), others: FourOthers, lobes: .03, knot: LitGiantFixture.Knot(towards));
+            (plate, giants) = GiantStarRemoval.Apply(scene.PhotoImage, catalogue: null, progress: null, TestContext.Current.CancellationToken);
+        }
+        var (dx, dy, wide, light) = LitGiantFixture.Knot(towards);
 
         giants.Where(static taken => taken.HasNebula).ShouldHaveSingleItem().X.ShouldBe(scene.X, .5);
         var (wrong, all, most) = (0.0, 0.0, 0.0);
