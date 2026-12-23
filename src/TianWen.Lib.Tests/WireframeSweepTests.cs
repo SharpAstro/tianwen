@@ -434,14 +434,22 @@ public class WireframeSweepTests
         var clock = new FakeTimeProviderWrapper(Now);
         if (press is null)
         {
-            tab.Render(planner, content, clock);
+            Render();
         }
         else
         {
-            PressThenRedraw(renderer, tab, press, () => tab.Render(planner, content, clock));
+            PressThenRedraw(renderer, tab, press, Render);
         }
         _sky = tab;
         return tab;
+
+        // The layer panel fades 2.5 s after it was last used, by the computer's own clock, and a busy machine takes longer than that to come
+        // here. A held grip keeps it in use, so every machine draws the same panel.
+        void Render()
+        {
+            tab.State.LayerPalette.BeginGripDrag(0f, 0f);
+            tab.Render(planner, content, clock);
+        }
     };
 
     // What a tab is opened for, which must be on screen whole at every size. A row left undrawn overlaps nothing, so
