@@ -523,28 +523,34 @@ public class SessionScoutAndProbeTests(ITestOutputHelper output)
         (await ctx.Mount.GetDeclinationAsync(ct)).ShouldBe(besideIt, 0.001);
     }
 
-    /// <summary>A mount that stops while the scout exposes on the target, as at a limit, is not sent to look beside it.</summary>
+    /// <summary>
+    /// A mount that stops while the scout exposes on the target, as at a limit, is not sent to look beside it. That takes two telescopes: the few stars of the
+    /// first ask for that look, and the mount stops while the second exposes. An exposure that the stop ends shows nothing, so one telescope asks for no look.
+    /// </summary>
     [Fact(Timeout = 60_000)]
     public async Task AMountThatStopsWhileTheScoutExposesIsNotNudged()
     {
         var ct = TestContext.Current.CancellationToken;
-        var (ctx, seagull, _) = await CreateOnAHiddenTargetAsync(TimeSpan.FromSeconds(30), ct);
-        await using var context = ctx;
+        var seagull = Obs(7.06, -10.7, "Seagull");
+        await using var ctx = await SessionTestHelper.CreateDualOTASessionAsync(output,
+            SessionTestHelper.DefaultConfiguration with { ScoutExposure = TimeSpan.FromSeconds(30) }, [Obs(3.79, 24.1, "M45 prev"), seagull], WinterNightStart, ct);
+        ctx.OSCCamera.CloudCoverage = 0.98;
+        await StandOnTheSecondTargetAsync(ctx.Session, ctx.Mount, ct);
 
         double? stoppedAt = null;
         ctx.TimeProvider.ExternalTimePump = true;
         var scouting = ctx.Track(Task.Run(async () => await ctx.Session.ScoutAndProbeAsync(seagull, ctx.Token), ctx.Token));
         await ctx.TimeProvider.PumpUntilCompletedAsync(scouting, TimeSpan.FromMinutes(20), onIteration: async _ =>
         {
-            if (stoppedAt is null && ctx.Camera.LastExposureStartTime is not null)
+            if (stoppedAt is null && ctx.MonoCamera.LastExposureStartTime is not null)
             {
                 await ctx.Mount.SetTrackingAsync(false, ct);
                 stoppedAt = await ctx.Mount.GetDeclinationAsync(ct);
             }
         }, cancellationToken: ct);
-        await scouting;
 
-        var whereItStopped = stoppedAt.ShouldNotBeNull("premise: the scout exposed");
+        (await scouting).ShouldBeNull("premise: the first telescope's stars asked for the look beside the target; without that the target is found healthy");
+        var whereItStopped = stoppedAt.ShouldNotBeNull("premise: the second telescope exposed");
         ctx.Session.MountLimitVerdict.Kind.ShouldBe(MountLimitKind.DriverEnforced);
         (await ctx.Mount.IsTrackingAsync(ct)).ShouldBeFalse();
         (await ctx.Mount.GetDeclinationAsync(ct)).ShouldBe(whereItStopped, 0.001);
@@ -588,6 +594,23 @@ public class SessionScoutAndProbeTests(ITestOutputHelper output)
         ctx.Camera.TransientStartExposureFailures.ShouldBeLessThan(Math.Max(failedExposures, 1), "premise: the camera failed");
     }
 
+    /// <summary>A goto up that gets lost is a look not taken and no more: the mount stands on the target still, and the run goes on there.</summary>
+    [Fact(Timeout = 60_000)]
+    public async Task AGotoUpThatGetsLostLeavesTheRunOnItsTarget()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var (ctx, seagull, dec) = await CreateOnAHiddenTargetAsync(TimeSpan.FromSeconds(2), ct);
+        await using var context = ctx;
+        var mount = ctx.Mount.ShouldBeOfType<FakeMountDriver>();
+        mount.LostGotos = 1;
+
+        await RunScoutWithTimePumpAsync(ctx, async ct2 =>
+            (await ctx.Session.ScoutAndProbeAsync(seagull, ct2)).ShouldNotBeNull().Classification.ShouldBe(ScoutClassification.Transparency), ct);
+
+        mount.RefusedSlewCount.ShouldBe(1, "premise: the goto up got lost");
+        (await mount.GetDeclinationAsync(ct)).ShouldBe(dec, 0.01);
+    }
+
     /// <summary>A target that the mount never comes back to is passed over after as many tries as one whose goto fails, and not imaged from beside it.</summary>
     [Fact(Timeout = 60_000)]
     public async Task ATargetTheMountNeverComesBackToIsPassedOver()
@@ -620,20 +643,26 @@ public class SessionScoutAndProbeTests(ITestOutputHelper output)
         var seagull = Obs(7.06, -10.7, "Seagull");
         var ctx = await CreateScoutSessionAsync([Obs(3.79, 24.1, "M45 prev"), seagull],
             SessionTestHelper.DefaultConfiguration with { ScoutExposure = scoutExposure }, cancellationToken);
-        ctx.Session.SetBaselineForObservationForTest(0,
-        [
-            new FrameMetrics(StarCount: 50, MedianHfd: 2.5f, MedianFwhm: 3.0f,
-                Exposure: TimeSpan.FromSeconds(2), Gain: 0, FilterPosition: -1),
-        ]);
-        ctx.Session.AdvanceObservationForTest();
-        ctx.Session.AdvanceObservationForTest();
         ctx.Camera.CloudCoverage = 0.98;
-        var transform = (await ctx.Mount.TryGetTransformAsync(cancellationToken)).ShouldNotBeNull();
-        var (ra, dec, _, _) = (await ctx.Mount.TryTransformJ2000ToMountNativeAsync(transform, seagull.Target.RA, seagull.Target.Dec, updateTime: true, cancellationToken))
-            .ShouldNotBeNull();
-        await ctx.Mount.SyncRaDecAsync(ra, dec, cancellationToken);
-        await ctx.Mount.SetTrackingAsync(true, cancellationToken);
-        return (ctx, seagull, dec);
+        return (ctx, seagull, await StandOnTheSecondTargetAsync(ctx.Session, ctx.Mount, cancellationToken));
+    }
+
+    /// <summary>Puts the mount on the run's second target, with fifty stars seen at the first. Returns the declination that is for the mount.</summary>
+    private static async Task<double> StandOnTheSecondTargetAsync(Session session, IMountDriver mount, CancellationToken cancellationToken)
+    {
+        session.SetBaselineForObservationForTest(0,
+        [
+            .. session.Setup.Telescopes.Select(_ => new FrameMetrics(StarCount: 50, MedianHfd: 2.5f, MedianFwhm: 3.0f,
+                Exposure: TimeSpan.FromSeconds(2), Gain: 0, FilterPosition: -1)),
+        ]);
+        session.AdvanceObservationForTest();
+        session.AdvanceObservationForTest();
+        var target = session.ActiveObservation.ShouldNotBeNull().Target;
+        var transform = (await mount.TryGetTransformAsync(cancellationToken)).ShouldNotBeNull();
+        var (ra, dec, _, _) = (await mount.TryTransformJ2000ToMountNativeAsync(transform, target.RA, target.Dec, updateTime: true, cancellationToken)).ShouldNotBeNull();
+        await mount.SyncRaDecAsync(ra, dec, cancellationToken);
+        await mount.SetTrackingAsync(true, cancellationToken);
+        return dec;
     }
 
     /// <summary>How far above the target the nudge is certain to have the mount, in degrees: it goes about twice as far.</summary>

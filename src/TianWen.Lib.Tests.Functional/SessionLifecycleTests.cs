@@ -1249,6 +1249,40 @@ public class SessionLifecycleTests(ITestOutputHelper output)
         ctx.Session.FailureReason.ShouldBe($"{mount.Name} does not answer any more. Check its power and its connection, then start again.");
     }
 
+    /// <summary>
+    /// A night that the mount's limit ended is a complete one: the mount stands where it may, and nothing is broken. Here it has no tracking-off and comes to its
+    /// limit in the gap between two targets, where the imaging loop, which ends a run at a limit itself, does not look.
+    /// </summary>
+    [Fact(Timeout = 120_000)]
+    public async Task ANightThatAMountLimitEndedIsComplete()
+    {
+        static ScheduledObservation FiveMinutesOf(string name, double ra, double dec, TimeSpan after) => new(
+            new Target(ra, dec, name, null), WinterNight + after, TimeSpan.FromMinutes(5), AcrossMeridian: false,
+            FilterPlan: FilterPlanBuilder.BuildSingleFilterPlan(TimeSpan.FromSeconds(30)), Gain: 0, Offset: 0);
+
+        var ct = TestContext.Current.CancellationToken;
+        await using var ctx = await SessionTestHelper.CreateSessionAsync(output, now: WinterNight,
+            observations: [FiveMinutesOf("Early", 5.588, -5.391, TimeSpan.Zero), FiveMinutesOf("Late", 8.5, 20.0, TimeSpan.FromHours(3))],
+            mountLimits: new MountLimitConfiguration(Enabled: true), coupleCameraToMount: false, cancellationToken: ct);
+        ctx.Camera.TrueBestFocus = 1000;
+        ctx.Camera.FocusPosition = 1000;
+        await ctx.Focuser.BeginMoveAsync(1000, ct);
+        await ctx.Mount.SetTrackingAsync(true, ct);
+        ctx.Mount.ShouldBeOfType<FakeMountDriver>().CanSetTracking = false;
+
+        ctx.TimeProvider.ExternalTimePump = true;
+        var run = ctx.Track(Task.Run(async () => await ctx.Session.RunAsync(ctx.Token), ctx.Token));
+        await ctx.TimeProvider.PumpUntilCompletedAsync(run, TimeSpan.FromHours(24), progress: () => ctx.Session.ImagingLoopTicks, cancellationToken: ct);
+        await run;
+
+        output.WriteLine($"The run ended {ctx.Session.Phase} with {ctx.Session.TotalFramesWritten} frames: {ctx.Session.FailureReason ?? "no failure"}; {ctx.Session.MountLimitVerdict.Describe()}");
+        ctx.Session.MountLimitVerdict.Kind.ShouldBe(MountLimitKind.Meridian, "premise: the limit ended it");
+        ctx.Session.CurrentObservationIndex.ShouldBe(1, "premise: before the second target");
+        ctx.Session.TotalFramesWritten.ShouldBeGreaterThan(0, "the first target was imaged");
+        ctx.Session.Phase.ShouldBe(SessionPhase.Complete, ctx.Session.FailureReason);
+        ctx.Session.FailureReason.ShouldBeNull();
+    }
+
     // --- GetMountUtcNowAsync ---
 
     [Fact(Timeout = 120_000)]

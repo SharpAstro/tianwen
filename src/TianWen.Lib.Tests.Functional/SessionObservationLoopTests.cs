@@ -1299,7 +1299,31 @@ public class SessionObservationLoopTests(ITestOutputHelper output)
     }
 
     /// <summary>
-    /// A goto that comes to the mount's limit on its way ends there, and the run with it: neither the centring nor the next target sends the mount on.
+    /// A goto that never comes to an end is given up after its time and sent again, a few times and no more. Nothing is imaged from it, under a mount that says
+    /// it is still on its way.
+    /// </summary>
+    [Theory(Timeout = 120_000)]
+    [InlineData(1, "First, Second")]
+    [InlineData(Session.MaxSlewAttemptsPerObservation, "Second")]
+    public async Task AGotoThatNeverEndsIsGivenUpAndSentAgain(int endless, string imaged)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var ctx = await CreateWinterSessionAsync(
+            [FiveMinutesOf("First", 5.588, -5.391, TimeSpan.Zero), FiveMinutesOf("Second", 8.5, 20.0, TimeSpan.FromMinutes(5))],
+            coupleCameraToMount: false, cancellationToken: ct);
+        var mount = ctx.Mount.ShouldBeOfType<FakeMountDriver>();
+        mount.EndlessGotos = endless;
+        var frames = CaptureFrames(ctx);
+
+        await RunObservationLoopWithTimePumpAsync(ctx, onIteration: null, ct);
+
+        mount.EndlessGotos.ShouldBe(0, "premise: each was sent");
+        string.Join(", ", frames.Select(f => f.TargetName).Distinct()).ShouldBe(imaged);
+    }
+
+    /// <summary>
+    /// A goto that comes to the mount's limit on its way ends there, and the run with it: neither the centring nor the next target sends the mount on, and no
+    /// camera exposes over the mount that stands.
     /// </summary>
     [Fact(Timeout = 120_000)]
     public async Task AGotoThatComesToTheLimitEndsTheRunThere()
@@ -1319,6 +1343,7 @@ public class SessionObservationLoopTests(ITestOutputHelper output)
         ctx.Session.MountLimitVerdict.Kind.ShouldBe(MountLimitKind.Meridian, ctx.Session.MountLimitVerdict.Describe());
         ctx.Session.CurrentObservationIndex.ShouldBe(0);
         frames.ShouldBeEmpty();
+        ctx.Camera.LastExposureStartTime.ShouldBeNull("the scout takes no picture there either");
         (await ctx.Mount.IsTrackingAsync(ct)).ShouldBeFalse();
         (await ctx.Mount.GetAxisAngleAsync(TelescopeAxis.Primary, ct)).ShouldNotBeNull().ShouldBeInRange(75, 81);
     }

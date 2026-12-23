@@ -358,6 +358,9 @@ internal sealed class FakeMountDriver(FakeDevice fakeDevice, IServiceProvider se
     /// <summary>Test seam: how many more gotos get lost on their way.</summary>
     internal int LostGotos { get; set; }
 
+    /// <summary>Test seam: how many more gotos never come to an end: the mount says that it slews and moves nowhere, as with an axis that is stuck.</summary>
+    internal int EndlessGotos { get; set; }
+
     public ValueTask<AlignmentMode> GetAlignmentAsync(CancellationToken cancellationToken)
         => ValueTask.FromResult(Alignment);
 
@@ -695,6 +698,13 @@ internal sealed class FakeMountDriver(FakeDevice fakeDevice, IServiceProvider se
             // mount that tracks past the meridian without flipping fall out of the model rather than
             // needing to be staged.
             _mechanicalPointingState = LastCommandedHourAngle >= 0 ? PointingState.Normal : PointingState.ThroughThePole;
+        }
+
+        if (EndlessGotos > 0)
+        {
+            EndlessGotos--;
+            Interlocked.Exchange(ref _slewTimer, null)?.Dispose();
+            return;
         }
 
         // Start slew timer (outside lock)
