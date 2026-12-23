@@ -341,8 +341,8 @@ What bites:
 once the pulse has ended** (bounded by the pulse's length and a second), so a guider that has stopped has a mount that can
 be commanded: the mount goes on with a pulse whoever stopped waiting for it, and the LX200 and OnStep drivers refuse a goto
 and a change of the tracking during one, OnStep's firmware the park too. The guide loop used to leave at the cancel. A change
-of target that fell into a pulse was refused three times within one instant and the target given up, and a run that ended in
-one left the mount tracking. PHD2 waits for its own pulse before it says that it has stopped. **Every driver honours the
+of target that fell into a pulse was refused three times within one instant and the target given up, and an OnStep tracked on
+after a run that ended in one. PHD2 waits for its own pulse before it says that it has stopped. **Every driver honours the
 primitive**: **the in-flight count rises BEFORE the first write and falls only when the hold ends** (GSS #109),
 and **a failed restore parks in `_pendingPulseFault`**, re-thrown from the next `StartPulseGuideAsync` *and*
 `IsPulseGuidingAsync`. **A test for the non-blocking starter needs `ExternalTimePump` and a `[Fact(Timeout=…)]`**.

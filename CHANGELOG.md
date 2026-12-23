@@ -278,8 +278,8 @@ there earlier. A goto that did go past the limit was not stopped by it. Now a go
 axis, and is ended where it goes past; a mount at rest is reported and left alone; and a stop command that gets lost is sent again.
 
 **An LX200 or an OnStep on its cable or its Wi-Fi takes the command after the guiding.** The built-in guider stopped in the middle of a correction and
-left the mount carrying it out, and these mounts refuse a goto, a stop of the tracking or a park meanwhile. A change of target that fell into a correction
-lost the target, and a run that ended in one left the mount tracking. The stop now waits for the correction to end, two or three seconds at most.
+left the mount carrying it out, and neither takes a goto or a stop of its tracking meanwhile, nor an OnStep a park. A change of target that fell into a
+correction lost the target, and an OnStep tracked on after a run that ended in one. The stop now waits for the correction to end, two or three seconds at most.
 
 **A run outlasts a guider that is gone for a while.** A PHD2 that was closed when a run was about to slew, dither, refocus, flip, or pause for cloud ended the
 night with "Unexpected error". The run waits up to five minutes for it now, connects it as soon as it is back and guides on; where it stays away

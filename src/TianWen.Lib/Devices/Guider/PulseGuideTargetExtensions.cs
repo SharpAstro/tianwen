@@ -190,8 +190,8 @@ internal static class PulseGuideTargetExtensions
         /// <remarks>
         /// <para><b>The mount goes on with a pulse whoever stopped waiting for it</b>, and what stops the guiding mostly goes on to command the mount. The
         /// LX200 and OnStep drivers refuse a goto and a stop of the tracking while a pulse runs, and OnStep's firmware the park as well. Left in the middle of
-        /// a pulse, a change of target was refused three times within one instant and the target given up, and the end of a run left the mount
-        /// tracking. A driver that times the pulse itself cuts it short at the cancel, and still has the axis to restore, which no goto may overtake.</para>
+        /// a pulse, a change of target was refused three times within one instant and the target given up, and an OnStep tracked on after the end of
+        /// a run. A driver that times the pulse itself cuts it short at the cancel, and still has the axis to restore, which no goto may overtake.</para>
         ///
         /// <para>The poll budget is bounded so a driver whose in-flight flag never clears cannot
         /// wedge the guider: it gives up and returns rather than throwing, because the caller's next
