@@ -25,17 +25,17 @@ namespace TianWen.Lib.Tests;
 // among its longest and shares no state with the rest, so it runs beside them (#2054).
 public class ClassicalStarRemoverTests(ITestOutputHelper output)
 {
-    private const int Size = 1024;
-    private const int Ring = 12;
-    private const double Sigma = 0.001;
-    private const double Sky = 0.1;
+    internal const int Size = 1024;
+    internal const int Ring = 12;
+    internal const double Sigma = 0.001;
+    internal const double Sky = 0.1;
     private const double Fwhm = 3.0;
     private const double Beta = 3.0;
-    private const double Clip = 0.9;
+    internal const double Clip = 0.9;
 
-    private sealed record Injected(double X, double Y, double Peak, bool Saturated);
+    internal sealed record Injected(double X, double Y, double Peak, bool Saturated);
 
-    private sealed record Field(Image Image, float[][] Truth, List<Injected> Stars, (double X, double Y, double Peak, double Fwhm) Knot);
+    internal sealed record Field(Image Image, float[][] Truth, List<Injected> Stars, (double X, double Y, double Peak, double Fwhm) Knot);
 
     /// <summary>The plain mono field, for a test outside this class that only needs a plate of stars to fit.</summary>
     internal static Image MonoField() => MakeField(1).Image;
@@ -47,7 +47,8 @@ public class ClassicalStarRemoverTests(ITestOutputHelper output)
     // Flats: small bright nebulae with a flat top (exp(-(r / Radius)^4)), part of the truth.
     // Blobs: small nebulae of a star's own form, so many times as wide as one, part of the truth: how a photo's blur draws them.
     // BurntOut: the scene's five burnt-out stars, just as many as it takes to read off how high this photo's stars burn out.
-    private static Field MakeField(int channels, int seed = 7, (double X, double Y, double Peak)? giant = null, bool textured = false, Injected[]? extra = null, double[]? skies = null, double[]? gains = null, (int X, int Y, double Sigmas)[]? dents = null, int? dentChannel = null, double correlation = 0.35, (double X, double Y, double Peak, double Radius)[]? flats = null, (double X, double Y, double Peak, double Widths)[]? blobs = null, bool burntOut = true)
+    // Clear: places with no random star within 30 px, as at the knot.
+    internal static Field MakeField(int channels, int seed = 7, (double X, double Y, double Peak)? giant = null, bool textured = false, Injected[]? extra = null, double[]? skies = null, double[]? gains = null, (int X, int Y, double Sigmas)[]? dents = null, int? dentChannel = null, double correlation = 0.35, (double X, double Y, double Peak, double Radius)[]? flats = null, (double X, double Y, double Peak, double Widths)[]? blobs = null, bool burntOut = true, (double X, double Y)[]? clear = null)
     {
         var rng = new Random(seed);
         var alpha = Fwhm / (2.0 * Math.Sqrt(Math.Pow(2.0, 1.0 / Beta) - 1.0));
@@ -91,7 +92,7 @@ public class ClassicalStarRemoverTests(ITestOutputHelper output)
         {
             var x = Ring + 4 + rng.NextDouble() * (Size - 2 * Ring - 8);
             var y = Ring + 4 + rng.NextDouble() * (Size - 2 * Ring - 8);
-            if (Math.Abs(x - knot.X) < 30 && Math.Abs(y - knot.Y) < 30)
+            if ((Math.Abs(x - knot.X) < 30 && Math.Abs(y - knot.Y) < 30) || (clear ?? []).Any(at => Math.Abs(x - at.X) < 30 && Math.Abs(y - at.Y) < 30))
             {
                 continue;
             }
@@ -247,7 +248,7 @@ public class ClassicalStarRemoverTests(ITestOutputHelper output)
     }
 
     // RMS of plate minus truth within radius of a point, in noise sigma, on channel c.
-    private static double ErrorRms(StarlessPlate plate, Field field, double x, double y, double radius, int c = 0)
+    internal static double ErrorRms(StarlessPlate plate, Field field, double x, double y, double radius, int c = 0)
     {
         var plane = plate.Plate.GetChannelSpan(c);
         double sum2 = 0;
@@ -321,334 +322,6 @@ public class ClassicalStarRemoverTests(ITestOutputHelper output)
         output.WriteLine(string.Join("; ", near.Select(static s => $"{s.Outcome} w={s.WidthScale:F2} z={s.Significance:F1} share={s.CatalogueShare:F2}")));
         near.ShouldNotContain(static s => s.Outcome == StarFitOutcome.Subtracted);
         ErrorRms(plate, field, field.Knot.X, field.Knot.Y, field.Knot.Fwhm).ShouldBeLessThan(0.5);
-    }
-
-    [Fact(Timeout = 300_000)]
-    public async Task ABrightNebulaWithAFlatTopIsNoBurntOutStarAndStays()
-    {
-        // The Ghost Head beside the Tarantula: brighter than most stars, five pixels and more within 2 % of its top, and far
-        // under the height at which that photo's stars burn out. Taken for a burnt-out star, it was gone from the plate.
-        // Beside it a star's own flat top of the same height: two stars of one brightness 1.5 px apart, which must go.
-        const double height = 200 * Sigma;
-        var field = MakeField(1, flats: [(600.0, 800.0, height, 7.0)], extra: [new Injected(250.0, 700.0, height, false), new Injected(251.5, 700.0, height, false)]);
-        var plate = await ClassicalStarRemover.BuildAsync(field.Image, cancellationToken: TestContext.Current.CancellationToken);
-
-        var on = plate.Stars.Where(static s => Math.Abs(s.X - 600.0) < 10 && Math.Abs(s.Y - 800.0) < 10).ToArray();
-        output.WriteLine("on the nebula: " + string.Join("; ", on.Select(static s => $"{s.Outcome} burnt={s.Saturated} w={s.WidthScale:F2} z={s.Significance:F1}")));
-        WithinTwoPercentOfTheTop(field, 600, 800, 10).ShouldBeGreaterThan(5, "it has to look burnt out, or this shows nothing");
-        on.ShouldNotBeEmpty();
-        on.ShouldNotContain(static s => s.Saturated || s.Outcome == StarFitOutcome.Subtracted);
-        ErrorRms(plate, field, 600.0, 800.0, 10.0).ShouldBeLessThan(0.5);
-
-        var pair = plate.Stars.Where(static s => Math.Abs(s.X - 250.75) < 3 && Math.Abs(s.Y - 700.0) < 3).ToArray();
-        output.WriteLine("the two stars: " + string.Join("; ", pair.Select(static s => $"{s.Outcome} burnt={s.Saturated} w={s.WidthScale:F2} z={s.Significance:F1}")));
-        pair.ShouldContain(static s => s.Outcome == StarFitOutcome.Subtracted);
-        ErrorRms(plate, field, 250.75, 700.0, 8.0).ShouldBeLessThan(3.0);
-    }
-
-    // How many pixels about a place stand within 2 % of the highest there, over the sky: five and more is how a burnt-out star is told.
-    private static int WithinTwoPercentOfTheTop(Field field, int x, int y, int reach)
-    {
-        var plane = field.Image.GetChannelSpan(0);
-        var top = 0f;
-        for (var pass = 0; ; pass++)
-        {
-            var count = 0;
-            for (var yy = y - reach; yy <= y + reach; yy++)
-            {
-                for (var xx = x - reach; xx <= x + reach; xx++)
-                {
-                    var v = plane[yy * Size + xx];
-                    top = pass == 0 ? Math.Max(top, v) : top;
-                    count += v - Sky > 0.98f * (top - Sky) ? 1 : 0;
-                }
-            }
-            if (pass == 1)
-            {
-                return count;
-            }
-        }
-    }
-
-    // The drawn stars as a catalogue has them, each up to 0.2 magnitudes and 0.3 px off.
-    private static List<FrameStar> CatalogueOf(Field field)
-    {
-        var rng = new Random(11);
-        return [.. field.Stars.Select(s => new FrameStar((float)(s.X + 0.6 * (rng.NextDouble() - 0.5)), (float)(s.Y + 0.6 * (rng.NextDouble() - 0.5)),
-            (float)(20.0 - 2.5 * Math.Log10(s.Peak / Sigma) + 0.4 * (rng.NextDouble() - 0.5))))];
-    }
-
-    private static FrameStar CatalogueStarOf(double x, double y, double peak) => new((float)x, (float)y, (float)(20.0 - 2.5 * Math.Log10(peak / Sigma)));
-
-    private static FittedStar[] Around(StarlessPlate plate, double x, double y, double within)
-        => [.. plate.Stars.Where(s => Math.Abs(s.X - x) < within && Math.Abs(s.Y - y) < within)];
-
-    private void Say(string what, FittedStar[] sources)
-        => output.WriteLine($"{what}: " + string.Join("; ", sources.Select(static s => $"{s.Outcome} burnt={s.Saturated} w={s.WidthScale:F2} z={s.Significance:F1}")));
-
-    [Fact(Timeout = 300_000)]
-    public async Task ASmallNebulaStaysWhereTheCatalogueHasNoStarForIt()
-    {
-        // Two of them alike, less than half as wide again as a star, which by form alone are both stars. The catalogue has a star of
-        // that brightness at the second, and none at the first.
-        const double height = 60 * Sigma;
-        var field = MakeField(1, blobs: [(600.0, 800.0, height, 1.45), (200.0, 300.0, height, 1.45)]);
-        var ct = TestContext.Current.CancellationToken;
-
-        var byForm = await ClassicalStarRemover.BuildAsync(field.Image, cancellationToken: ct);
-        Say("by form, the first", Around(byForm, 600, 800, 4));
-        Say("by form, the second", Around(byForm, 200, 300, 4));
-        Around(byForm, 600, 800, 4).ShouldContain(static s => s.Outcome == StarFitOutcome.Subtracted);
-        Around(byForm, 200, 300, 4).ShouldContain(static s => s.Outcome == StarFitOutcome.Subtracted);
-
-        List<FrameStar> stars = [.. CatalogueOf(field), CatalogueStarOf(200.2, 300.1, height)];
-        var plate = await ClassicalStarRemover.BuildAsync(field.Image, stars, options: null, cancellationToken: ct);
-        Say("asked, the first", Around(plate, 600, 800, 4));
-        Say("asked, the second", Around(plate, 200, 300, 4));
-        Around(plate, 600, 800, 4).ShouldNotContain(static s => s.Outcome == StarFitOutcome.Subtracted);
-        ErrorRms(plate, field, 600, 800, 6.0).ShouldBeLessThan(0.5);
-        Around(plate, 200, 300, 4).ShouldContain(static s => s.Outcome == StarFitOutcome.Subtracted);
-    }
-
-    [Fact(Timeout = 300_000)]
-    public async Task AStarOfHardlyMoreThanAPixelGoesWhereTheCatalogueHasItAndAHotPixelStays()
-    {
-        // Two of them alike, 0.4 times as wide as a star of this field. The catalogue has a star of that light at the second.
-        const double height = 200 * Sigma, wide = 0.4;
-        var field = MakeField(1, blobs: [(600.0, 800.0, height, wide), (200.0, 300.0, height, wide)]);
-        List<FrameStar> stars = [.. CatalogueOf(field), CatalogueStarOf(200.2, 300.1, height * 2 * wide * wide / (1 + (wide * wide)))];
-
-        var plate = await ClassicalStarRemover.BuildAsync(field.Image, stars, options: null, cancellationToken: TestContext.Current.CancellationToken);
-
-        Say("no star", Around(plate, 600, 800, 4));
-        Say("a star", Around(plate, 200, 300, 4));
-        var plane = plate.Plate.GetChannelSpan(0);
-        output.WriteLine($"over the sky, in noises: {(plane[800 * Size + 600] - Sky) / Sigma:F0} and {(plane[300 * Size + 200] - Sky) / Sigma:F1}");
-        Around(plate, 600, 800, 4).ShouldContain(static s => s.Outcome == StarFitOutcome.TooNarrow);
-        plane[800 * Size + 600].ShouldBe(field.Image.GetChannelSpan(0)[800 * Size + 600], (float)(0.1 * Sigma));
-        Around(plate, 200, 300, 4).ShouldContain(static s => s.Outcome == StarFitOutcome.Subtracted && !s.SecondPass);
-        ((plane[300 * Size + 200] - Sky) / Sigma).ShouldBe(0.0, 6.0);
-    }
-
-    [Fact(Timeout = 300_000)]
-    public async Task WhatAPairLeavesIsNoStarOfHardlyMoreThanAPixel()
-    {
-        // Pairs that go as one fit. What is left where the second star was is narrow too, and the catalogue has a star there; taken for that
-        // star, it undid a pair of the Carina photo of 2024-03-07, and both stood.
-        var pairs = Enumerable.Range(0, 24).Select(static j => 4 + 8 * j).Select(static k => (X: 70.0 + 63 * (k % 15), Y: 90.0 + 67 * (k / 15), Apart: 4.4 + 0.1 * (k % 10), Turn: 0.7 * k)).ToArray();
-        var second = pairs.Select(static p => (X: p.X + p.Apart * Math.Cos(p.Turn), Y: p.Y + p.Apart * Math.Sin(p.Turn))).ToArray();
-        var field = MakeField(1, seed: 22, extra: [.. pairs.Select(static p => new Injected(p.X, p.Y, 41 * Sigma, false)), .. second.Select(static p => new Injected(p.X, p.Y, 37.6 * Sigma, false))]);
-
-        var plate = await ClassicalStarRemover.BuildAsync(field.Image, CatalogueOf(field), options: null, cancellationToken: TestContext.Current.CancellationToken);
-
-        var scraps = pairs.Zip(second, (a, b) => Around(plate, (a.X + b.X) / 2, (a.Y + b.Y) / 2, 5)).SelectMany(static s => s)
-            .Where(static s => s.Outcome == StarFitOutcome.Subtracted && s.WidthScale < 0.5).ToArray();
-        Say($"taken at under half a star's width, of {pairs.Length} pairs", scraps);
-        scraps.ShouldBeEmpty();
-        pairs.Concat(pairs.Zip(second, static (a, b) => (b.X, b.Y, a.Apart, a.Turn))).Max(p => ErrorRms(plate, field, p.X, p.Y, 2.0)).ShouldBeLessThan(5.0);
-    }
-
-    [Theory(Timeout = 300_000)]
-    [InlineData(5.0, 1.0)]
-    [InlineData(8.0, 0.4)]
-    public async Task AStarOnASmallNebulaGoesAndTheNebulaStaysWhereTheCatalogueHasTheStar(double radius, double share)
-    {
-        // On the wider one the star is so little of the light that what is found there is the nebula, and the star still stands after it.
-        const double nebula = 60 * Sigma;
-        var height = share * nebula;
-        var field = MakeField(1, flats: [(600.0, 800.0, nebula, radius)], extra: [new Injected(600.0, 800.0, height, false)]);
-        var ct = TestContext.Current.CancellationToken;
-
-        var byForm = await ClassicalStarRemover.BuildAsync(field.Image, cancellationToken: ct);
-        Say("by form", Around(byForm, 600, 800, 5));
-        var left = ErrorRms(byForm, field, 600, 800, 2.0);
-
-        var plate = await ClassicalStarRemover.BuildAsync(field.Image, CatalogueOf(field), options: null, cancellationToken: ct);
-        Say("asked", Around(plate, 600, 800, 5));
-        var now = ErrorRms(plate, field, 600, 800, 2.0);
-        output.WriteLine($"off the nebula without the star, within 2 px: {left:F1} noises by form, {now:F1} asked; within 8 px {ErrorRms(plate, field, 600, 800, 8.0):F1}");
-        Around(plate, 600, 800, 5).ShouldContain(static s => s.Outcome == StarFitOutcome.Subtracted);
-        now.ShouldBeLessThan(0.4 * height / Sigma);
-        now.ShouldBeLessThan(0.6 * left);
-    }
-
-    [Fact(Timeout = 300_000)]
-    public async Task AStarOnANebulasFlankWithNoPeakOfItsOwnGoesWhereTheCatalogueHasIt()
-    {
-        // On the steep side of a nebula five times as high the star makes a shoulder, never a peak.
-        const double height = 200 * Sigma;
-        var field = MakeField(1, flats: [(600.0, 800.0, height, 9.0)], extra: [new Injected(607.0, 800.0, height / 5, false)]);
-        var ct = TestContext.Current.CancellationToken;
-
-        var byForm = await ClassicalStarRemover.BuildAsync(field.Image, cancellationToken: ct);
-        Say("by form", Around(byForm, 607, 800, 3));
-        var left = ErrorRms(byForm, field, 607, 800, 2.0);
-
-        var plate = await ClassicalStarRemover.BuildAsync(field.Image, CatalogueOf(field), options: null, cancellationToken: ct);
-        Say("asked", Around(plate, 607, 800, 3));
-        var now = ErrorRms(plate, field, 607, 800, 2.0);
-        output.WriteLine($"off the nebula without the star, within 2 px: {left:F1} noises by form, {now:F1} asked");
-        Around(plate, 607, 800, 1).ShouldContain(static s => s.Outcome == StarFitOutcome.Subtracted && s.Catalogue == CatalogueWord.Star);
-        now.ShouldBeLessThan(0.5 * left);
-    }
-
-    [Theory(Timeout = 300_000)]
-    [InlineData(592.0, 805.5, 3.0)]
-    [InlineData(600.0, 800.5, 0.25)]
-    public async Task ASmallNebulaKeepsItsLightWhereAStarByItOrInItGoes(double x, double y, double share)
-    {
-        // Two lobes of one small nebula, and a star of three times their height two star widths from the nearer, or a weak one between them.
-        const double height = 60 * Sigma;
-        var field = MakeField(1, blobs: [(596.5, 800.0, height, 1.8), (603.5, 800.0, height, 1.8)], extra: [new Injected(x, y, share * height, false)]);
-        var ct = TestContext.Current.CancellationToken;
-
-        var byForm = await ClassicalStarRemover.BuildAsync(field.Image, cancellationToken: ct);
-        var plate = await ClassicalStarRemover.BuildAsync(field.Image, CatalogueOf(field), options: null, cancellationToken: ct);
-
-        Say("asked", Around(plate, 598, 802, 9));
-        output.WriteLine($"off the nebula, over both lobes: {ErrorRms(byForm, field, 600, 800, 6.0):F1} noises by form, {ErrorRms(plate, field, 600, 800, 6.0):F1} asked, of {height / Sigma:F0}");
-        Around(plate, x, y, 1.5).ShouldContain(static s => s.Outcome == StarFitOutcome.Subtracted);
-        ErrorRms(plate, field, 600, 800, 6.0).ShouldBeLessThan(0.1 * height / Sigma);
-    }
-
-    [Fact(Timeout = 300_000)]
-    public async Task AGroupOfStarsTooCloseToPartGoesWholeWhereTheCatalogueHasThem()
-    {
-        // Five stars within two star widths: one source, too wide for a star, which by form alone is a knot of a nebula.
-        const double height = 60 * Sigma;
-        var field = MakeField(1, extra: [new Injected(598.0, 798.5, height, false), new Injected(601.5, 798.0, height, false), new Injected(602.5, 801.0, height, false),
-            new Injected(599.5, 802.5, height, false), new Injected(596.8, 801.2, height, false)]);
-        var ct = TestContext.Current.CancellationToken;
-
-        var byForm = await ClassicalStarRemover.BuildAsync(field.Image, cancellationToken: ct);
-        Say("by form", Around(byForm, 600, 800, 6));
-        var left = ErrorRms(byForm, field, 600, 800, 5.0);
-
-        var plate = await ClassicalStarRemover.BuildAsync(field.Image, CatalogueOf(field), options: null, cancellationToken: ct);
-        Say("asked", Around(plate, 600, 800, 6));
-        var now = ErrorRms(plate, field, 600, 800, 5.0);
-        output.WriteLine($"off the sky without the group, within 5 px: {left:F1} noises by form, {now:F1} asked, of {height / Sigma:F0} a star");
-        Around(byForm, 600, 800, 6).ShouldContain(static s => s.Outcome == StarFitOutcome.Knot, "taken by its form it shows nothing");
-        now.ShouldBeLessThan(0.1 * left);
-        now.ShouldBeLessThan(0.1 * height / Sigma);
-    }
-
-    [Fact(Timeout = 300_000)]
-    public async Task WhereTooFewStarsBurnOutTheCatalogueSaysWhichFlatTopIsAStars()
-    {
-        // Two burnt-out stars, too few to read a height off, one of them a giant whose brightest pixel lies far from its middle; and a nebula
-        // with a flat top. And five soft spots with a far brighter star in the catalogue: burnt out by its word, but none near as high.
-        const double height = 200 * Sigma;
-        (double X, double Y)[] soft = [(150.0, 150.0), (850.0, 150.0), (150.0, 850.0), (850.0, 850.0), (512.0, 900.0)], burnt = [(250.0, 700.0), (512.0, 512.0)];
-        var field = MakeField(1, giant: (512.0, 512.0, 5.0e3), flats: [(600.0, 800.0, height, 7.0), .. soft.Select(static at => (at.X, at.Y, height, 4.0))],
-            extra: [new Injected(250.0, 700.0, 20.0, true)], burntOut: false);
-        List<FrameStar> catalogue = [.. CatalogueOf(field), .. soft.Select(static at => CatalogueStarOf(at.X, at.Y, 6 * height))];
-        var ct = TestContext.Current.CancellationToken;
-
-        var byForm = await ClassicalStarRemover.BuildAsync(field.Image, cancellationToken: ct);
-        Say("by form, the nebula", Around(byForm, 600, 800, 10));
-        Around(byForm, 600, 800, 10).ShouldContain(static s => s.Saturated && s.Outcome == StarFitOutcome.Subtracted, "kept by its form it shows nothing");
-
-        var plate = await ClassicalStarRemover.BuildAsync(field.Image, catalogue, options: null, cancellationToken: ct);
-        foreach (var (x, y) in soft)
-        {
-            Say("asked, a soft spot", Around(plate, x, y, 2));
-            Around(plate, x, y, 2).ShouldContain(static s => s.Saturated && s.CatalogueShare >= CatalogueWitness.BurntOutShare, "burnt out by the catalogue's word, or it shows nothing");
-        }
-        Say("asked, the nebula", Around(plate, 600, 800, 10));
-        Around(plate, 600, 800, 10).ShouldNotContain(static s => s.Outcome == StarFitOutcome.Subtracted);
-        ErrorRms(plate, field, 600, 800, 10.0).ShouldBeLessThan(0.5);
-        foreach (var (x, y) in burnt)
-        {
-            Say("asked, a star", Around(plate, x, y, 3));
-            Around(plate, x, y, 3).ShouldContain(static s => s.Saturated && s.Outcome == StarFitOutcome.Subtracted);
-        }
-    }
-
-    [Fact(Timeout = 300_000)]
-    public async Task ACentreDimmerThanItsOwnWingsIsAGalaxysWhereTheCatalogueHasNoLight()
-    {
-        // The bright centre of M105: over half as high as the photo's stars burn out, not flat, in a wide halo that a star of its height has
-        // not. That is how a star undersampled and burnt out looks as well, so by its form it is one.
-        const double height = 0.6 * (Clip - Sky);
-        var field = MakeField(1, blobs: [(600.0, 800.0, 0.7 * height, 1.3), (600.0, 800.0, 0.3 * height, 4.0)]);
-        var ct = TestContext.Current.CancellationToken;
-
-        var byForm = await ClassicalStarRemover.BuildAsync(field.Image, cancellationToken: ct);
-        Say("by form", Around(byForm, 600, 800, 10));
-        Around(byForm, 600, 800, 3).ShouldContain(static s => s.Saturated && s.Outcome == StarFitOutcome.Subtracted, "kept by its form it shows nothing");
-
-        var plate = await ClassicalStarRemover.BuildAsync(field.Image, CatalogueOf(field), options: null, cancellationToken: ct);
-        Say("asked", Around(plate, 600, 800, 10));
-        output.WriteLine($"off the galaxy, within 10 px: {ErrorRms(byForm, field, 600, 800, 10.0):F1} noises by form, {ErrorRms(plate, field, 600, 800, 10.0):F1} asked");
-        Around(plate, 600, 800, 3).ShouldNotContain(static s => s.Outcome == StarFitOutcome.Subtracted);
-        ErrorRms(plate, field, 600, 800, 10.0).ShouldBeLessThan(1.0);
-    }
-
-    [Theory(Timeout = 300_000)]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task ALumpBesideAGiantOrAtThePhotosEndIsJudgedByItsForm(bool catalogued)
-    {
-        // A little wider than a star, a lump is a nebula's where the catalogue has no star. Beside a giant it is the giant's own, whether or not
-        // the catalogue has the giant, and at the photo's end it is a star that is cut or has its centre past it.
-        const double height = 100 * Sigma, wide = 1.45;
-        var field = MakeField(1, giant: (512.0, 512.0, 5.0e3), blobs: [(540.0, 512.0, height, wide), (Size - Ring - 7.0, 640.0, height, wide), (600.0, 800.0, height, wide)]);
-        List<FrameStar> catalogue = [.. CatalogueOf(field).Where(s => catalogued || Math.Abs(s.X - 512.0f) > 1f || Math.Abs(s.Y - 512.0f) > 1f)];
-        catalogue.Count.ShouldBe(field.Stars.Count - (catalogued ? 0 : 1));
-
-        var plate = await ClassicalStarRemover.BuildAsync(field.Image, catalogue, options: null, cancellationToken: TestContext.Current.CancellationToken);
-
-        Say("beside the giant", Around(plate, 540, 512, 3));
-        Say("at the end", Around(plate, Size - Ring - 7, 640, 3));
-        Say("far from both", Around(plate, 600, 800, 3));
-        Around(plate, 540, 512, 3).ShouldContain(static s => s.Outcome == StarFitOutcome.Subtracted && s.Significance > 50f);
-        Around(plate, Size - Ring - 7, 640, 3).ShouldContain(static s => s.Outcome == StarFitOutcome.Subtracted && s.Significance > 50f);
-        Around(plate, 600, 800, 3).ShouldNotContain(static s => s.Outcome == StarFitOutcome.Subtracted);
-        Around(plate, 512, 512, 3).ShouldContain(static s => s.Saturated && s.Outcome == StarFitOutcome.Subtracted, "the giant itself goes either way");
-    }
-
-    [Fact(Timeout = 300_000)]
-    public async Task WhatABrightStarLeavesOfItselfIsFilledAndAGlowWiderThanItStays()
-    {
-        // A lens throws a star's red out of focus and beside the rest: a soft disc that only shows once the star is taken out. The catalogue has
-        // no star for it, as it has none for a small nebula. A glow wider than the star's own disc is a nebula with the star on it.
-        (double X, double Y, double Off, double Height, double Wide)[] drawn = [(600, 800, 4, 50, 2.2), (700, 640, 5, 90, 2.5), (420, 700, 0, 60, 8)];
-        var field = MakeField(1, extra: [.. drawn.Select(static d => new Injected(d.X, d.Y, 300 * Sigma, false))],
-            blobs: [.. drawn.Select(static d => (d.X + d.Off, d.Y, d.Height * Sigma, d.Wide))]);
-
-        var plate = await ClassicalStarRemover.BuildAsync(field.Image, CatalogueOf(field), options: null, cancellationToken: TestContext.Current.CancellationToken);
-
-        foreach (var (x, y, off, height, wide) in drawn)
-        {
-            // The mean light over 5 x 5 pixels, over the sky, by what was drawn there.
-            var left = Enumerable.Range(0, 25).Average(i => plate.Plate.GetChannelSpan(0)[((int)y - 2 + (i / 5)) * Size + (int)(x + off) - 2 + (i % 5)] - Sky) / (height * Sigma);
-            Say($"beside the star, {off} px off and {wide} stars wide: {left:F2} of it stands", Around(plate, x, y, 8));
-            Around(plate, x, y, 8).Any(static s => s.SecondPass && s.Outcome is StarFitOutcome.Knot or StarFitOutcome.NoFit).ShouldBeTrue("or there is nothing to tell apart");
-            if (off > 0)
-            {
-                left.ShouldBeLessThan(0.3, "0.6 and 0.7 of them stood, kept as nebulae");
-            }
-            else
-            {
-                left.ShouldBeGreaterThan(0.45, "the star takes a part of it with itself, and the fill took most of the rest");
-            }
-        }
-    }
-
-    [Fact(Timeout = 300_000)]
-    public async Task ACatalogueOfThePhotosOwnStarsTakesNoFewerOfThem()
-    {
-        var field = MakeField(1);
-        var ct = TestContext.Current.CancellationToken;
-
-        var byForm = await ClassicalStarRemover.BuildAsync(field.Image, cancellationToken: ct);
-        var plate = await ClassicalStarRemover.BuildAsync(field.Image, CatalogueOf(field), options: null, cancellationToken: ct);
-
-        var (before, now) = (byForm.Stars.Count(static s => s.Outcome == StarFitOutcome.Subtracted), plate.Stars.Count(static s => s.Outcome == StarFitOutcome.Subtracted));
-        output.WriteLine($"{before} taken by form, {now} asked");
-        now.ShouldBeGreaterThanOrEqualTo(before);
-        Around(plate, field.Knot.X, field.Knot.Y, 6).ShouldNotContain(static s => s.Outcome == StarFitOutcome.Subtracted);
     }
 
     [Fact(Timeout = 300_000)]

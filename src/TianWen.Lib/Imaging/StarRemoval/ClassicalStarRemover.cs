@@ -104,6 +104,22 @@ public static class ClassicalStarRemover
         }
     }
 
+    // The height a star that still stands is taken at, and whether the fit with the bent sky says so; null where no star shows. Over a plane of
+    // sky it is a star from a quarter of what the catalogue says it brings. Found at more than the most it may bring, something else is in it: the
+    // hump of a nebula, or the fall of a brighter star's light. Only then may the sky bend, as it takes a part of the star for itself where others
+    // stand close about it. What it leaves of the star is its height, up to the most, and where it leaves none there is no star: taken at the most,
+    // such a place became a black hole beside a dead pixel. (On five photos 533 of 3,494 such places are asked twice: 157 hold a star of less
+    // light, 47 none, and the others are taken at the most.)
+    internal static (bool IsBent, double Height)? StandingHeight(double plane, double bent, double star, double most)
+    {
+        var least = CatalogueWitness.ExplainedShare * star;
+        return !(plane >= least) ? null
+            : plane <= most ? (false, plane)
+            : !(bent >= least) ? null
+            : bent < most ? (true, bent)
+            : (false, most);
+    }
+
     // Whether an unsaturated fit's amplitude in any channel is not a number or above OvershootMargin times that channel's brightest
     // covered sample. Each channel against its own ceiling, with no sky taken off: a luminance sky taken off a colour channel's
     // ceiling left a channel whose brightest sample sat under the other channels' sky a threshold of 0, and refused nearly every star
@@ -1441,10 +1457,9 @@ public static class ClassicalStarRemover
         // there stays, whatever stars lie on it.
         private static bool IsGroup(CatalogueFinding catalogue, double width) => catalogue.IsOnlyStars && width <= MaxGroupWidth;
 
-        // A catalogued star that still stands. Its place and its form are known, so only its height is fitted, over a plane of sky no wider than
-        // the star, and no more is taken than the catalogue has such a star bring at most: the rest is the nebula's. Under a quarter of
-        // what it brings nothing of its form is there, and nothing is taken. The place is fitted only where the solution does not give it: on a
-        // nebula the fit slides uphill (the star in Pismis 24's knot by 0.4 px, which left a grey dot of it).
+        // A catalogued star that still stands. Its place and its form are known, so only its height is fitted, over a sky no wider than the star
+        // (StandingHeight). The place is fitted only where the solution does not give it: on a nebula the fit slides uphill
+        // (the star in Pismis 24's knot by 0.4 px, which left a grey dot of it).
         private Fit TakeStanding(PointSource s, Fit fit, CatalogueFinding star, double sigma, in PixelRect ground)
         {
             var psf = LumPsf(1.0);
@@ -1458,22 +1473,26 @@ public static class ClassicalStarRemover
             var (x, y) = !star.IsExact && FitNonlinear(window, _lumAlpha, _beta, s.X, s.Y, fitBeta: false, fitWidth: false, corr: _correction) is { } moved
                 && (moved.X - s.X) * (moved.X - s.X) + (moved.Y - s.Y) * (moved.Y - s.Y) <= StandingShiftPx * StandingShiftPx
                 ? (moved.X, moved.Y) : ((double)s.X, (double)s.Y);
-            var final = SolveLinear(window, psf, x, y, _correction) with { X = x, Y = y, Width = 1.0 };
-            if (!(final.Amplitude >= CatalogueWitness.ExplainedShare * perPeak * star.StarPeak))
+            var most = perPeak * star.MostPeak;
+            var plane = SolveLinear(window, psf, x, y, _correction);
+            var bent = plane.Amplitude > most ? SolveLinear(window, psf, x, y, _correction, bent: true) : plane;
+            if (StandingHeight(plane.Amplitude, bent.Amplitude, perPeak * star.StarPeak, most) is not { } found)
             {
                 return fit;
             }
-            var share = Math.Min(1.0, perPeak * star.MostPeak / final.Amplitude);
-            final = final with { Amplitude = share * final.Amplitude };
+            var (isBent, height) = found;
+            var final = isBent ? bent : plane;
+            var share = height / final.Amplitude;
+            final = final with { X = x, Y = y, Width = 1.0, Amplitude = height };
             (fit.X, fit.Y, fit.Beta, fit.Amplitude, fit.FitRadius, fit.FromCatalogue) = (x, y, _beta, final.Amplitude, final.Radius, true);
             (fit.Sky, fit.SkyX, fit.SkyY, fit.WindowX, fit.WindowY) = (final.Sky, final.SkyX, final.SkyY, final.WindowX, final.WindowY);
-            return TakeFitted(s, fit, final, share, double.PositiveInfinity, sigma, ground);
+            return TakeFitted(s, fit, final, share, double.PositiveInfinity, sigma, ground, isBent);
         }
 
         // Takes a fitted star out of every channel: its height in each from the very window it was fitted in, times the share of the fit it is.
         // Cut again as a new one it was 2 px wider, 4 for a star in a crowd: five pixels from a bright pair over a ridge the colours came out at
         // less than half of the star, and the rest of it stayed.
-        private Fit TakeFitted(PointSource s, Fit fit, LinearResult final, double share, double saturationCut, double sigma, in PixelRect ground)
+        private Fit TakeFitted(PointSource s, Fit fit, LinearResult final, double share, double saturationCut, double sigma, in PixelRect ground, bool bent = false)
         {
             fit.SubtractRadius = (int)Math.Clamp(
                 Math.Ceiling(Math.Max(LumPsf(final.Width, fit.Beta).RadiusAtLevel(final.Amplitude, 0.1 * sigma),
@@ -1488,7 +1507,7 @@ public static class ClassicalStarRemover
                 for (var c = 0; c < _channels; c++)
                 {
                     fit.ChannelAmplitudes[c] = CutWindow(s, final.Radius, saturationCut, ground, final.X, final.Y, _work[c], narrow: true) is { } cw
-                        ? share * SolveLinear(cw, ChannelPsf(c, final.Width, fit.Beta), final.X, final.Y, ChannelCorrection(c)).Amplitude
+                        ? share * SolveLinear(cw, ChannelPsf(c, final.Width, fit.Beta), final.X, final.Y, ChannelCorrection(c), bent: bent).Amplitude
                         : 0.0;
                 }
             }
@@ -3151,18 +3170,19 @@ public static class ClassicalStarRemover
         }
 
         // Solves amplitude, sky level and sky slope by weighted least squares for a fixed PSF and centre; writes the
-        // weighted residuals into destination when given.
-        private static LinearResult SolveLinear(Window w, MoffatPsf psf, double x0, double y0, RadialCorrection? corr = null, Span<double> destination = default)
+        // weighted residuals into destination when given. A bent sky has the three terms of second order as well.
+        private static LinearResult SolveLinear(Window w, MoffatPsf psf, double x0, double y0, RadialCorrection? corr = null, Span<double> destination = default, bool bent = false)
         {
-            Span<double> ata = stackalloc double[16];
-            Span<double> atb = stackalloc double[4];
+            var terms = bent ? 7 : 4;
+            Span<double> ata = stackalloc double[terms * terms];
+            Span<double> atb = stackalloc double[terms];
             ata.Clear();
             atb.Clear();
             var n = w.Values.Length;
             // Rented, not cleared (see SolvePair, #2345): basis[i] is written before it is read, only where the weight is above zero.
             using var rows = ArrayPoolHelper.Rent<double>(n);
             var basis = rows.AsSpan();
-            Span<double> row = stackalloc double[4];
+            Span<double> row = stackalloc double[terms];
             for (var i = 0; i < n; i++)
             {
                 if (w.Weights[i] <= 0)
@@ -3175,20 +3195,24 @@ public static class ClassicalStarRemover
                 row[1] = 1.0;
                 row[2] = w.Xs[i] - w.CentreX;
                 row[3] = w.Ys[i] - w.CentreY;
-                for (var a = 0; a < 4; a++)
+                if (bent)
+                {
+                    (row[4], row[5], row[6]) = (row[2] * row[2], row[2] * row[3], row[3] * row[3]);
+                }
+                for (var a = 0; a < terms; a++)
                 {
                     atb[a] += row[a] * w.Values[i];
-                    for (var b = 0; b < 4; b++)
+                    for (var b = 0; b < terms; b++)
                     {
-                        ata[a * 4 + b] += row[a] * row[b];
+                        ata[a * terms + b] += row[a] * row[b];
                     }
                 }
             }
-            Span<double> sol = stackalloc double[4];
-            if (!Solve(ata, atb, sol, 4))
+            Span<double> sol = stackalloc double[terms];
+            if (!Solve(ata, atb, sol, terms))
             {
                 // A window too small or too flat for a slope: amplitude and level alone.
-                Span<double> ata2 = stackalloc double[] { ata[0], ata[1], ata[4], ata[5] };
+                Span<double> ata2 = stackalloc double[] { ata[0], ata[1], ata[terms], ata[terms + 1] };
                 Span<double> atb2 = stackalloc double[] { atb[0], atb[1] };
                 Span<double> sol2 = stackalloc double[2];
                 if (!Solve(ata2, atb2, sol2, 2))
@@ -3197,8 +3221,7 @@ public static class ClassicalStarRemover
                 }
                 sol[0] = sol2[0];
                 sol[1] = sol2[1];
-                sol[2] = 0;
-                sol[3] = 0;
+                sol[2..].Clear();
             }
             var cost = 0.0;
             for (var i = 0; i < n; i++)
@@ -3206,7 +3229,12 @@ public static class ClassicalStarRemover
                 var resid = 0.0;
                 if (w.Weights[i] > 0)
                 {
-                    var model = sol[0] * basis[i] + sol[1] + sol[2] * (w.Xs[i] - w.CentreX) + sol[3] * (w.Ys[i] - w.CentreY);
+                    var (dx, dy) = (w.Xs[i] - w.CentreX, w.Ys[i] - w.CentreY);
+                    var model = sol[0] * basis[i] + sol[1] + sol[2] * dx + sol[3] * dy;
+                    if (bent)
+                    {
+                        model += sol[4] * dx * dx + sol[5] * dx * dy + sol[6] * dy * dy;
+                    }
                     resid = w.Values[i] - model;
                     cost += resid * resid;
                 }

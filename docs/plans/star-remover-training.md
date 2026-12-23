@@ -1663,7 +1663,10 @@ database found). Without a solution or a database the form decides, as before.
   one. What two stars taken as a pair leave is narrow too, but holds a tenth of that light or less, and is left alone.
 - **A catalogued star that still stands** after the search is looked for at its own place and held to its catalogued brightness. The
   solution is off by a tenth of a pixel or so, the same for stars near each other; with that read off the lone stars, their
-  places agree to 0.03 px.
+  places agree to 0.03 px. Its height is fitted over a plane of sky. Where that finds more than the star can have, something else is
+  in it, such as the hump of a nebula, and it is fitted once more over a sky that bends. What that leaves is the star's height, and
+  where it leaves none there is no star. On five photos 533 of 3,494 such places are asked twice: 157 hold a star of less light, 47
+  none, and the others are taken at the most a star may be. The sky may not bend everywhere: in a crowd it takes a part of the star.
 - **A flat top** is a burnt-out star's only from half the height at which the photo burns out, over the photo's darkest sky. Where
   fewer than five stars burn out near the photo's highest top, the catalogue is asked of each flat top. It is asked at the top's
   middle: the brightest pixel of a giant may lie anywhere on it.
