@@ -189,6 +189,11 @@ public interface ICameraDriver : IDeviceDriver
 
     ValueTask SetBitDepthAsync(BitDepth? value, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// The gain the camera stands at: a number between <see cref="GainMin"/> and <see cref="GainMax"/>, or the place of its name in
+    /// <see cref="Gains"/>. <see cref="short.MinValue"/>, never 0, where it has none or cannot say: <c>ReadGainAsync</c>
+    /// (<see cref="CameraGainExtensions"/>) answers null for that.
+    /// </summary>
     ValueTask<short> GetGainAsync(CancellationToken cancellationToken = default);
 
     ValueTask SetGainAsync(short value, CancellationToken cancellationToken = default);
@@ -216,6 +221,7 @@ public interface ICameraDriver : IDeviceDriver
         }
     }
 
+    /// <summary>The offset, as <see cref="GetGainAsync"/> the gain; <see cref="int.MinValue"/> where the camera cannot say (<c>ReadOffsetAsync</c>: null).</summary>
     ValueTask<int> GetOffsetAsync(CancellationToken cancellationToken = default);
 
     ValueTask SetOffsetAsync(int value, CancellationToken cancellationToken = default);
@@ -372,8 +378,9 @@ public interface ICameraDriver : IDeviceDriver
         if (LastExposureStartTime is not { } startTime) return null;
 
         var ccdTemp = await GetCCDTemperatureAsync(cancellationToken);
-        var offset = await GetOffsetAsync(cancellationToken);
-        var gain = await GetGainAsync(cancellationToken);
+        // A read the camera did not answer throws; the frame is worth more than the card it then lacks.
+        var offset = await Logger.CatchAsync(GetOffsetAsync, cancellationToken, int.MinValue);
+        var gain = await Logger.CatchAsync(GetGainAsync, cancellationToken, short.MinValue);
         // Only a camera with a choice says which: READOUTM on a single-mode body would name nothing.
         string? readoutMode = null;
         if (ReadoutModes.Count > 1)

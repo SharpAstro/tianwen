@@ -168,7 +168,7 @@ internal partial record Session
             TimeSpan? convergedExposure = null;
             for (var attempt = 0; attempt < maxBrackets && !cancellationToken.IsCancellationRequested; attempt++)
             {
-                var meteringFrame = await CaptureFlatFrameAsync(camDriver, exposure, cancellationToken).ConfigureAwait(false);
+                var meteringFrame = await CaptureFlatFrameAsync(otaIndex, exposure, cancellationToken).ConfigureAwait(false);
                 if (meteringFrame is null)
                 {
                     _logger.LogWarning("Telescope #{TelescopeNumber} filter '{Filter}': metering exposure returned no image; skipping filter.", otaIndex + 1, filterName);
@@ -225,7 +225,7 @@ internal partial record Session
             for (var frame = 0; frame < flatsPerFilter && !cancellationToken.IsCancellationRequested; frame++)
             {
                 _currentActivity = $"OTA {otaIndex + 1} · {filterName} · flat {frame + 1}/{flatsPerFilter}";
-                var flat = await CaptureFlatFrameAsync(camDriver, converged, cancellationToken).ConfigureAwait(false);
+                var flat = await CaptureFlatFrameAsync(otaIndex, converged, cancellationToken).ConfigureAwait(false);
                 if (flat is null)
                 {
                     _logger.LogWarning("Telescope #{TelescopeNumber} filter '{Filter}': flat frame #{Frame} returned no image.", otaIndex + 1, filterName, frame + 1);
@@ -249,8 +249,10 @@ internal partial record Session
     }
 
     /// <summary>Starts a <see cref="FrameType.Flat"/> exposure, waits it out, and polls for the frame.</summary>
-    private async ValueTask<Image?> CaptureFlatFrameAsync(ICameraDriver camera, TimeSpan exposure, CancellationToken cancellationToken)
+    private async ValueTask<Image?> CaptureFlatFrameAsync(int otaIndex, TimeSpan exposure, CancellationToken cancellationToken)
     {
+        var camera = Setup.Telescopes[otaIndex].Camera.Driver;
+
         // Wait for the camera to be idle before arming the next exposure.
         var idleGuard = 0;
         while (await camera.GetCameraStateAsync(cancellationToken) is not CameraState.Idle and not CameraState.Error and not CameraState.NotConnected
@@ -260,10 +262,7 @@ internal partial record Session
             await _timeProvider.SleepAsync(TimeSpan.FromMilliseconds(200), cancellationToken).ConfigureAwait(false);
         }
 
-        await ResilientInvokeAsync(
-            camera,
-            ct => camera.StartExposureAsync(exposure, FrameType.Flat, ct),
-            ResilientCallOptions.NonIdempotentAction, cancellationToken).ConfigureAwait(false);
+        await StartRunExposureAsync(otaIndex, exposure, FrameType.Flat, cancellationToken).ConfigureAwait(false);
 
         // Sleep the exposure, then poll until the frame is ready (with a generous download margin).
         await _timeProvider.SleepAsync(exposure, cancellationToken).ConfigureAwait(false);

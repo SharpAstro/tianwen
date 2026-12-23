@@ -90,6 +90,29 @@ internal partial record Session
     }
 
     /// <summary>
+    /// Cools every main camera to its own setpoint (<see cref="SessionConfiguration.SetpointOf"/>), for the lights, and for the flats that have
+    /// to match them.
+    /// </summary>
+    /// <returns>True if every camera that can be cooled reached its setpoint.</returns>
+    internal ValueTask<bool> CoolCamerasForImagingAsync(CancellationToken cancellationToken)
+    {
+        var targets = new SetpointTemp[Setup.Telescopes.Length];
+        for (var i = 0; i < targets.Length; i++)
+        {
+            targets[i] = Configuration.SetpointOf(i);
+        }
+        return CoolCamerasToSetpointAsync(Configuration.SetpointCCDTemperature, Configuration.CooldownMaxRate, 80, SetupointDirection.Down, cancellationToken,
+            targets, Array.ConvertAll(targets, LabelOf));
+    }
+
+    private static string LabelOf(SetpointTemp target) => target.Kind switch
+    {
+        SetpointTempKind.Normal => $"{target.TempC}\u00B0C",
+        SetpointTempKind.Ambient => "ambient",
+        _ => "sensor"
+    };
+
+    /// <summary>
     /// Ramps camera cooling/warming to the target temperature no faster than a maximum rate.
     /// Each step (<see cref="CameraCoolingRamp.StepInterval"/>) moves the setpoint by at most one degree and at most the rate allows.
     /// </summary>
@@ -98,6 +121,9 @@ internal partial record Session
     /// if its <see cref="SetpointTempKind.Normal" /> then the temp value is chosen
     /// or else ambient temperature is chosen (if available)</param>
     /// <param name="maxRateCPerMinute">The most the sensor may move per minute, degrees C.</param>
+    /// <param name="perCameraTargets">Each camera's own target, in place of <paramref name="desiredSetpointTemp"/>. On the way down that is what is
+    /// wanted of the camera, and is recorded as its cooler intent; on the way up it is only how the camera gets warm, and the warm-up is.</param>
+    /// <param name="perCameraLabels">What each camera's target is called while the ramp runs.</param>
     /// <returns>True if setpoint temperature was reached.</returns>
     internal async ValueTask<bool> CoolCamerasToSetpointAsync(
         SetpointTemp desiredSetpointTemp,
@@ -111,14 +137,9 @@ internal partial record Session
     {
         var scopes = Setup.Telescopes.Length;
 
-        RecordCoolerIntent(desiredSetpointTemp);
+        RecordCoolerIntent(desiredSetpointTemp, direction is SetupointDirection.Down ? perCameraTargets : null);
 
-        var targetLabel = desiredSetpointTemp.Kind switch
-        {
-            SetpointTempKind.Normal => $"{desiredSetpointTemp.TempC}\u00B0C",
-            SetpointTempKind.Ambient => "ambient",
-            _ => "sensor"
-        };
+        var targetLabel = LabelOf(desiredSetpointTemp);
 
         var cameras = new ICameraDriver[scopes];
         for (var i = 0; i < scopes; i++)
@@ -152,17 +173,21 @@ internal partial record Session
     }
 
     /// <summary>
-    /// Records a ramp to <paramref name="target"/> as every camera's cooler intent. The ramp's TARGET is what a node that
+    /// Records a ramp to <paramref name="target"/>, or to each camera's own one of <paramref name="perCameraTargets"/>, as the cameras' cooler
+    /// intents. The ramp's TARGET is what a node that
     /// crashed part-way re-establishes, never the step it had reached (the crash journal, P1 of
     /// docs/plans/hardware-in-the-server.md). Holding at the sensor's own temperature names no target, so it records nothing.
     /// </summary>
-    private void RecordCoolerIntent(SetpointTemp target)
+    private void RecordCoolerIntent(SetpointTemp target, SetpointTemp[]? perCameraTargets = null)
     {
-        if (DeviceHub is { } hub && IntentOf(target) is { } intent)
+        if (DeviceHub is { } hub)
         {
             for (var i = 0; i < Setup.Telescopes.Length; i++)
             {
-                hub.SetCoolerIntent(Setup.Telescopes[i].Camera.Device.DeviceUri, intent);
+                if (IntentOf(perCameraTargets is { } each && i < each.Length ? each[i] : target) is { } intent)
+                {
+                    hub.SetCoolerIntent(Setup.Telescopes[i].Camera.Device.DeviceUri, intent);
+                }
             }
         }
     }

@@ -113,6 +113,16 @@ public sealed record CameraDeviceStateDto
     public required short GainMin { get; init; }
     public required short GainMax { get; init; }
     public required short Gain { get; init; }
+
+    /// <summary>The offset the camera stands at; null when it has none or cannot say, and from a node before it, which a client reads alike.</summary>
+    public int? Offset { get; init; }
+
+    /// <summary>The lowest offset the camera takes (<see cref="CameraReading.OffsetMin"/>); null when unknown, and from a node before it.</summary>
+    public int? OffsetMin { get; init; }
+
+    /// <summary>The highest offset it takes; null as <see cref="OffsetMin"/>.</summary>
+    public int? OffsetMax { get; init; }
+
     public string[]? GainModes { get; init; }
     public required int SensorWidth { get; init; }
     public required int SensorHeight { get; init; }
@@ -176,6 +186,9 @@ public sealed record CameraDeviceStateDto
         GainMin = reading.GainMin,
         GainMax = reading.GainMax,
         Gain = reading.Gain,
+        Offset = reading.Offset,
+        OffsetMin = reading.OffsetMin,
+        OffsetMax = reading.OffsetMax,
         GainModes = reading.GainModes.IsDefaultOrEmpty ? null : [.. reading.GainModes],
         SensorWidth = reading.SensorWidth,
         SensorHeight = reading.SensorHeight,
@@ -213,6 +226,9 @@ public sealed record CameraDeviceStateDto
         ReadoutModes: ReadoutModes is { } readoutModes ? [.. readoutModes] : [],
         ReadoutMode: ReadoutMode)
     {
+        Offset = Offset,
+        OffsetMin = OffsetMin,
+        OffsetMax = OffsetMax,
         // The node's settled reading and its rig ambient cross as the target and its source; a client resolves NeedsWarmUp
         // through the same rule.
         PreCool = WarmUpTargetSource == WarmUpTargetSource.SettledSensorBeforeCooling && WarmUpTargetC is { } settled

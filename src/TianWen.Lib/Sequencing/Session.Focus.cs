@@ -348,7 +348,9 @@ internal partial record Session
             var camDriver = Setup.Telescopes[i].Camera.Driver;
 
             if (camDriver.UsesGainValue
-                && await camDriver.GetGainAsync(cancellationToken) is var present
+                // A gain the camera will not say is left alone: there would be nothing to put back.
+                && await camDriver.TryReadGainAsync(cancellationToken) is { } read
+                && (short)read is var present
                 && RoughFocusGain(present, camDriver.GainMin, camDriver.GainMax) is { } high)
             {
                 gainBefore[i] = present;
@@ -691,7 +693,7 @@ internal partial record Session
         }
 
         var autoFocusExposure = TimeSpan.FromSeconds(2);
-        var currentGain = await ResilientInvokeAsync(camera, camera.GetGainAsync, ResilientCallOptions.IdempotentRead, cancellationToken);
+        var currentGain = await GainOfFramesAsync(telescopeIndex, cancellationToken);
         // The slot actually in the light path once any switch above has landed: under UseScheduledFilter
         // (or Auto on a refractor) that is whatever the ladder left there, not preFocusFilterPosition.
         var focusFilterPosition = await GetCurrentFilterPositionAsync(telescopeIndex, cancellationToken);
@@ -762,10 +764,7 @@ internal partial record Session
                     focTemp, FocuserIsMoving: false);
             }
 
-            await ResilientInvokeAsync(
-                camera,
-                ct => camera.StartExposureAsync(autoFocusExposure, FrameType.Focus, ct),
-                ResilientCallOptions.NonIdempotentAction, cancellationToken);
+            await StartRunExposureAsync(telescopeIndex, autoFocusExposure, FrameType.Focus, cancellationToken);
 
             // Pipeline optimization: start moving focuser to next position while camera downloads
             var nextPos = (i + 1 < stepCount) ? startPos + (i + 1) * stepSize : -1;
@@ -886,10 +885,7 @@ internal partial record Session
 
             // Take a verification exposure at best focus to get baseline HFD
             camera.FocusPosition = bestPos;
-            await ResilientInvokeAsync(
-                camera,
-                ct => camera.StartExposureAsync(TimeSpan.FromSeconds(2), FrameType.Focus, ct),
-                ResilientCallOptions.NonIdempotentAction, cancellationToken);
+            await StartRunExposureAsync(telescopeIndex, TimeSpan.FromSeconds(2), FrameType.Focus, cancellationToken);
 
             Image? verifyImage = null;
             var retries = 0;
@@ -1028,7 +1024,7 @@ internal partial record Session
             }
 
             // Take a short exposure
-            await camDriver.StartExposureAsync(exposureTime, cancellationToken: cancellationToken);
+            await StartRunExposureAsync(telescopeIndex, exposureTime, FrameType.Light, cancellationToken);
 
             // Wait for exposure to complete
             Image? image = null;

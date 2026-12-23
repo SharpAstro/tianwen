@@ -1,19 +1,18 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text;
 using TianWen.Lib.Devices;
 
 namespace TianWen.UI.Abstractions
 {
     /// <summary>
-    /// Display-model for one OTA's camera settings row.
+    /// Display-model for one OTA's camera settings row: <paramref name="Settings"/> is its settings in one line, each with its name.
     /// </summary>
     public readonly record struct CameraSettingsRow(
         string OtaName,
         string FRatioLabel,
-        sbyte SetpointTempC,
-        string GainLabel,
-        int Offset);
+        string Settings);
 
     /// <summary>
     /// Display-model for one observation row in the session tab.
@@ -52,8 +51,8 @@ namespace TianWen.UI.Abstractions
         /// </summary>
         public static int DefaultExposureSeconds(SessionTabState sessionState)
         {
-            return sessionState.CameraSettings.Count > 0
-                ? SessionTabState.DefaultExposureFromFRatio(sessionState.CameraSettings[0].FRatio)
+            return sessionState.CameraSettings is [var first, ..]
+                ? SessionTabState.DefaultExposureFromFRatio(first.FRatio)
                 : 120;
         }
 
@@ -71,29 +70,21 @@ namespace TianWen.UI.Abstractions
                ?? TimeSpan.FromSeconds(DefaultExposureSeconds(sessionState));
 
         /// <summary>
-        /// Builds display-ready camera settings rows from the session state.
+        /// Builds display-ready camera settings rows from the session state. <paramref name="readingOf"/> answers what a camera reads now
+        /// (<see cref="GuiAppState.CameraReadingOf"/>).
         /// </summary>
-        public static List<CameraSettingsRow> GetCameraRows(SessionTabState sessionState)
+        public static List<CameraSettingsRow> GetCameraRows(SessionTabState sessionState, Func<Uri?, CameraReading?>? readingOf = null)
         {
-            var rows = new List<CameraSettingsRow>(sessionState.CameraSettings.Count);
+            var cameras = sessionState.CameraSettings;
+            var rows = new List<CameraSettingsRow>(cameras.Length);
 
-            foreach (var cam in sessionState.CameraSettings)
+            foreach (var cam in cameras)
             {
                 var fRatioLabel = !double.IsNaN(cam.FRatio) ? $"f/{cam.FRatio:0.#}" : "";
-
-                string gainLabel;
-                if (cam.UsesGainMode && cam.GainModes.Count > 0)
-                {
-                    gainLabel = cam.Gain >= 0 && cam.Gain < cam.GainModes.Count
-                        ? cam.GainModes[cam.Gain]
-                        : $"Mode {cam.Gain}";
-                }
-                else
-                {
-                    gainLabel = $"{cam.Gain}";
-                }
-
-                rows.Add(new CameraSettingsRow(cam.OtaName, fRatioLabel, cam.SetpointTempC, gainLabel, cam.Offset));
+                var now = readingOf?.Invoke(cam.Camera);
+                rows.Add(new CameraSettingsRow(cam.OtaName, fRatioLabel, string.Join("  ", CameraSettingsForm.Kinds
+                    .Where(kind => CameraSettingsForm.Has(cam, kind))
+                    .Select(kind => $"{kind}: {CameraSettingsForm.Show(cam, kind, now).Text}"))));
             }
 
             return rows;
@@ -109,7 +100,7 @@ namespace TianWen.UI.Abstractions
             var dark = plannerState.AstroDark;
             var twilight = plannerState.AstroTwilight;
             var tz = plannerState.SiteTimeZone;
-            var defaultExpSec = DefaultExposureSeconds(sessionState);
+            var defaultExposure = EffectiveDefaultSubExposure(sessionState);
 
             var rows = new List<ObservationRow>(proposals.Length);
 
@@ -133,7 +124,7 @@ namespace TianWen.UI.Abstractions
                     ? windowEnd - effectiveStart
                     : TimeSpan.Zero;
 
-                var subExp = proposal.SubExposure ?? TimeSpan.FromSeconds(defaultExpSec);
+                var subExp = proposal.SubExposure ?? defaultExposure;
                 var expStr = FormatExposure(subExp);
 
                 var frameCount = window > TimeSpan.Zero
@@ -171,7 +162,8 @@ namespace TianWen.UI.Abstractions
         /// <summary>
         /// Formats the right panel (camera settings + observation list) as markdown for the TUI.
         /// </summary>
-        public static string FormatRightPanelMarkdown(SessionTabState sessionState, PlannerState plannerState, ITimeProvider? timeProvider = null)
+        public static string FormatRightPanelMarkdown(SessionTabState sessionState, PlannerState plannerState, ITimeProvider? timeProvider = null,
+            Func<Uri?, CameraReading?>? readingOf = null)
         {
             var sb = new StringBuilder();
 
@@ -179,7 +171,7 @@ namespace TianWen.UI.Abstractions
             sb.AppendLine("## Camera Settings");
             sb.AppendLine();
 
-            var cameraRows = GetCameraRows(sessionState);
+            var cameraRows = GetCameraRows(sessionState, readingOf);
             if (cameraRows.Count == 0)
             {
                 sb.AppendLine("*No cameras configured.*");
@@ -190,7 +182,7 @@ namespace TianWen.UI.Abstractions
                 {
                     var fStr = cam.FRatioLabel.Length > 0 ? $" {cam.FRatioLabel}" : "";
                     sb.AppendLine($"**{cam.OtaName}**{fStr}");
-                    sb.AppendLine($"  Setpoint: {cam.SetpointTempC}\u00b0C  Gain: {cam.GainLabel}  Offset: {cam.Offset}");
+                    sb.AppendLine($"  {cam.Settings}");
                     sb.AppendLine();
                 }
             }

@@ -62,9 +62,9 @@ public static class PreviewCapture
         // Both numeric (ZWO/ASCOM) and mode (DSLR ISO) cameras expose SetGainAsync.
         // A refusal is not swallowed: a body that answers busy would otherwise expose at the ISO it had, and the
         // frame on screen would claim the one the user chose.
-        if (gain.HasValue && (camera.UsesGainValue || camera.UsesGainMode))
+        if (gain is { } asked && camera.HasGain)
         {
-            await camera.SetGainAsync(gain.Value, ct);
+            await camera.SetGainAsync(asked, ct);
         }
         if (binning > 1)
         {

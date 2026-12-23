@@ -148,6 +148,24 @@ public class CameraOperationTests(ITestOutputHelper outputHelper) : IAsyncLifeti
         (settings.Frame.X, settings.Frame.Y, settings.Frame.Width, settings.Frame.Height).ShouldBe((8, 6, 96, 50), "snapped to the camera's steps");
     }
 
+    /// <summary>A camera without a gain and an offset answers none, not the numbers its driver says that with, and refuses one in words.</summary>
+    [Fact(Timeout = 60_000)]
+    public async Task ACameraWithoutAGainAnswersNoneAndTakesNone()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var device = new FakeDevice(DeviceType.Camera, 1);
+        var camera = (FakeCameraDriver)await Hub.ConnectAsync(device, ct);
+        camera.MakeWithoutGainAndOffset();
+
+        var result = await Client.SetCameraSettingsAsync(new CameraSettingsRequestDto { DeviceUri = device.DeviceUri.ToString(), Bin = 1 }, ct);
+        var settings = result.Value.ShouldNotBeNull(result.Error);
+        (settings.Gain, settings.Offset).ShouldBe((null, null));
+
+        var refused = await Client.SetCameraSettingsAsync(new CameraSettingsRequestDto { DeviceUri = device.DeviceUri.ToString(), Gain = 100 }, ct);
+        refused.StatusCode.ShouldBe(400);
+        refused.Error.ShouldNotBeNull().ShouldContain("has no gain to set");
+    }
+
     // Every value is checked before any is applied: a bad gain leaves the binning it came with unchanged.
     [Fact(Timeout = 60_000)]
     public async Task AValueTheCameraDoesNotTakeChangesNothing()

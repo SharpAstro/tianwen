@@ -761,7 +761,7 @@ internal sealed class TuiLiveSessionTab(
                 _previewFallback.Markdown(
                     $"## Last Frame\n\n" +
                     $"Stars: {m.StarCount}  HFD: {m.MedianHfd:F1}\"  FWHM: {m.MedianFwhm:F1}\"\n\n" +
-                    $"Gain: {m.Gain}  Exp: {m.Exposure.TotalSeconds:F0}s");
+                    $"{(m.Gain >= 0 ? $"Gain: {m.Gain}  " : "")}Exp: {m.Exposure.TotalSeconds:F0}s");
             }
             else
             {
