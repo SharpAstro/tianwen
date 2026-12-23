@@ -271,7 +271,7 @@ lunar; `OnStepMountTests` pins the same slew and site for OnStep. `MeadeLX200Rep
   `AbortSlewAsync` into a silent no-op); every missing-reply `InvalidOperationException` should be an
   `IOException`; a `NaN` from `HMSToHours` / `DMSToDegree` should throw `IOException`; `IsTrackingAsync` should
   throw on a byte other than `T` or `N` (the fake's two); a missing `:SL` / `:SC` ack should throw rather than
-  pass. The session also reads `IsSlewingAsync` through `CatchAsync(..., false)` in three places (#810).
+  pass. The session's meridian flip takes a slewing state it could not read for "still slewing", so it is ready for the throw.
 - **Solar goes out as `:TQ#`, sidereal**, and reads back as sidereal.
 - **`AtParkAsync` is always `false`** while `CanPark` is `true`, so `Session.Finalise` polls it 1000 times at
   100 ms after `:hP#` before calling the park incomplete.

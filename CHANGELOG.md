@@ -146,6 +146,19 @@ cameras said that they took no gain, so the Preview had no control for it and ro
 for one every two seconds, with a warning in the log each time (#1901). One that does not state its full well never handed over a picture, and an
 Alpaca one could not be connected. A gain that cannot be read is said to be unknown, where it stood as 0 or -32768.
 
+**A device that stops answering no longer passes for one that stands still.** An ASCOM driver's failed reads were answered with values: a focuser
+read "not moving", a mount "not slewing", "not parked" and "not tracking", a cooler "off". So a move was over while the focuser still travelled, and a
+target was given up over one lost reply. Such a read is an error now, as it was for most other drivers, and it is asked again. What goes on over lost
+replies, where one of them ended a target, or with some drivers the night: the imaging, the autofocus, a cool-down, the guiding, a filter change, a
+cover's move and the park at the end of a run. With it:
+- a goto is refused, and a run ends at its start, where the mount does not say whether it is parked. It was moved as a mount that is not;
+- a mount or a camera that is gone while its driver still says it is connected ends the run after five minutes without an answer;
+- rough focus takes a picture again that the camera never gave, where it waited a quarter of an hour for it, and where the mount does not track it says
+  so, where it spoke of covers and the sky;
+- at the end of a run a cooler that does not say whether it is on is switched off;
+- an ASCOM driver's own words on what went wrong reach the log and the screen, where they said "Exception occurred" (#1900);
+- a native camera's gain, offset, temperature and cooler, an Alpaca focuser's temperature and an Alpaca mount's clock follow the same rule.
+
 **The session settings page shows its words whole.** Its longest descriptions ended in an ellipsis however wide the window was; now only a narrow
 window cuts them, and the row says the whole of them on hover. The focus filter's value can be read at night (it stood at 1.8:1 on its fill, now at
 5.8:1) and is named in words: Auto, Luminance or Scheduled. So can the description of the chosen row (2.9:1 before, 4.1:1 now). While a session runs
@@ -197,6 +210,8 @@ What breaks: `LightGradeVerdict` and `LightGradeReference` have new optional mem
 that constructs them has to be built again, and so does one that constructs a `SessionConfiguration`, for the same reason. `Fft2D.ForwardOnEveryCore`
 and `Fft2D.InverseOnEveryCore` take a `Memory<Complex>` where they took an array: source that passes an array still compiles, a built program has to be
 built again. `BitVectorExtensions` is gone; nothing used it any more. So are `ObservationScheduler.ResolveGain` and `ResolveOffset`, which only tests used.
+A read that a connected ASCOM device does not answer throws an `IOException` where it returned a value, so a program that asks a driver in a loop of its
+own has to expect that; `ReadStatusAsync` on a driver asks up to three times.
 
 ## 11.0
 

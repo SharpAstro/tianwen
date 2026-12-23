@@ -174,7 +174,7 @@ driver (a new native driver ships its doc in its first commit).
 - Devices are URI-addressed (`DeviceBase`, `IDeviceSource<T>`, `IDeviceDiscovery`, `IDeviceHub`); query keys in
   `DeviceQueryKey`.
 - **One driver per device; a driver's connect is all or nothing.** A connected device that does not answer is a transient
-  THROW.
+  THROW, an ASCOM one's too: what a driver lacks is found out at connect (`Answers`), and never on a poll.
 - **Every vendor SDK call through `_deviceInfo` goes inside `using var sdk = EnterSdk();`.** A reopen or reset publishes a
   new cell (`PublishDeviceInfo`), never writes `_deviceInfo` in place.
 - **Vendor native binaries live in `TianWen.Devices.Native`; only `tianwen-server` references it.**
@@ -270,6 +270,8 @@ Full rules: `docs/architecture/session-invariants.md`, `docs/architecture/driver
   itself holds it through `PulseHold.RunAsync`: the timer is armed before the caller is told (#2330).
 - **Every hot-path driver call goes through `Session.ResilientInvokeAsync`** with a preset (`IdempotentRead`,
   `NonIdempotentAction`, `AbsoluteMove`). A lost exposure throws nothing: `DALCameraDriver` gives it up itself.
+- **A failed read is an unknown, never "arrived", "not parked" or "stopped tracking"** (`PollDriverReadOrNullAsync`; outside a run
+  `ReadStatusAsync`). A mount or a camera that gives no sign of life for five minutes ends the run (`PollSignOfLifeAsync`).
 - **A command that fails backward needs verified retry** (`SendCommandVerifiedAsync`); do not widen it to every command.
 - Canon: every announced object goes through one queue; mirror lockup is per exposure.
 - Backlash is inferred from each autofocus (`BacklashEstimator`). Polar alignment is one routine, `PolarAlignmentRun`,

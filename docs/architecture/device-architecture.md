@@ -193,7 +193,8 @@ does when the device is connected and does not answer.
 All of them share the transport in `Connections/` (`ISerialConnection`, and `SerialConnection` for COM ports,
 an adapter over the Serial.Lib sibling, docs/plans/serial-lib.md) and one rule from [`driver-resilience.md`](driver-resilience.md):
 **a read the device did not answer throws a transient exception, never a value**, because the
-session's retry and reconnect layer only ever sees exceptions. Where a driver still breaks that rule,
+session's retry and reconnect layer only ever sees exceptions (the ASCOM, Alpaca and native camera drivers keep it too: "What
+counts as an answer, by driver family" there). Where a driver still breaks that rule,
 its document says so and #810 tracks the fix. A new native driver gets its document with its first
 commit, not after.
 

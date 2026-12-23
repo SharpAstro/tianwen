@@ -519,6 +519,8 @@ set the threshold wrong in opposite directions depending on which they believe t
 session's `PollDriverReadAsync` is constrained to non-nullable structs, so the driver's null becomes NaN at
 the read) is polled beside the hour angle and pier side, and `MountLimitWatcher` reads the same thing
 with NaN as its failed-read default -- an unreadable axis must fall back to the estimate, not fire.
+Where neither the axis nor the hour angle and declination can be read, nothing is known, which is not "clear": the watcher's last
+verdict and its latch stand, and "is it tracking" stays what it last was (`docs/architecture/driver-resilience.md`).
 `FakeMountDriver` keeps the interface default, so the plain fake exercises the hour-angle tier and the
 SkyWatcher fake the axis tier; both are pinned. OnStep followed on 2026-11-02 (`:GX42#` / `:GX43#`, its absolute
 axis angles; mapping and measurement in `docs/architecture/onstep-protocol.md`, "The axis angle"): at home its RA and
