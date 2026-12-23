@@ -192,7 +192,7 @@ public interface ICameraDriver : IDeviceDriver
     /// <summary>
     /// The gain the camera stands at: a number between <see cref="GainMin"/> and <see cref="GainMax"/>, or the place of its name in
     /// <see cref="Gains"/>. <see cref="short.MinValue"/>, never 0, where it has none or cannot say: <c>ReadGainAsync</c>
-    /// (<see cref="CameraGainExtensions"/>) answers null for that.
+    /// (<see cref="CameraGainExtensions"/>) answers null for that. A connected camera that does not answer the read throws, as for every status.
     /// </summary>
     ValueTask<short> GetGainAsync(CancellationToken cancellationToken = default);
 
