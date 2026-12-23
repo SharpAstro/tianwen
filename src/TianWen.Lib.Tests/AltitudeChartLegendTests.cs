@@ -19,6 +19,7 @@ public class AltitudeChartLegendTests
     [InlineData(1280, 4, false, 1f)]
     [InlineData(1280, 4, true, 1f)]
     [InlineData(1280, 9, true, 1f)]
+    [InlineData(720, 9, false, 1f)]
     [InlineData(1280, 4, true, 1.5f)]
     [InlineData(420, 4, false, 1f)]
     [InlineData(420, 4, true, 1f)]
@@ -43,6 +44,12 @@ public class AltitudeChartLegendTests
         var lines = row.Take(named).Select(t => At(t.Box.X - 14 * scale, t.Box.Y + t.Box.Height / 2f)).ToArray();
         lines.ShouldNotContain(At(2, height - 2), said);
         lines.Distinct().Count().ShouldBe(named, said);
+
+        // A target has the least room it was counted with, or its whole name: the gaps and the number at the end came out of that room.
+        foreach (var cut in row.Take(named).Where(static t => t.Text.EndsWith('\u2026')))
+        {
+            (cut.Box.Width + 24 * scale).ShouldBeGreaterThanOrEqualTo(99 * scale, said);
+        }
 
         // Beside each other and inside the chart, the weather source's credit at the end included.
         row[0].Ink.X.ShouldBeGreaterThan(0f, said);

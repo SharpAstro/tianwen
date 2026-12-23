@@ -602,11 +602,6 @@ namespace TianWen.UI.Abstractions
             var arrowW = BaseArrowWidth * dpiScale;
             var isActive = State.ActiveAssignment == slot;
 
-            // Device name -- pre-truncate to the name column width the slot row divides into.
-            var nameW = (1f - EquipmentPanelLayout.LabelShare) * (innerW - padding - arrowW);
-            var deviceLabel = EquipmentActions.DeviceLabel(deviceUri);
-            var truncated = TextFit.TrimToWidth(Renderer, deviceLabel, fontPath, FontFallback, fontSize, nameW, TextTrim.End);
-
             // Right-edge indicator. When a device is assigned + we have the live hub + discovery snapshot,
             // draw a coloured reachability square; the active-assignment highlight always wins and shows [>].
             EquipmentActions.DeviceReachability? slotReach = null;
@@ -654,8 +649,8 @@ namespace TianWen.UI.Abstractions
                 FillRect(innerX, r.Y + r.Height - 1f, innerW, 1f, SeparatorColor);
             };
 
-            var row = EquipmentPanelLayout.SlotRow(
-                new DeviceSlotRow(label, truncated, isAssigned, slot),
+            return EquipmentPanelLayout.SlotRow(
+                new DeviceSlotRow(label, EquipmentActions.DeviceLabel(deviceUri), isAssigned, slot),
                 EquipmentPanelStyle.Default,
                 activeSlot: isActive ? slot : null,
                 onSlotClick: _ => _ =>
@@ -666,8 +661,6 @@ namespace TianWen.UI.Abstractions
                     capturedAppState.NeedsRedraw = true;
                 },
                 indicatorFillKey: indKey);
-            // A name the column cut stands whole on hover.
-            return truncated == deviceLabel ? row : row.WithTooltip(deviceLabel);
         }
 
         // -----------------------------------------------------------------------

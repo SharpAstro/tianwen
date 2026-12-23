@@ -152,10 +152,12 @@ namespace TianWen.UI.Abstractions
             var indicator = Layout.Builder.Fill(key: indicatorFillKey).ColW(ArrowWidth);
 
             // The whole row is clickable (Hit on the Stack), so a click anywhere toggles assignment.
-            return Layout.Builder.HStack(pad, label, name, indicator)
+            var row = Layout.Builder.HStack(pad, label, name, indicator)
                 .RowH(metrics.ItemHeight)
                 .Bg(rowBg)
                 .Clickable(new HitResult.SlotHit<AssignTarget>(slot.Slot), onSlotClick?.Invoke(slot.Slot));
+            // The engine cuts the name to its column, so the whole of it is said on hover.
+            return slot.IsAssigned ? row.WithTooltip(slot.DeviceName) : row;
         }
 
         private static Layout.Node FilterTable(IReadOnlyList<FilterSlotRow> filters, EquipmentPanelStyle style)

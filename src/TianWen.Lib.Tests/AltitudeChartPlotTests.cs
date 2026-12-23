@@ -47,10 +47,12 @@ public class AltitudeChartPlotTests
     /// Each stands on an opaque ground, so a word under another, and a number of the scale under a word, is gone with no overlap left for the sweep to find.
     /// </summary>
     [Theory]
-    [InlineData(1280, 800)]
-    [InlineData(760, 520)]
-    [InlineData(420, 700)]
-    public void EveryWordOfThePlotHasAPlaceOfItsOwn(int width, int height)
+    [InlineData(1280, 800, 1f)]
+    [InlineData(760, 520, 1f)]
+    [InlineData(420, 700, 1f)]
+    [InlineData(1920, 1200, 1.5f)]
+    [InlineData(1140, 780, 1.5f)]
+    public void EveryWordOfThePlotHasAPlaceOfItsOwn(int width, int height, float scale)
     {
         var state = PlannerNight.Build();
         var selected = PlannerNight.Names[state.SelectedTargetIndex];
@@ -59,13 +61,13 @@ public class AltitudeChartPlotTests
         state.MoonAltitudeProfile = state.AltitudeProfiles.Single(p => p.Key.Name == selected).Value;
 
         using var words = new PlotRecorder((uint)width, (uint)height);
-        AltitudeChartRenderer.DrawPlotWords(words, state, AppFace.Text, state.SelectedTargetIndex, 0, 0, width, height);
+        AltitudeChartRenderer.DrawPlotWords(words, state, AppFace.Text, state.SelectedTargetIndex, 0, 0, width, height, scale);
         using var chart = new PlotRecorder((uint)width, (uint)height);
-        AltitudeChartRenderer.Render(chart, state, AppFace.Text, 0, 0, width, height, state.SelectedTargetIndex, PlannerNight.Now, emojiFontPath: AppFace.Text);
+        AltitudeChartRenderer.Render(chart, state, AppFace.Text, 0, 0, width, height, state.SelectedTargetIndex, PlannerNight.Now, emojiFontPath: AppFace.Text, dpiScale: scale);
 
         words.Texts.ShouldContain(t => t.Text == selected);
         words.Fills.Count.ShouldBe(words.Texts.Count, "a ground for each word");
-        var (_, _, plotX, plotY, plotW, plotH) = AltitudeChartRenderer.GetChartPlotLayout(state, 0, 0, width, height);
+        var (_, _, plotX, plotY, plotW, plotH) = AltitudeChartRenderer.GetChartPlotLayout(state, 0, 0, width, height, scale);
         List<RectInt> taken = [chart.Texts.Single(t => t.Text == state.MoonPhaseEmoji).Box];
         var shade = chart.Fills.FindIndex(static f => f.Color == new RGBAColor32(0, 0, 0, 100));
         shade.ShouldBeGreaterThan(-1);

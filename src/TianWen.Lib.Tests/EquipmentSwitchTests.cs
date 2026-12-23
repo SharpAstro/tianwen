@@ -210,9 +210,9 @@ public class EquipmentSwitchTests
         assigned.ShouldBe([new AssignDeviceSignal(0)]);
     }
 
-    /// <summary>A slot of the profile cuts a long name at its column and says it whole on hover. A name that fits is not said twice.</summary>
+    /// <summary>A slot of the profile cuts a long name at its column and says it whole on hover. An empty one has nothing to say.</summary>
     [Fact]
-    public void ASlotSaysTheNameItCutOnHover()
+    public void ASlotSaysItsDevicesWholeNameOnHover()
     {
         const string mount = "Sky-Watcher EQ6-R Pro (serial EQ6R-20230417-00981) via EQMOD on COM12";
         using var rig = new Rig(EquipmentActions.DeviceReachability.Disconnected);

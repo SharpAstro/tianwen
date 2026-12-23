@@ -1684,15 +1684,23 @@ public static class AltitudeChartRenderer
             targetsRect = ArrangedFills.RectOf(arranged, LegendTargetsKey);
         }
 
-        // The top-scored targets that fit (max 6 for readability), and how many more there are.
-        var named = Math.Min(Math.Min(allTargets.Length, LegendMaxTargets), (int)(targetsRect.Width / Px(LegendTargetMinWidth, dpiScale)));
+        // The top-scored targets that fit (max 6 for readability), and how many more there are. A gap stands between two of them.
+        var fs  = FontSize(rendererH, 10, dpiScale);
+        var gap = Px(12, dpiScale);
+        int Fitting(float width) => Math.Min(Math.Min(allTargets.Length, LegendMaxTargets), (int)((width + gap) / (Px(LegendTargetMinWidth, dpiScale) + gap)));
+        var named = Fitting(targetsRect.Width);
+        if (named < allTargets.Length)
+        {
+            // The number of the others stands in the row too, and has its room first.
+            named = Fitting(targetsRect.Width - gap - InkWidth(renderer, $"+{allTargets.Length}", fontFamily, fs));
+        }
+
         if (named < 1)
         {
             return;
         }
 
         // Each is as wide as its name at the most and they share a row that is short, so a name is cut only where the row is full.
-        var fs    = FontSize(rendererH, 10, dpiScale);
         var cells = new List<Layout.Node>(named + 1);
         foreach (var target in allTargets.AsSpan(0, named))
         {
@@ -1709,7 +1717,7 @@ public static class AltitudeChartRenderer
             cells.Add(Layout.Builder.Text($"+{allTargets.Length - named}", fs, GrayColor, TextAlign.Near, TextAlign.Center));
         }
 
-        row.Paint(Layout.Builder.HStack([.. cells]).WithGap(Px(12, dpiScale)).CrossCenter(), targetsRect);
+        row.Paint(Layout.Builder.HStack([.. cells]).WithGap(gap).CrossCenter(), targetsRect);
     }
 
     // -----------------------------------------------------------------------
@@ -1881,7 +1889,8 @@ public static class AltitudeChartRenderer
     /// <summary>
     /// How wide a label's ink is, for the places a label that would run into its neighbour is dropped: the chart's
     /// twilight zones' names and hours, and the hours of <see cref="SessionTimelineRenderer"/>. All are placed by the
-    /// night, not by a layout, so the engine has no node for the budget.
+    /// night, not by a layout, so the engine has no node for the budget. And for the number at the legend's end, which decides
+    /// how many names the row is built with.
     /// </summary>
     internal static int InkWidth<TSurface>(Renderer<TSurface> renderer, string label, string fontFamily, float fontSize)
         => (int)MathF.Ceiling(renderer.MeasureText(label.AsSpan(), fontFamily, fontSize).Width);
