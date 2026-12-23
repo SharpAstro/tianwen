@@ -628,8 +628,9 @@ is the rod index of `tools/theme-mocks.py` times the area of a control of 100 by
   nothing by itself, so a place that takes the fill alone shows no choice at all. A control is given the edge by
   `control.WithEdgeOf(look)`, the last call of its chain, a group of segments the whole look by `look.InGroup(...)`.
 - The edge lies over the control and takes no room, so nothing moves when a choice does. It is two units wide, where a button that can
-  be pressed has an edge of one: the accent and that edge's colour are only 2:1 apart. A tree laid out in device pixels hands on its
-  scale. A cell grid draws none, where a border costs a column either side, and the accent words say it.
+  be pressed has an edge of one: the accent and that edge's colour are only 2:1 apart. It goes round the corners the control has. A tree
+  laid out in device pixels hands on its scale. A cell grid draws none, where a border costs a column either side, and the accent words
+  say it.
 - A place whose choice has a fill of its own by day keeps it: `GuiTheme.ChosenOr(byDay)`.
 - **A button that shows a value and changes it is no choice** (a flat's source, a filter's offset, a device setting's - and +):
   `GuiTheme.ValueButtonOr(byDay)`, at night the standard button's fill, edge and words. Those of the Equipment tab stood on a wash of
@@ -638,7 +639,9 @@ is the rod index of `tools/theme-mocks.py` times the area of a control of 100 by
 - The sweep has no exception for the night any more. `WhatStandsOnAControlIsReadWhenItIsLit` also reports a control that stands and
   lights as what is chosen, or as a button that shows a value, and has no edge round it. Of 32 places put back to their old look one at a
   time it missed ten, since no frame of the sweep showed them: those states are drawn for it now (`Dressed`), each with the names of the
-  buttons that have to have an edge there.
+  buttons that have to have an edge there. They found words too faint in every theme as well, in the planetary panel: a depth, a filter or a
+  planet that is not chosen, and a switch that is off (3.1:1 at night and 2.5:1 under the pointer; 4.3:1 and 2.8:1 in Dark; 3.3:1 under the
+  pointer in Light).
 
 **The focus has a shade of its own at night.** The ring round the control the keyboard is on, and the border and the caret of the field
 being typed in, were the accent, which is what the edge of a choice is now. Night states `UiPalette.Focus` as an amber, `#ffb000`: 1.6
@@ -656,7 +659,7 @@ units or a field's border and nowhere a fill. By day the focus stays the accent,
   blue stay, as the guide graph's do: there the hue is what the dial is.
 
 The sky atlas keeps its own colours at night, as decided below ("The sky map keeps its own colours entirely"). Only its info panel, which
-follows Night's palette, takes part: "View in Planner" and "Pin" are standard buttons there, as Orrery and Centre beside them are.
+follows Night's palette, takes part: "View in Planner" and "Pin" stand there as the standard buttons beside them do, round corners too.
 
 ## Decisions taken
 

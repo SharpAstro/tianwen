@@ -148,6 +148,22 @@ public class ControlLookTests
         host.At(left + pixels + 1, pixels).ShouldBe(look.Fill, "inside the upper side");
     });
 
+    /// <summary>The edge goes round the corners the control has: over a round one a square edge would stand out, and leave the control's own corner bare inside it.</summary>
+    [Theory]
+    [InlineData(0f)]
+    [InlineData(8f)]
+    public void TheEdgeGoesRoundTheControlsOwnCorners(float corners) => In(UiThemeState.Night, () =>
+    {
+        using var renderer = new RgbaImageRenderer(Width, Height);
+        var host = new Host(renderer) { DpiScale = 1f, FontPath = AppFace.Text };
+
+        host.Paint(Layout.Builder.HStack(Control("Corner", GuiTheme.Chosen, 1f).WFixed(70f).HStar().Radius(corners).WithEdgeOf(GuiTheme.Chosen)), inPixels: false);
+
+        host.At(0, 0).ShouldBe(corners > 0f ? GuiTheme.Palette.ContentBg : GuiTheme.Palette.Accent, "the corner itself");
+        host.At(0, Height / 2).ShouldBe(GuiTheme.Palette.Accent, "the left side");
+        host.At(35, 0).ShouldBe(GuiTheme.Palette.Accent, "the upper side");
+    });
+
     [Fact]
     public void APressGoesThroughTheEdge() => In(UiThemeState.Night, () =>
     {
@@ -251,7 +267,7 @@ public class ControlLookTests
 
     /// <summary>
     /// The object panel's View in Planner and Pin stand on a fill as dark as the panel at night, so its palette gives them an edge; Unpin has a fill that is seen
-    /// there. No other palette states one.
+    /// there. No other palette states one. With it they stand as the engine's buttons in the same row do, so they take the corners of those as well.
     /// </summary>
     [Theory]
     [InlineData(false, new[] { "ObjectInfoViewInPlanner", "ObjectInfoPinToggle" })]
@@ -264,19 +280,24 @@ public class ControlLookTests
             Background: new RGBAColor32(0x0c, 0x04, 0x00, 0xff), Border: edge, Text: edge, DimText: edge, ButtonText: new RGBAColor32(0xe0, 0x4a, 0x00, 0xff),
             DisabledBg: edge, ViewBg: new RGBAColor32(0x24, 0x0c, 0x00, 0xff), PinBg: new RGBAColor32(0x24, 0x0c, 0x00, 0xff), UnpinBg: edge, Link: edge);
 
-        Edged(bare).ShouldBeEmpty();
-        Edged(bare with { ButtonEdge = edge }).ShouldBe(withEdge);
+        var (none, square) = Edged(bare);
+        none.ShouldBeEmpty();
+        square.ShouldBe([0f, 0f]);
+        var (edged, round) = Edged(bare with { ButtonEdge = edge });
+        edged.ShouldBe(withEdge);
+        round.ShouldBe([GuiTheme.Metrics.CornerRadius, GuiTheme.Metrics.CornerRadius]);
 
-        List<string> Edged(ObjectInfoPanel.PanelPalette palette)
+        (List<string> Edged, List<float> Corners) Edged(ObjectInfoPanel.PanelPalette palette)
         {
             using var renderer = new RgbaImageRenderer(Width, Height);
             var host = new Host(renderer) { FontPath = AppFace.Text };
             host.Paint(ObjectInfoPanel.BuildButtonRow(in actions, in palette).ShouldNotBeNull(), inPixels: false);
             var nodes = new List<Layout.ArrangedNode<float>>();
             host.CollectPaintedNodes(nodes);
-            return [.. nodes
-                .Where(button => nodes.Any(n => n.Node.BorderStyle is { Width: > 0f } style && style.Color == edge && n.Bounds == button.Bounds))
-                .Select(static n => n.Node.Hit).OfType<HitResult.ButtonHit>().Select(static hit => hit.Action)];
+            return ([.. nodes
+                    .Where(button => nodes.Any(n => n.Node.BorderStyle is { Width: > 0f } style && style.Color == edge && n.Bounds == button.Bounds))
+                    .Select(static n => n.Node.Hit).OfType<HitResult.ButtonHit>().Select(static hit => hit.Action)],
+                [.. nodes.Where(static n => n.Node.Hit is HitResult.ButtonHit).Select(static n => n.Node.CornerRadius)]);
         }
     }
 }

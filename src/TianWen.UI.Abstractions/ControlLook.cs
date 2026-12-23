@@ -34,13 +34,14 @@ public static class ControlLookExtensions
         /// <summary>This control with the edge of <paramref name="look"/> round it, or the control itself where the look has none. The last call of its chain.</summary>
         /// <remarks>
         /// The edge is laid OVER the control and takes no room, as <see cref="Layout.ButtonGroupStyle.SelectedEdge"/> is: a border of the control's own is part
-        /// of its measure, so what was chosen would grow by it and push its neighbours. What a row reads of its children is handed on to the node that stands in
-        /// for the control. A cell grid draws no edge, since a border there costs a column either side; the ink says it.
+        /// of its measure, so what was chosen would grow by it and push its neighbours. It goes round the control's own corners. What a row reads of its
+        /// children is handed on to the node that stands in for the control. A cell grid draws no edge, since a border there costs a column either side; the ink
+        /// says it.
         /// </remarks>
         /// <param name="scale">The surface's pixels per design unit, for a tree laid out in device pixels (<see cref="DesignScale.One"/>); 1 in every other.</param>
         public Layout.Node WithEdgeOf(in ControlLook look, float scale = 1f)
             => look.Edge is { } edge
-                ? Layout.Builder.Overlay(control, Layout.Builder.Spacer().Stretch().Border(edge, look.EdgeWidth * scale).OrInCells(Layout.Builder.Spacer())) with
+                ? Layout.Builder.Overlay(control, Layout.Builder.Spacer().Stretch().Border(edge, look.EdgeWidth * scale, control.CornerRadius).OrInCells(Layout.Builder.Spacer())) with
                 {
                     Width = control.Width,
                     Height = control.Height,

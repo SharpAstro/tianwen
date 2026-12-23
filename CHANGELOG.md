@@ -151,7 +151,7 @@ white words at night. All of them reach 4.5:1 by day now, and 3:1 in a control t
 floor. The seconds left of an exposure stand beside its bar, where its fill had run under them; "Settled"
 and "Aligned" are told by a filled light and an empty one, not by its colour alone; and an alignment's camera says why it cannot be changed while one runs.
 The same holds for a control the pointer is on, which lights and used to lose its words by it: the marks that pin a target, the date and its arrows in the
-window's bar, the night calendar, the home board's cards. The FITS viewer's toolbar, sliders, file list and playback bar follow the theme too, where they
+window's bar, the night calendar, the home board's cards, the choices and switches of the planetary panel. The FITS viewer's toolbar, sliders, file list and playback bar follow the theme too, where they
 were grey and blue with white words in every one of them; a button that is on is the app's orange there now, not blue, and the panels over the picture let
 less of it through.
 

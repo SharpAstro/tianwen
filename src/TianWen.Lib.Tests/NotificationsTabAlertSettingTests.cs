@@ -203,10 +203,12 @@ public class NotificationsTabAlertSettingTests(ITestOutputHelper output)
         using var renderer = new RgbaImageRenderer((uint)(1000 * dpiScale), 600);
         var painted = Paint(renderer, new GuiAppState { DesktopAlerts = AlertsOn(new Sink()) }, new ViewContexts().Local, dpiScale);
 
-        // Along the middle of the segment, over the height of its word's small letters: which columns hold anything but the segment's fill.
+        // Along the middle of the segment, over the height of its word's small letters: which columns hold anything but the segment's fill. A segment that
+        // starts between two pixels is drawn from the one to the other that its two sides fall on, so those are the columns that are its own.
         var segment = Region(painted.Tab, "DesktopAlertErrors");
         var (pixels, width, middle, fill) = (renderer.Surface.Pixels, (int)renderer.Width, (int)(segment.Y + segment.Height / 2f), GuiTheme.Chosen.Fill);
-        var inked = Enumerable.Range((int)segment.X + 1, (int)segment.Width - 2).Select(x => Enumerable.Range(middle - 3, 7)
+        var (left, right) = ((int)segment.X, (int)(segment.X + segment.Width));
+        var inked = Enumerable.Range(left, right - left).Select(x => Enumerable.Range(middle - 3, 7)
             .Any(y => !pixels.AsSpan((y * width + x) * 4, 3).SequenceEqual((byte[])[fill.Red, fill.Green, fill.Blue]))).ToArray();
         Clear(inked).ShouldBeGreaterThanOrEqualTo((int)(3 * dpiScale), "between the edge's left side and the word");
         Clear([.. Enumerable.Reverse(inked)]).ShouldBeGreaterThanOrEqualTo((int)(3 * dpiScale), "between the word and the edge's right side");

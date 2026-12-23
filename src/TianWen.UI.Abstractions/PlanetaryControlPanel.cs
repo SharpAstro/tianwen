@@ -68,7 +68,10 @@ public sealed class PlanetaryControlPanel
     private static RGBAColor32 JogBg => GuiTheme.NeutralButtonBg;
     // The panel's choices of a few (a filter, a planet, a depth). A choice that is ON is a selection, not an action, so it stands as what is chosen, where the
     // go button is the action's accent (#2125); so does a check that is on (CheckRow).
-    private static Layout.ButtonGroupStyle ChoiceStyle => GuiTheme.Chosen.InGroup(StepBtnBg, DimText, GuiTheme.Hover(StepBtnBg));
+    private static Layout.ButtonGroupStyle ChoiceStyle => GuiTheme.Chosen.InGroup(StepBtnBg, StepBtnDimText, GuiTheme.Hover(StepBtnBg));
+
+    /// <summary>The dim ink on a button's fill, as far as it is read there at rest and under the pointer: the panel's own was 3.1:1 there at night, and 2.5:1 lit.</summary>
+    private static RGBAColor32 StepBtnDimText => GuiTheme.ReadableInkWhenLit(StepBtnBg, DimText);
 
     // Capture settings, edited by the steppers and posted on Start.
     private static readonly double[] ExposurePresetsMs = [0.5, 1, 2, 5, 10, 20, 50, 100, 200, 500];
@@ -754,7 +757,7 @@ public sealed class PlanetaryControlPanel
     private static Layout.Node CheckRow(string label, bool on, string id, Action onClick)
     {
         var chosen = GuiTheme.Chosen;
-        var style = new Layout.CheckboxStyle(ContentBg, GuiTheme.Palette.Accent, DimText, on ? chosen.Lit : GuiTheme.Hover(StepBtnBg))
+        var style = new Layout.CheckboxStyle(ContentBg, GuiTheme.Palette.Accent, StepBtnDimText, on ? chosen.Lit : GuiTheme.Hover(StepBtnBg))
         {
             CheckedLabelColor = chosen.Ink,
             RowFill = StepBtnBg,

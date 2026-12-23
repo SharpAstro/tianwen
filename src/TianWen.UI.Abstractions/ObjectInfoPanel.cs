@@ -871,6 +871,9 @@ namespace TianWen.UI.Abstractions
             // place of the leading spacer; beside View, Pin or the orrery it is held to the width of its rest place (the button
             // and the row's gap) so the others never move, and its result or reason, which has no room there, is its tooltip.
             var others = actions.ViewInPlanner is not null || actions.TogglePin is not null || actions.Orrery is not null || actions.Centre is not null;
+
+            // A palette that gives View and Pin an edge has them stand as Goto, Orrery and Centre in the same row, which are the engine's: round corners too.
+            var corners = palette.ButtonEdge is null ? 0f : GuiTheme.Metrics.CornerRadius;
             var leadingTaken = false;
             void Add(Layout.Node node)
             {
@@ -939,6 +942,7 @@ namespace TianWen.UI.Abstractions
                 Add(Sized(Layout.Builder
                     .Text("View in Planner", dFont * 0.9f, look.Ink, TextAlign.Center, TextAlign.Center), 116f).HStar().Bg(look.Fill)
                     .BgHover(look.Lit)
+                    .Radius(corners)
                     .Clickable(new HitResult.ButtonHit("ObjectInfoViewInPlanner"), _ => view())
                     .WithEdgeOf(look));
             }
@@ -950,6 +954,7 @@ namespace TianWen.UI.Abstractions
                     .Text(actions.IsPinned ? "Unpin" : "Pin", dFont, look.Ink, TextAlign.Center, TextAlign.Center, widthSample: "Unpin"), 90f).HStar()
                     .Bg(look.Fill)
                     .BgHover(look.Lit)
+                    .Radius(corners)
                     .Clickable(new HitResult.ButtonHit("ObjectInfoPinToggle"), _ => pin())
                     .WithEdgeOf(look));
             }

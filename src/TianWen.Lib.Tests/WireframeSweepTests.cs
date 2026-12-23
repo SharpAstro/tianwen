@@ -351,13 +351,8 @@ public class WireframeSweepTests
         }), [$"Cycle_{DeviceQueryKey.PulseGuideSource.Key}", $"Inc_{DeviceQueryKey.MaxCalibrationAttempts.Key}"]),
         ["equipment, the mount's limits being edited"] = (Equipment(static (state, _) => state.IsEditingMountLimits = true), ["CycleLimitsEnabled"]),
         // High speed is on from the start.
-        ["planetary, the capture panel"] = ((renderer, content, scale) =>
-        {
-            var host = new PlanetaryControlPanelTests.Host(renderer) { DpiScale = scale, FontPath = AppFace.Text };
-            host.Paint(new PlanetaryControlPanel(), new NodePlanetaryCapture(), PlanetaryControlPanelTests.Rig, bus: null,
-                new RectF32(content.X, content.Y, PlanetaryControlPanel.BaseWidth * scale, content.Height));
-            return Drawn(host);
-        }, ["HighSpeed"]),
+        ["planetary, the capture panel"] = (CapturePanel(press: null), ["HighSpeed"]),
+        ["planetary, high speed off"] = (CapturePanel(press: "HighSpeed"), []),
         // The first telescope's picture chosen, and a button of its camera's lens held down.
         ["live session, a lens button held"] = ((renderer, content, scale) =>
         {
@@ -381,6 +376,24 @@ public class WireframeSweepTests
         }, ["ViewerOTA0", "LensNearSmall"]),
         ["viewer, white balance popover with its calibration on"] = (ViewerScenario("white balance popover, calibrated"), ["ToggleColorCalibration"]),
         ["viewer, enhance popover of a planet"] = (ViewerScenario("enhance popover of a planet, sharpened"), ["WaveletToggle"]),
+    };
+
+    private static Draw CapturePanel(string? press) => (renderer, content, scale) =>
+    {
+        var host = new PlanetaryControlPanelTests.Host(renderer) { DpiScale = scale, FontPath = AppFace.Text };
+        var (panel, capture) = (new PlanetaryControlPanel(), new NodePlanetaryCapture());
+        void Paint() => host.Paint(panel, capture, PlanetaryControlPanelTests.Rig, bus: null,
+            new RectF32(content.X, content.Y, PlanetaryControlPanel.BaseWidth * scale, content.Height));
+
+        Paint();
+        if (press is not null)
+        {
+            host.Press(press);
+            renderer.Begin();
+            Paint();
+        }
+
+        return Drawn(host);
     };
 
     // The long-named rig with a guider of the app's own, whose settings the Equipment tab offers, and one of the tab's editors open.
