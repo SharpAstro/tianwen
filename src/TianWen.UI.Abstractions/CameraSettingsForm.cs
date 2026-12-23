@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Globalization;
 using TianWen.Lib.Devices;
@@ -45,7 +46,15 @@ public static class CameraSettingsForm
     };
 
     /// <summary>Whether it is a number to type, not a name to step to.</summary>
-    public static bool CanType(PerOtaCameraSettings camera, CameraSettingKind kind) => kind is not CameraSettingKind.Gain || !camera.UsesGainMode;
+    public static bool CanType(PerOtaCameraSettings camera, CameraSettingKind kind, CameraReading? now)
+        => kind is not CameraSettingKind.Gain || GainNamesOf(camera, now).Count is 0;
+
+    /// <summary>
+    /// The names the camera's gains go by, none where a gain is a number: the ones it is listed with (a Canon's), else the ones it gives once it is connected,
+    /// as a DSLR does through its ASCOM driver.
+    /// </summary>
+    private static IReadOnlyList<string> GainNamesOf(PerOtaCameraSettings camera, CameraReading? now)
+        => camera.UsesGainMode ? camera.GainModes : now is { GainModes: { IsDefaultOrEmpty: false } names } ? names : [];
 
     /// <summary>What was set here; null where nothing was.</summary>
     public static int? ValueOf(PerOtaCameraSettings camera, CameraSettingKind kind) => kind switch
@@ -72,19 +81,19 @@ public static class CameraSettingsForm
             return new ShownCameraSetting("None", "This camera has no gain to set.", IsSet: false, CanChange: false);
         }
 
-        var how = !CanType(camera, kind) ? ""
+        var how = !CanType(camera, kind, now) ? ""
             : StepOf(camera, kind, now) is > 1 and var step ? $" Steps by {step}, with Shift by 1; double-click to type."
             : " Double-click to type.";
         if (ValueOf(camera, kind) is { } set)
         {
-            return new ShownCameraSetting(Words(camera, kind, set), $"The run takes its frames at this {name}, so they need darks taken at it.{how}", IsSet: true);
+            return new ShownCameraSetting(Words(camera, kind, set, now), $"The run takes its frames at this {name}, so they need darks taken at it.{how}", IsSet: true);
         }
         if (ProfileValueOf(camera, kind) is { } stated)
         {
-            return new ShownCameraSetting($"({Words(camera, kind, stated)})", $"Not set here: the run uses the {name} the profile keeps for this camera.{how}", IsSet: false);
+            return new ShownCameraSetting($"({Words(camera, kind, stated, now)})", $"Not set here: the run uses the {name} the profile keeps for this camera.{how}", IsSet: false);
         }
         return PresentValueOf(kind, now) is { } present
-            ? new ShownCameraSetting($"({Words(camera, kind, present)})", $"Not set: the run keeps the {name} the camera is at now.{how}", IsSet: false)
+            ? new ShownCameraSetting($"({Words(camera, kind, present, now)})", $"Not set: the run keeps the {name} the camera is at now.{how}", IsSet: false)
             : new ShownCameraSetting(CamerasOwn, $"Not set: the run keeps the {name} it finds the camera at.{how}", IsSet: false);
     }
 
@@ -170,7 +179,7 @@ public static class CameraSettingsForm
     private static (int Least, int Most, int Step) RangeOf(PerOtaCameraSettings camera, CameraSettingKind kind, CameraReading? now) => kind switch
     {
         CameraSettingKind.Setpoint => (-40, 30, 1),
-        CameraSettingKind.Gain when camera.UsesGainMode => (0, camera.GainModes.Count - 1, 1),
+        CameraSettingKind.Gain when GainNamesOf(camera, now) is { Count: > 0 } names => (0, names.Count - 1, 1),
         CameraSettingKind.Gain when now is { UsesGainValue: true } reading && reading.GainMax > reading.GainMin
             => (reading.GainMin, reading.GainMax, StepOver(reading.GainMax - reading.GainMin)),
         CameraSettingKind.Offset when now is { OffsetMin: { } least, OffsetMax: { } most } && most > least
@@ -185,8 +194,8 @@ public static class CameraSettingsForm
         _ => 100,
     };
 
-    private static string Words(PerOtaCameraSettings camera, CameraSettingKind kind, int value)
-        => kind is not CameraSettingKind.Gain || !camera.UsesGainMode ? value.ToString(CultureInfo.InvariantCulture)
-            : value >= 0 && value < camera.GainModes.Count ? camera.GainModes[value]
+    private static string Words(PerOtaCameraSettings camera, CameraSettingKind kind, int value, CameraReading? now)
+        => CanType(camera, kind, now) ? value.ToString(CultureInfo.InvariantCulture)
+            : GainNamesOf(camera, now) is var names && value >= 0 && value < names.Count ? names[value]
             : $"Mode {value}";
 }

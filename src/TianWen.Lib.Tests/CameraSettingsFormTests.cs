@@ -82,7 +82,7 @@ public class CameraSettingsFormTests
 
         CameraSettingsForm.Kinds.Where(kind => CameraSettingsForm.Has(canon with { HasCooling = false }, kind)).ShouldBe([Gain],
             "a DSLR has no cooler, and no offset to set");
-        CameraSettingsForm.CanType(canon, Gain).ShouldBeFalse();
+        CameraSettingsForm.CanType(canon, Gain, now: null).ShouldBeFalse();
         CameraSettingsForm.Show(canon, Gain, now: null).Text.ShouldBe(CameraSettingsForm.CamerasOwn);
 
         var first = CameraSettingsForm.Step(canon, Gain, up: true, fine: false, now: null);
@@ -91,6 +91,23 @@ public class CameraSettingsFormTests
         CameraSettingsForm.Show(last, Gain, now: null).Text.ShouldBe("ISO 400");
         CameraSettingsForm.CanStep(last, Gain, up: true, now: null).ShouldBeFalse("there is none above it");
         CameraSettingsForm.Step(first, Gain, up: false, fine: false, now: null).Gain.ShouldBeNull("below the lowest is the camera's own");
+    }
+
+    /// <summary>A DSLR behind an ASCOM driver is listed like any other camera, and gives the names of its gains once it is connected.</summary>
+    [Fact]
+    public void ACameraThatNamesItsGainsOnceItIsConnectedStepsThroughThem()
+    {
+        var now = Reads(1, short.MinValue, short.MinValue) with { UsesGainValue = false, UsesGainMode = true, GainModes = ["ISO 100", "ISO 200", "ISO 400"] };
+
+        CameraSettingsForm.CanType(Camera(), Gain, now: null).ShouldBeTrue("nobody knows of the names yet");
+        CameraSettingsForm.CanType(Camera(), Gain, now).ShouldBeFalse();
+        CameraSettingsForm.Show(Camera(), Gain, now).Text.ShouldBe("(ISO 200)");
+
+        var set = CameraSettingsForm.Step(Camera(), Gain, up: true, fine: false, now);
+        CameraSettingsForm.Show(set, Gain, now).Text.ShouldBe("ISO 400");
+        CameraSettingsForm.CanStep(set, Gain, up: true, now).ShouldBeFalse("there is none above it");
+        CameraSettingsForm.Show(Camera() with { Gain = 100 }, Gain, now).Text.ShouldBe("Mode 100", "typed as a number, before it was connected");
+        CameraSettingsForm.Has(Camera(), Offset).ShouldBeTrue("an ASCOM camera may have an offset beside its named gains");
     }
 
     /// <summary>The first press moves off the value in brackets, so it is seen to do something, and with Shift every value can be reached.</summary>

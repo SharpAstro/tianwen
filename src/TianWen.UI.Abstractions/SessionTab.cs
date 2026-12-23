@@ -471,7 +471,7 @@ namespace TianWen.UI.Abstractions
             var shown = CameraSettingsForm.Show(camera, kind, now);
             // Locked while a session runs, as the banner over the form says of all the settings: a run reads none of them once it has started.
             var canChange = shown.CanChange && !State.IsSessionRunning;
-            var canType = CameraSettingsForm.CanType(camera, kind);
+            var canType = CameraSettingsForm.CanType(camera, kind, now);
 
             Layout.Node value;
             if (State.EditingCameraSetting is { } editing && editing == (ota, kind))
