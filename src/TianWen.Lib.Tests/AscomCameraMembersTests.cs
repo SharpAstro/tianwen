@@ -145,13 +145,15 @@ public class AscomCameraMembersTests(ITestOutputHelper output)
         (await camera.GetGainModeAsync(ct)).ShouldBe("ISO 200");
         (await camera.GetOffsetModeAsync(ct)).ShouldBe("Low");
         await camera.SetGainAsync(2, ct);
-        await camera.SetReadoutModeAsync("Fast", ct);
+        await camera.SetReadoutModeAsync("fast", ct);
 
         var read = (await PollAsync(camera, log, ct)).ShouldNotBeNull();
         read.GainModes.ShouldBe(["ISO 100", "ISO 200", "ISO 400"]);
         (read.KnownGain, read.OffsetMin, read.OffsetMax).ShouldBe(((short?)2, 0, 1));
         read.ReadoutModes.ShouldBe(["Normal", "Fast"]);
-        read.ReadoutMode.ShouldBe("Fast");
+        read.ReadoutMode.ShouldBe("Fast", "a mode is matched by its name whatever the case");
+        read.OffsetModes.ShouldBe(["Low", "High"]);
+        (await Should.ThrowAsync<ArgumentOutOfRangeException>(async () => await camera.SetReadoutModeAsync("Faster", ct))).Message.ShouldContain("one of Normal, Fast");
 
         com.Asked.Skip(askedAtConnect).ShouldNotContain(static member => member == "Gains" || member == "Offsets" || member == "ReadoutModes");
     }

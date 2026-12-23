@@ -167,7 +167,10 @@ the sky atlas worked. The clock counts now, as every other mount's does; a run s
 
 **A camera driven through ASCOM has its named gains, offsets and readout modes.** The lists of them read as empty, so a DSLR, whose gains are ISO speeds,
 had none to choose, and neither had a camera with several readout modes. The Session tab shows a gain by its name once the camera is connected, an
-Alpaca camera's too, where it stepped through numbers by ten.
+Alpaca camera's too, where it stepped through numbers by ten; an offset with a name as well, and "None" for a camera that has no offset.
+
+**A readout mode that an ASCOM or Alpaca camera does not have is refused.** It passed for done, so darks asked for in it were taken in the mode the camera
+was in, and so did a mode's name in another case.
 
 **A QHY Q-Focuser is found and connects.** TianWen's own driver for it took the firmware's date for a text, which it is not, so it never got past the
 first answer of a real one. What came after was wrong as well: it never asked where the focuser stands, so no move would have ended. It now asks for the
