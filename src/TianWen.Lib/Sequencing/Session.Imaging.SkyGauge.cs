@@ -206,8 +206,7 @@ internal partial record Session
 
         // Target air mass dims the clear-sky limiting magnitude relative to the zenith gauge.
         var airmass = 1.0;
-        var mount = Setup.Mount;
-        if (await mount.Driver.TryGetTransformAsync(ResolveSiteConditions(), cancellationToken) is { } transform)
+        if (await TryGetTransformAsync(cancellationToken) is { } transform)
         {
             transform.DateTime = await GetMountUtcNowAsync(cancellationToken);
             transform.SetJ2000(observation.Target.RA, observation.Target.Dec);
@@ -361,27 +360,24 @@ internal partial record Session
     internal async ValueTask<NightSkyGauge> ReGaugeSkyAsync(int otaIndex, CancellationToken cancellationToken)
     {
         var exposure = Configuration.ScoutExposure ?? TimeSpan.FromSeconds(10);
-        var metrics = await TakeScoutFrameAsync(otaIndex, exposure, cancellationToken);
-        if (metrics.Exposure <= TimeSpan.Zero)
-        {
-            return NightSkyGauge.None;
-        }
-
-        var mount = Setup.Mount;
-        if (await ResilientInvokeAsync(
-                mount.Driver, ct => mount.Driver.GetRaDecJ2000Async(ct),
-                ResilientCallOptions.IdempotentRead, cancellationToken) is not { } j2000)
-        {
-            return NightSkyGauge.None;
-        }
-
         try
         {
+            // The scout frame's last attempt rethrows, so a camera that does not answer is caught here too.
+            var metrics = await TakeScoutFrameAsync(otaIndex, exposure, cancellationToken);
+            if (metrics.Exposure <= TimeSpan.Zero)
+            {
+                return NightSkyGauge.None;
+            }
+
+            if (await ReadPointingJ2000OrNullAsync(cancellationToken) is not { } j2000)
+            {
+                return NightSkyGauge.None;
+            }
+
             return await ComputeSkyGaugeAsync(
                 otaIndex, metrics.StarCount, exposure.TotalSeconds, 10.0, j2000.RaJ2000, j2000.DecJ2000, cancellationToken);
         }
-        catch (OperationCanceledException) { throw; }
-        catch (Exception ex)
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
             _logger.LogWarning(ex, "Cloud gate: live re-gauge of OTA #{Ota} failed; treating as no reading.", otaIndex + 1);
             return NightSkyGauge.None;

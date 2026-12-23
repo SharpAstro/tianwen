@@ -4,9 +4,11 @@ using Shouldly;
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
 using TianWen.Lib.Devices;
+using TianWen.Lib.Devices.Alpaca;
 using TianWen.Lib.Sequencing;
 using Xunit;
 
@@ -258,5 +260,68 @@ public class ResilientCallTests
         // Defaults: 250ms before attempt 2, 750ms before attempt 3 = 1000ms total.
         var elapsed = time.GetUtcNow() - start;
         elapsed.ShouldBe(TimeSpan.FromMilliseconds(1000));
+    }
+
+    /// <summary>
+    /// Outside a run a device may have been disconnected on purpose, so a status read never connects it. One that was not connected when it was asked says what
+    /// such a device says.
+    /// </summary>
+    [Fact]
+    public async Task AStatusReadIsAskedAgainAndNeverConnectsTheDevice()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var connected = new FakeFlakyDriver(new FakeTimeProviderWrapper(), connectedInitially: true, Transient, Transient);
+        (await connected.ReadStatusAsync(connected.OpAsync, ct)).ShouldBe(3, "the third ask is the one that was answered");
+        connected.ConnectCalls.ShouldBe(0);
+
+        var disconnected = new FakeFlakyDriver(new FakeTimeProviderWrapper(), connectedInitially: false);
+        (await disconnected.ReadStatusAsync(disconnected.OpAsync, ct)).ShouldBe(1);
+        disconnected.ConnectCalls.ShouldBe(0);
+    }
+
+    /// <summary>Asked again, a device that was disconnected meanwhile answers as one that is not connected: "not moving", "not parked".</summary>
+    [Fact]
+    public async Task AStatusReadOfADeviceGoneBetweenTwoAttemptsKeepsItsFailure()
+    {
+        var driver = new FakeFlakyDriver(new FakeTimeProviderWrapper(), connectedInitially: true, Transient);
+
+        async ValueTask<int> GoneWithTheFirstAskAsync(CancellationToken ct)
+        {
+            await driver.DisconnectAsync(ct);
+            return await driver.OpAsync(ct);
+        }
+
+        (await Should.ThrowAsync<IOException>(async () => await driver.ReadStatusAsync(GoneWithTheFirstAskAsync, TestContext.Current.CancellationToken)))
+            .Message.ShouldBe("simulated cable bump");
+        (driver.OpCalls, driver.ConnectCalls).ShouldBe((1, 0));
+    }
+
+    public static TheoryData<Exception, int> AlpacaFailures() => new()
+    {
+        { new HttpRequestException("connection refused"), 2 },
+        { new AlpacaException(0x4FF, "unspecified error"), 2 },
+        { new AlpacaException(0x500, "the mount did not answer"), 2 },
+        // Refusals of the contract, which the device would give again: not implemented, invalid value, parked.
+        { new AlpacaException(0x400, "not implemented"), 1 },
+        { new AlpacaException(0x401, "invalid value"), 1 },
+        { new AlpacaException(0x408, "the mount is parked"), 1 },
+    };
+
+    [Theory]
+    [MemberData(nameof(AlpacaFailures), DisableDiscoveryEnumeration = true)]
+    public async Task AnAlpacaDeviceThatFailedIsAskedAgainAndOneThatRefusedIsNot(Exception failure, int asked)
+    {
+        var driver = new FakeFlakyDriver(new FakeTimeProviderWrapper(), connectedInitially: true, failure);
+
+        try
+        {
+            await ResilientCall.InvokeAsync(driver, driver.OpAsync, ResilientCallOptions.IdempotentRead, TestContext.Current.CancellationToken);
+        }
+        catch (AlpacaException ex) when (asked is 1)
+        {
+            ex.ShouldBeSameAs(failure);
+        }
+
+        driver.OpCalls.ShouldBe(asked);
     }
 }

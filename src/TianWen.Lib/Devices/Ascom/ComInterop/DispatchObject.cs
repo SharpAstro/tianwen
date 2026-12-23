@@ -86,7 +86,8 @@ internal sealed unsafe partial class DispatchObject : IDispatchTransport
         var variant = GetPropertyVariant(name);
         try
         {
-            return DateTime.FromOADate(variant.As<double>());
+            // A date is a type of its own to COM, and is not handed out as the number it is kept as: read as one, no ASCOM mount's clock was ever read.
+            return variant.VarType is VarEnum.VT_DATE ? variant.As<DateTime>() : DateTime.FromOADate(variant.As<double>());
         }
         finally
         {
@@ -97,16 +98,46 @@ internal sealed unsafe partial class DispatchObject : IDispatchTransport
     // ASCOM array properties come back as SAFEARRAYs. ComVariant.As<T[]>() throws "Unsupported type"
     // for SAFEARRAYs, so pull the parray out of the VARIANT and marshal it by hand (SafeArrayMarshal).
     // Marshal inside the try (copies the data out) BEFORE the finally VariantClears the SAFEARRAY.
+    // A camera's Gains, Offsets and ReadoutModes are declared as an ArrayList and not as an array: that is an object, which is asked for its names.
     public string[] GetStringArray(string name)
     {
         var variant = GetPropertyVariant(name);
         try
         {
-            return SafeArrayMarshal.ToStringArray(SafeArrayPtr(ref variant));
+            return variant.VarType is VarEnum.VT_DISPATCH or VarEnum.VT_UNKNOWN
+                ? StringsIn(name, variant)
+                : SafeArrayMarshal.ToStringArray(SafeArrayPtr(ref variant));
         }
         finally
         {
             variant.Dispose();
+        }
+    }
+
+    /// <summary>The strings of a list that is an object: its <c>Count</c>, and an <c>Item</c> for each, counted from 0.</summary>
+    private static string[] StringsIn(string name, ComVariant list)
+    {
+        using var items = UnwrapDispatch(name, list);
+        var strings = new string[items.Ask<int>("Count")];
+        for (var i = 0; i < strings.Length; i++)
+        {
+            strings[i] = items.Ask<string>("Item", ComVariant.Create(i)) ?? string.Empty;
+        }
+        return strings;
+    }
+
+    /// <summary>What a member of a collection answers, asked as VBScript asks: whether it is a property, as an <c>ArrayList</c>'s are, or a method is left open.</summary>
+    private T? Ask<T>(string name, params ComVariant[] args)
+    {
+        try
+        {
+            var answer = InvokeRawWithResult(name, NativeMethods.DISPATCH_PROPERTYGET | NativeMethods.DISPATCH_METHOD, args);
+            try { return answer.As<T>(); }
+            finally { answer.Dispose(); }
+        }
+        finally
+        {
+            DisposeVariants(args);
         }
     }
 
@@ -293,15 +324,28 @@ internal sealed unsafe partial class DispatchObject : IDispatchTransport
                 $"'{name}' returned VARIANT type {variant.VarType}; expected VT_DISPATCH or VT_UNKNOWN");
         }
 
-        // VT_DISPATCH and VT_UNKNOWN store a raw interface pointer in the variant union.
-        // DispatchObject's nint constructor AddRefs, so the pointer survives the caller's
-        // VariantClear on the source variant.
+        // VT_DISPATCH and VT_UNKNOWN store a raw interface pointer in the variant union. It is asked for its IDispatch: a VT_UNKNOWN need not be one
+        // (a .NET ArrayList, unlike the .NET Framework's, is not), and a call through the wrong table is a crash and not an error.
         var pUnk = variant.GetRawDataRef<nint>();
         if (pUnk == 0)
         {
             throw new InvalidOperationException($"'{name}' returned a null dispatch object");
         }
-        return new DispatchObject(pUnk);
+        if (Marshal.QueryInterface(pUnk, in NativeMethods.IID_IDispatch, out var pDispatch) is var hr and < 0)
+        {
+            throw new InvalidOperationException($"'{name}' returned an object that cannot be asked for anything by name (0x{hr:X8})");
+        }
+
+        // DispatchObject's nint constructor AddRefs, so the pointer survives the caller's
+        // VariantClear on the source variant.
+        try
+        {
+            return new DispatchObject(pDispatch);
+        }
+        finally
+        {
+            Marshal.Release(pDispatch);
+        }
     }
 
     #endregion
@@ -392,7 +436,7 @@ internal sealed unsafe partial class DispatchObject : IDispatchTransport
 
         nint* vtable = *(nint**)_pDispatch;
         // Slot 6 = Invoke
-        var invoke = (delegate* unmanaged[Stdcall]<nint, int, Guid*, int, ushort, DISPPARAMS*, ComVariant*, nint, nint, int>)vtable[6];
+        var invoke = (delegate* unmanaged[Stdcall]<nint, int, Guid*, int, ushort, DISPPARAMS*, ComVariant*, EXCEPINFO*, nint, int>)vtable[6];
 
         var riid = Guid.Empty;
         ComVariant result = default;
@@ -410,11 +454,43 @@ internal sealed unsafe partial class DispatchObject : IDispatchTransport
                 cNamedArgs = namedArgs != null ? 1 : 0
             };
 
-            int hr = invoke(_pDispatch, dispId, &riid, NativeMethods.LOCALE_SYSTEM_DEFAULT, (ushort)flags, &dispParams, &result, 0, 0);
+            EXCEPINFO raised = default;
+            int hr = invoke(_pDispatch, dispId, &riid, NativeMethods.LOCALE_SYSTEM_DEFAULT, (ushort)flags, &dispParams, &result, &raised, 0);
+            if (hr == NativeMethods.DISP_E_EXCEPTION)
+            {
+                throw TakeException(&raised, name);
+            }
             Marshal.ThrowExceptionForHR(hr);
         }
 
         return result;
+    }
+
+    /// <summary>
+    /// The exception the driver raised, where <see cref="NativeMethods.DISP_E_EXCEPTION"/> says only that it raised one (#1900): its own code is the
+    /// HResult, which tells ASCOM's "not implemented" from a device that did not answer, and its own words are the message. Frees the three strings.
+    /// </summary>
+    private static COMException TakeException(EXCEPINFO* raised, string name)
+    {
+        // A driver may put off filling the rest in until somebody asks for it.
+        if (raised->pfnDeferredFillIn != 0)
+        {
+            ((delegate* unmanaged[Stdcall]<EXCEPINFO*, int>)raised->pfnDeferredFillIn)(raised);
+        }
+
+        try
+        {
+            var code = raised->scode != 0 ? raised->scode : NativeMethods.DISP_E_EXCEPTION;
+            var source = raised->bstrSource != 0 ? Marshal.PtrToStringBSTR(raised->bstrSource) : null;
+            var words = raised->bstrDescription != 0 ? Marshal.PtrToStringBSTR(raised->bstrDescription) : null;
+            return new COMException(string.IsNullOrWhiteSpace(words) ? $"The driver raised 0x{code:X8} for {name} and gave no reason" : words, code) { Source = source };
+        }
+        finally
+        {
+            Marshal.FreeBSTR(raised->bstrSource);
+            Marshal.FreeBSTR(raised->bstrDescription);
+            Marshal.FreeBSTR(raised->bstrHelpFile);
+        }
     }
 
     #endregion
@@ -477,5 +553,19 @@ internal sealed unsafe partial class DispatchObject : IDispatchTransport
         public nint rgdispidNamedArgs; // int*
         public int cArgs;
         public int cNamedArgs;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct EXCEPINFO
+    {
+        public ushort wCode;            // an error number, where scode is 0
+        public ushort wReserved;
+        public nint bstrSource;
+        public nint bstrDescription;
+        public nint bstrHelpFile;
+        public uint dwHelpContext;
+        public nint pvReserved;
+        public nint pfnDeferredFillIn;  // HRESULT (EXCEPINFO*)
+        public int scode;
     }
 }

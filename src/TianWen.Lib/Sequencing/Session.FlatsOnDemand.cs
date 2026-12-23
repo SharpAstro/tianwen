@@ -168,7 +168,8 @@ internal partial record Session
         for (var i = 0; i < Setup.Telescopes.Length; i++)
         {
             var cam = Setup.Telescopes[i].Camera.Driver;
-            if (await CatchAsync(cam.GetCameraStateAsync, cancellationToken) is CameraState.Exposing)
+            // A camera that does not say what it does is told to stop as well: an exposure must not outlast the run.
+            if (await CatchAsync(cam.GetCameraStateAsync, cancellationToken, CameraState.Exposing) is CameraState.Exposing)
             {
                 if (cam.CanAbortExposure)
                 {
@@ -197,7 +198,7 @@ internal partial record Session
             if (Catch(() => mount.Driver.CanPark) && await CatchAsync(mount.Driver.ParkAsync, cancellationToken).ConfigureAwait(false))
             {
                 var guard = 0;
-                while (!await CatchAsync(mount.Driver.AtParkAsync, cancellationToken).ConfigureAwait(false) && guard++ < IDeviceDriver.MAX_FAILSAFE)
+                while (!await PollDriverReadAsync(mount.Driver, mount.Driver.AtParkAsync, false, cancellationToken).ConfigureAwait(false) && guard++ < IDeviceDriver.MAX_FAILSAFE)
                 {
                     await _timeProvider.SleepAsync(TimeSpan.FromMilliseconds(100), cancellationToken).ConfigureAwait(false);
                 }

@@ -1,6 +1,7 @@
 using System;
 using System.Threading;
 using System.Threading.Tasks;
+using Microsoft.Extensions.Logging;
 using TianWen.Hosting.Api;
 using TianWen.Hosting.Dto;
 using TianWen.Lib.Devices;
@@ -135,8 +136,22 @@ internal sealed partial class DeviceOperations
             BinX = camera.BinX,
             BinY = camera.BinY,
             Frame = new FrameDto { X = camera.StartX, Y = camera.StartY, Width = camera.NumX, Height = camera.NumY },
-            ReadoutMode = camera.ReadoutModes.Count > 1 ? await camera.GetReadoutModeAsync(cancellationToken) : null,
+            ReadoutMode = camera.ReadoutModes.Count > 1 ? await TryReadReadoutModeAsync(camera, NameOf(uri), cancellationToken) : null,
         });
+    }
+
+    /// <summary>The mode the camera says it reads out in, or null where it does not say. The settings are on the camera by then, so an answer that is lost costs only itself.</summary>
+    private async Task<string?> TryReadReadoutModeAsync(ICameraDriver camera, string name, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await camera.ReadStatusAsync(camera.GetReadoutModeAsync, cancellationToken);
+        }
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+        {
+            logger.LogWarning(ex, "{Camera} does not say how it reads out", name);
+            return null;
+        }
     }
 
     /// <summary>Why the camera cannot take the request as it stands, or null when it can.</summary>

@@ -78,9 +78,9 @@ internal sealed class PulseGuideRouter : IPulseGuideTarget
     {
         if (UseCamera)
         {
-            return _camera.GetIsPulseGuidingAsync(cancellationToken);
+            return PulseGuideTargetExtensions.StillPulsingAsync(_camera, _camera.GetIsPulseGuidingAsync, cancellationToken);
         }
 
-        return _mount.IsPulseGuidingAsync(cancellationToken);
+        return PulseGuideTargetExtensions.StillPulsingAsync(_mount, _mount.IsPulseGuidingAsync, cancellationToken);
     }
 }

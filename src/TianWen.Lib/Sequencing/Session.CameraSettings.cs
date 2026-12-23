@@ -129,8 +129,9 @@ internal partial record Session
 
     /// <summary>
     /// The gain the frames of telescope <paramref name="telescopeIndex"/> are taken at, to compare them by. A camera with a gain that will not
-    /// say it is taken to stand where the run keeps it, so that one lost answer gives no target up: one that throws, after the resilient call has
-    /// tried again (Alpaca), and one that answers <see cref="short.MinValue"/> (ASCOM, native). <see cref="short.MinValue"/> where neither is known.
+    /// say it is taken to stand where the run keeps it, so that one lost answer gives no target up: one whose read throws, after the resilient call
+    /// has tried again, and one that answers <see cref="short.MinValue"/>, as a native camera does whose gain is outside the range its SDK gives.
+    /// <see cref="short.MinValue"/> where neither is known.
     /// </summary>
     internal async ValueTask<short> GainOfFramesAsync(int telescopeIndex, CancellationToken cancellationToken)
     {

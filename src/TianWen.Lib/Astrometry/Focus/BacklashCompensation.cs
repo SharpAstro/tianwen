@@ -18,9 +18,10 @@ public readonly record struct FocuserMotion(
     Func<int, CancellationToken, ValueTask> BeginMoveAsync,
     Func<CancellationToken, ValueTask<bool>> IsMovingAsync)
 {
-    /// <summary>The driver's own calls, with no retry: for tools and tests.</summary>
+    /// <summary>The driver's own calls, a status asked again where one is lost: for a caller that is not a run.</summary>
     public static FocuserMotion Direct(IFocuserDriver focuser)
-        => new(async (position, ct) => await focuser.BeginMoveAsync(position, ct).ConfigureAwait(false), focuser.GetIsMovingAsync);
+        => new(async (position, ct) => await focuser.BeginMoveAsync(position, ct).ConfigureAwait(false),
+            ct => focuser.ReadStatusAsync(focuser.GetIsMovingAsync, ct));
 }
 
 /// <summary>

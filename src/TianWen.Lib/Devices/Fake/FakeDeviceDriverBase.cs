@@ -1,6 +1,9 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using System;
+using System.Collections.Concurrent;
+using System.IO;
+using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -40,6 +43,49 @@ internal abstract class FakeDeviceDriverBase(FakeDevice fakeDevice, IServiceProv
     public ILogger Logger { get; } = serviceProvider.GetRequiredService<ILoggerFactory>().CreateLogger(fakeDevice.GetType().Name);
 
     public ITimeProvider TimeProvider { get; } = serviceProvider.GetRequiredService<ITimeProvider>();
+
+    /// <summary>
+    /// Test seam: the status reads the connected device does not answer, by the name of the method that asks, and how many more times it does not. Such a
+    /// read faults, as every real driver's does (<c>docs/architecture/driver-resilience.md</c>).
+    /// </summary>
+    internal ConcurrentDictionary<string, int> UnansweredReads { get; } = new();
+
+    /// <summary>
+    /// Test seam: the device answers no status read at all, as one that lost its cable or its power, while its driver goes on saying it is connected, as an
+    /// ASCOM or an Alpaca one does. What the driver knows without asking it goes on being answered.
+    /// </summary>
+    internal bool AnswersNothing { get; set; }
+
+    /// <summary>What a status read answers, or the fault of one that goes unanswered.</summary>
+    protected ValueTask<T> Answer<T>(T value, [CallerMemberName] string read = "")
+        => GoesUnanswered(read) ? ValueTask.FromException<T>(Unanswered(read)) : ValueTask.FromResult(value);
+
+    /// <summary>As <see cref="Answer{T}"/>, for a read that is itself asynchronous.</summary>
+    protected void ThrowIfUnanswered([CallerMemberName] string read = "")
+    {
+        if (GoesUnanswered(read))
+        {
+            throw Unanswered(read);
+        }
+    }
+
+    private bool GoesUnanswered(string read)
+    {
+        if (AnswersNothing)
+        {
+            return true;
+        }
+        while (UnansweredReads.TryGetValue(read, out var left) && left > 0)
+        {
+            if (UnansweredReads.TryUpdate(read, left - 1, left))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private IOException Unanswered(string read) => new($"{Name} did not answer {read} (test seam)");
 
     protected virtual void Dispose(bool disposing)
     {

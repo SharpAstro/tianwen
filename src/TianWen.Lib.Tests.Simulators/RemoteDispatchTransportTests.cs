@@ -46,6 +46,21 @@ public class RemoteDispatchTransportTests
         ex.HResult.ShouldNotBe(0);
     }
 
+    /// <summary>
+    /// A list of names that is an object, as a camera's gains and readout modes are, goes through the helper as well: it is asked for its names there. This one is
+    /// a native collection, whose <c>Count</c> and <c>Item</c> are methods, where those of a driver's <c>ArrayList</c> are properties.
+    /// </summary>
+    [Fact]
+    public void GivenAListThatIsAnObjectWhenReadViaRemoteTransportThenItsNamesComeBack()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "The ASCOM COM host is Windows-only.");
+        Assert.SkipUnless(DispatchTransportFactory.TryLocateHelper(out var exe), "Skipped unless tianwen-ascomhost.exe has been built.");
+
+        using var transport = RemoteDispatchTransport.Create(exe, "WScript.Shell", Handshake);
+
+        transport.GetStringArray("SpecialFolders").ShouldContain(static folder => folder.EndsWith("Desktop", StringComparison.OrdinalIgnoreCase));
+    }
+
     [Fact]
     public void GivenANativeInProcComServerWhenClassifyingThenItStaysInProc()
     {

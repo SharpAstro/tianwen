@@ -1,8 +1,13 @@
+using Microsoft.Extensions.Logging;
 using Shouldly;
 using System;
+using System.Collections.Concurrent;
 using System.IO;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using TianWen.Lib.Devices;
+using TianWen.Lib.Devices.Fake;
 using TianWen.Lib.Sequencing;
 using Xunit;
 
@@ -190,5 +195,110 @@ public class SessionFaultCounterTests(ITestOutputHelper output)
             ctx.Mount, capable: true, Succeeding, fallback: -1.0, TestContext.Current.CancellationToken);
 
         result.ShouldBe(77.0);
+    }
+
+    /// <summary>
+    /// A mount that is gone while its driver goes on saying it is connected, as an ASCOM or an Alpaca one does. What the driver answers without asking it is
+    /// no sign of life. Each such answer used to end the count of failures, so every round of polls connected the mount anew and counted another fault, and a
+    /// mount that was silent for a few rounds ended the night as unrecoverable.
+    /// </summary>
+    [Fact]
+    public async Task AMountThatAnswersNothingIsFoundSilentAndCountsOneFault()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var ctx = await SessionTestHelper.CreateSessionAsync(output, cancellationToken: ct);
+        var mount = (FakeMountDriver)ctx.Mount;
+        mount.AnswersNothing = true;
+
+        static ValueTask<double> WithoutAsking(CancellationToken _) => ValueTask.FromResult(double.NaN);
+
+        for (var round = 0; round < 40; round++)
+        {
+            (await ctx.Session.PollSignOfLifeAsync(mount, mount.IsTrackingAsync, ct)).ShouldBeNull();
+            await ctx.Session.PollDriverReadAsync(mount, mount.GetRightAscensionAsync, fallback: double.NaN, ct);
+            await ctx.Session.PollDriverReadAsync(mount, mount.GetDeclinationAsync, fallback: double.NaN, ct);
+            await ctx.Session.PollDriverReadAsync(mount, WithoutAsking, fallback: double.NaN, ct);
+            ctx.TimeProvider.Advance(TimeSpan.FromSeconds(10));
+        }
+
+        ctx.Session.SilentFor(mount).ShouldBeGreaterThan(Session.MaxDeviceSilence);
+        ctx.Session.TryFindSilentDriver().ShouldBeSameAs(mount);
+        ctx.Session.GetFaultCount(mount).ShouldBe(1, "the driver is asked to connect once per silence");
+        ctx.Session.TryFindEscalatedDriver().ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task ASilenceTakesTenPollsAndFiveMinutesAndEndsWithTheFirstSignOfLife()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var ctx = await SessionTestHelper.CreateSessionAsync(output, cancellationToken: ct);
+        ctx.Camera.AnswersNothing = true;
+
+        for (var poll = 0; poll < 9; poll++)
+        {
+            (await ctx.Session.PollSignOfLifeAsync(ctx.Camera, ctx.Camera.GetCameraStateAsync, ct)).ShouldBeNull();
+            ctx.TimeProvider.Advance(TimeSpan.FromMinutes(1));
+        }
+        ctx.Session.SilentFor(ctx.Camera).ShouldBe(TimeSpan.Zero, "nine lost answers are late ones, however long they take");
+
+        await ctx.Session.PollSignOfLifeAsync(ctx.Camera, ctx.Camera.GetCameraStateAsync, ct);
+        ctx.Session.TryFindSilentDriver().ShouldBeSameAs(ctx.Camera);
+
+        ctx.Camera.AnswersNothing = false;
+        (await ctx.Session.PollSignOfLifeAsync(ctx.Camera, ctx.Camera.GetCameraStateAsync, ct)).ShouldNotBeNull();
+        ctx.Session.SilentFor(ctx.Camera).ShouldBe(TimeSpan.Zero);
+        ctx.Session.TryFindSilentDriver().ShouldBeNull();
+        ctx.Session.GetConsecutivePollFailures(ctx.Camera).ShouldBe(0);
+    }
+
+    /// <summary>
+    /// The loops that wait for a picture ask for it every 100 ms, so a camera that gave none wrote some 9,000 warnings with their stack traces in one window
+    /// of rough focus (#1901 was the same of a camera without a readable gain).
+    /// </summary>
+    [Fact]
+    public async Task APictureThatDoesNotComeIsSaidOnceUntilOneDoes()
+    {
+        const int Asks = 5;
+        const string LostPicture = "did not give its picture";
+        var ct = TestContext.Current.CancellationToken;
+        var log = new RecordingLog();
+        var ctx = await SessionTestHelper.CreateSessionAsync(output, logsTo: log, cancellationToken: ct);
+
+        ctx.Camera.UnansweredReads[nameof(ICameraDriver.GetImageReadyAsync)] = Asks;
+        for (var ask = 0; ask < Asks; ask++)
+        {
+            (await ctx.Session.TryGetImageAsync(ctx.Camera, ct)).ShouldBeNull();
+        }
+        log.Count(LogLevel.Warning, LostPicture).ShouldBe(1);
+        log.Count(LogLevel.Debug, LostPicture).ShouldBe(Asks - 1, "every ask is there for whoever reads the detail");
+
+        await ctx.Camera.StartExposureAsync(TimeSpan.FromSeconds(1), cancellationToken: ct);
+        await ctx.TimeProvider.SleepAsync(TimeSpan.FromSeconds(5), ct);
+        (await ctx.Session.TryGetImageAsync(ctx.Camera, ct)).ShouldNotBeNull("premise: the next picture comes").Release();
+
+        ctx.Camera.UnansweredReads[nameof(ICameraDriver.GetImageReadyAsync)] = 1;
+        (await ctx.Session.TryGetImageAsync(ctx.Camera, ct)).ShouldBeNull();
+        log.Count(LogLevel.Warning, LostPicture).ShouldBe(2, "the one after it is said again");
+    }
+
+    /// <summary>Keeps every line that a session and its devices write, so a test can count what was said and how loudly.</summary>
+    private sealed class RecordingLog : ILoggerProvider, ILogger
+    {
+        private readonly ConcurrentQueue<(LogLevel Level, string Message)> _lines = new ConcurrentQueue<(LogLevel Level, string Message)>();
+
+        public int Count(LogLevel level, string words) => _lines.Count(line => line.Level == level && line.Message.Contains(words, StringComparison.Ordinal));
+
+        public ILogger CreateLogger(string categoryName) => this;
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+            => _lines.Enqueue((logLevel, formatter(state, exception)));
+
+        public void Dispose()
+        {
+        }
     }
 }

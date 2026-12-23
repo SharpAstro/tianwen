@@ -193,7 +193,8 @@ does when the device is connected and does not answer.
 All of them share the transport in `Connections/` (`ISerialConnection`, and `SerialConnection` for COM ports,
 an adapter over the Serial.Lib sibling, docs/plans/serial-lib.md) and one rule from [`driver-resilience.md`](driver-resilience.md):
 **a read the device did not answer throws a transient exception, never a value**, because the
-session's retry and reconnect layer only ever sees exceptions. Where a driver still breaks that rule,
+session's retry and reconnect layer only ever sees exceptions (the ASCOM, Alpaca and native camera drivers keep it too: "What
+counts as an answer, by driver family" there). Where a driver still breaks that rule,
 its document says so and #810 tracks the fix. A new native driver gets its document with its first
 commit, not after.
 
@@ -615,12 +616,19 @@ and one with a fast readout has to refuse its readout modes: the driver throws f
 - **It never costs the camera its connect or its pictures.** An Alpaca camera without a full well could not be connected, and an
   ASCOM one had no bit depth for want of it, so not one of its pictures was read. `ExposureResolution`, which the contract
   demands, is still asked outright.
+- **A gain, an offset and a readout mode can go by names**, as a DSLR's ISO speeds do. The driver then gives a list and no lowest
+  and highest value, and what is set is the place in the list. A gain with neither a range nor names is none. The lists are read
+  once, at the connect: over COM each name is a call of its own, and a poll asks for all three lists. **ASCOM declares them as an
+  `ArrayList`, which comes over COM as an object** with a `Count` and an `Item`, and not as the array a filter wheel's names are
+  (`DispatchObject.GetStringArray` reads both). Until 12.0 each of them read as empty, so such a camera had no gain to choose and
+  refused every one it was sent. The Session tab takes the names from the listing of the devices, which has a Canon's, else from
+  the camera once it is connected (`CameraSettingsForm`).
 - **A native camera takes a number for its gain and its offset, where it lists the controls** (`DALCameraDriver.InitCamera`). ZWO,
   QHY, Player One, ToupTek and SVBony cameras said that they took no gain at all, and an offset out of a list they do not have: the
   Preview offered no gain, and the rough focus never raised it.
 
-Pinned by `AscomCameraMembersTests` (a transport that stands in for the driver, `DispatchTransportStandIn`), `CameraGainTests` and
-`OurOwnDriverConnectsToACameraWithoutAFullWellAGainOrAnOffset` (`AlpacaServerRoundTripTests`).
+Pinned by `AscomCameraMembersTests` (a transport that stands in for the driver, `DispatchTransportStandIn`), `AscomListOfNamesTests` (a
+COM object), `CameraGainTests` and `OurOwnDriverConnectsToACameraWithoutAFullWellAGainOrAnOffset` (`AlpacaServerRoundTripTests`).
 
 ### A focuser's travel: MinStep to MaxStep
 

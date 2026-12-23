@@ -539,11 +539,11 @@ internal class FakeGuider(FakeDevice fakeDevice, IServiceProvider serviceProvide
             guideLoop.Corrected += OnGuideLoopCorrected;
             _guideLoop = guideLoop;
 
-            var declination = await mount.GetDeclinationAsync(ct);
-            var ra = await mount.GetRightAscensionAsync(ct);
-            var siderealTime = await mount.GetSiderealTimeAsync(ct);
+            var declination = await mount.ReadStatusAsync(mount.GetDeclinationAsync, ct);
+            var ra = await mount.ReadStatusAsync(mount.GetRightAscensionAsync, ct);
+            var siderealTime = await mount.ReadStatusAsync(mount.GetSiderealTimeAsync, ct);
             var hourAngle = siderealTime - ra;
-            var siteLatitude = await mount.GetSiteLatitudeAsync(ct);
+            var siteLatitude = await mount.ReadStatusAsync(mount.GetSiteLatitudeAsync, ct);
 
             // GuideLoop.RunAsync captures frames via the delegate and applies corrections
             await guideLoop.RunAsync(

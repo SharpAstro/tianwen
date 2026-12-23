@@ -1,5 +1,7 @@
+using NSubstitute;
 using Shouldly;
 using System;
+using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 using TianWen.DAL;
@@ -195,6 +197,40 @@ public class PulseGuideCompositeTests
         target.DecGate.SetResult();
         await Should.ThrowAsync<InvalidOperationException>(() => call);
         target.DecCompleted.ShouldBeTrue();
+    }
+
+    /// <summary>
+    /// A reply lost while the pulse runs says nothing about it. Thrown, it ended the guiding; taken for the end, the next frame was exposed while the mount
+    /// still moved.
+    /// </summary>
+    [Fact]
+    public async Task ALostReplyIsNeitherTheEndOfThePulseNorOfTheGuiding()
+    {
+        var clock = new FakeTimeProviderWrapper(new DateTimeOffset(2026, 6, 15, 22, 0, 0, TimeSpan.Zero));
+        var start = clock.GetUtcNow();
+        var asked = 0;
+        var mount = Substitute.For<IMountDriver>();
+        // The mount is late: its pulse ends a fifth of a second after the time it was given.
+        mount.IsPulseGuidingAsync(Arg.Any<CancellationToken>()).Returns(_ => ++asked <= 2
+            ? ValueTask.FromException<bool>(new IOException("no answer"))
+            : ValueTask.FromResult(clock.GetUtcNow() < start + RaDuration + TimeSpan.FromMilliseconds(200)));
+
+        await new MountPulseGuideTarget(mount).PulseGuideAsync(GuideDirection.West, RaDuration, clock, TestContext.Current.CancellationToken);
+
+        (clock.GetUtcNow() - start).ShouldBeGreaterThanOrEqualTo(RaDuration + TimeSpan.FromMilliseconds(200));
+    }
+
+    /// <summary>What went wrong with the pulse itself is no lost reply: a rate that was not restored leaves the mount drifting.</summary>
+    [Fact]
+    public async Task WhatAMountReportsOfItsPulseIsThrown()
+    {
+        var clock = new FakeTimeProviderWrapper(new DateTimeOffset(2026, 6, 15, 22, 0, 0, TimeSpan.Zero));
+        var mount = Substitute.For<IMountDriver>();
+        mount.IsPulseGuidingAsync(Arg.Any<CancellationToken>()).Returns(ValueTask.FromException<bool>(new InvalidOperationException("the rate restore would not take")));
+
+        (await Should.ThrowAsync<InvalidOperationException>(async () =>
+            await new MountPulseGuideTarget(mount).PulseGuideAsync(GuideDirection.West, RaDuration, clock, TestContext.Current.CancellationToken)))
+            .Message.ShouldBe("the rate restore would not take");
     }
 
     [Fact]

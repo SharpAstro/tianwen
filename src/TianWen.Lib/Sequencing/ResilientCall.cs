@@ -2,11 +2,13 @@ using Microsoft.Extensions.Logging;
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Net.Http;
 using System.Net.Sockets;
 using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
 using TianWen.Lib.Devices;
+using TianWen.Lib.Devices.Alpaca;
 
 namespace TianWen.Lib.Sequencing;
 
@@ -98,7 +100,7 @@ internal static class ResilientCall
         // Pre-reconnect: cheap guard even for non-idempotent ops. A no-op if the
         // driver already reports connected; a single ConnectAsync before the
         // primary call otherwise: strictly safer than letting the op fail first.
-        if (!driver.Connected)
+        if (!driver.Connected && options.Reconnects)
         {
             await TryReconnectAsync(driver, cancellationToken, onReconnect).ConfigureAwait(false);
         }
@@ -136,6 +138,12 @@ internal static class ResilientCall
 
                 if (!driver.Connected)
                 {
+                    if (!options.Reconnects)
+                    {
+                        // Gone since the read failed. Asked again it would say what a device that is not connected says ("not moving", "not parked").
+                        break;
+                    }
+
                     await TryReconnectAsync(driver, cancellationToken, onReconnect).ConfigureAwait(false);
                 }
 
@@ -196,7 +204,7 @@ internal static class ResilientCall
     /// MaxAttempts; false negatives (not retrying a cable bump) defeat the whole
     /// point of this helper.
     /// </summary>
-    private static bool IsTransient(Exception ex) => ex switch
+    internal static bool IsTransient(Exception ex) => ex switch
     {
         // Serial / TCP / pipe I/O faults: the primary target.
         IOException => true,
@@ -209,6 +217,10 @@ internal static class ResilientCall
         // Any COM throw: RPC_E_DISCONNECTED, CO_E_OBJNOTCONNECTED, driver HRESULTs.
         // ASCOM hub disconnects surface as COMException via SafeTask's faulted task.
         COMException => true,
+        // An Alpaca device that could not be reached, or whose server broke off, and one whose driver failed (0x4FF and up). Below that are the refusals of
+        // the contract (not implemented, invalid value, parked), which it would give again.
+        HttpRequestException => true,
+        AlpacaException { ErrorNumber: >= 0x4FF } => true,
         // AggregateException from a Task.WhenAll-style driver call, only transient
         // if every inner is transient.
         AggregateException agg when AllTransient(agg) => true,

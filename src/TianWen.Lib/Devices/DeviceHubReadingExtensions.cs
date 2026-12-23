@@ -18,7 +18,8 @@ namespace TianWen.Lib.Devices;
 /// <remarks>
 /// Each read is best-effort: a member the driver cannot answer, or answers with an error, reads as not known (NaN)
 /// rather than failing the whole reading, since a camera whose heat-sink sensor faults still has a cooler worth
-/// showing. A device that is not connected reads as <see langword="null"/>. These read the driver and nothing
+/// showing. A state that has no "not known" reads as the one nothing is risked by: a cooler that does not say is on.
+/// A device that is not connected reads as <see langword="null"/>. These read the driver and nothing
 /// else, so they take no lease: reads are never leased, and watching a rig must cost it nothing.
 /// </remarks>
 public static class DeviceHubReadingExtensions
@@ -37,7 +38,8 @@ public static class DeviceHubReadingExtensions
             var heatsink = await logger.CatchAsyncIf(camera.CanGetHeatsinkTemperature, camera.GetHeatSinkTemperatureAsync, cancellationToken, double.NaN);
             var setpoint = await logger.CatchAsyncIf(camera.CanSetCCDTemperature, camera.GetSetCCDTemperatureAsync, cancellationToken, double.NaN);
             var power = await logger.CatchAsyncIf(camera.CanGetCoolerPower, camera.GetCoolerPowerAsync, cancellationToken, double.NaN);
-            var coolerOn = await logger.CatchAsyncIf(camera.CanGetCoolerOn, camera.GetCoolerOnAsync, cancellationToken);
+            // Taken to be on where it does not say, as the warm-up takes it: a quit would leave a cold sensor alone otherwise.
+            var coolerOn = camera.CanGetCoolerOn && await logger.CatchAsync(camera.GetCoolerOnAsync, cancellationToken, true);
             var state = await logger.CatchAsync(camera.GetCameraStateAsync, cancellationToken, CameraState.NotConnected);
             var gain = await logger.CatchAsync(camera.GetGainAsync, cancellationToken, short.MinValue);
             var offset = camera.HasOffset ? await logger.CatchAsync(camera.GetOffsetAsync, cancellationToken, int.MinValue) : int.MinValue;
@@ -148,7 +150,8 @@ public static class DeviceHubReadingExtensions
             var ha = await logger.CatchAsync(mount.GetHourAngleAsync, cancellationToken, double.NaN);
             var slewing = await logger.CatchAsync(mount.IsSlewingAsync, cancellationToken);
             var tracking = await logger.CatchAsync(mount.IsTrackingAsync, cancellationToken);
-            var pier = await logger.CatchAsync(mount.GetSideOfPierAsync, cancellationToken);
+            // Never the default, which is Normal: the flipped state.
+            var pier = await logger.CatchAsync(mount.GetSideOfPierAsync, cancellationToken, PointingState.Unknown);
             // Asked only of a tracking mount; None from one that tracks is a read that failed, so unknown.
             var rate = tracking ? (await logger.CatchAsync(mount.GetTrackingSpeedAsync, cancellationToken, TrackingSpeed.None)).OrUnknown() : null;
             var atHome = await logger.CatchAsync(mount.AtHomeAsync, cancellationToken);

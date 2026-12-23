@@ -228,6 +228,20 @@ public class HostingWireNumberTests
     }
 
     [Fact]
+    public async Task NinaCameraInfoTakesACoolerThatDoesNotAnswerAsOn()
+    {
+        var driver = Substitute.For<ICameraDriver>();
+        driver.Connected.Returns(true);
+        driver.Name.Returns("Cam");
+        driver.CanGetCoolerOn.Returns(true);
+        driver.GetCoolerOnAsync(Arg.Any<CancellationToken>()).Returns<ValueTask<bool>>(_ => throw new TimeoutException("no answer"));
+
+        var dto = await NinaCameraInfoDto.FromDriverAsync(driver, TestContext.Current.CancellationToken);
+
+        dto.CoolerOn.ShouldBeTrue();
+    }
+
+    [Fact]
     public void NinaCameraDisconnectedSentinelSerializes()
     {
         var json = Should.NotThrow(() => SerializeNina(NinaCameraInfoDto.Disconnected, typeof(NinaCameraInfoDto)));
@@ -248,6 +262,19 @@ public class HostingWireNumberTests
 
         var json = Should.NotThrow(() => SerializeNina(dto, typeof(NinaFocuserInfoDto)));
         ShouldHonourWirePolicy(json);
+    }
+
+    [Fact]
+    public async Task NinaFocuserInfoTakesAFocuserThatDoesNotAnswerAsMoving()
+    {
+        var driver = Substitute.For<IFocuserDriver>();
+        driver.Connected.Returns(true);
+        driver.Name.Returns("Foc");
+        driver.GetIsMovingAsync(Arg.Any<CancellationToken>()).Returns<ValueTask<bool>>(_ => throw new TimeoutException("no answer"));
+
+        var dto = await NinaFocuserInfoDto.FromDriverAsync(driver, TestContext.Current.CancellationToken);
+
+        dto.IsMoving.ShouldBeTrue();
     }
 
     [Fact]

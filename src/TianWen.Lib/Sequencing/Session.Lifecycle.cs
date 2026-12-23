@@ -34,9 +34,15 @@ internal partial record Session
         }
         else
         {
-            await mount.Driver.BeginSlewHourAngleDecAsync(-TimeSpan.FromMinutes(30).TotalHours, dec, cancellationToken).ConfigureAwait(false);
+            await ResilientInvokeAsync(
+                mount.Driver,
+                ct => mount.Driver.BeginSlewHourAngleDecAsync(-TimeSpan.FromMinutes(30).TotalHours, dec, ct),
+                ResilientCallOptions.AbsoluteMove, cancellationToken).ConfigureAwait(false);
 
-            if (!await mount.Driver.WaitForSlewCompleteAsync(PollDeviceStatesAsync, cancellationToken).ConfigureAwait(false))
+            if (!await ResilientInvokeAsync(
+                    mount.Driver,
+                    ct => mount.Driver.WaitForSlewCompleteAsync(PollDeviceStatesAsync, ct),
+                    ResilientCallOptions.IdempotentRead, cancellationToken).ConfigureAwait(false))
             {
                 throw new InvalidOperationException($"Failed to slew mount {mount} to guider calibration position (near meridian, {DegreesToDMS(dec)} declination)");
             }
@@ -171,7 +177,8 @@ internal partial record Session
         for (var i = 0; i < Setup.Telescopes.Length; i++)
         {
             var cam = Setup.Telescopes[i].Camera.Driver;
-            if (await CatchAsync(cam.GetCameraStateAsync, cancellationToken) is CameraState.Exposing)
+            // A camera that does not say what it does is told to stop as well: an exposure must not outlast the run.
+            if (await CatchAsync(cam.GetCameraStateAsync, cancellationToken, CameraState.Exposing) is CameraState.Exposing)
             {
                 _logger.LogInformation("Finalise: aborting exposure on camera #{CameraNumber} {CameraName}", i + 1, cam.Name);
                 if (cam.CanAbortExposure)
@@ -218,7 +225,7 @@ internal partial record Session
                 await mount.Driver.SetTrackingAsync(false, cancellationToken).ConfigureAwait(false);
             }
 
-            return !await mount.Driver.IsTrackingAsync(cancellationToken).ConfigureAwait(false);
+            return !await mount.Driver.ReadStatusAsync(mount.Driver.IsTrackingAsync, cancellationToken).ConfigureAwait(false);
         }, cancellationToken).ConfigureAwait(false);
 
         if (!trackingStopped)
@@ -252,13 +259,14 @@ internal partial record Session
 
         var parkCompleted = parkInitiated && await CatchAsync(async cancellationToken =>
         {
+            // A mount that does not say whether it is parked is on its way still: over one lost reply it was disconnected while it moved.
             int i = 0;
-            while (!await mount.Driver.AtParkAsync(cancellationToken) && i++ < IDeviceDriver.MAX_FAILSAFE)
+            while (!await PollDriverReadAsync(mount.Driver, mount.Driver.AtParkAsync, false, cancellationToken) && i++ < IDeviceDriver.MAX_FAILSAFE)
             {
                 await _timeProvider.SleepAsync(TimeSpan.FromMilliseconds(100), cancellationToken);
             }
 
-            return await mount.Driver.AtParkAsync(cancellationToken);
+            return await PollDriverReadAsync(mount.Driver, mount.Driver.AtParkAsync, false, cancellationToken);
         }, cancellationToken);
 
         if (parkCompleted)
@@ -295,11 +303,12 @@ internal partial record Session
             {
                 shutdownReport[$"Camera #{(i + 1)} Cooler Off"] = await CatchAsync(async ct =>
                 {
-                    if (await camDriver.GetCoolerOnAsync(ct))
+                    // Switched off unless it says it is off already.
+                    if (await CatchAsync(camDriver.GetCoolerOnAsync, ct, true))
                     {
                         await camDriver.SetCoolerOnAsync(false, ct);
                     }
-                    return !await camDriver.GetCoolerOnAsync(ct);
+                    return !await camDriver.ReadStatusAsync(camDriver.GetCoolerOnAsync, ct);
                 }, cancellationToken);
             }
             if (Catch(() => camDriver.CanGetCoolerPower))
@@ -345,14 +354,97 @@ internal partial record Session
                 : null;
 
     /// <summary>
+    /// Whether the mount is parked, or null, with <see cref="FailureReason"/> set, when it does not say: a run moves no mount that may be parked.
+    /// </summary>
+    private async ValueTask<bool?> IsMountParkedAsync(CancellationToken cancellationToken)
+    {
+        var mount = Setup.Mount.Driver;
+        try
+        {
+            return await ResilientInvokeAsync(mount, mount.AtParkAsync, ResilientCallOptions.IdempotentRead, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+        {
+            // A mount that can neither park nor unpark is not parked, and a goto does not even ask it (MountGoto.IsParkedAsync): a driver that fails on the
+            // question there must not end a run that works.
+            if (!mount.CanPark && !mount.CanUnpark)
+            {
+                _logger.LogWarning(ex, "Mount {Mount} cannot park, and fails on whether it is parked; taken for not parked: {Message}", Setup.Mount, ex.Message);
+                return false;
+            }
+            _logger.LogError(ex, "Mount {Mount} does not say whether it is parked: {Message}", Setup.Mount, ex.Message);
+            _failureReason = "The mount does not say whether it is parked. Check its connection, then start again.";
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Null when the mount tracks, set to if it did not; else, logged, what to tell the person. A mount that does not answer is asked for as long as the imaging
+    /// loop goes on without it (<see cref="MaxDeviceSilence"/>): it stops the guiding within seconds, which brings the run back here, before the next slew.
+    /// </summary>
+    internal async ValueTask<string?> EnsureMountTracksAsync(CancellationToken cancellationToken)
+    {
+        var mount = Setup.Mount.Driver;
+        var askedSince = _timeProvider.GetTimestamp();
+        var refusals = 0;
+        while (true)
+        {
+            Exception? failure = null;
+            try
+            {
+                if (await ResilientInvokeAsync(mount, ct => mount.EnsureTrackingAsync(cancellationToken: ct), ResilientCallOptions.IdempotentRead, cancellationToken)
+                    .ConfigureAwait(false))
+                {
+                    return null;
+                }
+            }
+            catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+            {
+                failure = ex;
+            }
+
+            if (await PollSignOfLifeAsync(mount, mount.IsTrackingAsync, cancellationToken) is not null && mount.Connected)
+            {
+                // It is there, and does not do as it is told. Where the call failed, that may have been one lost reply: it is told once more.
+                if (failure is null || ++refusals > 1)
+                {
+                    _logger.LogError(failure, "Failed to enable tracking of {Mount}.", Setup.Mount);
+                    return failure is null
+                        ? "The mount does not track, and did not start when it was told to. Check it, then start again."
+                        : $"The mount could not be set to track: {failure.Message}";
+                }
+            }
+            else if (SilentFor(mount) >= MaxDeviceSilence || _timeProvider.GetElapsedTime(askedSince) >= MaxDeviceSilence
+                // The mount's own count: a camera or a focuser past its threshold says nothing about the mount.
+                || GetFaultCount(mount) >= Configuration.DeviceFaultEscalationThreshold)
+            {
+                _logger.LogError(failure, "Mount {Mount} does not answer about its tracking, and has been asked long enough.", Setup.Mount);
+                return DoesNotAnswer(mount);
+            }
+
+            // Not SleepWatchingTheRigAsync, which returns at once while a device needs attention: this would spin. The poll below keeps the mount's limits.
+            _currentActivity = "Waiting for the mount to answer\u2026";
+            await _timeProvider.SleepAsync(TimeSpan.FromSeconds(5), cancellationToken);
+            await PollDeviceStatesAsync(cancellationToken);
+        }
+    }
+
+    /// <summary>What a person is told of a device the run has given up waiting for.</summary>
+    private static string DoesNotAnswer(IDeviceDriver device) => $"{device.Name} does not answer any more. Check its power and its connection, then start again.";
+
+    /// <summary>
     /// Unparks a parked mount at the moment the run first moves it: after the wait for dark, or before the dusk sky flats
     /// (<see cref="SessionConfiguration.UnparkMount"/>). False, with <see cref="FailureReason"/> set, when the run may not
-    /// or the mount would not. A mount that is not parked is left as it is.
+    /// or the mount would not, or does not say whether it is parked. A mount that is not parked is left as it is.
     /// </summary>
     internal async ValueTask<bool> UnparkForRunAsync(CancellationToken cancellationToken)
     {
         var mount = Setup.Mount.Driver;
-        if (!await mount.AtParkAsync(cancellationToken).ConfigureAwait(false))
+        if (await IsMountParkedAsync(cancellationToken).ConfigureAwait(false) is not { } parked)
+        {
+            return false;
+        }
+        if (!parked)
         {
             return true;
         }
@@ -393,11 +485,11 @@ internal partial record Session
         // already 0,0 the reset happened before the session even touched the mount.
         _logger.LogDebug(
             "Init mount snapshot (post-connect): site lat={Lat:F3} lon={Lon:F3}; believed RA={Ra:F4}h Dec={Dec:F3}deg; atPark={Park}",
-            await mount.Driver.GetSiteLatitudeAsync(cancellationToken),
-            await mount.Driver.GetSiteLongitudeAsync(cancellationToken),
+            await _logger.CatchAsync(mount.Driver.GetSiteLatitudeAsync, cancellationToken, double.NaN),
+            await _logger.CatchAsync(mount.Driver.GetSiteLongitudeAsync, cancellationToken, double.NaN),
             await _logger.CatchAsync(mount.Driver.GetRightAscensionAsync, cancellationToken, double.NaN),
             await _logger.CatchAsync(mount.Driver.GetDeclinationAsync, cancellationToken, double.NaN),
-            await mount.Driver.AtParkAsync(cancellationToken));
+            await PollDriverReadOrNullAsync(mount.Driver, mount.Driver.AtParkAsync, cancellationToken));
 
         _currentActivity = "Connecting guider\u2026";
         _logger.LogDebug("Init: connecting guider {Guider}", guider);
@@ -418,7 +510,11 @@ internal partial record Session
         // for dark), so a mount parked in a small dome stays parked through the evening. A run that will not be allowed to
         // unpark it fails now, not hours later.
         _logger.LogDebug("Init: checking park state");
-        if (await mount.Driver.AtParkAsync(cancellationToken) && ParkedMountRefusal(mount.Driver) is { } refusal)
+        if (await IsMountParkedAsync(cancellationToken).ConfigureAwait(false) is not { } parked)
+        {
+            return false;
+        }
+        if (parked && ParkedMountRefusal(mount.Driver) is { } refusal)
         {
             _logger.LogError("Mount {Mount}: {Refusal}. Aborting.", mount, refusal);
             _failureReason = refusal;
@@ -436,8 +532,8 @@ internal partial record Session
             // the SkyWatcher) shift/zero the believed pointing? Compare RA/Dec to the post-connect line.
             _logger.LogDebug(
                 "Init mount snapshot (post-SetSite): site lat={Lat:F3} lon={Lon:F3}; believed RA={Ra:F4}h Dec={Dec:F3}deg",
-                await mount.Driver.GetSiteLatitudeAsync(cancellationToken),
-                await mount.Driver.GetSiteLongitudeAsync(cancellationToken),
+                await _logger.CatchAsync(mount.Driver.GetSiteLatitudeAsync, cancellationToken, double.NaN),
+                await _logger.CatchAsync(mount.Driver.GetSiteLongitudeAsync, cancellationToken, double.NaN),
                 await _logger.CatchAsync(mount.Driver.GetRightAscensionAsync, cancellationToken, double.NaN),
                 await _logger.CatchAsync(mount.Driver.GetDeclinationAsync, cancellationToken, double.NaN));
         }

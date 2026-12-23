@@ -2,6 +2,7 @@ using Microsoft.Extensions.Logging;
 using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
+using System.IO;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -578,19 +579,30 @@ internal abstract partial class DALCameraDriver<TDevice, TDeviceInfo> : DALDevic
         _camImageArray = null;
     }
 
-    public ValueTask<short> GetGainAsync(CancellationToken cancellationToken = default)
+    /// <summary>
+    /// What the open camera's SDK says a control stands at. One it does not say is a fault and never a value, so that a resilient call asks again
+    /// (<c>docs/architecture/driver-resilience.md</c>). A camera that is closed, or closing, is not asked and keeps <paramref name="whereNotOpen"/>.
+    /// </summary>
+    private ValueTask<T> ReadControlAsync<T>(CMOSControlType control, string what, T whereNotOpen, Func<int, T> convert)
     {
         using var sdk = EnterSdk();
-        if (sdk.Entered
-            && _deviceInfo.GetControlValue(CMOSControlType.Gain, out var gain, out _) is CMOSErrorCode.Success
-            && gain >= GainMin
-            && gain <= GainMax
-        )
+        if (!sdk.Entered)
         {
-            return ValueTask.FromResult((short)gain);
+            return ValueTask.FromResult(whereNotOpen);
         }
-        return ValueTask.FromResult(short.MinValue);
+        if (_deviceInfo.GetControlValue(control, out var value, out _) is var code and not CMOSErrorCode.Success)
+        {
+            return ValueTask.FromException<T>(new IOException($"Could not read the {what} of {_device.DisplayName}: its SDK answered {code}",
+                OperationalException(code, $"Failed to read {control}, with error code {code}")));
+        }
+        return ValueTask.FromResult(convert(value));
     }
+
+    /// <summary>The gain; <see cref="short.MinValue"/> where the camera has none, is not open, or stands at one outside the range it names.</summary>
+    public ValueTask<short> GetGainAsync(CancellationToken cancellationToken = default)
+        => UsesGainValue
+            ? ReadControlAsync(CMOSControlType.Gain, "gain", short.MinValue, gain => gain >= GainMin && gain <= GainMax ? (short)gain : short.MinValue)
+            : ValueTask.FromResult(short.MinValue);
 
     public ValueTask SetGainAsync(short value, CancellationToken cancellationToken = default)
     {
@@ -608,19 +620,11 @@ internal abstract partial class DALCameraDriver<TDevice, TDeviceInfo> : DALDevic
 
     public IReadOnlyList<string> Gains => throw new InvalidOperationException("Gains is not supported");
 
+    /// <summary>The offset, as <see cref="GetGainAsync"/> the gain, with <see cref="int.MinValue"/>.</summary>
     public ValueTask<int> GetOffsetAsync(CancellationToken cancellationToken = default)
-    {
-        using var sdk = EnterSdk();
-        if (sdk.Entered
-            && _deviceInfo.GetControlValue(CMOSControlType.BlackLevel, out var offset, out _) is CMOSErrorCode.Success
-            && offset >= OffsetMin
-            && offset <= OffsetMax
-        )
-        {
-            return ValueTask.FromResult(offset);
-        }
-        return ValueTask.FromResult(int.MinValue);
-    }
+        => UsesOffsetValue
+            ? ReadControlAsync(CMOSControlType.BlackLevel, "offset", int.MinValue, offset => offset >= OffsetMin && offset <= OffsetMax ? offset : int.MinValue)
+            : ValueTask.FromResult(int.MinValue);
 
     public ValueTask SetOffsetAsync(int value, CancellationToken cancellationToken = default)
     {
@@ -968,12 +972,9 @@ internal abstract partial class DALCameraDriver<TDevice, TDeviceInfo> : DALDevic
         => ValueTask.FromResult(GetCameraStateInternal());
 
     public ValueTask<double> GetCCDTemperatureAsync(CancellationToken cancellationToken = default)
-    {
-        using var sdk = EnterSdk();
-        return ValueTask.FromResult(sdk.Entered && _deviceInfo.GetControlValue(CMOSControlType.TemperatureDeci, out var intTemp, out _) is CMOSErrorCode.Success
-            ? intTemp * 0.1d
-            : double.NaN);
-    }
+        => CanGetCCDTemperature
+            ? ReadControlAsync(CMOSControlType.TemperatureDeci, "sensor temperature", double.NaN, static tenths => tenths * 0.1d)
+            : ValueTask.FromResult(double.NaN);
 
     public ValueTask<double> GetHeatSinkTemperatureAsync(CancellationToken cancellationToken = default)
         => ValueTask.FromResult(double.NaN);
@@ -1000,13 +1001,9 @@ internal abstract partial class DALCameraDriver<TDevice, TDeviceInfo> : DALDevic
     }
 
     public ValueTask<bool> GetCoolerOnAsync(CancellationToken cancellationToken = default)
-    {
-        using var sdk = EnterSdk();
-        return ValueTask.FromResult(sdk.Entered
-            && CanGetCoolerOn
-            && _deviceInfo.GetControlValue(CMOSControlType.CoolerOn, out var isOn, out _) is CMOSErrorCode.Success
-            && isOn == Convert.ToInt32(true));
-    }
+        => CanGetCoolerOn
+            ? ReadControlAsync(CMOSControlType.CoolerOn, "cooler state", false, static isOn => isOn == Convert.ToInt32(true))
+            : ValueTask.FromResult(false);
 
     public ValueTask SetCoolerOnAsync(bool value, CancellationToken cancellationToken = default)
     {

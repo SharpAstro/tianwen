@@ -16,7 +16,7 @@ public readonly record struct FilterWheelMotion(
     Func<CancellationToken, ValueTask<int>> GetPositionAsync,
     Func<int, CancellationToken, ValueTask> BeginMoveAsync)
 {
-    /// <summary>The driver's own calls, with no retry.</summary>
+    /// <summary>The driver's own calls. A lost reply is asked again by the wait for the slot, for every caller.</summary>
     public static FilterWheelMotion Direct(IFilterWheelDriver wheel)
         => new(wheel.GetPositionAsync, async (position, ct) => await wheel.BeginMoveAsync(position, ct));
 }
@@ -35,12 +35,13 @@ public readonly record struct FilterFocuser(
     FocusDirection Direction)
 {
     /// <summary>
-    /// The driver's own calls and the backlash it reports (a negative one, unknown, overshoots by nothing), for a caller with
-    /// no resilience layer and no backlash history. <paramref name="direction"/> is the OTA's, from its profile as
+    /// The driver's own calls, a status asked again where one is lost, and the backlash it reports (a negative one, unknown,
+    /// overshoots by nothing), for a caller that is not a run and has no backlash history. <paramref name="direction"/> is the OTA's, from its profile as
     /// <c>SessionFactory</c> builds it.
     /// </summary>
     public static FilterFocuser Direct(IFocuserDriver focuser, FocusDirection direction)
-        => new(focuser, focuser.GetPositionAsync, FocuserMotion.Direct(focuser), focuser.BacklashStepsIn, focuser.BacklashStepsOut, direction);
+        => new(focuser, ct => focuser.ReadStatusAsync(focuser.GetPositionAsync, ct), FocuserMotion.Direct(focuser),
+            focuser.BacklashStepsIn, focuser.BacklashStepsOut, direction);
 }
 
 /// <summary>What a filter change did: the slot the wheel left and the one it reached, and the focuser's move by the offset.</summary>
@@ -103,7 +104,7 @@ public static class FilterChange
         CancellationToken cancellationToken)
     {
         var filters = wheel.Filters;
-        var from = await WaitForSlotAsync(motion, wanted: null, timeProvider,
+        var from = await WaitForSlotAsync(motion, wanted: null, timeProvider, logger, label,
             () => $"{wheel.Name} did not say which filter it holds within {ArrivalTimeout.TotalMinutes:F0} minutes", cancellationToken);
         if (from == targetPosition)
         {
@@ -127,7 +128,7 @@ public static class FilterChange
         logger.LogInformation("{Label}: switching filter from {From} to {To} (position {FromPosition} to {ToPosition}).",
             label, NameOf(filters, from), NameOf(filters, targetPosition), from, targetPosition);
         await motion.BeginMoveAsync(targetPosition, cancellationToken);
-        await WaitForSlotAsync(motion, targetPosition, timeProvider,
+        await WaitForSlotAsync(motion, targetPosition, timeProvider, logger, label,
             () => $"{wheel.Name} did not reach {NameOf(filters, targetPosition)} within {ArrivalTimeout.TotalMinutes:F0} minutes", cancellationToken);
 
         if (focuser is not { } focusing || offset == 0)
@@ -152,17 +153,28 @@ public static class FilterChange
     private static bool IsSlot(IReadOnlyList<InstalledFilter> filters, int position) => position >= 0 && position < filters.Count;
 
     // Asks the wheel where it is until it reports `wanted`, or any slot when that is null (a wheel reports -1 while it turns),
-    // within ArrivalTimeout; the slot it reported.
-    private static async ValueTask<int> WaitForSlotAsync(FilterWheelMotion motion, int? wanted, ITimeProvider timeProvider, Func<string> late,
-        CancellationToken cancellationToken)
+    // within ArrivalTimeout; the slot it reported. A read that fails says nothing about where the wheel is, so it is asked again
+    // like one that turns; past the deadline the driver's own failure is what the caller hears.
+    private static async ValueTask<int> WaitForSlotAsync(FilterWheelMotion motion, int? wanted, ITimeProvider timeProvider, ILogger logger, string label,
+        Func<string> late, CancellationToken cancellationToken)
     {
         var deadline = timeProvider.GetUtcNow() + ArrivalTimeout;
+        var unanswered = 0;
         while (true)
         {
-            var position = await motion.GetPositionAsync(cancellationToken);
-            if (wanted is { } slot ? position == slot : position >= 0)
+            try
             {
-                return position;
+                var position = await motion.GetPositionAsync(cancellationToken);
+                if (wanted is { } slot ? position == slot : position >= 0)
+                {
+                    return position;
+                }
+            }
+            catch (Exception ex) when (!cancellationToken.IsCancellationRequested && timeProvider.GetUtcNow() <= deadline)
+            {
+                // Said once, not four times a second for as long as the wheel says nothing.
+                logger.Log(unanswered++ == 0 ? LogLevel.Warning : LogLevel.Debug, ex,
+                    "{Label}: the filter wheel does not say where it is, asking again: {Message}", label, ex.Message);
             }
             if (timeProvider.GetUtcNow() > deadline)
             {

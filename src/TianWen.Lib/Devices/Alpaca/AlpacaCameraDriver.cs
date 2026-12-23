@@ -416,7 +416,9 @@ internal class AlpacaCameraDriver(AlpacaDevice device, IServiceProvider serviceP
         => await Client.GetDoubleAsync(BaseUrl, AlpacaDeviceType, AlpacaDeviceNumber, "ccdtemperature", cancellationToken);
 
     public async ValueTask<double> GetHeatSinkTemperatureAsync(CancellationToken cancellationToken = default)
-        => await Client.GetDoubleAsync(BaseUrl, AlpacaDeviceType, AlpacaDeviceNumber, "heatsinktemperature", cancellationToken);
+        => CanGetHeatsinkTemperature
+            ? await Client.GetDoubleAsync(BaseUrl, AlpacaDeviceType, AlpacaDeviceNumber, "heatsinktemperature", cancellationToken)
+            : double.NaN;
 
     public async ValueTask<double> GetCoolerPowerAsync(CancellationToken cancellationToken = default)
         => await Client.GetDoubleAsync(BaseUrl, AlpacaDeviceType, AlpacaDeviceNumber, "coolerpower", cancellationToken);
@@ -443,7 +445,7 @@ internal class AlpacaCameraDriver(AlpacaDevice device, IServiceProvider serviceP
     }
 
     public async ValueTask<bool> GetIsPulseGuidingAsync(CancellationToken cancellationToken = default)
-        => await Client.GetBoolAsync(BaseUrl, AlpacaDeviceType, AlpacaDeviceNumber, "ispulseguiding", cancellationToken);
+        => CanPulseGuide && await Client.GetBoolAsync(BaseUrl, AlpacaDeviceType, AlpacaDeviceNumber, "ispulseguiding", cancellationToken);
 
     public async ValueTask<DateTimeOffset> StartExposureAsync(TimeSpan duration, FrameType frameType = FrameType.Light, CancellationToken cancellationToken = default)
     {

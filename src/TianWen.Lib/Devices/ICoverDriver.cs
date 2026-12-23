@@ -1,6 +1,7 @@
 using System.Threading;
 using System;
 using System.Threading.Tasks;
+using Microsoft.Extensions.Logging;
 using TianWen.Lib.Extensions;
 
 namespace TianWen.Lib.Devices;
@@ -56,11 +57,17 @@ public interface ICoverDriver : IDeviceDriver
     bool CanControlBrightness => true;
 
     /// <summary>
-    /// Higher-level function to turn off the calibrator (if present)
+    /// Higher-level function to turn off the calibrator (if present). True only when the device says that it is off, or that it has none.
     /// </summary>
+    /// <remarks>
+    /// A light whose state cannot be read is told to go out all the same: one left on spoils every frame after it, and one that was out loses nothing.
+    /// It is then waited for over failed reads, for a minute of them in a row.
+    /// </remarks>
     async ValueTask<bool> TurnOffCalibratorAndWaitAsync(CancellationToken cancellationToken = default)
     {
-        var calState = await GetCalibratorStateAsync(cancellationToken);
+        const int maxUnanswered = 20;
+
+        var calState = await AskCalibratorStateAsync(cancellationToken);
 
         if (calState is CalibratorStatus.NotPresent or CalibratorStatus.Off)
         {
@@ -74,13 +81,29 @@ public interface ICoverDriver : IDeviceDriver
         await BeginCalibratorOff(cancellationToken);
 
         var tries = 0;
-        while ((calState = await GetCalibratorStateAsync(cancellationToken)) == CalibratorStatus.NotReady
+        var unanswered = 0;
+        while ((calState = await AskCalibratorStateAsync(cancellationToken)) is null or CalibratorStatus.NotReady
             && !cancellationToken.IsCancellationRequested
+            && (unanswered = calState is null ? unanswered + 1 : 0) < maxUnanswered
             && ++tries < MAX_FAILSAFE)
         {
             await TimeProvider.SleepAsync(TimeSpan.FromSeconds(3), cancellationToken);
         }
 
         return calState is CalibratorStatus.Off;
+    }
+
+    /// <summary>What the device says of its light, or null, logged, where it does not answer.</summary>
+    private async ValueTask<CalibratorStatus?> AskCalibratorStateAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await this.ReadStatusAsync(GetCalibratorStateAsync, cancellationToken);
+        }
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+        {
+            Logger.LogWarning(ex, "{Cover} does not say whether its light is on: {Message}", Name, ex.Message);
+            return null;
+        }
     }
 }

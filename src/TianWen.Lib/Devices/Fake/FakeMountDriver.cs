@@ -212,7 +212,7 @@ internal sealed class FakeMountDriver(FakeDevice fakeDevice, IServiceProvider se
     /// </summary>
     public bool CanPark { get; set; } = true;
     public bool CanSetPark { get; } = false;
-    public bool CanUnpark { get; } = true;
+    public bool CanUnpark { get; set; } = true;
     public bool CanSlew { get; } = true;
     public bool CanSlewAsync { get; } = true;
     public bool CanSync { get; } = true;
@@ -353,7 +353,7 @@ internal sealed class FakeMountDriver(FakeDevice fakeDevice, IServiceProvider se
         => ValueTask.FromResult(Alignment);
 
     public ValueTask<bool> IsTrackingAsync(CancellationToken cancellationToken)
-        => ValueTask.FromResult(_isTracking);
+        => Answer(_isTracking);
 
     public async ValueTask SetTrackingAsync(bool tracking, CancellationToken cancellationToken)
     {
@@ -373,7 +373,7 @@ internal sealed class FakeMountDriver(FakeDevice fakeDevice, IServiceProvider se
     }
 
     public ValueTask<TrackingSpeed> GetTrackingSpeedAsync(CancellationToken cancellationToken)
-        => ValueTask.FromResult(_trackingSpeed);
+        => Answer(_trackingSpeed);
 
     public ValueTask SetTrackingSpeedAsync(TrackingSpeed value, CancellationToken cancellationToken)
     {
@@ -391,8 +391,18 @@ internal sealed class FakeMountDriver(FakeDevice fakeDevice, IServiceProvider se
 
     private bool _isParked;
 
+    /// <summary>Test seam: how many more times the connected mount says it is not parked once told to park, as one on its way there does.</summary>
+    internal int ParkTakesPolls { get; set; }
+
     public ValueTask<bool> AtParkAsync(CancellationToken cancellationToken)
-        => ValueTask.FromResult(_isParked);
+    {
+        if (_isParked && Connected && ParkTakesPolls > 0)
+        {
+            ParkTakesPolls--;
+            return Answer(false);
+        }
+        return Answer(_isParked);
+    }
 
     public ValueTask ParkAsync(CancellationToken cancellationToken)
     {
@@ -418,6 +428,7 @@ internal sealed class FakeMountDriver(FakeDevice fakeDevice, IServiceProvider se
 
     public async ValueTask<double> GetRightAscensionAsync(CancellationToken cancellationToken)
     {
+        ThrowIfUnanswered();
         using var @lock = await _sem.AcquireLockAsync(cancellationToken);
         var (raArcsec, _) = DisturbancePointingDeltaArcsec();
         return ConditionRA(_ra + raArcsec / ARCSEC_PER_RA_HOUR);
@@ -425,6 +436,7 @@ internal sealed class FakeMountDriver(FakeDevice fakeDevice, IServiceProvider se
 
     public async ValueTask<double> GetDeclinationAsync(CancellationToken cancellationToken)
     {
+        ThrowIfUnanswered();
         using var @lock = await _sem.AcquireLockAsync(cancellationToken);
         var (_, decArcsec) = DisturbancePointingDeltaArcsec();
         return Math.Clamp(_dec + decArcsec / ARCSEC_PER_DEGREE, -90, 90);
@@ -444,6 +456,7 @@ internal sealed class FakeMountDriver(FakeDevice fakeDevice, IServiceProvider se
 
     public async ValueTask<long?> GetAxisPositionAsync(TelescopeAxis axis, CancellationToken cancellationToken)
     {
+        ThrowIfUnanswered();
         using var @lock = await _sem.AcquireLockAsync(cancellationToken);
         var (raArcsec, decArcsec) = DisturbancePointingDeltaArcsec();
         var reportedRa = ConditionRA(_ra + raArcsec / ARCSEC_PER_RA_HOUR);
@@ -610,12 +623,12 @@ internal sealed class FakeMountDriver(FakeDevice fakeDevice, IServiceProvider se
     }
 
     public ValueTask<bool> IsPulseGuidingAsync(CancellationToken cancellationToken)
-        => ValueTask.FromResult(Volatile.Read(ref _activePulseGuides) > 0);
+        => Answer(Volatile.Read(ref _activePulseGuides) > 0);
 
     // --- Slewing ---
 
     public ValueTask<bool> IsSlewingAsync(CancellationToken cancellationToken)
-        => ValueTask.FromResult(_isSlewing || Volatile.Read(ref _axisTimer) is not null);
+        => Answer(_isSlewing || Volatile.Read(ref _axisTimer) is not null);
 
     public ValueTask AbortSlewAsync(CancellationToken cancellationToken)
     {
@@ -754,6 +767,7 @@ internal sealed class FakeMountDriver(FakeDevice fakeDevice, IServiceProvider se
 
     public async ValueTask<PointingState> GetSideOfPierAsync(CancellationToken cancellationToken)
     {
+        ThrowIfUnanswered();
         if (_forcedPointingState is { } forced)
         {
             return forced;
@@ -824,7 +838,7 @@ internal sealed class FakeMountDriver(FakeDevice fakeDevice, IServiceProvider se
     public ValueTask<double> GetSiteLatitudeAsync(CancellationToken cancellationToken)
     {
         SiteLatitudeReads++;
-        return ValueTask.FromResult(_siteLatitude);
+        return Answer(_siteLatitude);
     }
 
     public async ValueTask SetSiteLatitudeAsync(double latitude, CancellationToken cancellationToken)
@@ -866,7 +880,7 @@ internal sealed class FakeMountDriver(FakeDevice fakeDevice, IServiceProvider se
     // --- Time ---
 
     public ValueTask<DateTime?> TryGetUTCDateFromMountAsync(CancellationToken cancellationToken)
-        => ValueTask.FromResult<DateTime?>(TimeProvider.GetUtcNow().UtcDateTime);
+        => Answer<DateTime?>(TimeProvider.GetUtcNow().UtcDateTime);
 
     public ValueTask SetUTCDateAsync(DateTime dateTime, CancellationToken cancellationToken)
     {

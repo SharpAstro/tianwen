@@ -78,7 +78,7 @@ public static class PreviewCapture
         var started = timeProvider.GetUtcNow();
         try
         {
-            while (!await camera.GetImageReadyAsync(ct))
+            while (!await camera.ReadStatusAsync(camera.GetImageReadyAsync, ct))
             {
                 if (timeProvider.GetUtcNow() - started > exposure + ReadyGrace)
                 {
@@ -97,7 +97,7 @@ public static class PreviewCapture
             throw;
         }
 
-        return await camera.GetImageAsync(ct);
+        return await camera.ReadStatusAsync(camera.GetImageAsync, ct);
     }
 
     /// <summary>

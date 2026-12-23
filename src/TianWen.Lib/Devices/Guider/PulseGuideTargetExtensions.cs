@@ -1,7 +1,9 @@
 using System;
 using System.Threading;
 using System.Threading.Tasks;
+using Microsoft.Extensions.Logging;
 using TianWen.DAL;
+using TianWen.Lib.Sequencing;
 
 namespace TianWen.Lib.Devices.Guider;
 
@@ -32,6 +34,24 @@ namespace TianWen.Lib.Devices.Guider;
 /// </remarks>
 internal static class PulseGuideTargetExtensions
 {
+    /// <summary>
+    /// Whether the pulse <paramref name="device"/> was given still runs, for the targets that ask a device. A lost reply says that it does: taken for the
+    /// end, the next frame is exposed while the mount still moves, and thrown, one reply ends the guiding. The wait it is asked in is bounded, so a device
+    /// that is gone holds nothing up. What a device reports about the pulse itself, a rate it could not restore, is no lost reply and is thrown.
+    /// </summary>
+    internal static async ValueTask<bool> StillPulsingAsync(IDeviceDriver device, Func<CancellationToken, ValueTask<bool>> read, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await read(cancellationToken);
+        }
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested && ResilientCall.IsTransient(ex))
+        {
+            device.Logger.LogDebug(ex, "{Device} does not say whether its guide pulse has ended, so it is taken to run still: {Message}", device.Name, ex.Message);
+            return true;
+        }
+    }
+
     extension(IPulseGuideTarget target)
     {
         /// <summary>

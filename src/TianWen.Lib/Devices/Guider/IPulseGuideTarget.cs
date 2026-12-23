@@ -36,7 +36,8 @@ internal interface IPulseGuideTarget
     /// Whether a pulse started by
     /// <see cref="StartPulseGuideAsync(GuideDirection, TimeSpan, CancellationToken)"/> is still
     /// running. One flag for BOTH axes, following ASCOM: it answers "is the mount still moving
-    /// under a guide correction", which is the only question a caller actually asks.
+    /// under a guide correction", which is the only question a caller actually asks. A lost reply answers yes
+    /// (<see cref="PulseGuideTargetExtensions.StillPulsingAsync"/>).
     /// </summary>
     ValueTask<bool> IsPulseGuidingAsync(CancellationToken cancellationToken);
 }

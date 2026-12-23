@@ -255,7 +255,7 @@ internal sealed class BuiltInGuiderDriver : IDeviceDependentGuider
     /// answers can never be mixed within one calibration.
     /// </summary>
     private ValueTask<PointingState> ReadPointingStateAsync(IMountDriver mount, CancellationToken ct)
-        => PointingStateOracle is { } oracle ? oracle(ct) : mount.GetSideOfPierAsync(ct);
+        => PointingStateOracle is { } oracle ? oracle(ct) : mount.ReadStatusAsync(mount.GetSideOfPierAsync, ct);
 
     public void LinkDevices(IMountDriver mount, ICameraDriver? camera)
     {
@@ -910,16 +910,16 @@ internal sealed class BuiltInGuiderDriver : IDeviceDependentGuider
                 _calibrationTracker = null; // guide loop owns tracking now
 
                 // Query mount for neural model features
-                var declination = await mount.GetDeclinationAsync(ct);
-                var ra = await mount.GetRightAscensionAsync(ct);
-                var siteLatitude = await mount.GetSiteLatitudeAsync(ct);
-                var siderealTime = await mount.GetSiderealTimeAsync(ct);
+                var declination = await mount.ReadStatusAsync(mount.GetDeclinationAsync, ct);
+                var ra = await mount.ReadStatusAsync(mount.GetRightAscensionAsync, ct);
+                var siteLatitude = await mount.ReadStatusAsync(mount.GetSiteLatitudeAsync, ct);
+                var siderealTime = await mount.ReadStatusAsync(mount.GetSiderealTimeAsync, ct);
                 var hourAngle = siderealTime - ra;
 
                 // Probe mount for encoder position support (for predictive PEC)
                 Func<TelescopeAxis, CancellationToken, ValueTask<long?>>? getAxisPosition = null;
                 uint wormStepsRa = 0, wormStepsDec = 0;
-                var testPos = await mount.GetAxisPositionAsync(TelescopeAxis.Primary, ct);
+                var testPos = await mount.ReadStatusAsync(token => mount.GetAxisPositionAsync(TelescopeAxis.Primary, token), ct);
                 if (testPos is not null)
                 {
                     getAxisPosition = mount.GetAxisPositionAsync;

@@ -77,6 +77,9 @@ internal partial record Session(
     private volatile SessionPhase _phase;
     private volatile string? _currentActivity;
     private volatile string? _failureReason;
+    // What ended the observing before the night did, in words for a person: a device that went silent, a mount that does not track. The flats are still
+    // taken, and then the run ends as failed, with this for its reason, where it read as complete.
+    private string? _observingEndedBy;
     private readonly ConcurrentQueue<FocusRunRecord> _focusHistory = [];
     private ImmutableArray<(int Position, float Hfd)> _activeFocusSamples = [];
     private readonly CircularBuffer<GuideErrorSample> _guideSamples = new CircularBuffer<GuideErrorSample>(ISessionTelemetry.GuideSampleCapacity);
@@ -558,7 +561,7 @@ internal partial record Session(
                 }
                 else if (mount.EquatorialSystem == EquatorialCoordinateType.Topocentric)
                 {
-                    _mountStateTransform ??= await mount.TryGetTransformAsync(ResolveSiteConditions(), cancellationToken);
+                    _mountStateTransform ??= await TryGetTransformAsync(cancellationToken);
                     if (_mountStateTransform is { } transform)
                     {
                         transform.DateTime = _timeProvider.GetUtcNow().UtcDateTime;
@@ -583,7 +586,7 @@ internal partial record Session(
             // tracking" for a mount that is fine -- exactly the signature the driver-stop detector below
             // looks for.
             var isSlewing = await PollDriverReadAsync(mount, mount.IsSlewingAsync, _mountState.IsSlewing, cancellationToken);
-            var isTracking = await PollDriverReadAsync(mount, mount.IsTrackingAsync, _mountState.IsTracking, cancellationToken);
+            var isTracking = await PollSignOfLifeAsync(mount, mount.IsTrackingAsync, cancellationToken) ?? _mountState.IsTracking;
             // The rate the mount really tracks at, whoever set it (the Preview's Track row shows it).
             var trackingRate = isTracking
                 ? (await PollDriverReadAsync(mount, mount.GetTrackingSpeedAsync, _mountState.TrackingRate ?? TrackingSpeed.None, cancellationToken)).OrUnknown()
@@ -594,11 +597,14 @@ internal partial record Session(
                 mount, async ct => await mount.GetAxisAngleAsync(TelescopeAxis.Primary, ct) ?? double.NaN,
                 _mountState.PrimaryAxisAngleDeg, cancellationToken);
 
+            // Null where this poll got no answer: the last known side is shown on, and the latch below waits for a poll that got one.
+            var pierSide = await PollDriverReadOrNullAsync(mount, mount.GetSideOfPierAsync, cancellationToken);
+
             _mountState = new MountState(
                 RightAscension: ra,
                 Declination: dec,
                 HourAngle: hourAngle,
-                PierSide: await PollDriverReadAsync(mount, mount.GetSideOfPierAsync, _mountState.PierSide, cancellationToken),
+                PierSide: pierSide ?? _mountState.PierSide,
                 IsSlewing: isSlewing,
                 IsTracking: isTracking,
                 RaJ2000: raJ2000,
@@ -633,9 +639,9 @@ internal partial record Session(
             {
                 _pierSideMayHaveMoved = true;
             }
-            else if (_pierSideMayHaveMoved)
+            else if (_pierSideMayHaveMoved && pierSide is { } landed)
             {
-                _verifiedPointingState = _mountState.PierSide;
+                _verifiedPointingState = landed;
                 _pierSideMayHaveMoved = false;
             }
 
@@ -945,6 +951,7 @@ internal partial record Session(
     public async Task RunAsync(CancellationToken cancellationToken)
     {
         _failureReason = null;
+        _observingEndedBy = null;
 
         // Claim the equipment for the whole run -- BEFORE the main try, so a conflict is reported as a
         // plain failure rather than running the finally over hardware we never owned. Held across
@@ -1002,10 +1009,18 @@ internal partial record Session(
                 await CoolCamerasForImagingAsync(cancellationToken).ConfigureAwait(false);
 
                 SetPhase(SessionPhase.Flats);
-                if (!await TakeSkyFlatsAsync(TwilightPeriod.Dusk, cancellationToken).ConfigureAwait(false))
+                try
                 {
-                    SetPhase(SessionPhase.Failed);
-                    return;
+                    if (!await TakeSkyFlatsAsync(TwilightPeriod.Dusk, cancellationToken).ConfigureAwait(false))
+                    {
+                        SetPhase(SessionPhase.Failed);
+                        return;
+                    }
+                }
+                catch (Exception ex) when (ex is not SessionFailedException && !cancellationToken.IsCancellationRequested)
+                {
+                    // As at the end of the night (below): flats that fail cost no exposure, so the night goes on without them.
+                    _logger.LogError(ex, "Dusk sky flats failed; the night goes on without them.");
                 }
             }
 
@@ -1026,7 +1041,7 @@ internal partial record Session(
             if (!await InitialRoughFocusAsync(cancellationToken))
             {
                 _logger.LogError("Failed to focus cameras (first time), aborting session.");
-                _failureReason = "Could not achieve initial focus. Check that the covers are open, the sky is clear, and the focuser is near focus.";
+                _failureReason ??= "Could not achieve initial focus. Check that the covers are open, the sky is clear, and the focuser is near focus.";
                 SetPhase(SessionPhase.Failed);
                 return;
             }
@@ -1076,6 +1091,11 @@ internal partial record Session(
                     // propagates to the abort path.
                     _logger.LogError(ex, "End-of-session flats failed; continuing to Finalise.");
                 }
+            }
+
+            if (_observingEndedBy is { } endedBy)
+            {
+                throw new SessionFailedException(endedBy);
             }
 
             SetPhase(SessionPhase.Complete);

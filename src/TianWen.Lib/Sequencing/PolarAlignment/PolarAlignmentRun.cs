@@ -341,9 +341,18 @@ public sealed class PolarAlignmentRun : IAsyncDisposable
                 logger,
                 searchOriginAsync: async token =>
                 {
-                    var ra = await mount.GetRightAscensionAsync(token).ConfigureAwait(false);
-                    var dec = await mount.GetDeclinationAsync(token).ConfigureAwait(false);
-                    return (ra, dec);
+                    try
+                    {
+                        var ra = await mount.ReadStatusAsync(mount.GetRightAscensionAsync, token).ConfigureAwait(false);
+                        var dec = await mount.ReadStatusAsync(mount.GetDeclinationAsync, token).ConfigureAwait(false);
+                        return (ra, dec);
+                    }
+                    catch (Exception ex) when (!token.IsCancellationRequested)
+                    {
+                        // Where the solver starts to look. A mount that does not answer costs it that, not the frame that was taken.
+                        logger.LogWarning(ex, "Polar alignment: {Mount} does not say where it points, so the frame is solved without its position", mount.Name);
+                        return null;
+                    }
                 });
             source = new CaptureSource(guiderSource, guider, -1, [profile.Guider, guideCamUri]);
             refusal = null;
