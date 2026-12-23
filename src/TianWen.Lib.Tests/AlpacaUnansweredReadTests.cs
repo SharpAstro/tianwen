@@ -117,7 +117,16 @@ public class AlpacaUnansweredReadTests(ITestOutputHelper output)
     {
         private const int NotImplemented = 0x400;
 
-        private readonly ConcurrentDictionary<string, string> _values = new() { ["connected"] = "true", ["equatorialsystem"] = "2", ["absolute"] = "true" };
+        // What a mount or a focuser cannot be connected without.
+        private readonly ConcurrentDictionary<string, string> _values = new()
+        {
+            ["connected"] = "true",
+            ["equatorialsystem"] = "2",
+            ["absolute"] = "true",
+            ["maxincrement"] = "1000",
+            ["maxstep"] = "60000",
+            ["tempcompavailable"] = "false",
+        };
         private readonly ConcurrentDictionary<string, (int Number, string Words)> _refusals = new();
         private readonly ConcurrentQueue<string> _asked = new();
         private volatile bool _unreachable;

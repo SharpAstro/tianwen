@@ -20,7 +20,7 @@ public class DALCameraUnansweredReadTests(ITestOutputHelper output)
         var ct = TestContext.Current.CancellationToken;
         var (camera, state, _) = await ScriptedDalCamera.ConnectAsync(output);
         (await camera.GetGainAsync(ct), await camera.GetOffsetAsync(ct), await camera.GetCCDTemperatureAsync(ct), await camera.GetCoolerOnAsync(ct))
-            .ShouldBe(((short)0, 0, 20.0, false), "premise: the camera answers for each");
+            .ShouldBe(((short)40, 10, 20.0, false), "premise: the camera answers for each, with what a native camera is opened at");
 
         foreach (var control in (CMOSControlType[])[CMOSControlType.Gain, CMOSControlType.BlackLevel, CMOSControlType.TemperatureDeci, CMOSControlType.CoolerOn])
         {

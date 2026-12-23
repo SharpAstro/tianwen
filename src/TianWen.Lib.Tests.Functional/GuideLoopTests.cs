@@ -1296,6 +1296,69 @@ public class GuideLoopTests(ITestOutputHelper output) : IDisposable
         output.WriteLine($"Total samples: {guideLoop.ErrorTracker.TotalSamples}");
     }
 
+    /// <summary>
+    /// The worm's phase is a feature of the correction and no condition of it. A lost encoder reply was thrown out of the loop, and the guiding with it.
+    /// </summary>
+    [Fact(Timeout = 60_000)]
+    public async Task ALostEncoderReplyCostsAFrameItsPhaseAndNotTheGuiding()
+    {
+        const int Frames = 20;
+        var ct = TestContext.Current.CancellationToken;
+        var timeProvider = new FakeTimeProviderWrapper(new DateTimeOffset(2025, 6, 15, 22, 0, 0, TimeSpan.Zero));
+        var external = new FakeExternal(output, timeProvider);
+        var mount = new FakeMountDriver(new FakeDevice(DeviceType.Mount, 1), external.BuildServiceProvider());
+        await mount.ConnectAsync(ct);
+        await mount.SetPositionAsync(12.0, 45.0, ct);
+        var initialRa = await mount.GetRightAscensionAsync(ct);
+        var initialDec = await mount.GetDeclinationAsync(ct);
+
+        async ValueTask<Image> RenderFrame(CancellationToken token)
+        {
+            var offsetX = (await mount.GetRightAscensionAsync(token) - initialRa) * 15.0 * 3600.0 / PixelScaleArcsec;
+            var offsetY = (await mount.GetDeclinationAsync(token) - initialDec) * 3600.0 / PixelScaleArcsec;
+            return Image.FromChannel(SyntheticStarFieldRenderer.Render(FrameWidth, FrameHeight, 0,
+                offsetX: offsetX, offsetY: offsetY, starCount: 5, seed: 42, pixelScaleArcsec: PixelScaleArcsec));
+        }
+
+        var tracker = new GuiderCentroidTracker(maxStars: 1);
+        tracker.ProcessFrame((await RenderFrame(ct)).GetChannelArray(0));
+        var pulseTarget = new MountPulseGuideTarget(mount);
+        var calibration = new GuiderCalibration { CalibrationPulseDuration = TimeSpan.FromSeconds(1), CalibrationSteps = 3 };
+        var calResult = (await calibration.CalibrateAsync(pulseTarget, tracker, RenderFrame, timeProvider, ct)).Result;
+        calResult.ShouldNotBeNull();
+        await mount.SetTrackingAsync(true, ct);
+        tracker.Reset();
+        tracker.ProcessFrame((await RenderFrame(ct)).GetChannelArray(0));
+        tracker.SetLockPosition();
+
+        var guideLoop = new GuideLoop(pulseTarget, tracker, new ProportionalGuideController { MinPulseMs = 20 }, timeProvider);
+        guideLoop.SetCalibration(calResult.Value);
+        mount.UnansweredReads[nameof(IMountDriver.GetAxisPositionAsync)] = 5;
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var frames = 0;
+        try
+        {
+            await guideLoop.RunAsync(async token =>
+            {
+                if (++frames >= Frames)
+                {
+                    await cts.CancelAsync();
+                }
+                return await RenderFrame(token);
+            }, TimeSpan.FromSeconds(GuideIntervalSeconds), hourAngle: 0, declination: 45.0, siteLatitude: SiteLatitude,
+                getAxisPosition: mount.GetAxisPositionAsync, wormStepsPerCycleRa: await mount.GetWormPeriodStepsAsync(TelescopeAxis.Primary, ct),
+                cancellationToken: cts.Token);
+        }
+        catch (OperationCanceledException) when (cts.IsCancellationRequested)
+        {
+            // How the loop ends once it has seen the frames asked of it.
+        }
+
+        mount.UnansweredReads[nameof(IMountDriver.GetAxisPositionAsync)].ShouldBe(0, "premise: the replies were lost");
+        frames.ShouldBe(Frames);
+        guideLoop.ErrorTracker.TotalSamples.ShouldBeGreaterThan(0u);
+    }
+
     /// <summary>Pulse target that ignores corrections; the test scripts the star error directly.</summary>
     private sealed class NoOpPulseGuideTarget : IPulseGuideTarget
     {

@@ -131,7 +131,7 @@ public class FilterChangeTests(ITestOutputHelper output)
         var outcome = await FilterChange.ChangeAsync(wheel, FilterWheelMotion.Direct(wheel), R,
             FilterFocuser.Direct(focuser, new FocusDirection(true, true)), time, FakeExternal.CreateLogger(output), "the test", ct);
 
-        outcome.ShouldBe(new FilterChangeOutcome(L, R, 20, null));
+        outcome.ShouldBe(new FilterChangeOutcome(L, R, 20, before + 20));
         (await wheel.GetPositionAsync(ct)).ShouldBe(R);
         (await focuser.GetPositionAsync(ct)).ShouldBe(before + 20);
         (wheelReads.Values, focuser.UnansweredReads.Values).ShouldSatisfyAllConditions(

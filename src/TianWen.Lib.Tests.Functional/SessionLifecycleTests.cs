@@ -292,6 +292,34 @@ public class SessionLifecycleTests(ITestOutputHelper output)
         (await ctx.Mount.AtParkAsync(ct)).ShouldBeTrue();
     }
 
+    /// <summary>
+    /// A mount that does not say whether it is parked was taken for one that is not, by an ASCOM driver, and moved; any other driver's failed read ended the
+    /// run as an unexpected error.
+    /// </summary>
+    [Fact(Timeout = 120_000)]
+    public async Task AMountThatDoesNotSayWhetherItIsParkedEndsTheRunAtItsStartSayingSo()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var ctx = await SessionTestHelper.CreateSessionAsync(output, now: WinterNight, cancellationToken: ct);
+        ((FakeMountDriver)ctx.Mount).UnansweredReads[nameof(IMountDriver.AtParkAsync)] = int.MaxValue;
+
+        (await InitialisationResultAsync(ctx, ct)).ShouldBeFalse();
+        ctx.Session.FailureReason.ShouldNotBeNull().ShouldContain("does not say whether it is parked");
+    }
+
+    /// <summary>A mount that can neither park nor unpark is not parked, as a goto takes it too, so a driver that fails on the question ends no run.</summary>
+    [Fact(Timeout = 120_000)]
+    public async Task AMountThatCannotParkAndFailsOnWhetherItIsParkedStartsTheRun()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var ctx = await SessionTestHelper.CreateSessionAsync(output, now: WinterNight, cancellationToken: ct);
+        var mount = (FakeMountDriver)ctx.Mount;
+        (mount.CanPark, mount.CanUnpark) = (false, false);
+        mount.UnansweredReads[nameof(IMountDriver.AtParkAsync)] = int.MaxValue;
+
+        (await InitialisationResultAsync(ctx, ct)).ShouldBeTrue();
+    }
+
     [Fact(Timeout = 120_000)]
     public async Task DuskFlatsWithTheWindowAlreadyPastLeaveAParkedMountParked()
     {
@@ -508,6 +536,39 @@ public class SessionLifecycleTests(ITestOutputHelper output)
         (await mount.IsTrackingAsync(ct)).ShouldBeFalse("Finalise must stop tracking on a mount that cannot be parked");
     }
 
+    /// <summary>The wait for the park ended at the first reply that was lost, and the mount was disconnected on its way.</summary>
+    [Fact(Timeout = 120_000)]
+    public async Task TheEndOfARunWaitsForTheParkOverLostReplies()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var ctx = await SessionTestHelper.CreateSessionAsync(output, now: WinterNight, cancellationToken: ct);
+        var mount = (FakeMountDriver)ctx.Mount;
+        mount.ParkTakesPolls = 5;
+        mount.UnansweredReads[nameof(IMountDriver.AtParkAsync)] = 2;
+
+        var finaliseTask = await PumpedAsync(ctx.TimeProvider, () => ctx.Track(Task.Run(async () => await ctx.Session.Finalise(ctx.Token), ctx.Token)), ct);
+        await finaliseTask;
+
+        mount.ParkTakesPolls.ShouldBe(0, "it was asked until it said it was parked");
+    }
+
+    [Fact(Timeout = 120_000)]
+    public async Task ACoolerThatDoesNotSayWhetherItIsOnIsSwitchedOffAtTheEndOfARun()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        // No warm-up, which would switch the cooler off itself.
+        await using var ctx = await SessionTestHelper.CreateSessionAsync(
+            output, now: WinterNight, configuration: SessionTestHelper.DefaultConfiguration with { WarmCamerasOnSessionEnd = false }, cancellationToken: ct);
+        await ctx.Camera.SetCoolerOnAsync(true, ct);
+        ctx.Camera.UnansweredReads[nameof(ICameraDriver.GetCoolerOnAsync)] = 1;
+
+        var finaliseTask = await PumpedAsync(ctx.TimeProvider, () => ctx.Track(Task.Run(async () => await ctx.Session.Finalise(ctx.Token), ctx.Token)), ct);
+        await finaliseTask;
+
+        ctx.Camera.UnansweredReads[nameof(ICameraDriver.GetCoolerOnAsync)].ShouldBe(0, "premise: the reply was lost");
+        (await ctx.Camera.GetCoolerOnAsync(ct)).ShouldBeFalse();
+    }
+
     [Fact(Timeout = 120_000)]
     public async Task GivenActiveSessionWhenFinaliseThenShutdownCompletes()
     {
@@ -644,6 +705,41 @@ public class SessionLifecycleTests(ITestOutputHelper output)
         (await coverDriver.GetCoverStateAsync(ct)).ShouldBe(CoverStatus.Closed);
 
         output.WriteLine("Cover closed successfully");
+    }
+
+    [Fact(Timeout = 120_000)]
+    public async Task ACoverThatLosesAFewRepliesStillCloses()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var (session, timeProvider, _, coverDriver) = await CreateSessionWithCoverAsync(ct);
+        await coverDriver.BeginOpen(ct);
+        await timeProvider.SleepAsync(TimeSpan.FromSeconds(10), ct);
+        (await coverDriver.GetCoverStateAsync(ct)).ShouldBe(CoverStatus.Open, "premise");
+        coverDriver.UnansweredReads[nameof(ICoverDriver.GetCoverStateAsync)] = 3;
+
+        await using var work = new BackgroundWork(ct);
+        var closeTask = await PumpedAsync(timeProvider, () => work.Track(Task.Run(async () => await session.MoveTelescopeCoversToStateAsync(CoverStatus.Closed, work.Token), work.Token)), ct);
+
+        (await closeTask).ShouldBeTrue();
+        (await coverDriver.GetCoverStateAsync(ct)).ShouldBe(CoverStatus.Closed);
+    }
+
+    /// <summary>
+    /// A cover that is gone is asked for a minute and not for the longest a cover may take: the parking and the warming up of a run that ends wait on it.
+    /// </summary>
+    [Fact(Timeout = 120_000)]
+    public async Task ACoverThatAnswersNothingIsGivenUpAfterAMinute()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var (session, timeProvider, _, coverDriver) = await CreateSessionWithCoverAsync(ct);
+        coverDriver.AnswersNothing = true;
+        var from = timeProvider.GetUtcNow();
+
+        await using var work = new BackgroundWork(ct);
+        var closeTask = await PumpedAsync(timeProvider, () => work.Track(Task.Run(async () => await session.MoveTelescopeCoversToStateAsync(CoverStatus.Closed, work.Token), work.Token)), ct);
+
+        (await closeTask).ShouldBeFalse();
+        (timeProvider.GetUtcNow() - from).ShouldBeLessThan(TimeSpan.FromMinutes(10), "the longest a moving cover is waited for is the better part of an hour");
     }
 
     [Fact(Timeout = 120_000)]
@@ -831,6 +927,48 @@ public class SessionLifecycleTests(ITestOutputHelper output)
         (exposures[again].Ra - exposures[0].Ra).ShouldBeGreaterThan(0.2);
     }
 
+    /// <summary>
+    /// A camera that answers its state and never gives its picture: the picture is taken again once it is overdue, as the imaging loop does (#2706). Rough focus
+    /// waited for it a quarter of an hour, until it pointed anew.
+    /// </summary>
+    [Fact(Timeout = 120_000)]
+    public async Task RoughFocusTakesAPictureThatNeverComesAgain()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var ctx = await ReadyForRoughFocusAsync(WinterNight, ct);
+        ctx.Camera.WithholdsPicture = true;
+        var exposures = new List<(DateTimeOffset At, TimeSpan Asked, double Ra)>();
+
+        var found = await RoughFocusAsync(ctx, () =>
+        {
+            if (ctx.Camera.LastExposureStartTime is { } started && ctx.Camera.LastExposureIntended is { } asked && (exposures.Count == 0 || exposures[^1].At != started))
+            {
+                exposures.Add((started, asked, ctx.Camera.Target?.RA ?? double.NaN));
+            }
+            if (exposures.Count > 1)
+            {
+                ctx.Camera.WithholdsPicture = false;
+            }
+            return ValueTask.CompletedTask;
+        }, ctx.Token, ct);
+
+        found.ShouldBeTrue();
+        exposures[1].Asked.ShouldBe(exposures[0].Asked, "the same picture again: a longer one says nothing about a picture that never came");
+        exposures[1].Ra.ShouldBe(exposures[0].Ra, 1e-6, "of the same field: a quarter of an hour later the zenith has moved on");
+    }
+
+    /// <summary>The run ended with words about covers and the sky, whatever had happened.</summary>
+    [Fact(Timeout = 120_000)]
+    public async Task RoughFocusOverAMountThatDoesNotAnswerAboutItsTrackingSaysSo()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var ctx = await SessionTestHelper.CreateSessionAsync(output, now: WinterNight, cancellationToken: ct);
+        ((FakeMountDriver)ctx.Mount).UnansweredReads[nameof(IMountDriver.IsTrackingAsync)] = int.MaxValue;
+
+        (await ctx.Session.InitialRoughFocusAsync(ct)).ShouldBeFalse();
+        ctx.Session.FailureReason.ShouldNotBeNull().ShouldContain("does not answer about its tracking");
+    }
+
     /// <summary>A sky that never clears ends the look with the night. Nothing did, and the rig stood open under the day's sky until somebody came.</summary>
     [Fact(Timeout = 120_000)]
     public async Task RoughFocusGivesUpWhenTheNightIsOver()
@@ -976,6 +1114,25 @@ public class SessionLifecycleTests(ITestOutputHelper output)
         mountTimeAfter.ShouldBeGreaterThan(mountTime);
 
         output.WriteLine($"Mount time: {mountTime:u} → {mountTimeAfter:u}");
+    }
+
+    /// <summary>The run looks at the mount's clock many times a minute, all night, and one lost reply used to be thrown out of it.</summary>
+    [Fact(Timeout = 120_000)]
+    public async Task AMountClockThatDoesNotAnswerIsReckonedFromThisComputers()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var ctx = await SessionTestHelper.CreateSessionAsync(output, now: WinterNight, cancellationToken: ct);
+        var mount = (FakeMountDriver)ctx.Mount;
+        await ctx.Session.GetMountUtcNowAsync(ct);
+
+        mount.UnansweredReads[nameof(IMountDriver.TryGetUTCDateFromMountAsync)] = 3;
+        for (var look = 0; look < 3; look++)
+        {
+            await ctx.TimeProvider.SleepAsync(TimeSpan.FromMinutes(1), ct);
+            (await ctx.Session.GetMountUtcNowAsync(ct)).ShouldBe(ctx.TimeProvider.GetUtcNow().UtcDateTime, TimeSpan.FromSeconds(1));
+        }
+
+        mount.UnansweredReads[nameof(IMountDriver.TryGetUTCDateFromMountAsync)].ShouldBe(0, "premise");
     }
 
     // --- WriteImageToFitsFileAsync ---
