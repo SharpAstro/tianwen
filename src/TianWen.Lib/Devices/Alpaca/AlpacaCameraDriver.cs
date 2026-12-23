@@ -1,4 +1,5 @@
-﻿using System;
+﻿using Microsoft.Extensions.Logging;
+using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Globalization;
@@ -28,8 +29,6 @@ internal class AlpacaCameraDriver(AlpacaDevice device, IServiceProvider serviceP
     private int _binX = 1, _binY = 1;
     private int _startX, _startY;
     private int _numX, _numY;
-    private short _gain;
-    private int _offset;
     private bool _fastReadout;
     private bool _coolerOn;
     private double _setCCDTemperature;
@@ -102,7 +101,8 @@ internal class AlpacaCameraDriver(AlpacaDevice device, IServiceProvider serviceP
         {
             try
             {
-                _offset = await Client.GetIntAsync(BaseUrl, AlpacaDeviceType, AlpacaDeviceNumber, "offset", cancellationToken);
+                // Asked to find out whether the camera has one; the value itself is read when it is wanted.
+                await Client.GetIntAsync(BaseUrl, AlpacaDeviceType, AlpacaDeviceNumber, "offset", cancellationToken);
                 OffsetMin = await Client.GetIntAsync(BaseUrl, AlpacaDeviceType, AlpacaDeviceNumber, "offsetmin", cancellationToken);
                 OffsetMax = await Client.GetIntAsync(BaseUrl, AlpacaDeviceType, AlpacaDeviceNumber, "offsetmax", cancellationToken);
                 UsesOffsetValue = true;
@@ -122,7 +122,7 @@ internal class AlpacaCameraDriver(AlpacaDevice device, IServiceProvider serviceP
                     // the list (an ARRAY endpoint -- GetStringAsync would mis-deserialize) so Offsets
                     // is populated and GetOffsetModeAsync can resolve the current index to a name.
                     _offsets = await Client.GetStringArrayAsync(BaseUrl, AlpacaDeviceType, AlpacaDeviceNumber, "offsets", cancellationToken) ?? [];
-                    _offset = await Client.GetIntAsync(BaseUrl, AlpacaDeviceType, AlpacaDeviceNumber, "offset", cancellationToken);
+                    await Client.GetIntAsync(BaseUrl, AlpacaDeviceType, AlpacaDeviceNumber, "offset", cancellationToken);
                     UsesOffsetMode = _offsets.Length > 0;
                 }
                 catch
@@ -134,7 +134,7 @@ internal class AlpacaCameraDriver(AlpacaDevice device, IServiceProvider serviceP
 
         try
         {
-            _gain = (short)await Client.GetIntAsync(BaseUrl, AlpacaDeviceType, AlpacaDeviceNumber, "gain", cancellationToken);
+            await Client.GetIntAsync(BaseUrl, AlpacaDeviceType, AlpacaDeviceNumber, "gain", cancellationToken);
             GainMin = (short)await Client.GetIntAsync(BaseUrl, AlpacaDeviceType, AlpacaDeviceNumber, "gainmin", cancellationToken);
             GainMax = (short)await Client.GetIntAsync(BaseUrl, AlpacaDeviceType, AlpacaDeviceNumber, "gainmax", cancellationToken);
             UsesGainValue = true;
@@ -154,7 +154,7 @@ internal class AlpacaCameraDriver(AlpacaDevice device, IServiceProvider serviceP
                 // (an ARRAY endpoint -- GetStringAsync would mis-deserialize) so Gains is populated
                 // and GetGainModeAsync can resolve the current index to a name.
                 _gains = await Client.GetStringArrayAsync(BaseUrl, AlpacaDeviceType, AlpacaDeviceNumber, "gains", cancellationToken) ?? [];
-                _gain = (short)await Client.GetIntAsync(BaseUrl, AlpacaDeviceType, AlpacaDeviceNumber, "gain", cancellationToken);
+                await Client.GetIntAsync(BaseUrl, AlpacaDeviceType, AlpacaDeviceNumber, "gain", cancellationToken);
                 UsesGainMode = _gains.Length > 0;
             }
             catch
@@ -264,26 +264,44 @@ internal class AlpacaCameraDriver(AlpacaDevice device, IServiceProvider serviceP
         set { _numY = value; _ = PutPropertyAsync("numy", "NumY", value); }
     }
 
-    public ValueTask<int> GetOffsetAsync(CancellationToken cancellationToken = default)
-        => ValueTask.FromResult(UsesOffsetValue || UsesOffsetMode ? _offset : int.MinValue);
+    /// <remarks>As <see cref="GetGainAsync"/>: an unknown is <see cref="int.MinValue"/>.</remarks>
+    public async ValueTask<int> GetOffsetAsync(CancellationToken cancellationToken = default)
+        => UsesOffsetValue || UsesOffsetMode ? await ReadSettingAsync("offset", cancellationToken) ?? int.MinValue : int.MinValue;
 
     public async ValueTask SetOffsetAsync(int value, CancellationToken cancellationToken = default)
-    {
-        await PutPropertyAsync("offset", "Offset", value);
-        _offset = value;
-    }
+        => await PutPropertyAsync("offset", "Offset", value);
 
     public int OffsetMin { get; private set; }
     public int OffsetMax { get; private set; }
     public IReadOnlyList<string> Offsets => _offsets;
 
-    public ValueTask<short> GetGainAsync(CancellationToken cancellationToken = default)
-        => ValueTask.FromResult(UsesGainValue || UsesGainMode ? _gain : short.MinValue);
+    /// <remarks>
+    /// Asked of the server each time, never remembered: the driver's own window, another client or a reconnect on the server changes it, and a run
+    /// looks before every exposure to put it back (<c>Session.StartRunExposureAsync</c>). A server that does not answer is an unknown,
+    /// <see cref="short.MinValue"/>, as the ASCOM driver says it.
+    /// </remarks>
+    public async ValueTask<short> GetGainAsync(CancellationToken cancellationToken = default)
+        => (UsesGainValue || UsesGainMode) && await ReadSettingAsync("gain", cancellationToken) is { } gain ? (short)gain : short.MinValue;
 
     public async ValueTask SetGainAsync(short value, CancellationToken cancellationToken = default)
+        => await PutPropertyAsync("gain", "Gain", (int)value);
+
+    private async ValueTask<int?> ReadSettingAsync(string endpoint, CancellationToken cancellationToken)
     {
-        await PutPropertyAsync("gain", "Gain", (int)value);
-        _gain = value;
+        if (!Connected)
+        {
+            return null;
+        }
+
+        try
+        {
+            return await Client.GetIntAsync(BaseUrl, AlpacaDeviceType, AlpacaDeviceNumber, endpoint, cancellationToken);
+        }
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+        {
+            Logger.LogWarning(ex, "Could not read the {Setting} of {Camera}", endpoint, Name);
+            return null;
+        }
     }
 
     public short GainMin { get; private set; }

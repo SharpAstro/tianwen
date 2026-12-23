@@ -45,6 +45,18 @@ public class CameraSettingsFormTests
         (set.Text, set.IsSet).ShouldBe(("56", true));
     }
 
+    /// <summary>The offset a connected camera stands at is shown and stepped off like the gain: one press of + must not send 0 to a camera at 30.</summary>
+    [Fact]
+    public void TheOffsetTheCameraStandsAtIsShownAndSteppedOff()
+    {
+        var now = Reads(139) with { Offset = 30 };
+
+        CameraSettingsForm.Show(Camera(), Offset, now).Text.ShouldBe("(30)");
+        CameraSettingsForm.Step(Camera(), Offset, up: true, fine: false, now).Offset.ShouldBe(40);
+        CameraSettingsForm.Step(Camera(), Offset, up: false, fine: true, now).Offset.ShouldBe(29);
+        CameraSettingsForm.Show(Camera(), Offset, Reads(139)).Text.ShouldBe(CameraSettingsForm.CamerasOwn, "a camera that cannot say its offset");
+    }
+
     /// <summary>What a value is for, and where one in brackets comes from: each of the four says something of its own.</summary>
     [Fact]
     public void EveryValueSaysOnHoverWhereItComesFrom()

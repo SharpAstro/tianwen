@@ -377,6 +377,31 @@ namespace TianWen.Lib.Tests.Functional
             ((int)await driver.GetGainAsync(ct), await driver.GetOffsetAsync(ct)).ShouldBe(((int)short.MinValue, int.MinValue));
         }
 
+        /// <summary>
+        /// A gain and an offset changed on the server, past our driver, are what our driver reads: a run looks before every exposure, and a driver
+        /// that answered what it last set would leave the change in place for the night.
+        /// </summary>
+        [Fact]
+        public async Task OurOwnDriverReadsTheGainAndTheOffsetTheCameraStandsAtNow()
+        {
+            var client = NewAlpacaClient();
+            var ct = TestContext.Current.CancellationToken;
+            await client.PutAsync(_baseUrl, "camera", 0, "connected", [new("Connected", "true")], ct);
+            _hub.ShouldNotBeNull().TryGetConnectedDriver<FakeCameraDriver>(new Uri("Camera://FakeDevice/FakeCamera1"), out var camera).ShouldBeTrue();
+
+            var node = new Uri(_baseUrl);
+            var device = new AlpacaDevice(DeviceType.Camera, "node-camera", node.Host, node.Port, deviceNumber: 0, "The node's camera") { Client = client };
+            var driver = new AlpacaCameraDriver(device, _app.ShouldNotBeNull().Services);
+            await driver.ConnectAsync(ct);
+            await driver.SetGainAsync(100, ct);
+            await driver.SetOffsetAsync(20, ct);
+
+            await camera.ShouldNotBeNull().SetGainAsync(200, ct);
+            await camera.SetOffsetAsync(30, ct);
+
+            ((int)await driver.GetGainAsync(ct), await driver.GetOffsetAsync(ct)).ShouldBe((200, 30));
+        }
+
         [Fact]
         public async Task AnUnknownMemberIsNotImplementedRatherThanAServerError()
         {

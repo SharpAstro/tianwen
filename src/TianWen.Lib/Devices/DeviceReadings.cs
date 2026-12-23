@@ -39,6 +39,9 @@ public readonly record struct CameraReading(
     /// <summary>Exposing, downloading or otherwise at work: what a disconnect or a new exposure has to wait for.</summary>
     public bool IsBusy => State is not (CameraState.Idle or CameraState.NotConnected);
 
+    /// <summary>The offset it stands at; null when it has none or cannot say. Nullable, so that <c>default(CameraReading)</c> says unknown, not 0.</summary>
+    public int? Offset { get; init; }
+
     /// <summary>The gain it stands at, or null when it has none or cannot say.</summary>
     public short? KnownGain => (UsesGainValue || UsesGainMode) && Gain != short.MinValue ? Gain : null;
 

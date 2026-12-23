@@ -156,7 +156,12 @@ public static class CameraSettingsForm
         _ => null,
     };
 
-    private static int? PresentValueOf(CameraSettingKind kind, CameraReading? now) => kind is CameraSettingKind.Gain ? now?.KnownGain : null;
+    private static int? PresentValueOf(CameraSettingKind kind, CameraReading? now) => kind switch
+    {
+        CameraSettingKind.Gain => now?.KnownGain,
+        CameraSettingKind.Offset => now?.Offset,
+        _ => null,
+    };
 
     /// <summary>
     /// The values it can take and how far a press goes. The camera's own range where it is connected; without one any number is taken, since a

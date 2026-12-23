@@ -217,7 +217,9 @@ went nowhere, and the first telescope's setpoint was sent for every camera of th
 - **Held where the run starts an exposure** (`StartRunExposureAsync`: lights, scouts, focus and solving frames, flats). The camera is read
   first, and set back where it stands elsewhere. A native camera that drops out comes back at 40 % of its gain's range (`DALCameraDriver`), and
   the lights after it would need darks nobody has. The look is part of the resilient call, behind its reconnect, since that is what loses the
-  settings. The rough focus alone starts exposures of its own: it looks at a high gain and puts the camera's back.
+  settings. A driver therefore asks the camera each time and never answers from what it remembers setting, the Alpaca one included: a gain
+  changed on the server (the driver's own window, another client, a reconnect there) is otherwise kept for the rest of the night
+  (`OurOwnDriverReadsTheGainAndTheOffsetTheCameraStandsAtNow`). The rough focus alone starts exposures of its own: it looks at a high gain and puts the camera's back.
 
 **What the camera does not take ends the run at its start**, in words that say who asked ("The session's settings ask for gain 700 on telescope
 'RC8', but ZWO ASI533MM Pro takes a gain between 0 and 570."): a value out of its range, one it refuses, and one it reads differently after it
