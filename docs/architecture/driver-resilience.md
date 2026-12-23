@@ -161,6 +161,13 @@ focuser's temperature is asked for at connect like ASCOM's; the mount's clock is
 **Native cameras** (`DALCameraDriver.ReadControlAsync`): gain, offset, sensor temperature and cooler state fault with the SDK's own code. A camera
 that is closed, or being closed, keeps the neutral value.
 
+**ZWO's focuser and filter wheel** (`ZWODriverException.ForRefused`) fault with the SDK's own code as an `IOException`. Until 12.0 it was a type of their
+own, which no resilient call knew, so one refused read ended what asked. A value out of range and a call the device does not know stay refusals. One code is
+an answer: a general error to the focuser's temperature says that it has none to give.
+
+**QHY's focuser and filter wheel on a serial port** fault on every read ([`qhy-serial-protocols.md`](qhy-serial-protocols.md)). Left as it was: a wheel on a
+camera's cable, whose binding answers -1 both for a wheel that turns and for a question the SDK refused (the last section there says why).
+
 **Native serial drivers**: each protocol document says which of its reads break the rule; #810 has the list.
 
 ### A failed read is an unknown, and the caller says what to do with it

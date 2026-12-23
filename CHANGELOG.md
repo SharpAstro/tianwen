@@ -169,6 +169,19 @@ the sky atlas worked. The clock counts now, as every other mount's does; a run s
 had none to choose, and neither had a camera with several readout modes. The Session tab shows a gain by its name once the camera is connected, an
 Alpaca camera's too, where it stepped through numbers by ten.
 
+**A QHY Q-Focuser is found and connects.** TianWen's own driver for it took the firmware's date for a text, which it is not, so it never got past the
+first answer of a real one. What came after was wrong as well: it never asked where the focuser stands, so no move would have ended. It now asks for the
+position each time, takes a move for over when the focuser is there or has stood still for ten seconds, and says in the log when one stopped short. The
+temperature is the external probe's, and without a probe there is none (#1761). **It is built from what other drivers of this focuser do and what was
+measured on real ones, and has run against a stand-in only**, so watch the first moves on yours.
+
+**A QHYCFW3 filter wheel on its own USB cable reaches every slot.** A turn to slot 11 or beyond was sent as two turns, and a wheel standing at one read as a
+wheel that turns for ever, as did one that does not answer: that is an error now. The wheel showed one slot more than it has. It connects while it is
+still finding its first slot after being switched on, and where it does not answer the refusal names the button inside its case, which chooses between
+its own cable and a camera's. **If yours now shows one slot too few, please report it with its firmware's date**, which is in the name it is found under.
+
+**A ZWO focuser's or filter wheel's lost answer is asked for again**, as a camera's is, where the first one counted as final.
+
 **The session settings page shows its words whole.** Its longest descriptions ended in an ellipsis however wide the window was; now only a narrow
 window cuts them, and the row says the whole of them on hover. The focus filter's value can be read at night (it stood at 1.8:1 on its fill, now at
 5.8:1) and is named in words: Auto, Luminance or Scheduled. So can the description of the chosen row (2.9:1 before, 4.1:1 now). While a session runs
