@@ -82,6 +82,9 @@ come from `Microsoft.Testing.Extensions.CrashDump` / `.HangDump` / `.TrxReport`,
   `pwsh tools/run-capped.ps1 -LimitMB 1200 <the test program> -class <name> -maxThreads 2`. It ends with what the run took at most, which
   is the figure for the next limit. .NET takes three quarters of the limit for the computer's memory, so what plans by that
   (`MemoryBudget`, `Array2DPool`) plans smaller there than on CI. For the same reason the limit is not one the test program sets for itself.
+  A build goes through it too, one at a time: `pwsh tools/run-capped.ps1 -LimitMB 2100 dotnet build <project> -c Release /m:1
+  /p:RunAnalyzers=false` (a slash, since PowerShell takes `-p:Name=value` apart; CI runs the analyzers). The script keeps the compiler in the
+  job and gives it one heap, where it asks for one for each processor.
 - **What a test needs at once is measured too**: `TIANWEN_TEST_COST_PEAKS=1` beside the cost file adds the heap a
   test started from, the heap's peak and the working set's (`docs/architecture/ci-test-times.md`, "How much memory a
   test needs").

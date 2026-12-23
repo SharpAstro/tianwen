@@ -320,7 +320,7 @@ namespace TianWen.UI.Abstractions
                     new(SiteTieBreaker.Mount, "Mount") { Hit = new HitResult.ButtonHit("TieMount") },
                     new(SiteTieBreaker.Profile, "Profile") { Hit = new HitResult.ButtonHit("TieProfile") },
                 ];
-                var tieStyle = new Layout.ButtonGroupStyle(SlotActive, SlotNormal, GuiTheme.PrimaryButtonInk, BodyText, GuiTheme.Hover(SlotNormal));
+                var tieStyle = SlotActive.InGroup(SlotNormal, BodyText, GuiTheme.Hover(SlotNormal));
                 var tieRow = Layout.Builder.HStack(
                         Layout.Builder.Text("  Tie:", BaseFontSize * 0.85f, DimText).WFixed(labelW).HStar(),
                         Layout.Builder.ButtonGroup(tieOptions, pd.SiteTieBreaker,
@@ -391,15 +391,17 @@ namespace TianWen.UI.Abstractions
                         input, inputFontSize: BaseFontSize * 0.9f);
                 // The switch and the two responses are ONE cycle button each showing the PENDING value, the way
                 // a device setting is edited ("Dec Pulse as GOTO": Yes / No; an enum cycles through its values)
-                // -- not a pair of pills, which painted both halves in the active colour (CreateButton IS
-                // SegmentActive) and wrote the profile on every click, past Cancel.
+                // -- not a pair of pills, which painted both halves in the active colour and wrote the profile
+                // on every click, past Cancel.
                 var state = State;
+                var edit = EditButton;
                 Layout.Node CycleRow(string label, string value, string hit, Action cycle) =>
                     Layout.Builder.HStack(
                             Layout.Builder.Text(label, BaseFontSize * 0.85f, DimText).WFixed(labelW).HStar(),
-                            Layout.Builder.Text(value, BaseFontSize * 0.85f, EditButtonInk, TextAlign.Center, TextAlign.Center)
-                                .WStar().HStar().Bg(EditButtonBg).BgHover(GuiTheme.Hover(EditButtonBg))
-                                .Clickable(new HitResult.ButtonHit(hit), _ => cycle()))
+                            Layout.Builder.Text(value, BaseFontSize * 0.85f, edit.Ink, TextAlign.Center, TextAlign.Center)
+                                .WStar().HStar().Bg(edit.Fill).BgHover(edit.Lit)
+                                .Clickable(new HitResult.ButtonHit(hit), _ => cycle())
+                                .WithEdgeOf(edit))
                         .RowH(BaseButtonHeight);
                 static MountLimitResponse NextResponse(MountLimitResponse r) => r switch
                 {
@@ -616,7 +618,7 @@ namespace TianWen.UI.Abstractions
 
             var capturedSlot = slot;
             var capturedAppState = appState;
-            var arrowColor = isActive ? GuiTheme.ReadableInk(SlotActive, AccentInstruct) : SlotDimText;
+            var arrowColor = isActive ? SlotActive.InkFor(AccentInstruct) : SlotDimText;
             var isAssigned = deviceUri is not null && deviceUri != NoneDevice.Instance.DeviceUri;
             var indKey = $"slotInd:{slot}";
 
@@ -705,9 +707,10 @@ namespace TianWen.UI.Abstractions
             var capturedIdx = otaIndex;
             var designLabel = $"  Design: {ota.OpticalDesign}";
             var designBtnW = Renderer.MeasureText(designLabel.AsSpan(), fontPath, BaseFontSize * 0.9f).Width + BasePadding * 4f;
+            var edit = EditButton;
             var designRow = Layout.Builder.HStack(
-                    Layout.Builder.Text(designLabel, BaseFontSize * 0.9f, EditButtonInk, TextAlign.Center, TextAlign.Center)
-                        .WFixed(designBtnW).HStar().Bg(EditButtonBg).BgHover(GuiTheme.Hover(EditButtonBg))
+                    Layout.Builder.Text(designLabel, BaseFontSize * 0.9f, edit.Ink, TextAlign.Center, TextAlign.Center)
+                        .WFixed(designBtnW).HStar().Bg(edit.Fill).BgHover(edit.Lit)
                         .Clickable(new HitResult.ButtonHit($"CycleDesign{otaIndex}"), _ =>
                         {
                             if (appState.ActiveProfile is { } prof && prof.Data is { } data)
@@ -717,7 +720,8 @@ namespace TianWen.UI.Abstractions
                                 var newData = EquipmentActions.UpdateOTA(data, capturedIdx, opticalDesign: nextDesign);
                                 PostSignal(new UpdateProfileSignal(newData));
                             }
-                        }),
+                        })
+                        .WithEdgeOf(edit),
                     Layout.Builder.Spacer().Stretch())
                 .RowH(BaseButtonHeight);
 

@@ -135,6 +135,9 @@ namespace TianWen.UI.Abstractions
             ControlFillHover   = new RGBAColor32(0x34, 0x12, 0x00, 0xff),
             ControlFillPressed = new RGBAColor32(0x46, 0x18, 0x00, 0xff),
             ControlEdge        = new RGBAColor32(0xb8, 0x3c, 0x00, 0xff),
+            // Where the keyboard is. The accent is what is CHOSEN at night, drawn as an edge (Chosen), so a ring of the accent round a control said the
+            // same thing twice. An amber: as much green as it takes to be told from the accent, on a ring two units wide and a field's border, the least area of any role.
+            Focus              = new RGBAColor32(0xff, 0xb0, 0x00, 0xff),
         };
 
         /// <summary>
@@ -434,24 +437,77 @@ namespace TianWen.UI.Abstractions
         /// <summary>An inert button: cancel, an unselected segment, a disabled action.</summary>
         public static RGBAColor32 NeutralButtonBg => Palette.Separator;
 
-        /// <summary>The selected segment or the emphasised-but-not-committing action.</summary>
-        public static RGBAColor32 PrimaryButtonBg => Mix(Palette.PanelBg, Palette.Accent, 0.55f);
+        /// <summary>
+        /// Width of the edge round what is chosen at night, in design units: two, where a button that can be pressed has an edge of one. The night's two oranges
+        /// are only 2:1 apart, so the colour alone would leave a choice and a button beside it to be told by a shade.
+        /// </summary>
+        private const float ChosenEdgeWidth = 2f;
 
-        /// <summary>The words on a <see cref="PrimaryButtonBg"/> fill: the palette's body text or its ground, whichever measures better there.</summary>
+        /// <summary>What is chosen, or on: a segment, a switch of the toolbar, the row of the slot being filled.</summary>
         /// <remarks>
-        /// Never the accent (<see cref="UiPalette.HeaderText"/>): on a wash of itself it is 2.3:1 by day, and the planetary panel wrote what was chosen
-        /// in it. By day this is the body text, 7.1:1 in Light and 5.5:1 in Dark. At night the wash lies between the two, so neither reads well on it:
-        /// the ground is 2.9:1 where the body text is 1.8:1.
+        /// By day a wash of the accent under the palette's body text or its ground, whichever measures better there: the body text, 7.1:1 in Light and 5.5:1 in
+        /// Dark. Never under the accent (<see cref="UiPalette.HeaderText"/>), which is 2.3:1 on a wash of itself and is what the planetary panel wrote its
+        /// choices in. Under the pointer the wash steps away from its words, where <see cref="Hover(RGBAColor32)"/> steps toward them and takes Dark's to 4.1:1.
+        /// <para>
+        /// At night the header's dark fill with the accent round it and on it: 6.8:1, and 5.8:1 under the pointer. A wash there lies half way between the
+        /// palette's two inks and carries neither, its ground at 2.9:1 and its body text at 1.8:1. The full accent would read as well and is
+        /// <see cref="GoButtonBg"/>'s, a bright patch in the dark for every choice on a page.
+        /// </para>
         /// </remarks>
-        public static RGBAColor32 PrimaryButtonInk => Palette.InkOn(PrimaryButtonBg);
+        public static ControlLook Chosen
+        {
+            get
+            {
+                if (State is UiThemeState.Night)
+                {
+                    var dark = Palette.HeaderBg;
+                    return new ControlLook(dark, Hover(dark), Palette.Accent, Palette.Accent, ChosenEdgeWidth);
+                }
 
-        /// <summary>A <see cref="PrimaryButtonBg"/> fill under the pointer: a step away from its ink, where <see cref="Hover(RGBAColor32)"/> steps toward it and takes Dark's words to 4.1:1.</summary>
-        public static RGBAColor32 PrimaryButtonHoverBg => HoverAwayFrom(PrimaryButtonInk, PrimaryButtonBg);
+                var wash = Mix(Palette.PanelBg, Palette.Accent, 0.55f);
+                var ink = Palette.InkOn(wash);
+                return new ControlLook(wash, HoverAwayFrom(ink, wash), ink);
+            }
+        }
+
+        /// <summary><see cref="Chosen"/> at night, when everything chosen looks alike; <paramref name="byDay"/> otherwise, for a place that has a fill of its own by day.</summary>
+        public static ControlLook ChosenOr(in ControlLook byDay) => State is UiThemeState.Night ? Chosen : byDay;
+
+        /// <summary>
+        /// A button that shows a value and changes it (one that steps through a few, a - or a +, one that opens an editor): the standard button's look at night,
+        /// <paramref name="byDay"/> otherwise.
+        /// </summary>
+        /// <remarks>
+        /// By day these stand on a wash of the accent, shallower than what is chosen or as deep. At night such a wash carries no ink that reads (2.3:1 on the
+        /// Equipment tab's), and the look of what is chosen would say that the value is one of several on show.
+        /// </remarks>
+        public static ControlLook ValueButtonOr(in ControlLook byDay) => State is UiThemeState.Night
+            ? new ControlLook(Palette.ControlFill, Palette.ControlFillHover, Palette.BodyText, Palette.ControlEdge, Metrics.ControlEdgeWidth)
+            : byDay;
+
+        /// <summary>A list's scroll bar in the palette's colours. Every list goes through here where it is drawn, each frame, so a change of theme reaches its bar with the next one.</summary>
+        /// <remarks>
+        /// The library draws a bar in a fixed blue-grey where the host states nothing: near-black on a light page, and at night the one blue on it. While each list
+        /// had to state it for itself, five of them and every menu did not. <c>EveryScrollBarIsThemedTests</c> reads the source for one that goes round this.
+        /// </remarks>
+        public static ListScrollController Themed(ListScrollController scroll)
+        {
+            scroll.TrackColor = Palette.Separator;
+            scroll.ThumbColor = Palette.SeparatorStrong;
+            return scroll;
+        }
+
+        /// <summary>A drop-down menu with its scroll bar, which it has where its entries outgrow the room, in the palette's colours (<see cref="Themed(ListScrollController)"/>).</summary>
+        public static DropdownMenuState<T> Themed<T>(DropdownMenuState<T> menu)
+        {
+            Themed(menu.Scroll);
+            return menu;
+        }
 
         /// <summary>
         /// The button that starts the thing: Start, Done, Confirm, Connect All. The accent at full strength (#2125): the
         /// brand's orange is the colour of the primary action, and green is left meaning a STATE that is good (online,
-        /// guiding well, a clear frame). Solid where <see cref="PrimaryButtonBg"/> is a mix, so "start" outranks "selected".
+        /// guiding well, a clear frame). Solid where <see cref="Chosen"/> is a mix by day and an edge at night, so "start" outranks "selected".
         /// Its label is <see cref="GoButtonInk"/>, never a text role: a mid orange carries neither ink well, the full
         /// accent carries one of them in every state, and which one differs by state.
         /// </summary>
@@ -484,7 +540,7 @@ namespace TianWen.UI.Abstractions
         /// <remarks>At night a shallower wash, as deep as the night's text is read on (3.6:1, where the day's depth leaves it 2.5:1).</remarks>
         public static RGBAColor32 DangerButtonBg => Mix(Palette.PanelBg, Palette.Error, State is UiThemeState.Night ? 0.3f : 0.5f);
 
-        /// <summary>A <see cref="DangerButtonBg"/> fill under the pointer: a step away from its ink, as <see cref="PrimaryButtonHoverBg"/> is, since a step toward it leaves the night's 3.0:1.</summary>
+        /// <summary>A <see cref="DangerButtonBg"/> fill under the pointer: a step away from its ink, as that of what is <see cref="Chosen"/> by day, since a step toward it leaves the night's 3.0:1.</summary>
         public static RGBAColor32 DangerButtonHoverBg => HoverAwayFrom(InkOn(DangerButtonBg), DangerButtonBg);
 
         /// <summary>

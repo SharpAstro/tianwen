@@ -200,14 +200,14 @@ namespace TianWen.UI.Abstractions
         private Layout.Node PanelButton(string label, string hit, bool enabled,
             Action onPress, string? widthSample = null, bool on = false)
         {
-            var (fill, lit, ink) = ToggleLook(on);
+            var look = ToggleLook(on);
             var button = Layout.Builder.Text(label, BaseFontSize,
-                    enabled ? ink : GuiTheme.ReadableInk(fill, ViewerTheme.Palette.DimText),
+                    enabled ? look.Ink : GuiTheme.ReadableInk(look.Fill, ViewerTheme.Palette.DimText),
                     hAlign: TextAlign.Center, widthSample: widthSample)
                 // The button is its padding: a text node measures its face's line box (DIR.Lib 11.20), so
                 // "Calibrate" and "Auto" beside it are one height whatever glyphs each holds.
                 .PadX(WbGap)
-                .Bg(fill)
+                .Bg(look.Fill)
                 .Clickable(new HitResult.ButtonHit(hit),
                     _ =>
                     {
@@ -220,7 +220,7 @@ namespace TianWen.UI.Abstractions
 
             // Lit under the pointer only when a press would do something: a dim button that lit up would
             // promise the action its dimness is refusing.
-            return enabled ? button.BgHover(lit) : button;
+            return (enabled ? button.BgHover(look.Lit) : button).WithEdgeOf(look);
         }
 
         /// <summary>

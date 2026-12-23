@@ -79,12 +79,20 @@ public class PlanetaryControlPanelTests
         /// <summary>Presses the control <paramref name="action"/> names the way a click arrives, through the router, where it was painted.</summary>
         public void Press(string action)
         {
-            var region = GetRegisteredRegions().Where(r => IsControl(r.Result, action))
-                .Select(static r => (ClickableRegion?)r).SingleOrDefault().ShouldNotBeNull($"the panel offers {action}");
-            var (x, y) = (region.X + region.Width / 2f, region.Y + region.Height / 2f);
+            var region = Control(action);
+            PressAt(region.X + region.Width / 2f, region.Y + region.Height / 2f);
+        }
+
+        /// <summary>A click at a place of the panel, whatever was painted there.</summary>
+        public void PressAt(float x, float y)
+        {
             Router.Handle(new InputEvent.MouseDown(x, y));
             Router.Handle(new InputEvent.MouseUp(x, y));
         }
+
+        /// <summary>Where the control <paramref name="action"/> names was painted.</summary>
+        public ClickableRegion Control(string action) => GetRegisteredRegions().Where(r => IsControl(r.Result, action))
+            .Select(static r => (ClickableRegion?)r).SingleOrDefault().ShouldNotBeNull($"the panel offers {action}");
 
         /// <summary>The router every press and key goes through; one per host, so the keyboard's list outlives a press.</summary>
         private InputRouter? _router;
@@ -501,6 +509,25 @@ public class PlanetaryControlPanelTests
         rig.Press("HighSpeed");
 
         rig.Capture.TakeChanges().ShouldNotBeNull().HighSpeed.ShouldBe(false);
+    }
+
+    /// <summary>High speed is a label and DSN-1's switch, and only the switch takes the press, as on every row that has one.</summary>
+    [Theory]
+    [InlineData(1f)]
+    [InlineData(1.5f)]
+    public void APressOnTheHighSpeedLabelOrBesideItsSwitchFlipsNothing(float scale)
+    {
+        using var rig = new Rigged(scale, capturing: true);
+        var track = rig.Host.Control("HighSpeed");
+        var label = rig.Host.GetCapturedLayout().Single(static n => n.Node is Layout.Node.Leaf { Content: Layout.Content.Text { Value: "High speed" } }).Bounds;
+        track.Width.ShouldBe(40f * scale, 1f, "a Regular switch's track");
+
+        rig.Host.PressAt(label.X + label.Width / 2f, label.Y + label.Height / 2f);
+        rig.Host.PressAt(track.X - 2f * scale, track.Y + track.Height / 2f);
+        rig.Capture.TakeChanges().ShouldBeNull("neither its label nor the room beside it is the switch");
+
+        rig.Press("HighSpeed");
+        rig.Capture.TakeChanges().ShouldNotBeNull().HighSpeed.ShouldBe(false, "the switch is");
     }
 
     [Theory]

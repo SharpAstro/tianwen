@@ -152,8 +152,8 @@ namespace TianWen.Lib.Tests
             Layout.Node? RowFor(string field) => Flatten(tree).FirstOrDefault(n =>
                 n.Hit is HitResult.SlotHit<AssignTarget> { Slot: AssignTarget.ProfileLevel p } && p.Field == field);
 
-            RowFor("Mount")!.Background.ShouldBe(style.SlotActive);
-            RowFor("Guider")!.Background.ShouldBe(style.SlotNormal);
+            RowFor("Mount").ShouldNotBeNull().Background.ShouldBe(style.SlotActive.Fill);
+            RowFor("Guider").ShouldNotBeNull().Background.ShouldBe(style.SlotNormal);
         }
 
         [Fact]

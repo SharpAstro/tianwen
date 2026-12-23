@@ -29,7 +29,7 @@ partial class ImageRendererBase<TSurface>
     private const string ReduceLevelLabel = "Sky at";
 
     // The reduce's sky level, a share of the display range. Below 0.02 the sky is black and takes the faint structure with
-    // it; above 0.4 there is no stretched sky left to take down, and off is the checkbox's job.
+    // it; above 0.4 there is no stretched sky left to take down, and off is the switch's job.
     private const float ReduceLevelMin = 0.02f;
     private const float ReduceLevelMax = 0.4f;
 
@@ -122,17 +122,15 @@ partial class ImageRendererBase<TSurface>
 
         // The reduce: on or off, and to what share of itself the sky goes.
         rows.Add(Layout.Builder.Text(ReduceHeading, small, ViewerTheme.Palette.DimText).WStar());
-        var checkStyle = new Layout.CheckboxStyle(ToolbarButtonBg, ViewerTheme.Palette.BodyText,
-            ViewerTheme.Palette.BodyText, GuiTheme.Hover(ToolbarButtonBg));
-        rows.Add(Layout.Builder.Checkbox("Reduce background", state.BackgroundReduceEnabled,
-                on =>
-                {
-                    state.BackgroundReduceEnabled = on;
-                    state.NeedsRedraw = true;
-                },
-                checkStyle, BaseFontSize, new HitResult.ButtonHit("BackgroundReduce"),
-                disabledReason: !stretched ? ReduceNeedsStretchReason : state.BackgroundReduceStandsDown ? ReducePlanetaryReason : null)
-            .WStar());
+        // Dimmed with its reason where the reduce cannot run, as the dial below it is.
+        rows.Add(FormRowLayout.SwitchRow("Reduce background", state.BackgroundReduceEnabled, "BackgroundReduce",
+            on =>
+            {
+                state.BackgroundReduceEnabled = on;
+                state.NeedsRedraw = true;
+            },
+            BaseFontSize, reducible ? ViewerTheme.Palette.BodyText : ViewerTheme.Palette.DimText,
+            lockedReason: reducible ? null : stretched ? ReducePlanetaryReason : ReduceNeedsStretchReason));
         rows.Add(ToneDialRow(ReduceLevelLabel, _backgroundReduceSlider, UiFormat.Percent0(state.BackgroundSkyLevel),
             BackgroundReduceFill));
         if (ReducedSkyInWords(stretch, state, inv) is { } reduced)

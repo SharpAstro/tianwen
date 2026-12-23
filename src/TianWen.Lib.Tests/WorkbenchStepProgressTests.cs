@@ -334,7 +334,7 @@ public sealed class WorkbenchStepProgressCaptureTests : IDisposable
 
     public void Dispose() => _folders.Dispose();
 
-    // The Workbench scrollers and the dim ink go through Themed and ReadableDim, so Night keeps its "no blue anywhere" and its
+    // The Workbench scrollers and the dim ink go through GuiTheme.Themed and ReadableDim, so Night keeps its "no blue anywhere" and its
     // readable text; a scroller or a dim line that goes back to the defaults fails here.
     [Fact]
     public void AWorkbenchScrollerSpendsNoBlueAtNightAndDimInkIsReadableThere()
@@ -342,7 +342,7 @@ public sealed class WorkbenchStepProgressCaptureTests : IDisposable
         try
         {
             GuiTheme.Apply(UiThemeState.Night, desktopIsDark: true);
-            var scroll = WorkbenchScreen<RgbaImage>.Themed(new ListScrollController());
+            var scroll = GuiTheme.Themed(new ListScrollController());
 
             scroll.TrackColor.ShouldBe(GuiTheme.Palette.Separator);
             scroll.ThumbColor.ShouldBe(GuiTheme.Palette.SeparatorStrong);

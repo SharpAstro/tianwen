@@ -85,13 +85,14 @@ namespace TianWen.UI.Abstractions
                     .Clickable(new HitResult.ButtonHit(action), _ => { onClick(); });
 
             var buttonRowH = MathF.Max(BaseRowHeight * 1.2f, GuiTheme.Metrics.ButtonHeight);
+            var source = GuiTheme.ValueButtonOr(GuiTheme.Chosen);
 
             var content = Layout.Builder.VStack(
                 Layout.Builder.Text("Flat Capture", BaseFontSize, HeaderText).RowH(BaseRowHeight),
                 Layout.Builder.Spacer().RowH(BasePadding),
                 LabeledRow("Source",
-                    Layout.Builder.Text(FlatSourceLabel(state.FlatSetupSource), BaseFontSize * 0.78f, GuiTheme.PrimaryButtonInk, TextAlign.Center, TextAlign.Center)
-                        .Bg(GuiTheme.PrimaryButtonBg).BgHover(GuiTheme.PrimaryButtonHoverBg)
+                    Layout.Builder.Text(FlatSourceLabel(state.FlatSetupSource), BaseFontSize * 0.78f, source.Ink, TextAlign.Center, TextAlign.Center)
+                        .Bg(source.Fill).BgHover(source.Lit)
                         .Clickable(new HitResult.ButtonHit("FlatsSetupSource"), _ =>
                         {
                             state.FlatSetupSource = state.FlatSetupSource switch
@@ -101,7 +102,8 @@ namespace TianWen.UI.Abstractions
                                 _ => FlatIlluminationChoice.Calibrator,
                             };
                             state.NeedsRedraw = true;
-                        })),
+                        })
+                        .WithEdgeOf(source)),
                 LabeledRow("Per filter",
                     Layout.Builder.HStack(
                         CountStep(Layout.IconKind.Minus, "FlatsSetupCountMinus", () => { state.FlatSetupPerFilter = Math.Max(1, state.FlatSetupPerFilter - 1); state.NeedsRedraw = true; }),

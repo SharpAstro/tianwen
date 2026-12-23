@@ -233,7 +233,7 @@ namespace TianWen.Lib.Tests
 
                 var fill = GuiTheme.GoButtonBg;
                 fill.ShouldBe(GuiTheme.Palette.Accent);
-                fill.ShouldNotBe(GuiTheme.PrimaryButtonBg);
+                fill.ShouldNotBe(GuiTheme.Chosen.Fill);
                 if (state != "Night")
                 {
                     fill.ShouldNotBe(GuiTheme.Palette.Success);
@@ -283,8 +283,6 @@ namespace TianWen.Lib.Tests
         // C2c introduced DERIVED fills (Mix of two roles) for buttons, alt rows and the sky ramp. A
         // derived colour can land anywhere, so its label needs the same guarantee a stated role gets,
         // and only InkOn can give it: the mix moves with the theme, so no fixed ink can be right.
-        // One fill has no such ink: the selected segment's wash of the accent lies between the night's text and its ground,
-        // and white, which this test took for its ink until 12.0, spends the blue the night has none of.
         [Theory]
         [InlineData("Light")]
         [InlineData("Dark")]
@@ -295,24 +293,22 @@ namespace TianWen.Lib.Tests
             {
                 GuiTheme.Apply(ByState(state), desktopIsDark: state != "Light");
 
-                (string Name, RGBAColor32 Fill, double Floor)[] fills =
+                (string Name, RGBAColor32 Fill)[] fills =
                 [
-                    ("NeutralButtonBg", GuiTheme.NeutralButtonBg, GuiTheme.WordContrast),
-                    ("PrimaryButtonBg", GuiTheme.PrimaryButtonBg, state == "Night" ? 2.8 : GuiTheme.WordContrast),
-                    ("GoButtonBg", GuiTheme.GoButtonBg, GuiTheme.WordContrast),
-                    ("DangerButtonBg", GuiTheme.DangerButtonBg, GuiTheme.WordContrast),
+                    ("NeutralButtonBg", GuiTheme.NeutralButtonBg),
+                    ("Chosen", GuiTheme.Chosen.Fill),
+                    ("GoButtonBg", GuiTheme.GoButtonBg),
+                    ("DangerButtonBg", GuiTheme.DangerButtonBg),
                 ];
 
-                foreach (var (name, fill, floor) in fills)
+                foreach (var (name, fill) in fills)
                 {
                     var ratio = Contrast(GuiTheme.InkOn(fill), fill);
-                    ratio.ShouldBeGreaterThanOrEqualTo(floor, $"{state}: ink on {name} is {ratio:F2}:1");
+                    ratio.ShouldBeGreaterThanOrEqualTo(GuiTheme.WordContrast, $"{state}: ink on {name} is {ratio:F2}:1");
                 }
 
-                // Two of them are labelled with inks of their own, at rest and under the pointer.
+                // One is labelled with an ink of its own; so is what is chosen (WhatIsChosenIsReadAtRestAndUnderThePointer).
                 Contrast(GuiTheme.Palette.BodyText, GuiTheme.DangerButtonBg).ShouldBeGreaterThanOrEqualTo(GuiTheme.WordContrast, $"{state}: a danger button's words");
-                Contrast(GuiTheme.PrimaryButtonInk, GuiTheme.PrimaryButtonHoverBg)
-                    .ShouldBeGreaterThanOrEqualTo(state == "Night" ? 2.8 : GuiTheme.WordContrast, $"{state}: what is chosen, under the pointer");
             }
             finally
             {
@@ -389,9 +385,9 @@ namespace TianWen.Lib.Tests
                     }
                 }
 
-                // A fill that carries no ink gives the best there is.
-                GuiTheme.ReadableInk(GuiTheme.PrimaryButtonBg, palette.BodyText)
-                    .ShouldBe(state == "Night" ? GuiTheme.InkOn(GuiTheme.PrimaryButtonBg) : palette.BodyText);
+                // A fill that carries no ink gives the best there is: at night a wash of the accent, which is why nothing stands on one there.
+                var wash = GuiTheme.Mix(palette.PanelBg, palette.Accent, 0.55f);
+                GuiTheme.ReadableInk(wash, palette.BodyText).ShouldBe(state == "Night" ? GuiTheme.InkOn(wash) : palette.BodyText);
             }
             finally
             {
@@ -483,9 +479,9 @@ namespace TianWen.Lib.Tests
                 [
                     ("AltRowBg", GuiTheme.AltRowBg),
                     ("NeutralButtonBg", GuiTheme.NeutralButtonBg),
-                    ("PrimaryButtonBg", GuiTheme.PrimaryButtonBg),
-                    ("PrimaryButtonInk", GuiTheme.PrimaryButtonInk),
-                    ("PrimaryButtonHoverBg", GuiTheme.PrimaryButtonHoverBg),
+                    ("Chosen.Fill", GuiTheme.Chosen.Fill),
+                    ("Chosen.Lit", GuiTheme.Chosen.Lit),
+                    ("Chosen.Ink", GuiTheme.Chosen.Ink),
                     ("GoButtonBg", GuiTheme.GoButtonBg),
                     ("DangerButtonBg", GuiTheme.DangerButtonBg),
                     ("SkyInk", GuiTheme.SkyInk()),
@@ -517,25 +513,43 @@ namespace TianWen.Lib.Tests
             }
         }
 
-        // The selection's fill is a wash of the accent. The accent on it is 2.3:1 by day, and that is what the planetary panel wrote a chosen
-        // filter, planet and depth in. At night no ink of the palette reads well there; the ink is the better of the two it has.
+        // By day the fill of what is chosen is a wash of the accent. The accent on it is 2.3:1, and that is what the planetary panel wrote a chosen filter, planet
+        // and depth in. At night no ink of the palette reads on such a wash, so there it is a dark fill, and the accent round it and on it says that it is chosen.
         [Theory]
         [InlineData("Light")]
         [InlineData("Dark")]
         [InlineData("Night")]
-        public void TheInkOnTheSelectionsFillIsTheOneThatReadsOnIt(string state)
+        public void WhatIsChosenIsReadAtRestAndUnderThePointer(string state)
         {
             try
             {
                 GuiTheme.Apply(ByState(state), desktopIsDark: state != "Light");
-                var (ink, rest, hovered) = (GuiTheme.PrimaryButtonInk, GuiTheme.PrimaryButtonBg, GuiTheme.PrimaryButtonHoverBg);
+                var palette = GuiTheme.Palette;
+                var chosen = GuiTheme.Chosen;
 
-                Contrast(ink, rest).ShouldBe(Math.Max(Contrast(GuiTheme.Palette.BodyText, rest), Contrast(GuiTheme.Palette.ContentBg, rest)));
-                Contrast(ink, rest).ShouldBeGreaterThan(Contrast(GuiTheme.Palette.HeaderText, rest), $"{state}: the accent on its own wash");
-                Contrast(ink, hovered).ShouldBeGreaterThan(Contrast(ink, rest), $"{state}: a hover takes nothing from the words");
-                if (state != "Night")
+                chosen.Lit.ShouldNotBe(chosen.Fill, $"{state}: it lights under the pointer");
+                Contrast(chosen.Ink, chosen.Fill).ShouldBeGreaterThanOrEqualTo(4.5, state);
+                Contrast(chosen.Ink, chosen.Lit).ShouldBeGreaterThanOrEqualTo(4.5, $"{state}: under the pointer");
+                if (state == "Night")
                 {
-                    Contrast(ink, rest).ShouldBeGreaterThanOrEqualTo(4.5, state);
+                    chosen.Ink.ShouldBe(palette.Accent);
+                    var edge = chosen.Edge.ShouldNotBeNull();
+                    edge.ShouldBe(palette.Accent);
+                    // The fill says nothing there, so the edge is seen on the fill and on everything a choice stands on.
+                    foreach (var ground in new[] { chosen.Fill, palette.ContentBg, palette.PanelBg, palette.HeaderBg, palette.Separator, GuiTheme.AltRowBg })
+                    {
+                        Contrast(edge, ground).ShouldBeGreaterThanOrEqualTo(3.0, $"the edge on {ground}");
+                    }
+
+                    // A button to press has an edge too, only 2:1 away in colour: the form tells them apart.
+                    chosen.EdgeWidth.ShouldBeGreaterThan(GuiTheme.Metrics.ControlEdgeWidth);
+                }
+                else
+                {
+                    chosen.Edge.ShouldBeNull($"{state}: the fill says it");
+                    Contrast(chosen.Ink, chosen.Fill).ShouldBe(Math.Max(Contrast(palette.BodyText, chosen.Fill), Contrast(palette.ContentBg, chosen.Fill)));
+                    Contrast(chosen.Ink, chosen.Fill).ShouldBeGreaterThan(Contrast(palette.HeaderText, chosen.Fill), $"{state}: the accent on its own wash");
+                    Contrast(chosen.Ink, chosen.Lit).ShouldBeGreaterThan(Contrast(chosen.Ink, chosen.Fill), $"{state}: a hover takes nothing from the words");
                 }
             }
             finally
@@ -544,8 +558,37 @@ namespace TianWen.Lib.Tests
             }
         }
 
-        // Everything the panel offers to choose, with something chosen of each: the filter in the beam, the planet, the stream's depth, and the
-        // high-speed switch on. Every word and mark of it is asked for its contrast with the fill it stands on, at rest and under the pointer.
+        // An edge or a ring round a control says one of two things at night, that it is chosen or that the keyboard is on it. Both were the accent.
+        [Theory]
+        [InlineData("Light")]
+        [InlineData("Dark")]
+        [InlineData("Night")]
+        public void TheKeyboardsRingIsNotTheEdgeOfWhatIsChosen(string state)
+        {
+            try
+            {
+                GuiTheme.Apply(ByState(state), desktopIsDark: state != "Light");
+                var palette = GuiTheme.Palette;
+
+                foreach (var ground in new[] { palette.ContentBg, palette.PanelBg, palette.HeaderBg })
+                {
+                    Contrast(palette.Focus, ground).ShouldBeGreaterThanOrEqualTo(3.0, $"{state}: the ring on {ground}");
+                }
+
+                if (GuiTheme.Chosen.Edge is { } edge)
+                {
+                    HueGap(palette.Focus, edge).ShouldBeGreaterThanOrEqualTo(15.0, $"{state}: focus {Hue(palette.Focus):F1}, chosen {Hue(edge):F1}");
+                    Contrast(palette.Focus, edge).ShouldBeGreaterThanOrEqualTo(1.5, $"{state}: and brighter, for an eye that sees one hue");
+                }
+            }
+            finally
+            {
+                GuiTheme.Apply(UiThemeState.Dark, desktopIsDark: true);
+            }
+        }
+
+        // Everything the panel offers to choose, with something chosen of each: the filter in the beam, the planet and the stream's depth.
+        // Every word and mark of it is asked for its contrast with the fill it stands on, at rest and under the pointer.
         [Theory]
         [InlineData("Light")]
         [InlineData("Dark")]
@@ -571,7 +614,7 @@ namespace TianWen.Lib.Tests
 
                 var nodes = new List<Layout.ArrangedNode<float>>();
                 host.CollectPaintedNodes(nodes);
-                foreach (var chosen in new[] { "Filter2", "PlanetSaturn", "Depth16", "HighSpeed" })
+                foreach (var chosen in new[] { "Filter2", "PlanetSaturn", "Depth16" })
                 {
                     var control = nodes.Single(n => n.Node.Hit is HitResult.ButtonHit hit && hit.Action == chosen).Node;
                     var inked = Inked(control, ground: []).ToList();
@@ -626,6 +669,44 @@ namespace TianWen.Lib.Tests
             {
                 GuiTheme.Apply(UiThemeState.Dark, desktopIsDark: true);
             }
+        }
+
+        // The panel scrolls in most windows, and its bar lay on the right side of the ring round the recenter choice, whole on the other three (2026-12-23).
+        [Theory]
+        [InlineData(1f)]
+        [InlineData(1.5f)]
+        public void TheRingRoundTheRecenterChoiceIsWholeBesideTheScrollBar(float scale)
+        {
+            try
+            {
+                GuiTheme.Apply(UiThemeState.Night, desktopIsDark: true);
+                using var renderer = new RgbaImageRenderer((uint)(PlanetaryControlPanel.BaseWidth * scale), (uint)(700 * scale));
+                var host = new PlanetaryControlPanelTests.Host(renderer) { DpiScale = scale, FontPath = AppFace.Text };
+                host.Ui.KeyboardListId = PlanetaryControlPanel.RecenterListId;
+                var panel = new PlanetaryControlPanel();
+
+                host.Paint(panel, new NodePlanetaryCapture(), PlanetaryControlPanelTests.Rig, bus: null, new RectF32(0f, 0f, renderer.Width, renderer.Height));
+
+                panel.Scroll.MaxOffset.ShouldBeGreaterThan(0f, "the panel is higher than its window, so its bar shows");
+                var segment = host.GetRegisteredRegions().First(static r => r.Result is HitResult.ListItemHit { ListId: PlanetaryControlPanel.RecenterListId });
+                var (pixels, width, y) = (renderer.Surface.Pixels, (int)renderer.Width, (int)(segment.Y + segment.Height / 2f));
+                // The ring's amber, all but the faint pixel a curve may leave beside it; the accent has less than half its green.
+                var ring = Enumerable.Range(0, width).Select(x => (y * width + x) * 4).Count(at => pixels[at] >= 0xd0 && pixels[at + 1] is >= 0x90 and <= 0xb0 && pixels[at + 2] < 0x10);
+                ring.ShouldBe(2 * (int)MathF.Round(GuiTheme.Metrics.FocusRingWidth * scale), "across the middle of the control the ring is met twice, each time in its whole width");
+            }
+            finally
+            {
+                GuiTheme.Apply(UiThemeState.Dark, desktopIsDark: true);
+            }
+        }
+
+        // A menu longer than its room scrolls, in a list the library builds: its bar takes the colours from the same place as every other list's.
+        [Fact]
+        public void AMenusScrollBarTakesThePalettesColours()
+        {
+            var bar = GuiTheme.Themed(new DropdownMenuState<string>()).Scroll;
+
+            (bar.TrackColor, bar.ThumbColor).ShouldBe((GuiTheme.Palette.Separator, GuiTheme.Palette.SeparatorStrong));
         }
 
         // The rule Night exists to keep: blue is the most rod-stimulating channel per unit radiance
@@ -745,7 +826,7 @@ namespace TianWen.Lib.Tests
         }
 
         // The text an EquipmentTab draws on the accent's mixes: BodyText on Mix(PanelBg, Accent, 0.45) (the edit and
-        // cycle buttons), on Mix(.., 0.55) (PrimaryButtonBg, the segmented control, Create Profile) and on
+        // cycle buttons), on Mix(.., 0.55) (GuiTheme.Chosen, the segmented control, Create Profile) and on
         // Mix(.., Warn, 0.5) (the Force pill). At rest each must clear AA. A pointer over one mixes it 16% towards
         // the ink, which lightens a dark fill and so costs a dark theme contrast; Dark's Primary hover is 4.09:1,
         // under AA, and the floors below are what each measures, because the accent cannot be both 4.5:1 on HeaderBg
@@ -776,7 +857,7 @@ namespace TianWen.Lib.Tests
 
         // Night is out of scope for the accent change (#2025) and is a dark-adaptation palette with constraints of its
         // own, so every role is pinned to its exact value: a recolour of Light or Dark that touched it would be caught
-        // here, not by a screenshot. The roles it does not state (HeaderText, Focus, Success) fall back to Accent.
+        // here, not by a screenshot. The roles it does not state (HeaderText, Success) fall back to Accent.
         [Fact]
         public void NightPaletteIsPinnedToItsExactValues()
         {
@@ -798,7 +879,7 @@ namespace TianWen.Lib.Tests
             p.Warn.ShouldBe(Rgb(0xcc, 0x5c, 0x00));
             p.Error.ShouldBe(Rgb(0xff, 0x15, 0x00));
             p.HeaderText.ShouldBe(p.Accent);
-            p.Focus.ShouldBe(p.Accent);
+            p.Focus.ShouldBe(Rgb(0xff, 0xb0, 0x00));
             p.Success.ShouldBe(p.Accent);
             p.ColorGlyphTint.ShouldNotBeNull();
             p.ColorGlyphTint.Value.Dark.ShouldBe(p.ContentBg);

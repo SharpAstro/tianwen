@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    Runs one program, and everything it starts, under a hard memory limit: for a test run on a computer that is also in use.
+    Runs one program, and everything it starts, under a hard memory limit: for a test run or a build on a computer that is also in use.
 
 .DESCRIPTION
     A test run is sized for a CI runner that has its machine to itself. On a laptop with 16 GB, beside an editor, a browser and a few
@@ -14,6 +14,9 @@
     most, which is the figure to choose the next limit by. The exit code is the program's, 3 when it was not started, and 124 when
     its time was up.
 
+    A build works inside the job as well: the compiler and MSBuild are kept from handing it to a server that an earlier build left
+    running, and the compiler, which asks for a heap for each processor, gets one.
+
 .PARAMETER LimitMB
     What the program, everything it starts and this script (about 70 MB) may take together. 1200 when it is not given: those 134 classes
     pass under it since (853 MB at most).
@@ -24,7 +27,11 @@
 .EXAMPLE
     pwsh tools/run-capped.ps1 -LimitMB 1200 src/TianWen.Lib.Tests/bin/Release/net10.0/TianWen.Lib.Tests.exe -class TianWen.Lib.Tests.ViewerE2ETests -maxThreads 2
 
-    Builds are not run through it: a compiler alone takes more than a gigabyte.
+.EXAMPLE
+    pwsh tools/run-capped.ps1 -LimitMB 2100 -Seconds 1200 dotnet build src/TianWen.UI.Abstractions -c Release /m:1 /p:RunAnalyzers=false
+
+    One project at a time and without the analyzers, which CI runs: the compiler took 1.4 GB for TianWen.Lib and ran out of memory with
+    them under 1.7 GB. An option with a colon is written with a slash; PowerShell takes -p:Name=value apart.
 #>
 
 $ErrorActionPreference = 'Stop'
@@ -113,6 +120,12 @@ public static class CappedJob
 '@
 
 [CappedJob]::Enter([long]$LimitMB * 1MB)
+
+# A build's: without them the compiler works for a server outside this job, if one is running, and keeps a heap for each processor.
+$env:UseSharedCompilation = 'false'
+$env:MSBUILDDISABLENODEREUSE = '1'
+$env:DOTNET_gcServer = '0'
+
 $start = [Diagnostics.ProcessStartInfo]::new($program)
 $start.UseShellExecute = $false
 foreach ($argument in $command | Select-Object -Skip 1) { $start.ArgumentList.Add([string]$argument) }

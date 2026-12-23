@@ -47,16 +47,17 @@ namespace TianWen.UI.Abstractions
         // test, the viewer's own prediction of which overlays were open, is gone with it.
         private Layout.Node HistogramLogButton(ViewerState state)
         {
-            var (fill, lit, ink) = ToggleLook(state.HistogramLogScale);
-            var button = Layout.Builder.Text("LOG", BaseToolbarFontSize, ink, hAlign: TextAlign.Center)
+            var look = ToggleLook(state.HistogramLogScale);
+            var button = Layout.Builder.Text("LOG", BaseToolbarFontSize, look.Ink, hAlign: TextAlign.Center)
                 // The button is its padding: the label measures its face's line box (DIR.Lib 11.20), not its ink, which for "LOG" was
                 // its cap height alone and had to be given a line box by hand.
                 .PadX(BaseButtonPaddingH / 2f)
-                .Bg(fill)
+                .Bg(look.Fill)
                 .Clickable(new HitResult.ButtonHit("HistogramLog"),
                     _ => { state.HistogramLogScale = !state.HistogramLogScale; },
                     CursorKind.Pointer)
-                .BgHover(lit);
+                .BgHover(look.Lit)
+                .WithEdgeOf(look);
 
             return Layout.Builder.Anchored(button, Layout.DockSide.Right, margin: 2f);
         }

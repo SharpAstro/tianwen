@@ -362,7 +362,7 @@ namespace TianWen.UI.Abstractions
             }
 
             // Interactive scrollbar (grabbable thumb; no-op when the list fits).
-            _fileListScroll.DrawScrollBar(FillRect);
+            GuiTheme.Themed(_fileListScroll).DrawScrollBar(FillRect);
 
             // The resize divider between the file list and the content area is the Split's draw==hit divider
             // node, painted once in Render() from the single layout pass.

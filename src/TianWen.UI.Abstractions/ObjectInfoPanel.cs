@@ -321,18 +321,22 @@ namespace TianWen.UI.Abstractions
         /// The links' words and underline. Both hosts pass the theme's accent, which is what makes a link read
         /// as one and follows the palette into Night, where a fixed blue would be the brightest thing on screen.
         /// </param>
+        /// <param name="ButtonEdge">
+        /// The edge round View in Planner and Pin, for a <paramref name="ViewBg"/> and a <paramref name="PinBg"/> too near the panel's own fill to be seen on
+        /// it: the atlas's at night.
+        /// </param>
         public readonly record struct PanelPalette(
             RGBAColor32 Background,
             RGBAColor32 Border,
             RGBAColor32 Text,
             RGBAColor32 DimText,
             RGBAColor32 ButtonText,
-            RGBAColor32 GotoBg,
             RGBAColor32 DisabledBg,
             RGBAColor32 ViewBg,
             RGBAColor32 PinBg,
             RGBAColor32 UnpinBg,
-            RGBAColor32 Link);
+            RGBAColor32 Link,
+            RGBAColor32? ButtonEdge = null);
 
         /// <summary>
         /// How many text rows this panel shows: name, subtitle, RA/Dec and brightness always, then
@@ -867,6 +871,9 @@ namespace TianWen.UI.Abstractions
             // place of the leading spacer; beside View, Pin or the orrery it is held to the width of its rest place (the button
             // and the row's gap) so the others never move, and its result or reason, which has no room there, is its tooltip.
             var others = actions.ViewInPlanner is not null || actions.TogglePin is not null || actions.Orrery is not null || actions.Centre is not null;
+
+            // A palette that gives View and Pin an edge has them stand as Goto, Orrery and Centre in the same row, which are the engine's: round corners too.
+            var corners = palette.ButtonEdge is null ? 0f : GuiTheme.Metrics.ControlRadius;
             var leadingTaken = false;
             void Add(Layout.Node node)
             {
@@ -931,22 +938,25 @@ namespace TianWen.UI.Abstractions
             if (actions.ViewInPlanner is { } view)
             {
                 // Wider and a smaller font than its neighbours: the longer label clipped at 90.
+                var look = ButtonLook(palette.ViewBg, palette.ButtonEdge, in palette);
                 Add(Sized(Layout.Builder
-                    .Text("View in Planner", dFont * 0.9f, LitButtonInk(palette.ViewBg, palette.ButtonText, in palette),
-                        TextAlign.Center, TextAlign.Center), 116f).HStar().Bg(palette.ViewBg)
-                    .BgHover(ButtonHover(palette.ViewBg, in palette))
-                    .Clickable(new HitResult.ButtonHit("ObjectInfoViewInPlanner"), _ => view()));
+                    .Text("View in Planner", dFont * 0.9f, look.Ink, TextAlign.Center, TextAlign.Center), 116f).HStar().Bg(look.Fill)
+                    .BgHover(look.Lit)
+                    .Radius(corners)
+                    .Clickable(new HitResult.ButtonHit("ObjectInfoViewInPlanner"), _ => view())
+                    .WithEdgeOf(look));
             }
 
             if (actions.TogglePin is { } pin)
             {
-                var pinFill = actions.IsPinned ? palette.UnpinBg : palette.PinBg;
+                var look = actions.IsPinned ? ButtonLook(palette.UnpinBg, edge: null, in palette) : ButtonLook(palette.PinBg, palette.ButtonEdge, in palette);
                 Add(Sized(Layout.Builder
-                    .Text(actions.IsPinned ? "Unpin" : "Pin", dFont, LitButtonInk(pinFill, palette.ButtonText, in palette),
-                        TextAlign.Center, TextAlign.Center, widthSample: "Unpin"), 90f).HStar()
-                    .Bg(pinFill)
-                    .BgHover(ButtonHover(pinFill, in palette))
-                    .Clickable(new HitResult.ButtonHit("ObjectInfoPinToggle"), _ => pin()));
+                    .Text(actions.IsPinned ? "Unpin" : "Pin", dFont, look.Ink, TextAlign.Center, TextAlign.Center, widthSample: "Unpin"), 90f).HStar()
+                    .Bg(look.Fill)
+                    .BgHover(look.Lit)
+                    .Radius(corners)
+                    .Clickable(new HitResult.ButtonHit("ObjectInfoPinToggle"), _ => pin())
+                    .WithEdgeOf(look));
             }
 
             if (actions.Orrery is { } orrery)
@@ -1037,6 +1047,10 @@ namespace TianWen.UI.Abstractions
             var ink = ButtonInk(fill, in palette);
             return RGBAColor32.ContrastRatio(ink, lit) >= GuiTheme.WordContrast ? lit : GuiTheme.HoverAwayFrom(ink, fill);
         }
+
+        /// <summary>How a button of the panel stands on <paramref name="fill"/>: the fill it lights to, the ink that is read on both, and <paramref name="edge"/> round it.</summary>
+        private static ControlLook ButtonLook(RGBAColor32 fill, RGBAColor32? edge, in PanelPalette palette)
+            => new ControlLook(fill, ButtonHover(fill, in palette), LitButtonInk(fill, palette.ButtonText, in palette), edge, GuiTheme.Metrics.ControlEdgeWidth);
 
         /// <summary>The words of a button on its fill: the panel's ink for them, unless that is not read there (the night's text on a wash of its accent).</summary>
         private static RGBAColor32 ButtonInk(RGBAColor32 fill, in PanelPalette palette) => GuiTheme.ReadableInk(fill, palette.ButtonText);

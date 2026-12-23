@@ -189,7 +189,7 @@ Eight roles cannot express a four-state theme. What is missing:
 | `Accent` | `HeaderText` is currently doing double duty as both, which is why `GuiTheme.Selection` ended up a near-black navy with no accent anywhere. Splitting them is finding 4 above. |
 | `AccentAlt` | The guide graph needs two traces. Today they are literals. Defaults to `Accent` for a single-accent core like B. |
 | `SeparatorStrong` | Two rule weights, which the site already uses (`line` against `line-strong`). Defaults to `Separator`. |
-| `Focus` | Keyboard focus is not selection, and conflating them means a focus ring that vanishes on the selected row. Defaults to `Accent`. |
+| `Focus` | Keyboard focus is not selection, and conflating them means a focus ring that vanishes on the selected row. Defaults to `Accent`; Night states an amber of its own ("What is chosen at night, and what has the focus"). |
 | `Info` / `Warn` / `Error` | See below. |
 | `IsDark` | `pdf-viewer` threads a separate `dark` bool through every draw call because the palette cannot answer it. A palette that knows what ground it is makes overlay alpha, shadow direction and icon inversion derivable instead of parameters. |
 
@@ -409,16 +409,12 @@ Tracked by #2125.
 - `GuiTheme.GoButtonBg` is the accent at FULL strength, and its label is `GuiTheme.GoButtonInk` (`InkOn` of the fill), never
   a text role. A mid orange (the 55 % mix the green had) carries neither ink at 4.5:1 once hovered; the full accent carries
   one in every state, and which one differs: the dark ink in Dark and Night, white in Light.
-- Solid where `PrimaryButtonBg` (the selected segment) is a mix, so "start" outranks "selected".
+- Solid where `GuiTheme.Chosen` (the selected segment) is a mix by day and an edge at night, so "start" outranks "selected".
 - Connect All and Start Session, which were a solid `Success`, ask `GoButtonBg`.
-- A choice that is ON (the planetary panel's checks, the planner's rating filter) is a selection: `PrimaryButtonBg`. Its words
-  are `GuiTheme.PrimaryButtonInk`, never the accent: on a wash of itself that is 2.3:1 in Light and 2.2:1 in Dark, and the
-  planetary panel wrote every chosen value in it. The ink is the body text by day (7.1:1 and 5.5:1). At night it is the ground,
-  2.9:1, the better of the two the palette has: the wash lies between them, so nothing the night can spend reads well on it.
-  Under the pointer the fill steps away from its ink (`PrimaryButtonHoverBg`), not toward it. Whatever stands on that fill asks for
-  this ink. **2.9:1 is under Night's own floor of 3.4:1, and no ink mends it: the fill has to change**, which is the owner's to
-  choose. A quarter of the accent (`#491e00`) carries the body text at 3.5:1 but stands only 1.2:1 off an unchosen cell, where
-  today's wash stands 2.2:1 off it; the solid accent is read best and is then the go buttons' fill.
+- A choice that is ON (the planetary panel's checks, the planner's rating filter) is a selection: `GuiTheme.Chosen`. By day that is
+  a wash of the accent under the body text (7.1:1 in Light, 5.5:1 in Dark), never under the accent: on a wash of itself that is 2.3:1
+  and 2.2:1, and the planetary panel wrote every chosen value in it. Under the pointer the fill steps away from its ink, not toward it.
+  At night it is a dark fill with an edge: "What is chosen at night, and what has the focus" below.
 - An ink of one's own is asked for with the fill it stands on, `GuiTheme.ReadableInk`: "Every word is measured where it stands"
   below.
 - Kept green, as states: the status dots, the guide scatter and crosshair, a light's grade, the altitude chart, a pinned
@@ -607,12 +603,66 @@ and named in the test: a segmented control's unchosen words are 4.3:1 on the pil
 **The viewer's chrome had colours of its own.** Its toolbar, sliders, file list and transport bar were fixed greys and blues with
 white words, from before there was a theme: in Light the words of a button that is on went to 1.0:1 under the pointer, "LOG" stood
 at 2.4:1 and the file names at 1.6:1, and at night they were white on blue. They are the palette's roles now. A button that is on
-is the app's accent wash (`GuiTheme.PrimaryButtonBg`), as a chosen control is everywhere else, where it was blue; the swatches keep
+stands as everything chosen does (`GuiTheme.Chosen`), where it was blue; the swatches keep
 their hues, moved until each is seen on its button. A panel over the picture is 95 % opaque where it was 85 %: with that much of a
 black or a white picture showing through, its headings were 4.0:1 in Light and its dimmed words 3.5:1 in Dark.
 
 `ARunningSessionSpendsNoBlueAtNight` reads the pixels of a session's whole view in Night, which `NightSpendsNoBlue` (the palette
 alone) could not: a cooling chart on a ground of its own had kept its blue-black there, and was a black slab in Light.
+
+## What is chosen at night, and what has the focus (2026-12-23)
+
+A chosen segment, a toolbar button that is on and the slot being filled stood on a wash of the accent in every state. At night that
+wash (`#913c00`) lies half way between the palette's two inks and carries neither: black is 2.9:1 on it and the body text 1.8:1, both
+under Night's own floor of 3.4:1. No ink mends that, so the fill had to go. The owner chose among four drawings on 2026-12-23. The light
+is the rod index of `tools/theme-mocks.py` times the area of a control of 100 by 28 units:
+
+| What is chosen | Its words | Seen beside an unchosen cell | Light |
+|---|---|---|---|
+| The wash as it was, dark words | 2.9:1 | 2.4:1 | 74 |
+| A quarter of the accent, the body text | 3.5:1 | 1.2:1 | 21 |
+| The full accent, dark words (what a go button is) | 7.3:1 | 6.1:1 | 241 |
+| **The header's dark fill, the accent round it and on it** | 6.8:1 | 6.1:1, its edge | 46 |
+
+- **`GuiTheme.Chosen` is one value, a `ControlLook`: the fill, the fill under the pointer, the ink, and the edge.** The dark fill says
+  nothing by itself, so a place that takes the fill alone shows no choice at all. A control is given the edge by
+  `control.WithEdgeOf(look)`, the last call of its chain, a group of segments the whole look by `look.InGroup(...)`.
+- The edge lies over the control and takes no room, so nothing moves when a choice does. It is two units wide, where a button that can
+  be pressed has an edge of one: the accent and that edge's colour are only 2:1 apart. It goes round the corners the control has. A tree
+  laid out in device pixels hands on its scale. A cell grid draws none, where a border costs a column either side, and the accent words
+  say it.
+- A place whose choice has a fill of its own by day keeps it: `GuiTheme.ChosenOr(byDay)`.
+- **A button that shows a value and changes it is no choice** (a flat's source, a filter's offset, a device setting's - and +):
+  `GuiTheme.ValueButtonOr(byDay)`, at night the standard button's fill, edge and words. Those of the Equipment tab stood on a wash of
+  45 %, 2.3:1.
+- A list's row, a card and a menu's row keep `Palette.Selection`, which the body text is read on (4.1:1).
+- The sweep has no exception for the night any more. `WhatStandsOnAControlIsReadWhenItIsLit` also reports a control that stands and
+  lights as what is chosen, or as a button that shows a value, and has no edge round it. Of 32 places put back to their old look one at a
+  time it missed ten, since no frame of the sweep showed them: those states are drawn for it now (`Dressed`), each with the names of the
+  buttons that have to have an edge there. They found words too faint in every theme as well, in the planetary panel: a depth, a filter or a
+  planet that is not chosen, and a tick box that was off (3.1:1 at night and 2.5:1 under the pointer; 4.3:1 and 2.8:1 in Dark; 3.3:1 under the
+  pointer in Light).
+- **What is on or off is no choice either.** The planetary panel's High speed and the viewer's Reduce background were the last two tick boxes
+  of the app: ticked, their whole row stood as something chosen, edge and accent words. They are DSN-1's switch now, as every other setting
+  is, in every theme (the owner, 2026-12-23), so an edge at night says "this one of a few" or "this button is on" and nothing else.
+
+**The focus has a shade of its own at night.** The ring round the control the keyboard is on, and the border and the caret of the field
+being typed in, were the accent, which is what the edge of a choice is now. Night states `UiPalette.Focus` as an amber, `#ffb000`: 1.6
+times the accent's contrast and 16 degrees of hue from it, 11:1 on the panel. It costs 2.7 times the accent's light for its area, which is a ring of two
+units or a field's border and nowhere a fill. By day the focus stays the accent, where what is chosen is a fill.
+
+**Blue that was left at night.** The pictures of these controls showed two more places that spent it:
+
+- **A list's scroll bar.** DIR.Lib's own track and thumb are a fixed blue-grey (`#22222a`, `#444455`), which is near black on a light page
+  too. A list had to state the palette's colours for itself, and five of them did not (the device list, the viewer's file list, the Tone
+  popover, the notifications, the planner's targets), nor did any menu. All of them go through `GuiTheme.Themed(scroll)` or
+  `GuiTheme.Themed(menu)` now, and `EveryScrollBarIsThemedTests` reads the source for one that does not.
+- **The dials of the Tone and the Background popover and the wavelets.** Their hue sets a group of dials apart (violet, gold, blue, teal,
+  green), and the words beside them name each. At night the played part is the accent, and the dim ink for a wavelet band that is off. The
+  white balance's red, green and blue stay, as the guide graph's do: there the hue is what the dial is.
+
+The sky atlas keeps its own colours at night, as decided below ("The sky map keeps its own colours entirely"). Only its info panel, which
+follows Night's palette, takes part: "View in Planner" and "Pin" stand there as the standard buttons beside them do, round corners too.
 
 ## Decisions taken
 
@@ -672,5 +722,5 @@ included); design + phasing: this document.
   wrong.
 - **The accent is the colour of an ACTION, green of a state that is good** (#2125): a button that starts something is
   `GuiTheme.GoButtonBg` (the accent, solid) under `GuiTheme.GoButtonInk`, never a `Success` fill nor a text role as its
-  label; a choice that is on is `PrimaryButtonBg`. tianwen never takes the desktop's accent: the orange is the brand's.
+  label; a choice that is on is `GuiTheme.Chosen`. tianwen never takes the desktop's accent: the orange is the brand's.
   **A TUI row asks `TuiRowPalette` for a role and never names an `SgrColor`** (#2126, `TuiPaletteSourceTests`).

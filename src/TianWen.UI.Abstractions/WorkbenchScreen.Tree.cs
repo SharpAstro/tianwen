@@ -85,7 +85,7 @@ public sealed partial class WorkbenchScreen<TSurface>
 
         var anchor = new RectF32(box.Bounds.X, box.Bounds.Y, Scale.ToDesignX(box.Bounds.Width), box.Bounds.Height);
         var below = Scale.ToDesignY(height - (box.Bounds.Y + box.Bounds.Height));
-        RenderLayout(Layout.Builder.Dropdown(anchor, menu, GuiTheme.Theme, maxHeight: MathF.Max(BaseFontSize, below)),
+        RenderLayout(Layout.Builder.Dropdown(anchor, GuiTheme.Themed(menu), GuiTheme.Theme, maxHeight: MathF.Max(BaseFontSize, below)),
             new RectF32(0, 0, width, height));
     }
 
@@ -257,7 +257,7 @@ public sealed partial class WorkbenchScreen<TSurface>
 
         return Layout.Builder.VStack(
                 TreeHeader(state, actions).WStar(),
-                Layout.Builder.VStack([.. rows]).WithGap(1f).Pad(Gap / 2, Gap / 2).WithScroll(Themed(_treeScroll)).WStar().HStar(),
+                Layout.Builder.VStack([.. rows]).WithGap(1f).Pad(Gap / 2, Gap / 2).WithScroll(GuiTheme.Themed(_treeScroll)).WStar().HStar(),
                 Legend(items))
             .Bg(palette.PanelBg);
     }
@@ -733,7 +733,7 @@ public sealed partial class WorkbenchScreen<TSurface>
             }
         }
 
-        var body = Layout.Builder.VStack([.. rows]).WithGap(Gap / 2).Pad(Gap).Bg(palette.ContentBg).WithScroll(Themed(_filesScroll));
+        var body = Layout.Builder.VStack([.. rows]).WithGap(Gap / 2).Pad(Gap).Bg(palette.ContentBg).WithScroll(GuiTheme.Themed(_filesScroll));
         return Layout.Builder.VStack(header, body.WStar().HStar()).Bg(palette.ContentBg).WStar().HStar();
     }
 
@@ -868,7 +868,7 @@ public sealed partial class WorkbenchScreen<TSurface>
             nodes.Add(Words(lines[i].Level is StepLogLevel.Detailed ? "  " + lines[i].Text : lines[i].Text, ReadableDim(palette), FlowRoom.Canvas));
         }
 
-        return Layout.Builder.VStack([.. nodes]).WithGap(Gap / 2).Pad(Gap).Bg(palette.ContentBg).WithScroll(Themed(_jobScroll));
+        return Layout.Builder.VStack([.. nodes]).WithGap(Gap / 2).Pad(Gap).Bg(palette.ContentBg).WithScroll(GuiTheme.Themed(_jobScroll));
     }
 
     // Keeps the newest line in view. Once a frame, before the log is built: a frame may build it twice (RenderCanvas).
