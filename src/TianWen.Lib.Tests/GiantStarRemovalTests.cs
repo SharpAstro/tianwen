@@ -57,7 +57,7 @@ public sealed class LitGiantFixture
 
     internal static GiantStarScene Draw(double widePx, double light, double wisps, double lobes, (double Dx, double Dy, double WidePx, double Light)? knot = null)
         => GiantStarScene.Draw(size: 1000, channels: 1, spikes: false, reflection: false, stars: 500, nebula: 0, seed: Seed,
-            lit: (widePx, light), others: GiantStarRemovalTests.FourOthers, wisps: wisps, lobes: lobes, knot: knot);
+            lit: (widePx, light), others: GiantStarScene.FourOthers, wisps: wisps, lobes: lobes, knot: knot);
 
     // As IC 349 stands beside Merope: at least as bright there as the star's own light, and twice as wide as a star.
     internal static (double Dx, double Dy, double WidePx, double Light) Knot(double towards)
@@ -189,9 +189,6 @@ public class GiantStarRemovalTests(GiantStarRemovalFixture measured, LitGiantFix
         giants[1].X.ShouldBe(scene.X - 140, .5);
     }
 
-    // Four more giants, for a star with a nebula of its own to be held against.
-    internal static readonly ImmutableArray<(double Dx, double Dy, double Share)> FourOthers = [(-360, -340, .9), (350, 365, .6), (-355, 345, 1.3), (365, -350, .7)];
-
     [Theory]
     [InlineData(30, 120, 0, 0, Traits = ["Category", "Heavy"])] // 30.9 s on CI
     [InlineData(LitGiantFixture.WidePx, LitGiantFixture.Light, 0, 0)]
@@ -265,7 +262,7 @@ public class GiantStarRemovalTests(GiantStarRemovalFixture measured, LitGiantFix
         {
             // And where the star is three times as bright, with lobes in its glow.
             scene = GiantStarScene.Draw(size: 1000, channels: 1, spikes: false, reflection: false, stars: 300, nebula: 0, seed: seed, strength: 3,
-                lit: (LitGiantFixture.WidePx, LitGiantFixture.Light), others: FourOthers, lobes: .03, knot: LitGiantFixture.Knot(towards));
+                lit: (LitGiantFixture.WidePx, LitGiantFixture.Light), others: GiantStarScene.FourOthers, lobes: .03, knot: LitGiantFixture.Knot(towards));
             (plate, giants) = GiantStarRemoval.Apply(scene.PhotoImage, catalogue: null, progress: null, TestContext.Current.CancellationToken);
         }
         var (dx, dy, wide, light) = LitGiantFixture.Knot(towards);
@@ -291,16 +288,16 @@ public class GiantStarRemovalTests(GiantStarRemovalFixture measured, LitGiantFix
     public void AGiantWithANebulaOfItsOwnStaysWhereNoTwoOthersCanSayWhatIsTheTelescopes()
     {
         var scene = GiantStarScene.Draw(size: 1000, channels: 1, spikes: false, reflection: false, stars: 100, nebula: 0, seed: 53,
-            lit: (60, 25), others: FourOthers);
+            lit: (60, 25), others: GiantStarScene.FourOthers);
         // Two of the others are no stars of the catalogue: they still show that the giant has a nebula, and one is left to be taken.
         var catalogue = new CatalogueScene(true, 2.0, [new FrameStar((float)scene.X, (float)scene.Y, 1.1f),
-            new FrameStar((float)(scene.X + FourOthers[1].Dx), (float)(scene.Y + FourOthers[1].Dy), 1.6f)], [], []);
+            new FrameStar((float)(scene.X + GiantStarScene.FourOthers[1].Dx), (float)(scene.Y + GiantStarScene.FourOthers[1].Dy), 1.6f)], [], []);
 
         var progress = new Steps();
 
         var (plate, giants) = GiantStarRemoval.Apply(scene.PhotoImage, catalogue, progress, TestContext.Current.CancellationToken);
 
-        giants.ShouldHaveSingleItem().X.ShouldBe(scene.X + FourOthers[1].Dx, .5);
+        giants.ShouldHaveSingleItem().X.ShouldBe(scene.X + GiantStarScene.FourOthers[1].Dx, .5);
         progress.Reported.ShouldBe([.5f, 1f], "the one left standing is done with too");
         // But for the last of the light that the other one, 505 px off, throws there.
         foreach (var (dx, dy) in (ReadOnlySpan<(int, int)>)[(0, 0), (20, 0), (0, -60)])

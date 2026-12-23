@@ -19,7 +19,11 @@ internal sealed class GiantStarScene
     /// <summary>What the camera burns out at.</summary>
     public const float Ceiling = 0.9f;
 
-    private const float Sky = 0.05f;
+    /// <summary>Four more giants, for one with a nebula of its own to be held against, or for enough burnt-out stars.</summary>
+    public static readonly ImmutableArray<(double Dx, double Dy, double Share)> FourOthers = [(-360, -340, .9), (350, 365, .6), (-355, 345, 1.3), (365, -350, .7)];
+
+    /// <summary>The sky at the photo's left edge.</summary>
+    public const float Sky = 0.05f;
     private const double StarBeta = 3;
 
     public required int Size { get; init; }

@@ -982,6 +982,12 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
 
         // The conversion and the range check are one custom parser: reading a converted value in a validator throws
         // InvalidOperationException out of Parse when the token is not a number.
+        var noGiantStepOpt = new Option<bool>("--no-giant-step")
+        {
+            Description = "Do not take the giant stars out first. By default a star as bright as Antares is measured on the master itself, its halo, "
+                + "rays, spikes and reflection, and taken out before the builder, which has one form for every star, sees it (image remove-giants "
+                + "is the step alone).",
+        };
         var catalogueOpt = ImageSubCommand.CoreCatalogueOption();
         catalogueOpt.Description = "The star catalogue asked, on a plate-solved master, which points of light can be stars: a small nebula it has no star for "
             + "stays in the plate, a catalogued star on a nebula goes (auto: the star database ASTAP installs, else the embedded catalogue; none: by form alone).";
@@ -1013,7 +1019,7 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
             "Resumes: a master already in the store is skipped. Create <out>/" + DatasetStarlessReport.StopFileName +
             " to stop before the next master.")
         {
-            Options = { mastersOpt, outOpt, noPlatesOpt, probeOpt, forceOpt, profilesOnlyOpt, catalogueOpt, detectionSigmaOpt },
+            Options = { mastersOpt, outOpt, noPlatesOpt, probeOpt, forceOpt, profilesOnlyOpt, catalogueOpt, noGiantStepOpt, detectionSigmaOpt },
         };
         // --profiles-only builds no plate, so a threshold there would be recorded as the one the plates were made with.
         command.Validators.Add(result =>
@@ -1058,7 +1064,7 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
                     Plate: parseResult.GetValue(detectionSigmaOpt) is { } detectionSigma
                         ? StarlessPlateOptions.Default with { DetectionSigma = detectionSigma }
                         : null,
-                    Catalogue: CoreCatalogue.Parse(parseResult.GetValue(catalogueOpt))),
+                    Catalogue: CoreCatalogue.Parse(parseResult.GetValue(catalogueOpt)), GiantsFirst: !parseResult.GetValue(noGiantStepOpt)),
                 logger,
                 progress: new Progress<string>(line => consoleHost.WriteScrollable(line)),
                 embedded: objectDb,
