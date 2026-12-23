@@ -1699,20 +1699,26 @@ on this photo.
 
 **A fourth, #2907: a dead pixel coloured the whole hole beside it.** The push-pull pyramid gives a block with one known pixel that
 pixel's value at its full weight. Three dead pixels at the edge of a hole, 14 to 17 noises too dark in red, left its middle 7 noises
-too dark: a turquoise disc 20 px wide on the Large Magellanic Cloud of 2021-12-11. Once a plate is done, each hole with a small island
-of such pixels at its edge is now filled once more without it (`HoleFill.FillAgainWithoutIslands`). An island is 24 pixels at most,
-each over four noises off the middle of the 9x9 px round it, and one of them over four times their scatter. Three things that looking
-at the plates changed:
+too dark: a turquoise disc 20 px wide on the Large Magellanic Cloud of 2021-12-11. Once a plate is done, what a small island of such
+pixels gave the holes beside it is now taken out of them again (`HoleFill.TakeIslandsOut`): the difference between two fills of those
+holes, with the island and without. An island is 24 pixels at most, each over four noises off the middle of the 9x9 px round it, and
+one of them over four times their scatter. Five things that a test, or looking at the plates, changed:
 
 - It has to come last. What a star leaves at its hole's edge is an island too, and the clean-up finds it by the wrong level it gives
   the fill. Left out from the start it stayed, a ring of coloured dots round a star in Orion's core.
 - The noise alone is no measure in a nebula. There its own small knots were islands, half of the Tarantula's holes were filled again,
   and one ended at a bright knot as at a wall. Hence the scatter.
 - It is left out of every colour. The rest of a faint star that was an island in green and blue only made its hole red.
+- The holes are not filled anew. A giant's is filled in rounds until its middle is at its sky. Filled once more from its edge, where
+  the giant's subtraction leaves a dark ring, it came out 4 noises too dark; and on the four photos below 1,442 hole colours ended
+  further off their sky by over one noise, where 53 do now.
+- It is taken from where a hole holds it, and nowhere else. Some holes were last filled when the pixels between them and the island
+  were known. Taken out of one of those all the same, it left a blue disc. All colours are asked together, as they are filled
+  together: one by one the answer was a toss-up in the noise.
 
 On four photos (the Large Magellanic Cloud, the Running Chicken, Orion, the Tarantula) with 29,830 holes on plain ground, 13 were over
-four noises off what is round them and 1 is, the halo of a bright star; over 2.5 noises it was 106 and is 60. The stars left standing
-are as many as before.
+four noises off what is round them and 2 are, the halo of a bright star and the red rest of a faint one; over 2.5 noises it was 106
+and is 49. 778 hole colours are nearer to their sky by over one noise. The stars left standing are as many as before.
 
 **Measured on fifteen whole photos**, from eight cameras. What stands of a star's light, over the ring round it, at the 98,385 lone
 stars the catalogue confirms: the share of them left standing, on the stored plate and on the new one. Over 400 noises none

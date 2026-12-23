@@ -40,23 +40,24 @@ internal static class HoleFill
     private const int IslandSurroundings = 4;
     private const double SigmaOfAMad = 1.4826;
 
-    /// <summary>Fills <paramref name="holes"/> in every plane in place; returns each channel's measured noise correlation.</summary>
-    public static ImmutableArray<float> Fill(
-        float[][] planes, int width, int height, BitMatrix holes, BitMatrix? absent, double fwhm, int seed, float[][]? ceiling, CancellationToken ct)
-        => holes.Any()
-            ? Fill(planes, width, height, holes, Either(holes, absent, width, height), absent, absent, fwhm, seed, ceiling, ct)
-            : [.. new float[planes.Length]];
+    // What the islands gave a pixel of a hole counts from so many noises on, all colours together.
+    private const double LeastGiven = 0.1;
 
     /// <summary>
-    /// Fills once more each of the filled <paramref name="holes"/> that has at its edge, in any of the planes, a small island of pixels far off what is
-    /// round them, and leaves the island out. The pyramid gives a block with one known pixel that pixel's value at its full weight: three dead
-    /// pixels, 14 to 17 noises too dark in red, left the middle of a hole 7 noises too dark, a turquoise disc (the Large Magellanic Cloud of
-    /// 2021-12-11, #2907; others are trails of 15 pixels). It is left out of every plane, since the rest of a faint star that is an island in two of
-    /// three gives the hole the colour of the third. For the end only: what a star leaves at its hole's edge is such an island as well, and it is
-    /// by the wrong level of the fill that <see cref="ClassicalStarRemover"/> finds it and widens the hole.
+    /// Takes out of the filled <paramref name="holes"/> what small islands of pixels at their edges, far off what is round them, gave them. The
+    /// pyramid gives a block with one known pixel that pixel's value at its full weight: three dead pixels, 14 to 17 noises too dark in red, left the
+    /// middle of a hole 7 noises too dark, a turquoise disc (the Large Magellanic Cloud of 2021-12-11, #2907; others are trails of 15 pixels). An
+    /// island in one plane is left out of all, since the rest of a faint star that is one in two of three gives the hole the colour of the third.
+    /// For the end only: what a star leaves at its hole's edge is such an island as well, and it is by the wrong level of the fill that
+    /// <see cref="ClassicalStarRemover"/> finds it and widens the hole.
     /// </summary>
-    public static void FillAgainWithoutIslands(
-        float[][] planes, int width, int height, BitMatrix holes, BitMatrix? absent, double fwhm, int seed, float[][]? ceiling, CancellationToken ct)
+    /// <remarks>
+    /// The holes are not filled anew. A giant's is filled in rounds until its middle is at its sky: filled from its edge at once, where the giant's
+    /// subtraction leaves a dark ring, it was 4 noises too dark. What the islands give is the difference between two such fills, with them and
+    /// without, and it goes where the hole holds it: some were last filled when the pixels between them and an island were known, and hold nothing.
+    /// </remarks>
+    public static void TakeIslandsOut(
+        float[][] planes, int width, int height, BitMatrix holes, BitMatrix? absent, double fwhm, float[][]? ceiling, CancellationToken ct)
     {
         if (!holes.Any())
         {
@@ -64,18 +65,109 @@ internal static class HoleFill
         }
         var (excluded, nearAHole) = (Either(holes, absent, width, height), Either(holes, null, width, height));
         nearAHole.DilateSquare(EdgeReach);
-        var islands = new BitMatrix(height, width);
-        foreach (var plane in planes)
+        var (islands, noise) = (new BitMatrix(height, width), new float[planes.Length][]);
+        for (var c = 0; c < planes.Length; c++)
         {
             ct.ThrowIfCancellationRequested();
-            islands = Either(islands, Islands(plane, Noise(plane, width, height, excluded, fwhm), width, height, excluded, nearAHole, ct), width, height);
+            noise[c] = Noise(planes[c], width, height, excluded, fwhm);
+            islands = Either(islands, Islands(planes[c], noise[c], width, height, excluded, nearAHole, ct), width, height);
         }
         var beside = HolesBeside(islands, holes, width, height);
-        if (beside.Any())
+        if (!beside.Any())
         {
-            Fill(planes, width, height, beside, excluded, absent, Either(islands, absent, width, height), fwhm, seed, ceiling, ct);
+            return;
+        }
+        var (silent, filled) = (Either(islands, absent, width, height), new List<int>());
+        for (var at = 0; at < width * height; at++)
+        {
+            if (beside[at / width, at % width] && absent?[at / width, at % width] != true)
+            {
+                filled.Add(at);
+            }
+        }
+        // Of each filled pixel: what the islands gave it in every colour, how much that is, and how far what it holds over the fill without goes along.
+        using var givenIn = ScratchMemory.Rent<float>(planes.Length * filled.Count);
+        using var all = ScratchMemory.Rent<double>(filled.Count);
+        using var held = ScratchMemory.Rent<double>(filled.Count);
+        all.AsSpan().Clear();
+        held.AsSpan().Clear();
+        using var withIslands = ScratchMemory.Rent<float>(width * height);
+        using var withoutIslands = ScratchMemory.Rent<float>(width * height);
+        for (var c = 0; c < planes.Length; c++)
+        {
+            ct.ThrowIfCancellationRequested();
+            var with = withIslands.AsSpan();
+            var without = withoutIslands.AsSpan();
+            planes[c].CopyTo(with);
+            planes[c].CopyTo(without);
+            PushPullFill.Fill(with, width, height, beside, absent);
+            PushPullFill.Fill(without, width, height, beside, silent);
+            var given = Given(c);
+            var inAll = all.AsSpan();
+            var inHeld = held.AsSpan();
+            for (var i = 0; i < filled.Count; i++)
+            {
+                var at = filled[i];
+                var (level, sigma) = (Held(without[at], c, at), Math.Max(noise[c][at], 1e-12));
+                given[i] = Held(with[at], c, at) - level;
+                inAll[i] += given[i] / sigma * (given[i] / sigma);
+                inHeld[i] += (planes[c][at] - level) / sigma * (given[i] / sigma);
+            }
+        }
+
+        // Region by region of what was given it goes from every colour where the holes there hold more than half of it: all colours were filled at once.
+        using var places = ScratchMemory.Rent<int>(width * height);
+        var place = places.AsSpan();
+        place.Fill(-1);
+        for (var i = 0; i < filled.Count; i++)
+        {
+            place[filled[i]] = i;
+        }
+        var (region, regionsAll, regionsHeld) = (new List<int>(), 0.0, 0.0);
+        for (var start = 0; start < filled.Count; start++)
+        {
+            region.Clear();
+            (regionsAll, regionsHeld) = (0.0, 0.0);
+            Meet(start);
+            for (var i = 0; i < region.Count; i++)
+            {
+                var (x, y) = (filled[region[i]] % width, filled[region[i]] / width);
+                for (var ny = Math.Max(0, y - 1); ny <= Math.Min(height - 1, y + 1); ny++)
+                {
+                    for (var nx = Math.Max(0, x - 1); nx <= Math.Min(width - 1, x + 1); nx++)
+                    {
+                        Meet(place[ny * width + nx]);
+                    }
+                }
+            }
+            for (var c = 0; regionsHeld > regionsAll / 2 && c < planes.Length; c++)
+            {
+                var given = Given(c);
+                foreach (var i in region)
+                {
+                    planes[c][filled[i]] -= given[i];
+                }
+            }
+        }
+
+        Span<float> Given(int c) => givenIn.AsSpan().Slice(c * filled.Count, filled.Count);
+
+        float Held(float level, int c, int at) => ceiling is { } top && IsOver(level, top[c][at], noise[c][at]) ? top[c][at] : level;
+
+        void Meet(int i)
+        {
+            if (i >= 0 && all.AsSpan()[i] is var gave && gave > LeastGiven * LeastGiven)
+            {
+                region.Add(i);
+                regionsAll += gave;
+                regionsHeld += held.AsSpan()[i];
+                all.AsSpan()[i] = 0.0;
+            }
         }
     }
+
+    // Whether a fill's level lies further over the photo's than the noise explains.
+    private static bool IsOver(float level, float top, float rms) => float.IsFinite(top) && level > top + CeilingSigma * rms;
 
     // The grain's level and the ceiling's margin are the rms map's, capped pixel by pixel by the noise the local
     // differences give: the map counts a crowded field's faint stars and a bright nebula's structure as noise
@@ -90,12 +182,16 @@ internal static class HoleFill
         return rms;
     }
 
-    // Excluded: what no noise is read from. Silent: what the fill is not to be made of.
-    private static ImmutableArray<float> Fill(
-        float[][] planes, int width, int height, BitMatrix holes, BitMatrix excluded, BitMatrix? absent, BitMatrix? silent, double fwhm, int seed,
-        float[][]? ceiling, CancellationToken ct)
+    /// <summary>Fills <paramref name="holes"/> in every plane in place; returns each channel's measured noise correlation.</summary>
+    public static ImmutableArray<float> Fill(
+        float[][] planes, int width, int height, BitMatrix holes, BitMatrix? absent, double fwhm, int seed, float[][]? ceiling, CancellationToken ct)
     {
         var correlation = new float[planes.Length];
+        if (!holes.Any())
+        {
+            return correlation.ToImmutableArray();
+        }
+        var excluded = Either(holes, absent, width, height);
         for (var c = 0; c < planes.Length; c++)
         {
             ct.ThrowIfCancellationRequested();
@@ -107,7 +203,7 @@ internal static class HoleFill
             var norm = 1.0 + 2.0 * k * k;
             // What the second differences of the grain drawn below spread by, at a sigma of 1.
             CapByTheGrainRound(rms, plane, width, height, holes, excluded, Math.Sqrt(6.0 - 8.0 * rho + 2.0 * k * k / norm), ct);
-            PushPullFill.Fill(plane, width, height, holes, silent);
+            PushPullFill.Fill(plane, width, height, holes, absent);
             for (var y = 0; y < height; y++)
             {
                 for (var x = 0; x < width; x++)
@@ -117,7 +213,7 @@ internal static class HoleFill
                         continue;
                     }
                     var at = y * width + x;
-                    if (ceiling is { } top && float.IsFinite(top[c][at]) && plane[at] > top[c][at] + CeilingSigma * rms[at])
+                    if (ceiling is { } top && IsOver(plane[at], top[c][at], rms[at]))
                     {
                         plane[at] = top[c][at];
                         continue;

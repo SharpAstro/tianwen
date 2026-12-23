@@ -51,27 +51,31 @@ public class HoleFillTests(ITestOutputHelper output)
     [InlineData(4)]
     public void ADeadPixelAtAHolesEdgeHasNoSayInItsFill(int trail)
     {
-        // The same holes on a flat sky, and in the middle of a side of each three pixels 15 sigmas too dark, as cold pixels of one colour are on a stack.
         var rng = new Random(7);
         var (sound, holes) = DrawnSky(rng, static (_, _) => 0);
         var dead = sound.ToArray();
-        foreach (var (x, y) in Holes)
-        {
-            var (isBeside, isBefore) = (rng.Next(2) == 0, rng.Next(2) == 0);
-            for (var along = 2; along <= 4; along++)
-            {
-                for (var away = 1; away <= trail; away++)
-                {
-                    var outside = isBefore ? -away : HoleSide - 1 + away;
-                    dead[isBeside ? (y + along) * Size + x + outside : (y + outside) * Size + x + along] -= 15 * Sigma;
-                }
-            }
-        }
+        DrawDeadPixels(rng, dead, trail);
 
         var (soundOff, deadOff) = (OffTheSky(holes, static (_, _) => 0, sound).Max(Math.Abs), OffTheSky(holes, static (_, _) => 0, dead).Max(Math.Abs));
 
         output.WriteLine($"the middle of the worst hole is {soundOff:F2} sigmas off the sky, with dead pixels at a side of each {deadOff:F2}");
         deadOff.ShouldBeLessThan(1.3 * soundOff);
+    }
+
+    // A plate's holes are filled more than once while it is cleaned. Where the last fill came when the pixels between the hole and an island were known,
+    // the island gave it nothing, and there is nothing to take out: on the Large Magellanic Cloud of 2021-12-11 it left a blue disc.
+    [Fact]
+    public void AHoleAnIslandGaveNothingStaysAsItIs()
+    {
+        var rng = new Random(7);
+        var (plane, holes) = DrawnSky(rng, static (_, _) => 0);
+        HoleFill.Fill([plane], Size, Size, holes, absent: null, fwhm: 2.5, seed: 1, ceiling: null, CancellationToken.None);
+        var filled = plane.ToArray();
+        DrawDeadPixels(rng, plane, trail: 1);
+
+        HoleFill.TakeIslandsOut([plane], Size, Size, holes, absent: null, fwhm: 2.5, ceiling: null, CancellationToken.None);
+
+        Pixels.Where(at => holes[at.Y, at.X]).Max(at => Math.Abs(plane[at.Y * Size + at.X] - filled[at.Y * Size + at.X])).ShouldBe(0);
     }
 
     // Left out of one colour alone, the rest of a star beside a hole would give the hole the others' colour.
@@ -152,11 +156,28 @@ public class HoleFillTests(ITestOutputHelper output)
         return (plane, holes);
     }
 
+    // In the middle of a side of each hole three pixels 15 sigmas too dark, as cold pixels of one colour are on a stack.
+    private static void DrawDeadPixels(Random rng, float[] plane, int trail)
+    {
+        foreach (var (x, y) in Holes)
+        {
+            var (isBeside, isBefore) = (rng.Next(2) == 0, rng.Next(2) == 0);
+            for (var along = 2; along <= 4; along++)
+            {
+                for (var away = 1; away <= trail; away++)
+                {
+                    var outside = isBefore ? -away : HoleSide - 1 + away;
+                    plane[isBeside ? (y + along) * Size + x + outside : (y + outside) * Size + x + along] -= 15 * Sigma;
+                }
+            }
+        }
+    }
+
     // Fills the holes: how many sigmas the middle of each lies off the sky without its noise, in the first plane.
     private static double[] OffTheSky(BitMatrix holes, Func<int, int, double> light, params float[][] planes)
     {
         HoleFill.Fill(planes, Size, Size, holes, absent: null, fwhm: 2.5, seed: 1, ceiling: null, CancellationToken.None);
-        HoleFill.FillAgainWithoutIslands(planes, Size, Size, holes, absent: null, fwhm: 2.5, seed: 1, ceiling: null, CancellationToken.None);
+        HoleFill.TakeIslandsOut(planes, Size, Size, holes, absent: null, fwhm: 2.5, ceiling: null, CancellationToken.None);
         var inside = Enumerable.Range(1, HoleSide - 2).ToArray();
         return [.. Holes.Select(h => inside.SelectMany(dy => inside.Select(dx => (X: h.X + dx, Y: h.Y + dy)))
             .Average(at => (planes[0][at.Y * Size + at.X] - 0.1) / Sigma - light(at.X, at.Y)))];
