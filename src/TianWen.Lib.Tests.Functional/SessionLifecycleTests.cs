@@ -1022,6 +1022,37 @@ public class SessionLifecycleTests(ITestOutputHelper output)
         mount.UnansweredReads[nameof(IMountDriver.TryGetUTCDateFromMountAsync)].ShouldBeLessThan(int.MaxValue, "premise: it was asked");
     }
 
+    /// <summary>A pointing that did not answer after the slew to the zenith ended the run with words about covers and the sky.</summary>
+    [Fact(Timeout = 120_000)]
+    public async Task RoughFocusOverAMountThatDoesNotSayWhereItPointsSaysSo()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var ctx = await SessionTestHelper.CreateSessionAsync(output, now: WinterNight, cancellationToken: ct);
+        var mount = (FakeMountDriver)ctx.Mount;
+        mount.UnansweredReads[nameof(IMountDriver.GetRightAscensionAsync)] = int.MaxValue;
+
+        var roughFocus = await PumpedAsync(ctx.TimeProvider, () => ctx.Track(Task.Run(async () => await ctx.Session.InitialRoughFocusAsync(ctx.Token), ctx.Token)), ct);
+
+        roughFocus.IsCompleted.ShouldBeTrue();
+        (await roughFocus).ShouldBeFalse();
+        ctx.Session.FailureReason.ShouldNotBeNull().ShouldContain("does not say where it points");
+    }
+
+    /// <summary>A camera that faulted on its state ended a cloud hold, from the scout frame the re-gauge takes.</summary>
+    [Fact(Timeout = 120_000)]
+    public async Task ACameraThatDoesNotSayItsStateIsNoReading()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var ctx = await SessionTestHelper.CreateSessionAsync(output, now: WinterNight, cancellationToken: ct);
+        ctx.Camera.UnansweredReads[nameof(ICameraDriver.GetCameraStateAsync)] = int.MaxValue;
+
+        var reGauge = await PumpedAsync(ctx.TimeProvider, () => ctx.Track(Task.Run(async () => await ctx.Session.ReGaugeSkyAsync(0, ctx.Token), ctx.Token)), ct);
+
+        reGauge.IsCompleted.ShouldBeTrue();
+        (await reGauge).ShouldBe(NightSkyGauge.None);
+        ctx.Camera.UnansweredReads[nameof(ICameraDriver.GetCameraStateAsync)].ShouldBeLessThan(int.MaxValue, "premise: it was asked");
+    }
+
     /// <summary>A sky that never clears ends the look with the night. Nothing did, and the rig stood open under the day's sky until somebody came.</summary>
     [Fact(Timeout = 120_000)]
     public async Task RoughFocusGivesUpWhenTheNightIsOver()

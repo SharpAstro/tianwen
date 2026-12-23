@@ -93,6 +93,24 @@ internal partial record Session
     }
 
     /// <summary>
+    /// The mount's hour angle in hours; NaN, logged, when it does not answer. NaN is not "west of the meridian" to any comparison, so a
+    /// meridian flip that cannot read it is tried again rather than ending the run.
+    /// </summary>
+    private async ValueTask<double> ReadHourAngleOrNaNAsync(CancellationToken cancellationToken)
+    {
+        var mount = Setup.Mount.Driver;
+        try
+        {
+            return await ResilientInvokeAsync(mount, mount.GetHourAngleAsync, ResilientCallOptions.IdempotentRead, cancellationToken);
+        }
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+        {
+            _logger.LogWarning(ex, "The hour angle of {Mount} could not be read: {Message}", Setup.Mount, ex.Message);
+            return double.NaN;
+        }
+    }
+
+    /// <summary>
     /// Resolves refraction inputs (site pressure + temperature) for transforms built on the
     /// session hot path: a connected weather device supplies the live values, else the standard
     /// atmosphere (pressure auto-derived from the site's static elevation). These are varying

@@ -360,24 +360,24 @@ internal partial record Session
     internal async ValueTask<NightSkyGauge> ReGaugeSkyAsync(int otaIndex, CancellationToken cancellationToken)
     {
         var exposure = Configuration.ScoutExposure ?? TimeSpan.FromSeconds(10);
-        var metrics = await TakeScoutFrameAsync(otaIndex, exposure, cancellationToken);
-        if (metrics.Exposure <= TimeSpan.Zero)
-        {
-            return NightSkyGauge.None;
-        }
-
-        if (await ReadPointingJ2000OrNullAsync(cancellationToken) is not { } j2000)
-        {
-            return NightSkyGauge.None;
-        }
-
         try
         {
+            // The scout frame's last attempt rethrows, so a camera that does not answer is caught here too.
+            var metrics = await TakeScoutFrameAsync(otaIndex, exposure, cancellationToken);
+            if (metrics.Exposure <= TimeSpan.Zero)
+            {
+                return NightSkyGauge.None;
+            }
+
+            if (await ReadPointingJ2000OrNullAsync(cancellationToken) is not { } j2000)
+            {
+                return NightSkyGauge.None;
+            }
+
             return await ComputeSkyGaugeAsync(
                 otaIndex, metrics.StarCount, exposure.TotalSeconds, 10.0, j2000.RaJ2000, j2000.DecJ2000, cancellationToken);
         }
-        catch (OperationCanceledException) { throw; }
-        catch (Exception ex)
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
             _logger.LogWarning(ex, "Cloud gate: live re-gauge of OTA #{Ota} failed; treating as no reading.", otaIndex + 1);
             return NightSkyGauge.None;

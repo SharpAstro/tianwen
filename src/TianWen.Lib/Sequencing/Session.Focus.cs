@@ -299,6 +299,8 @@ internal partial record Session
         if (await ReadPointingJ2000OrNullAsync(cancellationToken) is not { } zenithJ2000)
         {
             _logger.LogError("RoughFocus: could not read mount pointing in J2000.");
+            // Without a reason of its own the run would end with rough focus's, which tells the user to check the covers and the sky.
+            _failureReason = "The mount does not say where it points. Check its connection, then start again.";
             return null;
         }
         var zenithTarget = new Target(zenithJ2000.RaJ2000, zenithJ2000.DecJ2000, pointsWithoutGoto ? "Where the rig points" : "Zenith", null);

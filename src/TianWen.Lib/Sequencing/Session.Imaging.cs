@@ -1740,9 +1740,7 @@ internal partial record Session
                 continue;
             }
 
-            var newHourAngle = await ResilientInvokeAsync(
-                mount.Driver, mount.Driver.GetHourAngleAsync,
-                ResilientCallOptions.IdempotentRead, cancellationToken);
+            var newHourAngle = await ReadHourAngleOrNaNAsync(cancellationToken);
             _logger.LogInformation("Meridian flip: slew complete, HA={NewHA:F4}h (attempt {Attempt}).", newHourAngle, attempt);
 
             // HA positive means the POINTING is west of the meridian. On a mount that measures its
@@ -1785,9 +1783,7 @@ internal partial record Session
         var mount = Setup.Mount;
         var guider = Setup.Guider;
 
-        var newHourAngle = await ResilientInvokeAsync(
-            mount.Driver, mount.Driver.GetHourAngleAsync,
-            ResilientCallOptions.IdempotentRead, cancellationToken);
+        var newHourAngle = await ReadHourAngleOrNaNAsync(cancellationToken);
         var newPierSide = await GetSideOfPierAsync(cancellationToken);
 
         // Iterative plate-solve centering after flip
