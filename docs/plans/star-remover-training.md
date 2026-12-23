@@ -16081,13 +16081,17 @@ robust spread of that quotient, so a uniform overstatement of the rms cancels (p
 is the measurement to use.
 
 **What was tried instead of a lowered threshold (2026-12-19).** Lowering the builder's threshold over the whole frame was rejected before
-(#2203's step 1: it takes M42's nebula texture), so the builder gets a grain pass (`--grain-pass`, off by default, on the
-`smooth-sky-threshold` branch). After its own passes it looks again on smooth sky against the grain of the residual, outside every subtracted star's
+(#2203's step 1: it takes M42's nebula texture), so the builder got a grain pass (`--grain-pass`; not adopted, its code is at the tag
+`archive/smooth-sky-threshold`). After its own passes it looks again on smooth sky against the grain of the residual, outside every subtracted star's
 reach, and fits what it finds. Against the same build without it, on four masters, it takes 25 % (Lagoon-Trifid 2023-06-16),
 11 % (eta Carinae 2022-12-24) and 14 % (the SMC 2024-10-02) of the peaks left at 6 times the true pixel noise on smooth sky (M42
 2021-11-28: 802 to 829, up). Its dips of 6 are fewer or level on three of four masters (Lagoon-Trifid 1,540 to 1,173, the SMC 431
-to 416) and 23 more on eta Carinae (1,395 to 1,418). Building it found a runaway in the hole sweep that every plate had: #2841. R25g,
-registered on #2203, tests in training whether plates without those stars teach the model to leave fewer.
+to 416) and 23 more on eta Carinae (1,395 to 1,418). Building it found a runaway in the hole sweep that every plate had: #2841.
+
+R25fs (registered on #2203, first as R25g) tested in training whether plates without those stars teach the model to leave fewer: no candidate
+(read on #2203, 2026-12-19). The dark-sky stars left fell from 34.6 to 32.0 % on the ten nights, and from 17.0 to 15.0 % on the eight held-out
+ones, where two seeds of one arm differ by 3.3 to 4.5. With the later black point at 10.5 sigma (#2870) the pass changes nothing: on 25 tiles of
+Rim 2025-05-02, 19 stars are left in the truths with it and 19 without.
 
 #### The repaired plate as the training background (#2288, `--background repaired`, 2026-12-20)
 
