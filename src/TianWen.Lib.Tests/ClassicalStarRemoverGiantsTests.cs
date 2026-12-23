@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Collections.Immutable;
 using System.Linq;
 using System.Threading.Tasks;
 using Shouldly;
@@ -10,106 +9,146 @@ using Xunit;
 
 namespace TianWen.Lib.Tests;
 
-/// <summary>A photo with five burnt-out giants, the first with spikes and a reflection, among small stars; and its plate, built three ways.</summary>
-public sealed class GiantsFirstFixture : IAsyncLifetime
+/// <summary>A colour photo whose one giant is all that burns out on it, and two plates: with the giant taken out first, and of the photo as it
+/// would be had there never been one.</summary>
+public sealed class GiantFirstFixture : IAsyncLifetime
 {
-    /// <summary>A small nebula with a flat top, a sixth as high as the giants burn out at, as the Ghost Head beside the Tarantula has one.</summary>
-    internal static readonly (int X, int Y, double Radius, float Height) Nebula = (250, 640, 5.0, 0.14f);
+    internal const int Size = 440;
 
-    /// <summary>An ordinary star, its top at three fifths of what the camera burns out at: with the giants gone the brightest there is.</summary>
-    internal static readonly (double Dx, double Dy, double Share) Bright = (230, -60, .6);
+    /// <summary>An ordinary star, its top at three fifths of what the camera burns out at: without the giant the brightest there is.</summary>
+    internal static readonly (double Dx, double Dy, double Share) Bright = (130, -90, .6);
 
-    internal GiantStarScene Scene { get; } = GiantStarScene.Draw(size: 900, channels: 1, spikes: true, reflection: true, stars: 500, nebula: 9, seed: 11,
-        bright: Bright, others: GiantStarScene.FourOthers);
+    internal GiantStarScene Scene { get; } = GiantStarScene.Draw(Size, channels: 3, spikes: false, reflection: false, stars: 130, nebula: 9, seed: 11, bright: Bright);
 
-    /// <summary>By the builder alone.</summary>
-    internal StarlessPlate Alone { get; private set; } = null!;
+    internal StarlessPlate Plate { get; private set; } = null!;
 
-    /// <summary>The giants first.</summary>
-    internal StarlessPlate GiantsFirst { get; private set; } = null!;
-
-    /// <summary>Of the photo as it would be had there never been a giant.</summary>
     internal StarlessPlate NeverThere { get; private set; } = null!;
 
     public async ValueTask InitializeAsync()
     {
         var ct = TestContext.Current.CancellationToken;
-        foreach (var plane in new[] { Scene.Photo[0], Scene.Truth[0] })
-        {
-            for (var y = Nebula.Y - 12; y <= Nebula.Y + 12; y++)
-            {
-                for (var x = Nebula.X - 12; x <= Nebula.X + 12; x++)
-                {
-                    var r = Math.Sqrt((x - Nebula.X) * (x - Nebula.X) + (y - Nebula.Y) * (y - Nebula.Y));
-                    plane[y, x] += (float)(Nebula.Height / (1 + Math.Exp((r - Nebula.Radius) / 0.7)));
-                }
-            }
-        }
-        GiantsFirst = await ClassicalStarRemover.BuildAfterGiantsAsync(Scene.PhotoImage, scene: null, stars: null, options: null, cancellationToken: ct);
+        Plate = await ClassicalStarRemover.BuildAfterGiantsAsync(Scene.PhotoImage, scene: null, CatalogueOf(Scene), options: null, cancellationToken: ct);
         NeverThere = await ClassicalStarRemover.BuildAsync(Scene.TruthImage, cancellationToken: ct);
-        Alone = await ClassicalStarRemover.BuildAsync(Scene.PhotoImage, cancellationToken: ct);
     }
 
     public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+
+    // Every star of the photo, the giant, and one that the giant hides in its burnt middle.
+    private static List<FrameStar> CatalogueOf(GiantStarScene scene)
+    {
+        return [.. scene.Stars.Select(static s => Star(s.X, s.Y, s.Peak)),
+            Star(scene.X + Bright.Dx, scene.Y + Bright.Dy, Bright.Share * (GiantStarScene.Ceiling - GiantStarScene.Sky) / GiantStarScene.Noise),
+            Star(scene.X, scene.Y, 2e6), Star(scene.X + 5, scene.Y - 4, 900)];
+
+        static FrameStar Star(double x, double y, double peak) => new((float)x, (float)y, (float)(20 - (2.5 * Math.Log10(peak))));
+    }
 }
 
 /// <summary>
 /// The truth builder on a photo whose giant stars <see cref="GiantStarRemoval"/> took out first (#2899,
-/// <see cref="ClassicalStarRemover.BuildAfterGiantsAsync"/>): the plate is the one of a photo that never had them, and its star list and masks say
-/// where they were, for whoever reads them later.
+/// <see cref="ClassicalStarRemover.BuildAfterGiantsAsync"/>): the plate is that of a photo that never had them, and its list and masks say where
+/// they were, for whoever reads them later.
 /// </summary>
-public class ClassicalStarRemoverGiantsTests(GiantsFirstFixture built, ITestOutputHelper output) : IClassFixture<GiantsFirstFixture>
+public class ClassicalStarRemoverGiantsTests(GiantFirstFixture built, ITestOutputHelper output) : IClassFixture<GiantFirstFixture>
 {
-    private const int Size = 900;
+    private const int Size = GiantFirstFixture.Size;
+    private const double BurntOut = GiantStarScene.Ceiling - GiantStarScene.Sky;
 
-    private static float At(StarlessPlate plate, int x, int y) => plate.Plate.GetChannelSpan(0)[y * Size + x];
+    private GiantStarScene Scene => built.Scene;
 
-    // The pixels so far from the first giant.
-    private IEnumerable<(int X, int Y)> Ring(double from, double to)
-        => Enumerable.Range(0, Size * Size).Select(static i => (X: i % Size, Y: i / Size))
-            .Where(p => Math.Sqrt(Math.Pow(p.X - built.Scene.X, 2) + Math.Pow(p.Y - built.Scene.Y, 2)) is var r && r >= from && r < to);
+    private double FromTheGiant(double x, double y) => Math.Sqrt(Math.Pow(x - Scene.X, 2) + Math.Pow(y - Scene.Y, 2));
 
-    private double OffTheOther(StarlessPlate plate, double from, double to)
-        => Math.Sqrt(Ring(from, to).Average(p => Math.Pow((At(plate, p.X, p.Y) - At(built.NeverThere, p.X, p.Y)) / GiantStarScene.Noise, 2)));
-
-    [Fact(Timeout = 300_000)]
-    public void ThePlateIsAsIfTheGiantHadNeverBeenThere()
+    [Theory(Timeout = 120_000)]
+    [InlineData(0, 20, 2.5)] // its filled middle
+    [InlineData(20, 80, 1.5)]
+    [InlineData(80, 200, .6)]
+    public void ThePlateIsAsIfTheGiantHadNeverBeenThere(double from, double to, double most)
     {
-        foreach (var (from, to) in new[] { (0, 20), (20, 40), (40, 80), (80, 160), (160, 300) })
+        for (var c = 0; c < 3; c++)
         {
-            var (first, alone) = (OffTheOther(built.GiantsFirst, from, to), OffTheOther(built.Alone, from, to));
-            output.WriteLine($"{from} to {to} px from the giant the plate is {first:F1} noises off the one of a photo without it, the builder's alone {alone:F1}");
+            var plate = built.Plate.Plate.GetChannelSpan(c);
+            var without = built.NeverThere.Plate.GetChannelSpan(c);
+            var (sum, count) = (0.0, 0);
+            for (var at = 0; at < plate.Length; at++)
+            {
+                if (FromTheGiant(at % Size, at / Size) is var r && r >= from && r < to)
+                {
+                    sum += Math.Pow((plate[at] - without[at]) / GiantStarScene.Noise, 2);
+                    count++;
+                }
+            }
+            var off = Math.Sqrt(sum / count);
+            output.WriteLine($"colour {c}, {from} to {to} px from the giant: {off:F2} noises off the plate of a photo without it");
+            off.ShouldBeLessThan(most);
         }
     }
 
-    [Fact(Timeout = 300_000)]
-    public void TheListAndTheMasksHoldTheGiants()
+    [Fact(Timeout = 120_000)]
+    public void TheListAndTheMasksHoldTheGiant()
     {
-        var plate = built.GiantsFirst;
-        plate.Giants.ShouldBe(5);
-        foreach (var giant in plate.Stars[^5..])
-        {
-            output.WriteLine($"{giant}");
-        }
+        built.Plate.Giants.ShouldBe(1);
+        // Nothing else was looked for in its middle: neither the giant again nor the star it hides, both of which the catalogue has there.
+        var giant = built.Plate.Stars.Where(s => FromTheGiant(s.X, s.Y) < 10).ShouldHaveSingleItem();
+        giant.ShouldBe(built.Plate.Stars[^1]);
+        output.WriteLine($"{giant}");
+        FromTheGiant(giant.X, giant.Y).ShouldBeLessThan(.5);
+        (giant.Outcome, giant.Saturated, giant.Inpainted, giant.Model).ShouldBe((StarFitOutcome.Subtracted, true, true, StarFitModel.Profile));
+        (giant.Catalogue, giant.CatalogueShare).ShouldBe((CatalogueWord.Star, 1f));
+        ((double)giant.Amplitude).ShouldBe(BurntOut, .01 * BurntOut);
+        giant.ChannelAmplitudes.Length.ShouldBe(3);
+        giant.ChannelAmplitudes.ShouldAllBe(a => Math.Abs(a - BurntOut) < .01 * BurntOut);
+
+        var (x, y) = ((int)Scene.X, (int)Scene.Y);
+        built.Plate.Inpainted[y, x].ShouldBeTrue("its middle is filled");
+        built.Plate.Inpainted[y, x + 60].ShouldBeFalse();
+        built.Plate.Subtracted[y, x].ShouldBeTrue();
+        built.Plate.Subtracted[y, x + 60].ShouldBeTrue("eleven noises of its light were there");
+        built.NeverThere.Giants.ShouldBe(0);
     }
 
-    [Fact(Timeout = 300_000)]
+    // The brightest thing on a photo passes for burnt out where nothing shows what that looks like.
+    [Fact(Timeout = 120_000)]
     public void TheBrightestStarLeftIsNotTakenForBurntOut()
     {
-        var (x, y) = (built.Scene.X + GiantsFirstFixture.Bright.Dx, built.Scene.Y + GiantsFirstFixture.Bright.Dy);
-        foreach (var plate in new[] { built.GiantsFirst, built.Alone, built.NeverThere })
+        BrightOn(built.Plate).ShouldBe((StarFitOutcome.Subtracted, false));
+        BrightOn(built.NeverThere).ShouldBe((StarFitOutcome.Subtracted, true), "else this says nothing");
+
+        (StarFitOutcome, bool) BrightOn(StarlessPlate plate)
         {
-            output.WriteLine($"{plate.Stars.MinBy(s => Math.Pow(s.X - x, 2) + Math.Pow(s.Y - y, 2))}");
+            var star = plate.Stars.MinBy(s => Math.Pow(s.X - Scene.X - GiantFirstFixture.Bright.Dx, 2) + Math.Pow(s.Y - Scene.Y - GiantFirstFixture.Bright.Dy, 2));
+            return (star.Outcome, star.Saturated);
         }
     }
 
-    [Fact(Timeout = 300_000)]
-    public void ANebulaWithAFlatTopStaysWhereTheGiantsShowHowHighStarsBurnOut()
+    // Five burnt-out stars say how high stars burn out, and the fifth is the giant.
+    [Fact(Timeout = 120_000)]
+    public async Task ANebulaWithAFlatTopStaysWhereTheGiantShowsHowHighStarsBurnOut()
     {
-        var (x, y) = (GiantsFirstFixture.Nebula.X, GiantsFirstFixture.Nebula.Y);
-        foreach (var plate in new[] { built.GiantsFirst, built.Alone, built.NeverThere })
+        const double height = .14;
+        var scene = GiantStarScene.Draw(Size, channels: 1, spikes: false, reflection: false, stars: 100, nebula: 0, seed: 12);
+        foreach (var (dx, dy) in (ReadOnlySpan<(int, int)>)[(-150, -140), (150, 150), (-160, 130), (160, -120)])
         {
-            output.WriteLine($"the nebula's middle stands {At(plate, x, y) - GiantStarScene.Sky:F3} over the sky; {plate.Stars.MinBy(s => Math.Pow(s.X - x, 2) + Math.Pow(s.Y - y, 2))}");
+            scene.Add(scene.X + dx, scene.Y + dy, reach: 40, static r => 3 * GiantStarScene.Ceiling * Math.Pow(1 + (r * r / 6.5), -3));
+        }
+        var (x, y) = ((int)scene.X - 10, (int)scene.Y + 120);
+        scene.Add(x, y, reach: 14, static r => height / (1 + Math.Exp((r - 5) / .7)));
+
+        var plate = await ClassicalStarRemover.BuildAfterGiantsAsync(scene.PhotoImage, scene: null, stars: null, options: null, cancellationToken: TestContext.Current.CancellationToken);
+
+        plate.Giants.ShouldBe(1);
+        plate.Stars.Count(static s => s.Saturated).ShouldBe(5);
+        ((double)plate.Plate.GetChannelSpan(0)[(y * Size) + x] - GiantStarScene.Sky).ShouldBe(height, .02 * height);
+    }
+
+    [Fact(Timeout = 120_000)]
+    public async Task WithoutAGiantThePlateIsTheBuildersOwn()
+    {
+        var plate = await ClassicalStarRemover.BuildAfterGiantsAsync(Scene.TruthImage, scene: null, stars: null, options: null, cancellationToken: TestContext.Current.CancellationToken);
+
+        plate.Giants.ShouldBe(0);
+        for (var c = 0; c < 3; c++)
+        {
+            plate.Plate.GetChannelSpan(c).SequenceEqual(built.NeverThere.Plate.GetChannelSpan(c)).ShouldBeTrue();
         }
     }
 }

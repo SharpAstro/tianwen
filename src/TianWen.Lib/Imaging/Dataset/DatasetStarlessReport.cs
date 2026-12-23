@@ -265,14 +265,9 @@ public static class DatasetStarlessReport
                     failed++;
                     continue;
                 }
-                // On what the plate was built from: the master, or the master without its giants.
-                var scene = options.GiantsFirst ? await SceneAsync(wcs, image, embedded, cancellationToken) : null;
-                var from = options.GiantsFirst ? await Task.Run(() => GiantStarRemoval.Apply(image, scene, progress: null, cancellationToken).Plate, cancellationToken) : image;
-                var profile = await ClassicalStarRemover.MeasureFieldProfileAsync(from, builder, logger, cancellationToken);
-                if (!ReferenceEquals(from, image))
-                {
-                    from.Release();
-                }
+                var profile = options.GiantsFirst
+                    ? await ClassicalStarRemover.MeasureFieldProfileAfterGiantsAsync(image, await SceneAsync(wcs, image, embedded, cancellationToken), builder, logger, cancellationToken)
+                    : await ClassicalStarRemover.MeasureFieldProfileAsync(image, builder, logger, cancellationToken);
                 image.Release();
                 var check = store.TryGetValue(name, out var record)
                     ? Math.Abs(profile.Luminance.Beta - record.Statistics.FieldBeta) <= 1e-3 * Math.Max(1.0, record.Statistics.FieldBeta)

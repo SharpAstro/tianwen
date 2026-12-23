@@ -33,6 +33,23 @@ internal sealed class GiantStarScene
     public required float[][,] Truth { get; init; }
     public required ImmutableArray<(double X, double Y, double Peak)> Stars { get; init; }
 
+    /// <summary>Draws something more on the photo and on the truth, in every colour: how high it stands over the sky by how far from its
+    /// middle.</summary>
+    public void Add(double x, double y, int reach, Func<double, double> height)
+    {
+        for (var py = Math.Max(0, (int)y - reach); py <= Math.Min(Size - 1, (int)y + reach); py++)
+        {
+            for (var px = Math.Max(0, (int)x - reach); px <= Math.Min(Size - 1, (int)x + reach); px++)
+            {
+                var more = height(Math.Sqrt(((px - x) * (px - x)) + ((py - y) * (py - y))));
+                foreach (var plane in (float[][,])[.. Photo, .. Truth])
+                {
+                    plane[py, px] = (float)Math.Min(plane[py, px] + more, Ceiling);
+                }
+            }
+        }
+    }
+
     public Image PhotoImage => ImageOf(Photo);
 
     public Image TruthImage => ImageOf(Truth);

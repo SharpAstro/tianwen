@@ -374,14 +374,29 @@ public static class ClassicalStarRemover
     /// </summary>
     /// <param name="scene">What the catalogue says is on <paramref name="image"/> (<see cref="CatalogueScene.FromSolutionAsync"/>), by which a
     /// giant is told from a comet or a globular cluster; null or unsolved to go by the form alone.</param>
-    public static async Task<StarlessPlate> BuildAfterGiantsAsync(
-        Image image, CatalogueScene? scene, IReadOnlyList<FrameStar>? stars, StarlessPlateOptions? options, ILogger? logger = null,
+    public static Task<StarlessPlate> BuildAfterGiantsAsync(
+        Image image, CatalogueScene? scene, IReadOnlyList<FrameStar>? stars, StarlessPlateOptions? options = null, ILogger? logger = null,
         CancellationToken cancellationToken = default)
+        => AfterGiantsAsync(image, scene, logger, (without, giants) => BuildAsync(without, options, logger, tileThreads: -1, recorder: null, fillDugCores: true,
+            retestDugCores: false, TileOrder.Forward, cancellationToken, stars, giants), cancellationToken);
+
+    /// <summary>
+    /// The profile <see cref="BuildAfterGiantsAsync"/> subtracts the stars of <paramref name="image"/> with, measured without building the plate.
+    /// </summary>
+    public static Task<StarlessFieldProfile> MeasureFieldProfileAfterGiantsAsync(
+        Image image, CatalogueScene? scene, StarlessPlateOptions? options = null, ILogger? logger = null, CancellationToken cancellationToken = default)
+        => AfterGiantsAsync(image, scene, logger, (without, giants) => MeasureFieldProfileAsync(without, options, giants, logger, cancellationToken), cancellationToken);
+
+    /// <summary>The photo as it came, and the giants that are out of the one the plate is built from.</summary>
+    internal sealed record GiantsTaken(Image From, ImmutableArray<RemovedGiant> Giants);
+
+    // Works on the photo without its giants, which is nobody's after that; on the photo itself where there is none.
+    private static async Task<T> AfterGiantsAsync<T>(Image image, CatalogueScene? scene, ILogger? logger, Func<Image, GiantsTaken?, Task<T>> work, CancellationToken cancellationToken)
     {
         var (without, giants) = await Task.Run(() => GiantStarRemoval.Apply(image, scene, progress: null, cancellationToken), cancellationToken);
         if (giants.IsEmpty)
         {
-            return await BuildAsync(image, stars, options, logger, cancellationToken);
+            return await work(image, null);
         }
         foreach (var giant in giants)
         {
@@ -389,17 +404,13 @@ public static class ClassicalStarRemover
         }
         try
         {
-            return await BuildAsync(without, options, logger, tileThreads: -1, recorder: null, fillDugCores: true, retestDugCores: false, TileOrder.Forward, cancellationToken,
-                stars, new GiantsTaken(image, giants));
+            return await work(without, new GiantsTaken(image, giants));
         }
         finally
         {
             without.Release();
         }
     }
-
-    /// <summary>The photo as it came, and the giants that are out of the one the plate is built from.</summary>
-    internal sealed record GiantsTaken(Image From, ImmutableArray<RemovedGiant> Giants);
 
     /// <summary>
     /// <see cref="BuildAsync(Image, StarlessPlateOptions, ILogger, CancellationToken)"/> with the tiles of a phase fitted
@@ -445,14 +456,13 @@ public static class ClassicalStarRemover
         }
 
         var sw = Stopwatch.StartNew();
-        var builder = await CreateBuilderAsync(image, options, logger, cancellationToken);
+        var builder = await CreateBuilderAsync(image, options, giants, logger, cancellationToken);
         builder.TileThreads = tileThreads;
         builder.TileOrder = tileOrder;
         builder.Recorder = recorder;
         builder.FillDugCores = fillDugCores;
         builder.RetestDugCores = retestDugCores;
         builder.CatalogueStars = stars;
-        builder.Taken = giants;
         return await Task.Run(() => builder.Run(sw), cancellationToken);
     }
 
@@ -462,15 +472,19 @@ public static class ClassicalStarRemover
     /// stars, so the same numbers) without fitting a star: what a plate store built before profiles were kept is given
     /// one with.
     /// </summary>
-    public static async Task<StarlessFieldProfile> MeasureFieldProfileAsync(
+    public static Task<StarlessFieldProfile> MeasureFieldProfileAsync(
         Image image, StarlessPlateOptions? options = null, ILogger? logger = null, CancellationToken cancellationToken = default)
+        => MeasureFieldProfileAsync(image, options, giants: null, logger, cancellationToken);
+
+    private static async Task<StarlessFieldProfile> MeasureFieldProfileAsync(
+        Image image, StarlessPlateOptions? options, GiantsTaken? giants, ILogger? logger, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(image);
-        var builder = await CreateBuilderAsync(image, options ?? StarlessPlateOptions.Default, logger, cancellationToken);
+        var builder = await CreateBuilderAsync(image, options ?? StarlessPlateOptions.Default, giants, logger, cancellationToken);
         return await Task.Run(builder.MeasureFieldProfile, cancellationToken);
     }
 
-    private static async Task<Builder> CreateBuilderAsync(Image image, StarlessPlateOptions options, ILogger? logger, CancellationToken cancellationToken)
+    private static async Task<Builder> CreateBuilderAsync(Image image, StarlessPlateOptions options, GiantsTaken? giants, ILogger? logger, CancellationToken cancellationToken)
     {
         var channels = image.Shape.ChannelCount;
         var fwhm = new float[channels + 1];
@@ -486,7 +500,7 @@ public static class ClassicalStarRemover
         // masters, and a seed that light would size every calibration window to the core alone.
         var seedBeta = Math.Min(beta[channels], MaxSeedBeta);
         var lumPsf = new MoffatPsf(MoffatPsf.AlphaFor(fwhm[channels], seedBeta), seedBeta);
-        return new Builder(image, options, lumPsf, fwhm, beta, logger, cancellationToken);
+        return new Builder(image, options, lumPsf, fwhm, beta, logger, cancellationToken) { Taken = giants };
     }
 
     private static async Task<(float Fwhm, float Beta)> MeasurePsfAsync(Image image, int channel, ILogger? logger, CancellationToken ct)
@@ -568,7 +582,7 @@ public static class ClassicalStarRemover
         public IReadOnlyList<FrameStar>? CatalogueStars { get; set; }
 
         /// <summary>The giants that are out of the photo already, and the photo with them; null where there was none.</summary>
-        public GiantsTaken? Taken { get; set; }
+        public GiantsTaken? Taken { get; init; }
 
         private ImmutableArray<RemovedGiant> Giants => Taken?.Giants ?? [];
 
