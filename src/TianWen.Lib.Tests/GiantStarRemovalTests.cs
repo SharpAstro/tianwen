@@ -204,13 +204,9 @@ public class GiantStarRemovalTests(GiantStarRemovalFixture measured, LitGiantFix
         GiantStarScene scene;
         Image plate;
         ImmutableArray<RemovedGiant> giants;
-        (double X, double Y)? knotAt = null;
         if ((widePx, light, wisps, lobes) is (LitGiantFixture.WidePx, LitGiantFixture.Light, 0, 0))
         {
             (scene, plate, giants) = (litGiant.Scene, litGiant.Plate, litGiant.Giants);
-            // The knot in that one is ABrightKnotOfTheNebulaStaysAsItIs's to judge.
-            var (dx, dy, _, _) = LitGiantFixture.Knot(LitGiantFixture.KnotTowards);
-            knotAt = (scene.X + dx, scene.Y + dy);
         }
         else
         {
@@ -230,7 +226,7 @@ public class GiantStarRemovalTests(GiantStarRemovalFixture measured, LitGiantFix
         // Nothing is seen of the nebula within 13 px of the star: how high it goes on there is a guess, a twelfth of it off at most, and
         // a wisp that runs through is known to a third of its height. So the filled middle alone is held to wider limits than the other
         // drawn scenes, which #2897 asked for all of it: the three round ones leave 2.3, 2.3 and 7 noises there.
-        ShouldLeaveTheRest(scene, plate, giant, often: 2.7, butNot: knotAt, filledLevel: 1.5 + (light / 12),
+        ShouldLeaveTheRest(scene, plate, giant, often: 2.7, filledLevel: 1.5 + (light / 12),
             filledSpread: Math.Sqrt((2.2 * 2.2) + (.03 * light * .03 * light) + (wisps * light * wisps * light / 9)));
     }
 
