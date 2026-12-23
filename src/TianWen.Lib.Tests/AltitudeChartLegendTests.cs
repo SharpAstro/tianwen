@@ -69,8 +69,9 @@ public class AltitudeChartLegendTests
     {
         const int targets = 4, height = 800;
         var state = PlannerNight.Build(targets);
-        var tight = 0;
-        for (var width = 290; width <= 380; width += 3)
+        // From a row with room for no name to one with room for nearly two.
+        var (room, tight) = (0f, 0);
+        for (var width = 290; room < 200 && width < 1000; width += 3)
         {
             using var renderer = new WireframeRenderer((uint)width, height);
             renderer.Begin();
@@ -80,7 +81,7 @@ public class AltitudeChartLegendTests
             var said = $"{width}: {string.Join(" | ", row.Select(static t => t.Text))}";
             // The weather source's credit stands at the row's end, and the targets have what is left of it.
             var (_, _, plotX, _, _, _) = AltitudeChartRenderer.GetChartPlotLayout(state, 0, 0, width, height);
-            var room = row[^1].Box.X - 8 - plotX;
+            room = row[^1].Box.X - 8 - plotX;
             if (room < 100)
             {
                 continue;
