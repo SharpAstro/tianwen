@@ -161,6 +161,12 @@ cover's move and the park at the end of a run. With it:
 - an ASCOM driver's own words on what went wrong reach the log and the screen, where they said "Exception occurred" (#1900);
 - a native camera's gain, offset, temperature and cooler, an Alpaca focuser's temperature and an Alpaca mount's clock follow the same rule.
 
+**An Alpaca device that loses an answer while it connects no longer comes up as less than it is.** One lost reply left a mount that could not slew or a
+camera that could not cool, until you connected it again. The connect fails now, and connecting again asks for everything anew. **A connect that fails
+says why** for ASCOM and Alpaca devices, such as a port that another program holds: that was in the log alone. An Alpaca mount's guide rates are the
+ones it has now, where they were those of the moment it was connected; and TianWen's own Alpaca server says what went wrong with a device that did not
+answer in time, where its client got an empty error.
+
 **A run can image with a mount driven through ASCOM.** The clock of such a mount could not be read (since 3.0), which passed for a mount that has none. A
 run waited for its slews by that clock, so it ended at its first one with "Could not achieve initial focus", and it converts its targets by it. A goto from
 the sky atlas worked. The clock counts now, as every other mount's does; a run sets it when it starts.

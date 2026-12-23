@@ -152,7 +152,6 @@ internal abstract class AscomDeviceDriverBase(AscomDevice device, IServiceProvid
 
     protected override async Task<(bool Success, int ConnectionId, AscomDeviceInfo DeviceInfo)> DoConnectDeviceAsync(CancellationToken cancellationToken)
     {
-        bool success;
         try
         {
             var usedLegacyConnect = TryPlatform7Connect() is false;
@@ -165,15 +164,14 @@ internal abstract class AscomDeviceDriverBase(AscomDevice device, IServiceProvid
                 await PollWhileConnectingAsync(cancellationToken);
             }
 
-            success = _dispatchDevice.Connected;
+            var success = _dispatchDevice.Connected;
+            return (success, success ? CONNECTION_ID_EXCLUSIVE : CONNECTION_ID_UNKNOWN, new AscomDeviceInfo());
         }
-        catch (Exception e)
+        catch (Exception e) when (!cancellationToken.IsCancellationRequested)
         {
-            success = false;
             Logger.LogError(e, "Failed to connect to ASCOM device {DeviceId} ({DisplayName}): {ErrorMessage}", _device.DeviceId, _device.DisplayName, e.Message);
+            throw ConnectFailure(e);
         }
-
-        return (success, success ? CONNECTION_ID_EXCLUSIVE : CONNECTION_ID_UNKNOWN, new AscomDeviceInfo());
     }
 
     protected override async Task<bool> DoDisconnectDeviceAsync(int connectionId, CancellationToken cancellationToken)

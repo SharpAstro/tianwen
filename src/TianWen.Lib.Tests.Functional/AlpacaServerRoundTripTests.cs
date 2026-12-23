@@ -2,12 +2,14 @@
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using NSubstitute;
 using Shouldly;
 using System;
 using System.IO;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using System.Net.Http;
+using System.Threading;
 using System.Threading.Tasks;
 using TianWen.Hosting.Api.Alpaca;
 using TianWen.Hosting.Extensions;
@@ -513,6 +515,31 @@ namespace TianWen.Lib.Tests.Functional
 
                 (await raw.Content.ReadAsStringAsync(ct)).ShouldContain("\"ErrorNumber\":0");
             }
+        }
+
+        /// <summary>
+        /// A driver whose own time ran out faults with a cancellation that the client never asked for. It went past the handlers, and the client got a 500
+        /// without a word in it.
+        /// </summary>
+        [Fact]
+        public async Task ADeviceThatDoesNotAnswerInTimeIsAFaultWithItsWords()
+        {
+            const string words = "The device did not answer within 100 s";
+            var ct = TestContext.Current.CancellationToken;
+            var mount = Substitute.For<IMountDriver>();
+            mount.Connected.Returns(true);
+            mount.GetRightAscensionAsync(Arg.Any<CancellationToken>()).Returns(_ => ValueTask.FromException<double>(new TaskCanceledException(words, new TimeoutException())));
+            await _hub!.AdoptAsync(new FakeDevice(DeviceType.Mount, 1), mount, ct);
+            var camera = Substitute.For<ICameraDriver>();
+            camera.Connected.Returns(true);
+            camera.GetImageReadyAsync(Arg.Any<CancellationToken>()).Returns(_ => ValueTask.FromException<bool>(new TaskCanceledException(words, new TimeoutException())));
+            await _hub.AdoptAsync(new FakeDevice(DeviceType.Camera, 1), camera, ct);
+            var client = NewAlpacaClient();
+
+            (await Should.ThrowAsync<AlpacaException>(async () => await client.GetDoubleAsync(_baseUrl, "telescope", 0, "rightascension", ct))).Message.ShouldBe(words);
+
+            using var picture = await client.GetImageArrayBytesAsync(_baseUrl, "camera", 0, "imagearray", ct);
+            Should.Throw<AlpacaException>(() => AlpacaImageBytes.DecodeChannel(picture.Span)).Message.ShouldBe(words);
         }
 
         // -----------------------------------------------------------------------------------------

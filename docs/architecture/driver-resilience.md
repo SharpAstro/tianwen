@@ -154,9 +154,27 @@ failure with a value: a focuser that did not answer read "not moving", a mount "
 - **Left as they were**: `DestinationSideOfPier` (#1899), and what is a property of the driver and not a task, such as the pixel size and the binning,
   which cannot fault a task.
 
-**Alpaca** (`AlpacaDeviceDriverBase.AnswersAsync`, `IsSetAsync`). The server's error number tells the two apart, so most reads threw already. The
+**Alpaca** (`AlpacaDeviceDriverBase.AskAsync`, `ReadOrAsync`). The server's error number tells the two apart, so most reads threw already. The
 focuser's temperature is asked for at connect like ASCOM's; the mount's clock is null only where the mount has none or it is not set; `athome` and
-`atpark` of a mount that does not implement them read false. A camera's heat sink and its pulse state are asked for where the connect found them.
+`atpark` of a mount that does not implement them read false. A camera's heat sink and its pulse state are asked for where the connect found them. A
+mount's guide rates and its offsets from the tracking rate are asked of it each time; a mount without guide rates gives NaN, as an ASCOM one does.
+
+**A request that gets no answer fails an Alpaca connect, whatever it asked for** (`AskAsync`, `GotNoAnswer`; `AlpacaConnectTests`). An Alpaca device is
+asked once, when it connects, for all it can do, up to thirty requests over a network. Until 12.0 a lost reply to an optional one was taken for a refusal:
+the mount "could not slew" and the camera "could not cool" until somebody connected it anew, and nothing in the log said so. A connect is all or
+nothing (#806), so it fails now and the next one asks again.
+
+- **No answer**: the server cannot be reached or broke off, the time ran out, or the device says that it is not connected (0x407).
+- **An answer, and the device does without it**: every other error number, an HTTP status, a reply that cannot be read. Which number a driver gives for a
+  member it does not have is its own choice, so none of them may fail a connect.
+- An ASCOM driver's connect takes any failure for a missing member (above): the driver runs on the same computer and answers from memory.
+
+**A connect that fails says why** (`DeviceDriverBase.ConnectFailure`). The message of an ASCOM and an Alpaca driver ends with what the driver or the
+network said, such as a port that another program holds. It named the device alone, and the reason was in the log. One that its caller ended throws the
+cancellation and is no failure of the device.
+
+**TianWen's own Alpaca plane** (`AlpacaEndpoints`) answers a device's fault with its words. A device whose time budget ran out faults with a cancellation
+that the client never asked for, so the handlers ask the client's token, not the exception's type: it was a 500 with an empty body.
 
 **Native cameras** (`DALCameraDriver.ReadControlAsync`): gain, offset, sensor temperature and cooler state fault with the SDK's own code. A camera
 that is closed, or being closed, keeps the neutral value.
@@ -256,9 +274,15 @@ cooling graph.
 
 ## A device that is gone and still says it is connected
 
-The fault counter above never catches it. An ASCOM or an Alpaca driver whose device has gone stays `Connected`, so its reconnect "succeeds" at
+The fault counter above never catches it. A driver whose device has gone stays `Connected`, so its reconnect "succeeds" at
 once: one fault is counted and no more, while five are needed. Until 12.0 that did not show, since the failed reads were answered with values; once
 they fault, a run would poll such a mount until dawn.
+
+**This is so for nearly every driver, not for ASCOM and Alpaca alone.** `DeviceDriverBase` leaves `Connected` only through a disconnect or a connect that
+failed, and `ConnectAsync` returns at once while it is `Connected`, so neither a resilient call's reconnect nor the proactive one opens anything again.
+What does come back has a way of its own: a native camera (`DALCameraDriver.Recovery.cs`), PHD2 (its TCP state), Gemini's focuser and flat panel (their
+connect asks the port they hold whether anybody is there) and its power box (its reader gives a port up after three failed writes). Whether a run may
+reconnect a device that comes back is a decision in #1224, the issue about telling a person that a connected device dropped off.
 
 - **One read says whether a device is there at all: its sign of life** (`PollSignOfLifeAsync`), the status no driver has without asking the
   device. It is whether the mount tracks, what a camera does or whether it has a picture, where a cover or its light stands. Every other read may be

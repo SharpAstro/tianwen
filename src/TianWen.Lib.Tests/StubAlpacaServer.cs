@@ -43,9 +43,17 @@ internal sealed class StubAlpacaServer : HttpMessageHandler
         ["numy"] = "480",
     };
     private readonly ConcurrentDictionary<string, (int Number, string Words)> _refusals = new();
+    private readonly ConcurrentDictionary<string, HttpStatusCode> _bareAnswers = new();
+    private readonly ConcurrentDictionary<string, bool> _lost = new();
     private readonly ConcurrentQueue<string> _asked = new();
     private readonly ConcurrentQueue<(string Member, string Form)> _sent = new();
     private volatile bool _unreachable;
+
+    /// <summary>What a request for a lost member, or for any of a server that is <see cref="Unreachable"/>, ends with.</summary>
+    public const string NoAnswer = "No connection could be made";
+
+    /// <summary>Called with the member of each request before it is answered.</summary>
+    public Action<string>? Asking { get; set; }
 
     /// <summary>Whether the server is gone from the network.</summary>
     public bool Unreachable { get => _unreachable; set => _unreachable = value; }
@@ -53,6 +61,15 @@ internal sealed class StubAlpacaServer : HttpMessageHandler
     public string this[string member] { set => _values[member] = value; }
 
     public void Refuse(string member, int number, string words) => _refusals[member] = (number, words);
+
+    /// <summary>Answers <paramref name="member"/> with an HTTP status and nothing more, as a server does that has no such route.</summary>
+    public void AnswerBarely(string member, HttpStatusCode status) => _bareAnswers[member] = status;
+
+    /// <summary>From here on a request for <paramref name="member"/> gets no answer, and every other one does.</summary>
+    public void Lose(string member) => _lost[member] = true;
+
+    /// <summary>Every request gets its answer again.</summary>
+    public void LoseNothing() => _lost.Clear();
 
     public int TimesAsked(string member) => _asked.Count(asked => asked == member);
 
@@ -65,12 +82,13 @@ internal sealed class StubAlpacaServer : HttpMessageHandler
 
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
-        if (Unreachable)
-        {
-            throw new HttpRequestException("No connection could be made");
-        }
-
         var member = (request.RequestUri ?? throw new InvalidOperationException("request has no URI")).Segments[^1].ToLowerInvariant();
+        Asking?.Invoke(member);
+        cancellationToken.ThrowIfCancellationRequested();
+        if (Unreachable || _lost.ContainsKey(member))
+        {
+            throw new HttpRequestException(NoAnswer);
+        }
         if (request.Method == HttpMethod.Put)
         {
             _sent.Enqueue((member, request.Content is { } form ? await form.ReadAsStringAsync(cancellationToken) : ""));
@@ -78,6 +96,10 @@ internal sealed class StubAlpacaServer : HttpMessageHandler
         }
 
         _asked.Enqueue(member);
+        if (_bareAnswers.TryGetValue(member, out var status))
+        {
+            return new HttpResponseMessage(status) { RequestMessage = request };
+        }
         if (!_refusals.TryGetValue(member, out var refusal) && _values.TryGetValue(member, out var value))
         {
             return Json($$"""{"Value":{{value}},"ClientTransactionID":0,"ServerTransactionID":0,"ErrorNumber":0,"ErrorMessage":""}""");
