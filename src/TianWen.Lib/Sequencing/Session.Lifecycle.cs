@@ -68,10 +68,15 @@ internal partial record Session
             }
 
             cancellationToken.ThrowIfCancellationRequested();
+            if (Volatile.Read(ref _limitReached))
+            {
+                throw new SessionFailedException(_limitVerdict.Describe());
+            }
             if (guider.Driver.Connected || attempt >= MaxSlewAttemptsPerObservation)
             {
-                throw new SessionFailedException(
-                    $"The guider did not start guiding ({guider.Device.DisplayName}). Check that its camera is in focus and sees stars, then start again.");
+                throw new SessionFailedException(_guidingErrors.LastOrDefault() is { } error
+                    ? $"The guider did not start guiding. {error.Message.TrimEnd('.')}. Check it, then start again."
+                    : $"The guider did not start guiding ({guider.Device.DisplayName}). Check that its camera is in focus and sees stars, then start again.");
             }
             _logger.LogError("Guider \"{GuiderName}\" was lost while it calibrated (attempt {Attempt} of {Max}).", guider.Driver, attempt, MaxSlewAttemptsPerObservation);
         }

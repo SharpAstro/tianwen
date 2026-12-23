@@ -188,8 +188,9 @@ camera's cable, whose binding answers -1 both for a wheel that turns and for a q
 
 **Native serial drivers**: each protocol document says which of its reads break the rule; #810 has the list.
 
-**PHD2** (`OpenPHD2GuiderDriver`, `JsonRpcClient`; `OpenPHD2GuiderConnectionTests` against `FakePhd2`, which follows PHD2's public source). It says
-unasked what it does, and answers one request after another on the thread of its window.
+**PHD2** (`OpenPHD2GuiderDriver`, `JsonRpcClient`; `OpenPHD2GuiderConnectionTests` against `FakePhd2`, which follows PHD2's public source, and
+`Phd2SimulatorTests` against [the real one](../plans/device-simulator-ci.md#structure)). It says unasked what it does, and answers one request after
+another on the thread of its window.
 
 - **A PHD2 that was closed, or leaves a request unanswered, is not connected.** The socket does not tell: it goes on saying that it is connected after the
   other side closed it in good order, and "Guiding" stands as the last word of a PHD2 that hangs. The driver goes by its reader (`HasEnded`), and gives a
@@ -206,6 +207,12 @@ unasked what it does, and answers one request after another on the thread of its
   PHD2 that was started afresh has neither camera nor mount and refuses to guide. Where that fails, the new connection is closed again.
 - **A new connection knows nothing of the last one.** A PHD2 that was closed while it settled never says that it is done, and every later start was refused
   with "cannot guide while settling". A start or a dither that failed or was cancelled takes its settling back for the same reason.
+- **PHD2 does not always say that a start is over.** A calibration that fails is said once (`CalibrationFailed`): PHD2 goes on looping, and refuses every
+  start until it was stopped. Without a star it lost while it calibrates it goes on for good. Both were waited for by the hour, with the tries after it
+  refused, and a lost star passed for one that guides. The driver ends such a start itself, with PHD2's reason, or after five minutes without a step
+  forward (`StartPatience`). Each try but the first stops PHD2 before it, and the reason is told as the guider's error.
+- **PHD2 answers `null` for a pixel scale it does not know**, where nobody entered the guide scope's focal length or the camera's pixel size. That is
+  `double.NaN` and no fault: PHD2 guides without it, and there is no guide graph. The log says at each start what to enter.
 - What fails is a `GuiderException`, which no resilient call asks again: starting to guide and dithering have tries of their own, and a cancel is a cancel.
 
 ### A failed read is an unknown, and the caller says what to do with it
@@ -337,7 +344,7 @@ right. **So a run gives the guider no command but through `Session.Guiding.cs`:*
 | Who asks | A guider that does not answer |
 |---|---|
 | Before the slew to a target, and before the guider calibrates (`EnsureGuidingStoppedAsync`) | Is connected again as soon as it is there, and waited for up to five minutes (`MaxDeviceSilence`), with the mount's limits kept meanwhile. Then the run ends: "The guider is gone and did not come back", or "The guider did not stop, so the mount could not be moved", with what it said |
-| A start (`StartGuidingAsync`) | Connects it first. On a target one that was lost as it started repeats the target, three times at most, where a start that failed for another reason passes on to the next: that says something of the target, a lost guider does not. At the calibration the same three times, and then the run ends with what to check |
+| A start (`StartGuidingAsync`) | Connects it first. On a target one that was lost as it started repeats the target, three times at most, where a start that failed for another reason passes on to the next: that says something of the target, a lost guider does not. At the calibration the same three times, and then the run ends with what the guider said went wrong, or with what to check. The mount's limits are kept all the while |
 | A stop for a refocus or a meridian flip (`StopGuidingAsync`) | Is noted and nothing waits: the focus is put right and the mount goes over all the same |
 | A dither, the pause for cloud and its end (`TryGuiderAsync`) | Is noted. The imaging loop's next pass asks whether it guides and starts it, as after any loss of the star |
 

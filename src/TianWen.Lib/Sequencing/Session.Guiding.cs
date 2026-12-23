@@ -18,7 +18,10 @@ internal partial record Session
     /// </summary>
     private volatile bool _guiderOwesAStop;
 
-    /// <summary>Keeps what the guider says went wrong until the imaging loop starts it again and logs why it had stopped.</summary>
+    /// <summary>
+    /// Keeps what the guider says went wrong since it was last started: the imaging loop logs it before it starts it again, and a run that cannot start without
+    /// its guider names it.
+    /// </summary>
     private void OnGuidingError(object? sender, GuidingErrorEventArgs e) => _guidingErrors.Enqueue(e);
 
     /// <summary>
@@ -31,10 +34,11 @@ internal partial record Session
     /// <summary>
     /// Starts the guiding, connecting a guider that is not connected first. False when it did not start, whatever the reason: a run goes on from there.
     /// </summary>
-    private ValueTask<bool> StartGuidingAsync(CancellationToken cancellationToken)
+    private async ValueTask<bool> StartGuidingAsync(CancellationToken cancellationToken)
     {
         var guider = Setup.Guider.Driver;
-        return ResilientInvokeAsync(
+        _guidingErrors.Clear();
+        var guides = await ResilientInvokeAsync(
             guider,
             async ValueTask<bool> (CancellationToken ct) =>
             {
@@ -42,9 +46,21 @@ internal partial record Session
                 {
                     await StopGuidingAsync(ct);
                 }
-                return !_guiderOwesAStop && await guider.StartGuidingLoopAsync(Configuration.GuidingTries, ct);
+                return !_guiderOwesAStop && await guider.StartGuidingLoopAsync(Configuration.GuidingTries, MountMayTrackOnAsync, ct);
             },
             ResilientCallOptions.NonIdempotentAction, cancellationToken);
+        if (guides)
+        {
+            _guidingErrors.Clear(); // of the tries before the one that worked, and no reason why it stops later
+        }
+        return guides;
+
+        // A start can take many minutes, and the poll is what keeps the mount's limits. One that stands still at its limit has nothing to guide.
+        async ValueTask<bool> MountMayTrackOnAsync(CancellationToken ct)
+        {
+            await PollDeviceStatesAsync(ct);
+            return !Volatile.Read(ref _limitReached);
+        }
     }
 
     /// <summary>Has the guider do <paramref name="command"/>; false, and logged, when it did not. Only the run's own cancel is thrown.</summary>

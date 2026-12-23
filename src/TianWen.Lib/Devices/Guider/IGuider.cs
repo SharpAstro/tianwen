@@ -180,7 +180,7 @@ public interface IGuider : IDeviceDriver
     /// Get the guider pixel scale in arc-seconds per pixel.
     /// </summary>
     /// <param name="cancellationToken">Cancellation token.</param>
-    /// <returns>Pixel scale of the guiding camera in arc-seconds per pixel.</returns>
+    /// <returns>Pixel scale of the guiding camera in arc-seconds per pixel; <see cref="double.NaN"/> where the guider does not know it.</returns>
     /// <exception cref="GuiderException">Throws if not connected or command could not be issued.</exception>
     ValueTask<double> PixelScaleAsync(CancellationToken cancellationToken = default);
 
@@ -296,9 +296,13 @@ public interface IGuider : IDeviceDriver
     /// Start guiding loop with a maximum number of tries.
     /// </summary>
     /// <param name="maxTries">Maximum number of tries.</param>
+    /// <param name="goOn">
+    /// Asked every ten seconds while this waits, which can be for many minutes: false ends the start. Over a mount that tracks, it is where the caller keeps the
+    /// mount's limits.
+    /// </param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>True if guiding started successfully, otherwise false.</returns>
-    public async ValueTask<bool> StartGuidingLoopAsync(int maxTries, CancellationToken cancellationToken = default)
+    public async ValueTask<bool> StartGuidingLoopAsync(int maxTries, Func<CancellationToken, ValueTask<bool>>? goOn = null, CancellationToken cancellationToken = default)
     {
         bool guidingSuccess = false;
         int startGuidingTries = 0;
@@ -318,6 +322,12 @@ public interface IGuider : IDeviceDriver
                     break;
                 }
 
+                if (startGuidingTries > 1)
+                {
+                    // PHD2 goes on looping after a calibration that failed, and refuses every start until it was stopped.
+                    await StopCaptureAsync(TimeSpan.FromSeconds(15), cancellationToken).ConfigureAwait(false);
+                }
+
                 var settlePix = 0.3 + (startGuidingTries * 0.2);
                 var settleTime = 15 + (startGuidingTries * 5);
                 var settleTimeout = settleTime * SETTLE_TIMEOUT_FACTOR;
@@ -333,7 +343,10 @@ public interface IGuider : IDeviceDriver
                 var failsafeCounter = 0;
                 while (await IsSettlingAsync(cancellationToken).ConfigureAwait(false) && failsafeCounter++ < MAX_FAILSAFE && !cancellationToken.IsCancellationRequested)
                 {
-                    await TimeProvider.SleepAsync(TimeSpan.FromSeconds(10), cancellationToken);
+                    if (!await WaitAsync(TimeSpan.FromSeconds(10)).ConfigureAwait(false))
+                    {
+                        return false;
+                    }
                 }
 
                 guidingSuccess = failsafeCounter < MAX_FAILSAFE && await IsGuidingAsync(cancellationToken).ConfigureAwait(false);
@@ -341,9 +354,9 @@ public interface IGuider : IDeviceDriver
                 {
                     break;
                 }
-                else if (!guidingSuccess)
+                else if (!guidingSuccess && startGuidingTries < maxTries && !await WaitAsync(TimeSpan.FromMinutes(startGuidingTries)).ConfigureAwait(false))
                 {
-                    await TimeProvider.SleepAsync(TimeSpan.FromMinutes(startGuidingTries), cancellationToken).ConfigureAwait(false);
+                    return false;
                 }
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -358,15 +371,29 @@ public interface IGuider : IDeviceDriver
                 {
                     break; // nothing in here connects it again
                 }
-                else if (startGuidingTries < maxTries)
+                // A guider that refuses is busy with something, and asked again at once it was all tries at the same moment.
+                else if (startGuidingTries < maxTries && !await WaitAsync(TimeSpan.FromSeconds(10)).ConfigureAwait(false))
                 {
-                    // A guider that refuses is busy with something, and asked again at once it was all tries at the same moment.
-                    await TimeProvider.SleepAsync(TimeSpan.FromSeconds(10), cancellationToken).ConfigureAwait(false);
+                    return false;
                 }
             }
         }
 
         return guidingSuccess;
+
+        async ValueTask<bool> WaitAsync(TimeSpan duration)
+        {
+            var step = TimeSpan.FromSeconds(10);
+            for (var left = duration; left > TimeSpan.Zero; left -= step)
+            {
+                await TimeProvider.SleepAsync(left < step ? left : step, cancellationToken).ConfigureAwait(false);
+                if (goOn is not null && !await goOn(cancellationToken).ConfigureAwait(false))
+                {
+                    return false;
+                }
+            }
+            return true;
+        }
     }
 
     /// <summary>

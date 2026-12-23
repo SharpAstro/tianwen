@@ -1,7 +1,7 @@
-using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using Shouldly;
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -27,6 +27,7 @@ public class OpenPHD2GuiderConnectionTests
 
     private readonly FakePhd2 _phd2 = new FakePhd2();
     private readonly FakeTimeProviderWrapper _clock = new FakeTimeProviderWrapper(new DateTimeOffset(2026, 12, 24, 12, 0, 0, TimeSpan.Zero));
+    private readonly RecordingLogger _log = new RecordingLogger();
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
@@ -42,7 +43,7 @@ public class OpenPHD2GuiderConnectionTests
         var external = Substitute.For<IExternal>();
         external.ConnectGuiderAsync(Arg.Any<EndPoint>(), Arg.Any<CommunicationProtocol>(), Arg.Any<CancellationToken>())
             .Returns(call => accept(call.Arg<CancellationToken>()));
-        return new OpenPHD2GuiderDriver(device, external, NullLogger.Instance, _clock);
+        return new OpenPHD2GuiderDriver(device, external, _log, _clock);
     }
 
     private async Task<OpenPHD2GuiderDriver> ReadyAsync(string? profileName = null)
@@ -52,6 +53,26 @@ public class OpenPHD2GuiderConnectionTests
         await driver.ConnectEquipmentAsync(Token);
         return driver;
     }
+
+    /// <summary>What <paramref name="driver"/> says went wrong from here on.</summary>
+    private static ConcurrentQueue<string> Told(OpenPHD2GuiderDriver driver)
+    {
+        var told = new ConcurrentQueue<string>();
+        driver.GuidingErrorEvent += (_, e) => told.Enqueue(e.Message);
+        return told;
+    }
+
+    /// <summary>PHD2 settles as soon as it guides.</summary>
+    private void SettlesAtOnce(OpenPHD2GuiderDriver driver)
+        => driver.GuiderStateChangedEvent += (_, e) =>
+        {
+            if (e.Event is "SettleBegin")
+            {
+                _phd2.SettleDone();
+            }
+        };
+
+    private int Starts => _phd2.Requests.Count(method => method is "guide");
 
     /// <summary>Closes PHD2 and waits until the driver has heard of it.</summary>
     private async Task<string> QuitAsync(OpenPHD2GuiderDriver driver)
@@ -301,8 +322,10 @@ public class OpenPHD2GuiderConnectionTests
 
         await Should.ThrowAsync<OperationCanceledException>(start);
         errors.ShouldBe(0, "whoever cancels knows");
+        (await driver.IsSettlingAsync(Token)).ShouldBeFalse("every later start is refused while it settles");
 
-        _phd2.Release("guide");
+        _phd2.Release("guide"); // PHD2 has it all the same, and refuses another one until it was stopped
+        await driver.StopCaptureAsync(TimeSpan.FromSeconds(5), Token);
         await driver.GuideAsync(0.5, 10, 50, Token);
         _phd2.Requests.Count(r => r is "guide").ShouldBe(2);
     }
@@ -407,9 +430,160 @@ public class OpenPHD2GuiderConnectionTests
         await QuitAsync(driver);
         var before = _clock.GetUtcNow();
 
-        (await ((IGuider)driver).StartGuidingLoopAsync(3, Token)).ShouldBeFalse();
+        (await ((IGuider)driver).StartGuidingLoopAsync(3, cancellationToken: Token)).ShouldBeFalse();
 
         _clock.GetUtcNow().ShouldBe(before, "nothing in there connects it again, so there is nothing to wait for");
+    }
+
+    /// <summary>
+    /// PHD2 does not say that a start is over whose calibration failed, and refuses the next one until it was stopped. The start was waited for by the hour, and the
+    /// two tries after it were refused.
+    /// </summary>
+    [Fact(Timeout = Limit)]
+    public async Task ACalibrationThatFailsEndsItsStartAndTheNextOneIsTaken()
+    {
+        await using var driver = await ReadyAsync();
+        SettlesAtOnce(driver);
+        var told = Told(driver);
+        _phd2.Troubles.Enqueue(FakePhd2.Trouble.CalibrationFails);
+        var before = _clock.GetUtcNow();
+
+        (await ((IGuider)driver).StartGuidingLoopAsync(3, cancellationToken: Token)).ShouldBeTrue();
+
+        Starts.ShouldBe(2);
+        told.ShouldBe(["PHD2 on localhost: RA Calibration Failed: star did not move enough"]);
+        (_clock.GetUtcNow() - before).ShouldBeLessThan(OpenPHD2GuiderDriver.StartPatience, "PHD2 said that it had failed");
+    }
+
+    /// <summary>PHD2 goes on without the star it lost in a calibration, a hot pixel for one, and has no end to that. It passed for one that guides.</summary>
+    [Fact(Timeout = Limit)]
+    public async Task AStarThatStaysLostInACalibrationEndsTheStart()
+    {
+        await using var driver = await ReadyAsync();
+        var told = Told(driver);
+        _phd2.Troubles.Enqueue(FakePhd2.Trouble.StarStaysLost);
+        var before = _clock.GetUtcNow();
+        var guided = false;
+
+        (await ((IGuider)driver).StartGuidingLoopAsync(1, async token =>
+        {
+            _phd2.LosesTheStar();
+            guided |= await driver.IsGuidingAsync(token);
+            return true;
+        }, Token)).ShouldBeFalse();
+
+        guided.ShouldBeFalse();
+        told.ShouldBe(["PHD2 on localhost: the guide star stayed lost for 5 minutes"]);
+        (_clock.GetUtcNow() - before).ShouldBeInRange(OpenPHD2GuiderDriver.StartPatience, OpenPHD2GuiderDriver.StartPatience + TimeSpan.FromMinutes(1));
+    }
+
+    [Fact(Timeout = Limit)]
+    public async Task AStarThatIsBackBeforeThatIsGuidedBy()
+    {
+        await using var driver = await ReadyAsync();
+        SettlesAtOnce(driver);
+        var told = Told(driver);
+        _phd2.Troubles.Enqueue(FakePhd2.Trouble.StarStaysLost);
+        var back = _clock.GetUtcNow() + OpenPHD2GuiderDriver.StartPatience - TimeSpan.FromMinutes(1);
+
+        (await ((IGuider)driver).StartGuidingLoopAsync(1, _ =>
+        {
+            if (_clock.GetUtcNow() < back)
+            {
+                _phd2.LosesTheStar();
+            }
+            else if (_phd2.AppState is "Calibrating")
+            {
+                _phd2.FindsTheStarAgain();
+            }
+            return ValueTask.FromResult(true);
+        }, Token)).ShouldBeTrue();
+
+        told.ShouldBeEmpty();
+    }
+
+    [Fact(Timeout = Limit)]
+    public async Task AStartWithoutAStarIsSaidEveryTime()
+    {
+        await using var driver = await ReadyAsync();
+        var told = Told(driver);
+        for (var i = 0; i < 3; i++)
+        {
+            _phd2.Troubles.Enqueue(FakePhd2.Trouble.NoStar);
+        }
+
+        (await ((IGuider)driver).StartGuidingLoopAsync(3, cancellationToken: Token)).ShouldBeFalse();
+
+        Starts.ShouldBe(3);
+        told.ShouldBe(Enumerable.Repeat("PHD2 on localhost: failed to find a suitable guide star", 3));
+    }
+
+    /// <summary>It guides all the same, less well than was asked for.</summary>
+    [Fact(Timeout = Limit)]
+    public async Task AGuiderThatDoesNotSettleInItsTimeGuides()
+    {
+        await using var driver = await ReadyAsync();
+        var told = Told(driver);
+        driver.GuiderStateChangedEvent += (_, e) =>
+        {
+            if (e.Event is "SettleBegin")
+            {
+                _phd2.SettleDone("timed-out waiting for guider to settle");
+            }
+        };
+
+        (await ((IGuider)driver).StartGuidingLoopAsync(3, cancellationToken: Token)).ShouldBeTrue();
+
+        Starts.ShouldBe(1);
+        told.ShouldBeEmpty();
+    }
+
+    [Theory(Timeout = Limit)]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AStartWhoseCallerHasSeenEnoughEndsAtOnce(bool betweenTwoTries)
+    {
+        await using var driver = await ReadyAsync();
+        _phd2.Troubles.Enqueue(betweenTwoTries ? FakePhd2.Trouble.CalibrationFails : FakePhd2.Trouble.StarStaysLost);
+        var before = _clock.GetUtcNow();
+        var asked = 0;
+
+        (await ((IGuider)driver).StartGuidingLoopAsync(3, _ => ValueTask.FromResult(++asked < 5), Token)).ShouldBeFalse();
+
+        (_clock.GetUtcNow() - before).ShouldBe(TimeSpan.FromSeconds(50), "it is asked every ten seconds, between two tries as well");
+        Starts.ShouldBe(1);
+    }
+
+    /// <summary>A start that is stopped has not failed: its end is no news to whoever stopped it.</summary>
+    [Fact(Timeout = Limit)]
+    public async Task AStartThatIsStoppedIsNoFault()
+    {
+        await using var driver = await ReadyAsync();
+        var told = Told(driver);
+        _phd2.Troubles.Enqueue(FakePhd2.Trouble.StarStaysLost);
+        await driver.GuideAsync(0.5, 10, 50, Token);
+
+        await driver.StopCaptureAsync(TimeSpan.FromSeconds(5), Token);
+
+        await driver.ExposureTimeAsync(Token); // what it said before is read by then
+        (await driver.IsSettlingAsync(Token)).ShouldBeFalse();
+        told.ShouldBeEmpty();
+    }
+
+    /// <summary>PHD2 answers "null" while it was told no focal length or no pixel size. That was a fault, logged with its stack at every start.</summary>
+    [Fact(Timeout = Limit)]
+    public async Task APixelScalePhd2DoesNotKnowIsSaidWithWhatToDo()
+    {
+        await using var driver = await ReadyAsync();
+        _phd2.PixelScale = null;
+
+        (await driver.PixelScaleAsync(Token)).ShouldBe(double.NaN);
+        await driver.GuideAsync(0.5, 10, 50, Token);
+
+        var said = _log.Entries.ShouldHaveSingleItem();
+        said.Message.ShouldStartWith("PHD2 on localhost does not know its pixel scale");
+        said.Message.ShouldEndWith("Enter the guide scope's focal length and the camera's pixel size in PHD2.");
+        said.Exception.ShouldBeNull();
     }
 
     /// <summary>
@@ -429,7 +603,7 @@ public class OpenPHD2GuiderConnectionTests
             }
         };
 
-        var start = ((IGuider)driver).StartGuidingLoopAsync(3, Token).AsTask();
+        var start = ((IGuider)driver).StartGuidingLoopAsync(3, cancellationToken: Token).AsTask();
         var (request, since) = await hung.Task;
         await request.Asked;
         _clock.Advance(OpenPHD2GuiderDriver.ReplyTimeout);
@@ -473,15 +647,9 @@ public class OpenPHD2GuiderConnectionTests
                 askedAt.Add(_clock.GetUtcNow());
             }
         };
-        driver.GuiderStateChangedEvent += (_, e) =>
-        {
-            if (e.Event is "SettleBegin")
-            {
-                _phd2.SettleDone();
-            }
-        };
+        SettlesAtOnce(driver);
 
-        (await ((IGuider)driver).StartGuidingLoopAsync(3, Token)).ShouldBeTrue();
+        (await ((IGuider)driver).StartGuidingLoopAsync(3, cancellationToken: Token)).ShouldBeTrue();
 
         askedAt.Count.ShouldBe(2);
         (askedAt[1] - askedAt[0]).ShouldBeGreaterThanOrEqualTo(TimeSpan.FromSeconds(10));

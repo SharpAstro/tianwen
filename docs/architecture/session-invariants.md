@@ -163,6 +163,8 @@ landed a few seconds after its shutter closed.
 **A wait over a tracking mount watches the rig** (`SleepWatchingTheRigAsync`). The poll of the devices is what checks the mount's limits, and
 neither the recovery wait nor the cloud gate polled, so the mount tracked on past a limit for as long as they lasted. Both now sleep through
 this one, and end early when the poll finds something the run has to act on (`RunNeedsAttention`). A new wait of more than seconds owes the same.
+A guider's start is such a wait, minutes for a calibration and more with its tries: it asks the same poll every ten seconds (`StartGuidingAsync`,
+`IGuider.StartGuidingLoopAsync`'s `goOn`), and gives up early only for a mount that stands at its limit.
 
 **The cloud gate asks every OTA that can say something** (`Session.Imaging.SkyGauge.cs`): the ones with a gauge from rough focus, best first, and
 one that sees the sky clear ends the hold. Only the first was asked, and one on a narrowband filter can never be gauged, so the night waited the
@@ -309,6 +311,8 @@ What bites:
 - **Config lives on `ProfileData.MountLimits`**, never `SessionConfiguration`; **enforcement is in
   `PollDeviceStatesAsync`** and routes to `ImageLoopNextAction.LimitReached`, NOT `DeviceUnrecoverable`;
   **parking is opt-in for both limits**.
+- **A limit reached outside the imaging loop ends the run at the top of the observation loop** (`_limitReached`), as
+  while the guider started. The next target switches the tracking on again (`EnsureMountTracksAsync`).
 - **A mount that stops tracking unasked is a LIMIT EVENT, not a fault** (`Session.DetectDriverEnforcedStop`;
   `_raPulseOnStoppedAxis`).
 - **Test traps:** `default(PointingState)` is `Normal`, SILENT for the meridian test, so place the mount by SYNC;

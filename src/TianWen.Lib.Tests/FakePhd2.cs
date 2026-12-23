@@ -25,6 +25,7 @@ internal sealed class FakePhd2
     private readonly List<string> _requests = [];
     private bool _runs = true;
     private string? _pausedFrom;
+    private bool _starts;
 
     /// <summary>The profiles, each with the id PHD2 gives it.</summary>
     public List<(int Id, string Name)> Profiles { get; } = [(1, "Simulator"), (2, "My Equipment"), (5, "Rig #2")];
@@ -38,6 +39,25 @@ internal sealed class FakePhd2
 
     /// <summary>How often <c>guide</c> is refused before it is taken, as while PHD2 is still busy with a dither.</summary>
     public int GuideRefusals { get; set; }
+
+    /// <summary>What goes wrong with the next starts, in order; nothing with those after.</summary>
+    public Queue<Trouble> Troubles { get; } = [];
+
+    /// <summary>What goes wrong with a start, as seen on the real PHD2 (2.6.14).</summary>
+    public enum Trouble
+    {
+        /// <summary>The star does not move under the pulses. PHD2 says so and loops on, and that the start is over it does not say.</summary>
+        CalibrationFails,
+
+        /// <summary>The star is lost in the calibration and stays away. PHD2 goes on without it, and has no end to that.</summary>
+        StarStaysLost,
+
+        /// <summary>There is no star to guide by. PHD2 says that the start is over, and why.</summary>
+        NoStar,
+    }
+
+    /// <summary>In arcseconds; null where PHD2 was told no focal length or no pixel size.</summary>
+    public double? PixelScale { get; set; } = 1.23;
 
     /// <summary>Whether a new connection is told PHD2's version and state unasked, as PHD2 does; a proxy in front of it may not.</summary>
     public bool Greets { get; set; } = true;
@@ -105,6 +125,7 @@ internal sealed class FakePhd2
             _held.Clear();
             EquipmentConnected = false;
             AppState = "Stopped";
+            _starts = false;
         }
     }
 
@@ -260,7 +281,7 @@ internal sealed class FakePhd2
                 break;
 
             case "get_pixel_scale":
-                Result(1.23);
+                Result(PixelScale);
                 break;
 
             case "get_settling":
@@ -291,13 +312,21 @@ internal sealed class FakePhd2
                 Result(0);
                 if (capturing)
                 {
-                    var wasGuiding = AppState is "Guiding";
+                    var was = AppState;
                     AppState = "Stopped";
-                    if (wasGuiding)
+                    if (was is "Calibrating")
+                    {
+                        SayToAll(Event("CalibrationFailed", ("Mount", "On Camera"), ("Reason", "Calibration manually stopped")));
+                    }
+                    if (was is "Guiding" or "Calibrating")
                     {
                         SayToAll(Event("GuidingStopped"));
                     }
                     SayToAll(Event("LoopingExposuresStopped"));
+                    if (_starts)
+                    {
+                        SettleDone(was is "Guiding" or "Calibrating" ? "Guiding stopped" : "Stopped capturing");
+                    }
                 }
                 break;
 
@@ -310,7 +339,12 @@ internal sealed class FakePhd2
                 Error("Cannot initiate guide while dither is in progress");
                 break;
 
+            case "guide" when _starts:
+                Error("Cannot initiate guide while guide is in progress");
+                break;
+
             case "guide":
+                _starts = true;
                 Recalibrations.Add(arguments is { Count: > 1 } && arguments[1]?.GetValue<bool>() is true);
                 if (AppState is "Looping")
                 {
@@ -319,6 +353,11 @@ internal sealed class FakePhd2
                     SayToAll(Event("StarSelected", ("X", 512.3), ("Y", 384.1)));
                 }
                 Result(0);
+                if (Troubles.TryDequeue(out var trouble))
+                {
+                    GoWrong(trouble);
+                    break;
+                }
                 AppState = "Guiding";
                 SayToAll(Event("StartGuiding"));
                 SayToAll(Event("SettleBegin"));
@@ -336,11 +375,61 @@ internal sealed class FakePhd2
             connection.Say(new JsonObject { ["jsonrpc"] = "2.0", ["error"] = new JsonObject { ["code"] = code, ["message"] = message }, ["id"] = id }.ToJsonString());
     }
 
+    private void GoWrong(Trouble trouble)
+    {
+        if (trouble is Trouble.NoStar)
+        {
+            Loop();
+            SettleDone("failed to find a suitable guide star");
+            return;
+        }
+
+        AppState = "Calibrating";
+        SayToAll(Event("StartCalibration", ("Mount", "On Camera")));
+        Calibrates();
+        if (trouble is Trouble.StarStaysLost)
+        {
+            LosesTheStar();
+        }
+        else
+        {
+            SayToAll(Event("CalibrationFailed", ("Mount", "On Camera"), ("Reason", "RA Calibration Failed: star did not move enough")));
+            Loop();
+        }
+    }
+
+    private void Calibrates()
+        => SayToAll(Event("Calibrating", ("Mount", "On Camera"), ("dir", "West"), ("dist", 10.1174), ("step", 1), ("State", "West step   2, dist=10.1")));
+
+    /// <summary>An exposure without the star, which PHD2 says of every one.</summary>
+    public void LosesTheStar()
+    {
+        lock (_gate)
+        {
+            SayToAll(Event("StarLost",
+                ("Frame", 7), ("Time", 7.401), ("StarMass", 0), ("SNR", 0.0), ("AvgDist", 0.0), ("ErrorCode", 4), ("Status", "Star lost - low HFD")));
+        }
+    }
+
+    /// <summary>The star that was lost in the calibration is back: PHD2 ends the calibration, guides and settles.</summary>
+    public void FindsTheStarAgain()
+    {
+        lock (_gate)
+        {
+            Calibrates();
+            SayToAll(Event("CalibrationComplete", ("Mount", "On Camera")));
+            AppState = "Guiding";
+            SayToAll(Event("StartGuiding"));
+            SayToAll(Event("SettleBegin"));
+        }
+    }
+
     /// <summary>The guiding has settled, or has not: <paramref name="error"/> is PHD2's reason.</summary>
     public void SettleDone(string? error = null)
     {
         lock (_gate)
         {
+            _starts = false;
             SayToAll(error is null
                 ? Event("SettleDone", ("Status", 0), ("TotalFrames", 5), ("DroppedFrames", 0))
                 : Event("SettleDone", ("Status", 1), ("Error", error), ("TotalFrames", 5), ("DroppedFrames", 0)));

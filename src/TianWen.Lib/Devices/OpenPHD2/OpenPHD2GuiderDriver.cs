@@ -72,6 +72,13 @@ internal class OpenPHD2GuiderDriver : IGuider, IDeviceSource<OpenPHD2GuiderDevic
     // When PHD2 was last heard, by an event or an answer. What this driver says of PHD2 is what PHD2 said last (AskWhereSilentAsync).
     private long _heardAt;
 
+    // When a start last came forward, and whether the star has been lost since (StartPatience).
+    private long _cameForwardAt;
+    private volatile bool _starIsLost;
+
+    // That PHD2 was told to stop: a start that ends with it was ended, and has not failed.
+    private volatile bool _toldToStop;
+
     /// <summary>
     /// How long PHD2 may take to answer a request, which is a matter of milliseconds. One that hangs, or crashed and still stands on the screen, keeps its
     /// connection and answers nothing: without a limit whoever asked waited for ever, a run's end (parking, warming up, closing the covers) included. A PHD2
@@ -81,6 +88,12 @@ internal class OpenPHD2GuiderDriver : IGuider, IDeviceSource<OpenPHD2GuiderDevic
 
     /// <summary>As <see cref="ReplyTimeout"/>, for connecting the equipment: that is answered once the camera and the mount are connected.</summary>
     internal static readonly TimeSpan EquipmentTimeout = TimeSpan.FromMinutes(2);
+
+    /// <summary>
+    /// How long a start may stand still. PHD2 that loses its star in a calibration goes on without one and has no end to that, as with a hot pixel it took for a
+    /// star (seen on 2.6.14); its own time limit counts only once it settles. Long enough for a cloud to pass, which PHD2 goes on after.
+    /// </summary>
+    internal static readonly TimeSpan StartPatience = TimeSpan.FromMinutes(5);
 
     private Accum AccumRA { get; } = new Accum();
     private Accum AccumDEC { get; } = new Accum();
@@ -180,6 +193,11 @@ internal class OpenPHD2GuiderDriver : IGuider, IDeviceSource<OpenPHD2GuiderDevic
         string? eventName = @event.RootElement.GetProperty("Event").GetString();
         string? newAppState = null;
 
+        if (eventName is "StartCalibration" or "Calibrating" or "CalibrationComplete" or "StartGuiding" or "GuideStep" or "SettleBegin" or "Settling")
+        {
+            NoteComingForward();
+        }
+
         if (eventName is "AppState")
         {
             using var @lock = await _sync.AcquireLockAsync(cancellationToken).ConfigureAwait(false);
@@ -205,6 +223,7 @@ internal class OpenPHD2GuiderDriver : IGuider, IDeviceSource<OpenPHD2GuiderDevic
 
             using var @lock = await _sync.AcquireLockAsync(cancellationToken).ConfigureAwait(false);
 
+            newAppState = AppState = "Guiding";
             Stats = new GuideStats();
         }
         else if (eventName is "GuideStep")
@@ -268,9 +287,27 @@ internal class OpenPHD2GuiderDriver : IGuider, IDeviceSource<OpenPHD2GuiderDevic
                 Error = @event.RootElement.TryGetProperty("Error", out var error) ? error.GetString() : null
             };
 
-            using var @lock = await _sync.AcquireLockAsync(cancellationToken).ConfigureAwait(false);
-            Settle = settleProgress;
-            Stats = stats;
+            bool startFailed;
+            using (var @lock = await _sync.AcquireLockAsync(cancellationToken).ConfigureAwait(false))
+            {
+                // One that ran out of its time to settle guides all the same.
+                startFailed = Settle is { Done: false } && settleProgress.Status is not 0 && !IsGuidingAppState(AppState);
+                Settle = settleProgress;
+                Stats = stats;
+            }
+            if (startFailed)
+            {
+                TellThatTheStartFailed(settleProgress.Error);
+            }
+        }
+        else if (eventName is "CalibrationFailed")
+        {
+            using (var @lock = await _sync.AcquireLockAsync(cancellationToken).ConfigureAwait(false))
+            {
+                newAppState = AppState = "Looping";
+            }
+            // The one end of a start that PHD2 does not call "SettleDone": waited for, it was waited for by the hour.
+            await EndStartAsync(@event.RootElement.TryGetProperty("Reason", out var reason) ? reason.GetString() : null, cancellationToken).ConfigureAwait(false);
         }
         else if (eventName is "Paused")
         {
@@ -307,7 +344,13 @@ internal class OpenPHD2GuiderDriver : IGuider, IDeviceSource<OpenPHD2GuiderDevic
         {
             using var @lock = await _sync.AcquireLockAsync(cancellationToken).ConfigureAwait(false);
 
-            newAppState = AppState = "LostLock";
+            _starIsLost = true;
+            // Only one that guides is in "LostLock". PHD2 says StarLost while it calibrates or loops as well, and calls itself "Calibrating" or "Looping" then:
+            // taken for LostLock, a calibration without a star passed for guiding.
+            if (AppState is null || IsGuidingAppState(AppState))
+            {
+                newAppState = AppState = "LostLock";
+            }
             // StarLost carries an SNR too, but it describes the frame that lost the star, not a guided star.
             Volatile.Write(ref _guideStarSNR, double.NaN);
             AverageDistance = @event.RootElement.GetProperty("AvgDist").GetDouble();
@@ -684,7 +727,12 @@ internal class OpenPHD2GuiderDriver : IGuider, IDeviceSource<OpenPHD2GuiderDevic
         // records nothing, and without the exposure it is stamped at its arrival; guiding is unaffected either way.
         try
         {
-            await PixelScaleAsync(cancellationToken).ConfigureAwait(false);
+            if (double.IsNaN(await PixelScaleAsync(cancellationToken).ConfigureAwait(false)))
+            {
+                Logger.LogWarning(
+                    "{Who} does not know its pixel scale: there is no guide graph, the lights carry no guiding quality, and the guide errors shown are in pixels. Enter the guide scope's focal length and the camera's pixel size in PHD2.",
+                    Who);
+            }
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -707,6 +755,8 @@ internal class OpenPHD2GuiderDriver : IGuider, IDeviceSource<OpenPHD2GuiderDevic
                 throw new GuiderException("cannot guide while settling");
             }
             Settle = settleProgress;
+            NoteComingForward();
+            _toldToStop = false;
         }
 
         // Never under the lock: a PHD2 that is looping already says what it does (a star chosen, the calibration begun, a start that failed) before it answers,
@@ -730,7 +780,9 @@ internal class OpenPHD2GuiderDriver : IGuider, IDeviceSource<OpenPHD2GuiderDevic
         {
             // Told once the settle state is gone, so that whoever starts anew on hearing it can.
             await ForgetSettleAsync().ConfigureAwait(false);
-            var guidingErrorEventArgs = new GuidingErrorEventArgs(ActiveGuiderDevice, $"while calling guide({settlePixels}, {settleTime}, {settleTimeout}): {ex.Message}", ex);
+            // Shown to a person as why a run did not start, so PHD2's own words are said to be PHD2's.
+            var words = ex.InnerException is JsonRpcException ? $"{Who} refused to guide: {ex.Message}" : ex.Message;
+            var guidingErrorEventArgs = new GuidingErrorEventArgs(ActiveGuiderDevice, words, ex);
             OnGuidingErrorEvent(guidingErrorEventArgs);
             throw new GuiderException(guidingErrorEventArgs.Message, guidingErrorEventArgs.Exception);
         }
@@ -744,6 +796,39 @@ internal class OpenPHD2GuiderDriver : IGuider, IDeviceSource<OpenPHD2GuiderDevic
     {
         using var @lock = await _sync.AcquireLockAsync(CancellationToken.None).ConfigureAwait(false);
         Settle = null;
+    }
+
+    /// <summary>
+    /// Ends a start, or a dither, that PHD2 itself does not end. Nothing where neither is under way. PHD2 refuses the next one until it was stopped
+    /// (<see cref="IGuider.StartGuidingLoopAsync"/> does).
+    /// </summary>
+    private async ValueTask EndStartAsync(string? reason, CancellationToken cancellationToken)
+    {
+        using (var @lock = await _sync.AcquireLockAsync(cancellationToken).ConfigureAwait(false))
+        {
+            if (Settle is not { Done: false })
+            {
+                return;
+            }
+            Settle = new SettleProgress { Done = true, Status = 1, Error = reason };
+        }
+        TellThatTheStartFailed(reason);
+    }
+
+    private void TellThatTheStartFailed(string? reason)
+    {
+        if (!_toldToStop)
+        {
+            var words = $"{Who}: {(string.IsNullOrEmpty(reason) ? "guiding did not start, for no reason it gave" : reason)}";
+            Logger.LogWarning("{Words}", words);
+            OnGuidingErrorEvent(new GuidingErrorEventArgs(ActiveGuiderDevice, words));
+        }
+    }
+
+    private void NoteComingForward()
+    {
+        _starIsLost = false;
+        Volatile.Write(ref _cameForwardAt, TimeProvider.GetTimestamp());
     }
 
     public async ValueTask DitherAsync(double ditherPixels, double settlePixels, double settleTime, double settleTimeout, bool raOnly = false, CancellationToken cancellationToken = default)
@@ -766,6 +851,7 @@ internal class OpenPHD2GuiderDriver : IGuider, IDeviceSource<OpenPHD2GuiderDevic
                 throw new GuiderException("cannot dither while settling");
 
             Settle = settleProgress;
+            NoteComingForward();
         }
 
         try
@@ -806,6 +892,12 @@ internal class OpenPHD2GuiderDriver : IGuider, IDeviceSource<OpenPHD2GuiderDevic
         EnsureConnected();
         await AskWhereSilentAsync(cancellationToken).ConfigureAwait(false);
 
+        if (TimeProvider.GetElapsedTime(Volatile.Read(ref _cameForwardAt)) >= StartPatience)
+        {
+            var stoodStill = _starIsLost ? "the guide star stayed lost" : $"it came no further with \"{AppState}\"";
+            await EndStartAsync($"{stoodStill} for {StartPatience.TotalMinutes:0} minutes", cancellationToken).ConfigureAwait(false);
+        }
+
         using (var @lock = await _sync.AcquireLockAsync(cancellationToken).ConfigureAwait(false))
         {
             if (Settle != null)
@@ -835,6 +927,7 @@ internal class OpenPHD2GuiderDriver : IGuider, IDeviceSource<OpenPHD2GuiderDevic
 
             using var @lock = await _sync.AcquireLockAsync(cancellationToken).ConfigureAwait(false);
             Settle ??= settleProgress;
+            NoteComingForward();
         }
 
         return isSettling;
@@ -932,6 +1025,7 @@ internal class OpenPHD2GuiderDriver : IGuider, IDeviceSource<OpenPHD2GuiderDevic
 
     public async ValueTask StopCaptureAsync(TimeSpan timeout, CancellationToken cancellationToken = default)
     {
+        _toldToStop = true;
         using var stopCaptureResponse = await CallAsync("stop_capture", cancellationToken).ConfigureAwait(false);
 
         var totalSeconds = (uint)timeout.TotalSeconds;
@@ -1030,9 +1124,9 @@ internal class OpenPHD2GuiderDriver : IGuider, IDeviceSource<OpenPHD2GuiderDevic
         EnsureConnected();
 
         using var response = await CallAsync("get_pixel_scale", cancellationToken).ConfigureAwait(false);
-        var scale = response.RootElement.GetProperty("result").GetDouble();
-        ArcsecPerPixel = scale;
-        return scale;
+        // Null from a PHD2 that was not told the guide scope's focal length or the camera's pixel size.
+        var result = response.RootElement.GetProperty("result");
+        return ArcsecPerPixel = result.ValueKind is JsonValueKind.Number ? result.GetDouble() : double.NaN;
     }
 
     /// <summary>

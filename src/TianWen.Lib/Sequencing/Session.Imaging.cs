@@ -50,6 +50,15 @@ internal partial record Session
             && !cancellationToken.IsCancellationRequested
         )
         {
+            // Reached outside the imaging loop, which ends the run itself: as the guider started, or on the way back from a flip. What follows switches the
+            // tracking on again, for a target that is reached from the same mount.
+            if (Volatile.Read(ref _limitReached))
+            {
+                _logger.LogError("Mount safety limit reached before {Observation} ({Verdict}); ending observation loop cleanly.", observation, _limitVerdict.Describe());
+                await StopGuidingAsync(cancellationToken);
+                break;
+            }
+
             // Honor the scheduler's allocated start: wait until (Start - lead) before committing
             // to the slew, so the altitude-optimised slot allocation actually happens at the
             // allocated time. Waiting BEFORE the slew (not after) avoids running the RA worm toward
@@ -216,6 +225,10 @@ internal partial record Session
                 _logger.LogError("Guider \"{GuiderName}\" was lost as it started on {Observation} (attempt {Attempt} of {Max}).",
                     guider.Driver, observation, failedAttempts, MaxSlewAttemptsPerObservation);
                 continue;
+            }
+            else if (!guidingSuccess && Volatile.Read(ref _limitReached))
+            {
+                continue; // the next pass ends the loop
             }
             else if (!guidingSuccess)
             {

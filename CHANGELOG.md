@@ -253,13 +253,20 @@ that constructs them has to be built again, and so does one that constructs a `S
 and `Fft2D.InverseOnEveryCore` take a `Memory<Complex>` where they took an array: source that passes an array still compiles, a built program has to be
 built again. `BitVectorExtensions` is gone; nothing used it any more. So are `ObservationScheduler.ResolveGain` and `ResolveOffset`, which only tests used.
 A read that a connected ASCOM device does not answer throws an `IOException` where it returned a value, so a program that asks a driver in a loop of its
-own has to expect that; `ReadStatusAsync` on a driver asks up to three times.
+own has to expect that; `ReadStatusAsync` on a driver asks up to three times. `IGuider.StartGuidingLoopAsync` takes, before its cancellation token, what it
+asks while it waits: a call that passes the token by position has to name it.
 
 **PHD2 that is closed, hangs or is started again.** TianWen went by the network connection, which goes on saying that it is connected after PHD2 was
 closed, and no request to PHD2 had a time limit: while PHD2 hung, a run stood still, with the mount tracking on and the end of the run, its parking,
-warm-up and covers, never reached. A PHD2 that was closed, or leaves a request unanswered for 30 s, now counts as gone, and one that falls silent is asked. When it is back its camera and its
-mount are connected again, without which it does not guide. Starting to guide while PHD2 took exposures without guiding (its Loop button) stood still for good, too.
-Clearing PHD2's calibration over the N.I.N.A.-compatible API failed every time.
+warm-up and covers, never reached. A PHD2 that was closed, or leaves a request unanswered for 30 s, now counts as gone, and one that falls silent is asked.
+When it is back its camera and its mount are connected again, without which it does not guide. Starting to guide while PHD2 took exposures without guiding
+(its Loop button) stood still for good, too. Clearing PHD2's calibration over the N.I.N.A.-compatible API failed every time.
+
+**A calibration that fails in PHD2 is told, and tried again.** PHD2 says it once, goes on taking exposures and refuses to guide until it was stopped: TianWen
+waited for it for close to three hours, and both further tries were refused. A star that PHD2 lost for good while it calibrated was waited for as long, and
+passed for one that guides. Such a start ends now, after five minutes where PHD2 has no word for it, the next one is made, and a run that cannot begin
+without its guider names PHD2's reason. The mount's limits are kept while the guider starts, and a mount that stops at one ends the run, where it went on to
+the next target with the tracking switched on again. A PHD2 that does not know its pixel scale is told of with what to enter in it.
 
 **A run outlasts a guider that is gone for a while.** A PHD2 that was closed when a run was about to slew, dither, refocus, flip, or pause for cloud ended the
 night with "Unexpected error". The run waits up to five minutes for it now, connects it as soon as it is back and guides on; where it stays away

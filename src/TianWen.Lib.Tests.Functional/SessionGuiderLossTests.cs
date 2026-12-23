@@ -281,6 +281,79 @@ public class SessionGuiderLossTests(ITestOutputHelper output)
         failure.Message.ShouldBe("The guider did not start guiding (Fake Guider 1). Check that its camera is in focus and sees stars, then start again.");
     }
 
+    /// <summary>It said "check that its camera sees stars" of a mount that does not follow the guider, though the guider had told what it was.</summary>
+    [Fact(Timeout = 120_000)]
+    public async Task AGuiderThatSaysWhyItDoesNotStartEndsTheRunWithThat()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var ctx = await CreateAsync(ct);
+        GuiderOf(ctx).StartFault = "PHD2 on localhost: RA Calibration Failed: star did not move enough";
+
+        await RunAsync(ctx, ctx.Session.RunAsync, ct); // the whole of it, since that is what listens to the guider
+
+        ctx.Session.Phase.ShouldBe(SessionPhase.Failed);
+        ctx.Session.FailureReason.ShouldBe(
+            "The guider did not start guiding. PHD2 on localhost: RA Calibration Failed: star did not move enough. Check it, then start again.");
+        GuiderOf(ctx).GuideStartAttempts.ShouldBe(ctx.Session.Configuration.GuidingTries);
+    }
+
+    /// <summary>
+    /// A start that fails takes minutes, and the rig was not looked at meanwhile. The mount stops here at a limit of its own: the run ends, where it went on to the
+    /// next target and switched the tracking on again.
+    /// </summary>
+    [Fact(Timeout = 120_000)]
+    public async Task AMountThatStopsAtItsLimitWhileTheGuiderStartsEndsTheRun()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var ctx = await CreateAsync(ct);
+        var guider = GuiderOf(ctx);
+        guider.StartFault = "no star";
+        DateTimeOffset? stopped = null;
+        var ended = DateTimeOffset.MaxValue;
+        var observing = Observing(ctx);
+
+        await RunAsync(ctx, async token =>
+        {
+            await observing(token);
+            ended = ctx.TimeProvider.GetUtcNow();
+        }, ct, onIteration: async () =>
+        {
+            if (stopped is null && guider.GuideStartAttempts > 0)
+            {
+                stopped = ctx.TimeProvider.GetUtcNow();
+                await ctx.Mount.SetTrackingAsync(false, ct);
+            }
+        });
+
+        (ended - stopped.ShouldNotBeNull("premise: the guider was to start")).ShouldBeLessThan(TimeSpan.FromMinutes(1));
+        guider.GuideStartAttempts.ShouldBe(1);
+        ctx.Session.MountLimitVerdict.Kind.ShouldBe(MountLimitKind.DriverEnforced);
+        ctx.Session.ActiveObservation.ShouldNotBeNull("no target is passed over for it");
+        (await ctx.Mount.IsTrackingAsync(ct)).ShouldBeFalse("nobody switched it on again");
+    }
+
+    [Fact(Timeout = 120_000)]
+    public async Task AMountThatStopsAtItsLimitWhileTheGuiderCalibratesIsWhatTheRunEndsWith()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var ctx = await CreateAsync(ct);
+        var guider = GuiderOf(ctx);
+        guider.StartFault = "no star";
+
+        var failure = await Should.ThrowAsync<SessionFailedException>(async () => await RunAsync(ctx,
+            async token => await ctx.Session.CalibrateGuiderAsync(token), ct, onIteration: async () =>
+            {
+                if (guider.GuideStartAttempts > 0)
+                {
+                    await ctx.Mount.SetTrackingAsync(false, ct);
+                }
+            }));
+
+        failure.Message.ShouldBe(ctx.Session.MountLimitVerdict.Describe());
+        failure.Message.ShouldStartWith("The mount stopped tracking on its own");
+        guider.GuideStartAttempts.ShouldBe(1);
+    }
+
     /// <summary>One that is there but does not stop: the mount cannot be moved under it, and the run says so in place of "Unexpected error".</summary>
     [Fact(Timeout = 120_000)]
     public async Task AGuiderThatDoesNotStopEndsTheRunWithWords()
