@@ -136,6 +136,8 @@ The motor does not move by itself: a test sets the position.
 
 ### Not measured yet
 
+The bench for all of it is #2908.
+
 - **The driver on a real focuser**: connect, a jog both ways, the position after each, the temperature with and without a probe, a halt in mid-move.
 - **DTR.** The hosts known to work raise it when they open the port; TianWen leaves it low on Windows. If a QFOC takes commands there and never answers,
   try this first (`GeminiFocuserDevice` shows how a device's port is opened with it raised).
@@ -219,6 +221,8 @@ resets the wheel for 17 s; assigned by hand it connects.
 looking for its first slot, fall silent and take no writes.
 
 ### Not measured yet
+
+The bench for both is #2909.
 
 - The driver on a real wheel, above all the last slot of it (`MXP`), and a connect just after it was switched on.
 - A wheel of ten slots or more: no source had one.

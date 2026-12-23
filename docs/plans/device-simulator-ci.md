@@ -36,6 +36,7 @@ depends on an external process, and each simulator gets its own CI job).
   - `TIANWEN_ALPACA_SIM` = base URL of a running OmniSim, e.g. `http://localhost:11111`.
   - `TIANWEN_ASCOM_CI` = any non-empty value; the native ASCOM Platform + simulators must be
     installed (Windows only).
+  - `TIANWEN_PHD2_SIM` = the PHD2 program, `phd2` or its path. The tests start and end it themselves.
 - **`AlpacaSimulatorTests`** -- resolves devices through the real **management API**
   (`/management/v1/configureddevices`) rather than UDP discovery (unreliable on runners) and builds
   directly-addressed `AlpacaDevice`s, then drives each device type through the production
@@ -60,6 +61,11 @@ depends on an external process, and each simulator gets its own CI job).
   `SimulatorGate.AscomCiEnabled` (still Windows-only) so CI can run it on a provisioned Windows runner.
   Now mirrors the Alpaca device coverage: focuser move, filter-wheel move, cover-calibrator toggle, every status read and the
   goto in addition to the original camera / telescope / device-type cases.
+- **`Phd2SimulatorTests`** -- the PHD2 driver against the real PHD2 with its simulated camera and mount, through what a night asks of it and does
+  to it: it is closed by its user, killed, frozen and started again (`Phd2Program`), which the PHD2 somebody guides with cannot be asked for, and
+  one of its profiles has a mount that does not move, so the calibration fails. The unit tests (`OpenPHD2GuiderConnectionTests`) do the same to a
+  stand-in, `FakePhd2`, that was written from PHD2's source: here PHD2 itself says whether it has that right. It runs as instance 9, which has
+  settings and a port of its own, so a PHD2 on the same computer is neither asked nor changed. It opens its window.
 
 ## Driver bugs found (the suite paid for itself)
 
@@ -98,14 +104,15 @@ Asking every status read (2026-12-24) found three more:
 ## CI (`.github/workflows/simulators.yml`)
 
 Two entry points:
-- **`workflow_dispatch`**: `gh workflow run simulators.yml [-f suite=alpaca|ascom|both] [--ref <branch>]` (default `both`, on main).
-  Run it for a branch that changes an ASCOM or an Alpaca driver: both legs take about 20 minutes.
+- **`workflow_dispatch`**: `gh workflow run simulators.yml [-f suite=alpaca|ascom|phd2|all] [--ref <branch>]` (default `all`, on main).
+  Run it for a branch that changes an ASCOM, an Alpaca or the PHD2 driver: each leg takes about 20 minutes, and they run side by side.
 - **`schedule`** (weekly, Mondays 06:00 UTC): runs the **Alpaca leg only** as an unattended regression
   guard (`inputs.suite` is empty on a schedule event, so the `alpaca-sim` `if` also checks
   `github.event_name == 'schedule'` while `ascom-sim` does not). The Windows ASCOM leg stays
   dispatch-only -- a full Platform install every week is not worth it for a COM seam the Alpaca run
   already covers semantically. What it does not cover is how a value comes over COM: the clock and the
-  lists above were right over Alpaca.
+  lists above were right over Alpaca. The PHD2 leg stays dispatch-only too: its packages come from two
+  archives that are slow or away at times.
 
 - **`catalogs`** (ubuntu) -- the only job needing `lzip` + the `*.lz` LFS objects; builds
   `TianWen.Lib` to produce the `*.gs.gz` preprocessed catalogs and uploads them as the
@@ -118,6 +125,9 @@ Two entry points:
   (`ascom.alpaca.simulators.linux-x64.tar.xz`), launches it headless, discovers the port it bound
   (from its startup log, falling back to the Alpaca default 11111), exports `TIANWEN_ALPACA_SIM`,
   and runs the suite. Uploads the OmniSim log as an artifact.
+- **`phd2-sim`** (ubuntu 26.04, `needs: catalogs`) -- installs PHD2 from its own archive (`ppa:pch/phd2`) and the INDI library it needs from INDI's
+  (`ppa:mutlaqja/ppa`, which has packages for the newest long-term release only), and runs the suite on a screen nobody sees (`xvfb-run`). Uploads
+  PHD2's own logs. The runner asks archives for the `amd64v3` variant alone, for which PHD2's list is empty, so that setting is taken away first.
 - **`ascom-sim`** (windows, `needs: catalogs`) -- silent-installs the ASCOM Platform
   (`/SP- /VERYSILENT /SUPPRESSMSGBOXES /NORESTART`), sets `TIANWEN_ASCOM_CI=1`, runs the suite.
 - Neither sim job pulls LFS, and **everything the BUILD needs out of an LFS input therefore has to
@@ -141,6 +151,9 @@ TIANWEN_ALPACA_SIM=http://localhost:11111 dotnet test TianWen.Lib.Tests.Simulato
 
 # ASCOM (Windows, ASCOM Platform + simulators installed):
 TIANWEN_ASCOM_CI=1 dotnet test TianWen.Lib.Tests.Simulators
+
+# PHD2 (installed, not running): opens and closes its window once per test. The two tests that freeze it skip on Windows.
+TIANWEN_PHD2_SIM=phd2 dotnet test TianWen.Lib.Tests.Simulators --filter "FullyQualifiedName~Phd2SimulatorTests"
 ```
 
 ## Status

@@ -124,7 +124,7 @@ Full rules: `docs/architecture/testing.md`, `docs/architecture/session-test-harn
 - **A change under `training/` runs `python training/run_tests.py`** (CI's `test-training`, CPU only, required by `gate`). A check in
   `test_n2n_functional.py` is also given its fault and must see it; a tiny run goes through `script_run.run_script`, not a new process.
 - **A long job handed to pilot prints `pilot: progress` and `pilot: state` lines**, worded only by `training/denoise/pilot_progress.py`, `training/denoise/pilot-progress.ps1` and `PilotJobProgress` (`training/README.md`, "Progress lines for pilot jobs").
-- `TianWen.Lib.Tests.Simulators` is opt-in (`SimulatorGate`; `TIANWEN_ALPACA_SIM`, `TIANWEN_ASCOM_CI`) and skips, never
+- `TianWen.Lib.Tests.Simulators` is opt-in (`SimulatorGate`; `TIANWEN_ALPACA_SIM`, `TIANWEN_ASCOM_CI`, `TIANWEN_PHD2_SIM`) and skips, never
   fails, with no simulator: `docs/plans/device-simulator-ci.md`.
 
 ### Driving the GUI and the TUI unattended
