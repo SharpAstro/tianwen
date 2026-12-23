@@ -234,21 +234,31 @@ namespace TianWen.Hosting.Api.Alpaca
                 return ImageBytesFault(AlpacaError.NotConnected, $"{entry.DisplayName} is not connected");
             }
 
-            if (!await camera.GetImageReadyAsync(cancellationToken).ConfigureAwait(false))
+            try
             {
-                // ASCOM's answer for "you asked before the exposure finished".
-                return ImageBytesFault(AlpacaError.InvalidOperation, "No image is ready");
-            }
+                if (!await camera.GetImageReadyAsync(cancellationToken).ConfigureAwait(false))
+                {
+                    // ASCOM's answer for "you asked before the exposure finished".
+                    return ImageBytesFault(AlpacaError.InvalidOperation, "No image is ready");
+                }
 
-            var image = await camera.GetImageAsync(cancellationToken).ConfigureAwait(false);
-            if (image is null)
+                var image = await camera.GetImageAsync(cancellationToken).ConfigureAwait(false);
+                if (image is null)
+                {
+                    return ImageBytesFault(AlpacaError.UnspecifiedError, "The camera reported a ready image but returned none");
+                }
+
+                var payload = AlpacaImageBytesWriter.Encode(image);
+                http.Response.Headers["Content-Type"] = AlpacaImageBytesMimeType;
+                return Results.Bytes(payload, AlpacaImageBytesMimeType);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                return ImageBytesFault(AlpacaError.UnspecifiedError, "The camera reported a ready image but returned none");
+                // As for every other member (HandleAsync): the client parses an error out of the payload, and none out of a bodiless 500.
+                sp.GetRequiredService<ILoggerFactory>().CreateLogger(nameof(AlpacaEndpoints))
+                    .LogWarning(ex, "Alpaca GET camera/{Number}/imagearray failed", deviceNumber);
+                return ImageBytesFault(AlpacaError.UnspecifiedError, ex.Message);
             }
-
-            var payload = AlpacaImageBytesWriter.Encode(image);
-            http.Response.Headers["Content-Type"] = AlpacaImageBytesMimeType;
-            return Results.Bytes(payload, AlpacaImageBytesMimeType);
         }
 
         /// <summary>The negotiated binary transfer type. Mirrors <c>AlpacaImageBytes.MimeType</c>, which

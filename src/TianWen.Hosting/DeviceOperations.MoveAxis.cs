@@ -127,7 +127,7 @@ internal sealed partial class DeviceOperations
                 // A held move starts sidereal tracking first on a mount that is not tracking (the owner, 2026-10-30): OnStep
                 // ignored moves while not tracking on the bench, and Home stops tracking, so a move after Home did nothing and
                 // said nothing. The mount is left tracking afterwards.
-                if (mount.CanSetTracking && !await mount.IsTrackingAsync(ct))
+                if (mount.CanSetTracking && !await mount.ReadStatusAsync(mount.IsTrackingAsync, ct))
                 {
                     step.Report($"Starting {name}'s tracking to move it");
                     if (!await mount.EnsureTrackingAsync(TrackingSpeed.Sidereal, ct))

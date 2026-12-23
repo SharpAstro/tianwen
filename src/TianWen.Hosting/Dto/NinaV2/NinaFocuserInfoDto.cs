@@ -1,6 +1,7 @@
 ﻿using System.Threading;
 using System.Threading.Tasks;
 using TianWen.Lib.Devices;
+using TianWen.Lib.Extensions;
 
 namespace TianWen.Hosting.Dto.NinaV2;
 
@@ -16,16 +17,17 @@ public sealed class NinaFocuserInfoDto
     public required double Temperature { get; init; }
     public required bool TempCompAvailable { get; init; }
 
+    /// <summary>What the focuser says of itself. A read it does not answer is shown as unknown (a position as -1) and logged, so it costs its field and not the whole answer.</summary>
     public static async Task<NinaFocuserInfoDto> FromDriverAsync(IFocuserDriver driver, CancellationToken ct)
     {
         return new NinaFocuserInfoDto
         {
             Connected = driver.Connected,
             Name = driver.Name,
-            Position = await driver.GetPositionAsync(ct),
-            IsMoving = await driver.GetIsMovingAsync(ct),
+            Position = await driver.Logger.CatchAsync(driver.GetPositionAsync, ct, -1),
+            IsMoving = await driver.Logger.CatchAsync(driver.GetIsMovingAsync, ct),
             // NaN on a focuser with no temperature probe (see JsonNumber).
-            Temperature = JsonNumber.ForWire(await driver.GetTemperatureAsync(ct)),
+            Temperature = JsonNumber.ForWire(await driver.Logger.CatchAsync(driver.GetTemperatureAsync, ct, double.NaN)),
             TempCompAvailable = driver.TempCompAvailable,
         };
     }

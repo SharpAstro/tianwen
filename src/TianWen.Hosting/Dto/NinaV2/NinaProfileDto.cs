@@ -1,5 +1,6 @@
 using System.Threading;
 using System.Threading.Tasks;
+using TianWen.Lib.Extensions;
 using TianWen.Lib.Sequencing;
 
 namespace TianWen.Hosting.Dto.NinaV2;
@@ -18,9 +19,10 @@ public sealed class NinaProfileDto
         double latitude = 0, longitude = 0, elevation = 0;
         if (mount.Connected)
         {
-            latitude = await mount.GetSiteLatitudeAsync(ct);
-            longitude = await mount.GetSiteLongitudeAsync(ct);
-            elevation = await mount.GetSiteElevationAsync(ct);
+            // NaN from a mount that keeps no site or does not answer for it, which JSON cannot express (see JsonNumber).
+            latitude = JsonNumber.ForWire(await mount.Logger.CatchAsync(mount.GetSiteLatitudeAsync, ct, double.NaN));
+            longitude = JsonNumber.ForWire(await mount.Logger.CatchAsync(mount.GetSiteLongitudeAsync, ct, double.NaN));
+            elevation = JsonNumber.ForWire(await mount.Logger.CatchAsync(mount.GetSiteElevationAsync, ct, double.NaN));
         }
 
         return new NinaProfileDto

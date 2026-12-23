@@ -1,6 +1,7 @@
 ﻿using System.Threading;
 using System.Threading.Tasks;
 using TianWen.Lib.Devices;
+using TianWen.Lib.Extensions;
 
 namespace TianWen.Hosting.Dto.NinaV2;
 
@@ -22,9 +23,11 @@ public sealed class NinaCameraInfoDto
     public required short Gain { get; init; }
     public required int Offset { get; init; }
 
+    /// <summary>What the camera says of itself. A read it does not answer is shown as unknown and logged, so it costs its field and not the whole answer.</summary>
     public static async Task<NinaCameraInfoDto> FromDriverAsync(ICameraDriver driver, CancellationToken ct)
     {
-        var state = await driver.GetCameraStateAsync(ct);
+        var logger = driver.Logger;
+        var state = await logger.CatchAsync(driver.GetCameraStateAsync, ct, CameraState.Error);
         return new NinaCameraInfoDto
         {
             Connected = driver.Connected,
@@ -32,10 +35,10 @@ public sealed class NinaCameraInfoDto
             // A driver that cannot report a value (or reports it as unknown) yields NaN, which JSON
             // cannot express -- see JsonNumber. This 500'd /v2/api/equipment/camera/info for any
             // camera without a temperature sensor, and for every disconnected camera.
-            Temperature = JsonNumber.ForWire(driver.CanGetCCDTemperature ? await driver.GetCCDTemperatureAsync(ct) : double.NaN),
-            TargetTemperature = JsonNumber.ForWire(driver.CanSetCCDTemperature ? await driver.GetSetCCDTemperatureAsync(ct) : double.NaN),
-            CoolerPower = JsonNumber.ForWire(driver.CanGetCoolerPower ? await driver.GetCoolerPowerAsync(ct) : 0),
-            CoolerOn = driver.CanGetCoolerOn && await driver.GetCoolerOnAsync(ct),
+            Temperature = JsonNumber.ForWire(await logger.CatchAsyncIf(driver.CanGetCCDTemperature, driver.GetCCDTemperatureAsync, ct, double.NaN)),
+            TargetTemperature = JsonNumber.ForWire(await logger.CatchAsyncIf(driver.CanSetCCDTemperature, driver.GetSetCCDTemperatureAsync, ct, double.NaN)),
+            CoolerPower = JsonNumber.ForWire(await logger.CatchAsyncIf(driver.CanGetCoolerPower, driver.GetCoolerPowerAsync, ct)),
+            CoolerOn = await logger.CatchAsyncIf(driver.CanGetCoolerOn, driver.GetCoolerOnAsync, ct),
             IsExposing = state == CameraState.Exposing,
             CanSetTemperature = driver.CanSetCCDTemperature,
             BinX = driver.BinX,
