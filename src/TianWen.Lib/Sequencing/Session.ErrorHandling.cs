@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Logging;
 using System;
+using System.Collections.Concurrent;
 using System.Threading;
 using System.Threading.Tasks;
 using TianWen.Lib.Devices;
@@ -131,20 +132,22 @@ internal partial record Session
         return null;
     }
 
+    // For how many polls, and since when, a device has given no sign of life (PollSignOfLifeAsync). Absent while it gives one.
+    private readonly ConcurrentDictionary<IDeviceDriver, (int Polls, long Since)> _silent = new();
+
     /// <summary>
-    /// How long the mount or a camera may leave every poll of a run without an answer before the run gives it up. An ASCOM or an Alpaca device that is gone
-    /// still says it is connected, so no reconnect ever counts against it (<see cref="TryFindEscalatedDriver"/>), and a failed read by itself says nothing
-    /// of what the device does.
+    /// How long the mount or a camera may give no sign of life (<see cref="PollSignOfLifeAsync{T}"/>) before the run gives it up. An ASCOM or an Alpaca device
+    /// that is gone still says it is connected: it counts one fault and no more, which never adds up to the escalation (<see cref="TryFindEscalatedDriver"/>).
     /// </summary>
     internal static readonly TimeSpan MaxDeviceSilence = TimeSpan.FromMinutes(5);
 
     /// <summary>The failed polls in a row below which a device is late with an answer and not silent, however long ago the first of them was.</summary>
     private const int MIN_POLLS_OF_SILENCE = 10;
 
-    /// <summary>How long <paramref name="driver"/> has answered none of the run's polls; zero while it answers.</summary>
+    /// <summary>How long <paramref name="driver"/> has given no sign of life; zero while it gives one.</summary>
     internal TimeSpan SilentFor(IDeviceDriver driver)
-        => _consecutivePollFailures.TryGetValue(driver, out var failures) && failures.Count >= MIN_POLLS_OF_SILENCE
-            ? _timeProvider.GetElapsedTime(failures.Since)
+        => _silent.TryGetValue(driver, out var silence) && silence.Polls >= MIN_POLLS_OF_SILENCE
+            ? _timeProvider.GetElapsedTime(silence.Since)
             : TimeSpan.Zero;
 
     /// <summary>The mount, or else the first camera, that has been silent for <see cref="MaxDeviceSilence"/>, or <c>null</c>: without it no light is taken.</summary>
@@ -194,7 +197,12 @@ internal partial record Session
         try
         {
             var result = await op(cancellationToken);
-            _consecutivePollFailures.TryRemove(driver, out _);
+            // Of a device that gives no sign of life this is the driver's own answer, and no end of the failures: every round of polls would begin them
+            // anew, and count another fault, so that a mount silent for half a minute ended the night.
+            if (!_silent.ContainsKey(driver))
+            {
+                _consecutivePollFailures.TryRemove(driver, out _);
+            }
             return result;
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -208,12 +216,37 @@ internal partial record Session
         }
     }
 
+    /// <summary>
+    /// <see cref="PollDriverReadOrNullAsync{T}"/> of the one status that shows whether a device is there at all, since no driver has it without asking: whether
+    /// the mount tracks, what a camera does, where a cover stands. Other reads go on being answered when the device is gone, by a driver that found the member
+    /// missing or has no model of the axis, so they prove nothing (<see cref="SilentFor"/>).
+    /// </summary>
+    internal async ValueTask<T?> PollSignOfLifeAsync<T>(
+        IDeviceDriver driver,
+        Func<CancellationToken, ValueTask<T>> op,
+        CancellationToken cancellationToken) where T : struct
+    {
+        var answer = await PollDriverReadOrNullAsync(driver, op, cancellationToken);
+        NoteSignOfLife(driver, answer is not null);
+        return answer;
+    }
+
+    private void NoteSignOfLife(IDeviceDriver driver, bool given)
+    {
+        if (given)
+        {
+            _silent.TryRemove(driver, out _);
+            _consecutivePollFailures.TryRemove(driver, out _);
+        }
+        else
+        {
+            _silent.AddOrUpdate(driver, static (_, now) => (1, now), static (_, silence, _) => (silence.Polls + 1, silence.Since), _timeProvider.GetTimestamp());
+        }
+    }
+
     private async ValueTask OnPollFailedAsync(IDeviceDriver driver, Exception ex, CancellationToken cancellationToken)
     {
-        var failures = _consecutivePollFailures.AddOrUpdate(driver,
-            static (_, now) => (1, now),
-            static (_, failed, _) => (failed.Count + 1, failed.Since),
-            _timeProvider.GetTimestamp()).Count;
+        var failures = _consecutivePollFailures.AddOrUpdate(driver, 1, static (_, c) => c + 1);
         _logger.LogDebug(ex, "Telemetry poll for {Device} failed (consecutive: {Count}): {Message}",
             driver.Name, failures, ex.Message);
 
@@ -244,7 +277,7 @@ internal partial record Session
     }
 
     /// <summary>
-    /// The picture of <paramref name="camera"/>, or <c>null</c> when it has none yet or did not answer, which is logged and counts as a failed poll of it
+    /// The picture of <paramref name="camera"/>, or <c>null</c> when it has none yet or did not answer, which is logged and is no sign of life
     /// (<see cref="SilentFor"/>). For the loops that wait for a picture: they ask again, and one that never comes is a missing frame, not the end of the run.
     /// </summary>
     internal async ValueTask<Image?> TryGetImageAsync(ICameraDriver camera, CancellationToken cancellationToken)
@@ -252,7 +285,7 @@ internal partial record Session
         try
         {
             var image = await ResilientInvokeAsync(camera, camera.GetImageAsync, ResilientCallOptions.PolledRead, cancellationToken);
-            _consecutivePollFailures.TryRemove(camera, out _);
+            NoteSignOfLife(camera, given: true);
             return image;
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -263,6 +296,7 @@ internal partial record Session
         {
             _logger.LogWarning(ex, "Camera {CameraName} did not give its picture: {Message}", camera.Name, ex.Message);
             await OnPollFailedAsync(camera, ex, cancellationToken);
+            NoteSignOfLife(camera, given: false);
             return null;
         }
     }
@@ -285,5 +319,5 @@ internal partial record Session
 
     /// <summary>Current consecutive-poll-failure count for diagnostics / tests.</summary>
     internal int GetConsecutivePollFailures(IDeviceDriver driver)
-        => _consecutivePollFailures.TryGetValue(driver, out var failures) ? failures.Count : 0;
+        => _consecutivePollFailures.TryGetValue(driver, out var count) ? count : 0;
 }

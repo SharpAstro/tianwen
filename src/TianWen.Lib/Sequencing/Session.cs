@@ -51,11 +51,11 @@ internal partial record Session(
     private readonly ConcurrentDictionary<IDeviceDriver, int> _driverFaultCounts = new();
     private int _framesSinceLastFaultDecay;
 
-    // Consecutive failed telemetry polls per driver, and since when. Reset on success. After
+    // Consecutive failed telemetry polls per driver. Reset on success. After
     // PROACTIVE_RECONNECT_THRESHOLD failures in a row, PollDriverReadAsync
     // kicks off a ConnectAsync so reconnect is already in flight by the time
     // the next exposure/slew is issued.
-    private readonly ConcurrentDictionary<IDeviceDriver, (int Count, long Since)> _consecutivePollFailures = new();
+    private readonly ConcurrentDictionary<IDeviceDriver, int> _consecutivePollFailures = new();
     private const int PROACTIVE_RECONNECT_THRESHOLD = 3;
 
     // Per-focuser EWMA of inferred backlash (in steps), measured opportunistically
@@ -583,7 +583,7 @@ internal partial record Session(
             // tracking" for a mount that is fine -- exactly the signature the driver-stop detector below
             // looks for.
             var isSlewing = await PollDriverReadAsync(mount, mount.IsSlewingAsync, _mountState.IsSlewing, cancellationToken);
-            var isTracking = await PollDriverReadAsync(mount, mount.IsTrackingAsync, _mountState.IsTracking, cancellationToken);
+            var isTracking = await PollSignOfLifeAsync(mount, mount.IsTrackingAsync, cancellationToken) ?? _mountState.IsTracking;
             // The rate the mount really tracks at, whoever set it (the Preview's Track row shows it).
             var trackingRate = isTracking
                 ? (await PollDriverReadAsync(mount, mount.GetTrackingSpeedAsync, _mountState.TrackingRate ?? TrackingSpeed.None, cancellationToken)).OrUnknown()

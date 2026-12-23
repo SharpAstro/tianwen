@@ -3,6 +3,8 @@ using System;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
+using TianWen.Lib.Devices;
+using TianWen.Lib.Devices.Fake;
 using TianWen.Lib.Sequencing;
 using Xunit;
 
@@ -190,5 +192,59 @@ public class SessionFaultCounterTests(ITestOutputHelper output)
             ctx.Mount, capable: true, Succeeding, fallback: -1.0, TestContext.Current.CancellationToken);
 
         result.ShouldBe(77.0);
+    }
+
+    /// <summary>
+    /// A mount that is gone while its driver goes on saying it is connected, as an ASCOM or an Alpaca one does. What the driver answers without asking it is
+    /// no sign of life. Each such answer used to end the count of failures, so every round of polls connected the mount anew and counted another fault, and a
+    /// mount that was silent for a few rounds ended the night as unrecoverable.
+    /// </summary>
+    [Fact]
+    public async Task AMountThatAnswersNothingIsFoundSilentAndCountsOneFault()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var ctx = await SessionTestHelper.CreateSessionAsync(output, cancellationToken: ct);
+        var mount = (FakeMountDriver)ctx.Mount;
+        mount.AnswersNothing = true;
+
+        static ValueTask<double> WithoutAsking(CancellationToken _) => ValueTask.FromResult(double.NaN);
+
+        for (var round = 0; round < 40; round++)
+        {
+            (await ctx.Session.PollSignOfLifeAsync(mount, mount.IsTrackingAsync, ct)).ShouldBeNull();
+            await ctx.Session.PollDriverReadAsync(mount, mount.GetRightAscensionAsync, fallback: double.NaN, ct);
+            await ctx.Session.PollDriverReadAsync(mount, mount.GetDeclinationAsync, fallback: double.NaN, ct);
+            await ctx.Session.PollDriverReadAsync(mount, WithoutAsking, fallback: double.NaN, ct);
+            ctx.TimeProvider.Advance(TimeSpan.FromSeconds(10));
+        }
+
+        ctx.Session.SilentFor(mount).ShouldBeGreaterThan(Session.MaxDeviceSilence);
+        ctx.Session.TryFindSilentDriver().ShouldBeSameAs(mount);
+        ctx.Session.GetFaultCount(mount).ShouldBe(1, "the driver is asked to connect once per silence");
+        ctx.Session.TryFindEscalatedDriver().ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task ASilenceTakesTenPollsAndFiveMinutesAndEndsWithTheFirstSignOfLife()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var ctx = await SessionTestHelper.CreateSessionAsync(output, cancellationToken: ct);
+        ctx.Camera.AnswersNothing = true;
+
+        for (var poll = 0; poll < 9; poll++)
+        {
+            (await ctx.Session.PollSignOfLifeAsync(ctx.Camera, ctx.Camera.GetCameraStateAsync, ct)).ShouldBeNull();
+            ctx.TimeProvider.Advance(TimeSpan.FromMinutes(1));
+        }
+        ctx.Session.SilentFor(ctx.Camera).ShouldBe(TimeSpan.Zero, "nine lost answers are late ones, however long they take");
+
+        await ctx.Session.PollSignOfLifeAsync(ctx.Camera, ctx.Camera.GetCameraStateAsync, ct);
+        ctx.Session.TryFindSilentDriver().ShouldBeSameAs(ctx.Camera);
+
+        ctx.Camera.AnswersNothing = false;
+        (await ctx.Session.PollSignOfLifeAsync(ctx.Camera, ctx.Camera.GetCameraStateAsync, ct)).ShouldNotBeNull();
+        ctx.Session.SilentFor(ctx.Camera).ShouldBe(TimeSpan.Zero);
+        ctx.Session.TryFindSilentDriver().ShouldBeNull();
+        ctx.Session.GetConsecutivePollFailures(ctx.Camera).ShouldBe(0);
     }
 }

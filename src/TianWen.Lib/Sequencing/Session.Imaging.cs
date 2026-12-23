@@ -339,7 +339,7 @@ internal partial record Session
         {
             // Read before the picture is asked for: a readout that ends in between is asked for at once, not given up as idle.
             // A camera that does not say is asked for as long as an idle one.
-            var state = await PollDriverReadOrNullAsync(camDriver, camDriver.GetCameraStateAsync, cancellationToken);
+            var state = await PollSignOfLifeAsync(camDriver, camDriver.GetCameraStateAsync, cancellationToken);
 
             // How well THIS sub was guided, for its header: stamped before each try, since GetImageAsync is the
             // one place an ImageMeta is built, so the try that takes the frame carries every guide sample
@@ -552,7 +552,7 @@ internal partial record Session
         // reply used to end the target here. The catch is for a read that is cancelled, so that the frames in the queue are still written.
         while (!cancellationToken.IsCancellationRequested
             && mount.Driver.Connected
-            && await CatchAsync(ct => PollDriverReadAsync(mount.Driver, mount.Driver.IsTrackingAsync, true, ct), cancellationToken)
+            && await CatchAsync(async ct => await PollSignOfLifeAsync(mount.Driver, mount.Driver.IsTrackingAsync, ct) ?? true, cancellationToken)
         )
         {
             tickCount++;
@@ -660,7 +660,7 @@ internal partial record Session
                 var telescope = Setup.Telescopes[i];
                 var camerDriver = telescope.Camera.Driver;
                 // One that does not say it is idle starts nothing on this tick.
-                if (await PollDriverReadOrNullAsync(camerDriver, camerDriver.GetCameraStateAsync, cancellationToken) is CameraState.Idle)
+                if (await PollSignOfLifeAsync(camerDriver, camerDriver.GetCameraStateAsync, cancellationToken) is CameraState.Idle)
                 {
                     // Its shutter closed while the loop was held up (a settle, a guider recovery), and the ticks the ticker dropped
                     // meanwhile left the countdown behind: fetch on the next tick, and start nothing over the finished frame. A camera
@@ -898,7 +898,7 @@ internal partial record Session
                         Interlocked.Increment(ref _fetchesGivenUp);
                         // Still reading out, or in place since the last try: the next tick asks again. Idle without a picture: it is lost.
                         // A camera that does not say what it does, or whether it has the picture, may well have it: asked again too.
-                        var state = await PollDriverReadOrNullAsync(camDriver, camDriver.GetCameraStateAsync, cancellationToken);
+                        var state = await PollSignOfLifeAsync(camDriver, camDriver.GetCameraStateAsync, cancellationToken);
                         framePending[i] = state is null or CameraState.Exposing or CameraState.Reading or CameraState.Download
                             || await PollDriverReadAsync(camDriver, camDriver.GetImageReadyAsync, true, cancellationToken);
                         if (framePending[i] && state is CameraState.Idle && ++failedFetches[i] >= MaxFailedFetches)
@@ -1042,7 +1042,7 @@ internal partial record Session
                     var stateIfSilent = framePending[i] ? CameraState.Exposing : CameraState.Idle;
                     framePending[i] = false;
                     failedFetches[i] = 0;
-                    if (closedUnfetched || await PollDriverReadAsync(camDriver, camDriver.GetCameraStateAsync, stateIfSilent, cancellationToken) is CameraState.Exposing)
+                    if (closedUnfetched || (await PollSignOfLifeAsync(camDriver, camDriver.GetCameraStateAsync, cancellationToken) ?? stateIfSilent) is CameraState.Exposing)
                     {
                         if (remaining > longestWait)
                         {
@@ -1079,7 +1079,7 @@ internal partial record Session
                             else
                             {
                                 _logger.LogError("Camera #{CameraNumber} gave no picture for frame #{FrameNo} before the flip, camera state: {CameraState}",
-                                    i + 1, frameNumbers[i], await PollDriverReadOrNullAsync(camDriver, camDriver.GetCameraStateAsync, cancellationToken));
+                                    i + 1, frameNumbers[i], await PollSignOfLifeAsync(camDriver, camDriver.GetCameraStateAsync, cancellationToken));
                             }
                             await WriteQueuedImagesToFitsFilesAsync();
                         }

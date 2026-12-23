@@ -47,7 +47,7 @@ internal partial record Session
 
                 bool calibratorActionCompleted;
                 // Nor must a failed read or a refused command: a cover that does not say whether it is there is told to move, and asked again.
-                if (await PollDriverReadAsync(cover.Driver, cover.Driver.GetCoverStateAsync, CoverStatus.Unknown, cancellationToken) is CoverStatus.NotPresent)
+                if (await PollSignOfLifeAsync(cover.Driver, cover.Driver.GetCoverStateAsync, cancellationToken) is CoverStatus.NotPresent)
                 {
                     calibratorActionCompleted = true;
                     finalCoverStateReached[i] = true;
@@ -94,7 +94,7 @@ internal partial record Session
             {
                 int failSafe = 0;
                 CoverStatus cs;
-                while ((finalCoverStateReached[i] = (cs = await PollDriverReadAsync(cover.Driver, cover.Driver.GetCoverStateAsync, CoverStatus.Unknown, cancellationToken)) == finalCoverState) is false
+                while ((finalCoverStateReached[i] = (cs = await PollSignOfLifeAsync(cover.Driver, cover.Driver.GetCoverStateAsync, cancellationToken) ?? CoverStatus.Unknown) == finalCoverState) is false
                     && cs is CoverStatus.Moving or CoverStatus.Unknown
                     && !cancellationToken.IsCancellationRequested
                     && SilentFor(cover.Driver) < MaxCoverSilence
@@ -106,7 +106,7 @@ internal partial record Session
                     await _timeProvider.SleepAsync(TimeSpan.FromSeconds(3), cancellationToken);
                 }
 
-                var finalCoverStateAfterMoving = await PollDriverReadAsync(cover.Driver, cover.Driver.GetCoverStateAsync, CoverStatus.Unknown, cancellationToken);
+                var finalCoverStateAfterMoving = await PollSignOfLifeAsync(cover.Driver, cover.Driver.GetCoverStateAsync, cancellationToken) ?? CoverStatus.Unknown;
                 finalCoverStateReached[i] |= finalCoverStateAfterMoving == finalCoverState;
 
                 if (!finalCoverStateReached[i])

@@ -255,7 +255,7 @@ internal partial record Session
 
         // Wait for the camera to be idle before arming the next exposure. One that does not say is not known to be.
         var idleGuard = 0;
-        while (await PollDriverReadAsync(camera, camera.GetCameraStateAsync, CameraState.Exposing, cancellationToken) is not CameraState.Idle and not CameraState.Error and not CameraState.NotConnected
+        while (await PollSignOfLifeAsync(camera, camera.GetCameraStateAsync, cancellationToken) is not (CameraState.Idle or CameraState.Error or CameraState.NotConnected)
             && ++idleGuard < IDeviceDriver.MAX_FAILSAFE
             && !cancellationToken.IsCancellationRequested)
         {
@@ -280,7 +280,7 @@ internal partial record Session
             polled += TimeSpan.FromMilliseconds(100);
         }
         while (polled < pollTimeout
-            && await PollDriverReadAsync(camera, camera.GetCameraStateAsync, CameraState.Exposing, cancellationToken) is not CameraState.Error and not CameraState.NotConnected
+            && await PollSignOfLifeAsync(camera, camera.GetCameraStateAsync, cancellationToken) is not (CameraState.Error or CameraState.NotConnected)
             && !cancellationToken.IsCancellationRequested);
 
         return null;
@@ -334,7 +334,7 @@ internal partial record Session
         var guard = 0;
         while (!cancellationToken.IsCancellationRequested && SilentFor(cover) < MaxCoverSilence && ++guard < IDeviceDriver.MAX_FAILSAFE)
         {
-            var state = await PollDriverReadAsync(cover, cover.GetCalibratorStateAsync, CalibratorStatus.Unknown, cancellationToken).ConfigureAwait(false);
+            var state = await PollSignOfLifeAsync(cover, cover.GetCalibratorStateAsync, cancellationToken).ConfigureAwait(false);
             if (state is CalibratorStatus.Ready)
             {
                 return true;
