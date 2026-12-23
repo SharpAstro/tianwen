@@ -48,6 +48,20 @@ internal sealed class SpiderSpikes
     /// <summary>The arms' directions, degrees from right over down.</summary>
     public double[] Directions => Array.ConvertAll(_arms, static arm => ((arm.Direction * 180 / Math.PI) + 360) % 360);
 
+    // Two stars' lines whose directions lie this close are one vane's.
+    private const double SameLineDegrees = 2;
+
+    /// <summary>Whether two stars' lines are the same vane's.</summary>
+    public static bool Same((double One, double Other) line, (double One, double Other) other)
+        => Math.Abs(Math.IEEERemainder(line.One - other.One, Math.PI)) < double.DegreesToRadians(SameLineDegrees);
+
+    /// <summary>Whether a star's lines are the spider's. One line alone may be a wisp of a nebula or a neighbour's glow.</summary>
+    public static bool IsCross((double One, double Other)[] lines) => lines.Length >= 2;
+
+    /// <summary>A star's own lines, and those of the photo's spider it does not show by itself.</summary>
+    public static (double One, double Other)[] With((double One, double Other)[] own, (double One, double Other)[] spider)
+        => spider.Length == 0 ? own : [.. own, .. Array.FindAll(spider, line => !Array.Exists(own, one => Same(line, one)))];
+
     /// <summary>
     /// The thin lines through the star: the directions of both arms of each. None where no line stands out on both sides.
     /// </summary>

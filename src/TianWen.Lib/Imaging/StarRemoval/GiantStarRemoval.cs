@@ -64,6 +64,8 @@ public static class GiantStarRemoval
         // What the telescope gives every star alike is read off the giants without a nebula, so those come first. One with a nebula stays
         // where there are too few of them to say.
         var glows = new List<GiantGlow>();
+        // The lines the photo's spider draws, off the strongest giant that shows them.
+        (double One, double Other)[] spider = [];
         foreach (var giant in alone)
         {
             Take(giant, shared: null);
@@ -91,9 +93,13 @@ public static class GiantStarRemoval
             cancellationToken.ThrowIfCancellationRequested();
             // Once a giant is out, its glow is nobody's any more.
             stars.Remove(giant);
-            if (TakeOut(planes, width, height, giant, stars, shared, cancellationToken) is var (removed, glow))
+            if (TakeOut(planes, width, height, giant, stars, shared, spider, cancellationToken) is var (removed, glow, lines))
             {
                 taken.Add(removed);
+                if (spider.Length == 0 && shared is null && SpiderSpikes.IsCross(lines))
+                {
+                    spider = lines;
+                }
                 if (inNebulae.Count > 0 && shared is null)
                 {
                     glows.Add(glow());
@@ -125,8 +131,8 @@ public static class GiantStarRemoval
     }
 
     // One giant out of the planes: a window about it is measured and written back. Null where its light cannot be told from its nebula.
-    private static (RemovedGiant Giant, Func<GiantGlow> Glow)? TakeOut(float[][] planes, int width, int height, GiantCandidate giant, List<GiantCandidate> others,
-        SharedGlow? shared, CancellationToken cancellationToken)
+    private static (RemovedGiant Giant, Func<GiantGlow> Glow, (double One, double Other)[] Lines)? TakeOut(float[][] planes, int width, int height,
+        GiantCandidate giant, List<GiantCandidate> others, SharedGlow? shared, (double One, double Other)[] spider, CancellationToken cancellationToken)
     {
         const int half = GiantStarMeasurement.WholeHalf;
         const int side = (2 * half) + 1;
@@ -148,14 +154,14 @@ public static class GiantStarRemoval
             }
         }
         EachRow((c, photo, own, count) => planes[c].AsSpan(photo, count).CopyTo(window[c].AsSpan(own)));
-        var measured = new GiantStarMeasurement(window, OtherGlow(giant, others, x0, y0, side), shared, cancellationToken);
+        var measured = new GiantStarMeasurement(window, OtherGlow(giant, others, x0, y0, side), shared, spider, cancellationToken);
         if (measured.Plate() is not { } plate)
         {
             return null;
         }
         EachRow((c, photo, own, count) => plate[c].AsSpan(own, count).CopyTo(planes[c].AsSpan(photo)));
         return (new RemovedGiant(x0 + measured.Place.X, y0 + measured.Place.Y, giant.Glare, measured.BurntPx, measured.FillPx,
-            measured.Reflection?.RadiusPx ?? 0, [.. measured.SpikeDirections], HasNebula: shared is not null), () => measured.Glow(x0, y0));
+            measured.Reflection?.RadiusPx ?? 0, [.. measured.SpikeDirections], HasNebula: shared is not null), () => measured.Glow(x0, y0), measured.SpikeLines);
     }
 
     // Where on a giant's window another bright star's glow stands out, of the sky and of the giant's own light.

@@ -90,8 +90,10 @@ internal sealed class GiantStarMeasurement
     /// brighter that way and as much too dark the others. Null for none.</param>
     /// <param name="shared">For a giant with a nebula of its own, what the photo's other giants have in common: that is its light, and
     /// what it holds more stays. Null for a giant without one, whose light is all that is round about it.</param>
+    /// <param name="spider">The lines a stronger giant of the photo shows. Every star of a photo has the same spider before it, and a
+    /// weaker one's lines are too faint far out to be found: they passed for small stars in a row and stayed on the plate.</param>
     /// <param name="cancellationToken">Ends the measurement.</param>
-    public GiantStarMeasurement(float[][] photo, bool[]? otherGlow, SharedGlow? shared, CancellationToken cancellationToken)
+    public GiantStarMeasurement(float[][] photo, bool[]? otherGlow, SharedGlow? shared, (double One, double Other)[] spider, CancellationToken cancellationToken)
     {
         (_cancellationToken, _shared) = (cancellationToken, shared);
         _channels = photo.Length;
@@ -116,7 +118,7 @@ internal sealed class GiantStarMeasurement
         _starsDoubt = Planes(WholeSide);
         var overRound = OverItsRings();
         // A nebula may run in thin straight lines itself.
-        _spikeLines = shared?.Spikes ?? SpiderSpikes.Lines(overRound, _whole, _unread, _sigma);
+        _spikeLines = shared?.Spikes ?? SpiderSpikes.With(SpiderSpikes.Lines(overRound, _whole, _unread, _sigma), spider);
         if (_spikeLines.Length > 0)
         {
             _spider = new SpiderSpikes(_whole, _sigma, _spikeLines, _burntPx + BesideBurntPx);
@@ -161,6 +163,9 @@ internal sealed class GiantStarMeasurement
 
     /// <summary>The directions of the spider's arms, degrees from right over down; empty for none.</summary>
     public double[] SpikeDirections => _spider?.Directions ?? [];
+
+    /// <summary>The lines its spikes were read along, its own and those it was given; empty for none.</summary>
+    internal (double One, double Other)[] SpikeLines => _spikeLines;
 
     /// <summary>How many of the photo's stars its star form was read off.</summary>
     public int FormStars { get; }

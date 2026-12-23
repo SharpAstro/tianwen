@@ -368,7 +368,7 @@ public static class ClassicalStarRemover
 
     /// <summary>
     /// The plate of a photo whose giant stars are taken out by measurement first (<see cref="GiantStarRemoval"/>), and everything else by this
-    /// builder (#2899). A giant's glare, rays, spikes and reflection are its own, and the builder, which has one form for every star of a photo,
+    /// builder (#2910). A giant's glare, rays, spikes and reflection are its own, and the builder, which has one form for every star of a photo,
     /// left a crater with a bright rim where Antares was. The plate's masks and its stars hold a giant as they do any other star. The plate of a photo
     /// without one is that of <see cref="BuildAsync(Image, IReadOnlyList{FrameStar}, StarlessPlateOptions, ILogger, CancellationToken)"/>.
     /// </summary>

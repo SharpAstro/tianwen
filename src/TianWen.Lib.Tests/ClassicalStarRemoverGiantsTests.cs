@@ -45,7 +45,7 @@ public sealed class GiantFirstFixture : IAsyncLifetime
 }
 
 /// <summary>
-/// The truth builder on a photo whose giant stars <see cref="GiantStarRemoval"/> took out first (#2899,
+/// The truth builder on a photo whose giant stars <see cref="GiantStarRemoval"/> took out first (#2910,
 /// <see cref="ClassicalStarRemover.BuildAfterGiantsAsync"/>): the plate is that of a photo that never had them, and its list and masks say where
 /// they were, for whoever reads them later.
 /// </summary>

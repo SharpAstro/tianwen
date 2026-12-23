@@ -165,7 +165,7 @@ public class DatasetStarlessReportTests(ITestOutputHelper output) : IDisposable
         record.Builder.DetectionSigma.ShouldBe(1e6f);
     }
 
-    // #2899: a run that takes the giant stars out first says so in its provenance, in the store and in the star table; the stars' file holds
+    // #2910: a run that takes the giant stars out first says so in its provenance, in the store and in the star table; the stars' file holds
     // the giant's light, so it still is the master less the plate; and the profile measured by itself is the one the plate was built with.
     [Fact]
     public async Task ARunThatTakesTheGiantsOutFirstSaysSo()
@@ -173,7 +173,9 @@ public class DatasetStarlessReportTests(ITestOutputHelper output) : IDisposable
         var ct = TestContext.Current.CancellationToken;
         Directory.CreateDirectory(_root);
         var masterPath = Path.Combine(_root, "master.fits");
-        var scene = GiantStarScene.Draw(size: 320, channels: 1, spikes: false, reflection: false, stars: 60, nebula: 0, seed: 5);
+        // The strongest star left on this photo is one of those a star's form is read off. Without the giant's word it passes for burnt out and
+        // is left aside, and the profile comes out another.
+        var scene = GiantStarScene.Draw(size: 320, channels: 1, spikes: false, reflection: false, stars: 120, nebula: 0, seed: 7);
         scene.PhotoImage.WriteToFitsFile(masterPath);
         var (outRoot, platesDir) = (Path.Combine(_root, "out"), Path.Combine(_root, "out", "plates"));
         var options = new DatasetStarlessReport.RunOptions([masterPath], outRoot, ProbeHoles: 0, GiantsFirst: true);
