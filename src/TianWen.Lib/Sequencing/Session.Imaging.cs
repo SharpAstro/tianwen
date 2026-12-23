@@ -1389,21 +1389,37 @@ internal partial record Session
             }
         }
 
-        // A dither is due once an OTA has landed its frames and none is still on its first one since the last dither. With subs of equal length
-        // that is every Nth frame of all of them; beside a camera on longer subs it is each of that camera's frames, as the wait for a dither is
-        // then the short sub's and not the long one's.
+        // A dither is due once an OTA has landed its frames, unless another's first light since the last one still has half of a landed
+        // sub or more to expose (IsWorthStartingAnotherBeside). One that has less, or is only reading out, is waited for with the exposures held. So
+        // neither side loses more than about half of the shorter sub per dither, whatever the two sub lengths are.
         bool DitherIsDue()
         {
             var most = 0;
+            var shortestLandedSec = int.MaxValue;
             for (var i = 0; i < scopes; i++)
             {
-                if (framesSinceDither[i] == 0 && IsUnderWay(i))
+                most = Math.Max(most, framesSinceDither[i]);
+                if (framesSinceDither[i] > 0)
+                {
+                    shortestLandedSec = Math.Min(shortestLandedSec, currentSubExposuresSec[i]);
+                }
+            }
+            if (most < Configuration.DitherEveryNthFrame)
+            {
+                return false;
+            }
+
+            for (var i = 0; i < scopes; i++)
+            {
+                if (framesSinceDither[i] == 0 && IsUnderWay(i)
+                    && IsWorthStartingAnotherBeside(
+                        expStartTimes[i] + TimeSpan.FromSeconds(currentSubExposuresSec[i]) - _timeProvider.GetUtcNow(),
+                        TimeSpan.FromSeconds(shortestLandedSec)))
                 {
                     return false;
                 }
-                most = Math.Max(most, framesSinceDither[i]);
             }
-            return most >= Configuration.DitherEveryNthFrame;
+            return true;
         }
 
         // A light that was not judged cloud and shows the stars it should is one a pause may wait to see again.
@@ -2045,6 +2061,14 @@ internal partial record Session
     /// tens of seconds.
     /// </summary>
     private static readonly TimeSpan SlowReadoutPatience = TimeSpan.FromMinutes(1);
+
+    /// <summary>
+    /// Whether an OTA that has landed its frames for a dither starts another exposure rather than wait for another OTA's frame.
+    /// Waiting idles it for what that frame has left to expose; starting over it leaves the other idle for the rest of the new sub
+    /// once it has landed. So it starts where half of its sub or more is left: a frame that is nearly done, or is only
+    /// reading out (nothing left), is waited for. Exactly half starts another, which matters for subs of 2 to 3 (120 and 180 s).
+    /// </summary>
+    internal static bool IsWorthStartingAnotherBeside(TimeSpan leftToExpose, TimeSpan landedSub) => leftToExpose >= landedSub / 2;
 
     /// <summary>
     /// Whether the poll of the rig found something that ends or repeats the observation, which the imaging loop acts on at its next pass: a

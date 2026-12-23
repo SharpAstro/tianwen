@@ -152,7 +152,11 @@ were taken only on a tick on which every OTA landed a light, so two cameras out 
 the three for as long as the target lasted. Now each OTA's newest light is looked at by itself. A pause, a refocus and a dither stop the
 guiding, though, which would spoil a frame another OTA is exposing: each waits for the frames under way, and no exposure starts meanwhile
 (`WaitsForFramesUnderWay`). A camera more than a minute late is waited for no longer. A dither is due once an OTA has landed
-`DitherEveryNthFrame` lights and none is still on its first since the last one.
+`DitherEveryNthFrame` lights, by the time another OTA's first light since the last one still has to run: with half a sub of the
+OTAs that would start another or more still to go, the dither is not due yet and they start another; with less, or none (it is only reading out),
+the exposures are held for it (`IsWorthStartingAnotherBeside`). So neither side loses more than about half of the shorter sub per dither.
+Going by whether a light was still under way let the faster camera start one more just before a late light landed, which then sat idle
+for that whole sub every cycle.
 
 **A wait over a tracking mount watches the rig** (`SleepWatchingTheRigAsync`). The poll of the devices is what checks the mount's limits, and
 neither the recovery wait nor the cloud gate polled, so the mount tracked on past a limit for as long as they lasted. Both now sleep through

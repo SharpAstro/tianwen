@@ -600,6 +600,76 @@ public class SessionCloudTests(ITestOutputHelper output)
     }
 
     /// <summary>
+    /// With a dither after every light, a camera that hands its light over late is waited for. The faster one used to start one more light just
+    /// before it landed, so the dither fell due over a frame under way and the late camera sat idle for that whole sub, every time.
+    /// </summary>
+    /// <param name="lateSubSec">The sub of the camera that reads out 7 s late; the other's is 30 s.</param>
+    /// <param name="lightsPerLate">The lights the other takes for each of the late one's.</param>
+    [Theory(Timeout = 240_000)]
+    [InlineData(30, 1)]
+    [InlineData(90, 3)]
+    public async Task ADitherAfterEveryLightWaitsForTheCameraThatReadsOutLate(int lateSubSec, int lightsPerLate)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var night = new DateTimeOffset(2025, 12, 15, 22, 0, 0, TimeSpan.Zero);
+        var lateSub = TimeSpan.FromSeconds(lateSubSec);
+        // The telescope without a filter wheel takes the plan's first sub throughout, the one with a wheel walks the plan.
+        var observations = new[]
+        {
+            new ScheduledObservation(new Target(5.6, -3.0, "M42", null), night, TimeSpan.FromMinutes(20), AcrossMeridian: false,
+                FilterPlan: [new FilterExposure(0, SubExposure, Count: 1), new FilterExposure(0, lateSub, Count: 1000)], Gain: 0, Offset: 0)
+        };
+        var config = Config() with { DitherEveryNthFrame = 1, MinHeightAboveHorizon = 10 };
+        await using var ctx = await SessionTestHelper.CreateDualOTASessionAsync(output, config, observations, night, ct);
+        ctx.MonoCamera.ReadingOut = () => ctx.MonoCamera.LastExposureFrameType is FrameType.Light && ctx.MonoCamera.LastExposureStartTime is { } started
+            && ctx.MonoCamera.LastExposureIntended is { } sub && ctx.TimeProvider.GetUtcNow() < started + sub + TimeSpan.FromSeconds(7);
+        ctx.Session.AdvanceObservationForTest();
+        var observation = ctx.Session.ActiveObservation.ShouldNotBeNull();
+        IMountDriver mount = ctx.Mount;
+        await mount.BeginSlewRaDecAsync(observation.Target.RA, observation.Target.Dec, ct);
+        while (await mount.IsSlewingAsync(ct))
+        {
+            await ctx.TimeProvider.SleepAsync(TimeSpan.FromMilliseconds(100), ct);
+        }
+        await mount.EnsureTrackingAsync(cancellationToken: ct);
+        var guider = (FakeGuider)ctx.Session.Setup.Guider.Driver;
+        await guider.GuideAsync(0.3, 3, 30, ct);
+        await ctx.TimeProvider.SleepAsync(TimeSpan.FromSeconds(4), ct);
+        var hourAngle = await mount.GetHourAngleAsync(ct);
+
+        // Each light's start, and how long it was asked to be.
+        var fast = new Dictionary<DateTimeOffset, TimeSpan>();
+        var slow = new Dictionary<DateTimeOffset, TimeSpan>();
+        ctx.TimeProvider.ExternalTimePump = true;
+        var loop = ctx.Track(Task.Run(async () => await ctx.Session.ImagingLoopAsync(observation, hourAngle, cancellationToken: ctx.Token), ctx.Token));
+        await ctx.TimeProvider.PumpUntilCompletedAsync(loop, TimeSpan.FromHours(1),
+            onIteration: _ =>
+            {
+                foreach (var (camera, starts) in new[] { (ctx.OSCCamera, fast), (ctx.MonoCamera, slow) })
+                {
+                    if (camera.LastExposureFrameType is FrameType.Light && camera.LastExposureStartTime is { } started
+                        && camera.LastExposureIntended is { } sub)
+                    {
+                        starts[started] = sub;
+                    }
+                }
+                return ValueTask.CompletedTask;
+            },
+            progress: () => ctx.Session.ImagingLoopTicks, cancellationToken: ct);
+        await loop;
+
+        output.WriteLine($"{fast.Count} lights started on the faster camera, {slow.Count} on the slower, {guider.DitherCount} dithers");
+        guider.DitherCount.ShouldBeGreaterThanOrEqualTo(4);
+        // No light of the faster camera starts while the other's is all but done or is being read out: the dither waits for that one, and a new
+        // light would keep the camera that has just landed idle for the whole of it. Nine seconds either side of the shutter closing: a light
+        // starts a tick after the loop decides on it, and a dither settles for three seconds at least before both start again.
+        var nearly = TimeSpan.FromSeconds(9);
+        fast.Keys.Where(start => slow.Any(late => start > late.Key + late.Value - nearly && start < late.Key + late.Value + nearly))
+            .ShouldBeEmpty("a light started beside one that was about to land");
+        fast.Count.ShouldBeInRange(lightsPerLate * (slow.Count - 2), lightsPerLate * slow.Count + 1, "neither camera sits out a sub for the other");
+    }
+
+    /// <summary>
     /// A ladder can stand on a filter through which this target never showed a clear sky. The sky is then tested through one that did, and the wheel goes
     /// back for the next light: with nothing to compare its own filter with, the run would have given the target up at once.
     /// </summary>
