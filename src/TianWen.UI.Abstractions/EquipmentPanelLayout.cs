@@ -55,9 +55,8 @@ namespace TianWen.UI.Abstractions
         // Design-unit width of the right-edge slot indicator column (matches EquipmentTab's BaseArrowWidth).
         private const float ArrowWidth = 22f;
 
-        // Label column share of a slot row (matches EquipmentTab's labelW = 0.35 * width).
-        // Internal so the live EquipmentTab can size its name-column truncation to the same split.
-        internal const float LabelShare = 0.35f;
+        // Label column share of a slot row.
+        private const float LabelShare = 0.35f;
 
         /// <summary>
         /// Builds the panel tree. <paramref name="activeSlot"/> highlights the row currently in assignment
