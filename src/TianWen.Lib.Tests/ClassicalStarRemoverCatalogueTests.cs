@@ -333,6 +333,7 @@ public class ClassicalStarRemoverCatalogueTests(AskedSkyFixture sky, ITestOutput
     }
 
     [Fact(Timeout = 300_000)]
+    [Trait("Category", "Heavy")]
     public async Task WhereTooFewStarsBurnOutTheCatalogueSaysWhichFlatTopIsAStars()
     {
         // Two burnt-out stars, too few to read a height off, one of them a giant whose brightest pixel lies far from its middle; and a nebula
@@ -345,6 +346,9 @@ public class ClassicalStarRemoverCatalogueTests(AskedSkyFixture sky, ITestOutput
         var ct = TestContext.Current.CancellationToken;
 
         WithinTwoPercentOfTheTop(field, 600, 800, 10).ShouldBeGreaterThan(5, "it has to look burnt out, or this shows nothing");
+        var byForm = await ClassicalStarRemover.BuildAsync(field.Image, cancellationToken: ct);
+        Say("by form, the nebula", Around(byForm, 600, 800, 10));
+        Around(byForm, 600, 800, 10).ShouldContain(static s => s.Saturated && s.Outcome == StarFitOutcome.Subtracted, "kept by its form it shows nothing");
 
         var plate = await ClassicalStarRemover.BuildAsync(field.Image, catalogue, options: null, cancellationToken: ct);
         foreach (var (x, y) in soft)
