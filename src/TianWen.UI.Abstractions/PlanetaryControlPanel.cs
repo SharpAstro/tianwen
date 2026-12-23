@@ -45,6 +45,10 @@ public sealed class PlanetaryControlPanel
     private const float BasePanelPad = 8f;
     private const float BaseGap = 5f;
 
+    // At its sides the panel's padding also holds the scroll bar and, between the bar and the rows, the ring round the control the keyboard is on, which stands out
+    // from that control by its gap and its width. At the padding above and below, the bar lay on the ring's right side.
+    private static float PanelPadAcross => MathF.Max(BasePanelPad, ListScrollController.ScrollBarBaseWidthPx + GuiTheme.Metrics.FocusRingGap + GuiTheme.Metrics.FocusRingWidth);
+
     // Planetary captures a single OTA; its focuser jog targets OTA index 0 (mirrors the single-OTA focus path).
     private const int PlanetaryOtaIndex = 0;
 
@@ -205,11 +209,6 @@ public sealed class PlanetaryControlPanel
         // Keep the capture's recenter config in lock-step with the toggles and steppers (staged only when it changed; one sync
         // point picks up the initial default and any change, no per-click plumbing).
         PushRecenter(capture);
-
-        // The bar in the palette's own colours, read each frame so a theme switch reaches it: DIR.Lib's default is a
-        // blue-grey, which Night, holding blue at zero, cannot show.
-        _scroll.TrackColor = GuiTheme.Palette.Separator;
-        _scroll.ThumbColor = GuiTheme.Palette.SeparatorStrong;
 
         // --- Capture section ---
         var startStop = Layout.Builder.Button(capturing ? "Stop" : "Start", capturing ? Layout.ButtonKind.Destructive : Layout.ButtonKind.Accent, () =>
@@ -437,7 +436,7 @@ public sealed class PlanetaryControlPanel
                 .RowH(BaseRowHeight));
         }
 
-        return Layout.Builder.VStack(rows.ToArray()).Pad(BasePanelPad).WithGap(BaseGap).Bg(PanelBg).WithScroll(_scroll);
+        return Layout.Builder.VStack(rows.ToArray()).Pad(PanelPadAcross, BasePanelPad).WithGap(BaseGap).Bg(PanelBg).WithScroll(GuiTheme.Themed(_scroll));
     }
 
     /// <summary>The wheel's filters a row at a time, as a choice each row declares, the one in the beam lit.</summary>

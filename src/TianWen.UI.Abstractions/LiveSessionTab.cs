@@ -560,7 +560,7 @@ namespace TianWen.UI.Abstractions
             var viewport = new RectF32(0f, 0f, Renderer.Width, Renderer.Height);
             var anchor = new RectF32(menu.AnchorX, menu.AnchorY, menu.AnchorWidth, 0f);
             RenderLayout(
-                Layout.Builder.Dropdown(anchor, menu,
+                Layout.Builder.Dropdown(anchor, GuiTheme.Themed(menu),
                     fontSize: fontSize,
                     textColor: BodyText,
                     background: GuiTheme.Palette.HeaderBg,

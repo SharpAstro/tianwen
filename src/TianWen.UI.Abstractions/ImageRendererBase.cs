@@ -422,6 +422,13 @@ namespace TianWen.UI.Abstractions
         // the track that is not filled, and the handle, which is what a hand looks for.
         private static TrackSliderChrome TrackChrome => new TrackSliderChrome(ViewerTheme.Palette.SeparatorStrong, ViewerTheme.Palette.BodyText);
 
+        /// <summary>
+        /// The played part of a dial whose hue only sets its group apart (the Tone popover's, the wavelets'): <paramref name="byDay"/>, and at night the accent or
+        /// the shade given, since the hues spend blue there and the words beside the dials name them. A channel's own hue (the white balance's) is not one of these.
+        /// </summary>
+        private static RGBAColor32 DialFill(RGBAColor32 byDay, RGBAColor32? atNight = null)
+            => GuiTheme.State is UiThemeState.Night ? atNight ?? ViewerTheme.Palette.Accent : byDay;
+
         // -----------------------------------------------------------------------
         // Abstract methods: GPU-specific rendering
         // -----------------------------------------------------------------------
@@ -1466,7 +1473,7 @@ namespace TianWen.UI.Abstractions
                 var menu = state.ToolbarDropdown;
                 RenderLayout(
                     Layout.Builder.Dropdown(
-                        new RectF32(menu.AnchorX, menu.AnchorY, menu.AnchorWidth, 0f), menu,
+                        new RectF32(menu.AnchorX, menu.AnchorY, menu.AnchorWidth, 0f), GuiTheme.Themed(menu),
                         fontSize: ToolbarFontSize,
                         textColor: GuiTheme.Palette.BodyText,
                         background: GuiTheme.Palette.PanelBg,

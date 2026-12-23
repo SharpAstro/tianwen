@@ -63,13 +63,13 @@ public class ControlLookTests
     }
 
     /// <summary>
-    /// A row with a control as wide as its word, one of a stated width with room of its own before it, and one that takes the rest, all three in
+    /// A row with a control as wide as its word, one of a stated width, and one that takes the rest, all three in
     /// <paramref name="look"/>, and one after them that never changes. <paramref name="unit"/> is the pixels per design unit where the row is laid out in pixels.
     /// </summary>
     private static Layout.Node Row(ControlLook look, float unit = 1f)
         => Layout.Builder.HStack(
                 Control("Word", look, unit).HStar().WithEdgeOf(look, unit),
-                Control("Fixed", look, unit).WFixed(70f * unit).HStar().WithLeadingGap(20f * unit).WithEdgeOf(look, unit),
+                Control("Fixed", look, unit).WFixed(70f * unit).HStar().WithEdgeOf(look, unit),
                 Control("Rest", look, unit).WStar().HFixed(30f * unit).WithEdgeOf(look, unit),
                 Control("After", Resting, unit).HStar())
             .WithGap(6f * unit).CrossCenter();
@@ -100,6 +100,24 @@ public class ControlLookTests
 
         resting.Select(static p => p.Name).ShouldBe(["Word", "Fixed", "Rest", "After"], "premise: every control is on the surface");
         host.Places().ShouldBe(resting);
+    });
+
+    /// <summary>A row reads the same of a control with an edge round it: the room it asks for before itself in a row that wraps, and the width under which it goes.</summary>
+    [Fact]
+    public void ARowReadsTheSameOfAControlWithItsEdge() => In(UiThemeState.Night, () =>
+    {
+        using var renderer = new RgbaImageRenderer(Width, Height);
+        var host = new Host(renderer) { DpiScale = 1f, FontPath = AppFace.Text };
+
+        foreach (var look in new[] { Resting, GuiTheme.Chosen })
+        {
+            host.Paint(Layout.Builder.WrapH(Control("Before", look, 1f).WithEdgeOf(look), Control("Apart", look, 1f).WithLeadingGap(20f).WithEdgeOf(look)).WithGap(6f), inPixels: false);
+            var (before, apart) = (host.Places()[0], host.Places()[1]);
+            (apart.X - before.X - before.W).ShouldBeGreaterThan(20f, "the row's gap and the control's own");
+
+            host.Paint(Layout.Builder.HStack(Control("Goes", look, 1f).WStar().CollapseBelow(60f).WithEdgeOf(look), Control("Stays", Resting, 1f).WFixed(Width - 40f)), inPixels: false);
+            host.Places().Select(static p => p.Name).ShouldBe(["Stays"], "40 units are left for the other, which goes under 60");
+        }
     });
 
     [Theory]

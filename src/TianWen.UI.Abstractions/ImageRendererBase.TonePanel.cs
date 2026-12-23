@@ -105,16 +105,16 @@ partial class ImageRendererBase<TSurface>
     private const float ToneGap = 6f;
 
     /// <summary>The boost dial's accent.</summary>
-    private static readonly RGBAColor32 ToneBoostFill = RGBAColor32.FromFloat(0.62f, 0.55f, 0.85f, 1f);
+    private static RGBAColor32 ToneBoostFill => DialFill(RGBAColor32.FromFloat(0.62f, 0.55f, 0.85f, 1f));
 
     /// <summary>The soft clip's two dials share one accent: they are one control in two parts.</summary>
-    private static readonly RGBAColor32 ToneSoftClipFill = RGBAColor32.FromFloat(0.85f, 0.66f, 0.35f, 1f);
+    private static RGBAColor32 ToneSoftClipFill => DialFill(RGBAColor32.FromFloat(0.85f, 0.66f, 0.35f, 1f));
 
     /// <summary>The stars' dial.</summary>
-    private static readonly RGBAColor32 ToneStarsFill = RGBAColor32.FromFloat(0.55f, 0.70f, 0.90f, 1f);
+    private static RGBAColor32 ToneStarsFill => DialFill(RGBAColor32.FromFloat(0.55f, 0.70f, 0.90f, 1f));
 
     /// <summary>The finish's two dials share one accent, as the soft clip's do.</summary>
-    private static readonly RGBAColor32 ToneFinishFill = RGBAColor32.FromFloat(0.40f, 0.72f, 0.62f, 1f);
+    private static RGBAColor32 ToneFinishFill => DialFill(RGBAColor32.FromFloat(0.40f, 0.72f, 0.62f, 1f));
 
     // The three dials, one state each, living across frames because the tree does not: a Content.Slider
     // leaf carries a REFERENCE to caller-owned state (the precedent a text field sets), and the drag the
@@ -421,7 +421,7 @@ partial class ImageRendererBase<TSurface>
                     .Clickable(new HitResult.ButtonHit("TonePanelBackground"), _ => { })
                     // A window shorter than the panel scrolls it (the engine's wheel, bar and clamp) instead of
                     // running the rows' tail off the bottom of the surface.
-                    .WithScroll(_toneScroll)
+                    .WithScroll(GuiTheme.Themed(_toneScroll))
                     .HClamp(0f, MathF.Max(0f, roomBelowAnchor - 2f))
                     .WStar())
             .Pad(1f)

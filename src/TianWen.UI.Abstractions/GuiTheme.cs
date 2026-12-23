@@ -485,6 +485,25 @@ namespace TianWen.UI.Abstractions
             ? new ControlLook(Palette.ControlFill, Palette.ControlFillHover, Palette.BodyText, Palette.ControlEdge, Metrics.ControlEdgeWidth)
             : byDay;
 
+        /// <summary>A list's scroll bar in the palette's colours. Every list goes through here where it is drawn, each frame, so a change of theme reaches its bar with the next one.</summary>
+        /// <remarks>
+        /// The library draws a bar in a fixed blue-grey where the host states nothing: near-black on a light page, and at night the one blue on it. While each list
+        /// had to state it for itself, five of them and every menu did not. <c>EveryScrollBarIsThemedTests</c> reads the source for one that goes round this.
+        /// </remarks>
+        public static ListScrollController Themed(ListScrollController scroll)
+        {
+            scroll.TrackColor = Palette.Separator;
+            scroll.ThumbColor = Palette.SeparatorStrong;
+            return scroll;
+        }
+
+        /// <summary>A drop-down menu with its scroll bar, which it has where its entries outgrow the room, in the palette's colours (<see cref="Themed(ListScrollController)"/>).</summary>
+        public static DropdownMenuState<T> Themed<T>(DropdownMenuState<T> menu)
+        {
+            Themed(menu.Scroll);
+            return menu;
+        }
+
         /// <summary>
         /// The button that starts the thing: Start, Done, Confirm, Connect All. The accent at full strength (#2125): the
         /// brand's orange is the colour of the primary action, and green is left meaning a STATE that is good (online,

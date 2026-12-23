@@ -636,12 +636,24 @@ is the rod index of `tools/theme-mocks.py` times the area of a control of 100 by
   45 %, 2.3:1.
 - A list's row, a card and a menu's row keep `Palette.Selection`, which the body text is read on (4.1:1).
 - The sweep has no exception for the night any more. `WhatStandsOnAControlIsReadWhenItIsLit` also reports a control that stands and
-  lights as what is chosen, or as a button that shows a value, and has no edge round it.
+  lights as what is chosen, or as a button that shows a value, and has no edge round it. Of 32 places put back to their old look one at a
+  time it missed ten, since no frame of the sweep showed them: those states are drawn for it now (`Dressed`), each with the names of the
+  buttons that have to have an edge there.
 
 **The focus has a shade of its own at night.** The ring round the control the keyboard is on, and the border and the caret of the field
 being typed in, were the accent, which is what the edge of a choice is now. Night states `UiPalette.Focus` as an amber, `#ffb000`: 1.6
 times the accent's contrast and 16 degrees of hue from it, 11:1 on the panel. It costs 2.7 times the accent's light for its area, which is a ring of two
 units or a field's border and nowhere a fill. By day the focus stays the accent, where what is chosen is a fill.
+
+**Blue that was left at night.** The pictures of these controls showed two more places that spent it:
+
+- **A list's scroll bar.** DIR.Lib's own track and thumb are a fixed blue-grey (`#22222a`, `#444455`), which is near black on a light page
+  too. A list had to state the palette's colours for itself, and five of them did not (the device list, the viewer's file list, the Tone
+  popover, the notifications, the planner's targets), nor did any menu. All of them go through `GuiTheme.Themed(scroll)` or
+  `GuiTheme.Themed(menu)` now, and `EveryScrollBarIsThemedTests` reads the source for one that does not.
+- **The dials of the Tone popover and the wavelets.** Their hue sets a group of dials apart (violet, gold, blue, teal), and the words beside
+  them name each. At night the played part is the accent, and the dim ink for a wavelet band that is off. The white balance's red, green and
+  blue stay, as the guide graph's do: there the hue is what the dial is.
 
 The sky atlas keeps its own colours at night, as decided below ("The sky map keeps its own colours entirely"). Only its info panel, which
 follows Night's palette, takes part: "View in Planner" and "Pin" are standard buttons there, as Orrery and Centre beside them are.

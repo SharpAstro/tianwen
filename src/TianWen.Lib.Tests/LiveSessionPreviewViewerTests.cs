@@ -27,7 +27,7 @@ public class LiveSessionPreviewViewerTests
     private const int SurfaceW = 1600;
     private const int SurfaceH = 900;
 
-    private static Image Frame()
+    internal static Image Frame()
     {
         var plane = new float[30, 40];
         for (var y = 0; y < 30; y++)

@@ -186,7 +186,7 @@ namespace TianWen.UI.Abstractions
 
             // Scrollbar: the controller draws its own track + thumb at the right edge of its viewport
             // (no-op when the list fits).
-            _deviceScroll.DrawScrollBar(FillRect);
+            GuiTheme.Themed(_deviceScroll).DrawScrollBar(FillRect);
 
             // The bottom of the list area is one row the engine lays out: [Discover], and after it, while a Cover slot is being
             // assigned, the Manual Light Panel (a hand-switched panel, not discoverable) as an explicit add. Once assigned it

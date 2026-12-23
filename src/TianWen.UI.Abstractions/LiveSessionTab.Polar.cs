@@ -171,11 +171,7 @@ namespace TianWen.UI.Abstractions
 
         /// <summary>One side panel, polar alignment's or the flats': its rows, which scroll, above its buttons, which are as high as the engine measures them.</summary>
         private static Layout.Node SidePanel(Layout.Node rows, ListScrollController scroll, Layout.Node buttons)
-        {
-            scroll.TrackColor = GuiTheme.Palette.Separator;
-            scroll.ThumbColor = GuiTheme.Palette.SeparatorStrong;
-            return Layout.Builder.Dock(rows.WithScroll(scroll), new Layout.DockChild(Layout.DockSide.Bottom, buttons, Layout.Sizing.Auto)).Pad(BasePadding);
-        }
+            => Layout.Builder.Dock(rows.WithScroll(GuiTheme.Themed(scroll)), new Layout.DockChild(Layout.DockSide.Bottom, buttons, Layout.Sizing.Auto)).Pad(BasePadding);
 
         /// <summary>
         /// The word for what a run is at, across the panel on the colour of that state. Its ink is chosen for that colour: a state's is light in one

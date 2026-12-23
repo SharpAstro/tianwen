@@ -498,7 +498,7 @@ namespace TianWen.UI.Abstractions
             }
             var anchor = new RectF32(_trackingMenu.AnchorX, _trackingMenu.AnchorY, _trackingMenu.AnchorWidth, 0f);
             RenderLayout(
-                Layout.Builder.Dropdown(anchor, _trackingMenu,
+                Layout.Builder.Dropdown(anchor, GuiTheme.Themed(_trackingMenu),
                     fontSize: fontSize,
                     textColor: BodyText,
                     background: GuiTheme.Palette.HeaderBg,

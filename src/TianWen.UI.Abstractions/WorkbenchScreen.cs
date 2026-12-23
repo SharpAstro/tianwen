@@ -765,18 +765,7 @@ public sealed partial class WorkbenchScreen<TSurface> : CompositeWidget<TSurface
     }
 
     private Layout.Node Column(List<Layout.Node> rows)
-        => Layout.Builder.VStack([.. rows]).Pad(Gap).WithGap(Gap).Bg(GuiTheme.Palette.PanelBg).WithScroll(Themed(_panelScroll));
-
-    /// <summary>
-    /// A scroller drawn in the palette's separator colours, never DIR.Lib's default near-black track and blue-tinted thumb (which
-    /// breaks Night's "no blue anywhere"); every Workbench scroller goes through it.
-    /// </summary>
-    internal static ListScrollController Themed(ListScrollController scroll)
-    {
-        scroll.TrackColor = GuiTheme.Palette.Separator;
-        scroll.ThumbColor = GuiTheme.Palette.SeparatorStrong;
-        return scroll;
-    }
+        => Layout.Builder.VStack([.. rows]).Pad(Gap).WithGap(Gap).Bg(GuiTheme.Palette.PanelBg).WithScroll(GuiTheme.Themed(_panelScroll));
 
     /// <summary>
     /// The ink of text a person reads while working (the log, a file's kind and size): DimText is chrome nobody reads and in Night

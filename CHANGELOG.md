@@ -158,7 +158,9 @@ less of it through.
 **At night what is chosen has an orange edge and orange words on a dark ground.** It was a patch of dark orange whose words were hard to read (2.9:1, now
 6.8:1): the chosen one of a few, a button of the viewer that is on, the slot being filled on the Equipment tab, the planner's rating filter. The buttons that
 show a value and change it, on the Equipment tab, the flats and the polar alignment, look as every other button does at night. The control the keyboard is on and
-the field being typed in are ringed in amber there, so that they are not taken for what is chosen. The light and the dark theme are as they were.
+the field being typed in are ringed in amber there, so that they are not taken for what is chosen. Scroll bars and the sliders of the viewer's Tone
+popover and wavelets spent blue at night and do not any more. The light and the dark theme are as they were, but for the scroll bars of the device list,
+the planner's targets, the notifications, the viewer's file list and the menus, which were near black on a light page.
 
 **A running session's view keeps its rows.** In a window under 885 units (with two telescopes) the right panel was painted over the second one's
 readouts, and before a session over the capture buttons; the panel with the buttons keeps its width now and the other gives way. In a short window the

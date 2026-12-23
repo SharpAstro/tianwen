@@ -671,6 +671,44 @@ namespace TianWen.Lib.Tests
             }
         }
 
+        // The panel scrolls in most windows, and its bar lay on the right side of the ring round the recenter choice, whole on the other three (2026-12-23).
+        [Theory]
+        [InlineData(1f)]
+        [InlineData(1.5f)]
+        public void TheRingRoundTheRecenterChoiceIsWholeBesideTheScrollBar(float scale)
+        {
+            try
+            {
+                GuiTheme.Apply(UiThemeState.Night, desktopIsDark: true);
+                using var renderer = new RgbaImageRenderer((uint)(PlanetaryControlPanel.BaseWidth * scale), (uint)(700 * scale));
+                var host = new PlanetaryControlPanelTests.Host(renderer) { DpiScale = scale, FontPath = AppFace.Text };
+                host.Ui.KeyboardListId = PlanetaryControlPanel.RecenterListId;
+                var panel = new PlanetaryControlPanel();
+
+                host.Paint(panel, new NodePlanetaryCapture(), PlanetaryControlPanelTests.Rig, bus: null, new RectF32(0f, 0f, renderer.Width, renderer.Height));
+
+                panel.Scroll.MaxOffset.ShouldBeGreaterThan(0f, "the panel is higher than its window, so its bar shows");
+                var segment = host.GetRegisteredRegions().First(static r => r.Result is HitResult.ListItemHit { ListId: PlanetaryControlPanel.RecenterListId });
+                var (pixels, width, y) = (renderer.Surface.Pixels, (int)renderer.Width, (int)(segment.Y + segment.Height / 2f));
+                // The ring's amber, all but the faint pixel a curve may leave beside it; the accent has less than half its green.
+                var ring = Enumerable.Range(0, width).Select(x => (y * width + x) * 4).Count(at => pixels[at] >= 0xd0 && pixels[at + 1] is >= 0x90 and <= 0xb0 && pixels[at + 2] < 0x10);
+                ring.ShouldBe(2 * (int)MathF.Round(GuiTheme.Metrics.FocusRingWidth * scale), "across the middle of the control the ring is met twice, each time in its whole width");
+            }
+            finally
+            {
+                GuiTheme.Apply(UiThemeState.Dark, desktopIsDark: true);
+            }
+        }
+
+        // A menu longer than its room scrolls, in a list the library builds: its bar takes the colours from the same place as every other list's.
+        [Fact]
+        public void AMenusScrollBarTakesThePalettesColours()
+        {
+            var bar = GuiTheme.Themed(new DropdownMenuState<string>()).Scroll;
+
+            (bar.TrackColor, bar.ThumbColor).ShouldBe((GuiTheme.Palette.Separator, GuiTheme.Palette.SeparatorStrong));
+        }
+
         // The rule Night exists to keep: blue is the most rod-stimulating channel per unit radiance
         // (V' ~0.61 at the sRGB blue primary against ~0.0155 at red), so it is zero everywhere. A
         // single stray blue component would undo the mode's whole purpose while still looking red.

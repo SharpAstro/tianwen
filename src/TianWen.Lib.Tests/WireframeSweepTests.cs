@@ -327,6 +327,72 @@ public class WireframeSweepTests
             press: r => r is HitResult.ButtonHit { Action: "ObjectInfoGoto" }),
     };
 
+    // States drawn for their colours alone, by the two tests that read them in every theme; how each is laid out at every size is its own tests' to ask. With them,
+    // the buttons that have an edge at night in that state: each is what is chosen, or shows a value.
+    private static readonly Dictionary<string, (Draw Draw, string[] Edged)> Dressed = new Dictionary<string, (Draw Draw, string[] Edged)>(StringComparer.Ordinal)
+    {
+        ["planner, a rating filter on"] = ((renderer, content, scale) =>
+        {
+            var tab = new PlannerTab<RgbaImage>(renderer) { DpiScale = scale, FontPath = AppFace.Text };
+            var state = PlannerTabLayoutTests.BuildState();
+            state.MinRatingFilter = 3f;
+            tab.Render(state, content, new FakeTimeProviderWrapper(new DateTimeOffset(2025, 12, 15, 22, 0, 0, TimeSpan.Zero)));
+            return Drawn(tab);
+        }, ["CycleFilter"]),
+        ["equipment, the filters open"] = (Equipment(static (state, data) =>
+        {
+            state.ExpandedFilterOtaIndex = 0;
+            state.BeginEditingFilters(EquipmentActions.GetFilterConfig(data, 0));
+        }), ["FilterOffDec0_0", "FilterOffInc0_1"]),
+        ["equipment, the guider's settings open"] = (Equipment(static (state, data) =>
+        {
+            state.BeginEditingDeviceSettings(data.Guider);
+            state.AdvancedDeviceSettingsExpanded = true;
+        }), [$"Cycle_{DeviceQueryKey.PulseGuideSource.Key}", $"Inc_{DeviceQueryKey.MaxCalibrationAttempts.Key}"]),
+        ["equipment, the mount's limits being edited"] = (Equipment(static (state, _) => state.IsEditingMountLimits = true), ["CycleLimitsEnabled"]),
+        // High speed is on from the start.
+        ["planetary, the capture panel"] = ((renderer, content, scale) =>
+        {
+            var host = new PlanetaryControlPanelTests.Host(renderer) { DpiScale = scale, FontPath = AppFace.Text };
+            host.Paint(new PlanetaryControlPanel(), new NodePlanetaryCapture(), PlanetaryControlPanelTests.Rig, bus: null,
+                new RectF32(content.X, content.Y, PlanetaryControlPanel.BaseWidth * scale, content.Height));
+            return Drawn(host);
+        }, ["HighSpeed"]),
+        // The first telescope's picture chosen, and a button of its camera's lens held down.
+        ["live session, a lens button held"] = ((renderer, content, scale) =>
+        {
+            var live = new LiveViewController(new FakeTimeProviderWrapper(Now) { ExternalTimePump = true },
+                Microsoft.Extensions.Logging.Abstractions.NullLogger<LiveViewController>.Instance);
+            live.Began(0, new TianWen.Hosting.Dto.LiveViewStateDto { Camera = "Canon EOS 6D", Running = true, CanDriveLens = true });
+            live.BeginLensHold(LensFocusStep.NearSmall);
+            var tab = new LiveSessionTab<RgbaImage>(renderer)
+            {
+                DpiScale = scale,
+                FontPath = AppFace.Text,
+                PreviewView = new ViewerE2E.Surface(renderer, new SignalBus()),
+                LiveView = live,
+            };
+            var state = new LiveSessionState { Mode = LiveSessionMode.Preview };
+            state.ResizePreviewArrays(2);
+            state.LastCapturedImages = [LiveSessionPreviewViewerTests.Frame(), null];
+            PressThenRedraw(renderer, tab, r => r is HitResult.ButtonHit { Action: "ViewerOTA0" }, () => tab.Render(state, content, new FakeTimeProviderWrapper(Now)));
+            live.EndLensHold();
+            return Drawn(tab);
+        }, ["ViewerOTA0", "LensNearSmall"]),
+        ["viewer, white balance popover with its calibration on"] = (ViewerScenario("white balance popover, calibrated"), ["ToggleColorCalibration"]),
+        ["viewer, enhance popover of a planet"] = (ViewerScenario("enhance popover of a planet, sharpened"), ["WaveletToggle"]),
+    };
+
+    // The long-named rig with a guider of the app's own, whose settings the Equipment tab offers, and one of the tab's editors open.
+    private static Draw Equipment(Action<EquipmentTabState, ProfileData> open) => (renderer, content, scale) =>
+    {
+        var data = (LongNamedRig().ActiveProfile?.Data ?? throw new InvalidOperationException("the rig has a profile")) with { Guider = new BuiltInGuiderDevice().DeviceUri };
+        var tab = new EquipmentTab<RgbaImage>(renderer) { DpiScale = scale, FontPath = AppFace.Text };
+        open(tab.State, data);
+        tab.Render(new GuiAppState { LocalProfileKnown = true, ActiveProfile = new Profile(Guid.NewGuid(), "Observatory east pier", data) }, content);
+        return Drawn(tab);
+    };
+
     private static Draw Session(bool running) => (renderer, content, scale) =>
     {
         var tab = new SessionTab<RgbaImage>(renderer) { DpiScale = scale, FontPath = AppFace.Text };
@@ -619,13 +685,17 @@ public class WireframeSweepTests
 
     private const string OfTheChrome = "window chrome, ", OfTheNotifications = "notifications, ", OfTheViewer = "viewer, ";
 
-    /// <summary>Every frame the sweeps draw, by the name their reports use: the tabs, the window's chrome, the notifications and the viewer's chrome.</summary>
+    /// <summary>
+    /// Every frame the sweeps draw, by the name their reports use: the tabs, the window's chrome, the notifications and the viewer's chrome, and the states that are
+    /// drawn for their colours alone.
+    /// </summary>
     public static TheoryData<string> Frames =>
-        [.. Scenarios.Keys, .. ChromeStateNames.Select(static s => OfTheChrome + s), .. NotificationStateNames.Select(static s => OfTheNotifications + s),
+        [.. Scenarios.Keys, .. Dressed.Keys, .. ChromeStateNames.Select(static s => OfTheChrome + s), .. NotificationStateNames.Select(static s => OfTheNotifications + s),
          .. ViewerStateNames.Select(static s => OfTheViewer + s)];
 
     private static Draw DrawOf(string frame)
         => Scenarios.TryGetValue(frame, out var tab) ? tab
+            : Dressed.TryGetValue(frame, out var dressed) ? dressed.Draw
             : frame.StartsWith(OfTheChrome, StringComparison.Ordinal) ? ChromeScenario(frame[OfTheChrome.Length..])
             : frame.StartsWith(OfTheNotifications, StringComparison.Ordinal) ? NotificationScenario(frame[OfTheNotifications.Length..])
             : ViewerScenario(frame[OfTheViewer.Length..]);
@@ -750,6 +820,84 @@ public class WireframeSweepTests
         }
     }
 
+    /// <summary>Whether a control a frame painted has round it the edge of one of Night's looks (<see cref="GuiTheme.Chosen"/>, <see cref="GuiTheme.ValueButtonOr"/>), or lies in a row that has it.</summary>
+    private static bool HasAnEdge(IPixelWidget widget, Func<HitResult, bool> control)
+    {
+        var nodes = new List<Layout.ArrangedNode<float>>();
+        widget.CollectPaintedNodes(nodes);
+        var (chosen, value) = (GuiTheme.Chosen.Edge, GuiTheme.ValueButtonOr(GuiTheme.Chosen).Edge);
+        return nodes.Where(n => n.Node.Hit is { } hit && control(hit)).Any(n => nodes.Any(e => e.Node.BorderStyle is { Width: > 0f } border && (border.Color == chosen || border.Color == value)
+            && e.Bounds.X <= n.Bounds.X && e.Bounds.Y <= n.Bounds.Y
+            && e.Bounds.X + e.Bounds.Width >= n.Bounds.X + n.Bounds.Width && e.Bounds.Y + e.Bounds.Height >= n.Bounds.Y + n.Bounds.Height));
+    }
+
+    /// <summary>
+    /// The slot being filled and the device that is in it have an edge at night, where their rows are as dark as a heading. Neither row lights under the pointer,
+    /// which is what <see cref="WhatStandsOnAControlIsReadWhenItIsLit"/> knows a control by.
+    /// </summary>
+    [Fact]
+    public async Task TheSlotBeingFilledAndItsDeviceHaveAnEdgeAtNight()
+    {
+        try
+        {
+            GuiTheme.Apply(UiThemeState.Night, true);
+            using var renderer = new WireframeRenderer(1280, 900);
+            renderer.Begin();
+            var tab = await Scenarios["equipment, a slot being assigned"](renderer, new RectF32(0, 0, 1280, 900), 1f);
+
+            HasAnEdge(tab, static hit => hit is HitResult.SlotHit<AssignTarget> { Slot: AssignTarget.OTALevel { OtaIndex: 0, Field: "Camera" } }).ShouldBeTrue("the slot's row");
+            HasAnEdge(tab, static hit => hit is HitResult.SlotHit<AssignTarget> { Slot: AssignTarget.OTALevel { OtaIndex: 0, Field: "Focuser" } }).ShouldBeFalse("the next slot's");
+            HasAnEdge(tab, static hit => hit is HitResult.ListItemHit { ListId: "DeviceName", Index: 0 }).ShouldBeTrue("the row of the camera that is in it");
+            HasAnEdge(tab, static hit => hit is HitResult.ListItemHit { ListId: "DeviceName", Index: 1 }).ShouldBeFalse("the row of the focuser");
+        }
+        finally
+        {
+            GuiTheme.Apply(UiThemeState.Dark, true);
+        }
+    }
+
+    /// <summary>
+    /// The dials of the Tone popover and of the wavelets are told apart by a hue for each group by day. At night, which spends no blue, they are the accent, and the
+    /// dim ink where the sharpening is off. Read off the dials, not off the frame's pixels: the toolbar's swatches keep their blue there (#2858).
+    /// </summary>
+    [Theory]
+    [InlineData(UiThemeState.Light)]
+    [InlineData(UiThemeState.Dark)]
+    [InlineData(UiThemeState.Night)]
+    public async Task ADialsHueIsForTheDay(UiThemeState theme)
+    {
+        try
+        {
+            GuiTheme.Apply(theme, true);
+            var tone = await Fills("tone popover");
+            var on = (await Fills("enhance popover of a planet, sharpened")).ShouldHaveSingleItem();
+            var off = (await Fills("enhance popover of a planet")).ShouldHaveSingleItem();
+            if (theme is UiThemeState.Night)
+            {
+                tone.ShouldBe([GuiTheme.Palette.Accent]);
+                (on, off).ShouldBe((GuiTheme.Palette.Accent, GuiTheme.Palette.DimText));
+            }
+            else
+            {
+                tone.Length.ShouldBeGreaterThan(2);
+                new[] { on, off, GuiTheme.Palette.Accent }.ShouldBeUnique();
+            }
+        }
+        finally
+        {
+            GuiTheme.Apply(UiThemeState.Dark, true);
+        }
+
+        static async Task<RGBAColor32[]> Fills(string popover)
+        {
+            using var renderer = new WireframeRenderer(1280, 900);
+            renderer.Begin();
+            var nodes = new List<Layout.ArrangedNode<float>>();
+            (await ViewerScenario(popover)(renderer, new RectF32(0, 0, 1280, 900), 1f)).CollectPaintedNodes(nodes);
+            return [.. nodes.Select(static n => (n.Node as Layout.Node.Leaf)?.Content).OfType<Layout.Content.Slider>().Select(static dial => dial.FillColor).Distinct()];
+        }
+    }
+
     /// <summary>
     /// What stands on a control is read while the pointer lights it as well, and its marks as much as its words: a mark at 3:1, on the resting fill and the lit one.
     /// </summary>
@@ -797,6 +945,14 @@ public class WireframeSweepTests
                 foreach (var bare in WithoutTheirEdge(widget))
                 {
                     unread.AppendLine($"{theme}: {bare} and has not the edge that goes with it");
+                }
+
+                if (theme is UiThemeState.Night && Dressed.TryGetValue(tab, out var state))
+                {
+                    foreach (var button in state.Edged.Where(name => !HasAnEdge(widget, hit => hit is HitResult.ButtonHit { Action: var action } && action == name)))
+                    {
+                        unread.AppendLine($"{theme}: no {button} with an edge round it is on show");
+                    }
                 }
             }
         }
@@ -1214,7 +1370,20 @@ public class WireframeSweepTests
         {
             case "tone popover": viewerState.TonePopover.Open(); break;
             case "enhance popover": viewerState.EnhancePopover.Open(); break;
+            case "enhance popover of a planet" or "enhance popover of a planet, sharpened":
+                viewerState.MasterPlanet = CatalogIndex.Jupiter;
+                viewerState.WaveletSharpenEnabled = state.EndsWith("sharpened", StringComparison.Ordinal);
+                viewerState.EnhancePopover.Open();
+                break;
             case "white balance popover": viewerState.WhiteBalancePopover.Open(); break;
+            case "white balance popover, calibrated":
+                viewerState.WhiteBalancePopover.Open();
+                // Five stars are what a calibration asks for, and its button takes no press without them.
+                document.RecordStars(new StarList([.. Enumerable.Range(1, 5).Select(static x
+                    => new ImagedStar(HFD: 4f, StarFWHM: 3f, SNR: 50f, Flux: 1000f, XCentroid: x, YCentroid: 3f, Ellipticity: 0f))]));
+                document.InheritColorCalibration((1.4429f, 1f, 1.2284f), summary: null);
+                ViewerActions.SetColorCalibrationEnabled(viewerState, true);
+                break;
         }
 
         // Twice, as a window does: the first frame uploads the histogram the second paints. On a cleared surface, as a window's is: a word drawn over its own

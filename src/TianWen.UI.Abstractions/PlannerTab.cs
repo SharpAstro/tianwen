@@ -575,7 +575,7 @@ namespace TianWen.UI.Abstractions
 
             // Scrollbar: the controller draws its own track + thumb at the right edge of its viewport
             // (no-op when the list fits).
-            _targetScroll.DrawScrollBar(FillRect);
+            GuiTheme.Themed(_targetScroll).DrawScrollBar(FillRect);
 
             // Autocomplete dropdown (overlay, painted last so it's on top)
             if (state.Search is { Results.Length: > 0 } && state.SearchInput.IsActive)

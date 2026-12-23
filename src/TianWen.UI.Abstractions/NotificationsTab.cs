@@ -47,7 +47,8 @@ namespace TianWen.UI.Abstractions
                 RenderLayout(strip, new RectF32(contentRect.X, contentRect.Y, contentRect.Width, stripH));
             }
 
-            // The list is DIR.Lib's frame (heading, Clear, scrolled rows); colours are read per frame so a theme switch repaints.
+            // The list is DIR.Lib's frame (heading, Clear, scrolled rows); colours are read per frame so a theme switch repaints, its scroll bar's too.
+            GuiTheme.Themed(_projection.State.ListScroll);
             var list = DIR.Lib.Notifications.NotificationsLayout.BuildList(
                 _projection.Feed, _projection.State, NotificationsProjection.Colors, NotificationsProjection.Style);
             RenderLayout(list, new RectF32(contentRect.X, contentRect.Y + stripH, contentRect.Width, contentRect.Height - stripH));
@@ -59,6 +60,9 @@ namespace TianWen.UI.Abstractions
 
         // Room a segment of the alert choice keeps around its word, design units.
         private const float AlertSegmentSlack = 8f;
+
+        // The chosen segment's edge lies inside the segment, over that room: where there is one (the night), its two sides are added, so that it stands clear of the word.
+        private static float AlertEdgeRoom => GuiTheme.Chosen is { Edge: not null, EdgeWidth: var width } ? 2f * width : 0f;
 
         // The alert choice's font, design units: smaller than the heading so it reads as a control.
         private const float AlertChoiceFontSize = BaseFontSize * 0.85f;
@@ -92,7 +96,7 @@ namespace TianWen.UI.Abstractions
         /// </summary>
         internal static (float SegmentWidth, float FontSize) FitSegments(float widestWord, float surfaceWidthDesign)
         {
-            var wanted = widestWord + AlertSegmentSlack;
+            var wanted = widestWord + AlertSegmentSlack + AlertEdgeRoom;
             var overhead = 2f * BasePadding + HeaderRowGap + 2f * GuiTheme.Metrics.ControlEdgeWidth + 2f * AlertSegmentGap;
             var room = MathF.Max(0f, (surfaceWidthDesign - overhead) / 3f);
             if (wanted <= room || wanted <= 0f)
