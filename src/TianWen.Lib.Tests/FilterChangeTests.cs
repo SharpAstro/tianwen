@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 using Shouldly;
@@ -110,6 +111,46 @@ public class FilterChangeTests(ITestOutputHelper output)
         refusal.Message.ShouldContain("between 0 and 2000");
         (await wheel.GetPositionAsync(ct)).ShouldBe(L, "the wheel did not turn");
         (await focuser.GetPositionAsync(ct)).ShouldBe(1995, "nor did the focuser move");
+    }
+
+    /// <summary>
+    /// A poll that gets no answer says nothing about where the wheel is, or whether the focuser moves. It ended the change, with the wheel turned and the focus
+    /// left at the old filter's.
+    /// </summary>
+    [Fact(Timeout = 30_000)]
+    public async Task APollWithoutAnAnswerIsAskedAgain()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var (wheel, focuser, time) = await RigAsync(ct);
+        var before = await focuser.GetPositionAsync(ct);
+        var wheelReads = ((FakeFilterWheelDriver)wheel).UnansweredReads;
+        wheelReads[nameof(IFilterWheelDriver.GetPositionAsync)] = 5;
+        focuser.UnansweredReads[nameof(IFocuserDriver.GetPositionAsync)] = 2;
+        focuser.UnansweredReads[nameof(IFocuserDriver.GetIsMovingAsync)] = 2;
+
+        var outcome = await FilterChange.ChangeAsync(wheel, FilterWheelMotion.Direct(wheel), R,
+            FilterFocuser.Direct(focuser, new FocusDirection(true, true)), time, FakeExternal.CreateLogger(output), "the test", ct);
+
+        outcome.ShouldBe(new FilterChangeOutcome(L, R, 20, null));
+        (await wheel.GetPositionAsync(ct)).ShouldBe(R);
+        (await focuser.GetPositionAsync(ct)).ShouldBe(before + 20);
+        (wheelReads.Values, focuser.UnansweredReads.Values).ShouldSatisfyAllConditions(
+            left => left.Item1.ShouldAllBe(static count => count == 0, "premise: every read that was to fail was asked"),
+            left => left.Item2.ShouldAllBe(static count => count == 0, "premise: every read that was to fail was asked"));
+    }
+
+    [Fact(Timeout = 30_000)]
+    public async Task AWheelThatNeverAnswersEndsTheChangeInItsOwnWords()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var (wheel, _, time) = await RigAsync(ct);
+        ((FakeFilterWheelDriver)wheel).UnansweredReads[nameof(IFilterWheelDriver.GetPositionAsync)] = int.MaxValue;
+        var asked = time.GetUtcNow();
+
+        (await Should.ThrowAsync<IOException>(async () => await FilterChange.ChangeAsync(wheel, FilterWheelMotion.Direct(wheel), R, focuser: null, time,
+            FakeExternal.CreateLogger(output), "the test", ct))).Message.ShouldContain("did not answer");
+
+        (time.GetUtcNow() - asked).ShouldBeInRange(TimeSpan.FromMinutes(2), TimeSpan.FromMinutes(3), "as long as a wheel may take to arrive, and not for ever");
     }
 
     [Fact(Timeout = 30_000)]

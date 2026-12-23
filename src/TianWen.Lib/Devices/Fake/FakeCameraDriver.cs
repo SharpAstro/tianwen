@@ -1071,7 +1071,7 @@ internal sealed class FakeCameraDriver : FakeDeviceDriverBase, ICameraDriver, IV
 
         lock (_lock)
         {
-            return ValueTask.FromResult(_handedOver || _lastImageData is not null);
+            return Answer(_handedOver || _lastImageData is not null);
         }
     }
 
@@ -1090,7 +1090,7 @@ internal sealed class FakeCameraDriver : FakeDeviceDriverBase, ICameraDriver, IV
                 }
             }
         }
-        return ValueTask.FromResult(state);
+        return Answer(state);
     }
 
     public ValueTask<double> GetCCDTemperatureAsync(CancellationToken cancellationToken = default)
@@ -1134,7 +1134,7 @@ internal sealed class FakeCameraDriver : FakeDeviceDriverBase, ICameraDriver, IV
         => ValueTask.FromResult(_coolerPower);
 
     public ValueTask<bool> GetCoolerOnAsync(CancellationToken cancellationToken = default)
-        => ValueTask.FromResult(_coolerOn);
+        => Answer(_coolerOn);
 
     public ValueTask SetCoolerOnAsync(bool value, CancellationToken cancellationToken = default)
     {
