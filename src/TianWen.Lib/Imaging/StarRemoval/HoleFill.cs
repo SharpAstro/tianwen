@@ -33,84 +33,86 @@ internal static class HoleFill
     private const int MinGrainDifferences = 60;
 
     // A pixel this near a hole has no say in its fill where it is one of an island: so few together at most (under half of those round them), each of
-    // them so many noises off the middle of the pixels within so many of it.
+    // them so many noises off the middle of the pixels within so many of it, and one at least as many times their scatter.
     internal const int EdgeReach = 4;
     private const int MostInAnIsland = 24;
     private const double IslandSigma = 4.0;
     private const int IslandSurroundings = 4;
+    private const double SigmaOfAMad = 1.4826;
 
     /// <summary>Fills <paramref name="holes"/> in every plane in place; returns each channel's measured noise correlation.</summary>
     public static ImmutableArray<float> Fill(
         float[][] planes, int width, int height, BitMatrix holes, BitMatrix? absent, double fwhm, int seed, float[][]? ceiling, CancellationToken ct)
-        => Fill(planes, width, height, holes, absent, fwhm, seed, ceiling, withoutIslands: false, ct);
+        => holes.Any()
+            ? Fill(planes, width, height, holes, Either(holes, absent, width, height), absent, absent, fwhm, seed, ceiling, ct)
+            : [.. new float[planes.Length]];
 
     /// <summary>
-    /// Fills once more, channel by channel, each of the filled <paramref name="holes"/> with a small island of pixels at its edge that lie far off
-    /// what is round them, and leaves the island out. The pyramid gives a block with one known pixel that pixel's value at its full weight: three dead
+    /// Fills once more each of the filled <paramref name="holes"/> that has at its edge, in any of the planes, a small island of pixels far off what is
+    /// round them, and leaves the island out. The pyramid gives a block with one known pixel that pixel's value at its full weight: three dead
     /// pixels, 14 to 17 noises too dark in red, left the middle of a hole 7 noises too dark, a turquoise disc (the Large Magellanic Cloud of
-    /// 2021-12-11, #2907; others are trails of 15 pixels). For the end only: what a star leaves at its hole's edge is such an island as well, and it is
+    /// 2021-12-11, #2907; others are trails of 15 pixels). It is left out of every plane, since the rest of a faint star that is an island in two of
+    /// three gives the hole the colour of the third. For the end only: what a star leaves at its hole's edge is such an island as well, and it is
     /// by the wrong level of the fill that <see cref="ClassicalStarRemover"/> finds it and widens the hole.
     /// </summary>
     public static void FillAgainWithoutIslands(
         float[][] planes, int width, int height, BitMatrix holes, BitMatrix? absent, double fwhm, int seed, float[][]? ceiling, CancellationToken ct)
-        => Fill(planes, width, height, holes, absent, fwhm, seed, ceiling, withoutIslands: true, ct);
-
-    private static ImmutableArray<float> Fill(
-        float[][] planes, int width, int height, BitMatrix holes, BitMatrix? absent, double fwhm, int seed, float[][]? ceiling, bool withoutIslands, CancellationToken ct)
     {
-        var correlation = new float[planes.Length];
         if (!holes.Any())
         {
-            return correlation.ToImmutableArray();
+            return;
         }
-        var (excluded, nearAHole) = (new BitMatrix(height, width), new BitMatrix(height, width));
-        for (var y = 0; y < height; y++)
+        var (excluded, nearAHole) = (Either(holes, absent, width, height), Either(holes, null, width, height));
+        nearAHole.DilateSquare(EdgeReach);
+        var islands = new BitMatrix(height, width);
+        foreach (var plane in planes)
         {
-            for (var x = 0; x < width; x++)
-            {
-                excluded[y, x] = holes[y, x] || (absent is { } a && a[y, x]);
-                nearAHole[y, x] = holes[y, x];
-            }
+            ct.ThrowIfCancellationRequested();
+            islands = Either(islands, Islands(plane, Noise(plane, width, height, excluded, fwhm), width, height, excluded, nearAHole, ct), width, height);
         }
-        if (withoutIslands)
+        var beside = HolesBeside(islands, holes, width, height);
+        if (beside.Any())
         {
-            nearAHole.DilateSquare(EdgeReach);
+            Fill(planes, width, height, beside, excluded, absent, Either(islands, absent, width, height), fwhm, seed, ceiling, ct);
         }
+    }
+
+    // The grain's level and the ceiling's margin are the rms map's, capped pixel by pixel by the noise the local
+    // differences give: the map counts a crowded field's faint stars and a bright nebula's structure as noise
+    // (in M42's core a fill sat 0.26 above data whose noise is a hundredth of that, inside a margin of three of
+    // the map's sigmas).
+    private static float[] Noise(float[] plane, int width, int height, BitMatrix excluded, double fwhm)
+    {
+        var skyMap = BackgroundMap.Estimate(plane, width, height, excluded, new BackgroundMapOptions(BlockSize: PointSourceFinder.SkyBlockFor(fwhm)));
+        var rms = new float[plane.Length];
+        skyMap.FillRms(rms);
+        PointSourceFinder.CapByDifferenceNoise(rms, plane, width, height, excluded, PointSourceFinder.SkyBlockFor(fwhm));
+        return rms;
+    }
+
+    // Excluded: what no noise is read from. Silent: what the fill is not to be made of.
+    private static ImmutableArray<float> Fill(
+        float[][] planes, int width, int height, BitMatrix holes, BitMatrix excluded, BitMatrix? absent, BitMatrix? silent, double fwhm, int seed,
+        float[][]? ceiling, CancellationToken ct)
+    {
+        var correlation = new float[planes.Length];
         for (var c = 0; c < planes.Length; c++)
         {
             ct.ThrowIfCancellationRequested();
             var plane = planes[c];
-            var skyMap = BackgroundMap.Estimate(plane, width, height, excluded, new BackgroundMapOptions(BlockSize: PointSourceFinder.SkyBlockFor(fwhm)));
-            var rms = new float[plane.Length];
-            skyMap.FillRms(rms);
-            // The grain's level and the ceiling's margin are the rms map's, capped pixel by pixel by the noise the local
-            // differences give: the map counts a crowded field's faint stars and a bright nebula's structure as noise
-            // (in M42's core a fill sat 0.26 above data whose noise is a hundredth of that, inside a margin of three of
-            // the map's sigmas).
-            PointSourceFinder.CapByDifferenceNoise(rms, plane, width, height, excluded, PointSourceFinder.SkyBlockFor(fwhm));
-            var (filled, silent) = (holes, absent);
-            if (withoutIslands)
-            {
-                var islands = Islands(plane, rms, width, height, excluded, nearAHole, ct);
-                filled = HolesBeside(islands, holes, width, height);
-                if (!filled.Any())
-                {
-                    continue;
-                }
-                silent = Either(islands, absent, width, height);
-            }
+            var rms = Noise(plane, width, height, excluded, fwhm);
             var rho = Math.Clamp(LagOneCorrelation(plane, width, height, rms, excluded), 0f, 0.7f);
             correlation[c] = rho;
             var k = rho > 1e-3f ? (1.0 - Math.Sqrt(1.0 - 2.0 * rho * rho)) / (2.0 * rho) : 0.0;
             var norm = 1.0 + 2.0 * k * k;
             // What the second differences of the grain drawn below spread by, at a sigma of 1.
-            CapByTheGrainRound(rms, plane, width, height, filled, excluded, Math.Sqrt(6.0 - 8.0 * rho + 2.0 * k * k / norm), ct);
-            PushPullFill.Fill(plane, width, height, filled, silent);
+            CapByTheGrainRound(rms, plane, width, height, holes, excluded, Math.Sqrt(6.0 - 8.0 * rho + 2.0 * k * k / norm), ct);
+            PushPullFill.Fill(plane, width, height, holes, silent);
             for (var y = 0; y < height; y++)
             {
                 for (var x = 0; x < width; x++)
                 {
-                    if (!filled[y, x] || (absent is { } a && a[y, x]))
+                    if (!holes[y, x] || (absent is { } a && a[y, x]))
                     {
                         continue;
                     }
@@ -141,7 +143,7 @@ internal static class HoleFill
     }
 
     // Near a hole, the small islands of pixels far off what is round them, in one channel. The steep edge of a nebula and a filament are far off as well,
-    // but no islands.
+    // but no islands, and where it is mottled no spot of it stands out.
     internal static BitMatrix Islands(float[] plane, float[] rms, int width, int height, BitMatrix excluded, BitMatrix nearAHole, CancellationToken ct)
     {
         var (islands, judged) = (new BitMatrix(height, width), new BitMatrix(height, width));
@@ -190,6 +192,12 @@ internal static class HoleFill
                 }
                 isIsland &= island.Count <= MostInAnIsland;
             }
+            var standsOut = false;
+            for (var i = 0; isIsland && !standsOut && i < island.Count; i++)
+            {
+                standsOut = StandsOut(island[i].X, island[i].Y);
+            }
+            isIsland &= standsOut;
             foreach (var (ix, iy) in island)
             {
                 islands[iy, ix] = isIsland;
@@ -204,25 +212,49 @@ internal static class HoleFill
 
         bool IsFarOff(int x, int y)
         {
-            if (asked[y, x])
+            if (!asked[y, x])
             {
-                return farOff[y, x];
+                asked[y, x] = true;
+                var known = KnownRound(x, y);
+                var (at, sum) = (y * width + x, 0.0);
+                foreach (var value in known)
+                {
+                    sum += value;
+                }
+                // Most pixels lie near the mean of those round them and need no more than that: an island moves it by less than half of its depth.
+                farOff[y, x] = Math.Abs(plane[at] - sum / known.Length) > IslandSigma / 2 * rms[at]
+                    && Math.Abs(plane[at] - StatisticsHelper.MedianFast(known)) > IslandSigma * rms[at];
             }
-            asked[y, x] = true;
-            var (at, count, sum) = (y * width + x, 0, 0.0);
+            return farOff[y, x];
+        }
+
+        // Far off by the scatter of the pixels round it too, which is wide where a nebula has small structure of its own.
+        bool StandsOut(int x, int y)
+        {
+            var known = KnownRound(x, y);
+            var middle = StatisticsHelper.MedianFast(known);
+            foreach (ref var value in known)
+            {
+                value = Math.Abs(value - middle);
+            }
+            return Math.Abs(plane[y * width + x] - middle) > IslandSigma * SigmaOfAMad * StatisticsHelper.MedianFast(known);
+        }
+
+        // The known pixels of the square round one, itself among them, until the next is asked for.
+        Span<float> KnownRound(int x, int y)
+        {
+            var count = 0;
             for (var ny = Math.Max(0, y - IslandSurroundings); ny <= Math.Min(height - 1, y + IslandSurroundings); ny++)
             {
                 for (var nx = Math.Max(0, x - IslandSurroundings); nx <= Math.Min(width - 1, x + IslandSurroundings); nx++)
                 {
                     if (!excluded[ny, nx])
                     {
-                        sum += round[count++] = plane[ny * width + nx];
+                        round[count++] = plane[ny * width + nx];
                     }
                 }
             }
-            // Most pixels lie near the mean of those round them and need no more than that: an island moves it by less than half of its depth.
-            return farOff[y, x] = Math.Abs(plane[at] - sum / count) > IslandSigma / 2 * rms[at]
-                && Math.Abs(plane[at] - StatisticsHelper.MedianFast(round.AsSpan(0, count))) > IslandSigma * rms[at];
+            return round.AsSpan(0, count);
         }
     }
 

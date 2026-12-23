@@ -1697,6 +1697,23 @@ Nothing came off the plate for that star, and the fill, which goes as far as a s
 over, 560 px from there. The height a star was fitted at is held to the same bound now. That refuses 2 of 969,437 taken stars, both
 on this photo.
 
+**A fourth, #2907: a dead pixel coloured the whole hole beside it.** The push-pull pyramid gives a block with one known pixel that
+pixel's value at its full weight. Three dead pixels at the edge of a hole, 14 to 17 noises too dark in red, left its middle 7 noises
+too dark: a turquoise disc 20 px wide on the Large Magellanic Cloud of 2021-12-11. Once a plate is done, each hole with a small island
+of such pixels at its edge is now filled once more without it (`HoleFill.FillAgainWithoutIslands`). An island is 24 pixels at most,
+each over four noises off the middle of the 9x9 px round it, and one of them over four times their scatter. Three things that looking
+at the plates changed:
+
+- It has to come last. What a star leaves at its hole's edge is an island too, and the clean-up finds it by the wrong level it gives
+  the fill. Left out from the start it stayed, a ring of coloured dots round a star in Orion's core.
+- The noise alone is no measure in a nebula. There its own small knots were islands, half of the Tarantula's holes were filled again,
+  and one ended at a bright knot as at a wall. Hence the scatter.
+- It is left out of every colour. The rest of a faint star that was an island in green and blue only made its hole red.
+
+On four photos (the Large Magellanic Cloud, the Running Chicken, Orion, the Tarantula) with 29,830 holes on plain ground, 13 were over
+four noises off what is round them and 1 is, the halo of a bright star; over 2.5 noises it was 106 and is 60. The stars left standing
+are as many as before.
+
 **Measured on fifteen whole photos**, from eight cameras. What stands of a star's light, over the ring round it, at the 98,385 lone
 stars the catalogue confirms: the share of them left standing, on the stored plate and on the new one. Over 400 noises none
 stands on either.

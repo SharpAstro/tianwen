@@ -344,9 +344,7 @@ public class ClassicalStarRemoverCatalogueTests(AskedSkyFixture sky, ITestOutput
         List<FrameStar> catalogue = [.. CatalogueOf(field), .. soft.Select(static at => CatalogueStarOf(at.X, at.Y, 6 * height))];
         var ct = TestContext.Current.CancellationToken;
 
-        var byForm = await ClassicalStarRemover.BuildAsync(field.Image, cancellationToken: ct);
-        Say("by form, the nebula", Around(byForm, 600, 800, 10));
-        Around(byForm, 600, 800, 10).ShouldContain(static s => s.Saturated && s.Outcome == StarFitOutcome.Subtracted, "kept by its form it shows nothing");
+        WithinTwoPercentOfTheTop(field, 600, 800, 10).ShouldBeGreaterThan(5, "it has to look burnt out, or this shows nothing");
 
         var plate = await ClassicalStarRemover.BuildAsync(field.Image, catalogue, options: null, cancellationToken: ct);
         foreach (var (x, y) in soft)

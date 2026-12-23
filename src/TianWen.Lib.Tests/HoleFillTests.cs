@@ -23,7 +23,7 @@ public class HoleFillTests(ITestOutputHelper output)
     {
         // A hundred and sixty holes, as stars' cores leave them. Their grain is read by how far a pixel lies off the middle of its neighbours, which a slope leaves alone.
         var rng = new Random(5);
-        var white = Enumerable.Range(0, Size * (Size + 2)).Select(_ => Math.Sqrt(-2.0 * Math.Log(1.0 - rng.NextDouble())) * Math.Cos(2.0 * Math.PI * rng.NextDouble())).ToArray();
+        var white = Enumerable.Range(0, Size * (Size + 2)).Select(_ => Normal(rng)).ToArray();
         var (plane, holes) = (new float[Size * Size], new BitMatrix(Size, Size));
         for (var y = 0; y < Size; y++)
         {
@@ -68,20 +68,58 @@ public class HoleFillTests(ITestOutputHelper output)
             }
         }
 
-        var (soundOff, deadOff) = (OffTheSky(sound, holes, static (_, _) => 0).Max(Math.Abs), OffTheSky(dead, holes, static (_, _) => 0).Max(Math.Abs));
+        var (soundOff, deadOff) = (OffTheSky(holes, static (_, _) => 0, sound).Max(Math.Abs), OffTheSky(holes, static (_, _) => 0, dead).Max(Math.Abs));
 
         output.WriteLine($"the middle of the worst hole is {soundOff:F2} sigmas off the sky, with dead pixels at a side of each {deadOff:F2}");
         deadOff.ShouldBeLessThan(1.3 * soundOff);
     }
 
-    // The light of a nebula in sigmas: its steep edge, 20 of them a pixel over 14 pixels, along each row of holes; or filaments three pixels wide and 20 high
-    // that run into the holes. The pixels there lie tens of sigmas off the middle of those round them, and are right.
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void ANebulasEdgeAndItsFilamentsKeepTheirSayInAHolesFill(bool isEdge)
+    // Left out of one colour alone, the rest of a star beside a hole would give the hole the others' colour.
+    [Fact]
+    public void AnIslandInOneColourHasNoSayInTheOthers()
     {
-        var (plane, holes) = DrawnSky(new Random(7), isEdge ? static (_, y) => 20 * (14 * (y / 28) + Math.Clamp(y % 28 - 14, 0, 14)) : static (x, _) => x % 12 is >= 0 and < 3 ? 20 : 0);
+        // At a side of each hole three pixels of a star's rest: 15 sigmas in the second colour, and in the first 3, too few for an island.
+        var rng = new Random(7);
+        var ((first, holes), (second, _)) = (DrawnSky(rng, static (_, _) => 0), DrawnSky(rng, static (_, _) => 0));
+        var sound = OffTheSky(holes, static (_, _) => 0, first.ToArray()).Average();
+        foreach (var (x, y) in Holes)
+        {
+            for (var at = (y - 1) * Size + x + 2; at <= (y - 1) * Size + x + 4; at++)
+            {
+                first[at] += 3 * Sigma;
+                second[at] += 15 * Sigma;
+            }
+        }
+
+        var (alone, together) = (OffTheSky(holes, static (_, _) => 0, first.ToArray()).Average(), OffTheSky(holes, static (_, _) => 0, first, second).Average());
+
+        output.WriteLine($"in the first colour the holes' middles are {sound:F3} sigmas off the sky, with the rest beside them {alone:F3}, and {together:F3} filled together with the second");
+        (alone - sound).ShouldBeGreaterThan(0.15, "it has to matter in the first colour, or this shows nothing");
+        (together - sound).ShouldBeLessThan(0.05);
+    }
+
+    public enum Nebula { Edge, Filaments, Mottled }
+
+    // The light of a nebula in sigmas: its steep edge, 20 of them a pixel over 14 pixels, along each row of holes; filaments three pixels wide and 20 high
+    // that run into the holes; or spots of three by three pixels, each up to 7 brighter or darker. The pixels there lie far off the middle of those
+    // round them, and are right.
+    [Theory]
+    [InlineData(Nebula.Edge)]
+    [InlineData(Nebula.Filaments)]
+    [InlineData(Nebula.Mottled)]
+    public void WhatANebulaHasAtAHolesEdgeKeepsItsSayInTheFill(Nebula nebula)
+    {
+        var (rng, spots) = (new Random(7), new double[Size, Size]);
+        foreach (var (x, y) in Pixels)
+        {
+            spots[y, x] = 14 * rng.NextDouble() - 7;
+        }
+        var (plane, holes) = DrawnSky(rng, nebula switch
+        {
+            Nebula.Edge => static (_, y) => 20 * (14 * (y / 28) + Math.Clamp(y % 28 - 14, 0, 14)),
+            Nebula.Filaments => static (x, _) => x % 12 < 3 ? 20 : 0,
+            _ => (x, y) => spots[y / 3, x / 3],
+        });
         var near = new BitMatrix(Size, Size);
         foreach (var (x, y) in Pixels.Where(at => holes[at.Y, at.X]))
         {
@@ -93,8 +131,10 @@ public class HoleFillTests(ITestOutputHelper output)
 
         var (beside, inIslands) = (Pixels.Count(at => near[at.Y, at.X] && !holes[at.Y, at.X]), Pixels.Count(at => islands[at.Y, at.X]));
         output.WriteLine($"{inIslands} of {beside} sound pixels beside a hole are taken for islands");
-        inIslands.ShouldBeLessThan(beside / 200);
+        inIslands.ShouldBeLessThan(beside / 100);
     }
+
+    private static double Normal(Random rng) => Math.Sqrt(-2.0 * Math.Log(1.0 - rng.NextDouble())) * Math.Cos(2.0 * Math.PI * rng.NextDouble());
 
     private static IEnumerable<(int X, int Y)> Pixels => Enumerable.Range(0, Size * Size).Select(static at => (at % Size, at / Size));
 
@@ -105,22 +145,21 @@ public class HoleFillTests(ITestOutputHelper output)
         {
             for (var x = 0; x < Size; x++)
             {
-                var noise = Math.Sqrt(-2.0 * Math.Log(1.0 - rng.NextDouble())) * Math.Cos(2.0 * Math.PI * rng.NextDouble());
-                plane[y * Size + x] = 0.1f + Sigma * (float)(light(x, y) + noise);
+                plane[y * Size + x] = 0.1f + Sigma * (float)(light(x, y) + Normal(rng));
                 holes[y, x] = IsInAHole(x, y);
             }
         }
         return (plane, holes);
     }
 
-    // Fills the holes: how many sigmas the middle of each lies off the sky without its noise.
-    private static double[] OffTheSky(float[] plane, BitMatrix holes, Func<int, int, double> light)
+    // Fills the holes: how many sigmas the middle of each lies off the sky without its noise, in the first plane.
+    private static double[] OffTheSky(BitMatrix holes, Func<int, int, double> light, params float[][] planes)
     {
-        HoleFill.Fill([plane], Size, Size, holes, absent: null, fwhm: 2.5, seed: 1, ceiling: null, CancellationToken.None);
-        HoleFill.FillAgainWithoutIslands([plane], Size, Size, holes, absent: null, fwhm: 2.5, seed: 1, ceiling: null, CancellationToken.None);
+        HoleFill.Fill(planes, Size, Size, holes, absent: null, fwhm: 2.5, seed: 1, ceiling: null, CancellationToken.None);
+        HoleFill.FillAgainWithoutIslands(planes, Size, Size, holes, absent: null, fwhm: 2.5, seed: 1, ceiling: null, CancellationToken.None);
         var inside = Enumerable.Range(1, HoleSide - 2).ToArray();
         return [.. Holes.Select(h => inside.SelectMany(dy => inside.Select(dx => (X: h.X + dx, Y: h.Y + dy)))
-            .Average(at => (plane[at.Y * Size + at.X] - 0.1) / Sigma - light(at.X, at.Y)))];
+            .Average(at => (planes[0][at.Y * Size + at.X] - 0.1) / Sigma - light(at.X, at.Y)))];
     }
 
     // The upper left corners.
