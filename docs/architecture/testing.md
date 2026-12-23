@@ -76,6 +76,11 @@ come from `Microsoft.Testing.Extensions.CrashDump` / `.HangDump` / `.TrxReport`,
   it holds pilot's one job slot for the length of it (a run of 2026-11-20 held it for over 35 minutes, for a PR that had
   already merged). Locally, build the test project and run the tests of the change by `--filter`. A whole local run
   is for when the owner asks for one, or for hunting an intermittent failure (the `test-run` skill).
+- **On a computer that is also in use, tests run under a memory limit: `tools/run-capped.ps1`** (#2895). On 2026-12-23 134 classes on
+  four threads took 4.5 GB of a 16 GB laptop and left 0.4 GB free. The script runs the built test program, and what it starts, in a job
+  object of a limited size and below normal priority, and does not start it while too little is free: `pwsh tools/run-capped.ps1 -LimitMB 1200 <the test program> -class <name> -maxThreads 2`. It ends with what the run took at most,
+  which is the figure for the next limit. .NET takes three quarters of the limit for the computer's memory, so what plans by that
+  (`MemoryBudget`, `Array2DPool`) plans smaller there than on CI. For the same reason the limit is not one the test program sets for itself.
 - **What a test needs at once is measured too**: `TIANWEN_TEST_COST_PEAKS=1` beside the cost file adds the heap a
   test started from, the heap's peak and the working set's (`docs/architecture/ci-test-times.md`, "How much memory a
   test needs").
@@ -99,6 +104,14 @@ come from `Microsoft.Testing.Extensions.CrashDump` / `.HangDump` / `.TrxReport`,
   runs everything. Tag by MEASUREMENT on a green x64 leg (its log prints each test's time), never by guess: 28 such tests
   were 46 % of the suite's summed time and held the x64 leg at 21 to 28 minutes.
 - **Avoid duplication**: extract shared setup to helpers (e.g., `SessionTestHelper`)
+- **A test that reads the star catalogue takes the shared one, `SharedCatalogDB.InitAsync`** (#2895). A loaded catalogue takes
+  about 3 s to read and stays at about 100 MB. The shared one had been there for long, and still 26 places loaded their own and
+  six classes kept theirs in a static for the life of the process. `OneStarCatalogueForAllTests` fails on a new load; a
+  test OF the loading is on its list, with its reason.
+- **A stand-in that the code under test asks often is written by hand, never an NSubstitute one** (#2895): a substitute keeps
+  every call it gets, with its arguments, for as long as anything refers to it. A catalogue substitute that a grading asked
+  for every star of every light left about 245 MB behind in each of three tests. `FakeCelestialObjectDB` is the catalogue's; a substitute stays
+  right for what is asked a few times or whose calls the test counts.
 - **A shared fixture plus an assertion about a FIRST write is an order dependency**, whether or not
   today's order satisfies it. `IClassFixture<T>` lives for the whole class, so its state carries from
   one test to the next: establish the precondition in the test (write a known-different shape, then

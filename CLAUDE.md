@@ -68,7 +68,7 @@ the dump and TRX ones: `docs/architecture/testing.md`.
 
 **A whole suite is CI's to run, not a workstation's**: locally, build the test project and run the tests of the change
 by `--filter`; the PR's checks are the full run. A whole local run needs the owner's ask or an intermittent failure to
-hunt (`docs/architecture/testing.md`).
+hunt. On a computer that is also in use, run them through `tools/run-capped.ps1`, a hard memory limit (`docs/architecture/testing.md`).
 
 Packages are versioned centrally in `Directory.Packages.props` (at the repo root), never in a `.csproj`.
 
@@ -106,6 +106,8 @@ Full rules: `docs/architecture/testing.md`, `docs/architecture/session-test-harn
 - **A test makes its timers on `FakeTimeProviderWrapper`, never on a `FakeTimeProvider` two threads use** (its timer can
   be queued with no callback and kill the clock: `session-test-harness.md`).
 - **A shared fixture plus an assertion about a FIRST write is an order dependency**: establish the precondition in the test.
+- **A test that reads the star catalogue takes `SharedCatalogDB.InitAsync`** (`OneStarCatalogueForAllTests`); what the code asks often is a stand-in
+  written by hand (`FakeCelestialObjectDB`), never a substitute, which keeps every call (#2895).
 - **A zero-allocation bound is asserted on the least of several readings** (`AllocationReadings.Least`), never on one.
 - **Any test that drives a `Session` is `[Collection("Session")]`** (it calls `SessionTestHelper.CreateSessionAsync`).
 - **No wall-clock timeout inside a test**: `[Fact(Timeout = ...)]` plus `TestContext.Current.CancellationToken`. A
@@ -525,5 +527,7 @@ Full rules: `docs/architecture/coding-rules.md`.
 - **Never build the value for a `CompareExchange` inside the call.**
 - **No null-forgiving `!` in production code**; state the invariant (`[MemberNotNullWhen]`, a pattern bind, `?? throw`).
 - **Never copy an array through a cast `Clone()`** (`NoCastArrayCloneTests`).
+- **A grid or plane of a megabyte or more that a routine only works in is `ScratchMemory.Rent` in a `using`**, never `new` and never the shared
+  array pool, which keeps one for every thread (#2895); a test fills it with NaN (`ScratchMemory.StartsAsNaN`).
 - **No JSON type holds a nullable struct whose last property can be null** (`JsonStreamReadTrapTests`).
 - Pure math in `TianWen.Lib`, UI state in `TianWen.UI.Abstractions`, GPU calls only in `TianWen.UI.Shared` / `.Gui`.

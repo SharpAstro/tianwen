@@ -24,6 +24,12 @@ project, which runs them in a process of its own on one shared Vulkan device:
 cd src && dotnet test TianWen.Lib.Tests.Gpu --filter "FullyQualifiedName~<pattern>"
 ```
 
+On a computer that is also in use, give the run a memory limit: build the project first, then run its program
+through `tools/run-capped.ps1`, which prints how much the run took and ends it when its time is up:
+```
+pwsh tools/run-capped.ps1 -LimitMB 1200 src/TianWen.Lib.Tests/bin/Release/net10.0/TianWen.Lib.Tests.exe -class TianWen.Lib.Tests.<Class> -maxThreads 2
+```
+
 IMPORTANT: Never run unit and functional tests concurrently - thread pool
 starvation causes flakes. Run one project at a time.
 
