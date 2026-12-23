@@ -392,7 +392,7 @@ internal sealed unsafe partial class DispatchObject : IDispatchTransport
 
         nint* vtable = *(nint**)_pDispatch;
         // Slot 6 = Invoke
-        var invoke = (delegate* unmanaged[Stdcall]<nint, int, Guid*, int, ushort, DISPPARAMS*, ComVariant*, nint, nint, int>)vtable[6];
+        var invoke = (delegate* unmanaged[Stdcall]<nint, int, Guid*, int, ushort, DISPPARAMS*, ComVariant*, EXCEPINFO*, nint, int>)vtable[6];
 
         var riid = Guid.Empty;
         ComVariant result = default;
@@ -410,11 +410,43 @@ internal sealed unsafe partial class DispatchObject : IDispatchTransport
                 cNamedArgs = namedArgs != null ? 1 : 0
             };
 
-            int hr = invoke(_pDispatch, dispId, &riid, NativeMethods.LOCALE_SYSTEM_DEFAULT, (ushort)flags, &dispParams, &result, 0, 0);
+            EXCEPINFO raised = default;
+            int hr = invoke(_pDispatch, dispId, &riid, NativeMethods.LOCALE_SYSTEM_DEFAULT, (ushort)flags, &dispParams, &result, &raised, 0);
+            if (hr == NativeMethods.DISP_E_EXCEPTION)
+            {
+                throw TakeException(&raised, name);
+            }
             Marshal.ThrowExceptionForHR(hr);
         }
 
         return result;
+    }
+
+    /// <summary>
+    /// The exception the driver raised, where <see cref="NativeMethods.DISP_E_EXCEPTION"/> says only that it raised one (#1900): its own code is the
+    /// HResult, which tells ASCOM's "not implemented" from a device that did not answer, and its own words are the message. Frees the three strings.
+    /// </summary>
+    private static COMException TakeException(EXCEPINFO* raised, string name)
+    {
+        // A driver may put off filling the rest in until somebody asks for it.
+        if (raised->pfnDeferredFillIn != 0)
+        {
+            ((delegate* unmanaged[Stdcall]<EXCEPINFO*, int>)raised->pfnDeferredFillIn)(raised);
+        }
+
+        try
+        {
+            var code = raised->scode != 0 ? raised->scode : NativeMethods.DISP_E_EXCEPTION;
+            var source = raised->bstrSource != 0 ? Marshal.PtrToStringBSTR(raised->bstrSource) : null;
+            var words = raised->bstrDescription != 0 ? Marshal.PtrToStringBSTR(raised->bstrDescription) : null;
+            return new COMException(string.IsNullOrWhiteSpace(words) ? $"The driver raised 0x{code:X8} for {name} and gave no reason" : words, code) { Source = source };
+        }
+        finally
+        {
+            Marshal.FreeBSTR(raised->bstrSource);
+            Marshal.FreeBSTR(raised->bstrDescription);
+            Marshal.FreeBSTR(raised->bstrHelpFile);
+        }
     }
 
     #endregion
@@ -477,5 +509,19 @@ internal sealed unsafe partial class DispatchObject : IDispatchTransport
         public nint rgdispidNamedArgs; // int*
         public int cArgs;
         public int cNamedArgs;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct EXCEPINFO
+    {
+        public ushort wCode;            // an error number, where scode is 0
+        public ushort wReserved;
+        public nint bstrSource;
+        public nint bstrDescription;
+        public nint bstrHelpFile;
+        public uint dwHelpContext;
+        public nint pvReserved;
+        public nint pfnDeferredFillIn;  // HRESULT (EXCEPINFO*)
+        public int scode;
     }
 }

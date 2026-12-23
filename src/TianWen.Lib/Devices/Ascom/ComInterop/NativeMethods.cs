@@ -21,6 +21,9 @@ internal static partial class NativeMethods
 
     internal const int LOCALE_SYSTEM_DEFAULT = 0x0800;
 
+    /// <summary>The object raised an exception of its own, which <c>IDispatch::Invoke</c> describes in the <c>EXCEPINFO</c> it was handed.</summary>
+    internal const int DISP_E_EXCEPTION = unchecked((int)0x80020009);
+
     [LibraryImport("ole32.dll")]
     internal static partial int CoCreateInstance(
         in Guid rclsid,
