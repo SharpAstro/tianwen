@@ -194,6 +194,61 @@ public class NotificationsTabAlertSettingTests(ITestOutputHelper output)
         font.ShouldBe(13f * 0.85f);
     }
 
+    /// <summary>At night the chosen level has an edge inside its segment, which stands clear of the word: it was half a pixel from it at 150 % (2026-12-23).</summary>
+    [Theory]
+    [InlineData(1f)]
+    [InlineData(1.5f)]
+    public void TheChosenLevelsEdgeStandsClearOfItsWordAtNight(float dpiScale) => AtNight(() =>
+    {
+        using var renderer = new RgbaImageRenderer((uint)(1000 * dpiScale), 600);
+        var painted = Paint(renderer, new GuiAppState { DesktopAlerts = AlertsOn(new Sink()) }, new ViewContexts().Local, dpiScale);
+
+        // Along the middle of the segment, over the height of its word's small letters: which columns hold anything but the segment's fill. A segment that
+        // starts between two pixels is drawn from the one to the other that its two sides fall on, so those are the columns that are its own.
+        var segment = Region(painted.Tab, "DesktopAlertErrors");
+        var (pixels, width, middle, fill) = (renderer.Surface.Pixels, (int)renderer.Width, (int)(segment.Y + segment.Height / 2f), GuiTheme.Chosen.Fill);
+        var (left, right) = ((int)segment.X, (int)(segment.X + segment.Width));
+        var inked = Enumerable.Range(left, right - left).Select(x => Enumerable.Range(middle - 3, 7)
+            .Any(y => !pixels.AsSpan((y * width + x) * 4, 3).SequenceEqual((byte[])[fill.Red, fill.Green, fill.Blue]))).ToArray();
+        Clear(inked).ShouldBeGreaterThanOrEqualTo((int)(3 * dpiScale), "between the edge's left side and the word");
+        Clear([.. Enumerable.Reverse(inked)]).ShouldBeGreaterThanOrEqualTo((int)(3 * dpiScale), "between the word and the edge's right side");
+
+        // The columns of bare fill after the edge's.
+        static int Clear(bool[] columns) => columns.SkipWhile(static inked => !inked).SkipWhile(static inked => inked).TakeWhile(static inked => !inked).Count();
+    });
+
+    /// <summary>The list is the library's, and so would be the colours of its scroll bar, a fixed blue-grey: the tab hands it the palette's.</summary>
+    [Fact]
+    public void TheListsScrollBarTakesThePalettesColours() => AtNight(() =>
+    {
+        using var renderer = new RgbaImageRenderer(900, 300);
+        var app = new GuiAppState { DesktopAlerts = AlertsOn(new Sink()) };
+        for (var i = 0; i < 40; i++)
+        {
+            app.RecordNotification(new DateTimeOffset(2026, 11, 27, 22, i, 0, TimeSpan.Zero), NotificationSeverity.Info, $"Entry {i}");
+        }
+
+        var nodes = new List<Layout.ArrangedNode<float>>();
+        Paint(renderer, app, new ViewContexts().Local).Tab.CollectPaintedNodes(nodes);
+
+        var list = nodes.Select(static n => n.Node.Scroll).OfType<ListScrollController>().ShouldHaveSingleItem();
+        list.MaxOffset.ShouldBeGreaterThan(0f, "forty entries are higher than the window, so the bar shows");
+        (list.TrackColor, list.ThumbColor).ShouldBe((GuiTheme.Palette.Separator, GuiTheme.Palette.SeparatorStrong));
+    });
+
+    private static void AtNight(Action look)
+    {
+        GuiTheme.Apply(UiThemeState.Night, desktopIsDark: true);
+        try
+        {
+            look();
+        }
+        finally
+        {
+            GuiTheme.Apply(UiThemeState.Dark, desktopIsDark: true);
+        }
+    }
+
     [Fact]
     public void TheChoiceIsDrawnAboveTheListOnThisComputersFeed()
     {

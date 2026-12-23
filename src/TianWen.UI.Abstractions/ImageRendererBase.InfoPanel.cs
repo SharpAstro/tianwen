@@ -406,8 +406,8 @@ namespace TianWen.UI.Abstractions
             // -- a drag re-enables -- they just read as inactive, which is the behaviour the hand-laid
             // version had and the reason this is a colour rather than a disabled node.
             var fill = state.WaveletSharpenEnabled
-                ? RGBAColor32.FromFloat(0.45f, 0.72f, 0.78f, 1f)
-                : RGBAColor32.FromFloat(0.40f, 0.45f, 0.48f, 1f);
+                ? DialFill(RGBAColor32.FromFloat(0.45f, 0.72f, 0.78f, 1f))
+                : DialFill(RGBAColor32.FromFloat(0.40f, 0.45f, 0.48f, 1f), atNight: ViewerTheme.Palette.DimText);
 
             var rows = ImmutableArray.CreateBuilder<Layout.Node>();
 

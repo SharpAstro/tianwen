@@ -180,6 +180,27 @@ namespace TianWen.UI.Abstractions
         }
 
         /// <summary>
+        /// A true/false preference: its label at the left and a Regular switch at the right edge, and only the switch flips it, never its row or its
+        /// label (DSN-1 v4). <paramref name="onToggle"/> is given the new value.
+        /// </summary>
+        /// <remarks>
+        /// The row spans its column (WStar) and is as tall as the switch with the room of its ring: left to its content, the star label would get no
+        /// width and the switch would sit on it.
+        /// </remarks>
+        /// <param name="lockedReason">Why the preference does nothing now, null where it does. The switch keeps its side, dims and takes no press, and
+        /// the reason is on hover, over the label too, since that is where the eye is.</param>
+        public static Layout.Node SwitchRow(string label, bool on, string action, Action<bool> onToggle, float fontSize, RGBAColor32 labelInk,
+            string? lockedReason = null)
+        {
+            var words = Layout.Builder.Text(label, fontSize, labelInk, TextAlign.Near, TextAlign.Center).WStar();
+            return Layout.Builder.HStack(
+                    lockedReason is null ? words : words.WithTooltip(lockedReason),
+                    Layout.Builder.Switch(on, onToggle, GuiTheme.Theme, Layout.SwitchSize.Regular, lockedReason: lockedReason,
+                        hit: new HitResult.ButtonHit(action)))
+                .CrossCenter().WStar();
+        }
+
+        /// <summary>
         /// Builds a horizontal labeled-input row: <c>[label fixed-labelW | field *]</c>.
         /// <para>
         /// The field is a <see cref="Layout.Content.TextInput"/> leaf, so declaring the row is the whole

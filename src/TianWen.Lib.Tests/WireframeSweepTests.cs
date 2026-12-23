@@ -327,6 +327,104 @@ public class WireframeSweepTests
             press: r => r is HitResult.ButtonHit { Action: "ObjectInfoGoto" }),
     };
 
+    // States drawn for their colours alone, by the two tests that read them in every theme; how each is laid out at every size is its own tests' to ask. With them,
+    // the buttons that have an edge at night in that state: each is what is chosen, or shows a value.
+    private static readonly Dictionary<string, (Draw Draw, string[] Edged)> Dressed = new Dictionary<string, (Draw Draw, string[] Edged)>(StringComparer.Ordinal)
+    {
+        ["planner, a rating filter on"] = ((renderer, content, scale) =>
+        {
+            var tab = new PlannerTab<RgbaImage>(renderer) { DpiScale = scale, FontPath = AppFace.Text };
+            var state = PlannerTabLayoutTests.BuildState();
+            state.MinRatingFilter = 3f;
+            tab.Render(state, content, new FakeTimeProviderWrapper(new DateTimeOffset(2025, 12, 15, 22, 0, 0, TimeSpan.Zero)));
+            return Drawn(tab);
+        }, ["CycleFilter"]),
+        ["equipment, the filters open"] = (Equipment(static (state, data) =>
+        {
+            state.ExpandedFilterOtaIndex = 0;
+            state.BeginEditingFilters(EquipmentActions.GetFilterConfig(data, 0));
+        }), ["FilterOffDec0_0", "FilterOffInc0_1"]),
+        ["equipment, the guider's settings open"] = (Equipment(static (state, data) =>
+        {
+            state.BeginEditingDeviceSettings(data.Guider);
+            state.AdvancedDeviceSettingsExpanded = true;
+        }), [$"Cycle_{DeviceQueryKey.PulseGuideSource.Key}", $"Inc_{DeviceQueryKey.MaxCalibrationAttempts.Key}"]),
+        ["equipment, the mount's limits being edited"] = (Equipment(static (state, _) => state.IsEditingMountLimits = true), ["CycleLimitsEnabled"]),
+        ["equipment, the mount tracks"] = (MountStatus(slewing: false), []),
+        ["equipment, the mount slews"] = (MountStatus(slewing: true), []),
+        // High speed's switch is on from the start.
+        ["planetary, the capture panel"] = (CapturePanel(press: null), []),
+        ["planetary, high speed off"] = (CapturePanel(press: "HighSpeed"), []),
+        // The first telescope's picture chosen, and a button of its camera's lens held down.
+        ["live session, a lens button held"] = ((renderer, content, scale) =>
+        {
+            var live = new LiveViewController(new FakeTimeProviderWrapper(Now) { ExternalTimePump = true },
+                Microsoft.Extensions.Logging.Abstractions.NullLogger<LiveViewController>.Instance);
+            live.Began(0, new TianWen.Hosting.Dto.LiveViewStateDto { Camera = "Canon EOS 6D", Running = true, CanDriveLens = true });
+            live.BeginLensHold(LensFocusStep.NearSmall);
+            var tab = new LiveSessionTab<RgbaImage>(renderer)
+            {
+                DpiScale = scale,
+                FontPath = AppFace.Text,
+                PreviewView = new ViewerE2E.Surface(renderer, new SignalBus()),
+                LiveView = live,
+            };
+            var state = new LiveSessionState { Mode = LiveSessionMode.Preview };
+            state.ResizePreviewArrays(2);
+            state.LastCapturedImages = [LiveSessionPreviewViewerTests.Frame(), null];
+            PressThenRedraw(renderer, tab, r => r is HitResult.ButtonHit { Action: "ViewerOTA0" }, () => tab.Render(state, content, new FakeTimeProviderWrapper(Now)));
+            live.EndLensHold();
+            return Drawn(tab);
+        }, ["ViewerOTA0", "LensNearSmall"]),
+        ["viewer, white balance popover with its calibration on"] = (ViewerScenario("white balance popover, calibrated"), ["ToggleColorCalibration"]),
+        ["viewer, enhance popover of a planet"] = (ViewerScenario("enhance popover of a planet, sharpened"), ["WaveletToggle"]),
+        ["viewer, background popover of a stretched picture"] = (ViewerScenario("background popover, stretched"), []),
+    };
+
+    // The long-named rig with its mount connected and the section open that says what the mount does.
+    private static Draw MountStatus(bool slewing) => (renderer, content, scale) =>
+    {
+        var app = LongNamedRig();
+        var mount = app.ActiveProfile?.Data?.Mount ?? throw new InvalidOperationException("the rig has a mount");
+        var tab = new EquipmentTab<RgbaImage>(renderer)
+        {
+            DpiScale = scale,
+            FontPath = AppFace.Text,
+            ReachabilityOverride = uri => DeviceBase.SameDevice(uri, mount) ? EquipmentActions.DeviceReachability.Connected : EquipmentActions.DeviceReachability.Disconnected,
+        };
+        tab.State.ExpandedDeviceSettingsUri = $"MountStatusPane:{mount.DeviceKey}";
+        tab.Render(app, content, new LiveSessionState { MountState = new MountState(5.59, -5.39, -1.2, PointingState.Normal, IsSlewing: slewing, IsTracking: true) });
+        return Drawn(tab);
+    };
+
+    private static Draw CapturePanel(string? press) => (renderer, content, scale) =>
+    {
+        var host = new PlanetaryControlPanelTests.Host(renderer) { DpiScale = scale, FontPath = AppFace.Text };
+        var (panel, capture) = (new PlanetaryControlPanel(), new NodePlanetaryCapture());
+        void Paint() => host.Paint(panel, capture, PlanetaryControlPanelTests.Rig, bus: null,
+            new RectF32(content.X, content.Y, PlanetaryControlPanel.BaseWidth * scale, content.Height));
+
+        Paint();
+        if (press is not null)
+        {
+            host.Press(press);
+            renderer.Begin();
+            Paint();
+        }
+
+        return Drawn(host);
+    };
+
+    // The long-named rig with a guider of the app's own, whose settings the Equipment tab offers, and one of the tab's editors open.
+    private static Draw Equipment(Action<EquipmentTabState, ProfileData> open) => (renderer, content, scale) =>
+    {
+        var data = (LongNamedRig().ActiveProfile?.Data ?? throw new InvalidOperationException("the rig has a profile")) with { Guider = new BuiltInGuiderDevice().DeviceUri };
+        var tab = new EquipmentTab<RgbaImage>(renderer) { DpiScale = scale, FontPath = AppFace.Text };
+        open(tab.State, data);
+        tab.Render(new GuiAppState { LocalProfileKnown = true, ActiveProfile = new Profile(Guid.NewGuid(), "Observatory east pier", data) }, content);
+        return Drawn(tab);
+    };
+
     private static Draw Session(bool running) => (renderer, content, scale) =>
     {
         var tab = new SessionTab<RgbaImage>(renderer) { DpiScale = scale, FontPath = AppFace.Text };
@@ -467,6 +565,8 @@ public class WireframeSweepTests
         ["live session, the quit asks with a camera to warm up"] = ["Quit TianWen", "Escape: stay", "Warm up and disconnect"],
         ["live session, control is asked for"] = [ControlRequestQuestion.Title, "Escape: answer later, on the Home card", "Allow", "Decline"],
         ["equipment, a profile switch is refused"] = ["Cannot switch profile", "OK"],
+        ["equipment, the mount tracks"] = ["Tracking"],
+        ["equipment, the mount slews"] = ["Slewing"],
     };
 
     /// <summary>
@@ -619,13 +719,17 @@ public class WireframeSweepTests
 
     private const string OfTheChrome = "window chrome, ", OfTheNotifications = "notifications, ", OfTheViewer = "viewer, ";
 
-    /// <summary>Every frame the sweeps draw, by the name their reports use: the tabs, the window's chrome, the notifications and the viewer's chrome.</summary>
+    /// <summary>
+    /// Every frame the sweeps draw, by the name their reports use: the tabs, the window's chrome, the notifications and the viewer's chrome, and the states that are
+    /// drawn for their colours alone.
+    /// </summary>
     public static TheoryData<string> Frames =>
-        [.. Scenarios.Keys, .. ChromeStateNames.Select(static s => OfTheChrome + s), .. NotificationStateNames.Select(static s => OfTheNotifications + s),
+        [.. Scenarios.Keys, .. Dressed.Keys, .. ChromeStateNames.Select(static s => OfTheChrome + s), .. NotificationStateNames.Select(static s => OfTheNotifications + s),
          .. ViewerStateNames.Select(static s => OfTheViewer + s)];
 
     private static Draw DrawOf(string frame)
         => Scenarios.TryGetValue(frame, out var tab) ? tab
+            : Dressed.TryGetValue(frame, out var dressed) ? dressed.Draw
             : frame.StartsWith(OfTheChrome, StringComparison.Ordinal) ? ChromeScenario(frame[OfTheChrome.Length..])
             : frame.StartsWith(OfTheNotifications, StringComparison.Ordinal) ? NotificationScenario(frame[OfTheNotifications.Length..])
             : ViewerScenario(frame[OfTheViewer.Length..]);
@@ -667,6 +771,12 @@ public class WireframeSweepTests
                 HashSet<string> greyed = ofTheSky && _sky is { State: var sky }
                     ? [.. SkyMapLayers.All.Where(l => !l.Available(sky)).SelectMany(l => new[] { l.Label, l.KeyLabel })]
                     : [];
+                // A state drawn for the sake of a word says it, or that word is read nowhere.
+                foreach (var must in MustShow.TryGetValue(tab, out var said) && Dressed.ContainsKey(tab) ? said : [])
+                {
+                    frame.Texts.ShouldContain(t => t.Text == must && t.Visible.Width > 0f && t.Visible.Height > 0f, $"{tab}, {theme}");
+                }
+
                 var seen = new HashSet<(RGBAColor32, RGBAColor32)>();
                 foreach (var word in renderer.Words())
                 {
@@ -684,11 +794,10 @@ public class WireframeSweepTests
                     var floor = takesNoPress ? GuiTheme.MarkContrast : GuiTheme.WordContrast;
                     foreach (var ground in word.Grounds())
                     {
-                        var least = LeastOn(ground, floor);
                         var ratio = RGBAColor32.ContrastRatio(word.InkOn(ground), ground);
-                        if (ratio < least && seen.Add((word.Ink, ground)))
+                        if (ratio < floor && seen.Add((word.Ink, ground)))
                         {
-                            unread.AppendLine($"{theme}: \"{text.Text}\" in {Hex(word.Ink)} on {Hex(ground)} is {ratio:F2}:1, not {least:F2}:1");
+                            unread.AppendLine($"{theme}: \"{text.Text}\" in {Hex(word.Ink)} on {Hex(ground)} is {ratio:F2}:1, not {floor:F2}:1");
                         }
                     }
                 }
@@ -710,13 +819,127 @@ public class WireframeSweepTests
 
     private static string Hex(RGBAColor32 c) => $"#{c.Red:x2}{c.Green:x2}{c.Blue:x2}{(c.Alpha == 0xff ? "" : $"{c.Alpha:x2}")}";
 
-    /// <summary>What is asked of an ink on <paramref name="fill"/>: <paramref name="floor"/>, or the best there is on a wash of Night's accent, where no ink reaches it.</summary>
-    private static double LeastOn(RGBAColor32 fill, double floor)
+    /// <summary>
+    /// The controls of a frame that stand and light as one of Night's looks with an edge (<see cref="GuiTheme.Chosen"/>, <see cref="GuiTheme.ValueButtonOr"/>) and
+    /// have no such edge round them; none by day, when no look has one. One written in another ink is a button flat on its ground, as the arrows beside the status
+    /// bar's date are.
+    /// </summary>
+    private static IEnumerable<string> WithoutTheirEdge(IPixelWidget widget)
     {
-        // What is chosen (GuiTheme.PrimaryButtonBg) and the Equipment tab's edit buttons, resting and under the pointer.
-        var edit = GuiTheme.Mix(GuiTheme.Palette.PanelBg, GuiTheme.Palette.Accent, 0.45f);
-        ReadOnlySpan<RGBAColor32> washes = [GuiTheme.PrimaryButtonBg, GuiTheme.PrimaryButtonHoverBg, edit, GuiTheme.Hover(edit)];
-        return GuiTheme.State is UiThemeState.Night && washes.Contains(fill) ? Math.Min(floor, RGBAColor32.ContrastRatio(GuiTheme.InkOn(fill), fill)) : floor;
+        var nodes = new List<Layout.ArrangedNode<float>>();
+        widget.CollectPaintedNodes(nodes);
+        foreach (var look in new[] { GuiTheme.Chosen, GuiTheme.ValueButtonOr(GuiTheme.Chosen) })
+        {
+            if (look.Edge is not { } edge)
+            {
+                continue;
+            }
+
+            var edged = nodes.Where(n => n.Node.BorderStyle is { Width: > 0f } border && border.Color == edge).Select(static n => n.Bounds).ToHashSet();
+            for (var i = 0; i < nodes.Count; i++)
+            {
+                var control = nodes[i];
+                if (control.Node.Background != look.Fill || control.Node.HoverBackground != look.Lit || edged.Contains(control.Bounds))
+                {
+                    continue;
+                }
+
+                // Its own words or mark, and those of the nodes inside it, which follow it in the order of painting.
+                List<RGBAColor32> inks = [.. nodes.Skip(i).TakeWhile((n, place) => place == 0 || n.Depth > control.Depth)
+                    .Select(static n => (n.Node as Layout.Node.Leaf)?.Content switch
+                    {
+                        Layout.Content.Text words => words.Color,
+                        Layout.Content.Icon mark => mark.Color,
+                        _ => (RGBAColor32?)null,
+                    }).OfType<RGBAColor32>()];
+                if (inks.Count == 0 || inks.Contains(look.Ink))
+                {
+                    yield return $"{control.Node.Hit} stands on {Hex(look.Fill)}";
+                }
+            }
+        }
+    }
+
+    /// <summary>Whether a control a frame painted has round it the edge of one of Night's looks (<see cref="GuiTheme.Chosen"/>, <see cref="GuiTheme.ValueButtonOr"/>), or lies in a row that has it.</summary>
+    private static bool HasAnEdge(IPixelWidget widget, Func<HitResult, bool> control)
+    {
+        var nodes = new List<Layout.ArrangedNode<float>>();
+        widget.CollectPaintedNodes(nodes);
+        var (chosen, value) = (GuiTheme.Chosen.Edge, GuiTheme.ValueButtonOr(GuiTheme.Chosen).Edge);
+        return nodes.Where(n => n.Node.Hit is { } hit && control(hit)).Any(n => nodes.Any(e => e.Node.BorderStyle is { Width: > 0f } border && (border.Color == chosen || border.Color == value)
+            && e.Bounds.X <= n.Bounds.X && e.Bounds.Y <= n.Bounds.Y
+            && e.Bounds.X + e.Bounds.Width >= n.Bounds.X + n.Bounds.Width && e.Bounds.Y + e.Bounds.Height >= n.Bounds.Y + n.Bounds.Height));
+    }
+
+    /// <summary>
+    /// The slot being filled and the device that is in it have an edge at night, where their rows are as dark as a heading. Neither row lights under the pointer,
+    /// which is what <see cref="WhatStandsOnAControlIsReadWhenItIsLit"/> knows a control by.
+    /// </summary>
+    [Fact]
+    public async Task TheSlotBeingFilledAndItsDeviceHaveAnEdgeAtNight()
+    {
+        try
+        {
+            GuiTheme.Apply(UiThemeState.Night, true);
+            using var renderer = new WireframeRenderer(1280, 900);
+            renderer.Begin();
+            var tab = await Scenarios["equipment, a slot being assigned"](renderer, new RectF32(0, 0, 1280, 900), 1f);
+
+            HasAnEdge(tab, static hit => hit is HitResult.SlotHit<AssignTarget> { Slot: AssignTarget.OTALevel { OtaIndex: 0, Field: "Camera" } }).ShouldBeTrue("the slot's row");
+            HasAnEdge(tab, static hit => hit is HitResult.SlotHit<AssignTarget> { Slot: AssignTarget.OTALevel { OtaIndex: 0, Field: "Focuser" } }).ShouldBeFalse("the next slot's");
+            HasAnEdge(tab, static hit => hit is HitResult.ListItemHit { ListId: "DeviceName", Index: 0 }).ShouldBeTrue("the row of the camera that is in it");
+            HasAnEdge(tab, static hit => hit is HitResult.ListItemHit { ListId: "DeviceName", Index: 1 }).ShouldBeFalse("the row of the focuser");
+        }
+        finally
+        {
+            GuiTheme.Apply(UiThemeState.Dark, true);
+        }
+    }
+
+    /// <summary>
+    /// The dials of the Tone and the Background popover and of the wavelets are told apart by a hue for each group by day. At night, which spends
+    /// no blue, they are the accent, and the dim ink where the sharpening is off. Read off the dials, not off the frame's pixels: the toolbar's
+    /// swatches keep their blue there (#2858).
+    /// </summary>
+    [Theory]
+    [InlineData(UiThemeState.Light)]
+    [InlineData(UiThemeState.Dark)]
+    [InlineData(UiThemeState.Night)]
+    public async Task ADialsHueIsForTheDay(UiThemeState theme)
+    {
+        try
+        {
+            GuiTheme.Apply(theme, true);
+            var tone = await Fills("tone popover");
+            var background = await Fills("background popover, stretched");
+            var on = (await Fills("enhance popover of a planet, sharpened")).ShouldHaveSingleItem();
+            var off = (await Fills("enhance popover of a planet")).ShouldHaveSingleItem();
+            if (theme is UiThemeState.Night)
+            {
+                tone.ShouldBe([GuiTheme.Palette.Accent]);
+                background.ShouldBe([GuiTheme.Palette.Accent]);
+                (on, off).ShouldBe((GuiTheme.Palette.Accent, GuiTheme.Palette.DimText));
+            }
+            else
+            {
+                tone.Length.ShouldBeGreaterThan(2);
+                background.Length.ShouldBe(2, "the strength and the sky level");
+                new[] { on, off, GuiTheme.Palette.Accent }.ShouldBeUnique();
+            }
+        }
+        finally
+        {
+            GuiTheme.Apply(UiThemeState.Dark, true);
+        }
+
+        static async Task<RGBAColor32[]> Fills(string popover)
+        {
+            using var renderer = new WireframeRenderer(1280, 900);
+            renderer.Begin();
+            var nodes = new List<Layout.ArrangedNode<float>>();
+            (await ViewerScenario(popover)(renderer, new RectF32(0, 0, 1280, 900), 1f)).CollectPaintedNodes(nodes);
+            return [.. nodes.Select(static n => (n.Node as Layout.Node.Leaf)?.Content).OfType<Layout.Content.Slider>().Select(static dial => dial.FillColor).Distinct()];
+        }
     }
 
     /// <summary>
@@ -724,7 +947,8 @@ public class WireframeSweepTests
     /// </summary>
     /// <remarks>
     /// Read off the nodes the frame painted, so nothing has to be pointed at. <see cref="EveryWordIsReadOnWhatItStandsOn"/> sees neither: no pointer is in its
-    /// frames, and a mark is drawn as a shape.
+    /// frames, and a mark is drawn as a shape. At night what is chosen, and a button that shows a value, stand on a dark fill that says nothing alone, so their edges are
+    /// asked for here too.
     /// </remarks>
     [Theory(Timeout = 120_000)]
     [MemberData(nameof(Frames))]
@@ -754,11 +978,24 @@ public class WireframeSweepTests
                     // The words of DIR.Lib's segmented control that are not chosen: it states that it does not hold them to the floor on the pill that
                     // lights under them (Segmented.cs), and they are 4.3:1 there in Dark.
                     var ofASegment = lit && ink == GuiTheme.Palette.DimText && fill == GuiTheme.Palette.Separator;
-                    var least = LeastOn(fill, isMark || takesNoPress || ofASegment ? GuiTheme.MarkContrast : GuiTheme.WordContrast);
+                    var least = isMark || takesNoPress || ofASegment ? GuiTheme.MarkContrast : GuiTheme.WordContrast;
                     var ratio = RGBAColor32.ContrastRatio(ink, fill);
                     if (ratio < least && seen.Add((ink, fill)))
                     {
                         unread.AppendLine($"{theme}: {what} in {Hex(ink)} on {Hex(fill)}{(lit ? " under the pointer" : "")} is {ratio:F2}:1, not {least:F2}:1");
+                    }
+                }
+
+                foreach (var bare in WithoutTheirEdge(widget))
+                {
+                    unread.AppendLine($"{theme}: {bare} and has not the edge that goes with it");
+                }
+
+                if (theme is UiThemeState.Night && Dressed.TryGetValue(tab, out var state))
+                {
+                    foreach (var button in state.Edged.Where(name => !HasAnEdge(widget, hit => hit is HitResult.ButtonHit { Action: var action } && action == name)))
+                    {
+                        unread.AppendLine($"{theme}: no {button} with an edge round it is on show");
                     }
                 }
             }
@@ -1142,7 +1379,7 @@ public class WireframeSweepTests
     // open in turn. The viewer chrome has its own scale (InterfaceScale 1), so only the DPI is swept.
     public static TheoryData<string> ViewerStates => [.. ViewerStateNames];
 
-    private static string[] ViewerStateNames => ["chrome", "tone popover", "enhance popover", "white balance popover"];
+    private static string[] ViewerStateNames => ["chrome", "tone popover", "enhance popover", "white balance popover", "background popover"];
 
     private static Draw ViewerScenario(string state) => async (renderer, content, scale) =>
     {
@@ -1177,7 +1414,26 @@ public class WireframeSweepTests
         {
             case "tone popover": viewerState.TonePopover.Open(); break;
             case "enhance popover": viewerState.EnhancePopover.Open(); break;
+            case "enhance popover of a planet" or "enhance popover of a planet, sharpened":
+                viewerState.MasterPlanet = CatalogIndex.Jupiter;
+                viewerState.WaveletSharpenEnabled = state.EndsWith("sharpened", StringComparison.Ordinal);
+                viewerState.EnhancePopover.Open();
+                break;
             case "white balance popover": viewerState.WhiteBalancePopover.Open(); break;
+            // Without a stretch its reduce cannot run: the switch is locked and the dial under it dimmed.
+            case "background popover": viewerState.BackgroundPopover.Open(); break;
+            case "background popover, stretched":
+                viewerState.StretchMode = StretchMode.Unlinked;
+                viewerState.BackgroundPopover.Open();
+                break;
+            case "white balance popover, calibrated":
+                viewerState.WhiteBalancePopover.Open();
+                // Five stars are what a calibration asks for, and its button takes no press without them.
+                document.RecordStars(new StarList([.. Enumerable.Range(1, 5).Select(static x
+                    => new ImagedStar(HFD: 4f, StarFWHM: 3f, SNR: 50f, Flux: 1000f, XCentroid: x, YCentroid: 3f, Ellipticity: 0f))]));
+                document.InheritColorCalibration((1.4429f, 1f, 1.2284f), summary: null);
+                ViewerActions.SetColorCalibrationEnabled(viewerState, true);
+                break;
         }
 
         // Twice, as a window does: the first frame uploads the histogram the second paints. On a cleared surface, as a window's is: a word drawn over its own

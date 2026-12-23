@@ -14,7 +14,7 @@ namespace TianWen.UI.Abstractions
     public readonly record struct EquipmentPanelStyle(
         UiTheme Theme,
         RGBAColor32 SlotNormal,
-        RGBAColor32 SlotActive,
+        ControlLook SlotActive,
         RGBAColor32 OtaHeaderBg,
         RGBAColor32 FilterTableBg)
     {
@@ -31,7 +31,7 @@ namespace TianWen.UI.Abstractions
         public static EquipmentPanelStyle Default => new(
             GuiTheme.Theme,
             SlotNormal:    GuiTheme.NeutralButtonBg,
-            SlotActive:    GuiTheme.PrimaryButtonBg,
+            SlotActive:    GuiTheme.Chosen,
             OtaHeaderBg:   GuiTheme.Palette.HeaderBg,
             FilterTableBg: GuiTheme.Palette.ContentBg);
     }
@@ -144,10 +144,11 @@ namespace TianWen.UI.Abstractions
             // Lead pad gives the label its left inset; every column's Height is Star so it stretches to
             // the full row height for vertical centring (Auto would collapse a Text leaf to glyph height).
             // Both words are read on the row's own fill: the dim ink is made for the panel under it.
-            var rowBg = isActive ? style.SlotActive : style.SlotNormal;
+            var rowBg = isActive ? style.SlotActive.Fill : style.SlotNormal;
+            RGBAColor32 OnRow(RGBAColor32 own) => isActive ? style.SlotActive.InkFor(own) : GuiTheme.ReadableInk(rowBg, own);
             var pad = Layout.Builder.Spacer().ColW(metrics.Padding);
-            var label = Layout.Builder.Text(slot.Label, metrics.BaseFontSize * 0.9f, GuiTheme.ReadableInk(rowBg, palette.DimText)).WStar(LabelShare).HStar();
-            var name = Layout.Builder.Text(slot.DeviceName, metrics.BaseFontSize, GuiTheme.ReadableInk(rowBg, palette.BodyText)).WStar(1f - LabelShare).HStar();
+            var label = Layout.Builder.Text(slot.Label, metrics.BaseFontSize * 0.9f, OnRow(palette.DimText)).WStar(LabelShare).HStar();
+            var name = Layout.Builder.Text(slot.DeviceName, metrics.BaseFontSize, OnRow(palette.BodyText)).WStar(1f - LabelShare).HStar();
             var indicator = Layout.Builder.Fill(key: indicatorFillKey).ColW(ArrowWidth);
 
             // The whole row is clickable (Hit on the Stack), so a click anywhere toggles assignment.
@@ -156,7 +157,12 @@ namespace TianWen.UI.Abstractions
                 .Bg(rowBg)
                 .Clickable(new HitResult.SlotHit<AssignTarget>(slot.Slot), onSlotClick?.Invoke(slot.Slot));
             // The engine cuts the name to its column, so the whole of it is said on hover.
-            return slot.IsAssigned ? row.WithTooltip(slot.DeviceName) : row;
+            if (slot.IsAssigned)
+            {
+                row = row.WithTooltip(slot.DeviceName);
+            }
+
+            return isActive ? row.WithEdgeOf(style.SlotActive) : row;
         }
 
         private static Layout.Node FilterTable(IReadOnlyList<FilterSlotRow> filters, EquipmentPanelStyle style)

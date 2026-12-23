@@ -4,7 +4,6 @@ using System.Collections.Immutable;
 using System.Linq;
 using System.Threading.Tasks;
 using DIR.Lib;
-using SharpAstro.Raster;
 using TianWen.Lib.Devices;
 using TianWen.Lib.Sequencing;
 
@@ -91,23 +90,24 @@ namespace TianWen.UI.Abstractions
                 // StringEditor uses a narrower label to give the text input more room.
                 var labelWeight = desc.Kind == DeviceSettingKind.StringEditor ? 0.25f : 0.45f;
 
-                Layout.Node Btn(string label, string action, RGBAColor32 bg, Action<InputModifier> onClick) =>
-                    Layout.Builder.Text(label, BaseFontSize * 0.85f, GuiTheme.ReadableInk(bg, BodyText), TextAlign.Center, TextAlign.Center)
-                        .Bg(bg).BgHover(GuiTheme.Hover(bg)).Clickable(new HitResult.ButtonHit(action), onClick);
+                var edit = EditButton;
+                Layout.Node Btn(string label, string action, Action<InputModifier> onClick) =>
+                    Layout.Builder.Text(label, BaseFontSize * 0.85f, edit.Ink, TextAlign.Center, TextAlign.Center)
+                        .Bg(edit.Fill).BgHover(edit.Lit).Clickable(new HitResult.ButtonHit(action), onClick).WithEdgeOf(edit);
 
                 // The stepper's dec/inc mark, an Icon rather than a "-"/"+" run in Btn's text (CLAUDE.md's
                 // rule that a mark is an Icon, never a symbol character in a Text run) -- Btn stays
                 // text-based because it also carries an arbitrary VALUE label for the cycle/toggle case.
-                Layout.Node IconBtn(Layout.IconKind icon, string action, RGBAColor32 bg, Action<InputModifier> onClick) =>
-                    Layout.Builder.Icon(icon, BaseFontSize * 0.85f * Layout.Content.Icon.TextSizeRatio, GuiTheme.ReadableInk(bg, BodyText))
-                        .Bg(bg).BgHover(GuiTheme.Hover(bg)).Clickable(new HitResult.ButtonHit(action), onClick);
+                Layout.Node IconBtn(Layout.IconKind icon, string action, Action<InputModifier> onClick) =>
+                    Layout.Builder.Icon(icon, BaseFontSize * 0.85f * Layout.Content.Icon.TextSizeRatio, edit.Ink)
+                        .Bg(edit.Fill).BgHover(edit.Lit).Clickable(new HitResult.ButtonHit(action), onClick).WithEdgeOf(edit);
 
                 Layout.Node control;
                 switch (desc.Kind)
                 {
                     case DeviceSettingKind.BoolToggle:
                     case DeviceSettingKind.EnumCycle:
-                        control = Btn(desc.FormatValue(editingUri), $"Cycle_{desc.Key}", EditButtonBg,
+                        control = Btn(desc.FormatValue(editingUri), $"Cycle_{desc.Key}",
                             _ => { State.EditingDeviceUri = capturedDesc.Increment(editingUri); State.DeviceSettingsDirty = true; });
                         break;
 
@@ -116,10 +116,10 @@ namespace TianWen.UI.Abstractions
                     case DeviceSettingKind.PercentStepper:
                         control = Layout.Builder.HStack(
                             desc.Decrement is { } decrement
-                                ? IconBtn(Layout.IconKind.Minus, $"Dec_{desc.Key}", EditButtonBg, _ => { State.EditingDeviceUri = decrement(editingUri); State.DeviceSettingsDirty = true; }).WFixed(24f).HStar()
+                                ? IconBtn(Layout.IconKind.Minus, $"Dec_{desc.Key}", _ => { State.EditingDeviceUri = decrement(editingUri); State.DeviceSettingsDirty = true; }).WFixed(24f).HStar()
                                 : Layout.Builder.Spacer().WFixed(24f).HStar(),
                             Layout.Builder.Text(desc.FormatValue(editingUri), BaseFontSize * 0.85f, BodyText, TextAlign.Center, TextAlign.Center).Stretch(),
-                            IconBtn(Layout.IconKind.Plus, $"Inc_{desc.Key}", EditButtonBg, _ => { State.EditingDeviceUri = capturedDesc.Increment(editingUri); State.DeviceSettingsDirty = true; }).WFixed(24f).HStar());
+                            IconBtn(Layout.IconKind.Plus, $"Inc_{desc.Key}", _ => { State.EditingDeviceUri = capturedDesc.Increment(editingUri); State.DeviceSettingsDirty = true; }).WFixed(24f).HStar());
                         break;
 
                     case DeviceSettingKind.StringEditor when State.EditingStringSettingKey == desc.Key:
@@ -134,7 +134,7 @@ namespace TianWen.UI.Abstractions
                             ? new string('*', Math.Min(rawValue.Length, 8)) + rawValue[Math.Max(0, rawValue.Length - 4)..]
                             : rawValue;
                         if (displayValue.Length == 0) displayValue = desc.Placeholder ?? "(empty)";
-                        control = Btn(displayValue, $"Edit_{desc.Key}", EditButtonBg,
+                        control = Btn(displayValue, $"Edit_{desc.Key}",
                             _ =>
                             {
                                 State.EditingStringSettingKey = capturedDesc.Key;

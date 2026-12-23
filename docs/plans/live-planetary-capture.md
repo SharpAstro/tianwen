@@ -633,7 +633,7 @@ mount actuation in the controller, and a RECENTER panel section on top.
 - **RECENTER panel section** (`VkPlanetaryTab`, between REGION and FOCUSER): `[x] Auto-recenter (ROI)`, Deadband
   + Gain steppers, a live `off dx,dy px [actuator]` readout while capturing, `[ ] Mount jog (coarse)`, and a
   `Nudge N/S/E/W` row. Config synced to the controller once per render. The duplicate `[x]/[ ]` overlay-toggle
-  row was refactored into a shared `CheckRow` helper.
+  row was refactored into a shared `CheckRow` helper, which went with its last row: High speed is a switch (2026-12-23).
 - Tests: `PlanetaryRecenterControllerTests` (11 pure cases: centred/deadband/ROI jog sign + clamp/edge handoff/
   mount-disabled/no-ROI-cap mount-only/flip/cap/no-scale) + two e2e in `PlanetaryCaptureControllerTests`
   (auto-recenter jogs the window to follow a drifting fake planet; auto-off leaves it fixed). 40 planetary

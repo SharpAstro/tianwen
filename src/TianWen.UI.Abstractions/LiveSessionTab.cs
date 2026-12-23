@@ -207,11 +207,9 @@ namespace TianWen.UI.Abstractions
                 ? (GuiTheme.Palette.Accent, DimText)
                 : (CameraTempColors[i % CameraTempColors.Length], CameraPowerColors[i % CameraPowerColors.Length]);
 
-        /// <summary>The fill, the ink and the hover fill of a cell that is one of several to press: a wash of the accent while it is the chosen one.</summary>
-        private static (RGBAColor32 Bg, RGBAColor32 Ink, RGBAColor32 Hover) ChoiceColors(bool chosen)
-            => chosen
-                ? (GuiTheme.PrimaryButtonBg, GuiTheme.PrimaryButtonInk, GuiTheme.PrimaryButtonHoverBg)
-                : (GuiTheme.NeutralButtonBg, BodyText, GuiTheme.Hover(GuiTheme.NeutralButtonBg));
+        /// <summary>How a cell that is one of several to press stands: as what is chosen while it is the one, and as a neutral button while it is not.</summary>
+        private static ControlLook ChoiceLook(bool chosen)
+            => chosen ? GuiTheme.Chosen : new ControlLook(GuiTheme.NeutralButtonBg, GuiTheme.Hover(GuiTheme.NeutralButtonBg), BodyText);
 
         // Shared stepper button styling for the preview capture controls (exposure / gain). Values are
         // design units -- the layout engine scales the [-]/[+] button width and glyph font by dpiScale.
@@ -562,7 +560,7 @@ namespace TianWen.UI.Abstractions
             var viewport = new RectF32(0f, 0f, Renderer.Width, Renderer.Height);
             var anchor = new RectF32(menu.AnchorX, menu.AnchorY, menu.AnchorWidth, 0f);
             RenderLayout(
-                Layout.Builder.Dropdown(anchor, menu,
+                Layout.Builder.Dropdown(anchor, GuiTheme.Themed(menu),
                     fontSize: fontSize,
                     textColor: BodyText,
                     background: GuiTheme.Palette.HeaderBg,

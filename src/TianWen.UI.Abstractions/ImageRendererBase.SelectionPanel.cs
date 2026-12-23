@@ -13,7 +13,7 @@ namespace TianWen.UI.Abstractions
         /// colours are a parameter precisely so re-tinting one host does not touch the other).
         /// </summary>
         /// <remarks>
-        /// <see cref="ObjectInfoPanel.PanelPalette.GotoBg"/>, <c>DisabledBg</c>, <c>PinBg</c> and
+        /// <see cref="ObjectInfoPanel.PanelPalette.DisabledBg"/>, <c>ViewBg</c>, <c>PinBg</c> and
         /// <c>UnpinBg</c> are never painted here -- the viewer offers only Close and its two links, no
         /// mount actions -- so they take the same neutral fill as everything else rather than inventing
         /// meaning for colours nothing draws.
@@ -25,7 +25,6 @@ namespace TianWen.UI.Abstractions
                 Text: ViewerTheme.Palette.BodyText,
                 DimText: ViewerTheme.Palette.DimText,
                 ButtonText: ViewerTheme.Palette.BodyText,
-                GotoBg: ToolbarButtonBg,
                 DisabledBg: ToolbarButtonBg,
                 ViewBg: ToolbarButtonBg,
                 PinBg: ToolbarButtonBg,

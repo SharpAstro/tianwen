@@ -79,11 +79,12 @@ namespace TianWen.UI.Abstractions
             for (var oi = 0; oi < otaButtonCount; oi++)
             {
                 var idx = oi; // capture
-                var (bg, ink, hover) = ChoiceColors(chosen: vs.SelectedCameraIndex == idx);
-                nodes.Add(Layout.Builder.Text($"#{idx + 1}", btnFs, ink, TextAlign.Center, TextAlign.Center)
-                    .WFixed(btnW).HStar().Bg(bg).BgHover(hover)
+                var look = ChoiceLook(chosen: vs.SelectedCameraIndex == idx);
+                nodes.Add(Layout.Builder.Text($"#{idx + 1}", btnFs, look.Ink, TextAlign.Center, TextAlign.Center)
+                    .WFixed(btnW).HStar().Bg(look.Fill).BgHover(look.Lit)
                     .Clickable(new HitResult.ButtonHit($"ViewerOTA{idx}"),
-                        _ => { vs.SelectedCameraIndex = vs.SelectedCameraIndex == idx ? -1 : idx; }));
+                        _ => { vs.SelectedCameraIndex = vs.SelectedCameraIndex == idx ? -1 : idx; })
+                    .WithEdgeOf(look, dpiScale));
             }
 
             // Inset the row 2px vertically inside the already-painted HeaderBg strip.
@@ -404,22 +405,23 @@ namespace TianWen.UI.Abstractions
 
             Layout.Node Step(LensFocusStep step)
             {
-                var (bg, ink, hover) = ChoiceColors(chosen: held == step);
+                var look = ChoiceLook(chosen: held == step);
                 var size = Math.Abs((int)step);
                 var kind = (sbyte)step < 0 ? Layout.IconKind.CaretLeft : Layout.IconKind.CaretRight;
                 var marks = new List<Layout.Node> { Layout.Builder.Spacer().WStar() };
                 for (var m = 0; m < size; m++)
                 {
-                    marks.Add(Layout.Builder.Icon(kind, iconSize, ink).HStar());
+                    marks.Add(Layout.Builder.Icon(kind, iconSize, look.Ink).HStar());
                 }
                 marks.Add(Layout.Builder.Spacer().WStar());
                 return Layout.Builder.HStack([.. marks])
-                    .WFixed(28f).HStar().Bg(bg).BgHover(hover)
+                    .WFixed(28f).HStar().Bg(look.Fill).BgHover(look.Lit)
                     .Pressable(new HitResult.ButtonHit($"Lens{step}"), _ =>
                     {
                         live.BeginLensHold(step);
                         return new DragCapture(static _ => { }, _ => live.EndLensHold());
-                    });
+                    })
+                    .WithEdgeOf(look);
             }
 
             return Layout.Builder.HStack(
@@ -496,7 +498,7 @@ namespace TianWen.UI.Abstractions
             }
             var anchor = new RectF32(_trackingMenu.AnchorX, _trackingMenu.AnchorY, _trackingMenu.AnchorWidth, 0f);
             RenderLayout(
-                Layout.Builder.Dropdown(anchor, _trackingMenu,
+                Layout.Builder.Dropdown(anchor, GuiTheme.Themed(_trackingMenu),
                     fontSize: fontSize,
                     textColor: BodyText,
                     background: GuiTheme.Palette.HeaderBg,
