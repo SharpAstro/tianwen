@@ -252,13 +252,18 @@ fails data cut from such a stack. The worst colour and pattern of each night, in
 |---|---|---|---|---|
 | eta Carinae 2025-01-14 | ASI585MC Pro | 115, drizzled | 268.6 (red rows) | 0.9 |
 | M42 2022-12-03 | ASI533MC Pro | 31, drizzled | 89.3 (green checkerboard) | 0.6 |
-| Lagoon 2025-05-25 | ASI585MC Pro | 52, drizzled | 29.2 (red rows) | 0.6 |
+| 12P 2024-06-23 | ASI533MC Pro | 21, demosaiced | 11.1 (blue rows) | 0.6 |
 | HIP 80609 2026-04-21 | ASI533MC Pro | 186, drizzled | 67.1 (blue rows) | 0.5 |
+| Lagoon 2025-05-25 | ASI585MC Pro | 52, drizzled | 29.2 (red rows) | 0.6 |
 | Omega Centauri 2024-02-16 | ASI533MC Pro | 79, drizzled | 24.6 (blue rows) | 0.8 |
 | Pleiades 2022-01-04 | iTelescope T68 | 20, demosaiced | 7.7 (red rows) | 0.8 |
 
+The last four were stacked before `SkyClip` was in. M42 is the same to the last bit with it and without, since the shadow over its left side in some
+frames is too thin for the clip's line. The levelling takes it out: against a stack of the night's 14 clear lights the stored stack stood up to 2.4 of
+the grain too dark there, and the new one stands 0.2 off.
+
 The largest of the nine readings (three colours, rows, columns and checkerboard) of any of these new stacks is 1.5 percent. The stars keep
-their light and their width: per night and colour the median star's light is 0.998 to 1.009 of what it was and its width 1.000 to 1.008, and
+their light and their width: per night and colour the median star's light is 0.998 to 1.010 of what it was and its width 1.000 to 1.008, and
 the grain 0.92 to 1.00. The step at a photo's edge, where only some of the frames reach, goes too: the outermost 32 px of the Pleiades'
 stack stood 3 to 8 grains off the photo beside them, and stand 0 to 2 off now.
 
