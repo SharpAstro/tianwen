@@ -169,6 +169,15 @@ in and its old name is another device's, the connect is refused and says to plug
 OnStep's settings or with `profile set-mount-port`, is opened as you typed it until a Discover finds the device again. The names on the Equipment tab
 ("Gemini Focuser Pro on /dev/ttyUSB0") follow the device too. Tested without a Linux computer: a report from one is welcome.
 
+**When USB loses a device, TianWen says so** (#1745). "The camera stopped" is often the hub: a power box whose USB hub resets takes the camera, the
+filter wheel and the focuser along, and each of them failed by itself with nothing to tie them together. TianWen watches the USB of the computer the rig is
+on now. "A USB hub reset: ZWO ASI294MC Pro, ZWO EFW and Gemini Focuser Pro were gone for 2 s." stands once in the notifications, with what to check
+where something did not come back. The lines about a lost frame, a lost picture and a reconnect say what USB did to that device just before, and a night
+that a lost device ended sends you to the hub where it was the hub. The log has every arrival and removal with its time, ids, hub and port, and
+`GET /api/v1/usb/changes` and the `USB-CHANGED` event give them to a client, without serial numbers. It works on Windows and Linux, for every device with a
+serial port and for the cameras, wheels and focusers of ZWO, QHY, Player One, SVBONY, ToupTek and Canon; a device driven through ASCOM or Alpaca cannot be
+tied to its plug. Tested without a hub that drops: a report from one is welcome.
+
 **A run can image with a mount driven through ASCOM.** The clock of such a mount could not be read (since 3.0), which passed for a mount that has none. A
 run waited for its slews by that clock, so it ended at its first one with "Could not achieve initial focus", and it converts its targets by it. A goto from
 the sky atlas worked. The clock counts now, as every other mount's does; a run sets it when it starts.

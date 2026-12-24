@@ -183,6 +183,7 @@ every sibling uses `src/<Lib>/<Lib>.csproj`.
 | `SharpAstro.Ser` | `../SER.Lib` | `src/SER.Lib/SER.Lib.csproj` (package was `SER.Lib` up to 1.2) | ✅ |
 | `SharpAstro.Lzip` | `../Lzip.Lib` | `src/Lzip.Lib/Lzip.Lib.csproj` (package was `Lzip.Lib` up to 1.1) | ✅ |
 | `SharpAstro.Serial` | `../Serial.Lib` | `src/Serial.Lib/Serial.Lib.csproj` (package was `Serial.Lib` up to 1.2) | ✅ |
+| `SharpAstro.Usb` | `../USB.Lib` | `src/USB.Lib/USB.Lib.csproj` | ✅ |
 | `SharpAstro.LAN` | `../LAN.Lib` | `src/LAN.Lib/LAN.Lib.csproj` (package was `LAN.Lib` up to 2.5) | ✅ |
 | `SharpAstro.Node`, `SharpAstro.Node.Hosting` | `../Node.Lib` | `src/Node.Lib/Node.Lib.csproj`, `src/Node.Lib.Hosting/Node.Lib.Hosting.csproj` (packages were `Node.Lib`, `Node.Lib.Hosting` up to 1.6) | ✅ |
 | `WebGl.Renderer` | `../WebGl.Renderer` | `src/WebGl.Renderer/WebGl.Renderer.csproj` | ✅ |
@@ -197,7 +198,7 @@ column: `docs/architecture/sibling-builds-and-releases.md`): `DIR.Lib`, `SdlVulk
 `Console.Lib`, `FITS.Lib` (`../FITS.Lib`, csproj `CSharpFITS/CSharpFITS.csproj`), `FC.SDK` and
 `FC.SDK.Raw` (`../FC.SDK`), `ZWOptical.SDK` (`../ZWOptical.SDK`, csproj at the repo root),
 `QHYCCD.SDK` (csproj at the repo root), `SharpAstro.Fonts` (`../Fonts.Lib`, transitive), `SER.Lib`,
-`Lzip.Lib`, `Serial.Lib`, `LAN.Lib`, `Node.Lib` (and `Node.Lib.Hosting`), `WebGl.Renderer`, `SharpAstro.AppShell`
+`Lzip.Lib`, `Serial.Lib`, `USB.Lib`, `LAN.Lib`, `Node.Lib` (and `Node.Lib.Hosting`), `WebGl.Renderer`, `SharpAstro.AppShell`
 (`../AppShell`), `TianWen.DAL` (csproj at the repo root).
 
 **Auto-detection** (`Directory.Build.props`): a **single** property `UseLocalSiblings` gates them all.
@@ -205,7 +206,7 @@ The build switches to ProjectReference when **every** sibling working copy exist
 `Console.Lib`, `SdlVulkan.Renderer`, `WebGl.Renderer`, the `Codecs`-repo codec family (`SharpAstro.Tiff`,
 `SharpAstro.Exif`, `SharpAstro.Png`, `SharpAstro.Raster`, `SharpAstro.Color.Icc`, `SharpAstro.Jxr`,
 `SharpAstro.Jpeg.IccInjector`, `SharpAstro.Exr`, `SharpAstro.Codecs`), `QHYCCD.SDK`, `TianWen.DAL`,
-`ZWOptical.SDK`, `FITS.Lib`, `SER.Lib`, `Lzip.Lib`, `Serial.Lib`, `LAN.Lib`, `Node.Lib` (both projects) and
+`ZWOptical.SDK`, `FITS.Lib`, `SER.Lib`, `Lzip.Lib`, `Serial.Lib`, `USB.Lib`, `LAN.Lib`, `Node.Lib` (both projects) and
 `SharpAstro.AppShell`; otherwise it falls through to PackageReference. **A sibling's FOLDER must carry its repo's current name**: the check is a
 path, so a clone still under a renamed repo's old name (`zwo-sdk-nuget` for `ZWOptical.SDK`, found
 2026-09-19) is a missing sibling, and one missing sibling silently puts EVERY library back on the

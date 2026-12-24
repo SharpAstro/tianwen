@@ -1,9 +1,14 @@
 # USB.Lib: the USB tree, its events and its transfers, as a sibling repo (plan)
 
-**Status: NOT STARTED (written 2026-10-22, raised by the owner).** A `SharpAstro/USB.Lib` sibling that does for USB
-what `Serial.Lib` did for serial ports (`serial-lib.md`): one place that knows the machine's USB devices, where each one
-hangs, when each one comes and goes, and how to talk to one directly, behaving the same way on every call (deadlines,
-cancellation, typed failures). TianWen and FC.SDK depend on it.
+**Status: PARTIAL (2026-12-24).** `SharpAstro/USB.Lib` exists, for Windows and Linux (package `SharpAstro.Usb`, 1.0 on
+nuget.org). U2 is done, in the library and in TianWen's node (#1745). Of U1 the library has the tree that U2 stands on;
+the rest of it, and what TianWen says with it, is open (#1754). U3 (#1755) and U4 (#1734) are not started. FC.SDK 6.1
+learns from it which Canon bodies come and go.
+
+Written 2026-10-22, raised by the owner: a sibling that does for USB what `Serial.Lib` did for serial ports
+(`serial-lib.md`): one place that knows the machine's USB devices, where each one hangs, when each one comes and goes, and
+how to talk to one directly, behaving the same way on every call (deadlines, cancellation, typed failures). TianWen and
+FC.SDK depend on it.
 
 ## Why: what the SV605CC bench sessions needed and did not have
 
@@ -43,13 +48,27 @@ SetupAPI (the parent chain and location paths), with the descriptors read throug
 TianWen uses it to say, in a device's description and in the node's log, where it hangs ("behind the VL817 in the
 Gemini box, port 2"), and to group devices by the box they hang off.
 
+**In the library (1.0):** every device from each host controller down, with its hub and port, VID/PID, its own name and the
+system's, its serial number, instance path, location path and the time it arrived. In TianWen, which USB device a device of
+the node's is (`UsbDeviceMatch`: a COM port by its socket, a camera by its maker's ids and its name), and the hub and port
+of every arrival and removal in the node's log. **Open:** the speed, `bMaxPower`, a hub named by its chip, and where a device
+hangs in its description.
+
 ## U2: arrivals and removals
 
-Tracked by #1745 (moved here from `serial-lib.md`'s open question 3). Every arrival and removal while the node runs,
-from the platform's notifications (Windows `CM_Register_Notification` with no window, Linux udev netlink), with the
-arrival and removal times Windows keeps (`DEVPKEY_Device_LastArrivalDate` / `LastRemovalDate`) for anything missed. A hub
-whose devices all leave and return together is ONE hub reset. Serial.Lib's port enumeration and discovery react to the
-same events. What TianWen says with them (the run's notes, beside a lost frame) is #1745's.
+**DONE (2026-12-24)**, tracked by #1745 (moved here from `serial-lib.md`'s open question 3). The library reports every
+arrival and removal, from the platform's notifications (Windows `CM_Register_Notification` with no window, Linux netlink),
+with the times Windows keeps of them; what changed is worked out from the tree, so a notification that is lost or doubled
+costs nothing. The node watches for as long as it runs and folds them into what happened: a hub whose devices all leave and
+return together is ONE hub reset, one line and one note, and a device's fault, a lost frame and the reason a night ended
+say what USB did to that device just before. All of it: `../architecture/hosting-api.md`, "What comes and goes on the
+node's USB".
+
+**What is left of it:**
+
+- **A hub that resets under a running TianWen has not been seen.** The library's watch was, on Windows with a hub and an EOS
+  6D on it (2026-12-24, its own `CLAUDE.md`, "Measured"); on Linux only with a device made of software.
+- **Discovery does not react to it.** A device that is plugged in is found by the next Discover, as before.
 
 ## U3: transfers, and FC.SDK on them
 
@@ -68,10 +87,11 @@ them, and the user names a port once (a box that names its own ports, as Pegasus
 
 ## Repository shape
 
-As Serial.Lib: `SharpAstro/USB.Lib`, package `SharpAstro.Usb`, the org's CI and versioning pattern
-(`../.github/docs/dotnet-ci-pattern.md`), the reliability tests living with the code (a real hub's tree on the bench;
-the transfer path against a loopback where one can be made), and TianWen and FC.SDK taking it through `UseLocalSiblings`
-and the release dance, never a local feed. The descriptors and the platform calls are its own; nothing in it knows an
+As built: `SharpAstro/USB.Lib`, package `SharpAstro.Usb`, the org's CI and versioning pattern
+(`../.github/docs/dotnet-ci-pattern.md`), the reliability tests living with the code (CI plugs a virtual device into a real
+Linux kernel; `USB.Lib.Tool` prints the tree and each change on a bench; for U3, the transfer path against a loopback where
+one can be made), and TianWen and FC.SDK taking it as a sibling (`UseLocalSiblings` here) and through the release dance,
+never a local feed. The descriptors and the platform calls are its own; nothing in it knows an
 astronomy device.
 
 ## Open questions

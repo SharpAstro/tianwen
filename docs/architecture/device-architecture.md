@@ -421,6 +421,24 @@ lists the ports (`IExternal.ListSerialPorts`, 0.1 to 0.2 ms on the owner's lapto
 
 Pinned by `StoredSerialPortTests` over a fake host that names its ports in plug order; **not yet seen on a Linux computer**.
 
+#### Which USB device it is, for what USB does to it (#1745)
+
+"Its USB hub reset 2 s earlier" stands beside a device's fault (`hosting-api.md`, "What comes and goes on the node's USB"), so the
+node has to know which of the computer's USB devices that device is. No camera maker's SDK says it. `UsbDeviceMatch` goes by
+the evidence, and says nothing where there is none:
+
+- **A serial device by its port**: the one a connect would open (above), and the USB device in that port's socket
+  (`ListedSerialPort.UsbLocation`, written as USB.Lib writes a socket). The port goes when the device does, so one that is away
+  keeps the port it had until another device has that name or that socket.
+- **Any other by its maker's ids** (`DeviceBase.CanBeUsbDevice`, which a family overrides), and among several of that maker's by
+  the nearest name: "ZWO ASI294MC Pro" is the "ASI294MC Pro" and not the "ASI294MC".
+- **Where it can still be one of several** (two alike), only what is true of all of them is said of it.
+- **Nothing is said of a device that nothing ties to USB**: one driven through ASCOM or Alpaca, one on the network, PHD2's
+  camera. Its faults read as they always did.
+
+**A new device family with a USB cable of its own overrides `CanBeUsbDevice`**, with the ids of its maker's own udev rules; one
+with a serial port needs nothing. Pinned by `UsbDeviceMatchTests`, with the ids of real devices.
+
 #### Step 3: match on the evidence, and say what was followed
 
 Tracked by #2040 (done but for the MAC, below); validated on hardware by #2041 (one card per mount and connection path, milestone `hardware-verification`). **The identity ladder**, the most stable name a device offers first:

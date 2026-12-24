@@ -78,8 +78,8 @@ Full rules: `docs/architecture/sibling-builds-and-releases.md`. A release is one
 version literal in a csproj or workflow is a regression.
 
 - In-house libraries (`DIR.Lib`, `SdlVulkan.Renderer`, `Console.Lib`, `FITS.Lib`, `FC.SDK`, `ZWOptical.SDK`, `QHYCCD.SDK`,
-  `Fonts.Lib`, `SER.Lib`, `Lzip.Lib`, `Serial.Lib`, `LAN.Lib`, `Node.Lib`, `WebGl.Renderer`, `AppShell`, `TianWen.DAL`,
-  `Codecs`) are sibling clones at `../<repo>`.
+  `Fonts.Lib`, `SER.Lib`, `Lzip.Lib`, `Serial.Lib`, `USB.Lib`, `LAN.Lib`, `Node.Lib`, `WebGl.Renderer`, `AppShell`,
+  `TianWen.DAL`, `Codecs`) are sibling clones at `../<repo>`.
 - **One property, `UseLocalSiblings`, switches all of them to ProjectReference, and only when EVERY sibling folder exists
   under its repo's current name**; override with `-p:UseLocalSiblings=false`. CI always uses packages.
 - A sibling is one `SiblingReference` line in the csproj (never a paired ItemGroup), also in the `Exists(...)` list
@@ -184,6 +184,8 @@ driver (a new native driver ships its doc in its first commit).
   port that cannot be an instrument is not probed (`SerialProbeExclusion`).
 - **Every read on an `ISerialConnection` ends at its `ReplyTimeout`**; raise it for a reply that waits on motion, never
   make it infinite. Serial I/O is Serial.Lib's; closing is asynchronous (`TryCloseAsync`, `CloseInBackground`).
+- **A device's fault is said with what USB did to it** (`UsbTroubleBeside`, the node's `UsbHistory`): a new line about a lost
+  device or frame owes it, and a new device family on USB overrides `DeviceBase.CanBeUsbDevice`.
 - **A run claims its devices from the hub** (`TryAcquireLease`, `DeviceLeaseSet`, `DeviceOwnershipGate`); every new kind
   of run owes the same. Read `Driver` only after `ConnectAsync(hub)`. Reads are never leased.
 - **Never guard hardware access on a UI flag**: ask `DeviceOwnershipGate` and show its refusal. `DisconnectAsync(force:

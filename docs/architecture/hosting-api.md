@@ -29,7 +29,7 @@ broadcasts into the ring).
 `TianWen.Lib.Sequencing.NoteKind` (run started, phase, session failed, guide star lost, plate solve failed, mount
 limit and so on), set by `SessionNotes` and by every note the node words itself (`EventBroadcaster`'s literals, and `NodeRunWatch`,
 `NodeRuns.NoteFault` and `NodeProfiles`, whose kinds are `RunStoppedUnwatched`, `RunFaulted` and `ProfilesReconciled`;
-the first two are safety kinds), so a consumer keys on the
+the first two are safety kinds; and `NodeUsbWatch`, whose kinds are `UsbDeviceDropped`, `UsbDeviceGone` and `UsbDeviceBack`), so a consumer keys on the
 kind and never on a message's wording. A client's desktop alert is the reason: its allowlist and its grouping read
 `NotificationEntry.Kind`. It travels as a nullable string (`NotificationDto.Kind`, `set`, never `required`), on the
 `NOTIFICATION` push and in the ring alike; an older node sends none and a name this build does not know is not an
@@ -769,6 +769,41 @@ It found one bug the in-process tests could not: a filter wheel's reading carrie
 `Position`, which is its FOCUS OFFSET (the fake's Red is +20), as the wheel's slot. `ReadFilterWheelAsync` reads the
 slot from `GetPositionAsync` now (-1 while the wheel turns), and `DeviceHubReadingTests` turns a wheel to a slot
 whose offset is not its number, where the old test compared the reading with the same wrong field.
+
+## What comes and goes on the node's USB
+
+#1745, `../plans/usb-lib.md` U2. "The camera stopped" is often the hub. The node watches its computer's USB for as long as it
+runs (`NodeUsbWatch`, a `BackgroundService`, over `IUsbBus`, which is `SharpAstro.Usb`'s watch) and keeps what it saw in
+`UsbHistory`. The log, the feed and every line that says a device failed read it there.
+
+- **Each arrival and removal is a Debug line** (time, name, VID:PID, instance id, port and hub, location path, serial port)
+  and a `USB-CHANGED` event.
+- **What happened in one go is said once.** What leaves within 2 s of another left with it, and the whole is said 2 s after
+  the last of it is back, or once something has stayed away for 10 s; what comes back after that is said on its own. It is
+  always a line in the log, and a note in the feed where it hit a device the node has connected or a run holds. `UsbWords` is
+  the one wording, for the log, the feed and a device's fault.
+- **A hub is blamed only where it was the hub**: it left too, or it stayed and everything on it left, two devices or more.
+  Two devices in the computer's own ports that drop together are said as two.
+- **A hub with a bad cable resets all night.** After a `UsbDeviceDropped` note the next ones about the same devices are held
+  back for 5 minutes and counted; the log has each of them. That a device is gone, or back after that, is always said.
+- **A run asks `IUsbHistory`**, which a host that watches nothing does not have: a reconnect and a picture that did not come
+  ask about the last 2 minutes, a lost frame about the time since its exposure began, and the reason a night ended about the
+  whole run. So the line about frame #7 ends in "Its USB hub reset 2 s earlier.", and a night that a lost mount ended sends
+  the person to the hub's power and not to the mount's.
+- **`GET /api/v1/usb/changes`** (`TianWenNodeClient.GetUsbChangesAsync`) lists the last 256, the newest last, and is
+  authoritative; `USB-CHANGED` (`Data["Usb"]`, one `UsbChangeDto`, read back by `UsbChangeDto.TryFromEvent`) is the latency
+  hint, sent before the serial port of a device that has just arrived is known. A node that does not watch answers 501: an
+  empty list would say that nothing has moved.
+- **A serial number, an instance id and the name the system gave a device never leave the computer**: a phone on charge is a
+  USB device too, and its name can be its owner's. They stand in the node's own log.
+- **Not watched**: under `--fake-devices`, and on macOS, for which USB.Lib has no watch; the log says so once. A watch that
+  breaks, as on a computer that has just woken, is said once, begins again after a minute and finds what came back meanwhile.
+
+What it cannot say: Windows recorded a hub that was pulled 2.5 s late (2026-12-24, 3 of 3, USB.Lib's `CLAUDE.md`), so a fault
+said in that moment can stand without its cause, which the note brings seconds later. Which device of the node's it was is
+worked out, not known (`device-architecture.md`, "Which USB device it is"). Pinned by `UsbHistoryTests`, `NodeUsbWatchTests`,
+`UsbDeviceMatchTests` and `NodeUsbChangesTests` over a scripted bus, and beside a fault by `SessionFaultCounterTests`,
+`SessionImagingTests` and `SessionLifecycleTests`; **not yet seen with a hub that resets under a running node**.
 
 ## Profiles: the node is the one writer
 
