@@ -77,17 +77,20 @@ public class SessionGuiderLossTests(ITestOutputHelper output)
     }
 
     /// <summary>
-    /// Runs <paramref name="stage"/> to its end, and throws what it throws, with somebody at the computer who starts a guider that is gone after
-    /// <paramref name="guiderAway"/>, <see cref="Away"/> unless given (<paramref name="comesBack"/>), and a mount that goes silent for <see cref="Away"/>
-    /// (<paramref name="mountGoesSilent"/>).
+    /// Runs <paramref name="stage"/> to its end, and throws what it throws, with somebody at the computer who starts a guider that is gone <see cref="Away"/> after
+    /// the run says that it waits for it (<paramref name="comesBack"/>), or at once (<paramref name="guiderIsBackAtOnce"/>), and a mount that goes silent for
+    /// <see cref="Away"/> (<paramref name="mountGoesSilent"/>).
     /// </summary>
+    /// <remarks>
+    /// Not that long after it went: the clock goes on while a busy machine is late with the run, which then found the guider there and had nothing to wait for.
+    /// </remarks>
     private static async Task<Log> RunAsync(SessionTestContext ctx, Func<CancellationToken, Task> stage, CancellationToken ct,
-        bool comesBack = true, Func<ValueTask<bool>>? mountGoesSilent = null, Func<ValueTask>? onIteration = null, TimeSpan? guiderAway = null)
+        bool comesBack = true, Func<ValueTask<bool>>? mountGoesSilent = null, Func<ValueTask>? onIteration = null, bool guiderIsBackAtOnce = false)
     {
         var guider = GuiderOf(ctx);
         var mount = MountOf(ctx);
         var log = new Log();
-        DateTimeOffset? goneSince = null, silentSince = null;
+        DateTimeOffset? waitedForSince = null, silentSince = null;
 
         ctx.TimeProvider.ExternalTimePump = true;
         var work = ctx.Track(Task.Run(async () => await stage(ctx.Token), ctx.Token));
@@ -108,8 +111,8 @@ public class SessionGuiderLossTests(ITestOutputHelper output)
                 if (guider.IsGone)
                 {
                     log.LightsWhenGone ??= ctx.Session.TotalFramesWritten;
-                    goneSince ??= now;
-                    guider.IsGone = !comesBack || now - goneSince < (guiderAway ?? Away);
+                    waitedForSince ??= ctx.Session.CurrentActivity is WaitingForTheGuider ? now : null;
+                    guider.IsGone = !comesBack || !(guiderIsBackAtOnce || now - waitedForSince >= Away);
                 }
 
                 if (silentSince is null && mountGoesSilent is not null && await mountGoesSilent())
@@ -271,7 +274,7 @@ public class SessionGuiderLossTests(ITestOutputHelper output)
         guider.GuidesOnWhileGone = true;
         guider.IsGoneWhenAskedTo(nameof(IGuider.StopCaptureAsync), 2); // the first is before the slew to the target
 
-        var log = await RunAsync(ctx, Observing(ctx), ct, guiderAway: TimeSpan.Zero); // the network is back at once
+        var log = await RunAsync(ctx, Observing(ctx), ct, guiderIsBackAtOnce: true); // as the network is
 
         log.LightsWhenGone.ShouldNotBeNull("premise: it went");
         ctx.Session.MeridianFlipCount.ShouldBe(1);

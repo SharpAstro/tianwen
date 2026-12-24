@@ -174,7 +174,8 @@ public class SessionLostConnectionTests(ITestOutputHelper output)
             mountLimits: new MountLimitConfiguration(Enabled: true, HorizonResponse: MountLimitResponse.Park));
         var (mount, ra) = await PointAsync(ctx, ct);
         mount.LostStops = 1;
-        UnplugForAMoment(mount, c => mount.SetPositionAsync(ra, -80, c));
+        // Five hours past the meridian, where what is low sets: a limit is for that alone.
+        UnplugForAMoment(mount, c => mount.SetPositionAsync(CoordinateUtils.ConditionRA(ra - 6), -30, c));
 
         await Should.NotThrowAsync(async () => await ctx.Session.PollDeviceStatesAsync(ct));
 

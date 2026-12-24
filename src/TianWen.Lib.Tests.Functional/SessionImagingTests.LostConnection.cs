@@ -196,15 +196,16 @@ public partial class SessionImagingTests
         ctx.External.MaxFitsWrites = 100;
         var wheel = ctx.FilterWheel.ShouldBeOfType<FakeFilterWheelDriver>();
         wheel.Filters[Red].Position.ShouldNotBe(wheel.Filters[Green].Position, "premise: the focuser is wanted for the change");
-        var outage = new Outage(ctx, ctx.Focuser, away: null, () => TakesFrame(ctx, 2));
+        var outage = new Outage(ctx, ctx.Focuser, away: null, () => TakesFrame(ctx, 1));
 
         var next = await ImageUntilTheLoopEndsAsync(ctx, outage.Step, ct);
 
         var gone = outage.From.ShouldNotBeNull("premise");
         output.WriteLine($"{next}; gone from {gone:T}: {string.Join(", ", ctx.Session.ExposureLog.Select(static e => $"{e.Timestamp:T} {e.FilterName}"))}");
         next.ShouldBe(ImageLoopNextAction.AdvanceToNextObservation);
-        // One minute on, so that none of them had begun before.
-        ctx.Session.ExposureLog.Where(entry => entry.Timestamp > gone + TimeSpan.FromMinutes(1)).Select(static entry => entry.FilterName).Distinct().Count().ShouldBe(2);
+        ctx.Session.ExposureLog.Select(static entry => entry.FilterName).Distinct()
+            .ShouldBe([wheel.Filters[Red].Filter.DisplayName, wheel.Filters[Green].Filter.DisplayName], ignoreOrder: true);
+        ctx.Session.ExposureLog[1].Timestamp.ShouldBeGreaterThan(gone, "premise: it was gone before the change, which is after the first light");
     }
 
     /// <summary>One that does not come back ends the run like a camera that does not: nobody knows what the lights would be taken through.</summary>
