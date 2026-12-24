@@ -818,8 +818,9 @@ public static class ClassicalStarRemover
             var tops = TopsOf(found);
             _burntHeight = BurntHeight(found, tops);
             // What the star catalogue says of each source, in the order of the sources; nothing without one.
-            var witness = CatalogueStars?.Where(s => !Giants.Any(g => g.Filled(s.X, s.Y))).ToArray() is { Length: > 0 } catalogued ? CatalogueWitness.Read(catalogued, found, Light, lumPsf.Fwhm, _burntHeight > 0 ? BurntOutLevel.LevelFraction * _burntHeight : double.PositiveInfinity, logger) : null;
-            CatalogueFinding[] Ask(PointSource[] asked) => witness?.Judge(Array.ConvertAll(asked, AtItsMiddle), Light) ?? new CatalogueFinding[asked.Length];
+            Func<PointSource, double>? blue = _channels == 3 ? BlueLight : null;
+            var witness = CatalogueStars?.Where(s => !Giants.Any(g => g.Filled(s.X, s.Y))).ToArray() is { Length: > 0 } catalogued ? CatalogueWitness.Read(catalogued, found, Light, lumPsf.Fwhm, _burntHeight > 0 ? BurntOutLevel.LevelFraction * _burntHeight : double.PositiveInfinity, logger, blue) : null;
+            CatalogueFinding[] Ask(PointSource[] asked) => witness?.Judge(Array.ConvertAll(asked, AtItsMiddle), Light, blue) ?? new CatalogueFinding[asked.Length];
             var said = Ask(found).ToList();
             // On a photo of few burnt-out stars the flat tops that height was read off are nebulae and soft stars. It still is no higher than
             // where stars burn out, but a nebula may reach half of it. So it is read again without the sources the catalogue has whole, and
@@ -1469,8 +1470,10 @@ public static class ClassicalStarRemover
         }
 
         // The light just past a star's own on the eight sides of a place, a star as wide as the finder has it.
-        private SourceSides SidesOf(double x, double y, in PixelRect ground)
-            => SourceSides.At(_lum, _width, _absent, Square(ground, (int)Math.Round(x), (int)Math.Round(y), SourceSides.Reach(lumPsf.Fwhm), write: false), x, y, lumPsf.Fwhm);
+        private SourceSides SidesOf(double x, double y, in PixelRect ground) => SidesOf(_lum, x, y, ground);
+
+        private SourceSides SidesOf(float[] plane, double x, double y, in PixelRect ground)
+            => SourceSides.At(plane, _width, _absent, Square(ground, (int)Math.Round(x), (int)Math.Round(y), SourceSides.Reach(lumPsf.Fwhm), write: false), x, y, lumPsf.Fwhm);
 
         // How much of its height a source has of its own, over the middle one of its eight sides: the finder weighs it against the sky of a block of the photo.
         // Beside a step in a stack's frame count that sky is far too dark, and every peak of the noise on the bright side was a star: 893 of them in 8 px along the
@@ -1501,6 +1504,9 @@ public static class ClassicalStarRemover
 
         // A source's light over its sky, on the finder's own scale.
         private double Light(PointSource s) => s.Significance * (double)_rms[s.PeakY * _width + s.PeakX];
+
+        // Its light in the photo's blue, over the middle one of its eight sides.
+        private double BlueLight(PointSource s) => SidesOf(_work[^1], s.X, s.Y, _frame).Own;
 
         // A top this far under the height at which the photo's stars burn out is no burnt-out star's, and where the photo does not say how
         // high that is, neither is one the catalogue has whole. Nor is one that is not even flat, where the catalogue has no light: a core

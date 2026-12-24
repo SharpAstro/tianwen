@@ -65,6 +65,41 @@ public class NebulaKnotsTests(ITestOutputHelper output)
     }
 
     /// <summary>
+    /// Two sources on plain sky that a catalogue lacks although it goes four magnitudes deeper than they are bright. One is as blue as the stars: a small galaxy.
+    /// The other is a carbon star, with next to no blue light, and the catalogue is cut off by that.
+    /// </summary>
+    [Fact(Timeout = 300_000)]
+    public async Task ACarbonStarIsAStarAlthoughTheCatalogueGoesFarDeeper()
+    {
+        (double X, double Y) galaxy = (900, 400), carbon = (250, 300);
+        var field = MakeField(3, extra: [new(galaxy.X, galaxy.Y, 40 * Sigma, false)], burntOut: false, clear: [galaxy, carbon]);
+        var planes = new float[3][,];
+        for (var c = 0; c < planes.Length; c++)
+        {
+            planes[c] = new float[Size, Size];
+            var light = field.Image.GetChannelSpan(c);
+            var height = (c switch { 0 => 80, 1 => 20, _ => 0 }) * Sigma;
+            for (var i = 0; i < light.Length; i++)
+            {
+                var (dx, dy) = ((i % Size) - carbon.X, (i / Size) - carbon.Y);
+                // As the scene's stars are drawn, 3 px wide.
+                planes[c][i / Size, i % Size] = light[i] + (float)(height * Math.Pow(1.0 + (((dx * dx) + (dy * dy)) * 4.0 * (Math.Pow(2.0, 1.0 / 3.0) - 1.0) / 9.0), -3.0));
+            }
+        }
+        var photo = new Image(planes, field.Image.BitDepth, field.Image.MaxValue, 0f, 0f, field.Image.ImageMeta);
+        var rng = new Random(5);
+        List<FrameStar> catalogue = [.. ClassicalStarRemoverCatalogueTests.CatalogueOf(field, lacks: [galaxy]),
+            .. Enumerable.Range(0, 3000).Select(_ => new FrameStar((float)(Size * rng.NextDouble()), (float)(Size * rng.NextDouble()), (float)(20.2 + rng.NextDouble())))];
+        var plate = await ClassicalStarRemover.BuildAsync(photo, catalogue, options: null, cancellationToken: TestContext.Current.CancellationToken);
+
+        StarFitOutcome[] At((double X, double Y) at) => [.. plate.Stars.Where(s => Math.Abs(s.X - at.X) < 1.5 && Math.Abs(s.Y - at.Y) < 1.5).Select(static s => s.Outcome)];
+        output.WriteLine($"galaxy: {string.Join(", ", At(galaxy))}; carbon star: {string.Join(", ", At(carbon))}, {ErrorRms(plate, field, carbon.X, carbon.Y, 3.0):F2} noises off");
+        At(galaxy).ShouldBe([StarFitOutcome.Knot]);
+        At(carbon).ShouldBe([StarFitOutcome.Subtracted]);
+        ErrorRms(plate, field, carbon.X, carbon.Y, 3.0).ShouldBeLessThan(2.0);
+    }
+
+    /// <summary>
     /// What glows in a globular cluster is starlight, and what stands in it are its stars, run into one another: the catalogue lacks two in three of them in the
     /// core of Omega Centauri. The same small sources stay on a nebula.
     /// </summary>
