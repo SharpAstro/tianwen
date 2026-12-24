@@ -105,7 +105,10 @@ internal sealed class External(
     {
         var described = SerialPorts.Enumerate();
         return [.. described.Select(info => new Discovery.ListedSerialPort(
-            $"{ISerialConnection.SerialProto}{info.PortName}", Discovery.SerialPortIdentity.Of(info, described)))];
+            $"{ISerialConnection.SerialProto}{info.PortName}", Discovery.SerialPortIdentity.Of(info, described))
+        {
+            UsbLocation = Discovery.ListedSerialPort.UsbLocationOf(info),
+        })];
     }
 
     public ValueTask<ResourceLock> WaitForSerialPortEnumerationAsync(CancellationToken cancellationToken) => _serialPortEnumerationSemaphore.AcquireLockAsync(cancellationToken);

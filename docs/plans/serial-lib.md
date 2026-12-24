@@ -4,7 +4,7 @@
 1.1 adds reads with no deadline and a loopback pair, 1.2 the Bluetooth device behind a port), and TianWen's `SerialConnection` is an adapter over it
 ("What shipped", below). #407 closes with P3. The 2026-09 bench findings it must cover are in
 "What the 2026-09 bench sessions added" (#780, #781, #783, #784, #809, #810), and the 2026-10-21 bench added #1744
-(a device that moved port, done in TianWen) and #1745 (a USB arrival and removal log). Motivated by the Gemini FlatPanel Lite hardware bring-up
+(a device that moved port, done in TianWen) and #1745 (a USB arrival and removal log, done as `usb-lib.md` U2). Motivated by the Gemini FlatPanel Lite hardware bring-up
 (branch `fix/gemini-flat-panel`), which proved that .NET's `System.IO.Ports.SerialPort` is not
 trustworthy for our use. Serial is load-bearing for an astro app (mounts, focusers, filter wheels,
 cover/calibrators, flat panels; OnStep, LX200/Meade, Skywatcher, iOptron, QHYCFW/QFOC, Gemini), so
@@ -119,8 +119,8 @@ instance path (the socket and hub), COM port and parent hub; a hub whose devices
 reset; and a device a run holds that leaves or re-arrives said beside the run's lost frames and errors. Windows offers
 notifications with no window (`CM_Register_Notification`) and the arrival and removal times for anything missed; Linux
 has udev. It is open question 3 below (hot-plug notifications), so the watcher belongs in the lib, and TianWen's node
-consumes it. **Moved to USB.Lib (2026-10-22):** USB's events and its tree are a sibling of their own, `usb-lib.md` U2,
-which Serial.Lib's enumeration reacts to.
+consumes it. **Moved to USB.Lib (2026-10-22) and done there (2026-12-24):** USB's events and its tree are a sibling of their
+own, `usb-lib.md` U2. Serial.Lib's enumeration does not react to them yet; the node reads the ports again when they come.
 
 Also owed by the lib, and already known before the bench sessions:
 - the abandoned-write guard: a Bluetooth SPP port accepts an open and never completes a write

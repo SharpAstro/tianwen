@@ -455,6 +455,14 @@ namespace TianWen.RemoteClient
         // Devices + preview
         // ---------------------------------------------------------------------------------
 
+        /// <summary>
+        /// <c>GET /usb/changes</c>: the USB devices that arrived at the node's computer or left it of late, the newest last (#1745).
+        /// Authoritative; the <c>USB-CHANGED</c> push is the latency hint (<see cref="UsbChangeDto.TryFromEvent"/>). A node that does not
+        /// watch USB answers 501 and says why.
+        /// </summary>
+        public Task<NodeResult<UsbChangeDto[]>> GetUsbChangesAsync(CancellationToken cancellationToken) =>
+            GetAsync("api/v1/usb/changes", HostingJsonContext.Default.ResponseEnvelopeUsbChangeDtoArray, _timeouts.Control, cancellationToken);
+
         /// <summary><c>GET /devices/structured</c> -- URIs, type and live connected state. The plain
         /// <c>/devices</c> returns pre-formatted display strings a client cannot act on.</summary>
         public Task<NodeResult<DeviceDto[]>> GetDevicesAsync(CancellationToken cancellationToken) =>

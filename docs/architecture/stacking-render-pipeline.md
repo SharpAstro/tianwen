@@ -660,28 +660,60 @@ roughly halves as the target climbs, as tan(zenith distance) does: it is in the 
 carried it (Bayer drizzle R-G +0.107, +0.223 and B-G -0.069, -0.152; AHD about half of that, because a demosaic pulls red and
 blue toward green).
 
+**And a lens draws each colour at a size of its own (#2916).** Its focal length is another for every colour, so the further a star stands from the
+middle, the further apart its colours lie. With a 24 mm lens behind a dual-band filter red is 0.122 % larger than green: 2.7 px in the corners of a
+3,859 px wide photo, where one shift a frame left every star a red tail. The newest colour stack of each of 21 pairs of lens and camera
+(2026-12-24, up to 4,000 lone stars each): 24 and 25 mm 1.5 to 2.7 px at the corner in red, 270 mm behind a 3 nm dual-band filter 0.9, 35 mm 0.6 to
+0.7, 180 mm behind such a filter 0.5, the other 14 under 0.35; blue 0.6 px on the 25 mm. A term of the third order took nothing more away on
+the 24 mm photo. So a colour is placed by its shift and made as small as green about the frame's middle (`ChannelShifts.Larger`).
+
 **The one primitive.** `Image.ChannelOffsets(stars, reference: green)` (`TianWen.Lib.Imaging`,
-`Image.ChannelOffsets.cs`) is the ONLY place a colour's offset is measured: the median centroid offset of each colour from the
-reference over the frame's stars, with the star count and the stars' spread, on a raw Bayer mosaic (each colour on its own
+`Image.ChannelOffsets.cs`) is the ONLY place a colour's offset is measured: how far each colour's light lies from the
+reference over the frame's stars, with the star count and what one star alone is off by, on a raw Bayer mosaic (each colour on its own
 photosites at their TRUE positions, the cell position taken out) and on a debayered image alike. A frame with too few usable
 stars reads nothing (`ChannelOffsetsResult.IsMeasured` false, NaN, never zero). The stacker, `tianwen image channel-offsets`
 and any later reader (the viewer, the session) ask it and never re-derive it.
+
+**A colour is read off all the stars together, never star by star (`ColourSums`, #2916).** Red and blue have a photosite every second pixel. A star
+1.5 px wide, as a short lens draws it, lights one or two of them, and its own centroid is its nearest photosite: half a pixel of scatter a star.
+That alone would even out. But a star counted only when red and blue both read within a pixel of green, so a red that lies to one side chose the
+stars by their place in the cell, and with them blue. On drawn stars 1.5 px wide with blue exactly on green, 8 to 14 % of them passed and said blue
+lay 0.3 px off; on the 24 mm night of 2025-01-14 a frame read red at (+0.17, +0.31) px and blue at (-0.06, -0.21) where its finished stack has them
+at (+0.33, +0.09) and (0, 0), so the alignment put blue 0.2 px OFF its place. Stars wide enough to be read one by one leaned too where the lens
+draws red larger, since the ones near the edge lay over the pixel. Now each star's light under a round weight and its first moment about where the
+law puts it are added over the stars and divided once, at the end: what the photosites miss of one star they have too much of in another. The
+weight follows the colour's own width (1.2 times it, 2 to 4 px), and no star is left out for what its red or blue says. On the drawn stars that
+reads both colours to about 0.02 px (rms) over 300 of them. The limits are asked of the law that settles, not of a step on the way to it
+(a first step can overshoot): the shift at the frame's middle (`MaxOffsetPx`) and the share (`MaxLarger`), since in pixels a share grows with the frame. The reference is still read star by star: green has a photosite in every row and column.
+Then it is read once more through each colour's own window, and those two readings are compared. A lens draws a corner star lopsided, so its middle
+lies elsewhere for every width of the window, and against green's own, narrower centroid both colours read 0.007 % smaller than they are (HD 71216, the
+Lagoon): the aligned stack had red 0.13 px and blue 0.17 px off in its corners, where they had lain right. Through one window the frames of five nights
+agree with their stacks made without an alignment to 0.03 px in the corners.
+At the frame's middle it puts both colours within 0.06 px of where those stacks have them (Orion, Tarantula, Pleiades, HD 71216, the Lagoon); the old
+reading was up to 0.06 px off there too, since their stars are wider.
 
 **Where it applies.** The measure pass reads each colour frame's offsets once, on the CALIBRATED MOSAIC with the stars its
 detection just found (no second detection pass), as `ChannelShifts` in the frame's own source pixels, taken out BEFORE the
 registration transform (dispersion belongs to the optics and the frame's axes, not the sky). Then:
 
+- **How much larger a colour is, is the run's** (`ColourMagnification.OfRun`): the middle one of the frames' own readings, since it belongs to the
+  lens and the filter and one frame's few stars say it badly. A frame with too few stars for a reading has it too. It is taken out where it stands three
+  times over its error and moves a colour by 0.05 px in the corner; else the frames are placed by their shifts alone, as before.
 - **Debayered paths** (in-RAM warp producer, `TilePipelined`): each colour plane is warped by `ChannelShifts.Compose`, its own
-  translation then the frame's transform. These planes come out of a demosaic that pulled red and blue toward green, so the
+  translation and its size, then the frame's transform: one resampling, as before. These planes come out of a demosaic that pulled red and blue toward green, so the
   strategies remove the offsets the demosaic LEFT (a second reading, taken once in the measure pass on the same demosaic the
   stack uses), not the mosaic's full shift, which would overshoot (AHD keeps about 80 % of red's and 50 % of blue's).
-- **Bayer drizzle** (`BayerDrizzle`, `TilePipelinedDrizzle`): each photosite colour is deposited at `ChannelShifts.CanvasDelta`
-  from where the transform alone puts it, with the mosaic's reading, so drizzle and the debayered paths agree.
+  **Where the colours lie pixels apart a demosaic cannot be put right afterwards:** it has given a small star's red a false core on green, beside its
+  own light further out. The second reading follows the core, so at the edge of the 24 mm photo red stays 1.3 px out (1.9 before); moved by all of
+  its light the false core would stand as a red dot on the star's other side. A drizzle has no such core.
+- **Bayer drizzle** (`BayerDrizzle`, `TilePipelinedDrizzle`): each photosite colour is deposited where `ChannelShifts.OnCanvas` puts it,
+  beside where the transform alone would, with the mosaic's reading, so drizzle and the debayered paths agree.
 - A frame with too few stars aligns with zero offsets and is counted in the run's one `colour alignment:` log line (median and
   longest red and blue offsets); `--no-colour-align` (`StackingOptions.AlignColours`) switches the whole step off.
 
 **The manifest carries the offsets.** `ManifestFrame.ColourOffsets` holds a matched frame's readings (six floats, the mosaic's
-red, green, blue as x,y pairs, or twelve with the demosaiced reading after them; `null` for an unmeasured frame). A `--manifest`
+red, green, blue as x,y pairs, or twelve with the demosaiced reading after them; `null` for an unmeasured frame), and
+`ManifestFrame.ColourMagnification` what the lens draws larger and the frame's middle (`null` where it draws nothing larger). A `--manifest`
 run (a starless or comet layer) takes a frame's recorded offsets with its recorded transform and does NOT measure that frame on
 its own plate, which for a starless plate has no stars to read: a layer built from a manifest is aligned exactly as the
 original run was, and writes the offsets through to its own manifest. A manifest written before this existed has none, so a
@@ -690,8 +722,14 @@ elsewhere. The schema version stays 1: an older reader ignores the key, a newer 
 `StackManifestTests` pins the round trip and the old file, and `ColourAlignmentStackingTests.AManifestRunUsesTheRecordedOffsetsAndDoesNotMeasure`
 pins the reuse with a manifest whose offsets were swapped for ones that correct nothing.
 
+**Not here:** the dataset's bake (`SessionRegistrar`) aligns no colours, neither by a shift nor by their size: its masters keep them where the lens
+put them, which is the dataset owner's to change.
+
 **Check.** The synthetic-lights test (`ColourAlignmentStackingTests`) reads the master's own stars on all four strategies
-and holds red and blue within 0.03 px of green aligned, and clear of it with `--no-colour-align`. The real-data check is
+and holds red and blue within 0.03 px of green aligned, in the corners too with a red drawn 0.8 % larger, and clear of it with `--no-colour-align`. Real frames: the 50 clear ones of the 24 mm night of 2025-01-14, drizzled. Over
+25 places of the photo red lay up to 2.2 px from green and lies within 0.52 now (by the shift that makes green's mean star, blurred, into red's, which
+needs no window: 1.14 px outward in the corners before, 0.04 inward now); blue lay 0.2 to 0.3 px off nearly everywhere, put there by the old
+reading, and lies within 0.15. The other real-data check is
 re-stacking M83 2025-03-07: median R-G and B-G centroid offsets in the master under 0.03 px (`tianwen image channel-offsets
 <master>` on a debayered master reads them).
 

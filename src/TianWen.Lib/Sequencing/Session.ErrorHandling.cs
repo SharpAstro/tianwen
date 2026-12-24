@@ -4,6 +4,7 @@ using System.Collections.Concurrent;
 using System.Threading;
 using System.Threading.Tasks;
 using TianWen.Lib.Devices;
+using TianWen.Lib.Devices.Usb;
 using TianWen.Lib.Extensions;
 using TianWen.Lib.Imaging;
 
@@ -68,9 +69,54 @@ internal partial record Session
     internal void OnDriverReconnect(IDeviceDriver driver)
     {
         var count = _driverFaultCounts.AddOrUpdate(driver, 1, static (_, current) => current + 1);
-        _logger.LogWarning("Driver {Device} fault count now {Count}/{Threshold}.",
-            driver.Name, count, Configuration.DeviceFaultEscalationThreshold);
+        _logger.LogWarning("Driver {Device} fault count now {Count}/{Threshold}.{Usb}",
+            driver.Name, count, Configuration.DeviceFaultEscalationThreshold, UsbTroubleBeside(driver));
     }
+
+    /// <summary>How long ago USB can have lost a device for that to be the cause of a fault it has now: a poll or two, a retry, a reconnect.</summary>
+    private static readonly TimeSpan RecentUsbTrouble = TimeSpan.FromMinutes(2);
+
+    /// <summary>
+    /// What USB did to <paramref name="driver"/>'s device since <paramref name="since"/> (#1745), or null: nothing, or nothing says which USB
+    /// device it is, or nobody watches USB here.
+    /// </summary>
+    private UsbTrouble? UsbTroubleOf(IDeviceDriver driver, DateTimeOffset since)
+    {
+        if (_usbHistory is not { } usb)
+        {
+            return null;
+        }
+        foreach (var (device, itsDriver) in Setup.Devices())
+        {
+            if (ReferenceEquals(itsDriver, driver))
+            {
+                return usb.TroubleOf(device, since);
+            }
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// The same as the end of a log line about the device's fault, a space before it, or nothing. Since <paramref name="since"/>, when an
+    /// exposure that was lost began, or else within <see cref="RecentUsbTrouble"/>.
+    /// </summary>
+    private string UsbTroubleBeside(IDeviceDriver driver, DateTimeOffset? since = null)
+        => UsbTroubleOf(driver, since ?? _timeProvider.GetUtcNow() - RecentUsbTrouble) is { } trouble ? $" {trouble.Said}" : "";
+
+    /// <summary>
+    /// Why the run ends on <paramref name="device"/>, in words for a person: <paramref name="says"/>, what USB did to it since the run began if
+    /// it did, and what to check, which is <paramref name="check"/> where USB has nothing to say.
+    /// </summary>
+    private string EndedBy(IDeviceDriver device, string says, string check)
+        => UsbTroubleOf(device, _phaseTimeline.TryPeek(out var began) ? began.StartTime : DateTimeOffset.MinValue) is { } trouble
+            ? $"{device.Name} {says}. {trouble.Said} Check {trouble.WhatToCheck}, then start again."
+            : $"{device.Name} {says}. Check {check}, then start again.";
+
+    /// <summary>What a person is told of a device that has used up its reconnects (<see cref="TryFindEscalatedDriver"/>).</summary>
+    private string KeepsLosingItsConnection(IDeviceDriver device) => EndedBy(device, "keeps losing its connection", "its power and its cable");
+
+    /// <summary>What a person is told of a device the run has given up waiting for.</summary>
+    private string DoesNotAnswer(IDeviceDriver device) => EndedBy(device, "does not answer any more", "its power and its connection");
 
     /// <summary>
     /// Current fault count for <paramref name="driver"/>. Returns <c>0</c> if the driver
@@ -309,7 +355,7 @@ internal partial record Session
         catch (Exception ex)
         {
             _logger.Log(_saidWithoutPicture.TryAdd(camera, true) ? LogLevel.Warning : LogLevel.Debug, ex,
-                "Camera {CameraName} did not give its picture: {Message}", camera.Name, ex.Message);
+                "Camera {CameraName} did not give its picture.{Usb} {Message}", camera.Name, UsbTroubleBeside(camera), ex.Message);
             await OnPollFailedAsync(camera, ex, cancellationToken);
             NoteSignOfLife(camera, given: false);
             return null;

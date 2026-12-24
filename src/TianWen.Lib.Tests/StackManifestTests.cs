@@ -109,6 +109,19 @@ namespace TianWen.Lib.Tests
                 mosaicOnly.TryGetColourShifts(out var only, out var noHalf).ShouldBeTrue();
                 only.Red.ShouldBe(new Vector2(0.1f, 0.2f));
                 noHalf.ShouldBeNull();
+
+                // What the lens draws larger goes with them (#2916), each half's its own; where it draws nothing larger no key is written.
+                a.ColourMagnification.ShouldBeNull();
+                (mosaic.Larger, mosaic.About).ShouldBe((Vector3.Zero, Vector2.Zero));
+                var (wide, left) = (
+                    mosaic with { Larger = new Vector3(.00122f, 0f, -.00031f), About = new Vector2(1929f, 1092.5f) },
+                    demosaiced.Value with { Larger = new Vector3(.00098f, 0f, 0f), About = new Vector2(1929f, 1092.5f) });
+                var sized = a with { ColourOffsets = ManifestFrame.OffsetsFrom(wide, left), ColourMagnification = ManifestFrame.MagnificationFrom(wide, left) };
+                await (read with { Frames = [sized] }).WriteAsync(path, TestContext.Current.CancellationToken);
+                var again = (await StackManifest.TryReadAsync(path, TestContext.Current.CancellationToken)).ShouldNotBeNull().Frames.ShouldHaveSingleItem();
+                again.TryGetColourShifts(out var wideAgain, out var leftAgain).ShouldBeTrue();
+                wideAgain.ShouldBe(wide);
+                leftAgain.ShouldBe(left);
             }
             finally
             {

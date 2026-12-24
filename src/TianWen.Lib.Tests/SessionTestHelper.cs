@@ -12,6 +12,7 @@ using TianWen.Lib.Astrometry.Focus;
 using TianWen.Lib.Astrometry.PlateSolve;
 using TianWen.Lib.Devices;
 using TianWen.Lib.Devices.Fake;
+using TianWen.Lib.Devices.Usb;
 using TianWen.Lib.Imaging;
 using TianWen.Lib.Sequencing;
 using Xunit;
@@ -86,10 +87,13 @@ internal static class SessionTestHelper
         NameValueCollection? cameraQuery = null,
         ImmutableDictionary<int, ImmutableArray<ScheduledObservation>>? spares = null,
         ILoggerProvider? logsTo = null,
+        IUsbHistory? usbHistory = null,
+        bool withRunClock = false,
         CancellationToken cancellationToken = default)
     {
         var timeProvider = new FakeTimeProviderWrapper(now ?? new DateTimeOffset(2025, 6, 15, 22, 0, 0, TimeSpan.Zero));
-        var external = new FakeExternal(output, timeProvider, callerName: SessionFolderName());
+        var runClock = withRunClock ? new DeviceClock(timeProvider, wakesLate: TimeSpan.Zero) : null;
+        var external = new FakeExternal(output, timeProvider, callerName: SessionFolderName()) { UsbHistory = usbHistory, RunClock = runClock };
         if (withCatalogStarField)
         {
             // The provider FakeExternal builds throws when ICelestialObjectDB is resolved unless this is set, and
@@ -228,9 +232,13 @@ internal static class SessionTestHelper
         var config = configuration ?? DefaultConfiguration;
         var obs = observations ?? DefaultScheduledObservations;
 
-        var session = new Session(setup, config, plateSolver, external, sp, new ScheduledObservationTree([.. obs], spares));
+        var session = new Session(setup, config, plateSolver, external, runClock is null ? sp : new ClockPerDevice(sp, () => runClock),
+            new ScheduledObservationTree([.. obs], spares));
 
-        return new SessionTestContext(session, external, timeProvider, cameraDriver, focuserDriver, mount.Driver, cover?.Driver, filterWheel?.Driver, cancellationToken);
+        return new SessionTestContext(session, external, timeProvider, cameraDriver, focuserDriver, mount.Driver, cover?.Driver, filterWheel?.Driver, cancellationToken)
+        {
+            RunClock = runClock,
+        };
     }
 
     /// <summary>
@@ -442,6 +450,13 @@ internal record SessionTestContext(
 ) : IAsyncDisposable
 {
     private readonly BackgroundWork _work = new BackgroundWork(TestCancellation);
+
+    /// <summary>
+    /// The clock of the run, where the test asked for one, and of the mount, in whose sleeps the run waits for a slew: a view of <see cref="TimeProvider"/>
+    /// that says whether either of them sleeps. While neither does, the run has something to do, and a pump can hold the clock for it (its
+    /// <c>clockHeld</c>) where the run waits for nothing else that needs the clock to move.
+    /// </summary>
+    public DeviceClock? RunClock { get; init; }
 
     /// <summary>Token for anything <see cref="Track(Task)"/>ed; cancelled by <see cref="DisposeAsync"/>.</summary>
     public CancellationToken Token => _work.Token;

@@ -65,6 +65,19 @@ tree or a thick cloud before part of its sky has no part in the stack there, so 
 how far each stack's rows, columns and checkerboard stand apart and warns of a striped one, and `dataset check-training` fails data cut from one. A
 store's sessions stay as they are; `--rebuild-session` stacks one again.
 
+**No red tails on the stars near the edge of a wide photo** (#2916). A lens draws each colour at a slightly different size; a 24 mm lens behind a
+dual-band filter puts red nearly 3 pixels further out than green in the corners. The stacker moved red and blue as a whole and could not undo that. It now
+reads off the stars how much larger the lens draws each colour, once for the whole run, and makes it as small as green without resampling
+the frames once more. A stack of too few frames for Bayer drizzle keeps about two thirds of the red tail on very small stars, since the
+demosaic has already drawn part of their red where green is. `image channel-offsets` prints it for a frame, and `--no-colour-align` switches all of it off. `dataset build` aligns no
+colours, as before.
+
+**Red and blue are put where they belong in photos with small stars, too** (#2916). On frames whose stars are under 2 pixels wide, the stacker
+misread how far red and blue lie from green, since each star lights only one or two of the sensor's red or blue pixels. On a 24 mm night it moved
+blue 0.2 pixels away from green instead of leaving it there. It now reads each colour off all the stars together, which on test stars of that size is right
+to about 0.02 pixels. `ChannelOffsetOptions.MaxOffsetPx` is now how far a colour as a whole may lie off at the middle of the photo, 5 pixels, no
+longer a limit for each star; how much larger it may be drawn is a limit of its own, `MaxLarger`, 2 %.
+
 **A training store chooses its demosaic** (#2787): `dataset build --debayer` sets how a colour session it does not
 Bayer-drizzle is demosaiced, VNG by default as before. On small stars VNG makes red and blue about a fifth wider than
 green, a purple rim round each star in the master; `MHCHeld` stays near what the photosites hold. A store baked without
@@ -182,6 +195,15 @@ opened on the port that has its own key, the adapter's serial number or the USB 
 in and its old name is another device's, the connect is refused and says to plug it back in or to run Discover. A port you type yourself, in an
 OnStep's settings or with `profile set-mount-port`, is opened as you typed it until a Discover finds the device again. The names on the Equipment tab
 ("Gemini Focuser Pro on /dev/ttyUSB0") follow the device too. Tested without a Linux computer: a report from one is welcome.
+
+**When USB loses a device, TianWen says so** (#1745). "The camera stopped" is often the hub: a power box whose USB hub resets takes the camera, the
+filter wheel and the focuser along, and each of them failed by itself with nothing to tie them together. TianWen watches the USB of the computer the rig is
+on now. "A USB hub reset: ZWO ASI294MC Pro, ZWO EFW and Gemini Focuser Pro were gone for 2 s." stands once in the notifications, with what to check
+where something did not come back. The lines about a lost frame, a lost picture and a reconnect say what USB did to that device just before, and a night
+that a lost device ended sends you to the hub where it was the hub. The log has every arrival and removal with its time, ids, hub and port, and
+`GET /api/v1/usb/changes` and the `USB-CHANGED` event give them to a client, without serial numbers. It works on Windows and Linux, for every device with a
+serial port and for the cameras, wheels and focusers of ZWO, QHY, Player One, SVBONY, ToupTek and Canon; a device driven through ASCOM or Alpaca cannot be
+tied to its plug. Tested without a hub that drops: a report from one is welcome.
 
 **A run can image with a mount driven through ASCOM.** The clock of such a mount could not be read (since 3.0), which passed for a mount that has none. A
 run waited for its slews by that clock, so it ended at its first one with "Could not achieve initial focus", and it converts its targets by it. A goto from

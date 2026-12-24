@@ -431,9 +431,6 @@ internal partial record Session
             ct => ResilientInvokeAsync(mount, stop => mount.SetTrackingAsync(false, stop), ResilientCallOptions.IdempotentRead, ct), cancellationToken);
     }
 
-    /// <summary>What a person is told of a device the run has given up waiting for.</summary>
-    private static string DoesNotAnswer(IDeviceDriver device) => $"{device.Name} does not answer any more. Check its power and its connection, then start again.";
-
     /// <summary>
     /// Unparks a parked mount at the moment the run first moves it: after the wait for dark, or before the dusk sky flats
     /// (<see cref="SessionConfiguration.UnparkMount"/>). False, with <see cref="FailureReason"/> set, when the run may not

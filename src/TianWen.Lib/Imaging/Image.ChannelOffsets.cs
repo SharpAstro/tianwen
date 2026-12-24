@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Numerics;
+using System.Runtime.InteropServices;
 using TianWen.Lib.Stat;
 
 namespace TianWen.Lib.Imaging;
@@ -10,19 +12,23 @@ namespace TianWen.Lib.Imaging;
 /// for a CFA mosaic, the plane's for a debayered image). NaN on both axes where the colour could not be read
 /// (<see cref="IsMeasured"/> false), never zero: nothing measured is not the same fact as no offset.
 /// </summary>
-/// <param name="Dx">Median offset along x, px.</param>
-/// <param name="Dy">Median offset along y, px.</param>
-/// <param name="StarCount">The stars this median is over.</param>
-/// <param name="SpreadX">The stars' own scatter about <paramref name="Dx"/>, px: the MAD scaled to a Gaussian sigma. It is the
-/// scatter of ONE star, not the error of the median (<see cref="ErrorX"/>).</param>
+/// <param name="Dx">The offset along x, px.</param>
+/// <param name="Dy">The offset along y, px.</param>
+/// <param name="StarCount">The stars this is read off.</param>
+/// <param name="SpreadX">How far ONE star alone is off <paramref name="Dx"/>, px, as a sigma: on a mosaic half a pixel for stars under 2 px wide,
+/// whose light falls on one photosite or the next. What all of them together are off by is <see cref="ErrorX"/>.</param>
 /// <param name="SpreadY">As <paramref name="SpreadX"/>, along y.</param>
+/// <param name="Larger">By what share this colour is drawn larger than the reference (0.0012 is 0.12 %, #2916): a star that far from the frame's middle lies
+/// that much further out in it. With one, the offset is the one at the middle of the stars (<see cref="ChannelOffsetsResult.StarsAt"/>).
+/// 0 over fewer than <see cref="ColourMagnification.MinStars"/> stars.</param>
+/// <param name="LargerError">What <paramref name="Larger"/> is off by; NaN where it was not read.</param>
 /// <remarks>
 /// The sign convention is <c>PlanetaryChannelShift</c>'s (its content sits at (x + Dx, y + Dy) against green), so a reading of
 /// either is the other's. The two types stay apart on purpose: the planetary one is a limb fit's answer to a disk, with a
 /// refusal and a reading mode of its own, and folding it into this one would change what a planetary stack reports for nothing
 /// it needs.
 /// </remarks>
-public readonly record struct ChannelOffset(double Dx, double Dy, int StarCount, double SpreadX, double SpreadY)
+public readonly record struct ChannelOffset(double Dx, double Dy, int StarCount, double SpreadX, double SpreadY, double Larger = 0d, double LargerError = double.NaN)
 {
     /// <summary>A colour no reading could be made of, over <paramref name="starCount"/> stars.</summary>
     public static ChannelOffset Unmeasured(int starCount) => new(double.NaN, double.NaN, starCount, double.NaN, double.NaN);
@@ -33,11 +39,11 @@ public readonly record struct ChannelOffset(double Dx, double Dy, int StarCount,
     /// <summary>How far from the reference, px; NaN when not measured.</summary>
     public double Length => Math.Sqrt((Dx * Dx) + (Dy * Dy));
 
-    /// <summary>The standard error of the median along x, px: the spread over the square root of the stars, 1.2533 for a median.</summary>
-    public double ErrorX => 1.2533 * SpreadX / Math.Sqrt(Math.Max(StarCount, 1));
+    /// <summary>The standard error along x, px: the spread over the square root of the stars.</summary>
+    public double ErrorX => SpreadX / Math.Sqrt(Math.Max(StarCount, 1));
 
-    /// <summary>The standard error of the median along y, px.</summary>
-    public double ErrorY => 1.2533 * SpreadY / Math.Sqrt(Math.Max(StarCount, 1));
+    /// <summary>The standard error along y, px.</summary>
+    public double ErrorY => SpreadY / Math.Sqrt(Math.Max(StarCount, 1));
 }
 
 /// <summary>
@@ -51,7 +57,10 @@ public readonly record struct ChannelOffset(double Dx, double Dy, int StarCount,
 /// <param name="Green">Green's offset from the reference.</param>
 /// <param name="Blue">Blue's offset from the reference.</param>
 /// <param name="StarsOffered">How many stars the caller's list held.</param>
-public sealed record ChannelOffsetsResult(CfaChannel Reference, ChannelOffset Red, ChannelOffset Green, ChannelOffset Blue, int StarsOffered)
+/// <param name="StarsAt">The middle of the stars that were used, px: where the offsets hold when a colour is drawn larger.</param>
+/// <param name="Middle">The frame's middle, px.</param>
+public sealed record ChannelOffsetsResult(
+    CfaChannel Reference, ChannelOffset Red, ChannelOffset Green, ChannelOffset Blue, int StarsOffered, Vector2 StarsAt = default, Vector2 Middle = default)
 {
     /// <summary>The stars every colour was read on.</summary>
     public int StarsUsed => Green.StarCount;
@@ -67,9 +76,9 @@ public sealed record ChannelOffsetsResult(CfaChannel Reference, ChannelOffset Re
         _ => Blue,
     };
 
-    /// <summary>Nothing could be read, for <paramref name="starsOffered"/> offered stars.</summary>
-    public static ChannelOffsetsResult Unmeasured(CfaChannel reference, int starsOffered)
-        => new(reference, ChannelOffset.Unmeasured(0), ChannelOffset.Unmeasured(0), ChannelOffset.Unmeasured(0), starsOffered);
+    /// <summary>Nothing could be read, for <paramref name="starsOffered"/> offered stars on a frame with this <paramref name="middle"/>.</summary>
+    public static ChannelOffsetsResult Unmeasured(CfaChannel reference, int starsOffered, Vector2 middle = default)
+        => new(reference, ChannelOffset.Unmeasured(0), ChannelOffset.Unmeasured(0), ChannelOffset.Unmeasured(0), starsOffered, middle, middle);
 }
 
 /// <summary>The gates of <see cref="Image.ChannelOffsets"/>.</summary>
@@ -78,25 +87,31 @@ public sealed record ChannelOffsetOptions
     /// <summary>The defaults.</summary>
     public static ChannelOffsetOptions Default { get; } = new();
 
-    /// <summary>The most stars read, the brightest first: a median over a few hundred is as good as one over thousands.</summary>
-    public int MaxStars { get; init; } = 300;
+    /// <summary>The most stars read, the brightest first. Stars narrower than 2 px are half a pixel off each, so that it takes this many for 0.02 px.</summary>
+    public int MaxStars { get; init; } = 600;
 
-    /// <summary>Fewer stars than this read nothing: a median over three stars is a guess.</summary>
+    /// <summary>Fewer stars than this read nothing: a reading off three stars is a guess.</summary>
     public int MinStars { get; init; } = 5;
 
-    /// <summary>A star under this SNR (the detector's) is not read: its centroid noise in the thinner colour is no use.</summary>
+    /// <summary>A star under this SNR (the detector's) is not read: in the thinner colour it is all noise.</summary>
     public float MinSnr { get; init; } = 20f;
 
     /// <summary>A star with a neighbour this fraction of its flux (or more) inside reach of its window is crowded, and skipped.</summary>
     public float CrowdingFluxFraction { get; init; } = 0.1f;
 
-    /// <summary>A colour more than this far, px, from the reference is not dispersion or collimation but a wrong star, and the star is skipped.</summary>
-    public float MaxOffsetPx { get; init; } = 1f;
+    /// <summary>A colour whose light lies further than this, px, off the reference at the frame's middle along an axis reads nothing. It is asked of the
+    /// colour, never of a star: stars left out for what their own colour said took the reading with them (#2916). What a lens adds toward the corners is
+    /// <see cref="MaxLarger"/>'s to bound, since in pixels it grows with the frame.</summary>
+    public float MaxOffsetPx { get; init; } = 5f;
+
+    /// <summary>A colour drawn larger (or smaller) than the reference by more than this share reads nothing. 0.02 is 2 %, over ten times what the widest
+    /// lens measured draws red larger by (0.12 %).</summary>
+    public float MaxLarger { get; init; } = 0.02f;
 }
 
 public partial class Image
 {
-    // The centroid window: Gaussian weights of the star's own sigma, 3 sigma plus a pixel out; the background ring is the four pixels beyond.
+    // The reference's centroid window: Gaussian weights of the star's own sigma, 3 sigma plus a pixel out; the background ring is the four pixels beyond.
     private const float ChannelOffsetMinSigma = 1f;
     private const float ChannelOffsetMaxSigma = 3.5f;
     private const int ChannelOffsetRingWidth = 4;
@@ -104,13 +119,14 @@ public partial class Image
     private const int ChannelOffsetMaxIterations = 12;
     private const float ChannelOffsetConvergedPx = 1e-3f;
     private const float ChannelOffsetSignalSigmas = 8f;
+    private const float ChannelOffsetMaxReferenceMove = 1.5f;
     private const float SaturationFraction = 0.98f;
 
     /// <summary>
-    /// Each colour's centroid offset from <paramref name="reference"/> (green by default) over <paramref name="stars"/>:
-    /// the median over the stars that survive the gates, with their count and their scatter. Answers a single-channel Bayer
-    /// mosaic (<see cref="IsCfaMosaic"/>) and a three-plane debayered image alike; any other image reads nothing. Translation
-    /// only: no rotation, scale or distortion is fitted.
+    /// Each colour's offset from <paramref name="reference"/> (green by default) over <paramref name="stars"/>, read off the light of all of them
+    /// together (<see cref="ColourSums"/>), with their count and what one of them alone is off by. Answers a single-channel Bayer
+    /// mosaic (<see cref="IsCfaMosaic"/>) and a three-plane debayered image alike; any other image reads nothing. A colour is
+    /// fitted by a translation and by how much larger the lens draws it (<see cref="ChannelOffset.Larger"/>): no rotation and no distortion.
     /// </summary>
     /// <param name="stars">The frame's stars, in the coordinates of THIS image (a mosaic detection's centroids are the mosaic's,
     /// as <see cref="FindStarsAsync"/> returns them; a debayered image's are the plane's).</param>
@@ -123,17 +139,15 @@ public partial class Image
     /// position in the mosaic, so that term is never there, whatever the Bayer phase (the pattern comes from
     /// <see cref="ImageMeta.BayerOffsetX"/> / <see cref="ImageMeta.BayerOffsetY"/>, as <see cref="SplitBayerChannels"/> reads it).
     /// Green is its two diagonal phases together.</para>
-    /// <para><b>The centroid is Gaussian-weighted and iterated</b> about its own answer, the weight's sigma the star's (from its
-    /// HFD and FWHM), after the colour's own background (the median of a ring of that colour's photosites outside the window) is
-    /// subtracted. Nothing is thresholded, which would bias a thin colour toward its brightest photosite, and for a symmetric star
-    /// the fixed point of the weighting is the star's centre, so a window cut off-centre does not pull the answer. A star
-    /// narrower than about 2.5 px HFD is sampled too coarsely on a mosaic's stride-two photosites for that to hold.</para>
+    /// <para><b>The reference is read star by star, the other two over all stars at once.</b> A star's place is its centroid in the reference,
+    /// Gaussian-weighted and iterated about its own answer over that colour's own background, on green's photosites in every row. Red and blue have one
+    /// in every second row and column, too few for a narrow star to say where it lies; all the stars together say it. The reference is then read that way
+    /// too, through each colour's own window, and it is those two that are compared: a lens draws a corner star lopsided, so its middle depends on how
+    /// wide one looks, and against the star's own centroid every colour read 0.007 % smaller than it is on two real nights.</para>
     /// <para><b>A star is skipped, never repaired,</b> when it is too faint (<see cref="ChannelOffsetOptions.MinSnr"/>), too near
-    /// the edge for its ring, crowded (a neighbour of
-    /// <see cref="ChannelOffsetOptions.CrowdingFluxFraction"/> of its flux within reach), saturated in any colour (a flat top
-    /// has no centroid), without signal above the noise in any colour, or when a colour lands more than
-    /// <see cref="ChannelOffsetOptions.MaxOffsetPx"/> from the reference. All three colours must read on a star for it to count,
-    /// so the three colours' counts are one number.</para>
+    /// the edge, crowded (a neighbour of <see cref="ChannelOffsetOptions.CrowdingFluxFraction"/> of its flux within reach), saturated in any colour, or
+    /// has no centroid in the reference: always for what it is in the reference, <b>never for where its red or blue reads</b>. That gate, a pixel once,
+    /// passed the stars whose red photosite stood on the side red leans to, and took the other colour off its place with it (#2916).</para>
     /// <para><b>A debayered image reads the offsets its demosaic LEFT, which are not the sky's.</b> Every colour demosaic here
     /// (AHD, VNG, MHC) rebuilds red and blue from green's structure (AHD as green plus a median of the colour difference), so a
     /// colour's shift is pulled toward green: a 0.28 px red shift reads about 0.22 px on an AHD frame (0.18 before its CFA gain
@@ -160,6 +174,7 @@ public partial class Image
             : null;
         var width = Width;
         var height = Height;
+        var middle = new Vector2((width - 1) / 2f, (height - 1) / 2f);
 
         var (saturationLevel, saturatedPixelsAllowed) = SaturationOfStars;
 
@@ -176,75 +191,77 @@ public partial class Image
         }
         candidates.Sort(static (a, b) => b.Flux.CompareTo(a.Flux));
 
-        var wanted = Math.Min(candidates.Count, options.MaxStars);
-        using var firstDx = ArrayPoolHelper.Rent<float>(Math.Max(wanted, 1));
-        using var firstDy = ArrayPoolHelper.Rent<float>(Math.Max(wanted, 1));
-        using var secondDx = ArrayPoolHelper.Rent<float>(Math.Max(wanted, 1));
-        using var secondDy = ArrayPoolHelper.Rent<float>(Math.Max(wanted, 1));
-        var used = 0;
-        var others = OthersThan(reference);
-        // Hoisted out of the star loop (CA2014: a stackalloc in a loop grows the stack every pass).
-        Span<double> dx = stackalloc double[2];
-        Span<double> dy = stackalloc double[2];
-
-        // The brightest first, over EVERY candidate until MaxStars have read: a crowded or saturated one is skipped, not counted.
+        // The brightest first, over EVERY candidate until MaxStars have a place: a crowded or saturated one is skipped, not counted.
+        var sites = new List<ColourSite>(Math.Min(candidates.Count, options.MaxStars));
+        var (sigmas, atX, atY) = (0.0, 0.0, 0.0);
+        var own = (int)reference;
         foreach (var star in candidates)
         {
-            if (used >= options.MaxStars)
+            if (sites.Count >= options.MaxStars)
             {
                 break;
             }
-
-            var sigma = Math.Clamp((0.5f * (star.HFD + star.StarFWHM)) / 2.355f, ChannelOffsetMinSigma, ChannelOffsetMaxSigma);
-            var radius = (int)MathF.Ceiling(3f * sigma) + 1;
-            if (IsCrowded(all, star, 2 * radius + ChannelOffsetRingWidth, options.CrowdingFluxFraction))
+            var sigma = (0.5f * (star.HFD + star.StarFWHM)) / 2.355f;
+            var window = Math.Clamp(sigma, ChannelOffsetMinSigma, ChannelOffsetMaxSigma);
+            var radius = (int)MathF.Ceiling(3f * window) + 1;
+            if (!IsCrowded(all, star, Math.Max((2 * radius) + ChannelOffsetRingWidth, ColourSums.Ground), options.CrowdingFluxFraction)
+                && TryCentroid(planes[cfa ? 0 : own], pattern, width, height, own, star.XCentroid, star.YCentroid, window, radius,
+                    saturationLevel, saturatedPixelsAllowed, out var x, out var y)
+                && !IsSaturatedInAnyColour((float)x, (float)y))
             {
-                continue;
+                sites.Add(new ColourSite((float)x, (float)y, star.Flux));
+                (sigmas, atX, atY) = (sigmas + sigma, atX + x, atY + y);
             }
-
-            var refChannel = (int)reference;
-            if (!TryCentroid(planes, pattern, width, height, cfa ? 0 : refChannel, cfa ? refChannel : -1, star.XCentroid, star.YCentroid, sigma, radius,
-                    maxExcursion: 1.5f, saturationLevel, saturatedPixelsAllowed, out var refX, out var refY))
-            {
-                continue;
-            }
-
-            var ok = true;
-            for (var i = 0; i < 2 && ok; i++)
-            {
-                var channel = (int)others[i];
-                ok = TryCentroid(planes, pattern, width, height, cfa ? 0 : channel, cfa ? channel : -1, (float)refX, (float)refY, sigma, radius,
-                    maxExcursion: options.MaxOffsetPx, saturationLevel, saturatedPixelsAllowed, out var x, out var y);
-                dx[i] = x - refX;
-                dy[i] = y - refY;
-            }
-
-            if (!ok)
-            {
-                continue;
-            }
-
-            firstDx[used] = (float)dx[0];
-            firstDy[used] = (float)dy[0];
-            secondDx[used] = (float)dx[1];
-            secondDy[used] = (float)dy[1];
-            used++;
         }
-
-        if (used < options.MinStars)
+        if (sites.Count < options.MinStars)
         {
-            return ChannelOffsetsResult.Unmeasured(reference, stars.Count);
+            return ChannelOffsetsResult.Unmeasured(reference, stars.Count, middle);
         }
 
-        var zero = new ChannelOffset(0d, 0d, used, 0d, 0d);
-        var first = Summarise(firstDx.AsSpan(0, used), firstDy.AsSpan(0, used));
-        var second = Summarise(secondDx.AsSpan(0, used), secondDy.AsSpan(0, used));
+        var starsAt = new Vector2((float)(atX / sites.Count), (float)(atY / sites.Count));
+        var weight = ColourSums.WeightFor(sigmas / sites.Count);
+        var others = OthersThan(reference);
+        if (ReadColour(others[0]) is not { } first || ReadColour(others[1]) is not { } second)
+        {
+            return ChannelOffsetsResult.Unmeasured(reference, stars.Count, middle);
+        }
+        var zero = new ChannelOffset(0d, 0d, sites.Count, 0d, 0d, 0d, 0d);
         return reference switch
         {
-            CfaChannel.Red => new ChannelOffsetsResult(reference, zero, first, second, stars.Count),
-            CfaChannel.Green => new ChannelOffsetsResult(reference, first, zero, second, stars.Count),
-            _ => new ChannelOffsetsResult(reference, first, second, zero, stars.Count),
+            CfaChannel.Red => new ChannelOffsetsResult(reference, zero, first, second, stars.Count, starsAt, middle),
+            CfaChannel.Green => new ChannelOffsetsResult(reference, first, zero, second, stars.Count, starsAt, middle),
+            _ => new ChannelOffsetsResult(reference, first, second, zero, stars.Count, starsAt, middle),
         };
+
+        ChannelOffset? ReadColour(CfaChannel channel)
+        {
+            // The reference through the very same window: its own centroid, a narrower one, finds the middle of a lopsided star elsewhere.
+            if (Through(channel, weight, held: false) is not { } law || Through(reference, law.Weight, held: true) is not { } same)
+            {
+                return null;
+            }
+            var larger = law.Larger - same.Larger;
+            return new ChannelOffset(law.Dx - same.Dx + (larger * (starsAt.X - middle.X)), law.Dy - same.Dy + (larger * (starsAt.Y - middle.Y)),
+                Math.Min(law.Stars, same.Stars), Both(law.SpreadX, same.SpreadX), Both(law.SpreadY, same.SpreadY), larger, Both(law.LargerError, same.LargerError));
+
+            ColourSums.Law? Through(CfaChannel colour, double weight, bool held)
+                => ColourSums.Read(planes[cfa ? 0 : (int)colour], pattern, (int)colour, CollectionsMarshal.AsSpan(sites), middle, weight, held,
+                    sized: sites.Count >= ColourMagnification.MinStars, options.MaxOffsetPx, options.MaxLarger, options.MinStars);
+
+            static double Both(double one, double other) => Math.Sqrt((one * one) + (other * other));
+        }
+
+        bool IsSaturatedInAnyColour(float x, float y)
+        {
+            for (var plane = 0; plane < planes.Length; plane++)
+            {
+                if (IsSaturatedAt(plane, x, y))
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
     }
 
     /// <summary>
@@ -291,14 +308,6 @@ public partial class Image
         _ => [CfaChannel.Red, CfaChannel.Green],
     };
 
-    private static ChannelOffset Summarise(Span<float> dx, Span<float> dy)
-    {
-        var count = dx.Length;
-        var (mx, madX) = StatisticsHelper.MedianAndMad(dx);
-        var (my, madY) = StatisticsHelper.MedianAndMad(dy);
-        return new ChannelOffset(mx, my, count, StatisticsHelper.MAD_TO_SD * madX, StatisticsHelper.MAD_TO_SD * madY);
-    }
-
     /// <summary>
     /// Whether a star at least <paramref name="fluxFraction"/> as bright as <paramref name="star"/> lies within
     /// <paramref name="reach"/> of it. <paramref name="byX"/> is sorted by x, so only the strip of x is walked.
@@ -338,18 +347,17 @@ public partial class Image
     }
 
     /// <summary>
-    /// One colour's Gaussian-weighted centroid of the star near (<paramref name="startX"/>, <paramref name="startY"/>), on the
-    /// photosites of <paramref name="colour"/> (every pixel when it is -1), each at its position in the frame. Reads zero-based array
-    /// positions. False where the star is too near the edge for its background ring, saturated, without signal above the noise,
-    /// or the centroid leaves <paramref name="maxExcursion"/> from the start.
+    /// The reference colour's Gaussian-weighted centroid of the star near (<paramref name="startX"/>, <paramref name="startY"/>), on the
+    /// photosites of <paramref name="colour"/> (every pixel without a <paramref name="pattern"/>), each at its position in the frame. Reads
+    /// zero-based array positions. False where the star is too near the edge for its background ring, saturated, without signal above the noise,
+    /// or the centroid goes further than <see cref="ChannelOffsetMaxReferenceMove"/> from the start.
     /// </summary>
-    private static bool TryCentroid(float[][,] planes, int[,]? pattern, int width, int height, int planeIndex, int colour,
-        float startX, float startY, float sigma, int radius, float maxExcursion, float saturationLevel, int saturatedPixelsAllowed,
+    private static bool TryCentroid(float[,] plane, int[,]? pattern, int width, int height, int colour,
+        float startX, float startY, float sigma, int radius, float saturationLevel, int saturatedPixelsAllowed,
         out double x, out double y)
     {
         x = double.NaN;
         y = double.NaN;
-        var plane = planes[planeIndex];
         var ringOuter = radius + ChannelOffsetRingWidth;
         var ix = (int)MathF.Round(startX);
         var iy = (int)MathF.Round(startY);
@@ -438,7 +446,7 @@ public partial class Image
             cy = ny;
             weightedFlux = sf;
             weightSquared = sw2;
-            if (Math.Abs(cx - startX) > maxExcursion || Math.Abs(cy - startY) > maxExcursion)
+            if (Math.Abs(cx - startX) > ChannelOffsetMaxReferenceMove || Math.Abs(cy - startY) > ChannelOffsetMaxReferenceMove)
             {
                 return false;
             }

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
+using System.Linq;
 using System.Threading.Tasks;
 using TianWen.Lib.Devices;
 
@@ -60,32 +61,35 @@ public record Setup(
     /// and forgotten in the other is visible in a single screenful.
     /// </para>
     /// </summary>
-    public IEnumerable<Uri> DeviceUris()
+    public IEnumerable<Uri> DeviceUris() => Devices().Select(static it => it.Device.DeviceUri);
+
+    /// <summary>Every device this setup drives, and the driver that drives it, as <see cref="DeviceUris"/> walks them.</summary>
+    internal IEnumerable<(DeviceBase Device, IDeviceDriver Driver)> Devices()
     {
-        yield return Mount.Device.DeviceUri;
-        yield return Guider.Device.DeviceUri;
+        yield return (Mount.Device, Mount.Driver);
+        yield return (Guider.Device, Guider.Driver);
 
         if (GuiderSetup.Camera is { } guideCamera)
         {
-            yield return guideCamera.Device.DeviceUri;
+            yield return (guideCamera.Device, guideCamera.Driver);
         }
 
         if (GuiderSetup.Focuser is { } guideFocuser)
         {
-            yield return guideFocuser.Device.DeviceUri;
+            yield return (guideFocuser.Device, guideFocuser.Driver);
         }
 
         foreach (var telescope in Telescopes)
         {
-            foreach (var uri in telescope.DeviceUris())
+            foreach (var device in telescope.Devices())
             {
-                yield return uri;
+                yield return device;
             }
         }
 
         if (Weather is { } weather)
         {
-            yield return weather.Device.DeviceUri;
+            yield return (weather.Device, weather.Driver);
         }
     }
 
