@@ -727,8 +727,9 @@ put them, which is the dataset owner's to change.
 
 **Check.** The synthetic-lights test (`ColourAlignmentStackingTests`) reads the master's own stars on all four strategies
 and holds red and blue within 0.03 px of green aligned, in the corners too with a red drawn 0.8 % larger, and clear of it with `--no-colour-align`. Real frames: the 50 clear ones of the 24 mm night of 2025-01-14, drizzled. Over
-25 places of the photo red lay up to 2.2 px from green and lies within 0.41 now; blue lay 0.2 to 0.3 px off nearly everywhere, put there by the old
-reading, and lies within 0.13. The other real-data check is
+25 places of the photo red lay up to 2.2 px from green and lies within 0.52 now (by the shift that makes green's mean star, blurred, into red's, which
+needs no window: 1.14 px outward in the corners before, 0.04 inward now); blue lay 0.2 to 0.3 px off nearly everywhere, put there by the old
+reading, and lies within 0.15. The other real-data check is
 re-stacking M83 2025-03-07: median R-G and B-G centroid offsets in the master under 0.03 px (`tianwen image channel-offsets
 <master>` on a debayered master reads them).
 
