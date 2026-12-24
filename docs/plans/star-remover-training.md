@@ -2120,6 +2120,29 @@ not is given up for the time being and asked once more when its neighbours are o
 Within 70 px of that photo's edge 2,545 sources without a catalogued star had been taken out, and 114 are now. Where the catalogue goes deep enough #2933 would keep them as well;
 this rule holds for a photo without a plate solution too.
 
+#### The spikes that only some of a photo's stars have (2026-12-25, #2939)
+
+On the Pleiades photo of 2025-10-28 two bright stars near the lower edge have a line of light up and down, and its ends stood in the truth plate. The owner
+saw them, and knew where they come from: an off-axis guider's prism. It stands beside the sensor and close to it. Only the light of the stars near it passes
+its straight edge, which bends a part of that light into a line across itself. A telescope without a spider can have spikes, then, and they are not every
+star's.
+
+**How it looks.** On a photo of the Sculptor galaxy through the same telescope four stars in the lowest 190 px have it, with 2 to 31 ten-thousandths of their
+height 12 to 24 px out; three more down there have one at most, two by the upper edge about one, and the others next to nothing. It goes to both sides of the
+star, half a degree off the sensor's own side at most, is as wide as a star, and has a quarter of the light at twice the distance.
+
+**Each star is asked for its own** (`EdgeSpikes`), along the sensor's two directions. One star says little of a spike, for there are neighbours and nebulae
+beside it, so all of that is asked for: both sides, each 6 times over what is left of the light beside that form, the one at most 3 times as high as the
+other, no wider than a star, and at most a degree off. Measured on 13,178 bright stars of 152 photos: of the 1,752 on this camera's 17 photos 11 have such a
+line up and down, one left and right, and one in all of six slanted directions that no edge explains. The rays that the iris of a camera lens gives to all of
+a photo's stars point anywhere, and the limit of a degree leaves them to be told by all of them together. The light is taken out in pieces along it, each
+colour as it was read and falling all the way out, so that a small star on the line is no part of it.
+
+**What all of them have must be shared** (`SharedSpikes`). The middle over a photo's bright stars goes by their height, so that a few of the highest can say
+it alone. On the Sculptor photo they did, and all the others lost a line that they never had. Now the stars are asked one by one. Through a telescope with a
+spider 73 to 96 in 100 of the stars that would show it have half of it or more, on the Running Chicken and on Omega Centauri, and so have 86 to 95 on a photo
+by a QSI camera, whose sensor's small lenses give each star a faint cross; on the Sculptor photo it was one in six.
+
 ### R1: the injector
 
 Designed 2026-10-03, before any code, from R0's plates and the exporter as it stands

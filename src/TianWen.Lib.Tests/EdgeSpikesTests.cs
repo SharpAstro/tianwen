@@ -1,0 +1,104 @@
+using System;
+using System.Linq;
+using Shouldly;
+using TianWen.Lib.Imaging.StarRemoval;
+using Xunit;
+
+namespace TianWen.Lib.Tests;
+
+/// <summary>The spikes that one bright star has along the sensor's sides, beside an off-axis guider's prism, and the photo's others have not (<see cref="EdgeSpikes"/>, #2939).</summary>
+public class EdgeSpikesTests(ITestOutputHelper output)
+{
+    private const int Side = 240;
+    private const double X = 120.3, Y = 118.6;
+
+    // The light that an edge bends into a line: a quarter of it at twice the distance, as wide as a star, and so high 10 px from the star's middle.
+    private static double Bent(double along, double beside, double height) => height * 100.0 / Math.Max(along * along, 9.0) * Math.Exp(-beside * beside / 2.4);
+
+    private static double Gaussian(Random rng) => Math.Sqrt(-2.0 * Math.Log(1.0 - rng.NextDouble())) * Math.Cos(2.0 * Math.PI * rng.NextDouble());
+
+    // A bright star with its round light on a sky that rises to the right, and what lies about it: light by how far right of and under its middle.
+    private static (float[][] Planes, BrightStar Star) Photo(Func<double, double, double> about, int channels = 1)
+    {
+        var rng = new Random(5);
+        var planes = new float[channels][];
+        for (var c = 0; c < channels; c++)
+        {
+            planes[c] = new float[Side * Side];
+            for (var y = 0; y < Side; y++)
+            {
+                for (var x = 0; x < Side; x++)
+                {
+                    var (dx, dy) = (x - X, y - Y);
+                    var round = 40_000.0 * Math.Pow(1.0 + (((dx * dx) + (dy * dy)) / 6.0), -2.5);
+                    planes[c][(y * Side) + x] = (float)(1000.0 + (0.1 * x) + ((c + 1.0) * (round + about(dx, dy))) + Gaussian(rng));
+                }
+            }
+        }
+        return (planes, new BrightStar(X, Y, [.. Enumerable.Range(1, channels).Select(static c => c * 40_000.0)], 40_000.0 * (channels + 1) / 2.0, 1.0));
+    }
+
+    [Theory]
+    [InlineData(true, 0.0, 30.0, 25.0)]
+    [InlineData(true, 0.6, 30.0, 25.0)]
+    [InlineData(false, 0.0, 30.0, 25.0)]
+    [InlineData(false, -0.6, 60.0, 90.0)]
+    [InlineData(true, 0.0, 8.0, 8.0)]
+    public void ALineOnBothSidesAlongTheSensorsSideIsReadWithItsLight(bool isUpright, double tilt, double before, double after)
+    {
+        using var asNaN = ScratchMemory.HoldStartsAsNaN();
+        var slope = Math.Tan(double.DegreesToRadians(tilt));
+        double Drawn(double dx, double dy)
+        {
+            var (along, beside) = isUpright ? (dy, dx - (slope * dy)) : (dx, dy - (slope * dx));
+            return Bent(along, beside, along < 0 ? before : after);
+        }
+        var (planes, star) = Photo(Drawn, channels: 2);
+
+        var spikes = EdgeSpikes.Read(planes, Side, Side, absent: null, star).ShouldNotBeNull();
+
+        spikes.Count.ShouldBe(1);
+        foreach (var along in new[] { -30.0, -18.0, -11.0, 11.0, 18.0, 30.0 })
+        {
+            var (dx, dy) = isUpright ? (slope * along, along) : (along, slope * along);
+            for (var c = 0; c < planes.Length; c++)
+            {
+                var (read, drawn) = (spikes.At(c, dx, dy), (c + 1.0) * Drawn(dx, dy));
+                output.WriteLine($"colour {c}, {along} px: {read:F1} noises, drawn with {drawn:F1}");
+                read.ShouldBe(drawn, Math.Max(1.5, 0.12 * drawn));
+            }
+            var (wideX, wideY) = isUpright ? (dx + 5.0, dy) : (dx, dy + 5.0);
+            spikes.At(0, wideX, wideY).ShouldBe(0.0, "it is as wide as a star");
+        }
+    }
+
+    [Theory]
+    [InlineData("nothing")]
+    [InlineData("one side")]
+    [InlineData("slanted")]
+    [InlineData("an iris's ray")]
+    [InlineData("a filament")]
+    [InlineData("two stars")]
+    [InlineData("a wide one")]
+    public void WhatIsNoSuchLineIsLeft(string what)
+    {
+        double Line(double dx, double dy, double degrees, double height)
+        {
+            var (sin, cos) = Math.SinCos(double.DegreesToRadians(degrees));
+            return Bent((dx * cos) + (dy * sin), (dy * cos) - (dx * sin), height);
+        }
+        double Star(double dx, double dy, double atY) => 60.0 * Math.Exp(-((dx * dx) + ((dy - atY) * (dy - atY))) / 2.4);
+        var (planes, star) = Photo((dx, dy) => what switch
+        {
+            "one side" => dy > 0 ? Line(dx, dy, 90, 30) : 0.0,
+            "slanted" => Line(dx, dy, 60, 30),
+            "an iris's ray" => Line(dx, dy, 96, 30),
+            "a filament" => 15.0 * Math.Exp(-dx * dx / 2.4),
+            "two stars" => Star(dx, dy, -19) + Star(dx, dy, 24),
+            "a wide one" => 30.0 * 100.0 / Math.Max(dy * dy, 9.0) * Math.Exp(-dx * dx / 20.0),
+            _ => 0.0,
+        });
+
+        EdgeSpikes.Read(planes, Side, Side, absent: null, star).ShouldBeNull();
+    }
+}
