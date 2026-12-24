@@ -58,7 +58,7 @@ internal sealed class ClockPerDevice(IServiceProvider inner, Func<DeviceClock> n
 /// <summary>One device's view of the test's clock: the same time, and a count of the device's own sleeps that are not over.</summary>
 internal sealed class DeviceClock(FakeTimeProviderWrapper clock, TimeSpan wakesLate) : ITimeProvider
 {
-    private readonly ConcurrentDictionary<long, long> _sleepsUntil = [];
+    private readonly ConcurrentDictionary<long, (long Until, TimeSpan Duration)> _sleeps = [];
     private long _nextSleep;
 
     /// <summary>
@@ -66,30 +66,34 @@ internal sealed class DeviceClock(FakeTimeProviderWrapper clock, TimeSpan wakesL
     /// returned: one whose time is up counts as awake although its thread has not run, and that is the moment a pump must
     /// not miss.
     /// </summary>
-    public int Asleep
+    public int Asleep => AsleepButFor(Timeout.InfiniteTimeSpan);
+
+    /// <summary>
+    /// As <see cref="Asleep"/>, leaving out the sleeps of <paramref name="duration"/>: those of a poller that sleeps beside whoever a pump waits for, on the same
+    /// clock, as a run's guide poll does while its guider calibrates.
+    /// </summary>
+    public int AsleepButFor(TimeSpan duration)
     {
-        get
-        {
-            var now = clock.GetUtcNow().UtcTicks;
-            return _sleepsUntil.Values.Count(until => until > now);
-        }
+        var now = clock.GetUtcNow().UtcTicks;
+        return _sleeps.Values.Count(sleep => sleep.Until > now && sleep.Duration != duration);
     }
 
     /// <summary>
-    /// Called on the sleeper's own thread as it goes to sleep, before the clock can move on for it. What a run says it waits for is noted here, however late a
+    /// Called with the sleep's length on the sleeper's own thread as it goes to sleep, before the clock can move on for it: whoever sleeps on this clock, so more
+    /// than one thread where a poller sleeps beside a run. What a run says it waits for is noted here, however late a
     /// busy machine is with it: a look between two steps of the clock comes when the pump gets to it, and a short wait can begin and end between two (#2927).
     /// </summary>
-    public Func<ValueTask>? OnSleep { get; set; }
+    public Func<TimeSpan, ValueTask>? OnSleep { get; set; }
 
     public async ValueTask SleepAsync(TimeSpan duration, CancellationToken cancellationToken = default)
     {
         if (OnSleep is { } onSleep)
         {
-            await onSleep();
+            await onSleep(duration);
         }
 
         var id = Interlocked.Increment(ref _nextSleep);
-        void Park(long until) => _sleepsUntil[id] = until;
+        void Park(long until) => _sleeps[id] = (until, duration);
         try
         {
             // The instant counted is the park's own, told once the park is one the pump steps to: a read of the clock here
@@ -104,7 +108,7 @@ internal sealed class DeviceClock(FakeTimeProviderWrapper clock, TimeSpan wakesL
         }
         finally
         {
-            _sleepsUntil.TryRemove(id, out _);
+            _sleeps.TryRemove(id, out _);
         }
     }
 
