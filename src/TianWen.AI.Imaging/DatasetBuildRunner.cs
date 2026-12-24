@@ -487,7 +487,8 @@ public static class DatasetBuildRunner
                 }
                 // Present AND incomplete. A MISSING master is not a changed input: retention is
                 // best-effort, a store built with it off has none, and the forced re-measure path
-                // recovers one without touching the tiles. A master that exists without the plane
+                // recovers one without touching the tiles of a session that this recipe made (an older
+                // recipe's was made stale above). A master that exists without the plane
                 // the recipe now writes beside it is the 37-staged-masters case, and is stale.
                 else if (options.RetainSessionMasters
                     && RetainedMasterStore.Exists(outDir, session.Id)
@@ -546,7 +547,8 @@ public static class DatasetBuildRunner
                 // A retained master that is MISSING is not staleness (the tiles are right) but it is
                 // work left undone: the store has no master for the session, and everything that reads
                 // a master (the gallery, a forced re-measure, the gradient report) would silently skip
-                // it. The re-register path below recovers it, tiles untouched.
+                // it. The re-register path below recovers it, tiles untouched: a session that comes here
+                // was made by this recipe, or would not be registered again.
                 var masterMissing = options.RetainSessionMasters && !RetainedMasterStore.Exists(outDir, session.Id);
                 var measure = options.ForcePsfRemeasure
                     || masterMissing
@@ -982,7 +984,7 @@ public static class DatasetBuildRunner
             // Actionable rather than merely apologetic: name the flag that fixes it and say what it
             // costs, because the fix means re-registering those sessions.
             logger?.LogWarning(
-                "PSF/noise report is missing {Missing} session(s) that have tiles but no stored PSF record, so it describes {Covered} of {Total}. Re-run with FillMissingPsf (--fill-missing-psf) to measure them; that re-registers each one (tiles are left untouched).",
+                "PSF/noise report is missing {Missing} session(s) that have tiles but no stored PSF record, so it describes {Covered} of {Total}. Re-run with FillMissingPsf (--fill-missing-psf) to measure them; that re-registers each one (tiles are left untouched, but a session of an older recipe is made again whole).",
                 psfMissing, psfBySession.Count, sessions.Length);
         }
         progress?.Report(

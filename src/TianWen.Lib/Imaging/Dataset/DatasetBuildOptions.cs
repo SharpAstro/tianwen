@@ -267,7 +267,8 @@ public sealed record DatasetBuildOptions
     /// <summary>
     /// When true, a session whose tiles are already exported but which has NO record in
     /// <see cref="DatasetPsfStore"/> is re-registered so its PSF/noise stats can be measured, and its
-    /// tiles are left exactly as they are (no re-export, no manifest rows).
+    /// tiles are left exactly as they are (no re-export, no manifest rows). But for a session that an older
+    /// recipe made (<see cref="DatasetSessionLedger.RecipeVersion"/>): that one is made again whole, tiles and all.
     ///
     /// <para>Opt-in because it is expensive and the cost is invisible from the outside: the
     /// field-radius profile is measured on the session MASTER, which only exists as the output of
@@ -365,7 +366,8 @@ public sealed record DatasetBuildOptions
 
     /// <summary>
     /// Re-measure the PSF/noise record for exported sessions <b>even when one already exists</b>,
-    /// replacing it. Tiles are left untouched.
+    /// replacing it. Tiles are left untouched, but for a session of an older recipe that has no retained master to
+    /// measure, or no record yet: that one is made again whole, tiles and all.
     ///
     /// <para>Distinct from <see cref="FillMissingPsf"/>, which fills GAPS: that one only
     /// touches sessions the report does not cover, so it is idempotent, converges, and costs nothing

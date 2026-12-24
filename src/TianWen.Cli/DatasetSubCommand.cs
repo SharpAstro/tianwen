@@ -233,7 +233,9 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
         {
             Description = "Re-measure PSF/noise stats for sessions whose tiles are already exported " +
                           "but which have no record in stats/psf-sessions.jsonl, so the report covers " +
-                          "them. Leaves their tiles untouched. Costs a full re-registration per " +
+                          "them. Leaves their tiles untouched, but for a session that an older recipe " +
+                          "made: that one is stacked and exported again whole, its old tiles removed " +
+                          "first. Costs a full re-registration per " +
                           "session (the profile is measured on the session master), which is why a " +
                           "plain --resume reports them as missing instead of doing this by default. " +
                           "A session that already has a record is skipped; to re-measure those, " +
@@ -242,7 +244,9 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
         var forcePsfOpt = new Option<bool>("--force-psf")
         {
             Description = "Re-measure PSF/noise stats for EVERY exported session, replacing records " +
-                          "that already exist. Tiles are left untouched. Unlike --fill-missing-psf, which " +
+                          "that already exist. Tiles are left untouched, but for a session of an older " +
+                          "recipe with no retained master or no record yet: that one is stacked and " +
+                          "exported again whole, its old tiles removed first. Unlike --fill-missing-psf, which " +
                           "only fills gaps and is therefore cheap and idempotent, this is what an " +
                           "estimator change needs: the records that are wrong are exactly the ones " +
                           "that already exist. Reads the RETAINED session master where one is on " +
@@ -522,7 +526,8 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
             {
                 consoleHost.WriteScrollable(
                     $"[dataset] WARNING: {result.PsfMissing} session(s) have tiles but no PSF record, so the report does not " +
-                    $"cover them. Re-run with --fill-missing-psf to measure them (tiles are left untouched).");
+                    $"cover them. Re-run with --fill-missing-psf to measure them (tiles are left untouched, but a session that an older " +
+                    $"recipe made is stacked and exported again whole).");
             }
 
             // A non-zero parity diff means the stored tiles no longer equal the C# stretch of their
