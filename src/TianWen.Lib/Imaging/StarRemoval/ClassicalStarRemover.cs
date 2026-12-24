@@ -288,16 +288,17 @@ public static class ClassicalStarRemover
 
     // From this height on, in noises, a burnt-out star is taken out by its own light and no longer by the field's form (#2915). That form is one for
     // every star and colour and right to about a ten-thousandth of a star's height: a fifth of a noise here, more than a whole one at the brightest.
-    // On four photos (2026-12-24) it left 23 percent of the 253 stars from here up in a place more than a noise too dark in some colour and their own
-    // light none; too bright 12 and 5. Of the 467 below neither left one too dark, and on bright nebula their own light leaves a little too much.
+    // On seven photos (2026-12-25) it left 13 percent of the 542 stars from here up in a place more than a noise too dark in some colour and their own
+    // light none; too bright 14 and 3. Below, neither leaves one too dark, and on bright nebula their own light leaves a little too much.
     private const double OwnLightSigma = 2000.0;
 
     // How wide a ring of sky round such a star its slope is read in, px.
     private const double SlopeRingPx = 28.0;
 
     // A bright star has up to so many times the light round it that the photo's others have for their height, and so many noises more. What has more
-    // lights up a nebula as round as its own light: then it goes by the others' light, and the nebula stays. On three photos (2026-12-24, 288
-    // stars) the stars of NGC 2023, IC 435, IC 431 and M43 and some on bright nebula stood 1.7 to 39 noises over twice the others' light, all others under 1.
+    // lights up a nebula as round as its own light: then it goes by the others' light, and the nebula stays. Of some 300 stars of four photos
+    // (2026-12-25) each stood 0.73 noises or more over twice the others' light or 0.43 at most. Over it were the stars of M43, NGC 1973, NGC 1975,
+    // NGC 2023, IC 431 and IC 435, a few more on bright nebula, and some beside a much brighter star.
     private const double LitTimes = 2.0;
     private const double LitSigma = 0.6;
 
@@ -2506,7 +2507,7 @@ public static class ClassicalStarRemover
 
         // A bright saturated star taken out by its own light (OwnProfile) about its plateau's centre. A filter's reflection beside it is not looked for: a
         // giant's is out with the giant (GiantStarRemoval), and what was found round the next largest was nebula. 42 and 45 Orionis lost 5 to 9 noises of
-        // NGC 1977 for it, 100 px round them, and a black patch stood between the two (2026-12-25, #2915).
+        // NGC 1977 for it, and 9 Sagittarii a disc 70 px in radius out of the Lagoon's brightest part (2026-12-25, #2915).
         // Read and subtracted on the fit's ground (#2378): a giant is worked about its plateau's centre, which can
         // stand a plateau's radius from where the finder put it, so its profile's rings are what reach furthest past a tile.
         private Fit SubtractProfile(Fit fit, double cx, double cy, double plateauRadius, double sigma)
