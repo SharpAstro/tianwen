@@ -2067,12 +2067,17 @@ Gaia's stars half a magnitude over its middle one, 74 half a magnitude under it 
 being Gaia's blue ones to 0.04: a star reddened by dust is up to a magnitude fainter there than it is on the photo. Measured by the 80th percentile less half
 a magnitude, as `CatalogueWord.NoStar` is, it had said of 740 stars of the Lagoon and the Tarantula that they are none.
 
-**Only sources up to 20 noises are asked** (`MostNoisesAsked`), whatever ground they stand on. On seven photos the catalogue's word is that 830 sources of 5
-to 20 noises are none, and Gaia has a star for one of them. Of nine higher ones two are stars, very red ones: the database goes by blue light, and has a
-hundredth to a tenth of the light that the photo has of such a star. One of Ophiuchus, of magnitude 11.9 and of 16.3 in blue, is in it at the very place and
-counted as next to nothing. Ten stars, up to 609 noises high, stood in the trial plates of six photos for it. That a catalogued star is at the very place does
-not tell them from galaxies: 4 in 10 of the small ones of M83's field have one, their core. As high as that a source's own form does. What it costs are a few
-compact galaxies and the planetary nebulae of the Large Magellanic Cloud, which look like stars.
+**The depth is read close by too** (`CatalogueWitness.SureCloseMagnitudes`): of the 40 stars nearest to the source the middle one has to be a magnitude
+fainter. In a crowd the database ends sooner than round about. 3.8 arc minutes from the middle of the globular cluster M80, further out than its listed size,
+it lacks stars of magnitude 15, while the middle one within 400 px is of 17.4; of the 40 nearest it is of 15.8. On nine photos the wider middle alone was sure
+of 42 stars that they are none, 40 of them in and about M4, and the two together of none of those. They let go of 59 of the 875 that are no stars.
+
+**Only sources up to 20 noises are asked** (`MostNoisesAsked`), whatever ground they stand on. The database goes by blue light, and has a hundredth to a tenth
+of the light that the photo has of a very red star: one of Ophiuchus, of magnitude 11.9 and of 16.3 in blue, is in it at the very place and counted as next to
+nothing. Without the limit six such stars stood in the trial plates of five photos, the highest at 609 noises, where one of 830 sources of 5 to 20 noises was
+a star. That a catalogued star is at the very place does not tell them from galaxies: 4 in 10 of the small ones of M83's field have one, their core. As high
+as that a source's own form does. What it costs are a few compact galaxies, and planetary nebulae of the Large Magellanic Cloud (SMP 63, 75, 78 and 92), which
+look like stars.
 
 **Where it does not go so deep, two things tell a knot from a star** (`NebulaKnots`): how bright the nebula is, and whether the source stands over the highest of eight sides
 just past a star's own light, as a star does and a piece of a ridge does not. From 16 noises of nebula on a source has to stand over it by the logarithm of how much more

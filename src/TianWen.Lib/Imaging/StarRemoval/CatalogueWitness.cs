@@ -28,9 +28,9 @@ public enum CatalogueWord
 /// <param name="MostPeak">The most such a star may be, by the scatter of the photo's lone stars about its brightness scale.</param>
 /// <param name="Share">The part of the source's light that the catalogued stars about it bring at its place.</param>
 /// <param name="IsExact">Of a star that still stands: its place is known to a few hundredths of a pixel.</param>
-/// <param name="Headroom">How many magnitudes fainter than the source the middle one of the catalogue's stars near there is; minus infinity where nothing is known.</param>
+/// <param name="HasAllAsBright">The catalogue has every star there that is as bright as the source.</param>
 internal readonly record struct CatalogueFinding(
-    CatalogueWord Word, double StarPeak = 0.0, double MostPeak = 0.0, double Share = 0.0, bool IsExact = false, double Headroom = double.NegativeInfinity)
+    CatalogueWord Word, double StarPeak = 0.0, double MostPeak = 0.0, double Share = 0.0, bool IsExact = false, bool HasAllAsBright = false)
 {
     /// <summary>Its catalogued stars bring most of its light: a star, or a group of them too close to part, and nothing under them is worth
     /// keeping. With less, what is wider than a star is a nebula with a star on it.</summary>
@@ -45,7 +45,7 @@ internal readonly record struct CatalogueFinding(
     public bool IsWithoutLight => Word is CatalogueWord.NoStar && Share < CatalogueWitness.NextToNothingShare;
 
     /// <summary>The catalogue has next to no light there and has every star as bright as that: the source is none, whatever it looks like.</summary>
-    public bool IsSurelyNoStar => IsWithoutLight && Headroom >= CatalogueWitness.SureMagnitudes;
+    public bool IsSurelyNoStar => IsWithoutLight && HasAllAsBright;
 
     /// <summary>The source is the catalogue's own: no star was taken out there for anything the search found.</summary>
     public bool IsStanding => StarPeak > 0;
@@ -91,6 +91,14 @@ internal sealed class CatalogueWitness
     /// says. Of the sources without a star's light Gaia has a star for 1 of 364 this far over the middle, on the Lagoon, Orion's nebula and the Tarantula, and for
     /// five in six of those within half a magnitude of it.</summary>
     internal const double SureMagnitudes = 1.5;
+
+    /// <summary>And how many the middle one of the <see cref="ClosestStars"/> nearest to it. In a crowd the database ends sooner than round about: 3.8 arc minutes
+    /// from the middle of the globular cluster M80 it lacks stars of magnitude 15 and has the others within 400 px to 17.4 and beyond, but of the 40 nearest the middle one is of
+    /// 15.8. On nine photos the sources that the wider middle alone was sure of held 42 stars, 40 of them in M4, and this one is sure of none of them. It
+    /// costs 59 of the 875 that are no stars.</summary>
+    internal const double SureCloseMagnitudes = 1.0;
+
+    private const int ClosestStars = 40;
 
     /// <summary>Under this many lone stars with a catalogued one the photo has no brightness scale, and the catalogue says nothing.</summary>
     internal const int MinCalibrationStars = 20;
@@ -247,7 +255,8 @@ internal sealed class CatalogueWitness
                 : own[i] > depth || OnAFlank(sources[i], own[i]) ? CatalogueWord.Silent
                 : CatalogueWord.NoStar;
             findings[i] = new CatalogueFinding(
-                word, Share: double.IsFinite(own[i]) ? LightAt(sources[i].X, sources[i].Y) / light(sources[i]) : 0.0, Headroom: double.IsFinite(own[i]) ? middle - own[i] : double.NegativeInfinity);
+                word, Share: double.IsFinite(own[i]) ? LightAt(sources[i].X, sources[i].Y) / light(sources[i]) : 0.0,
+                HasAllAsBright: word is CatalogueWord.NoStar && middle - own[i] >= SureMagnitudes && MiddleOfTheClosest(sources[i].X, sources[i].Y) - own[i] >= SureCloseMagnitudes);
             if (brightest[i] >= 0)
             {
                 _ownOf[brightest[i]] = _asked + i;
@@ -395,6 +404,31 @@ internal sealed class CatalogueWitness
             _depths.Add(cell, depth);
         }
         return depth;
+    }
+
+    // The magnitude of the middle one of the ClosestStars nearest to a place, or of as many as there are within DepthReachPx.
+    private double MiddleOfTheClosest(double x, double y)
+    {
+        var (magnitudes, distances) = (new List<double>(), new List<double>());
+        for (var reach = DepthReachPx / 16.0; reach <= DepthReachPx && magnitudes.Count < ClosestStars; reach *= 2.0)
+        {
+            magnitudes.Clear();
+            distances.Clear();
+            foreach (var k in _grid.Within(x, y, reach))
+            {
+                if (float.IsFinite(_stars[k].Magnitude))
+                {
+                    magnitudes.Add(_stars[k].Magnitude);
+                    distances.Add(((_stars[k].X - x) * (_stars[k].X - x)) + ((_stars[k].Y - y) * (_stars[k].Y - y)));
+                }
+            }
+        }
+        if (magnitudes.Count < MinDepthStars)
+        {
+            return double.NegativeInfinity;
+        }
+        var furthest = magnitudes.Count <= ClosestStars ? double.PositiveInfinity : StatisticsHelper.NthSmallest(distances.ToArray(), ClosestStars - 1);
+        return Median([.. magnitudes.Where((_, i) => distances[i] <= furthest)]);
     }
 
     private static double FluxOf(double magnitude) => double.IsFinite(magnitude) ? Math.Pow(10.0, -0.4 * magnitude) : 0.0;
