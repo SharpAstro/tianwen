@@ -274,16 +274,28 @@ public class SessionLostConnectionTests(ITestOutputHelper output)
         isPulled.ShouldBeTrue("premise: a flat was exposed");
         ctx.Session.PositionLostEndsRun.ShouldBe(!isWhereItWas);
         ctx.Session.Phase.ShouldBe(isWhereItWas ? SessionPhase.Complete : SessionPhase.Failed);
+        if (!isWhereItWas)
+        {
+            ctx.Session.FailureReason.ShouldNotBeNull().ShouldEndWith("Sync it to a plate solve, then start again.");
+        }
         mount.OpenedAgain = null;
         await mount.ConnectAsync(ct);
         (await mount.AtParkAsync(ct)).ShouldBe(isWhereItWas);
     }
 
-    /// <summary>A mount that stays away is neither stopped nor parked, and only the log knew. The run says so however it ends: the mount may track on into its pier.</summary>
+    /// <summary>
+    /// A mount that is gone while a flat is exposing and stays away is neither stopped nor parked: it may track on into its pier. One that is back and does not say
+    /// where it points, or whether it has got to its park, stands somewhere. Only the log knew. The run says so however it ends.
+    /// </summary>
+    /// <param name="unanswered">What the mount does not say, once it is back; null where it stays away.</param>
+    /// <param name="isCancelled">Whether somebody cancels the flats.</param>
+    /// <param name="said">What the person is told, with the mount for {0}.</param>
     [Theory(Timeout = 60_000)]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task AFlatRunWhoseMountStaysAwaySaysThatItMayTrackOn(bool isCancelled)
+    [InlineData(null, false, "The run could neither stop nor park {0}. It may track on: stop it at the mount.")]
+    [InlineData(null, true, "The run could neither stop nor park {0}. It may track on: stop it at the mount.")]
+    [InlineData(nameof(IMountDriver.GetRightAscensionAsync), false, "The run stopped {0} and did not see it parked, since it does not answer. Check where it stands.")]
+    [InlineData(nameof(IMountDriver.AtParkAsync), false, "The run stopped {0} and did not see it parked, since it does not answer. Check where it stands.")]
+    public async Task AFlatRunThatDoesNotSeeItsMountParkedSaysSo(string? unanswered, bool isCancelled, string said)
     {
         var ct = TestContext.Current.CancellationToken;
         var ctx = await SessionTestHelper.CreateSessionAsync(output, cancellationToken: ct, configuration: SkyFlats);
@@ -292,6 +304,11 @@ public class SessionLostConnectionTests(ITestOutputHelper output)
         ctx.Camera.ExposureStarted = _ =>
         {
             mount.Unplug();
+            if (unanswered is not null)
+            {
+                mount.PlugIn();
+                mount.UnansweredReads[unanswered] = int.MaxValue;
+            }
             if (isCancelled)
             {
                 cancelled.Cancel();
@@ -300,8 +317,43 @@ public class SessionLostConnectionTests(ITestOutputHelper output)
 
         await ctx.Session.RunFlatsOnlyAsync(TwilightPeriod.Dusk, cancelled.Token);
 
+        ctx.Session.FailureReason.ShouldBe(said.Replace("{0}", mount.Name, StringComparison.Ordinal));
         ctx.Session.Phase.ShouldBe(isCancelled ? SessionPhase.Aborted : SessionPhase.Failed);
-        ctx.Session.FailureReason.ShouldBe($"The run could neither stop nor park {mount.Name}. It may track on: stop it at the mount.");
+    }
+
+    /// <summary>
+    /// A SkyWatcher that lost its power while a flat was exposing is found out by its driver as the run ends, when nobody is asked any more whether to restore its
+    /// position. It refuses the park, and the run says why.
+    /// </summary>
+    /// <param name="isLinkLostToo">Whether its connection was gone as well; else nothing but the park shows it.</param>
+    [Theory(Timeout = 60_000)]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AFlatRunWhoseMountLostItsPowerSaysThatItIsNotParked(bool isLinkLostToo)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var ctx = await SessionTestHelper.CreateSessionAsync(output, cancellationToken: ct, configuration: SkyFlats,
+            mountPort: "SkyWatcher", profileSite: new SiteCoordinates(48.2, 16.3, 200));
+        var board = ctx.Mount.ShouldBeOfType<FakeSkywatcherMountDriver>().SerialConnection.ShouldBeOfType<FakeSkywatcherSerialDevice>();
+        (int Ra, int Dec)? stoodAt = null;
+        ctx.Camera.ExposureStarted = _ =>
+        {
+            if (stoodAt is null)
+            {
+                stoodAt = board.Steps;
+                board.IsUnplugged = isLinkLostToo;
+                board.PowerCycle();
+            }
+        };
+
+        await ctx.Session.RunFlatsOnlyAsync(TwilightPeriod.Dusk, ct);
+
+        stoodAt.ShouldNotBeNull("premise: a flat was exposed").ShouldNotBe((0, 0), "premise: the mount was sent away from home");
+        var reason = ctx.Session.FailureReason.ShouldNotBeNull();
+        reason.ShouldContain("lost power");
+        reason.ShouldEndWith("It was not parked.");
+        ctx.Session.Phase.ShouldBe(SessionPhase.Failed);
+        board.Steps.ShouldBe((0, 0), "nothing moved it");
     }
 
     /// <summary>Flats that are cancelled while the mount is on its way parked it at their end and did nothing else, so one that cannot park tracked on.</summary>

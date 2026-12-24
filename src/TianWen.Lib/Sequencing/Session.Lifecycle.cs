@@ -249,10 +249,9 @@ internal partial record Session
 
         _currentActivity = "Parking mount\u2026";
         _logger.LogInformation("Finalise: parking mount...");
-        var (parkInitiated, saysParked) = await ParkAtEndAsync(cancellationToken).ConfigureAwait(false);
-        var parkCompleted = saysParked is true;
+        var park = await ParkAtEndAsync(cancellationToken).ConfigureAwait(false);
 
-        if (parkCompleted)
+        if (park is ParkAtEnd.Parked)
         {
             maybeCoversClosed ??= await CatchAsync(CloseCoversAsync, cancellationToken).ConfigureAwait(false);
             maybeCooledCamerasToAmbient ??= await CatchAsync(TurnOffCameraCoolingAsync, cancellationToken).ConfigureAwait(false);
@@ -263,17 +262,22 @@ internal partial record Session
         var coversClosed = maybeCoversClosed ??= await CatchAsync(CloseCoversAsync, cancellationToken).ConfigureAwait(false);
         var cooledCamerasToAmbient = maybeCooledCamerasToAmbient ??= await CatchAsync(TurnOffCameraCoolingAsync, cancellationToken).ConfigureAwait(false);
 
-        if (!trackingStopped)
+        var isParkUnanswered = park is ParkAtEnd.NotKnownWhereItPoints or ParkAtEnd.SentAndSilent;
+        if (!trackingStopped || isParkUnanswered)
         {
-            // The warm-up took its time, and a mount that was gone as the run ended may be back.
+            // The warm-up took its time, and a mount that was gone as the run ended, or gave no answer, may be back.
             trackingStopped = await StopTrackingAtEndAsync(cancellationToken).ConfigureAwait(false);
             if (trackingStopped)
             {
                 _logger.LogInformation("Finalise: {MountName} is stopped now.", mount.Driver.Name);
             }
+            if (isParkUnanswered)
+            {
+                park = await ParkAtEndAsync(cancellationToken).ConfigureAwait(false);
+            }
         }
 
-        NoteHowTheMountIsLeft(trackingStopped, saysParked);
+        NoteHowTheMountIsLeft(trackingStopped, park);
 
         _currentActivity = "Disconnecting mount\u2026";
         _logger.LogInformation("Finalise: disconnecting mount...");
@@ -284,8 +288,8 @@ internal partial record Session
             ["Covers closed"] = coversClosed,
             ["Tracking stopped"] = trackingStopped,
             ["Guider stopped"] = guiderStopped,
-            ["Park initiated"] = parkInitiated,
-            ["Park completed"] = parkCompleted,
+            ["Park initiated"] = park is ParkAtEnd.SentAndSilent or ParkAtEnd.OnItsWay or ParkAtEnd.Parked,
+            ["Park completed"] = park is ParkAtEnd.Parked,
             ["Camera cooler at ambient"] = cooledCamerasToAmbient,
             ["Guider disconnected"] = guiderDisconnected,
             ["Mount disconnected"] = mountDisconnected
@@ -339,8 +343,30 @@ internal partial record Session
 
     #region The mount as a run ends, a night's and one of flats alike
 
-    // What a person has to know of a mount that the finaliser saw neither stopped nor parked. Null where nobody has to look after it.
-    private volatile string? _mountLeftRunning;
+    /// <summary>What became of the park.</summary>
+    private enum ParkAtEnd
+    {
+        /// <summary>The mount was not sent: it cannot park, or refused.</summary>
+        NotSent,
+
+        /// <summary>The mount was not sent, since nobody knows where it points: it lost its position, or is gone, or is back and does not say.</summary>
+        NotKnownWhereItPoints,
+
+        /// <summary>The mount was sent, and has not said since whether it is parked.</summary>
+        SentAndSilent,
+
+        /// <summary>The mount was sent, and said a long time later that it is not parked yet.</summary>
+        OnItsWay,
+
+        /// <summary>The mount says that it is parked.</summary>
+        Parked,
+    }
+
+    // What a person has to know of the mount as the finaliser left it. Null where nobody has to look after it.
+    private volatile string? _mountLeft;
+
+    /// <summary>For tests: how the finaliser says that it left the mount.</summary>
+    internal string? MountLeft => _mountLeft;
 
     /// <summary>
     /// Stops the tracking; true where the mount says that it stands. One whose connection is gone is opened again for this, and at once, however short ago the last
@@ -371,60 +397,78 @@ internal partial record Session
     /// Parks the mount, where it may be: never one whose position is unknown or unconfirmed after a power loss, since a park from there goes wherever that position
     /// is not (#1954), nor one that is gone, or is back and has not said yet where it points: nobody has looked at it (<see cref="OpenAgainAsync"/>).
     /// </summary>
-    /// <returns>Whether it was sent, and what it said of itself at last: that it is parked, or still not after a long time. Null where it does not answer.</returns>
-    private async ValueTask<(bool IsSent, bool? SaysParked)> ParkAtEndAsync(CancellationToken cancellationToken)
+    private async ValueTask<ParkAtEnd> ParkAtEndAsync(CancellationToken cancellationToken)
     {
         var mount = Setup.Mount.Driver;
         if (PositionLostEndsRun || !IsLookedAt(mount))
         {
             _logger.LogWarning("Finalise: not parking {Mount}: where it points is not known.", mount.Name);
-            return (false, null);
+            return ParkAtEnd.NotKnownWhereItPoints;
         }
         if (!Catch(() => mount.CanPark) || !await CatchAsync(mount.ParkAsync, cancellationToken).ConfigureAwait(false))
         {
-            return (false, null);
+            return ParkAtEnd.NotSent;
         }
 
-        bool? saysParked = null;
+        var park = ParkAtEnd.SentAndSilent;
         await CatchAsync(async ValueTask (CancellationToken ct) =>
         {
             // A mount that does not say whether it is parked is on its way still: over one lost reply it was disconnected while it moved.
             for (var i = 0; i <= IDeviceDriver.MAX_FAILSAFE; i++)
             {
-                saysParked = await PollDriverReadOrNullAsync(mount, mount.AtParkAsync, ct);
-                if (saysParked is true)
+                park = await PollDriverReadOrNullAsync(mount, mount.AtParkAsync, ct) switch
+                {
+                    true => ParkAtEnd.Parked,
+                    false => ParkAtEnd.OnItsWay,
+                    null => ParkAtEnd.SentAndSilent,
+                };
+                if (park is ParkAtEnd.Parked)
                 {
                     return;
                 }
                 await _timeProvider.SleepAsync(TimeSpan.FromMilliseconds(100), ct);
             }
         }, cancellationToken).ConfigureAwait(false);
-        return (true, saysParked);
+        return park;
     }
 
     /// <summary>
-    /// Asked before the mount is disconnected: one that was not seen to stop, and does not answer on its way to its park, may track on into its pier, and somebody has
-    /// to know. Not of one that has neither a switch for its tracking nor a park, which tracks on after every run, nor of one that the run never had.
+    /// Asked before the mount is disconnected: one that is not parked for want of an answer, or lost its position, needs somebody to look after it, and one that was
+    /// not seen to stop may track on into its pier. Nothing is said of one that has neither a switch for its tracking nor a park, which tracks on after every run,
+    /// nor of one that the run never had.
     /// </summary>
-    private void NoteHowTheMountIsLeft(bool isStopped, bool? saysParked)
+    private void NoteHowTheMountIsLeft(bool isStopped, ParkAtEnd park)
     {
         var mount = Setup.Mount.Driver;
-        _mountLeftRunning = isStopped || saysParked is not null || !mount.Connected || (IsThere(mount) && !mount.CanSetTracking && !mount.CanPark)
-            ? null
-            : $"The run could neither stop nor park {mount.Name}. It may track on: stop it at the mount.";
-        if (_mountLeftRunning is { } left)
+        if (mount.PositionLoss is { } loss)
+        {
+            // Its driver found that as the mount was opened, or was told to park. During a run somebody is asked whether to restore it
+            // (ResolveMountPositionLossAsync). This one is over.
+            _ = EndRunOnLostPosition($"{loss.Describe(mount.Name)} It was not parked.");
+        }
+
+        _mountLeft = _positionLostReason ?? park switch
+        {
+            _ when !mount.Connected => null,
+            ParkAtEnd.OnItsWay or ParkAtEnd.Parked => null,
+            ParkAtEnd.NotSent when isStopped || (!mount.CanSetTracking && !mount.CanPark) => null,
+            _ when isStopped => $"The run stopped {mount.Name} and did not see it parked, since it does not answer. Check where it stands.",
+            _ => $"The run could neither stop nor park {mount.Name}. It may track on: stop it at the mount.",
+        };
+        if (_mountLeft is { } left)
         {
             _logger.LogError("Finalise: {Left}", left);
         }
     }
 
     /// <summary>
-    /// The phase a run ends in, once its finaliser is done. That is the last to ask the mount: one that dropped during the flats is asked nothing before, and is found there
-    /// to point somewhere else, or to be gone still. A run that leaves a mount for a person to look after did not complete, and says so beside whatever else ended it.
+    /// The phase a run ends in, once its finaliser is done. That is the last to ask the mount: one that dropped during the flats is asked nothing before, and is found
+    /// there to point somewhere else, or to be gone still. A run that leaves a mount for a person to look after did not complete, and says so beside whatever else
+    /// ended it.
     /// </summary>
     private void EndIn(SessionPhase phase)
     {
-        if ((_positionLostReason ?? _mountLeftRunning) is not { } left)
+        if (_mountLeft is not { } left)
         {
             SetPhase(phase);
             return;

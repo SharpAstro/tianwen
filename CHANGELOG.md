@@ -302,7 +302,7 @@ camera's gain, offset, readout mode and cooling, and a wheel's filter. With it:
 - a mount that is back and does not point where it did was started again, and does not know where it points. A goto from there could drive the telescope into
   its pier, so it is stopped and not parked, and the run ends and says so;
 - a focuser that is back and counts from somewhere else is not told to go on with its move;
-- a run that could neither stop nor park its mount as it ended says so, however it ended: only the log did, and the night read as complete;
+- a run that could not stop or park its mount as it ended says so, however it ended: only the log did, and the night read as complete;
 - a wheel or a camera that is away holds up its own telescope only;
 - an ASCOM driver whose program was closed or crashed is started again;
 - Connect does the same for a device that dropped out while no run holds it.

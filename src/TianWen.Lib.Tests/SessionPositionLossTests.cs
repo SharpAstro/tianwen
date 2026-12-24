@@ -119,6 +119,20 @@ public class SessionPositionLossTests(ITestOutputHelper output)
         ctx.Session.MountLimitVerdict.IsBreached.ShouldBeFalse("a power loss, not a limit");
     }
 
+    /// <summary>A night's end finds a power loss too that no poll has seen, as in the flats at dawn: its driver refuses the park.</summary>
+    [Fact(Timeout = 60_000)]
+    public async Task APowerLossThatOnlyTheParkFindsIsTheRunsReasonToo()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var (ctx, board, _) = await TrackingRigThatLosesPowerAsync(ct);
+
+        await ctx.Session.Finalise(ct);
+
+        ctx.Session.PositionLostEndsRun.ShouldBeTrue();
+        ctx.Session.FailureReason.ShouldNotBeNull().ShouldContain("lost power");
+        board.Steps.ShouldBe((0, 0), "and it did not move");
+    }
+
     /// <summary>A stage that comes to move the mount after that ends with the loss, and not with a mount that would not be set to track.</summary>
     [Fact(Timeout = 60_000)]
     public async Task AStageAfterAPowerLossEndsWithTheLossAsItsReason()

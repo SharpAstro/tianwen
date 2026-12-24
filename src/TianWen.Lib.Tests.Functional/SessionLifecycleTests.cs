@@ -568,21 +568,31 @@ public class SessionLifecycleTests(ITestOutputHelper output)
     }
 
     /// <summary>
-    /// The last chance to stop a mount is not lost to the pause between two tries to open it again, nor is it over before the cameras are warm: it would track on into
-    /// its pier.
+    /// The last chance to stop a mount and to park it is not lost to the pause between two tries to open it again, nor is it over before the cameras are warm: it would
+    /// track on into its pier.
     /// </summary>
+    /// <param name="onlyDuringTheWarmUp">Whether the mount is there, and answers, only then; else it does as the run ends.</param>
+    /// <param name="unanswered">What it does not say until then, with its cable in: where it points, or whether it is parked. Null where it is the cable that is out.</param>
     [Theory(Timeout = 120_000)]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task AMountThatIsBackAsTheRunEndsIsStopped(bool onlyDuringTheWarmUp)
+    [InlineData(false, null)]
+    [InlineData(true, null)]
+    [InlineData(true, nameof(IMountDriver.GetRightAscensionAsync))]
+    [InlineData(true, nameof(IMountDriver.AtParkAsync))]
+    public async Task AMountThatIsBackAsTheRunEndsIsStoppedAndParked(bool onlyDuringTheWarmUp, string? unanswered)
     {
         var ct = TestContext.Current.CancellationToken;
         await using var ctx = await SessionTestHelper.CreateSessionAsync(output, now: WinterNight, cancellationToken: ct);
         var mount = (FakeMountDriver)ctx.Mount;
         await ((IMountDriver)mount).EnsureTrackingAsync(cancellationToken: ct);
+        ctx.Session.AllocateObservableState();
+        await ctx.Session.PollDeviceStatesAsync(ct);
         mount.Unplug();
         await ctx.Session.OpenAgainAsync(mount, ct);
         mount.Openings.ShouldBe((1, 0), "premise: it was tried a moment ago");
+        if (unanswered is not null)
+        {
+            mount.UnansweredReads[unanswered] = int.MaxValue;
+        }
         if (onlyDuringTheWarmUp)
         {
             ctx.Camera.ReadAsked = read =>
@@ -590,10 +600,11 @@ public class SessionLifecycleTests(ITestOutputHelper output)
                 if (read is nameof(ICameraDriver.GetCoolerOnAsync))
                 {
                     mount.PlugIn();
+                    mount.UnansweredReads.Clear();
                 }
             };
         }
-        else
+        if (!onlyDuringTheWarmUp || unanswered is not null)
         {
             mount.PlugIn();
         }
@@ -603,6 +614,8 @@ public class SessionLifecycleTests(ITestOutputHelper output)
 
         mount.Openings.Opened.ShouldBe(1);
         (await mount.IsTrackingAsync(ct)).ShouldBeFalse();
+        (await mount.AtParkAsync(ct)).ShouldBeTrue();
+        ctx.Session.MountLeft.ShouldBeNull("nobody has to look after it");
     }
 
     /// <summary>The wait for the park ended at the first reply that was lost, and the mount was disconnected on its way.</summary>

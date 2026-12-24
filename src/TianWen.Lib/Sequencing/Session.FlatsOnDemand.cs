@@ -201,8 +201,7 @@ internal partial record Session
             {
                 _currentActivity = "Parking mount\u2026";
                 var isStopped = await StopTrackingAtEndAsync(cancellationToken).ConfigureAwait(false);
-                var (_, saysParked) = await ParkAtEndAsync(cancellationToken).ConfigureAwait(false);
-                NoteHowTheMountIsLeft(isStopped, saysParked);
+                NoteHowTheMountIsLeft(isStopped, await ParkAtEndAsync(cancellationToken).ConfigureAwait(false));
             }
             await CatchAsync(Setup.Mount.Driver.DisconnectAsync, cancellationToken).ConfigureAwait(false);
         }
