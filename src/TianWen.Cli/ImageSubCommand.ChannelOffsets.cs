@@ -59,7 +59,7 @@ internal sealed partial class ImageSubCommand
             }
 
             consoleHost.WriteScrollable(string.Create(CultureInfo.InvariantCulture,
-                $"[channel-offsets] {Path.GetFileName(input)}: {reading.StarsUsed} of {reading.StarsOffered} stars, offsets from {reading.Reference}"));
+                $"[channel-offsets] {Path.GetFileName(input)}: {reading.StarsUsed} of {reading.StarsOffered} stars, offsets from {reading.Reference} at the middle of the stars"));
             foreach (var (name, offset) in new[] { ("red", reading.Red), ("green", reading.Green), ("blue", reading.Blue) })
             {
                 var larger = double.IsFinite(offset.LargerError) && offset.Larger != 0

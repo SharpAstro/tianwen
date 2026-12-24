@@ -684,6 +684,8 @@ draws red larger, since the ones near the edge lay over the pixel. Now each star
 law puts it are added over the stars and divided once, at the end: what the photosites miss of one star they have too much of in another. The
 weight follows the colour's own width (1.2 times it, 2 to 4 px), and no star is left out for what its red or blue says. On the drawn stars that
 reads both colours within 0.01 px over 300 of them. The reference is still read star by star: green has a photosite in every row and column.
+On raw frames of four other nights (Orion, Tarantula, Pleiades, HD 71216) it puts both colours within 0.06 px of where their stacks made without
+an alignment have them; the old reading was up to 0.06 px off there too, since their stars are wider.
 
 **Where it applies.** The measure pass reads each colour frame's offsets once, on the CALIBRATED MOSAIC with the stars its
 detection just found (no second detection pass), as `ChannelShifts` in the frame's own source pixels, taken out BEFORE the
@@ -696,6 +698,9 @@ registration transform (dispersion belongs to the optics and the frame's axes, n
   translation and its size, then the frame's transform: one resampling, as before. These planes come out of a demosaic that pulled red and blue toward green, so the
   strategies remove the offsets the demosaic LEFT (a second reading, taken once in the measure pass on the same demosaic the
   stack uses), not the mosaic's full shift, which would overshoot (AHD keeps about 80 % of red's and 50 % of blue's).
+  **Where the colours lie pixels apart a demosaic cannot be put right afterwards:** it has given a small star's red a false core on green, beside its
+  own light further out. The second reading follows the core, so at the edge of the 24 mm photo red stays 1.3 px out (1.9 before); moved by all of
+  its light the false core would stand as a red dot on the star's other side. A drizzle has no such core.
 - **Bayer drizzle** (`BayerDrizzle`, `TilePipelinedDrizzle`): each photosite colour is deposited where `ChannelShifts.OnCanvas` puts it,
   beside where the transform alone would, with the mosaic's reading, so drizzle and the debayered paths agree.
 - A frame with too few stars aligns with zero offsets and is counted in the run's one `colour alignment:` log line (median and
@@ -716,7 +721,9 @@ pins the reuse with a manifest whose offsets were swapped for ones that correct 
 put them, which is the dataset owner's to change.
 
 **Check.** The synthetic-lights test (`ColourAlignmentStackingTests`) reads the master's own stars on all four strategies
-and holds red and blue within 0.03 px of green aligned, in the corners too with a red drawn 0.8 % larger, and clear of it with `--no-colour-align`. The real-data check is
+and holds red and blue within 0.03 px of green aligned, in the corners too with a red drawn 0.8 % larger, and clear of it with `--no-colour-align`. Real frames: the 50 clear ones of the 24 mm night of 2025-01-14, drizzled. Over
+25 places of the photo red lay up to 2.2 px from green and lies within 0.41 now; blue lay 0.2 to 0.3 px off nearly everywhere, put there by the old
+reading, and lies within 0.13. The other real-data check is
 re-stacking M83 2025-03-07: median R-G and B-G centroid offsets in the master under 0.03 px (`tianwen image channel-offsets
 <master>` on a debayered master reads them).
 
