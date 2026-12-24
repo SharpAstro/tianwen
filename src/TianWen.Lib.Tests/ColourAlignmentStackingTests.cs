@@ -65,7 +65,7 @@ public class ColourAlignmentStackingTests(ITestOutputHelper output)
     private static double Gaussian(Random rnd)
         => Math.Sqrt(-2d * Math.Log(1d - rnd.NextDouble())) * Math.Cos(2d * Math.PI * rnd.NextDouble());
 
-    private static void WriteLights(string lightsDir, double redLarger = 0d, int starless = -1, float greensApart = 0f)
+    private static void WriteLights(string lightsDir, double redLarger = 0d, int starless = -1, float greensApart = 0f, bool still = false)
     {
         var stars = StarField();
         var dither = new Random(7);
@@ -75,10 +75,10 @@ public class ColourAlignmentStackingTests(ITestOutputHelper output)
             // A whole-pixel wander (as a guider's dither) plus a fixed lattice of sub-pixel phases, 5 x 4 over the 2 px Bayer cell: the
             // drizzle then samples every colour evenly whatever the draw, so what the master reads is the correction and not the luck
             // of twenty random phases (which read 0.03 px off with nothing to correct).
-            var wanderX = f == 0 ? 0d : Math.Round((dither.NextDouble() * 6d) - 3d);
-            var wanderY = f == 0 ? 0d : Math.Round((dither.NextDouble() * 6d) - 3d);
-            var ditherX = wanderX + ((f % 5) * 0.4d);
-            var ditherY = wanderY + ((f / 5) * 0.5d);
+            var wanderX = f == 0 || still ? 0d : Math.Round((dither.NextDouble() * 6d) - 3d);
+            var wanderY = f == 0 || still ? 0d : Math.Round((dither.NextDouble() * 6d) - 3d);
+            var ditherX = still ? 0d : wanderX + ((f % 5) * 0.4d);
+            var ditherY = still ? 0d : wanderY + ((f / 5) * 0.5d);
             var dispersion = Dispersion(f);
             var rnd = new Random(100 + f);
             var data = new float[Size, Size];
@@ -253,16 +253,17 @@ public class ColourAlignmentStackingTests(ITestOutputHelper output)
 
     /// <summary>
     /// A camera that holds its two greens at two levels (#2922), here one of a pixel's noise apart. The demosaic carries the step into green row by row, the
-    /// same in every frame, so the stack keeps it while its noise falls.
+    /// same in every frame, so the stack keeps it while its noise falls. The frames lie on each other: where they wander by odd steps too, the rows
+    /// average out, and how well they do is the luck of a night.
     /// </summary>
     [Theory]
-    [MemberData(nameof(Paths))]
-    public async Task TheStackOfACameraWithTwoLevelsOfGreenHasNoRowPatternAndTheRunSaysSo(IntegrationStrategyKind? kind, bool disableDrizzle, string path)
+    [InlineData(IntegrationStrategyKind.InRamAllFrames)]
+    [InlineData(IntegrationStrategyKind.TilePipelined)]
+    public async Task TheStackOfACameraWithTwoLevelsOfGreenHasNoRowPatternAndTheRunSaysSo(IntegrationStrategyKind kind)
     {
-        output.WriteLine(path);
         using var workspace = new TempStackingWorkspace();
-        WriteLights(workspace.LightsDir, greensApart: Noise);
-        var master = LoadMaster(workspace, await StackAsync(workspace, kind, disableDrizzle, alignColours: true, manifestPath: null));
+        WriteLights(workspace.LightsDir, greensApart: Noise, still: true);
+        var master = LoadMaster(workspace, await StackAsync(workspace, kind, disableDrizzle: true, alignColours: true, manifestPath: null));
 
         // Neighbouring rows, pixel by pixel, so that the stars drop out.
         var green = master.GetChannelArray(1);

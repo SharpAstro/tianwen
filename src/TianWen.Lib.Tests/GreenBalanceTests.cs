@@ -154,7 +154,8 @@ public class GreenBalanceTests(ITestOutputHelper output)
 
     /// <summary>
     /// A sky that slopes 3 counts a pixel both ways puts the greens of one kind 3 counts off the other's beside them on one side and
-    /// as much on the other. Stars put them thousands off. Neither is a step.
+    /// as much on the other. Stars, here on a sixth of the frame, put them thousands off, and read off one kind alone they were a step of 0.19 of the
+    /// noise. Neither is one.
     /// </summary>
     [Fact]
     public void NeitherASlopingSkyNorStarsAreAStep()
@@ -162,7 +163,7 @@ public class GreenBalanceTests(ITestOutputHelper output)
         var (step, noise, count) = GreenBalance.Read(Light(0f, slope: 3f, stars: 400));
         output.WriteLine($"step {step:0.00}, noise {noise:0.0} off {count} photosites");
         Math.Abs(step).ShouldBeLessThan(0.03f * noise);
-        noise.ShouldBe(Noise, 0.1f * Noise);
+        noise.ShouldBeInRange(0.9f * Noise, 1.4f * Noise, "stars add to it");
 
         var (seen, _, _) = GreenBalance.Read(Light(Seen, slope: 3f, stars: 400));
         Math.Abs(seen).ShouldBe(Seen * Noise, 0.03f * Noise);

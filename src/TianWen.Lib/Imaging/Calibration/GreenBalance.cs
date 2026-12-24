@@ -28,10 +28,12 @@ internal static class GreenBalance
     private const int Samples = 1 << 17;
 
     /// <summary>
-    /// How far the greens of the odd rows stand over those of the even rows, and a pixel's noise there. Each is judged against the mean of the
-    /// four greens diagonally beside it, which are all of the other kind, so a sky that slopes across the frame reads as no step.
-    /// Both are 0 where there is nothing to read: no mosaic, or a frame without noise.
+    /// How far the greens of the odd rows stand over those of the even rows, a pixel's noise there, and off how many photosites. All are 0 where there is
+    /// nothing to read: no mosaic, or a frame without noise.
     /// </summary>
+    /// <remarks>Each green is held against the mean of the four diagonally beside it, which are all of the other kind, so a sky that slopes across the
+    /// frame is no step. And both kinds are read so, the step being half their difference: on a star a photosite stands over its neighbours and beside
+    /// one under them, whichever kind it is, and read off one kind alone a crowded field had a step of 0.19 of the noise where none was drawn.</remarks>
     internal static (float Step, float Noise, int Count) Read(Image mosaic)
     {
         if (!mosaic.IsCfaMosaic || mosaic.Width < 4 || mosaic.Height < 4)
@@ -39,24 +41,45 @@ internal static class GreenBalance
             return default;
         }
         var (width, height) = (mosaic.Width, mosaic.Height);
-        var plane = mosaic.GetChannelSpan(0);
+        // Every so many cells both ways, so that the frame is read evenly.
+        var stride = 2 * Math.Max(1, (int)Math.Sqrt((double)width * height / 2 / Samples));
+        using var rented = ArrayPoolHelper.Rent<float>(((height / stride) + 1) * ((width / stride) + 1));
+        using var ranked = ArrayPoolHelper.Rent<float>(((height / stride) + 1) * ((width / stride) + 1));
+
         Span<(int Row, int Col)> starts = stackalloc (int Row, int Col)[2];
         mosaic.CfaPhaseStarts(CfaChannel.Green, starts);
-        var (row, col) = starts[0].Row == 1 ? starts[0] : starts[1];
+        var (step, noise, count) = (0f, 0f, 0);
+        foreach (var (row, col) in starts)
+        {
+            var (over, scatter, within) = OverTheOthers(mosaic, row, col, stride, rented.AsSpan(), ranked.AsSpan());
+            if (within == 0)
+            {
+                return default;
+            }
+            step += row == 1 ? 0.5f * over : -0.5f * over;
+            // One photosite less the mean of four others scatters by the root of 1.25.
+            noise += 0.5f * scatter / MathF.Sqrt(1.25f);
+            count += within;
+        }
+        return (step, noise, count);
+    }
 
-        // Every so many cells both ways, so that the frame is read evenly.
-        var stride = 2 * Math.Max(1, (int)Math.Sqrt((double)width * height / 4 / Samples));
-        using var rented = ArrayPoolHelper.Rent<float>(((height / stride) + 1) * ((width / stride) + 1));
+    /// <summary>How far the greens that start at a row and column stand over the mean of the four round each, with the scatter of that and how many were
+    /// read; none where they are too few or do not scatter at all.</summary>
+    private static (float Over, float Scatter, int Within) OverTheOthers(Image mosaic, int row, int col, int stride, Span<float> samples, Span<float> scratch)
+    {
+        var (width, height) = (mosaic.Width, mosaic.Height);
+        var plane = mosaic.GetChannelSpan(0);
         var count = 0;
-        for (var y = row; y < height - 1; y += stride)
+        for (var y = row == 0 ? 2 : row; y < height - 1; y += stride)
         {
             for (var x = col == 0 ? 2 : col; x < width - 1; x += stride)
             {
                 var i = (y * width) + x;
-                var step = plane[i] - (0.25f * (plane[i - width - 1] + plane[i - width + 1] + plane[i + width - 1] + plane[i + width + 1]));
-                if (float.IsFinite(step))
+                var over = plane[i] - (0.25f * (plane[i - width - 1] + plane[i - width + 1] + plane[i + width - 1] + plane[i + width + 1]));
+                if (float.IsFinite(over))
                 {
-                    rented[count++] = step;
+                    samples[count++] = over;
                 }
             }
         }
@@ -65,11 +88,10 @@ internal static class GreenBalance
             return default;
         }
 
-        // The mean of the ones within three of their scatter about their middle: stars go, and unlike the middle it does not sit on a camera's
-        // steps of 4 or 16 counts.
-        var samples = rented.AsSpan(0, count);
-        using var ranked = ArrayPoolHelper.Rent<float>(count);
-        var scratch = ranked.AsSpan(0, count);
+        // The mean of the ones within three of their scatter about their middle: the brightest pixels of stars go, and unlike the middle it does
+        // not sit on a camera's steps of 4 or 16 counts.
+        samples = samples[..count];
+        scratch = scratch[..count];
         samples.CopyTo(scratch);
         var middle = StatisticsHelper.MedianFast(scratch);
         for (var i = 0; i < count; i++)
@@ -83,16 +105,15 @@ internal static class GreenBalance
         }
         double sum = 0;
         var within = 0;
-        foreach (var step in samples)
+        foreach (var over in samples)
         {
-            if (MathF.Abs(step - middle) <= 3f * scatter)
+            if (MathF.Abs(over - middle) <= 3f * scatter)
             {
-                sum += step;
+                sum += over;
                 within++;
             }
         }
-        // One photosite less the mean of four others scatters by the root of 1.25.
-        return ((float)(sum / within), scatter / MathF.Sqrt(1.25f), within);
+        return ((float)(sum / within), scatter, within);
     }
 
     /// <summary>
@@ -104,8 +125,8 @@ internal static class GreenBalance
     {
         apart = 0f;
         var (step, noise, count) = Read(mosaic);
-        // Read cell by cell, every green counts for one kind or the other, so the two means' errors add up: the root of 2 / count.
-        if (count == 0 || MathF.Abs(step) < Math.Max(LeastApart, LeastErrors * MathF.Sqrt(2f / count)) * noise)
+        // Half of the photosites are of each kind, and the errors of the two kinds' means add up: the root of 4 / count.
+        if (count == 0 || MathF.Abs(step) < Math.Max(LeastApart, LeastErrors * MathF.Sqrt(4f / count)) * noise)
         {
             return mosaic;
         }
