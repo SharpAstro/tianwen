@@ -50,7 +50,7 @@ public sealed class NominalProbeTests
         var job = Probe(ram: 8L << 30, freeRam: 2L << 30, disk: 50L << 30);
         var tiny = Tiny();
 
-        Should.Throw<InvalidOperationException>(() => IntegrationStrategySelector.PickForHost(tiny, nominalHost: true, frames: 100))
+        Should.Throw<IntegrationRefusedException>(() => IntegrationStrategySelector.PickForHost(tiny, nominalHost: true, frames: 100))
             .Message.ShouldStartWith("The stack chose ");
         // Not a workbench step: this computer's own probe is the one picked against, with no refusal of the pick.
         IntegrationStrategySelector.PickForHost(job, nominalHost: false, frames: 100).Chosen.Kind
