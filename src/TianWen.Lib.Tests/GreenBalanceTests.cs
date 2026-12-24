@@ -115,8 +115,8 @@ public class GreenBalanceTests(ITestOutputHelper output)
     public async Task ADemosaicedGreenHasNoRowPattern()
     {
         var cancellationToken = TestContext.Current.CancellationToken;
-        var raw = await Light(Seen).DebayerAsync(DebayerAlgorithm.VNG, cancellationToken);
-        var calibrated = await new Calibrator().Apply(Light(Seen)).DebayerAsync(DebayerAlgorithm.VNG, cancellationToken);
+        var raw = await Light(Seen).DebayerAsync(DebayerAlgorithm.VNG, cancellationToken: cancellationToken);
+        var calibrated = await new Calibrator().Apply(Light(Seen)).DebayerAsync(DebayerAlgorithm.VNG, cancellationToken: cancellationToken);
 
         var (before, after) = (RowsApart(raw), RowsApart(calibrated));
         output.WriteLine($"neighbouring rows of green apart: {before:0.00} as the camera gives it, {after:0.00} calibrated, a pixel's noise being {Noise}");

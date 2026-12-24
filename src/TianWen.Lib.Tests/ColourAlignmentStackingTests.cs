@@ -280,7 +280,7 @@ public class ColourAlignmentStackingTests(ITestOutputHelper output)
         var perUnit = Colours[1].Level / Median(levels);
         var rows = Median(steps) * perUnit;
         output.WriteLine($"odd rows of green stand {rows:+0.000;-0.000} over even ones, the camera's greens {Noise} apart");
-        Math.Abs(rows).ShouldBeLessThan(0.02 * Noise);
+        Math.Abs(rows).ShouldBeLessThan(0.02f * Noise);
         output.Output.ShouldContain($"of a pixel's noise apart on {FrameCount} of {FrameCount} lights; each is brought to one level");
 
         static float Median(List<float> values) => StatisticsHelper.MedianFast(CollectionsMarshal.AsSpan(values));
