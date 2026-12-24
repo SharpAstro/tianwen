@@ -144,9 +144,12 @@ public sealed record StarlessPlateStatistics(
 /// with (null only where a caller built the record itself).</param>
 /// <param name="Giants">How many of <paramref name="Stars"/>, the last ones, are giants taken out by measurement before the first star was
 /// fitted (<see cref="ClassicalStarRemover.BuildAfterGiantsAsync"/>).</param>
+/// <param name="Colours">How far off green the image has its red and blue, where the stars were taken out of each colour where it lies (#2926). The
+/// masks then mark a pixel where any colour's was, and the stars, the statistics and the profile are those of the image with its colours laid
+/// together. None where every star went out of all colours at one place.</param>
 public sealed record StarlessPlate(
     Image Plate, BitMatrix Subtracted, BitMatrix Inpainted, ImmutableArray<FittedStar> Stars, StarlessPlateStatistics Statistics,
-    StarlessFieldProfile? FieldProfile = null, int Giants = 0);
+    StarlessFieldProfile? FieldProfile = null, int Giants = 0, ChannelShifts Colours = default);
 
 /// <summary>Knobs of the classical builder; the defaults are the design's (docs/plans/star-remover-training.md, R0).</summary>
 /// <param name="DetectionSigma">The finder's threshold for a point source, first and second pass.</param>
@@ -165,6 +168,8 @@ public sealed record StarlessPlate(
 /// <param name="MaxWidthScaleWithoutStar"><paramref name="MaxWidthScale"/> for a source the star catalogue has no star for, though it goes
 /// deeper than the source is bright (<see cref="CatalogueWitness"/>): the photo's own stars reach 1.2 to 1.4 where they only look burnt
 /// out, the Ghost Head's knots 3 to 5, IC 2145 2.7 and the Magellanic Clouds' globular clusters 2.</param>
+/// <param name="ColourGapPx">From so far off green on, px, in the corner where it lies furthest, a photo's red or blue has its stars taken out where it
+/// lies (#2926); nearer, every colour's go where green's do. 0 never asks, and takes every star out at one place.</param>
 public sealed record StarlessPlateOptions(
     float DetectionSigma = 5f,
     float LeftoverSigma = 4f,
@@ -176,7 +181,8 @@ public sealed record StarlessPlateOptions(
     float InpaintSigma = 3f,
     int Seed = 0x5EED,
     bool SecondPass = true,
-    float MaxWidthScaleWithoutStar = 1.3f)
+    float MaxWidthScaleWithoutStar = 1.3f,
+    float ColourGapPx = 0.1f)
 {
     /// <summary>The design's defaults.</summary>
     public static StarlessPlateOptions Default { get; } = new StarlessPlateOptions();

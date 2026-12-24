@@ -347,13 +347,17 @@ public static class ClassicalStarRemover
     private const double SizingBeta = 4.0;
     private static readonly float[] BandEdges = { 5f, 10f, 20f, 50f, 100f, float.PositiveInfinity };
 
+    // The grain drawn where a colour lies has a seed of its own, past those of the fill's rounds.
+    private const int SeedWhereItLies = 200;
+
     /// <summary>
     /// Builds the starless plate of <paramref name="image"/>: a linear master, one channel (mono) or three
-    /// (demosaiced colour). A one-channel colour mosaic is refused; demosaic it first.
+    /// (demosaiced colour). A one-channel colour mosaic is refused; demosaic it first. Where red or blue lies apart from green
+    /// (<see cref="StarlessPlateOptions.ColourGapPx"/>), a star is taken out of each colour where that colour lies (<see cref="ColoursOnGreen"/>).
     /// </summary>
     public static Task<StarlessPlate> BuildAsync(
         Image image, StarlessPlateOptions? options = null, ILogger? logger = null, CancellationToken cancellationToken = default)
-        => BuildAsync(image, options, logger, tileThreads: -1, recorder: null, fillDugCores: true, cancellationToken);
+        => BuildAsync(image, stars: null, options, logger, cancellationToken);
 
     /// <summary>
     /// <see cref="BuildAsync(Image, StarlessPlateOptions, ILogger, CancellationToken)"/> of a plate-solved photo, with the star
@@ -364,7 +368,8 @@ public static class ClassicalStarRemover
     /// judge every source by its form alone.</param>
     public static Task<StarlessPlate> BuildAsync(
         Image image, IReadOnlyList<FrameStar>? stars, StarlessPlateOptions? options, ILogger? logger = null, CancellationToken cancellationToken = default)
-        => BuildAsync(image, options, logger, tileThreads: -1, recorder: null, fillDugCores: true, retestDugCores: false, TileOrder.Forward, cancellationToken, stars);
+        => EachColourWhereItLiesAsync(image, options, logger, laid => BuildAsync(laid, options, logger, tileThreads: -1, recorder: null, fillDugCores: true,
+            retestDugCores: false, TileOrder.Forward, cancellationToken, stars), cancellationToken);
 
     /// <summary>
     /// The plate of a photo whose giant stars are taken out by measurement first (<see cref="GiantStarRemoval"/>), and everything else by this
@@ -377,15 +382,36 @@ public static class ClassicalStarRemover
     public static Task<StarlessPlate> BuildAfterGiantsAsync(
         Image image, CatalogueScene? scene, IReadOnlyList<FrameStar>? stars, StarlessPlateOptions? options = null, ILogger? logger = null,
         CancellationToken cancellationToken = default)
-        => AfterGiantsAsync(image, scene, logger, (without, giants) => BuildAsync(without, options, logger, tileThreads: -1, recorder: null, fillDugCores: true,
-            retestDugCores: false, TileOrder.Forward, cancellationToken, stars, giants), cancellationToken);
+        => EachColourWhereItLiesAsync(image, options, logger, laid => AfterGiantsAsync(laid, scene, logger, (without, giants) => BuildAsync(without, options, logger,
+            tileThreads: -1, recorder: null, fillDugCores: true, retestDugCores: false, TileOrder.Forward, cancellationToken, stars, giants), cancellationToken), cancellationToken);
 
     /// <summary>
     /// The profile <see cref="BuildAfterGiantsAsync"/> subtracts the stars of <paramref name="image"/> with, measured without building the plate.
     /// </summary>
     public static Task<StarlessFieldProfile> MeasureFieldProfileAfterGiantsAsync(
         Image image, CatalogueScene? scene, StarlessPlateOptions? options = null, ILogger? logger = null, CancellationToken cancellationToken = default)
-        => AfterGiantsAsync(image, scene, logger, (without, giants) => MeasureFieldProfileAsync(without, options, giants, logger, cancellationToken), cancellationToken);
+        => OnGreenAsync(image, options, logger, laid => AfterGiantsAsync(laid, scene, logger,
+            (without, giants) => MeasureFieldProfileAsync(without, options, giants, logger, cancellationToken), cancellationToken), back: null, cancellationToken);
+
+    private static Task<StarlessPlate> EachColourWhereItLiesAsync(
+        Image image, StarlessPlateOptions? options, ILogger? logger, Func<Image, Task<StarlessPlate>> build, CancellationToken cancellationToken)
+        => OnGreenAsync(image, options, logger, build,
+            (colours, plate) => colours.Back(plate, (options ?? StarlessPlateOptions.Default).Seed + SeedWhereItLies, cancellationToken), cancellationToken);
+
+    // Works on the photo with its red and blue laid on its green, and hands over what came of it for the photo itself; on the photo as it is where they lie
+    // there already.
+    private static async Task<T> OnGreenAsync<T>(
+        Image image, StarlessPlateOptions? options, ILogger? logger, Func<Image, Task<T>> work, Func<ColoursOnGreen, T, T>? back, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(image);
+        if (await ColoursOnGreen.LayAsync(image, (options ?? StarlessPlateOptions.Default).ColourGapPx, cancellationToken) is not { } colours)
+        {
+            return await work(image);
+        }
+        logger?.LogInformation("ClassicalStarRemover: {Colours}: a star is taken out of each colour where it lies.", colours.Describe());
+        var done = await work(colours.Laid);
+        return back is null ? done : await Task.Run(() => back(colours, done), cancellationToken);
+    }
 
     /// <summary>The photo as it came, and the giants that are out of the one the plate is built from.</summary>
     internal sealed record GiantsTaken(Image From, ImmutableArray<RemovedGiant> Giants);
@@ -474,7 +500,7 @@ public static class ClassicalStarRemover
     /// </summary>
     public static Task<StarlessFieldProfile> MeasureFieldProfileAsync(
         Image image, StarlessPlateOptions? options = null, ILogger? logger = null, CancellationToken cancellationToken = default)
-        => MeasureFieldProfileAsync(image, options, giants: null, logger, cancellationToken);
+        => OnGreenAsync(image, options, logger, laid => MeasureFieldProfileAsync(laid, options, giants: null, logger, cancellationToken), back: null, cancellationToken);
 
     private static async Task<StarlessFieldProfile> MeasureFieldProfileAsync(
         Image image, StarlessPlateOptions? options, GiantsTaken? giants, ILogger? logger, CancellationToken cancellationToken)
