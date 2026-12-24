@@ -65,6 +65,12 @@ tree or a thick cloud before part of its sky has no part in the stack there, so 
 how far each stack's rows, columns and checkerboard stand apart and warns of a striped one, and `dataset check-training` fails data cut from one. A
 store's sessions stay as they are; `--rebuild-session` stacks one again.
 
+**No red tails on the stars near the edge of a wide photo** (#2916). A lens draws each colour at a slightly different size; a 24 mm lens behind a
+dual-band filter puts red nearly 3 pixels further out than green in the corners. The stacker moved red and blue as a whole and could not undo that. It now
+reads off the stars how much larger the lens draws each colour, once for the whole run, and makes it as small as green without resampling
+the frames once more. `image channel-offsets` prints it for a frame. A stack whose lens shows no such difference is placed as before, and `--no-colour-align`
+switches all of it off. `dataset build` aligns no colours, as before.
+
 **A training store chooses its demosaic** (#2787): `dataset build --debayer` sets how a colour session it does not
 Bayer-drizzle is demosaiced, VNG by default as before. On small stars VNG makes red and blue about a fifth wider than
 green, a purple rim round each star in the master; `MHCHeld` stays near what the photosites hold. A store baked without

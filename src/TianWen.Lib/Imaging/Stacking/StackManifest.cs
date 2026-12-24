@@ -74,6 +74,9 @@ namespace TianWen.Lib.Imaging.Stacking
     /// <param name="Background">The star-masked sky level of the raw frame in its counts, as the cloud judge read it. Recorded only by a run
     /// that judged cloud (<see cref="StackingOptions.RejectCloud"/>), which reads it anyway; any other run leaves it NaN rather than pay a
     /// pass over every frame for it, so Inspect's Sky column after such a stack reads <c>-</c>.</param>
+    /// <param name="ColourMagnification">By what share the lens draws red, green and blue larger (#2916), and the frame's middle about which, x and y: five
+    /// floats beside the mosaic's <paramref name="ColourOffsets"/>, ten beside the two readings. <c>null</c> where no colour is larger, and in a
+    /// manifest from before it was read.</param>
     public sealed record ManifestFrame(
         string Path,
         string DataDigest,
@@ -84,7 +87,8 @@ namespace TianWen.Lib.Imaging.Stacking
         ManifestMetrics? Metrics = null,
         ManifestGuiding? Guiding = null,
         string? RejectReasons = null,
-        float Background = float.NaN)
+        float Background = float.NaN,
+        float[]? ColourMagnification = null)
     {
         public Matrix3x2? AsMatrix() => StarTransform is { Length: 6 } t
             ? new Matrix3x2(t[0], t[1], t[2], t[3], t[4], t[5])
@@ -119,14 +123,31 @@ namespace TianWen.Lib.Imaging.Stacking
         {
             if (ColourOffsets is { Length: 6 or 12 } o)
             {
-                mosaic = Unflatten(o, 0);
-                demosaiced = o.Length == 12 ? Unflatten(o, 6) : null;
+                mosaic = WithMagnification(Unflatten(o, 0), 0);
+                demosaiced = o.Length == 12 ? WithMagnification(Unflatten(o, 6), 5) : null;
                 return true;
             }
             mosaic = default;
             demosaiced = null;
             return false;
         }
+
+        /// <summary>The wire form of what the lens draws larger, or <c>null</c> where it draws nothing larger. See <see cref="OffsetsFrom"/>.</summary>
+        public static float[]? MagnificationFrom(ChannelShifts mosaic, ChannelShifts? demosaiced)
+        {
+            if (mosaic.Larger == Vector3.Zero && (demosaiced?.Larger ?? Vector3.Zero) == Vector3.Zero)
+            {
+                return null;
+            }
+            float[] both = demosaiced is { } d ? [.. Of(mosaic), .. Of(d)] : Of(mosaic);
+            return both;
+
+            static float[] Of(ChannelShifts s) => [s.Larger.X, s.Larger.Y, s.Larger.Z, s.About.X, s.About.Y];
+        }
+
+        private ChannelShifts WithMagnification(ChannelShifts shifts, int at) => ColourMagnification is { } m && m.Length >= at + 5
+            ? shifts with { Larger = new Vector3(m[at], m[at + 1], m[at + 2]), About = new Vector2(m[at + 3], m[at + 4]) }
+            : shifts;
 
         private static float[] Flatten(ChannelShifts s) => [s.Red.X, s.Red.Y, s.Green.X, s.Green.Y, s.Blue.X, s.Blue.Y];
 

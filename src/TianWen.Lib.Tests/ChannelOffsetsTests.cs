@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Numerics;
 using System.Threading.Tasks;
 using Shouldly;
 using TianWen.Lib.Devices;
@@ -18,7 +19,7 @@ namespace TianWen.Lib.Tests;
 /// blue the opposite (-0.15, -0.08 px), which is the sign of atmospheric dispersion; the colours also differ in level and gain, as a
 /// sensor's do, so a centroid that confused them would read a shift of its own.
 /// </remarks>
-public class ChannelOffsetsTests
+public class ChannelOffsetsTests(ITestOutputHelper output)
 {
     private const int Size = 260;
     private const int GridStep = 40;
@@ -26,6 +27,7 @@ public class ChannelOffsetsTests
     private const float Amplitude = 9000f;
     private const float Noise = 4f;
     private const double Tolerance = 0.02;
+    private const double Middle = (Size - 1) / 2d;
 
     private static readonly (double Dx, double Dy) RedShift = (0.28, 0.15);
     private static readonly (double Dx, double Dy) BlueShift = (-0.15, -0.08);
@@ -75,7 +77,7 @@ public class ChannelOffsetsTests
         _ => (0d, 0d),
     };
 
-    private static Image Mosaic(int offsetX, int offsetY, List<(double X, double Y)> stars, double shiftScale = 1d)
+    private static Image Mosaic(int offsetX, int offsetY, List<(double X, double Y)> stars, double shiftScale = 1d, double redLarger = 0d)
     {
         var pattern = SensorType.RGGB.GetBayerPatternMatrix(offsetX, offsetY);
         var rnd = new Random(7);
@@ -85,7 +87,8 @@ public class ChannelOffsetsTests
             for (var x = 0; x < Size; x++)
             {
                 var colour = pattern[y & 1, x & 1];
-                data[y, x] = Field(x, y, colour, ShiftOf(colour, shiftScale), stars) + (float)(Noise * Gaussian(rnd));
+                var drawn = colour == 0 && redLarger != 0d ? stars.ConvertAll(s => (s.X + (redLarger * (s.X - Middle)), s.Y + (redLarger * (s.Y - Middle)))) : stars;
+                data[y, x] = Field(x, y, colour, ShiftOf(colour, shiftScale), drawn) + (float)(Noise * Gaussian(rnd));
             }
         }
 
@@ -122,6 +125,29 @@ public class ChannelOffsetsTests
         stars.Count.ShouldBeGreaterThanOrEqualTo(20);
 
         ShouldRead(mosaic.ChannelOffsets(stars));
+    }
+
+    // #2916: a lens draws red larger than green, here by 1 %, 1.8 px in the corners. A star over 1 px off was once taken for a wrong one and left out.
+    [Theory]
+    [InlineData(0.01)]
+    [InlineData(-0.01)]
+    [InlineData(0.002)]
+    public async Task AColourTheLensDrawsLargerIsReadOutToTheCorners(double larger)
+    {
+        var mosaic = Mosaic(0, 0, StarPositions(36), redLarger: larger);
+        var stars = await mosaic.FindStarsAsync(0, snrMin: 20f, minStars: 20, cancellationToken: TestContext.Current.CancellationToken);
+
+        var read = mosaic.ChannelOffsets(stars);
+
+        output.WriteLine($"{read.StarsUsed} of {stars.Count} stars; red {read.Red.Larger * 100:0.0000} % (error {read.Red.LargerError * 100:0.0000}), blue {read.Blue.Larger * 100:0.0000} %");
+        read.StarsUsed.ShouldBeGreaterThanOrEqualTo(stars.Count - 3);
+        read.Red.Larger.ShouldBe(larger, 1e-4);
+        read.Blue.Larger.ShouldBe(0d, 1e-4);
+        read.Red.LargerError.ShouldBeLessThan(1e-4);
+        // The offset is the one at the middle of the stars; at the frame's middle it is the colour's own.
+        var shifts = ChannelShifts.From(read, new Vector3((float)read.Red.Larger, 0f, 0f));
+        ((double)shifts.Red.X).ShouldBe(RedShift.Dx, Tolerance);
+        ((double)shifts.Red.Y).ShouldBe(RedShift.Dy, Tolerance);
     }
 
     /// <summary>

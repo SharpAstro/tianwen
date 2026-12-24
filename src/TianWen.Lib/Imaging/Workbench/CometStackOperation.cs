@@ -122,9 +122,10 @@ public sealed class CometStackOperation(ILogger<StackingPipeline>? logger = null
     /// other pixels on such lights. Version 6 (2026-12-22): a frame that states no <c>IMAGETYP</c> is what its folder's name says
     /// (<see cref="FolderFrameKind"/>), two cameras' frames never share a master or a group (<see cref="MasterGroupKey.Camera"/>), and a flat is
     /// made again when its bias or dark flats are other frames (<see cref="MasterSet.Pedestal"/>). Version 7 (2026-12-24, #2815): each frame's sky is
-    /// levelled place by place before it is drizzled or clipped, as in <see cref="StackOperation"/>'s version 4.</remarks>
+    /// levelled place by place before it is drizzled or clipped, as in <see cref="StackOperation"/>'s version 4. Version 8 (2026-12-24, #2916): a colour that
+    /// the lens draws larger than green is made as small as green, as in its version 5.</remarks>
     public override OperationDescription Description { get; } = new(
-        Id, Version: 7, Title: "Comet stack", Verb: "stack", OperationOutputKind.Stored,
+        Id, Version: 8, Title: "Comet stack", Verb: "stack", OperationOutputKind.Stored,
         ExtraInputs:
         [
             new OperationInputRole("track", "The comet's track for these frames: the file tianwen comet track wrote. Left out, rateX and rateY place the comet.", Optional: true),

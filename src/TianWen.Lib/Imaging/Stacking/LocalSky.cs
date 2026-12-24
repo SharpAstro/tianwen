@@ -148,7 +148,7 @@ internal sealed class LocalSky
             for (var x = 0; x < width; x++)
             {
                 var place = PlaceOf(x, y);
-                var p = Vector2.Transform(new Vector2(x, y), _toCanvas) + _deltas.For(_colours[place]);
+                var p = _deltas.Place(_colours[place], Vector2.Transform(new Vector2(x, y), _toCanvas));
                 to[x] = from[x] - _sky.At(place, p.X, p.Y);
             }
         });
@@ -231,7 +231,7 @@ internal sealed class LocalSky
             for (var x = 0; x < width; x++)
             {
                 var colour = _colours[PlaceOf(x, y)];
-                var p = Vector2.Transform(new Vector2(x, y), _toCanvas) + _deltas.For(colour);
+                var p = _deltas.Place(colour, Vector2.Transform(new Vector2(x, y), _toCanvas));
                 var atX = Math.Clamp((int)MathF.Round(p.X), 0, _grid.PictureWidth - 1);
                 var atY = Math.Clamp((int)MathF.Round(p.Y), 0, _grid.PictureHeight - 1);
                 if ((bad is { } mask && mask[y, x]) || clip.LeavesOut(index, colour, atX, atY))
@@ -376,7 +376,7 @@ internal sealed class LocalSky
                 {
                     var v = line[x];
                     var place = PlaceOf(x, y);
-                    var p = Vector2.Transform(new Vector2(x, y), toCanvas) + deltas.For(colours[place]);
+                    var p = deltas.Place(colours[place], Vector2.Transform(new Vector2(x, y), toCanvas));
                     var across = MathF.Min(p.X + reach, right) - MathF.Max(p.X - reach, left);
                     var down = MathF.Min(p.Y + reach, bottom) - MathF.Max(p.Y - reach, top);
                     if (float.IsNaN(v) || across <= 0f || down <= 0f)

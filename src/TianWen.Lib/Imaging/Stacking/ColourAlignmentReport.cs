@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Numerics;
 using Microsoft.Extensions.Logging;
 using TianWen.Lib.Stat;
 
@@ -8,11 +9,12 @@ namespace TianWen.Lib.Imaging.Stacking;
 /// <summary>
 /// The run's one line about colour alignment (#1993): how many frames had their red and blue offsets from green measured, how
 /// many had too few stars for a reading and so align with zero offsets, and what the measured ones read (the median over frames,
-/// and the range, since the split changes with altitude and a range is how a session shows it).
+/// and the range, since the split changes with altitude and a range is how a session shows it). And one more where the lens draws a colour larger
+/// than green (#2916), by what share, which is the run's.
 /// </summary>
 internal static class ColourAlignmentReport
 {
-    public static void Log(ILogger logger, IReadOnlyList<ChannelOffsetsResult> measured, int unmeasured)
+    public static void Log(ILogger logger, IReadOnlyList<ChannelOffsetsResult> measured, int unmeasured, Vector3 larger)
     {
         if (measured.Count == 0)
         {
@@ -39,6 +41,14 @@ internal static class ColourAlignmentReport
             measured.Count, total, unmeasured,
             Median(redX), Median(redY), Median(blueX), Median(blueY),
             Longest(measured, static r => r.Red), Longest(measured, static r => r.Blue));
+        if (larger != Vector3.Zero)
+        {
+            var corner = measured[0].Middle.Length();
+            logger.LogInformation(
+                "  colour alignment: the lens draws red {RedLarger:+0.000;-0.000;0} % and blue {BlueLarger:+0.000;-0.000;0} % larger than green, "
+                    + "{RedCorner:0.00} and {BlueCorner:0.00} px in the corners; taken out of every frame",
+                larger.X * 100, larger.Z * 100, Math.Abs(larger.X) * corner, Math.Abs(larger.Z) * corner);
+        }
     }
 
     private static double Median(double[] values) => StatisticsHelper.MedianFast(values);

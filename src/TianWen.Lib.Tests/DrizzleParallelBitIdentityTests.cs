@@ -128,6 +128,24 @@ public class DrizzleParallelBitIdentityTests
         serial.Item2.Sum(p => p.Cast<float>().Sum()).ShouldBeGreaterThan(0f, "the fixture deposits something");
     }
 
+    // A colour that the lens draws larger (#2916) lands up to 4 px from where the transform puts it here, so a strip's photosites lie further out.
+    [Theory]
+    [MemberData(nameof(Transforms))]
+    public void TheParallelDepositOfAColourDrawnLarger_IsTheSerialOne(string transform)
+    {
+        var (cw, ch) = CanvasFor(transform, 1);
+        var (serial, parallel) = ((Planes(ch, cw), Planes(ch, cw)), (Planes(ch, cw), Planes(ch, cw)));
+        var shifts = new ChannelShifts(new Vector2(.4f, -.2f), Vector2.Zero, new Vector2(-.3f, .1f), new Vector3(.03f, 0f, -.01f), new Vector2((W - 1) / 2f, (H - 1) / 2f));
+        shifts.MaxLength.ShouldBeGreaterThan(3.5f);
+        var t = TransformFor(transform, 0);
+
+        DrizzleKernel.IterateAndDeposit(Frame(0), t, Pattern, HalfP, serial.Item1, serial.Item2, 0, cw, 0, ch, new PixelRect(0, 0, W, H), Mask(), true, shifts);
+        DrizzleKernel.IterateAndDepositParallel(Frame(0), t, Pattern, HalfP, parallel.Item1, parallel.Item2, cw, ch, Mask(), true, shifts);
+
+        ShouldBeBitIdentical(parallel.Item1, serial.Item1, "flux");
+        ShouldBeBitIdentical(parallel.Item2, serial.Item2, "weight");
+    }
+
     [Theory]
     [MemberData(nameof(Transforms))]
     public void TheParallelMomentsSlopeAndClip_AreTheSerialOnes(string transform)

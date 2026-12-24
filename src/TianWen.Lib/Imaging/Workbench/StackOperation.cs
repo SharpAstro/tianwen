@@ -163,9 +163,10 @@ public sealed class StackOperation(ILogger<StackingPipeline>? logger = null) : R
     /// (<see cref="FolderFrameKind"/>), two cameras' frames never share a master or a group (<see cref="MasterGroupKey.Camera"/>), and a flat is
     /// made again when its bias or dark flats are other frames (<see cref="MasterSet.Pedestal"/>), so the same settings give other masters of such
     /// a folder. Version 4 (2026-12-24, #2815): each frame's sky is levelled place by place before a drizzle's deposit
-    /// (<see cref="LocalSky"/>) and before a clip (<see cref="FrameDrift"/>), which moves the pixels of every master but one nothing is clipped from.</remarks>
+    /// (<see cref="LocalSky"/>) and before a clip (<see cref="FrameDrift"/>), which moves the pixels of every master but one nothing is clipped from. Version 5 (2026-12-24, #2916):
+    /// a colour that the lens draws larger than green is made as small as green (<see cref="ChannelShifts.Larger"/>).</remarks>
     public override OperationDescription Description { get; } = new(
-        Id, Version: 4, Title: "Stack", Verb: "stack", OperationOutputKind.Stored, ExtraInputs: [], Settings: SettingsListed)
+        Id, Version: 5, Title: "Stack", Verb: "stack", OperationOutputKind.Stored, ExtraInputs: [], Settings: SettingsListed)
     {
         Summary = "Registers the lights on their stars and integrates them, with their calibration frames, into one master for each group.",
         NamedByRun = true,

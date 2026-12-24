@@ -30,6 +30,7 @@ public class ColourAlignmentStackingTests(ITestOutputHelper output)
     private const float Sigma = 2.0f;
     private const float Noise = 4f;
     private const double Tolerance = 0.03;
+    private const double Middle = (Size - 1) / 2d;
 
     // The shifts of one unit of dispersion; each frame scales them (below). Blue opposite to red, as dispersion does.
     private static readonly (double Dx, double Dy) RedUnit = (0.28, 0.15);
@@ -62,7 +63,7 @@ public class ColourAlignmentStackingTests(ITestOutputHelper output)
     private static double Gaussian(Random rnd)
         => Math.Sqrt(-2d * Math.Log(1d - rnd.NextDouble())) * Math.Cos(2d * Math.PI * rnd.NextDouble());
 
-    private static void WriteLights(string lightsDir)
+    private static void WriteLights(string lightsDir, double redLarger = 0d, int starless = -1)
     {
         var stars = StarField();
         var dither = new Random(7);
@@ -92,10 +93,12 @@ public class ColourAlignmentStackingTests(ITestOutputHelper output)
                     };
                     var (level, gain) = Colours[colour];
                     var value = (double)level;
-                    foreach (var (sx, sy, amplitude) in stars)
+                    // The lens draws a colour larger about the frame's middle, wherever the dither puts a star.
+                    var larger = colour == 0 ? redLarger : 0d;
+                    foreach (var (sx, sy, amplitude) in f == starless ? [] : stars)
                     {
-                        var dx = x - (sx + ditherX + shiftX);
-                        var dy = y - (sy + ditherY + shiftY);
+                        var dx = x - (sx + ditherX + shiftX + (larger * (sx + ditherX - Middle)));
+                        var dy = y - (sy + ditherY + shiftY + (larger * (sy + ditherY - Middle)));
                         value += amplitude * gain * Math.Exp(-((dx * dx) + (dy * dy)) / (2d * Sigma * Sigma));
                     }
 
@@ -125,10 +128,10 @@ public class ColourAlignmentStackingTests(ITestOutputHelper output)
     }
 
     /// <summary>Stacks the lights and reads the master's colours on its own stars (green's detection, every colour read on them).</summary>
-    private async Task<ChannelOffsetsResult> StackAndReadAsync(IntegrationStrategyKind? forced, bool disableDrizzle, bool alignColours)
+    private async Task<ChannelOffsetsResult> StackAndReadAsync(IntegrationStrategyKind? forced, bool disableDrizzle, bool alignColours, double redLarger = 0d)
     {
         using var workspace = new TempStackingWorkspace();
-        WriteLights(workspace.LightsDir);
+        WriteLights(workspace.LightsDir, redLarger);
         return await ReadMasterAsync(workspace, await StackAsync(workspace, forced, disableDrizzle, alignColours, manifestPath: null));
     }
 
@@ -205,6 +208,39 @@ public class ColourAlignmentStackingTests(ITestOutputHelper output)
         read.Red.Dy.ShouldBe(0d, Tolerance);
         read.Blue.Dx.ShouldBe(0d, Tolerance);
         read.Blue.Dy.ShouldBe(0d, Tolerance);
+    }
+
+    // #2916: a wide lens draws red larger than green, here by .8 %, which is 1.4 px in a corner of these small frames. One shift a frame left the stars near
+    // the edge with red tails.
+    [Theory]
+    [MemberData(nameof(Paths))]
+    public async Task AColourTheLensDrawsLargerLandsOnGreenInTheCornersToo(IntegrationStrategyKind? kind, bool disableDrizzle, string path)
+    {
+        const double larger = .008;
+        output.WriteLine(path);
+        var read = await StackAndReadAsync(kind, disableDrizzle, alignColours: true, larger);
+
+        var cornerPx = read.Middle.Length();
+        output.WriteLine($"red is {read.Red.Larger * 100:0.0000} % larger, {read.Red.Larger * cornerPx:0.000} px in the corners; blue {read.Blue.Larger * cornerPx:0.000} px; the lens drew red {larger * cornerPx:0.00} px out");
+        (larger * cornerPx).ShouldBeGreaterThan(1.3);
+        read.Red.Dx.ShouldBe(0d, Tolerance);
+        read.Red.Dy.ShouldBe(0d, Tolerance);
+        (read.Red.Larger * cornerPx).ShouldBe(0d, Tolerance);
+        (read.Blue.Larger * cornerPx).ShouldBe(0d, Tolerance);
+    }
+
+    // What the run says of its frames is what a user has to go by: a cloudy light with no stars reads no colours, and every other one does, whether the
+    // stack debayers or drizzles.
+    [Theory]
+    [InlineData(IntegrationStrategyKind.InRamAllFrames)]
+    [InlineData(IntegrationStrategyKind.BayerDrizzle)]
+    public async Task TheRunSaysHowManyFramesHadNoStarsToReadTheColoursOn(IntegrationStrategyKind kind)
+    {
+        using var workspace = new TempStackingWorkspace();
+        WriteLights(workspace.LightsDir, starless: FrameCount - 1);
+        await StackAsync(workspace, kind, disableDrizzle: false, alignColours: true, manifestPath: null);
+
+        output.Output.ShouldContain($"colour alignment: {FrameCount - 1} of {FrameCount} frames measured, 1 aligned with zero offsets");
     }
 
     [Theory]

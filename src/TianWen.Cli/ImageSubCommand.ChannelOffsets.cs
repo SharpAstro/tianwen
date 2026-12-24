@@ -64,7 +64,10 @@ internal sealed partial class ImageSubCommand
             {
                 consoleHost.WriteScrollable(string.Create(CultureInfo.InvariantCulture,
                     $"  {name,-5} ({offset.Dx:+0.000;-0.000;+0.000}, {offset.Dy:+0.000;-0.000;+0.000}) px, "
-                    + $"length {offset.Length:F3} px, spread ({offset.SpreadX:F3}, {offset.SpreadY:F3}) px, error ({offset.ErrorX:F3}, {offset.ErrorY:F3}) px"));
+                    + $"length {offset.Length:F3} px, spread ({offset.SpreadX:F3}, {offset.SpreadY:F3}) px, error ({offset.ErrorX:F3}, {offset.ErrorY:F3}) px"
+                    + (double.IsFinite(offset.LargerError) && offset.Larger != 0
+                        ? $"; drawn {offset.Larger * 100:+0.0000;-0.0000} % larger (error {offset.LargerError * 100:F4}), {Math.Abs(offset.Larger) * reading.Middle.Length():F2} px in the corners"
+                        : string.Empty)));
             }
             return 0;
         });
