@@ -122,6 +122,12 @@ public readonly record struct MountLimitVerdict(
     /// </summary>
     public bool MountCannotBeStopped { get; init; }
 
+    /// <summary>
+    /// True where the mount did not track when it was found past the limit: parked there, or stopped there before anybody looked. It goes no further, so nothing
+    /// is done about it, and the limit has not acted. <see cref="Latched"/> with it, since neither is a command to be sent.
+    /// </summary>
+    public bool MountDoesNotTrack { get; init; }
+
     /// <summary>Nothing is wrong.</summary>
     public static MountLimitVerdict Clear { get; } =
         new MountLimitVerdict(MountLimitKind.None, MountLimitResponse.Warn, 0.0);
@@ -141,6 +147,17 @@ public readonly record struct MountLimitVerdict(
     /// but nothing is taken away from them yet.
     /// </summary>
     public bool IsWarningOnly => IsBreached && ExceededBy < 0.0;
+
+    /// <summary>
+    /// True where a feed tells this as an error: the mount came to its limit under way. One that is near it, or stands past it and does not track, is a warning.
+    /// </summary>
+    public bool IsAlarm => IsBreached && !IsWarningOnly && !MountDoesNotTrack;
+
+    /// <summary>
+    /// What a feed goes by to say a thing once: the verdict itself repeats with every look, for as long as the mount is where it is. The latch is no change, as
+    /// it follows the line that acted. A mount that stood past its limit and now tracks there is one: the limit acts, and ends a run.
+    /// </summary>
+    public (MountLimitKind Kind, bool IsWarningOnly, bool IsAlarm) FeedClass => (Kind, IsWarningOnly, IsAlarm);
 
     /// <summary>
     /// One user-facing sentence, in the same spirit as <c>DeviceOwnershipGate.Describe()</c>: say
@@ -181,6 +198,7 @@ public readonly record struct MountLimitVerdict(
     /// </summary>
     private string ActionPhrase() => (Latched, MountCannotBeStopped) switch
     {
+        _ when MountDoesNotTrack => "The mount does not track, so nothing is done; the limit acts once it does.",
         (true, true) => "The limit has been reported, and this mount cannot be stopped on command: it is still turning.",
         (true, false) => "The limit has already acted (tracking is stopped); it acts again only once the mount is clear.",
         (false, true) when Response is not MountLimitResponse.Warn => "This mount cannot be stopped on command, so it is still turning.",
@@ -196,7 +214,7 @@ public readonly record struct MountLimitVerdict(
     /// True where the sentence sends the operator to the mount: nothing here stops it, and the limit is set to do more
     /// than warn (a latched verdict reads <see cref="MountLimitResponse.Warn"/>, and was not set to).
     /// </summary>
-    private bool OperatorHasToStopIt => MountCannotBeStopped && (Latched || Response is not MountLimitResponse.Warn);
+    private bool OperatorHasToStopIt => MountCannotBeStopped && !MountDoesNotTrack && (Latched || Response is not MountLimitResponse.Warn);
 
     /// <summary>What the operator has to do, ahead of everything else in <see cref="Describe"/>; empty where that is nothing.</summary>
     private string ByHandLead() => !OperatorHasToStopIt ? ""
@@ -215,7 +233,8 @@ public readonly record struct MountLimitVerdict(
     /// downgrades it once the limit has acted), and its limit was set to do more, so it says that instead.
     /// </para>
     /// </summary>
-    public string ActingNote() => Latched ? "No command is sent: the limit was answered when it was reached, and is not answered twice."
+    public string ActingNote() => MountDoesNotTrack ? "No command is sent: the mount does not track."
+        : Latched ? "No command is sent: the limit was answered when it was reached, and is not answered twice."
         : Response is MountLimitResponse.Warn ? "No command is sent: the limit only warns."
         : MountCannotBeStopped ? $"No command is sent: the configured response is {Response}, which this mount cannot carry out."
         : $"Responding with {Response}.";
@@ -409,6 +428,13 @@ public static class MountLimits
             : verified;
 
     /// <summary>
+    /// Whether a mount can be judged by its limits now. <paramref name="onItsWay"/> in a goto, only one whose RA axis is read can: over the pole the hour angle
+    /// jumps by twelve hours, and the pier side is not read in the same moment, or is worked out from the hour angle and known again where the mount lands.
+    /// Judged by the side it came from, every flip and every goto from the east to the west was hours past the limit.
+    /// </summary>
+    public static bool CanBeJudged(bool onItsWay, double primaryAxisAngleDeg) => !onItsWay || !double.IsNaN(primaryAxisAngleDeg);
+
+    /// <summary>
     /// Decide whether the mount is at a safety limit.
     /// </summary>
     /// <param name="hourAngleHours">
@@ -440,7 +466,8 @@ public static class MountLimits
     /// Current pointing altitude in degrees. <see cref="double.NaN"/> disables the horizon test only.
     /// </param>
     /// <param name="isTracking">
-    /// Whether the mount is tracking. The HORIZON test is gated on this and the meridian test is not,
+    /// Whether the mount is tracking, and not on its way in a goto, which leaves a low place through low places. The
+    /// HORIZON test is gated on this and the meridian test is not,
     /// which looks inconsistent and is not: a parked or idle mount routinely sits below the horizon
     /// limit (pointed at the pole, or stowed), so an ungated horizon test would alarm forever at
     /// exactly the times nothing is at risk. Being past the meridian limit is a mechanical fact about

@@ -118,6 +118,15 @@ internal sealed class FakeOnStepSerialDevice : FakeMeadeLX200SerialDevice
                 _responseBuffer.Append(GetPierSideChar()).Append('#');
                 return true;
 
+            // Firmware 4.24 refuses a park and a goto while a guide pulse runs (validateGoto in its Goto.ino); OnStepX ends the pulse first.
+            case ":hP#" when IsPulseGuiding:
+                _responseBuffer.Append('0');
+                return true;
+
+            case ":MS#" when IsPulseGuiding:
+                _responseBuffer.Append('8');
+                return true;
+
             case ":hP#":
                 BeginPark();
                 _responseBuffer.Append('1');

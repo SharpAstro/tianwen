@@ -20,6 +20,10 @@ namespace TianWen.Lib.Tests;
 /// and bounding it is not what this helper is for.</para>
 /// <para><b>What the one-off is, is not known.</b> It is not tiered compilation's promotion, which was the first guess:
 /// an allocation-free walk called 60,000 times in a fresh process crossed every tier and never read anything but 0 B.
+/// Nor is it a long loop replaced while it runs, though that is compiled on the measuring thread itself
+/// (<c>JitInfo.GetCompiledMethodCount</c> counts it there): that pass read 0 B as well, also with a branch never taken
+/// that reads another class's statics. It has been 5,336 B (#1331), 2,120 B (#1928) and 5,744 B
+/// (<c>FramePathAllocationTests</c>, on one CI leg of 64).
 /// So every reading is handed back, and a test writes them to its output: the next one leaves its size and its
 /// position in the run's TRX.</para>
 /// <para>This is for a bound a few kilobytes would break (zero, or under a kilobyte). A test that asserts "less than

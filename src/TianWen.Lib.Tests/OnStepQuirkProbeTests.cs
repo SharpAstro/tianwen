@@ -39,23 +39,36 @@ namespace TianWen.Lib.Tests;
 /// the test pump advances fake time, and the pump advances only while a read waits for
 /// a device that says nothing (<c>clockHeld</c>). A budget runs from before the probe takes
 /// the port, so on a busy runner the clock once spent all of it before the first query was
-/// sent: the probe was cancelled unsent and the count was 1 (#2807's CI, 2026-12-17). The late-port case parks the
-/// port on a signal the pump's fourth <c>clockHeld</c> ask releases, so it holds whatever the pump's pacing bounds are.
+/// sent: the probe was cancelled unsent and the count was 1 (#2807's CI, 2026-12-17). It also ran on past the end of
+/// the budget, while the read that this had cancelled waited for a thread to go on with: through the second a probe has
+/// to answer its cancellation, so the port was given up and the count was 1 again (#2816; #2912's CI, 2026-12-24).
 /// </summary>
 public class OnStepQuirkProbeTests(ITestOutputHelper output)
 {
-    private const int AsksBeforeThePortOpens = 4;
+    private const int AsksBeforeItIsLetOn = 4;
 
-    /// <param name="portLate">Whether the first probe's turn on the port comes only after the pump has asked <c>clockHeld</c> four times since the
-    /// probe asked for it, as on a runner too busy to run it: the port is parked on a <see cref="TaskCompletionSource"/>, never a wait of its
-    /// own, so no pacing bound of the pump decides the case.</param>
+    /// <summary>What of the first probe a busy runner is late with.</summary>
+    public enum Late
+    {
+        Nothing,
+
+        /// <summary>Its turn on the port: the budget runs already, and nothing has been sent.</summary>
+        ThePort,
+
+        /// <summary>What goes on after its read, which the end of the budget has cancelled.</summary>
+        TheEndOfTheRead,
+    }
+
+    /// <param name="late">What comes only after the pump has asked <c>clockHeld</c> four times for it, as on a runner too busy to run it: it is parked on a
+    /// <see cref="TaskCompletionSource"/>, never a wait of its own, so no pacing bound of the pump decides the case.</param>
     [Theory(Timeout = 30_000)]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task FirstGvpReturnsUnterminatedZero_MeadeAbsorbsIt_OnStepMatchesOnSecondQuery(bool portLate)
+    [InlineData(Late.Nothing)]
+    [InlineData(Late.ThePort)]
+    [InlineData(Late.TheEndOfTheRead)]
+    public async Task FirstGvpReturnsUnterminatedZero_MeadeAbsorbsIt_OnStepMatchesOnSecondQuery(Late late)
     {
         var timeProvider = new FakeTimeProviderWrapper();
-        var stub = new QuirkyOnStepStubConnection(Encoding.ASCII, portLate);
+        var stub = new QuirkyOnStepStubConnection(Encoding.ASCII, late);
         var external = new SingleStubExternal(timeProvider, "serial:COM5", stub);
 
         var factory = LoggerFactory.Create(b => b.AddProvider(new XUnitLoggerProvider(output, false)));
@@ -80,19 +93,19 @@ public class OnStepQuirkProbeTests(ITestOutputHelper output)
             clockHeld: () =>
             {
                 var held = !stub.AReadIsWaiting;
-                // The port opens once the pump has asked a few times with no probe holding it, so the clock would have
-                // moved on for the whole budget but for the hold.
-                if (held && stub.PortIsAskedFor && ++asked == AsksBeforeThePortOpens)
+                // What is late is let on once the pump has asked a few times with the clock held, so the clock would have
+                // moved on for the whole budget, or for the whole second after it, but for the hold.
+                if (held && stub.SomethingIsLate && ++asked == AsksBeforeItIsLetOn)
                 {
-                    stub.OpenThePort();
+                    stub.LetItOn();
                 }
                 return held;
             }, cancellationToken: ct);
         await probeTask;
 
-        if (portLate)
+        if (late is not Late.Nothing)
         {
-            asked.ShouldBeGreaterThanOrEqualTo(AsksBeforeThePortOpens, "the pump held the clock while the port was not yet taken");
+            asked.ShouldBeGreaterThanOrEqualTo(AsksBeforeItIsLetOn, "the pump held the clock for what was late");
         }
 
         stub.GvpWriteCount.ShouldBe(2,
@@ -157,37 +170,39 @@ public class OnStepQuirkProbeTests(ITestOutputHelper output)
     /// the same handle) the device responds normally with <c>"On-Step#"</c>.
     /// </para>
     /// </summary>
-    private sealed class QuirkyOnStepStubConnection : ISerialConnection
+    private sealed class QuirkyOnStepStubConnection(Encoding encoding, Late late) : ISerialConnection
     {
         public TimeSpan ReplyTimeout { get; set; } = ISerialConnection.DefaultReplyTimeout;
 
-        private readonly Encoding _encoding;
+        private readonly Encoding _encoding = encoding;
         private readonly Queue<byte> _rxBuffer = new();
         private readonly SemaphoreSlim _sem = new(1, 1);
         // Guards _rxBuffer between the scripted reply writer and the probe's reads. A Lock and not a
         // ConcurrentQueue because DiscardInBuffer must record the drained count and clear in one step,
         // and a reply must be enqueued whole; test code, never on a render thread.
         private readonly Lock _rxLock = new();
-        // Completed when the port's turn comes; already complete for a port that is never late.
-        private readonly TaskCompletionSource _portOpens = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        // Completed when what is late is let on.
+        private readonly TaskCompletionSource _letOn = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private int _gvpWriteCount;
         private int _readsWaiting;
-        private int _portAskedFor;
+        private int _somethingIsLate;
 
-        /// <summary>Whether a probe has asked for the port yet.</summary>
-        public bool PortIsAskedFor => Volatile.Read(ref _portAskedFor) != 0;
+        /// <summary>Whether the probe has come to what is late, and is held up there.</summary>
+        public bool SomethingIsLate => Volatile.Read(ref _somethingIsLate) != 0;
 
-        public QuirkyOnStepStubConnection(Encoding encoding, bool portLate)
+        /// <summary>Lets on what is late (a no-op once it has been).</summary>
+        public void LetItOn() => _letOn.TrySetResult();
+
+        private Task HoldUpAsync(Late what)
         {
-            _encoding = encoding;
-            if (!portLate)
+            if (what != late)
             {
-                _portOpens.SetResult();
+                return Task.CompletedTask;
             }
-        }
 
-        /// <summary>Gives the probe its turn on the port (a no-op once it has it).</summary>
-        public void OpenThePort() => _portOpens.TrySetResult();
+            Volatile.Write(ref _somethingIsLate, 1);
+            return _letOn.Task;
+        }
 
         /// <summary>Whether a read waits for a byte the device is not sending: the only thing here that time can end.</summary>
         public bool AReadIsWaiting => Volatile.Read(ref _readsWaiting) > 0;
@@ -203,23 +218,32 @@ public class OnStepQuirkProbeTests(ITestOutputHelper output)
 
         public async ValueTask<ResourceLock> WaitAsync(CancellationToken cancellationToken)
         {
-            Volatile.Write(ref _portAskedFor, 1);
-            await _portOpens.Task.WaitAsync(cancellationToken);
+            await HoldUpAsync(Late.ThePort).WaitAsync(cancellationToken);
             return await _sem.AcquireLockAsync(cancellationToken);
         }
 
         /// <summary>Waits for the budget alone: every byte is enqueued by its write before the read starts and no other thread
         /// enqueues, so no byte can arrive meanwhile. The cancellation on the fake clock fires through the linked token.</summary>
+        /// <remarks>
+        /// The cancellation counts the read off itself, inside the step of the clock that ends the budget, and only then lets the read go on. If the thread that goes on
+        /// did it, the clock could be some steps further by then.
+        /// </remarks>
         private async Task WaitForAByteAsync(CancellationToken cancellationToken)
         {
             Interlocked.Increment(ref _readsWaiting);
+            var silence = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            using var end = cancellationToken.Register(() =>
+            {
+                Interlocked.Decrement(ref _readsWaiting);
+                silence.TrySetCanceled(cancellationToken);
+            });
             try
             {
-                await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+                await silence.Task;
             }
             finally
             {
-                Interlocked.Decrement(ref _readsWaiting);
+                await HoldUpAsync(Late.TheEndOfTheRead);
             }
         }
 

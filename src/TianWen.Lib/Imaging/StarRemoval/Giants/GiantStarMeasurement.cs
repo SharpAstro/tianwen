@@ -52,17 +52,24 @@ internal sealed class GiantStarMeasurement
 
     // The photo, no data as 0; where it is not read, for a colour has none (or just beside that) or another star's glow is there.
     private readonly float[][] _photo;
-    private readonly bool[] _unread;
+    private readonly bool[] _noData;
+    private bool[] _unread;
+
+    // The other bright stars, their light on the whole window and what that may be off by; how far they let the giant's be believed, on the inner one.
+    private readonly OtherStars? _others;
+    private float[][] _othersLight, _othersOff;
+    private float[] _believed;
 
     private readonly double[] _sigma, _top;
     private readonly double _burntPx;
     private readonly bool[] _burnt, _otherBurnt;
 
-    // The photo less the spikes and the small stars.
+    // The photo less the spikes, the small stars and the other bright stars' light.
     private float[][] _left;
 
     // On the whole window: the spikes, the small stars, and what each may be off by.
     private float[][] _spikes, _spikesDoubt, _stars, _starsDoubt;
+
     private readonly (double One, double Other)[] _spikeLines;
     private SpiderSpikes? _spider;
     private readonly StarForm? _form;
@@ -86,21 +93,20 @@ internal sealed class GiantStarMeasurement
     private double[] _ringDistance = [];
 
     /// <param name="photo">The whole window's planes, one per colour, 0 or no number where the photo has none.</param>
-    /// <param name="otherGlow">Where the glow of another bright star is: read for this giant's, its light would be taken for rays,
-    /// brighter that way and as much too dark the others. Null for none.</param>
+    /// <param name="others">The other bright stars: read for this giant's, their light would be taken for rays, brighter that way and as
+    /// much too dark the others. Null for none.</param>
     /// <param name="shared">For a giant with a nebula of its own, what the photo's other giants have in common: that is its light, and
     /// what it holds more stays. Null for a giant without one, whose light is all that is round about it.</param>
+    /// <param name="spider">The lines a stronger giant of the photo shows. Every star of a photo has the same spider before it, and a
+    /// weaker one's lines are too faint far out to be found: they passed for small stars in a row and stayed on the plate.</param>
     /// <param name="cancellationToken">Ends the measurement.</param>
-    public GiantStarMeasurement(float[][] photo, bool[]? otherGlow, SharedGlow? shared, CancellationToken cancellationToken)
+    public GiantStarMeasurement(float[][] photo, OtherStars? others, SharedGlow? shared, (double One, double Other)[] spider, CancellationToken cancellationToken)
     {
-        (_cancellationToken, _shared) = (cancellationToken, shared);
+        (_cancellationToken, _shared, _others) = (cancellationToken, shared, others);
         _channels = photo.Length;
         _photo = Array.ConvertAll(photo, static plane => Array.ConvertAll(plane, static v => float.IsFinite(v) ? v : 0));
-        _unread = NoData(_photo);
-        for (var i = 0; i < _unread.Length && otherGlow is not null; i++)
-        {
-            _unread[i] |= otherGlow[i];
-        }
+        _noData = NoData(_photo);
+        _unread = Unread(others?.Doubt);
         var (x, y, burnt) = Centre(_photo);
         _burntPx = burnt;
         (_offsetX, _offsetY) = ((int)Math.Round(x) - InnerHalf, (int)Math.Round(y) - InnerHalf);
@@ -109,18 +115,20 @@ internal sealed class GiantStarMeasurement
         _top = Array.ConvertAll(_photo, TopOf);
         (_burnt, _otherBurnt) = Burnt();
         _sigma = SkyNoise();
+        _believed = Believed(others?.Doubt);
 
         _spikes = Planes(WholeSide);
         _spikesDoubt = Planes(WholeSide);
         _stars = Planes(WholeSide);
         _starsDoubt = Planes(WholeSide);
+        (_othersLight, _othersOff) = (Planes(WholeSide), Planes(WholeSide));
         var overRound = OverItsRings();
         // A nebula may run in thin straight lines itself.
-        _spikeLines = shared?.Spikes ?? SpiderSpikes.Lines(overRound, _whole, _unread, _sigma);
+        _spikeLines = shared?.Spikes ?? SpiderSpikes.With(SpiderSpikes.Lines(overRound, _whole, _unread, _sigma), spider);
         if (_spikeLines.Length > 0)
         {
             _spider = new SpiderSpikes(_whole, _sigma, _spikeLines, _burntPx + BesideBurntPx);
-            _spider.Fit(overRound, _unread, starsAreOut: false);
+            _spider.Fit(overRound, _unread, _unread, starsAreOut: false);
             (_spikes, _spikesDoubt) = _spider.Draw();
         }
         _left = LessSpikesAndStars();
@@ -162,34 +170,44 @@ internal sealed class GiantStarMeasurement
     /// <summary>The directions of the spider's arms, degrees from right over down; empty for none.</summary>
     public double[] SpikeDirections => _spider?.Directions ?? [];
 
+    /// <summary>The lines its spikes were read along, its own and those it was given; empty for none.</summary>
+    internal (double One, double Other)[] SpikeLines => _spikeLines;
+
     /// <summary>How many of the photo's stars its star form was read off.</summary>
     public int FormStars { get; }
 
     /// <summary>The small stars fitted near the giant.</summary>
     public IReadOnlyList<NearStar> NearStars => _nearStars ?? [];
 
-    /// <summary>The giant's glow as last read, for what the giants of its photo have in common.</summary>
+    /// <summary>
+    /// The giant's glow as last read, for what the giants of its photo have in common. Its reflection goes with it: every bright star of the
+    /// photo has one, and in a weak giant's light it is not told apart.
+    /// </summary>
     /// <param name="x0">Where the whole window's corner lies on the photo.</param>
     /// <param name="y0">Where the whole window's corner lies on the photo.</param>
     public GiantGlow Glow(int x0, int y0)
     {
         var rays = new GiantRays(_inner);
         var seen = rays.Seen(_innerLeftOut);
-        var round = Array.ConvertAll(_profiles, static profile =>
+        // How bright the reflection is on each ring about the star.
+        var reflected = Array.ConvertAll(_reflectionLight, light => GiantMath.FillGaps(_rings.Medians(light)));
+        double Reflected(int c, double r) => GiantMath.Read(_ringDistance, reflected[c], r);
+        var round = new double[_channels][];
+        for (var c = 0; c < round.Length; c++)
         {
-            var light = new double[SharedGlow.Distances];
-            for (var step = 0; step < light.Length; step++)
+            round[c] = new double[SharedGlow.Distances];
+            for (var step = 0; step < round[c].Length; step++)
             {
-                light[step] = profile.At(GiantRays.DistanceOf(step));
+                var r = GiantRays.DistanceOf(step);
+                round[c][step] = _profiles[c].At(r) + Reflected(c, r);
             }
-            return light;
-        });
+        }
         var along = ParallelPlanes(c =>
         {
             var light = Inner(_left[c]);
             for (var i = 0; i < light.Length; i++)
             {
-                light[i] = (float)((light[i] - _reflectionLight[c][i] - _ground[c][i]) / Math.Max(_round[c][i], .2 * _sigma[c]));
+                light[i] = (float)((light[i] - _ground[c][i]) / Math.Max(_round[c][i] + Reflected(c, _inner.Distance[i]), .2 * _sigma[c]));
             }
             var (read, known) = GiantRays.Along(rays.Unroll(light), seen);
             for (var i = 0; i < read.Length; i++)
@@ -211,6 +229,9 @@ internal sealed class GiantStarMeasurement
     /// <summary>The parts as last read, for looking at: on the inner window unless said otherwise.</summary>
     internal (float[][] Round, float[][] Glare, float[][] Reflection, float[][] Ground, float[][] Noise, float[][] SpikesWhole, float[][] StarsWhole, bool[] LeftOutWhole) Parts
         => (_round, _glare, _reflectionLight, _ground, _noise, _spikes, _stars, _leftOut);
+
+    /// <summary>The other bright stars' light as last read, on the whole window.</summary>
+    internal float[][] OthersWhole => _othersLight;
 
     private float[][] Planes(int side)
     {
@@ -356,7 +377,7 @@ internal sealed class GiantStarMeasurement
             var plane = new float[_photo[c].Length];
             for (var i = 0; i < plane.Length; i++)
             {
-                plane[i] = _photo[c][i] - _spikes[c][i] - _stars[c][i];
+                plane[i] = _photo[c][i] - _spikes[c][i] - _stars[c][i] - _othersLight[c][i];
             }
             left[c] = plane;
         });
@@ -458,6 +479,7 @@ internal sealed class GiantStarMeasurement
             }
             ReadReflection(look: pass is 1 or 2);
             ReadSpikes();
+            ReadOtherStars();
             ReadNearStars(rounds: pass == 0 ? 3 : 1);
         }
         return Finish();
@@ -736,7 +758,7 @@ internal sealed class GiantStarMeasurement
         const double smoothFromPx = 18, smoothToPx = 35;
         var halo = new RoundLight(_whole, _leftOut);
         var rays = new GiantRays(_inner);
-        var (seen, open) = (rays.Seen(_innerLeftOut), rays.Seen(Inner(_unread)));
+        var (seen, open, believed) = (rays.Seen(_innerLeftOut), rays.Seen(Inner(_unread)), rays.Unroll(_believed));
         var laws = halo.Fit(ParallelPlanes(c =>
         {
             var plane = _left[c].AsSpan().ToArray();
@@ -780,7 +802,7 @@ internal sealed class GiantStarMeasurement
                 round[i] = (float)profile.At(_inner.Distance[i]);
                 light[i] /= (float)Math.Max(round[i], .2 * _sigma[c]);
             }
-            var (whole, fine, lift) = rays.Read(rays.Unroll(light), seen, open, r => Math.Max(profile.At(r), .2 * _sigma[c]), _sigma[c]);
+            var (whole, fine, lift) = rays.Read(rays.Unroll(light), seen, open, believed, r => Math.Max(profile.At(r), .2 * _sigma[c]), _sigma[c]);
             var glare = new float[light.Length];
             for (var i = 0; i < glare.Length; i++)
             {
@@ -913,13 +935,7 @@ internal sealed class GiantStarMeasurement
         {
             return;
         }
-        var light = LessTheGiant(_stars, ground: false);
-        var hidden = new bool[_unread.Length];
-        for (var i = 0; i < hidden.Length; i++)
-        {
-            hidden[i] = _unread[i] || _leftOut[i];
-        }
-        _spider.Fit(light, hidden, starsAreOut: _nearStars is not null);
+        _spider.Fit(LessTheGiant(_stars, _othersLight, ground: false), _leftOut, _unread, starsAreOut: _nearStars is not null);
         (_spikes, _spikesDoubt) = _spider.Draw();
     }
 
@@ -929,30 +945,66 @@ internal sealed class GiantStarMeasurement
             ((i / window.Side) - window.Y) / RoundLight.GroundScalePx, RoundLight.GroundDegree);
 
     // The photo less these planes and the giant's light, and less the ground where asked.
-    private float[][] LessTheGiant(float[][] less, bool ground) => ParallelPlanes(c =>
+    private float[][] LessTheGiant(float[][] less, float[][] andLess, bool ground) => ParallelPlanes(c =>
     {
         var plane = new float[_photo[c].Length];
         for (var i = 0; i < plane.Length; i++)
         {
-            plane[i] = (float)(_photo[c][i] - less[c][i] - _profiles[c].FarAt(_whole.Distance[i]) - (ground ? FarGround(_farGround[c], _whole, i) : 0));
+            plane[i] = (float)(_photo[c][i] - (less[c][i] + andLess[c][i]) - _profiles[c].FarAt(_whole.Distance[i]) - (ground ? FarGround(_farGround[c], _whole, i) : 0));
         }
         for (var i = 0; i < _inner.Distance.Length; i++)
         {
             var at = ToWhole(i);
-            plane[at] = _photo[c][at] - less[c][at] - _glare[c][i] - _reflectionLight[c][i] - (ground ? _ground[c][i] : 0);
+            plane[at] = _photo[c][at] - (less[c][at] + andLess[c][at]) - _glare[c][i] - _reflectionLight[c][i] - (ground ? _ground[c][i] : 0);
         }
         return plane;
     });
 
+    // The other bright stars' light, set aside like the small stars'; and with it known, where it still hides the giant's.
+    private void ReadOtherStars()
+    {
+        if (_others is not { Any: true } others)
+        {
+            return;
+        }
+        (_othersLight, _othersOff, var doubt) = others.Read(LessTheGiant(_spikes, _stars, ground: true),
+            usable: i => !_noData[i] && !_burnt[i] && _whole.Distance[i] > _burntPx + AlikeBesideBurntPx,
+            giant: (c, i) => (float)_profiles[c].At(_whole.Distance[i]), _sigma);
+        (_unread, _believed) = (Unread(doubt), Believed(doubt));
+    }
+
+    // Where the giant's light cannot be read: no data, or too much of another star in it.
+    private bool[] Unread(float[]? doubt)
+    {
+        var result = _noData.AsSpan().ToArray();
+        for (var i = 0; doubt is not null && i < result.Length; i++)
+        {
+            result[i] |= doubt[i] > 1;
+        }
+        return result;
+    }
+
+    // How far that light is believed where it is read, on the inner window.
+    private float[] Believed(float[]? doubt)
+    {
+        var result = new float[_inner.Distance.Length];
+        for (var i = 0; i < result.Length; i++)
+        {
+            var at = ToWhole(i);
+            result[i] = _noData[at] ? 0 : doubt is null ? 1 : OtherStars.Believed(doubt[at]);
+        }
+        return result;
+    }
+
     private void ReadNearStars(int rounds)
     {
-        const double beyondPx = 3, spikesToPx = 550, threshold = 5.5, groundFromPx = 60;
+        const double beyondPx = 3, spikesToPx = 550, threshold = 5.5, groundFromPx = 60, mostOff = 5;
         if (_form is null)
         {
             _left = LessSpikesAndStars();
             return;
         }
-        var light = LessTheGiant(_spikes, ground: true);
+        var light = LessTheGiant(_spikes, _othersLight, ground: true);
         var withoutStars = Minus(light, _stars);
         var hidden = _unread.AsSpan().ToArray();
         for (var i = 0; i < hidden.Length; i++)
@@ -977,12 +1029,16 @@ internal sealed class GiantStarMeasurement
         {
             var r = _whole.Distance[i];
             var zone = r < NearPx + beyondPx && r > _burntPx + 5;
+            // One under another star's glow is looked for too, where that is known well enough: the giant's light is not read there, but beside it, where
+            // half of such a star may lie.
+            var known = !_noData[i];
             for (var c = 0; c < _channels; c++)
             {
                 zone |= _spider is not null && _spikesDoubt[c][i] > 0 && r < spikesToPx;
+                known &= _othersOff[c][i] < mostOff * _sigma[c];
                 light[c][i] -= r < groundFromPx ? 0 : ground[c][i];
             }
-            (usable[i], burnt[i]) = (zone && !_unread[i] && !_burnt[i], zone && !_unread[i] && _otherBurnt[i]);
+            (usable[i], burnt[i]) = (zone && known && !_burnt[i], zone && known && _otherBurnt[i]);
         }
         var fit = new NearStarFit(_form, WholeSide, _cancellationToken);
         var stars = fit.Search(light, noise, usable, _nearStars, burnt, rounds, threshold);
@@ -1157,17 +1213,19 @@ internal sealed class GiantStarMeasurement
             doubtful[i] |= _leftOut[i] || _unread[i];
         }
 
+        // What was set aside goes back into the plate.
+        float Stays(int c, int i) => _stars[c][i] + _othersLight[c][i];
         var withStars = ParallelPlanes(c =>
         {
-            var plane = Inner(_stars[c]);
+            var plane = new float[_inner.Distance.Length];
             for (var i = 0; i < plane.Length; i++)
             {
-                plane[i] += rest[c][i];
+                plane[i] = Stays(c, ToWhole(i)) + rest[c][i];
             }
             return plane;
         });
         var finish = new GiantFinish(_inner, _sigma, FillPx, _innerLeftOut, Inner(_burnt), GiantLight(), InnerNoise(),
-            _apart is null ? null : new GiantFinish.Ground(_ground, Math.Max(_burntPx + BesideBurntPx, _apart.FromPx), Inner(_unread)));
+            _believed, Array.ConvertAll(_othersLight, Inner), _apart is null ? null : new GiantFinish.Ground(_ground, Math.Max(_burntPx + BesideBurntPx, _apart.FromPx)));
         var middle = finish.Plate(withStars, rest, _nearStars is null ? null : OnInner(_nearStars),
             _form is null ? null : new NearStarFit(_form, InnerSide, _cancellationToken), _form is null ? null : Check(_form),
             finish.Grain(clean, doubtful, _whole, (_offsetX, _offsetY)), _top);
@@ -1179,7 +1237,7 @@ internal sealed class GiantStarMeasurement
             for (var i = 0; i < plane.Length; i++)
             {
                 var r = _whole.Distance[i];
-                plane[i] = (float)(plate[c][i] + _stars[c][i] - (_profiles[c].FarAt(r) * (1 - GiantFilters.Step(fadeFromPx, fadeToPx, r))));
+                plane[i] = (float)(plate[c][i] + Stays(c, i) - (_profiles[c].FarAt(r) * (1 - GiantFilters.Step(fadeFromPx, fadeToPx, r))));
             }
             for (var i = 0; i < middle[c].Length; i++)
             {

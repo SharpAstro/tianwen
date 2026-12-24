@@ -7,6 +7,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using TianWen.Lib.Devices;
 using TianWen.Lib.Devices.Fake;
+using TianWen.Lib.Devices.Guider;
 using TianWen.Lib.Imaging;
 using TianWen.Lib.Imaging.Grading;
 using TianWen.Lib.Sequencing;
@@ -327,6 +328,28 @@ public class SessionCloudTests(ITestOutputHelper output)
         ctx.Session.ConditionDeteriorationCount.ShouldBe(1);
         ctx.Session.ConditionRecoveryCount.ShouldBe(1);
         files.Length.ShouldBeGreaterThan(8 + ctx.Session.CloudFrameCount + 5, "the run went on under the clear sky");
+    }
+
+    /// <summary>
+    /// A guider that was closed when the run paused it for cloud, or when it was to go on, ended the night as an unexpected error. The sky is waited for without
+    /// it, and the loop starts it again.
+    /// </summary>
+    [Theory(Timeout = 180_000)]
+    [InlineData(nameof(IGuider.PauseAsync))]
+    [InlineData(nameof(IGuider.UnpauseAsync))]
+    public async Task AGuiderThatIsGoneInACloudPauseIsStartedAgainAfterIt(string command)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var ctx = await CreateAsync(Config(cloudWait: TimeSpan.FromMinutes(2)), TimeSpan.FromMinutes(20), ct);
+        var guider = (FakeGuider)ctx.Session.Setup.Guider.Driver;
+        guider.IsGoneWhenAskedTo(command, startedAgainAtOnce: true);
+
+        await RunAsync(ctx, CloudUntilThePause(ctx, coverage: 1.0), ct);
+
+        ctx.Session.CloudFrameCount.ShouldBeGreaterThan(0);
+        ctx.Session.ConditionRecoveryCount.ShouldBe(1);
+        guider.GuideStartAttempts.ShouldBe(2, "it went, and the loop started it again");
+        ctx.Session.ExposureLog[^1].StarCount.ShouldBeGreaterThan(ctx.Session.ExposureLog[0].StarCount / 3, "the last light is one from after the cloud");
     }
 
     /// <summary>

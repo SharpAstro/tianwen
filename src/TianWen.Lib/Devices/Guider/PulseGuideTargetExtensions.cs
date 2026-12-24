@@ -34,6 +34,12 @@ namespace TianWen.Lib.Devices.Guider;
 /// </remarks>
 internal static class PulseGuideTargetExtensions
 {
+    /// <summary>How often a pulse that is about to end is asked about.</summary>
+    private static readonly TimeSpan PulsePollInterval = TimeSpan.FromMilliseconds(50);
+
+    /// <summary>How much longer than its own length a pulse is asked about before it is taken for one that never ends.</summary>
+    private static readonly TimeSpan PulseGrace = TimeSpan.FromSeconds(1);
+
     /// <summary>
     /// Whether the pulse <paramref name="device"/> was given still runs, for the targets that ask a device. A lost reply says that it does: taken for the
     /// end, the next frame is exposed while the mount still moves, and thrown, one reply ends the guiding. The wait it is asked in is bounded, so a device
@@ -52,16 +58,42 @@ internal static class PulseGuideTargetExtensions
         }
     }
 
+    /// <summary>
+    /// The coarse hop before the fine convergence of <c>WaitForPulseCompleteAsync</c>: sleeps through 90% of the known duration in one go.
+    /// </summary>
+    /// <remarks>
+    /// <b>The 90% is about not OVERSHOOTING, not about safety margin</b> -- a
+    /// pulse's end is known to within the command latency, so sleeping the whole duration would
+    /// routinely land past it and a pure poll would spend the entire pulse round-tripping
+    /// <see cref="IPulseGuideTarget.IsPulseGuidingAsync"/> for an answer we can predict. This
+    /// lands near the true end having asked a handful of times.
+    /// </remarks>
+    private static async ValueTask SleepThroughMostOfThePulseAsync(TimeSpan pulseDuration, ITimeProvider timeProvider, CancellationToken cancellationToken)
+    {
+        var bulkWait = pulseDuration * 0.9;
+        if (bulkWait > TimeSpan.Zero)
+        {
+            await timeProvider.SleepAsync(bulkWait, cancellationToken);
+        }
+    }
+
     extension(IPulseGuideTarget target)
     {
         /// <summary>
-        /// Start a guide pulse and wait until it has finished.
+        /// Start a guide pulse and wait until it has finished. Cancelled, it still returns only then (see <c>WaitForPulseCompleteAsync</c>).
         /// </summary>
         public async ValueTask PulseGuideAsync(
             GuideDirection direction, TimeSpan duration, ITimeProvider timeProvider, CancellationToken cancellationToken)
         {
-            await target.StartPulseGuideAsync(direction, duration, cancellationToken);
-            await target.WaitForPulseCompleteAsync(duration, timeProvider, cancellationToken);
+            try
+            {
+                await target.StartPulseGuideAsync(direction, duration, cancellationToken);
+                await SleepThroughMostOfThePulseAsync(duration, timeProvider, cancellationToken);
+            }
+            finally
+            {
+                await target.WaitForPulseCompleteAsync(duration, timeProvider);
+            }
         }
 
         /// <summary>
@@ -117,62 +149,61 @@ internal static class PulseGuideTargetExtensions
                 return;
             }
 
-            // Start both, THEN await both, and note the order: calling an async method runs it up to
-            // its first await, so by the time we await either one BOTH holds are already in flight.
-            // This is the allocation-free stand-in for Task.WhenAll, which cannot take a ValueTask;
-            // there is no ValueTask combinator in the BCL and none in the org (DotNext had a tuple
-            // WhenAll and dropped it after 4.x). Starting them separately matters most for a target
-            // whose start still BLOCKS -- SkyWatcher, until its conversion -- which would otherwise
-            // serialise here exactly as the caller used to.
-            //
-            // The try/finally is load-bearing rather than tidy: if the RA pulse faults (a rate
-            // restore that would not take, say) the Dec pulse must STILL be awaited, or its own stop
-            // goes unobserved and an axis is left running with nobody watching. When both fault the
-            // Dec exception wins, which is an acceptable loss -- they say the same thing.
-            var raStart = target.StartPulseGuideAsync(raPulse.Direction, raPulse.Duration, cancellationToken);
-            var decStart = target.StartPulseGuideAsync(decPulse.Direction, decPulse.Duration, cancellationToken);
+            var longest = raPulse.Duration > decPulse.Duration ? raPulse.Duration : decPulse.Duration;
             try
             {
-                await raStart;
+                // Start both, THEN await both, and note the order: calling an async method runs it up to
+                // its first await, so by the time we await either one BOTH holds are already in flight.
+                // This is the allocation-free stand-in for Task.WhenAll, which cannot take a ValueTask;
+                // there is no ValueTask combinator in the BCL and none in the org (DotNext had a tuple
+                // WhenAll and dropped it after 4.x). Starting them separately matters most for a target
+                // whose start still BLOCKS -- SkyWatcher, until its conversion -- which would otherwise
+                // serialise here exactly as the caller used to.
+                //
+                // The try/finally is load-bearing rather than tidy: if the RA pulse faults (a rate
+                // restore that would not take, say) the Dec pulse must STILL be awaited, or its own stop
+                // goes unobserved and an axis is left running with nobody watching. When both fault the
+                // Dec exception wins, which is an acceptable loss -- they say the same thing.
+                var raStart = target.StartPulseGuideAsync(raPulse.Direction, raPulse.Duration, cancellationToken);
+                var decStart = target.StartPulseGuideAsync(decPulse.Direction, decPulse.Duration, cancellationToken);
+                try
+                {
+                    await raStart;
+                }
+                finally
+                {
+                    await decStart;
+                }
+
+                await SleepThroughMostOfThePulseAsync(longest, timeProvider, cancellationToken);
             }
             finally
             {
-                await decStart;
+                await target.WaitForPulseCompleteAsync(longest, timeProvider);
             }
-
-            var longest = raPulse.Duration > decPulse.Duration ? raPulse.Duration : decPulse.Duration;
-            await target.WaitForPulseCompleteAsync(longest, timeProvider, cancellationToken);
         }
 
         /// <summary>
-        /// Wait for whatever pulse is currently running to finish.
+        /// Wait for whatever pulse is currently running to finish: the end of every <c>PulseGuideAsync</c>, a cancelled one's too, so it takes no
+        /// cancellation token.
         /// </summary>
         /// <remarks>
-        /// <para>Coarse hop, then fine convergence: sleep through 90% of the known duration in one
-        /// go, then poll. <b>The 90% is about not OVERSHOOTING, not about safety margin</b> -- a
-        /// pulse's end is known to within the command latency, so sleeping the whole duration would
-        /// routinely land past it and a pure poll would spend the entire pulse round-tripping
-        /// <see cref="IPulseGuideTarget.IsPulseGuidingAsync"/> for an answer we can predict. This
-        /// lands near the true end having asked a handful of times.</para>
+        /// <para><b>The mount goes on with a pulse whoever stopped waiting for it</b>, and what stops the guiding mostly goes on to command the mount. The
+        /// LX200 and OnStep drivers refuse a goto and a stop of the tracking while a pulse runs, and OnStep's firmware the park as well. Left in the middle of
+        /// a pulse, a change of target was refused three times within one instant and the target given up, and an OnStep tracked on after the end of
+        /// a run. A driver that times the pulse itself cuts it short at the cancel, and still has the axis to restore, which no goto may overtake.</para>
         ///
         /// <para>The poll budget is bounded so a driver whose in-flight flag never clears cannot
         /// wedge the guider: it gives up and returns rather than throwing, because the caller's next
-        /// measurement is a better judge of whether the mount actually moved than this loop is.</para>
+        /// measurement is a better judge of whether the mount actually moved than this loop is. By the clock and not by a count,
+        /// since a device that is gone takes its time over every answer it does not give.</para>
         /// </remarks>
-        public async ValueTask WaitForPulseCompleteAsync(
-            TimeSpan pulseDuration, ITimeProvider timeProvider, CancellationToken cancellationToken)
+        public async ValueTask WaitForPulseCompleteAsync(TimeSpan pulseDuration, ITimeProvider timeProvider)
         {
-            var bulkWait = pulseDuration * 0.9;
-            if (bulkWait > TimeSpan.Zero)
+            var askedSince = timeProvider.GetTimestamp();
+            while (await target.IsPulseGuidingAsync(CancellationToken.None) && timeProvider.GetElapsedTime(askedSince) < pulseDuration + PulseGrace)
             {
-                await timeProvider.SleepAsync(bulkWait, cancellationToken);
-            }
-
-            var pollInterval = TimeSpan.FromMilliseconds(50);
-            var maxPolls = (int)(pulseDuration.TotalMilliseconds / pollInterval.TotalMilliseconds) + 20;
-            while (await target.IsPulseGuidingAsync(cancellationToken) && --maxPolls > 0)
-            {
-                await timeProvider.SleepAsync(pollInterval, cancellationToken);
+                await timeProvider.SleepAsync(PulsePollInterval, CancellationToken.None);
             }
         }
     }

@@ -52,21 +52,21 @@ public sealed class MountLimitWatcher(
     /// </summary>
     private static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(5);
 
-    // Per-mount "have I already acted since the last clear verdict" latch -- see MountLimits.Evaluate's
-    // alreadyActed parameter. A set (ConcurrentDictionary<Uri, byte>, per CLAUDE.md's per-key
-    // in-flight-set convention), keyed on device URI because more than one mount can be connected to
+    // What is remembered per mount this watcher evaluated on its last tick, keyed by the hub's identity rule
+    // (Uri.DeviceKey) so a profile URI whose query has drifted still finds it. More than one mount can be connected to
     // the hub at once (across profiles); a single field, as Session uses for its own one rig, would
-    // let one mount's latch mask another's.
-    private readonly ConcurrentDictionary<Uri, byte> _acted = new();
-
-    // The latest verdict per mount this watcher evaluated on its last tick, keyed by the hub's identity rule
-    // (Uri.DeviceKey) so a profile URI whose query has drifted still finds it. Entries for mounts the tick
+    // let one mount's latch mask another's. Entries for mounts the tick
     // skipped (disconnected, leased by a session, no limits configured) are dropped, so a stale verdict can
-    // never outlive the situation that produced it.
+    // never outlive the situation that produced it, and nor can the latch: kept through a run, it left a mount alone that
+    // came back from it past its limit and tracking.
     private readonly ConcurrentDictionary<string, LastTick> _lastTicks = new(DeviceUriExtensions.DeviceKeyComparer);
 
-    /// <summary>What the last tick that could read a mount made of it, and whether it tracked: what a tick goes by that cannot read it.</summary>
-    private readonly record struct LastTick(MountLimitVerdict Verdict, bool IsTracking);
+    /// <summary>
+    /// What the last tick that could read a mount made of it, and whether it tracked: what a tick goes by that cannot read it. <paramref name="StoodStill"/>: it
+    /// was at rest, or in a goto that began at rest and had not been clear of the limits since. <paramref name="Acted"/>: the limit was answered, and the mount
+    /// has not been clear since (<see cref="MountLimits.Evaluate"/>'s <c>alreadyActed</c>).
+    /// </summary>
+    private readonly record struct LastTick(MountLimitVerdict Verdict, bool IsTracking, bool StoodStill, bool Acted);
 
     /// <summary>
     /// The verdict from the last tick for the mount at <paramref name="mountUri"/> (query ignored), or
@@ -184,6 +184,10 @@ public sealed class MountLimitWatcher(
         double? siteLatitude,
         CancellationToken cancellationToken)
     {
+        var wasSeen = _lastTicks.TryGetValue(mountUri.DeviceKey, out var lastTick);
+        // Asked first, and before the tracking, as the session's poll does (Session.PollDeviceStatesAsync). One that does not say has not arrived.
+        var isSlewing = await mount.Logger.CatchAsync(
+            ct => mount.ReadStatusAsync(mount.IsSlewingAsync, ct), cancellationToken, true).ConfigureAwait(false);
         var hourAngle = await mount.Logger.CatchAsync(
             ct => mount.ReadStatusAsync(mount.GetHourAngleAsync, ct), cancellationToken, double.NaN).ConfigureAwait(false);
         // Unknown on a failed read, never Normal: Normal is the FLIPPED state, in which the meridian
@@ -198,10 +202,15 @@ public sealed class MountLimitWatcher(
             ct => ReadPrimaryAxisAngleAsync(mount, ct), cancellationToken, double.NaN).ConfigureAwait(false);
         var declination = await mount.Logger.CatchAsync(
             ct => mount.ReadStatusAsync(mount.GetDeclinationAsync, ct), cancellationToken, double.NaN).ConfigureAwait(false);
-        // As it was last seen where it does not say: "not tracking" switches the horizon limit off.
+        // As it was last seen where it does not say, and tracking where it never said: "not tracking" switches the limits off.
         var isTracking = await mount.Logger.CatchAsync(
-            ct => mount.ReadStatusAsync(mount.IsTrackingAsync, ct), cancellationToken,
-            _lastTicks.TryGetValue(mountUri.DeviceKey, out var lastTick) && lastTick.IsTracking).ConfigureAwait(false);
+            ct => mount.ReadStatusAsync(mount.IsTrackingAsync, ct), cancellationToken, !wasSeen || lastTick.IsTracking).ConfigureAwait(false);
+        if (!MountLimits.CanBeJudged(isSlewing, primaryAxisAngleDeg))
+        {
+            return; // neither clear nor past anything: the last verdict stands, and the latch with it, until it lands
+        }
+        // As Session.EnforceMountLimitsAsync has it: a mount that stands past its limit goes no further, and the goto that takes it out of there is left alone.
+        var stoodStill = isSlewing ? !wasSeen || lastTick.StoodStill : !isTracking;
 
         // No site latitude on this profile: the horizon test declines rather than guesses (NaN
         // altitude), exactly as it does for a real driver read failure. The meridian test needs no
@@ -212,8 +221,8 @@ public sealed class MountLimitWatcher(
             ? SiteContext.AltitudeDegrees(lat, hourAngle, declination)
             : double.NaN;
 
-        var alreadyActed = _acted.ContainsKey(mountUri);
-        var verdict = MountLimits.Evaluate(hourAngle, pointingState, primaryAxisAngleDeg, altitude, isTracking, alreadyActed, config, declination);
+        var alreadyActed = lastTick.Acted;
+        var verdict = MountLimits.Evaluate(hourAngle, pointingState, primaryAxisAngleDeg, altitude, isTracking && !isSlewing, alreadyActed || stoodStill, config, declination);
         if (!verdict.IsBreached && double.IsNaN(primaryAxisAngleDeg) && (double.IsNaN(hourAngle) || double.IsNaN(declination)))
         {
             // Where the mount points is not known, which is not "clear": the last verdict stands, and the latch with it. Cleared here, the next tick that
@@ -223,13 +232,18 @@ public sealed class MountLimitWatcher(
         if (verdict.IsBreached)
         {
             // What the operator reads says what THIS mount will do, as in Session.EnforceMountLimitsAsync (#1483).
-            verdict = verdict with { MountCannotBeStopped = MountLimits.CannotBeStopped(mount.CanSetTracking, mount.CanPark, verdict.Kind, config) };
+            verdict = verdict with
+            {
+                MountCannotBeStopped = MountLimits.CannotBeStopped(mount.CanSetTracking, mount.CanPark, verdict.Kind, config),
+                MountDoesNotTrack = verdict.Latched && !alreadyActed,
+            };
         }
-        _lastTicks[mountUri.DeviceKey] = new LastTick(verdict, isTracking);
+        var thisTick = new LastTick(verdict, isTracking, stoodStill && verdict.IsBreached, alreadyActed && verdict.IsBreached);
+        _lastTicks[mountUri.DeviceKey] = thisTick;
 
         if (!verdict.IsBreached)
         {
-            if (_acted.TryRemove(mountUri, out _))
+            if (alreadyActed)
             {
                 logger.LogInformation("{Mount} is clear of its safety limits again.", mount.Name);
             }
@@ -246,29 +260,8 @@ public sealed class MountLimitWatcher(
         // it: the response, or for a mount nothing here can stop, that no command is sent (#2333).
         logger.LogError("{Mount} mount safety limit: {Verdict} {Acting} No session owns this mount.",
             mount.Name, verdict.Describe(), verdict.ActingNote());
-        _acted[mountUri] = 0;
-
-        // Stop tracking first in BOTH responses -- see Session.EnforceMountLimitsAsync's remarks: a
-        // park is motion across a path nothing has checked, so the axis should not still be driving
-        // toward the limit while it is under way.
-        // Where the mount can. A tracker with no tracking-off (the SkyGuider Pro) used to be "stopped" by a call that
-        // did nothing, and the line below then said tracking was stopped while it turned on towards the limit (#1483).
-        if (mount.CanSetTracking)
-        {
-            await ResilientCall.InvokeAsync(
-                mount, ct => mount.SetTrackingAsync(false, ct),
-                ResilientCallOptions.NonIdempotentAction, cancellationToken).ConfigureAwait(false);
-        }
-
-        if (verdict.Response is MountLimitResponse.Park && mount.CanPark)
-        {
-            await ResilientCall.InvokeAsync(
-                mount, mount.ParkAsync, ResilientCallOptions.NonIdempotentAction, cancellationToken).ConfigureAwait(false);
-        }
-        else if (verdict.Response is MountLimitResponse.Park && mount.CanSetTracking)
-        {
-            // A mount that can neither park nor stop was told so in the line that acts (ActingNote), once.
-            logger.LogWarning("{Mount} mount safety limit asked for a park, but this mount cannot park; tracking was stopped instead.", mount.Name);
-        }
+        // Latched only once the mount did it. Taken for done as it was asked, a stop that got lost left the mount turning, and said that it had stopped.
+        var acted = await MountLimitAction.CarryOutAsync(mount, verdict, isSlewing, logger, cancellationToken).ConfigureAwait(false);
+        _lastTicks[mountUri.DeviceKey] = thisTick with { Acted = acted };
     }
 }

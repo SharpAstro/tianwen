@@ -27,31 +27,47 @@ internal abstract class AlpacaDeviceDriverBase(AlpacaDevice device, IServiceProv
 
     public override string? DriverInfo => $"Alpaca {_device.AlpacaDeviceType} at {_device.Host}:{_device.Port}";
 
-    // ASCOM.ErrorCodes.NotImplemented, as it crosses the wire.
+    // ASCOM.ErrorCodes, as they cross the wire.
     private const int NotImplemented = 0x400;
+    private const int NotConnected = 0x407;
 
     /// <summary>
-    /// Whether the device answers for a member it may do without, asked once, at the connect, as an ASCOM driver is: one without it refuses every read, so what
-    /// it refuses here keeps its neutral value and is not asked for again until the next connect. A device that could not be asked, the network or the time
-    /// budget being what failed, may well have it: its reads fault then (<c>docs/architecture/driver-resilience.md</c>).
+    /// What the device answers, at the connect, for something it may do without, or <paramref name="whereRefused"/>: one without it refuses every read, so that
+    /// is its answer until the next connect. A request that got no answer says nothing about the device, so it fails the connect, which is all or nothing: taken
+    /// for a refusal, one of them left a mount that could not be sent anywhere, or a camera that could not cool, until somebody connected it anew
+    /// (<c>docs/architecture/driver-resilience.md</c>).
     /// </summary>
-    protected async ValueTask<bool> AnswersAsync<T>(Func<CancellationToken, Task<T>> read, string what, CancellationToken cancellationToken)
+    protected async ValueTask<T> AskAsync<T>(Func<CancellationToken, Task<T>> read, string what, T whereRefused, CancellationToken cancellationToken)
     {
         try
         {
-            _ = await read(cancellationToken);
-            return true;
+            return await read(cancellationToken);
         }
-        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+        catch (Exception ex) when (!GotNoAnswer(ex))
         {
-            var couldNotBeAsked = ex is HttpRequestException { StatusCode: null } or TaskCanceledException;
-            Logger.Log(couldNotBeAsked ? LogLevel.Warning : LogLevel.Debug, "{Device} gave no {What} at the connect: {Reason}", _device.DisplayName, what, ex.Message);
-            return couldNotBeAsked;
+            Logger.LogDebug("{Device} gave no {What} at the connect: {Reason}", _device.DisplayName, what, ex.Message);
+            return whereRefused;
         }
     }
 
-    /// <summary>A flag of a device that may have no such member: one that says so has answered, and the flag is not set.</summary>
-    protected static async ValueTask<bool> IsSetAsync(Task<bool> read)
+    /// <summary>Whether the device can do what its member <paramref name="can"/> asks about (<see cref="AskAsync{T}"/>).</summary>
+    protected ValueTask<bool> CanAsync(string can, CancellationToken cancellationToken)
+        => AskAsync(ct => Client.GetBoolAsync(BaseUrl, AlpacaDeviceType, AlpacaDeviceNumber, can, ct), can, whereRefused: false, cancellationToken);
+
+    /// <summary>Whether the device has what <paramref name="read"/> asks for: it is not asked for again if not (<see cref="AskAsync{T}"/>).</summary>
+    protected ValueTask<bool> AnswersAsync<T>(Func<CancellationToken, Task<T>> read, string what, CancellationToken cancellationToken)
+        => AskAsync(async ct =>
+        {
+            _ = await read(ct);
+            return true;
+        }, what, whereRefused: false, cancellationToken);
+
+    /// <summary>Whether a request failed without an answer about what it asked: the network, the time budget or the caller ended it, or the device says that it is not connected.</summary>
+    protected static bool GotNoAnswer(Exception ex)
+        => ex is HttpRequestException { StatusCode: null } or OperationCanceledException or AlpacaException { ErrorNumber: NotConnected };
+
+    /// <summary>A read of something the device may be without: one that says so has answered, with <paramref name="whereMissing"/>.</summary>
+    protected static async ValueTask<T> ReadOrAsync<T>(Task<T> read, T whereMissing)
     {
         try
         {
@@ -59,7 +75,7 @@ internal abstract class AlpacaDeviceDriverBase(AlpacaDevice device, IServiceProv
         }
         catch (AlpacaException ex) when (ex.ErrorNumber is NotImplemented)
         {
-            return false;
+            return whereMissing;
         }
     }
 
@@ -90,10 +106,10 @@ internal abstract class AlpacaDeviceDriverBase(AlpacaDevice device, IServiceProv
 
             return (false, CONNECTION_ID_UNKNOWN, new AlpacaDeviceInfo());
         }
-        catch (Exception e)
+        catch (Exception e) when (!cancellationToken.IsCancellationRequested)
         {
             Logger.LogError(e, "Failed to connect to Alpaca device {DeviceId} ({DisplayName}): {ErrorMessage}", _device.DeviceId, _device.DisplayName, e.Message);
-            return (false, CONNECTION_ID_UNKNOWN, new AlpacaDeviceInfo());
+            throw ConnectFailure(e);
         }
     }
 

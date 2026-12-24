@@ -156,6 +156,13 @@ public interface IExternal
     Discovery.SerialPortIdentity? SerialPortIdentityOf(string port) => null;
 
     /// <summary>
+    /// Every serial port there is now, the ones in use included, each with its own identity, read afresh from the OS. It opens no
+    /// port and needs no enumeration lock, so a connect can ask where its device is while a discovery runs (#784). Empty where the
+    /// host has no serial ports.
+    /// </summary>
+    IReadOnlyList<Discovery.ListedSerialPort> ListSerialPorts() => [];
+
+    /// <summary>
     /// Whether a connection this process opened holds <paramref name="port"/>: a connected driver's port, which
     /// <see cref="EnumerateAvailableSerialPorts"/> leaves out so no discovery disturbs it. Unlike a port that is gone.
     /// </summary>

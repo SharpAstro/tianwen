@@ -152,7 +152,8 @@ public interface IGuider : IDeviceDriver
     /// <paramref name="timeout"/> waiting for PHD2 to report <c>Stopped</c>. <c>BuiltInGuiderDriver</c>
     /// and <c>FakeGuider</c> stop by cancelling the loop's own token source AND awaiting the loop task:
     /// cancelling is synchronous, but the loop's exit is not -- it unwinds at its next await, one guide
-    /// frame at most, so it needs no timeout of its own. This remark used to say there was "nothing to
+    /// frame at most, or once the mount has carried out the pulse it is in (<c>PulseGuideTargetExtensions</c>),
+    /// so it needs no timeout of its own. This remark used to say there was "nothing to
     /// wait for", and returning before the exit was wrong in a way that mattered: every target start is
     /// "stop guiding, slew, start guiding", so the next loop began on the guide camera while the previous
     /// one was still mid-frame -- two consumers of one camera, a guide frame released twice, the new
@@ -180,7 +181,7 @@ public interface IGuider : IDeviceDriver
     /// Get the guider pixel scale in arc-seconds per pixel.
     /// </summary>
     /// <param name="cancellationToken">Cancellation token.</param>
-    /// <returns>Pixel scale of the guiding camera in arc-seconds per pixel.</returns>
+    /// <returns>Pixel scale of the guiding camera in arc-seconds per pixel; <see cref="double.NaN"/> where the guider does not know it.</returns>
     /// <exception cref="GuiderException">Throws if not connected or command could not be issued.</exception>
     ValueTask<double> PixelScaleAsync(CancellationToken cancellationToken = default);
 
@@ -296,23 +297,36 @@ public interface IGuider : IDeviceDriver
     /// Start guiding loop with a maximum number of tries.
     /// </summary>
     /// <param name="maxTries">Maximum number of tries.</param>
+    /// <param name="goOn">
+    /// Asked every ten seconds while this waits, which can be for many minutes: false ends the start. Over a mount that tracks, it is where the caller keeps the
+    /// mount's limits.
+    /// </param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>True if guiding started successfully, otherwise false.</returns>
-    public async ValueTask<bool> StartGuidingLoopAsync(int maxTries, CancellationToken cancellationToken = default)
+    public async ValueTask<bool> StartGuidingLoopAsync(int maxTries, Func<CancellationToken, ValueTask<bool>>? goOn = null, CancellationToken cancellationToken = default)
     {
         bool guidingSuccess = false;
         int startGuidingTries = 0;
 
-        var activeProfile = await GetActiveProfileNameAsync(cancellationToken).ConfigureAwait(false) ?? Name;
+        var activeProfile = Name;
         while (!guidingSuccess && ++startGuidingTries <= maxTries && !cancellationToken.IsCancellationRequested)
         {
             try
             {
+                // Within the try, since only the log wants it: a guider that is gone was the end of the run here, and it is a start that failed.
+                activeProfile = await GetActiveProfileNameAsync(cancellationToken).ConfigureAwait(false) ?? Name;
+
                 // Check if already guiding (e.g. from a previous attempt whose settle completed during the wait)
                 if (await IsGuidingAsync(cancellationToken).ConfigureAwait(false))
                 {
                     guidingSuccess = true;
                     break;
+                }
+
+                if (startGuidingTries > 1)
+                {
+                    // PHD2 goes on looping after a calibration that failed, and refuses every start until it was stopped.
+                    await StopCaptureAsync(TimeSpan.FromSeconds(15), cancellationToken).ConfigureAwait(false);
                 }
 
                 var settlePix = 0.3 + (startGuidingTries * 0.2);
@@ -330,7 +344,10 @@ public interface IGuider : IDeviceDriver
                 var failsafeCounter = 0;
                 while (await IsSettlingAsync(cancellationToken).ConfigureAwait(false) && failsafeCounter++ < MAX_FAILSAFE && !cancellationToken.IsCancellationRequested)
                 {
-                    await TimeProvider.SleepAsync(TimeSpan.FromSeconds(10), cancellationToken);
+                    if (!await WaitAsync(TimeSpan.FromSeconds(10)).ConfigureAwait(false))
+                    {
+                        return false;
+                    }
                 }
 
                 guidingSuccess = failsafeCounter < MAX_FAILSAFE && await IsGuidingAsync(cancellationToken).ConfigureAwait(false);
@@ -338,9 +355,9 @@ public interface IGuider : IDeviceDriver
                 {
                     break;
                 }
-                else if (!guidingSuccess)
+                else if (!guidingSuccess && startGuidingTries < maxTries && !await WaitAsync(TimeSpan.FromMinutes(startGuidingTries)).ConfigureAwait(false))
                 {
-                    await TimeProvider.SleepAsync(TimeSpan.FromMinutes(startGuidingTries), cancellationToken).ConfigureAwait(false);
+                    return false;
                 }
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -351,10 +368,33 @@ public interface IGuider : IDeviceDriver
             {
                 Logger.LogError(e, "Exception while on try #{StartGuidingTries} checking if \"{ProfileName}\" is guiding.", startGuidingTries, activeProfile);
                 guidingSuccess = false;
+                if (!Connected)
+                {
+                    break; // nothing in here connects it again
+                }
+                // A guider that refuses is busy with something, and asked again at once it was all tries at the same moment.
+                else if (startGuidingTries < maxTries && !await WaitAsync(TimeSpan.FromSeconds(10)).ConfigureAwait(false))
+                {
+                    return false;
+                }
             }
         }
 
         return guidingSuccess;
+
+        async ValueTask<bool> WaitAsync(TimeSpan duration)
+        {
+            var step = TimeSpan.FromSeconds(10);
+            for (var left = duration; left > TimeSpan.Zero; left -= step)
+            {
+                await TimeProvider.SleepAsync(left < step ? left : step, cancellationToken).ConfigureAwait(false);
+                if (goOn is not null && !await goOn(cancellationToken).ConfigureAwait(false))
+                {
+                    return false;
+                }
+            }
+            return true;
+        }
     }
 
     /// <summary>

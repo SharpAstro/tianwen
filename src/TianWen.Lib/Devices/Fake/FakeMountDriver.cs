@@ -194,7 +194,7 @@ internal sealed class FakeMountDriver(FakeDevice fakeDevice, IServiceProvider se
 
     // --- IMountDriver implementation ---
 
-    public bool CanSetTracking { get; } = true;
+    public bool CanSetTracking { get; internal set; } = true;
     public bool CanSetSideOfPier { get; } = false;
     public bool CanSetRightAscensionRate { get; } = false;
     public bool CanSetDeclinationRate { get; } = false;
@@ -214,7 +214,7 @@ internal sealed class FakeMountDriver(FakeDevice fakeDevice, IServiceProvider se
     public bool CanSetPark { get; } = false;
     public bool CanUnpark { get; set; } = true;
     public bool CanSlew { get; } = true;
-    public bool CanSlewAsync { get; } = true;
+    public bool CanSlewAsync { get; internal set; } = true;
     public bool CanSync { get; } = true;
 
     // Axis motion: each axis at its own rate, in degrees a second, stepped by a timer of its own as a slew is. It reports
@@ -343,11 +343,23 @@ internal sealed class FakeMountDriver(FakeDevice fakeDevice, IServiceProvider se
     /// </summary>
     internal Exception? SlewFault { get; set; }
 
-    /// <summary>How many slews <see cref="SlewFault"/> refused.</summary>
+    /// <summary>A goto is refused while the mount does not track, as by an ASCOM one. By default it starts the tracking.</summary>
+    internal bool RefusesToSlewAtRest { get; set; }
+
+    /// <summary>How many slews <see cref="SlewFault"/> or <see cref="RefusesToSlewAtRest"/> refused, or got lost (<see cref="LostGotos"/>).</summary>
     internal int RefusedSlewCount { get; private set; }
 
     /// <summary>Test seam: a mount that ignores a request to start tracking, as one that will not track does.</summary>
     internal bool RefusesTracking { get; set; }
+
+    /// <summary>Test seam: how many more times the command to stop the tracking gets lost on its way.</summary>
+    internal int LostStops { get; set; }
+
+    /// <summary>Test seam: how many more gotos get lost on their way.</summary>
+    internal int LostGotos { get; set; }
+
+    /// <summary>Test seam: how many more gotos never come to an end: the mount says that it slews and moves nowhere, as with an axis that is stuck.</summary>
+    internal int EndlessGotos { get; set; }
 
     public ValueTask<AlignmentMode> GetAlignmentAsync(CancellationToken cancellationToken)
         => ValueTask.FromResult(Alignment);
@@ -362,6 +374,11 @@ internal sealed class FakeMountDriver(FakeDevice fakeDevice, IServiceProvider se
         if (tracking && RefusesTracking)
         {
             return;
+        }
+        if (!tracking && LostStops > 0)
+        {
+            LostStops--;
+            throw new System.IO.IOException($"{Name} did not answer (test seam)");
         }
         if (tracking && !_isTracking)
         {
@@ -654,6 +671,19 @@ internal sealed class FakeMountDriver(FakeDevice fakeDevice, IServiceProvider se
             throw fault;
         }
 
+        if (LostGotos > 0)
+        {
+            LostGotos--;
+            RefusedSlewCount++;
+            throw new System.IO.IOException($"{Name} did not answer (test seam)");
+        }
+
+        if (RefusesToSlewAtRest && !_isTracking)
+        {
+            RefusedSlewCount++;
+            throw new InvalidOperationException("Mount does not track");
+        }
+
         using (await _sem.AcquireLockAsync(cancellationToken))
         {
             _targetRa = ra;
@@ -668,6 +698,13 @@ internal sealed class FakeMountDriver(FakeDevice fakeDevice, IServiceProvider se
             // mount that tracks past the meridian without flipping fall out of the model rather than
             // needing to be staged.
             _mechanicalPointingState = LastCommandedHourAngle >= 0 ? PointingState.Normal : PointingState.ThroughThePole;
+        }
+
+        if (EndlessGotos > 0)
+        {
+            EndlessGotos--;
+            Interlocked.Exchange(ref _slewTimer, null)?.Dispose();
+            return;
         }
 
         // Start slew timer (outside lock)

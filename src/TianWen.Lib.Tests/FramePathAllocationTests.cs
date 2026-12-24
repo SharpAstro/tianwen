@@ -335,16 +335,23 @@ public class FramePathAllocationTests
         }
 
         image.DownsampleRented(factor).Dispose();
-        var before = GC.GetAllocatedBytesForCurrentThread();
-        image.DownsampleRented(factor).Dispose();
-        var rentedBytes = GC.GetAllocatedBytesForCurrentThread() - before;
+        // The least of several readings (#1331), since a one-off that lands on this thread from elsewhere is larger than the bound
+        // below: a single reading gave 840 B on 63 CI legs and 6,584 B on another.
+        var rentedBytes = AllocationReadings.Least(
+            () =>
+            {
+                image.DownsampleRented(factor).Dispose();
+                return 0;
+            },
+            out _, out var readings);
 
-        before = GC.GetAllocatedBytesForCurrentThread();
+        var before = GC.GetAllocatedBytesForCurrentThread();
         _ = image.Downsample(factor);
         var allocatingBytes = GC.GetAllocatedBytesForCurrentThread() - before;
 
         var plane = (long)(width / factor) * (height / factor) * sizeof(float);
-        TestContext.Current.TestOutputHelper?.WriteLine($"{width}x{height} at factor {factor}: Downsample {allocatingBytes:N0} bytes, rented {rentedBytes:N0}");
+        TestContext.Current.TestOutputHelper?.WriteLine(
+            $"{width}x{height} at factor {factor}: Downsample {allocatingBytes:N0} bytes, rented {rentedBytes:N0} at least (readings: {string.Join(", ", readings)})");
         allocatingBytes.ShouldBeGreaterThanOrEqualTo(plane, "premise: the allocating downsample makes a plane");
         rentedBytes.ShouldBeLessThan(1024L);
     }

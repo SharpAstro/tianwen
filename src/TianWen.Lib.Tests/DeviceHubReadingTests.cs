@@ -112,6 +112,7 @@ public class DeviceHubReadingTests(ITestOutputHelper output)
         var reading = (await hub.ReadCameraAsync(uri, FakeExternal.CreateLogger(output), TestContext.Current.CancellationToken)).ShouldNotBeNull();
 
         (reading.OffsetMin, reading.OffsetMax).ShouldBe((5, 240));
+        reading.OffsetModes.ShouldBeEmpty();
     }
 
     [Fact]

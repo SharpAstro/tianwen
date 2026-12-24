@@ -202,10 +202,11 @@ namespace TianWen.Hosting.Api.Alpaca
             {
                 return Fault(fault.ErrorNumber, fault.Message, http);
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
             {
                 // A driver fault must not become a bodiless 500: an Alpaca client parses the envelope, and
-                // an HTTP-level error tells it nothing about what went wrong.
+                // an HTTP-level error tells it nothing about what went wrong. A device's own time budget
+                // running out arrives as a cancellation, so the filter asks the client's token.
                 logger.LogWarning(ex, "Alpaca {Method} {DeviceType}/{Number}/{Member} failed",
                     isWrite ? "PUT" : "GET", deviceType, deviceNumber, member);
                 return Fault(AlpacaError.UnspecifiedError, ex.Message, http);
@@ -252,7 +253,7 @@ namespace TianWen.Hosting.Api.Alpaca
                 http.Response.Headers["Content-Type"] = AlpacaImageBytesMimeType;
                 return Results.Bytes(payload, AlpacaImageBytesMimeType);
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
             {
                 // As for every other member (HandleAsync): the client parses an error out of the payload, and none out of a bodiless 500.
                 sp.GetRequiredService<ILoggerFactory>().CreateLogger(nameof(AlpacaEndpoints))

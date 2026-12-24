@@ -501,9 +501,10 @@ public sealed class RemoveStarsOperation(IStarRemover? starRemover = null, ICele
     /// plate keeps its input's coverage and saturation for the steps after it. Version 8 (2026-12-23): a giant star is taken out by
     /// measurement before TianWen's own model sees the photo (<see cref="RemoveStarsSettings.RemoveGiants"/>); the same settings
     /// give other pixels on a photo with one. Version 9 (2026-12-23, #2897): so is a giant with a nebula of its own, and the nebula
-    /// stays; the same settings give other pixels on a photo with one.</remarks>
+    /// stays; the same settings give other pixels on a photo with one. Version 10 (2026-12-24, #2913): beside a bright neighbour of a giant
+    /// no hard edge stays and no small star loses a part of itself; the same settings give other pixels on a photo with a giant.</remarks>
     public override OperationDescription Description { get; } = new(
-        Id, Version: 9, Title: "Remove stars", Verb: "image remove-stars", OperationOutputKind.Stored, ExtraInputs: [],
+        Id, Version: 10, Title: "Remove stars", Verb: "image remove-stars", OperationOutputKind.Stored, ExtraInputs: [],
         Settings:
         [
             new OperationSetting("protectCores", "Keep the brightest part of each galaxy or nebula out of the stars, whichever remover runs: a nucleus "

@@ -13,9 +13,7 @@ internal class AlpacaCoverCalibratorDriver(AlpacaDevice device, IServiceProvider
 
     protected override async ValueTask<bool> InitDeviceAsync(CancellationToken cancellationToken)
     {
-        try { _maxBrightness = await Client.GetIntAsync(BaseUrl, AlpacaDeviceType, AlpacaDeviceNumber, "maxbrightness", cancellationToken); }
-        catch { _maxBrightness = -1; }
-
+        _maxBrightness = await AskAsync(ct => Client.GetIntAsync(BaseUrl, AlpacaDeviceType, AlpacaDeviceNumber, "maxbrightness", ct), "highest brightness", whereRefused: -1, cancellationToken);
         return true;
     }
 

@@ -405,19 +405,18 @@ internal sealed class EventBroadcaster(
     // P4 of mount-safety-limits.md, the headless half of what AppSignalHandler.NotifyLimitTransitions does
     // for the GUI: a limit reaches the node's feed (and so the remote client's card, via LastNotification)
     // when its verdict changes CLASS -- clear -> warning -> acted, or a driver-enforced stop -- never per
-    // poll. The latch's downgrade to Warn after acting leaves IsWarningOnly false, so it is not a change.
-    private (MountLimitKind Kind, bool WarningOnly) _lastLimitClass;
+    // poll (MountLimitVerdict.FeedClass).
+    private (MountLimitKind Kind, bool IsWarningOnly, bool IsAlarm) _lastLimitClass;
 
-    private void NotifyLimitTransition(ISessionTelemetry session)
+    internal void NotifyLimitTransition(ISessionTelemetry session)
     {
         var verdict = session.MountLimitVerdict;
-        var cls = (verdict.Kind, verdict.IsWarningOnly);
-        if (cls == _lastLimitClass)
+        if (verdict.FeedClass == _lastLimitClass)
         {
             return;
         }
         var wasBreached = _lastLimitClass.Kind is not MountLimitKind.None;
-        _lastLimitClass = cls;
+        _lastLimitClass = verdict.FeedClass;
         if (!verdict.IsBreached)
         {
             if (wasBreached)
@@ -426,7 +425,7 @@ internal sealed class EventBroadcaster(
             }
             return;
         }
-        Notify(verdict.IsWarningOnly ? "Warning" : "Error", NoteKind.MountLimit, $"Mount safety limit: {verdict.Describe()}");
+        Notify(verdict.IsAlarm ? "Error" : "Warning", NoteKind.MountLimit, $"Mount safety limit: {verdict.Describe()}");
     }
 
     /// <summary>Records a notification and pushes it to connected clients.</summary>

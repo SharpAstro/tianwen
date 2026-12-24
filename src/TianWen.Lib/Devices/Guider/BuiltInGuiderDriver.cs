@@ -513,7 +513,7 @@ internal sealed class BuiltInGuiderDriver : IDeviceDependentGuider
     /// Awaits the most recent loop task, if any, swallowing its outcome: the loop reports its own
     /// failures through <see cref="GuidingErrorEvent"/> and treats cancellation as the normal exit, so
     /// the only fact a caller needs from it here is that it is GONE before the camera is reused. A
-    /// cancelled loop unwinds at its next await -- one guide frame at most -- so this needs no timeout
+    /// cancelled loop unwinds at its next await -- one guide frame at most, or the rest of the mount's pulse -- so this needs no timeout
     /// of its own. The reference is left in place for <see cref="GuideLoopTask"/>.
     /// </summary>
     private async ValueTask WaitForGuideLoopExitAsync()
@@ -1129,7 +1129,7 @@ internal sealed class BuiltInGuiderDriver : IDeviceDependentGuider
     /// Cancels the loop and WAITS for it to exit, so the guide camera has exactly one consumer by the
     /// time this returns. <paramref name="timeout"/> and <paramref name="cancellationToken"/> are
     /// deliberately unused -- see the remarks on <see cref="IGuider.StopCaptureAsync"/>: a cancelled
-    /// in-process loop unwinds at its next await, so the wait is one guide frame at most.
+    /// in-process loop unwinds at its next await, so the wait is one guide frame at most, or the rest of the mount's pulse.
     /// </summary>
     public async ValueTask StopCaptureAsync(TimeSpan timeout, CancellationToken cancellationToken = default)
     {

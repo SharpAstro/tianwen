@@ -44,4 +44,29 @@ public class GuiderDeviceTests
         device.ProfileName.ShouldBe(profileName);
         device.DisplayName.ShouldBe(displayName);
     }
+
+    /// <summary>
+    /// PHD2 is asked for the profile by its name, so the name has to come out of the address as it went in: "Test Profile" came back as "Test%20Profile".
+    /// </summary>
+    [Theory]
+    [InlineData("Test Profile", "localhost/1/Test%20Profile")]
+    [InlineData("Simulator (default)", "localhost/1/Simulator%20(default)")]
+    [InlineData("Profile/With/Slash", "localhost/1/Profile/With/Slash")]
+    [InlineData("Rig #2", "localhost/1/Rig%20%232")]
+    [InlineData("Which one?", "localhost/1/Which%20one%3F")]
+    [InlineData("50% crop", "localhost/1/50%25%20crop")]
+    [InlineData("100%25", "localhost/1/100%2525")]
+    [InlineData("F/4.5 + 0.7x", "localhost/1/F/4.5%20+%200.7x")]
+    [InlineData("Übersicht", "localhost/1/%C3%9Cbersicht")]
+    public void AProfilesNameComesOutOfTheAddressAsItWentIn(string profileName, string deviceId)
+    {
+        var phd2 = new OpenPHD2GuiderDevice(DeviceType.Guider, OpenPHD2GuiderDevice.MakeDeviceId("localhost", 1), "PHD2");
+
+        var device = phd2.WithProfile(profileName);
+
+        device.ProfileName.ShouldBe(profileName);
+        device.DeviceId.ShouldBe(deviceId);
+        new OpenPHD2GuiderDevice(new Uri(device.DeviceUri.ToString())).ProfileName.ShouldBe(profileName, "as read back from a saved profile");
+        new OpenPHD2GuiderDevice(new Uri(device.DeviceUri.AbsoluteUri)).ProfileName.ShouldBe(profileName);
+    }
 }

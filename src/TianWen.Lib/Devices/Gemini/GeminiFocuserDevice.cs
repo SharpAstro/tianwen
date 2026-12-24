@@ -32,8 +32,7 @@ public record class GeminiFocuserDevice(Uri DeviceUri) : DeviceBase(DeviceUri)
 
     public override async ValueTask<ISerialConnection?> ConnectSerialDeviceAsync(IExternal external, ILogger logger, ITimeProvider timeProvider, int baud = GeminiFocuserProtocol.Baud, Encoding? encoding = null, CancellationToken cancellationToken = default)
     {
-        var port = Query.QueryValue(DeviceQueryKey.Port);
-        if (port is null)
+        if (SerialPortToOpen(external, logger) is not { } port)
         {
             return null;
         }

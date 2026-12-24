@@ -49,7 +49,10 @@ internal partial record Session
     /// </summary>
     private FocuserMotion ResilientMotion(IFocuserDriver focuser) => new(
         (position, ct) => ResilientInvokeAsync(focuser, c => focuser.BeginMoveAsync(position, c), ResilientCallOptions.AbsoluteMove, ct),
-        ct => ResilientInvokeAsync(focuser, focuser.GetIsMovingAsync, ResilientCallOptions.IdempotentRead, ct));
+        ct => ResilientInvokeAsync(focuser, focuser.GetIsMovingAsync, ResilientCallOptions.IdempotentRead, ct))
+    {
+        WhileItMovesAsync = PollDeviceStatesAsync,
+    };
 
     /// <summary>
     /// Loads the persisted backlash EWMA for <paramref name="focuser"/> from the sidecar
@@ -276,20 +279,17 @@ internal partial record Session
         if (!pointsWithoutGoto)
         {
             // coordinates not quite accurate at this point (we have not plate-solved yet) but good enough for this purpose.
-            await ResilientInvokeAsync(
-                mount.Driver, ct => mount.Driver.BeginSlewToZenithAsync(distMeridian, ct),
-                ResilientCallOptions.AbsoluteMove, cancellationToken).ConfigureAwait(false);
-            slewTime = await GetMountUtcNowAsync(cancellationToken);
-
-            _currentActivity = "Waiting for slew to complete\u2026";
-            _logger.LogInformation("RoughFocus: waiting for slew to complete...");
-            if (!await ResilientInvokeAsync(
-                    mount.Driver,
-                    ct => mount.Driver.WaitForSlewCompleteAsync(PollDeviceStatesAsync, ct),
-                    ResilientCallOptions.IdempotentRead, cancellationToken).ConfigureAwait(false))
+            if (await GotoForStageAsync(
+                    "the zenith, where the run looks for its focus first",
+                    async ct =>
+                    {
+                        slewTime = await GetMountUtcNowAsync(ct);
+                        return await GotoZenithAsync(distMeridian, leavesTheLimits: false, ct);
+                    },
+                    cancellationToken).ConfigureAwait(false) is { } refusal)
             {
-                _logger.LogError("Failed to complete slewing of mount {Mount}", mount);
-
+                // Without a reason of its own the run would end with rough focus's, which tells the user to check the covers and the sky.
+                _failureReason = refusal;
                 return null;
             }
         }
@@ -817,11 +817,7 @@ internal partial record Session
                     ct => focuser.BeginMoveAsync(targetPos, ct),
                     ResilientCallOptions.AbsoluteMove, cancellationToken);
             }
-            while (await ResilientInvokeAsync(focuser, focuser.GetIsMovingAsync, ResilientCallOptions.IdempotentRead, cancellationToken) && !cancellationToken.IsCancellationRequested)
-            {
-                await PollDeviceStatesAsync(cancellationToken);
-                await _timeProvider.SleepAsync(TimeSpan.FromMilliseconds(100), cancellationToken);
-            }
+            await ResilientMotion(focuser).WaitUntilItStandsAsync(focuser, _timeProvider, cancellationToken);
 
             camera.FocusPosition = targetPos;
             await PollDeviceStatesAsync(cancellationToken);
@@ -1209,24 +1205,11 @@ internal partial record Session
             // Re-slew to the target (mount model is now corrected by sync). A mount that does not take it, or does not say that it arrived, costs this
             // attempt: the next one solves where it stands.
             _currentActivity = $"Re-slewing to {target.Name}\u2026";
-            if (!await CatchAsync(
-                    async ValueTask (CancellationToken token) =>
-                    {
-                        var (postCondition, _) = await ResilientInvokeAsync(
-                            mount.Driver,
-                            ct => mount.Driver.BeginSlewToTargetAsync(target, Configuration.MinHeightAboveHorizon, ct),
-                            ResilientCallOptions.NonIdempotentAction, token).ConfigureAwait(false);
-                        if (postCondition is SlewPostCondition.Slewing)
-                        {
-                            await ResilientInvokeAsync(
-                                mount.Driver,
-                                ct => mount.Driver.WaitForSlewCompleteAsync(PollDeviceStatesAsync, ct),
-                                ResilientCallOptions.IdempotentRead, token).ConfigureAwait(false);
-                        }
-                    },
-                    cancellationToken).ConfigureAwait(false))
+            var reslew = await CatchAsync(ct => GotoTargetAsync(target, ct), cancellationToken, GotoOutcome.NotFinished).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+            if (reslew is GotoOutcome.MountEndsTheRun)
             {
-                cancellationToken.ThrowIfCancellationRequested();
+                break; // there is nothing left to centre
             }
         }
 

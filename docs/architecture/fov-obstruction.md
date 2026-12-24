@@ -40,18 +40,22 @@ flowchart TD
     Classify -->|ratio < threshold| Nudge
 
     Nudge[NudgeTestAsync<br/>+N x half-FOV in declination] --> Scout2[Take ScoutExposure on every OTA]
-    Scout2 --> Recovery{Any OTA<br/>post >= 2 x max(pre, 5)?}
+    Scout2 --> ReSlew{Back to the target,<br/>whatever came of the look:<br/>does the mount get there?}
+    ReSlew -->|no| Beside[Return null]
+    ReSlew -->|yes| Recovery{Any OTA<br/>post >= 2 x max(pre, 5)?}
     Recovery -->|yes| Obstruction[Return Obstruction<br/>+ EstimateObstructionClearTime]
     Recovery -->|no| Transparency[Return Transparency<br/>EstimatedClearIn=null]
-
-    Obstruction --> ReSlew1[finally: re-slew to original target]
-    Transparency --> ReSlew2[finally: re-slew to original target]
 
     classDef happy fill:#d4edda,stroke:#155724;
     classDef bad fill:#f8d7da,stroke:#721c24;
     class Healthy1,Healthy2 happy;
-    class Obstruction,Transparency bad;
+    class Obstruction,Transparency,Beside bad;
 ```
+
+**The mount comes back from the nudge, or the target is pointed again.** The way back is tried three times, with a mount that went silent waited for
+(`GotoForStageAsync`), and nothing that goes wrong beside the target keeps it from being commanded. Where it still fails there is no verdict (null), and the
+observation loop slews to the target again, centres and scouts, on the count of a slew that throws. A goto back that got lost once used to pass for a healthy scout:
+the guider started and the target was imaged about half a field beside it for as long as it was due.
 
 The classifier deliberately collapses borderline + severe into the same nudge
 test branch, without the nudge, neither can be told apart from cloud cover.
@@ -87,6 +91,10 @@ stateDiagram-v2
     Sleep --> ReProbe[ScoutAndProbeAsync]
     ReProbe --> ProceedR: Healthy
     ReProbe --> Advance: still Obstruction/Transparency
+
+    Probe --> PointAgain: null, the mount stands beside the target
+    ReProbe --> PointAgain: null
+    PointAgain --> [*]: next pass of the loop, same target
 
     ProceedH --> [*]
     ProceedT --> [*]
@@ -158,7 +166,7 @@ Cost: one extra ~10s exposure per affected OTA. Benefit: a single bad frame
 doesn't flip a healthy target to "Obstruction → Advance".
 
 **Layer 3: caller-level fallback**; `RunObstructionScoutAsync` wraps
-`ScoutAndProbeAsync` in a try/catch. On any exception that escapes Layers 1+2,
+`ScoutAndProbeAsync` in a try/catch, the second look after a wait included. On any exception that escapes Layers 1+2,
 the loop returns `Proceed` and lets the imaging loop's existing
 condition-deterioration check handle real environmental problems. Defence in
 depth: a scout that fails entirely shouldn't end the night.
@@ -224,11 +232,12 @@ the classifier's `expectedStars <= 0` check skipped both cases identically.
 The scout has three observable channels in addition to the file log:
 
 1. **`Session.CurrentActivity`**: set to `"Scouting <target>…"` at the start of
-   `RunObstructionScoutAsync`. The live session UI's chrome activity line picks
+   `ScoutAndProbeAsync`, and to `"Waiting for a clear view of <target>…"` while an
+   obstruction clears. The live session UI's chrome activity line picks
    this up automatically (no per-call wiring), so the previously-opaque 30-90s
    pause between centering and guider start now shows progress.
-2. **`Session.ScoutCompleted` event**: fires once per scout invocation with
-   `(Target, Classification, EstimatedClearIn, Outcome, StarCountsPerOTA)`.
+2. **`Session.ScoutCompleted` event**: fires once per scout invocation that came to a
+   decision with `(Target, Classification, EstimatedClearIn, Outcome, StarCountsPerOTA)`.
    Fires AFTER any wait-then-retry resolves, so consumers see the final
    routing decision, not intermediate states. Mirrors `PlateSolveCompleted`.
 3. **WebSocket broadcast**: `EventBroadcaster` (TianWen.Hosting) subscribes to

@@ -141,9 +141,33 @@ public abstract record class DeviceBase(Uri DeviceUri)
 
     protected virtual IDeviceDriver? NewInstanceFromDevice(IServiceProvider sp) => null;
 
+    /// <summary>
+    /// The serial port to open for this device, or null when its URI names none: the port that has its port's own key now, else the
+    /// one the URI names (<see cref="Discovery.StoredSerialPort"/>). Every <see cref="ConnectSerialDeviceAsync"/> opens what this
+    /// answers, never the URI's port as it stands: on Linux that name can be another device's by now (#784).
+    /// </summary>
+    /// <exception cref="Discovery.SerialPortTakenException">The device is not plugged in where it was found, and the port its URI
+    /// names is another device's now.</exception>
+    protected string? SerialPortToOpen(IExternal external, ILogger logger)
+    {
+        if (Query.QueryValue(DeviceQueryKey.Port) is not { Length: > 0 } stored)
+        {
+            return null;
+        }
+
+        var port = Discovery.StoredSerialPort.ToOpen(DeviceUri, DisplayName, stored, external.ListSerialPorts());
+        if (!Discovery.StoredSerialPort.IsSamePort(port, stored))
+        {
+            logger.LogInformation("{Device} is on {Port} now, not on {StoredPort}: found by its port's own key, and opened there.",
+                DisplayName, port, stored);
+        }
+
+        return port;
+    }
+
     public virtual async ValueTask<ISerialConnection?> ConnectSerialDeviceAsync(IExternal external, ILogger logger, ITimeProvider timeProvider, int baud = 9600, Encoding? encoding = null, CancellationToken cancellationToken = default)
     {
-        if (Query.QueryValue(DeviceQueryKey.Port) is { Length: > 0 } port)
+        if (SerialPortToOpen(external, logger) is { } port)
         {
             var selectedBaud = int.TryParse(Query.QueryValue(DeviceQueryKey.Baud), CultureInfo.InvariantCulture, out var customBaud) ? customBaud : baud;
 

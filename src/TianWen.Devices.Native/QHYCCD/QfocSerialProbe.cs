@@ -9,17 +9,16 @@ using TianWen.Lib.Devices.Discovery;
 namespace TianWen.Lib.Devices.QHYCCD;
 
 /// <summary>
-/// Serial probe for QFOC focusers (Standard + High Precision). Uses the JSON init
-/// command: see <see cref="QHYFocuserDriver.ProbeAsync"/>. 1500ms budget covers
-/// the JSON handshake which includes a 150ms drain and a 300ms response wait.
+/// Serial probe for QFOC focusers (Standard + High Precision): the handshake of <see cref="QfocConnection.IdentifyAsync"/>,
+/// asked twice, which takes 1.2 s where nobody answers, within the 1500ms budget.
 /// </summary>
-internal sealed class QfocSerialProbe(ITimeProvider timeProvider) : ISerialProbe
+internal sealed class QfocSerialProbe : ISerialProbe
 {
     public string Name => "QFOC";
-    public int BaudRate => QHYFocuserDriver.QFOC_BAUD;
+    public int BaudRate => QfocConnection.Baud;
     public Encoding Encoding => Encoding.ASCII;
     public ProbeExclusivity Exclusivity => ProbeExclusivity.Shared;
-    // JSON response is terminated by '}': QHYFocuserDriver reads with TryReadTerminatedAsync.
+    // JSON response is terminated by '}': QfocConnection reads with TryReadTerminatedAsync.
     public ProbeFraming Framing => ProbeFraming.BraceTerminated;
     public TimeSpan Budget => TimeSpan.FromMilliseconds(1500);
     public int MaxAttempts => 1;
@@ -29,8 +28,7 @@ internal sealed class QfocSerialProbe(ITimeProvider timeProvider) : ISerialProbe
 
     public async ValueTask<SerialProbeMatch?> ProbeAsync(string port, ISerialConnection conn, CancellationToken cancellationToken)
     {
-        var probeResult = await QHYFocuserDriver.ProbeAsync(conn, timeProvider, cancellationToken);
-        if (probeResult is not var (firmwareVersion, boardVersion))
+        if (await new QfocConnection(conn).IdentifyAsync(asks: 2, cancellationToken) is not var (firmwareVersion, boardVersion))
         {
             return null;
         }

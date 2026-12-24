@@ -1,5 +1,6 @@
 using NSubstitute;
 using Shouldly;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Threading;
@@ -65,5 +66,56 @@ public class BacklashCompensationMotionTests
             new FocusDirection(PreferOutward: true, OutwardIsPositive: true), new FakeTimeProviderWrapper(), ct);
 
         moves.ShouldBe(expectedMoves);
+    }
+
+    /// <summary>
+    /// A focuser that something holds, or whose driver has lost sight of it, says for ever that it moves, and whoever waited for it did so for as long: an
+    /// autofocus over a tracking mount, a filter change, a move by hand.
+    /// </summary>
+    [Theory(Timeout = 30_000)]
+    [InlineData(true, "Focuser 1 says that it moves and stands at 700, for 5 minutes now. Check that it has power and that nothing holds it.")]
+    [InlineData(false, "Focuser 1 says that it moves and does not say where it is, for 5 minutes now. Check that it has power and that nothing holds it.")]
+    public async Task AFocuserThatStandsStillAndSaysThatItMovesIsHaltedAndGivenUp(bool saysWhereItIs, string words)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        ITimeProvider clock = new FakeTimeProviderWrapper();
+        var began = clock.GetTimestamp();
+        var focuser = Substitute.For<IFocuserDriver>();
+        focuser.Name.Returns("Focuser 1");
+        focuser.GetPositionAsync(Arg.Any<CancellationToken>()).Returns(_ => saysWhereItIs ? ValueTask.FromResult(700) : throw new IOException("no answer"));
+        var looks = 0;
+        var motion = new FocuserMotion((_, _) => ValueTask.CompletedTask, _ => ValueTask.FromResult(true))
+        {
+            WhileItMovesAsync = _ => { looks++; return ValueTask.CompletedTask; },
+        };
+
+        var failure = await Should.ThrowAsync<TimeoutException>(async () => await motion.WaitUntilItStandsAsync(focuser, clock, ct));
+
+        failure.Message.ShouldBe(words);
+        await focuser.Received(1).BeginHaltAsync(Arg.Any<CancellationToken>());
+        clock.GetElapsedTime(began).ShouldBeInRange(FocuserMotion.MaxStandstill, FocuserMotion.MaxStandstill + TimeSpan.FromSeconds(10));
+        looks.ShouldBeGreaterThan(1000, "the caller has its say all the while: a run looks after its mount then");
+    }
+
+    /// <summary>The limit is on standing still: a slow focuser on a long way is waited for, also over a while in which it does not say where it is.</summary>
+    [Fact(Timeout = 30_000)]
+    public async Task ALongMoveIsWaitedForAsLongAsItGetsOn()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        ITimeProvider clock = new FakeTimeProviderWrapper();
+        var began = clock.GetTimestamp();
+        var arrivesAfter = 4 * FocuserMotion.MaxStandstill;
+        var focuser = Substitute.For<IFocuserDriver>();
+        focuser.GetPositionAsync(Arg.Any<CancellationToken>()).Returns(_ =>
+        {
+            var minutes = (int)clock.GetElapsedTime(began).TotalMinutes;
+            return minutes % 3 is 1 ? throw new IOException("no answer") : ValueTask.FromResult(minutes);
+        });
+        var motion = new FocuserMotion((_, _) => ValueTask.CompletedTask, _ => ValueTask.FromResult(clock.GetElapsedTime(began) < arrivesAfter));
+
+        await motion.WaitUntilItStandsAsync(focuser, clock, ct);
+
+        clock.GetElapsedTime(began).ShouldBeGreaterThanOrEqualTo(arrivesAfter);
+        await focuser.DidNotReceive().BeginHaltAsync(Arg.Any<CancellationToken>());
     }
 }

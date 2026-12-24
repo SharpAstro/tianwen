@@ -50,9 +50,7 @@ internal class FakeMeadeLX200SerialDevice: ISerialConnection
     private double _targetDec;
     private ITimer? _slewTimer;
     private ITimer? _trackingTimer;
-    private ITimer? _pulseGuideTimerRA;
-    private ITimer? _pulseGuideTimerDec;
-    private int _activePulseGuides;
+    private long _pulseGuideEndTicks;
     private long _lastTrackingTicks;
     private readonly ILogger _logger;
 
@@ -128,9 +126,9 @@ internal class FakeMeadeLX200SerialDevice: ISerialConnection
     internal double SiteLongitude => _transform.SiteLongitude;
 
     /// <summary>
-    /// Whether a pulse guide is currently active (timer-based tracking).
+    /// Whether a guide pulse is under way: until the later end of the two axes'.
     /// </summary>
-    public bool IsPulseGuiding => Volatile.Read(ref _activePulseGuides) > 0;
+    public bool IsPulseGuiding => _timeProvider.GetTimestamp() < Volatile.Read(ref _pulseGuideEndTicks);
 
     /// <summary>
     /// Subclass hook for handling firmware-specific commands (e.g. OnStep <c>:GU#</c>,
@@ -260,8 +258,6 @@ internal class FakeMeadeLX200SerialDevice: ISerialConnection
         IsOpen = false;
         Interlocked.Exchange(ref _trackingTimer, null)?.Dispose();
         Interlocked.Exchange(ref _slewTimer, null)?.Dispose();
-        Interlocked.Exchange(ref _pulseGuideTimerRA, null)?.Dispose();
-        Interlocked.Exchange(ref _pulseGuideTimerDec, null)?.Dispose();
         _responseBuffer.Clear();
         _responsePointer = 0;
 
@@ -531,16 +527,8 @@ internal class FakeMeadeLX200SerialDevice: ISerialConnection
                                     break;
                             }
 
-                            // Track pulse guide duration via timer
-                            Interlocked.Increment(ref _activePulseGuides);
-                            var isRA = dir is 'e' or 'w';
-                            ref var timerRef = ref isRA ? ref _pulseGuideTimerRA : ref _pulseGuideTimerDec;
-                            var timer = _timeProvider.CreateTimer(
-                                _ => Interlocked.Decrement(ref _activePulseGuides),
-                                null,
-                                TimeSpan.FromMilliseconds(ms),
-                                Timeout.InfiniteTimeSpan);
-                            Interlocked.Exchange(ref timerRef, timer)?.Dispose();
+                            var end = _timeProvider.GetTimestamp() + ms * _timeProvider.TimestampFrequency / 1000;
+                            Volatile.Write(ref _pulseGuideEndTicks, Math.Max(end, Volatile.Read(ref _pulseGuideEndTicks)));
                         }
                     }
                     else if (dataStr.StartsWith(":Sr", StringComparison.Ordinal))
@@ -783,11 +771,10 @@ internal class FakeMeadeLX200SerialDevice: ISerialConnection
         var targetHA = ConditionHA(SiderealTime - _targetRa);
         var targetDecAxis = _targetDec;
 
-        // For GEM, determine pier side: when target is east of meridian (HA < 0)
-        // and Dec is on the pole side (positive in NH, negative in SH), the mount
+        // For GEM, determine pier side: when target is east of meridian (HA < 0), whatever its Dec, the mount
         // must use the "through the pole" pier side to avoid the meridian limit.
         var isNorthernHemisphere = _transform.SiteLatitude >= 0;
-        if (isNorthernHemisphere ? (_targetDec > 0 && targetHA < 0) : (_targetDec < 0 && targetHA < 0))
+        if (targetHA < 0)
         {
             targetDecAxis = isNorthernHemisphere ? 180 - _targetDec : -180 - _targetDec;
             targetHA = ConditionHA(targetHA + 12);
