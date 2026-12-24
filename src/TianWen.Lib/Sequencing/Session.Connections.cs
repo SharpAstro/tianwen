@@ -24,8 +24,9 @@ internal partial record Session
     /// </summary>
     internal static readonly TimeSpan OpenAgainInterval = TimeSpan.FromSeconds(10);
 
-    // The devices whose connection is gone: since when, when a try to open them last ended, and whether they opened and did not say how they stand.
-    private readonly ConcurrentDictionary<IDeviceDriver, (long Since, long LastTry, bool IsMute)> _gone = new();
+    // The devices whose connection is gone: since when, when a try to open them last ended (null where the next one is due at once), and whether they
+    // opened and did not say how they stand.
+    private readonly ConcurrentDictionary<IDeviceDriver, (long Since, long? LastTry, bool IsMute)> _gone = new();
 
     private static bool IsThere(IDeviceDriver driver) => driver is { Connected: true, ConnectionLost: false };
 
@@ -45,6 +46,15 @@ internal partial record Session
         return IsThere(driver);
     }
 
+    /// <summary>Has whoever asks for the device next try to open it, however short ago the last try was: for the run's last word to it.</summary>
+    private void TryAtOnce(IDeviceDriver driver)
+    {
+        if (_gone.TryGetValue(driver, out var gone))
+        {
+            _gone[driver] = gone with { LastTry = null };
+        }
+    }
+
     private async ValueTask OpenGoneAsync(IDeviceDriver driver, CancellationToken cancellationToken)
     {
         var isKnown = _gone.TryGetValue(driver, out var gone);
@@ -55,7 +65,7 @@ internal partial record Session
             gone.Since = _timeProvider.GetTimestamp();
         }
         // One that somebody else opened meanwhile is looked at now.
-        else if (_timeProvider.GetElapsedTime(gone.LastTry) < OpenAgainInterval && (gone.IsMute || !IsThere(driver)))
+        else if (gone.LastTry is { } lastTry && _timeProvider.GetElapsedTime(lastTry) < OpenAgainInterval && (gone.IsMute || !IsThere(driver)))
         {
             if (IsThere(driver))
             {

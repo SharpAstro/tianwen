@@ -227,15 +227,7 @@ internal partial record Session
         // it never made.
         // Ours, so the poll must not read the stop as the driver enforcing a limit of its own.
         _mountStopCommanded = true;
-        // A mount whose connection is gone is opened again for this, or it would track on into its pier. One that is back and points somewhere else was
-        // stopped by the look at it, which is why it is not told here.
-        var told = !Catch(() => mount.Driver.CanSetTracking) || await CatchAsync(
-            ct => mount.Driver.Connected
-                ? ResilientInvokeAsync(mount.Driver, stop => mount.Driver.SetTrackingAsync(false, stop), ResilientCallOptions.IdempotentRead, ct)
-                : mount.Driver.SetTrackingAsync(false, ct),
-            cancellationToken).ConfigureAwait(false);
-        var trackingStopped = (told || PositionLostEndsRun) && await CatchAsync(
-            async ct => !await mount.Driver.ReadStatusAsync(mount.Driver.IsTrackingAsync, ct).ConfigureAwait(false), cancellationToken).ConfigureAwait(false);
+        var trackingStopped = await StopTrackingAsync().ConfigureAwait(false);
 
         if (!trackingStopped)
         {
@@ -291,6 +283,16 @@ internal partial record Session
         var coversClosed = maybeCoversClosed ??= await CatchAsync(CloseCoversAsync, cancellationToken).ConfigureAwait(false);
         var cooledCamerasToAmbient = maybeCooledCamerasToAmbient ??= await CatchAsync(TurnOffCameraCoolingAsync, cancellationToken).ConfigureAwait(false);
 
+        if (!trackingStopped)
+        {
+            // The warm-up took its time, and a mount that was gone as the run ended may be back.
+            trackingStopped = await StopTrackingAsync().ConfigureAwait(false);
+            if (trackingStopped)
+            {
+                _logger.LogInformation("Finalise: {MountName} is stopped now.", mount.Driver.Name);
+            }
+        }
+
         _currentActivity = "Disconnecting mount\u2026";
         _logger.LogInformation("Finalise: disconnecting mount...");
         var mountDisconnected = await CatchAsync(mount.Driver.DisconnectAsync, cancellationToken).ConfigureAwait(false);
@@ -344,6 +346,20 @@ internal partial record Session
         // Last, so the final frame stayed on show through the park and the warm-up. A preview slot holds
         // its own lease, so until here the cameras could not recycle these buffers.
         ReleaseCapturedImages();
+
+        // A mount whose connection is gone is opened again for this, and at once, however short ago the last try was, or it would track on into its pier. One that
+        // is back and points somewhere else was stopped by the look at it, which is why it is not told here.
+        async ValueTask<bool> StopTrackingAsync()
+        {
+            TryAtOnce(mount.Driver);
+            var told = !Catch(() => mount.Driver.CanSetTracking) || await CatchAsync(
+                ct => mount.Driver.Connected
+                    ? ResilientInvokeAsync(mount.Driver, stop => mount.Driver.SetTrackingAsync(false, stop), ResilientCallOptions.IdempotentRead, ct)
+                    : mount.Driver.SetTrackingAsync(false, ct),
+                cancellationToken).ConfigureAwait(false);
+            return (told || PositionLostEndsRun) && await CatchAsync(
+                async ct => !await mount.Driver.ReadStatusAsync(mount.Driver.IsTrackingAsync, ct).ConfigureAwait(false), cancellationToken).ConfigureAwait(false);
+        }
 
         ValueTask<bool> CloseCoversAsync(CancellationToken cancellationToken) => MoveTelescopeCoversToStateAsync(CoverStatus.Closed, cancellationToken);
 

@@ -566,6 +566,44 @@ public class SessionLifecycleTests(ITestOutputHelper output)
         (await mount.IsTrackingAsync(ct)).ShouldBeFalse("Finalise must stop tracking on a mount that cannot be parked");
     }
 
+    /// <summary>
+    /// The last chance to stop a mount is not lost to the pause between two tries to open it again, nor is it over before the cameras are warm: it would track on into
+    /// its pier.
+    /// </summary>
+    [Theory(Timeout = 120_000)]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AMountThatIsBackAsTheRunEndsIsStopped(bool onlyDuringTheWarmUp)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var ctx = await SessionTestHelper.CreateSessionAsync(output, now: WinterNight, cancellationToken: ct);
+        var mount = (FakeMountDriver)ctx.Mount;
+        await ((IMountDriver)mount).EnsureTrackingAsync(cancellationToken: ct);
+        mount.Unplug();
+        await ctx.Session.OpenAgainAsync(mount, ct);
+        mount.Openings.ShouldBe((1, 0), "premise: it was tried a moment ago");
+        if (onlyDuringTheWarmUp)
+        {
+            ctx.Camera.ReadAsked = read =>
+            {
+                if (read is nameof(ICameraDriver.GetCoolerOnAsync))
+                {
+                    mount.PlugIn();
+                }
+            };
+        }
+        else
+        {
+            mount.PlugIn();
+        }
+
+        var finaliseTask = await PumpedAsync(ctx.TimeProvider, () => ctx.Track(Task.Run(async () => await ctx.Session.Finalise(ctx.Token), ctx.Token)), ct);
+        await finaliseTask;
+
+        mount.Openings.Opened.ShouldBe(1);
+        (await mount.IsTrackingAsync(ct)).ShouldBeFalse();
+    }
+
     /// <summary>The wait for the park ended at the first reply that was lost, and the mount was disconnected on its way.</summary>
     [Fact(Timeout = 120_000)]
     public async Task TheEndOfARunWaitsForTheParkOverLostReplies()

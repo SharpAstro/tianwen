@@ -368,7 +368,8 @@ has ended (`RenewableDispatchTransport`), which starts it. A stored serial port 
 Alpaca client's do the same through the hub, but not under a run (`DeviceHub.ConnectAsync`).
 
 **A run does it in one place, `Session.OpenAgainAsync`**, which every resilient call and every poll goes through: at once, and then every ten seconds
-(`OpenAgainInterval`), counted from the end of the last try, since a try can take half a minute. Every loss is one fault.
+(`OpenAgainInterval`), counted from the end of the last try, since a try can take half a minute. Every loss is one fault. As the run ends the mount is tried
+once more whenever the last try was (`TryAtOnce`), and again after the cameras are warm: one that nobody stops tracks on into its pier.
 
 **What a run looks at before it goes on.** A device that is back is not always as the run left it:
 
