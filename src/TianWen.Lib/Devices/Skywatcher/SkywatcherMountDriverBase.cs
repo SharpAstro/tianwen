@@ -2017,7 +2017,7 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
         if (status.IsRunning && !status.IsTracking)
         {
             Logger.LogWarning("Skywatcher axis {Axis} was running a goto when connected; stopping it before reading its position", axis);
-            // A park that is cut short is no park. Not asked by where the mount stands: a park that got there can end a little off home.
+            // A park that is cut short is no park.
             _isParked = false;
             await StopAxisAndWaitAsync(axis, cancellationToken);
         }

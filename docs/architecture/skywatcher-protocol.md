@@ -379,7 +379,9 @@ Tests: `SkywatcherProtocolTests`, `SkywatcherAxisStatusTests`, `SkywatcherPositi
   tracking after a goto has moved RA off 0 by then), and returns only with both reading 0; a goto to the site's pole is
   this move.
 - **Park** drives to step 0 from cached positions and reads parked before it arrives; on a board that
-  resumes tracking after a goto (#638), as the fake does, RA tracks away from the park position.
+  resumes tracking after a goto (#638), as the fake does, RA tracks away from the park position. One that got there while its
+  connection was gone comes back as a lost position: it reads home and was last seen elsewhere, which is how a board looks that
+  lost its power and was initialised by its handset. The driver cannot tell the two apart, and asks.
 - **Axis convention:** step 0 is hour angle 6 h at the pole, counterweight down. The pole sync that declared hour angle 0
   there was wrong and is gone (an AZ-GTi in Melbourne, 2026-10-31, turned 90 degrees too far after it). The east and west
   gotos that would verify the axis-solution choice on hardware are still #635's to run.

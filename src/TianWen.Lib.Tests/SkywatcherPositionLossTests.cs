@@ -261,6 +261,10 @@ public sealed class SkywatcherPositionLossTests(ITestOutputHelper output) : IDis
         await GotoEastAsync(rig, ct);
         await rig.Driver.ParkAsync(ct);
         rig.Clock.Advance(gotThere ? TimeSpan.FromMinutes(2) : TimeSpan.FromSeconds(3));
+        // As the node asks it every few seconds. One that was seen elsewhere last and reads home may have lost its power instead, and is asked about.
+        (await rig.Driver.IsSlewingAsync(ct)).ShouldBe(!gotThere, "premise");
+        await rig.Driver.GetRightAscensionAsync(ct);
+        await rig.Driver.GetDeclinationAsync(ct);
 
         if (isPowerLost)
         {
