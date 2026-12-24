@@ -38,15 +38,16 @@ internal sealed class EdgeSpikes
     private const int BesideToPx = 8;
 
     // It is searched so far off the sensor's sides, in such steps, degrees: the prism's lines are half a degree off at most. The rays of a camera lens's iris point
-    // anywhere, and all of its stars have them. Near the star one of those a few degrees off looks the same, so there must not be so many times as much light
-    // along any direction as far off as that.
+    // anywhere, and all of its stars have them. Near the star one of those a few degrees off looks the same, so along no direction as far off as that may both
+    // sides have so many times as much light: a neighbour there makes one of them higher, a ray both.
     private const double MostTilt = 1.0;
     private const double RaysTilt = 8.0;
     private const double TiltStep = 0.5;
     private const double LeastBetter = 1.05;
 
-    // On each side of the star it stands so many times over what is left of the light beside the form that an edge gives it, ...
-    private const double LeastTimes = 6.0;
+    // On each side of the star it stands so many times over what is left of the light beside the form that an edge gives it, and with this share of the most that it
+    // does in any direction it is about as clear, ...
+    private const double LeastTimes = 6.0, AboutAsClear = 0.7;
 
     // ... on the one side at most so many times as high as on the other, ...
     private const double MostUneven = 3.0;
@@ -260,30 +261,44 @@ internal sealed class EdgeSpikes
         return n < beside.Length / 2 ? float.NaN : StatisticsHelper.MedianFast(beside[..n]);
     }
 
-    // How far the line leaves the sensor's side a pixel, where there is one.
+    // How far the line leaves the sensor's side a pixel, where there is one: of the directions in which the less clear one of its two sides is about as clear as in any,
+    // the one with the most light. By its light alone it leant over to a small star close beside it.
     private static double? Find(ReadOnlySpan<float> light, in About about, double noise)
     {
-        var (best, slope, holds, ofARay) = (0.0, 0.0, false, 0.0);
-        for (var k = -(int)(RaysTilt / TiltStep); k <= (int)(RaysTilt / TiltStep); k++)
+        const int Most = (int)(MostTilt / TiltStep), Rays = (int)(RaysTilt / TiltStep);
+        Span<(double Up, double Down, double Times)> at = stackalloc (double, double, double)[(2 * Most) + 1];
+        var clearest = 0.0;
+        for (var k = -Most; k <= Most; k++)
         {
-            var tilt = Math.Tan(double.DegreesToRadians(k * TiltStep));
-            var (up, upTimes) = HalfOf(light, about, tilt, -1, noise);
-            var (down, downTimes) = HalfOf(light, about, tilt, +1, noise);
-            if (!(up > 0 && down > 0))
+            var (up, upTimes) = HalfOf(light, about, SlopeOf(k), -1, noise);
+            var (down, downTimes) = HalfOf(light, about, SlopeOf(k), +1, noise);
+            at[k + Most] = (up, down, Math.Min(upTimes, downTimes));
+            clearest = Math.Max(clearest, at[k + Most].Times);
+        }
+        if (clearest < LeastTimes)
+        {
+            return null;
+        }
+        var (bestUp, bestDown, slope) = (0.0, 0.0, 0.0);
+        for (var k = -Most; k <= Most; k++)
+        {
+            var (up, down, times) = at[k + Most];
+            if (times >= Math.Max(LeastTimes, AboutAsClear * clearest) && up + down > bestUp + bestDown)
             {
-                continue;
-            }
-            if (Math.Abs(k * TiltStep) > MostTilt)
-            {
-                ofARay = Math.Max(ofARay, up + down);
-            }
-            else if (up + down > best)
-            {
-                (best, slope) = (up + down, tilt);
-                holds = Math.Min(upTimes, downTimes) >= LeastTimes && Math.Max(up, down) <= MostUneven * Math.Min(up, down);
+                (bestUp, bestDown, slope) = (up, down, SlopeOf(k));
             }
         }
-        return holds && ofARay <= LeastBetter * best ? slope : null;
+        var holds = Math.Max(bestUp, bestDown) <= MostUneven * Math.Min(bestUp, bestDown);
+        for (var k = Most + 1; holds && k <= Rays; k++)
+        {
+            foreach (var tilt in (ReadOnlySpan<double>)[SlopeOf(k), SlopeOf(-k)])
+            {
+                holds &= HalfOf(light, about, tilt, -1, noise).Height <= LeastBetter * bestUp || HalfOf(light, about, tilt, +1, noise).Height <= LeastBetter * bestDown;
+            }
+        }
+        return holds ? slope : null;
+
+        static double SlopeOf(int step) => Math.Tan(double.DegreesToRadians(step * TiltStep));
     }
 
     // How high one side of it stands 10 px from the star, by the form that an edge gives it, and how many times over what that form leaves.

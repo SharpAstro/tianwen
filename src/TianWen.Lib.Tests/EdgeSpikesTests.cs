@@ -72,6 +72,20 @@ public class EdgeSpikesTests(ITestOutputHelper output)
         }
     }
 
+    /// <summary>A ray that is not along the sensor's side has more light on both sides of the star, a line with a neighbour close beside it on one.</summary>
+    [Fact]
+    public void ANeighbourCloseBesideItHidesNoLine()
+    {
+        var (planes, star) = Photo(static (dx, dy) => Bent(dy, dx, 20.0) + (150.0 * Math.Exp(-(((dx - 3.0) * (dx - 3.0)) + ((dy - 24.0) * (dy - 24.0))) / 2.4)));
+
+        var spikes = EdgeSpikes.Read(planes, Side, Side, absent: null, star).ShouldNotBeNull();
+
+        output.WriteLine($"14 px over the star {spikes.At(0, 0.0, -14.0):F1} noises, under it {spikes.At(0, 0.0, 14.0):F1}, drawn with {Bent(14.0, 0.0, 20.0):F1}; at the neighbour {spikes.At(0, 3.0, 24.0):F1}");
+        spikes.At(0, 0.0, -14.0).ShouldBe(Bent(14.0, 0.0, 20.0), 1.5);
+        spikes.At(0, 0.0, 14.0).ShouldBe(Bent(14.0, 0.0, 20.0), 1.5);
+        spikes.At(0, 3.0, 24.0).ShouldBeLessThan(2.0);
+    }
+
     [Theory]
     [InlineData("nothing")]
     [InlineData("one side")]
