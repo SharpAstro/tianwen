@@ -43,7 +43,7 @@ public class SessionGuiderLossTests(ITestOutputHelper output)
             new ScheduledObservation(target ?? M45, WinterNightStart, TimeSpan.FromMinutes(minutes), AcrossMeridian: target is not null,
                 FilterPlan: FilterPlanBuilder.BuildSingleFilterPlan(TimeSpan.FromSeconds(30)), Gain: 0, Offset: 0),
         ];
-        var ctx = await SessionTestHelper.CreateSessionAsync(output, configuration, observations, now: WinterNightStart, focalLength: 480, mountPort: null, cancellationToken: ct);
+        var ctx = await SessionTestHelper.CreateSessionAsync(output, configuration, observations, now: WinterNightStart, focalLength: 480, mountPort: null, withRunClock: true, cancellationToken: ct);
         ctx.Camera.TrueBestFocus = TrueBestFocusPosition;
         ctx.Camera.FocusPosition = TrueBestFocusPosition;
         await MoveFocuserAsync(ctx, TrueBestFocusPosition, ct);
@@ -127,7 +127,10 @@ public class SessionGuiderLossTests(ITestOutputHelper output)
                     await onIteration();
                 }
             },
-            progress: () => ctx.Session.ImagingLoopTicks, cancellationToken: ct);
+            progress: () => ctx.Session.ImagingLoopTicks,
+            // Time passes only while the run sleeps. On a busy machine the guider's two minutes were over before the run had asked it again, so that it said that
+            // it waits between two looks at it, where nobody saw it (twice on CI, 2026-12-24).
+            clockHeld: () => ctx.RunClock is { Asleep: 0 }, cancellationToken: ct);
         work.IsCompleted.ShouldBeTrue("the stage ends");
         await work;
         return log;
