@@ -205,8 +205,8 @@ fail 9 times in 10 and 10 in 10, and not once in 10 each with the clock held.
 `CreateSessionAsync(withRunClock: true)` gives the run a `DeviceClock` of its own, as a guided mount has below, and the mount
 shares it, since the run waits for a slew in the mount's sleeps. The pump's `clockHeld` is then that it has no sleep the clock
 has yet to reach (`ctx.RunClock is { Asleep: 0 }`). Only for a stretch in which the run waits for nothing else that needs the
-clock: while it waits for a guider's frame or a camera's exposure it is awake too, and holding the clock then locks up. So does
-holding it until the run has taken the step, asleep or not: its next look comes after a sleep.
+clock: the guider and a cover are waited for in sleeps of their own, so the run is awake then too, and holding the clock locks
+up. So does holding it until the run has taken the step, asleep or not: its next look comes after a sleep.
 
 **The pump advances on its own thread, so a fake device that reads the clock twice for one event can see it move
 in between.** The fake camera reported its start from one reading and armed the timer that ends the exposure from a
