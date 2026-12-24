@@ -7,7 +7,8 @@ on:
     paths:
       - 'tools/run-capped.ps1'
       - 'tools/test_run_capped.py'
-      - '.github/workflows/run-capped.yml'
+  # An edit of this file alone starts no run; run it by hand after one.
+  workflow_dispatch:
 
 permissions:
   contents: read
