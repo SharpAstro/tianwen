@@ -57,6 +57,8 @@ namespace TianWen.Hosting.Dto;
 [JsonSerializable(typeof(Api.SetProfileRequest))]
 [JsonSerializable(typeof(Api.UpdateProfileRequest))]
 [JsonSerializable(typeof(ProfileChangedDto))]
+[JsonSerializable(typeof(UsbChangeDto))]
+[JsonSerializable(typeof(ResponseEnvelope<UsbChangeDto[]>))]
 [JsonSerializable(typeof(FrameAvailableDto))]
 [JsonSerializable(typeof(FrameSlotDto))]
 [JsonSerializable(typeof(WebSocketEventDto))]

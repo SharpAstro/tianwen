@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading.Tasks;
 using TianWen.Lib.Astrometry.Focus;
 using TianWen.Lib.Devices;
@@ -23,28 +24,31 @@ public record OTA(
     /// Every device URI on this OTA. Walks the same slots as <see cref="DisposeAsync"/> -- see
     /// <see cref="Setup.DeviceUris"/> for why the two are kept adjacent.
     /// </summary>
-    public IEnumerable<Uri> DeviceUris()
+    public IEnumerable<Uri> DeviceUris() => Devices().Select(static it => it.Device.DeviceUri);
+
+    /// <summary>Every device on this telescope, and the driver that drives it, as <see cref="DeviceUris"/> walks them.</summary>
+    internal IEnumerable<(DeviceBase Device, IDeviceDriver Driver)> Devices()
     {
-        yield return Camera.Device.DeviceUri;
+        yield return (Camera.Device, Camera.Driver);
 
         if (Cover is { } cover)
         {
-            yield return cover.Device.DeviceUri;
+            yield return (cover.Device, cover.Driver);
         }
 
         if (Focuser is { } focuser)
         {
-            yield return focuser.Device.DeviceUri;
+            yield return (focuser.Device, focuser.Driver);
         }
 
         if (FilterWheel is { } filterWheel)
         {
-            yield return filterWheel.Device.DeviceUri;
+            yield return (filterWheel.Device, filterWheel.Driver);
         }
 
         if (Switches is { } switches)
         {
-            yield return switches.Device.DeviceUri;
+            yield return (switches.Device, switches.Driver);
         }
     }
 

@@ -78,6 +78,8 @@ public record class CanonDevice(Uri DeviceUri) : DeviceBase(DeviceUri), IDeviceW
         "ISO 25600",
     ];
 
+    internal override bool CanBeUsbDevice(SharpAstro.Usb.UsbDevice usb) => !IsWifi && usb.VendorId == 0x04A9;
+
     protected override IDeviceDriver? NewInstanceFromDevice(IServiceProvider sp) => DeviceType switch
     {
         DeviceType.Camera => new CanonCameraDriver(this, sp, sp.GetRequiredService<CanonCameraFactory>()),

@@ -58,6 +58,11 @@ public class BroadcastEventSerializationTests
         })],
         [BroadcastEvents.ProfileChanged(new ProfileChangedDto { ProfileId = Guid.Parse("7e57ab1e-0b0e-4e5d-9a5e-000000000930"), Name = "Rig", Revision = "0123456789abcdef0123456789abcdef" })],
         [BroadcastEvents.ProfileChanged(new ProfileChangedDto { ProfileId = Guid.Parse("7e57ab1e-0b0e-4e5d-9a5e-000000000930"), Deleted = true })],
+        [BroadcastEvents.UsbChanged(new UsbChangeDto
+        {
+            AtUtc = Now, Arrived = false, Product = "ASI294MC Pro", VendorId = "03c3", ProductId = "294a", Location = "PCIROOT(0)#PCI(1400)#USBROOT(0)#USB(2)#USB(3)",
+            Hub = new UsbHubDto { Product = "USB3.0 Hub", VendorId = "2109", ProductId = "0817", Location = "PCIROOT(0)#PCI(1400)#USBROOT(0)#USB(2)" },
+        })],
         [BroadcastEvents.FrameAvailable(new FrameAvailableDto { Source = FrameSources.Ota(0), Number = 42 })],
         [BroadcastEvents.FrameAvailable(new FrameAvailableDto { Source = FrameSources.Guider, Number = 7 })],
         [BroadcastEvents.AccessChanged()],

@@ -42,6 +42,12 @@ public enum NoteKind
     RunFaulted,
     /// <summary>The node reconciled the profiles on disk with what it held (a node-worded note).</summary>
     ProfilesReconciled,
+    /// <summary>Devices the node was using left USB, alone or with their hub, and came back (a node-worded note, #1745).</summary>
+    UsbDeviceDropped,
+    /// <summary>Devices the node was using left USB, and not all of them came back (a node-worded note, #1745).</summary>
+    UsbDeviceGone,
+    /// <summary>A device that <see cref="UsbDeviceGone"/> was said of is back on USB (a node-worded note, #1745).</summary>
+    UsbDeviceBack,
 }
 
 /// <summary>A note about a run, as a person reads it, and the kind of event it is about.</summary>

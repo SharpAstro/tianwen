@@ -31,6 +31,8 @@ public record class PlayerOneDevice(Uri DeviceUri) : DeviceBase(DeviceUri)
             ? $"{modelName} ({sensor})"
             : modelName;
 
+    internal override bool CanBeUsbDevice(SharpAstro.Usb.UsbDevice usb) => usb.VendorId == 0xA0A0;
+
     /// <summary>
     /// Cameras only for now. Player One also make a filter wheel, driven by a SEPARATE native
     /// library (<c>PlayerOnePW</c>) with its own entry points, so it is a second binding rather

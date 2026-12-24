@@ -788,7 +788,7 @@ internal partial record Session
                 _logger.LogError(
                     "Driver {Device} crossed fault threshold ({Count}/{Threshold}); aborting observation as DeviceUnrecoverable.",
                     escalated.Name, GetFaultCount(escalated), Configuration.DeviceFaultEscalationThreshold);
-                _observingEndedBy = $"{escalated.Name} keeps losing its connection. Check its power and its cable, then start again.";
+                _observingEndedBy = KeepsLosingItsConnection(escalated);
                 await WriteQueuedImagesToFitsFilesAsync();
                 next = ImageLoopNextAction.DeviceUnrecoverable;
                 break;
@@ -906,8 +906,8 @@ internal partial record Session
                             || await PollDriverReadAsync(camDriver, camDriver.GetImageReadyAsync, true, cancellationToken);
                         if (framePending[i] && state is CameraState.Idle && ++failedFetches[i] >= MaxFailedFetches)
                         {
-                            _logger.LogError("Camera #{CameraNumber} {CameraName} is idle with a picture it cannot give after {Fetches} fetches: frame #{FrameNo} is lost and the next exposure starts",
-                                i + 1, camDriver.Name, failedFetches[i], frameNo);
+                            _logger.LogError("Camera #{CameraNumber} {CameraName} is idle with a picture it cannot give after {Fetches} fetches: frame #{FrameNo} is lost and the next exposure starts.{Usb}",
+                                i + 1, camDriver.Name, failedFetches[i], frameNo, UsbTroubleBeside(camDriver, expStartTimes[i]));
                             framePending[i] = false;
                         }
                         if (!framePending[i] || state is not (null or CameraState.Idle))
@@ -918,8 +918,8 @@ internal partial record Session
                         {
                             expTicks[i] = NothingToFetch;
                         }
-                        _logger.LogError("Failed fetching camera #{CameraNumber)} {CameraName} {ExposureStartTime} exposure of frame #{FrameNo}, camera state: {CameraState}",
-                            i + 1, camDriver.Name, frameExpTime, frameNo, state);
+                        _logger.LogError("Failed fetching camera #{CameraNumber)} {CameraName} {ExposureStartTime} exposure of frame #{FrameNo}, camera state: {CameraState}.{Usb}",
+                            i + 1, camDriver.Name, frameExpTime, frameNo, state, UsbTroubleBeside(camDriver, expStartTimes[i]));
                     }
                 }
             }
@@ -1081,8 +1081,9 @@ internal partial record Session
                             }
                             else
                             {
-                                _logger.LogError("Camera #{CameraNumber} gave no picture for frame #{FrameNo} before the flip, camera state: {CameraState}",
-                                    i + 1, frameNumbers[i], await PollSignOfLifeAsync(camDriver, camDriver.GetCameraStateAsync, cancellationToken));
+                                _logger.LogError("Camera #{CameraNumber} gave no picture for frame #{FrameNo} before the flip, camera state: {CameraState}.{Usb}",
+                                    i + 1, frameNumbers[i], await PollSignOfLifeAsync(camDriver, camDriver.GetCameraStateAsync, cancellationToken),
+                                    UsbTroubleBeside(camDriver, expStartTimes[i]));
                             }
                             await WriteQueuedImagesToFitsFilesAsync();
                         }

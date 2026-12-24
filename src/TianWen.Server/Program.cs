@@ -155,6 +155,9 @@ using (held)
             .AddOpenMeteo()
             .AddCanon()
             .AddOpenWeatherMap();
+
+        // What comes and goes on this computer's USB is in the log, and beside a device's fault (#1745).
+        builder.Services.AddNodeUsbWatch();
     }
 
     // LAN peer discovery (docs/plans/remote-profile.md): announces this node as "tianwen-server" so a remote GUI
