@@ -1020,7 +1020,7 @@ internal partial record Session(
 
             // A mount that came up having lost its position was asked about by that poll: a decline ends the run before
             // anything moves, and a restore needs no repoint yet, since nothing has been pointed (#1954).
-            if (Volatile.Read(ref _positionLostEndsRun))
+            if (PositionLostEndsRun)
             {
                 SetPhase(SessionPhase.Failed);
                 return;
@@ -1157,7 +1157,7 @@ internal partial record Session(
             await Finalise(CancellationToken.None).ConfigureAwait(false);
 
             // Restore the terminal state so the UI shows Complete/Aborted/Failed, not Finalising
-            SetPhase(PhaseAtEnd(terminalPhase));
+            EndIn(terminalPhase);
         }
     }
 

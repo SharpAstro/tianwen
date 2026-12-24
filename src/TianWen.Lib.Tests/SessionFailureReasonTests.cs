@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using TianWen.Lib.Devices;
+using TianWen.Lib.Devices.Fake;
 using TianWen.Lib.Sequencing;
 using Xunit;
 
@@ -33,6 +34,22 @@ public class SessionFailureReasonTests(ITestOutputHelper output)
         reason.ShouldStartWith("Could not connect to the cover/flat panel 'Broken Panel'");
         reason.ShouldContain("telescope may still be covered");
         reason.ShouldNotContain("Exception");
+    }
+
+    /// <summary>The run never had a mount that did not connect, so it says nothing of how it left it.</summary>
+    [Fact(Timeout = 60_000)]
+    public async Task AMountThatDidNotConnectIsNotSaidToTrackOn()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var ctx = await SessionTestHelper.CreateSessionAsync(output, cancellationToken: ct);
+        ctx.Mount.ShouldBeOfType<FakeMountDriver>().IsGone = true;
+
+        await ctx.Session.RunAsync(ct);
+
+        ctx.Session.Phase.ShouldBe(SessionPhase.Failed);
+        var reason = ctx.Session.FailureReason.ShouldNotBeNull();
+        reason.ShouldStartWith("Could not connect to the mount");
+        reason.ShouldNotContain("track on");
     }
 
     /// <summary>

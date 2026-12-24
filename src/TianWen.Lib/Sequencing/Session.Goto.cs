@@ -38,9 +38,7 @@ internal partial record Session
 
     /// <summary>Why nothing is to move the mount any more: it lost its position and nobody restored it, or it reached a limit. Null where neither is so.</summary>
     private string? MountEndsTheRun
-        => PositionLostEndsRun ? _failureReason ?? "The mount lost its position."
-            : Volatile.Read(ref _limitReached) ? _limitVerdict.Describe()
-            : null;
+        => _positionLostReason ?? (Volatile.Read(ref _limitReached) ? _limitVerdict.Describe() : null);
 
     /// <summary>
     /// Sends the mount and waits until it stands, with the rig polled all the way, which is what keeps the limits. A mount that a limit stopped stands still like

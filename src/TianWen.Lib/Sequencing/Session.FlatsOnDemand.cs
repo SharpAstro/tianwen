@@ -99,7 +99,7 @@ internal partial record Session
             var terminalPhase = _phase;
             SetPhase(SessionPhase.Finalising);
             await FinaliseFlatsAsync(mountConnected, CancellationToken.None).ConfigureAwait(false);
-            SetPhase(PhaseAtEnd(terminalPhase));
+            EndIn(terminalPhase);
         }
     }
 
@@ -153,7 +153,7 @@ internal partial record Session
 
     /// <summary>
     /// Finaliser for the on-demand flat run: aborts any in-progress exposure, closes covers, warms the
-    /// cameras back to ambient (when <see cref="SessionConfiguration.WarmCamerasOnSessionEnd"/>), parks +
+    /// cameras back to ambient (when <see cref="SessionConfiguration.WarmCamerasOnSessionEnd"/>), stops, parks +
     /// disconnects the mount when it was connected, and disconnects the OTA devices. A focused counterpart
     /// to <see cref="Finalise"/> -- it does not touch the guider (never connected on this path), so it
     /// avoids the full finaliser's spurious "partial shutdown" report for the devices a flat run never used.
@@ -196,26 +196,15 @@ internal partial record Session
 
         if (mountConnected)
         {
-            var mount = Setup.Mount;
-            _currentActivity = "Parking mount\u2026";
-            // As Finalise's last stop: opened again where its connection is gone, however short ago the last try was, and looked at before it is moved.
-            TryAtOnce(mount.Driver);
-            var isThere = await CatchAsync(ct => IsThereAsync(mount.Driver, ct), cancellationToken, false).ConfigureAwait(false);
-            // As Finalise: never a mount that does not know where it points, since a park from there goes wherever that is not.
-            var parkPositionKnown = isThere && !PositionLostEndsRun;
-            if (!parkPositionKnown)
+            // One without goto was not moved by the flats, and would lose what somebody aimed it at.
+            if (!MountPointsWithoutGoto)
             {
-                _logger.LogWarning("Finalise: not parking {Mount}: where it points is not known.", mount.Driver.Name);
+                _currentActivity = "Parking mount\u2026";
+                var isStopped = await StopTrackingAtEndAsync(cancellationToken).ConfigureAwait(false);
+                var (_, saysParked) = await ParkAtEndAsync(cancellationToken).ConfigureAwait(false);
+                NoteHowTheMountIsLeft(isStopped, saysParked);
             }
-            if (parkPositionKnown && Catch(() => mount.Driver.CanPark) && await CatchAsync(mount.Driver.ParkAsync, cancellationToken).ConfigureAwait(false))
-            {
-                var guard = 0;
-                while (!await PollDriverReadAsync(mount.Driver, mount.Driver.AtParkAsync, false, cancellationToken).ConfigureAwait(false) && guard++ < IDeviceDriver.MAX_FAILSAFE)
-                {
-                    await _timeProvider.SleepAsync(TimeSpan.FromMilliseconds(100), cancellationToken).ConfigureAwait(false);
-                }
-            }
-            await CatchAsync(mount.Driver.DisconnectAsync, cancellationToken).ConfigureAwait(false);
+            await CatchAsync(Setup.Mount.Driver.DisconnectAsync, cancellationToken).ConfigureAwait(false);
         }
 
         _currentActivity = "Disconnecting devices\u2026";

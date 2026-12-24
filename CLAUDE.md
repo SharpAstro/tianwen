@@ -284,6 +284,7 @@ Full rules: `docs/architecture/session-invariants.md`, `docs/architecture/driver
 - **A run opens a device again in one place, `Session.OpenAgainAsync`**, and only where its connection is gone (`ConnectionLost`), never for a missing reply: such a
   driver stays connected and fails what it is asked (`ThrowIfConnectionLost`). Where a mount points and what a focuser counts is looked at before it is used, and a
   connect moves nothing: a goto that was under way is forgotten, and whoever sent it sends it again.
+- **A run ends through `Session.EndIn`, after its finaliser**: one that leaves its mount neither stopped nor parked did not complete, and says so beside its own reason.
 - **A run commands its guider only through `Session.Guiding.cs`**: one that is gone is waited for before a slew, and is never the end of the night by itself.
 - **A command that fails backward needs verified retry** (`SendCommandVerifiedAsync`); do not widen it to every command.
 - Canon: every announced object goes through one queue; mirror lockup is per exposure.

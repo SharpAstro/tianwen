@@ -225,7 +225,7 @@ public class SessionLostConnectionTests(ITestOutputHelper output)
         ctx.Session.PositionLostEndsRun.ShouldBeTrue("premise");
         ctx.Camera.LastExposureStartTime.ShouldBeNull("where it stands, the telescope may look at the ground");
         ctx.Session.Phase.ShouldBe(SessionPhase.Failed, "a run that ends as complete does not say why there are no flats");
-        ctx.Session.FailureReason.ShouldNotBeNull().ShouldContain("not parked");
+        ctx.Session.FailureReason.ShouldNotBeNull().Split("not parked").Length.ShouldBe(2, $"it is said, and once: {ctx.Session.FailureReason}");
         mount.OpenedAgain = null;
         await mount.ConnectAsync(ct);
         (await mount.AtParkAsync(ct)).ShouldBeFalse();
@@ -250,13 +250,15 @@ public class SessionLostConnectionTests(ITestOutputHelper output)
     /// A mount that drops while a flat is exposing is asked nothing until the run ends. It is opened for its park there, and parked only where it points where it did.
     /// </summary>
     [Theory(Timeout = 60_000)]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task AMountThatDropsWhileAFlatIsExposingIsOpenedForItsPark(bool isWhereItWas)
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task AMountThatDropsWhileAFlatIsExposingIsOpenedForItsPark(bool isWhereItWas, bool hasTrackingSwitch)
     {
         var ct = TestContext.Current.CancellationToken;
         var ctx = await SessionTestHelper.CreateSessionAsync(output, cancellationToken: ct, configuration: SkyFlats);
         var (mount, ra) = await PointAsync(ctx, ct);
+        mount.CanSetTracking = hasTrackingSwitch;
         var isPulled = false;
         ctx.Camera.ExposureStarted = _ =>
         {
@@ -275,6 +277,99 @@ public class SessionLostConnectionTests(ITestOutputHelper output)
         mount.OpenedAgain = null;
         await mount.ConnectAsync(ct);
         (await mount.AtParkAsync(ct)).ShouldBe(isWhereItWas);
+    }
+
+    /// <summary>A mount that stays away is neither stopped nor parked, and only the log knew. The run says so however it ends: the mount may track on into its pier.</summary>
+    [Theory(Timeout = 60_000)]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AFlatRunWhoseMountStaysAwaySaysThatItMayTrackOn(bool isCancelled)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var ctx = await SessionTestHelper.CreateSessionAsync(output, cancellationToken: ct, configuration: SkyFlats);
+        var (mount, _) = await PointAsync(ctx, ct);
+        using var cancelled = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        ctx.Camera.ExposureStarted = _ =>
+        {
+            mount.Unplug();
+            if (isCancelled)
+            {
+                cancelled.Cancel();
+            }
+        };
+
+        await ctx.Session.RunFlatsOnlyAsync(TwilightPeriod.Dusk, cancelled.Token);
+
+        ctx.Session.Phase.ShouldBe(isCancelled ? SessionPhase.Aborted : SessionPhase.Failed);
+        ctx.Session.FailureReason.ShouldBe($"The run could neither stop nor park {mount.Name}. It may track on: stop it at the mount.");
+    }
+
+    /// <summary>Flats that are cancelled while the mount is on its way parked it at their end and did nothing else, so one that cannot park tracked on.</summary>
+    [Fact(Timeout = 60_000)]
+    public async Task AFlatRunThatIsCancelledStopsAMountThatCannotPark()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var ctx = await SessionTestHelper.CreateSessionAsync(output, cancellationToken: ct, configuration: SkyFlats);
+        var (mount, _) = await PointAsync(ctx, ct);
+        mount.CanPark = false;
+        using var cancelled = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        using var cancel = ctx.TimeProvider.CreateTimer(_ => cancelled.Cancel(), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+        ctx.Session.PhaseChanged += (_, e) =>
+        {
+            if (e.NewPhase is SessionPhase.Flats)
+            {
+                cancel.Change(TimeSpan.FromSeconds(5), Timeout.InfiniteTimeSpan);
+            }
+        };
+
+        await ctx.Session.RunFlatsOnlyAsync(TwilightPeriod.Dusk, cancelled.Token);
+
+        ctx.Session.Phase.ShouldBe(SessionPhase.Aborted);
+        ctx.Session.FailureReason.ShouldBeNull();
+        ctx.Camera.LastExposureStartTime.ShouldBeNull("premise: it was cancelled before the flats switch the tracking off themselves");
+        await mount.ConnectAsync(ct);
+        (await mount.IsTrackingAsync(ct)).ShouldBeFalse();
+    }
+
+    /// <summary>
+    /// Nobody has to look after a mount that does as it always does: one with neither a switch for its tracking nor a park tracks on after every run, and one that is
+    /// sent to its park and answers is on its way there, however long it takes.
+    /// </summary>
+    [Theory(Timeout = 60_000)]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AFlatRunSaysNothingOfAMountThatDoesAsItAlwaysDoes(bool isSlowToPark)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var ctx = await SessionTestHelper.CreateSessionAsync(output, cancellationToken: ct, configuration: SkyFlats);
+        var (mount, _) = await PointAsync(ctx, ct);
+        mount.CanSetTracking = false;
+        mount.CanPark = isSlowToPark;
+        mount.ParkTakesPolls = int.MaxValue;
+
+        await ctx.Session.RunFlatsOnlyAsync(TwilightPeriod.Dusk, ct);
+
+        ctx.Session.FailureReason.ShouldBeNull();
+        ctx.Session.Phase.ShouldBe(SessionPhase.Complete);
+        await mount.ConnectAsync(ct);
+        (await mount.AtParkAsync(ct)).ShouldBeFalse("premise: it cannot park, or is on its way");
+    }
+
+    /// <summary>A mount without goto takes no sky flats and is sent nowhere. It is left as it is: stopped, it would lose what somebody aimed it at.</summary>
+    [Fact(Timeout = 60_000)]
+    public async Task AFlatRunLeavesAMountTrackingThatWasAimedByHand()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var ctx = await SessionTestHelper.CreateSessionAsync(output, cancellationToken: ct, configuration: SkyFlats);
+        var (mount, _) = await PointAsync(ctx, ct);
+        mount.CanSlewAsync = false;
+        ctx.Session.MountPointsWithoutGoto.ShouldBeTrue("premise");
+
+        await ctx.Session.RunFlatsOnlyAsync(TwilightPeriod.Dusk, ct);
+
+        ctx.Session.Phase.ShouldBe(SessionPhase.Complete);
+        await mount.ConnectAsync(ct);
+        (await mount.IsTrackingAsync(ct)).ShouldBeTrue();
     }
 
     /// <summary>A new connection can stop the goto to the sky flats on its way: it is sent once more.</summary>
@@ -312,7 +407,10 @@ public class SessionLostConnectionTests(ITestOutputHelper output)
         (await decAtFirstFlat.ShouldNotBeNull()).ShouldBe(zenithDec, 0.5);
     }
 
-    /// <summary>A mount that is back as the run ends and does not say where it points has been looked at by nobody: a park would set out from anywhere.</summary>
+    /// <summary>
+    /// A mount that is back as the run ends and does not say where it points has been looked at by nobody: a park would set out from anywhere. To stop it is right
+    /// wherever it points.
+    /// </summary>
     [Fact(Timeout = 60_000)]
     public async Task AMountThatDoesNotSayWhereItPointsAsTheRunEndsIsNotParked()
     {
@@ -328,6 +426,7 @@ public class SessionLostConnectionTests(ITestOutputHelper output)
 
         await mount.ConnectAsync(ct);
         (await mount.AtParkAsync(ct)).ShouldBeFalse();
+        (await mount.IsTrackingAsync(ct)).ShouldBeFalse();
     }
 
     /// <summary>Two hours east of a place, which a fake mount takes 20 s to get to.</summary>

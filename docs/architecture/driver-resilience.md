@@ -326,9 +326,12 @@ it is waited for ([below](#a-connection-that-is-gone)); one that is only silent 
   observing at once, in its own words.
 - **A night that ended this way is told as one.** The flats are still taken, and then the run ends as failed with the device for its reason
   (`_observingEndedBy`), where it read as complete. So does one whose driver used up its reconnects, and one whose mount lost its position, be it only during
-  the flats (`FailIfPositionLost`): the mount is not parked then, and somebody has to know. A mount that drops during a flat exposure is asked nothing until
-  the finaliser, so the phase is decided after it (`PhaseAtEnd`). Flats asked for by hand open the mount there too, and park it only where it is back and
-  points where it did.
+  the flats (`FailIfPositionLost`): the mount is not parked then, and somebody has to know.
+- **The last word is the finaliser's, a night's and that of flats asked for by hand alike.** A mount that drops during a flat exposure is asked nothing before.
+  It is opened once more there and stopped (`StopTrackingAtEndAsync`), and parked where it is back and points where it did (`ParkAtEndAsync`). A run that finds
+  it somewhere else, or could neither stop nor park it, did not complete, and says so beside whatever else ended it, an abort by hand included (`EndIn`): such a
+  mount may track on into its pier. Nothing is said of one that has neither a switch for its tracking nor a park, since it tracks on after every run, nor of
+  one that is slow on its way to its park.
 - **So is it on the way there, and before the first target.** The slew to where the run focuses and the one to where the guider calibrates
   (`GotoForStageAsync`) wait for a mount that goes silent under way like the one before a target, and are told again, three times at most. They ended
   the night at the mount's first silence. A mount that goes silent while it flips fails the flip, and the target is repeated: that waits for the mount,

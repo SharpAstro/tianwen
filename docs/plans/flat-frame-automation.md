@@ -102,7 +102,8 @@ flows through the ordinary calibrator path with no session branching.
     **plus the mount only for sky-flats** (slew + tracking) and **never the guider**. Configured site
     drives the mount sync + denorm stamp; the mount's own site is the fallback when the profile has none.
   - **`FinaliseFlatsAsync`** is a focused counterpart to `Finalise`: abort exposures, close covers, warm
-    cameras, park + disconnect the mount when connected, disconnect the OTA devices. Because it never
+    cameras, stop and park the mount with the same two routines (`StopTrackingAtEndAsync`, `ParkAtEndAsync`; a
+    mount without goto is left as it was aimed) and disconnect it when connected, disconnect the OTA devices. Because it never
     touches the guider, it avoids the full finaliser's spurious "partial shutdown" report for devices a
     flat run never used.
   - Dispatch: `TwilightSky` calls `TakeSkyFlatsAsync(period)` **directly** so the caller-chosen dawn/dusk

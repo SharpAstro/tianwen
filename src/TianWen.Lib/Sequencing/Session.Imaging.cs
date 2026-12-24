@@ -807,7 +807,7 @@ internal partial record Session
 
             // The mount lost its position and the run was told to end (#1954): drain the writes and stop, under the reason the
             // prompt's answer left in FailureReason.
-            if (Volatile.Read(ref _positionLostEndsRun))
+            if (PositionLostEndsRun)
             {
                 _logger.LogError("The mount lost its position and it was not restored; ending the observation.");
                 await WriteQueuedImagesToFitsFilesAsync();

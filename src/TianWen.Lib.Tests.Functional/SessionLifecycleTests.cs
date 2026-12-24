@@ -1343,7 +1343,10 @@ public class SessionLifecycleTests(ITestOutputHelper output)
         output.WriteLine($"The run ended {ctx.Session.Phase} with {ctx.Session.TotalFramesWritten} frames: {ctx.Session.FailureReason}");
         isLost.ShouldBeTrue("premise: the mount was lost while the run imaged");
         ctx.Session.Phase.ShouldBe(SessionPhase.Failed);
-        ctx.Session.FailureReason.ShouldBe($"{mount.Name} {why}");
+        // One that is there again by then is stopped and parked. Of one that is not, somebody has to know that it may track on, beside why the night ended.
+        ctx.Session.FailureReason.ShouldBe(isSilent
+            ? $"{mount.Name} {why} The run could neither stop nor park {mount.Name}. It may track on: stop it at the mount."
+            : $"{mount.Name} {why}");
         if (history is not null)
         {
             history.AskedSince[^1].ShouldBe(WinterNight, TimeSpan.FromMinutes(1), "all that USB did in this night counts, not only the last minutes");
@@ -1352,13 +1355,19 @@ public class SessionLifecycleTests(ITestOutputHelper output)
 
     /// <summary>
     /// Flats that fail at the end of a night cost it nothing, so it is complete. Not where the mount is back from a lost connection by then and points somewhere
-    /// else: it was stopped and is not parked, and a night that ends as complete does not say so.
+    /// else: it was stopped and is not parked, and a night that ends as complete does not say so. Nor where it stays away, neither stopped nor parked.
     /// </summary>
-    /// <param name="isDuringExposure">Whether the cable is pulled as the first flat is exposing, when nothing asks the mount anything until the finaliser.</param>
+    /// <param name="pulledAt">When the mount's cable is pulled: as the flats begin, or as the finaliser does.</param>
+    /// <param name="isDuringExposure">Whether it is pulled as the first flat is exposing instead, when nothing asks the mount anything until the finaliser.</param>
+    /// <param name="comesBack">Whether the mount is back at once, and points somewhere else.</param>
+    /// <param name="isCameraLost">Whether a camera that kept losing its connection has ended the observing by then: that stays the reason, and the mount's is said beside it.</param>
     [Theory(Timeout = 120_000)]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task ANightWhoseMountIsLostDuringTheFlatsIsToldAsOne(bool isDuringExposure)
+    [InlineData(SessionPhase.Flats, false, true, false)]
+    [InlineData(SessionPhase.Flats, true, true, false)]
+    [InlineData(SessionPhase.Flats, true, false, false)]
+    [InlineData(SessionPhase.Flats, false, true, true)]
+    [InlineData(SessionPhase.Finalising, false, true, true)]
+    public async Task ANightWhoseMountIsLostAtItsEndIsToldAsOne(SessionPhase pulledAt, bool isDuringExposure, bool comesBack, bool isCameraLost)
     {
         var ct = TestContext.Current.CancellationToken;
         var observations = new[]
@@ -1385,15 +1394,18 @@ public class SessionLifecycleTests(ITestOutputHelper output)
             if (!isPulled)
             {
                 isPulled = true;
-                // Started again, it takes the pole for where it stands.
                 mount.Unplug();
-                mount.OpenedAgain = c => mount.SetPositionAsync(0, 90, c);
-                mount.PlugIn();
+                if (comesBack)
+                {
+                    // Started again, it takes the pole for where it stands.
+                    mount.OpenedAgain = c => mount.SetPositionAsync(0, 90, c);
+                    mount.PlugIn();
+                }
             }
         }
         ctx.Session.PhaseChanged += (_, e) =>
         {
-            if (e.NewPhase is SessionPhase.Flats)
+            if (e.NewPhase == pulledAt)
             {
                 if (isDuringExposure)
                 {
@@ -1408,13 +1420,33 @@ public class SessionLifecycleTests(ITestOutputHelper output)
 
         ctx.TimeProvider.ExternalTimePump = true;
         var run = ctx.Track(Task.Run(async () => await ctx.Session.RunAsync(ctx.Token), ctx.Token));
-        await ctx.TimeProvider.PumpUntilCompletedAsync(run, TimeSpan.FromHours(24), progress: () => ctx.Session.ImagingLoopTicks, cancellationToken: ct);
+        var hasLostItsCamera = false;
+        await ctx.TimeProvider.PumpUntilCompletedAsync(run, TimeSpan.FromHours(24),
+            onIteration: _ =>
+            {
+                if (isCameraLost && !hasLostItsCamera && ctx.Session.TotalFramesWritten > 0)
+                {
+                    hasLostItsCamera = true;
+                    for (var reconnect = 0; reconnect < 5; reconnect++)
+                    {
+                        ctx.Session.OnDriverReconnect(ctx.Camera);
+                    }
+                }
+                return ValueTask.CompletedTask;
+            },
+            progress: () => ctx.Session.ImagingLoopTicks, cancellationToken: ct);
         await run;
 
         output.WriteLine($"The run ended {ctx.Session.Phase} with {ctx.Session.TotalFramesWritten} frames: {ctx.Session.FailureReason}");
+        (isPulled, hasLostItsCamera).ShouldBe((true, isCameraLost), "premise");
         ctx.Session.TotalFramesWritten.ShouldBeGreaterThan(0, "premise: the night had its lights");
         ctx.Session.Phase.ShouldBe(SessionPhase.Failed);
-        ctx.Session.FailureReason.ShouldNotBeNull().ShouldContain("not parked");
+        var reason = ctx.Session.FailureReason.ShouldNotBeNull();
+        reason.ShouldContain(comesBack ? "not parked" : $"could neither stop nor park {mount.Name}");
+        if (isCameraLost)
+        {
+            reason.ShouldStartWith($"{ctx.Camera.Name} keeps losing its connection.");
+        }
     }
 
     /// <summary>

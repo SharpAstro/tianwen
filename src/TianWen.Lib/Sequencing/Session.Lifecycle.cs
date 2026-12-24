@@ -225,9 +225,7 @@ internal partial record Session
         // Reported honestly either way: command the stop when the mount has a tracking switch, then
         // report what the mount SAYS, so a tracker that cannot be commanded is not credited with a stop
         // it never made.
-        // Ours, so the poll must not read the stop as the driver enforcing a limit of its own.
-        _mountStopCommanded = true;
-        var trackingStopped = await StopTrackingAsync().ConfigureAwait(false);
+        var trackingStopped = await StopTrackingAtEndAsync(cancellationToken).ConfigureAwait(false);
 
         if (!trackingStopped)
         {
@@ -251,27 +249,8 @@ internal partial record Session
 
         _currentActivity = "Parking mount\u2026";
         _logger.LogInformation("Finalise: parking mount...");
-        // Never a mount whose position is unknown or unconfirmed after a power loss: a park from there goes wherever that
-        // position is not (#1954).
-        // Nor one that is back from a lost connection and has not said yet where it points: nobody has looked at it (OpenAgainAsync).
-        var parkPositionKnown = !Volatile.Read(ref _positionLostEndsRun) && IsLookedAt(mount.Driver);
-        if (!parkPositionKnown)
-        {
-            _logger.LogWarning("Finalise: not parking {Mount}: where it points is not known.", mount.Driver.Name);
-        }
-        bool parkInitiated = parkPositionKnown && Catch(() => mount.Driver.CanPark) && await CatchAsync(mount.Driver.ParkAsync, cancellationToken).ConfigureAwait(false);
-
-        var parkCompleted = parkInitiated && await CatchAsync(async cancellationToken =>
-        {
-            // A mount that does not say whether it is parked is on its way still: over one lost reply it was disconnected while it moved.
-            int i = 0;
-            while (!await PollDriverReadAsync(mount.Driver, mount.Driver.AtParkAsync, false, cancellationToken) && i++ < IDeviceDriver.MAX_FAILSAFE)
-            {
-                await _timeProvider.SleepAsync(TimeSpan.FromMilliseconds(100), cancellationToken);
-            }
-
-            return await PollDriverReadAsync(mount.Driver, mount.Driver.AtParkAsync, false, cancellationToken);
-        }, cancellationToken);
+        var (parkInitiated, saysParked) = await ParkAtEndAsync(cancellationToken).ConfigureAwait(false);
+        var parkCompleted = saysParked is true;
 
         if (parkCompleted)
         {
@@ -287,12 +266,14 @@ internal partial record Session
         if (!trackingStopped)
         {
             // The warm-up took its time, and a mount that was gone as the run ended may be back.
-            trackingStopped = await StopTrackingAsync().ConfigureAwait(false);
+            trackingStopped = await StopTrackingAtEndAsync(cancellationToken).ConfigureAwait(false);
             if (trackingStopped)
             {
                 _logger.LogInformation("Finalise: {MountName} is stopped now.", mount.Driver.Name);
             }
         }
+
+        NoteHowTheMountIsLeft(trackingStopped, saysParked);
 
         _currentActivity = "Disconnecting mount\u2026";
         _logger.LogInformation("Finalise: disconnecting mount...");
@@ -348,20 +329,6 @@ internal partial record Session
         // its own lease, so until here the cameras could not recycle these buffers.
         ReleaseCapturedImages();
 
-        // A mount whose connection is gone is opened again for this, and at once, however short ago the last try was, or it would track on into its pier. One that
-        // is back and points somewhere else was stopped by the look at it, which is why it is not told here.
-        async ValueTask<bool> StopTrackingAsync()
-        {
-            TryAtOnce(mount.Driver);
-            var told = !Catch(() => mount.Driver.CanSetTracking) || await CatchAsync(
-                ct => mount.Driver.Connected
-                    ? ResilientInvokeAsync(mount.Driver, stop => mount.Driver.SetTrackingAsync(false, stop), ResilientCallOptions.IdempotentRead, ct)
-                    : mount.Driver.SetTrackingAsync(false, ct),
-                cancellationToken).ConfigureAwait(false);
-            return (told || PositionLostEndsRun) && await CatchAsync(
-                async ct => !await mount.Driver.ReadStatusAsync(mount.Driver.IsTrackingAsync, ct).ConfigureAwait(false), cancellationToken).ConfigureAwait(false);
-        }
-
         ValueTask<bool> CloseCoversAsync(CancellationToken cancellationToken) => MoveTelescopeCoversToStateAsync(CoverStatus.Closed, cancellationToken);
 
         ValueTask<bool> TurnOffCameraCoolingAsync(CancellationToken cancellationToken) =>
@@ -369,6 +336,112 @@ internal partial record Session
                 ? CoolCamerasToAmbientAsync(Configuration.WarmupMaxRate)
                 : ValueTask.FromResult(true);
     }
+
+    #region The mount as a run ends, a night's and one of flats alike
+
+    // What a person has to know of a mount that the finaliser saw neither stopped nor parked. Null where nobody has to look after it.
+    private volatile string? _mountLeftRunning;
+
+    /// <summary>
+    /// Stops the tracking; true where the mount says that it stands. One whose connection is gone is opened again for this, and at once, however short ago the last
+    /// try was, or it would track on into its pier.
+    /// </summary>
+    private async ValueTask<bool> StopTrackingAtEndAsync(CancellationToken cancellationToken)
+    {
+        var mount = Setup.Mount.Driver;
+        // Ours, so the poll must not read the stop as the driver enforcing a limit of its own.
+        _mountStopCommanded = true;
+        if (mount.Connected)
+        {
+            // Not left to the call below: a mount without a switch for its tracking is told nothing, and has to be there for its park.
+            TryAtOnce(mount);
+            await CatchAsync(ct => OpenAgainAsync(mount, ct), cancellationToken).ConfigureAwait(false);
+        }
+        // One that is back and does not say where it points is told all the same, which a resilient call would not do: to stop is right wherever it points.
+        var told = !Catch(() => mount.CanSetTracking) || await CatchAsync(
+            ct => mount.Connected && IsLookedAt(mount)
+                ? ResilientInvokeAsync(mount, stop => mount.SetTrackingAsync(false, stop), ResilientCallOptions.IdempotentRead, ct)
+                : mount.SetTrackingAsync(false, ct),
+            cancellationToken).ConfigureAwait(false);
+        return told && await CatchAsync(
+            async ct => !await mount.ReadStatusAsync(mount.IsTrackingAsync, ct).ConfigureAwait(false), cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Parks the mount, where it may be: never one whose position is unknown or unconfirmed after a power loss, since a park from there goes wherever that position
+    /// is not (#1954), nor one that is gone, or is back and has not said yet where it points: nobody has looked at it (<see cref="OpenAgainAsync"/>).
+    /// </summary>
+    /// <returns>Whether it was sent, and what it said of itself at last: that it is parked, or still not after a long time. Null where it does not answer.</returns>
+    private async ValueTask<(bool IsSent, bool? SaysParked)> ParkAtEndAsync(CancellationToken cancellationToken)
+    {
+        var mount = Setup.Mount.Driver;
+        if (PositionLostEndsRun || !IsLookedAt(mount))
+        {
+            _logger.LogWarning("Finalise: not parking {Mount}: where it points is not known.", mount.Name);
+            return (false, null);
+        }
+        if (!Catch(() => mount.CanPark) || !await CatchAsync(mount.ParkAsync, cancellationToken).ConfigureAwait(false))
+        {
+            return (false, null);
+        }
+
+        bool? saysParked = null;
+        await CatchAsync(async ValueTask (CancellationToken ct) =>
+        {
+            // A mount that does not say whether it is parked is on its way still: over one lost reply it was disconnected while it moved.
+            for (var i = 0; i <= IDeviceDriver.MAX_FAILSAFE; i++)
+            {
+                saysParked = await PollDriverReadOrNullAsync(mount, mount.AtParkAsync, ct);
+                if (saysParked is true)
+                {
+                    return;
+                }
+                await _timeProvider.SleepAsync(TimeSpan.FromMilliseconds(100), ct);
+            }
+        }, cancellationToken).ConfigureAwait(false);
+        return (true, saysParked);
+    }
+
+    /// <summary>
+    /// Asked before the mount is disconnected: one that was not seen to stop, and does not answer on its way to its park, may track on into its pier, and somebody has
+    /// to know. Not of one that has neither a switch for its tracking nor a park, which tracks on after every run, nor of one that the run never had.
+    /// </summary>
+    private void NoteHowTheMountIsLeft(bool isStopped, bool? saysParked)
+    {
+        var mount = Setup.Mount.Driver;
+        _mountLeftRunning = isStopped || saysParked is not null || !mount.Connected || (IsThere(mount) && !mount.CanSetTracking && !mount.CanPark)
+            ? null
+            : $"The run could neither stop nor park {mount.Name}. It may track on: stop it at the mount.";
+        if (_mountLeftRunning is { } left)
+        {
+            _logger.LogError("Finalise: {Left}", left);
+        }
+    }
+
+    /// <summary>
+    /// The phase a run ends in, once its finaliser is done. That is the last to ask the mount: one that dropped during the flats is asked nothing before, and is found there
+    /// to point somewhere else, or to be gone still. A run that leaves a mount for a person to look after did not complete, and says so beside whatever else ended it.
+    /// </summary>
+    private void EndIn(SessionPhase phase)
+    {
+        if ((_positionLostReason ?? _mountLeftRunning) is not { } left)
+        {
+            SetPhase(phase);
+            return;
+        }
+
+        if (_failureReason is not { } why)
+        {
+            _failureReason = left;
+        }
+        else if (!why.Contains(left, StringComparison.Ordinal))
+        {
+            _failureReason = $"{why} {left}";
+        }
+        SetPhase(phase is SessionPhase.Complete ? SessionPhase.Failed : phase);
+    }
+
+    #endregion
 
     /// <summary>
     /// Why this run may not unpark <paramref name="mount"/>, or null when it may: only a run is ever allowed to, and only with
