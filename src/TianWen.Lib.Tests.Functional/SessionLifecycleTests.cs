@@ -334,6 +334,24 @@ public class SessionLifecycleTests(ITestOutputHelper output)
         (await ctx.Mount.AtParkAsync(ct)).ShouldBeTrue("a skipped dusk block never moves, so never unparks, the mount");
     }
 
+    /// <summary>A mount that cannot say whether it slews costs the sky flats their pointing, not the flats: they are taken where it stands (#2912).</summary>
+    [Fact(Timeout = 120_000)]
+    public async Task SkyFlatsGoOnWhereTheMountCannotSayWhetherItSlewsToTheZenith()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        // No time for a single frame: what is asked is that the block gets past its slew.
+        await using var ctx = await SessionTestHelper.CreateSessionAsync(
+            output, now: WinterNight, configuration: SessionTestHelper.DefaultConfiguration with { FlatSkyMaxDuration = TimeSpan.Zero }, cancellationToken: ct);
+        var mount = (FakeMountDriver)ctx.Mount;
+        await mount.SetTrackingAsync(true, ct);
+        mount.UnansweredReads[nameof(IMountDriver.IsSlewingAsync)] = int.MaxValue;
+
+        // Dawn: a winter night is not past that window.
+        (await ctx.Session.TakeSkyFlatsAsync(TwilightPeriod.Dawn, ct)).ShouldBeTrue();
+
+        (await mount.IsTrackingAsync(ct)).ShouldBeFalse("the flats went on: their tracking is off");
+    }
+
     /// <summary>
     /// A run's devices connect THROUGH the hub, so a node holds one driver per device (P0b item 11 of
     /// docs/plans/hardware-in-the-server.md, #752). The session connected drivers of its own unless the hub

@@ -9,12 +9,13 @@ using Xunit;
 namespace TianWen.Lib.Tests;
 
 /// <summary>
-/// A source guard: a run's mount is set going in one place, <c>Session.Goto.cs</c>, which asks first whether the mount has ended the run. A limit acts once, so
+/// A source guard: a run's mount is sent out, and set to track, in one place, <c>Session.Goto.cs</c>, which asks first whether the mount has ended the run. A limit acts once, so
 /// nothing stops a mount that is sent out, or set to track, after it. The question was asked by each caller for itself, and five of them had left it out, every
 /// one after a wait in which a limit can act (#2912).
 /// <para>
 /// What it reads: every <c>Session.*.cs</c> under <c>src/TianWen.Lib/Sequencing</c>, with the comments blanked. A call that sets a mount going, or that waits for a
-/// slew of it, is a hit in any file but its own. The timed moves of a mount without goto stay with their routine, which <c>Session.Goto.cs</c> starts. Parking and
+/// slew of it, is a hit in any file but its own. The timed moves of a mount without goto stay with their routine: <c>Session.Goto.cs</c> starts it for the observation
+/// loop's pointing, and centring and the meridian flip start theirs themselves, so this guard says nothing about those. Parking and
 /// switching the tracking off are not looked at: the end of a run and a limit do both.
 /// </para>
 /// </summary>

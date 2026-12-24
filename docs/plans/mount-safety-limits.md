@@ -751,8 +751,10 @@ of it can be where the limit acts, and the goto that followed sent the mount out
 a sixth would have been the next one written. `OnePlaceSetsTheMountGoingTests` reads the session's sources for a call beside the one place.
 
 **Two moves are still made after a limit**, both out of it: the goto near the zenith for the sky flats at dawn, where the tracking is off
-(`leavesTheLimits`; a lost position hinders that one too), and the park at the end of the run. A mount that cannot goto is moved by its
-own routine (`Session.SlewLess.cs`), which `GotoAsync` starts like a goto.
+(`leavesTheLimits`; a lost position hinders that one too), and the park at the end of the run.
+
+**A mount that cannot goto** is moved by its own routine (`Session.SlewLess.cs`). `GotoAsync` starts it like a goto for the observation loop's
+pointing only: centring and the meridian flip start their timed moves themselves, and do not ask `MountEndsTheRun` here.
 
 Pinned in `SessionMountLimitTests` and `MountLimitWatcherTests` (at rest, on the way out, on the way in, landed without a word of the
 side or while the mount is being read, a stop that gets lost, a flip), `SessionObservationLoopTests.AGotoFromTheEastToTheWestReachesNoLimit` (the plain fake, LX200, OnStep and
