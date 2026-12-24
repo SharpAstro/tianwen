@@ -237,7 +237,7 @@ public sealed class InjectionPopulation
     public LuminosityFunction? Luminosity => _luminosity;
 
     /// <summary>
-    /// Whether a catalogued star is one the saturated pool draws from: subtracted with the field's Moffat (a giant's own
+    /// Whether a catalogued star is one the saturated pool draws from: fitted with the field's Moffat (a giant's own
     /// profile, a pair or a blob the builder could only fit otherwise is not a star the injector reproduces), with every
     /// channel's amplitude, and saturated. The one rule for the pool and for every measure of "the master's own saturated
     /// stars" set against the injected ones: the R1 checks' real side once took every saturated site, giants and two of the
@@ -245,10 +245,10 @@ public sealed class InjectionPopulation
     /// </summary>
     public static bool InSaturatedPool(FittedStar star, int channels) => Usable(star, channels) && star.Saturated;
 
-    // Subtracted with the field's Moffat and an amplitude per channel: what the pool can draw a brightness, a colour and a
+    // Fitted with the field's Moffat, an amplitude per channel: what the pool can draw a brightness, a colour and a
     // shape from.
     private static bool Usable(FittedStar s, int channels)
-        => s.Outcome == StarFitOutcome.Subtracted && s.Model == StarFitModel.Moffat && s.ChannelAmplitudes.Length == channels
+        => s.IsOfTheFieldsForm && s.ChannelAmplitudes.Length == channels
             && s.ChannelAmplitudes.All(float.IsFinite);
 
     // A diverged fit (#1867): a NaN LocalSigma means its centre was outside the frame (a star on the absent ring keeps its sigma),
