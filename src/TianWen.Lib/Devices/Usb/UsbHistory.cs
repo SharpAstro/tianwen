@@ -19,10 +19,11 @@ namespace TianWen.Lib.Devices.Usb;
 public sealed record UsbEvent(bool HasArrived, DateTimeOffset At, UsbDevice Device, UsbDevice? Hub, string? SerialPort);
 
 /// <summary>What there is to say about an incident that is over (<see cref="UsbHistory.Settle"/>).</summary>
+/// <param name="At">When it began, seconds before anyone can say what it was; for what came back late, when it did.</param>
 /// <param name="Line">For the log: every device by its USB name, and the hub by its place.</param>
 /// <param name="Note">For a person, where devices the node uses were hit; null where none was.</param>
-/// <param name="Devices">Those devices' keys (<see cref="DeviceUriExtensions.DeviceKey"/>).</param>
-public sealed record UsbReport(string Line, SessionNote? Note, ImmutableArray<string> Devices);
+/// <param name="Devices">Those devices, by the key their URI is known by (its <c>DeviceKey</c>).</param>
+public sealed record UsbReport(DateTimeOffset At, string Line, SessionNote? Note, ImmutableArray<string> Devices);
 
 /// <summary>
 /// What has come and gone on this computer's USB while the node runs (#1745), folded into incidents: what leaves together is one thing that
@@ -99,9 +100,17 @@ public sealed class UsbHistory(ITimeProvider timeProvider) : IUsbHistory
             }
         }
 
-        // Attached before the watch began, and nobody missed it. A watch that broke and began again finds what came back meanwhile above.
+        // Attached before the watch began, and nobody missed it. A watch that broke and began again finds what came back meanwhile above,
+        // and while it is still listing what is attached, what it has not come to yet is not missing.
         if (change.Kind is UsbChangeKind.Present)
         {
+            if (state.Incidents.Any(incident => !incident.IsOver && incident.DueAt < now + Quiet))
+            {
+                Volatile.Write(ref _state, state with
+                {
+                    Incidents = [.. state.Incidents.Select(incident => incident.DueAt < now + Quiet ? incident with { DueAt = now + Quiet } : incident)],
+                });
+            }
             return null;
         }
 
@@ -226,8 +235,8 @@ public sealed class UsbHistory(ITimeProvider timeProvider) : IUsbHistory
 
     private static ImmutableArray<UsbIncident> WithArrival(State state, UsbBusChange change, DateTimeOffset now)
         => state.Incidents is [.., { IsOver: false } newest]
-            ? state.Incidents.SetItem(state.Incidents.Length - 1, SeenAt(newest with { New = newest.New.Add(change.Device) }, now))
-            : state.Incidents.Add(SeenAt(new UsbIncident(change.Attached, state.Ports, []) { New = [change.Device] }, now));
+            ? state.Incidents.SetItem(state.Incidents.Length - 1, SeenAt(newest with { New = newest.New.Add(new UsbMoment(change.Device, change.At)) }, now))
+            : state.Incidents.Add(SeenAt(new UsbIncident(change.Attached, state.Ports, []) { New = [new UsbMoment(change.Device, change.At)] }, now));
 
     private static UsbIncident SeenAt(UsbIncident incident, DateTimeOffset now)
         => incident with { DueAt = now + (incident.IsSomethingMissing ? WaitForReturn : Quiet) };
@@ -236,21 +245,24 @@ public sealed class UsbHistory(ITimeProvider timeProvider) : IUsbHistory
     {
         var isLate = incident.BackWhenSaid is not null;
         var said = new List<string>();
+        UsbAway? AwayOf(UsbMoment gone) => incident.AwayOf(gone.Device, NameOf(gone.Device, incident.Ports));
 
-        // A hub is named by what is on it. One that had nothing on it is a device like any other.
-        var left = Without(static gone => gone.Device.IsHub, incident.Left);
-        var away = left.Select(gone => incident.AwayOf(gone.Device, NameOf(gone.Device, incident.Ports))).OfType<UsbAway>().ToArray();
-        if (isLate ? away.Any(static a => a.IsNews) : away.Length > 0)
+        var left = WithoutHubs(incident.Left);
+        if (isLate)
         {
-            said.Add(isLate ? UsbWords.Late(away) : UsbWords.Incident(away, inUse: false));
+            var away = left.Select(AwayOf).OfType<UsbAway>().ToArray();
+            // Its hub is back, and none of them yet.
+            var hubs = away.Any(static a => a.IsNews) ? [] : incident.Left.Except(left).Select(AwayOf).OfType<UsbAway>().Where(static a => a.IsNews);
+            said.Add(UsbWords.Late([.. hubs, .. away]));
         }
-        if (!isLate)
+        else if (!left.IsEmpty)
         {
+            said.Add(UsbWords.Incident([.. left.Select(AwayOf).OfType<UsbAway>()], inUse: false));
             said.AddRange(left.Select(gone => incident.HubItLeftWith(gone.Device)).OfType<UsbDevice>().Distinct().Select(PlaceOf));
         }
         if (!incident.New.IsEmpty)
         {
-            said.Add(UsbWords.Arrived([.. Without(static device => device.IsHub, incident.New).Select(device => NameOf(device, portsNow))]));
+            said.Add(UsbWords.Arrived([.. WithoutHubs(incident.New).Select(arrived => NameOf(arrived.Device, portsNow))]));
         }
 
         var hit = incident.InUse.Concat(inUseNow)
@@ -266,7 +278,9 @@ public sealed class UsbHistory(ITimeProvider timeProvider) : IUsbHistory
             said.Add($"In use here: {UsbWords.Names([.. hit.Select(static it => it.Device.DisplayName)])}.");
         }
 
-        return new UsbReport(string.Join(' ', said), note, note is null ? [] : [.. hit.Select(static it => it.Device.DeviceUri.DeviceKey)]);
+        var began = incident.BackWhenSaid is { } before ? incident.Back.Where(back => !before.ContainsKey(back.Key)).Min(static back => back.Value.At)
+            : (incident.Left.IsEmpty ? incident.New : incident.Left).Min(static moment => moment.At);
+        return new UsbReport(began, string.Join(' ', said), note, note is null ? [] : [.. hit.Select(static it => it.Device.DeviceUri.DeviceKey)]);
     }
 
     private static SessionNote NoteOn(IReadOnlyCollection<UsbAway> away, bool isLate)
@@ -274,9 +288,9 @@ public sealed class UsbHistory(ITimeProvider timeProvider) : IUsbHistory
             : new SessionNote(NotificationSeverity.Warning, UsbWords.Incident(away, inUse: true),
                 away.Any(static a => a.BackAt is null) ? NoteKind.UsbDeviceGone : NoteKind.UsbDeviceDropped);
 
-    /// <summary><paramref name="all"/> without the hubs, unless there is nothing else.</summary>
-    private static ImmutableArray<T> Without<T>(Func<T, bool> isHub, ImmutableArray<T> all)
-        => all.Any(one => !isHub(one)) ? [.. all.Where(one => !isHub(one))] : all;
+    /// <summary>A hub is named by what is on it; one that had nothing on it is a device like any other.</summary>
+    private static ImmutableArray<UsbMoment> WithoutHubs(ImmutableArray<UsbMoment> all)
+        => all.Any(static one => !one.Device.IsHub) ? [.. all.Where(static one => !one.Device.IsHub)] : all;
 
     private static string NameOf(UsbDevice device, ImmutableArray<ListedSerialPort> ports)
         // Windows' own name for a serial bridge ends in its port already.

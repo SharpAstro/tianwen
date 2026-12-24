@@ -4,6 +4,7 @@ using System.Collections.Immutable;
 using System.Linq;
 using SharpAstro.Serial;
 using SharpAstro.Usb;
+using TianWen.Lib.Devices;
 using TianWen.Lib.Devices.Discovery;
 using TianWen.Lib.Devices.Usb;
 
@@ -14,7 +15,7 @@ namespace TianWen.Lib.Tests;
 /// back is answered as the changes the real watch reports, each with the devices attached then: a hub last when it leaves, and first when it
 /// comes back.
 /// </summary>
-internal sealed class FakeUsbTree(FakeTimeProviderWrapper clock)
+internal sealed class FakeUsbTree(ITimeProvider clock)
 {
     public static readonly UsbDevice Root = new UsbDevice(@"USB\ROOT_HUB30\4&2c1d3e")
     {

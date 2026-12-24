@@ -90,6 +90,7 @@ public class HostingApiTests(ITestOutputHelper outputHelper) : IAsyncLifetime
     [InlineData("GET", "/api/v1/mount/info", 404)]
     [InlineData("POST", "/api/v1/session/abort", 404)]
     [InlineData("POST", "/api/v1/session/start?profileId=not-a-guid", 400)]
+    [InlineData("GET", "/api/v1/usb/changes", 501)] // this host does not watch its USB: an empty list would say that nothing has moved
     public async Task AnErrorEnvelopesStatusIsTheResponsesStatus(string method, string path, int expected)
     {
         var ct = TestContext.Current.CancellationToken;

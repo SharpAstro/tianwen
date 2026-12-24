@@ -96,6 +96,7 @@ public class UsbHistoryTests
 
         var report = rig.Reports().ShouldHaveSingleItem();
         report.Line.ShouldBe($"A USB hub reset: ASI294MC Pro, ZWO EFW and USB Serial (COM5) were gone for 2 s. {PlaceOfTheHub} In use here: ZWO ASI294MC Pro, ZWO EFW and Gemini Focuser Pro.");
+        report.At.ShouldBe(rig.Clock.GetUtcNow() - UsbHistory.Quiet - TimeSpan.FromSeconds(2), "when it began, not when it was said");
         report.Note.ShouldBe(new SessionNote(NotificationSeverity.Warning, "A USB hub reset: ZWO ASI294MC Pro, ZWO EFW and Gemini Focuser Pro were gone for 2 s.", NoteKind.UsbDeviceDropped));
         report.Devices.ShouldBe([Camera.DeviceUri.DeviceKey, Wheel.DeviceUri.DeviceKey, Focuser.DeviceUri.DeviceKey]);
         rig.History.Events.Length.ShouldBe(8, "each of the changes is kept all the same");
@@ -252,10 +253,27 @@ public class UsbHistoryTests
         var late = rig.Reports().ShouldHaveSingleItem();
         late.Note.ShouldBe(new SessionNote(NotificationSeverity.Info, "ZWO ASI294MC Pro and ZWO EFW are back on USB after 35 s. Gemini Focuser Pro still is not.", NoteKind.UsbDeviceBack));
         late.Line.ShouldStartWith("ASI294MC Pro and ZWO EFW are back on USB after 35 s. USB Serial (COM5) still is not.");
+        late.At.ShouldBe(rig.Clock.GetUtcNow() - UsbHistory.WaitForReturn, "when they were back");
 
         rig.Wait(60);
         rig.Take(rig.Usb.Arrive(FocuserUsb));
         rig.Reports().ShouldHaveSingleItem().Note.ShouldNotBeNull().Message.ShouldBe("Gemini Focuser Pro is back on USB after 2 min.");
+    }
+
+    /// <summary>Whoever looks for the camera wants to know that its hub has its power again. It is no news of the camera.</summary>
+    [Fact]
+    public void A_hub_that_comes_back_later_and_alone_is_a_line_and_no_note()
+    {
+        var rig = new Rig();
+        rig.Take(rig.Usb.Leave(CameraUsb, WheelUsb, FocuserUsb, Hub));
+        rig.Reports();
+
+        rig.Wait(25);
+        rig.Take(rig.Usb.Arrive(Hub));
+
+        var late = rig.Reports().ShouldHaveSingleItem();
+        late.Line.ShouldBe("USB2.0 Hub is back on USB after 35 s. ASI294MC Pro, ZWO EFW and USB Serial (COM5) still are not.");
+        late.Note.ShouldBeNull();
     }
 
     /// <summary>A hub's devices are not always reported in one go. One that leaves on its own a while later is another matter.</summary>
@@ -369,6 +387,22 @@ public class UsbHistoryTests
 
         rig.Reports().ShouldHaveSingleItem().Note.ShouldNotBeNull().Message.ShouldBe("ZWO ASI294MC Pro is back on USB after 60 s.");
         rig.History.Events.Length.ShouldBe(2, "those that never left are no events");
+    }
+
+    /// <summary>The new watch reports what is attached one by one, and the camera may be the last of them.</summary>
+    [Fact]
+    public void While_a_new_watch_lists_what_is_attached_nothing_is_missing()
+    {
+        var rig = new Rig();
+        rig.Take(rig.Usb.Leave(CameraUsb));
+        rig.Wait(60);
+
+        var attached = rig.Usb.Present(FakeUsbTree.Root, Hub, CameraUsb);
+        rig.Take(attached[0]);
+        rig.History.Settle(rig.InUse).ShouldBeEmpty("it has not come to the camera yet");
+        rig.Take(attached[1..]);
+
+        rig.Reports().ShouldHaveSingleItem().Note.ShouldNotBeNull().Message.ShouldBe("ZWO ASI294MC Pro dropped off USB and came back after 60 s.");
     }
 
     [Fact]

@@ -13,6 +13,7 @@ using System.Threading.Tasks;
 using TianWen.Lib.Astrometry.Catalogs;
 using TianWen.Lib.Connections;
 using TianWen.Lib.Devices;
+using TianWen.Lib.Devices.Usb;
 using TianWen.Lib.Imaging;
 using Xunit;
 
@@ -64,6 +65,9 @@ public class FakeExternal : IExternal
     /// factory that reads this when first resolved, and THROWS while it is unset (a failed catalogue, to the callers).
     /// </summary>
     public ICelestialObjectDB? CelestialObjectDB { get; set; }
+
+    /// <summary>What USB did, for a run that asks (#1745). Unset, the provider has none, as on a host that does not watch USB.</summary>
+    public IUsbHistory? UsbHistory { get; set; }
 
     internal FakeTimeProviderWrapper TimeProvider => _timeProvider;
 
@@ -134,8 +138,9 @@ public class FakeExternal : IExternal
         BuildServiceProvider(logTo is null ? null : new XUnitLoggerProvider(logTo, false), LogLevel.Information);
 
     /// <summary><see cref="BuildServiceProvider()"/>, with every logger it hands out writing to <paramref name="logTo"/> from <paramref name="minimumLevel"/> up.</summary>
-    public IServiceProvider BuildServiceProvider(ILoggerProvider? logTo, LogLevel minimumLevel) =>
-        new ServiceCollection()
+    public IServiceProvider BuildServiceProvider(ILoggerProvider? logTo, LogLevel minimumLevel)
+    {
+        var services = new ServiceCollection()
             .AddSingleton<IExternal>(this)
             .AddSingleton<ITimeProvider>(_timeProvider)
             .AddSingleton<IDeviceHub, DeviceHub>()
@@ -148,6 +153,11 @@ public class FakeExternal : IExternal
                 {
                     builder.SetMinimumLevel(minimumLevel).AddProvider(logTo);
                 }
-            })
-            .BuildServiceProvider();
+            });
+        if (UsbHistory is { } usb)
+        {
+            services.AddSingleton(usb);
+        }
+        return services.BuildServiceProvider();
+    }
 }

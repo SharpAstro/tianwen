@@ -8,6 +8,7 @@ using System.Threading.Tasks;
 using TianWen.Lib.Astrometry.Focus;
 using TianWen.Lib.Devices;
 using TianWen.Lib.Devices.Fake;
+using TianWen.Lib.Devices.Usb;
 using TianWen.Lib.Imaging;
 using TianWen.Lib.Sequencing;
 using TianWen.Lib.Tests;
@@ -1178,9 +1179,21 @@ public class SessionLifecycleTests(ITestOutputHelper output)
         }
     }
 
-    /// <summary>A night that ended because a device was gone read as complete, and only the log said otherwise.</summary>
-    [Fact(Timeout = 120_000)]
-    public async Task ANightThatASilentMountEndedIsToldAsOne()
+    /// <summary>
+    /// A night that ended because a device was gone read as complete, and only the log said otherwise. Where the node knows that USB lost the device
+    /// (#1745), the words say that, and send the person to the hub and not to a mount that has nothing wrong with it.
+    /// </summary>
+    /// <param name="isSilent">Whether the mount goes silent; else it comes back each time it is asked and is lost again, until its reconnects are used up.</param>
+    /// <param name="usb">What the node knows of its USB; null on a host that does not watch it.</param>
+    /// <param name="why">What the person is told.</param>
+    [Theory(Timeout = 120_000)]
+    [InlineData(true, null, "does not answer any more. Check its power and its connection, then start again.")]
+    [InlineData(true, "Its USB hub dropped off 3 min earlier and is not back.",
+        "does not answer any more. Its USB hub dropped off 3 min earlier and is not back. Check the hub's power and its cable, then start again.")]
+    [InlineData(false, null, "keeps losing its connection. Check its power and its cable, then start again.")]
+    [InlineData(false, "Its USB hub reset 5 times, the last 2 s earlier.",
+        "keeps losing its connection. Its USB hub reset 5 times, the last 2 s earlier. Check the hub's power and its cable, then start again.")]
+    public async Task ANightThatALostMountEndedIsToldAsOne(bool isSilent, string? usb, string why)
     {
         var ct = TestContext.Current.CancellationToken;
         var observations = new[]
@@ -1189,27 +1202,41 @@ public class SessionLifecycleTests(ITestOutputHelper output)
                 new Target(3.7886, 24.1167, "M45", null), WinterNight, TimeSpan.FromMinutes(30), AcrossMeridian: false,
                 FilterPlan: FilterPlanBuilder.BuildSingleFilterPlan(TimeSpan.FromSeconds(30)), Gain: 0, Offset: 0),
         };
-        await using var ctx = await SessionTestHelper.CreateSessionAsync(output, observations: observations, now: WinterNight, cancellationToken: ct);
+        var history = usb is null ? null : new ScriptedUsbHistory(DeviceType.Mount, new UsbTrouble(usb, IsItsHub: true));
+        await using var ctx = await SessionTestHelper.CreateSessionAsync(output, observations: observations, now: WinterNight, usbHistory: history, cancellationToken: ct);
         ctx.Camera.TrueBestFocus = 1000;
         ctx.Camera.FocusPosition = 1000;
         await ctx.Focuser.BeginMoveAsync(1000, ct);
         var mount = (FakeMountDriver)ctx.Mount;
+        var isLost = false;
 
         ctx.TimeProvider.ExternalTimePump = true;
         var run = ctx.Track(Task.Run(async () => await ctx.Session.RunAsync(ctx.Token), ctx.Token));
         await ctx.TimeProvider.PumpUntilCompletedAsync(run, TimeSpan.FromHours(24),
             onIteration: _ =>
             {
-                mount.AnswersNothing |= ctx.Session.ImagingLoopTicks >= 3;
+                if (!isLost && ctx.Session.ImagingLoopTicks >= 3)
+                {
+                    isLost = true;
+                    mount.AnswersNothing = isSilent;
+                    for (var reconnect = 0; !isSilent && reconnect < 5; reconnect++)
+                    {
+                        ctx.Session.OnDriverReconnect(mount);
+                    }
+                }
                 return ValueTask.CompletedTask;
             },
             progress: () => ctx.Session.ImagingLoopTicks, cancellationToken: ct);
         await run;
 
         output.WriteLine($"The run ended {ctx.Session.Phase} with {ctx.Session.TotalFramesWritten} frames: {ctx.Session.FailureReason}");
-        mount.AnswersNothing.ShouldBeTrue("premise: it went silent while the run imaged");
+        isLost.ShouldBeTrue("premise: the mount was lost while the run imaged");
         ctx.Session.Phase.ShouldBe(SessionPhase.Failed);
-        ctx.Session.FailureReason.ShouldBe($"{mount.Name} does not answer any more. Check its power and its connection, then start again.");
+        ctx.Session.FailureReason.ShouldBe($"{mount.Name} {why}");
+        if (history is not null)
+        {
+            history.AskedSince[^1].ShouldBe(WinterNight, TimeSpan.FromMinutes(1), "all that USB did in this night counts, not only the last minutes");
+        }
     }
 
     // --- GetMountUtcNowAsync ---

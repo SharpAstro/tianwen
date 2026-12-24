@@ -30,7 +30,7 @@ internal sealed record UsbIncident(IReadOnlyList<UsbDevice> Before, ImmutableArr
     public ImmutableDictionary<string, UsbMoment> Back { get; init; } = NothingBack;
 
     /// <summary>What arrived without having left.</summary>
-    public ImmutableArray<UsbDevice> New { get; init; } = [];
+    public ImmutableArray<UsbMoment> New { get; init; } = [];
 
     /// <summary>When the last of <see cref="Left"/> was seen to be gone; null while nothing has left.</summary>
     public DateTimeOffset? LastLeftSeenAt { get; init; }

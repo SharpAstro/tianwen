@@ -1,0 +1,96 @@
+using System;
+using System.Collections.Immutable;
+using System.Linq;
+using SharpAstro.Serial;
+using SharpAstro.Usb;
+using Shouldly;
+using TianWen.Lib.Devices;
+using TianWen.Lib.Devices.Canon;
+using TianWen.Lib.Devices.Discovery;
+using TianWen.Lib.Devices.PlayerOne;
+using TianWen.Lib.Devices.QHYCCD;
+using TianWen.Lib.Devices.SVBony;
+using TianWen.Lib.Devices.ToupTek;
+using TianWen.Lib.Devices.Usb;
+using TianWen.Lib.Devices.ZWO;
+using Xunit;
+
+namespace TianWen.Lib.Tests;
+
+/// <summary>
+/// Which of the computer's USB devices a device of the node's is (#1745, <see cref="UsbDeviceMatch"/>). No maker's SDK says it, so it goes by the
+/// maker's ids, which here are those of real devices, and by the name.
+/// </summary>
+public class UsbDeviceMatchTests
+{
+    private static readonly UsbDevice Hub = FakeUsbTree.Hub(2);
+
+    private static readonly DeviceBase CanonOnUsb = new CanonDevice(new Uri("Camera://CanonDevice/063051001234?port=wpd#Canon%20EOS%206D"));
+    private static readonly DeviceBase CanonOnWifi = new CanonDevice(new Uri("Camera://CanonDevice/063051001234?port=wifi&host=192.168.0.1#Canon%20EOS%206D"));
+
+    [Fact]
+    public void Each_makers_device_is_found_among_all_the_others()
+    {
+        (DeviceBase Device, UsbDevice Usb)[] bench =
+        [
+            (new ZWODevice(DeviceType.Camera, "a", "ZWO ASI462MC"), FakeUsbTree.In(Hub, 1, 0x03C3, 0x462B, "ASI462MC")),
+            (new ZWODevice(DeviceType.FilterWheel, "b", "EFW 7"), FakeUsbTree.In(Hub, 2, 0x03C3, 0x1F01, "ZWO EFW")),
+            (new ZWODevice(DeviceType.Focuser, "c", "EAF 0"), FakeUsbTree.In(Hub, 3, 0x03C3, 0x1F10, "ZWO EAF")),
+            (new QHYDevice(DeviceType.Camera, "d", "QHY5III462C"), FakeUsbTree.In(Hub, 4, 0x1618, 0x0588, "Q5III462C")),
+            (new PlayerOneDevice(DeviceType.Camera, "e", "Uranus-C (IMX585)"), FakeUsbTree.In(Hub, 5, 0xA0A0, 0x5850, "Uranus-C")),
+            (new SVBonyDevice(DeviceType.Camera, "f", "SVBONY SV605CC"), FakeUsbTree.In(Hub, 6, 0xF266, 0x9A0A, "SV605CC")),
+            (new ToupTekDevice(DeviceType.Camera, "g", "GPM462M"), FakeUsbTree.In(Hub, 7, 0x0547, 0x14BC, "USB2.0 Camera")),
+            (CanonOnUsb, FakeUsbTree.In(Hub, 8, 0x04A9, 0x3250, "Canon Digital Camera")),
+        ];
+        UsbDevice[] attached = [FakeUsbTree.Root, Hub, .. bench.Select(static pair => pair.Usb)];
+
+        foreach (var (device, usb) in bench)
+        {
+            UsbDeviceMatch.In(attached, device, []).ShouldBe([usb], device.DisplayName);
+        }
+    }
+
+    [Fact]
+    public void A_camera_on_the_network_is_no_USB_device()
+        => UsbDeviceMatch.In([FakeUsbTree.In(Hub, 1, 0x04A9, 0x3250, "Canon Digital Camera")], CanonOnWifi, []).ShouldBeEmpty();
+
+    /// <summary>"ZWO ASI294MC Pro" holds the plain camera's name too, and is not it.</summary>
+    [Theory]
+    [InlineData("ZWO ASI294MC", "ASI294MC")]
+    [InlineData("ZWO ASI294MC Pro", "ASI294MC-Pro")]
+    [InlineData("ZWO ASI120MM-S", "ASI294MC, ASI294MC-Pro")] // named by neither, so it can be either
+    public void Of_one_makers_cameras_it_is_the_one_with_the_nearest_name(string camera, string can)
+    {
+        UsbDevice[] attached = [Hub, FakeUsbTree.In(Hub, 1, 0x03C3, 0x294A, "ASI294MC"), FakeUsbTree.In(Hub, 2, 0x03C3, 0x294B, "ASI294MC-Pro")];
+
+        var found = UsbDeviceMatch.In(attached, new ZWODevice(DeviceType.Camera, "a", camera), []);
+
+        string.Join(", ", found.Select(static usb => usb.Product)).ShouldBe(can);
+    }
+
+    /// <summary>A QHY wheel on a camera's cable is on USB as that camera. One with a serial port of its own is not, port listed or not.</summary>
+    [Fact]
+    public void A_wheel_with_a_serial_port_is_found_by_it_and_never_taken_for_the_camera()
+    {
+        var camera = FakeUsbTree.In(Hub, 1, 0x1618, 0x0588, "Q5III462C");
+        var bridge = FakeUsbTree.In(Hub, 2, 0x0403, 0x6001, "FT232R USB UART");
+        UsbDevice[] attached = [Hub, camera, bridge];
+        var onTheCamera = new QHYDevice(DeviceType.FilterWheel, "a", "QHYCFW3");
+        var onItsPort = new QHYDevice(new Uri("FilterWheel://QHYDevice/a?port=COM7#QHYCFW3"));
+
+        UsbDeviceMatch.In(attached, onTheCamera, []).ShouldBe([camera]);
+        UsbDeviceMatch.In(attached, onItsPort, [FakeUsbTree.PortOf(bridge, "COM7")]).ShouldBe([bridge]);
+        UsbDeviceMatch.In(attached, onItsPort, []).ShouldBeEmpty();
+    }
+
+    /// <summary>
+    /// Serial.Lib and USB.Lib write a socket alike, each system in another field. A port on the mainboard has a place too, and is not on USB.
+    /// </summary>
+    [Theory]
+    [InlineData(0x1A86, @"USB\VID_1A86&PID_7523\5&2C1D3E&0&3", "PCIROOT(0)#PCI(1400)#USBROOT(0)#USB(3)", "PCIROOT(0)#PCI(1400)#USBROOT(0)#USB(3)")]
+    [InlineData(0x1A86, "/sys/devices/pci0000:00/0000:00:14.0/usb1/1-3", "pci-0000:00:14.0-usb-0:3:1.0", "/sys/devices/pci0000:00/0000:00:14.0/usb1/1-3")]
+    [InlineData(null, @"ACPI\PNP0501\1", "ACPI(_SB_)#ACPI(PCI0)#ACPI(COM1)", null)]
+    public void A_ports_socket_is_named_as_the_USB_watch_names_it(int? vendorId, string instanceId, string locationPath, string? socket)
+        => ListedSerialPort.UsbLocationOf(new SerialPortInfo("a port") { VendorId = (ushort?)vendorId, DeviceInstanceId = instanceId, LocationPath = locationPath })
+            .ShouldBe(socket);
+}

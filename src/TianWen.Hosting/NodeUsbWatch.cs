@@ -167,9 +167,8 @@ internal sealed class NodeUsbWatch(IUsbBus bus, UsbHistory history, IDeviceHub h
         }
 
         var device = kept.Device;
-        logger.LogDebug("USB {Change} at {At:O}: {Device}, {Ids}, {InstanceId}, in port {Port} of {Hub}, {Location}{SerialPort}",
-            kept.HasArrived ? "arrival" : "removal", kept.At, device.DisplayName, Ids(device), device.InstanceId, device.Port,
-            kept.Hub is { } on ? $"{on.DisplayName} ({Ids(on)})" : "the computer", device.LocationPath, kept.SerialPort is { } port ? $", {port}" : "");
+        logger.LogDebug("USB {Change} at {At:O}: {Device}, {Ids}, {InstanceId}, {Place}{SerialPort}", kept.HasArrived ? "arrival" : "removal", kept.At,
+            device.DisplayName, Ids(device), device.InstanceId, PlaceOf(kept), kept.SerialPort is { } port ? $", {port}" : "");
         events.Broadcast(BroadcastEvents.UsbChanged(ToDto(kept)));
     }
 
@@ -179,7 +178,7 @@ internal sealed class NodeUsbWatch(IUsbBus bus, UsbHistory history, IDeviceHub h
         history.TakePorts(external.ListSerialPorts());
         foreach (var report in history.Settle(InUse()))
         {
-            logger.Log(report.Note is { Severity: NotificationSeverity.Warning } ? LogLevel.Warning : LogLevel.Information, "{What}", report.Line);
+            logger.Log(report.Note is { Severity: NotificationSeverity.Warning } ? LogLevel.Warning : LogLevel.Information, "At {At:O}: {What}", report.At, report.Line);
             if (report.Note is { } note && Worded(note, report.Devices) is { } message)
             {
                 var dto = new NotificationDto { Severity = note.Severity.ToString(), Kind = note.Kind.ToString(), Message = message, TimestampUtc = timeProvider.GetUtcNow() };
@@ -244,6 +243,10 @@ internal sealed class NodeUsbWatch(IUsbBus bus, UsbHistory history, IDeviceHub h
             ? new UsbHubDto { Product = hub.Product, VendorId = Hex(hub.VendorId), ProductId = Hex(hub.ProductId), Location = hub.LocationPath }
             : null,
     };
+
+    private static string PlaceOf(UsbEvent change)
+        => (change.Hub is { } hub ? $"in port {change.Device.Port} of {hub.DisplayName} ({Ids(hub)})" : "a hub of the computer's own")
+            + (change.Device.LocationPath is { } location ? $", at {location}" : "");
 
     private static string Ids(UsbDevice device) => $"{Hex(device.VendorId) ?? "none"}:{Hex(device.ProductId) ?? "none"}";
 

@@ -8,6 +8,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using TianWen.Lib.Devices;
 using TianWen.Lib.Devices.Fake;
+using TianWen.Lib.Devices.Usb;
 using TianWen.Lib.Sequencing;
 using Xunit;
 
@@ -279,6 +280,42 @@ public class SessionFaultCounterTests(ITestOutputHelper output)
         ctx.Camera.UnansweredReads[nameof(ICameraDriver.GetImageReadyAsync)] = 1;
         (await ctx.Session.TryGetImageAsync(ctx.Camera, ct)).ShouldBeNull();
         log.Count(LogLevel.Warning, LostPicture).ShouldBe(2, "the one after it is said again");
+    }
+
+    /// <summary>
+    /// "Fault count now 3/5" says nothing of the cause, and beside it stands that the mount's hub reset two seconds before (#1745). Only of the device it
+    /// happened to, and only of the last two minutes: a hub that reset an hour ago did not do this.
+    /// </summary>
+    [Fact]
+    public async Task AFaultIsSaidWithWhatUsbDidToItsDevice()
+    {
+        var log = new RecordingLogger();
+        var usb = new ScriptedUsbHistory(DeviceType.Mount, new UsbTrouble("Its USB hub reset 2 s earlier.", IsItsHub: true));
+        var ctx = await SessionTestHelper.CreateSessionAsync(output, logsTo: log, usbHistory: usb, cancellationToken: TestContext.Current.CancellationToken);
+
+        ctx.Session.OnDriverReconnect(ctx.Mount);
+        ctx.Session.OnDriverReconnect(ctx.Focuser);
+
+        log.Messages.Where(static line => line.Contains("fault count now", StringComparison.Ordinal)).ShouldBe(
+        [
+            $"Driver {ctx.Mount.Name} fault count now 1/5. Its USB hub reset 2 s earlier.",
+            $"Driver {ctx.Focuser.Name} fault count now 1/5.",
+        ]);
+        usb.AskedSince.ShouldBe([ctx.TimeProvider.GetUtcNow() - TimeSpan.FromMinutes(2)]);
+    }
+
+    [Fact]
+    public async Task ALostPictureIsSaidWithWhatUsbDidToTheCamera()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var log = new RecordingLogger();
+        var usb = new ScriptedUsbHistory(DeviceType.Camera, new UsbTrouble("It dropped off USB 1 s earlier.", IsItsHub: false));
+        var ctx = await SessionTestHelper.CreateSessionAsync(output, logsTo: log, usbHistory: usb, cancellationToken: ct);
+
+        ctx.Camera.UnansweredReads[nameof(ICameraDriver.GetImageReadyAsync)] = 1;
+        (await ctx.Session.TryGetImageAsync(ctx.Camera, ct)).ShouldBeNull();
+
+        log.At(LogLevel.Warning).ShouldContain(line => line.StartsWith($"Camera {ctx.Camera.Name} did not give its picture. It dropped off USB 1 s earlier. ", StringComparison.Ordinal));
     }
 
     /// <summary>Keeps every line that a session and its devices write, so a test can count what was said and how loudly.</summary>

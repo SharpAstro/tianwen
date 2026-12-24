@@ -12,6 +12,7 @@ using TianWen.Lib.Astrometry.Focus;
 using TianWen.Lib.Astrometry.PlateSolve;
 using TianWen.Lib.Devices;
 using TianWen.Lib.Devices.Fake;
+using TianWen.Lib.Devices.Usb;
 using TianWen.Lib.Imaging;
 using TianWen.Lib.Sequencing;
 using Xunit;
@@ -86,10 +87,11 @@ internal static class SessionTestHelper
         NameValueCollection? cameraQuery = null,
         ImmutableDictionary<int, ImmutableArray<ScheduledObservation>>? spares = null,
         ILoggerProvider? logsTo = null,
+        IUsbHistory? usbHistory = null,
         CancellationToken cancellationToken = default)
     {
         var timeProvider = new FakeTimeProviderWrapper(now ?? new DateTimeOffset(2025, 6, 15, 22, 0, 0, TimeSpan.Zero));
-        var external = new FakeExternal(output, timeProvider, callerName: SessionFolderName());
+        var external = new FakeExternal(output, timeProvider, callerName: SessionFolderName()) { UsbHistory = usbHistory };
         if (withCatalogStarField)
         {
             // The provider FakeExternal builds throws when ICelestialObjectDB is resolved unless this is set, and
