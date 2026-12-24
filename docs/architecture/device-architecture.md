@@ -403,12 +403,17 @@ lists the ports (`IExternal.ListSerialPorts`, 0.1 to 0.2 ms on the owner's lapto
 - **Refused, because nothing on the wire tells two of these devices apart**: the other focuser would answer, and be moved. The
   message says what to do and reaches the user as it is, so a driver that turns a failed open into "could not connect" lets
   this one through (`when (ex is not SerialPortTakenException)`).
+- **Not refused where the id names the hardware.** A mount in another socket is still that mount, and may well have its old name
+  again. No connect compares the UUID, so another LX200 or OnStep mount that has the name by then is opened in its place.
 - **Never refused for a COM name.** Windows keeps a COM number with the socket or with the bridge's serial, so there the stored
   name is still evidence when the location path has changed (another dock, a BIOS update).
 - **A Discover follows as well**: a connected device's match moves to the port it is open on before "is this port in use" is
-  asked of it, and a profile's device is verified on the port that has its key now.
+  asked of it, and a profile's device is verified on the port that has its key now. A match whose connect would be refused is
+  dropped: another device has its old name open. No profile device is looked for on a port that has another one's key.
 - **A port typed by a person wins** (the OnStep's "Serial Port" setting, `profile set-mount-port`): `DeviceSettingHelper.WithQueryParam`
-  drops the two notes when the port changes, so the port is opened as typed until a Discover finds the device again.
+  marks a changed port as typed (`portTyped`, a transport key), and it is opened as typed until a Discover finds the device again.
+  The two notes stay: an id that ends in the key is recognised by them alone (`Uri.ModelKey`), so without them no Discover would
+  follow the device to its new socket.
 - **What it cannot tell**: two identical devices without a serial number swapped between their sockets, and clone adapters that
   share one serial.
 - **A `/dev/serial/by-path/` name cannot be typed as a port** (still #784): a connect takes a bare name only when it is a `COM` or

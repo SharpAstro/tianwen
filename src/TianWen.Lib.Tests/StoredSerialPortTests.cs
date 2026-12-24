@@ -63,7 +63,7 @@ public class StoredSerialPortTests(ITestOutputHelper output)
     // A COM number stays with its socket, so it is never refused, but the key still finds a renumbered one.
     [InlineData(IdEndsIn.Key, "COM3", "COM3=B", "COM3")]
     [InlineData(IdEndsIn.Key, "COM3", "COM3=B COM4=A", "COM4")]
-    // The device names itself on the wire, so the wrong one would be noticed: nothing is refused.
+    // The id names the mount, so in another socket it is still this device, and may well have its old name again: nothing is refused.
     [InlineData(IdEndsIn.Hardware, "ttyUSB0", "ttyUSB0=B ttyUSB1=A", "ttyUSB1")]
     [InlineData(IdEndsIn.Hardware, "ttyUSB0", "ttyUSB0=B", "ttyUSB0")]
     // The key was two ports' when the device was found, so whichever has it now may be the other unit.
@@ -170,6 +170,25 @@ public class StoredSerialPortTests(ITestOutputHelper output)
         leftFocuser.Connected.ShouldBeTrue("and the connected one was left alone");
     }
 
+    /// <summary>One is not plugged in, and the other is connected under its name: the one that is not there is not listed on the other's port.</summary>
+    [Fact(Timeout = 30_000)]
+    public async Task ADiscoverDoesNotListAnUnpluggedOneOnThePortTheOtherHasOpen()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var host = new LinuxHost(output);
+        host.Plug("left", position: 11_111);
+        host.Plug("right", position: 22_222);
+        var service = ServiceOn(host);
+        var (_, right) = await FindBothAsync(service, ct);
+        host.UnplugAll();
+        host.Plug("right", position: 22_222);
+        await using var rightFocuser = await ConnectAsync(host, right, ct);
+
+        await service.ProbeAllAsync(ct);
+
+        service.ResultsFor(FocuserProbe.ProbeName).Select(m => (m.DeviceUri.DeviceKey, m.Port)).ShouldBe([(right.DeviceKey, "serial:/dev/ttyUSB0")]);
+    }
+
     /// <summary>A profile's device is looked for on the port it is on now, so it is found at the first look and no other probe asks that port.</summary>
     [Fact(Timeout = 30_000)]
     public async Task AProfilesDeviceIsVerifiedOnThePortItIsOnNow()
@@ -187,6 +206,39 @@ public class StoredSerialPortTests(ITestOutputHelper output)
         await ServiceOn(host, new Pinned(new PinnedSerialPort(Full("ttyUSB0"), left)), other).ProbeAllAsync(ct);
 
         other.Asked.ShouldBe(["serial:/dev/ttyUSB0"], "the left focuser was found on ttyUSB1 at once; only the right one's port was still unknown");
+    }
+
+    /// <summary>
+    /// Only the right focuser is plugged in, under the name that others of the profile had. They are not looked for on its port, where
+    /// each would open it at the same time as the right one's own check.
+    /// </summary>
+    [Theory(Timeout = 30_000)]
+    [InlineData("left")]
+    [InlineData("left right")]
+    // A mount is never refused, so what keeps it off this port is that the port has the right focuser's key.
+    [InlineData("mount right")]
+    public async Task APortIsOpenedOnceWhoeverElseInTheProfileHadItsName(string profile)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var host = new LinuxHost(output);
+        host.Plug("left", position: 11_111);
+        host.Plug("right", position: 22_222);
+        var (left, right) = await FindBothAsync(ServiceOn(host), ct);
+        host.UnplugAll();
+        host.Plug("right", position: 22_222);
+        host.Opened.Clear();
+        var pinned = profile.Split(' ').Select(name => name switch
+        {
+            "left" => new PinnedSerialPort(Full("ttyUSB0"), left),
+            "right" => new PinnedSerialPort(Full("ttyUSB1"), right),
+            _ => new PinnedSerialPort(Full("ttyUSB0"), Stored(IdEndsIn.Hardware, "ttyUSB0", "socket", "socket:mount")),
+        });
+        var service = ServiceOn(host, new Pinned([.. pinned]), new ProbeThatFindsNothing(nameof(OnStepDevice)));
+
+        await service.ProbeAllAsync(ct);
+
+        host.Opened.ToArray().ShouldBe(["serial:/dev/ttyUSB0"]);
+        service.ResultsFor(FocuserProbe.ProbeName).ShouldHaveSingleItem().DeviceUri.DeviceKey.ShouldBe(right.DeviceKey);
     }
 
     /// <summary>
@@ -255,22 +307,96 @@ public class StoredSerialPortTests(ITestOutputHelper output)
     }
 
     /// <summary>
-    /// A port a person types is the port to open. The key a discovery noted for the port before it would send the connect back there,
-    /// so it goes; typing the same port again, or changing another setting, keeps it.
+    /// A port a person types is the port to open, whatever a discovery noted for the one before it, and only until a Discover finds the
+    /// device again. An id that ends in its port's key is recognised by the noted key alone, so without that it was never followed.
     /// </summary>
-    [Fact]
-    public void APortTypedByAPersonIsOpenedWhateverWasFoundBefore()
+    [Theory]
+    [InlineData(IdEndsIn.Key)]
+    [InlineData(IdEndsIn.Hardware)]
+    public void APortTypedByAPersonIsOpenedAsTypedUntilADiscoverFindsTheDevice(IdEndsIn idEndsIn)
     {
-        var found = Stored(IdEndsIn.Hardware, "ttyUSB0", "socket", "socket:A");
-        var ports = Listed("ttyUSB0=A ttyUSB5=B");
+        const string model = "Mount://SkywatcherDevice/Skywatcher_EQ6-R";
+        var found = Stored(idEndsIn, "ttyUSB0", "socket", "socket:A", model);
 
         var typed = DeviceSettingHelper.WithQueryParam(found, DeviceQueryKey.Port.Key, "/dev/ttyUSB5");
 
-        StoredSerialPort.ToOpen(typed, "Mount", "/dev/ttyUSB5", ports).ShouldBe("/dev/ttyUSB5");
-        typed.QueryValue(DeviceQueryKey.PortKey).ShouldBeNull();
-        typed.QueryValue(DeviceQueryKey.PortIdentity).ShouldBeNull();
-        DeviceSettingHelper.WithQueryParam(found, DeviceQueryKey.Port.Key, "ttyUSB0").QueryValue(DeviceQueryKey.PortKey).ShouldBe("socket:A", "the same port");
-        DeviceSettingHelper.WithQueryParam(found, DeviceQueryKey.Baud.Key, "9600").QueryValue(DeviceQueryKey.PortKey).ShouldBe("socket:A", "another setting");
+        StoredSerialPort.ToOpen(typed, "Mount", "/dev/ttyUSB5", Listed("ttyUSB0=A ttyUSB5=B")).ShouldBe(Full("ttyUSB5"), "and not where its key is");
+        StoredSerialPort.ToOpen(typed, "Mount", "/dev/ttyUSB5", Listed("ttyUSB5=B")).ShouldBe(Full("ttyUSB5"), "nor refused, though it has another key");
+        StoredSerialPort.ToOpen(typed, "Mount", "/dev/ttyUSB5", []).ShouldBe("/dev/ttyUSB5", "there is no such port, which the open says");
+
+        var foundAgain = Stored(idEndsIn, "ttyUSB5", "socket", "socket:B", model);
+        var discovery = new DeviceDiscoveryExtensionsTests.StubDiscovery { Mounts = [new DeviceDiscoveryExtensionsTests.FakeDeviceRecord(foundAgain)] };
+        var (profile, _) = discovery.ReconcileProfileData(new ProfileData(Mount: typed, Guider: new Uri("Guider://NoneDevice/none"), OTAs: []), ProfileFollow.ForSelected());
+
+        profile.Mount.DeviceKey.ShouldBe(foundAgain.DeviceKey);
+        (profile.Mount.QueryValue(DeviceQueryKey.Port), profile.Mount.QueryValue(DeviceQueryKey.PortKey), profile.Mount.QueryValue(DeviceQueryKey.PortTyped))
+            .ShouldBe((Full("ttyUSB5"), "socket:B", null));
+    }
+
+    /// <summary>The settings page writes a field that was only clicked into as well, so the port that is there already is not a typed one.</summary>
+    [Fact]
+    public void ThePortThatIsThereAlreadyIsNotATypedOne()
+    {
+        var found = Stored(IdEndsIn.Key, "ttyUSB0", "socket", "socket:A");
+
+        DeviceSettingHelper.WithQueryParam(found, DeviceQueryKey.Port.Key, "ttyUSB0").QueryValue(DeviceQueryKey.PortTyped).ShouldBeNull();
+        DeviceSettingHelper.WithQueryParam(found, DeviceQueryKey.Baud.Key, "9600").QueryValue(DeviceQueryKey.PortTyped).ShouldBeNull("another setting");
+        DeviceSettingHelper.WithQueryParam(new Uri("Mount://FakeDevice/FakeMount1?port=LX200"), DeviceQueryKey.Port.Key, "SGP").QueryValue(DeviceQueryKey.PortTyped)
+            .ShouldBeNull("no discovery noted a key that would be opened instead");
+    }
+
+    /// <summary>
+    /// The whole way: the left focuser is moved to another USB socket and its new port typed. It is opened there, a Discover leaves it
+    /// alone while it is connected, and the next one gives the profile the socket it is in, so it is found by its key again.
+    /// </summary>
+    [Fact(Timeout = 30_000)]
+    public async Task AFocuserInAnotherSocketIsOpenedOnItsTypedPortAndThenFollowed()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var host = new LinuxHost(output);
+        host.Plug("left", position: 11_111);
+        host.Plug("right", position: 22_222);
+        var service = ServiceOn(host);
+        var (left, right) = await FindBothAsync(service, ct);
+        host.UnplugAll();
+        host.Plug("right", position: 22_222);
+        host.Plug("another", position: 11_111);
+
+        var typed = DeviceSettingHelper.WithQueryParam(left, DeviceQueryKey.Port.Key, "/dev/ttyUSB1");
+        await using (var focuser = await ConnectAsync(host, typed, ct))
+        {
+            (await focuser.GetPositionAsync(ct)).ShouldBe(11_111);
+
+            host.Opened.Clear();
+            await service.ProbeAllAsync(ct);
+
+            host.Opened.ToArray().ShouldBe(["serial:/dev/ttyUSB0"], "the right one's port alone: a connected device's is not probed");
+            await focuser.DisconnectAsync(ct);
+        }
+
+        await service.ProbeAllAsync(ct);
+        var discovery = new DeviceDiscoveryExtensionsTests.StubDiscovery
+        {
+            Focusers = [.. service.ResultsFor(FocuserProbe.ProbeName).Select(m => new DeviceDiscoveryExtensionsTests.FakeDeviceRecord(m.DeviceUri))],
+        };
+        var profile = new ProfileData(
+            Mount: new Uri("Mount://NoneDevice/none"),
+            Guider: new Uri("Guider://NoneDevice/none"),
+            OTAs: [.. new[] { typed, right }.Select(static (f, i) => new OTAData($"OTA{i + 1}", 1000, new Uri($"Camera://ZwoDevice/cam{i}"), null, f, null, null, null))]);
+
+        var (after, _) = discovery.ReconcileProfileData(profile, ProfileFollow.ForSelected());
+
+        var followed = after.OTAs[0].Focuser.ShouldNotBeNull();
+        followed.DeviceKey.ShouldNotBe(left.DeviceKey);
+        (followed.QueryValue(DeviceQueryKey.Port), followed.QueryValue(DeviceQueryKey.PortKey), followed.QueryValue(DeviceQueryKey.PortTyped))
+            .ShouldBe(("serial:/dev/ttyUSB1", "socket:another", null));
+        after.OTAs[1].Focuser.ShouldNotBeNull().DeviceKey.ShouldBe(right.DeviceKey);
+
+        host.UnplugAll();
+        host.Plug("another", position: 11_111);
+        host.Plug("right", position: 22_222);
+        await using var again = await ConnectAsync(host, followed, ct);
+        (await again.GetPositionAsync(ct)).ShouldBe(11_111, "found by its key again, now that the names have changed places");
     }
 
     // ---- helpers -----------------------------------------------------------
@@ -394,8 +520,8 @@ public class StoredSerialPortTests(ITestOutputHelper output)
         public ValueTask<SerialProbeMatch?> ProbeAsync(string port, ISerialConnection conn, CancellationToken cancellationToken) => _probe.ProbeAsync(port, conn, cancellationToken);
     }
 
-    /// <summary>Another family's probe, which finds nothing and notes the ports it was asked about.</summary>
-    private sealed class ProbeThatFindsNothing : ISerialProbe
+    /// <summary>Another family's probe, which finds nothing and notes the ports it was asked about; <paramref name="hosts"/> are the devices it verifies.</summary>
+    private sealed class ProbeThatFindsNothing(params string[] hosts) : ISerialProbe
     {
         private readonly ConcurrentDictionary<string, byte> _asked = new();
 
@@ -404,6 +530,7 @@ public class StoredSerialPortTests(ITestOutputHelper output)
         public string Name => "Other";
         public int BaudRate => GeminiFocuserProtocol.Baud;
         public TimeSpan Budget => TimeSpan.FromSeconds(1);
+        public IReadOnlyCollection<string> MatchesDeviceHosts => hosts;
 
         public ValueTask<SerialProbeMatch?> ProbeAsync(string port, ISerialConnection conn, CancellationToken cancellationToken)
         {
