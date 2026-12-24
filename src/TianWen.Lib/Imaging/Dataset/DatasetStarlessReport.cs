@@ -102,11 +102,13 @@ public static class DatasetStarlessReport
     /// <param name="GiantsFirst">Whether that step ran on the master: with none taken out, it found no giant.</param>
     /// <param name="ColoursOffPx">How far off green, px, the master has its red or blue in the corner where one lies furthest, where its stars were taken
     /// out of each colour where that colour lies (<see cref="StarlessPlate.Colours"/>); 0 where they went out of all colours at one place.</param>
+    /// <param name="ColourGapPx">The gap the plate was built with (<see cref="StarlessPlateOptions.ColourGapPx"/>), which says which colours were laid on
+    /// green: a profile measured afterwards lays the same ones. 0 for a record from before colours were laid.</param>
     public sealed record StarlessMasterRecord(
         string Master, int Width, int Height, int Channels, DateTimeOffset MeasuredUtc,
         int Found, int Subtracted, int Knots, int TooNarrow, int NoFit, int Merged, int Saturated, int SecondPass,
         StarlessPlateStatistics Statistics, ImmutableArray<FillProbeBand> Fill, ImmutableArray<float> CoreRadii, int Giants = 0, bool GiantsFirst = false,
-        float ColoursOffPx = 0f);
+        float ColoursOffPx = 0f, float ColourGapPx = 0f);
 
     /// <summary>Runs the report. <paramref name="embedded"/> is the catalogue asked where no star database is installed.</summary>
     public static async Task<RunResult> RunAsync(
@@ -218,7 +220,7 @@ public static class DatasetStarlessReport
                     sources.Count(static s => s.Outcome == StarFitOutcome.Merged),
                     sources.Count(static s => s.Saturated),
                     sources.Count(static s => s.SecondPass),
-                    plate.Statistics, fill, Summarise(cores), plate.Giants, options.GiantsFirst, plate.Colours.MaxLength);
+                    plate.Statistics, fill, Summarise(cores), plate.Giants, options.GiantsFirst, plate.Colours.MaxLength, builder.ColourGapPx);
                 await JsonLinesFile.AppendRecordAsync(storePath, record, DatasetStarlessJsonContext.Default.StarlessMasterRecord, cancellationToken);
                 store[name] = record;
                 image.Release();
@@ -241,7 +243,7 @@ public static class DatasetStarlessReport
     // again by the same calibration (deterministic on the same master), and the store's own record of that calibration (the
     // luminance's beta) says whether it is the same one. The record also says whether the plate's builder saw the master without its
     // giants; a step that took none out measures what no step does, and a master with no record is measured without it. So with its colours laid
-    // together: a plate from before that is measured on the master as it is.
+    // together, by the gap the record says the plate was built with: a plate from before that is measured on the master as it is.
     private static async Task<RunResult> ProfilesAsync(
         RunOptions options, StarlessPlateOptions builder, string platesDir, Dictionary<string, StarlessMasterRecord> store, string stopPath,
         string reportPath, ILogger? logger, IProgress<string>? progress, ICelestialObjectDB? embedded, CancellationToken cancellationToken)
@@ -275,7 +277,7 @@ public static class DatasetStarlessReport
                     continue;
                 }
                 store.TryGetValue(name, out var record);
-                var asBuilt = record is { ColoursOffPx: > 0f } ? builder : builder with { ColourGapPx = 0f };
+                var asBuilt = builder with { ColourGapPx = record?.ColourGapPx ?? 0f };
                 var profile = record is { Giants: > 0 }
                     ? await ClassicalStarRemover.MeasureFieldProfileAfterGiantsAsync(image, await SceneAsync(wcs, image, embedded, cancellationToken), asBuilt, logger, cancellationToken)
                     : await ClassicalStarRemover.MeasureFieldProfileAsync(image, asBuilt, logger, cancellationToken);

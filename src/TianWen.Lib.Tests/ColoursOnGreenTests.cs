@@ -189,8 +189,12 @@ public class ColoursOnGreenTests(RedApartFixture built, ITestOutputHelper output
             plane[10, 20] -= .5f;
         }
         subtracted[10, 20] = true;
-        inpainted[20, 12] = true; // the middle of a giant: a guess, and not marked as subtracted
+        inpainted[20, 12] = inpainted[20, 13] = true; // the middle of a giant: a guess, and not marked as subtracted
         subtracted[20 + down, 12 + off] = true;
+        // Red's filling, at levels no pixel of the photo has, and two of them: the light taken would give each pixel its own, the filling gives their level.
+        (left[0][20, 12], left[0][20, 13]) = (10f, 20f);
+        var beside = Math.Exp(-1 / (2 * 1.5 * 1.5)); // the weight of the filled pixel one along, ColoursOnGreen's Gaussian of 1.5 px
+        var (first, second) = ((float)((10 + (20 * beside)) / (1 + beside)), (float)((20 + (10 * beside)) / (1 + beside)));
         var statistics = new StarlessPlateStatistics([], 0f, 0, 0f, 0f, [2.5f, 2.5f, 2.5f, 2.5f], [3f, 3f, 3f, 3f], 1f, 3f, 0f, [0f, 0f, 0f], 0);
 
         var back = colours.Back(new StarlessPlate(new Image(left, BitDepth.Float32, 2f, 0f, 0f, photo.ImageMeta), subtracted, inpainted, [], statistics), seed: 1, TestContext.Current.CancellationToken);
@@ -200,12 +204,12 @@ public class ColoursOnGreenTests(RedApartFixture built, ITestOutputHelper output
         {
             for (var x = 0; x < width; x++)
             {
-                var (isHole, isRedHole) = (y == 20 && x == 12, y == 20 + down && x == 12 + off);
+                var (isHole, isRedHole) = (y == 20 && x is 12 or 13, y == 20 + down && x - off is 12 or 13);
                 green[y, x].ShouldBe(left[1][y, x]);
                 blue[y, x].ShouldBe(left[2][y, x]);
                 if (isRedHole)
                 {
-                    red[y, x].ShouldBe(left[0][20, 12], 1.5f);
+                    red[y, x].ShouldBe(x == 12 + off ? first : second, 1.5f, "the filling's level, within its grain");
                 }
                 else
                 {
@@ -215,7 +219,7 @@ public class ColoursOnGreenTests(RedApartFixture built, ITestOutputHelper output
                 back.Subtracted[y, x].ShouldBe((y == 10 && x == 20) || (y == 10 + down && x == 20 + off) || (y == 20 + (2 * down) && x == 12 + (2 * off)), $"subtracted at {x}, {y}");
             }
         }
-        back.Statistics.InpaintFraction.ShouldBe(2f / ((width - 3) * height), 1e-6f);
+        back.Statistics.InpaintFraction.ShouldBe(4f / ((width - 3) * height), 1e-6f);
         back.Colours.Red.ShouldBe(new Vector2(off, down));
 
         static float[,] CopyOf(float[,] plane)
