@@ -131,6 +131,40 @@ public class NebulaUnderGlareTests(ITestOutputHelper output)
         gotY.ShouldBe(shiftY, .5);
     }
 
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void ANebulaIsNoHigherForAStarThatShinesALittleLessCloseInThanTheOthers(int seed)
+    {
+        // Up to a tenth less light close in than the other giants have, and the photo is a hair likelier with a nebula that is smooth eight times as high
+        // round the star as elsewhere, where twice as high is right. That made it 5 to 8 noises too high out to 60 px, as it did on one night round
+        // Electra, whose nebula came out as high as Maia's. On another night, and through a small telescope, it is half as high.
+        const double height = 60, widePx = 40, uneven = 4, lessPx = 45;
+        var shared = Shared(Glow(-300, 200), Glow(400, 100, .8), Glow(100, -500, .5));
+        double Nebula(double dx, double dy, double r) => (height * Math.Exp(-r * r / (2 * widePx * widePx))) + (uneven * Wisp(dx, dy, .32, 44));
+        var photo = Draw((dx, dy, r) => Sky + Nebula(dx, dy, r) + (r > FromPx - 4 ? 1.4 * shared.LightAt(0, dx, dy) * (1 - (.1 * Math.Exp(-r * r / (2 * lessPx * lessPx)))) : 1e4), seed);
+
+        var apart = NebulaUnderGlare.Read([photo], Array.ConvertAll(Window.Distance, static r => r > FromPx - 3), shared, Window, [1], FromPx, times: null,
+            TestContext.Current.CancellationToken).ShouldNotBeNull();
+
+        double Over(double from, double to)
+        {
+            var left = new List<double>();
+            for (var i = 0; i < photo.Length; i++)
+            {
+                if (Window.Distance[i] >= from && Window.Distance[i] < to)
+                {
+                    left.Add(apart.Nebula[0][i] - Sky - Nebula((i % Side) - Window.X, (i / Side) - Window.Y, Window.Distance[i]));
+                }
+            }
+            return Middle(left);
+        }
+        output.WriteLine(string.Create(CultureInfo.InvariantCulture, $"lit {apart.Times.Lit} times; {Over(0, 15):+0.0;-0.0} noises too high under the star, {Over(15, 30):+0.0;-0.0} next to it"));
+        apart.Times.Lit.ShouldBe(2);
+        Over(0, 15).ShouldBe(0, 3);
+        Over(15, 30).ShouldBe(0, 4);
+    }
+
     [Fact]
     public void AStarIsReadNoNearerInThanTheOthersAreKnown()
     {

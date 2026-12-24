@@ -48,6 +48,20 @@ internal sealed class SpiderSpikes
     /// <summary>The arms' directions, degrees from right over down.</summary>
     public double[] Directions => Array.ConvertAll(_arms, static arm => ((arm.Direction * 180 / Math.PI) + 360) % 360);
 
+    // Two stars' lines whose directions lie this close are one vane's.
+    private const double SameLineDegrees = 2;
+
+    /// <summary>Whether two stars' lines are the same vane's.</summary>
+    public static bool Same((double One, double Other) line, (double One, double Other) other)
+        => Math.Abs(Math.IEEERemainder(line.One - other.One, Math.PI)) < double.DegreesToRadians(SameLineDegrees);
+
+    /// <summary>Whether a star's lines are the spider's. One line alone may be a wisp of a nebula or a neighbour's glow.</summary>
+    public static bool IsCross((double One, double Other)[] lines) => lines.Length >= 2;
+
+    /// <summary>A star's own lines, and those of the photo's spider it does not show by itself.</summary>
+    public static (double One, double Other)[] With((double One, double Other)[] own, (double One, double Other)[] spider)
+        => spider.Length == 0 ? own : [.. own, .. Array.FindAll(spider, line => !Array.Exists(own, one => Same(line, one)))];
+
     /// <summary>
     /// The thin lines through the star: the directions of both arms of each. None where no line stands out on both sides.
     /// </summary>
@@ -171,20 +185,24 @@ internal sealed class SpiderSpikes
     /// </summary>
     /// <param name="light">The photo less the round light, a plane per colour.</param>
     /// <param name="leftOut">Where the photo is not to be used.</param>
+    /// <param name="unread">Where that is because it has no data, or a bright neighbour's glow is there.</param>
     /// <param name="starsAreOut">
     /// Whether the small stars are out of <paramref name="light"/> already. Where they are not, a star that sits on an arm is told
-    /// by the opposite arm, which has no light there.
+    /// by the opposite arm, which has no light there. So is the light of an arm that a neighbour's glow hides for a stretch.
     /// </param>
-    public void Fit(float[][] light, bool[] leftOut, bool starsAreOut)
+    public void Fit(float[][] light, bool[] leftOut, bool[] unread, bool starsAreOut)
     {
-        Parallel.For(0, _arms.Length, k => _arms[k].Fit(light, leftOut, starsAreOut));
-        if (!starsAreOut)
+        Parallel.For(0, _arms.Length, k => _arms[k].Fit(light, leftOut, unread));
+        var held = new (bool[] Rows, double[][] Instead)?[_arms.Length];
+        Parallel.For(0, _arms.Length, k => held[k] = starsAreOut && !_arms[k].IsHiddenSomewhere ? null : _arms[k].HeldTo(_arms[k ^ 1], lookForStars: !starsAreOut));
+        Parallel.For(0, _arms.Length, k =>
         {
-            var stars = new (bool[] Star, double[][] Instead)[_arms.Length];
-            Parallel.For(0, _arms.Length, k => stars[k] = _arms[k].StarsOnIt(_arms[k ^ 1]));
-            Parallel.For(0, _arms.Length, k => _arms[k].FitAround(stars[k].Star, stars[k].Instead));
-        }
-        Parallel.For(0, _arms.Length, k => _arms[k].JudgeItself());
+            if (held[k] is var (rows, instead))
+            {
+                _arms[k].FitAround(rows, instead, andTheEnds: !starsAreOut);
+            }
+            _arms[k].JudgeItself();
+        });
     }
 
     /// <summary>The arms' light on the window, and how far it may be off, a plane per colour each.</summary>
@@ -341,11 +359,14 @@ internal sealed class SpiderSpikes
         private double[][] _model = [], _left = [];
         private double[][] _noise = [];
 
-        // Whole pixels along the arm: whether the photo shows them, where a star sits on it, and the light it has there instead.
+        // Whole pixels along the arm: whether its middle can be read there, this far to both sides; and where it is not read but held to a light it has
+        // instead, under a star that sits on it and where a neighbour's glow hides it and it is seen again further out. The faint side of an arm says little
+        // of its light: beside a bright neighbour, whose glow hid the middle, it said up to twice as much.
         private const int Rows = (int)(EndPx - StartPx);
+        private const double MiddlePx = 2;
         private readonly bool[] _shown = new bool[Rows];
-        private bool[]? _star;
-        private double[][] _instead = [];
+        private bool[] _held = new bool[Rows];
+        private double[][]? _instead;
 
         public Arm(GiantWindow window, double[] sigma, double direction, double fromPx)
         {
@@ -467,48 +488,77 @@ internal sealed class SpiderSpikes
             return sum;
         }
 
-        public void Fit(float[][] light, bool[] leftOut, bool starsAreOut)
+        public void Fit(float[][] light, bool[] leftOut, bool[] unread)
         {
             var first = _light.Length == 0;
-            Load(light, leftOut);
-            if (starsAreOut)
-            {
-                _star = null;
-            }
+            Load(light, leftOut, unread);
+            (_held, _instead) = (new bool[Rows], null);
             for (var round = 0; round < (first ? 5 : 4); round++)
             {
                 Step(readShape: !first || round > 0);
             }
         }
 
-        public void FitAround(bool[] star, double[][] instead)
+        /// <summary>Whether it is hidden somewhere and seen again further out.</summary>
+        public bool IsHiddenSomewhere => Array.IndexOf(Hidden(), true) >= 0;
+
+        private bool[] Hidden()
         {
-            (_star, _instead) = (star, instead);
+            var hidden = new bool[Rows];
+            for (var row = Math.Max(Array.IndexOf(_shown, true), 0); row < Array.LastIndexOf(_shown, true); row++)
+            {
+                hidden[row] = !_shown[row];
+            }
+            return hidden;
+        }
+
+        /// <param name="held">Where it is not to be read but held to another light.</param>
+        /// <param name="instead">That light.</param>
+        /// <param name="andTheEnds">Whether to hold it to that too where the photo shows nothing of it nearer in or further out.</param>
+        public void FitAround(bool[] held, double[][] instead, bool andTheEnds)
+        {
+            (_held, _instead) = (held, instead);
+            for (var row = 0; row < Rows; row++)
+            {
+                _held[row] |= andTheEnds && !_shown[row];
+            }
             Step(readShape: true);
             Step(readShape: true);
         }
 
         // The pixels of the strip, and what of each never changes in the fit.
-        private void Load(float[][] light, bool[] leftOut)
+        private void Load(float[][] light, bool[] leftOut, bool[] unread)
         {
             var at = new List<int>();
             var (along, beside) = (new List<double>(), new List<double>());
+            var shown = new int[Rows];
             for (var i = 0; i < leftOut.Length; i++)
             {
                 var (dx, dy) = ((i % _window.Side) - _window.X, (i / _window.Side) - _window.Y);
                 var (u, w) = ((dx * _cos) + (dy * _sin), (dy * _cos) - (dx * _sin));
-                if (u > _fromPx && u < EndPx && Math.Abs(w) < ReadPx && !leftOut[i])
+                if (!(u > _fromPx && u < EndPx && Math.Abs(w) < ReadPx))
+                {
+                    continue;
+                }
+                if (!leftOut[i])
                 {
                     at.Add(i);
                     along.Add(u);
                     beside.Add(w);
                 }
+                if (!unread[i] && Math.Abs(w - LineAt(u)) < MiddlePx && (int)(u - StartPx + .5) is var row && row < Rows)
+                {
+                    shown[row]++;
+                }
+            }
+            for (var row = 0; row < Rows; row++)
+            {
+                _shown[row] = shown[row] >= MiddlePx;
             }
             (_u, _w) = ([.. along], [.. beside]);
             _light = Array.ConvertAll(light, plane => at.ConvertAll(i => (double)plane[i]).ToArray());
             (_alongAt, _alongBy) = (new int[_u.Length], new double[_u.Length * 4]);
             (_zoneAt, _zoneShare) = (new int[_u.Length], new double[_u.Length]);
-            var shown = new int[Rows];
             for (var i = 0; i < _u.Length; i++)
             {
                 var four = _alongBy.AsSpan(i * 4, 4);
@@ -519,31 +569,18 @@ internal sealed class SpiderSpikes
                     four[k] *= fall;
                 }
                 (_zoneAt[i], _zoneShare[i]) = ZoneOf(_u[i]);
-                var row = (int)(_u[i] - StartPx + .5);
-                if (row < Rows)
-                {
-                    shown[row]++;
-                }
-            }
-            for (var row = 0; row < Rows; row++)
-            {
-                _shown[row] = shown[row] > 4;
             }
             _doubted = new bool[_u.Length];
             _model = Array.ConvertAll(light, _ => new double[_u.Length]);
             _left = Array.ConvertAll(light, _ => new double[_u.Length]);
         }
 
-        // Whether a star sits on the arm at u.
-        private bool IsUnderStar(double u)
+        // Whether the arm is not to be read at u.
+        private bool IsHeldAt(double u)
         {
-            if (_star is null)
-            {
-                return false;
-            }
             var place = Math.Min(u - StartPx, Rows - 1);
             var low = (int)place;
-            return (_star[low] ? 1 - (place - low) : 0) + (_star[Math.Min(low + 1, Rows - 1)] ? place - low : 0) > .01;
+            return (_held[low] ? 1 - (place - low) : 0) + (_held[Math.Min(low + 1, Rows - 1)] ? place - low : 0) > .01;
         }
 
         // One round: the light along, the curve across, then the middle line, each with the others held.
@@ -557,7 +594,7 @@ internal sealed class SpiderSpikes
             for (var i = 0; i < count; i++)
             {
                 beside[i] = _w[i] - LineAt(_u[i]);
-                use[i] = !_doubted[i] && !IsUnderStar(_u[i]);
+                use[i] = !_doubted[i] && !IsHeldAt(_u[i]);
             }
             var ground = Ground(beside);
             var (pull, hold) = (new double[moveBins], new double[moveBins]);
@@ -626,9 +663,9 @@ internal sealed class SpiderSpikes
                     }
                 }
                 var typical = diagonal.Count > 0 ? GiantMath.Median(diagonal) : 0;
-                if (_star is not null)
+                if (_instead is not null)
                 {
-                    HoldToTheOther(c, normal, right, .5 * typical);
+                    Hold(_instead[c], normal, right, .5 * typical);
                 }
                 var trace = 0.0;
                 for (var k = 0; k < unknowns; k++)
@@ -754,20 +791,20 @@ internal sealed class SpiderSpikes
             MoveLine(pull, hold, moveFromPx + (moveBinPx / 2), moveBinPx);
         }
 
-        // Where a star sits on the arm, or the photo does not show it, the arm is held to the light it has there instead.
-        private void HoldToTheOther(int channel, double[,] normal, double[] right, double weight)
+        // Where it is not read the arm is held to the light it has there instead.
+        private void Hold(double[] instead, double[,] normal, double[] right, double weight)
         {
             Span<double> four = stackalloc double[4];
             for (var row = 0; row < Rows; row++)
             {
-                if (_star is not null && (_star[row] || !_shown[row]))
+                if (_held[row])
                 {
                     var u = StartPx + row;
                     var first = AlongSplines.At(u, four);
                     var fall = Fall(u);
                     for (var k = 0; k < 4; k++)
                     {
-                        right[first + k] += weight * four[k] * fall * _instead[channel][row];
+                        right[first + k] += weight * four[k] * fall * instead[row];
                         for (var j = 0; j <= k; j++)
                         {
                             normal[first + k, first + j] += weight * four[k] * fall * four[j] * fall;
@@ -779,7 +816,7 @@ internal sealed class SpiderSpikes
 
         private void MoveLine(double[] pull, double[] hold, double firstPx, double binPx)
         {
-            const double leastHold = 25, mostHold = 2e4, bendCost = 20;
+            const double leastHold = 25, mostHold = 2e4, bendCost = 20, noBend = 1e12;
             var (places, moves, holds) = (new List<double>(), new List<double>(), new List<double>());
             for (var bin = 0; bin < pull.Length; bin++)
             {
@@ -794,7 +831,9 @@ internal sealed class SpiderSpikes
             {
                 return;
             }
-            // One more line in the equations says the bend is none, so a few far places do not make one.
+            // One more line in the equations says the bend is none, so a few far places do not make one. Of an arm that is seen only up to
+            // where another star hides it, it says so for good: read off 50 px, the bend put the line 2.5 px beside the arm 150 px further out,
+            // and what stood beside the line there was masked as a star's and never read.
             var count = places.Count;
             var columns = new double[3][];
             for (var k = 0; k < columns.Length; k++)
@@ -809,7 +848,7 @@ internal sealed class SpiderSpikes
             double[] values = [.. moves, 0];
             var weights = new double[count + 1];
             holds.CopyTo(weights);
-            weights[count] = bendCost * bendCost;
+            weights[count] = Array.LastIndexOf(Hidden(), true) is >= 0 and var row && StartPx + row > 100 * places[^1] ? noBend : bendCost * bendCost;
             double[]? line = null;
             for (var round = 0; round < 4; round++)
             {
@@ -940,9 +979,9 @@ internal sealed class SpiderSpikes
         /// <summary>
         /// The stars that sit on this arm, and the light it has under them. A star is a bump as short as a star, in every colour at
         /// one place, that the opposite arm lacks; a band of colour is long and never peaks in all colours at once. Under a star
-        /// the arm has the opposite arm's light, scaled to meet its own on both sides of the star.
+        /// the arm has the opposite arm's light, scaled to meet its own on both sides of the star, and so it has where it is hidden.
         /// </summary>
-        public (bool[] Star, double[][] Instead) StarsOnIt(Arm other)
+        public (bool[] Rows, double[][] Instead) HeldTo(Arm other, bool lookForStars)
         {
             const int shortPx = 17, besidePx = 6;
             var (own, noise, mate, mateNoise) = (LightByRow(), NoiseByRow(), other.LightByRow(), other.NoiseByRow());
@@ -965,10 +1004,10 @@ internal sealed class SpiderSpikes
                     some += t > .8 ? 1 : 0;
                     lacks += mateOver is null || mateOver[c][row] < .5 * over[c][row] ? 1 : 0;
                 }
-                hit[row] = (all || (clear >= agree && most)) && (lacks >= agree || !other._shown[row]) && _shown[row] && StartPx + row > 14;
+                hit[row] = lookForStars && (all || (clear >= agree && most)) && (lacks >= agree || !other._shown[row]) && _shown[row] && StartPx + row > 14;
                 wide[row] = some >= agree;
             }
-            var star = new bool[Rows];
+            var held = Hidden();
             for (var row = 0; row < Rows; row++)
             {
                 if (!hit[row])
@@ -986,19 +1025,20 @@ internal sealed class SpiderSpikes
                 }
                 for (var k = Math.Max(0, from - 2); k <= Math.Min(Rows - 1, to + 2); k++)
                 {
-                    star[k] = _shown[k];
+                    held[k] |= _shown[k];
                 }
             }
 
-            var instead = Array.ConvertAll(scaled ?? own, static line => line.AsSpan().ToArray());
+            // With too little of both arms seen to match them, the opposite one's light as it is.
+            var (like, instead) = (scaled ?? mate, Array.ConvertAll(scaled ?? own, static line => line.AsSpan().ToArray()));
             for (var from = 0; from < Rows; from++)
             {
-                if (!star[from])
+                if (!held[from])
                 {
                     continue;
                 }
                 var to = from;
-                while (to < Rows && star[to])
+                while (to < Rows && held[to])
                 {
                     to++;
                 }
@@ -1009,15 +1049,15 @@ internal sealed class SpiderSpikes
                     var (hasBefore, hasAfter) = (from > 2, to < Rows - 2);
                     var ownBefore = hasBefore || !hasAfter ? Before(own[c]) : After(own[c]);
                     var ownAfter = hasAfter ? After(own[c]) : ownBefore;
-                    var (mateBefore, mateAfter) = (hasBefore ? Before(instead[c]) : 0, hasAfter ? After(instead[c]) : 0);
-                    var seen = scaled is not null && mateBefore > 3 * mateNoise[c][from] && mateAfter > 3 * mateNoise[c][Math.Min(to, Rows - 1)];
+                    var (mateBefore, mateAfter) = (hasBefore ? Before(like[c]) : 0, hasAfter ? After(like[c]) : 0);
+                    var seen = mateBefore > 3 * mateNoise[c][from] && mateAfter > 3 * mateNoise[c][Math.Min(to, Rows - 1)];
                     for (var row = from; row < to; row++)
                     {
                         var x = (row - from + 1.0) / (to - from + 1);
                         if (seen)
                         {
                             var (one, two) = (Math.Clamp(ownBefore / mateBefore, .4, 2.5), Math.Clamp(ownAfter / mateAfter, .4, 2.5));
-                            instead[c][row] = (scaled?[c][row] ?? 0) * (one + ((two - one) * x));
+                            instead[c][row] = like[c][row] * (one + ((two - one) * x));
                         }
                         else
                         {
@@ -1027,7 +1067,7 @@ internal sealed class SpiderSpikes
                 }
                 from = to;
             }
-            return (star, instead);
+            return (held, instead);
         }
 
         private static double MedianOf(double[] line, int from, int to)
