@@ -231,6 +231,22 @@ public class UsbHistoryTests
         report.Line.ShouldNotContain("hub");
     }
 
+    /// <summary>Everything on that hub left, which was one camera: that says as little of the hub as it would among others.</summary>
+    [Fact]
+    public void The_only_device_on_its_hub_says_nothing_of_it_either()
+    {
+        var rig = new Rig(Hub, CameraUsb) { InUse = [Camera] };
+
+        rig.Take(rig.Usb.Leave(CameraUsb));
+        rig.Wait(1);
+        rig.Take(rig.Usb.Arrive(CameraUsb));
+
+        rig.Beside(Camera).ShouldBe("It dropped off USB 1 s earlier and came back.");
+        var report = rig.Reports().ShouldHaveSingleItem();
+        report.Note.ShouldNotBeNull().Message.ShouldBe("ZWO ASI294MC Pro dropped off USB and came back after 1 s.");
+        report.Line.ShouldNotContain("hub");
+    }
+
     /// <summary>What a person plugs in or pulls out is in the log and nowhere else.</summary>
     [Fact]
     public void Nobodys_devices_are_a_line_without_a_note()
