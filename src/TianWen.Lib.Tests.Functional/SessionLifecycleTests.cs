@@ -890,7 +890,7 @@ public class SessionLifecycleTests(ITestOutputHelper output)
     {
         // LX200 mount needed: InitialRoughFocusAsync slews internally via WaitForSlewCompleteAsync
         // which requires the serial protocol's timer-based slew to interleave with SleepAsync pumping.
-        var ctx = await SessionTestHelper.CreateSessionAsync(output, now: now, mountPort: "LX200", cancellationToken: ct);
+        var ctx = await SessionTestHelper.CreateSessionAsync(output, now: now, mountPort: "LX200", withRunClock: true, cancellationToken: ct);
 
         // Enable synthetic star field rendering at best focus
         ctx.Camera.TrueBestFocus = 1000;
@@ -910,13 +910,13 @@ public class SessionLifecycleTests(ITestOutputHelper output)
     /// <summary>
     /// Whether rough focus saw its stars, <paramref name="onStep"/> run after each step of the clock; false also when <paramref name="stop"/> ended it. It looks
     /// at its cameras ten times a second for as long as it lasts, which is minutes here, so the clock takes longer steps, each still short enough that
-    /// one ends inside the shortest exposure.
+    /// one ends inside the shortest exposure. The clock stands still while <paramref name="clockHeld"/> says so.
     /// </summary>
-    private static async Task<bool> RoughFocusAsync(SessionTestContext ctx, Func<ValueTask> onStep, CancellationToken stop, CancellationToken ct)
+    private static async Task<bool> RoughFocusAsync(SessionTestContext ctx, Func<ValueTask> onStep, CancellationToken stop, CancellationToken ct, Func<bool>? clockHeld = null)
     {
         ctx.TimeProvider.ExternalTimePump = true;
         var work = ctx.Track(Task.Run(async () => await ctx.Session.InitialRoughFocusAsync(stop), stop));
-        await ctx.TimeProvider.PumpUntilCompletedAsync(work, TimeSpan.FromHours(2), onIteration: _ => onStep(), finestStep: TimeSpan.FromMilliseconds(500), cancellationToken: ct);
+        await ctx.TimeProvider.PumpUntilCompletedAsync(work, TimeSpan.FromHours(2), onIteration: _ => onStep(), finestStep: TimeSpan.FromMilliseconds(500), clockHeld: clockHeld, cancellationToken: ct);
         ctx.TimeProvider.ExternalTimePump = false;
         return !work.IsCanceled && await work;
     }
@@ -1018,7 +1018,10 @@ public class SessionLifecycleTests(ITestOutputHelper output)
                 ctx.Camera.WithholdsPicture = false;
             }
             return ValueTask.CompletedTask;
-        }, ctx.Token, ct);
+        }, ctx.Token, ct,
+        // Once it looks at its camera the clock moves only while the run sleeps between two looks. On a busy machine it went through the whole quarter of an
+        // hour in the middle of one, and the run rightly pointed anew (once on CI, 2026-12-24; 9 times in 10 with a look that takes three seconds).
+        clockHeld: () => exposures.Count > 0 && ctx.RunClock is { Asleep: 0 });
 
         found.ShouldBeTrue();
         exposures[1].Asked.ShouldBe(exposures[0].Asked, "the same picture again: a longer one says nothing about a picture that never came");

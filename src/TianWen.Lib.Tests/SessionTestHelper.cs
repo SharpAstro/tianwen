@@ -88,6 +88,7 @@ internal static class SessionTestHelper
         ImmutableDictionary<int, ImmutableArray<ScheduledObservation>>? spares = null,
         ILoggerProvider? logsTo = null,
         IUsbHistory? usbHistory = null,
+        bool withRunClock = false,
         CancellationToken cancellationToken = default)
     {
         var timeProvider = new FakeTimeProviderWrapper(now ?? new DateTimeOffset(2025, 6, 15, 22, 0, 0, TimeSpan.Zero));
@@ -230,9 +231,14 @@ internal static class SessionTestHelper
         var config = configuration ?? DefaultConfiguration;
         var obs = observations ?? DefaultScheduledObservations;
 
-        var session = new Session(setup, config, plateSolver, external, sp, new ScheduledObservationTree([.. obs], spares));
+        var runClock = withRunClock ? new DeviceClock(timeProvider, wakesLate: TimeSpan.Zero) : null;
+        var session = new Session(setup, config, plateSolver, external, runClock is null ? sp : new ClockPerDevice(sp, () => runClock),
+            new ScheduledObservationTree([.. obs], spares));
 
-        return new SessionTestContext(session, external, timeProvider, cameraDriver, focuserDriver, mount.Driver, cover?.Driver, filterWheel?.Driver, cancellationToken);
+        return new SessionTestContext(session, external, timeProvider, cameraDriver, focuserDriver, mount.Driver, cover?.Driver, filterWheel?.Driver, cancellationToken)
+        {
+            RunClock = runClock,
+        };
     }
 
     /// <summary>
@@ -444,6 +450,12 @@ internal record SessionTestContext(
 ) : IAsyncDisposable
 {
     private readonly BackgroundWork _work = new BackgroundWork(TestCancellation);
+
+    /// <summary>
+    /// The run's own view of <see cref="TimeProvider"/>, where the test asked for one: it says whether the run sleeps or has something to do, and a
+    /// pump can hold the clock for the second (its <c>clockHeld</c>) where the run waits for nothing but its own sleeps.
+    /// </summary>
+    public DeviceClock? RunClock { get; init; }
 
     /// <summary>Token for anything <see cref="Track(Task)"/>ed; cancelled by <see cref="DisposeAsync"/>.</summary>
     public CancellationToken Token => _work.Token;

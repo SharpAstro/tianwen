@@ -195,6 +195,16 @@ cloud; no exposure starts while the run says that it waits), and where a time ha
 long before it would have by itself (within half an hour, of an hour and a half), not that it took what it takes on a
 quiet machine. How many lights a whole observation has may be asked: the loop measures it in its own ticks.
 
+**Where a step has to come before a time that the clock could run past, the clock is held while the run is awake.** Rough
+focus takes a lost picture again after 11 s, and points anew after a quarter of an hour; on a busy machine the clock went
+through all of that in the middle of one look at the camera, so the run pointed anew and
+`RoughFocusTakesAPictureThatNeverComesAgain` failed (once on CI, 2026-12-24; 9 times in 10 with a look held up for three
+seconds, not once in 5 with the clock held). `CreateSessionAsync(withRunClock: true)` gives the run a `DeviceClock` of its
+own, as a guided mount has below, and the pump's `clockHeld` is that it has no sleep the clock has yet to reach
+(`ctx.RunClock is { Asleep: 0 }`). Only for a stretch in which the run waits for nothing but its own sleeps: during a slew
+or a guider's frame it is awake too, and what it waits for needs the clock to move. Holding it until the run had taken the
+step, asleep or not, locked up at once: the run's next look comes after a sleep.
+
 **The pump advances on its own thread, so a fake device that reads the clock twice for one event can see it move
 in between.** The fake camera reported its start from one reading and armed the timer that ends the exposure from a
 second; a step landing between the two put the end that step late, past the session's wait for the reported end and
