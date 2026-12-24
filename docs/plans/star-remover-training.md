@@ -2133,7 +2133,7 @@ are none. A limit in noises was tried first: of 3.5 it leaves half as many stars
 asked where a source would be taken out as a star and not in the finder, for a burnt-out star with a wide top does not stand over what is just round it either. One that does
 not is given up for the time being and asked once more when its neighbours are out, since in a crowd it is their light that is round it.
 
-Within 70 px of that photo's edge 2,545 sources without a catalogued star had been taken out, and 114 are now. Where the catalogue goes deep enough #2933 would keep them as well;
+Within 70 px of that photo's edge 2,652 sources without a catalogued star had been taken out, and 114 are now. Where the catalogue goes deep enough #2933 would keep them as well;
 this rule holds for a photo without a plate solution too.
 
 ### R1: the injector
