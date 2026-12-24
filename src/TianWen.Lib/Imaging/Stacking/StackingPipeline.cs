@@ -613,6 +613,15 @@ public sealed partial class StackingPipeline(
     // Per-group orchestration
     // =====================================================================
 
+    /// <summary>The selector never picks a strategy that cannot stack the lights, but one stated by hand is taken as it is.</summary>
+    private void RefuseTilePipelinedWhereItCannotStack(SensorType sensor)
+    {
+        if (TilePipelinedStrategy.RefusalFor(sensor, options.StackDebayerAlg, options.WarpInterpolation) is { } why)
+        {
+            throw new InvalidOperationException($"--strategy TilePipelined cannot stack these lights: {why}. Choose another, such as --strategy Float16Staged.");
+        }
+    }
+
     private async Task<GroupResult> ProcessLightGroupAsync(
         LightGroupKey key,
         string slug,
@@ -641,6 +650,13 @@ public sealed partial class StackingPipeline(
         // normalising per input frame, which is exactly what stored denominators prevent.
         var timings = new StageTimings();
         logger.LogInformation("=== Light group: {Slug} ({Count} frames) ===", slug, lightList.Count);
+
+        // Before the first light is read. A comet's layers choose for themselves where the stated strategy cannot build them, so theirs is
+        // asked once it is chosen.
+        if (options is { ForcedStrategy: IntegrationStrategyKind.TilePipelined, CometRatePxPerHour: null, CometTrack: null, CometDesignation: null })
+        {
+            RefuseTilePipelinedWhereItCannotStack(calKey.SensorType);
+        }
 
         // Calibration path. WITH a dark, bias is deliberately NOT passed: the master dark was built
         // from raw darks with no bias pre-subtraction, so the bias signal is already baked into it
@@ -2098,7 +2114,8 @@ public sealed partial class StackingPipeline(
                 stagingDir: stagingDir,
                 sensorType: key.CalibrationKey.SensorType,
                 stagingDiskKind: DiskKind.Ssd,
-                interpolation: options.WarpInterpolation);
+                interpolation: options.WarpInterpolation,
+                debayer: options.StackDebayerAlg);
             // Build the strategy pool. Two reasons to deviate from the default:
             //   1) --no-bayer-drizzle: filter both drizzle variants out so
             //      auto-pick falls back to the standard path.
@@ -2195,9 +2212,9 @@ public sealed partial class StackingPipeline(
             var selection = IntegrationStrategySelector.PickForHost(
                 probe, options.NominalProbe, matched.Count, preferredStrategy, pool);
             logger.LogInformation("  [strategy] picked {Kind} -- {Notes}", selection.Chosen.Kind, selection.Notes);
-            if (options.WarpInterpolation == WarpInterpolation.Lanczos3Rooted && selection.Chosen.Kind == IntegrationStrategyKind.TilePipelined)
+            if (selection.Chosen.Kind == IntegrationStrategyKind.TilePipelined)
             {
-                throw new InvalidOperationException("--warp-interpolation Lanczos3Rooted shifts whole frames, which --strategy TilePipelined does not: choose another, such as --strategy Float16Staged (#2444).");
+                RefuseTilePipelinedWhereItCannotStack(key.CalibrationKey.SensorType);
             }
             if (colourShifts is { Count: > 0 } && demosaicedShifts is null
                 && selection.Chosen.Kind is not (IntegrationStrategyKind.BayerDrizzle or IntegrationStrategyKind.TilePipelinedDrizzle))

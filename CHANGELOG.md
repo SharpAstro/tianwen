@@ -70,6 +70,10 @@ little brighter; on the ASI462MC they are a fifth of the noise apart. The demosa
 out. Each photo now has its two greens brought to one level first, where they are that far apart. Of the seven colour cameras tried only this one
 was; the stacks of the others come out as before.
 
+**`tianwen stack --stack-debayer VNG` stacks to the end** (#2929). With any demosaic but AHD the stacker could choose the one strategy that works strip by
+strip, which only AHD can, and end with an error after it had registered every light. It now passes that strategy over, and refuses
+`--strategy TilePipelined` with such a demosaic in one sentence before it reads a light.
+
 **No red tails on the stars near the edge of a wide photo** (#2916). A lens draws each colour at a slightly different size; a 24 mm lens behind a
 dual-band filter puts red nearly 3 pixels further out than green in the corners. The stacker moved red and blue as a whole and could not undo that. It now
 reads off the stars how much larger the lens draws each colour, once for the whole run, and makes it as small as green without resampling

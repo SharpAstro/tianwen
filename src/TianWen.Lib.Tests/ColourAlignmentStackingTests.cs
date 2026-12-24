@@ -138,7 +138,8 @@ public class ColourAlignmentStackingTests(ITestOutputHelper output)
     }
 
     private async Task<GroupResult> StackAsync(
-        TempStackingWorkspace workspace, IntegrationStrategyKind? forced, bool disableDrizzle, bool alignColours, string? manifestPath)
+        TempStackingWorkspace workspace, IntegrationStrategyKind? forced, bool disableDrizzle, bool alignColours, string? manifestPath,
+        DebayerAlgorithm debayer = DebayerAlgorithm.AHD)
     {
         var ct = TestContext.Current.CancellationToken;
         var options = new StackingOptions(
@@ -149,7 +150,8 @@ public class ColourAlignmentStackingTests(ITestOutputHelper output)
             DrizzleOptions: new DrizzleOptions(MinFrameCount: 6),
             ManifestPath: manifestPath,
             RejectCloud: false,
-            AlignColours: alignColours);
+            AlignColours: alignColours,
+            StackDebayerAlg: debayer);
         var pipeline = new StackingPipeline(options, new XunitLogger(output), catalogDb: null);
 
         var results = new List<GroupResult>();
@@ -282,6 +284,25 @@ public class ColourAlignmentStackingTests(ITestOutputHelper output)
         output.Output.ShouldContain($"of a pixel's noise apart on {FrameCount} of {FrameCount} lights; each is brought to one level");
 
         static float Median(List<float> values) => StatisticsHelper.MedianFast(CollectionsMarshal.AsSpan(values));
+    }
+
+    /// <summary>
+    /// Only AHD has a form for a strip of a frame. Asked for another demosaic, the strip strategy registered every light and then ended in an unhandled
+    /// exception (#2929). Stated by hand it is refused now, before a light is read.
+    /// </summary>
+    [Fact]
+    public async Task AStatedStrategyThatCannotDoTheDemosaicIsRefusedBeforeALightIsRead()
+    {
+        using var workspace = new TempStackingWorkspace();
+        WriteLights(workspace.LightsDir);
+
+        var refusal = await Should.ThrowAsync<InvalidOperationException>(() => StackAsync(
+            workspace, IntegrationStrategyKind.TilePipelined, disableDrizzle: true, alignColours: true, manifestPath: null, DebayerAlgorithm.VNG));
+
+        output.WriteLine(refusal.Message);
+        refusal.Message.ShouldContain("--strategy TilePipelined cannot stack these lights");
+        refusal.Message.ShouldContain("AHD can and VNG cannot");
+        output.Output.ShouldNotContain("colour alignment");
     }
 
     [Theory]

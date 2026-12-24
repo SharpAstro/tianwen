@@ -1029,8 +1029,9 @@ internal sealed class StackSubCommand(
                     }
                 }
             }
-            // A nominal-host step throws when this computer cannot run the pick; the verb says it in the step's own words.
-            catch (InvalidOperationException ex) when (options.NominalProbe)
+            // A nominal-host step throws when this computer cannot run the pick, and so does a strategy stated by hand that cannot stack these lights;
+            // the verb says it in the step's own words.
+            catch (InvalidOperationException ex) when (options.NominalProbe || options.ForcedStrategy is not null)
             {
                 consoleHost.WriteError($"[stack] {ex.Message}");
                 return 1;
