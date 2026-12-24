@@ -28,22 +28,22 @@ internal readonly struct AffineMap(Matrix3x2 transform) : ISourceToCanvas
 
 /// <summary>
 /// Where each colour's drops land relative to where the transform alone puts them, on the canvas (#1993): a frame's
-/// <see cref="ChannelShifts"/> carried through its transform's linear part, once per call. <c>default</c> is zero on every
-/// colour, and adding it to a drop's centre leaves that centre bit for bit, so a deposit that aligns nothing is exactly the
-/// deposit it was.
+/// <see cref="ChannelShifts"/> on the canvas (<see cref="ChannelShifts.OnCanvas"/>), once per call. <c>default</c> is zero on every
+/// colour, and leaves a drop's centre bit for bit, so a deposit that aligns nothing is exactly the deposit it was.
 /// </summary>
-internal readonly struct ChannelDeltas(Vector2 red, Vector2 green, Vector2 blue)
+internal readonly struct ChannelDeltas((Vector2 Delta, float Less) red, (Vector2 Delta, float Less) green, (Vector2 Delta, float Less) blue)
 {
     public static ChannelDeltas For(ChannelShifts shifts, Matrix3x2 transform) => shifts.IsZero
         ? default
-        : new ChannelDeltas(shifts.CanvasDelta(0, transform), shifts.CanvasDelta(1, transform), shifts.CanvasDelta(2, transform));
+        : new ChannelDeltas(shifts.OnCanvas(0, transform), shifts.OnCanvas(1, transform), shifts.OnCanvas(2, transform));
 
+    /// <summary>Where a drop of <paramref name="channel"/> lands that the transform alone puts at <paramref name="p"/>.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public Vector2 For(int channel) => channel switch
+    public Vector2 Place(int channel, Vector2 p) => channel switch
     {
-        0 => red,
-        1 => green,
-        _ => blue,
+        0 => p + (red.Delta - (p * red.Less)),
+        1 => p + (green.Delta - (p * green.Less)),
+        _ => p + (blue.Delta - (p * blue.Less)),
     };
 }
 
@@ -432,7 +432,7 @@ internal static class DrizzleKernel
         where TMap : struct, ISourceToCanvas
         where TSink : struct, IDropSink
     {
-        var p = map.Map(xSrc, ySrc) + deltas.For(ch);
+        var p = deltas.Place(ch, map.Map(xSrc, ySrc));
         var xLo = p.X - halfP;
         var xHi = p.X + halfP;
         var yLo = p.Y - halfP;

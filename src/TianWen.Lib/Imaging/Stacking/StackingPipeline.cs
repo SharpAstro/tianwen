@@ -832,6 +832,9 @@ public sealed partial class StackingPipeline(
             && options.ForcedStrategy is not (IntegrationStrategyKind.BayerDrizzle or IntegrationStrategyKind.TilePipelinedDrizzle)
             ? new Dictionary<string, ChannelShifts>(StringComparer.OrdinalIgnoreCase)
             : null;
+        // What each frame read, turned into shifts once all have: how much larger the lens draws a colour is the run's to say (#2916).
+        var mosaicReadingOf = new Dictionary<string, ChannelOffsetsResult>(StringComparer.OrdinalIgnoreCase);
+        var demosaicedReadingOf = new Dictionary<string, ChannelOffsetsResult>(StringComparer.OrdinalIgnoreCase);
         var colourReadings = new List<ChannelOffsetsResult>();
         var colourUnmeasured = 0;
         var demosaicedMissing = 0;
@@ -889,14 +892,14 @@ public sealed partial class StackingPipeline(
             // differ, so AHD is taken once, here). A frame that is already three planes has nothing to demosaic: the mosaic reading
             // IS the debayered one. This reads the demosaic of the unmasked calibrated frame while the mosaic reading is on the masked one:
             // that is what the stack itself demosaics, so the correction removes what the stack's own planes hold.
-            async Task<ChannelShifts> DemosaicedReadingAsync()
+            async Task<ChannelOffsetsResult> DemosaicedReadingAsync()
             {
                 var demosaiced = !calibrated.IsCfaMosaic
                     ? calibrated
                     : options.StackDebayerAlg == options.CentroidDebayerAlg
                         ? detectDebayered
                         : await calibrated.DebayerAsync(options.StackDebayerAlg, cancellationToken: ct);
-                return ChannelShifts.From(demosaiced.ChannelOffsets(stars));
+                return demosaiced.ChannelOffsets(stars);
             }
             if (colourShifts is not null && recorded is not null && recorded.TryGetColourShifts(out var recordedMosaic, out var recordedDemosaiced))
             {
@@ -906,20 +909,19 @@ public sealed partial class StackingPipeline(
                     // A manifest written by a drizzle run holds the mosaic's reading only. This run debayers, so the half it lacks is
                     // read on this plate when the plate still has stars to read it on; a derived plate with none stays uncorrected
                     // (counted, and said below), never corrected by the mosaic's full shift, which overshoots.
-                    var demosaicedReading = recordedDemosaiced ?? (stars.Count > 0 && (calibrated.IsCfaMosaic || calibrated.ChannelCount == 3)
-                        ? await DemosaicedReadingAsync()
-                        : ChannelShifts.None);
-                    demosaicedShifts[lf.Path] = demosaicedReading;
-                    if (recordedDemosaiced is null)
+                    if (recordedDemosaiced is { } known)
                     {
-                        if (demosaicedReading.IsZero)
-                        {
-                            demosaicedMissing++;
-                        }
-                        else
-                        {
-                            demosaicedMeasuredOnRerun++;
-                        }
+                        demosaicedShifts[lf.Path] = known;
+                    }
+                    else if (stars.Count > 0 && (calibrated.IsCfaMosaic || calibrated.ChannelCount == 3)
+                        && await DemosaicedReadingAsync() is { IsMeasured: true } demosaicedReading)
+                    {
+                        demosaicedReadingOf[lf.Path] = demosaicedReading;
+                        demosaicedMeasuredOnRerun++;
+                    }
+                    else
+                    {
+                        demosaicedMissing++;
                     }
                 }
                 colourFromManifest++;
@@ -929,18 +931,18 @@ public sealed partial class StackingPipeline(
                 // On the frame the stars were found on, known defects read as their neighbours: a defect beside a star would
                 // otherwise pull its colour's centroid.
                 var reading = masked.ChannelOffsets(stars);
-                colourShifts[lf.Path] = ChannelShifts.From(reading);
+                mosaicReadingOf[lf.Path] = reading;
                 if (reading.IsMeasured)
                 {
                     colourReadings.Add(reading);
-                    if (demosaicedShifts is not null)
-                    {
-                        demosaicedShifts[lf.Path] = await DemosaicedReadingAsync();
-                    }
                 }
                 else
                 {
                     colourUnmeasured++;
+                }
+                if (demosaicedShifts is not null)
+                {
+                    demosaicedReadingOf[lf.Path] = reading.IsMeasured ? await DemosaicedReadingAsync() : reading;
                 }
             }
             if (cloudGrades is not null && LightGrading.Grade(calibrated, stars) is { } grade)
@@ -966,6 +968,24 @@ public sealed partial class StackingPipeline(
             });
         }
         timings.Record(StageNames.Measure, measureStart, lightList.Count, measuredPixels);
+        var colourLarger = ColourMagnification.OfRun(colourReadings);
+        if (colourShifts is not null)
+        {
+            foreach (var (path, reading) in mosaicReadingOf)
+            {
+                colourShifts[path] = ChannelShifts.From(reading, colourLarger);
+            }
+        }
+        Vector3? demosaicedLarger = null;
+        if (demosaicedShifts is not null)
+        {
+            var left = ColourMagnification.OfRun(demosaicedReadingOf.Values);
+            demosaicedLarger = left;
+            foreach (var (path, reading) in demosaicedReadingOf)
+            {
+                demosaicedShifts[path] = ChannelShifts.From(reading, left);
+            }
+        }
         if (colourFromManifest > 0)
         {
             logger.LogInformation(
@@ -987,7 +1007,7 @@ public sealed partial class StackingPipeline(
         }
         if (colourReadings.Count + colourUnmeasured > 0)
         {
-            ColourAlignmentReport.Log(logger, colourReadings, colourUnmeasured);
+            ColourAlignmentReport.Log(logger, colourReadings, colourUnmeasured, colourLarger, demosaicedLarger);
         }
 
         if (options.MeasureOnly)
@@ -2669,7 +2689,11 @@ public sealed partial class StackingPipeline(
                         ? new ManifestGuiding { RmsTotal = guided.RmsTotal, Peak = guided.Peak, Samples = guided.SampleCount }
                         : null,
                     frameExtras.TryGetValue(frame.Path, out var drawnFor) && drawnFor.Reasons != FrameRejectReason.Kept ? drawnFor.Reasons.ToString() : null,
-                    cloudGrades is not null && cloudGrades.TryGetValue(frame.Path, out var gradeOf) ? gradeOf.SkyLevel : float.NaN);
+                    cloudGrades is not null && cloudGrades.TryGetValue(frame.Path, out var gradeOf) ? gradeOf.SkyLevel : float.NaN,
+                    colourShifts is not null && colourShifts.TryGetValue(frame.Path, out var sized)
+                        ? ManifestFrame.MagnificationFrom(
+                            sized, demosaicedShifts is not null && demosaicedShifts.TryGetValue(frame.Path, out var sizedDemosaiced) ? sizedDemosaiced : null)
+                        : null);
             }
             var referenceDigest = "";
             for (var i = 0; i < manifestFates.Count; i++)

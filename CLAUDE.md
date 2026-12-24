@@ -303,7 +303,9 @@ the planetary stacker.
 - **A frame's kind is its own word, else its folder's name's, and the scan says which** (`FolderFrameKind`, `ScanFramesAsync`); no reader of the
   scan guesses a kind of its own.
 - Never re-ingest our own outputs. A light's `CALSTAT` is a read guard.
-- **Colour planes are placed on green per frame through `Image.ChannelOffsets`**, never measured elsewhere.
+- **Colour planes are placed on green per frame through `Image.ChannelOffsets`**, never measured elsewhere: by a shift, the frame's, and by how much larger
+  the lens draws a colour, the run's (`ColourMagnification`, #2916). It is read off all the stars together (`ColourSums`); no star is left out for what its
+  red or blue says.
 - **A frame's sky comes off place by place before a clip or a drizzle's deposit, and the master is given one level back** (`FrameDrift`, `LocalSky`),
   or neighbouring rows are means of different skies; a frame with something before its sky is left out of the whole block (`SkyClip`), never levelled and
   kept; a stack's stripe is read block by block (`PixelStripes`), never by one median over it (#2815).
