@@ -2062,10 +2062,22 @@ Lagoon knots, and 83 knots of Orion stars.)
 **Where the database goes deep enough its word is enough** (`CatalogueFinding.IsSurelyNoStar`), on any ground. On three more photos, M83's field, the Helix and the
 Horsehead, Gaia has a star for none of 551 such sources. 299 of the 343 in M83's field lie on a galaxy of HyperLEDA, as one star in 75 does.
 
-**Why the middle star, and 1.5 magnitudes.** A database of so many stars to the square degree thins out before it ends. In the Lagoon it has 99 in 100 of Gaia's stars half
-a magnitude over its middle one, 74 half a magnitude under it and 38 a magnitude under it. And it is cut off by blue light: a star reddened by dust is up to a magnitude
-fainter there than it is on the photo. Measured by the 80th percentile less half a magnitude, as
-`CatalogueWord.NoStar` is, it had said of 740 stars of the Lagoon and the Tarantula that they are none.
+**Why the middle star, and 1.5 magnitudes.** A database of so many stars to the square degree thins out before it ends. In the Lagoon it has 99 in 100 of
+Gaia's stars half a magnitude over its middle one, 74 half a magnitude under it and 38 a magnitude under it. And it is cut off by blue light, its magnitudes
+being Gaia's blue ones to 0.04: a star reddened by dust is up to a magnitude fainter there than it is on the photo. Measured by the 80th percentile less half
+a magnitude, as `CatalogueWord.NoStar` is, it had said of 740 stars of the Lagoon and the Tarantula that they are none.
+
+**The depth is read close by too** (`CatalogueWitness.SureCloseMagnitudes`): of the 40 stars nearest to the source the middle one has to be a magnitude
+fainter. In a crowd the database ends sooner than round about. 3.8 arc minutes from the middle of the globular cluster M80, further out than its listed size,
+it lacks stars of magnitude 15, while the middle one within 400 px is of 17.4; of the 40 nearest it is of 15.8. On nine photos the wider middle alone was sure
+of 42 stars that they are none, 40 of them in and about M4, and the two together of none of those. They let go of 59 of the 875 that are no stars.
+
+**Only sources up to 20 noises are asked** (`MostNoisesAsked`), whatever ground they stand on. The database goes by blue light, and has a hundredth to a tenth
+of the light that the photo has of a very red star: one of Ophiuchus, of magnitude 11.9 and of 16.3 in blue, is in it at the very place and counted as next to
+nothing. Without the limit six such stars stood in the trial plates of five photos, the highest at 609 noises, where one of 830 sources of 5 to 20 noises was
+a star. That a catalogued star is at the very place does not tell them from galaxies: 4 in 10 of the small ones of M83's field have one, their core. As high
+as that a source's own form does. What it costs are a few compact galaxies, and planetary nebulae of the Large Magellanic Cloud (SMP 63, 75, 78 and 92), which
+look like stars.
 
 **Where it does not go so deep, two things tell a knot from a star** (`NebulaKnots`): how bright the nebula is, and whether the source stands over the highest of eight sides
 just past a star's own light, as a star does and a piece of a ridge does not. From 16 noises of nebula on a source has to stand over it by the logarithm of how much more
@@ -2080,7 +2092,8 @@ over 15 noises by moonlight or a town alone, and of a photo of the Helix (2024-0
 high as the nebula round it. The catalogue has a star of magnitude 12.2 at the very place and a dozen more within 6 px, and still only 15 % of the light, for the core's
 stars run into one.
 
-**Nor in a globular cluster** (`CatalogueScene.Globulars`), too crowded for any catalogue. @OMEGA@ How far a cluster reaches the catalogue knows since #2937.
+**Nor in a globular cluster** (`CatalogueScene.Globulars`), too crowded for any catalogue: without that two stars in three stayed in the middle of Omega
+Centauri. As many go there as before now, 16.4 on every 1,000 square pixels of its middle 50 px. How far a cluster reaches the catalogue knows since #2937.
 
 **All of them go back in before the first is asked** (`LeaveTheKnots`). A ridge had been taken out as a row of stars, and with the others out each of them stands over
 its sides as a star does.

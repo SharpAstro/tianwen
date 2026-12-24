@@ -54,29 +54,6 @@ public class CatalogueWitnessTests
         said.ShouldAllBe(static f => f.Word == CatalogueWord.Star && !f.IsStanding);
     }
 
-    /// <summary>
-    /// A database that goes three magnitudes deeper than a source has it if it is a star, but by its blue light: a carbon star is two magnitudes fainter there, and
-    /// one of the Small Magellanic Cloud stood in its truth plate as no star. One with the blue light of the others is none.
-    /// </summary>
-    [Theory]
-    [InlineData(0.6, true)]
-    [InlineData(0.05, false)]
-    [InlineData(0.0, false)]
-    public void WhatHasNextToNoBlueLightMayBeAStarThatTheCatalogueLacks(double blueShare, bool isSurelyNone)
-    {
-        var (found, stars) = Sky();
-        var rng = new Random(4);
-        stars.AddRange(Enumerable.Range(0, 2000).Select(_ => Star(10.0 + (600.0 * rng.NextDouble()), 10.0 + (600.0 * rng.NextDouble()), 10.0 + (10.0 * rng.NextDouble()))));
-        var asked = Source(70, 70, 200);
-        double Blue(PointSource s) => s.Significance * (s == asked ? blueShare : 0.6);
-        var witness = CatalogueWitness.Read(stars, [.. found], static s => s.Significance, Fwhm, blue: Blue).ShouldNotBeNull();
-
-        var said = witness.Judge([.. found, asked], static s => s.Significance, Blue)[^1];
-
-        said.IsWithoutLight.ShouldBeTrue("the catalogue has no star there");
-        said.IsSurelyNoStar.ShouldBe(isSurelyNone);
-    }
-
     [Fact]
     public void ABrightSourceWithNoStarOrAFarFainterOneIsNoStar()
     {
@@ -91,6 +68,20 @@ public class CatalogueWitnessTests
         Ask(310, 310, 200, Star(310, 310, 10)).IsWithoutLight.ShouldBeTrue();
         // A star reddened by dust, through a narrow red filter.
         Ask(310, 310, 200, Star(310, 310, 40)).IsWithoutLight.ShouldBeFalse();
+    }
+
+    /// <summary>Beside a globular cluster a database of so many stars to the square degree ends sooner than round about.</summary>
+    [Fact]
+    public void WhatIsFarBrighterThanItsStarsIsSurelyNoneOfThemButNotInACrowd()
+    {
+        Ask(310, 310, 1200).IsSurelyNoStar.ShouldBeTrue();
+        Ask(310, 310, 300).IsSurelyNoStar.ShouldBeFalse("the middle one of its stars is not a magnitude fainter");
+
+        FrameStar[] crowd = [.. Enumerable.Range(0, 45).Select(static k => (R: 16.0 + (4.0 * (k % 4)), Angle: k * Math.Tau / 45.0))
+            .Select(static p => Star(310.0 + (p.R * Math.Cos(p.Angle)), 310.0 + (p.R * Math.Sin(p.Angle)), 1200))];
+        Ask(310, 310, 1200, crowd).IsWithoutLight.ShouldBeTrue();
+        Ask(310, 310, 1200, crowd).IsSurelyNoStar.ShouldBeFalse();
+        Ask(310, 310, 9000, crowd).IsSurelyNoStar.ShouldBeTrue("those are all far fainter too");
     }
 
     [Fact]

@@ -24,24 +24,24 @@ public class NebulaKnotsTests(ITestOutputHelper output)
     {
         // On the bright nebula, 60 noises over the sky, small knots, and a star that the catalogue has. On the faint one, 25 noises, a ridge that looks like a row
         // of stars, and a source as a star is that the catalogue has none for. One more of those on plain sky, which by moonlight is 45 noises brighter there than
-        // at the other side. In a crowded field a catalogue ends where these are, and the two may well be stars that it lacks. One that goes four magnitudes deeper
-        // would have them: they are small galaxies.
-        (double X, double Y) bright = (700, 650), faint = (250, 280), starOnBright = (700, 650), lackedOnFaint = (225, 255), lackedOnSky = (900, 150);
+        // at the other side. In a crowded field a catalogue ends where these are, and the two may well be stars that it lacks. One that goes three magnitudes deeper
+        // would have them: they are small galaxies. A third one is far brighter, and is a star either way: a very red one, which the catalogue has by its blue light.
+        (double X, double Y) bright = (700, 650), faint = (250, 280), starOnBright = (700, 650), lackedOnFaint = (225, 255), lackedOnSky = (900, 150), red = (880, 420);
         var knots = Enumerable.Range(0, 6).Select(k => (X: bright.X + (40 * Math.Cos(k * Math.PI / 3)), Y: bright.Y + (40 * Math.Sin(k * Math.PI / 3)), Wide: 1.0 + (0.05 * k))).ToArray();
         var ridge = Enumerable.Range(-3, 7).Select(k => (X: faint.X + 25 + (4.6 * k), Y: faint.Y + 25 + (1.8 * k))).ToArray();
-        Injected[] lacked = [new(lackedOnFaint.X, lackedOnFaint.Y, 35 * Sigma, false), new(lackedOnSky.X, lackedOnSky.Y, 35 * Sigma, false)];
-        (double, double, double, double)[] blobs = [.. knots.Select(static k => (k.X, k.Y, 30 * Sigma, k.Wide)), .. ridge.Select(static r => (r.X, r.Y, 26 * Sigma, 1.0)),
+        Injected[] lacked = [new(lackedOnFaint.X, lackedOnFaint.Y, 24 * Sigma, false), new(lackedOnSky.X, lackedOnSky.Y, 16 * Sigma, false)];
+        (double, double, double, double)[] blobs = [.. knots.Select(static k => (k.X, k.Y, 24 * Sigma, k.Wide)), .. ridge.Select(static r => (r.X, r.Y, 18 * Sigma, 1.0)),
             .. isDeep ? lacked.Select(static s => (s.X, s.Y, s.Peak, 1.0)) : []];
         var field = MakeField(1, slope: 0.05, flats: [(bright.X, bright.Y, 60 * Sigma, 100), (faint.X, faint.Y, 25 * Sigma, 90)], blobs: blobs,
-            extra: [new(starOnBright.X, starOnBright.Y, 60 * Sigma, false), .. isDeep ? [] : lacked],
-            clear: [bright, faint, lackedOnSky, lackedOnFaint, ridge[^1], .. knots.Select(static k => (k.X, k.Y))]);
+            extra: [new(starOnBright.X, starOnBright.Y, 60 * Sigma, false), new(red.X, red.Y, 100 * Sigma, false), .. isDeep ? [] : lacked],
+            clear: [bright, faint, lackedOnSky, lackedOnFaint, red, ridge[^1], .. knots.Select(static k => (k.X, k.Y))]);
         var rng = new Random(5);
-        List<FrameStar> catalogue = [.. ClassicalStarRemoverCatalogueTests.CatalogueOf(field, lacks: [lackedOnFaint, lackedOnSky]),
+        List<FrameStar> catalogue = [.. ClassicalStarRemoverCatalogueTests.CatalogueOf(field, lacks: [lackedOnFaint, lackedOnSky, red]),
             .. Enumerable.Range(0, isDeep ? 3000 : 0).Select(_ => new FrameStar((float)(Size * rng.NextDouble()), (float)(Size * rng.NextDouble()), (float)(20.2 + rng.NextDouble())))];
         var plate = await ClassicalStarRemover.BuildAsync(field.Image, catalogue, options: null, cancellationToken: TestContext.Current.CancellationToken);
 
         foreach (var (name, x, y, isStar) in knots.Select(static (k, i) => ($"knot {i}", k.X, k.Y, false)).Concat(ridge.Select(static (r, i) => ($"ridge {i}", r.X, r.Y, false)))
-            .Concat([("star", starOnBright.X, starOnBright.Y, true), ("lacked, on nebula", lackedOnFaint.X, lackedOnFaint.Y, !isDeep), ("lacked, on plain sky", lackedOnSky.X, lackedOnSky.Y, !isDeep)]))
+            .Concat([("star", starOnBright.X, starOnBright.Y, true), ("red star", red.X, red.Y, true), ("lacked, on nebula", lackedOnFaint.X, lackedOnFaint.Y, !isDeep), ("lacked, on plain sky", lackedOnSky.X, lackedOnSky.Y, !isDeep)]))
         {
             var near = plate.Stars.Where(s => Math.Abs(s.X - x) < 1.5 && Math.Abs(s.Y - y) < 1.5).ToArray();
             var off = ErrorRms(plate, field, x, y, 3.0);
@@ -65,41 +65,6 @@ public class NebulaKnotsTests(ITestOutputHelper output)
     }
 
     /// <summary>
-    /// Two sources on plain sky that a catalogue lacks although it goes four magnitudes deeper than they are bright. One is as blue as the stars: a small galaxy.
-    /// The other is a carbon star, with next to no blue light, and the catalogue is cut off by that.
-    /// </summary>
-    [Fact(Timeout = 300_000)]
-    public async Task ACarbonStarIsAStarAlthoughTheCatalogueGoesFarDeeper()
-    {
-        (double X, double Y) galaxy = (900, 400), carbon = (250, 300);
-        var field = MakeField(3, extra: [new(galaxy.X, galaxy.Y, 40 * Sigma, false)], burntOut: false, clear: [galaxy, carbon]);
-        var planes = new float[3][,];
-        for (var c = 0; c < planes.Length; c++)
-        {
-            planes[c] = new float[Size, Size];
-            var light = field.Image.GetChannelSpan(c);
-            var height = (c switch { 0 => 80, 1 => 20, _ => 0 }) * Sigma;
-            for (var i = 0; i < light.Length; i++)
-            {
-                var (dx, dy) = ((i % Size) - carbon.X, (i / Size) - carbon.Y);
-                // As the scene's stars are drawn, 3 px wide.
-                planes[c][i / Size, i % Size] = light[i] + (float)(height * Math.Pow(1.0 + (((dx * dx) + (dy * dy)) * 4.0 * (Math.Pow(2.0, 1.0 / 3.0) - 1.0) / 9.0), -3.0));
-            }
-        }
-        var photo = new Image(planes, field.Image.BitDepth, field.Image.MaxValue, 0f, 0f, field.Image.ImageMeta);
-        var rng = new Random(5);
-        List<FrameStar> catalogue = [.. ClassicalStarRemoverCatalogueTests.CatalogueOf(field, lacks: [galaxy]),
-            .. Enumerable.Range(0, 3000).Select(_ => new FrameStar((float)(Size * rng.NextDouble()), (float)(Size * rng.NextDouble()), (float)(20.2 + rng.NextDouble())))];
-        var plate = await ClassicalStarRemover.BuildAsync(photo, catalogue, options: null, cancellationToken: TestContext.Current.CancellationToken);
-
-        StarFitOutcome[] At((double X, double Y) at) => [.. plate.Stars.Where(s => Math.Abs(s.X - at.X) < 1.5 && Math.Abs(s.Y - at.Y) < 1.5).Select(static s => s.Outcome)];
-        output.WriteLine($"galaxy: {string.Join(", ", At(galaxy))}; carbon star: {string.Join(", ", At(carbon))}, {ErrorRms(plate, field, carbon.X, carbon.Y, 3.0):F2} noises off");
-        At(galaxy).ShouldBe([StarFitOutcome.Knot]);
-        At(carbon).ShouldBe([StarFitOutcome.Subtracted]);
-        ErrorRms(plate, field, carbon.X, carbon.Y, 3.0).ShouldBeLessThan(2.0);
-    }
-
-    /// <summary>
     /// What glows in a globular cluster is starlight, and what stands in it are its stars, run into one another: the catalogue lacks two in three of them in the
     /// core of Omega Centauri. The same small sources stay on a nebula.
     /// </summary>
@@ -110,7 +75,7 @@ public class NebulaKnotsTests(ITestOutputHelper output)
         (double X, double Y)[] Six((double X, double Y) about) => [.. Enumerable.Range(0, 6).Select(k => (about.X + (40 * Math.Cos(k * Math.PI / 3)), about.Y + (40 * Math.Sin(k * Math.PI / 3))))];
         var (stars, knots) = (Six(cluster), Six(nebula));
         var field = MakeField(1, flats: [(cluster.X, cluster.Y, 60 * Sigma, 100), (nebula.X, nebula.Y, 60 * Sigma, 100)],
-            blobs: [.. stars.Concat(knots).Select(static k => (k.X, k.Y, 30 * Sigma, 1.0))], clear: [cluster, nebula, .. stars, .. knots]);
+            blobs: [.. stars.Concat(knots).Select(static k => (k.X, k.Y, 24 * Sigma, 1.0))], clear: [cluster, nebula, .. stars, .. knots]);
         var scene = CatalogueScene.Unsolved with { Solved = true, PixelScaleArcsec = 4.0, Globulars = [new GalaxyNuclei.Ellipse("a cluster", cluster.X, cluster.Y, 100, 100, 0.0, true)] };
         var plate = await ClassicalStarRemover.BuildAfterGiantsAsync(field.Image, scene, ClassicalStarRemoverCatalogueTests.CatalogueOf(field), cancellationToken: TestContext.Current.CancellationToken);
 
