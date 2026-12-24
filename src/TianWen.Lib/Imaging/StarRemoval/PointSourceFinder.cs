@@ -187,7 +187,7 @@ internal static class PointSourceFinder
     /// pixels' own), and a test against it is blind there by as much. One rule for the fill's grain and margin, the hole
     /// tests and the speckle measure. Left as it is where the differences do not fit the model.
     /// </summary>
-    internal static void CapByDifferenceNoise(float[] rms, ReadOnlySpan<float> plane, int width, int height, BitMatrix? absent, int block)
+    internal static void CapByDifferenceNoise(Span<float> rms, ReadOnlySpan<float> plane, int width, int height, BitMatrix? absent, int block)
     {
         if (DifferenceNoiseMap(plane, width, height, absent, block) is not { } local)
         {

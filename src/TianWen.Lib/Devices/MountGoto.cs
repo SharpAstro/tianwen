@@ -30,7 +30,8 @@ public static class MountGoto
     /// Slew a connected mount to a J2000 RA/Dec catalog position. The flow:
     /// <list type="number">
     ///   <item>Connected / CanSlewAsync gates: bail cleanly if unsatisfiable.</item>
-    ///   <item>A parked mount is refused (<see cref="IsParkedAsync"/>): nothing unparks a mount by itself.</item>
+    ///   <item>A parked mount, and one that does not say whether it is parked, is refused (<see cref="IsParkedAsync"/>):
+    ///   nothing unparks a mount by itself.</item>
     ///   <item>Build the J2000→native <see cref="TianWen.Lib.Astrometry.SOFA.Transform"/>
     ///   from <paramref name="profile"/> + <paramref name="timeProvider"/> (not from
     ///   the mount). This sidesteps the mount's <c>TryGetTransformAsync</c> path,
@@ -188,8 +189,9 @@ public static class MountGoto
     }
 
     /// <summary>
-    /// Why a goto is refused because the mount is parked, or null when it is not (or cannot say). Nothing unparks a mount
-    /// by itself; the refusal names the Unpark step the operator takes.
+    /// Why a goto is refused because the mount is parked, or does not say whether it is, or null when it is not. Nothing
+    /// unparks a mount by itself; the refusal names the step the operator takes. A mount that does not answer is never taken
+    /// for one that is not parked, which moved it on one lost reply.
     /// </summary>
     public static async ValueTask<string?> IsParkedAsync(IMountDriver mount, string name, ILogger? logger, CancellationToken cancellationToken)
     {
@@ -199,14 +201,14 @@ public static class MountGoto
         }
         try
         {
-            return await mount.AtParkAsync(cancellationToken)
+            return await mount.ReadStatusAsync(mount.AtParkAsync, cancellationToken)
                 ? $"{mount.Name} is parked: unpark it before slewing to {name}"
                 : null;
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
             logger?.LogWarning(ex, "AtPark failed on {Mount} during Goto {Target}", mount.Name, name);
-            return null;
+            return $"{mount.Name} does not say whether it is parked: check its connection before slewing to {name}";
         }
     }
 
@@ -235,7 +237,7 @@ public static class MountGoto
             await timeProvider.SleepAsync(interval, cancellationToken);
             try
             {
-                if (!await mount.IsSlewingAsync(cancellationToken))
+                if (!await mount.ReadStatusAsync(mount.IsSlewingAsync, cancellationToken))
                 {
                     return (SlewCompletion.Reached, $"Reached {name}");
                 }

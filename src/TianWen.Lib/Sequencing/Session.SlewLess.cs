@@ -423,8 +423,7 @@ internal partial record Session
         // and its top speed are measured before it is trusted with one, if no move has measured them yet.
         await MeasureRaMotorAsync(cancellationToken);
 
-        var before = await ResilientInvokeAsync(
-            mount.Driver, ct => mount.Driver.GetRaDecJ2000Async(ct), ResilientCallOptions.IdempotentRead, cancellationToken);
+        var before = await ReadPointingJ2000OrNullAsync(cancellationToken);
         _logger.LogInformation("Meridian flip on a mount that cannot goto: turning RA a half turn east for {Target}.", target);
         _currentActivity = "Meridian flip: turning RA a half turn…";
         await MoveRaByAsync(before is { } from ? from.RaJ2000 : double.NaN, 12.0, cancellationToken);

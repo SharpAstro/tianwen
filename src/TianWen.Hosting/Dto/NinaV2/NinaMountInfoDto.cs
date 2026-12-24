@@ -1,6 +1,7 @@
 ﻿using System.Threading;
 using System.Threading.Tasks;
 using TianWen.Lib.Devices;
+using TianWen.Lib.Extensions;
 using TianWen.Lib.Sequencing;
 
 namespace TianWen.Hosting.Dto.NinaV2;
@@ -21,6 +22,7 @@ public sealed class NinaMountInfoDto
     public required bool AtPark { get; init; }
     public required bool AtHome { get; init; }
 
+    /// <summary>What the mount says of itself. A read it does not answer is logged and costs its field, not the whole answer: it is shown as unknown, and a mount that does not say is never reported as parked or at home.</summary>
     public static async Task<NinaMountInfoDto> FromDriverAsync(IMountDriver driver, MountState polledState, CancellationToken ct)
     {
         return new NinaMountInfoDto
@@ -32,10 +34,10 @@ public sealed class NinaMountInfoDto
             Declination = JsonNumber.ForWire(polledState.Declination),
             SideOfPier = polledState.PierSide.ToString(),
             Tracking = polledState.IsTracking,
-            TrackingMode = (await driver.GetTrackingSpeedAsync(ct)).ToString(),
+            TrackingMode = (await driver.Logger.CatchAsync(driver.GetTrackingSpeedAsync, ct, TrackingSpeed.None)).ToString(),
             Slewing = polledState.IsSlewing,
-            AtPark = await driver.AtParkAsync(ct),
-            AtHome = await driver.AtHomeAsync(ct),
+            AtPark = await driver.Logger.CatchAsync(driver.AtParkAsync, ct),
+            AtHome = await driver.Logger.CatchAsync(driver.AtHomeAsync, ct),
         };
     }
 

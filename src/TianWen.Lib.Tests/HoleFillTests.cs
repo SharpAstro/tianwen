@@ -131,7 +131,7 @@ public class HoleFillTests(ITestOutputHelper output)
         }
         near.DilateSquare(HoleFill.EdgeReach);
 
-        var islands = HoleFill.Islands(plane, [.. Enumerable.Repeat(Sigma, plane.Length)], Size, Size, holes, near, CancellationToken.None);
+        var islands = HoleFill.Islands(plane, Enumerable.Repeat(Sigma, plane.Length).ToArray(), Size, Size, holes, near, CancellationToken.None);
 
         var (beside, inIslands) = (Pixels.Count(at => near[at.Y, at.X] && !holes[at.Y, at.X]), Pixels.Count(at => islands[at.Y, at.X]));
         output.WriteLine($"{inIslands} of {beside} sound pixels beside a hole are taken for islands");
@@ -176,6 +176,8 @@ public class HoleFillTests(ITestOutputHelper output)
     // Fills the holes: how many sigmas the middle of each lies off the sky without its noise, in the first plane.
     private static double[] OffTheSky(BitMatrix holes, Func<int, int, double> light, params float[][] planes)
     {
+        // What the fill works in starts as NaN, so an answer that reads what it never wrote shows it.
+        using var nan = ScratchMemory.HoldStartsAsNaN();
         HoleFill.Fill(planes, Size, Size, holes, absent: null, fwhm: 2.5, seed: 1, ceiling: null, CancellationToken.None);
         HoleFill.TakeIslandsOut(planes, Size, Size, holes, absent: null, fwhm: 2.5, ceiling: null, CancellationToken.None);
         var inside = Enumerable.Range(1, HoleSide - 2).ToArray();

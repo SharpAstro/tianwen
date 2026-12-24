@@ -67,6 +67,124 @@ public class SessionImagingTests(ITestOutputHelper output)
         return ctx;
     }
 
+    private static ScheduledObservation[] M13For(TimeSpan duration) =>
+    [
+        new ScheduledObservation(
+            new Target(16.695, 36.46, "M13", null),
+            new DateTimeOffset(2025, 6, 15, 22, 0, 0, TimeSpan.Zero),
+            duration,
+            AcrossMeridian: false,
+            FilterPlan: FilterPlanBuilder.BuildSingleFilterPlan(TimeSpan.FromSeconds(30)),
+            Gain: 0,
+            Offset: 0)
+    ];
+
+    /// <summary>Guides and images the active observation until its loop ends, with <paramref name="onStep"/> run between the steps of the clock.</summary>
+    private static async Task<ImageLoopNextAction> ImageUntilTheLoopEndsAsync(SessionTestContext ctx, Action onStep, CancellationToken ct)
+    {
+        await ctx.Mount.EnsureTrackingAsync(cancellationToken: ct);
+        await ((FakeGuider)ctx.Session.Setup.Guider.Driver).GuideAsync(0.3, 3, 30, ct);
+        await ctx.TimeProvider.SleepAsync(TimeSpan.FromSeconds(4), ct);
+        var observation = ctx.Session.ActiveObservation.ShouldNotBeNull();
+        var hourAngle = await ctx.Mount.GetHourAngleAsync(ct);
+
+        ctx.TimeProvider.ExternalTimePump = true;
+        var imagingTask = ctx.Track(Task.Run(
+            async () => await ctx.Session.ImagingLoopAsync(observation, hourAngle, cancellationToken: ctx.Token), ctx.Token));
+        await ctx.TimeProvider.PumpUntilCompletedAsync(imagingTask, TimeSpan.FromHours(4),
+            onIteration: _ =>
+            {
+                onStep();
+                return ValueTask.CompletedTask;
+            },
+            progress: () => ctx.Session.ImagingLoopTicks, cancellationToken: ct);
+        return await imagingTask;
+    }
+
+    /// <summary>
+    /// The first lost reply to whether the mount tracks read as "it stopped", and the loop left the target.
+    /// </summary>
+    [Fact(Timeout = 120_000)]
+    public async Task LostRepliesToWhetherTheMountTracksDoNotEndTheTarget()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var ctx = await CreateImagingSessionAsync(observations: M13For(TimeSpan.FromMinutes(10)), cancellationToken: ct);
+        ctx.External.MaxFitsWrites = 100;
+        var lost = ((FakeMountDriver)ctx.Mount).UnansweredReads;
+        var after = 0L;
+
+        await ImageUntilTheLoopEndsAsync(ctx, () =>
+        {
+            // The loop's own read and the state poll take turns, so of five both lose some.
+            if (after == 0 && ctx.Session.ImagingLoopTicks >= 3)
+            {
+                after = ctx.Session.ImagingLoopTicks;
+                lost[nameof(IMountDriver.IsTrackingAsync)] = 5;
+            }
+        }, ct);
+
+        output.WriteLine($"replies lost from tick {after} on; the loop ran to tick {ctx.Session.ImagingLoopTicks}");
+        after.ShouldBeGreaterThan(0, "premise");
+        lost[nameof(IMountDriver.IsTrackingAsync)].ShouldBe(0, "the loop went on over every one of them");
+    }
+
+    /// <summary>
+    /// A mount that is gone while its driver goes on saying it is connected, as an ASCOM or an Alpaca one does: the run waits a while for it to come back, and
+    /// then ends as unrecoverable, rather than go on to the next target with a mount nobody can command.
+    /// </summary>
+    [Fact(Timeout = 120_000)]
+    public async Task AMountThatStaysSilentEndsTheRunAsUnrecoverableOnceItWasSilentForLong()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var ctx = await CreateImagingSessionAsync(observations: M13For(TimeSpan.FromMinutes(30)), cancellationToken: ct);
+        ctx.External.MaxFitsWrites = 100;
+        var mount = (FakeMountDriver)ctx.Mount;
+        var silentFrom = default(DateTimeOffset?);
+
+        var next = await ImageUntilTheLoopEndsAsync(ctx, () =>
+        {
+            if (silentFrom is null && ctx.Session.ImagingLoopTicks >= 3)
+            {
+                (mount.AnswersNothing, silentFrom) = (true, ctx.TimeProvider.GetUtcNow());
+            }
+        }, ct);
+
+        var silence = ctx.TimeProvider.GetUtcNow() - silentFrom.ShouldNotBeNull();
+        output.WriteLine($"{next} after {silence.TotalMinutes:F1} minutes of silence, {ctx.Session.GetFaultCount(mount)} fault(s) counted");
+        next.ShouldBe(ImageLoopNextAction.DeviceUnrecoverable);
+        // Nothing longer is asked: the clock runs on while a busy machine is late with the loop.
+        silence.ShouldBeGreaterThanOrEqualTo(Session.MaxDeviceSilence);
+    }
+
+    /// <summary>
+    /// A camera that does not say what it does, or whether its picture is ready, for a few asks: the read was thrown out of the loop, which ended the night.
+    /// </summary>
+    [Fact(Timeout = 120_000)]
+    public async Task ACameraThatLosesAFewRepliesLosesNoFrame()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var ctx = await CreateImagingSessionAsync(observations: M13For(TimeSpan.FromMinutes(10)), cancellationToken: ct);
+        ctx.External.MaxFitsWrites = 100;
+        var lostAt = new List<int>();
+
+        await ImageUntilTheLoopEndsAsync(ctx, () =>
+        {
+            // While the second and the fourth frame are exposed, so their ends are where the replies are lost.
+            if (ctx.Session.CameraStates is [{ FrameNumber: var frame }] && frame is 2 or 4 && !lostAt.Contains(frame))
+            {
+                lostAt.Add(frame);
+                ctx.Camera.UnansweredReads[nameof(ICameraDriver.GetCameraStateAsync)] = 3;
+                ctx.Camera.UnansweredReads[nameof(ICameraDriver.GetImageReadyAsync)] = 2;
+            }
+        }, ct);
+
+        var fetched = ctx.Session.ExposureLog.Select(static entry => entry.FrameNumber).ToArray();
+        output.WriteLine($"replies lost at frames {string.Join(", ", lostAt)}; fetched {string.Join(", ", fetched)}");
+        lostAt.ShouldBe([2, 4], "premise");
+        ctx.Camera.UnansweredReads.Values.ShouldAllBe(static left => left == 0, "every lost reply was asked for");
+        fetched.ShouldBe(Enumerable.Range(1, fetched.Length), "a number left out is a frame that was exposed and thrown away");
+    }
+
     /// <summary>
     /// A written light carries the guiding statistics for ITS OWN exposure
     /// (<see cref="GuideStatistics.OverExposure"/>), end to end through a real guided imaging loop.

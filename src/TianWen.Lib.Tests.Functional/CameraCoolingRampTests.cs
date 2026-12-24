@@ -299,6 +299,52 @@ public class CameraCoolingRampTests(ITestOutputHelper output)
     }
 
     /// <summary>
+    /// A temperature that does not come, even on the retries, costs its step: which way to step is not known without it. It used to be thrown out of the ramp,
+    /// or, as an ASCOM camera answered it, read as a target reached.
+    /// </summary>
+    [Fact(Timeout = 60_000)]
+    public async Task ATemperatureThatDoesNotComeCostsAStepAndNotTheRamp()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var logger = new WarningLogger(FakeExternal.CreateLogger(output));
+        var camera = await ConnectedCameraAsync(ct, new FixedLoggerProvider(logger));
+        await SettleAtAsync(camera, 10, ct);
+        var steps = 0;
+
+        var reached = await CameraCoolingRamp.RunAsync([camera], new SetpointTemp(0, SetpointTempKind.Normal), FastRate,
+            CameraCoolingRamp.CoolDownPowerThreshold, SetupointDirection.Down, EquipmentWarmUpTests.RecordingClock([]), logger, afterStep: (_, _, _) =>
+            {
+                if (++steps == 3)
+                {
+                    camera.MakeNextTemperatureReadsUnreadable(4, throws: true);
+                }
+                return ValueTask.CompletedTask;
+            }, onSensorAmbient: null, targets: null, ct);
+
+        reached.ShouldBeTrue();
+        (await camera.GetCCDTemperatureAsync(ct)).ShouldBe(0, 0.5);
+        logger.Warnings.ShouldContain(w => w.Contains("does not say its sensor's temperature; it is asked again at the next setpoint step"));
+        logger.Warnings.ShouldNotContain(w => w.Contains("giving up on it"));
+    }
+
+    [Fact(Timeout = 60_000)]
+    public async Task ACameraThatNeverSaysItsTemperatureIsGivenUpAfterAFewSteps()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var logger = new WarningLogger(FakeExternal.CreateLogger(output));
+        var camera = await ConnectedCameraAsync(ct, new FixedLoggerProvider(logger));
+        await SettleAtAsync(camera, 10, ct);
+        camera.MakeNextTemperatureReadsUnreadable(int.MaxValue, throws: true);
+
+        var reached = await CameraCoolingRamp.RunAsync([camera], new SetpointTemp(0, SetpointTempKind.Normal), FastRate,
+            CameraCoolingRamp.CoolDownPowerThreshold, SetupointDirection.Down, EquipmentWarmUpTests.RecordingClock([]), logger, afterStep: null, onSensorAmbient: null, targets: null, ct);
+
+        reached.ShouldBeFalse();
+        logger.Warnings.ShouldContain(w => w.Contains("did not say its sensor's temperature 3 times in a row; giving up on it"));
+        logger.Warnings.ShouldNotContain(w => w.Contains("safety cap"));
+    }
+
+    /// <summary>
     /// #1839: a start that cannot be read used to plan a degree, so a whole cool-down was let go after a minute and the
     /// session went on to image warm.
     /// </summary>

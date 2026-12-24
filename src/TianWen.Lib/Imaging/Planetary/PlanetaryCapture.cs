@@ -926,7 +926,7 @@ public sealed class PlanetaryCapture(ITimeProvider timeProvider, ILogger logger,
 
     private async ValueTask WaitForCameraIdleAsync(ICameraDriver camera, CancellationToken token)
     {
-        var state = await camera.GetCameraStateAsync(token);
+        var state = await camera.ReadStatusAsync(camera.GetCameraStateAsync, token);
         if (!IsBusy(state))
         {
             return;
@@ -941,7 +941,7 @@ public sealed class PlanetaryCapture(ITimeProvider timeProvider, ILogger logger,
             }
 
             await timeProvider.SleepAsync(_readyPollInterval, token);
-            state = await camera.GetCameraStateAsync(token);
+            state = await camera.ReadStatusAsync(camera.GetCameraStateAsync, token);
         }
 
         logger.LogInformation("The {Name} waited {Waited} for the camera {Camera} to leave state {State} before its first exposure",
@@ -1178,7 +1178,7 @@ public sealed class PlanetaryCapture(ITimeProvider timeProvider, ILogger logger,
                         yield break;
                     }
 
-                    ready = await camera.GetImageReadyAsync(token);
+                    ready = await camera.ReadStatusAsync(camera.GetImageReadyAsync, token);
                     if (!ready)
                     {
                         var cancelled = false;
@@ -1197,7 +1197,7 @@ public sealed class PlanetaryCapture(ITimeProvider timeProvider, ILogger logger,
                     }
                 }
 
-                var image = await camera.GetImageAsync(token);
+                var image = await camera.ReadStatusAsync(camera.GetImageAsync, token);
                 exposing = false;
                 if (image is not null)
                 {
@@ -1378,7 +1378,7 @@ public sealed class PlanetaryCapture(ITimeProvider timeProvider, ILogger logger,
     {
         await camera.StartExposureAsync(exposure < MinExposure ? MinExposure : exposure, FrameType.Light, token);
         var deadline = timeProvider.GetUtcNow() + exposure + TimeSpan.FromSeconds(30);
-        while (!await camera.GetImageReadyAsync(token))
+        while (!await camera.ReadStatusAsync(camera.GetImageReadyAsync, token))
         {
             if (timeProvider.GetUtcNow() > deadline)
             {
@@ -1386,7 +1386,7 @@ public sealed class PlanetaryCapture(ITimeProvider timeProvider, ILogger logger,
             }
             await timeProvider.SleepAsync(_readyPollInterval, token);
         }
-        return await camera.GetImageAsync(token);
+        return await camera.ReadStatusAsync(camera.GetImageAsync, token);
     }
 
     /// <summary>

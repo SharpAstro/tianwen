@@ -246,6 +246,31 @@ public class MeridianFlipVerificationSessionTests(ITestOutputHelper output)
     }
 
     /// <summary>
+    /// The hour angle is read after a flip, and a mount that missed all three tries ended the night as an unexpected error. It is
+    /// unknown (NaN) instead. Under cloud, to leave the recentre and its plate solve out of the test.
+    /// </summary>
+    [Fact(Timeout = 300_000)]
+    public async Task AnHourAngleThatDoesNotAnswerAfterAFlipDoesNotEndTheRun()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var ctx = await ArrangeEastOfMeridianAsync(ct);
+        var mount = (FakeMountDriver)ctx.Mount;
+
+        ctx.TimeProvider.Advance(TimeSpan.FromHours(2));
+        await mount.SetSideOfPierAsync(PointingState.Normal, ct);
+        ctx.Session.RecordLatestLightCloud(0, cloud: true);
+        // The hour angle is read off the right ascension, once for each of the call's three tries.
+        mount.UnansweredReads[nameof(IMountDriver.GetRightAscensionAsync)] = 3;
+
+        var result = await ctx.Session.PerformMeridianFlipAsync(
+            ctx.Session.ActiveObservation!, alreadyFlipped: true, ct);
+
+        mount.UnansweredReads[nameof(IMountDriver.GetRightAscensionAsync)].ShouldBe(0, "premise: every one of them was asked");
+        result.Success.ShouldBeTrue();
+        result.HourAngle.ShouldBe(double.NaN);
+    }
+
+    /// <summary>
     /// The canonical pier side (<c>Session.GetSideOfPierAsync</c>) must hold what the last goto landed
     /// on, while the MOUNT's own report drifts. That difference is the entire failure this plan is
     /// about, reduced to two reads: a computed-state driver turns its answer over as the POINTING

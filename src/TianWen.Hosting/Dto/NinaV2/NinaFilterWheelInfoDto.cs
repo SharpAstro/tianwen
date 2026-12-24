@@ -2,6 +2,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using TianWen.Lib.Devices;
+using TianWen.Lib.Extensions;
 
 namespace TianWen.Hosting.Dto.NinaV2;
 
@@ -16,9 +17,10 @@ public sealed class NinaFilterWheelInfoDto
     public required string[] Filters { get; init; }
     public NinaSelectedFilterDto? SelectedFilter { get; init; }
 
+    /// <summary>What the wheel says of itself. A position it does not answer is shown as -1 and logged, the filter names all the same.</summary>
     public static async Task<NinaFilterWheelInfoDto> FromDriverAsync(IFilterWheelDriver driver, CancellationToken ct)
     {
-        var position = await driver.GetPositionAsync(ct);
+        var position = await driver.Logger.CatchAsync(driver.GetPositionAsync, ct, -1);
         var filters = driver.Filters;
         var filterNames = filters.Select(f => f.DisplayName).ToArray();
         NinaSelectedFilterDto? selected = position >= 0 && position < filters.Count

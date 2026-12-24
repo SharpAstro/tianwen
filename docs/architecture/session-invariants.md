@@ -221,9 +221,11 @@ went nowhere, and the first telescope's setpoint was sent for every camera of th
   exception: it reads the ISO off the body at connect and after that answers what we last set, so an ISO turned on the body is not seen): a gain
   changed on the server (the driver's own window, another client, a reconnect there) is otherwise kept for the rest of the night
   (`OurOwnDriverReadsTheGainAndTheOffsetTheCameraStandsAtNow`). The rough focus alone starts exposures of its own: it looks at a high gain and puts the camera's back.
-- **A gain read the camera does not answer is never a value.** The Alpaca driver throws (`driver-resilience.md`); an ASCOM and a native camera
-  answer `short.MinValue`. Where the run compares frames by their gain it goes on with the one it keeps (`Session.GainOfFramesAsync`), after
-  trying a throw again, and a frame fetched meanwhile is kept without its GAIN and OFFSET cards.
+- **A gain read the camera does not answer is never a value.** The ASCOM, the Alpaca and the native cameras' drivers throw
+  (`driver-resilience.md`), and the run tries again. `short.MinValue` from a camera that has a gain says something else, that it cannot name the
+  one it stands at: a native camera whose gain is outside the range its SDK gives, or that is just being opened again. After either the run
+  compares frames by the gain it keeps the camera at (`Session.GainOfFramesAsync`), and a frame fetched meanwhile is kept without its GAIN and
+  OFFSET cards.
 
 **What the camera does not take ends the run at its start**, in words that say who asked ("The session's settings ask for gain 700 on telescope
 'RC8', but ZWO ASI533MM Pro takes a gain between 0 and 570."): a value out of its range, one it refuses, and one it reads differently after it

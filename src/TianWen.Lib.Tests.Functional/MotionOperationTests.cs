@@ -433,6 +433,41 @@ public class MotionOperationTests(ITestOutputHelper outputHelper) : IAsyncLifeti
         (await mount.AtParkAsync(ct)).ShouldBeTrue("a goto never unparks");
     }
 
+    /// <summary>A mount that does not say whether it is parked was sent off as one that is not, or failed the goto with the driver's own words alone.</summary>
+    [Fact(Timeout = 60_000)]
+    public async Task AGotoWhereTheMountDoesNotSayWhetherItIsParkedFailsSayingSo()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var mount = (FakeMountDriver)await Hub.ConnectAsync(Mount, ct);
+        await ActiveRigAsync(ct);
+        mount.UnansweredReads[nameof(IMountDriver.AtParkAsync)] = int.MaxValue;
+
+        var job = (await Client.GotoAsync(new MountGotoRequestDto { DeviceUri = Mount.DeviceUri.ToString(), RaJ2000 = await mount.GetRightAscensionAsync(ct), DecJ2000 = 85, Name = "near the pole" }, ct)).Value.ShouldNotBeNull();
+
+        var failed = await UntilEndedAsync(job.Id, ct);
+        failed.State.ShouldBe(JobState.Failed);
+        failed.Error.ShouldNotBeNull().ShouldContain("does not say whether it is parked");
+        (await mount.IsSlewingAsync(ct)).ShouldBeFalse();
+    }
+
+    [Fact(Timeout = 60_000)]
+    public async Task AFocuserMoveLastsOverLostReplies()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var focuser = (FakeFocuserDriver)await Hub.ConnectAsync(Focuser, ct);
+        var start = await focuser.GetPositionAsync(ct);
+        focuser.UnansweredReads[nameof(IFocuserDriver.GetIsMovingAsync)] = 2;
+        focuser.UnansweredReads[nameof(IFocuserDriver.GetPositionAsync)] = 1;
+
+        var job = (await Client.MoveFocuserAsync(new FocuserMoveRequestDto { DeviceUri = Focuser.DeviceUri.ToString(), Position = start + 200 }, ct)).Value.ShouldNotBeNull();
+
+        var ended = await UntilEndedAsync(job.Id, ct);
+        ended.State.ShouldBe(JobState.Succeeded, ended.Error);
+        (await focuser.GetIsMovingAsync(ct)).ShouldBeFalse();
+        (await focuser.GetPositionAsync(ct)).ShouldBe(start + 200);
+        focuser.UnansweredReads.Values.ShouldAllBe(static left => left == 0, "premise: the replies were lost");
+    }
+
     // Tracking at a named rate, and what a mount that cannot go home or set its park answers: words, never a 500.
     [Fact(Timeout = 60_000)]
     public async Task TrackingTakesANamedRateAndHomeAndSetParkRefuseInWordsWhereTheMountCannot()

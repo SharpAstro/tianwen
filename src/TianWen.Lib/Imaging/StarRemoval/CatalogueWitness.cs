@@ -295,7 +295,7 @@ internal sealed class CatalogueWitness
                 continue;
             }
             named.Add((x, y));
-            standing.Add((new PointSource(star.X, star.Y, x, y, (float)(light / Math.Max(rms(x, y), 1e-12)), (float)peak), new CatalogueFinding(CatalogueWord.Star, peak, _most * peak, IsExact: isExact)));
+            standing.Add((new PointSource(star.X, star.Y, x, y, (float)(light / Math.Max(rms(x, y), 1e-12)), (float)peak), new CatalogueFinding(CatalogueWord.Star, peak, _most * peak, Share: 1.0, IsExact: isExact)));
         }
         return [.. standing];
 

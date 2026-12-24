@@ -105,6 +105,61 @@ public class AscomDeviceTests(ITestOutputHelper testOutputHelper)
         }
     }
 
+    [Theory]
+    [InlineData(DeviceType.Telescope)]
+    [InlineData(DeviceType.Focuser)]
+    [InlineData(DeviceType.FilterWheel)]
+    [InlineData(DeviceType.CoverCalibrator)]
+    [InlineData(DeviceType.Camera)]
+    public async Task GivenAConnectedAscomSimulatorWhenAskedForItsStateThenEveryReadIsAnswered(DeviceType type)
+    {
+        Assert.SkipUnless(RuntimeInformation.IsOSPlatform(OSPlatform.Windows) && SimulatorGate.AscomCiEnabled,
+            $"Skipped unless on Windows with the ASCOM Platform + simulators installed and {SimulatorGate.AscomCiVar} set");
+
+        var ct = TestContext.Current.CancellationToken;
+        var deviceIterator = new AscomDeviceIterator(NullLogger<AscomDeviceIterator>.Instance);
+        var simDevice = (await ResolveSimulatorAsync(deviceIterator, type, ct)).ShouldNotBeNull();
+
+        await using var sp = BuildServiceProvider(new FakeExternal(testOutputHelper));
+        simDevice.TryInstantiateDriver(sp, out IDeviceDriver? driver).ShouldBeTrue();
+        await using (driver)
+        {
+            await driver.ConnectAsync(ct);
+            driver.Connected.ShouldBeTrue();
+
+            // The camera's readout mode is out of a list of names, which comes over COM as an object and not as an array.
+            string[] without = type is DeviceType.Camera
+                ? ["Gain", "Offset", "FastReadout", "HeatSinkTemperature", "CoolerPower", "SetCCDTemperature"]
+                : [];
+            await SimulatorTestHelpers.AskEveryStatusReadAsync(type, driver, without, testOutputHelper, ct);
+
+            await driver.DisconnectAsync(ct);
+        }
+    }
+
+    [Fact(Timeout = 180_000)]
+    public async Task GivenAConnectedAscomSimulatorTelescopeWhenSentToATargetThenItGetsThere()
+    {
+        Assert.SkipUnless(RuntimeInformation.IsOSPlatform(OSPlatform.Windows) && SimulatorGate.AscomCiEnabled,
+            $"Skipped unless on Windows with the ASCOM Platform + simulators installed and {SimulatorGate.AscomCiVar} set");
+
+        var ct = TestContext.Current.CancellationToken;
+        var deviceIterator = new AscomDeviceIterator(NullLogger<AscomDeviceIterator>.Instance);
+        var simDevice = (await ResolveSimulatorAsync(deviceIterator, DeviceType.Telescope, ct)).ShouldNotBeNull();
+
+        await using var sp = BuildServiceProvider(new FakeExternal(testOutputHelper));
+        simDevice.TryInstantiateDriver(sp, out IMountDriver? mount).ShouldBeTrue();
+        await using (mount)
+        {
+            await mount.ConnectAsync(ct);
+            mount.Connected.ShouldBeTrue();
+
+            await SimulatorTestHelpers.GoToATargetAsync(mount, testOutputHelper, ct);
+
+            await mount.DisconnectAsync(ct);
+        }
+    }
+
     [Fact]
     public async Task GivenAConnectedAscomSimulatorTelescopeWhenConnectedThenTrackingRatesArePopulated()
     {

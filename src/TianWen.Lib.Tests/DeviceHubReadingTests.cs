@@ -63,6 +63,37 @@ public class DeviceHubReadingTests(ITestOutputHelper output)
         reading.SensorWidth.ShouldBe(6248);
     }
 
+    /// <summary>
+    /// A state without an "unknown" reads as the one that nothing is risked by. A cooler taken for off was left to freeze or thaw by itself at a quit, and a side
+    /// of pier that did not read was the default, which is the flipped one.
+    /// </summary>
+    [Fact]
+    public async Task AStateThatDoesNotReadIsTheOneNothingIsRiskedBy()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var cameraUri = new FakeDevice(DeviceType.Camera, 1).DeviceUri;
+        var camera = Substitute.For<ICameraDriver>();
+        camera.CanGetCoolerOn.Returns(true);
+        camera.GetCoolerOnAsync(Arg.Any<CancellationToken>()).Returns(ValueTask.FromException<bool>(new IOException("no answer")));
+        var mountUri = new FakeDevice(DeviceType.Mount, 1).DeviceUri;
+        var mount = Substitute.For<IMountDriver>();
+        mount.GetSideOfPierAsync(Arg.Any<CancellationToken>()).Returns(ValueTask.FromException<PointingState>(new IOException("no answer")));
+        var hub = Substitute.For<IDeviceHub>();
+        hub.TryGetConnectedDriver(cameraUri, out Arg.Any<ICameraDriver?>()).Returns(call =>
+        {
+            call[1] = camera;
+            return true;
+        });
+        hub.TryGetConnectedDriver(mountUri, out Arg.Any<IMountDriver?>()).Returns(call =>
+        {
+            call[1] = mount;
+            return true;
+        });
+
+        (await hub.ReadCameraAsync(cameraUri, FakeExternal.CreateLogger(output), ct)).ShouldNotBeNull().CoolerOn.ShouldBeTrue();
+        (await hub.ReadMountAsync(mountUri, null, FakeExternal.CreateLogger(output), ct)).ShouldNotBeNull().PierSide.ShouldBe(PointingState.Unknown);
+    }
+
     [Fact]
     public async Task ACameraSaysTheRangeItsOffsetTakes()
     {

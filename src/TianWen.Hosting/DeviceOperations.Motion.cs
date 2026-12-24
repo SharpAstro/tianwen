@@ -52,7 +52,15 @@ internal sealed partial class DeviceOperations
         }
         else if (request is { Position: null, Steps: { } steps })
         {
-            target = await focuser.GetPositionAsync(cancellationToken) + steps;
+            try
+            {
+                target = await focuser.ReadStatusAsync(focuser.GetPositionAsync, cancellationToken) + steps;
+            }
+            catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+            {
+                logger.LogWarning(ex, "{Focuser} was not moved by {Steps} steps: its position could not be read", name, steps);
+                return ResponseEnvelope<JobDto>.Fail($"{name} does not say where it is, so it cannot be moved by a number of steps: {ex.Message}");
+            }
         }
         else
         {
@@ -68,7 +76,7 @@ internal sealed partial class DeviceOperations
             try
             {
                 await focuser.BeginMoveAsync(target, ct);
-                while (await focuser.GetIsMovingAsync(ct))
+                while (await focuser.ReadStatusAsync(focuser.GetIsMovingAsync, ct))
                 {
                     await timeProvider.SleepAsync(SettlePoll, ct);
                 }
@@ -78,7 +86,7 @@ internal sealed partial class DeviceOperations
                 await focuser.BeginHaltAsync(CancellationToken.None);
                 throw;
             }
-            return $"{name} at {await focuser.GetPositionAsync(ct)}";
+            return $"{name} at {await focuser.ReadStatusAsync(focuser.GetPositionAsync, ct)}";
         });
     }
 
@@ -91,8 +99,18 @@ internal sealed partial class DeviceOperations
         }
 
         CancelTheJobOn(uri);
-        await focuser.BeginHaltAsync(cancellationToken);
-        return ResponseEnvelope<string>.Ok($"{NameOf(uri)}: stopped");
+        var name = NameOf(uri);
+        try
+        {
+            await focuser.BeginHaltAsync(cancellationToken);
+        }
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+        {
+            // A focuser that did not take the halt still moves: the operator is told so in words, never by a bare 500.
+            logger.LogWarning(ex, "Halting {Focuser} failed", name);
+            return ResponseEnvelope<string>.Fail($"{name} did not stop: {ex.Message}");
+        }
+        return ResponseEnvelope<string>.Ok($"{name}: stopped");
     }
 
     /// <summary>What a filter change is called in its claim on the wheel and the focuser, and in a capture's refusal.</summary>
@@ -226,7 +244,7 @@ internal sealed partial class DeviceOperations
             {
                 // The pole of the mount's own hemisphere has no right ascension, so a goto there landed on whatever RA the
                 // mount chose. The move that means "point at the pole" is going home, where the mount can.
-                if (mount.CanFindHome && Math.Abs(dec) >= 90 - MountGoto.PoleToleranceDegrees && MountGoto.IsSitesCelestialPole(dec, await mount.GetSiteLatitudeAsync(ct)))
+                if (mount.CanFindHome && Math.Abs(dec) >= 90 - MountGoto.PoleToleranceDegrees && MountGoto.IsSitesCelestialPole(dec, await mount.ReadStatusAsync(mount.GetSiteLatitudeAsync, ct)))
                 {
                     step.Report($"Going home ({target} is the pole)");
                     await GoHomeAsync(mount, name, target, ct);
@@ -275,7 +293,7 @@ internal sealed partial class DeviceOperations
             {
                 await mount.ParkAsync(ct);
                 var deadline = timeProvider.GetUtcNow() + ParkTimeout;
-                while (!await mount.AtParkAsync(ct))
+                while (!await mount.ReadStatusAsync(mount.AtParkAsync, ct))
                 {
                     if (timeProvider.GetUtcNow() > deadline)
                     {
@@ -448,7 +466,7 @@ internal sealed partial class DeviceOperations
             }
             // The pulse runs on after its start returns: the nudge is done when the mount says so, or a generous while after.
             var deadline = timeProvider.GetUtcNow() + pulse + TimeSpan.FromSeconds(5);
-            while (await mount.IsPulseGuidingAsync(ct))
+            while (await mount.ReadStatusAsync(mount.IsPulseGuidingAsync, ct))
             {
                 if (timeProvider.GetUtcNow() > deadline)
                 {
