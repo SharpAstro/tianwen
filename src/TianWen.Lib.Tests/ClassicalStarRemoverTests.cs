@@ -517,8 +517,8 @@ public class ClassicalStarRemoverTests(UnequalSkiesFixture unequal, ITestOutputH
     {
         const double Deep = 5.0;
         var alone = new Injected(330.3, 330.8, 400.0, true);
-        var onNebula = new Injected(700.2, 690.6, 200.0, true);
-        (double X, double Y, double Peak, double Widths) nebula = (onNebula.X, onNebula.Y, 2.0 * Sigma, 40.0);
+        var onNebula = new Injected(700.2, 690.6, 60.0, true);
+        (double X, double Y, double Peak, double Widths) nebula = (onNebula.X, onNebula.Y, 2.4 * Sigma, 40.0);
         Injected[] others = [.. Enumerable.Range(0, 49).Select(static i => new Injected(120.0 + (130.0 * (i % 7)) + (0.13 * i), 122.0 + (130.0 * (i / 7)) + (0.07 * i), 4.0 * Deep, true))
             .Where(s => new[] { alone, onNebula }.All(b => Math.Abs(s.X - b.X) > 70.0 || Math.Abs(s.Y - b.Y) > 70.0))];
         Injected[] bright = [alone, onNebula, .. others];

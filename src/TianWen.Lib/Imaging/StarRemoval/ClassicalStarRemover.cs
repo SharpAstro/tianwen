@@ -301,9 +301,6 @@ public static class ClassicalStarRemover
     private const double LitTimes = 2.0;
     private const double LitSigma = 0.6;
 
-    // Where the others' light for its height comes to so few noises a star has none left.
-    private const double GoneSigma = 0.25;
-
     // Where a star is held against the others, px from its middle: past its burnt top, and as far as a photo's brightest stars have light.
     private const int LitFromPx = 11;
     private const int LitToPx = 28;
@@ -2353,33 +2350,20 @@ public static class ClassicalStarRemover
         }
 
         // What of a bright star's own light is the star's, by what the photo's others have for its height. Its own is what is the same all round it, and so
-        // is the level of a nebula that it stands on, the bend of the sky about it, and a nebula that it lights. So what it still has where a star of its
-        // height has none left is no light of its own, nor nearer in: that level comes off all of it. A star that then stands far over the others near its
-        // top lights up a nebula. It has the others' light in the place of its own, and from the ring named on what is left is its nebula.
-        private (float[][] Light, double[] Level, int NebulaFromPx) HeldToTheOthers(float[][] own, double[] heights, double topRadius, double sigma, float[][] starlight)
+        // is a nebula that it lights. A star that stands far over the others near its top lights one: it has the others' light in the place of its own, and
+        // from the ring named on what is left is its nebula.
+        private (float[][] Light, int NebulaFromPx) HeldToTheOthers(float[][] own, double[] heights, double topRadius, double sigma, float[][] starlight)
         {
             // Its burnt top and the ring beside it stay as they were measured: they are filled anyway, and the others' tops are as wide as they are high.
             var top = (int)Math.Ceiling(topRadius) + 3;
             var held = Math.Max(LitFromPx, top + 1);
-            var gone = held;
-            while (gone < MaxSubtractRadius - 1 && Enumerable.Range(0, _channels).Average(c => heights[c] * starlight[c][gone]) > GoneSigma * sigma)
-            {
-                gone++;
-            }
-            var level = new double[_channels];
-            var light = new float[_channels][];
-            for (var c = 0; c < _channels; c++)
-            {
-                level[c] = gone < own[c].Length ? Math.Max(0.0, own[c][gone] - (heights[c] * starlight[c][gone])) : 0.0;
-                light[c] = Array.ConvertAll(own[c], v => (float)Math.Max(0.0, v - level[c]));
-            }
             // How far its light in a ring stands over so many times the others', all colours together.
             double Over(int b, double times)
             {
                 var sum = 0.0;
                 for (var c = 0; c < _channels; c++)
                 {
-                    sum += (b < light[c].Length ? light[c][b] : 0f) - (times * heights[c] * starlight[c][b]);
+                    sum += (b < own[c].Length ? own[c][b] : 0f) - (times * heights[c] * starlight[c][b]);
                 }
                 return sum / _channels;
             }
@@ -2390,7 +2374,7 @@ public static class ClassicalStarRemover
             }
             if (over <= LitSigma * sigma)
             {
-                return (light, level, 0);
+                return (own, 0);
             }
             // One star's light is off the others' by up to a half. Nearer in, what is left is as much that as the nebula: a white ring stood in the middle
             // of NGC 2023. So its place is filled out to where that is an eighth of the nebula at most, or a noise.
@@ -2404,6 +2388,7 @@ public static class ClassicalStarRemover
             {
                 reach--;
             }
+            var light = new float[_channels][];
             for (var c = 0; c < _channels; c++)
             {
                 light[c] = new float[reach];
@@ -2412,7 +2397,7 @@ public static class ClassicalStarRemover
                     light[c][b] = b <= top && b < own[c].Length ? own[c][b] : (float)(heights[c] * starlight[c][b]);
                 }
             }
-            return (light, level, from);
+            return (light, from);
         }
 
         // The sky's slope across a star in each colour: a plane through the medians of 64 patches of a ring round it, from where its light ends. A symmetric
@@ -2555,8 +2540,7 @@ public static class ClassicalStarRemover
             fit.ProfileMargin = fit.Look == Look.First ? double.PositiveInfinity : ProfileClampSigma * sigma;
             if (_starlight is { } starlight && (fit.Heights ?? HeightsByTheOthers(profile, plateauRadius, starlight)) is { } heights)
             {
-                (profile, var level, fit.NebulaFromPx) = HeldToTheOthers(profile, heights, plateauRadius, sigma, starlight);
-                farSky = [.. farSky.Zip(level, static (sky, more) => sky + more)];
+                (profile, fit.NebulaFromPx) = HeldToTheOthers(profile, heights, plateauRadius, sigma, starlight);
                 if (fit.NebulaFromPx > 0)
                 {
                     // The others' light holds none of this star's own, to dig a notch between its spikes (AddProfileAt).
