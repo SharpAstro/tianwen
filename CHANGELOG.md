@@ -68,7 +68,8 @@ store's sessions stay as they are; `--rebuild-session` stacks one again.
 **No red tails on the stars near the edge of a wide photo** (#2916). A lens draws each colour at a slightly different size; a 24 mm lens behind a
 dual-band filter puts red nearly 3 pixels further out than green in the corners. The stacker moved red and blue as a whole and could not undo that. It now
 reads off the stars how much larger the lens draws each colour, once for the whole run, and makes it as small as green without resampling
-the frames once more. `image channel-offsets` prints it for a frame, and `--no-colour-align` switches all of it off. `dataset build` aligns no
+the frames once more. A stack of too few frames for Bayer drizzle keeps about two thirds of the red tail on very small stars, since the
+demosaic has already drawn part of their red where green is. `image channel-offsets` prints it for a frame, and `--no-colour-align` switches all of it off. `dataset build` aligns no
 colours, as before.
 
 **Red and blue are put where they belong in photos with small stars, too** (#2916). On frames whose stars are under 2 pixels wide, the stacker

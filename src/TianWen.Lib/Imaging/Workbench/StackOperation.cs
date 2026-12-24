@@ -164,7 +164,8 @@ public sealed class StackOperation(ILogger<StackingPipeline>? logger = null) : R
     /// made again when its bias or dark flats are other frames (<see cref="MasterSet.Pedestal"/>), so the same settings give other masters of such
     /// a folder. Version 4 (2026-12-24, #2815): each frame's sky is levelled place by place before a drizzle's deposit
     /// (<see cref="LocalSky"/>) and before a clip (<see cref="FrameDrift"/>), which moves the pixels of every master but one nothing is clipped from. Version 5 (2026-12-24, #2916):
-    /// a colour that the lens draws larger than green is made as small as green (<see cref="ChannelShifts.Larger"/>).</remarks>
+    /// a colour that the lens draws larger than green is made as small as green (<see cref="ChannelShifts.Larger"/>), and where a frame has its red and blue
+    /// is read off all its stars together (<see cref="Image.ChannelOffsets"/>).</remarks>
     public override OperationDescription Description { get; } = new(
         Id, Version: 5, Title: "Stack", Verb: "stack", OperationOutputKind.Stored, ExtraInputs: [], Settings: SettingsListed)
     {
