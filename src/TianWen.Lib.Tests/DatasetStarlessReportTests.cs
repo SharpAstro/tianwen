@@ -2,6 +2,7 @@ using Shouldly;
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Text.Json;
 using System.Threading.Tasks;
 using TianWen.Lib.Imaging;
@@ -205,6 +206,36 @@ public class DatasetStarlessReportTests(ITestOutputHelper output) : IDisposable
         File.Delete(profilePath);
         (await DatasetStarlessReport.RunAsync(options with { ProfilesOnly = true }, cancellationToken: ct)).Measured.ShouldBe(1);
         (await File.ReadAllTextAsync(profilePath, ct)).ShouldBe(written);
+    }
+
+    // #2920 review: a back-fill follows what each plate was built from, never the run's option. The command takes the giants out by
+    // default, and a plate built without the step (every stored one) would be given the profile of another calibration.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AProfileIsMeasuredAsItsPlateWasBuilt(bool plateWithGiantsOut)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        Directory.CreateDirectory(_root);
+        var masterPath = Path.Combine(_root, "master.fits");
+        GiantStarScene.Draw(size: 320, channels: 1, spikes: false, reflection: false, stars: 120, nebula: 0, seed: 7).PhotoImage.WriteToFitsFile(masterPath);
+        var (outRoot, platesDir) = (Path.Combine(_root, "out"), Path.Combine(_root, "out", "plates"));
+        var options = new DatasetStarlessReport.RunOptions([masterPath], outRoot, ProbeHoles: 0, GiantsFirst: plateWithGiantsOut);
+        (await DatasetStarlessReport.RunAsync(options, cancellationToken: ct)).Measured.ShouldBe(1);
+        var profilePath = StarlessFieldProfile.PathFor(platesDir, "master");
+        var written = await File.ReadAllTextAsync(profilePath, ct);
+
+        File.Delete(profilePath);
+        (await DatasetStarlessReport.RunAsync(options with { ProfilesOnly = true, GiantsFirst = !plateWithGiantsOut }, cancellationToken: ct))
+            .Measured.ShouldBe(1);
+
+        (await File.ReadAllTextAsync(profilePath, ct)).ShouldBe(written);
+        var lines = await File.ReadAllLinesAsync(Path.Combine(outRoot, "stats", DatasetStarlessReport.ProvenanceFileName), ct);
+        JsonSerializer.Deserialize(lines[^1], DatasetStarlessJsonContext.Default.StarlessRunProvenance).ShouldNotBeNull().GiantsFirst.ShouldBeFalse();
+        var report = await File.ReadAllTextAsync(Path.Combine(outRoot, "stats", DatasetStarlessReport.ReportFileName), ct);
+        var row = report.Split('\n').Where(static l => l.StartsWith("| master.fits ", StringComparison.Ordinal)).ShouldHaveSingleItem();
+        row.Contains("(no giant step)", StringComparison.Ordinal).ShouldBe(!plateWithGiantsOut);
+        row.Contains("(1 giants)", StringComparison.Ordinal).ShouldBe(plateWithGiantsOut);
     }
 
     /// <summary>A small mono master: a flat sky, white noise and a scatter of round Moffat stars.</summary>

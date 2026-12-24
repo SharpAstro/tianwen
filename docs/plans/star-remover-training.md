@@ -1808,7 +1808,8 @@ it out, and the report says which it was). The builder then works on a photo wit
 - **The plate's list of stars and its masks hold the giants**, since the training tiles are cut by them. A giant's middle is marked as filled and
   not as subtracted: 11 of the 280 are wider than the 30 px that a pair leaves out round a burnt-out star, and what is in there is a guess, no
   truth.
-- **The field's star form**, which the drawn stars of the training take, is measured on the photo without its giants too.
+- **The field's star form**, which the drawn stars of the training take, is measured on the photo without its giants too. A profile
+  measured afterwards (`--profiles-only`) follows the store's record of each plate, not the run's option.
 
 **Measured on six photos** with 117 giants: how many of a photo's giants leave a place more than twice as uneven as what is round it, how many
 more than five times, and the worst. The stored plates are the full bake's; the builder without the step is the one of the same day, which asks

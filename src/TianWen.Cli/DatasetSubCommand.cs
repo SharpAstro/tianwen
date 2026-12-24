@@ -977,14 +977,14 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
         var profilesOnlyOpt = new Option<bool>("--profiles-only")
         {
             Description = "Build no plate: give each plate already in <out>/plates the field profile its builder subtracted with " +
-                          "(<stem>_plate.profile.json), where it has none (every one with --force), checked against the store's record.",
+                          "(<stem>_plate.profile.json), where it has none (every one with --force), checked against the store's record, which also says whether the giants were taken out first.",
         };
 
         var noGiantStepOpt = new Option<bool>("--no-giant-step")
         {
             Description = "Do not take the giant stars out first. By default a star as bright as Antares is measured on the master itself, its halo, "
                 + "rays, spikes and reflection, and taken out before the builder, which has one form for every star, sees it (image remove-giants "
-                + "is the step alone).",
+                + "is the step alone). Not with --profiles-only, which follows each plate's record.",
         };
         var catalogueOpt = ImageSubCommand.CoreCatalogueOption();
         catalogueOpt.Description = "The star catalogue asked, on a plate-solved master, which points of light can be stars: a small nebula it has no star for "
@@ -1028,6 +1028,10 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
             if (result.GetResult(detectionSigmaOpt) is not null && result.GetValue(profilesOnlyOpt))
             {
                 result.AddError("--detection-sigma cannot be combined with --profiles-only: no plate is built, the plates keep the threshold they were made with.");
+            }
+            if (result.GetValue(noGiantStepOpt) && result.GetValue(profilesOnlyOpt))
+            {
+                result.AddError("--no-giant-step cannot be combined with --profiles-only: each profile is measured as its plate was built, by the store's record.");
             }
         });
 
