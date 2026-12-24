@@ -68,8 +68,13 @@ store's sessions stay as they are; `--rebuild-session` stacks one again.
 **No red tails on the stars near the edge of a wide photo** (#2916). A lens draws each colour at a slightly different size; a 24 mm lens behind a
 dual-band filter puts red nearly 3 pixels further out than green in the corners. The stacker moved red and blue as a whole and could not undo that. It now
 reads off the stars how much larger the lens draws each colour, once for the whole run, and makes it as small as green without resampling
-the frames once more. `image channel-offsets` prints it for a frame. A stack whose lens shows no such difference is placed as before, and `--no-colour-align`
-switches all of it off. `dataset build` aligns no colours, as before.
+the frames once more. `image channel-offsets` prints it for a frame, and `--no-colour-align` switches all of it off. `dataset build` aligns no
+colours, as before.
+
+**Red and blue are put where they belong in photos with small stars, too** (#2916). On frames whose stars are under 2 pixels wide, the stacker
+misread how far red and blue lie from green, since each star lights only one or two of the sensor's red or blue pixels. On a 24 mm night it moved
+blue 0.2 pixels away from green instead of leaving it there. It now reads each colour off all the stars together, which on test stars of that size is right
+to 0.01 pixels. `ChannelOffsetOptions.MaxOffsetPx` is now how far a colour as a whole may lie off, 5 pixels, no longer a limit for each star.
 
 **A training store chooses its demosaic** (#2787): `dataset build --debayer` sets how a colour session it does not
 Bayer-drizzle is demosaiced, VNG by default as before. On small stars VNG makes red and blue about a fifth wider than

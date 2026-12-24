@@ -5,6 +5,7 @@ using System.Threading.Tasks;
 using Shouldly;
 using TianWen.Lib.Devices;
 using TianWen.Lib.Imaging;
+using TianWen.Lib.Imaging.Stacking;
 using Xunit;
 
 namespace TianWen.Lib.Tests;
@@ -148,6 +149,90 @@ public class ChannelOffsetsTests(ITestOutputHelper output)
         var shifts = ChannelShifts.From(read, new Vector3((float)read.Red.Larger, 0f, 0f));
         ((double)shifts.Red.X).ShouldBe(RedShift.Dx, Tolerance);
         ((double)shifts.Red.Y).ShouldBe(RedShift.Dy, Tolerance);
+    }
+
+    /// <summary>
+    /// Stars as a short lens draws them: green and blue 1.5 px wide, red blurred by <paramref name="redSigma"/>, at places drawn at random, so that they stand
+    /// anywhere in the 2 x 2 cell. Blue lies exactly on green.
+    /// </summary>
+    private static Image NarrowStars(int count, (double Dx, double Dy) red, double redLarger, double redSigma, double blueGain = 0.7)
+    {
+        const int width = 1500, height = 1100, reach = 12;
+        const double narrow = 0.64, apart = 30;
+        var rnd = new Random(2916);
+        var data = new float[height, width];
+        for (var y = 0; y < height; y++)
+        {
+            for (var x = 0; x < width; x++)
+            {
+                data[y, x] = 1000f + (float)(Noise * Gaussian(rnd));
+            }
+        }
+        var stars = new List<(double X, double Y)>();
+        while (stars.Count < count)
+        {
+            var (x, y) = (reach + (rnd.NextDouble() * (width - (2 * reach))), reach + (rnd.NextDouble() * (height - (2 * reach))));
+            if (stars.Exists(s => Math.Sqrt(((s.X - x) * (s.X - x)) + ((s.Y - y) * (s.Y - y))) < apart))
+            {
+                continue;
+            }
+            stars.Add((x, y));
+            var peak = 1500 * Math.Pow(10, rnd.NextDouble());
+            for (var py = Math.Max(0, (int)y - reach); py <= Math.Min(height - 1, (int)y + reach); py++)
+            {
+                for (var px = Math.Max(0, (int)x - reach); px <= Math.Min(width - 1, (int)x + reach); px++)
+                {
+                    var colour = (py & 1) + (px & 1); // RGGB
+                    var sigma = colour == 0 ? redSigma : narrow;
+                    var (cx, cy) = colour == 0
+                        ? (x + red.Dx + (redLarger * (x - ((width - 1) / 2d))), y + red.Dy + (redLarger * (y - ((height - 1) / 2d))))
+                        : (x, y);
+                    var top = peak * (colour == 0 ? 0.6 : colour == 1 ? 1 : blueGain) * narrow * narrow / (sigma * sigma);
+                    data[py, px] += (float)(top * Math.Exp(-(((px - cx) * (px - cx)) + ((py - cy) * (py - cy))) / (2 * sigma * sigma)));
+                }
+            }
+        }
+        return new Image([data], BitDepth.Float32, 16000f, 0f, 0f, Meta(0, 0));
+    }
+
+    // Stars 1.5 px wide light one or two photosites of a colour. Read star by star, and counted when red and blue both lay within a pixel of green, a red to
+    // one side took blue off its place by 0.3 px and lost most of its own shift (#2916): the 24 mm frames of a lens with red 0.12 % larger.
+    [Theory]
+    [InlineData(0.33, 0.09, 0.0012, 2.0)]
+    [InlineData(0.33, 0.09, 0, 2.0)]
+    [InlineData(-0.2, 0.4, 0, 0.64)]
+    [InlineData(0, 0, 0, 2.0)]
+    public async Task NarrowStarsReadWhereTheirLightLies(double dx, double dy, double larger, double redSigma)
+    {
+        var mosaic = NarrowStars(600, (dx, dy), larger, redSigma);
+        // As the stacker finds them.
+        var defaults = new StackingOptions(string.Empty, string.Empty);
+        var (stars, _) = await FrameRegistration.DetectAsync(mosaic, defaults.CentroidDebayerAlg, defaults.SnrMin, defaults.MinStars,
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        var read = mosaic.ChannelOffsets(stars);
+
+        output.WriteLine($"{read.StarsUsed} of {stars.Count} stars; red ({read.Red.Dx:0.000}, {read.Red.Dy:0.000}) error {read.Red.ErrorX:0.000}, "
+            + $"{read.Red.Larger * 100:0.0000} % (error {read.Red.LargerError * 100:0.0000}); blue ({read.Blue.Dx:0.000}, {read.Blue.Dy:0.000}) error {read.Blue.ErrorX:0.000}");
+        read.StarsUsed.ShouldBeGreaterThan(400);
+        var shifts = ChannelShifts.From(read, new Vector3((float)larger, 0f, 0f));
+        ((double)shifts.Red.X).ShouldBe(dx, 0.06);
+        ((double)shifts.Red.Y).ShouldBe(dy, 0.06);
+        ((double)shifts.Blue.X).ShouldBe(0d, 0.06);
+        ((double)shifts.Blue.Y).ShouldBe(0d, 0.06);
+        read.Red.Larger.ShouldBe(larger, 1.5e-4);
+        read.Red.ErrorX.ShouldBeLessThan(0.03);
+    }
+
+    [Fact]
+    public async Task AColourWithoutLightReadsNothing()
+    {
+        var mosaic = NarrowStars(300, (0, 0), 0, 0.64, blueGain: 0);
+        var (stars, _) = await FrameRegistration.DetectAsync(mosaic, new StackingOptions(string.Empty, string.Empty).CentroidDebayerAlg, 5f, 20,
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        stars.Count.ShouldBeGreaterThan(200);
+        mosaic.ChannelOffsets(stars).IsMeasured.ShouldBeFalse();
     }
 
     /// <summary>

@@ -668,11 +668,22 @@ middle, the further apart its colours lie. With a 24 mm lens behind a dual-band 
 the 24 mm photo. So a colour is placed by its shift and made as small as green about the frame's middle (`ChannelShifts.Larger`).
 
 **The one primitive.** `Image.ChannelOffsets(stars, reference: green)` (`TianWen.Lib.Imaging`,
-`Image.ChannelOffsets.cs`) is the ONLY place a colour's offset is measured: the median centroid offset of each colour from the
-reference over the frame's stars, with the star count and the stars' spread, on a raw Bayer mosaic (each colour on its own
+`Image.ChannelOffsets.cs`) is the ONLY place a colour's offset is measured: how far each colour's light lies from the
+reference over the frame's stars, with the star count and what one star alone is off by, on a raw Bayer mosaic (each colour on its own
 photosites at their TRUE positions, the cell position taken out) and on a debayered image alike. A frame with too few usable
 stars reads nothing (`ChannelOffsetsResult.IsMeasured` false, NaN, never zero). The stacker, `tianwen image channel-offsets`
 and any later reader (the viewer, the session) ask it and never re-derive it.
+
+**A colour is read off all the stars together, never star by star (`ColourSums`, #2916).** Red and blue have a photosite every second pixel. A star
+1.5 px wide, as a short lens draws it, lights one or two of them, and its own centroid is its nearest photosite: half a pixel of scatter a star.
+That alone would even out. But a star counted only when red and blue both read within a pixel of green, so a red that lies to one side chose the
+stars by their place in the cell, and with them blue. On drawn stars 1.5 px wide with blue exactly on green, 8 to 14 % of them passed and said blue
+lay 0.3 px off; on the 24 mm night of 2025-01-14 a frame read red at (+0.17, +0.31) px and blue at (-0.06, -0.21) where its finished stack has them
+at (+0.33, +0.09) and (0, 0), so the alignment put blue 0.2 px OFF its place. Stars wide enough to be read one by one leaned too where the lens
+draws red larger, since the ones near the edge lay over the pixel. Now each star's light under a round weight and its first moment about where the
+law puts it are added over the stars and divided once, at the end: what the photosites miss of one star they have too much of in another. The
+weight follows the colour's own width (1.2 times it, 2 to 4 px), and no star is left out for what its red or blue says. On the drawn stars that
+reads both colours within 0.01 px over 300 of them. The reference is still read star by star: green has a photosite in every row and column.
 
 **Where it applies.** The measure pass reads each colour frame's offsets once, on the CALIBRATED MOSAIC with the stars its
 detection just found (no second detection pass), as `ChannelShifts` in the frame's own source pixels, taken out BEFORE the
@@ -680,8 +691,7 @@ registration transform (dispersion belongs to the optics and the frame's axes, n
 
 - **How much larger a colour is, is the run's** (`ColourMagnification.OfRun`): the middle one of the frames' own readings, since it belongs to the
   lens and the filter and one frame's few stars say it badly. A frame with too few stars for a reading has it too. It is taken out where it stands three
-  times over its error and moves a colour by 0.05 px in the corner; else the frames are placed by their shifts alone, as before. A star near the
-  edge can lie over the 1 px at which a colour counts for a wrong star, so a frame is read again where the first reading puts each colour.
+  times over its error and moves a colour by 0.05 px in the corner; else the frames are placed by their shifts alone, as before.
 - **Debayered paths** (in-RAM warp producer, `TilePipelined`): each colour plane is warped by `ChannelShifts.Compose`, its own
   translation and its size, then the frame's transform: one resampling, as before. These planes come out of a demosaic that pulled red and blue toward green, so the
   strategies remove the offsets the demosaic LEFT (a second reading, taken once in the measure pass on the same demosaic the

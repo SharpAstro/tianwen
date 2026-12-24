@@ -18,63 +18,8 @@ internal static class ColourMagnification
     // What a run's magnification has to move in the corner to be taken out at all, px, and by how many times it has to stand over its own error.
     private const double LeastAtCornerPx = 0.05, LeastOverError = 3;
 
-    // The error of a median, over that of a mean; of the middle slope, over that of a straight line's.
-    private const double MedianError = 1.2533, SlopeError = 1.1;
-
-    /// <summary>
-    /// The share off the stars of one frame: each star's place, and how far the colour lies from the reference there. The middle slope over all
-    /// pairs of stars, along both axes, each pair counting by how far apart the two stand, so neither a wrong star nor where the middle
-    /// is matters. 0 for fewer than <see cref="MinStars"/>.
-    /// </summary>
-    public static float Fit(ReadOnlySpan<float> x, ReadOnlySpan<float> y, ReadOnlySpan<float> dx, ReadOnlySpan<float> dy)
-    {
-        var count = x.Length;
-        if (count < MinStars)
-        {
-            return 0f;
-        }
-        using var slopes = ArrayPoolHelper.Rent<float>(count * (count - 1));
-        using var weights = ArrayPoolHelper.Rent<float>(count * (count - 1));
-        var slope = slopes.AsSpan();
-        var weight = weights.AsSpan();
-        var pairs = 0;
-        for (var i = 1; i < count; i++)
-        {
-            for (var j = 0; j < i; j++)
-            {
-                var (alongX, alongY) = (x[i] - x[j], y[i] - y[j]);
-                if (alongX != 0f)
-                {
-                    (slope[pairs], weight[pairs]) = ((dx[i] - dx[j]) / alongX, MathF.Abs(alongX));
-                    pairs++;
-                }
-                if (alongY != 0f)
-                {
-                    (slope[pairs], weight[pairs]) = ((dy[i] - dy[j]) / alongY, MathF.Abs(alongY));
-                    pairs++;
-                }
-            }
-        }
-        var share = StatisticsHelper.WeightedMedian(slope[..pairs], weight[..pairs]);
-        return float.IsFinite(share) ? share : 0f;
-    }
-
-    /// <summary>What <see cref="Fit"/>'s share is off by: the stars' own scatter about it (<paramref name="spreadX"/>, <paramref name="spreadY"/>, px)
-    /// over how far they lie from their middle <paramref name="at"/>. NaN for too few.</summary>
-    public static double ErrorOf(ReadOnlySpan<float> x, ReadOnlySpan<float> y, Vector2 at, double spreadX, double spreadY)
-    {
-        if (x.Length < MinStars)
-        {
-            return double.NaN;
-        }
-        var lever = 0.0;
-        for (var i = 0; i < x.Length; i++)
-        {
-            var (fromX, fromY) = ((double)x[i] - at.X, (double)y[i] - at.Y);
-            lever += (fromX * fromX) + (fromY * fromY);
-        }
-        return lever > 0 ? SlopeError * Math.Sqrt(((spreadX * spreadX) + (spreadY * spreadY)) / 2 / lever) : double.NaN;
-    }
+    // The error of a median, over that of a mean.
+    private const double MedianError = 1.2533;
 
     /// <summary>
     /// The shares of red, green and blue for a whole run. They belong to the lens and the filter, so the frames' middle one is every frame's, and a
