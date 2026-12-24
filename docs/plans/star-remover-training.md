@@ -2009,7 +2009,7 @@ and not in noises.
 #### Burnt-out stars on the brightest nebula (2026-12-25, #2934)
 
 In the middle of Orion's nebula Theta2 Orionis A and B stood in the truth plate as they stand in the photo, and in the Lagoon's middle Herschel 36, the star
-by the Hourglass: some of the brightest stars of those photos. Beside Herschel 36 a fourth left a ring. Of the 138 colour plates stored for the bake of
+by the Hourglass: some of the brightest stars of those photos. Beside Herschel 36 a fourth left a ring. Of the 123 colour plates stored for the bake of
 2026-10-12 six have such stars standing, nine or more: Orion on two nights, the Lagoon in two stacks, the Trifid and the Tarantula.
 
 **Why.** A source is weighed in the noise round it, and on a rough bright nebula that noise is the nebula's own structure: Theta2 A stands at 18 of it, Herschel 36
