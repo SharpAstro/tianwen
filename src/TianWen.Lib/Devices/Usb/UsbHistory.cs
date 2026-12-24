@@ -181,7 +181,10 @@ public sealed class UsbHistory(ITimeProvider timeProvider) : IUsbHistory
             }
 
             var over = incident with { IsOver = true };
-            reports.Add(ReportOf(over, state.Ports, inUse));
+            if (ReportOf(over, state.Ports, inUse) is { } report)
+            {
+                reports.Add(report);
+            }
             // One that only brought devices has nothing more to answer.
             if (!over.Left.IsEmpty)
             {
@@ -189,10 +192,7 @@ public sealed class UsbHistory(ITimeProvider timeProvider) : IUsbHistory
             }
         }
 
-        if (reports.Count > 0)
-        {
-            Volatile.Write(ref _state, state with { Incidents = kept.ToImmutable() });
-        }
+        Volatile.Write(ref _state, state with { Incidents = kept.ToImmutable() });
         return reports.ToImmutable();
     }
 
@@ -304,21 +304,32 @@ public sealed class UsbHistory(ITimeProvider timeProvider) : IUsbHistory
     private static UsbIncident SeenAt(UsbIncident incident, DateTimeOffset now)
         => incident with { DueAt = now + (incident.IsSomethingMissing ? WaitForReturn : Quiet) };
 
-    private static UsbReport ReportOf(UsbIncident incident, ImmutableArray<ListedSerialPort> portsNow, IReadOnlyList<DeviceBase> inUseNow)
+    /// <summary>
+    /// What there is to say of an incident that is over; null for nothing: it was said already, and all that came back since was a camera without
+    /// its firmware, which it has by now (<see cref="WithoutBareFormOf"/>).
+    /// </summary>
+    private static UsbReport? ReportOf(UsbIncident incident, ImmutableArray<ListedSerialPort> portsNow, IReadOnlyList<DeviceBase> inUseNow)
     {
         var isLate = incident.BackWhenSaid is not null;
+        // When the first of what is said happened.
+        if ((isLate ? incident.News.Concat(incident.New) : incident.Left.IsEmpty ? incident.New : incident.Left)
+            .Select(static moment => (DateTimeOffset?)moment.At).Min() is not { } began)
+        {
+            return null;
+        }
+
         var said = new List<string>();
         UsbAway? AwayOf(UsbMoment gone) => incident.AwayOf(gone.Device, NameOf(gone.Device, incident.Ports));
 
         var left = WithoutHubs(incident.Left);
-        if (isLate)
+        if (isLate && incident.News.Any())
         {
             var away = left.Select(AwayOf).OfType<UsbAway>().ToArray();
             // Its hub is back, and none of them yet.
             var hubs = away.Any(static a => a.IsNews) ? [] : incident.Left.Except(left).Select(AwayOf).OfType<UsbAway>().Where(static a => a.IsNews);
             said.Add(UsbWords.Late([.. hubs, .. away]));
         }
-        else if (!left.IsEmpty)
+        else if (!isLate && !left.IsEmpty)
         {
             said.Add(UsbWords.Incident([.. left.Select(AwayOf).OfType<UsbAway>()], inUse: false));
             said.AddRange(left.Select(gone => incident.HubItLeftWith(gone.Device)).OfType<UsbDevice>().Distinct().Select(PlaceOf));
@@ -341,8 +352,6 @@ public sealed class UsbHistory(ITimeProvider timeProvider) : IUsbHistory
             said.Add($"In use here: {UsbWords.Names([.. hit.Select(static it => it.Device.DisplayName)])}.");
         }
 
-        var began = incident.BackWhenSaid is { } before ? incident.Back.Where(back => !before.ContainsKey(back.Key)).Min(static back => back.Value.At)
-            : (incident.Left.IsEmpty ? incident.New : incident.Left).Min(static moment => moment.At);
         return new UsbReport(began, string.Join(' ', said), note, note is null ? [] : [.. hit.Select(static it => it.Device.DeviceUri.DeviceKey)]);
     }
 

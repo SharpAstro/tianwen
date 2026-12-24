@@ -444,7 +444,7 @@ public class UsbHistoryTests
         rig.Take(rig.Usb.Leave(bare));
         rig.Wait(0.5);
         rig.Take(rig.Usb.Arrive(loaded));
-        rig.Reports().ShouldHaveSingleItem().Line.ShouldBe($"USB device 1618:{loaded.ProductId:x4} arrived on USB.");
+        rig.Reports().ShouldHaveSingleItem().Line.ShouldBe($"{loaded.Product} arrived on USB.");
 
         rig.InUse = [qhy];
         rig.Wait(60);
@@ -465,8 +465,36 @@ public class UsbHistoryTests
         rig.Wait(1);
         rig.Take(rig.Usb.Leave(bare));
 
-        rig.Reports().ShouldHaveSingleItem().Line.ShouldBe("USB device 1618:0588 arrived on USB.");
+        rig.Reports().ShouldHaveSingleItem().Line.ShouldBe("QHYminiCam8-20250408 arrived on USB.");
         rig.Beside(qhy).ShouldBeNull();
+    }
+
+    /// <summary>
+    /// A camera that had not loaded its firmware dropped off with the wheel, which was said. It is plugged in again and loads it this time: one arrival,
+    /// and of the wheel there is nothing new.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_camera_back_to_load_its_firmware_is_no_news_of_the_others(bool isUsb3)
+    {
+        var (bare, loaded, _) = Qhy(isUsb3);
+        var rig = new Rig(Hub, WheelUsb, bare) { InUse = [Wheel] };
+        rig.Take(rig.Usb.Leave(bare, WheelUsb));
+        rig.Reports().ShouldHaveSingleItem().Note.ShouldNotBeNull().Kind.ShouldBe(NoteKind.UsbDeviceGone);
+
+        rig.Wait(20);
+        rig.Take(rig.Usb.Arrive(bare));
+        rig.Wait(1);
+        rig.Take(rig.Usb.Leave(bare));
+        rig.Wait(1);
+        rig.Take(rig.Usb.Arrive(loaded));
+
+        var report = rig.Reports().ShouldHaveSingleItem();
+        report.Line.ShouldBe($"{loaded.Product} arrived on USB.");
+        report.Note.ShouldBeNull();
+        rig.History.NextDue.ShouldBeNull("nothing is open any more");
+        rig.Beside(Wheel).ShouldBe("It dropped off USB 42 s earlier and is not back.");
     }
 
     /// <summary>

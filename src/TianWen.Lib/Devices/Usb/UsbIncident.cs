@@ -58,6 +58,12 @@ internal sealed record UsbIncident(IReadOnlyList<UsbDevice> Before, ImmutableArr
     /// </summary>
     public ImmutableDictionary<string, UsbMoment>? BackWhenSaid { get; init; }
 
+    /// <summary>What came back after it was last over, as it is now: it was said to be away, and is not.</summary>
+    public IEnumerable<UsbMoment> News => Left.Where(gone => IsNews(gone.Device)).Select(gone => Back[gone.Device.InstanceId]);
+
+    private bool IsNews(UsbDevice device)
+        => BackWhenSaid is { } said && Back.ContainsKey(device.InstanceId) && !said.ContainsKey(device.InstanceId);
+
     /// <summary>What left and is not back, as it was.</summary>
     public IEnumerable<UsbDevice> Missing => Left.Where(gone => !Back.ContainsKey(gone.Device.InstanceId)).Select(static gone => gone.Device);
 
@@ -139,7 +145,7 @@ internal sealed record UsbIncident(IReadOnlyList<UsbDevice> Before, ImmutableArr
             WithItsHub = hub is not null,
             IsHubBack = hub is not null && (!HasLeft(hub) || Back.ContainsKey(hub.InstanceId)),
             IsOver = IsOver,
-            IsNews = BackWhenSaid is { } said && Back.ContainsKey(device.InstanceId) && !said.ContainsKey(device.InstanceId),
+            IsNews = IsNews(device),
         };
     }
 
