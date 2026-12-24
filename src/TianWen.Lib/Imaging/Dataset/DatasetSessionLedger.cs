@@ -55,9 +55,11 @@ public static class DatasetSessionLedger
     /// their tiles' planes are cut from it (the row's <c>PlaneMeasured</c>). 5 (2026-12-16, #2785): VNG's noise floor is on the frame's
     /// own scale, so a colour master built through it is less noisy in red and blue, and every colour light's stars are measured on such a plane.
     /// 6 (2026-12-24, #2815): each frame's sky is levelled place by place before a drizzle's deposit and before a clip, so a colour master has no
-    /// stripe from one pixel row to the next; sessions of recipe 5 are kept (<see cref="OldestKeptRecipe"/>).
+    /// stripe from one pixel row to the next; sessions of recipe 5 are kept (<see cref="OldestKeptRecipe"/>). 7 (2026-12-25, #2922): the two greens of
+    /// a camera that reads them at two levels are brought to one as a light is calibrated, with or without masters, so such a camera's master
+    /// and tiles have no fine rows in green; sessions of recipes 5 and 6 are kept.
     /// </summary>
-    public const int RecipeVersion = 6;
+    public const int RecipeVersion = 7;
 
     /// <summary>
     /// The oldest recipe whose sessions a resume leaves as they are. A later one that betters some sessions and spoils none need not cost

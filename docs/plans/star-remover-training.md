@@ -1848,6 +1848,62 @@ time a giant: on four cores half a minute to two minutes on most photos, seven t
 - Close to a giant the grain is a little too smooth: 40 to 70 px from one the detail 3 to 6 px wide has 28 to 61 % of the photo's own
   height, the finest 94 to 100 %.
 
+#### Each colour of a star where it lies (2026-12-24, #2926)
+
+**The finding.** A lens draws red and blue a little to one side of green or a little larger, and the dataset's stacks keep that: 51 of the
+171 colour photos of the store of 2026-10-12 have a colour more than half a pixel off in the corners. The builder fits one place per star
+and takes all colours out there. In red that leaves a light and a dark side, which its own check then finds and fills over with made-up sky,
+at two to three times as many small stars as where the colours lie together. Beside the brightest stars an orange smudge stays on one side
+and a dark green one on the other.
+
+**Both ways, measured.** Whether the dataset should align the colours of its stacks was the owner's question of 2026-12-24. Six nights were
+stacked again with red and blue on green (#2916) and their plates compared with a third way: the stack stays as it is, and only the builder
+is given its colours laid on green. The table is the small stars, 12 to 40 noises high, where red lies furthest off; "filled" is the share
+of them filled over, "red" how rough red is at their places (1 is empty sky), each as today / stack aligned / the builder's way, which is
+the code of this section.
+
+| night | red off green | filled | red |
+| --- | --- | --- | --- |
+| Pleiades, 270 mm | 0.63 px | 73 / 30 / 27 % | 1.45 / 1.11 / 1.13 |
+| Tarantula Nebula, 270 mm | 0.60 px | 74 / 38 / 43 % | 1.18 / 1.11 / 1.12 |
+| Orion Nebula, 270 mm | 0.59 px | 64 / 31 / 34 % | 1.21 / 1.08 / 1.06 |
+| Lagoon Nebula, 138 mm | 0.34 px | 88 / 56 / 69 % | 1.17 / 1.21 / 1.12 |
+| Carina, 24 mm | 1.7 px | 84 / 82 / 82 % | 1.08 / 1.07 / 1.05 |
+| HD 71216, 130 mm | 0.1 px | 43 / 43 / 41 % | 1.15 / 1.15 / 1.14 |
+
+The smudge beside a bright star, red less green on the side red leans to less the other side, in noises: 0.61 / 0.24 / 0.32 at the brightest
+Pleiades stars more than half a pixel off, 0.25 / -0.04 / 0.05 at Carina's of 200 to 1,000 noises. Known nebulae and star clusters on the
+Tarantula photo keep their light in all three: the Ghost Head 99 to 100 %, IC 2145 97 %, NGC 2019 97 %, NGC 2005 98 %.
+
+The builder's way does about as well as another stack; it still fills more of the small stars on the Lagoon (69 % against 56 %), the Tarantula
+(43 against 38 %) and Orion (34 against 31 %). It saves
+the 10 hours of stacking 41 sessions again, and the training photos keep the gaps that photos from other programs have. The shipped remover takes stars out of both kinds of stack about equally well (red, today / aligned:
+0.67 / 0.66, 0.87 / 0.84, 0.80 / 0.77, 0.94 / 0.87, 1.01 / 1.09, 0.86 / 0.86). Whether a model trained on either would be better is not
+measured.
+
+**What is done** (`ColoursOnGreen`, around the giant step and the builder alike):
+
+- Where red and blue lie is read off the stars of the finished photo (`Image.ChannelOffsets`), a shift and a size. A colour that lies within
+  0.1 px in every corner, or not surely further off, stays as it is; with neither off the plate is the one of before, to the byte
+  (`StarlessPlateOptions.ColourGapPx`, `dataset starless-plates --colour-gap`; 0 switches it off).
+- The builder works on the photo with those colours laid on green. What it took out of each is then taken out of the photo itself, where the
+  colour lies. So nothing but star light is resampled, and away from the stars every pixel is the photo's own.
+- **A filled place takes the filling and not a difference**: a bright star's light resampled twice left a remainder of five noises. And the
+  filling's grain is drawn anew, as the photo has it there (`HoleFill.AddGrain`). Carried over, it had 78 to 80 % of the sky's in red
+  (Tarantula, Orion, Carina), since laying a colour smooths its noise.
+- The masks mark a pixel where any colour's was. The giants' filled middles stay marked as a guess in every colour.
+- The field's star form is measured on the laid colours too, so red's is no longer widened by the gap. The store's record says how far off
+  the colours lay, and a profile measured afterwards follows it.
+
+**What it does not do.**
+
+- The stored plates are as they were. Making them again, and any training on them, is the owner's word.
+- On the 24 mm photo of Carina four of five small stars are filled over whichever way it is done, since its lens throws the red out of focus
+  towards the edge and the builder has one form of a star for the whole photo.
+- In a demosaiced stack a star's red has a core nearer to green than its light lies as a whole, and the reading follows the core. With red
+  put 0.1 px further out in the corners of the Pleiades photo, by all of its light, the smudge at the brightest stars would be 0.24 noises and
+  not 0.32, and red at the small ones 1.09 and not 1.13.
+
 ### R1: the injector
 
 Designed 2026-10-03, before any code, from R0's plates and the exporter as it stands

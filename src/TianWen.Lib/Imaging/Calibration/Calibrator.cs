@@ -99,6 +99,10 @@ public sealed record Calibrator(
     /// </remarks>
     public CalibrationProvenance? Provenance { get; init; }
 
+    /// <summary>No master at all. What a caller that resolved none calibrates with, so that the light's greens are still brought
+    /// to one level (#2922): <c>null</c> in place of a calibrator would skip that too.</summary>
+    public static Calibrator NoMasters { get; } = new();
+
     /// <summary>Below this the scale is treated as exactly 1 and the dark is used verbatim, so a
     /// caller computing a ratio that lands a hair off 1.0 does not silently take the scaling path
     /// and require a bias it has no reason to supply.</summary>
@@ -144,8 +148,9 @@ public sealed record Calibrator(
     /// they got it backwards, because releasing a frame you do not own recycles pixels another
     /// holder is still reading. Taking ownership at the door retires that: each step releases the
     /// frame it just consumed (a no-op for an unbuffered intermediate, and the real handback for a
-    /// pooled or camera-owned input), and the no-masters path returns the input with its ownership
-    /// passed along. No copy, no allocation change, and nothing for a caller to decide.</para>
+    /// pooled or camera-owned input). With no master every one of those steps is skipped and the input is handed back
+    /// with its ownership passed along, except for a mosaic whose two greens stand apart: <see cref="GreenBalance"/>
+    /// then returns a new frame and releases the input (#2922). Either way there is nothing for a caller to decide.</para>
     /// <para>The alternative the plan expected to take -- always copy -- was measured and refuted:
     /// it adds 7.2 ms and 32 MiB per light and removes no allocation, because the copy's destination
     /// is the frame the caller keeps either way. See "The P1 measurement" in
@@ -153,7 +158,15 @@ public sealed record Calibrator(
     /// </summary>
     /// <exception cref="ArgumentException">A master's shape doesn't match the
     /// light's. Surfaced from <see cref="Image.Subtract"/> / <see cref="Image.Divide"/>.</exception>
-    public Image Apply(Image light)
+    /// <remarks>Last of all the two greens of a mosaic are brought to one level, where the sensor holds them at two
+    /// (<see cref="GreenBalance"/>, #2922). After the flat, which takes out what of it is a gain.</remarks>
+    public Image Apply(Image light) => Apply(light, out _);
+
+    /// <summary>
+    /// As <see cref="Apply(Image)"/>. <paramref name="greensApart"/> is how far apart the two greens stood that were brought to one level, in
+    /// a pixel's noise, and 0 where they were on one already.
+    /// </summary>
+    internal Image Apply(Image light, out float greensApart)
     {
         // Ownership arrives with the argument, so every step below can release what it consumed
         // WITHOUT asking whether it owns it -- the answer is always yes. For an intermediate with no
@@ -196,14 +209,14 @@ public sealed record Calibrator(
             result = next;
         }
 
-        return result;
+        return GreenBalance.Level(result, out greensApart);
     }
 
     /// <summary>
     /// Tile-mode calibration: applies the same arithmetic as <see cref="Apply"/>
     /// but to a single-channel slice of a light frame. Reads the corresponding
     /// region of each master directly from its <c>float[,]</c> backing array; 
-    /// no full calibrated image is materialised.
+    /// no full calibrated image is materialised. It does not level the two greens, which are read over a whole frame.
     /// </summary>
     /// <param name="lightTile">Light-frame tile pixels, row-major,
     /// length <c>regionWidth * regionHeight</c>.</param>

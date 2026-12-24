@@ -280,9 +280,9 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
                           "when its tiles are still on disk AND the session ledger (stats/sessions.jsonl) says it " +
                           "was built from the same inputs and recipe -- every light's path, size and mtime, the " +
                           "calibration library, the output-shaping options, a recipe version that is still kept -- and its " +
-                          "retained master carries the plane the recipe now writes. So a recipe 5 session is kept " +
-                          "under recipe 6 and not stacked again for the row stripe fix; --rebuild-session makes " +
-                          "it again. A session whose fingerprint moved is re-done from nothing (tiles, manifest " +
+                          "retained master carries the plane the recipe now writes. So a session of recipe 5 or 6 is " +
+                          "kept under recipe 7 and not stacked again for the row stripe or the green row fix; " +
+                          "--rebuild-session makes it again. A session whose fingerprint moved is re-done from nothing (tiles, manifest " +
                           "rows, master and sidecars replaced), and so is a kept session of an older recipe that " +
                           "would have to be registered again; one the ledger has never seen is kept only " +
                           "where its PSF record lists exactly today's lights. Use the SAME roots and gates as " +
@@ -994,6 +994,23 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
                 + "rays, spikes and reflection, and taken out before the builder, which has one form for every star, sees it (image remove-giants "
                 + "is the step alone). Not with --profiles-only, which follows each plate's record.",
         };
+        var colourGapOpt = new Option<float>("--colour-gap")
+        {
+            CustomParser = result =>
+            {
+                if (!float.TryParse(result.Tokens[0].Value, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var gap)
+                    || !float.IsFinite(gap) || gap < 0f)
+                {
+                    result.AddError("--colour-gap must be a finite number of pixels, 0 or more.");
+                    return 0f;
+                }
+                return gap;
+            },
+            DefaultValueFactory = _ => StarlessPlateOptions.Default.ColourGapPx,
+            Description = "From so far off green on, px, a master's red or blue has its stars taken out where it lies, not where green's are; how far it lies "
+                + "off is read from the stars, in the corner where it is furthest. 0 takes every star out of all colours at one place. Not with --profiles-only, "
+                + "which follows each plate's record.",
+        };
         var catalogueOpt = ImageSubCommand.CoreCatalogueOption();
         catalogueOpt.Description = "The star catalogue asked, on a plate-solved master, which points of light can be stars: a small nebula it has no star for "
             + "stays in the plate, a catalogued star on a nebula goes (auto: the star database ASTAP installs, else the embedded catalogue; none: by form alone).";
@@ -1027,7 +1044,7 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
             "Resumes: a master already in the store is skipped. Create <out>/" + DatasetStarlessReport.StopFileName +
             " to stop before the next master.")
         {
-            Options = { mastersOpt, outOpt, noPlatesOpt, probeOpt, forceOpt, profilesOnlyOpt, catalogueOpt, noGiantStepOpt, detectionSigmaOpt },
+            Options = { mastersOpt, outOpt, noPlatesOpt, probeOpt, forceOpt, profilesOnlyOpt, catalogueOpt, noGiantStepOpt, colourGapOpt, detectionSigmaOpt },
         };
         // --profiles-only builds no plate, so a threshold there would be recorded as the one the plates were made with.
         command.Validators.Add(result =>
@@ -1040,6 +1057,10 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
             if (result.GetValue(noGiantStepOpt) && result.GetValue(profilesOnlyOpt))
             {
                 result.AddError("--no-giant-step cannot be combined with --profiles-only: each profile is measured as its plate was built, by the store's record.");
+            }
+            if (result.GetResult(colourGapOpt) is { Implicit: false } && result.GetValue(profilesOnlyOpt))
+            {
+                result.AddError("--colour-gap cannot be combined with --profiles-only: each profile is measured as its plate was built, by the store's record.");
             }
         });
 
@@ -1073,9 +1094,11 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
                 new DatasetStarlessReport.RunOptions(files.ToImmutable(), parseResult.Required(outOpt),
                     WritePlates: !parseResult.GetValue(noPlatesOpt), ProbeHoles: parseResult.GetValue(probeOpt), Force: parseResult.GetValue(forceOpt),
                     ProfilesOnly: parseResult.GetValue(profilesOnlyOpt),
-                    Plate: parseResult.GetValue(detectionSigmaOpt) is { } detectionSigma
-                        ? StarlessPlateOptions.Default with { DetectionSigma = detectionSigma }
-                        : null,
+                    Plate: StarlessPlateOptions.Default with
+                    {
+                        DetectionSigma = parseResult.GetValue(detectionSigmaOpt) ?? StarlessPlateOptions.Default.DetectionSigma,
+                        ColourGapPx = parseResult.GetValue(colourGapOpt),
+                    },
                     Catalogue: CoreCatalogue.Parse(parseResult.GetValue(catalogueOpt)), GiantsFirst: !parseResult.GetValue(noGiantStepOpt)),
                 logger,
                 progress: new Progress<string>(line => consoleHost.WriteScrollable(line)),

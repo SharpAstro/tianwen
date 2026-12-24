@@ -7,6 +7,7 @@ using System.IO;
 using System.Linq;
 using System.Numerics;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
@@ -612,6 +613,15 @@ public sealed partial class StackingPipeline(
     // Per-group orchestration
     // =====================================================================
 
+    /// <summary>The selector never picks a strategy that cannot stack the lights, but one stated by hand is taken as it is.</summary>
+    private void RefuseTilePipelinedWhereItCannotStack(SensorType sensor)
+    {
+        if (TilePipelinedStrategy.RefusalFor(sensor, options.StackDebayerAlg, options.WarpInterpolation) is { } why)
+        {
+            throw new IntegrationRefusedException($"--strategy TilePipelined cannot stack these lights: {why}. Choose another, such as --strategy Float16Staged.");
+        }
+    }
+
     private async Task<GroupResult> ProcessLightGroupAsync(
         LightGroupKey key,
         string slug,
@@ -640,6 +650,13 @@ public sealed partial class StackingPipeline(
         // normalising per input frame, which is exactly what stored denominators prevent.
         var timings = new StageTimings();
         logger.LogInformation("=== Light group: {Slug} ({Count} frames) ===", slug, lightList.Count);
+
+        // Before the first light is read. A comet's layers choose for themselves where the stated strategy cannot build them, so theirs is
+        // asked once it is chosen.
+        if (options is { ForcedStrategy: IntegrationStrategyKind.TilePipelined, CometRatePxPerHour: null, CometTrack: null, CometDesignation: null })
+        {
+            RefuseTilePipelinedWhereItCannotStack(calKey.SensorType);
+        }
 
         // Calibration path. WITH a dark, bias is deliberately NOT passed: the master dark was built
         // from raw darks with no bias pre-subtraction, so the bias signal is already baked into it
@@ -839,6 +856,8 @@ public sealed partial class StackingPipeline(
         var colourUnmeasured = 0;
         var demosaicedMissing = 0;
         var demosaicedMeasuredOnRerun = 0;
+        // How far apart the two greens stood on each light that had them brought to one level (#2922).
+        var greensApart = new List<float>();
         // Each light's data digest, taken once when a manifest is in play (the offsets lookup below and the transform lookup after
         // the measure pass both join on it).
         var lightDigests = manifest is not null ? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) : null;
@@ -856,7 +875,11 @@ public sealed partial class StackingPipeline(
             var (rawSky, rawPatchiness) = cloudGrades is not null
                 ? (LightGrading.RawSkyLevel(raw), raw.SkyPatchiness(raw.ReferenceStarChannel))
                 : (float.NaN, float.NaN);
-            var calibrated = calibrator.Apply(raw);
+            var calibrated = calibrator.Apply(raw, out var apart);
+            if (apart > 0f)
+            {
+                greensApart.Add(apart);
+            }
             // BEFORE DetectAsync, whose internal debayer can rescale the calibrated frame in
             // place: the accumulator must see the same values the integration producers' own
             // Apply emits. (The outlier test is scale-invariant per frame, but seeing the
@@ -968,6 +991,12 @@ public sealed partial class StackingPipeline(
             });
         }
         timings.Record(StageNames.Measure, measureStart, lightList.Count, measuredPixels);
+        if (greensApart.Count > 0)
+        {
+            logger.LogInformation(
+                "  the camera's two greens stand {Apart:0.00} of a pixel's noise apart on {Count} of {Total} lights; each is brought to one level",
+                StatisticsHelper.MedianFast(CollectionsMarshal.AsSpan(greensApart)), greensApart.Count, lightList.Count);
+        }
         var colourLarger = ColourMagnification.OfRun(colourReadings);
         if (colourShifts is not null)
         {
@@ -2085,7 +2114,8 @@ public sealed partial class StackingPipeline(
                 stagingDir: stagingDir,
                 sensorType: key.CalibrationKey.SensorType,
                 stagingDiskKind: DiskKind.Ssd,
-                interpolation: options.WarpInterpolation);
+                interpolation: options.WarpInterpolation,
+                debayer: options.StackDebayerAlg);
             // Build the strategy pool. Two reasons to deviate from the default:
             //   1) --no-bayer-drizzle: filter both drizzle variants out so
             //      auto-pick falls back to the standard path.
@@ -2182,9 +2212,9 @@ public sealed partial class StackingPipeline(
             var selection = IntegrationStrategySelector.PickForHost(
                 probe, options.NominalProbe, matched.Count, preferredStrategy, pool);
             logger.LogInformation("  [strategy] picked {Kind} -- {Notes}", selection.Chosen.Kind, selection.Notes);
-            if (options.WarpInterpolation == WarpInterpolation.Lanczos3Rooted && selection.Chosen.Kind == IntegrationStrategyKind.TilePipelined)
+            if (selection.Chosen.Kind == IntegrationStrategyKind.TilePipelined)
             {
-                throw new InvalidOperationException("--warp-interpolation Lanczos3Rooted shifts whole frames, which --strategy TilePipelined does not: choose another, such as --strategy Float16Staged (#2444).");
+                RefuseTilePipelinedWhereItCannotStack(key.CalibrationKey.SensorType);
             }
             if (colourShifts is { Count: > 0 } && demosaicedShifts is null
                 && selection.Chosen.Kind is not (IntegrationStrategyKind.BayerDrizzle or IntegrationStrategyKind.TilePipelinedDrizzle))
