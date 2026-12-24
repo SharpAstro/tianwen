@@ -59,7 +59,8 @@ pair and a cluster are still left to the remover.
 
 **A colour stack has no stripes from one pixel row to the next** (#2815). Where the sky changed over a night in one part of the photo (haze, a
 cloud, a gradient that turns), a stack could have every second row of red and blue pixels at another level than the rows between, in the worst photo
-by nearly three times its grain. Each frame's sky is now levelled place by place before the frames are clipped or drizzled. `dataset build` prints
+by nearly three times its grain. Each frame's sky is now levelled place by place before the frames are clipped or drizzled, and a frame with a roof, a
+tree or a thick cloud before part of its sky has no part in the stack there, so the stars behind it keep their light. `dataset build` prints
 how far each stack's rows, columns and checkerboard stand apart and warns of a striped one, and `dataset check-training` fails data cut from one. A
 store's sessions stay as they are; `--rebuild-session` stacks one again.
 

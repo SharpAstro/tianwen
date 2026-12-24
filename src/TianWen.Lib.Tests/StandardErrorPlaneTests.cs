@@ -211,7 +211,7 @@ public class StandardErrorPlaneTests(ITestOutputHelper output)
         using var drift = new FrameDrift.Reader();
         var staged = images.Select(i => new StagedAlignedFrame(StreamingFrameReader.InMemoryOnly(i), i.ImageMeta, i.MaxValue, i.Pedestal, null, null)
         {
-            DriftBlocks = measureDrift ? drift.Read(i) : null,
+            Sky = measureDrift ? drift.Read(i) : null,
         }).ToList();
         var options = new IntegrationOptions(Rejector: clipped ? new SigmaClipRejector() : null, ApplyNormalization: false);
         IntegrationResult result;

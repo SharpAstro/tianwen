@@ -17,8 +17,8 @@ internal interface IColumnSamples
 
 /// <summary>
 /// The per-column integration, once (#2735): fill the column from its source and normalise it, count the finite samples,
-/// take each frame's drift off where one was measured (<see cref="FrameDrift"/>), reject, combine, give the level back, take the
-/// standard error and the rejection fraction.
+/// take each frame's drift off where one was measured (<see cref="FrameDrift"/>) and leave the frames out that something stands
+/// in front of there (<see cref="SkyClip"/>), reject, combine, give the level back, take the standard error and the rejection fraction.
 /// <see cref="Integrator"/> and <see cref="StreamingIntegrator"/> differ only in where a column's samples come from
 /// (<see cref="IColumnSamples"/>) and in how a strip is read and ticked; both then finish through <see cref="Finish"/>.
 /// The order of every floating-point operation is the one both integrators had, so the planes are bit-identical.
@@ -55,7 +55,7 @@ internal static class IntegrationColumnKernel
     /// combined value; the finite count, the kept count and the standard error come out.
     /// </summary>
     internal static float Column<TSource>(
-        in TSource source, int row, int col, in Settings settings,
+        in TSource source, int channel, int row, int col, in Settings settings,
         ReadOnlySpan<float> min, ReadOnlySpan<float> scale,
         Span<float> column, Span<float> keepMask, ReadOnlySpan<float> driftRow,
         out int finite, out int kept, out float standardError)
@@ -87,8 +87,10 @@ internal static class IntegrationColumnKernel
         {
             // Levelled before it is judged, or the clip drops a frame whose sky stands off at one pixel and keeps it at the next.
             var level = settings.Drift?.TakeOff(columnSpan, driftRow, col) ?? 0f;
-            kept = rejector.Reject(columnSpan, maskSpan);
-            value = settings.Combiner.Combine(columnSpan, maskSpan) + level;
+            var leftOut = settings.Drift?.LeaveOut(columnSpan, channel, col, row) ?? 0;
+            kept = rejector.Reject(columnSpan, maskSpan) - leftOut;
+            // No level where no frame has a sample: that column combines to 0, by which a master says it has no data there.
+            value = settings.Combiner.Combine(columnSpan, maskSpan) + (finite > 0 ? level : 0f);
         }
         else
         {
@@ -150,7 +152,7 @@ internal static class IntegrationColumnKernel
 
                 for (var col = 0; col < width; col++)
                 {
-                    masterRow[col] = Column(source, row, col, settings, minSpan, scaleSpan, column, keepMask, driftRow,
+                    masterRow[col] = Column(source, channel, row, col, settings, minSpan, scaleSpan, column, keepMask, driftRow,
                         out var finite, out var kept, out var standardError);
                     coverageRow[col] += finite;
                     standardErrorRow[col] = standardError;

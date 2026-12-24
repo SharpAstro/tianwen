@@ -255,6 +255,13 @@ public sealed class TilePipelinedDrizzleStrategy : IIntegrationStrategy
             job.Progress?.Report(new IntegrationProgress(IntegrationPhase.LoadingFrames, f + 1, n, swStrat.Elapsed));
         }
 
+        // Every frame's sky is known now, and with them where something stands before one of them (SkyClip): the photosites a
+        // frame's clipped deposit does without, made when the first strip needs them.
+        LocalSky[] levelledBy = [.. skies.OfType<LocalSky>()];
+        int[] all = [.. Enumerable.Range(0, levelledBy.Length)];
+        var blocked = clip is { } line ? LocalSky.ClipOf(levelledBy, all, line.LowSigma, line.HighSigma) : null;
+        var leftOut = new BitMatrix?[n];
+
         // Bayer pattern is sensor geometry, not per-frame -- a meridian
         // flip changes the transform, not which physical filter sits over
         // each sensor pixel. If frames within a group reported different
@@ -383,16 +390,25 @@ public sealed class TilePipelinedDrizzleStrategy : IIntegrationStrategy
                     }
                     else if (clip is { } c)
                     {
+                        if (blocked is not null && blocked.Touches(f))
+                        {
+                            leftOut[f] ??= levelledBy[f].LeftOut(calibrated, blocked, f, hasBadPixelMask ? badPixelMask : null);
+                        }
                         var (rejected, total) = DrizzleKernel.IterateAndDepositClipped(
                             calibrated, transform, pattern, halfP, stripMoments, c,
                             stripFlux, stripWeight,
                             xStart: 0, xEnd: canvasW,
                             yStart: stripY0, yEnd: stripY0 + stripH,
-                            sourceRect, badPixelMask, hasBadPixelMask, stripScatter, shifts);
+                            sourceRect, leftOut[f] ?? badPixelMask, hasBadPixelMask || leftOut[f] is not null, stripScatter, shifts);
                         rejectedDeposits += rejected;
                         totalDeposits += total;
                     }
                 }
+            }
+
+            if (blocked is not null)
+            {
+                stripMoments?.FillEmpty(stripFlux, stripWeight);
             }
 
             // The strip's standard error, from its kept sums before they are copied (and later divided).
@@ -439,10 +455,9 @@ public sealed class TilePipelinedDrizzleStrategy : IIntegrationStrategy
         var totalCells = (long)canvasH * canvasW * 3;
         var coveredCells = DrizzleKernel.FinaliseDivide(masterFlux, masterWeight, invMax, canvasH, canvasW);
         // Every frame is this master's, so it is given back what all their skies come to.
-        LocalSky[] levelledBy = [.. skies.OfType<LocalSky>()];
         if (levelledBy.Length > 0)
         {
-            LocalSky.LevelOf(levelledBy, [.. Enumerable.Range(0, levelledBy.Length)]).AddTo(masterFlux, invMax);
+            LocalSky.LevelOf(levelledBy, all).AddTo(masterFlux, invMax);
         }
 
         var master = IntegratedMaster.Labelled(new Image(

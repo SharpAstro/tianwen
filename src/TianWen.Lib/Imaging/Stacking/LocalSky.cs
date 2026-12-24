@@ -34,6 +34,8 @@ namespace TianWen.Lib.Imaging.Stacking;
 /// <para><b>A block over a giant star's glow is not read</b> (<see cref="SteepBlocks"/>). That glow follows the seeing by hundreds of times a
 /// frame's noise, and no surface with its nodes 32 px apart follows it there. On drawn giants whose seeing changes by 12 percent a photo levelled by
 /// those blocks too stood 11 to 14 of its grain off the truth 42 to 50 px from the star, a plain drizzle 5, and one without them 4.</para>
+/// <para><b>A frame deposits nothing in a block where something stands before its sky</b> (<see cref="ClipOf"/>, <see cref="LeftOut"/>). Which blocks
+/// those are is known once every frame was read, so it holds for the clipped second pass, the one the master is made of.</para>
 /// </remarks>
 internal sealed class LocalSky
 {
@@ -44,15 +46,17 @@ internal sealed class LocalSky
     private const int Places = 4;
 
     private readonly float[][] _read;   // [place][block], NaN where the frame has too little of the block
+    private readonly float[][] _spread; // the same, how far the block's photosites spread about it
     private readonly BlockSurface _sky; // the same, with every block that was not read held from its neighbours
     private readonly BlockGrid _grid;
     private readonly int[] _colours; // [place]
     private readonly Matrix3x2 _toCanvas;
     private readonly ChannelDeltas _deltas;
 
-    private LocalSky(float[][] read, BlockSurface sky, BlockGrid grid, int[] colours, Matrix3x2 toCanvas, ChannelDeltas deltas)
+    private LocalSky(float[][] read, float[][] spread, BlockSurface sky, BlockGrid grid, int[] colours, Matrix3x2 toCanvas, ChannelDeltas deltas)
     {
         _read = read;
+        _spread = spread;
         _sky = sky;
         _grid = grid;
         _colours = colours;
@@ -114,7 +118,7 @@ internal sealed class LocalSky
                 Array.Fill(held[p], (colours[p] switch { 0 => whole.Red, 1 => whole.Green, _ => whole.Blue }).PerChannelMedian[0]);
             }
         }
-        return new LocalSky(read, new BlockSurface(held, grid), grid, colours, toCanvas, deltas);
+        return new LocalSky(read, spread, new BlockSurface(held, grid), grid, colours, toCanvas, deltas);
     }
 
     /// <summary><paramref name="raw"/> less this sky, in a plane of its own.</summary>
@@ -175,7 +179,7 @@ internal sealed class LocalSky
                 {
                     // No frame read a block of it, so each was levelled by its whole sky: what those come to.
                     float[] whole = [.. frames.Select(f => skies[f]._sky.At(p, 0f, 0f))];
-                    Array.Fill(ofPlaces[p], StatisticsHelper.BiweightMean(whole, [], new float[whole.Length]));
+                    Array.Fill(ofPlaces[p], StatisticsHelper.BiweightMean(whole, new float[whole.Length]));
                 }
                 for (var i = 0; i < grid.Blocks; i++)
                 {
@@ -184,6 +188,59 @@ internal sealed class LocalSky
             }
         }
         return new BlockSurface(level, grid);
+    }
+
+    /// <summary>
+    /// Where frames of a stack stand too far off the others to have a part, <paramref name="low"/> sigmas under them or <paramref name="high"/> over:
+    /// <paramref name="frames"/> of <paramref name="skies"/>, each going by its place in that list. The two greens are judged as one, or a star's light
+    /// would differ between their cells. Null where no frame is left out.
+    /// </summary>
+    public static SkyClip? ClipOf(IReadOnlyList<LocalSky> skies, IReadOnlyList<int> frames, float low, float high)
+        => frames.Count == 0 ? null : SkyClip.Of([.. frames.Select(f => skies[f].OfColours())], skies[frames[0]]._grid, low, high);
+
+    /// <summary>What was read, per colour: a colour's level and noise are the mean of its places', and it was read where they all were.</summary>
+    private SkyReading OfColours()
+    {
+        var (level, noise) = (new float[_colours.Max() + 1][], new float[_colours.Max() + 1][]);
+        for (var c = 0; c < level.Length; c++)
+        {
+            (level[c], noise[c]) = (new float[_grid.Blocks], new float[_grid.Blocks]);
+            var share = 1f / _colours.Count(colour => colour == c);
+            for (var p = 0; p < Places; p++)
+            {
+                for (var i = 0; _colours[p] == c && i < _grid.Blocks; i++)
+                {
+                    level[c][i] += share * _read[p][i];
+                    noise[c][i] += share * (float.IsNaN(_read[p][i]) ? float.NaN : _spread[p][i]);
+                }
+            }
+        }
+        return new SkyReading(level, noise);
+    }
+
+    /// <summary>
+    /// The photosites of <paramref name="raw"/> that its stack does without: those that <paramref name="bad"/> marks in every frame, and those that
+    /// land where <paramref name="clip"/> leaves out this one, its <paramref name="index"/>th.
+    /// </summary>
+    public BitMatrix LeftOut(Image raw, SkyClip clip, int index, BitMatrix? bad)
+    {
+        var (width, height) = (raw.Width, raw.Height);
+        var leftOut = new BitMatrix(height, width);
+        Parallel.For(0, height, y =>
+        {
+            for (var x = 0; x < width; x++)
+            {
+                var colour = _colours[PlaceOf(x, y)];
+                var p = Vector2.Transform(new Vector2(x, y), _toCanvas) + _deltas.For(colour);
+                var atX = Math.Clamp((int)MathF.Round(p.X), 0, _grid.PictureWidth - 1);
+                var atY = Math.Clamp((int)MathF.Round(p.Y), 0, _grid.PictureHeight - 1);
+                if ((bad is { } mask && mask[y, x]) || clip.LeavesOut(index, colour, atX, atY))
+                {
+                    leftOut[y, x] = true;
+                }
+            }
+        });
+        return leftOut;
     }
 
     /// <summary>

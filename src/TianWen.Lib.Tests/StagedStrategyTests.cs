@@ -131,7 +131,7 @@ public class StagedStrategyTests(ITestOutputHelper output) : IDisposable
             staged.Add(new StagedAlignedFrame(StreamingFrameReader.InMemoryOnly(image), image.ImageMeta, image.MaxValue, image.Pedestal,
                 stats.PerChannelFloor, stats.PerChannelMedian)
             {
-                DriftBlocks = options.ApplyNormalization
+                Sky = options.ApplyNormalization
                     ? drift.Read(image, stats.PerChannelFloor, Normalizer.ComputeScales(stats, options.NormalizationTarget))
                     : drift.Read(image),
             });

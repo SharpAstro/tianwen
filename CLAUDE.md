@@ -297,7 +297,8 @@ the planetary stacker.
 - Never re-ingest our own outputs. A light's `CALSTAT` is a read guard.
 - **Colour planes are placed on green per frame through `Image.ChannelOffsets`**, never measured elsewhere.
 - **A frame's sky comes off place by place before a clip or a drizzle's deposit, and the master is given one level back** (`FrameDrift`, `LocalSky`),
-  or neighbouring rows are means of different skies; a stack's stripe is read block by block (`PixelStripes`), never by one median over it (#2815).
+  or neighbouring rows are means of different skies; a frame with something before its sky is left out of the whole block (`SkyClip`), never levelled and
+  kept; a stack's stripe is read block by block (`PixelStripes`), never by one median over it (#2815).
 - Calibration is grouped by temperature run; a flat run is its folder. The archive scan is one function,
   `SessionDiscovery.ScanAsync`.
 - A captured non-light says so in `IMAGETYP`; never widen a consumer's filter to admit one.

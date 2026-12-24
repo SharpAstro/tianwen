@@ -287,7 +287,7 @@ public sealed class StagedStrategy : IIntegrationStrategy
                     stats.PerChannelMedian)
                 {
                     // In the units the integrator combines in, which it takes from the same two statistics.
-                    DriftBlocks = job.Options.ApplyNormalization
+                    Sky = job.Options.ApplyNormalization
                         ? drift.Read(warped, stats.PerChannelFloor, Normalizer.ComputeScales(stats, job.Options.NormalizationTarget))
                         : drift.Read(warped),
                 });

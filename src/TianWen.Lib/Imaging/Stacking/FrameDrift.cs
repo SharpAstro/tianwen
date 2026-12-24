@@ -35,6 +35,8 @@ namespace TianWen.Lib.Imaging.Stacking;
 /// others do not, and the usual sky of those that do is not the night's: under a drawn sky that falls through the night such a block stood 5 to 15 of
 /// the stack's grain off the ones beside it, and 2 to 5 since. Under a steady one 4 to 8 are left, by the few frames whose reading beside the star
 /// follows its glow: some 2 percent of its light there at the most, of which the clip alone moves 6 to 11.</para>
+/// <para><b>A frame has no part in a block where it stands off as far as the clip lets nothing stand</b> (<see cref="SkyClip"/>), by a roof or a
+/// thick cloud in front of it. Levelled it would be a sky like the others' without their stars.</para>
 /// <para><b>A Bayer drizzle has none of this</b>: there the drift makes the stripe through which frames reach a cell, clip or no clip, so each
 /// frame is levelled before it is deposited (<see cref="LocalSky"/>) and its scatter holds no drift.</para>
 /// </remarks>
@@ -46,12 +48,14 @@ internal sealed class FrameDrift
     private readonly float[][][] _drift; // [frame][channel][block]
     private readonly float[][] _level;   // [channel][block], what the frames' drifts come to (BlockSurface.LevelOf)
     private readonly BlockGrid _grid;
+    private readonly SkyClip? _clip;     // null where no frame stands off anywhere, or nothing is clipped
 
-    private FrameDrift(float[][][] drift, float[][] level, BlockGrid grid)
+    private FrameDrift(float[][][] drift, float[][] level, BlockGrid grid, SkyClip? clip)
     {
         _drift = drift;
         _level = level;
         _grid = grid;
+        _clip = clip;
     }
 
     /// <summary>How long a span <see cref="Row"/> fills: every frame's drift at the block columns, then the level's.</summary>
@@ -74,6 +78,9 @@ internal sealed class FrameDrift
         /// not read.</remarks>
         private const float MostDisagreement = 5f;
 
+        /// <summary>One frame's noise by the span of that middle fifth, 0.51 sigma of the difference of two frames.</summary>
+        private const float NoisePerSpan = 1.4f;
+
         private (int Channels, int Width, int Height) _shape;
         private BlockGrid _grid;
         private int _across;
@@ -83,7 +90,7 @@ internal sealed class FrameDrift
 
         /// <summary>The next frame, in the units its columns are combined in: with <paramref name="min"/> and <paramref name="scale"/> (one each
         /// per channel) where the strategy normalises, as it comes where they are empty.</summary>
-        public float[][] Read(Image frame, ReadOnlySpan<float> min = default, ReadOnlySpan<float> scale = default)
+        public SkyReading Read(Image frame, ReadOnlySpan<float> min = default, ReadOnlySpan<float> scale = default)
         {
             var starts = _first.Length == 0;
             if (starts)
@@ -105,6 +112,7 @@ internal sealed class FrameDrift
             }
 
             var blocks = new float[_shape.Channels][];
+            var noise = new float[_shape.Channels][];
             for (var c = 0; c < blocks.Length; c++)
             {
                 var (floor, factor) = min.IsEmpty ? (0f, 1f) : (min[c], scale[c]);
@@ -113,13 +121,13 @@ internal sealed class FrameDrift
                 {
                     _whole[c] = Complete(_first[c].AsMemory(), plane, floor, factor, stands: null);
                 }
-                blocks[c] = Against(_first[c].AsMemory(), plane, floor, factor);
+                (blocks[c], noise[c]) = Against(_first[c].AsMemory(), plane, floor, factor);
                 if (!starts && !_whole[c])
                 {
                     _whole[c] = Complete(_first[c].AsMemory(), plane, floor, factor, blocks[c]);
                 }
             }
-            return blocks;
+            return new SkyReading(blocks, noise);
         }
 
         public void Dispose()
@@ -131,7 +139,8 @@ internal sealed class FrameDrift
             _first = [];
         }
 
-        private float[] Against(Memory<float> first, float[,] plane, float floor, float factor)
+        /// <summary>How far the frame stands off in each block, and a pixel's noise there.</summary>
+        private (float[] Stands, float[] Noise) Against(Memory<float> first, float[,] plane, float floor, float factor)
         {
             var middle = new float[_grid.Blocks];
             var span = new float[_grid.Blocks];
@@ -167,20 +176,22 @@ internal sealed class FrameDrift
 
             var read = new float[_grid.Blocks];
             var usual = StatisticsHelper.MedianFast(read.AsSpan(0, StatisticsHelper.CompactFinite(span, read)));
-            // Frames without noise all but agree, and a block then stands out by nothing at all.
-            for (var i = 0; usual > 0f && i < middle.Length; i++)
+            var noise = span;
+            for (var i = 0; i < middle.Length; i++)
             {
-                if (span[i] > MostDisagreement * usual)
+                // Frames without noise all but agree, and a block then stands out by nothing at all.
+                if (usual > 0f && span[i] > MostDisagreement * usual)
                 {
                     middle[i] = float.NaN;
                 }
+                noise[i] = float.IsNaN(middle[i]) ? float.NaN : NoisePerSpan * span[i];
             }
             if (!_grid.Hold(middle))
             {
                 // It shares no ground with the frames before it, or is empty, and stands off nothing.
                 Array.Clear(middle);
             }
-            return middle;
+            return (middle, noise);
         }
 
         /// <summary>Gives every compared pixel that is still without a value this frame's, less how far it <paramref name="stands"/> off (null for
@@ -210,29 +221,32 @@ internal sealed class FrameDrift
     }
 
     /// <summary>
-    /// Every frame's drift from what a <see cref="Reader"/> read of it, in the units the integrator combines in. Null when a frame has no blocks, so
-    /// a strategy that measured none clips and reads the scatter as before.
+    /// Every frame's drift from what a <see cref="Reader"/> read of it, in the units the integrator combines in, and where
+    /// <paramref name="rejector"/> lets a frame's sky stand too far off for it to have a part (<see cref="SkyClip"/>). Null when a frame has no blocks,
+    /// so a strategy that measured none clips and reads the scatter as before.
     /// </summary>
-    internal static FrameDrift? From(IReadOnlyList<float[][]?> blocks, int width, int height)
+    internal static FrameDrift? From(IReadOnlyList<SkyReading?> skies, int width, int height, IPixelRejector? rejector)
     {
-        if (blocks.Count == 0)
+        if (skies.Count == 0)
         {
             return null;
         }
         var grid = BlockGrid.For(width, height, BlockPx);
-        var frames = blocks.Count;
+        var frames = skies.Count;
+        var read = new SkyReading[frames];
         var drift = new float[frames][][];
         for (var f = 0; f < frames; f++)
         {
-            if (blocks[f] is not { } read)
+            if (skies[f] is not { } sky)
             {
                 return null;
             }
-            if (Array.Find(read, channel => channel.Length != grid.Blocks) is { } other)
+            if (Array.Find(sky.Level, channel => channel.Length != grid.Blocks) is { } other)
             {
-                throw new ArgumentException($"frame {f} has {other.Length} blocks in a channel, the grid {grid.Blocks}", nameof(blocks));
+                throw new ArgumentException($"frame {f} has {other.Length} blocks in a channel, the grid {grid.Blocks}", nameof(skies));
             }
-            drift[f] = [.. read.Select(static channel => (float[])[.. channel])];
+            read[f] = sky;
+            drift[f] = [.. sky.Level.Select(static channel => (float[])[.. channel])];
         }
 
         var column = new float[frames];
@@ -251,20 +265,24 @@ internal sealed class FrameDrift
                 }
             }
         }
-        return new FrameDrift(drift, BlockSurface.LevelOf(drift, grid), grid);
+        return new FrameDrift(drift, BlockSurface.LevelOf(drift, grid), grid, rejector is null ? null : ClipOf(read, width, height, PixelRejection.SigmasOf(rejector)));
     }
+
+    /// <summary>Where such frames stand too far off the others to have a part, at the clip's own <paramref name="sigmas"/>; null where none does.</summary>
+    internal static SkyClip? ClipOf(IReadOnlyList<SkyReading> skies, int width, int height, (float Low, float High) sigmas)
+        => SkyClip.Of(skies, BlockGrid.For(width, height, BlockPx), sigmas.Low, sigmas.High);
 
     /// <summary>
     /// One frame's blocks as a surface of its own, for a strategy that sees its frames one at a time and so knows no usual one: how far it stands off
     /// the first, of which <see cref="LevelOf"/> gives back what the frames come to.
     /// </summary>
-    internal static BlockSurface SkyOf(float[][] blocks, int width, int height) => new(blocks, BlockGrid.For(width, height, BlockPx));
+    internal static BlockSurface SkyOf(SkyReading sky, int width, int height) => new(sky.Level, BlockGrid.For(width, height, BlockPx));
 
     /// <summary>What such frames' blocks come to, for the master made of them.</summary>
-    internal static BlockSurface LevelOf(IReadOnlyList<float[][]> blocks, int width, int height)
+    internal static BlockSurface LevelOf(IReadOnlyList<SkyReading> skies, int width, int height)
     {
         var grid = BlockGrid.For(width, height, BlockPx);
-        return new BlockSurface(BlockSurface.LevelOf(blocks, grid), grid);
+        return new BlockSurface(BlockSurface.LevelOf([.. skies.Select(static sky => sky.Level)], grid), grid);
     }
 
     /// <summary>
@@ -303,4 +321,7 @@ internal sealed class FrameDrift
         static float At(ReadOnlySpan<float> values, int first, int second, float across)
             => values[first] + (across * (values[second] - values[first]));
     }
+
+    /// <inheritdoc cref="SkyClip.LeaveOut"/>
+    internal int LeaveOut(Span<float> column, int channel, int x, int y) => _clip?.LeaveOut(column, channel, x, y) ?? 0;
 }

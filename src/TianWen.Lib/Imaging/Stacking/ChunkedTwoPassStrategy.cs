@@ -119,7 +119,7 @@ public sealed class ChunkedTwoPassStrategy : IIntegrationStrategy
         Image? firstFrame = null;
         var framesSeen = 0;
         long totalRejections = 0;
-        var skyBlocks = new List<float[][]>(n);
+        var readings = new List<SkyReading>(n);
         var skies = new List<BlockSurface>(n);
         using var drift = new FrameDrift.Reader();
 
@@ -142,8 +142,8 @@ public sealed class ChunkedTwoPassStrategy : IIntegrationStrategy
             }
 
             var normalised = NormaliseIfRequested(warped, job);
-            skyBlocks.Add(drift.Read(normalised));
-            skies.Add(FrameDrift.SkyOf(skyBlocks[^1], width, height));
+            readings.Add(drift.Read(normalised));
+            skies.Add(FrameDrift.SkyOf(readings[^1], width, height));
             AccumulateStats(normalised, skies[^1], sumArr, sumSqArr, countArr);
             framesSeen++;
             job.Progress?.Report(new IntegrationProgress(IntegrationPhase.LoadingFrames, framesSeen, n, swStrat.Elapsed));
@@ -167,6 +167,7 @@ public sealed class ChunkedTwoPassStrategy : IIntegrationStrategy
         // the test orchestrator makes this near-free for Load + Calibrate;
         // only Debayer + Warp run twice per frame.
         var (kappaLow, kappaHigh) = ExtractKappa(rejector);
+        var clip = FrameDrift.ClipOf(readings, width, height, (kappaLow, kappaHigh));
         var combineSum = new float[channels][,];
         // Kept counts PER CHANNEL: each channel's clip decides for itself, so one channel's count divides only its own
         // sum (a single count, channel 0's, used to divide every channel's, biasing a channel low wherever it rejected a
@@ -192,7 +193,7 @@ public sealed class ChunkedTwoPassStrategy : IIntegrationStrategy
                 break;
             }
             var normalised = NormaliseIfRequested(warped, job);
-            var localRejected = AccumulateClippedCombine(normalised, skies[passBFrames], meanArr, sdArr, kappaLow, kappaHigh, combineSum, keptCounts, centredSquares);
+            var localRejected = AccumulateClippedCombine(normalised, passBFrames, skies[passBFrames], clip, meanArr, sdArr, kappaLow, kappaHigh, combineSum, keptCounts, centredSquares);
             totalRejections += localRejected;
             passBFrames++;
             job.Progress?.Report(new IntegrationProgress(IntegrationPhase.Integrating, passBFrames, framesSeen, swStrat.Elapsed));
@@ -222,7 +223,9 @@ public sealed class ChunkedTwoPassStrategy : IIntegrationStrategy
                 for (var x = 0; x < width; x++)
                 {
                     var k = keptCh[y, x];
-                    masterCh[y, x] = k > 0 ? sumCh[y, x] / k : float.NaN;
+                    // At the picture's edge the only frames that reach may be ones left out there (SkyClip): what they come to
+                    // then, and NaN where none reaches at all.
+                    masterCh[y, x] = k > 0 ? sumCh[y, x] / k : meanCh[y, x];
                     // The kept samples' scatter over their count: the clip here decides each sample once, against
                     // pass A's statistics, so the survivors cannot collapse the way an iterated clip's can.
                     if (k < 2 || float.IsNaN(meanCh[y, x]))
@@ -237,7 +240,7 @@ public sealed class ChunkedTwoPassStrategy : IIntegrationStrategy
             });
         }
 
-        FrameDrift.LevelOf(skyBlocks, width, height).AddTo(masterData, 1f);
+        FrameDrift.LevelOf(readings, width, height).AddTo(masterData, 1f);
 
         // The rejected fraction per pixel, averaged over the channels as the other strategies' maps are.
         var rejectMapData = Image.CreateChannelData(1, height, width);
@@ -356,15 +359,17 @@ public sealed class ChunkedTwoPassStrategy : IIntegrationStrategy
         }
     }
 
-    /// <summary>Sigma-clip each frame pixel against the global (mean, sd).
+    /// <summary>Sigma-clip each frame pixel against the global (mean, sd), and leave it out wherever <paramref name="clip"/>
+    /// leaves out all of this frame's block.
     /// Returns the number of (pixel, channel) entries this frame contributed
     /// that were rejected. Updates combineSum, each channel's kept count and its
     /// kept samples' squared deviation from the mean in place.</summary>
     private static long AccumulateClippedCombine(
-        Image frame, BlockSurface sky, float[][,] mean, float[][,] sd, float kappaLow, float kappaHigh,
+        Image frame, int index, BlockSurface sky, SkyClip? clip, float[][,] mean, float[][,] sd, float kappaLow, float kappaHigh,
         float[][,] combineSum, uint[][,] keptCounts, float[][,] centredSquares)
     {
         var (channels, w, h) = frame.Shape;
+        var blocked = clip is not null && clip.Touches(index) ? clip : null;
         long localRejected = 0;
         for (var c = 0; c < channels; c++)
         {
@@ -383,6 +388,11 @@ public sealed class ChunkedTwoPassStrategy : IIntegrationStrategy
                     {
                         var v = srcCh[y, x] - sky.At(channel, x, y);
                         if (float.IsNaN(v)) continue;
+                        if (blocked is not null && blocked.LeavesOut(index, channel, x, y))
+                        {
+                            localRej++;
+                            continue;
+                        }
                         var m = meanCh[y, x];
                         var s = sdCh[y, x];
                         if (float.IsNaN(m) || float.IsNaN(s))

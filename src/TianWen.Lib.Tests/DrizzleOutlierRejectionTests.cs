@@ -288,8 +288,12 @@ public class DrizzleOutlierRejectionTests : IDisposable
     private static readonly (int X, int Y)[] BoundaryStarPositions =
         [(12, TilePipelinedDrizzleStrategy.StripHeight - Margin - 1), (32, TilePipelinedDrizzleStrategy.StripHeight - Margin), (52, TilePipelinedDrizzleStrategy.StripHeight - Margin + 1)];
 
-    [Fact]
-    public async Task TheTiledDrizzleClipsExactlyAsTheFullCanvasOneDoes_AcrossAStripBoundary()
+    /// <summary>With <paramref name="roof"/> the lower part of three frames is dark, across the boundary, and neither strategy deposits
+    /// anything of theirs there (<see cref="SkyClip"/>).</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TheTiledDrizzleClipsExactlyAsTheFullCanvasOneDoes_AcrossAStripBoundary(bool roof)
     {
         // The tile strategy keeps each strip's moments to itself, so the slope at a strip's edge rows
         // needs the rows beyond it: a halo row either side. Without it the two strategies read
@@ -300,6 +304,19 @@ public class DrizzleOutlierRejectionTests : IDisposable
         const int count = 30;
         var frames = BuildFrames(withTrail: true, height: tallHeight, count: count, extraStars: BoundaryStarPositions);
         var options = new IntegrationOptions(Rejector: StackingPipeline.BuildRejector(count), ApplyNormalization: false);
+        var photosites = 0;
+        foreach (var f in roof ? new[] { 4, 14, 24 } : [])
+        {
+            var plane = frames[f].RawCfa.GetChannelArray(0);
+            for (var y = TilePipelinedDrizzleStrategy.StripHeight - 50; y < tallHeight; y++)
+            {
+                for (var x = 0; x < FrameSize; x++)
+                {
+                    plane[y, x] *= 0.05f;
+                    photosites++;
+                }
+            }
+        }
 
         var dir = _folders.Create("DrizzleOutlierRejectionTests_");
         var sources = new List<RawLightSource>(count);
@@ -318,6 +335,12 @@ public class DrizzleOutlierRejectionTests : IDisposable
         tiled.DrizzleTotalDeposits.ShouldBe(full.DrizzleTotalDeposits, "both strategies judge every deposit");
         tiled.DrizzleRejectedDeposits.ShouldBe(full.DrizzleRejectedDeposits, "and reject the same ones");
         full.DrizzleRejectedDeposits.ShouldBeGreaterThan(0, "the fixture's trail was clipped, so the comparison saw a clip");
+        if (roof)
+        {
+            var open = await new DrizzleStrategy(minFrameCount: 1).RunAsync(BuildJob(BuildFrames(withTrail: true, height: tallHeight, count: count, extraStars: BoundaryStarPositions),
+                options, CanvasSize, tallHeight + Margin * 2), ct);
+            (open.DrizzleTotalDeposits - full.DrizzleTotalDeposits).ShouldBeGreaterThan(photosites, "nothing behind the roof is deposited, a photosite reaching more than one cell");
+        }
         // The standard error too (E16c step 2): the same kept deposits and moments, strip by strip or whole.
         var fullError = full.StandardError.ShouldNotBeNull("a rejecting drizzle measures its standard error");
         var tiledError = tiled.StandardError.ShouldNotBeNull("in either layout");

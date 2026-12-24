@@ -217,9 +217,27 @@ percent; a plain drizzle stands 5 off, and one without them 4 (`AGiantStarKeepsI
 
 **What goes back is a robust mean of the frames' skies**, block by block (`BlockSurface.LevelOf`, `StatisticsHelper.BiweightMean`). Their
 plain mean would leave the cloud of a few frames in the master as a patch, now that the clip no longer sees it, and a clip of the readings
-would put a step between two blocks. A tree or a roof over a corner in a few frames is levelled like a cloud and no longer darkens the master; the stars
-there stay as they were, fewer frames having them. A stack nothing is clipped from (under five demosaiced frames) is combined as it comes, and the live
-view's running mean (`LiveAccumulatorStrategy`) is not levelled.
+would put a step between two blocks. It goes back only where a frame has a sample: a pixel no frame reached holds nothing (0 or NaN), and
+with the level in it the ring round a stack would pass for sky. A stack nothing is clipped from (under five demosaiced frames) is combined as it comes,
+and the live view's running mean (`LiveAccumulatorStrategy`) is not levelled.
+
+**Where something stands before a frame's sky, the frame has no part in that block (`SkyClip`).** A roof, a tree or a thick cloud takes the stars with
+the sky. As such a frame comes, the clip drops it for being too dark; levelled it is a sky like the others' without stars, and theirs lose its share of
+their light. So the clip's own line is drawn a second time, for a whole block: the median and the median deviation of the frames' skies there with a
+pixel's noise about each, at the rejector's own sigmas, and a frame past it is left out of all of the block. Two neighbouring pixels then have the same
+frames, so no stripe comes of it. The light that faint stars (under three times one frame's noise) keep behind a roof, in drawn frames:
+
+| dark frames | the clip alone (before #2815) | levelled only | levelled, and left out by the block |
+|---|---|---|---|
+| 2 of 16 | 0.81 to 0.87 | 0.87 | 0.99 to 1.00 |
+| 4 of 20 | 0.80 | 0.76 to 0.77 | 1.01 to 1.03 |
+| 3 of 30 | 1.00 | 0.89 | 0.99 to 1.00 |
+| 6 of 30 | 1.00 to 1.02 | 0.78 | 0.98 to 1.00 |
+| 12 of 60 | 1.00 | 0.79 | 0.99 to 1.00 |
+
+In the short sets that is more than the clip alone left them, because a line fitted through sixteen values follows two of them. A pixel that only such
+frames reach, at the photo's edge, keeps them. In a drizzle it holds for the second pass, whose photosites it masks, and a cell left empty by it takes
+what the first pass summed. A trail as wide as a block is left out the same way, and a narrower one is the clip's, as before.
 
 **In a drizzle a reading must not follow the dither**, since the rows do. So a photosite at a block's edge counts by its share of the block, and the block's
 sky is a robust PLANE: about one level, a nebula's slope would widen what counts as sky and let the stars in, each as the dither samples it.

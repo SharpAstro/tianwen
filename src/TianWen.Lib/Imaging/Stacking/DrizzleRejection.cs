@@ -210,6 +210,29 @@ internal sealed class DrizzleMoments
     }
 
     /// <summary>
+    /// Gives every cell the clipped deposit left empty what this pass summed there, in the <paramref name="flux"/> and
+    /// <paramref name="weight"/> of the rows it covers. At the canvas's edge the only frames that reach a cell may be ones left
+    /// out for what stands before their sky (<see cref="SkyClip"/>), and without them it would be a hole.
+    /// </summary>
+    public void FillEmpty(float[][,] flux, float[][,] weight)
+    {
+        for (var c = 0; c < flux.Length; c++)
+        {
+            var (kept, area, sum, all) = (flux[c], weight[c], Sum[c], Weight[c]);
+            Parallel.For(0, kept.GetLength(0), y =>
+            {
+                for (var x = 0; x < kept.GetLength(1); x++)
+                {
+                    if (!(area[y, x] > 0f))
+                    {
+                        (kept[y, x], area[y, x]) = (sum[y + RowOffset, x], all[y + RowOffset, x]);
+                    }
+                }
+            });
+        }
+    }
+
+    /// <summary>
     /// Fill <see cref="Slope"/> from the finished sums: for each covered cell, the largest absolute
     /// difference between its mean and a covered neighbour's (left, right, up, down). A cell with no
     /// covered neighbour gets zero, which is no allowance at all.
@@ -375,19 +398,18 @@ internal readonly record struct DrizzleClip(
     public const float DefaultSlopeScale = 2f;
 
     /// <summary>
-    /// The clip that matches <paramref name="rejector"/>'s thresholds, or null for none (no
-    /// rejector, which the pipeline hands over below five frames). A rejector that is not
-    /// sigma-based (min/max, percentile) has no per-sample sigma to borrow, so it maps onto the
-    /// stack's standard pair, 3 low and 5 high.
+    /// The clip that matches <paramref name="rejector"/>'s thresholds (<see cref="PixelRejection.SigmasOf"/>), or null for none
+    /// (no rejector, which the pipeline hands over below five frames).
     /// </summary>
-    public static DrizzleClip? From(IPixelRejector? rejector) => rejector switch
+    public static DrizzleClip? From(IPixelRejector? rejector)
     {
-        null => null,
-        SigmaClipRejector s => new DrizzleClip(s.LowSigma, s.HighSigma),
-        WinsorizedSigmaClipRejector w => new DrizzleClip(w.LowSigma, w.HighSigma),
-        LinearFitClipRejector l => new DrizzleClip(l.LowSigma, l.HighSigma),
-        _ => new DrizzleClip(3f, 5f),
-    };
+        if (rejector is null)
+        {
+            return null;
+        }
+        var (low, high) = PixelRejection.SigmasOf(rejector);
+        return new DrizzleClip(low, high);
+    }
 
     /// <summary>
     /// Whether a contribution of <paramref name="value"/> at <paramref name="area"/> survives against

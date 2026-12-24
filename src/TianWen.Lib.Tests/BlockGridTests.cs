@@ -79,14 +79,14 @@ public class BlockGridTests(ITestOutputHelper output)
                 values[i] = (float)(Math.Sqrt(-2.0 * Math.Log(1.0 - rng.NextDouble())) * Math.Cos(2.0 * Math.PI * rng.NextDouble()));
             }
             var mean = values.Average();
-            var biweight = StatisticsHelper.BiweightMean(values, [], scratch);
+            var biweight = StatisticsHelper.BiweightMean(values, scratch);
             robust += (double)biweight * biweight;
             plain += (double)mean * mean;
             for (var i = 0; i < Count / 10; i++)
             {
                 values[i] += 8f;
             }
-            hit += StatisticsHelper.BiweightMean(values, [], scratch);
+            hit += StatisticsHelper.BiweightMean(values, scratch);
         }
 
         output.WriteLine($"variance over the mean's: {robust / plain:F3}; a tenth of the samples 8 sigma up move it by {hit / Trials:F4} sigma, the mean by 0.8");
@@ -95,27 +95,23 @@ public class BlockGridTests(ITestOutputHelper output)
     }
 
     [Fact]
-    public void TheRobustMeanTakesWeightsAndCountsAndNothingAtAll()
+    public void WhereMostValuesAgreeToTheLastBitTheRobustMeanIsTheirs()
     {
         var scratch = new float[8];
-        StatisticsHelper.BiweightMean([], [], scratch).ShouldBe(float.NaN);
-        StatisticsHelper.BiweightMean([3f], [], scratch).ShouldBe(3f);
-        StatisticsHelper.BiweightMean([2f, 2f, 2f, 2f], [], scratch).ShouldBe(2f);
+        StatisticsHelper.BiweightMean([], scratch).ShouldBe(float.NaN);
+        StatisticsHelper.BiweightMean([3f], scratch).ShouldBe(3f);
+        StatisticsHelper.BiweightMean([2f, 2f, 2f, 2f], scratch).ShouldBe(2f);
+        StatisticsHelper.BiweightMean([2f, 2.1f, 2f, 2f, 9f], scratch).ShouldBe(2f);
+    }
 
-        // A sensor quieter than its own step: over half the samples are one count, and the others still move the mean.
-        var counts = new float[20];
-        Array.Fill(counts, 100f);
-        for (var i = 0; i < 6; i++)
-        {
-            counts[i] = 101f;
-        }
-        StatisticsHelper.BiweightMean(counts, [], new float[20]).ShouldBe(100.3f, 0.12f);
+    /// <summary>A sensor quieter than its own step: over half the samples are one count, and how far they spread is read off the next one.</summary>
+    [Fact]
+    public void TheSpreadOfCoarseCountsIsReadOffTheNextOne()
+    {
+        var (median, sigma) = StatisticsHelper.RobustSigma([.. Enumerable.Range(0, 20).Select(static i => i < 6 ? 101f : 100f)]);
 
-        // A sample that counts for nothing is not there, and one that counts twice is there twice.
-        StatisticsHelper.BiweightMean([1f, 2f, 3f, 2.5f], [1f, 1f, 1f, 0f], scratch)
-            .ShouldBeInRange(1.99f, 2.01f);
-        var weighted = StatisticsHelper.BiweightMean([1f, 2f, 3f], [1f, 1f, 2f], scratch);
-        weighted.ShouldBeInRange(2.15f, 2.3f);
-        Should.Throw<ArgumentException>(() => StatisticsHelper.BiweightMean([1f, 2f], [1f], new float[2]));
+        median.ShouldBe(100f);
+        sigma.ShouldBe(0.74, 1e-3);
+        StatisticsHelper.RobustSigma([5f, 5f, 5f]).Sigma.ShouldBe(0);
     }
 }

@@ -105,7 +105,7 @@ public class IntegrationColumnKernelTests(ITestOutputHelper output)
             }
             staged.Add(new StagedAlignedFrame(StreamingFrameReader.InMemoryOnly(image), image.ImageMeta, image.MaxValue, image.Pedestal, floor, median)
             {
-                DriftBlocks = withDrift ? drift.Read(image, floor, scale) : null,
+                Sky = withDrift ? drift.Read(image, floor, scale) : null,
             });
         }
         return staged;
@@ -189,21 +189,21 @@ public class IntegrationColumnKernelTests(ITestOutputHelper output)
         // The column's floor, scale and drift, measured as both integrators measure them.
         var min = new float[FrameCount];
         var scale = new float[FrameCount];
-        var blocks = new List<float[][]?>();
+        var skies = new List<SkyReading?>();
         using var reader = new FrameDrift.Reader();
         for (var f = 0; f < FrameCount; f++)
         {
             var stats = Normalizer.ComputeStats(images[f]);
             min[f] = stats.PerChannelFloor[0];
             scale[f] = Normalizer.ComputeScale(stats.PerChannelMedian[0], min[f], options.NormalizationTarget);
-            blocks.Add(reader.Read(images[f], stats.PerChannelFloor, Normalizer.ComputeScales(stats, options.NormalizationTarget)));
+            skies.Add(reader.Read(images[f], stats.PerChannelFloor, Normalizer.ComputeScales(stats, options.NormalizationTarget)));
         }
-        var drift = FrameDrift.From(blocks, Width, Height).ShouldNotBeNull();
+        var drift = FrameDrift.From(skies, Width, Height, rejector).ShouldNotBeNull();
         var driftRow = new float[drift.RowLength];
         drift.Row(0, row, driftRow);
 
         var settings = new IntegrationColumnKernel.Settings(FrameCount, Width, rejector, new MeanCombiner(), drift);
-        var value = IntegrationColumnKernel.Column(new HandColumn(samples), row, col, settings, min, scale,
+        var value = IntegrationColumnKernel.Column(new HandColumn(samples), 0, row, col, settings, min, scale,
             new float[FrameCount], new float[FrameCount], driftRow,
             out var finite, out var kept, out var standardError);
 
@@ -270,7 +270,7 @@ public class IntegrationColumnKernelTests(ITestOutputHelper output)
         }
 
         var settings = new IntegrationColumnKernel.Settings(FrameCount, Width, rejector, new MeanCombiner(), null);
-        var value = IntegrationColumnKernel.Column(new HandColumn(samples), row, col, settings, min, scale,
+        var value = IntegrationColumnKernel.Column(new HandColumn(samples), 0, row, col, settings, min, scale,
             new float[FrameCount], new float[FrameCount], [],
             out _, out var kept, out var standardError);
 

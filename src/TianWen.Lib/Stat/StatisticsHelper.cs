@@ -241,23 +241,18 @@ public static class StatisticsHelper
 
     /// <summary>
     /// Tukey's biweight mean: the mean of the values, each counting less the further it stands from their median and not at all from 4.685
-    /// robust sigmas on, times <paramref name="weights"/> where there are any (as many as the values, and none of them negative). Nearly the plain
-    /// mean's where the values are only noise (95 percent of its efficiency on Gaussian samples, where a median has 64), as good as blind to a few
-    /// that are not, and without a step where one of them crosses a threshold, which a clip has. NaN for no values.
+    /// robust sigmas on. Nearly the plain mean's where the values are only noise (95 percent of its efficiency on Gaussian samples, where a median has
+    /// 64), as good as blind to a few that are not, and without a step where one of them crosses a threshold, which a clip has. Where over half of them
+    /// agree to the last bit it is what they say. NaN for no values.
     /// </summary>
     /// <remarks>
-    /// The median and the deviation are taken without the weights: they only say where to start and how wide to reach
-    /// (<see cref="RobustSigma"/>). Four steps from there leave a thousandth of what the start was off by, each keeping a sixth of it.
+    /// The median and the deviation only say where to start and how wide to reach. Four steps from there leave a thousandth of what the start was off
+    /// by, each keeping a sixth of it.
     /// </remarks>
     /// <param name="values">The values, all finite; left as they are.</param>
-    /// <param name="weights">A weight per value, or empty for equal ones.</param>
     /// <param name="scratch">At least as long as <paramref name="values"/>; overwritten.</param>
-    public static float BiweightMean(ReadOnlySpan<float> values, ReadOnlySpan<float> weights, Span<float> scratch)
+    public static float BiweightMean(ReadOnlySpan<float> values, Span<float> scratch)
     {
-        if (!weights.IsEmpty && weights.Length != values.Length)
-        {
-            throw new ArgumentException($"{values.Length} values against {weights.Length} weights", nameof(weights));
-        }
         if (values.IsEmpty)
         {
             return float.NaN;
@@ -265,13 +260,13 @@ public static class StatisticsHelper
 
         var copy = scratch[..values.Length];
         values.CopyTo(copy);
-        var (median, sigma) = RobustSigma(copy);
-        if (!(sigma > 0))
+        var (median, mad) = MedianAndMad(copy);
+        if (!(mad > 0))
         {
             return median;
         }
 
-        var perReach = 1.0 / (BiweightReach * sigma);
+        var perReach = 1.0 / (BiweightReach * (1.4826 * mad));
         double centre = median;
         for (var step = 0; step < 4; step++)
         {
@@ -283,7 +278,7 @@ public static class StatisticsHelper
                 var inside = 1.0 - (u * u);
                 if (inside > 0)
                 {
-                    var weight = weights.IsEmpty ? inside * inside : inside * inside * weights[i];
+                    var weight = inside * inside;
                     sum += weight * deviation;
                     total += weight;
                 }

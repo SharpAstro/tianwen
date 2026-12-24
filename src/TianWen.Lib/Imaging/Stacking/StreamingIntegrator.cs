@@ -38,7 +38,7 @@ public sealed class StagedAlignedFrame : IDisposable
     /// <summary>How far the warped frame stands off the first one, block by block and in the units the columns are combined in
     /// (<see cref="FrameDrift.Reader"/>), read while it was in memory, so its drift comes off before the clip and out of the standard error;
     /// null on a frame leaves every column as it is.</summary>
-    internal float[][]? DriftBlocks { get; init; }
+    internal SkyReading? Sky { get; init; }
 
     public StagedAlignedFrame(
         StreamingFrameReader reader,
@@ -157,12 +157,12 @@ public static class StreamingIntegrator
         // The standard error of each combined value, from the same column and mask, per channel, and the frames' drift the
         // column is levelled by where the staging measured one (FrameDrift).
         using IIntegrationSink standardErrorSink = new ArraySink(channelCount, width, height);
-        var driftBlocks = new List<float[][]?>(n);
+        var skies = new List<SkyReading?>(n);
         for (var f = 0; f < n; f++)
         {
-            driftBlocks.Add(alignedFrames[f].DriftBlocks);
+            skies.Add(alignedFrames[f].Sky);
         }
-        var drift = FrameDrift.From(driftBlocks, width, height);
+        var drift = FrameDrift.From(skies, width, height, rejector);
 
         long totalRejections = 0;
 

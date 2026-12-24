@@ -27,6 +27,9 @@ internal readonly record struct BlockGrid(int PictureWidth, int PictureHeight, i
     /// <inheritdoc cref="ColumnWidth"/>
     public float RowHeight => PictureHeight / (float)Rows;
 
+    /// <summary>The block that the pixel at (<paramref name="x"/>, <paramref name="y"/>) lies in.</summary>
+    public int BlockOf(int x, int y) => ((int)((long)y * Rows / PictureHeight) * Columns) + (int)((long)x * Columns / PictureWidth);
+
     /// <summary>The two columns to read for <paramref name="x"/> and how far it is from the first one's middle to the second's (under 0 or over 1
     /// between an outermost middle and the edge). In pixel EDGE coordinates: a pixel's middle is its index plus a half.</summary>
     public (int First, int Second, float Along) AcrossAt(float x) => Between(x * Columns / PictureWidth, Columns);

@@ -69,7 +69,7 @@ internal sealed class BlockSurface(float[][] values, BlockGrid grid)
                         column[n++] = v;
                     }
                 }
-                level[c][i] = StatisticsHelper.BiweightMean(column.AsSpan(0, n), [], scratch);
+                level[c][i] = StatisticsHelper.BiweightMean(column.AsSpan(0, n), scratch);
             }
             grid.Hold(level[c]);
         }

@@ -91,7 +91,8 @@ public sealed record IntegrationResult(
     /// For the drizzle strategies: how many (sample, cell) deposits the per-sample outlier clip
     /// dropped (<see cref="DrizzleClip"/>), and out of how many. Zero and zero for every other
     /// strategy, whose rejections are <see cref="TotalRejections"/>, and for a drizzle that was handed
-    /// no rejector.
+    /// no rejector. A photosite left out because something stands before its frame's sky there
+    /// (<see cref="SkyClip"/>) deposits nothing and is in neither.
     /// </summary>
     /// <remarks>
     /// Its own pair rather than <see cref="TotalRejections"/>, which a drizzle result already spends on
@@ -187,7 +188,7 @@ public static class Integrator
         // Per-frame normalization scalars per channel: out = (in - min) * scale.
         // Computed once per frame; reused for all output pixels. Each frame's drift
         // blocks are measured in the same pass, a tick a frame (Normalizing).
-        var (frameMin, frameScale, driftBlocks) = MeasureFrames(alignedFrames, options, channelCount, tick);
+        var (frameMin, frameScale, skies) = MeasureFrames(alignedFrames, options, channelCount, tick);
 
         // --save-normalized. Dumped HERE rather than in a strategy because this is where the
         // scalars exist: the combine applies them inline per output pixel and never materialises
@@ -235,7 +236,7 @@ public static class Integrator
         // The standard error of each combined value, from the same column and mask, per channel, and the frames' drift the
         // column is levelled by (FrameDrift).
         using IIntegrationSink standardErrorSink = new ArraySink(channelCount, width, height);
-        var drift = FrameDrift.From(driftBlocks, width, height);
+        var drift = FrameDrift.From(skies, width, height, rejector);
 
         long totalRejections = 0;
 
@@ -303,7 +304,7 @@ public static class Integrator
 
     // Each frame's normalization scalars (when the options ask for them; null otherwise) and its drift blocks, both
     // reading the whole frame, in one pass that ticks a frame at a time (Normalizing).
-    private static (float[][]? Min, float[][]? Scale, List<float[][]?> DriftBlocks) MeasureFrames(
+    private static (float[][]? Min, float[][]? Scale, List<SkyReading?> Skies) MeasureFrames(
         IReadOnlyList<Image> frames, IntegrationOptions options, int channelCount, Action<IntegrationPhase, int, int>? tick)
     {
         var frameCount = frames.Count;
@@ -321,7 +322,7 @@ public static class Integrator
             }
         }
 
-        var driftBlocks = new List<float[][]?>(frameCount);
+        var skies = new List<SkyReading?>(frameCount);
         using var drift = new FrameDrift.Reader();
         for (var f = 0; f < frameCount; f++)
         {
@@ -334,15 +335,15 @@ public static class Integrator
                     min[ch][f] = stats.PerChannelFloor[ch];
                     scale[ch][f] = scales[ch];
                 }
-                driftBlocks.Add(drift.Read(frames[f], stats.PerChannelFloor, scales));
+                skies.Add(drift.Read(frames[f], stats.PerChannelFloor, scales));
             }
             else
             {
-                driftBlocks.Add(drift.Read(frames[f]));
+                skies.Add(drift.Read(frames[f]));
             }
             tick?.Invoke(IntegrationPhase.Normalizing, f + 1, frameCount);
         }
 
-        return (min, scale, driftBlocks);
+        return (min, scale, skies);
     }
 }

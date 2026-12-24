@@ -191,6 +191,51 @@ public class StackStripeTests(ITestOutputHelper output) : IDisposable
     }
 
     /// <summary>
+    /// A pixel no frame reached holds nothing, and a stack says so by 0 (by NaN, the two-pass one). The level that goes back into every other pixel
+    /// would make it look like sky, and what reads the ring round a stack as no data (the stretch's black point, a background fit) would take it for some.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task WhereNoFrameReachesTheStackHoldsNothing(bool normalise)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var frames = await DemosaicAsync(BuildFrames(8, CloudAtTheEnd, NoiseSigma), ct);
+        var options = new IntegrationOptions(Rejector: StackingPipeline.BuildRejector(frames.Count), ApplyNormalization: normalise);
+
+        foreach (var strategy in new IIntegrationStrategy[] { new InRamAllFramesStrategy(), StagedStrategy.Footprint(null), StagedStrategy.Float16(null), new ChunkedTwoPassStrategy() })
+        {
+            var job = new IntegrationJob(token => Produce(frames, token), frames.Count, options, System.IO.Path.Combine(_folders.Create("stripe-").FullName, "staging"), PixelRect.Empty);
+            var master = (await strategy.RunAsync(job, ct)).Master;
+            var (without, filled, lost) = (0, 0, 0);
+            for (var c = 0; c < 3; c++)
+            {
+                var plane = master.GetChannelArray(c);
+                for (var y = 0; y < CanvasSize; y++)
+                {
+                    for (var x = 0; x < CanvasSize; x++)
+                    {
+                        var nothing = plane[y, x] == 0f || float.IsNaN(plane[y, x]);
+                        if (frames.TrueForAll(f => float.IsNaN(f.GetChannelArray(c)[y, x])))
+                        {
+                            without++;
+                            filled += nothing ? 0 : 1;
+                        }
+                        else
+                        {
+                            lost += nothing ? 1 : 0;
+                        }
+                    }
+                }
+            }
+            output.WriteLine($"{strategy.GetType().Name}: {without} samples no frame reached, {filled} of them with light in the stack; {lost} reached and without");
+            without.ShouldBeGreaterThan(3 * CanvasSize * Margin, "the drawn frames cover the whole canvas, so the readings below prove nothing");
+            filled.ShouldBe(0, strategy.GetType().Name);
+            lost.ShouldBe(0, strategy.GetType().Name);
+        }
+    }
+
+    /// <summary>
     /// <see cref="TilePipelinedStrategy"/> integrates strip by strip, so each strip reads the frames' skies for itself, and its last one can be a
     /// few rows thin. Where two strips meet the master has no step.
     /// </summary>
@@ -299,7 +344,7 @@ public class StackStripeTests(ITestOutputHelper output) : IDisposable
         byOwnMiddles.ShouldBeGreaterThan(0.06f, "the drawn star no longer misleads the simplest reading, so the one above proves nothing");
         levelled.ShouldBeLessThan(0.02f);
 
-        static float[][] MiddleOfEachBlock(Image frame)
+        static SkyReading MiddleOfEachBlock(Image frame)
         {
             var grid = BlockGrid.For(frame.Width, frame.Height, FrameDrift.BlockPx);
             var plane = frame.GetChannelArray(0);
@@ -316,7 +361,7 @@ public class StackStripeTests(ITestOutputHelper output) : IDisposable
                 }
                 blocks[i] = StatisticsHelper.MedianFast([.. values]);
             }
-            return [blocks];
+            return new SkyReading([blocks], [[.. blocks.Select(static _ => NoiseSigma)]]);
         }
     }
 
@@ -435,7 +480,119 @@ public class StackStripeTests(ITestOutputHelper output) : IDisposable
         // One that covers the last block alone, which the first does not, and whose sky stands off there.
         Read(Frame(75f, 96, 128)).ShouldBe([-25f, -25f, -25f, -25f]);
 
-        float[] Read(Image frame) => [.. drift.Read(frame)[0].Select(static v => MathF.Round(v, 2))];
+        float[] Read(Image frame) => [.. drift.Read(frame).Level[0].Select(static v => MathF.Round(v, 2))];
+    }
+
+    /// <summary>
+    /// A roof that stands before one side of the photo in some of the frames takes the stars there with the sky. Levelled such a frame is a sky like the
+    /// others' without stars, and theirs would lose its share of their light, where the clip had dropped it for being too dark: the frame has no
+    /// part there (<see cref="SkyClip"/>), and every star keeps the light it has without the roof.
+    /// </summary>
+    /// <remarks>Read without a pixel's noise no frame is judged, which shows what the levelling by itself would do.</remarks>
+    [Theory]
+    [InlineData(20, 2)]
+    [InlineData(30, 5)]
+    public async Task BehindARoofTheStarsKeepTheirLight(int count, int blocked)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        // They drift just far enough for the photo's last column to be reached by roofed frames alone.
+        var clear = BuildFrames(count, static (_, _, _) => 0f, NoiseSigma, static (p, _) => StarsOnAGrid(p), drift: 2.2f);
+        var roofed = BuildFrames(count, static (_, _, _) => 0f, NoiseSigma, static (p, _) => StarsOnAGrid(p), (x, f) => f < count - blocked ? 1f : Math.Clamp((150f - x) / 40f, 0.02f, 1f), 2.2f);
+        var options = new IntegrationOptions(Rejector: StackingPipeline.BuildRejector(count), ApplyNormalization: false);
+
+        var (demosaiced, under) = (await DemosaicAsync(clear, ct), await DemosaicAsync(roofed, ct));
+        using (var drift = new FrameDrift.Reader())
+        {
+            var levelledOnly = Stream(under, options, frame => drift.Read(frame) with { Noise = [.. Enumerable.Range(0, 3).Select(_ => Enumerable.Repeat(float.NaN, 81).ToArray())] });
+            Kept("levelled only", Stream(demosaiced, options, levels: false), levelledOnly, 0f, 5f, 1f).ShouldBeLessThan(0.94f, "the drawn roof takes no light, so the readings below prove nothing");
+        }
+
+        Enumerable.Range(0, CanvasSize * CanvasSize).Count(i => demosaiced.TakeLast(blocked).Any(f => Reaches(f, i)) && !demosaiced.SkipLast(blocked).Any(f => Reaches(f, i)))
+            .ShouldBeGreaterThan(CanvasSize / 2, "no pixel is reached by the roofed frames alone, so it proves nothing that none is lost");
+        KeepsItsLight("BayerDrizzle", await DrizzleAsync(clear, levels: true), await DrizzleAsync(roofed, levels: true), 65535f);
+        foreach (var strategy in new IIntegrationStrategy[] { new InRamAllFramesStrategy(), StagedStrategy.Footprint(null), StagedStrategy.Float16(null), new ChunkedTwoPassStrategy() })
+        {
+            KeepsItsLight(strategy.GetType().Name, await StackAsync(strategy, demosaiced), await StackAsync(strategy, under), 1f);
+        }
+
+        async Task<Image> StackAsync(IIntegrationStrategy strategy, List<Image> frames)
+            => (await strategy.RunAsync(new IntegrationJob(token => Produce(frames, token), count, options, System.IO.Path.Combine(_folders.Create("stripe-").FullName, "staging"), PixelRect.Empty), ct)).Master;
+
+        void KeepsItsLight(string name, Image without, Image with, float counts)
+        {
+            Kept(name, without, with, 0f, 5f, counts).ShouldBeInRange(0.97f, 1.03f, name);
+            Kept(name, without, with, 5f, 100f, counts).ShouldBeInRange(0.97f, 1.03f, name);
+            for (var c = 0; c < 3; c++)
+            {
+                var (a, b) = (without.GetChannelArray(c), with.GetChannelArray(c));
+                Enumerable.Range(0, a.Length).Count(i => HasNothing(a[i / CanvasSize, i % CanvasSize]) != HasNothing(b[i / CanvasSize, i % CanvasSize]))
+                    .ShouldBe(0, $"{name}, channel {c}: at the photo's edge, where only the roofed frames reach, it keeps what they have");
+            }
+        }
+
+        static bool HasNothing(float v) => v == 0f || float.IsNaN(v);
+
+        static bool Reaches(Image frame, int i) => !float.IsNaN(frame.GetChannelArray(0)[i / CanvasSize, i % CanvasSize]);
+
+        float Kept(string name, Image without, Image with, float least, float most, float counts)
+        {
+            // Clear of the roof's edge by a block and more, and of the photo's.
+            var (light, kept, stars) = (0f, 0f, 0);
+            for (var j = 1; ((j + 1) * StarSpacing) < CanvasSize - (2 * Margin); j++)
+            {
+                for (var i = 1; ((i + 1) * StarSpacing) < CanvasSize - (2 * Margin); i++)
+                {
+                    var (star, peak) = StarAt(i, j);
+                    if (star.X >= 210f && peak >= least * NoiseSigma && peak < most * NoiseSigma)
+                    {
+                        light += LightAt(without, star) * counts;
+                        kept += LightAt(with, star) * counts;
+                        stars++;
+                    }
+                }
+            }
+            output.WriteLine($"{blocked} of {count} frames, {name}: {stars} stars of {least} to {most} times a frame's noise keep {kept / light:P1} of their light");
+            return kept / light;
+        }
+
+        static float LightAt(Image master, Vector2 star)
+        {
+            var (x0, y0) = ((int)MathF.Round(star.X), (int)MathF.Round(star.Y));
+            var light = 0f;
+            for (var c = 0; c < 3; c++)
+            {
+                var plane = master.GetChannelArray(c);
+                var (disc, inside, ring, outside) = (0f, 0, 0f, 0);
+                for (var dy = -6; dy <= 6; dy++)
+                {
+                    for (var dx = -6; dx <= 6; dx++)
+                    {
+                        var v = plane[y0 + dy, x0 + dx];
+                        var far = (dx * dx) + (dy * dy);
+                        if (float.IsNaN(v) || far > 36)
+                        {
+                            continue;
+                        }
+                        (disc, inside) = far <= 9 ? (disc + v, inside + 1) : (disc, inside);
+                        (ring, outside) = far >= 25 ? (ring + v, outside + 1) : (ring, outside);
+                    }
+                }
+                light += disc - (ring / outside * inside);
+            }
+            return light;
+        }
+    }
+
+    private const int StarSpacing = 14;
+
+    /// <summary>Where a star of a field of them stands, and how high over the sky: 2, 4, 15 or 60 times a frame's noise.</summary>
+    private static (Vector2 At, float Peak) StarAt(int i, int j)
+        => (new Vector2((i * StarSpacing) + (0.3f * (j % 3)), (j * StarSpacing) + (0.3f * (i % 3))), NoiseSigma * (((i + (2 * j)) & 3) switch { 0 => 2f, 1 => 4f, 2 => 15f, _ => 60f }));
+
+    private static float StarsOnAGrid(Vector2 p)
+    {
+        var (star, peak) = StarAt((int)MathF.Round(p.X / StarSpacing), (int)MathF.Round(p.Y / StarSpacing));
+        return peak * MathF.Exp(-Vector2.DistanceSquared(p, star) / (2f * 1.2f * 1.2f));
     }
 
     /// <summary>What a giant star's burnt-out disc stands at, over the sky.</summary>
@@ -526,24 +683,25 @@ public class StackStripeTests(ITestOutputHelper output) : IDisposable
     private static float CloudAtTheEnd(int x, int y, float t) => 6f * NoiseSigma * Math.Clamp((t - 0.6f) / 0.4f, 0f, 1f) * (1f - (2f * x / FrameSize));
 
     /// <summary>
-    /// The frames of the night: the dither drifts by 2 px along and 1.4 px down over it, <paramref name="light"/> (the photosite's x and y,
+    /// The frames of the night: the dither drifts by <paramref name="drift"/> px along and 1.4 px down over it, <paramref name="light"/> (the photosite's x and y,
     /// and the night from -1 to 1) is what the sky adds in one place, and <paramref name="scene"/> what stands in the sky itself (a place of the
-    /// canvas, and the frame).
+    /// canvas, and the frame). Of all that <paramref name="through"/> (the photosite's x, and the frame) is the share that reaches the camera.
     /// </summary>
-    private static List<RawBayerFrame> BuildFrames(int count, Func<int, int, float, float> light, float noise, Func<Vector2, int, float>? scene = null)
+    private static List<RawBayerFrame> BuildFrames(int count, Func<int, int, float, float> light, float noise, Func<Vector2, int, float>? scene = null,
+        Func<int, int, float>? through = null, float drift = 2f)
     {
         var frames = new List<RawBayerFrame>(count);
         var rng = new Random(2815);
         for (var f = 0; f < count; f++)
         {
             var night = f / (count - 1f);
-            var shift = new Vector2(Margin + (2f * night), Margin + (1.4f * night));
+            var shift = new Vector2(Margin + (drift * night), Margin + (1.4f * night));
             var plane = new float[FrameSize, FrameSize];
             for (var y = 0; y < FrameSize; y++)
             {
                 for (var x = 0; x < FrameSize; x++)
                 {
-                    var v = Sky + light(x, y, (2f * night) - 1f) + (scene?.Invoke(new Vector2(x, y) + shift, f) ?? 0f);
+                    var v = (Sky + light(x, y, (2f * night) - 1f) + (scene?.Invoke(new Vector2(x, y) + shift, f) ?? 0f)) * (through?.Invoke(x, f) ?? 1f);
                     plane[y, x] = noise > 0f ? v + (noise * Gaussian(rng)) : v;
                 }
             }
@@ -594,14 +752,14 @@ public class StackStripeTests(ITestOutputHelper output) : IDisposable
         return Stream(frames, options, levels ? frame => drift.Read(frame) : static _ => null);
     }
 
-    private static Image Stream(List<Image> frames, IntegrationOptions options, Func<Image, float[][]?> read)
+    private static Image Stream(List<Image> frames, IntegrationOptions options, Func<Image, SkyReading?> read)
     {
         var staged = new List<StagedAlignedFrame>(frames.Count);
         foreach (var frame in frames)
         {
             staged.Add(new StagedAlignedFrame(StreamingFrameReader.InMemoryOnly(frame), frame.ImageMeta, frame.MaxValue, frame.Pedestal)
             {
-                DriftBlocks = read(frame),
+                Sky = read(frame),
             });
         }
         return StreamingIntegrator.Integrate(staged, options).Master;

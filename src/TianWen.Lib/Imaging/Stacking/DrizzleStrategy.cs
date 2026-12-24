@@ -357,6 +357,7 @@ public sealed class DrizzleStrategy : IIntegrationStrategy
             foreach (var target in targets)
             {
                 target.Moments?.ComputeSlope();
+                target.ReadBlocked(skies);
             }
             known = skies.Count > 0 ? [.. skies] : null;
             prepared = 0;
@@ -371,15 +372,27 @@ public sealed class DrizzleStrategy : IIntegrationStrategy
                         continue;
                     }
 
+                    // Where something stands before this frame's sky, none of it (SkyClip): its photosites there are masked.
+                    var blocked = frame.Sky is { } own && target.Blocked is { } sky && sky.Touches(target.At)
+                        ? own.LeftOut(frame.Raw, sky, target.At, hasBadPixelMask ? badPixelMask : null)
+                        : (BitMatrix?)null;
                     var (rejected, total) = DrizzleKernel.IterateAndDepositClippedParallel(
                         frame.Raw, frame.Transform, frame.Pattern, halfP, moments, clip, target.Flux, target.Weight,
-                        canvasW, canvasH, badPixelMask, hasBadPixelMask, target.Scatter, frame.Shifts);
+                        canvasW, canvasH, blocked ?? badPixelMask, hasBadPixelMask || blocked is not null, target.Scatter, frame.Shifts);
                     target.RejectedDeposits += rejected;
                     target.TotalDeposits += total;
                 }
 
                 frameIndex++;
                 job.Progress?.Report(new IntegrationProgress(IntegrationPhase.Integrating, frameIndex, n, swStrat.Elapsed));
+            }
+
+            foreach (var target in targets)
+            {
+                if (target.Blocked is not null)
+                {
+                    target.Moments?.FillEmpty(target.Flux, target.Weight);
+                }
             }
         }
 
@@ -512,6 +525,7 @@ public sealed class DrizzleStrategy : IIntegrationStrategy
     {
         private readonly ImmutableArray<int> _frames = subset.Frames;
         private int _cursor;
+        private int _taken;
         private ImageMeta? _refMeta;
         private float _sourceMaxValue = 1.0f;
         // The first frame's pedestal, which an UNNORMALISED drizzle keeps in its data (every sample is
@@ -537,6 +551,19 @@ public sealed class DrizzleStrategy : IIntegrationStrategy
         /// reports none.</summary>
         public DrizzleScatter? Scatter { get; } = DrizzleClip.From(subset.Rejector) is null ? null : new DrizzleScatter(3, canvasH, canvasW);
 
+        /// <summary>Where this target's own frames are left out because something stands before their sky, or null for nowhere.</summary>
+        public SkyClip? Blocked { get; private set; }
+
+        /// <summary>The place among this target's own frames of the one it took last in this pass.</summary>
+        public int At => _taken - 1;
+
+        /// <summary>Reads <see cref="Blocked"/> off every streamed frame's local sky, at the clip's own thresholds.</summary>
+        public void ReadBlocked(IReadOnlyList<LocalSky> skies)
+            => Blocked = Clip is { } clip && skies.Count > 0 ? LocalSky.ClipOf(skies, Own(skies.Count), clip.LowSigma, clip.HighSigma) : null;
+
+        /// <summary>The streamed frames that are this target's, of <paramref name="streamed"/>.</summary>
+        private IReadOnlyList<int> Own(int streamed) => _frames.IsDefault ? [.. Enumerable.Range(0, streamed)] : _frames;
+
         public long RejectedDeposits { get; set; }
 
         public long TotalDeposits { get; set; }
@@ -547,12 +574,14 @@ public sealed class DrizzleStrategy : IIntegrationStrategy
         {
             if (_frames.IsDefault)
             {
+                _taken++;
                 return true;
             }
 
             if (_cursor < _frames.Length && _frames[_cursor] == frameIndex)
             {
                 _cursor++;
+                _taken++;
                 return true;
             }
 
@@ -581,6 +610,7 @@ public sealed class DrizzleStrategy : IIntegrationStrategy
                     $"Drizzle target {index} names frame {_frames[_cursor]}, past the {streamLength} the stream produced (or out of order).");
             }
             _cursor = 0;
+            _taken = 0;
         }
 
         /// <summary>The target's master; <paramref name="skies"/> are the streamed frames' local skies (empty where they were
@@ -610,7 +640,7 @@ public sealed class DrizzleStrategy : IIntegrationStrategy
             var coveredCells = DrizzleKernel.FinaliseDivide(Flux, Weight, invMax, canvasH, canvasW);
             if (skies.Count > 0)
             {
-                LocalSky.LevelOf(skies, _frames.IsDefault ? [.. Enumerable.Range(0, skies.Count)] : _frames).AddTo(Flux, invMax);
+                LocalSky.LevelOf(skies, Own(skies.Count)).AddTo(Flux, invMax);
             }
 
             var master = IntegratedMaster.Labelled(new Image(
