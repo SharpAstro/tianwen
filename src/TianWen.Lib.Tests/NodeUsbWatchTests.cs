@@ -74,8 +74,10 @@ public class NodeUsbWatchTests
             });
             Computer.ListSerialPorts().Returns(_ =>
             {
+                // Read before it is told: the test may give the computer other ports as soon as it hears of this.
+                var ports = Ports;
                 PortReads.Writer.TryWrite(1);
-                return Ports;
+                return ports;
             });
             var node = Substitute.For<IHostedSession>();
             node.When(static n => n.AddNotification(Arg.Any<NotificationDto>())).Do(call => Notes.Writer.TryWrite(call.ArgAt<NotificationDto>(0)));

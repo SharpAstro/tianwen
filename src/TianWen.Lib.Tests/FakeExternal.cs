@@ -69,6 +69,9 @@ public class FakeExternal : IExternal
     /// <summary>What USB did, for a run that asks (#1745). Unset, the provider has none, as on a host that does not watch USB.</summary>
     public IUsbHistory? UsbHistory { get; set; }
 
+    /// <summary>The clock of the devices the provider's hub makes (<see cref="SessionTestContext.RunClock"/>). Unset, they have <see cref="TimeProvider"/>.</summary>
+    internal DeviceClock? RunClock { get; set; }
+
     internal FakeTimeProviderWrapper TimeProvider => _timeProvider;
 
     public virtual Task<IUtf8TextBasedConnection> ConnectGuiderAsync(EndPoint address, CommunicationProtocol protocol = CommunicationProtocol.JsonRPC, CancellationToken cancellationToken = default)
@@ -157,6 +160,10 @@ public class FakeExternal : IExternal
         if (UsbHistory is { } usb)
         {
             services.AddSingleton(usb);
+        }
+        if (RunClock is { } runClock)
+        {
+            services.AddSingleton<IDeviceHub>(provider => ClockPerDevice.Hub(provider, runClock));
         }
         return services.BuildServiceProvider();
     }

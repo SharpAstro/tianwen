@@ -49,6 +49,10 @@ internal sealed class ClockPerDevice(IServiceProvider inner, Func<DeviceClock> n
     /// <summary>The hub of a rig whose devices each have their own clock. For <c>AddSingleton&lt;IDeviceHub&gt;</c>.</summary>
     public static DeviceHub Hub(IServiceProvider services, FakeTimeProviderWrapper clock, TimeSpan wakesLate = default)
         => new DeviceHub(new ClockPerDevice(services, clock, wakesLate), services.GetRequiredService<ILogger<DeviceHub>>());
+
+    /// <summary>The hub of a rig whose devices share <paramref name="clock"/> with the run that waits for them (<see cref="SessionTestContext.RunClock"/>).</summary>
+    public static DeviceHub Hub(IServiceProvider services, DeviceClock clock)
+        => new DeviceHub(new ClockPerDevice(services, () => clock), services.GetRequiredService<ILogger<DeviceHub>>());
 }
 
 /// <summary>One device's view of the test's clock: the same time, and a count of the device's own sleeps that are not over.</summary>

@@ -36,14 +36,14 @@ public class SessionLifecycleTests(ITestOutputHelper output)
     /// time fires a fake clock's timers, and an advance made meanwhile on another returns without firing any: held up in the middle of one,
     /// the test let the session run through all 1,000 of its waits for a cover in 7 ms, before the timer that opens it had fired (#2462).
     /// </remarks>
-    private static async Task<TTask> PumpedAsync<TTask>(FakeTimeProviderWrapper clock, Func<TTask> start, CancellationToken ct)
+    private static async Task<TTask> PumpedAsync<TTask>(FakeTimeProviderWrapper clock, Func<TTask> start, CancellationToken ct, Func<bool>? clockHeld = null)
         where TTask : Task
     {
         clock.ExternalTimePump = true;
         try
         {
             var work = start();
-            await clock.PumpUntilCompletedAsync(work, TimeSpan.FromHours(4), cancellationToken: ct);
+            await clock.PumpUntilCompletedAsync(work, TimeSpan.FromHours(4), clockHeld: clockHeld, cancellationToken: ct);
             return work;
         }
         finally
@@ -841,7 +841,7 @@ public class SessionLifecycleTests(ITestOutputHelper output)
         var ct = TestContext.Current.CancellationToken;
         // The limit is an hour before the meridian here, at 75 degrees of the RA axis. Both stages go to half an hour from it.
         await using var ctx = await SessionTestHelper.CreateSessionAsync(output, now: WinterNight, mountPort: "SkyWatcher",
-            mountLimits: new MountLimitConfiguration(Enabled: true, MeridianWarnMinutes: -60, MeridianActionExtraMinutes: 0), cancellationToken: ct);
+            mountLimits: new MountLimitConfiguration(Enabled: true, MeridianWarnMinutes: -60, MeridianActionExtraMinutes: 0), withRunClock: true, cancellationToken: ct);
         await ctx.Mount.SetSiteLatitudeAsync(48.2, ct);
         await ctx.Mount.SetSiteLongitudeAsync(16.3, ct);
         string? reason = null;
@@ -857,7 +857,10 @@ public class SessionLifecycleTests(ITestOutputHelper output)
             {
                 reason = (await Should.ThrowAsync<SessionFailedException>(async () => await ctx.Session.CalibrateGuiderAsync(ctx.Token))).Message;
             }
-        }, ctx.Token)), ct);
+        }, ctx.Token)), ct,
+        // The run looks at the limit four times a second of the clock, which waits for each look. On a busy machine the goto went on past the limit to its own
+        // end, at 82.5 degrees, between two of them (once on CI, 2026-12-24).
+        clockHeld: () => ctx.RunClock is { Asleep: 0 });
 
         reason.ShouldNotBeNull().ShouldStartWith("Meridian limit reached");
         (await ctx.Mount.IsTrackingAsync(ct)).ShouldBeFalse();
