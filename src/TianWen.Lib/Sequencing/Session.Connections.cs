@@ -202,7 +202,7 @@ internal partial record Session
     private async ValueTask<MountPlace?> MountPlaceOfAsync(double raJ2000, double decJ2000, CancellationToken cancellationToken)
     {
         MountPlace? place = null;
-        await CatchAsync(async ct =>
+        await CatchAsync(async ValueTask (CancellationToken ct) =>
         {
             if (await TryGetTransformAsync(ct).ConfigureAwait(false) is { } transform
                 && await Setup.Mount.Driver.TryTransformJ2000ToMountNativeAsync(transform, raJ2000, decJ2000, updateTime: false, ct).ConfigureAwait(false) is { } native)
