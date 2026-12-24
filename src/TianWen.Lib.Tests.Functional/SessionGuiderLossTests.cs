@@ -77,11 +77,12 @@ public class SessionGuiderLossTests(ITestOutputHelper output)
     }
 
     /// <summary>
-    /// Runs <paramref name="stage"/> to its end, and throws what it throws, with somebody at the computer who starts a guider that is gone after <see cref="Away"/>
-    /// (<paramref name="comesBack"/>) and a mount that goes silent for as long (<paramref name="mountGoesSilent"/>).
+    /// Runs <paramref name="stage"/> to its end, and throws what it throws, with somebody at the computer who starts a guider that is gone after
+    /// <paramref name="guiderAway"/>, <see cref="Away"/> unless given (<paramref name="comesBack"/>), and a mount that goes silent for <see cref="Away"/>
+    /// (<paramref name="mountGoesSilent"/>).
     /// </summary>
     private static async Task<Log> RunAsync(SessionTestContext ctx, Func<CancellationToken, Task> stage, CancellationToken ct,
-        bool comesBack = true, Func<ValueTask<bool>>? mountGoesSilent = null, Func<ValueTask>? onIteration = null)
+        bool comesBack = true, Func<ValueTask<bool>>? mountGoesSilent = null, Func<ValueTask>? onIteration = null, TimeSpan? guiderAway = null)
     {
         var guider = GuiderOf(ctx);
         var mount = MountOf(ctx);
@@ -108,7 +109,7 @@ public class SessionGuiderLossTests(ITestOutputHelper output)
                 {
                     log.LightsWhenGone ??= ctx.Session.TotalFramesWritten;
                     goneSince ??= now;
-                    guider.IsGone = !comesBack || now - goneSince < Away;
+                    guider.IsGone = !comesBack || now - goneSince < (guiderAway ?? Away);
                 }
 
                 if (silentSince is null && mountGoesSilent is not null && await mountGoesSilent())
@@ -251,11 +252,7 @@ public class SessionGuiderLossTests(ITestOutputHelper output)
         guider.GuidesOnWhileGone = true;
         guider.IsGoneWhenAskedTo(nameof(IGuider.StopCaptureAsync), 2); // the first is before the slew to the target
 
-        var log = await RunAsync(ctx, Observing(ctx), ct, onIteration: () =>
-        {
-            guider.IsGone = false; // the network is back at once
-            return ValueTask.CompletedTask;
-        });
+        var log = await RunAsync(ctx, Observing(ctx), ct, guiderAway: TimeSpan.Zero); // the network is back at once
 
         log.LightsWhenGone.ShouldNotBeNull("premise: it went");
         ctx.Session.MeridianFlipCount.ShouldBe(1);

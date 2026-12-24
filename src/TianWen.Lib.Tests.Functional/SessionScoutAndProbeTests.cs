@@ -622,12 +622,16 @@ public class SessionScoutAndProbeTests(ITestOutputHelper output)
 
         ctx.TimeProvider.ExternalTimePump = true;
         var observing = ctx.Track(Task.Run(async () => await ctx.Session.ObservationLoopAsync(ctx.Token), ctx.Token));
+        var wasBeside = false;
         await ctx.TimeProvider.PumpUntilCompletedAsync(observing, TimeSpan.FromHours(1), onIteration: async _ =>
         {
-            if (await StandsBesideAsync(ctx, dec, ct))
+            var isBeside = await StandsBesideAsync(ctx, dec, ct);
+            if (isBeside && !wasBeside)
             {
-                mount.LostGotos = Session.MaxSlewAttemptsPerObservation; // the scout's own tries, each time; the goto that points the target again arrives
+                // The scout's own tries, once for each look: after the last of them the mount stands there still, and the goto that points the target again arrives.
+                mount.LostGotos = Session.MaxSlewAttemptsPerObservation;
             }
+            wasBeside = isBeside;
         }, progress: () => ctx.Session.ImagingLoopTicks, cancellationToken: ct);
         await observing;
 
