@@ -136,6 +136,12 @@ internal partial record Session
         }
     }
 
+    /// <summary>
+    /// The phase a run ends in, asked after its finaliser. A mount that dropped during the flats is asked nothing until then, so that is where it is first found to
+    /// point somewhere else (<see cref="OpenAgainAsync"/>): such a run did not complete.
+    /// </summary>
+    private SessionPhase PhaseAtEnd(SessionPhase phase) => phase is SessionPhase.Complete && PositionLostEndsRun ? SessionPhase.Failed : phase;
+
     /// <summary>For tests: a restore is waiting for the loop to point the current target again.</summary>
     internal bool RepointAfterPositionRestorePending => Volatile.Read(ref _repointAfterPositionRestore) == 1;
 

@@ -253,7 +253,8 @@ internal partial record Session
         _logger.LogInformation("Finalise: parking mount...");
         // Never a mount whose position is unknown or unconfirmed after a power loss: a park from there goes wherever that
         // position is not (#1954).
-        var parkPositionKnown = !Volatile.Read(ref _positionLostEndsRun);
+        // Nor one that is back from a lost connection and has not said yet where it points: nobody has looked at it (OpenAgainAsync).
+        var parkPositionKnown = !Volatile.Read(ref _positionLostEndsRun) && IsLookedAt(mount.Driver);
         if (!parkPositionKnown)
         {
             _logger.LogWarning("Finalise: not parking {Mount}: where it points is not known.", mount.Driver.Name);

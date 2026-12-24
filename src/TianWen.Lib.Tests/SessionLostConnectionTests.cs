@@ -237,6 +237,99 @@ public class SessionLostConnectionTests(ITestOutputHelper output)
         });
     }
 
+    private static readonly SessionConfiguration SkyFlats = SessionTestHelper.DefaultConfiguration with
+    {
+        FlatSource = FlatIlluminationSource.TwilightSky,
+        SetpointCCDTemperature = new SetpointTemp(20, SetpointTempKind.Normal),
+        WarmCamerasOnSessionEnd = false,
+        FlatSkySunAltitudeBrightDeg = 90,
+        FlatSkySunAltitudeDarkDeg = -90,
+    };
+
+    /// <summary>
+    /// A mount that drops while a flat is exposing is asked nothing until the run ends. It is opened for its park there, and parked only where it points where it did.
+    /// </summary>
+    [Theory(Timeout = 60_000)]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AMountThatDropsWhileAFlatIsExposingIsOpenedForItsPark(bool isWhereItWas)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var ctx = await SessionTestHelper.CreateSessionAsync(output, cancellationToken: ct, configuration: SkyFlats);
+        var (mount, ra) = await PointAsync(ctx, ct);
+        var isPulled = false;
+        ctx.Camera.ExposureStarted = _ =>
+        {
+            if (!isPulled)
+            {
+                isPulled = true;
+                UnplugForAMoment(mount, isWhereItWas ? null : c => mount.SetPositionAsync(ra, 90, c));
+            }
+        };
+
+        await ctx.Session.RunFlatsOnlyAsync(TwilightPeriod.Dusk, ct);
+
+        isPulled.ShouldBeTrue("premise: a flat was exposed");
+        ctx.Session.PositionLostEndsRun.ShouldBe(!isWhereItWas);
+        ctx.Session.Phase.ShouldBe(isWhereItWas ? SessionPhase.Complete : SessionPhase.Failed);
+        mount.OpenedAgain = null;
+        await mount.ConnectAsync(ct);
+        (await mount.AtParkAsync(ct)).ShouldBe(isWhereItWas);
+    }
+
+    /// <summary>A new connection can stop the goto to the sky flats on its way: it is sent once more.</summary>
+    [Fact(Timeout = 60_000)]
+    public async Task TheGotoToTheSkyFlatsThatANewConnectionStoppedIsSentAgain()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var ctx = await SessionTestHelper.CreateSessionAsync(output, cancellationToken: ct, configuration: SkyFlats);
+        var (mount, _) = await PointAsync(ctx, ct);
+        var isPulled = false;
+        ITimer? watch = null;
+        ctx.Session.PhaseChanged += (_, e) =>
+        {
+            if (e.NewPhase is SessionPhase.Flats)
+            {
+                watch = ctx.TimeProvider.CreateTimer(_ =>
+                {
+                    var isSlewing = mount.IsSlewingAsync(ct);
+                    if (!isPulled && isSlewing.IsCompletedSuccessfully && isSlewing.Result)
+                    {
+                        isPulled = true;
+                        UnplugForAMoment(mount, c => mount.AbortSlewAsync(c));
+                    }
+                }, null, OneSecond, OneSecond);
+            }
+        };
+        ValueTask<double>? decAtFirstFlat = null;
+        ctx.Camera.ExposureStarted = _ => decAtFirstFlat ??= mount.GetDeclinationAsync(ct);
+
+        await ctx.Session.RunFlatsOnlyAsync(TwilightPeriod.Dusk, ct);
+        watch?.Dispose();
+
+        isPulled.ShouldBeTrue("premise: the cable was out while the mount was on its way");
+        var zenithDec = ctx.Session.Site.ShouldNotBeNull().Latitude;
+        (await decAtFirstFlat.ShouldNotBeNull()).ShouldBe(zenithDec, 0.5);
+    }
+
+    /// <summary>A mount that is back as the run ends and does not say where it points has been looked at by nobody: a park would set out from anywhere.</summary>
+    [Fact(Timeout = 60_000)]
+    public async Task AMountThatDoesNotSayWhereItPointsAsTheRunEndsIsNotParked()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var ctx = await SessionTestHelper.CreateSessionAsync(output, cancellationToken: ct,
+            configuration: SessionTestHelper.DefaultConfiguration with { WarmCamerasOnSessionEnd = false });
+        ctx.Session.AllocateObservableState();
+        var (mount, _) = await PointAsync(ctx, ct);
+        UnplugForAMoment(mount);
+        mount.UnansweredReads[nameof(IMountDriver.GetRightAscensionAsync)] = int.MaxValue;
+
+        await ctx.Session.Finalise(ct);
+
+        await mount.ConnectAsync(ct);
+        (await mount.AtParkAsync(ct)).ShouldBeFalse();
+    }
+
     /// <summary>Two hours east of a place, which a fake mount takes 20 s to get to.</summary>
     private static double FarFrom(double ra) => CoordinateUtils.ConditionRA(ra + 2.0);
 

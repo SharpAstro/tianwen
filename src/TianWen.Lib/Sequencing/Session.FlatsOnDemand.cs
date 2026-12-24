@@ -99,7 +99,7 @@ internal partial record Session
             var terminalPhase = _phase;
             SetPhase(SessionPhase.Finalising);
             await FinaliseFlatsAsync(mountConnected, CancellationToken.None).ConfigureAwait(false);
-            SetPhase(terminalPhase);
+            SetPhase(PhaseAtEnd(terminalPhase));
         }
     }
 
@@ -198,8 +198,11 @@ internal partial record Session
         {
             var mount = Setup.Mount;
             _currentActivity = "Parking mount\u2026";
+            // As Finalise's last stop: opened again where its connection is gone, however short ago the last try was, and looked at before it is moved.
+            TryAtOnce(mount.Driver);
+            var isThere = await CatchAsync(ct => IsThereAsync(mount.Driver, ct), cancellationToken, false).ConfigureAwait(false);
             // As Finalise: never a mount that does not know where it points, since a park from there goes wherever that is not.
-            var parkPositionKnown = !PositionLostEndsRun;
+            var parkPositionKnown = isThere && !PositionLostEndsRun;
             if (!parkPositionKnown)
             {
                 _logger.LogWarning("Finalise: not parking {Mount}: where it points is not known.", mount.Driver.Name);

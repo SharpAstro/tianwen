@@ -326,7 +326,9 @@ it is waited for ([below](#a-connection-that-is-gone)); one that is only silent 
   observing at once, in its own words.
 - **A night that ended this way is told as one.** The flats are still taken, and then the run ends as failed with the device for its reason
   (`_observingEndedBy`), where it read as complete. So does one whose driver used up its reconnects, and one whose mount lost its position, be it only during
-  the flats (`FailIfPositionLost`): the mount is not parked then, and somebody has to know.
+  the flats (`FailIfPositionLost`): the mount is not parked then, and somebody has to know. A mount that drops during a flat exposure is asked nothing until
+  the finaliser, so the phase is decided after it (`PhaseAtEnd`). Flats asked for by hand open the mount there too, and park it only where it is back and
+  points where it did.
 - **So is it on the way there, and before the first target.** The slew to where the run focuses and the one to where the guider calibrates
   (`GotoForStageAsync`) wait for a mount that goes silent under way like the one before a target, and are told again, three times at most. They ended
   the night at the mount's first silence. A mount that goes silent while it flips fails the flip, and the target is repeated: that waits for the mount,
@@ -353,7 +355,7 @@ answer from memory and every neutral value. A try to open it that fails changes 
 
 **A connect moves nothing.** SkyWatcher's driver keeps the target of a goto to refine it, and forgets it as it connects. It would go on with it by itself, a
 second later or, where a person connects it, the next evening. The run finds that the mount does not stand where it was sent (`StandsWhereItWasSentAsync`) and
-sends it again. A park that was cut short is not taken for one either.
+sends it again, the goto to the sky flats once. A park that was cut short is not taken for one either.
 
 **What counts as gone, and what does not.** A device that does not answer in time says nothing about its connection, and closing it under what it does can do
 harm: it stops a goto, or resets a controller.

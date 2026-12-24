@@ -46,6 +46,9 @@ internal partial record Session
         return IsThere(driver);
     }
 
+    /// <summary>False for a device that is still gone, or is back and has not said yet what it is looked at for (<see cref="LookAtWhatIsBackAsync"/>).</summary>
+    private bool IsLookedAt(IDeviceDriver driver) => !_gone.ContainsKey(driver);
+
     /// <summary>Has whoever asks for the device next try to open it, however short ago the last try was: for the run's last word to it.</summary>
     private void TryAtOnce(IDeviceDriver driver)
     {

@@ -1354,8 +1354,11 @@ public class SessionLifecycleTests(ITestOutputHelper output)
     /// Flats that fail at the end of a night cost it nothing, so it is complete. Not where the mount is back from a lost connection by then and points somewhere
     /// else: it was stopped and is not parked, and a night that ends as complete does not say so.
     /// </summary>
-    [Fact(Timeout = 120_000)]
-    public async Task ANightWhoseMountIsLostDuringTheFlatsIsToldAsOne()
+    /// <param name="isDuringExposure">Whether the cable is pulled as the first flat is exposing, when nothing asks the mount anything until the finaliser.</param>
+    [Theory(Timeout = 120_000)]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ANightWhoseMountIsLostDuringTheFlatsIsToldAsOne(bool isDuringExposure)
     {
         var ct = TestContext.Current.CancellationToken;
         var observations = new[]
@@ -1376,14 +1379,30 @@ public class SessionLifecycleTests(ITestOutputHelper output)
         ctx.Camera.FocusPosition = 1000;
         await ctx.Focuser.BeginMoveAsync(1000, ct);
         var mount = (FakeMountDriver)ctx.Mount;
-        ctx.Session.PhaseChanged += (_, e) =>
+        var isPulled = false;
+        void Pull()
         {
-            if (e.NewPhase is SessionPhase.Flats)
+            if (!isPulled)
             {
+                isPulled = true;
                 // Started again, it takes the pole for where it stands.
                 mount.Unplug();
                 mount.OpenedAgain = c => mount.SetPositionAsync(0, 90, c);
                 mount.PlugIn();
+            }
+        }
+        ctx.Session.PhaseChanged += (_, e) =>
+        {
+            if (e.NewPhase is SessionPhase.Flats)
+            {
+                if (isDuringExposure)
+                {
+                    ctx.Camera.ExposureStarted = _ => Pull();
+                }
+                else
+                {
+                    Pull();
+                }
             }
         };
 

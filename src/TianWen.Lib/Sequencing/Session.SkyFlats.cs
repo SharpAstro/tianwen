@@ -96,9 +96,14 @@ internal partial record Session
         // the twilight gradient across the frame.
         var haTilt = period == TwilightPeriod.Dawn ? tilt : tilt.Negate();
         _logger.LogInformation("Slewing near zenith (HA {Ha:F2}h, Dec = site latitude) for {Period} sky flats.", haTilt.TotalHours, period);
-        // A mount that does not get there, or cannot say so, costs the flats their pointing, not the flats.
-        var there = await CatchAsync(ct => GotoZenithAsync(haTilt, leavesTheLimits: true, ct), cancellationToken, GotoOutcome.NotFinished).ConfigureAwait(false);
-        cancellationToken.ThrowIfCancellationRequested();
+        // A mount that does not get there, or cannot say so, costs the flats their pointing, not the flats. It is sent once more: a new connection on the way can
+        // have stopped the goto, or made the mount forget it.
+        var there = GotoOutcome.NotFinished;
+        for (var attempt = 1; attempt <= 2 && there is GotoOutcome.NotFinished && !PositionLostEndsRun; attempt++)
+        {
+            there = await CatchAsync(ct => GotoZenithAsync(haTilt, leavesTheLimits: true, ct), cancellationToken, GotoOutcome.NotFinished).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+        }
         // Found before it was sent, or on its way, which throws: it was stopped there, and the telescope may look at the ground.
         if (PositionLostEndsRun)
         {

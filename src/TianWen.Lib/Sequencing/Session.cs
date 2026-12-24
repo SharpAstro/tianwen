@@ -1157,7 +1157,7 @@ internal partial record Session(
             await Finalise(CancellationToken.None).ConfigureAwait(false);
 
             // Restore the terminal state so the UI shows Complete/Aborted/Failed, not Finalising
-            SetPhase(terminalPhase);
+            SetPhase(PhaseAtEnd(terminalPhase));
         }
     }
 
