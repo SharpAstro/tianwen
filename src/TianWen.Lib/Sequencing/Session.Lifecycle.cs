@@ -6,6 +6,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using TianWen.Lib.Devices;
+using TianWen.Lib.Devices.Guider;
 using static TianWen.Lib.Astrometry.CoordinateUtils;
 using TianWen.Lib.Extensions;
 
@@ -15,8 +16,6 @@ internal partial record Session
 {
     internal async ValueTask CalibrateGuiderAsync(CancellationToken cancellationToken)
     {
-        var mount = Setup.Mount;
-
         // TODO: maybe slew slightly above/below 0 declination to avoid trees, etc.
         // Slew to 30 min of hour-angle EAST of the meridian (HA = -0.5h) at the celestial
         // equator: the target is approaching the meridian but has not yet crossed it, so the GEM
@@ -32,20 +31,12 @@ internal partial record Session
             // a slew-less run never images past a flip unasked (docs/plans/slew-less-mount.md).
             _logger.LogInformation("Guider calibration: the mount cannot goto, calibrating where the rig points.");
         }
-        else
+        else if (await GotoForStageAsync(
+            $"where the guider calibrates (near the meridian, {DegreesToDMS(dec)} declination)",
+            ct => GotoHourAngleDecAsync(-TimeSpan.FromMinutes(30).TotalHours, dec, ct),
+            cancellationToken).ConfigureAwait(false) is { } refusal)
         {
-            await ResilientInvokeAsync(
-                mount.Driver,
-                ct => mount.Driver.BeginSlewHourAngleDecAsync(-TimeSpan.FromMinutes(30).TotalHours, dec, ct),
-                ResilientCallOptions.AbsoluteMove, cancellationToken).ConfigureAwait(false);
-
-            if (!await ResilientInvokeAsync(
-                    mount.Driver,
-                    ct => mount.Driver.WaitForSlewCompleteAsync(PollDeviceStatesAsync, ct),
-                    ResilientCallOptions.IdempotentRead, cancellationToken).ConfigureAwait(false))
-            {
-                throw new InvalidOperationException($"Failed to slew mount {mount} to guider calibration position (near meridian, {DegreesToDMS(dec)} declination)");
-            }
+            throw new SessionFailedException(refusal);
         }
 
         // Plate solve and sync for accurate calibration position
@@ -56,18 +47,36 @@ internal partial record Session
 
         var guider = Setup.Guider;
 
-        // Ensure guider is in Idle state before calibration; it may still be in Looping
-        // state from GuiderFocusLoopAsync during InitialRoughFocusAsync
-        await guider.Driver.StopCaptureAsync(TimeSpan.FromSeconds(5), cancellationToken).ConfigureAwait(false);
-
         // Poll guide stats in background while calibration + settle runs,
         // so the UI can show the guide graph and settle progress during this phase
         await using var statsPoller = new GuideStatsPoller(this, guider.Driver, _timeProvider, cancellationToken);
 
-        if (!await guider.Driver.StartGuidingLoopAsync(Configuration.GuidingTries, cancellationToken).ConfigureAwait(false))
+        for (var attempt = 1; ; attempt++)
         {
+            // Ensure guider is in Idle state before calibration; it may still be in Looping
+            // state from GuiderFocusLoopAsync during InitialRoughFocusAsync
+            if (await EnsureGuidingStoppedAsync(cancellationToken).ConfigureAwait(false) is { } guiderRefusal)
+            {
+                throw new SessionFailedException(guiderRefusal);
+            }
+
+            if (await StartGuidingAsync(cancellationToken).ConfigureAwait(false))
+            {
+                return;
+            }
+
             cancellationToken.ThrowIfCancellationRequested();
-            throw new InvalidOperationException($"Failed to start guider loop of guider {guider.Driver}");
+            if (MountEndsTheRun is { } reason)
+            {
+                throw new SessionFailedException(reason);
+            }
+            if (guider.Driver.Connected || attempt >= MaxSlewAttemptsPerObservation)
+            {
+                throw new SessionFailedException(_guidingErrors.LastOrDefault() is { } error
+                    ? $"The guider did not start guiding. {error.Message.TrimEnd('.')}. Check it, then start again."
+                    : $"The guider did not start guiding ({guider.Device.DisplayName}). Check that its camera is in focus and sees stars, then start again.");
+            }
+            _logger.LogError("Guider \"{GuiderName}\" was lost while it calibrated (attempt {Attempt} of {Max}).", guider.Driver, attempt, MaxSlewAttemptsPerObservation);
         }
     }
 
@@ -244,6 +253,8 @@ internal partial record Session
 
         _currentActivity = "Disconnecting guider\u2026";
         _logger.LogInformation("Finalise: disconnecting guider...");
+        // The node keeps the driver for the next run, and the driver kept every run that ever listened to it.
+        guider.Driver.GuidingErrorEvent -= OnGuidingError;
         var guiderDisconnected = await CatchAsync(guider.Driver.DisconnectAsync, cancellationToken).ConfigureAwait(false);
 
         _currentActivity = "Parking mount\u2026";
@@ -379,54 +390,24 @@ internal partial record Session
     }
 
     /// <summary>
-    /// Null when the mount tracks, set to if it did not; else, logged, what to tell the person. A mount that does not answer is asked for as long as the imaging
-    /// loop goes on without it (<see cref="MaxDeviceSilence"/>): it stops the guiding within seconds, which brings the run back here, before the next slew.
+    /// Stops the guiding and the tracking for a wait in which the run looks at nothing. A mount that tracks on through one comes to its limits, and in hours to
+    /// the pier, and the node leaves it to the run that holds it (<see cref="MountLimitWatcher"/>). <see cref="EnsureMountTracksAsync"/> starts it again.
+    /// One that was aimed by hand tracks on, as it would lose what it is aimed at, and so does one that cannot be stopped.
     /// </summary>
-    internal async ValueTask<string?> EnsureMountTracksAsync(CancellationToken cancellationToken)
+    private async ValueTask RestMountAsync(CancellationToken cancellationToken)
     {
         var mount = Setup.Mount.Driver;
-        var askedSince = _timeProvider.GetTimestamp();
-        var refusals = 0;
-        while (true)
+        if (MountPointsWithoutGoto || !mount.CanSetTracking
+            || await PollDriverReadOrNullAsync(mount, mount.IsTrackingAsync, cancellationToken) is false)
         {
-            Exception? failure = null;
-            try
-            {
-                if (await ResilientInvokeAsync(mount, ct => mount.EnsureTrackingAsync(cancellationToken: ct), ResilientCallOptions.IdempotentRead, cancellationToken)
-                    .ConfigureAwait(false))
-                {
-                    return null;
-                }
-            }
-            catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
-            {
-                failure = ex;
-            }
-
-            if (await PollSignOfLifeAsync(mount, mount.IsTrackingAsync, cancellationToken) is not null && mount.Connected)
-            {
-                // It is there, and does not do as it is told. Where the call failed, that may have been one lost reply: it is told once more.
-                if (failure is null || ++refusals > 1)
-                {
-                    _logger.LogError(failure, "Failed to enable tracking of {Mount}.", Setup.Mount);
-                    return failure is null
-                        ? "The mount does not track, and did not start when it was told to. Check it, then start again."
-                        : $"The mount could not be set to track: {failure.Message}";
-                }
-            }
-            else if (SilentFor(mount) >= MaxDeviceSilence || _timeProvider.GetElapsedTime(askedSince) >= MaxDeviceSilence
-                // The mount's own count: a camera or a focuser past its threshold says nothing about the mount.
-                || GetFaultCount(mount) >= Configuration.DeviceFaultEscalationThreshold)
-            {
-                _logger.LogError(failure, "Mount {Mount} does not answer about its tracking, and has been asked long enough.", Setup.Mount);
-                return DoesNotAnswer(mount);
-            }
-
-            // Not SleepWatchingTheRigAsync, which returns at once while a device needs attention: this would spin. The poll below keeps the mount's limits.
-            _currentActivity = "Waiting for the mount to answer\u2026";
-            await _timeProvider.SleepAsync(TimeSpan.FromSeconds(5), cancellationToken);
-            await PollDeviceStatesAsync(cancellationToken);
+            return;
         }
+
+        await StopGuidingAsync(cancellationToken);
+        _logger.LogInformation("Stop tracking of {Mount} while the run waits.", Setup.Mount);
+        _mountStopCommanded = true; // ours, as in Finalise
+        await CatchAsync(
+            ct => ResilientInvokeAsync(mount, stop => mount.SetTrackingAsync(false, stop), ResilientCallOptions.IdempotentRead, ct), cancellationToken);
     }
 
     /// <summary>
@@ -601,14 +582,20 @@ internal partial record Session
         if (Setup.GuiderSetup.Focuser is { } guiderFocuser)
         {
             _logger.LogDebug("Init: connecting guider focuser {GuiderFocuser}", guiderFocuser);
-            await guiderFocuser.ConnectAsync(DeviceHub, cancellationToken).ConfigureAwait(false);
+            await ConnectOrFailAsync(guiderFocuser, $"guide scope's focuser '{guiderFocuser.Device.DisplayName}'", null, cancellationToken).ConfigureAwait(false);
         }
 
         _currentActivity = "Connecting guider equipment\u2026";
         _logger.LogDebug("Init: connecting guider equipment via {Guider}", guider.Driver);
-        guider.Driver.GuiderStateChangedEvent += (_, e) => _guiderEvents.Enqueue(e);
-        guider.Driver.GuidingErrorEvent +=  (_, e) => _guiderEvents.Enqueue(e);
-        await guider.Driver.ConnectEquipmentAsync(cancellationToken).ConfigureAwait(false);
+        guider.Driver.GuidingErrorEvent += OnGuidingError;
+        try
+        {
+            await guider.Driver.ConnectEquipmentAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+        {
+            throw new SessionFailedException($"The guider '{guider.Device.DisplayName}' is not ready to guide. {ex.Message}", ex);
+        }
 
         _logger.LogDebug("Init: complete");
 
@@ -637,9 +624,9 @@ internal partial record Session
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            throw new SessionFailedException(
-                $"Could not connect to the {deviceDescription}. Check that it is plugged in and powered, and that no other program is using it.{(extraHint is null ? "" : $" {extraHint}")}",
-                ex);
+            // A guider that is a program of its own is not plugged in or powered, and says itself what to do about it.
+            var whatToDo = ex is GuiderException ? ex.Message : "Check that it is plugged in and powered, and that no other program is using it.";
+            throw new SessionFailedException($"Could not connect to the {deviceDescription}. {whatToDo}{(extraHint is null ? "" : $" {extraHint}")}", ex);
         }
     }
 

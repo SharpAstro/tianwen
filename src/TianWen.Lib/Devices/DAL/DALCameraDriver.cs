@@ -460,13 +460,7 @@ internal abstract partial class DALCameraDriver<TDevice, TDeviceInfo> : DALDevic
             throw NotConnectedException();
         }
 
-        var modes = _deviceInfo.ReadoutModes;
-        var index = IndexOfMode(modes, value);
-        if (index < 0)
-        {
-            throw new ArgumentOutOfRangeException(nameof(value), value,
-                modes.Count > 0 ? $"Readout mode must be one of {string.Join(", ", modes)}" : "This camera has a single readout mode");
-        }
+        var index = CameraReadoutMode.Find(_deviceInfo.ReadoutModes, value);
         if (index == _deviceInfo.ReadoutMode)
         {
             return ValueTask.CompletedTask;
@@ -483,18 +477,6 @@ internal abstract partial class DALCameraDriver<TDevice, TDeviceInfo> : DALDevic
         // By compare-and-swap, so a bit depth or fast readout set while the geometry is read is kept (#1598).
         UpdateSettings(s => ReadSensorGeometry(s.BitDepth, s.FastReadout));
         return ValueTask.CompletedTask;
-    }
-
-    private static int IndexOfMode(IReadOnlyList<string> modes, string name)
-    {
-        for (var i = 0; i < modes.Count; i++)
-        {
-            if (string.Equals(modes[i], name, StringComparison.OrdinalIgnoreCase))
-            {
-                return i;
-            }
-        }
-        return -1;
     }
 
     public ValueTask<bool> GetFastReadoutAsync(CancellationToken cancellationToken = default)
@@ -682,7 +664,7 @@ internal abstract partial class DALCameraDriver<TDevice, TDeviceInfo> : DALDevic
         // is logged and the body's own mode kept, so a profile from another camera never fails a connect.
         if (_device.Query.QueryValue(DeviceQueryKey.ReadoutMode) is { Length: > 0 } wanted)
         {
-            var index = IndexOfMode(_deviceInfo.ReadoutModes, wanted);
+            var index = CameraReadoutMode.IndexOf(_deviceInfo.ReadoutModes, wanted);
             if (index < 0)
             {
                 Logger.LogWarning("{Camera} has no readout mode {Mode} (it has {Modes}); keeping its own", _device.DisplayName, wanted,

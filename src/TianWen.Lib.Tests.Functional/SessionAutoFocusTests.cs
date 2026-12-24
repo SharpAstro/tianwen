@@ -85,6 +85,23 @@ public class SessionAutoFocusTests(ITestOutputHelper output)
         ctx.Session.ActiveFocusSamples.ShouldBeEmpty();
     }
 
+    /// <summary>One that something holds went on saying that it moves, and the run waited for it over a tracking mount until somebody came.</summary>
+    [Fact(Timeout = 60_000)]
+    public async Task AFocuserThatIsStuckCostsTheAutoFocusAndNotTheRun()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var ctx = await CreateAutoFocusSessionAsync(ct);
+        await ctx.Session.PollDeviceStatesAsync(ct);
+        var hourAngleBefore = ctx.Session.MountState.HourAngle;
+        ctx.Focuser.IsStuck = true;
+
+        var (converged, _) = await ctx.Session.AutoFocusAsync(0, ct);
+
+        converged.ShouldBeFalse();
+        (await ctx.Focuser.GetIsMovingAsync(ct)).ShouldBeFalse("it was halted");
+        (ctx.Session.MountState.HourAngle - hourAngleBefore).ShouldBeGreaterThan(4.5 / 60, "the mount was looked at all the while, which is what keeps its limits");
+    }
+
     [Fact(Timeout = 60_000)]
     public async Task GivenAFocuserWhoseCounterGoesNegativeWhenBestFocusIsBelowZeroThenAutoFocusFindsIt()
     {

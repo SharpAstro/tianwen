@@ -14,39 +14,37 @@ internal class AlpacaTelescopeDriver(AlpacaDevice device, IServiceProvider servi
     : AlpacaDeviceDriverBase(device, serviceProvider), IMountDriver
 {
     private List<TrackingSpeed> _trackingSpeeds = [];
+    private bool _hasGuideRateRightAscension;
+    private bool _hasGuideRateDeclination;
     private bool _hasClock;
 
     protected override async ValueTask<bool> InitDeviceAsync(CancellationToken cancellationToken)
     {
-        CanSetTracking = await TryGetCapabilityAsync("cansettracking", cancellationToken);
-        CanSetSideOfPier = await TryGetCapabilityAsync("cansetpierside", cancellationToken);
-        CanPark = await TryGetCapabilityAsync("canpark", cancellationToken);
-        CanUnpark = await TryGetCapabilityAsync("canunpark", cancellationToken);
-        CanSetPark = await TryGetCapabilityAsync("cansetpark", cancellationToken);
-        CanSlew = await TryGetCapabilityAsync("canslew", cancellationToken);
-        CanSlewAsync = await TryGetCapabilityAsync("canslewasync", cancellationToken);
-        CanSync = await TryGetCapabilityAsync("cansync", cancellationToken);
-        CanPulseGuide = await TryGetCapabilityAsync("canpulseguide", cancellationToken);
-        CanSetRightAscensionRate = await TryGetCapabilityAsync("cansetrightascensionrate", cancellationToken);
-        CanSetDeclinationRate = await TryGetCapabilityAsync("cansetdeclinationrate", cancellationToken);
-        CanSetGuideRates = await TryGetCapabilityAsync("cansetguiderates", cancellationToken);
+        CanSetTracking = await CanAsync("cansettracking", cancellationToken);
+        CanSetSideOfPier = await CanAsync("cansetpierside", cancellationToken);
+        CanPark = await CanAsync("canpark", cancellationToken);
+        CanUnpark = await CanAsync("canunpark", cancellationToken);
+        CanSetPark = await CanAsync("cansetpark", cancellationToken);
+        CanSlew = await CanAsync("canslew", cancellationToken);
+        CanSlewAsync = await CanAsync("canslewasync", cancellationToken);
+        CanSync = await CanAsync("cansync", cancellationToken);
+        CanPulseGuide = await CanAsync("canpulseguide", cancellationToken);
+        CanSetRightAscensionRate = await CanAsync("cansetrightascensionrate", cancellationToken);
+        CanSetDeclinationRate = await CanAsync("cansetdeclinationrate", cancellationToken);
+        CanSetGuideRates = await CanAsync("cansetguiderates", cancellationToken);
 
         _equatorialSystem = (EquatorialCoordinateType)await Client.GetIntAsync(BaseUrl, AlpacaDeviceType, AlpacaDeviceNumber, "equatorialsystem", cancellationToken);
 
         // Cache CanMoveAxis and the axis rates for all 3 axes; an axis that cannot move has no rates.
         for (int axis = 0; axis < 3; axis++)
         {
-            _canMoveAxis[axis] = await TryGetCapabilityAsync($"canmoveaxis?Axis={axis}", cancellationToken);
+            _canMoveAxis[axis] = await CanAsync($"canmoveaxis?Axis={axis}", cancellationToken);
             _axisRates[axis] = _canMoveAxis[axis] ? await TryGetAxisRatesAsync(axis, cancellationToken) : [];
         }
 
-        // Cache current rate values
-        try { _rightAscensionRate = await Client.GetDoubleAsync(BaseUrl, AlpacaDeviceType, AlpacaDeviceNumber, "rightascensionrate", cancellationToken); } catch { }
-        try { _declinationRate = await Client.GetDoubleAsync(BaseUrl, AlpacaDeviceType, AlpacaDeviceNumber, "declinationrate", cancellationToken); } catch { }
-        try { _guideRateRA = await Client.GetDoubleAsync(BaseUrl, AlpacaDeviceType, AlpacaDeviceNumber, "guideraterightascension", cancellationToken); } catch { }
-        try { _guideRateDec = await Client.GetDoubleAsync(BaseUrl, AlpacaDeviceType, AlpacaDeviceNumber, "guideratedeclination", cancellationToken); } catch { }
-
         _trackingSpeeds = await TryGetTrackingSpeedsAsync(cancellationToken);
+        _hasGuideRateRightAscension = await AnswersAsync(ReadGuideRateRightAscensionAsync, "guide rate in right ascension", cancellationToken);
+        _hasGuideRateDeclination = await AnswersAsync(ReadGuideRateDeclinationAsync, "guide rate in declination", cancellationToken);
         _hasClock = await AnswersAsync(ReadUTCDateAsync, "clock", cancellationToken);
 
         return true;
@@ -69,7 +67,7 @@ internal class AlpacaTelescopeDriver(AlpacaDevice device, IServiceProvider servi
             }
             return result;
         }
-        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+        catch (Exception ex) when (!GotNoAnswer(ex))
         {
             Logger.LogWarning(ex, "Alpaca {DeviceId} axisrates for axis {Axis} could not be read: {Message}", _device.DeviceId, axis, ex.Message);
             return [];
@@ -99,22 +97,10 @@ internal class AlpacaTelescopeDriver(AlpacaDevice device, IServiceProvider servi
             }
             return speeds;
         }
-        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+        catch (Exception ex) when (!GotNoAnswer(ex))
         {
             Logger.LogWarning(ex, "Alpaca {DeviceId} trackingrates could not be read: {Message}", _device.DeviceId, ex.Message);
             return [];
-        }
-    }
-
-    private async Task<bool> TryGetCapabilityAsync(string endpoint, CancellationToken cancellationToken)
-    {
-        try
-        {
-            return await Client.GetBoolAsync(BaseUrl, AlpacaDeviceType, AlpacaDeviceNumber, endpoint, cancellationToken);
-        }
-        catch
-        {
-            return false;
         }
     }
 
@@ -157,48 +143,46 @@ internal class AlpacaTelescopeDriver(AlpacaDevice device, IServiceProvider servi
     private bool[] _canMoveAxis = [false, false, false];
     private IReadOnlyList<AxisRate>[] _axisRates = [[], [], []];
 
-    // Write-through cached properties
-    private double _rightAscensionRate, _declinationRate, _guideRateRA, _guideRateDec;
-
     public EquatorialCoordinateType EquatorialSystem => _equatorialSystem;
 
     public bool TimeIsSetByUs { get; private set; }
 
+    // The four rates are asked of the mount each time: another client, or its hand controller, can change them.
     public ValueTask<double> GetRightAscensionRateAsync(CancellationToken cancellationToken)
-        => ValueTask.FromResult(_rightAscensionRate);
+        => Connected
+            ? ReadOrAsync(Client.GetDoubleAsync(BaseUrl, AlpacaDeviceType, AlpacaDeviceNumber, "rightascensionrate", cancellationToken), whereMissing: 0.0)
+            : ValueTask.FromResult(0.0);
 
     public async ValueTask SetRightAscensionRateAsync(double value, CancellationToken cancellationToken)
-    {
-        await Client.PutAsync(BaseUrl, AlpacaDeviceType, AlpacaDeviceNumber, "rightascensionrate", [new("RightAscensionRate", value.ToString(CultureInfo.InvariantCulture))]);
-        _rightAscensionRate = value;
-    }
+        => await PutMethodAsync("rightascensionrate", [new("RightAscensionRate", value.ToString(CultureInfo.InvariantCulture))], cancellationToken);
 
     public ValueTask<double> GetDeclinationRateAsync(CancellationToken cancellationToken)
-        => ValueTask.FromResult(_declinationRate);
+        => Connected
+            ? ReadOrAsync(Client.GetDoubleAsync(BaseUrl, AlpacaDeviceType, AlpacaDeviceNumber, "declinationrate", cancellationToken), whereMissing: 0.0)
+            : ValueTask.FromResult(0.0);
 
     public async ValueTask SetDeclinationRateAsync(double value, CancellationToken cancellationToken)
-    {
-        await Client.PutAsync(BaseUrl, AlpacaDeviceType, AlpacaDeviceNumber, "declinationrate", [new("DeclinationRate", value.ToString(CultureInfo.InvariantCulture))]);
-        _declinationRate = value;
-    }
+        => await PutMethodAsync("declinationrate", [new("DeclinationRate", value.ToString(CultureInfo.InvariantCulture))], cancellationToken);
 
-    public ValueTask<double> GetGuideRateRightAscensionAsync(CancellationToken cancellationToken)
-        => ValueTask.FromResult(_guideRateRA);
+    /// <summary>NaN where the mount has none to give, as from an ASCOM mount: a nudge is not sent then. It was 0, also after one lost reply at the connect.</summary>
+    public async ValueTask<double> GetGuideRateRightAscensionAsync(CancellationToken cancellationToken)
+        => Connected && _hasGuideRateRightAscension ? await ReadGuideRateRightAscensionAsync(cancellationToken) : double.NaN;
+
+    private Task<double> ReadGuideRateRightAscensionAsync(CancellationToken cancellationToken)
+        => Client.GetDoubleAsync(BaseUrl, AlpacaDeviceType, AlpacaDeviceNumber, "guideraterightascension", cancellationToken);
 
     public async ValueTask SetGuideRateRightAscensionAsync(double value, CancellationToken cancellationToken)
-    {
-        await Client.PutAsync(BaseUrl, AlpacaDeviceType, AlpacaDeviceNumber, "guideraterightascension", [new("GuideRateRightAscension", value.ToString(CultureInfo.InvariantCulture))]);
-        _guideRateRA = value;
-    }
+        => await PutMethodAsync("guideraterightascension", [new("GuideRateRightAscension", value.ToString(CultureInfo.InvariantCulture))], cancellationToken);
 
-    public ValueTask<double> GetGuideRateDeclinationAsync(CancellationToken cancellationToken)
-        => ValueTask.FromResult(_guideRateDec);
+    /// <inheritdoc cref="GetGuideRateRightAscensionAsync"/>
+    public async ValueTask<double> GetGuideRateDeclinationAsync(CancellationToken cancellationToken)
+        => Connected && _hasGuideRateDeclination ? await ReadGuideRateDeclinationAsync(cancellationToken) : double.NaN;
+
+    private Task<double> ReadGuideRateDeclinationAsync(CancellationToken cancellationToken)
+        => Client.GetDoubleAsync(BaseUrl, AlpacaDeviceType, AlpacaDeviceNumber, "guideratedeclination", cancellationToken);
 
     public async ValueTask SetGuideRateDeclinationAsync(double value, CancellationToken cancellationToken)
-    {
-        await Client.PutAsync(BaseUrl, AlpacaDeviceType, AlpacaDeviceNumber, "guideratedeclination", [new("GuideRateDeclination", value.ToString(CultureInfo.InvariantCulture))]);
-        _guideRateDec = value;
-    }
+        => await PutMethodAsync("guideratedeclination", [new("GuideRateDeclination", value.ToString(CultureInfo.InvariantCulture))], cancellationToken);
 
     public async ValueTask<TrackingSpeed> GetTrackingSpeedAsync(CancellationToken cancellationToken)
     {
@@ -214,10 +198,10 @@ internal class AlpacaTelescopeDriver(AlpacaDevice device, IServiceProvider servi
 
     // A mount without a home or a park says it has no such member, and is at neither: a goto asks whether it is parked, and refuses where no answer comes.
     public ValueTask<bool> AtHomeAsync(CancellationToken cancellationToken)
-        => IsSetAsync(Client.GetBoolAsync(BaseUrl, AlpacaDeviceType, AlpacaDeviceNumber, "athome", cancellationToken));
+        => ReadOrAsync(Client.GetBoolAsync(BaseUrl, AlpacaDeviceType, AlpacaDeviceNumber, "athome", cancellationToken), whereMissing: false);
 
     public ValueTask<bool> AtParkAsync(CancellationToken cancellationToken)
-        => IsSetAsync(Client.GetBoolAsync(BaseUrl, AlpacaDeviceType, AlpacaDeviceNumber, "atpark", cancellationToken));
+        => ReadOrAsync(Client.GetBoolAsync(BaseUrl, AlpacaDeviceType, AlpacaDeviceNumber, "atpark", cancellationToken), whereMissing: false);
 
     public async ValueTask<bool> IsSlewingAsync(CancellationToken cancellationToken)
     {

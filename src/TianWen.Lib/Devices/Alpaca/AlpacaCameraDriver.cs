@@ -31,33 +31,23 @@ internal class AlpacaCameraDriver(AlpacaDevice device, IServiceProvider serviceP
     private int _startX, _startY;
     private int _numX, _numY;
     private bool _fastReadout;
-    private bool _coolerOn;
     private double _setCCDTemperature;
     private TimeSpan? _lastExposureDuration;
 
     protected override async ValueTask<bool> InitDeviceAsync(CancellationToken cancellationToken)
     {
-        CanGetCoolerPower = await TryGetCapabilityAsync("cangetcoolerpower", cancellationToken);
-        CanSetCCDTemperature = await TryGetCapabilityAsync("cansetccdtemperature", cancellationToken);
-        CanStopExposure = await TryGetCapabilityAsync("canstopexposure", cancellationToken);
-        CanAbortExposure = await TryGetCapabilityAsync("canabortexposure", cancellationToken);
-        CanFastReadout = await TryGetCapabilityAsync("canfastreadout", cancellationToken);
-        CanPulseGuide = await TryGetCapabilityAsync("canpulseguide", cancellationToken);
+        CanGetCoolerPower = await CanAsync("cangetcoolerpower", cancellationToken);
+        CanSetCCDTemperature = await CanAsync("cansetccdtemperature", cancellationToken);
+        CanStopExposure = await CanAsync("canstopexposure", cancellationToken);
+        CanAbortExposure = await CanAsync("canabortexposure", cancellationToken);
+        CanFastReadout = await CanAsync("canfastreadout", cancellationToken);
+        CanPulseGuide = await CanAsync("canpulseguide", cancellationToken);
 
-        try
-        {
-            _coolerOn = await Client.GetBoolAsync(BaseUrl, AlpacaDeviceType, AlpacaDeviceNumber, "cooleron", cancellationToken);
-            CanGetCoolerOn = true;
-            CanSetCoolerOn = true;
-        }
-        catch
-        {
-            CanGetCoolerOn = false;
-            CanSetCoolerOn = false;
-        }
+        CanGetCoolerOn = await AnswersAsync(ReadCoolerOnAsync, "cooler state", cancellationToken);
+        CanSetCoolerOn = CanGetCoolerOn;
 
-        CanGetHeatsinkTemperature = await TryGetDoubleAsync("heatsinktemperature", cancellationToken) is not double.NaN;
-        CanGetCCDTemperature = await TryGetDoubleAsync("ccdtemperature", cancellationToken) is not double.NaN;
+        CanGetHeatsinkTemperature = await GetDoubleOrNaNAsync("heatsinktemperature", cancellationToken) is not double.NaN;
+        CanGetCCDTemperature = await GetDoubleOrNaNAsync("ccdtemperature", cancellationToken) is not double.NaN;
 
         // Cache static properties
         _pixelSizeX = await Client.GetDoubleAsync(BaseUrl, AlpacaDeviceType, AlpacaDeviceNumber, "pixelsizex", cancellationToken);
@@ -68,8 +58,8 @@ internal class AlpacaCameraDriver(AlpacaDevice device, IServiceProvider serviceP
         _cameraYSize = await Client.GetIntAsync(BaseUrl, AlpacaDeviceType, AlpacaDeviceNumber, "cameraysize", cancellationToken);
         _maxADU = await Client.GetIntAsync(BaseUrl, AlpacaDeviceType, AlpacaDeviceNumber, "maxadu", cancellationToken);
         // These two the ASCOM contract lets a camera do without, and one that does refuses them: that must not fail its connect.
-        _fullWellCapacity = await TryGetDoubleAsync("fullwellcapacity", cancellationToken);
-        _electronsPerADU = await TryGetDoubleAsync("electronsperadu", cancellationToken);
+        _fullWellCapacity = await GetDoubleOrNaNAsync("fullwellcapacity", cancellationToken);
+        _electronsPerADU = await GetDoubleOrNaNAsync("electronsperadu", cancellationToken);
         _exposureResolution = await Client.GetDoubleAsync(BaseUrl, AlpacaDeviceType, AlpacaDeviceNumber, "exposureresolution", cancellationToken);
         _sensorType = (SensorType)await Client.GetIntAsync(BaseUrl, AlpacaDeviceType, AlpacaDeviceNumber, "sensortype", cancellationToken);
 
@@ -93,102 +83,67 @@ internal class AlpacaCameraDriver(AlpacaDevice device, IServiceProvider serviceP
 
         if (CanSetCCDTemperature)
         {
-            try { _setCCDTemperature = await Client.GetDoubleAsync(BaseUrl, AlpacaDeviceType, AlpacaDeviceNumber, "setccdtemperature", cancellationToken); } catch { }
+            _setCCDTemperature = await GetDoubleOrNaNAsync("setccdtemperature", cancellationToken);
         }
 
         var interfaceVersion = await Client.GetIntAsync(BaseUrl, AlpacaDeviceType, AlpacaDeviceNumber, "interfaceversion", cancellationToken);
 
         if (interfaceVersion >= 3)
         {
-            try
-            {
-                // Asked to find out whether the camera has one; the value itself is read when it is wanted.
-                await Client.GetIntAsync(BaseUrl, AlpacaDeviceType, AlpacaDeviceNumber, "offset", cancellationToken);
-                OffsetMin = await Client.GetIntAsync(BaseUrl, AlpacaDeviceType, AlpacaDeviceNumber, "offsetmin", cancellationToken);
-                OffsetMax = await Client.GetIntAsync(BaseUrl, AlpacaDeviceType, AlpacaDeviceNumber, "offsetmax", cancellationToken);
-                UsesOffsetValue = true;
-            }
-            catch
-            {
-                UsesOffsetValue = false;
-                OffsetMin = int.MinValue;
-                OffsetMax = int.MinValue;
-            }
-
-            if (!UsesOffsetValue)
-            {
-                try
-                {
-                    // Offset-mode camera: "offset" is an index into the "offsets" string list. Read
-                    // the list (an ARRAY endpoint -- GetStringAsync would mis-deserialize) so Offsets
-                    // is populated and GetOffsetModeAsync can resolve the current index to a name.
-                    _offsets = await Client.GetStringArrayAsync(BaseUrl, AlpacaDeviceType, AlpacaDeviceNumber, "offsets", cancellationToken) ?? [];
-                    await Client.GetIntAsync(BaseUrl, AlpacaDeviceType, AlpacaDeviceNumber, "offset", cancellationToken);
-                    UsesOffsetMode = _offsets.Length > 0;
-                }
-                catch
-                {
-                    UsesOffsetMode = false;
-                }
-            }
+            var (offsets, offsetNames) = await AskSettingAsync("offset", cancellationToken);
+            UsesOffsetValue = offsets is not null;
+            (OffsetMin, OffsetMax) = offsets ?? (int.MinValue, int.MinValue);
+            _offsets = offsetNames;
+            UsesOffsetMode = offsetNames.Length > 0;
         }
 
-        try
-        {
-            await Client.GetIntAsync(BaseUrl, AlpacaDeviceType, AlpacaDeviceNumber, "gain", cancellationToken);
-            GainMin = (short)await Client.GetIntAsync(BaseUrl, AlpacaDeviceType, AlpacaDeviceNumber, "gainmin", cancellationToken);
-            GainMax = (short)await Client.GetIntAsync(BaseUrl, AlpacaDeviceType, AlpacaDeviceNumber, "gainmax", cancellationToken);
-            UsesGainValue = true;
-        }
-        catch
-        {
-            UsesGainValue = false;
-            GainMin = short.MinValue;
-            GainMax = short.MinValue;
-        }
-
-        if (!UsesGainValue)
-        {
-            try
-            {
-                // Gain-mode camera: "gain" is an index into the "gains" string list. Read the list
-                // (an ARRAY endpoint -- GetStringAsync would mis-deserialize) so Gains is populated
-                // and GetGainModeAsync can resolve the current index to a name.
-                _gains = await Client.GetStringArrayAsync(BaseUrl, AlpacaDeviceType, AlpacaDeviceNumber, "gains", cancellationToken) ?? [];
-                await Client.GetIntAsync(BaseUrl, AlpacaDeviceType, AlpacaDeviceNumber, "gain", cancellationToken);
-                UsesGainMode = _gains.Length > 0;
-            }
-            catch
-            {
-                UsesGainMode = false;
-            }
-        }
+        var (gains, gainNames) = await AskSettingAsync("gain", cancellationToken);
+        UsesGainValue = gains is not null;
+        (GainMin, GainMax) = gains is { } range ? ((short)range.Min, (short)range.Max) : (short.MinValue, short.MinValue);
+        _gains = gainNames;
+        UsesGainMode = gainNames.Length > 0;
 
         // Readout modes (ICameraV2+). Always available in principle, but gate defensively: a driver
         // that throws PropertyNotImplemented here must not fail connect (the mono-BayerOffset lesson).
-        try
-        {
-            _readoutModes = await Client.GetStringArrayAsync(BaseUrl, AlpacaDeviceType, AlpacaDeviceNumber, "readoutmodes", cancellationToken) ?? [];
-        }
-        catch
-        {
-            _readoutModes = [];
-        }
+        _readoutModes = await AskAsync<string[]>(
+            async ct => await Client.GetStringArrayAsync(BaseUrl, AlpacaDeviceType, AlpacaDeviceNumber, "readoutmodes", ct) ?? [],
+            "readout modes", whereRefused: [], cancellationToken);
 
         return true;
     }
 
-    private async Task<bool> TryGetCapabilityAsync(string endpoint, CancellationToken cancellationToken)
+    /// <summary>
+    /// What the camera takes for <paramref name="setting"/>, its gain or its offset: a number from a lowest to a highest one, or the place of a name in a list,
+    /// which has neither. Neither range nor names: it has no such setting.
+    /// </summary>
+    private async ValueTask<((int Min, int Max)? Range, string[] Names)> AskSettingAsync(string setting, CancellationToken cancellationToken)
     {
-        try { return await Client.GetBoolAsync(BaseUrl, AlpacaDeviceType, AlpacaDeviceNumber, endpoint, cancellationToken); }
-        catch { return false; }
+        var range = await AskAsync<(int Min, int Max)?>(async ct =>
+        {
+            // Asked to find out whether the camera has one; the value itself is read when it is wanted.
+            await Client.GetIntAsync(BaseUrl, AlpacaDeviceType, AlpacaDeviceNumber, setting, ct);
+            return (await Client.GetIntAsync(BaseUrl, AlpacaDeviceType, AlpacaDeviceNumber, $"{setting}min", ct),
+                await Client.GetIntAsync(BaseUrl, AlpacaDeviceType, AlpacaDeviceNumber, $"{setting}max", ct));
+        }, $"lowest and highest {setting}", whereRefused: null, cancellationToken);
+        if (range is not null)
+        {
+            return (range, []);
+        }
+
+        var names = await AskAsync<string[]>(async ct =>
+        {
+            // Mode camera: "gain" is an index into the "gains" string list, and "offset" into "offsets". Read the list
+            // (an ARRAY endpoint -- GetStringAsync would mis-deserialize) so that it is populated
+            // and GetGainModeAsync / GetOffsetModeAsync can resolve the current index to a name.
+            var list = await Client.GetStringArrayAsync(BaseUrl, AlpacaDeviceType, AlpacaDeviceNumber, $"{setting}s", ct) ?? [];
+            await Client.GetIntAsync(BaseUrl, AlpacaDeviceType, AlpacaDeviceNumber, setting, ct);
+            return list;
+        }, $"names for its {setting}", whereRefused: [], cancellationToken);
+        return (null, names);
     }
 
-    private async Task<double> TryGetDoubleAsync(string endpoint, CancellationToken cancellationToken)
-    {
-        try { return await Client.GetDoubleAsync(BaseUrl, AlpacaDeviceType, AlpacaDeviceNumber, endpoint, cancellationToken); }
-        catch { return double.NaN; }
-    }
+    private ValueTask<double> GetDoubleOrNaNAsync(string endpoint, CancellationToken cancellationToken)
+        => AskAsync(ct => Client.GetDoubleAsync(BaseUrl, AlpacaDeviceType, AlpacaDeviceNumber, endpoint, ct), endpoint, whereRefused: double.NaN, cancellationToken);
 
     // Capability properties (cached at init)
     public bool CanGetCoolerPower { get; private set; }
@@ -327,10 +282,8 @@ internal class AlpacaCameraDriver(AlpacaDevice device, IServiceProvider serviceP
 
     public async ValueTask SetReadoutModeAsync(string? value, CancellationToken cancellationToken = default)
     {
-        if (value is null) return;
-        var idx = Array.IndexOf(_readoutModes, value);
-        if (idx < 0) return;
-        await PutPropertyAsync("readoutmode", "ReadoutMode", idx);
+        if (value is not { Length: > 0 }) return;
+        await PutPropertyAsync("readoutmode", "ReadoutMode", CameraReadoutMode.Find(_readoutModes, value));
     }
 
     // Frame downloaded + decoded once when the server first reports the image ready
@@ -424,16 +377,13 @@ internal class AlpacaCameraDriver(AlpacaDevice device, IServiceProvider serviceP
         => await Client.GetDoubleAsync(BaseUrl, AlpacaDeviceType, AlpacaDeviceNumber, "coolerpower", cancellationToken);
 
     public async ValueTask<bool> GetCoolerOnAsync(CancellationToken cancellationToken = default)
-    {
-        _coolerOn = await Client.GetBoolAsync(BaseUrl, AlpacaDeviceType, AlpacaDeviceNumber, "cooleron", cancellationToken);
-        return _coolerOn;
-    }
+        => await ReadCoolerOnAsync(cancellationToken);
+
+    private Task<bool> ReadCoolerOnAsync(CancellationToken cancellationToken)
+        => Client.GetBoolAsync(BaseUrl, AlpacaDeviceType, AlpacaDeviceNumber, "cooleron", cancellationToken);
 
     public async ValueTask SetCoolerOnAsync(bool value, CancellationToken cancellationToken = default)
-    {
-        await PutBoolPropertyAsync("cooleron", "CoolerOn", value);
-        _coolerOn = value;
-    }
+        => await PutBoolPropertyAsync("cooleron", "CoolerOn", value);
 
     public ValueTask<double> GetSetCCDTemperatureAsync(CancellationToken cancellationToken = default)
         => ValueTask.FromResult(_setCCDTemperature);

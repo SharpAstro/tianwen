@@ -189,6 +189,8 @@ does when the device is connected and does not answer.
 | Gemini Focuser Pro | [`gemini-focuser-pro-protocol.md`](gemini-focuser-pro-protocol.md) | `Devices/Gemini/GeminiFocuser*.cs` | USB serial |
 | Gemini FlatPanel Lite | [`gemini-flatpanel-lite-protocol.md`](gemini-flatpanel-lite-protocol.md) | `Devices/Gemini/GeminiFlatPanel*.cs` | USB serial |
 | Gemini Power&Data Hub Advanced 3 | [`gemini-powerbox-adv3-protocol.md`](gemini-powerbox-adv3-protocol.md) | `Devices/Gemini/GeminiPowerBox*.cs` | USB serial |
+| QHY Q-Focuser (QFOC) | [`qhy-serial-protocols.md`](qhy-serial-protocols.md#the-focuser-qfoc) | `QHYCCD/QHYFocuserDriver.cs`, `Qfoc*.cs` in `TianWen.Devices.Native` | USB serial |
+| QHY QHYCFW3 filter wheel | [`qhy-serial-protocols.md`](qhy-serial-protocols.md#the-filter-wheel-qhycfw3) | `QHYCCD/QHYSerialControlledFilterWheelDriver.cs`, `QhyCfw3*.cs` in `TianWen.Devices.Native` | USB serial |
 
 All of them share the transport in `Connections/` (`ISerialConnection`, and `SerialConnection` for COM ports,
 an adapter over the Serial.Lib sibling, docs/plans/serial-lib.md) and one rule from [`driver-resilience.md`](driver-resilience.md):
@@ -759,7 +761,7 @@ per rule and points here.
 - **Every read on an `ISerialConnection` ends at its `ReplyTimeout`** (5 s unless a driver raises it; serial, TCP and UDP
   alike): a device that stops answering fails the read instead of holding the port lock for ever, which wedged a disconnect
   and its node for 14 minutes (an AZ-GTi power-cycled while connected). A reply that waits on motion raises it (the QHY
-  serial wheel, 60 s); never make it infinite.
+  serial wheel's arrival, 30 s, awaited beside the callers); never make it infinite.
 
 ### Device Secrets (Credential Store) (from CLAUDE.md)
 

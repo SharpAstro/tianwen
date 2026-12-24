@@ -154,14 +154,66 @@ failure with a value: a focuser that did not answer read "not moving", a mount "
 - **Left as they were**: `DestinationSideOfPier` (#1899), and what is a property of the driver and not a task, such as the pixel size and the binning,
   which cannot fault a task.
 
-**Alpaca** (`AlpacaDeviceDriverBase.AnswersAsync`, `IsSetAsync`). The server's error number tells the two apart, so most reads threw already. The
+**Alpaca** (`AlpacaDeviceDriverBase.AskAsync`, `ReadOrAsync`). The server's error number tells the two apart, so most reads threw already. The
 focuser's temperature is asked for at connect like ASCOM's; the mount's clock is null only where the mount has none or it is not set; `athome` and
-`atpark` of a mount that does not implement them read false. A camera's heat sink and its pulse state are asked for where the connect found them.
+`atpark` of a mount that does not implement them read false. A camera's heat sink and its pulse state are asked for where the connect found them. A
+mount's guide rates and its offsets from the tracking rate are asked of it each time; a mount without guide rates gives NaN, as an ASCOM one does.
+
+**A request that gets no answer fails an Alpaca connect, whatever it asked for** (`AskAsync`, `GotNoAnswer`; `AlpacaConnectTests`). An Alpaca device is
+asked once, when it connects, for all it can do, up to thirty requests over a network. Until 12.0 a lost reply to an optional one was taken for a refusal:
+the mount "could not slew" and the camera "could not cool" until somebody connected it anew, and nothing in the log said so. A connect is all or
+nothing (#806), so it fails now and the next one asks again.
+
+- **No answer**: the server cannot be reached or broke off, the time ran out, or the device says that it is not connected (0x407).
+- **An answer, and the device does without it**: every other error number, an HTTP status, a reply that cannot be read. Which number a driver gives for a
+  member it does not have is its own choice, so none of them may fail a connect.
+- An ASCOM driver's connect takes any failure for a missing member (above): the driver runs on the same computer and answers from memory.
+
+**A connect that fails says why** (`DeviceDriverBase.ConnectFailure`). The message of an ASCOM and an Alpaca driver ends with what the driver or the
+network said, such as a port that another program holds. It named the device alone, and the reason was in the log. One that its caller ended throws the
+cancellation and is no failure of the device.
+
+**TianWen's own Alpaca plane** (`AlpacaEndpoints`) answers a device's fault with its words. A device whose time budget ran out faults with a cancellation
+that the client never asked for, so the handlers ask the client's token, not the exception's type: it was a 500 with an empty body.
 
 **Native cameras** (`DALCameraDriver.ReadControlAsync`): gain, offset, sensor temperature and cooler state fault with the SDK's own code. A camera
 that is closed, or being closed, keeps the neutral value.
 
+**ZWO's focuser and filter wheel** (`ZWODriverException.ForRefused`) fault with the SDK's own code as an `IOException`. Until 12.0 it was a type of their
+own, which no resilient call knew, so one refused read ended what asked. A value out of range and a call the device does not know stay refusals. One code is
+an answer: a general error to the focuser's temperature says that it has none to give.
+
+**QHY's focuser and filter wheel on a serial port** fault on every read ([`qhy-serial-protocols.md`](qhy-serial-protocols.md)). Left as it was: a wheel on a
+camera's cable, whose binding answers -1 both for a wheel that turns and for a question the SDK refused (the last section there says why).
+
 **Native serial drivers**: each protocol document says which of its reads break the rule; #810 has the list.
+
+**PHD2** (`OpenPHD2GuiderDriver`, `JsonRpcClient`; `OpenPHD2GuiderConnectionTests` against `FakePhd2`, which follows PHD2's public source, and
+`Phd2SimulatorTests` against [the real one](../plans/device-simulator-ci.md#structure)). It says unasked what it does, and answers one request after
+another on the thread of its window.
+
+- **A PHD2 that was closed, or leaves a request unanswered, is not connected.** The socket does not tell: it goes on saying that it is connected after the
+  other side closed it in good order, and "Guiding" stands as the last word of a PHD2 that hangs. The driver goes by its reader (`HasEnded`), and gives a
+  connection up over a request that got no answer within 30 s (`ReplyTimeout`), or two minutes for connecting the equipment (`EquipmentTimeout`). Until 12.0
+  no request had a limit: whoever asked a PHD2 that hung waited for as long as it did, the end of a run with its parking and its covers included.
+- **A PHD2 that falls silent is asked what it does** (`AskWhereSilentAsync`). It speaks at every exposure while it guides, calibrates or settles, and nobody
+  asks it anything then. One that hung after it had taken a start was waited for by its last word, 1,000 times ten seconds, before it was asked again. That
+  word is good for 30 s now, which also finds the "Stopped" that PHD2 sometimes fails to send.
+- **Requests go to it one after another**, so that the time limit runs from when PHD2 has the request. One that would wait behind the connecting of the
+  equipment is not taken for lost.
+- **The lock on what PHD2 said last is never held across a request.** PHD2 may speak before it answers: a `guide` while it loops chooses a star and says so
+  first. The reader waited for the lock, the lock for the answer, and the answer for the reader.
+- **A connect is one that answered.** The system takes a connection for a PHD2 that hangs, too. A driver whose equipment was connected connects it again: a
+  PHD2 that was started afresh has neither camera nor mount and refuses to guide. Where that fails, the new connection is closed again.
+- **A new connection knows nothing of the last one.** A PHD2 that was closed while it settled never says that it is done, and every later start was refused
+  with "cannot guide while settling". A start or a dither that failed or was cancelled takes its settling back for the same reason.
+- **PHD2 does not always say that a start is over.** A calibration that fails is said once (`CalibrationFailed`): PHD2 goes on looping, and refuses every
+  start until it was stopped. Without a star it lost while it calibrates it goes on for good. Both were waited for by the hour, with the tries after it
+  refused, and a lost star passed for one that guides. The driver ends such a start itself, with PHD2's reason, or after five minutes without a step
+  forward (`StartPatience`). Each try but the first stops PHD2 before it, and the reason is told as the guider's error.
+- **PHD2 answers `null` for a pixel scale it does not know**, where nobody entered the guide scope's focal length or the camera's pixel size. That is
+  `double.NaN` and no fault: PHD2 guides without it, and there is no guide graph. The log says at each start what to enter.
+- What fails is a `GuiderException`, which no resilient call asks again: starting to guide and dithering have tries of their own, and a cancel is a cancel.
 
 ### A failed read is an unknown, and the caller says what to do with it
 
@@ -185,6 +237,12 @@ A caller must not take it for the state it is waiting for, nor for one that stop
 | The end of a run | The park is waited for over failed reads; a cooler that does not say whether it is on is switched off |
 | `MountLimitWatcher` | The last verdict and its latch stand, and so does "it tracks" |
 | The node's device readings (`DeviceHubReadingExtensions`) | A cooler counts as on, the pier side as unknown |
+
+**An answer that never changes needs an end as well.** A focuser that something holds, or whose driver has lost sight of it, says for ever that it moves. The
+autofocus, a filter change and a move by hand each waited for it without a limit, a run over a tracking mount included. They share one wait now
+(`FocuserMotion.WaitUntilItStandsAsync`): a focuser that has stood in one place for five minutes (`MaxStandstill`) is halted, and the move has failed. The
+limit is on standing still and never on the whole move, which may be long; it is as long as it is because a driver may give its old position until the
+move is over. A run looks after its devices, and with them the mount's limits, for as long as the focuser moves (`WhileItMovesAsync`).
 
 ## Per-driver fault counter
 
@@ -249,9 +307,15 @@ cooling graph.
 
 ## A device that is gone and still says it is connected
 
-The fault counter above never catches it. An ASCOM or an Alpaca driver whose device has gone stays `Connected`, so its reconnect "succeeds" at
+The fault counter above never catches it. A driver whose device has gone stays `Connected`, so its reconnect "succeeds" at
 once: one fault is counted and no more, while five are needed. Until 12.0 that did not show, since the failed reads were answered with values; once
 they fault, a run would poll such a mount until dawn.
+
+**This is so for nearly every driver, not for ASCOM and Alpaca alone.** `DeviceDriverBase` leaves `Connected` only through a disconnect or a connect that
+failed, and `ConnectAsync` returns at once while it is `Connected`, so neither a resilient call's reconnect nor the proactive one opens anything again.
+What does come back has a way of its own: a native camera (`DALCameraDriver.Recovery.cs`), PHD2 (above), Gemini's focuser and flat panel (their
+connect asks the port they hold whether anybody is there) and its power box (its reader gives a port up after three failed writes). Whether a run may
+reconnect a device that comes back is a decision in #1224, the issue about telling a person that a connected device dropped off.
 
 - **One read says whether a device is there at all: its sign of life** (`PollSignOfLifeAsync`), the status no driver has without asking the
   device. It is whether the mount tracks, what a camera does or whether it has a picture, where a cover or its light stands. Every other read may be
@@ -265,7 +329,35 @@ they fault, a run would poll such a mount until dawn.
   observing at once, in its own words.
 - **A night that ended this way is told as one.** The flats are still taken, and then the run ends as failed with the device for its reason
   (`_observingEndedBy`), where it read as complete. So does one whose driver used up its reconnects.
+- **So is it on the way there, and before the first target.** The slew to where the run focuses and the one to where the guider calibrates
+  (`GotoForStageAsync`) wait for a mount that goes silent under way like the one before a target, and are told again, three times at most. They ended
+  the night at the mount's first silence. A mount that goes silent while it flips fails the flip, and the target is repeated: that waits for the mount,
+  and points it at the target from the side it is on by then.
 - A focuser or a filter wheel is not watched like this: the autofocus or the filter change that needs it fails by itself.
+
+## A guider that is gone
+
+PHD2 is a program of its own, on another computer perhaps. A person closes it, it crashes or hangs, the network goes, and its driver knows (above). Each
+command a run gave it then was thrown out of the run and ended the night with "Unexpected error", though somebody who starts PHD2 again puts all of it
+right. **So a run gives the guider no command but through `Session.Guiding.cs`:**
+
+| Who asks | A guider that does not answer |
+|---|---|
+| Before the slew to a target, and before the guider calibrates (`EnsureGuidingStoppedAsync`) | Is connected again as soon as it is there, and waited for up to five minutes (`MaxDeviceSilence`), with the mount's limits kept meanwhile. Then the run ends: "The guider is gone and did not come back", or "The guider did not stop, so the mount could not be moved", with what it said |
+| A start (`StartGuidingAsync`) | Connects it first. On a target one that was lost as it started repeats the target, three times at most, where a start that failed for another reason passes on to the next: that says something of the target, a lost guider does not. At the calibration the same three times, and then the run ends with what the guider said went wrong, or with what to check. The mount's limits are kept all the while |
+| A stop for a refocus or a meridian flip (`StopGuidingAsync`) | Is noted and nothing waits: the focus is put right and the mount goes over all the same |
+| A dither, the pause for cloud and its end (`TryGuiderAsync`) | Is noted. The imaging loop's next pass asks whether it guides and starts it, as after any loss of the star |
+
+- **A guider that owes a stop is stopped before it starts** (`_guiderOwesAStop`). Where only the connection was lost, PHD2 guides on while the mount goes
+  over the meridian, and says "Guiding" when it is asked again: a start that takes that for done guides on with the calibration of the other side.
+- `EnsureGuidingStoppedAsync` connects by itself and not through a resilient call, which counts a fault for each connect: five of them end the night as
+  "unrecoverable" within half a minute.
+- **A guider that cannot be had at the start of a run ends it in the guider's own words**, "Start PHD2, and check that "Enable Server" in its Tools menu is
+  ticked", and not with whether it is plugged in and powered (`ConnectOrFailAsync`).
+- The run listens to the guider's errors from its start to its end, and no longer: the node keeps the driver for the next run, and the driver kept every
+  run that had listened to it.
+
+`SessionGuiderLossTests` takes the guider away at each of these (`FakeGuider.IsGoneWhenAskedTo`), and brings it back two minutes later or not at all.
 
 ## Composite operations: layering retry on top of `ResilientCall`
 

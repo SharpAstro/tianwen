@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 using TianWen.DAL;
@@ -67,8 +68,19 @@ internal class QHYCameraControlledFilterWheelDriver(QHYDevice device, IServicePr
     /// by tracking the destination position from <see cref="BeginMoveAsync"/> and returning -1
     /// until the reported position matches the target.
     /// </summary>
+    /// <remarks>
+    /// -1 is also what the binding answers where the SDK refused the question, so a refusal reads as a wheel that turns until the wait for its slot
+    /// runs out. Whether the SDK refuses while a wheel turns as well has not been measured, and a fault there would reconnect a camera in mid-turn.
+    /// </remarks>
     public ValueTask<int> GetPositionAsync(CancellationToken cancellationToken = default)
     {
+        // The camera's handle is shared: a call that is inside the SDK when a disconnect closes it ends the process (EnterSdk).
+        using var sdk = EnterSdk();
+        if (!sdk.Entered)
+        {
+            return ValueTask.FromResult(-1);
+        }
+
         var position = _deviceInfo.GetCfwPosition();
 
         // GetCfwPosition returns -1 for "N" (CFW2/3 moving) and "/" (A-series initialising).
@@ -89,6 +101,12 @@ internal class QHYCameraControlledFilterWheelDriver(QHYDevice device, IServicePr
 
     public Task BeginMoveAsync(int position, CancellationToken cancellationToken = default)
     {
+        using var sdk = EnterSdk();
+        if (!sdk.Entered)
+        {
+            throw new QHYDriverException($"{Name} is not connected");
+        }
+
         _destinationPosition = position;
         _moveRequested = true;
 
@@ -99,6 +117,7 @@ internal class QHYCameraControlledFilterWheelDriver(QHYDevice device, IServicePr
 
         _moveRequested = false;
         _destinationPosition = -1;
-        throw new QHYDriverException($"Failed to set filter wheel position to {position}");
+        // A fault that is worth another try, as a lost reply is: the slot is an absolute one.
+        throw new IOException($"{Name}: its SDK refused a turn to slot {position}");
     }
 }

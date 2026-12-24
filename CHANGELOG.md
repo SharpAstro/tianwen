@@ -50,12 +50,13 @@ package older than 4.4 (3.x or 4.1 to 4.3) gets a version conflict and must move
 **Giant stars come out** (#2892): Antares, Alnitak and the other stars whose glare fills a hundred pixels were left standing by
 Tianwen's own star remover, a pale stump with a coloured rim. They are now taken out by measurement before the remover runs: their
 round light, rays, reflection and spider spikes are read off the photo itself, and only the burnt middle, 8 to 28 pixels, is
-filled in. It is on for `image remove-stars`, `sharpen`, `combine` and the apps' Enhance where our remover serves (RC-Astro's gets
-the photo as before); `image remove-stars --no-giant-step` leaves it out and `image remove-giants` is the step alone. Each giant
-costs 10 to 35 seconds of processor time, shared by all cores, and a photo without one is untouched. A giant that lights a nebula of
-its own (Merope, Maia) comes out as well and its nebula stays (#2897), for about 65 seconds: the photo's other giants, at least two,
-say how much of the light is the star's. A giant in bright, uneven nebula, one on a photo cut closer than 230 pixels about it, an equal
-pair and a cluster are still left to the remover.
+filled in. A bright star beside a giant keeps its own light, with no hard line round it (#2913). It is on for `image remove-stars`,
+`sharpen`, `combine` and the apps' Enhance where our remover serves (RC-Astro's gets the photo as before);
+`image remove-stars --no-giant-step` leaves it out and `image remove-giants` is the step alone. Each giant costs 10 to 40 seconds of
+processor time, shared by all cores, and a photo without one is untouched. A giant that lights a nebula of its own (Merope, Maia)
+comes out as well and its nebula stays (#2897), for about 65 seconds: the photo's other giants, at least two, say how much of the
+light is the star's. A giant in bright, uneven nebula, one on a photo cut closer than 230 pixels about it, an equal pair and a
+cluster are still left to the remover.
 
 **A training store chooses its demosaic** (#2787): `dataset build --debayer` sets how a colour session it does not
 Bayer-drizzle is demosaiced, VNG by default as before. On small stars VNG makes red and blue about a fifth wider than
@@ -161,6 +162,12 @@ cover's move and the park at the end of a run. With it:
 - an ASCOM driver's own words on what went wrong reach the log and the screen, where they said "Exception occurred" (#1900);
 - a native camera's gain, offset, temperature and cooler, an Alpaca focuser's temperature and an Alpaca mount's clock follow the same rule.
 
+**An Alpaca device that loses an answer while it connects no longer comes up as less than it is.** One lost reply left a mount that could not slew or a
+camera that could not cool, until you connected it again. The connect fails now, and connecting again asks for everything anew. **A connect that fails
+says why** for ASCOM and Alpaca devices, such as a port that another program holds: that was in the log alone. An Alpaca mount's guide rates are the
+ones it has now, where they were those of the moment it was connected; and TianWen's own Alpaca server says what went wrong with a device that did not
+answer in time, where its client got an empty error.
+
 **On Linux a serial device is opened where it is plugged in, not by a name another one has by now** (#784). Linux names USB serial ports in the
 order they are plugged in. Two identical Gemini focusers that were plugged in again in the other order while TianWen ran changed places without a
 word, and a device that dropped off the bus for a moment came back under a new name, where a reconnect never looked. Every serial device is now
@@ -184,7 +191,23 @@ the sky atlas worked. The clock counts now, as every other mount's does; a run s
 
 **A camera driven through ASCOM has its named gains, offsets and readout modes.** The lists of them read as empty, so a DSLR, whose gains are ISO speeds,
 had none to choose, and neither had a camera with several readout modes. The Session tab shows a gain by its name once the camera is connected, an
-Alpaca camera's too, where it stepped through numbers by ten.
+Alpaca camera's too, where it stepped through numbers by ten; an offset with a name as well, and "None" for a camera that has no offset.
+
+**A readout mode that an ASCOM or Alpaca camera does not have is refused.** It passed for done, so darks asked for in it were taken in the mode the camera
+was in, and so did a mode's name in another case.
+
+**A QHY Q-Focuser is found and connects.** TianWen's own driver for it took the firmware's date for a text, which it is not, so it never got past the
+first answer of a real one. What came after was wrong as well: it never asked where the focuser stands, so no move would have ended. It now asks for the
+position each time, takes a move for over when the focuser is there or has stood still for ten seconds, and says in the log when one stopped short. The
+temperature is the external probe's, and without a probe there is none (#1761). **It is built from what other drivers of this focuser do and what was
+measured on real ones, and has run against a stand-in only**, so watch the first moves on yours.
+
+**A QHYCFW3 filter wheel on its own USB cable reaches every slot.** A turn to slot 11 or beyond was sent as two turns, and a wheel standing at one read as a
+wheel that turns for ever, as did one that does not answer: that is an error now. The wheel showed one slot more than it has. It connects while it is
+still finding its first slot after being switched on, and where it does not answer the refusal names the button inside its case, which chooses between
+its own cable and a camera's. **If yours now shows one slot too few, please report it with its firmware's date**, which is in the name it is found under.
+
+**A ZWO focuser's or filter wheel's lost answer is asked for again**, as a camera's is, where the first one counted as final.
 
 **The session settings page shows its words whole.** Its longest descriptions ended in an ellipsis however wide the window was; now only a narrow
 window cuts them, and the row says the whole of them on hover. The focus filter's value can be read at night (it stood at 1.8:1 on its fill, now at
@@ -248,7 +271,54 @@ that constructs them has to be built again, and so does one that constructs a `S
 and `Fft2D.InverseOnEveryCore` take a `Memory<Complex>` where they took an array: source that passes an array still compiles, a built program has to be
 built again. `BitVectorExtensions` is gone; nothing used it any more. So are `ObservationScheduler.ResolveGain` and `ResolveOffset`, which only tests used.
 A read that a connected ASCOM device does not answer throws an `IOException` where it returned a value, so a program that asks a driver in a loop of its
-own has to expect that; `ReadStatusAsync` on a driver asks up to three times.
+own has to expect that; `ReadStatusAsync` on a driver asks up to three times. `IGuider.StartGuidingLoopAsync` takes, before its cancellation token, what it
+asks while it waits: a call that passes the token by position has to name it.
+
+**PHD2 that is closed, hangs or is started again.** TianWen went by the network connection, which goes on saying that it is connected after PHD2 was
+closed, and no request to PHD2 had a time limit: while PHD2 hung, a run stood still, with the mount tracking on and the end of the run, its parking,
+warm-up and covers, never reached. A PHD2 that was closed, or leaves a request unanswered for 30 s, now counts as gone, and one that falls silent is asked.
+When it is back its camera and its mount are connected again, without which it does not guide. Starting to guide while PHD2 took exposures without guiding
+(its Loop button) stood still for good, too. Clearing PHD2's calibration over the N.I.N.A.-compatible API failed every time.
+
+**A calibration that fails in PHD2 is told, and tried again.** PHD2 says it once, goes on taking exposures and refuses to guide until it was stopped: TianWen
+waited for it for close to three hours, and both further tries were refused. A star that PHD2 lost for good while it calibrated was waited for as long, and
+passed for one that guides. Such a start ends now, after five minutes where PHD2 has no word for it, the next one is made, and a run that cannot begin
+without its guider names PHD2's reason. The mount's limits are kept while the guider starts, and a mount that stops at one ends the run, where it went on to
+the next target with the tracking switched on again. A PHD2 that does not know its pixel scale is told of with what to enter in it.
+
+**The mount stands still while a run waits.** In the wait for dark, in a gap between two targets and while a target rises, the mount tracked on, for hours in a
+long gap, and its limits were not checked: it could come to the pier. At best the run ended at the next target, for a limit passed long before. The mount rests
+now and tracks again for the next target. One that cannot be stopped is watched, and ends the run as it comes to its limit.
+
+**Mount limits stop what goes past them, and nothing else.** With the limits switched on, a run with a mount of the LX200 family ended at its first goto, a goto
+from the east to the west or a meridian flip could end one on other mounts, and so did a mount that merely stood past its limit as the run began, parked or stopped
+there earlier. A goto that did go past the limit was not stopped by it. Now a goto is judged where it lands, or on its way where the mount tells the angle of its
+axis, and is ended where it goes past; a mount at rest is reported and left alone; and a stop command that gets lost is sent again. A run does not send its mount
+out again once a limit has stopped it, whatever it was waiting for just then.
+
+**An LX200 or an OnStep on its cable or its Wi-Fi takes the command after the guiding.** The built-in guider stopped in the middle of a correction and
+left the mount carrying it out, and neither takes a goto or a stop of its tracking meanwhile, nor an OnStep a park. A change of target that fell into a
+correction lost the target, and an OnStep tracked on after a run that ended in one. The stop now waits for the correction to end, two or three seconds at most.
+
+**A run outlasts a guider that is gone for a while.** A PHD2 that was closed when a run was about to slew, dither, refocus, flip, or pause for cloud ended the
+night with "Unexpected error". The run waits up to five minutes for it now, connects it as soon as it is back and guides on; where it stays away
+the run ends and says so. A mount that stops answering on its way to where the run focuses, to where the guider calibrates, or over the meridian
+is waited for as it is before a target.
+
+**A focuser that never arrives no longer holds a run.** One that is stuck, or whose driver goes on saying that it moves, was waited for without an end by an
+autofocus, a filter change and a move by hand. Once it has stood in one place for five minutes it is halted, and the move has failed: an autofocus is
+given up and the run goes on.
+
+**A run no longer images beside its target after a look for a tree.** A new target with too few stars is looked at again about half a field higher, which tells
+a tree from cloud. Where the goto back got lost, the run went on from up there for as long as the target was due. The goto is sent again now, and where that
+does not help the target is pointed and centred anew. A camera that failed as the scout looked again, once the tree had been waited out, ended the run.
+
+**A mount that refuses to point at the zenith no longer costs the sky flats.** They are taken where the telescope stands, as they are where it does not get
+there. Such a refusal ended flats asked for by hand with "Unexpected error", and a run went on without its flats.
+
+**PHD2 guides with the profile chosen in the Equipment tab.** It guided with whichever one stood in PHD2, since TianWen compared the chosen name with itself.
+A chosen profile that PHD2 does not have ends the start of a run, which says so. A profile with `#`, `?` or `%` in its name has to be chosen once more: its
+name was cut or changed in the guider's address.
 
 ## 11.0
 

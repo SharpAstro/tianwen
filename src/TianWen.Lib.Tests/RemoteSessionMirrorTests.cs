@@ -1094,6 +1094,15 @@ public class RemoteSessionMirrorTests
     }
 
     [Fact]
+    public void AMountAtRestPastItsLimitReadsAsThatOnTheOtherSideOfTheWireToo()
+    {
+        var verdict = new MountLimitVerdict(MountLimitKind.Meridian, MountLimitResponse.Warn, 3.0, Latched: true) { MountDoesNotTrack = true };
+
+        MountLimitDto.FromVerdict(verdict).ToVerdict().ShouldBe(verdict);
+        MountLimitDto.FromVerdict(MountLimitVerdict.Clear).MountDoesNotTrack.ShouldBeFalse();
+    }
+
+    [Fact]
     public async Task TheFlipInstantAndTheLastNoteSurviveTheRoundTrip()
     {
         var flipDue = new DateTimeOffset(2026, 7, 26, 23, 12, 0, TimeSpan.Zero);

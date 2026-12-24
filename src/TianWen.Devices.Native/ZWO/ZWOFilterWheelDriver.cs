@@ -54,21 +54,30 @@ internal class ZWOFilterWheelDriver(ZWODevice device, IServiceProvider sp) : DAL
         }
     }
 
+    /// <remarks>
+    /// -1 is a wheel that turns, which its SDK says itself, so one the SDK does not answer for is a fault and never -1
+    /// (<c>docs/architecture/driver-resilience.md</c>).
+    /// </remarks>
     public ValueTask<int> GetPositionAsync(CancellationToken cancellationToken = default)
-        => EFWGetPosition(ConnectionId, out var position) is var code && code is EFW_SUCCESS
-            ? ValueTask.FromResult(position)
-            : throw new ZWODriverException(code, "Failed to get filter wheel position");
+    {
+        using var sdk = EnterSdk();
+        if (!sdk.Entered)
+        {
+            return ValueTask.FromResult(-1);
+        }
+
+        return EFWGetPosition(ConnectionId, out var position) is var code and not EFW_SUCCESS
+            ? ValueTask.FromException<int>(ZWODriverException.ForRefused(code, $"Failed to get the position of {Name}"))
+            : ValueTask.FromResult(position);
+    }
 
     public Task BeginMoveAsync(int position, CancellationToken cancellationToken = default)
     {
-        if (EFWSetPosition(ConnectionId, position) is var code && code is EFW_SUCCESS)
-        {
-            return Task.CompletedTask;
-        }
-        else
-        {
-            throw new ZWODriverException(code, $"Failed to set filter wheel position to {position}");
-        }
+        using var sdk = EnterSdk();
+        var code = sdk.Entered ? EFWSetPosition(ConnectionId, position) : EFW_ERROR_CLOSED;
+        return code is EFW_SUCCESS
+            ? Task.CompletedTask
+            : Task.FromException(ZWODriverException.ForRefused(code, $"Failed to turn {Name} to position {position}"));
     }
 
     public override string? Description { get; } = $"ZWO EFW driver using C# SDK wrapper v{EFWGetSDKVersion()}";

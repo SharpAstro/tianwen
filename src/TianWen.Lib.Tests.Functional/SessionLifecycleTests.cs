@@ -336,6 +336,36 @@ public class SessionLifecycleTests(ITestOutputHelper output)
     }
 
     /// <summary>
+    /// A mount that refuses the goto to the zenith, or cannot say whether it slews there, costs the sky flats their pointing, not the flats: they are taken where
+    /// it stands (#2912).
+    /// </summary>
+    [Theory(Timeout = 120_000)]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task SkyFlatsGoOnWhereTheMountDoesNotGetToTheZenith(bool refuses)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        // No time for a single frame: what is asked is that the block gets past its slew.
+        await using var ctx = await SessionTestHelper.CreateSessionAsync(
+            output, now: WinterNight, configuration: SessionTestHelper.DefaultConfiguration with { FlatSkyMaxDuration = TimeSpan.Zero }, cancellationToken: ct);
+        var mount = (FakeMountDriver)ctx.Mount;
+        await mount.SetTrackingAsync(true, ct);
+        if (refuses)
+        {
+            mount.SlewFault = new InvalidOperationException("the mount refuses the goto");
+        }
+        else
+        {
+            mount.UnansweredReads[nameof(IMountDriver.IsSlewingAsync)] = int.MaxValue;
+        }
+
+        // Dawn: a winter night is not past that window.
+        (await ctx.Session.TakeSkyFlatsAsync(TwilightPeriod.Dawn, ct)).ShouldBeTrue();
+
+        (await mount.IsTrackingAsync(ct)).ShouldBeFalse("the flats went on: their tracking is off");
+    }
+
+    /// <summary>
     /// A run's devices connect THROUGH the hub, so a node holds one driver per device (P0b item 11 of
     /// docs/plans/hardware-in-the-server.md, #752). The session connected drivers of its own unless the hub
     /// already held them connected, so on a server, where nothing pre-connects, the session and the hub were
@@ -593,7 +623,9 @@ public class SessionLifecycleTests(ITestOutputHelper output)
         finaliseTask.IsCompleted.ShouldBeTrue("Finalise should complete within timeout");
         await finaliseTask; // propagate any exceptions
 
-        // After finalise, guider should be stopped
+        // After finalise, guider should be stopped. It answers only while it is connected, and one that was merely disconnected guides on.
+        guider.Connected.ShouldBeFalse("guider should be disconnected after finalise");
+        await guider.ConnectAsync(ct);
         (await guider.IsGuidingAsync(ct)).ShouldBeFalse("guider should not be guiding after finalise");
 
         // Mount should be disconnected
@@ -795,6 +827,41 @@ public class SessionLifecycleTests(ITestOutputHelper output)
         result.ShouldBeTrue("guider focus loop should succeed (FITS with WCS → plate solve)");
 
         output.WriteLine($"Guider focus loop succeeded, plate solved at RA={mountRa:F4}h, Dec={mountDec:F2}°");
+    }
+
+    /// <summary>
+    /// A stage before the first target whose goto comes to the mount's limit ends the run with that. Taken to have arrived, it went on from where the mount
+    /// stood, and the rough focus then told a person to check the covers.
+    /// </summary>
+    [Theory(Timeout = 120_000)]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AStageWhoseGotoComesToTheLimitEndsTheRunWithThat(bool toFocus)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        // The limit is an hour before the meridian here, at 75 degrees of the RA axis. Both stages go to half an hour from it.
+        await using var ctx = await SessionTestHelper.CreateSessionAsync(output, now: WinterNight, mountPort: "SkyWatcher",
+            mountLimits: new MountLimitConfiguration(Enabled: true, MeridianWarnMinutes: -60, MeridianActionExtraMinutes: 0), cancellationToken: ct);
+        await ctx.Mount.SetSiteLatitudeAsync(48.2, ct);
+        await ctx.Mount.SetSiteLongitudeAsync(16.3, ct);
+        string? reason = null;
+
+        await await PumpedAsync(ctx.TimeProvider, () => ctx.Track(Task.Run(async () =>
+        {
+            if (toFocus)
+            {
+                (await ctx.Session.InitialRoughFocusAsync(ctx.Token)).ShouldBeFalse();
+                reason = ctx.Session.FailureReason;
+            }
+            else
+            {
+                reason = (await Should.ThrowAsync<SessionFailedException>(async () => await ctx.Session.CalibrateGuiderAsync(ctx.Token))).Message;
+            }
+        }, ctx.Token)), ct);
+
+        reason.ShouldNotBeNull().ShouldStartWith("Meridian limit reached");
+        (await ctx.Mount.IsTrackingAsync(ct)).ShouldBeFalse();
+        Math.Abs((await ctx.Mount.GetAxisAngleAsync(TelescopeAxis.Primary, ct)).ShouldNotBeNull()).ShouldBeInRange(75, 81);
     }
 
     // --- InitialRoughFocusAsync ---
@@ -1237,6 +1304,40 @@ public class SessionLifecycleTests(ITestOutputHelper output)
         {
             history.AskedSince[^1].ShouldBe(WinterNight, TimeSpan.FromMinutes(1), "all that USB did in this night counts, not only the last minutes");
         }
+    }
+
+    /// <summary>
+    /// A night that the mount's limit ended is a complete one: the mount stands where it may, and nothing is broken. Here it has no tracking-off and comes to its
+    /// limit in the gap between two targets, where the imaging loop, which ends a run at a limit itself, does not look.
+    /// </summary>
+    [Fact(Timeout = 120_000)]
+    public async Task ANightThatAMountLimitEndedIsComplete()
+    {
+        static ScheduledObservation FiveMinutesOf(string name, double ra, double dec, TimeSpan after) => new(
+            new Target(ra, dec, name, null), WinterNight + after, TimeSpan.FromMinutes(5), AcrossMeridian: false,
+            FilterPlan: FilterPlanBuilder.BuildSingleFilterPlan(TimeSpan.FromSeconds(30)), Gain: 0, Offset: 0);
+
+        var ct = TestContext.Current.CancellationToken;
+        await using var ctx = await SessionTestHelper.CreateSessionAsync(output, now: WinterNight,
+            observations: [FiveMinutesOf("Early", 5.588, -5.391, TimeSpan.Zero), FiveMinutesOf("Late", 8.5, 20.0, TimeSpan.FromHours(3))],
+            mountLimits: new MountLimitConfiguration(Enabled: true), coupleCameraToMount: false, cancellationToken: ct);
+        ctx.Camera.TrueBestFocus = 1000;
+        ctx.Camera.FocusPosition = 1000;
+        await ctx.Focuser.BeginMoveAsync(1000, ct);
+        await ctx.Mount.SetTrackingAsync(true, ct);
+        ctx.Mount.ShouldBeOfType<FakeMountDriver>().CanSetTracking = false;
+
+        ctx.TimeProvider.ExternalTimePump = true;
+        var run = ctx.Track(Task.Run(async () => await ctx.Session.RunAsync(ctx.Token), ctx.Token));
+        await ctx.TimeProvider.PumpUntilCompletedAsync(run, TimeSpan.FromHours(24), progress: () => ctx.Session.ImagingLoopTicks, cancellationToken: ct);
+        await run;
+
+        output.WriteLine($"The run ended {ctx.Session.Phase} with {ctx.Session.TotalFramesWritten} frames: {ctx.Session.FailureReason ?? "no failure"}; {ctx.Session.MountLimitVerdict.Describe()}");
+        ctx.Session.MountLimitVerdict.Kind.ShouldBe(MountLimitKind.Meridian, "premise: the limit ended it");
+        ctx.Session.CurrentObservationIndex.ShouldBe(1, "premise: before the second target");
+        ctx.Session.TotalFramesWritten.ShouldBeGreaterThan(0, "the first target was imaged");
+        ctx.Session.Phase.ShouldBe(SessionPhase.Complete, ctx.Session.FailureReason);
+        ctx.Session.FailureReason.ShouldBeNull();
     }
 
     // --- GetMountUtcNowAsync ---

@@ -683,10 +683,10 @@ namespace TianWen.UI.Abstractions
         /// </summary>
         // P4 of mount-safety-limits.md: the limit reaches the feed the moment its verdict changes CLASS --
         // clear -> warning -> acted, or the driver stopping the mount -- and never per poll, since the same
-        // verdict repeats every tick for as long as the rig sits in the limit. The latch's downgrade to Warn
-        // after acting leaves IsWarningOnly false, so it is not a change here. Only the LOCAL rig: a remote
+        // verdict repeats every tick for as long as the rig sits in the limit (MountLimitVerdict.FeedClass).
+        // Only the LOCAL rig: a remote
         // node's own feed carries its limit (EventBroadcaster does the same there) and rides in on its card.
-        private (MountLimitKind Kind, bool WarningOnly) _lastLimitClass;
+        private (MountLimitKind Kind, bool IsWarningOnly, bool IsAlarm) _lastLimitClass;
 
         /// <summary>
         /// Once per frame, by the host: the GUI from <see cref="PollPreviewTelemetry"/>, the TUI from its loop. The local
@@ -696,13 +696,12 @@ namespace TianWen.UI.Abstractions
         public void NotifyLimitTransitions()
         {
             var verdict = LocalLiveSession.MountLimitVerdict;
-            var cls = (verdict.Kind, verdict.IsWarningOnly);
-            if (cls == _lastLimitClass)
+            if (verdict.FeedClass == _lastLimitClass)
             {
                 return;
             }
             var wasBreached = _lastLimitClass.Kind is not MountLimitKind.None;
-            _lastLimitClass = cls;
+            _lastLimitClass = verdict.FeedClass;
             if (!verdict.IsBreached)
             {
                 if (wasBreached)
@@ -711,7 +710,7 @@ namespace TianWen.UI.Abstractions
                 }
                 return;
             }
-            Notify(verdict.IsWarningOnly ? NotificationSeverity.Warning : NotificationSeverity.Error,
+            Notify(verdict.IsAlarm ? NotificationSeverity.Error : NotificationSeverity.Warning,
                 $"Mount safety limit: {verdict.Describe()}", NoteKind.MountLimit);
         }
 

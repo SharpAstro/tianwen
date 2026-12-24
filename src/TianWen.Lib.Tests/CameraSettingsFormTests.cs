@@ -25,9 +25,9 @@ public class CameraSettingsFormTests
         GainModes = gains,
     };
 
-    /// <summary>What a connected camera reads that takes <paramref name="min"/> to <paramref name="max"/>.</summary>
+    /// <summary>What a connected camera reads that takes a gain of <paramref name="min"/> to <paramref name="max"/>, and an offset up to 100.</summary>
     private static CameraReading Reads(short gain, short min = 0, short max = 570)
-        => default(CameraReading) with { UsesGainValue = true, Gain = gain, GainMin = min, GainMax = max };
+        => default(CameraReading) with { UsesGainValue = true, Gain = gain, GainMin = min, GainMax = max, OffsetMin = 0, OffsetMax = 100 };
 
     [Fact]
     public void WhatNobodySetSaysInBracketsWhatTheRunFinds()
@@ -127,7 +127,7 @@ public class CameraSettingsFormTests
     [Fact]
     public void AnOffsetIsHeldInTheRangeTheCameraSays()
     {
-        var now = Reads(139) with { Offset = 95, OffsetMin = 0, OffsetMax = 100 };
+        var now = Reads(139) with { Offset = 95 };
 
         CameraSettingsForm.Step(Camera(), Offset, up: true, fine: false, now).Offset.ShouldBe(100);
         CameraSettingsForm.Type(Camera(), Offset, "700", now).Offset.ShouldBe(100);
@@ -165,12 +165,27 @@ public class CameraSettingsFormTests
     public void ATypedSetpointIsATemperature(string typed, int setpoint)
         => CameraSettingsForm.Type(Camera() with { SetpointTempC = -7 }, Setpoint, typed, now: null).SetpointTempC.ShouldBe((sbyte)setpoint);
 
-    /// <summary>A connected camera that has no gain says so, and offers nothing to press.</summary>
-    [Fact]
-    public void ACameraWithoutAGainSaysNone()
+    /// <summary>A connected camera that has no gain, or no offset, says so and offers nothing to press.</summary>
+    [Theory]
+    [InlineData(Gain, "This camera has no gain to set.")]
+    [InlineData(Offset, "This camera has no offset to set.")]
+    public void ACameraWithoutItSaysNone(CameraSettingKind kind, string hint)
     {
-        var none = CameraSettingsForm.Show(Camera(), Gain, default(CameraReading));
+        var none = CameraSettingsForm.Show(Camera(), kind, default(CameraReading));
 
-        (none.Text, none.IsSet, none.CanChange).ShouldBe(("None", false, false));
+        none.ShouldBe(new ShownCameraSetting("None", hint, IsSet: false, CanChange: false));
+    }
+
+    /// <summary>An offset can be the place of a name in a list, as a gain can. It showed as the bare place.</summary>
+    [Fact]
+    public void AnOffsetOutOfAListGoesByItsName()
+    {
+        var now = Reads(139) with { Offset = 1, OffsetMax = 2, OffsetModes = ["Low", "Normal", "High"] };
+
+        CameraSettingsForm.CanType(Camera(), Offset, now).ShouldBeFalse();
+        CameraSettingsForm.Show(Camera(), Offset, now).Text.ShouldBe("(Normal)");
+        CameraSettingsForm.Show(Camera() with { Offset = 2 }, Offset, now).Text.ShouldBe("High");
+        CameraSettingsForm.Step(Camera(), Offset, up: true, fine: false, now).Offset.ShouldBe(2);
+        CameraSettingsForm.CanStep(Camera() with { Offset = 2 }, Offset, up: true, now).ShouldBeFalse();
     }
 }

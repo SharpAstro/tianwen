@@ -19,6 +19,10 @@ race, not starvation** (6 of 9 failures in isolation on a quiet box, 0 of 10 aft
 called starvation for a day because every measurement had been taken under load; instrumenting the fake
 clock (fake time traversed, per thread) is what settled it.
 
+**On a clock that a test pumps, a guider's stop is pumped too.** The loop leaves only once the mount has carried out the pulse it is in, whatever the
+token says (`PulseGuideTargetExtensions.WaitForPulseCompleteAsync`), and a clock that stands still never ends that pulse
+(`FakeCameraMountCouplingTests.StopGuiderAsync`).
+
 ## The cooperative time pump, and why the budget bounds a stall rather than the run
 
 **Cooperative time pump pattern** for tests that run session loops via `Task.Run`. Use
@@ -456,8 +460,10 @@ sleep would count as over while its thread was still parked.
 
 A serial probe owes the same. Its budget runs from before it takes the port, so on a busy runner the clock spent all of it before
 the first query was sent. `OnStepQuirkProbeTests` moves the clock only while a read waits for the silent device (#2807's CI,
-2026-12-17); its late-port case parks the port on a `TaskCompletionSource` that the pump's fourth `clockHeld` ask releases,
-with no real delay.
+2026-12-17). Such a read has stopped waiting where the end of its budget cancels it, not where a thread goes on after it: counted off
+there, it let the clock run on through the second a probe has to answer its cancellation, and the port was given up (#2816; #2912's CI,
+2026-12-24). So the cancellation counts it off, inside the clock's own step. The late cases park the port, or what goes on after the read,
+on a `TaskCompletionSource` that the pump's fourth `clockHeld` ask releases, with no real delay.
 
 ## The fake camera is busy until its picture is in place (#2525)
 

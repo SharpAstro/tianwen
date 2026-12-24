@@ -31,9 +31,21 @@ internal partial record Session
 
         // A slew that throws is retried, but not for ever: it used to `continue` on the same observation with no count,
         // so a mount whose goto always throws (one that cannot slew, the SkyGuider Pro) spun here until the session ended
-        // (docs/plans/slew-less-mount.md).
-        var failedSlews = 0;
-        var failedSlewsIndex = -1;
+        // (docs/plans/slew-less-mount.md). A guider that is lost each time it starts is repeated on the same count.
+        var failedAttempts = 0;
+        var failedAttemptsIndex = -1;
+        bool MayTryAgain()
+        {
+            if (failedAttemptsIndex != ActiveObservationIndex)
+            {
+                failedAttemptsIndex = ActiveObservationIndex;
+                failedAttempts = 0;
+            }
+            return ++failedAttempts < MaxSlewAttemptsPerObservation;
+        }
+
+        // The observation whose target was waited for until it had risen. Once: one that is too low even then gives way to a spare.
+        var waitedToRiseIndex = -1;
 
         ScheduledObservation? observation;
         while ((observation = ActiveObservation) is not null
@@ -55,82 +67,85 @@ internal partial record Session
                 break;
             }
 
-            if (await EnsureMountTracksAsync(cancellationToken) is { } refusal)
+            // The mount first: one that is gone keeps the guiding from stopping too, and is what the person has to be told of.
+            var refusal = await EnsureMountTracksAsync(cancellationToken);
+            if (refusal is null)
+            {
+                _logger.LogInformation("Stop guiding to start slewing mount to target {Observation}.", observation);
+                refusal = await EnsureGuidingStoppedAsync(cancellationToken);
+            }
+
+            // Found outside the imaging loop, which ends the run itself: as the guider started, on the way back from a flip, or in one of the waits above. A clean
+            // end, whatever else those came to: every further target is reached from the same mount.
+            if (MountEndsTheRun is { } reason)
+            {
+                _logger.LogError("The mount ends the run before {Observation} ({Reason}); ending observation loop cleanly.", observation, reason);
+                await StopGuidingAsync(cancellationToken);
+                break;
+            }
+            if (refusal is not null)
             {
                 _observingEndedBy = refusal;
                 return;
             }
 
             _currentActivity = $"Slewing to {observation.Target.Name}\u2026";
-            _logger.LogInformation("Stop guiding to start slewing mount to target {Observation}.", observation);
-            await guider.Driver.StopCaptureAsync(TimeSpan.FromSeconds(15), cancellationToken).ConfigureAwait(false);
 
             // Set camera target early so centering plate-solve has correct metadata
             TakeFramesOf(observation);
 
-            double hourAngleAtSlewTime;
+            var hourAngleAtSlewTime = double.NaN;
             var pierSideAtSlewTime = PointingState.Unknown;
             try
             {
-                (var postCondition, hourAngleAtSlewTime) = await BeginSlewOrPointAsync(observation, observation.Target, cancellationToken).ConfigureAwait(false);
-                if (postCondition is SlewPostCondition.SlewNotPossible or SlewPostCondition.TargetBelowHorizonLimit)
+                var outcome = await GotoForObservationAsync(observation, observation.Target, cancellationToken).ConfigureAwait(false);
+                if (outcome is GotoOutcome.NotPossible or GotoOutcome.BelowHorizonLimit)
                 {
                     var maxWait = Configuration.MaxWaitForRisingTarget ?? SessionConfiguration.DefaultMaxWaitForRisingTarget;
 
                     // If target is rising and will clear the horizon soon, wait for it
-                    if (postCondition is SlewPostCondition.TargetBelowHorizonLimit
+                    if (outcome is GotoOutcome.BelowHorizonLimit
+                        && waitedToRiseIndex != ActiveObservationIndex
                         && await EstimateTimeUntilTargetRisesAsync(observation.Target, Configuration.MinHeightAboveHorizon, maxWait, cancellationToken) is { } waitTime
                         && waitTime > TimeSpan.Zero)
                     {
                         _logger.LogInformation(
                             "Target {Target} is rising, waiting {WaitMinutes:F0} min until it clears {MinAlt}°.",
                             observation.Target, waitTime.TotalMinutes, Configuration.MinHeightAboveHorizon);
-                        await _timeProvider.SleepAsync(waitTime, cancellationToken);
-
-                        // Retry slew after waiting
-                        (postCondition, hourAngleAtSlewTime) = await BeginSlewOrPointAsync(observation, observation.Target, cancellationToken).ConfigureAwait(false);
+                        waitedToRiseIndex = ActiveObservationIndex;
+                        await WaitAtRestAsync(await GetMountUtcNowAsync(cancellationToken) + waitTime, GetMountUtcNowAsync, cancellationToken);
+                        continue; // the next pass goes there
                     }
 
                     // Still not available: try spare targets, then advance
-                    if (postCondition is SlewPostCondition.SlewNotPossible or SlewPostCondition.TargetBelowHorizonLimit)
+                    if (Observations.TryGetNextSpare(_activeObservation, ref _spareIndex) is { } spare)
                     {
-                        if (Observations.TryGetNextSpare(_activeObservation, ref _spareIndex) is { } spare)
-                        {
-                            _logger.LogInformation("Primary target {Target} not available ({PostCondition}), trying spare target {SpareTarget}.",
-                                observation.Target, postCondition, spare.Target);
-                            observation = spare;
-                            TakeFramesOf(spare);
+                        _logger.LogInformation("Primary target {Target} not available ({Outcome}), trying spare target {SpareTarget}.",
+                            observation.Target, outcome, spare.Target);
+                        observation = spare;
+                        TakeFramesOf(spare);
 
-                            (postCondition, hourAngleAtSlewTime) = await BeginSlewOrPointAsync(spare, spare.Target, cancellationToken).ConfigureAwait(false);
-                            if (postCondition is SlewPostCondition.SlewNotPossible or SlewPostCondition.TargetBelowHorizonLimit)
-                            {
-                                _ = AdvanceObservation();
-                                continue;
-                            }
-                        }
-                        else
-                        {
-                            _ = AdvanceObservation();
-                            continue;
-                        }
+                        outcome = await GotoForObservationAsync(spare, spare.Target, cancellationToken).ConfigureAwait(false);
                     }
+                    if (outcome is GotoOutcome.NotPossible or GotoOutcome.BelowHorizonLimit)
+                    {
+                        _ = AdvanceObservation();
+                        continue;
+                    }
+                }
+
+                if (outcome is GotoOutcome.NotFinished)
+                {
+                    _logger.LogError("Failed to complete slewing of mount {Mount}", mount);
+
+                    throw new InvalidOperationException($"Failed to complete slewing of mount {mount} while slewing to {observation.Target}");
                 }
 
                 // Every slew is waited for and centred: the target's own, the one after a wait for it to rise, and a spare's. The last two
                 // were not, so the scout and the guider started on a mount still on its way.
-                if (postCondition is SlewPostCondition.Slewing)
+                if (outcome is GotoOutcome.Arrived)
                 {
-                    if (!await ResilientInvokeAsync(
-                            mount.Driver,
-                            ct => mount.Driver.WaitForSlewCompleteAsync(PollDeviceStatesAsync, ct),
-                            ResilientCallOptions.IdempotentRead, cancellationToken).ConfigureAwait(false))
-                    {
-                        _logger.LogError("Failed to complete slewing of mount {Mount}", mount);
-
-                        throw new InvalidOperationException($"Failed to complete slewing of mount {mount} while slewing to {observation.Target}");
-                    }
-
-                    // Recompute hour angle now that the mount is pointing at the target
+                    // Read now that the mount is pointing at the target
                     // (BeginSlewToTargetAsync returns the pre-slew HA, which may be on a different pier side)
                     hourAngleAtSlewTime = await ResilientInvokeAsync(
                         mount.Driver, mount.Driver.GetHourAngleAsync,
@@ -152,23 +167,18 @@ internal partial record Session
                         break;
                     }
                 }
-                else
+
+                if (MountEndsTheRun is not null)
                 {
-                    throw new InvalidOperationException($"Unknown post condition {postCondition} after slewing to target {observation.Target}");
+                    continue; // the next pass ends the loop
                 }
             }
             catch (Exception ex)
             {
-                if (failedSlewsIndex != ActiveObservationIndex)
-                {
-                    failedSlewsIndex = ActiveObservationIndex;
-                    failedSlews = 0;
-                }
-
-                if (++failedSlews < MaxSlewAttemptsPerObservation)
+                if (MayTryAgain())
                 {
                     _logger.LogError(ex, "Error while slewing to {Observation} (attempt {Attempt} of {Max}), retrying",
-                        observation, failedSlews, MaxSlewAttemptsPerObservation);
+                        observation, failedAttempts, MaxSlewAttemptsPerObservation);
                 }
                 else
                 {
@@ -184,26 +194,47 @@ internal partial record Session
             // commitment. Catches "behind a tree" cases that would otherwise burn through
             // auto-focus + several full-length exposures before the deterioration check trips.
             // First observation has no previous baseline → ScoutAndProbeAsync returns Healthy.
-            if (await RunObstructionScoutAsync(observation, cancellationToken) is { } scoutDecision)
+            var scoutDecision = await RunObstructionScoutAsync(observation, cancellationToken);
+            if (MountEndsTheRun is not null)
             {
-                if (scoutDecision == ScoutOutcome.Advance)
-                {
-                    _ = AdvanceObservation();
-                    continue;
-                }
-                // ScoutOutcome.Proceed → fall through to guider start
+                continue; // the next pass ends the loop
             }
+            if (scoutDecision is null)
+            {
+                // The mount stands beside the target. The next pass points it there again, as often as one whose slew throws.
+                if (!MayTryAgain())
+                {
+                    _logger.LogError("Skipping target {Observation} as the mount did not come back to it from the scout's nudge {Max} times.",
+                        observation, MaxSlewAttemptsPerObservation);
+                    _ = AdvanceObservation();
+                }
+                continue;
+            }
+            if (scoutDecision == ScoutOutcome.Advance)
+            {
+                _ = AdvanceObservation();
+                continue;
+            }
+            // ScoutOutcome.Proceed → fall through to guider start
 
             _currentActivity = $"Starting guider on {observation.Target.Name}\u2026";
-            var guidingSuccess = await ResilientInvokeAsync(
-                guider.Driver,
-                ct => guider.Driver.StartGuidingLoopAsync(Configuration.GuidingTries, ct),
-                ResilientCallOptions.NonIdempotentAction, cancellationToken).ConfigureAwait(false);
+            var guidingSuccess = await StartGuidingAsync(cancellationToken).ConfigureAwait(false);
 
             if (cancellationToken.IsCancellationRequested)
             {
                 _logger.LogWarning("Cancellation requested, abort setting up guider \"{GuiderName}\" and quit observation loop.", guider.Driver);
                 break;
+            }
+            else if (!guidingSuccess && !guider.Driver.Connected && MayTryAgain())
+            {
+                // The guider is gone, which says nothing against the target: the next pass waits for it, and ends the run where it does not come back.
+                _logger.LogError("Guider \"{GuiderName}\" was lost as it started on {Observation} (attempt {Attempt} of {Max}).",
+                    guider.Driver, observation, failedAttempts, MaxSlewAttemptsPerObservation);
+                continue;
+            }
+            else if (!guidingSuccess && MountEndsTheRun is not null)
+            {
+                continue; // the next pass ends the loop
             }
             else if (!guidingSuccess)
             {
@@ -216,17 +247,15 @@ internal partial record Session
             if (Configuration.AlwaysRefocusOnNewTarget && !_baselineByObservation.ContainsKey(ActiveObservationIndex))
             {
                 _logger.LogInformation("Refocusing for new target {Target}.", observation.Target);
-                await guider.Driver.StopCaptureAsync(TimeSpan.FromSeconds(15), cancellationToken).ConfigureAwait(false);
+                await StopGuidingAsync(cancellationToken).ConfigureAwait(false);
 
                 if (!await AutoFocusAllTelescopesAsync(cancellationToken))
                 {
                     _logger.LogWarning("Auto-focus did not converge for all telescopes on new target, proceeding.");
                 }
 
-                await ResilientInvokeAsync(
-                    guider.Driver,
-                    ct => guider.Driver.StartGuidingLoopAsync(Configuration.GuidingTries, ct),
-                    ResilientCallOptions.NonIdempotentAction, cancellationToken).ConfigureAwait(false);
+                // Where it does not start, the imaging loop's first pass sees that nothing guides.
+                await StartGuidingAsync(cancellationToken).ConfigureAwait(false);
             }
 
             var imageLoopStart = await GetMountUtcNowAsync(cancellationToken);
@@ -256,7 +285,7 @@ internal partial record Session
                     observation, await GetMountUtcNowAsync(cancellationToken) - imageLoopStart, _limitVerdict.Describe());
                 // The guider is still correcting a star that no longer moves, and on a stopped mount every
                 // RA correction is a real axis move. Finalise stops it too, but flats may run first.
-                await CatchAsync(ct => guider.Driver.StopCaptureAsync(TimeSpan.FromSeconds(15), ct), cancellationToken);
+                await StopGuidingAsync(cancellationToken);
                 break;
             }
             else
@@ -616,13 +645,10 @@ internal partial record Session
                 // Restart: genuinely stopped, or a stuck settle past the grace backstop. Surface why
                 // it stopped, force-stop any stuck recovery so the (re)start isn't rejected, then
                 // restart -- rescheduling the target only if that fails.
-                while (_guiderEvents.TryDequeue(out var guiderEvent))
+                while (_guidingErrors.TryDequeue(out var guidingError))
                 {
-                    if (guiderEvent is GuidingErrorEventArgs guidingError)
-                    {
-                        _logger.LogWarning("Guider reported an error before stopping on {Target}: {Message}",
-                            observation.Target.Name, guidingError.Message);
-                    }
+                    _logger.LogWarning("Guider reported an error before stopping on {Target}: {Message}",
+                        observation.Target.Name, guidingError.Message);
                 }
 
                 if (_guiderState is "Calibrating" or "Settling")
@@ -630,15 +656,12 @@ internal partial record Session
                     _logger.LogWarning(
                         "Guider stuck recovering ({GuiderState}) for {Elapsed:F0}s on {Target}; forcing a clean restart.",
                         _guiderState, recoveringFor.TotalSeconds, observation.Target.Name);
-                    await CatchAsync(ct => guider.Driver.StopCaptureAsync(TimeSpan.FromSeconds(5), ct), cancellationToken).ConfigureAwait(false);
+                    await StopGuidingAsync(cancellationToken).ConfigureAwait(false);
                 }
 
                 var guiderRestartedSuccess =
                     await CatchAsync(guider.Driver.ConnectAsync, cancellationToken) &&
-                    await ResilientInvokeAsync(
-                        guider.Driver,
-                        ct => guider.Driver.StartGuidingLoopAsync(Configuration.GuidingTries, ct),
-                        ResilientCallOptions.NonIdempotentAction, cancellationToken);
+                    await StartGuidingAsync(cancellationToken);
 
                 if (cancellationToken.IsCancellationRequested)
                 {
@@ -1223,7 +1246,7 @@ internal partial record Session
                             await WriteQueuedImagesToFitsFilesAsync();
 
                             // Stop guiding, refocus, restart guiding
-                            await guider.Driver.StopCaptureAsync(TimeSpan.FromSeconds(15), cancellationToken).ConfigureAwait(false);
+                            await StopGuidingAsync(cancellationToken).ConfigureAwait(false);
 
                             var (converged, newBaseline) = await AutoFocusAsync(i, cancellationToken);
                             if (converged && newBaseline.IsValid)
@@ -1231,10 +1254,7 @@ internal partial record Session
                                 StoreBaseline(i, newBaseline);
                             }
 
-                            await ResilientInvokeAsync(
-                                guider.Driver,
-                                ct => guider.Driver.StartGuidingLoopAsync(Configuration.GuidingTries, ct),
-                                ResilientCallOptions.NonIdempotentAction, cancellationToken).ConfigureAwait(false);
+                            await StartGuidingAsync(cancellationToken).ConfigureAwait(false);
                             continue; // this OTA's next light is looked at with the new focus
                         }
 
@@ -1300,10 +1320,20 @@ internal partial record Session
                     {
                         Array.Clear(framesSinceDither);
                         _ditherPending = true;
-                        if (await ResilientInvokeAsync(
-                                guider.Driver,
-                                ct => guider.Driver.DitherWaitAsync(Configuration.DitherPixel, Configuration.SettlePixel, Configuration.SettleTime, WriteQueuedImagesToFitsFilesAsync, ct),
-                                ResilientCallOptions.NonIdempotentAction, cancellationToken).ConfigureAwait(false))
+                        // A guider that refuses, or is gone, throws: a dither the less, and the next pass sees whether it still guides.
+                        var settled = false;
+                        if (!await TryGuiderAsync(
+                                "dither",
+                                async token => settled = await ResilientInvokeAsync(
+                                    guider.Driver,
+                                    ct => guider.Driver.DitherWaitAsync(Configuration.DitherPixel, Configuration.SettlePixel, Configuration.SettleTime, WriteQueuedImagesToFitsFilesAsync, ct),
+                                    ResilientCallOptions.NonIdempotentAction, token),
+                                cancellationToken).ConfigureAwait(false))
+                        {
+                            _ditherPending = false; // or the graph marks a dither at the next guide sample
+                        }
+
+                        if (settled)
                         {
                             _logger.LogInformation("Dithering using \"{GuiderName}\" succeeded.", guider.Driver);
                         }
@@ -1461,7 +1491,7 @@ internal partial record Session
                 ShowIdle(i);
             }
             _currentActivity = WaitingForSky;
-            await guider.Driver.PauseAsync(cancellationToken).ConfigureAwait(false);
+            await TryGuiderAsync("pause", guider.Driver.PauseAsync, cancellationToken).ConfigureAwait(false);
             try
             {
                 if (testThrough != filterPosition && Setup.Telescopes[telescopeIndex].FilterWheel?.Driver is { Connected: true } filterWheelDriver)
@@ -1491,7 +1521,11 @@ internal partial record Session
             finally
             {
                 _currentActivity = null;
-                await guider.Driver.UnpauseAsync(cancellationToken).ConfigureAwait(false);
+                // One that did not say it goes on may stand paused for good. The loop's next pass finds it not guiding, and it is stopped before it starts.
+                if (!await CatchAsync(guider.Driver.UnpauseAsync, cancellationToken).ConfigureAwait(false))
+                {
+                    _guiderOwesAStop = true;
+                }
             }
         }
 
@@ -1674,7 +1708,8 @@ internal partial record Session
         var imageHasTheLastWord = mount.Driver.PointingStateSource is PointingStateSource.Computed;
 
         _logger.LogInformation("Meridian flip: stopping guider for {Target} (alreadyFlipped={AlreadyFlipped}).", observation.Target, alreadyFlipped);
-        await guider.Driver.StopCaptureAsync(TimeSpan.FromSeconds(15), cancellationToken).ConfigureAwait(false);
+        // The mount has to go over whether the guider answers or not.
+        await StopGuidingAsync(cancellationToken).ConfigureAwait(false);
 
         if (alreadyFlipped)
         {
@@ -1692,7 +1727,7 @@ internal partial record Session
                 "Meridian flip: {Target} reported an auto-flip but the field did not rotate ({Delta:F1} deg); "
                 + "the mount computes its pointing state, so commanding the flip instead.",
                 observation.Target, detected.Verdict.RotationDeltaDeg);
-            await guider.Driver.StopCaptureAsync(TimeSpan.FromSeconds(15), cancellationToken).ConfigureAwait(false);
+            await StopGuidingAsync(cancellationToken).ConfigureAwait(false);
         }
 
         // A mount that cannot goto flips with its RA motor and the operator's Dec over the pole (Session.SlewLess.cs).
@@ -1712,33 +1747,32 @@ internal partial record Session
             _logger.LogInformation("Meridian flip: slewing to {Target} (attempt {Attempt}/{MaxAttempts}, RA offset {Offset:F3}h).",
                 observation.Target, attempt, maxFlipAttempts, raOffsetHours * attempt);
 
-            // Ensure no slew is in progress before starting the flip slew. A mount that does not say is waited for like one that says so.
-            if (await CatchAsync(mount.Driver.IsSlewingAsync, cancellationToken, true))
+            try
             {
-                await ResilientInvokeAsync(
-                    mount.Driver,
-                    ct => mount.Driver.WaitForSlewCompleteAsync(PollDeviceStatesAsync, ct),
-                    ResilientCallOptions.IdempotentRead, cancellationToken).ConfigureAwait(false);
+                // Ensure no slew is in progress before starting the flip slew. A mount that does not say is waited for like one that says so.
+                if (await CatchAsync(mount.Driver.IsSlewingAsync, cancellationToken, true))
+                {
+                    await WaitForSlewAsync(cancellationToken).ConfigureAwait(false);
+                }
+
+                var outcome = await GotoTargetAsync(slewTarget, cancellationToken).ConfigureAwait(false);
+                if (outcome is GotoOutcome.MountEndsTheRun)
+                {
+                    _logger.LogError("Meridian flip: given up for {Target}: {Reason}", observation.Target, MountEndsTheRun);
+                    return MeridianFlipResult.Failed;
+                }
+                if (outcome is not GotoOutcome.Arrived)
+                {
+                    _logger.LogError("Meridian flip: slew failed with {Outcome} on attempt {Attempt}.", outcome, attempt);
+                    continue;
+                }
             }
-
-            var (postCondition, _) = await ResilientInvokeAsync(
-                mount.Driver,
-                ct => mount.Driver.BeginSlewToTargetAsync(slewTarget, Configuration.MinHeightAboveHorizon, ct),
-                ResilientCallOptions.NonIdempotentAction, cancellationToken).ConfigureAwait(false);
-
-            if (postCondition is not SlewPostCondition.Slewing)
+            catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
             {
-                _logger.LogError("Meridian flip: slew failed with {PostCondition} on attempt {Attempt}.", postCondition, attempt);
-                continue;
-            }
-
-            if (!await ResilientInvokeAsync(
-                    mount.Driver,
-                    ct => mount.Driver.WaitForSlewCompleteAsync(PollDeviceStatesAsync, ct),
-                    ResilientCallOptions.IdempotentRead, cancellationToken).ConfigureAwait(false))
-            {
-                _logger.LogError("Meridian flip: slew did not complete on attempt {Attempt}.", attempt);
-                continue;
+                // A mount that went silent on the way ended the night here. The target is repeated instead, which waits for the mount as before any target
+                // (EnsureMountTracksAsync) and slews to it: past the meridian, so on the new side.
+                _logger.LogError(ex, "Meridian flip: the mount failed on attempt {Attempt}: {Message}", attempt, ex.Message);
+                return MeridianFlipResult.Failed;
             }
 
             var newHourAngle = await ReadHourAngleOrNaNAsync(cancellationToken);
@@ -1760,7 +1794,7 @@ internal partial record Session
                     "Meridian flip: HA={NewHA:F4}h says the flip took on attempt {Attempt}, but the field did not "
                     + "rotate ({Delta:F1} deg) -- the mount did not move the tube. Retrying with a larger offset.",
                     newHourAngle, attempt, flipped.Verdict.RotationDeltaDeg);
-                await guider.Driver.StopCaptureAsync(TimeSpan.FromSeconds(15), cancellationToken).ConfigureAwait(false);
+                await StopGuidingAsync(cancellationToken).ConfigureAwait(false);
                 continue;
             }
 
@@ -1839,10 +1873,7 @@ internal partial record Session
         }
 
         _logger.LogInformation("Meridian flip: restarting guiding for {Target}.", observation.Target);
-        if (!await ResilientInvokeAsync(
-                guider.Driver,
-                ct => guider.Driver.StartGuidingLoopAsync(Configuration.GuidingTries, ct),
-                ResilientCallOptions.NonIdempotentAction, cancellationToken).ConfigureAwait(false))
+        if (!await StartGuidingAsync(cancellationToken).ConfigureAwait(false))
         {
             _logger.LogError("Meridian flip: failed to restart guider after flip for {Target}.", observation.Target);
             return MeridianFlipResult.Failed;
@@ -2059,7 +2090,7 @@ internal partial record Session
     /// mechanical limit reached, a mount that lost its position, a driver given up.
     /// </summary>
     private bool RunNeedsAttention
-        => Volatile.Read(ref _limitReached) || PositionLostEndsRun || RepointAfterPositionRestorePending || TryFindEscalatedDriver() is not null;
+        => MountEndsTheRun is not null || RepointAfterPositionRestorePending || TryFindEscalatedDriver() is not null;
 
     /// <summary>
     /// Sleeps for <paramref name="duration"/> while the mount tracks, polling the rig as often as the imaging loop does: the poll alone checks the

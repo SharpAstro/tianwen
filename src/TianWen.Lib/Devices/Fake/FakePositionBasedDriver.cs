@@ -37,6 +37,9 @@ internal abstract class FakePositionBasedDriver(FakeDevice fakeDevice, IServiceP
     /// </summary>
     private MovingState? _currentMove;
 
+    /// <summary>Test seam: something holds it. It says that it moves and does not, until it is halted or sent off again.</summary>
+    internal bool IsStuck { get; set; }
+
     /// <summary>Whether a move is under way.</summary>
     protected bool IsMoving => Volatile.Read(ref _currentMove) is not null;
 
@@ -79,6 +82,12 @@ internal abstract class FakePositionBasedDriver(FakeDevice fakeDevice, IServiceP
         // of a move a newer move replaced: it must not step or end the newer move, which has a timer and clock of its own.
         if (state is not MovingState move || !ReferenceEquals(Volatile.Read(ref _currentMove), move))
         {
+            return;
+        }
+
+        if (IsStuck)
+        {
+            move.Timer?.Dispose(); // it stays the current move
             return;
         }
 

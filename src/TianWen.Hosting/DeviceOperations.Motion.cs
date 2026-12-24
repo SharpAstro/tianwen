@@ -76,10 +76,7 @@ internal sealed partial class DeviceOperations
             try
             {
                 await focuser.BeginMoveAsync(target, ct);
-                while (await focuser.ReadStatusAsync(focuser.GetIsMovingAsync, ct))
-                {
-                    await timeProvider.SleepAsync(SettlePoll, ct);
-                }
+                await FocuserMotion.Direct(focuser).WaitUntilItStandsAsync(focuser, timeProvider, ct);
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {

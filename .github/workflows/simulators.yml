@@ -6,23 +6,26 @@ name: Device Simulators (on-demand)
 #     previously unverified against a live server).
 #   - ascom-sim: the native ASCOM Platform + COM simulators on Windows -- validates the COM
 #     interop seam (Windows-only, so it cannot live in the Linux PR test matrix).
+#   - phd2-sim: the real PHD2 with its simulated camera and mount, on a screen nobody sees -- closed,
+#     killed, frozen and started again under the driver, which the unit tests do to a stand-in.
 # Deliberately kept off the push/PR path (like publish-apps/release): provisioning a simulator per
 # run -- an OmniSim download, or a full ASCOM Platform install -- is too heavy for every push.
 # Two entry points:
-#   - workflow_dispatch: run either or both suites on demand.
-#       gh workflow run simulators.yml [-f suite=alpaca|ascom|both]
+#   - workflow_dispatch: run one suite or all of them on demand.
+#       gh workflow run simulators.yml [-f suite=alpaca|ascom|phd2|all]
 #   - schedule (weekly): runs the ALPACA leg only, so the Alpaca drivers stay honest without anyone
 #     remembering to dispatch (it caught two real driver bugs on its first run). The Windows ASCOM
 #     leg stays dispatch-only -- a full Platform install every week is not worth the cost for a seam
-#     the Alpaca run already covers semantically.
+#     the Alpaca run already covers semantically. So does the PHD2 leg: its packages come from two
+#     archives that are slow or away at times, and nothing but our driver changes under it.
 on:
   workflow_dispatch:
     inputs:
       suite:
         description: Which simulator suite(s) to run
         type: choice
-        options: [both, alpaca, ascom]
-        default: both
+        options: [all, alpaca, ascom, phd2]
+        default: all
   schedule:
     # Mondays 06:00 UTC. Alpaca-only regression guard (see the ascom-sim `if`).
     - cron: '0 6 * * 1'
@@ -99,8 +102,8 @@ jobs:
   alpaca-sim:
     timeout-minutes: 30
     needs: catalogs
-    # Runs on the weekly schedule (inputs.suite is empty there) and on a dispatch selecting alpaca/both.
-    if: ${{ github.event_name == 'schedule' || github.event.inputs.suite == 'both' || github.event.inputs.suite == 'alpaca' }}
+    # Runs on the weekly schedule (inputs.suite is empty there) and on a dispatch selecting alpaca/all.
+    if: ${{ github.event_name == 'schedule' || github.event.inputs.suite == 'all' || github.event.inputs.suite == 'alpaca' }}
     runs-on: ubuntu-latest
     steps:
     - uses: actions/checkout@v7
@@ -190,10 +193,73 @@ jobs:
         if-no-files-found: ignore
         retention-days: 7
 
+  phd2-sim:
+    timeout-minutes: 45
+    needs: catalogs
+    if: ${{ github.event.inputs.suite == 'all' || github.event.inputs.suite == 'phd2' }}
+    runs-on: ubuntu-26.04   # the INDI archive, whose library PHD2 needs, has packages for the newest long-term release only
+    steps:
+    - uses: actions/checkout@v7
+      with:
+        submodules: false
+        lfs: false
+    - uses: actions/setup-dotnet@v6
+      with:
+        dotnet-version: 10.0.x   # NuGet caching off, as in alpaca-sim
+    # Same hand-off as alpaca-sim, and the same rule: with lfs:false every build-time expansion
+    # of an LFS input arrives from the catalogs job.
+    - name: Download preprocessed catalogs
+      uses: actions/download-artifact@v8
+      with:
+        name: preprocessed-catalogs
+        path: src/TianWen.Lib/Astrometry/Catalogs/
+    - name: Download expanded catalog binaries
+      uses: actions/download-artifact@v8
+      with:
+        name: expanded-catalog-bins
+        path: src/TianWen.Lib/obj/
+    - name: Refresh downloaded catalog mtimes
+      run: |
+        touch src/TianWen.Lib/Astrometry/Catalogs/*.gs.gz
+        touch src/TianWen.Lib/obj/*.bin
+    # The runner asks archives for the amd64v3 variant alone, and PHD2's list for that one is empty: with the setting gone it reads the plain amd64 lists.
+    # Launchpad answers 503 at times, so the lists are asked for again until all of them came.
+    - name: Install PHD2
+      run: |
+        set -euo pipefail
+        sudo add-apt-repository -y --no-update ppa:mutlaqja/ppa
+        sudo add-apt-repository -y --no-update ppa:pch/phd2
+        grep -rl Architecture-Variants /etc/apt/apt.conf.d | xargs -r sudo rm -v
+        for i in 1 2 3 4 5; do
+          sudo apt-get update -o Acquire::Retries=5 -o APT::Update::Error-Mode=any && break
+          sleep 20
+        done
+        sudo apt-get install -y --no-install-recommends -o Acquire::Retries=5 phd2 xvfb
+        dpkg -s phd2 | grep Version
+    - name: Restore
+      run: dotnet restore $TEST_PROJECT
+      working-directory: src
+    - name: Build
+      run: dotnet build $TEST_PROJECT -c $BUILD_CONF --no-restore
+      working-directory: src
+    - name: PHD2 tests
+      env:
+        TIANWEN_PHD2_SIM: phd2
+      run: xvfb-run -a -s "-screen 0 1280x1024x24" dotnet test $TEST_PROJECT -c $BUILD_CONF --no-build --output Detailed
+      working-directory: src
+    - name: Upload PHD2's logs
+      if: always()
+      uses: actions/upload-artifact@v7
+      with:
+        name: phd2-logs
+        path: ~/PHD2
+        if-no-files-found: ignore
+        retention-days: 7
+
   ascom-sim:
     timeout-minutes: 45   # installs the ASCOM Platform
     needs: catalogs
-    if: ${{ github.event.inputs.suite == 'both' || github.event.inputs.suite == 'ascom' }}
+    if: ${{ github.event.inputs.suite == 'all' || github.event.inputs.suite == 'ascom' }}
     runs-on: windows-latest
     steps:
     - uses: actions/checkout@v7

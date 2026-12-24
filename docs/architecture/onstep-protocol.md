@@ -166,6 +166,10 @@ sidereal time less `:GR#`. Not yet seen on a mount: the northern sign, and an ax
 The `F` test runs first in BOTH directions, so the code assumes the firmware clears `F` once an unpark
 starts; if it does not, an unpark after a failed park throws.
 
+**During a guide pulse firmware 4.24 refuses a park with `0` and a goto with `8`** (`validateGoto` in `Goto.ino`, which `park()` asks as
+well); OnStepX ends the pulse first (`Goto::validate`). The driver itself refuses a goto and a change of the tracking then. So a guider's stop
+waits until the mount has carried out its last pulse (`PulseGuideTargetExtensions`): a run that ended in one left the mount tracking, not parked.
+
 One trap sits in the base: its `SendAsync` calls `AtParkAsync` before every command unless `CanUnpark` or
 `CanSetPark` is true. OnStep's `AtParkAsync` is itself a command, sent under the port lock, so the two
 `true` overrides are load-bearing: with both `false`, the first command would wait on the non-reentrant
@@ -283,7 +287,8 @@ on both transports; only the caller's own token escapes as `OperationCanceledExc
 `FakeMeadeLX200SerialDevice` through its `TryHandleExtensionCommand` hook:
 
 - `:GU#` emits only `n` (not tracking), `N` (not slewing) and one of `p` / `I` / `P` / `F`, then `#`.
-- `:hP#` answers `1`, stops any slew and enters Parking; a timer on the injected `ITimeProvider` makes it
+- `:hP#` answers `0` and `:MS#` `8` while a guide pulse runs, as firmware 4.24 does.
+- `:hP#` else answers `1`, stops any slew and enters Parking; a timer on the injected `ITimeProvider` makes it
   Parked 300 ms later, with tracking off, so the 250 ms poll sees at least one `I`. The axes do not move.
 - `:hR#` answers `1` and unparks at once; `:hQ#` answers `1` and stores nothing; `:Te#` / `:Td#` always
   answer `1`.
@@ -299,7 +304,7 @@ on both transports; only the caller's own token escapes as `OperationCanceledExc
   the one place the OnStep fake is STRICTER than the LX200 fake, and it must stay as strict as the firmware:
   with no controller on the bench, the fake is the only thing standing in for one.
 
-Simpler than real firmware: park never fails (the `Failed` state is unreachable, so the `F` branch and the
+Simpler than real firmware: a park it took never fails (the `Failed` state is unreachable, so the `F` branch and the
 60 s timeout have no test), `:Te#` never refuses, there is no lost-reply knob (#810 asks for one), and `:GVP#`
 is the LX200 fake's `Fake LX200 Mount`, so the fake would fail the product regex and is reached only through
 `FakeDevice`, never through discovery. `OnStepMountTests` pins connect and alignment, tracking via `:Te#` and

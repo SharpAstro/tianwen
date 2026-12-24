@@ -22,6 +22,84 @@ public readonly record struct FocuserMotion(
     public static FocuserMotion Direct(IFocuserDriver focuser)
         => new(async (position, ct) => await focuser.BeginMoveAsync(position, ct).ConfigureAwait(false),
             ct => focuser.ReadStatusAsync(focuser.GetIsMovingAsync, ct));
+
+    /// <summary>How long a focuser may stand in one place and say that it moves. Long, since a driver may give its old position until the move is over.</summary>
+    public static readonly TimeSpan MaxStandstill = TimeSpan.FromMinutes(5);
+
+    /// <summary>How often a focuser on its way is asked whether it has arrived.</summary>
+    private static readonly TimeSpan ArrivalPoll = TimeSpan.FromMilliseconds(100);
+
+    /// <summary>How often it is asked where it is, which only tells whether it gets anywhere.</summary>
+    private static readonly TimeSpan PositionPoll = TimeSpan.FromSeconds(5);
+
+    /// <summary>What the caller does while the focuser is on its way: a run polls its devices, which is what keeps the mount's limits.</summary>
+    public Func<CancellationToken, ValueTask>? WhileItMovesAsync { get; init; }
+
+    /// <summary>
+    /// The one wait for a move: until <paramref name="focuser"/> says that it stands. One that says for ever that it moves (its driver has lost sight of it, or
+    /// something holds it short of where it was sent) held whoever waited for as long, a run over a tracking mount included. It is halted once it has stood in one
+    /// place for <see cref="MaxStandstill"/>. No limit is set to a move that gets on.
+    /// </summary>
+    /// <exception cref="TimeoutException">The focuser stands still and says that it moves.</exception>
+    public async ValueTask WaitUntilItStandsAsync(IFocuserDriver focuser, ITimeProvider timeProvider, CancellationToken cancellationToken)
+    {
+        int? position = null;
+        var stoodSince = timeProvider.GetTimestamp();
+        var askedWhere = stoodSince;
+        while (await IsMovingAsync(cancellationToken))
+        {
+            if (WhileItMovesAsync is { } whileItMovesAsync)
+            {
+                await whileItMovesAsync(cancellationToken);
+            }
+            await timeProvider.SleepAsync(ArrivalPoll, cancellationToken);
+            if (timeProvider.GetElapsedTime(askedWhere) < PositionPoll)
+            {
+                continue;
+            }
+
+            askedWhere = timeProvider.GetTimestamp();
+            if (await PositionOrNullAsync(focuser, cancellationToken) is { } now && now != position)
+            {
+                position = now;
+                stoodSince = askedWhere;
+            }
+            else if (timeProvider.GetElapsedTime(stoodSince) >= MaxStandstill)
+            {
+                await GiveUpAsync(focuser, position, cancellationToken);
+            }
+        }
+    }
+
+    // A position that is not answered says nothing either way, and is asked for again at the next look.
+    private static async ValueTask<int?> PositionOrNullAsync(IFocuserDriver focuser, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await focuser.GetPositionAsync(cancellationToken);
+        }
+        catch (Exception) when (!cancellationToken.IsCancellationRequested)
+        {
+            return null;
+        }
+    }
+
+    private static async ValueTask GiveUpAsync(IFocuserDriver focuser, int? position, CancellationToken cancellationToken)
+    {
+        Exception? notHalted = null;
+        try
+        {
+            await focuser.BeginHaltAsync(cancellationToken);
+        }
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+        {
+            notHalted = ex;
+        }
+
+        var where = position is { } stands ? $"stands at {stands}" : "does not say where it is";
+        throw new TimeoutException(
+            $"{focuser.Name} says that it moves and {where}, for {MaxStandstill.TotalMinutes:F0} minutes now. Check that it has power and that nothing holds it.", notHalted);
+    }
 }
 
 /// <summary>
@@ -59,7 +137,7 @@ public static class BacklashCompensation
         if (approachingFromPreferred)
         {
             // Moving in the preferred direction: no compensation needed, just move directly
-            await MoveAndWaitAsync(motion, targetPosition, timeProvider, cancellationToken);
+            await MoveAndWaitAsync(focuser, motion, targetPosition, timeProvider, cancellationToken);
         }
         else
         {
@@ -75,24 +153,21 @@ public static class BacklashCompensation
                 // Within the focuser's travel, whose floor may be below zero (IFocuserDriver.MinStep)
                 overshootPos = focuser.ClampToTravel(overshootPos);
 
-                await MoveAndWaitAsync(motion, overshootPos, timeProvider, cancellationToken);
+                await MoveAndWaitAsync(focuser, motion, overshootPos, timeProvider, cancellationToken);
             }
             // Now approach target from the preferred direction
-            await MoveAndWaitAsync(motion, targetPosition, timeProvider, cancellationToken);
+            await MoveAndWaitAsync(focuser, motion, targetPosition, timeProvider, cancellationToken);
         }
     }
 
     private static async Task MoveAndWaitAsync(
+        IFocuserDriver focuser,
         FocuserMotion motion,
         int position,
         ITimeProvider timeProvider,
         CancellationToken cancellationToken)
     {
         await motion.BeginMoveAsync(position, cancellationToken);
-
-        while (await motion.IsMovingAsync(cancellationToken) && !cancellationToken.IsCancellationRequested)
-        {
-            await timeProvider.SleepAsync(TimeSpan.FromMilliseconds(100), cancellationToken);
-        }
+        await motion.WaitUntilItStandsAsync(focuser, timeProvider, cancellationToken);
     }
 }

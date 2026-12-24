@@ -65,6 +65,8 @@ public sealed class MountLimitDto
     /// the limit stops, which is what that node's sentence said. Crosses the wire so a window watching another node's rig
     /// says "Stop the mount by hand" too (#1483).</summary>
     public bool MountCannotBeStopped { get; init; }
+    /// <summary>Not <c>required</c>, as <see cref="Latched"/>: an older node acts on a mount at rest too, and its verdict then reads as latched.</summary>
+    public bool MountDoesNotTrack { get; init; }
 
     public static MountLimitDto FromVerdict(MountLimitVerdict verdict) => new()
     {
@@ -74,7 +76,12 @@ public sealed class MountLimitDto
         Basis = verdict.Basis,
         Latched = verdict.Latched,
         MountCannotBeStopped = verdict.MountCannotBeStopped,
+        MountDoesNotTrack = verdict.MountDoesNotTrack,
     };
 
-    public MountLimitVerdict ToVerdict() => new(Kind, Response, JsonNumber.FromWire(ExceededBy), Basis, Latched) { MountCannotBeStopped = MountCannotBeStopped };
+    public MountLimitVerdict ToVerdict() => new(Kind, Response, JsonNumber.FromWire(ExceededBy), Basis, Latched)
+    {
+        MountCannotBeStopped = MountCannotBeStopped,
+        MountDoesNotTrack = MountDoesNotTrack,
+    };
 }

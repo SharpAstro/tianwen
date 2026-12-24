@@ -64,6 +64,9 @@ internal sealed class GiantRays
     // side every so many steps.
     private const int StepsATurn = 8;
 
+    // Behind a hidden place a ray holds what it does beside it, over so much of the distance's logarithm.
+    private const double GoesOnOver = .2;
+
     // Where the rays end.
     private const double EndFromPx = 120, EndToPx = 190;
 
@@ -176,12 +179,46 @@ internal sealed class GiantRays
     /// <param name="relative">The light over the round glow, by direction and distance.</param>
     /// <param name="seen">Where that was read.</param>
     /// <param name="open">Where no other star's glow hides the giant's light, nor the photo ends.</param>
+    /// <param name="believed">How far what is read there is the giant's, by direction and distance: 1 wholly, 0 not at all.</param>
     /// <param name="glow">The round glow at a distance.</param>
     /// <param name="noise">The noise of the sky, one pixel's, in the glow's units.</param>
-    public (float[] Rays, float[] Fine, double[] Lift) Read(float[] relative, bool[] seen, bool[] open, Func<double, double> glow, double noise)
+    public (float[] Rays, float[] Fine, double[] Lift) Read(float[] relative, bool[] seen, bool[] open, float[] believed, Func<double, double> glow, double noise)
     {
-        var (whole, fine, lift, _) = ByDirection(relative, seen, open, glow, noise);
+        var (whole, fine, lift, _) = ByDirection(relative, seen, open, believed, glow, noise);
         return (Roll(whole), Roll(fine), lift);
+    }
+
+    // A ray, or a side of the glow that is brighter than the others, does not end where another star hides it: it goes on behind that star as the same share
+    // of the glow. So where what is read is not believed, it is what the same direction holds before and behind the place, the nearest of it the most; and
+    // the less it is believed, the more so, or an edge stands at the place's rim, where what is left of that star passes for the giant's.
+    private static void GoOnBehind(float[] rays, float[] believed)
+    {
+        var near = new double[Steps];
+        for (var i = 0; i < Steps; i++)
+        {
+            near[i] = Math.Exp(-.5 * Math.Pow(i * LogStep / GoesOnOver, 2));
+        }
+        Parallel.For(0, Directions, () => new float[Steps], (t, _, line) =>
+        {
+            for (var i = 0; i < Steps; i++)
+            {
+                line[i] = rays[(i * Directions) + t];
+            }
+            for (var i = 0; i < Steps; i++)
+            {
+                if (believed[(i * Directions) + t] is var own && own < 1)
+                {
+                    var (sum, all) = (0.0, 0.0);
+                    for (var k = 0; k < Steps; k++)
+                    {
+                        var weight = near[Math.Abs(k - i)] * believed[(k * Directions) + t];
+                        (sum, all) = (sum + (weight * line[k]), all + weight);
+                    }
+                    rays[(i * Directions) + t] = (float)((own * line[i]) + ((1 - own) * (all > 0 ? sum / all : 0)));
+                }
+            }
+            return line;
+        }, static _ => { });
     }
 
     /// <summary>
@@ -209,7 +246,7 @@ internal sealed class GiantRays
     public (float[] Fine, double Share, double Wisps) ReadAmongWisps(float[] relative, bool[] seen, bool[] open, Func<double, double> glow,
         double noise, double fromPx)
     {
-        var (_, fine, _, known) = ByDirection(relative, seen, open, glow, noise);
+        var (_, fine, _, known) = ByDirection(relative, seen, open, believed: null, glow, noise);
         var light = new double[Steps];
         for (var i = 0; i < Steps; i++)
         {
@@ -321,7 +358,7 @@ internal sealed class GiantRays
     }
 
     // What Read reads, by direction and distance, and where there was anything to read.
-    private (float[] Whole, float[] Fine, double[] Lift, bool[] Known) ByDirection(float[] relative, bool[] seen, bool[] open, Func<double, double> glow, double noise)
+    private (float[] Whole, float[] Fine, double[] Lift, bool[] Known) ByDirection(float[] relative, bool[] seen, bool[] open, float[]? believed, Func<double, double> glow, double noise)
     {
         var (rays, known) = Along(relative, seen);
         // A stretch of a ray reaches a little way into a hidden place, and all it has there is the light at the edge: the light the place
@@ -330,14 +367,14 @@ internal sealed class GiantRays
         {
             known[i] &= open[i];
         }
-        var fine = new float[rays.Length];
-        var whole = new float[rays.Length];
+        var (fine, sides, whole) = (new float[rays.Length], new float[rays.Length], new float[rays.Length]);
         var (light, lift) = (new double[Steps], new double[Steps]);
         for (var i = 0; i < Steps; i++)
         {
             light[i] = glow(DistanceOf(i));
         }
         var slowShare = ShareWhere(light, SlowGoneAtNoises * noise, SlowFadeToPx);
+        double Keep(int step) => 1 - GiantFilters.Step(slowShare * SlowFadeFromPx, slowShare * SlowFadeToPx, DistanceOf(step));
         Parallel.For(0, Steps, i =>
         {
             Span<double> slow = stackalloc double[Directions];
@@ -364,27 +401,35 @@ internal sealed class GiantRays
                 }
                 Fill(row, read, slow);
             }
-            var keep = 1 - GiantFilters.Step(slowShare * SlowFadeFromPx, slowShare * SlowFadeToPx, DistanceOf(i));
             var (more, less) = (0.0, 0.0);
             for (var t = 0; t < Directions; t++)
             {
                 // 1 is the round glow itself: taken off here, and it is slow, so the fine part never held it.
                 var at = (i * Directions) + t;
-                fine[at] = (float)(row[t] - slow[t]);
-                // A nebula to one side only adds light. Where a whole side holds less than the round glow the giant's own light is less,
-                // for something stands in the telescope's way, and all of the round glow taken off would leave a dark place.
-                // In a hidden place nobody sees the giant hold more than the round glow. The light beside the place says so, and that is
-                // partly what the place is hidden for: with it a dark patch would stay for good. Too little taken there is the other
-                // star's light, and goes with that star.
                 var off = slow[t] - 1;
-                whole[at] = (float)(row[t] - slow[t] + (off * (off < 0 ? 1 : open[at] ? keep : 0)));
+                (fine[at], sides[at]) = ((float)(row[t] - slow[t]), (float)off);
                 more += Math.Max(off, 0);
                 less += Math.Max(-off, 0);
             }
             // Every ring is a little uneven both ways, and with only its lows made up for its middle stands too high by as much. A ground
             // fitted to that would rise at every pass, and the round light over it sink. A shadow has no such highs across from it.
-            lift[i] = light[i] * (1 - keep) * Math.Min(more, less) / Directions;
+            lift[i] = light[i] * (1 - Keep(i)) * Math.Min(more, less) / Directions;
         });
+        if (believed is not null)
+        {
+            GoOnBehind(fine, believed);
+            GoOnBehind(sides, believed);
+        }
+        for (var i = 0; i < Steps; i++)
+        {
+            // A nebula to one side only adds light. Where a whole side holds less than the round glow the giant's own light is less, for
+            // something stands in the telescope's way, and all of the round glow taken off would leave a dark place.
+            var keep = Keep(i);
+            for (var at = i * Directions; at < (i + 1) * Directions; at++)
+            {
+                whole[at] = (float)(fine[at] + (sides[at] * (sides[at] < 0 ? 1 : keep)));
+            }
+        }
         var heldShare = ShareWhere(light, HeldAtNoises * noise, HeldFromPx);
         HoldToTheRayWithin(whole, seen, light, heldShare, SureNoises * noise);
         HoldToTheRayWithin(fine, seen, light, heldShare, SureNoises * noise);
