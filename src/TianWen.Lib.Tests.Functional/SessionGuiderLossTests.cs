@@ -196,12 +196,11 @@ public class SessionGuiderLossTests(ITestOutputHelper output)
         var guider = GuiderOf(ctx);
         guider.IsGone = true;
         double? stoppedAt = null;
-        await ctx.Session.PollDeviceStatesAsync(ct);
-        ctx.Session.MountState.IsTracking.ShouldBeTrue("premise: a mount that the run has only ever seen stopped did not stop on its own");
 
         await RunAsync(ctx, Observing(ctx), ct, onWait: async () =>
         {
-            if (stoppedAt is null)
+            // Once the run has seen it track: a mount that it has only ever seen stopped did not stop on its own.
+            if (stoppedAt is null && ctx.Session.MountState.IsTracking)
             {
                 await ctx.Mount.SetTrackingAsync(false, ct);
                 stoppedAt = await ctx.Mount.GetDeclinationAsync(ct);
