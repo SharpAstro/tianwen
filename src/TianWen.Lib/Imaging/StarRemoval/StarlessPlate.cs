@@ -39,6 +39,14 @@ public enum StarFitModel
 
     /// <summary>A blend fitted as two field-width stars: the amplitude is the brighter's.</summary>
     Pair = 3,
+
+    /// <summary>A bright burnt-out star, its amplitude the height of the field's Moffat on its wings as for <see cref="Moffat"/>, but taken out by its own
+    /// light: that form is off by some ten-thousandths of a star's height, which is whole noises of such a one (#2915).</summary>
+    OwnLight = 4,
+
+    /// <summary>A burnt-out star that lights up a nebula, which stays: taken out by the light that the photo's other bright stars have for its height. That
+    /// height is its amplitude, and was fitted on the nebula too.</summary>
+    OthersLight = 5,
 }
 
 /// <summary>One point source and what the builder did with it. Coordinates follow <see cref="ImagedStar"/>: 0-based,
@@ -78,7 +86,11 @@ public readonly record struct FittedStar(
     float X, float Y, float Significance, float Amplitude, float WidthScale, float Sky, float LocalSigma,
     StarFitOutcome Outcome, bool Saturated, bool Inpainted, float CoreResidual, float CoreBias, bool SecondPass, float HoleDepth,
     StarFitModel Model = StarFitModel.None, ImmutableArray<float> ChannelAmplitudes = default, float SkyAbove = float.NaN,
-    float Texture = float.NaN, CatalogueWord Catalogue = CatalogueWord.Silent, float CatalogueShare = 0f);
+    float Texture = float.NaN, CatalogueWord Catalogue = CatalogueWord.Silent, float CatalogueShare = 0f)
+{
+    /// <summary>Whether it was taken out, and is as high as the field's Moffat says: a star that can be drawn by its amplitudes.</summary>
+    public bool IsOfTheFieldsForm => Outcome == StarFitOutcome.Subtracted && Model is StarFitModel.Moffat or StarFitModel.OwnLight;
+}
 
 /// <summary>One significance band of the report. Bands are on the finder's first-pass significance.</summary>
 /// <param name="SigmaLow">Lower edge, inclusive.</param>

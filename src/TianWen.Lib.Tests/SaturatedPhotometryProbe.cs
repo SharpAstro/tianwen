@@ -60,7 +60,7 @@ public sealed class SaturatedPhotometryProbe(ITestOutputHelper output)
             }
             var catalogue = await StarlessCatalogue.ReadAsync(context.CataloguePath(sessionId), ct);
             var (channels, width, height) = master.Shape;
-            var stars = catalogue.Where(s => s.Outcome == StarFitOutcome.Subtracted && s.Model == StarFitModel.Moffat
+            var stars = catalogue.Where(s => s.IsOfTheFieldsForm
                     && s.ChannelAmplitudes.Length == channels && s.ChannelAmplitudes.All(static a => float.IsFinite(a) && a > 0))
                 .ToArray();
             // The matcher keys a detection by its position and orders by flux; the amplitude is the flux up to the field

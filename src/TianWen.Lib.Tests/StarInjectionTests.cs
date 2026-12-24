@@ -479,6 +479,9 @@ public class StarInjectionTests(ITestOutputHelper output)
         static FittedStar Star(StarFitModel model, bool saturated, StarFitOutcome outcome = StarFitOutcome.Subtracted)
             => new FittedStar(10, 10, 200, 1f, 1f, 0.1f, 0.01f, outcome, saturated, false, float.NaN, float.NaN, false, float.NaN, model, [1f]);
         InjectionPopulation.InSaturatedPool(Star(StarFitModel.Moffat, saturated: true), 1).ShouldBeTrue();
+        // Taken out by its own light, but as high as that Moffat says: these are the brightest a photo has.
+        InjectionPopulation.InSaturatedPool(Star(StarFitModel.OwnLight, saturated: true), 1).ShouldBeTrue();
+        InjectionPopulation.InSaturatedPool(Star(StarFitModel.OthersLight, saturated: true), 1).ShouldBeFalse("its height was fitted on its nebula too");
         InjectionPopulation.InSaturatedPool(Star(StarFitModel.Profile, saturated: true), 1).ShouldBeFalse();
         InjectionPopulation.InSaturatedPool(Star(StarFitModel.Pair, saturated: true), 1).ShouldBeFalse();
         InjectionPopulation.InSaturatedPool(Star(StarFitModel.Moffat, saturated: false), 1).ShouldBeFalse();

@@ -1842,7 +1842,8 @@ time a giant: on four cores half a minute to two minutes on most photos, seven t
 
 - The stored plates are as they were. Making them again, and any training on them, is the owner's word.
 - Two giants 33 px apart on the Pleiades photos (3424, 1508 and 3404, 1534 on 2022-01-04) keep a faint blotch beside them, 4 to 12 noises high.
-- Where a burnt-out star stood that is no giant by the rules, the plate can be too dark or too bright in one colour (#2915).
+- Where a burnt-out star stood that is no giant by the rules, the plate could be too dark or too bright in one colour. That is mended since (#2915, "The
+  brightest burnt-out stars by their own light" below).
 - Beside the brightest giants of the two deep Pleiades nights two faint lobes stay, opposite each other, 45 to 105 px out and up to 4 noises high. They
   look like wisps of nebula, and are the telescope's own light (#2919).
 - Close to a giant the grain is a little too smooth: 40 to 70 px from one the detail 3 to 6 px wide has 28 to 61 % of the photo's own
@@ -1872,8 +1873,9 @@ the code of this section.
 | HD 71216, 130 mm | 0.1 px | 43 / 43 / 41 % | 1.15 / 1.15 / 1.14 |
 
 The smudge beside a bright star, red less green on the side red leans to less the other side, in noises: 0.61 / 0.24 / 0.32 at the brightest
-Pleiades stars more than half a pixel off, 0.25 / -0.04 / 0.05 at Carina's of 200 to 1,000 noises. Known nebulae and star clusters on the
-Tarantula photo keep their light in all three: the Ghost Head 99 to 100 %, IC 2145 97 %, NGC 2019 97 %, NGC 2005 98 %.
+Pleiades stars more than half a pixel off (0.18 instead of 0.32 since #2915, which takes those stars out by their own light), 0.25 / -0.04 / 0.05 at
+Carina's of 200 to 1,000 noises. Known nebulae and star clusters on the Tarantula photo keep their light in all three: the Ghost Head 99 to 100 %,
+IC 2145 97 %, NGC 2019 97 %, NGC 2005 98 %.
 
 The builder's way does about as well as another stack; it still fills more of the small stars on the Lagoon (69 % against 56 %), the Tarantula
 (43 against 38 %) and Orion (34 against 31 %). It saves
@@ -1903,6 +1905,107 @@ measured.
 - In a demosaiced stack a star's red has a core nearer to green than its light lies as a whole, and the reading follows the core. With red
   put 0.1 px further out in the corners of the Pleiades photo, by all of its light, the smudge at the brightest stars would be 0.24 noises and
   not 0.32, and red at the small ones 1.09 and not 1.13.
+
+#### The brightest burnt-out stars by their own light (2026-12-25, #2915)
+
+**The finding.** A burnt-out star whose burnt middle was under 3 px in radius was taken out by the field's form, fitted to its wings. That form is
+one for every star and every colour of a photo, right to about a ten-thousandth of a star's height, which is a whole noise under a star of
+10,000 noises. Three faults came of it and of the steps round it:
+
+- **The place is too dark or too bright in one colour.** Two colours that are off by as much either way cancel in brightness, and by that the fill judges.
+- **A white dome of 2 to 8 noises.** What the form left round such a star was found as new stars, and these were taken out of its wings, on some
+  sides only. The star was then measured once more by its own light, which is read off its lower sides, and those were the dug ones: too little of it
+  came off. On the Pleiades photo of 2025-10-28 32 of the 66 brightest stars had such false neighbours, and 56 % of those kept more than a
+  noise of light.
+- **Nebula out to 100 px round the largest of them was gone.** Once such a star was out, a filter's reflection was looked for beside it, and whatever
+  light lay in rings there was taken for one. Of six photos it acted on two, at seven stars, and all it took was nebula: round 42 and 45 Orionis 5 to 9
+  noises of NGC 1977, with a black patch above the two, and round 9 Sagittarii a disc 70 px in radius out of the Lagoon's brightest part, with a
+  black rim. The Lagoon photo (2025-05-25) is a training photo, and the stored plates of its three stacks have a dark pit there. The dent was seen on
+  two of its cells on 2026-11-21 (#2293) and the photo's bright cells that failed were left out for it; what dug it was not known. 3 of the 1,336 cells the
+  shipped model learnt from hold a part of the pit. The nebulae that the stars of NGC 1973 and NGC 1975 light round themselves were gone altogether,
+  taken along with the stars' own light.
+
+**Measured**, all burnt-out stars that were taken by the form, 3 to 9 px from the star's middle against the sky 14 to 40 px out. "Too dark" and "too
+bright" are the share of the stars that are more than a noise off in any colour, before / after:
+
+| photo | stars | too dark in a colour | too bright in a colour | furthest colour, the middle star | nine in ten |
+| --- | --- | --- | --- | --- | --- |
+| Orion, 2022-12-03 | 88 | 9 / 0 % | 6 / 1 % | 0.59 / 0.33 | 1.10 / 0.71 |
+| Horsehead, 2025-10-28 | 54 | 24 / 0 % | 28 / 6 % | 1.08 / 0.34 | 2.93 / 0.74 |
+| Pleiades, 2025-10-28 | 36 | 6 / 0 % | 72 / 6 % | 1.55 / 0.38 | 4.19 / 0.78 |
+| Tarantula, 2025-11-01 | 19 | 0 / 0 % | 0 / 0 % | 0.42 / 0.21 | 0.63 / 0.52 |
+| Running Chicken, 2026-02-20 | 190 | 18 / 0 % | 10 / 4 % | 0.70 / 0.39 | 1.60 / 0.75 |
+| Lagoon, 2025-05-25 | 133 | 10 / 0 % | 5 / 2 % | 0.69 / 0.37 | 1.09 / 0.71 |
+| eta Carinae, 24 mm, 2025-01-14 | 22 | 5 / 0 % | 27 / 0 % | 0.74 / 0.29 | 2.05 / 0.42 |
+| Large Magellanic Cloud, 2021-12-11 | 87 | 34 / 0 % | 3 / 1 % | 0.85 / 0.42 | 1.46 / 0.69 |
+| Antares, 2024-05-28 | 47 | 0 / 0 % | 17 / 0 % | 0.35 / 0.27 | 1.46 / 0.49 |
+| together | 676 | 15 / 0 % | 13 / 3 % | 0.71 / 0.36 | 1.54 / 0.71 |
+
+Within 16 px of the 671 brightest stars of the first six the darkest small spot is under -5 noises at 1 % (15 before) and the brightest over 9 at 1 % (11
+before). The wide glow the brightest leave, 12 to 28 px out against 50 to 75, is 0.1 to 0.3 noises (0.4 to 1.1 before).
+
+**What is done** (`ClassicalStarRemover`):
+
+- **From 2,000 noises on (`OwnLightSigma`) a burnt-out star is taken out by its own light at first sight**: what is the same all round it, ring by ring,
+  as the giants with a wide burnt middle were before. Below that the form's error is under a fifth of a noise, and on bright nebula a star's own
+  light leaves a little too much (two of six stars of Orion between 1,000 and 1,500 noises).
+- **Its middle is where its light has it, not where its burnt top does** (`MiddleOf`). A top is not flat in a real stack: it differs by some percent from
+  side to side, and what is within 2 % of its highest pixel lay 1.8 px beside the middle of a star of the Running Chicken photo, which left a white blob
+  on one side of it and a hole on the other. So the top is what is within 10 %, and the middle the place about which the light in the 5 px past it is
+  most alike on opposite sides.
+- **The photo's other bright stars say how much light a star has** (`ReadStarlight`). Before anything is taken out, all the bright burnt-out stars are read
+  ring by ring, for a height of one, and the middle over them, each counting as much as it is high, is the light of the photo's stars. Against the
+  star catalogue the heights read off the wings hold to 20 % (Tycho-2, 375 stars of three photos). A star's own profile ends where its light is lost in
+  the noise, 20 px out for most. The reading does not end there: with the others' light ending so, the brightest star of the Running Chicken was over
+  four times it 27 px out, and was taken for one with a nebula.
+- **A nebula that the star lights up stays** (`HeldToTheOthers`). It is as round about its star as the star's own light, and the first version of this
+  change took NGC 2023 and IC 435 off the Horsehead photo and a third of M43 off Orion's. A star that has more than twice the others' light and 0.6
+  noises on top, 11 to 27 px out, stands in a nebula of its own. It goes by the others' light, its place is filled only as far as that light counts
+  beside the nebula, and the clean-up after the stars leaves the nebula alone, as it does the small ones the catalogue knows. Of some 300 stars of four
+  photos each stood 0.73 noises or more over twice the others' light, or 0.43 at most. Over it were the stars of M43, NGC 1973, NGC 1975, NGC 2023,
+  IC 431 (the least) and IC 435, a few more on bright nebula, and some beside a much brighter star. The Running Chicken's stars, which stand before a
+  nebula, have no such gap. It takes five bright stars to know a photo's light: with fewer the stars go by the form as before.
+- **Each is looked at twice**, the second time with all the others out. A star beside a much brighter one stands in that one's light, which is as little
+  its own as a nebula: a pair of Orion's stayed in its plate as the nebula of the star beside it, and beside one of the Running Chicken's stood a hole.
+- **The spikes of a telescope's spider come out before any star is fitted** (`SharedSpikes`). They were found as rows of small stars, one beside the other,
+  and where that row broke the end of a spike stood in the plate. All of a photo's bright stars together say where the spikes point, how much light they
+  have along them in each colour, and how wide they are. On the Running Chicken photo 254 stars put them at 88, 178, 268 and 358 degrees. Each colour
+  has its own dark places along a spike, blue at 31 px, green at 34 and red at 42, and is there again past those. Where a spike's light comes to 2 noises
+  its place is filled, and what a later pass finds there is left out unless the catalogue has a star there. Photos through a telescope without a spider
+  say that there are none.
+- **The slope of the sky a star stands on is taken off before its own light is read** (`SlopeAround`), for the giants too. Its own light is read off its
+  lower sides, and on a nebula's flank those are the downhill ones, so it took a cone of the nebula along: 0.4 noises where the sky falls by 0.05 to 0.1
+  noises a pixel and 0.6 where by more, now 0.1. The slope is that of a plane through a ring of sky round the star, from where its light ends. The plane
+  the star's own fit stands on will not do: it leans with the star's spikes and neighbours, and with it off the own light took 0.3 to 0.5 noises of
+  flat sky along.
+- **No reflection is looked for here any more.** A giant's is taken out with the giant, before this builder (`GiantStarRemoval`, #2910). On a drawn giant
+  with a burnt top 45 px in radius the search had dug a ring 5.7 noises deep, 60 to 80 px out, while its middle, all that the test asked for, was right to
+  0.1. The builder alone now leaves 3 to 6 noises of such a star's own light, for it still shines where the builder reads its sky, 104 to 128 px out. The
+  widest burnt tops that the giants' step left to the builder on five photos were 6.5 px.
+
+**The star table** says which way a star went (`StarFitModel`): `OwnLight`, with the height its wings give, so the injector still draws from it, and
+`OthersLight` for one with a nebula of its own, which it does not. The pool grew from 1,434 stars to 1,589 on the first six photos.
+
+**Nothing is lost for it.** No star that the catalogue knows stands on these six photos, by 5 noises or more, that did not before. 55 small places do that
+the catalogue has no star for: 12 are the bright middles of NGC 1973 and NGC 2023, which had been taken for small stars, and most of the others lie in the
+nebulae of the Running Chicken and the Lagoon. 67 places no longer stand, 46 of them on the Running Chicken photo, among them red stars at the end of
+a spike.
+
+**Look at a plate from further away too.** The dug nebulae were in the plates since the builder's first (2026-10-03). They were not seen in crops 120 px
+wide, nor by any ruler that asks a place against the ring 14 to 40 px round it, since all of that had sunk with it. They are seen at once in a crop 340 px
+wide, and by asking how the plate stands against the photo's own sky between the stars.
+
+**What was tried and is not in.** Taking off all of a star's light what it still has where one of its height has none left, for the level of the nebula it
+stands on. It made no dent shallower (Orion, Horsehead), left a yellow patch at one of Orion's stars, and stars of the Running Chicken a little too bright.
+
+**What stays.** Stars that are bright but not burnt out go by the form still: of those from 1,500 noises on, one in ten keeps a little over a noise in one
+colour on the Pleiades photo (2.7 at most), and one in thirty on Orion's. The photo's very brightest stars are up to 1.5 times as high as their wings say, by
+the catalogue and by their spikes alike, so an end of their spikes can stay, at a noise or two. The Horsehead photo has a thin vertical streak through its
+brightest stars that is under the noise for all others, and it stays. One place beside Alcyone in the Pleiades keeps a noise of light that it did not
+before. A star is asked for a burnt top only from 50 of the finder's noises on, and on the brightest nebula those are high: one in the Lagoon's middle
+(1906,1360 of that photo) stands at 49, goes by the form and leaves a small yellow ring (#2934). Small knots of bright nebula that the catalogue has no
+star for are still taken out as stars (#2933). The heights in #2915's first table are in the photos' own counts
+and not in noises.
 
 ### R1: the injector
 
