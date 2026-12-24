@@ -422,12 +422,23 @@ internal sealed class FakeMountDriver(FakeDevice fakeDevice, IServiceProvider se
         return Answer(_isParked);
     }
 
+    /// <summary>Test seam: what a park command fails with, where it does; the mount is not parked then.</summary>
+    internal Func<Exception>? ParkFault { get; set; }
+
+    /// <summary>Test seam: what happens once the mount took a park command and is there.</summary>
+    internal Action? Parked { get; set; }
+
     public ValueTask ParkAsync(CancellationToken cancellationToken)
     {
         ThrowIfUnplugged();
+        if (ParkFault is { } fault)
+        {
+            return ValueTask.FromException(fault());
+        }
         _isTracking = false;
         _isParked = true;
         _atHome = true;
+        Parked?.Invoke();
         return ValueTask.CompletedTask;
     }
 

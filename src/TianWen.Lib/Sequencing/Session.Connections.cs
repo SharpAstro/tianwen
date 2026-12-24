@@ -245,6 +245,12 @@ internal partial record Session
     {
         Interlocked.Increment(ref _mountOpenings);
 
+        // A mount the run told to park, and that says it is parked, is where it was sent: the link can drop on the way there, and nothing moves it after that.
+        if (_mountSentToPark && await mount.ReadStatusAsync(mount.AtParkAsync, cancellationToken).ConfigureAwait(false))
+        {
+            return null;
+        }
+
         // One without goto is sent nowhere. One whose driver notices it refuses every move itself, and is asked about (ResolveMountPositionLossAsync).
         if (!MountPointsWithoutGoto && !mount.NoticesPositionLoss && _mountStood is { } stood)
         {

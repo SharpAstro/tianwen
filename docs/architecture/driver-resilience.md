@@ -331,8 +331,8 @@ it is waited for ([below](#a-connection-that-is-gone)); one that is only silent 
   It is opened once more there and stopped (`StopTrackingAtEndAsync`), and parked where it is back and points where it did (`ParkAtEndAsync`). One that was not
   seen to stop gets both once more when a night's cameras are warm. A run that leaves its mount otherwise did not complete, and says so beside whatever else ended
   it, an abort by hand included (`NoteHowTheMountIsLeft`, `EndIn`): it was neither stopped nor parked and may track on into its pier, or it was not seen parked
-  for want of an answer, or it points somewhere else, or lost its power, which a SkyWatcher's driver finds as it is opened or told to park. Nobody is asked any
-  more whether to restore that. Nothing is said of a mount that has neither a switch for its tracking nor a park, since it tracks on after every run, nor of one
+  for want of an answer (a park command that fails is a refusal only where the mount still answers), or it points somewhere else, or lost its power, which a SkyWatcher's driver finds as it is opened or told to park. Nobody is asked any
+  more whether to restore that. Nothing is said of a mount that is there and has neither a switch for its tracking nor a park, since it tracks on after every run, nor of one
   that is slow on its way to its park.
 - **So is it on the way there, and before the first target.** The slew to where the run focuses and the one to where the guider calibrates
   (`GotoForStageAsync`) wait for a mount that goes silent under way like the one before a target, and are told again, three times at most. They ended
@@ -389,7 +389,7 @@ once more whenever the last try was (`TryAtOnce`), and again after the cameras a
 
 | Device | What is looked at |
 |---|---|
-| The mount (`LookWhereTheMountPointsAsync`) | A controller that was started again takes the place it stands at for its home, and a goto from there takes the telescope anywhere, the pier included. So it has to point where it stood when it last said so, or where it was last sent, or still be on its way (`MountPlace.CanBe`: one degree, and in right ascension the time that has gone by, for a mount that stood still). Else its tracking is stopped and the run ends, and it is sent nowhere and not parked. A SkyWatcher's driver finds a lost position out itself (#1954), and a mount without goto is sent nowhere |
+| The mount (`LookWhereTheMountPointsAsync`) | A controller that was started again takes the place it stands at for its home, and a goto from there takes the telescope anywhere, the pier included. So it has to point where it stood when it last said so, or where it was last sent, or still be on its way (`MountPlace.CanBe`: one degree, and in right ascension the time that has gone by, for a mount that stood still). Else its tracking is stopped and the run ends, and it is sent nowhere and not parked. A SkyWatcher's driver finds a lost position out itself (#1954), and a mount without goto is sent nowhere. One the run told to park that says it is parked is where it was sent |
 | The mount, tracking | One that points where it did and does not track any more is pointed at its target again; that is no limit of its own |
 | A goto under way | Counts as arrived only where the mount points where it was sent (`StandsWhereItWasSentAsync`): a driver may stop a goto it finds under way |
 | A focuser (`LookWhatTheFocuserCountsAsync`) | Has to count as it did: between where it last stood still and where it was sent since. Else it is sent nowhere that was reckoned before, the way back of an autofocus that failed included: from a counter that begins at zero that would be the end stop. The next autofocus or filter change asks it where it stands and reckons from there (`ReckonFromWhereItSaysItStands`) |

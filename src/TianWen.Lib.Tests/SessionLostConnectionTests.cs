@@ -322,6 +322,53 @@ public class SessionLostConnectionTests(ITestOutputHelper output)
     }
 
     /// <summary>
+    /// A park command that fails is no refusal where the mount stopped answering, as one behind a dead link does: the run did not see it parked, and says so. One that
+    /// answers and says that it is not parked refused it, and it stands, since it was stopped.
+    /// </summary>
+    /// <param name="isSilent">Whether it answers nothing from the park on.</param>
+    [Theory(Timeout = 60_000)]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AParkThatGetsNoAnswerIsSaid(bool isSilent)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var ctx = await SessionTestHelper.CreateSessionAsync(output, cancellationToken: ct, configuration: SkyFlats);
+        var (mount, _) = await PointAsync(ctx, ct);
+        mount.ParkFault = () =>
+        {
+            mount.AnswersNothing = isSilent;
+            return new IOException("no answer (test)");
+        };
+
+        await ctx.Session.RunFlatsOnlyAsync(TwilightPeriod.Dusk, ct);
+
+        ctx.Session.FailureReason.ShouldBe(isSilent
+            ? $"The run stopped {mount.Name} and did not see it parked, since it does not answer. Check where it stands."
+            : null);
+        ctx.Session.Phase.ShouldBe(isSilent ? SessionPhase.Failed : SessionPhase.Complete);
+    }
+
+    /// <summary>
+    /// A link that drops while the mount slews to its park, and is back once it got there, leaves a mount that says it is parked and does not point where it stood.
+    /// That is where the run sent it.
+    /// </summary>
+    [Fact(Timeout = 60_000)]
+    public async Task ALinkThatDropsOnTheWayToTheParkLeavesAParkedMount()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var ctx = await SessionTestHelper.CreateSessionAsync(output, cancellationToken: ct, configuration: SkyFlats);
+        var (mount, ra) = await PointAsync(ctx, ct);
+        mount.Parked = () => UnplugForAMoment(mount, c => mount.SetPositionAsync(ra, 90, c));
+
+        await ctx.Session.RunFlatsOnlyAsync(TwilightPeriod.Dusk, ct);
+
+        mount.Openings.Opened.ShouldBe(1, "premise: it was opened again");
+        ctx.Session.PositionLostEndsRun.ShouldBeFalse();
+        ctx.Session.FailureReason.ShouldBeNull();
+        ctx.Session.Phase.ShouldBe(SessionPhase.Complete);
+    }
+
+    /// <summary>
     /// A SkyWatcher that lost its power while a flat was exposing is found out by its driver as the run ends, when nobody is asked any more whether to restore its
     /// position. It refuses the park, and the run says why.
     /// </summary>

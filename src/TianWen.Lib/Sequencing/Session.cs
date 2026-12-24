@@ -812,6 +812,10 @@ internal partial record Session(
         _logger.LogError("Mount safety limit: {Verdict} {Acting}", verdict.Describe(), verdict.ActingNote());
         _limitReached = true;
         _mountStopCommanded = true;
+        if (verdict.Response is MountLimitResponse.Park && mount.CanPark)
+        {
+            _mountSentToPark = true;
+        }
         Volatile.Write(ref _limitActed, await MountLimitAction.CarryOutAsync(mount, verdict, _mountState.IsSlewing, _logger, cancellationToken));
     }
 

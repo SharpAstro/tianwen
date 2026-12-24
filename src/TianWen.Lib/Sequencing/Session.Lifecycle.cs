@@ -345,13 +345,13 @@ internal partial record Session
     /// <summary>What became of the park.</summary>
     private enum ParkAtEnd
     {
-        /// <summary>The mount was not sent: it cannot park, or refused.</summary>
+        /// <summary>The mount was not sent: it cannot park, or answers and refused.</summary>
         NotSent,
 
         /// <summary>The mount was not sent, since nobody knows where it points: it lost its position, or is gone, or is back and does not say.</summary>
         NotKnownWhereItPoints,
 
-        /// <summary>The mount was sent, and has not said since whether it is parked.</summary>
+        /// <summary>The mount was sent, or was told to and gave no answer, and has not said since whether it is parked.</summary>
         SentAndSilent,
 
         /// <summary>The mount was sent, and said a long time later that it is not parked yet.</summary>
@@ -360,6 +360,9 @@ internal partial record Session
         /// <summary>The mount says that it is parked.</summary>
         Parked,
     }
+
+    // The run has told the mount to park: one that says it is parked then stands where it was sent (LookWhereTheMountPointsAsync).
+    private volatile bool _mountSentToPark;
 
     // What a person has to know of the mount as the finaliser left it. Null where nobody has to look after it.
     private volatile string? _mountLeft;
@@ -415,9 +418,23 @@ internal partial record Session
             _logger.LogWarning("Finalise: not parking {Mount}: where it points is not known.", mount.Name);
             return ParkAtEnd.NotKnownWhereItPoints;
         }
-        if (!Catch(() => mount.CanPark) || !await CatchAsync(mount.ParkAsync, cancellationToken).ConfigureAwait(false))
+        if (!Catch(() => mount.CanPark))
         {
             return ParkAtEnd.NotSent;
+        }
+        _mountSentToPark = true;
+        if (!await CatchAsync(mount.ParkAsync, cancellationToken).ConfigureAwait(false))
+        {
+            // A command that fails does not say why. A mount that answers refused it; one that has gone, or gives no answer, is not seen parked.
+            var isParked = IsThere(mount)
+                ? await PollDriverReadOrNullAsync(mount, mount.AtParkAsync, cancellationToken).ConfigureAwait(false)
+                : null;
+            return isParked switch
+            {
+                true => ParkAtEnd.Parked,
+                false => ParkAtEnd.NotSent,
+                null => ParkAtEnd.SentAndSilent,
+            };
         }
 
         var park = ParkAtEnd.SentAndSilent;
@@ -444,8 +461,8 @@ internal partial record Session
 
     /// <summary>
     /// Asked before the mount is disconnected: one that is not parked for want of an answer, or lost its position, needs somebody to look after it, and one that was
-    /// not seen to stop may track on into its pier. Nothing is said of one that has neither a switch for its tracking nor a park, which tracks on after every run,
-    /// nor of one that the run never had.
+    /// not seen to stop may track on into its pier. Nothing is said of one that is there and has neither a switch for its tracking nor a park, which tracks on after
+    /// every run, nor of one that the run never had.
     /// </summary>
     private void NoteHowTheMountIsLeft(bool isStopped, ParkAtEnd park)
     {
