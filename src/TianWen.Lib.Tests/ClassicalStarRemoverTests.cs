@@ -317,8 +317,8 @@ public class ClassicalStarRemoverTests(UnequalSkiesFixture unequal, ITestOutputH
         return Math.Sqrt(sum2 / Math.Max(1, n)) / Sigma;
     }
 
-    // The mean of plate minus truth in a ring round a point, in noise sigma, on channel c.
-    private static double RingError(StarlessPlate plate, Field field, double x, double y, double from, double to, int c)
+    // The mean of plate minus truth in a ring round a point, in noise sigma, on channel c; of its left half alone for side -1, its right for +1.
+    private static double RingError(StarlessPlate plate, Field field, double x, double y, double from, double to, int c, int side = 0)
     {
         var plane = plate.Plate.GetChannelSpan(c);
         double sum = 0;
@@ -328,7 +328,7 @@ public class ClassicalStarRemoverTests(UnequalSkiesFixture unequal, ITestOutputH
             for (var xx = (int)(x - to); xx <= x + to; xx++)
             {
                 var d2 = ((xx - x) * (xx - x)) + ((yy - y) * (yy - y));
-                if (d2 >= from * from && d2 < to * to)
+                if (d2 >= from * from && d2 < to * to && (side == 0 || (xx - x) * side > 0))
                 {
                     sum += plane[(yy * Size) + xx] - field.Truth[c][(yy * Size) + xx];
                     n++;
@@ -444,6 +444,53 @@ public class ClassicalStarRemoverTests(UnequalSkiesFixture unequal, ITestOutputH
             (fitted.Amplitude / (s.Peak * 0.8)).ShouldBe(1.0, 0.15, "the table keeps how high it is (its gains are .8 in the middle), which the training's stars are drawn by");
         }
         worst.ShouldBeLessThan(1.2);
+    }
+
+    /// <summary>
+    /// A star's light is held to a floor, the sky's own level, and that floor slopes as the sky does. Held level, it kept the subtraction from taking the
+    /// star's whole light on its downhill side, out where the light is small: 1.5 noises stayed downhill there and 1.0 uphill (#2915). The sky here rises to the right.
+    /// </summary>
+    [Fact(Timeout = 300_000)]
+    public async Task ABrightStarOnASlopingSkyLeavesAsLittleDownhillAsUphill()
+    {
+        const double Deep = 5.0;
+        var bright = BrightBurntOut(Deep);
+        var field = MakeField(3, extra: bright, clear: [.. bright.Select(static s => (s.X, s.Y))], clip: Deep, slope: 0.3, glow: Aureole);
+        var plate = await ClassicalStarRemover.BuildAsync(field.Image, cancellationToken: TestContext.Current.CancellationToken);
+
+        // The two brightest, 31,000 and 35,000 noises high.
+        foreach (var s in bright[^2..])
+        {
+            for (var c = 0; c < 3; c++)
+            {
+                var (down, up) = (RingError(plate, field, s.X, s.Y, 28.0, 40.0, c, side: -1), RingError(plate, field, s.X, s.Y, 28.0, 40.0, c, side: 1));
+                output.WriteLine($"({s.X}, {s.Y}) {"RGB"[c]}: {down:+0.00;-0.00} noises downhill, {up:+0.00;-0.00} uphill, 28 to 40 px out");
+                (down - up).ShouldBeLessThan(0.3);
+            }
+        }
+    }
+
+    /// <summary>
+    /// A star so large that no form is fitted to its wings still says how high it is in its row, by the others' light, where it lights a nebula: the
+    /// light it is taken out by has its burnt top in the middle, a small part of its height.
+    /// </summary>
+    [Fact(Timeout = 300_000)]
+    public async Task AStarSizedByTheOthersSaysThatHeightNotItsBurntTop()
+    {
+        // Eight times where the photo burns out, and too wide in its burnt top for its wings to be fitted: its height comes from the others' light.
+        var lit = new Injected(530.3, 380.4, 8.0, true);
+        (double X, double Y, double Peak, double Widths) nebula = (lit.X, lit.Y, 80 * Sigma, 8.0);
+        Injected[] bright = [.. BrightBurntOut(Clip), lit];
+        var field = MakeField(1, extra: bright, clear: [.. bright.Select(static s => (s.X, s.Y))], blobs: [nebula]);
+        var plate = await ClassicalStarRemover.BuildAsync(field.Image, cancellationToken: TestContext.Current.CancellationToken);
+
+        TellStarsNear(plate, lit.X, lit.Y, 20.0);
+        var fitted = Nearest(plate, lit.X, lit.Y, 2.0).ShouldNotBeNull();
+        fitted.Model.ShouldBe(StarFitModel.OthersLight);
+        output.WriteLine($"{fitted.Amplitude:F2} for a star {lit.Peak:F1} high that burns out at {Clip}");
+        // The nebula counts into what the others' light says, so only that it is a height above the burnt top, which the row had said before.
+        ((double)fitted.Amplitude).ShouldBeGreaterThan(Clip);
+        fitted.ChannelAmplitudes.ShouldAllBe(a => a > Clip);
     }
 
     /// <summary>

@@ -621,6 +621,13 @@ public static class ClassicalStarRemover
     // burnt-out star goes by its own light. Later: what a later pass finds, which is as often some of a star before.
     private enum Look { Read, First, Again, Later }
 
+    // Counts a pixel, by colour. Past reach it is held at what it comes to there: a nebula does not go on sloping for ever.
+    private sealed record SkySlope(double[] X, double[] Y, double Reach)
+    {
+        public float At(int channel, double dx, double dy, double distance)
+            => (float)(((X[channel] * dx) + (Y[channel] * dy)) * (distance <= Reach ? 1.0 : Reach / distance));
+    }
+
     /// <summary>A fitted star's model, enough to put it back and take it out again.</summary>
     private struct Fit
     {
@@ -632,6 +639,8 @@ public static class ClassicalStarRemover
         // The levels a profile was measured against, and how far below them a subtraction may take a pixel.
         public double[]? ProfileFloor;
         public double ProfileMargin;
+        // The sky's slope that those levels were read without, which the floor has to carry: the plate still has it. Null for none.
+        public SkySlope? ProfileSlope;
         // A blend's second star (FitPair), at the primary's width and beta.
         public double CompanionX, CompanionY;
         public double[]? CompanionAmplitudes;
@@ -2557,13 +2566,6 @@ public static class ClassicalStarRemover
             return (a, b);
         }
 
-        // Counts a pixel, by colour. Past reach it is held at what it comes to there: a nebula does not go on sloping for ever.
-        private sealed record SkySlope(double[] X, double[] Y, double Reach)
-        {
-            public float At(int channel, double dx, double dy, double distance)
-                => (float)(((X[channel] * dx) + (Y[channel] * dy)) * (distance <= Reach ? 1.0 : Reach / distance));
-        }
-
         // A bright saturated star taken out by its own light (OwnProfile) about its plateau's centre. A filter's reflection beside it is not looked for: a
         // giant's is out with the giant (GiantStarRemoval), and what was found round the next largest was nebula. 42 and 45 Orionis lost 5 to 9 noises of
         // NGC 1977 for it, and 9 Sagittarii a disc 70 px in radius out of the Lagoon's brightest part (2026-12-25, #2915).
@@ -2610,9 +2612,16 @@ public static class ClassicalStarRemover
                     {
                         fit.NebulaFromPx = 0;
                     }
+                    else if (fit.Heights is null)
+                    {
+                        // Its row says how high the star is, and the held light's middle is its burnt top. Its wings were fitted to no form, so the form
+                        // does not hold that light (HeightsHold).
+                        (fit.Heights, fit.HeightsHold) = (heights, false);
+                    }
                 }
             }
             fit.ProfileFloor = farSky;
+            fit.ProfileSlope = slope;
             var reach = profile[0].Length;
             var x0 = (int)Math.Round(cx);
             var y0 = (int)Math.Round(cy);
@@ -2752,7 +2761,7 @@ public static class ClassicalStarRemover
         {
             if (fit.Profile is { } profile)
             {
-                AddProfileAt(fit.X, fit.Y, profile, sign, fit.Ground, fit.ProfileFloor, fit.ProfileMargin);
+                AddProfileAt(fit.X, fit.Y, profile, sign, fit.Ground, fit.ProfileFloor, fit.ProfileMargin, fit.ProfileSlope);
                 return;
             }
             if (fit.CompanionAmplitudes is { } companionAmplitudes)
@@ -2829,7 +2838,7 @@ public static class ClassicalStarRemover
         // symmetric light (the second-lowest of eight sectors) still holds some of its spikes' light, and between eighteen
         // spikes of the Antares-field giant it dug notches 4 to 20 sigma deep where there was no star light left to take.
         // A put-back adds the whole model; only DropDuplicates and the second look at a bright star put a profile star back.
-        private void AddProfileAt(double fx, double fy, float[][] profile, int sign, in PixelRect ground, double[]? floor = null, double margin = 0.0)
+        private void AddProfileAt(double fx, double fy, float[][] profile, int sign, in PixelRect ground, double[]? floor = null, double margin = 0.0, SkySlope? slope = null)
         {
             var reach = profile[0].Length;
             var box = Square(ground, (int)Math.Round(fx), (int)Math.Round(fy), reach, write: true);
@@ -2852,7 +2861,9 @@ public static class ClassicalStarRemover
                         var model = (1 - t) * profile[c][i0] + t * profile[c][i1];
                         if (sign < 0 && floor is { } f)
                         {
-                            model = Math.Min(model, Math.Max(0.0, _work[c][i] - (f[c] - margin)));
+                            // The floor slopes as the sky does: held level, it left the light of a star's downhill side standing.
+                            var level = f[c] + (slope?.At(c, x - fx, y - fy, d) ?? 0f);
+                            model = Math.Min(model, Math.Max(0.0, _work[c][i] - (level - margin)));
                         }
                         _work[c][i] += (float)(sign * model);
                     }
