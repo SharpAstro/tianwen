@@ -172,11 +172,10 @@ public class SessionLostConnectionTests(ITestOutputHelper output)
     public async Task APollThatFindsItSomewhereElseEndsTheRunToo()
     {
         var ct = TestContext.Current.CancellationToken;
-        var ctx = await SessionTestHelper.CreateSessionAsync(output, cancellationToken: ct,
-            mountLimits: ParkAtTheHorizon);
+        var ctx = await SessionTestHelper.CreateSessionAsync(output, cancellationToken: ct, mountLimits: ParkAtALimit);
         var (mount, ra) = await PointAsync(ctx, ct);
         mount.LostStops = 1;
-        // Five hours past the meridian, where what is low sets: a limit is for that alone.
+        // Five hours past the meridian and below the horizon, where both limits would park it.
         UnplugForAMoment(mount, c => mount.SetPositionAsync(CoordinateUtils.ConditionRA(ra - 6), -30, c));
 
         await Should.NotThrowAsync(async () => await ctx.Session.PollDeviceStatesAsync(ct));
@@ -184,12 +183,13 @@ public class SessionLostConnectionTests(ITestOutputHelper output)
         ctx.Session.PositionLostEndsRun.ShouldBeTrue();
         ctx.Session.FailureReason.ShouldNotBeNull().ShouldContain("stop it at the mount");
         (await mount.IsTrackingAsync(ct)).ShouldBeTrue("premise: the stop got lost, and a limit is for a mount that tracks");
-        (await mount.AtParkAsync(ct)).ShouldBeFalse("what it says of itself is below the horizon limit, which would park it from where it is not");
+        (await mount.AtParkAsync(ct)).ShouldBeFalse("what it says of itself is past its limits, which would park it from where it is not");
     }
 
-    private static readonly MountLimitConfiguration ParkAtTheHorizon = new(Enabled: true, HorizonResponse: MountLimitResponse.Park);
+    private static readonly MountLimitConfiguration ParkAtALimit
+        = new(Enabled: true, MeridianResponse: MountLimitResponse.Park, HorizonResponse: MountLimitResponse.Park);
 
-    /// <summary>Has the mount track below the horizon, five hours past the meridian, where what is low sets; its right ascension.</summary>
+    /// <summary>Has the mount track past its limits, below the horizon and five hours past the meridian; its right ascension.</summary>
     private static async Task<double> SetsAsync(FakeMountDriver mount, CancellationToken ct)
     {
         var ra = CoordinateUtils.ConditionRA(await mount.GetSiderealTimeAsync(ct) - 5.0);
@@ -205,7 +205,7 @@ public class SessionLostConnectionTests(ITestOutputHelper output)
     public async Task AMountThatALimitParkedHasNotLostItsPosition()
     {
         var ct = TestContext.Current.CancellationToken;
-        var ctx = await SessionTestHelper.CreateSessionAsync(output, cancellationToken: ct, mountLimits: ParkAtTheHorizon);
+        var ctx = await SessionTestHelper.CreateSessionAsync(output, cancellationToken: ct, mountLimits: ParkAtALimit);
         var mount = (FakeMountDriver)ctx.Mount;
         var ra = await SetsAsync(mount, ct);
         mount.Parked = () => UnplugForAMoment(mount, c => mount.SetPositionAsync(ra, 90, c));
@@ -448,16 +448,17 @@ public class SessionLostConnectionTests(ITestOutputHelper output)
     {
         var ct = TestContext.Current.CancellationToken;
         var ctx = await SessionTestHelper.CreateSessionAsync(output, cancellationToken: ct, configuration: SkyFlats);
-        var (mount, ra) = await PointAsync(ctx, ct);
+        var (mount, _) = await PointAsync(ctx, ct);
         mount.ParkTakesPolls = 5;
         mount.Parked = () =>
         {
             mount.Parked = null;
             UnplugForAMoment(mount, async c =>
             {
-                // As it had just set out.
+                // As it had just set out, so where it stood.
+                var (ra, dec) = (await mount.GetRightAscensionAsync(c), await mount.GetDeclinationAsync(c));
                 await mount.UnparkAsync(c);
-                await mount.SetPositionAsync(ra, Dec, c);
+                await mount.SetPositionAsync(ra, dec, c);
             });
         };
 
@@ -470,24 +471,85 @@ public class SessionLostConnectionTests(ITestOutputHelper output)
     }
 
     /// <summary>
+    /// That it is not parked, a SkyWatcher's driver says from memory. One whose board gives no answer read as one that answers and refused to park, and nobody was
+    /// told.
+    /// </summary>
+    /// <param name="axis">The axis that does not say what it does any more. The first one is the one that tracks.</param>
+    /// <param name="said">What the person is told, with the mount for {0}.</param>
+    [Theory(Timeout = 60_000)]
+    [InlineData('2', "The run stopped {0} and did not see it parked, since it does not answer. Check where it stands.")]
+    [InlineData('1', "The run could neither stop nor park {0}. It may track on: stop it at the mount.")]
+    public async Task ASkyWatcherThatDoesNotAnswerItsParkIsTold(char axis, string said)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var ctx = await SessionTestHelper.CreateSessionAsync(output, cancellationToken: ct, configuration: SkyFlats,
+            mountPort: "SkyWatcher", profileSite: new SiteCoordinates(48.2, 16.3, 200));
+        var board = ctx.Mount.ShouldBeOfType<FakeSkywatcherMountDriver>().SerialConnection.ShouldBeOfType<FakeSkywatcherSerialDevice>();
+        ctx.Camera.ExposureStarted = _ => board.InjectCommandFault('f', axis, occurrences: int.MaxValue, response: null);
+
+        await ctx.Session.RunFlatsOnlyAsync(TwilightPeriod.Dusk, ct);
+
+        board.Steps.ShouldNotBe((0, 0), "premise: it is not at home, where it parks");
+        ctx.Session.FailureReason.ShouldBe(said.Replace("{0}", ctx.Mount.Name, StringComparison.Ordinal));
+        ctx.Session.Phase.ShouldBe(SessionPhase.Failed);
+    }
+
+    /// <summary>
+    /// An LX200's driver says that the mount is not parked whatever became of it, and hears nothing back when it tells it to. One that had long been silent read as one
+    /// on its way. One that says nothing any more once it is parked is no such case.
+    /// </summary>
+    [Theory(Timeout = 60_000)]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AnLX200HasToAnswerAfterItIsToldToPark(bool isSilentBefore)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var ctx = await SessionTestHelper.CreateSessionAsync(output, cancellationToken: ct, configuration: SkyFlats, mountPort: "LX200");
+        var port = ctx.Mount.ShouldBeOfType<FakeMeadeLX200ProtocolMountDriver>().SerialDevice.ShouldNotBeNull();
+        if (isSilentBefore)
+        {
+            ctx.Camera.ExposureStarted = _ => port.RepliesToLose = int.MaxValue;
+        }
+        using var watch = ctx.TimeProvider.CreateTimer(_ =>
+        {
+            var toldAt = port.Commands.IndexOf(":hP#");
+            if (toldAt >= 0 && port.Commands.LastIndexOf(":D#") > toldAt)
+            {
+                port.RepliesToLose = int.MaxValue;
+            }
+        }, null, TimeSpan.FromMilliseconds(50), TimeSpan.FromMilliseconds(50));
+
+        await ctx.Session.RunFlatsOnlyAsync(TwilightPeriod.Dusk, ct);
+
+        port.RepliesToLose.ShouldBeGreaterThan(0, "premise: it fell silent");
+        ctx.Session.FailureReason.ShouldBe(isSilentBefore ? $"The run could neither stop nor park {ctx.Mount.Name}. It may track on: stop it at the mount." : null);
+        ctx.Session.Phase.ShouldBe(isSilentBefore ? SessionPhase.Failed : SessionPhase.Complete);
+    }
+
+    /// <summary>
     /// A mount that is gone can take its driver's whole timeout to say so each time it is asked, as one behind a server that is not there any more does. Counted in
     /// looks alone, the end of a run waited for it for hours.
     /// </summary>
-    [Fact(Timeout = 60_000)]
-    public async Task AMountThatGoesSilentOnItsWayToItsParkIsGivenUp()
+    /// <param name="isNotParkedFromMemory">Whether its driver goes on saying that it is not parked, as a SkyWatcher's does.</param>
+    [Theory(Timeout = 60_000)]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AMountThatGoesSilentOnItsWayToItsParkIsGivenUp(bool isNotParkedFromMemory)
     {
         var ct = TestContext.Current.CancellationToken;
         var ctx = await SessionTestHelper.CreateSessionAsync(output, cancellationToken: ct, configuration: SkyFlats);
         var (mount, _) = await PointAsync(ctx, ct);
+        mount.ParkTakesPolls = int.MaxValue;
         DateTimeOffset? silentSince = null;
         mount.Parked = () =>
         {
             silentSince = ctx.TimeProvider.GetUtcNow();
-            mount.AnswersNothing = true;
+            mount.AnswersNothing = !isNotParkedFromMemory;
+            mount.UnansweredReads[nameof(IMountDriver.IsSlewingAsync)] = int.MaxValue;
         };
-        mount.ReadAsked = _ =>
+        mount.ReadAsked = read =>
         {
-            if (mount.AnswersNothing)
+            if (silentSince is not null && read is nameof(IMountDriver.IsSlewingAsync))
             {
                 ctx.TimeProvider.Advance(TimeSpan.FromSeconds(20));
             }
@@ -618,7 +680,7 @@ public class SessionLostConnectionTests(ITestOutputHelper output)
     {
         var ct = TestContext.Current.CancellationToken;
         var ctx = await SessionTestHelper.CreateSessionAsync(output, cancellationToken: ct,
-            configuration: SessionTestHelper.DefaultConfiguration with { WarmCamerasOnSessionEnd = false }, mountLimits: ParkAtTheHorizon);
+            configuration: SessionTestHelper.DefaultConfiguration with { WarmCamerasOnSessionEnd = false }, mountLimits: ParkAtALimit);
         var mount = (FakeMountDriver)ctx.Mount;
         await SetsAsync(mount, ct);
         mount.ParkTakesPolls = 50;

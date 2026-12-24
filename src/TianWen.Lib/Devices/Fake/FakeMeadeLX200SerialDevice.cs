@@ -412,6 +412,11 @@ internal class FakeMeadeLX200SerialDevice: ISerialConnection
                     _isTracking = true;
                     break;
 
+                case ":hP#":
+                    // Goes to its park, which is not modelled but for the tracking, and answers nothing.
+                    _isTracking = false;
+                    break;
+
                 case ":TQ#":
                     // Set tracking speed to sidereal
                     _trackingFrequency = 601;

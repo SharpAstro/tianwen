@@ -256,8 +256,8 @@ Simpler than a real mount: every reply is already in memory, so a read never wai
 at once rather than at the caller's token. `RepliesToLose` loses the next replies, and `IsUnplugged` takes the mount away under its driver. `:SL` answers an
 unterminated `0`, which the fake's terminated read swallows as no reply; the date `:SL` / `:SC` set is never
 read back, and `TimeIsSetByUs` stays `false` (the ack read takes the first line of `:SC`'s block and the second
-discard read finds nothing). `:hP#` and the site-name commands are not implemented, so their write fails and
-`ParkAsync` throws "Failed to send raw message". `Fake LX200 Mount` fails the probe's regex, so the fake is
+discard read finds nothing). `:hP#` ends the tracking, and the way to the park is not modelled. The site-name commands are
+not implemented, so their write fails. `Fake LX200 Mount` fails the probe's regex, so the fake is
 reached only through `FakeDevice`. `MeadeLX200BasedMountTests` pins connect, alignment, tracking, disconnect, a
 slew that sends the declination asked for (the `:Sd` bytes, the target the fake parsed and where it ended up,
 down to -59.7), the `:St` and `:Sg` bytes with the site they read back as, and lunar tracking reading back as
@@ -273,7 +273,8 @@ lunar; `OnStepMountTests` pins the same slew and site for OnStep. `MeadeLX200Rep
   pass. The session's meridian flip takes a slewing state it could not read for "still slewing", so it is ready for the throw.
 - **Solar goes out as `:TQ#`, sidereal**, and reads back as sidereal.
 - **`AtParkAsync` is always `false`** while `CanPark` is `true`, so `Session.Finalise` polls it 1000 times at
-  100 ms after `:hP#` before calling the park incomplete.
+  100 ms after `:hP#` before calling the park incomplete. It asks `:D#` too until that has been answered once, or a mount
+  that had long been silent would read as one on its way (`driver-resilience.md`).
 - **A late reply answers the next command.** Bytes past a terminator are kept for the next read since the move to
   Serial.Lib (the old transport's `ReadAtLeastAsync` dropped them, so a multi-line reply arriving in one chunk, the
   `:SC` block, could leave `SetUTCDateAsync`'s discard reads waiting for the caller's token). But nothing discards a

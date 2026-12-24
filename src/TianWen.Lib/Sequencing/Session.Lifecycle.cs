@@ -451,25 +451,35 @@ internal partial record Session
         var park = ParkAtEnd.SentAndSilent;
         await CatchAsync(async ValueTask (CancellationToken ct) =>
         {
+            bool? isMoving = null;
             // A mount that does not say whether it is parked is on its way still: over one lost reply it was disconnected while it moved.
             for (var i = 0; i <= IDeviceDriver.MAX_FAILSAFE; i++)
             {
-                park = await PollSignOfLifeAsync(mount, mount.AtParkAsync, ct) switch
+                var isParked = await PollDriverReadOrNullAsync(mount, mount.AtParkAsync, ct);
+                if (isParked is true)
                 {
-                    true => ParkAtEnd.Parked,
-                    false => ParkAtEnd.OnItsWay,
-                    null => ParkAtEnd.SentAndSilent,
-                };
-                // One that is gone can take its driver's whole timeout to say so, each time it is asked: given up as during the night.
-                if (park is ParkAtEnd.Parked || SilentFor(mount) >= MaxDeviceSilence)
-                {
+                    park = ParkAtEnd.Parked;
                     return;
                 }
+
                 // A command that failed is no refusal while the mount moves: OnStep's waits for the park, so a reply lost on the way fails it, and it is refused then.
-                if (park is ParkAtEnd.OnItsWay && (!isTaken || Volatile.Read(ref _mountOpenings) != openings)
-                    && await PollDriverReadOrNullAsync(mount, mount.IsSlewingAsync, ct) is false)
+                var mayStand = !isTaken || Volatile.Read(ref _mountOpenings) != openings;
+                // That it is not parked, a SkyWatcher's driver and an LX200's say without asking the mount. So the mount itself has to have answered since it was told.
+                // Once will do: an LX200 that is parked may say nothing any more, and its driver never knows that it is.
+                if (mayStand || isMoving is null)
                 {
-                    park = ParkAtEnd.NotSent;
+                    isMoving = await PollDriverReadOrNullAsync(mount, mount.IsSlewingAsync, ct);
+                }
+                NoteSignOfLife(mount, isParked is not null && isMoving is not null);
+                park = (isParked, isMoving) switch
+                {
+                    (null, _) or (_, null) => ParkAtEnd.SentAndSilent,
+                    (_, false) when mayStand => ParkAtEnd.NotSent,
+                    _ => ParkAtEnd.OnItsWay,
+                };
+                // One that is gone can take its driver's whole timeout to say so, each time it is asked: given up as during the night.
+                if (park is ParkAtEnd.NotSent || SilentFor(mount) >= MaxDeviceSilence)
+                {
                     return;
                 }
                 await _timeProvider.SleepAsync(TimeSpan.FromMilliseconds(100), ct);
