@@ -17136,6 +17136,8 @@ the catalogue as maps aligned with the pixels, not as counts.
 - `nebulae`: each NGC/IC or Ced nebula with a catalogued shape at its type's value (reflection 1, emission and supernova
   remnants 0.5, planetary 0.25), full inside 0.8 of its extent and falling by a smoothstep to its edge. Dark clouds are left
   out; Sharpless and RCW have no sizes and do not enter.
+  A nebula that is listed with one diameter only, as the Helix and nearly every planetary nebula, is not drawn: until #2937 it had no size in our
+  catalogue, and the shipped model was trained without them. What they would do to it is not measured.
 
 Sizes are in arcseconds through the WCS, so the planes scale with the frame and no number states the optics. They read the
 WCS and the catalogue, never the image's pixels.
