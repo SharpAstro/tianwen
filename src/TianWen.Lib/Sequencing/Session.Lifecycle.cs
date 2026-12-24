@@ -387,13 +387,17 @@ internal partial record Session
         // Ours, so the poll must not read the stop as the driver enforcing a limit of its own.
         _mountStopCommanded = true;
         await OpenAtEndAsync(mount, cancellationToken).ConfigureAwait(false);
-        // One that is back and does not say where it points is told all the same, which a resilient call would not do: to stop is right wherever it points.
-        var told = !Catch(() => mount.CanSetTracking) || await CatchAsync(
-            ct => mount.Connected && IsLookedAt(mount)
-                ? ResilientInvokeAsync(mount, stop => mount.SetTrackingAsync(false, stop), ResilientCallOptions.IdempotentRead, ct)
-                : mount.SetTrackingAsync(false, ct),
-            cancellationToken).ConfigureAwait(false);
-        return told && await CatchAsync(
+        if (Catch(() => mount.CanSetTracking))
+        {
+            // One that is back and does not say where it points is told all the same, which a resilient call would not do: to stop is right wherever it points.
+            await CatchAsync(
+                ct => mount.Connected && IsLookedAt(mount)
+                    ? ResilientInvokeAsync(mount, stop => mount.SetTrackingAsync(false, stop), ResilientCallOptions.IdempotentRead, ct)
+                    : mount.SetTrackingAsync(false, ct),
+                cancellationToken).ConfigureAwait(false);
+        }
+        // What it says is what counts, not whether it took the command: a parked OnStep refuses it, and stands.
+        return mount.Connected && await CatchAsync(
             async ct => !await mount.ReadStatusAsync(mount.IsTrackingAsync, ct).ConfigureAwait(false), cancellationToken).ConfigureAwait(false);
     }
 

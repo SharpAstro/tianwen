@@ -44,8 +44,7 @@ public class SessionFailureReasonTests(ITestOutputHelper output)
         await using var ctx = await SessionTestHelper.CreateSessionAsync(output, cancellationToken: ct);
         var mount = ctx.Mount.ShouldBeOfType<FakeMountDriver>();
         mount.IsGone = true;
-        // No driver takes a command before it is connected. This stand-in would be stopped and parked.
-        mount.LostStops = int.MaxValue;
+        // No driver takes a command before it is connected. This stand-in would be parked.
         mount.CanPark = false;
 
         await ctx.Session.RunAsync(ct);

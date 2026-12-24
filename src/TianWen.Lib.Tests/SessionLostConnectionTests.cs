@@ -407,6 +407,26 @@ public class SessionLostConnectionTests(ITestOutputHelper output)
         (await mount.AtParkAsync(ct)).ShouldBeFalse("premise: it cannot park, or is on its way");
     }
 
+    /// <summary>
+    /// A mount that is parked already can refuse to be told to stop and to park, as OnStep does, where a run failed before it moved anything. It says that it does not
+    /// track, and that is what counts.
+    /// </summary>
+    [Fact(Timeout = 60_000)]
+    public async Task NobodyHasToLookAfterAMountThatStandsAndRefusesToBeToldSo()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var ctx = await SessionTestHelper.CreateSessionAsync(output, cancellationToken: ct,
+            configuration: SessionTestHelper.DefaultConfiguration with { WarmCamerasOnSessionEnd = false });
+        var mount = (FakeMountDriver)ctx.Mount;
+        (await mount.IsTrackingAsync(ct)).ShouldBeFalse("premise");
+        mount.LostStops = int.MaxValue;
+        mount.CanPark = false;
+
+        await ctx.Session.Finalise(ct);
+
+        ctx.Session.MountLeft.ShouldBeNull();
+    }
+
     /// <summary>A mount without goto takes no sky flats and is sent nowhere. It is left as it is: stopped, it would lose what somebody aimed it at.</summary>
     [Fact(Timeout = 60_000)]
     public async Task AFlatRunLeavesAMountTrackingThatWasAimedByHand()
