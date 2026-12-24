@@ -75,8 +75,19 @@ internal sealed class DeviceClock(FakeTimeProviderWrapper clock, TimeSpan wakesL
         }
     }
 
+    /// <summary>
+    /// Called on the sleeper's own thread as it goes to sleep, before the clock can move on for it. What a run says it waits for is noted here, however late a
+    /// busy machine is with it: a look between two steps of the clock comes when the pump gets to it, and a short wait can begin and end between two (#2927).
+    /// </summary>
+    public Func<ValueTask>? OnSleep { get; set; }
+
     public async ValueTask SleepAsync(TimeSpan duration, CancellationToken cancellationToken = default)
     {
+        if (OnSleep is { } onSleep)
+        {
+            await onSleep();
+        }
+
         var id = Interlocked.Increment(ref _nextSleep);
         void Park(long until) => _sleepsUntil[id] = until;
         try
