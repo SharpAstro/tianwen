@@ -117,7 +117,7 @@ non-resume run rotates an existing manifest to `.bak-N` instead of deleting it.
 the recipe version, the output-shaping options (`DatasetBuildOptions.RecipeKey`), a digest of the
 calibration library and every light's path, size and mtime: one `stat` per light and never a read,
 the archive digest store's own "unchanged" rule. A resume recomputes it and re-does a session whose
-fingerprint differs, whose recipe version is behind, or whose retained master exists without the
+fingerprint differs, whose recipe is older than `OldestKeptRecipe` (below), or whose retained master exists without the
 coverage plane the recipe now writes; the redo removes the tiles, prunes the session's manifest
 rows (`DatasetTileExporter.RemoveSessionRowsAsync`, a rewrite through a temp file with the old
 manifest rotated) and the master with its sidecars, then builds it fresh. `RunResult.Redone` counts

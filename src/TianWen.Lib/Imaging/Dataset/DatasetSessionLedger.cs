@@ -47,8 +47,8 @@ public static class DatasetSessionLedger
     /// <summary>
     /// The version of the bake's recipe. <b>Bump it when a bake's outputs change for identical inputs</b>
     /// (a new sidecar, a different default, a normalisation the strategy did not do before), and only
-    /// then: every session in every store then reads as stale on the next resume, which is the point,
-    /// and the cost. Started at 1 on 2026-09-20 with the ledger itself. 2 (2026-09-28): every tile carries a noise
+    /// then. A session older than <see cref="OldestKeptRecipe"/> reads as stale on the next resume and is made again, which is the point, and
+    /// the cost; a later one is kept, so a bump alone re-does no session of <see cref="OldestKeptRecipe"/> or later. Started at 1 on 2026-09-20 with the ledger itself. 2 (2026-09-28): every tile carries a noise
     /// plane and its manifest row the frame's own stretch and noise calibration. 3 (2026-09-28): that calibration is
     /// per channel, so a plane is each channel's own noise and the row's background and sigma are arrays. 4 (2026-10-05,
     /// E16c step 2): a master and its halves carry their MEASURED standard error (the <c>.stderr</c> sidecar), and
