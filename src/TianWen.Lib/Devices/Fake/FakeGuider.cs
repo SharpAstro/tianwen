@@ -184,12 +184,29 @@ internal class FakeGuider(FakeDevice fakeDevice, IServiceProvider serviceProvide
 
         if (!Connected)
         {
+            if (command is nameof(StopCaptureAsync))
+            {
+                NoteAskedInVain();
+            }
             throw new GuiderException($"{Name} is not connected");
         }
     }
 
+    private long _askedInVain;
+
+    private void NoteAskedInVain() => Interlocked.Exchange(ref _askedInVain, TimeProvider.GetUtcNow().UtcTicks);
+
+    /// <summary>
+    /// Test hook: when it was last asked to stop or to connect and could not, which is what a run that waits for its guider asks. Null while it never was.
+    /// </summary>
+    internal DateTimeOffset? AskedInVain => Interlocked.Read(ref _askedInVain) is > 0 and var ticks ? new DateTimeOffset(ticks, TimeSpan.Zero) : null;
+
     /// <inheritdoc/>
-    protected override Exception NotThere() => new GuiderException($"{Name} takes no connection. Start it.");
+    protected override Exception NotThere()
+    {
+        NoteAskedInVain();
+        return new GuiderException($"{Name} takes no connection. Start it.");
+    }
 
     /// <inheritdoc/>
     protected override void OnGone()
