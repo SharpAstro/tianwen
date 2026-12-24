@@ -96,7 +96,9 @@ internal partial record Session
         // the twilight gradient across the frame.
         var haTilt = period == TwilightPeriod.Dawn ? tilt : tilt.Negate();
         _logger.LogInformation("Slewing near zenith (HA {Ha:F2}h, Dec = site latitude) for {Period} sky flats.", haTilt.TotalHours, period);
-        var there = await GotoZenithAsync(haTilt, leavesTheLimits: true, cancellationToken, goesOnUnanswered: true).ConfigureAwait(false);
+        // A mount that does not get there, or cannot say so, costs the flats their pointing, not the flats.
+        var there = await CatchAsync(ct => GotoZenithAsync(haTilt, leavesTheLimits: true, ct), cancellationToken, GotoOutcome.NotFinished).ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
         if (there is GotoOutcome.MountEndsTheRun)
         {
             _logger.LogWarning("The mount lost its position, so it is not sent near the zenith for {Period} sky flats; skipping them.", period);

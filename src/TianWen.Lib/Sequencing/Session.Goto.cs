@@ -50,12 +50,8 @@ internal partial record Session
     /// switched off. A lost position hinders that too. (The park at the end of a run is no goto of this kind, and is always commanded.)
     /// </param>
     /// <param name="cancellationToken"></param>
-    /// <param name="goesOnUnanswered">
-    /// Whether a wait that throws, as with a mount that cannot say whether it slews, is logged and answered as <see cref="GotoOutcome.NotFinished"/> instead of
-    /// thrown: for the sky flats, which are then taken where the mount stands.
-    /// </param>
     private async ValueTask<GotoOutcome> GotoAsync(
-        Func<CancellationToken, ValueTask<SlewPostCondition>> begin, bool leavesTheLimits, CancellationToken cancellationToken, bool goesOnUnanswered = false)
+        Func<CancellationToken, ValueTask<SlewPostCondition>> begin, bool leavesTheLimits, CancellationToken cancellationToken)
     {
         if (IsNotToBeSent())
         {
@@ -68,9 +64,7 @@ internal partial record Session
             return begun is SlewPostCondition.TargetBelowHorizonLimit ? GotoOutcome.BelowHorizonLimit : GotoOutcome.NotPossible;
         }
 
-        var stands = goesOnUnanswered
-            ? await CatchAsync(WaitForSlewAsync, cancellationToken).ConfigureAwait(false)
-            : await WaitForSlewAsync(cancellationToken).ConfigureAwait(false);
+        var stands = await WaitForSlewAsync(cancellationToken).ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
         return IsNotToBeSent() ? GotoOutcome.MountEndsTheRun
             : stands ? GotoOutcome.Arrived
@@ -104,9 +98,8 @@ internal partial record Session
     /// <param name="distMeridian"></param>
     /// <param name="leavesTheLimits">See <see cref="GotoAsync"/>.</param>
     /// <param name="cancellationToken"></param>
-    /// <param name="goesOnUnanswered">See <see cref="GotoAsync"/>.</param>
-    private ValueTask<GotoOutcome> GotoZenithAsync(TimeSpan distMeridian, bool leavesTheLimits, CancellationToken cancellationToken, bool goesOnUnanswered = false)
-        => GotoAsync(ct => BeginGotoAsync((mount, c) => mount.BeginSlewToZenithAsync(distMeridian, c), ct), leavesTheLimits, cancellationToken, goesOnUnanswered);
+    private ValueTask<GotoOutcome> GotoZenithAsync(TimeSpan distMeridian, bool leavesTheLimits, CancellationToken cancellationToken)
+        => GotoAsync(ct => BeginGotoAsync((mount, c) => mount.BeginSlewToZenithAsync(distMeridian, c), ct), leavesTheLimits, cancellationToken);
 
     /// <summary>To an hour angle and a declination, in the mount's own epoch.</summary>
     private ValueTask<GotoOutcome> GotoHourAngleDecAsync(double hourAngle, double dec, CancellationToken cancellationToken)
