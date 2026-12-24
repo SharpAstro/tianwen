@@ -105,7 +105,8 @@ Fixed 2026-08-10: `DatasetPsfStore` (`stats/psf-sessions.jsonl`) checkpoints eac
 measurement samples as it completes, and the report is re-rendered from that store after every
 session, so it accumulates across runs and a killed run costs only its in-flight session. Recovering
 the sessions measured before the store existed needs `--fill-missing-psf`, which re-registers an
-already-exported session purely to re-measure it and leaves its tiles untouched. Two related
+already-exported session purely to re-measure it and leaves its tiles untouched (but for one that an older
+recipe made: it is made again whole, below). Two related
 protections landed with it: a resume checkpoint is honoured only if the tiles are still PRESENT on
 disk (the manifest is a claim about the past, and a session whose tiles were deleted was being
 skipped as "already exported" while the run reported success over missing files), and a fresh
@@ -116,7 +117,7 @@ non-resume run rotates an existing manifest to `.bak-N` instead of deleting it.
 the recipe version, the output-shaping options (`DatasetBuildOptions.RecipeKey`), a digest of the
 calibration library and every light's path, size and mtime: one `stat` per light and never a read,
 the archive digest store's own "unchanged" rule. A resume recomputes it and re-does a session whose
-fingerprint differs, whose recipe version is behind, or whose retained master exists without the
+fingerprint differs, whose recipe is older than `OldestKeptRecipe` (below), or whose retained master exists without the
 coverage plane the recipe now writes; the redo removes the tiles, prunes the session's manifest
 rows (`DatasetTileExporter.RemoveSessionRowsAsync`, a rewrite through a temp file with the old
 manifest rotated) and the master with its sidecars, then builds it fresh. `RunResult.Redone` counts
@@ -127,11 +128,16 @@ adopts it; the 2026-09-19 store's records predate that column, so its first resu
 it, and that is the price of never skipping a session whose inputs may have moved. And a MISSING
 retained master is not staleness (the tiles are right) but is work left undone, so the resume takes
 the re-register-and-retain path for it automatically, tiles untouched, the same path `--force-psf`
-uses. The calibration library is hashed whole rather than resolved per session, so a new dark
+uses (a session of an older recipe is made again whole instead, below). The calibration library is hashed whole rather than resolved per session, so a new dark
 invalidates every session: conservative, rare, and what makes the decision cost one stat per light.
 `DatasetSessionLedger.RecipeVersion` is bumped by hand when a bake's outputs change for identical
 inputs, the `SimbadMergeSnapshot.AlgorithmVersion` precedent; a new option that changes what a
-session produces is added to `RecipeKey`, or a resume keeps the old outputs.
+session produces is added to `RecipeKey`, or a resume keeps the old outputs. A bump need not cost
+every store a bake: a session of `OldestKeptRecipe` or later is left as it is, the build says which
+recipe made it, and `--rebuild-session` makes it again by name (recipe 6, #2815, keeps recipe 5's).
+Raise `OldestKeptRecipe` with a change that every store has to take.
+A kept session stays whole: one a resume would register again (its retained master missing, or a PSF
+record to measure from the lights) is made again, tiles and all, never given a newer stack beside them.
 Goal: train our own CNN denoiser (`IDenoiseEnhancer`) and non-stellar deconvolver
 (`INonStellarDeconvolver`) on the user's own image archive, shipped as versioned ONNX models through
 the existing `TianWen.AI` / `TianWen.AI.Imaging` stack; a third backend tier alongside RC-Astro

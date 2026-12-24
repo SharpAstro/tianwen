@@ -44,6 +44,7 @@ public class DatasetSessionLedgerTests
             // The calibration library and the recipe each move it on their own.
             DatasetSessionLedger.FingerprintOf(session, "cal:2", "recipe:1").ShouldNotBe(touched);
             DatasetSessionLedger.FingerprintOf(session, "cal:1", "recipe:2").ShouldNotBe(touched);
+            DatasetSessionLedger.FingerprintOf(session, "cal:1", "recipe:1", DatasetSessionLedger.OldestKeptRecipe).ShouldNotBe(touched);
 
             // Order of the lights does not: a session enumerated in another order is the same session.
             DatasetSessionLedger.FingerprintOf(Session(root, [b, a]), "cal:1", "recipe:1").ShouldBe(touched);

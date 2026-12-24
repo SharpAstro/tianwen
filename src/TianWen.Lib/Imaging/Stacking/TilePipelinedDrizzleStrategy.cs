@@ -2,6 +2,7 @@
 using TianWen.Lib.Geometry;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using TianWen.Lib.Imaging.Calibration;
@@ -200,14 +201,27 @@ public sealed class TilePipelinedDrizzleStrategy : IIntegrationStrategy
         // In place: DecodeCalibrate hands the calibrated frame to US (RawLightDecoder's contract), the
         // calibrated-frame intermediate has already been written by then, and only the normalised
         // frame is kept, so a copy would be a whole plane of garbage per frame.
-        Image LoadCalibrateNormalize(RawLightSource source)
+        //
+        // Then less its own local sky, as DrizzleStrategy does and for the same reason (LocalSky, #2815); read when the frame
+        // is first loaded, and the master is given back what they come to at the end.
+        var skies = new LocalSky?[n];
+        var steep = options.LeavesSteepBlocksOut ? new LocalSky.SteepBlocks() : null;
+        Image LoadLevelled(int f)
         {
-            var calibrated = DecodeCalibrate(source, calibrator, job.Intermediates);
-            return applyNormalization
+            var calibrated = DecodeCalibrate(sources[f], calibrator, job.Intermediates);
+            var level = applyNormalization
                 ? Normalizer.ApplyCfaInPlace(calibrated, Normalizer.ComputeCfaStats(calibrated), normalizationTarget)
                 : job.Options.DrizzleSkyReference is { } skyReference
                     ? Normalizer.OffsetCfaToReferenceInPlace(calibrated, Normalizer.ComputeCfaStats(calibrated), skyReference)
                     : calibrated;
+            if (!options.LevelsLocalSky)
+            {
+                return level;
+            }
+            var meta = level.ImageMeta;
+            var sky = skies[f] ??= LocalSky.Measure(level, meta.SensorType.GetBayerPatternMatrix(meta.BayerOffsetX, meta.BayerOffsetY),
+                sources[f].TransformToCanvas, sources[f].ColourShifts, canvasW, canvasH, steep);
+            return sky.TakeOffInPlace(level);
         }
 
         // ---------------- Pass 1: load + calibrate every frame, cache ----------------
@@ -216,7 +230,7 @@ public sealed class TilePipelinedDrizzleStrategy : IIntegrationStrategy
         // FrameCache + cap policy as TilePipelinedStrategy: roomy hosts
         // hold all N; tight hosts evict and re-decode on miss in pass 2.
         ct.ThrowIfCancellationRequested();
-        var firstCalibrated = LoadCalibrateNormalize(sources[0]);
+        var firstCalibrated = LoadLevelled(0);
         var calibratedBytes = (long)firstCalibrated.Width * firstCalibrated.Height * firstCalibrated.ChannelCount * sizeof(float);
         var cache = new FrameCache(n, FrameCache.DecideCacheCap(n, calibratedBytes));
         var refMeta = firstCalibrated.ImageMeta;
@@ -232,33 +246,21 @@ public sealed class TilePipelinedDrizzleStrategy : IIntegrationStrategy
         cache.Set(0, firstCalibrated);
         job.Progress?.Report(new IntegrationProgress(IntegrationPhase.LoadingFrames, 1, n, swStrat.Elapsed));
 
-        // Each frame's drift blocks on the canvas grid, taken as it loads, for the standard error's scatter (FrameDrift),
-        // exactly as DrizzleStrategy takes them in its statistics pass.
         var clip = DrizzleClip.From(job.Options.Rejector);
-        var bayerPattern = refMeta.SensorType.GetBayerPatternMatrix(refMeta.BayerOffsetX, refMeta.BayerOffsetY);
-        var driftBlocks = new List<float[][]?>(n);
-        float[][]? CanvasDrift(Image calibrated, int f) => clip is null
-            ? null
-            : FrameDrift.ToCanvas(FrameDrift.MeasureCfaBlocks(calibrated, bayerPattern), calibrated.Width, calibrated.Height,
-                sources[f].TransformToCanvas, canvasW, canvasH);
-        driftBlocks.Add(CanvasDrift(firstCalibrated, 0));
-
         for (var f = 1; f < n; f++)
         {
             ct.ThrowIfCancellationRequested();
-            var calibrated = LoadCalibrateNormalize(sources[f]);
-            driftBlocks.Add(CanvasDrift(calibrated, f));
+            var calibrated = LoadLevelled(f);
             cache.Set(f, calibrated);
             job.Progress?.Report(new IntegrationProgress(IntegrationPhase.LoadingFrames, f + 1, n, swStrat.Elapsed));
         }
-        var drift = FrameDrift.From(driftBlocks, canvasW, canvasH);
-        // Every frame is this integration's, so the drift its kept deposits are measured against is all of theirs.
-        var allFrames = new int[n];
-        for (var f = 0; f < n; f++)
-        {
-            allFrames[f] = f;
-        }
-        var driftMean = drift?.MeanGrid(allFrames);
+
+        // Every frame's sky is known now, and with them where something stands before one of them (SkyClip): the photosites a
+        // frame's clipped deposit does without, made when the first strip needs them.
+        LocalSky[] levelledBy = [.. skies.OfType<LocalSky>()];
+        int[] all = [.. Enumerable.Range(0, levelledBy.Length)];
+        var blocked = clip is { } line ? LocalSky.ClipOf(levelledBy, all, line.LowSigma, line.HighSigma) : null;
+        var leftOut = new BitMatrix?[n];
 
         // Bayer pattern is sensor geometry, not per-frame -- a meridian
         // flip changes the transform, not which physical filter sits over
@@ -266,7 +268,7 @@ public sealed class TilePipelinedDrizzleStrategy : IIntegrationStrategy
         // BayerOffsetX/Y, they'd belong to different LightGroupKeys
         // upstream; mixing patterns within a group is a grouping bug, not
         // a runtime hazard. Cache once.
-        var pattern = bayerPattern;
+        var pattern = refMeta.SensorType.GetBayerPatternMatrix(refMeta.BayerOffsetX, refMeta.BayerOffsetY);
         var rawW = firstCalibrated.Width;
         var rawH = firstCalibrated.Height;
 
@@ -351,7 +353,7 @@ public sealed class TilePipelinedDrizzleStrategy : IIntegrationStrategy
                         // Tier miss: re-decode + recalibrate (+ re-normalise, same as pass 1 -- a
                         // frame's deposited values must be identical whichever tier serves it). Re-add
                         // to cache; the cache may evict another frame to make room.
-                        calibrated = LoadCalibrateNormalize(sources[f]);
+                        calibrated = LoadLevelled(f);
                         cache.Set(f, calibrated);
                     }
 
@@ -388,20 +390,29 @@ public sealed class TilePipelinedDrizzleStrategy : IIntegrationStrategy
                     }
                     else if (clip is { } c)
                     {
+                        if (blocked is not null && blocked.Touches(f))
+                        {
+                            leftOut[f] ??= levelledBy[f].LeftOut(calibrated, blocked, f, hasBadPixelMask ? badPixelMask : null);
+                        }
                         var (rejected, total) = DrizzleKernel.IterateAndDepositClipped(
                             calibrated, transform, pattern, halfP, stripMoments, c,
                             stripFlux, stripWeight,
                             xStart: 0, xEnd: canvasW,
                             yStart: stripY0, yEnd: stripY0 + stripH,
-                            sourceRect, badPixelMask, hasBadPixelMask, stripScatter, drift, f, shifts);
+                            sourceRect, leftOut[f] ?? badPixelMask, hasBadPixelMask || leftOut[f] is not null, stripScatter, shifts);
                         rejectedDeposits += rejected;
                         totalDeposits += total;
                     }
                 }
             }
 
+            if (blocked is not null)
+            {
+                stripMoments?.FillEmpty(stripFlux, stripWeight);
+            }
+
             // The strip's standard error, from its kept sums before they are copied (and later divided).
-            var stripStandardError = stripScatter?.StandardError(stripWeight, invMax, drift, driftMean, stripY0);
+            var stripStandardError = stripScatter?.StandardError(stripWeight, invMax);
 
             // Copy strip-local accumulators into the canvas-sized master
             // and coverage planes. Row-wise memcpy via BlockCopy: faster
@@ -443,6 +454,11 @@ public sealed class TilePipelinedDrizzleStrategy : IIntegrationStrategy
         // double-scale; only the disabled-normalisation fallback needs it.
         var totalCells = (long)canvasH * canvasW * 3;
         var coveredCells = DrizzleKernel.FinaliseDivide(masterFlux, masterWeight, invMax, canvasH, canvasW);
+        // Every frame is this master's, so it is given back what all their skies come to.
+        if (levelledBy.Length > 0)
+        {
+            LocalSky.LevelOf(levelledBy, all).AddTo(masterFlux, invMax);
+        }
 
         var master = IntegratedMaster.Labelled(new Image(
             data: masterFlux,

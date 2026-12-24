@@ -41,6 +41,9 @@ public sealed class TrainingDataCheckTests : IDisposable
         /// <summary>The height of a pixel grid in the input, in its noise.</summary>
         public float Grid { get; init; }
 
+        /// <summary>How far the answer's red stands higher on one row of pixels than on the next, in its noise; the inputs are made of it.</summary>
+        public float Stripes { get; init; }
+
         /// <summary>No star is drawn at all: the input is the answer.</summary>
         public bool Starless { get; init; }
 
@@ -68,6 +71,10 @@ public sealed class TrainingDataCheckTests : IDisposable
                     {
                         answer[c][i] = 0.25f + (0.01f * Noise(rng));
                     }
+                }
+                for (var i = 0; i < Size * Size; i++)
+                {
+                    answer[0][i] += (i / Size & 1) == 0 ? 0.005f * draw.Stripes : -0.005f * draw.Stripes;
                 }
                 // A bright core the model must leave alone, and five bright stars it must take, on their own sky.
                 Add(answer, 70, 70, (r, _) => 0.6f * MathF.Exp(-(r * r) / (2 * 14f * 14f)));
@@ -161,6 +168,7 @@ public sealed class TrainingDataCheckTests : IDisposable
     [InlineData("glow", "glow round bright cores", "light to take")]
     [InlineData("giants", "light to take", "giants", "glow round bright cores")]
     [InlineData("grid", "grain")]
+    [InlineData("stripes", "stripes")]
     [InlineData("starless", "light to take", "holes in the answers", "spots in the answers")]
     [InlineData("blank", "star catalogue")]
     public async Task AFaultIsStoppedAndNamed(string fault, params string[] wrong)
@@ -172,6 +180,7 @@ public sealed class TrainingDataCheckTests : IDisposable
             "glow" => new Draw { Glow = 0.1f },
             "giants" => new Draw { Giants = 3 },
             "grid" => new Draw { Grid = 3f },
+            "stripes" => new Draw { Stripes = 0.2f },
             "starless" => new Draw { Starless = true },
             _ => new Draw { Blank = 3 },
         };
@@ -315,16 +324,19 @@ public sealed class TrainingDataCheckTests : IDisposable
         }
         var good = Export("good", new Draw());
         var rng = new Random(3);
-        var stack = new float[300, 300];
-        for (var y = 0; y < 300; y++)
+        var stack = new[] { new float[300, 300], new float[300, 300], new float[300, 300] };
+        foreach (var plane in stack)
         {
-            for (var x = 0; x < 300; x++)
+            for (var y = 0; y < 300; y++)
             {
-                stack[y, x] = 0.2f + (0.01f * Noise(rng)) + ((x & 1) == 0 && (y & 1) == 0 ? 0.02f : 0f);
+                for (var x = 0; x < 300; x++)
+                {
+                    plane[y, x] = 0.2f + (0.01f * Noise(rng)) + ((x & 1) == 0 && (y & 1) == 0 ? 0.02f : 0f);
+                }
             }
         }
         var master = Path.Combine(folder, "stack.fits");
-        new Image([stack], BitDepth.Float32, 1f, 0f, 0f, default).WriteToFitsFile(master);
+        new Image(stack, BitDepth.Float32, 1f, 0f, 0f, default).WriteToFitsFile(master);
 
         // The bake's own file marks a forced night after its id: read as part of the id, the night would never be found.
         var (exit, said) = await RunAsync("check-training", good, "--reference", good, "--sessions-file", Text("list.txt", string.Join('\n', Nights)),
@@ -333,7 +345,10 @@ public sealed class TrainingDataCheckTests : IDisposable
             "--reference-command", Text("theirs.txt", "tianwen dataset degrade --bake y --draws 4 --star-spikes --star-beta-draw 0.3,1.3,6,3"));
 
         exit.ShouldBe(1);
-        said.Where(static l => l.StartsWith("WRONG", StringComparison.Ordinal)).ShouldHaveSingleItem().ShouldContain("the stack stack");
+        // The drawn stack's grid is both: grain that repeats every second pixel, and rows, columns and fields that stand off their neighbours.
+        said.Where(static l => l.StartsWith("WRONG", StringComparison.Ordinal)).Select(static l => l[..l.IndexOf("the stack stack", StringComparison.Ordinal)])
+            .ShouldBe(["WRONG grain: 1 repeat every second pixel, the sensor's colour grid showing through: ",
+                "WRONG stripes: 1 have every second row, column or field of pixels at another level: "]);
         said.ShouldContain(static l => l.Contains("3 differ from the reference's: --burnt-core-star (new); --star-beta-draw 0.3,1.3,6 (was 0.3,1.3,6,3); --star-spikes (gone).", StringComparison.Ordinal));
         said.ShouldContain(l => l.Contains("held-out sessions: 1 are trained on", StringComparison.Ordinal) && l.Contains(Nights[1], StringComparison.Ordinal));
         said[^1].ShouldContain("must NOT be trained on");

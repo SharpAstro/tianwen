@@ -190,13 +190,11 @@ internal static class DrizzleKernel
         BitMatrix badPixelMask,
         bool hasBadPixelMask,
         DrizzleScatter? scatter = null,
-        FrameDrift? drift = null,
-        int driftFrame = 0,
         ChannelShifts shifts = default)
     {
         var counts = new long[2];
         Iterate(raw, new AffineMap(transform), pattern, halfP,
-            new ClippedSink(moments, clip, flux, weight, counts, scatter, drift, driftFrame, yStart),
+            new ClippedSink(moments, clip, flux, weight, counts, scatter),
             xStart, xEnd, yStart, yEnd, sourceRect, badPixelMask, hasBadPixelMask, ChannelDeltas.For(shifts, transform));
         return (counts[0], counts[1]);
     }
@@ -259,8 +257,7 @@ internal static class DrizzleKernel
     public static (long Rejected, long Total) IterateAndDepositClippedParallel(
         Image raw, Matrix3x2 transform, int[,] pattern, float halfP,
         DrizzleMoments moments, DrizzleClip clip, float[][,] flux, float[][,] weight, int canvasW, int canvasH,
-        BitMatrix badPixelMask, bool hasBadPixelMask, DrizzleScatter? scatter = null, FrameDrift? drift = null, int driftFrame = 0,
-        ChannelShifts shifts = default)
+        BitMatrix badPixelMask, bool hasBadPixelMask, DrizzleScatter? scatter = null, ChannelShifts shifts = default)
     {
         long rejected = 0, total = 0;
         var deltas = ChannelDeltas.For(shifts, transform);
@@ -269,7 +266,7 @@ internal static class DrizzleKernel
             // Per strip: a counter shared between workers would be a race, not a count.
             var counts = new long[2];
             Iterate(raw, new AffineMap(transform), pattern, halfP,
-                new ClippedSink(moments, clip, flux, weight, counts, scatter, drift, driftFrame),
+                new ClippedSink(moments, clip, flux, weight, counts, scatter),
                 0, canvasW, 0, canvasH, source, badPixelMask, hasBadPixelMask, deltas, y0, y1);
             Interlocked.Add(ref rejected, counts[0]);
             Interlocked.Add(ref total, counts[1]);

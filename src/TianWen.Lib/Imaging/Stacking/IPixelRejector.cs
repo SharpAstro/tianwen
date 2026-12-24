@@ -61,6 +61,18 @@ public interface IPixelRejector
 internal static class PixelRejection
 {
     /// <summary>
+    /// How many sigmas under and over the others <paramref name="rejector"/> lets a sample stand. One that does not go by sigmas (min/max, percentile)
+    /// has none to borrow, and gets the stack's standard pair, 3 low and 5 high.
+    /// </summary>
+    public static (float Low, float High) SigmasOf(IPixelRejector rejector) => rejector switch
+    {
+        SigmaClipRejector s => (s.LowSigma, s.HighSigma),
+        WinsorizedSigmaClipRejector w => (w.LowSigma, w.HighSigma),
+        LinearFitClipRejector l => (l.LowSigma, l.HighSigma),
+        _ => (3f, 5f),
+    };
+
+    /// <summary>
     /// Marks every NaN entry as not-kept so it cannot reach a median, a sort or a fit, and returns
     /// how many there were. Call immediately after <c>keepMask.Fill(1f)</c>; the rejectors' own loops
     /// already skip zeroed entries, so nothing else has to change.

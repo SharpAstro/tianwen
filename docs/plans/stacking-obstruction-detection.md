@@ -29,6 +29,12 @@ between them in two directions:
   with the majority over that region, which is what sigma clipping is for -- but on a session where
   the obstruction creeps across the frame all night, the "minority" grows and the clip starts eating
   real signal instead.
+  **Since #2815 a frame has no part where its sky stands too far off the others'**, 32 px at a time
+  ([how a stack is levelled](../architecture/stacking-render-pipeline.md)): a roof in a minority of the frames no longer darkens the master, and the
+  stars behind it keep their light. On 12P, 2024-06-23 (21 frames), those 170 to 350 px from the roofed corner have 0.98 to 1.02 of it in green, where
+  the stack before had 0.71 to 0.79, and 0.80 to 0.91 for 0.72 to 0.84 in red, whose sky is too faint to show the roof well. In the outermost 130 px the
+  roof stands in nearly half of the frames; no line tells them apart there, and the stars have what they had. Where a roof covers most of the night its
+  frames are the usual ones. The rest of this plan is still owed.
 - **Cloud and obstruction are indistinguishable to it.** Thin cloud drops the star count too. Same
   flag, same number, completely different remedy: cloud is a WAIT, a roof is a SLEW (live) or a MASK
   (post hoc).

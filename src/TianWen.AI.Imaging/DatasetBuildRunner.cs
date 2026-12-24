@@ -235,6 +235,29 @@ public static class DatasetBuildRunner
             }
             return false;
         }
+        // Whether a session whose tiles stand would still have its lights registered and stacked again below, to recover its master
+        // or to measure its PSF. A stack made now is this recipe's, so a kept session of an older one cannot take it beside its tiles.
+        bool RegistersAgain(string sessionId, IReadOnlyDictionary<string, DatasetPsfNoiseReport.SessionPsf> records)
+        {
+            var masterMissing = options.RetainSessionMasters && !RetainedMasterStore.Exists(outDir, sessionId);
+            if (!records.ContainsKey(sessionId))
+            {
+                return masterMissing || options.ForcePsfRemeasure || options.FillMissingPsf;
+            }
+            // The subs alone are measured without a stack, and a retained master that is there is measured as it is.
+            return !options.RemeasureSubs && (options.RetainSessionMasters ? masterMissing : options.ForcePsfRemeasure);
+        }
+        // How far each stack's pixel rows, columns and checkerboard stand from the pixels between them (#2815), said where it is made: a
+        // striped stack looks like any other in every number of the report.
+        string StripesOf(string sessionId, Image master)
+        {
+            var stripes = PixelStripes.Measure(master);
+            if (stripes.IsStriped)
+            {
+                logger?.LogWarning("  [{Session}] its stack is STRIPED: {Stripes}. Nothing should train on it.", sessionId, stripes);
+            }
+            return double.IsNaN(stripes.Size) ? "" : $", pixel stripes {stripes}{(stripes.IsStriped ? ": STRIPED" : "")}";
+        }
         foreach (var pattern in rebuildPatterns)
         {
             var matched = sessions.Count(s => FileSystemName.MatchesSimpleExpression(pattern, s.Id, ignoreCase: true));
@@ -403,11 +426,9 @@ public static class DatasetBuildRunner
             var tilesReusable = checkpoint is not null && TilesStillPresent(outDir, checkpoint, logger);
             // Fingerprinted on the calibration this session CHOOSES (metadata alone, the same choice
             // ResolveAsync builds from), so a change to another camera's library leaves it valid.
-            var fingerprint = DatasetSessionLedger.FingerprintOf(
-                session,
-                DatasetSessionLedger.CalibrationDigest(
-                    CalibrationResolver.Choose(session, calGroups, options.RequireGainMatch, options.MaxDarkTemperatureDelta)),
-                recipeKey);
+            var calibrationDigest = DatasetSessionLedger.CalibrationDigest(
+                CalibrationResolver.Choose(session, calGroups, options.RequireGainMatch, options.MaxDarkTemperatureDelta));
+            var fingerprint = DatasetSessionLedger.FingerprintOf(session, calibrationDigest, recipeKey);
             // STALE is decided by the ledger and the files, never by their presence alone: the inputs
             // moved (a light added, removed or re-typed; the calibration library changed), the recipe
             // moved, or the retained master lacks what the recipe now writes beside it (a coverage
@@ -434,8 +455,10 @@ public static class DatasetBuildRunner
                 {
                     if (psfBySession.TryGetValue(session.Id, out var record) && LightsMatchRecord(session, record))
                     {
+                        // The record proves the lights and not the recipe, so it is said to be of the oldest one that is kept.
                         entry = new DatasetSessionLedger.SessionLedgerEntry(
-                            session.Id, fingerprint, DatasetSessionLedger.RecipeVersion, DateTimeOffset.UtcNow,
+                            session.Id, DatasetSessionLedger.FingerprintOf(session, calibrationDigest, recipeKey, DatasetSessionLedger.OldestKeptRecipe),
+                            DatasetSessionLedger.OldestKeptRecipe, DateTimeOffset.UtcNow,
                             checkpoint?.TileCount ?? 0, checkpoint?.TileDirRelative ?? string.Empty);
                         await DatasetSessionLedger.RecordBestEffortAsync(ledgerPath, entry, logger, cancellationToken);
                         ledger[session.Id] = entry;
@@ -446,17 +469,26 @@ public static class DatasetBuildRunner
                         staleBecause = "not in the ledger and its record cannot prove the lights";
                     }
                 }
-                if (staleBecause is null && entry is not null && entry.RecipeVersion != DatasetSessionLedger.RecipeVersion)
+                if (staleBecause is null && entry is { RecipeVersion: < DatasetSessionLedger.OldestKeptRecipe or > DatasetSessionLedger.RecipeVersion })
                 {
                     staleBecause = $"recipe {entry.RecipeVersion} -> {DatasetSessionLedger.RecipeVersion}";
                 }
-                else if (staleBecause is null && entry is not null && !string.Equals(entry.Fingerprint, fingerprint, StringComparison.Ordinal))
+                else if (staleBecause is null && entry is not null
+                    && entry.Fingerprint != DatasetSessionLedger.FingerprintOf(session, calibrationDigest, recipeKey, entry.RecipeVersion))
                 {
                     staleBecause = "inputs changed";
                 }
+                // A kept session stays whole: one that would be registered again is made again, tiles and all, so no master or
+                // PSF record of this recipe stands beside an older one's tiles.
+                else if (staleBecause is null && entry is { RecipeVersion: < DatasetSessionLedger.RecipeVersion }
+                    && RegistersAgain(session.Id, psfBySession))
+                {
+                    staleBecause = $"recipe {entry.RecipeVersion} session would be registered again";
+                }
                 // Present AND incomplete. A MISSING master is not a changed input: retention is
                 // best-effort, a store built with it off has none, and the forced re-measure path
-                // recovers one without touching the tiles. A master that exists without the plane
+                // recovers one without touching the tiles of a session that this recipe made (an older
+                // recipe's was made stale above). A master that exists without the plane
                 // the recipe now writes beside it is the 37-staged-masters case, and is stale.
                 else if (options.RetainSessionMasters
                     && RetainedMasterStore.Exists(outDir, session.Id)
@@ -515,7 +547,8 @@ public static class DatasetBuildRunner
                 // A retained master that is MISSING is not staleness (the tiles are right) but it is
                 // work left undone: the store has no master for the session, and everything that reads
                 // a master (the gallery, a forced re-measure, the gradient report) would silently skip
-                // it. The re-register path below recovers it, tiles untouched.
+                // it. The re-register path below recovers it, tiles untouched: a session that comes here
+                // was made by this recipe, or would not be registered again.
                 var masterMissing = options.RetainSessionMasters && !RetainedMasterStore.Exists(outDir, session.Id);
                 var measure = options.ForcePsfRemeasure
                     || masterMissing
@@ -527,7 +560,9 @@ public static class DatasetBuildRunner
                     if (!hasRecord) { psfMissing++; }
                     totalTiles += checkpoint.TileCount;
                     progress?.Report($"[dataset] ({idx}/{sessions.Length}) {session.Id} resumed ({checkpoint.TileCount} tiles" +
-                        (hasRecord ? " + PSF already recorded)" : ", PSF record MISSING)"));
+                        (hasRecord ? " + PSF already recorded" : ", PSF record MISSING") +
+                        (ledger.GetValueOrDefault(session.Id) is { RecipeVersion: < DatasetSessionLedger.RecipeVersion } kept
+                            ? $", kept as recipe {kept.RecipeVersion} made it; --rebuild-session makes it again)" : ")"));
                     continue;
                 }
                 // Tiles are fine and stay untouched; re-register only to recover the master the PSF
@@ -710,7 +745,7 @@ public static class DatasetBuildRunner
                 progress?.Report(
                     $"[dataset] ({idx}/{sessions.Length}) {session.Id} {reg.RegisteredCount}/{lights} subs" +
                     $" (gate -{gateDropped}, registration -{reg.SkippedCount})" +
-                    $" {reg.CanvasWidth}x{reg.CanvasHeight} {reg.MasterStrategy}");
+                    $" {reg.CanvasWidth}x{reg.CanvasHeight} {reg.MasterStrategy}{StripesOf(session.Id, reg.Master)}");
 
                 // Retain the integrated master BEFORE anything else touches it. This is the only
                 // perishable output of the whole run: scratch is wiped per session, so afterwards the
@@ -870,6 +905,7 @@ public static class DatasetBuildRunner
                         {
                             mastersRetained++;
                         }
+                        progress?.Report($"[dataset] {side.Session.Id} {side.Subs.Length} subs {side.MasterStrategy}{StripesOf(side.Session.Id, side.Master)}");
                         if (!psfOnly)
                         {
                             var sideExport = await DatasetTileExporter.ExportAsync(
@@ -948,7 +984,7 @@ public static class DatasetBuildRunner
             // Actionable rather than merely apologetic: name the flag that fixes it and say what it
             // costs, because the fix means re-registering those sessions.
             logger?.LogWarning(
-                "PSF/noise report is missing {Missing} session(s) that have tiles but no stored PSF record, so it describes {Covered} of {Total}. Re-run with FillMissingPsf (--fill-missing-psf) to measure them; that re-registers each one (tiles are left untouched).",
+                "PSF/noise report is missing {Missing} session(s) that have tiles but no stored PSF record, so it describes {Covered} of {Total}. Re-run with FillMissingPsf (--fill-missing-psf) to measure them; that re-registers each one (tiles are left untouched, but a session of an older recipe is made again whole).",
                 psfMissing, psfBySession.Count, sessions.Length);
         }
         progress?.Report(

@@ -35,9 +35,10 @@ public sealed class StagedAlignedFrame : IDisposable
     public float MaxValue { get; }
     /// <summary>The image's <see cref="Image.Pedestal"/> at warp time.</summary>
     public float Pedestal { get; }
-    /// <summary>The warped frame's block medians (<see cref="FrameDrift.MeasureBlocks"/>), taken while it was in memory, so
-    /// the standard error is read about the frame's drift; null on every frame leaves the scatter as it is.</summary>
-    internal float[][]? DriftBlocks { get; init; }
+    /// <summary>How far the warped frame stands off the first one, block by block and in the units the columns are combined in
+    /// (<see cref="FrameDrift.Reader"/>), read while it was in memory, so its drift comes off before the clip and out of the standard error;
+    /// null on a frame leaves every column as it is.</summary>
+    internal SkyReading? Sky { get; init; }
 
     public StagedAlignedFrame(
         StreamingFrameReader reader,
@@ -153,16 +154,15 @@ public static class StreamingIntegrator
         // that already reads every sample, because the rejection fraction beside it is what every
         // non-drizzle master carried as its only sidecar and the exact crop tier cannot use it.
         using IIntegrationSink coverageSink = new ArraySink(1, width, height);
-        // The standard error of each combined value, from the same column and mask, per channel, its scatter taken about
-        // each frame's drift where the staging measured one (FrameDrift), in the units the column is combined in.
+        // The standard error of each combined value, from the same column and mask, per channel, and the frames' drift the
+        // column is levelled by where the staging measured one (FrameDrift).
         using IIntegrationSink standardErrorSink = new ArraySink(channelCount, width, height);
-        var driftBlocks = new List<float[][]?>(n);
+        var skies = new List<SkyReading?>(n);
         for (var f = 0; f < n; f++)
         {
-            driftBlocks.Add(alignedFrames[f].DriftBlocks);
+            skies.Add(alignedFrames[f].Sky);
         }
-        var drift = FrameDrift.From(driftBlocks, width, height,
-            frameMin is { } mins && frameScale is { } scales ? (f, c, v) => (v - mins[c][f]) * scales[c][f] : null);
+        var drift = FrameDrift.From(skies, width, height, rejector);
 
         long totalRejections = 0;
 

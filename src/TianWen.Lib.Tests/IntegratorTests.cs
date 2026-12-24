@@ -96,6 +96,40 @@ public class IntegratorTests
         result.MeanRejectionRate.ShouldBe(0.2, tolerance: 1e-6);
     }
 
+    /// <summary>One pixel at 99 in one of five noisy frames (a cosmic ray) is dropped, and nothing else is, though each frame is levelled first.</summary>
+    [Fact]
+    public void Integrate_WithSigmaClipRejector_OnePixelsOutlierExcluded()
+    {
+        var hit = Noisy(4);
+        hit[7] = 99f;
+
+        var result = Integrator.Integrate(
+            new List<Image> { MonoFrame(Noisy(0)), MonoFrame(Noisy(1)), MonoFrame(Noisy(2)), MonoFrame(Noisy(3)), MonoFrame(hit) },
+            new IntegrationOptions(Rejector: new SigmaClipRejector(3f, 3f, 5), ApplyNormalization: false));
+
+        foreach (var v in Flatten(result.Master))
+        {
+            v.ShouldBeInRange(0.49f, 0.51f);
+        }
+        var rejected = Flatten(result.RejectionMap.ShouldNotBeNull());
+        for (var i = 0; i < rejected.Length; i++)
+        {
+            rejected[i].ShouldBe(i == 7 ? 0.2f : 0f, tolerance: 1e-5f);
+        }
+        result.TotalRejections.ShouldBe(1L);
+
+        // A sky with a hundredth of noise, another in every frame, that leaves the frame's median on the sky.
+        static float[] Noisy(int frame)
+        {
+            var values = Constant(0.50f);
+            for (var i = 0; i < values.Length; i++)
+            {
+                values[i] += 0.01f * (((i * 2) + (frame * (1 + (i % 2)))) % 3 - 1);
+            }
+            return values;
+        }
+    }
+
     [Fact]
     public void Integrate_WithNormalization_DifferentBrightnessFramesAlignAtTarget()
     {

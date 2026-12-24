@@ -38,8 +38,8 @@ internal sealed partial class DatasetSubCommand
         };
         var mastersOpt = new Option<string[]>("--masters")
         {
-            Description = "The folders or files of the stacks the data was cut from: each one's grain is read for the sensor's colour grid. The drawn stars' tiles "
-                + "carry noise of their own, so a bad stack does not show in them.",
+            Description = "The folders or files of the stacks the data was cut from: each one's grain is read for the sensor's colour grid, and its rows and columns "
+                + "of pixels for stripes. The drawn stars' tiles carry noise of their own, so a bad stack's grain does not show in them.",
             AllowMultipleArgumentsPerToken = true,
         };
         var commandOpt = new Option<string?>("--command")
@@ -63,7 +63,7 @@ internal sealed partial class DatasetSubCommand
                 var around = new TrainingDataCheck.Around(
                     SessionIds(parseResult.GetValue(sessionsFileOpt) is { } list ? [list] : []),
                     SessionIds(parseResult.GetValue(heldOutOpt) ?? []),
-                    MasterGrain(parseResult.GetValue(mastersOpt) ?? [], ct),
+                    Stacks(parseResult.GetValue(mastersOpt) ?? [], ct),
                     CommandOptions(parseResult.GetValue(commandOpt), data), CommandOptions(parseResult.GetValue(referenceCommandOpt), reference));
                 var findings = TrainingDataCheck.Judge(
                     await TrainingDataCheck.MeasureAsync(data, ct), await TrainingDataCheck.MeasureAsync(reference, ct), around);
@@ -96,9 +96,9 @@ internal sealed partial class DatasetSubCommand
         return given is null && !File.Exists(path) ? null : TrainingDataCheck.ReadOptions(path);
     }
 
-    private static ImmutableArray<(string, double)> MasterGrain(string[] entries, CancellationToken cancellationToken)
+    private static ImmutableArray<(string, double, PixelStripes.Reading)> Stacks(string[] entries, CancellationToken cancellationToken)
     {
-        var grain = ImmutableArray.CreateBuilder<(string, double)>();
+        var stacks = ImmutableArray.CreateBuilder<(string, double, PixelStripes.Reading)>();
         foreach (var file in entries.SelectMany(static e => Directory.Exists(e)
             ? FileEnumeration.EnumerateFiles(e, MasterExtensions, recursive: false).Where(static f => !IntegrationFitsWriter.IsMapSidecarPath(f))
             : [e]))
@@ -108,10 +108,10 @@ internal sealed partial class DatasetSubCommand
             {
                 throw new InvalidDataException($"{file} is no image that can be read");
             }
-            grain.Add((Path.GetFileNameWithoutExtension(file), PixelPatternGrain.Measure(master)));
+            stacks.Add((Path.GetFileNameWithoutExtension(file), PixelPatternGrain.Measure(master), PixelStripes.Measure(master)));
             master.Release();
         }
-        return grain.ToImmutable();
+        return stacks.ToImmutable();
     }
 }
 

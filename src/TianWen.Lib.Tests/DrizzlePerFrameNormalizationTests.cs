@@ -38,6 +38,10 @@ namespace TianWen.Lib.Tests;
 /// normalises per frame") and still bakes a (smaller) phase-locked bias into R and B. Per-CFA-colour
 /// normalisation (<see cref="Normalizer.ComputeCfaStats"/> / <see cref="Normalizer.ApplyCfa"/>)
 /// removes it because each colour is mapped onto the target independently.</para>
+///
+/// <para><b>Each frame's WHOLE sky is what these are about</b>, so the levelling of its sky place by place that follows it
+/// (#2815, <see cref="StackStripeTests"/>) is off here: it takes the drawn pattern out by itself, and nothing would show
+/// whether the whole-frame step still works.</para>
 /// </summary>
 [Collection("Imaging")]
 public class DrizzlePerFrameNormalizationTests
@@ -130,18 +134,21 @@ public class DrizzlePerFrameNormalizationTests
         worst.ShouldBeGreaterThan(0.75, "the fixture no longer reproduces the unnormalised pattern, so the fix below proves nothing");
     }
 
-    [Fact]
-    public async Task Drizzle_Unnormalised_WithASkyReference_RemovesThePattern_AndKeepsTheReferencesLevels()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Drizzle_Unnormalised_WithASkyReference_RemovesThePattern_AndKeepsTheReferencesLevels(bool levelsLocalSky)
     {
         // Each frame's sky is SHIFTED per colour onto one reference frame's, never rescaled: star flux
         // and the linear scale stay what they were, and every frame's background agrees at every
-        // phase, which is what drizzle's uneven phase weighting needs.
+        // phase, which is what drizzle's uneven phase weighting needs. The levels stay with each frame's sky levelled place by
+        // place as well, which is how the bake runs: a master is given back the mean of what was taken off its frames.
         var ct = TestContext.Current.CancellationToken;
         var frames = BuildFrames();
         var reference = Normalizer.ComputeCfaStats(frames[0].RawCfa);
         var options = new IntegrationOptions(ApplyNormalization: false) { DrizzleSkyReference = reference };
 
-        var result = await new DrizzleStrategy().RunAsync(BuildJob(frames, options), ct);
+        var result = await new DrizzleStrategy().RunAsync(BuildJob(frames, options, levelsLocalSky), ct);
 
         var divisor = frames[0].RawCfa.UnitScaleDivisor;
         var referenceLevels = new[] { reference.Red, reference.Green, reference.Blue };
@@ -212,7 +219,7 @@ public class DrizzlePerFrameNormalizationTests
         return frames;
     }
 
-    private static IntegrationJob BuildJob(List<RawBayerFrame> frames, IntegrationOptions? options = null)
+    private static IntegrationJob BuildJob(List<RawBayerFrame> frames, IntegrationOptions? options = null, bool levelsLocalSky = false)
     {
         async IAsyncEnumerable<RawBayerFrame> RawBayerFramesProducer(
             [EnumeratorCancellation] CancellationToken token)
@@ -241,7 +248,7 @@ public class DrizzlePerFrameNormalizationTests
             StagingDir: Path.GetTempPath(),
             StatsRect: PixelRect.Empty,
             RawBayerFrames: RawBayerFramesProducer,
-            DrizzleOptions: new DrizzleOptions(),
+            DrizzleOptions: new DrizzleOptions { LevelsLocalSky = levelsLocalSky },
             CanvasWidth: CanvasSize,
             CanvasHeight: CanvasSize);
     }

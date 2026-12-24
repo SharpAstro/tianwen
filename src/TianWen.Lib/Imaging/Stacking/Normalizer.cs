@@ -202,6 +202,17 @@ public static class Normalizer
         return denom > 0f ? targetMedian / denom : 1f;
     }
 
+    /// <summary><see cref="ComputeScale"/> for every channel of <paramref name="stats"/>.</summary>
+    internal static float[] ComputeScales(NormalizationStats stats, float targetMedian)
+    {
+        var scales = new float[stats.PerChannelMedian.Length];
+        for (var c = 0; c < scales.Length; c++)
+        {
+            scales[c] = ComputeScale(stats.PerChannelMedian[c], stats.PerChannelFloor[c], targetMedian);
+        }
+        return scales;
+    }
+
     private static void NormalizeVec(ReadOnlySpan<float> src, float floor, float scale, Span<float> dst)
     {
         var width = Vector<float>.Count;

@@ -41,16 +41,10 @@ public sealed record IntegrationOptions(
     /// that scale and every star's flux; a rescale would not. Set ONE reference for a master and the
     /// halves built beside it, or the halves land on different sky levels.</para>
     ///
-    /// <para><b>LEAVING THIS NULL WITH <see cref="ApplyNormalization"/> OFF REPRODUCES #292.</b> That
-    /// combination deposits every frame at its own sky, which is exactly the state the Bayer-phase
-    /// level pattern was found in, and it is silent: the master is written, looks plausible, and
-    /// carries a fixed 2x2 pattern that only a phase measurement finds. It is unreachable today
-    /// because the one caller that integrates unnormalised -- the dataset bake, via
-    /// <c>SessionRegistrar</c> -- always sets a reference, so the null arm is reached only by a
-    /// caller yet to be written. It is deliberately NOT guarded: normalisation-on legitimately
-    /// leaves this null, and there is no way to tell "unnormalised on purpose, no reference needed"
-    /// from "forgot" at this level. A new unnormalised drizzle caller owes a reference, and owes a
-    /// phase measurement of its first master to prove it.</para>
+    /// <para><b>It chooses the master's LEVEL.</b> A drizzle also levels each frame's sky place by place (<see cref="LocalSky"/>, #2815), which
+    /// takes the pattern out with this or without it, and gives a master back what its own frames' skies come to. With one reference a master
+    /// and its halves stand on one level; without, each stands on its own frames'. Before #2815 this was the pattern's only cure, and it left
+    /// what the sky did in one place of a frame.</para>
     /// </summary>
     public Normalizer.CfaNormalizationStats? DrizzleSkyReference { get; init; }
 }
@@ -97,7 +91,8 @@ public sealed record IntegrationResult(
     /// For the drizzle strategies: how many (sample, cell) deposits the per-sample outlier clip
     /// dropped (<see cref="DrizzleClip"/>), and out of how many. Zero and zero for every other
     /// strategy, whose rejections are <see cref="TotalRejections"/>, and for a drizzle that was handed
-    /// no rejector.
+    /// no rejector. A photosite left out because something stands before its frame's sky there
+    /// (<see cref="SkyClip"/>) deposits nothing and is in neither.
     /// </summary>
     /// <remarks>
     /// Its own pair rather than <see cref="TotalRejections"/>, which a drizzle result already spends on
@@ -193,7 +188,7 @@ public static class Integrator
         // Per-frame normalization scalars per channel: out = (in - min) * scale.
         // Computed once per frame; reused for all output pixels. Each frame's drift
         // blocks are measured in the same pass, a tick a frame (Normalizing).
-        var (frameMin, frameScale, driftBlocks) = MeasureFrames(alignedFrames, options, channelCount, tick);
+        var (frameMin, frameScale, skies) = MeasureFrames(alignedFrames, options, channelCount, tick);
 
         // --save-normalized. Dumped HERE rather than in a strategy because this is where the
         // scalars exist: the combine applies them inline per output pixel and never materialises
@@ -238,11 +233,10 @@ public static class Integrator
         // path this and left the in-RAM path without it, which is what a re-bake of V1045 Ori at HEAD
         // exposed: it chose InRamAllFrames and wrote no coverage plane at all.
         using IIntegrationSink coverageSinkInUse = new ArraySink(1, width, height);
-        // The standard error of each combined value, from the same column and mask, per channel, its scatter taken about
-        // each frame's drift (FrameDrift), in the units the column is combined in.
+        // The standard error of each combined value, from the same column and mask, per channel, and the frames' drift the
+        // column is levelled by (FrameDrift).
         using IIntegrationSink standardErrorSink = new ArraySink(channelCount, width, height);
-        var drift = FrameDrift.From(driftBlocks, width, height,
-            frameMin is { } mins && frameScale is { } scales ? (f, c, v) => (v - mins[c][f]) * scales[c][f] : null);
+        var drift = FrameDrift.From(skies, width, height, rejector);
 
         long totalRejections = 0;
 
@@ -310,7 +304,7 @@ public static class Integrator
 
     // Each frame's normalization scalars (when the options ask for them; null otherwise) and its drift blocks, both
     // reading the whole frame, in one pass that ticks a frame at a time (Normalizing).
-    private static (float[][]? Min, float[][]? Scale, List<float[][]?> DriftBlocks) MeasureFrames(
+    private static (float[][]? Min, float[][]? Scale, List<SkyReading?> Skies) MeasureFrames(
         IReadOnlyList<Image> frames, IntegrationOptions options, int channelCount, Action<IntegrationPhase, int, int>? tick)
     {
         var frameCount = frames.Count;
@@ -328,24 +322,28 @@ public static class Integrator
             }
         }
 
-        var driftBlocks = new List<float[][]?>(frameCount);
+        var skies = new List<SkyReading?>(frameCount);
+        using var drift = new FrameDrift.Reader();
         for (var f = 0; f < frameCount; f++)
         {
             if (min is not null && scale is not null)
             {
                 var stats = Normalizer.ComputeStats(frames[f]);
+                var scales = Normalizer.ComputeScales(stats, options.NormalizationTarget);
                 for (var ch = 0; ch < channelCount; ch++)
                 {
-                    var floor = stats.PerChannelFloor[ch];
-                    min[ch][f] = floor;
-                    scale[ch][f] = Normalizer.ComputeScale(stats.PerChannelMedian[ch], floor, options.NormalizationTarget);
+                    min[ch][f] = stats.PerChannelFloor[ch];
+                    scale[ch][f] = scales[ch];
                 }
+                skies.Add(drift.Read(frames[f], stats.PerChannelFloor, scales));
             }
-
-            driftBlocks.Add(FrameDrift.MeasureBlocks(frames[f]));
+            else
+            {
+                skies.Add(drift.Read(frames[f]));
+            }
             tick?.Invoke(IntegrationPhase.Normalizing, f + 1, frameCount);
         }
 
-        return (min, scale, driftBlocks);
+        return (min, scale, skies);
     }
 }

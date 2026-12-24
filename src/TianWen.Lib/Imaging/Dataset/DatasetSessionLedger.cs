@@ -47,15 +47,25 @@ public static class DatasetSessionLedger
     /// <summary>
     /// The version of the bake's recipe. <b>Bump it when a bake's outputs change for identical inputs</b>
     /// (a new sidecar, a different default, a normalisation the strategy did not do before), and only
-    /// then: every session in every store then reads as stale on the next resume, which is the point,
-    /// and the cost. Started at 1 on 2026-09-20 with the ledger itself. 2 (2026-09-28): every tile carries a noise
+    /// then. A session older than <see cref="OldestKeptRecipe"/> reads as stale on the next resume and is made again, which is the point, and
+    /// the cost; a later one is kept, so a bump alone re-does no session of <see cref="OldestKeptRecipe"/> or later. Started at 1 on 2026-09-20 with the ledger itself. 2 (2026-09-28): every tile carries a noise
     /// plane and its manifest row the frame's own stretch and noise calibration. 3 (2026-09-28): that calibration is
     /// per channel, so a plane is each channel's own noise and the row's background and sigma are arrays. 4 (2026-10-05,
     /// E16c step 2): a master and its halves carry their MEASURED standard error (the <c>.stderr</c> sidecar), and
     /// their tiles' planes are cut from it (the row's <c>PlaneMeasured</c>). 5 (2026-12-16, #2785): VNG's noise floor is on the frame's
     /// own scale, so a colour master built through it is less noisy in red and blue, and every colour light's stars are measured on such a plane.
+    /// 6 (2026-12-24, #2815): each frame's sky is levelled place by place before a drizzle's deposit and before a clip, so a colour master has no
+    /// stripe from one pixel row to the next; sessions of recipe 5 are kept (<see cref="OldestKeptRecipe"/>).
     /// </summary>
-    public const int RecipeVersion = 5;
+    public const int RecipeVersion = 6;
+
+    /// <summary>
+    /// The oldest recipe whose sessions a resume leaves as they are. A later one that betters some sessions and spoils none need not cost
+    /// every store a bake: the build says how many are kept, and one is made again by its name (<c>--rebuild-session</c>). One that a
+    /// resume would register again anyway (its retained master missing, a PSF record to measure from the lights) is made again whole, never
+    /// given a later recipe's stack beside its own tiles. Raise it to <see cref="RecipeVersion"/> with a change that every store has to take.
+    /// </summary>
+    public const int OldestKeptRecipe = 5;
 
     /// <summary>The first recipe whose VNG has its noise floor on the frame's own scale (#2785). In a session of an earlier one the sky's
     /// noise picked the demosaic's directions, which is the grain <see cref="Degradation.SensorNoise"/> draws.</summary>
@@ -141,10 +151,11 @@ public static class DatasetSessionLedger
     /// <param name="recipe">The options that shape this session's outputs, already reduced to a
     /// string by the caller (<c>DatasetBuildOptions.RecipeKey()</c>), so this file needs no view of
     /// the options type and a new option that changes outputs has one place to be added.</param>
-    public static string FingerprintOf(ImagingSession session, string calibrationDigest, string recipe)
+    /// <param name="recipeVersion">The recipe it is asked for: an entry's own, where that is one a resume keeps.</param>
+    public static string FingerprintOf(ImagingSession session, string calibrationDigest, string recipe, int recipeVersion = RecipeVersion)
     {
         var hash = new XxHash128();
-        Append(hash, "recipe-version:" + RecipeVersion);
+        Append(hash, "recipe-version:" + recipeVersion);
         Append(hash, "recipe:" + recipe);
         Append(hash, "calibration:" + calibrationDigest);
         Append(hash, "session:" + session.Id);

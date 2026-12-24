@@ -238,6 +238,7 @@ public sealed class StagedStrategy : IIntegrationStrategy
         // spilled reader falls back to its staged file only when the cached image is gone.
         var staged = new List<StagedAlignedFrame>(job.ExpectedFrameCount);
         FrameCache? cache = null;
+        using var drift = new FrameDrift.Reader();
         var swStrat = System.Diagnostics.Stopwatch.StartNew();
         var n = job.ExpectedFrameCount;
         try
@@ -285,7 +286,10 @@ public sealed class StagedStrategy : IIntegrationStrategy
                     stats.PerChannelFloor,
                     stats.PerChannelMedian)
                 {
-                    DriftBlocks = FrameDrift.MeasureBlocks(warped),
+                    // In the units the integrator combines in, which it takes from the same two statistics.
+                    Sky = job.Options.ApplyNormalization
+                        ? drift.Read(warped, stats.PerChannelFloor, Normalizer.ComputeScales(stats, job.Options.NormalizationTarget))
+                        : drift.Read(warped),
                 });
 
                 cache.Set(index, warped);

@@ -726,7 +726,20 @@ namespace TianWen.Lib.Tests
             var adopted = await DatasetBuildRunner.RunAsync(options with { Resume = true }, cancellationToken: ct);
             adopted.Redone.ShouldBe(0);
             adopted.Resumed.ShouldBe(2);
-            (await DatasetSessionLedger.ReadAsync(ledgerPath, cancellationToken: ct)).Count.ShouldBe(2, "adopted sessions are written to the ledger");
+            var entries = await DatasetSessionLedger.ReadAsync(ledgerPath, cancellationToken: ct);
+            entries.Count.ShouldBe(2, "adopted sessions are written to the ledger");
+
+            // A record proves the lights and not the recipe, so they are entered as the oldest one a resume keeps (#2815). Such a session
+            // stays as it is, and the run says so; one of a recipe before that is made again, as today's.
+            entries.Values.ShouldAllBe(static e => e.RecipeVersion == DatasetSessionLedger.OldestKeptRecipe);
+            var lines = new List<string>();
+            var kept = await DatasetBuildRunner.RunAsync(options with { Resume = true }, logger: null, progress: new SyncProgress(lines.Add), cancellationToken: ct);
+            kept.Redone.ShouldBe(0);
+            lines.Count(static l => l.Contains($"kept as recipe {DatasetSessionLedger.OldestKeptRecipe} made it; --rebuild-session", StringComparison.Ordinal)).ShouldBe(2);
+            var older = entries.Values.First() with { RecipeVersion = DatasetSessionLedger.OldestKeptRecipe - 1 };
+            await DatasetSessionLedger.AppendAsync(ledgerPath, older, ct);
+            (await DatasetBuildRunner.RunAsync(options with { Resume = true }, cancellationToken: ct)).Redone.ShouldBe(1);
+            (await DatasetSessionLedger.ReadAsync(ledgerPath, cancellationToken: ct))[older.SessionId].RecipeVersion.ShouldBe(DatasetSessionLedger.RecipeVersion);
 
             // A record that cannot prove it (one from before the dropped-sub column) reads as stale:
             // missing an edge case is tolerable, skipping a session that should be processed is not.
@@ -795,6 +808,74 @@ namespace TianWen.Lib.Tests
                 options with { Resume = true, RebuildSessionPatterns = ["*no-such-session*"] }, cancellationToken: ct);
             none.Redone.ShouldBe(0);
             none.Resumed.ShouldBe(2);
+        }
+
+        /// <summary>
+        /// A kept session of an older recipe stays whole (#2914's review): where a resume would register it again, to recover its
+        /// retained master or to measure a PSF record from its lights, it is made again, so no stack of today's recipe is left beside
+        /// the older one's tiles. A re-measure that reads the retained master leaves it kept.
+        /// </summary>
+        [Fact]
+        public async Task Run_Resume_MakesAKeptSessionAgain_WhereItWouldBeRegisteredAgain()
+        {
+            var ct = TestContext.Current.CancellationToken;
+            var root = Path.Combine(_dir, "archive");
+            var m42 = Path.Combine(root, "M42", "LIGHT");
+            Directory.CreateDirectory(m42);
+            Directory.CreateDirectory(Path.Combine(root, "DARK"));
+            RgbBayerSyntheticFixture.WriteSyntheticLights(m42);
+            RgbBayerSyntheticFixture.WriteSyntheticDarks(Path.Combine(root, "DARK"));
+
+            var outDir = Path.Combine(_dir, "out");
+            var options = new DatasetBuildOptions
+            {
+                ArchiveRoots = [root],
+                OutputDir = outDir,
+                MinExposure = TimeSpan.FromSeconds(0.5),
+                MaxExposure = TimeSpan.FromMinutes(5),
+                MinSubsPerSession = 4,
+                TileSize = 64,
+                CellsPerSession = 20,
+                SubsPerCell = 3,
+            };
+            var first = await DatasetBuildRunner.RunAsync(options, cancellationToken: ct);
+            first.Registered.ShouldBe(1);
+            var ledgerPath = Path.Combine(outDir, "stats", DatasetSessionLedger.FileName);
+            var psfPath = Path.Combine(outDir, "stats", DatasetPsfStore.FileName);
+
+            // The store as an older recipe left it: with no ledger, a record that proves the lights is entered as the oldest kept one.
+            async Task<string> KeptAsync()
+            {
+                File.Delete(ledgerPath);
+                (await DatasetBuildRunner.RunAsync(options with { Resume = true }, cancellationToken: ct)).Redone.ShouldBe(0);
+                var entry = (await DatasetSessionLedger.ReadAsync(ledgerPath, cancellationToken: ct)).Values.ShouldHaveSingleItem();
+                entry.RecipeVersion.ShouldBe(DatasetSessionLedger.OldestKeptRecipe);
+                return entry.SessionId;
+            }
+
+            async Task MadeAgainAsync(DatasetBuildOptions resume, string night)
+            {
+                var run = await DatasetBuildRunner.RunAsync(resume, cancellationToken: ct);
+                run.Redone.ShouldBe(1);
+                run.TotalTiles.ShouldBe(first.TotalTiles);
+                RetainedMasterStore.Exists(outDir, night).ShouldBeTrue();
+                (await DatasetSessionLedger.ReadAsync(ledgerPath, cancellationToken: ct))[night].RecipeVersion
+                    .ShouldBe(DatasetSessionLedger.RecipeVersion);
+            }
+
+            // Its retained master measured again is the older recipe's own stack, so it stays kept.
+            var night = await KeptAsync();
+            (await DatasetBuildRunner.RunAsync(options with { Resume = true, ForcePsfRemeasure = true }, cancellationToken: ct))
+                .Redone.ShouldBe(0);
+
+            // Its retained master gone.
+            RetainedMasterStore.Remove(outDir, night);
+            await MadeAgainAsync(options with { Resume = true }, night);
+
+            // Its PSF record gone, and asked for.
+            night = await KeptAsync();
+            File.Delete(psfPath);
+            await MadeAgainAsync(options with { Resume = true, FillMissingPsf = true }, night);
         }
 
         /// <summary>
