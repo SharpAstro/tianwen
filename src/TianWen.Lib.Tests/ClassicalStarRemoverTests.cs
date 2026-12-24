@@ -13,6 +13,19 @@ using Xunit;
 
 namespace TianWen.Lib.Tests;
 
+/// <summary>The plate of a colour field whose three channels have unequal skies and gains, made once for the tests that read it.</summary>
+public sealed class UnequalSkiesFixture : IAsyncLifetime
+{
+    private StarlessPlate? _plate;
+
+    internal StarlessPlate Plate => _plate ?? throw new InvalidOperationException("the plate is not made yet");
+
+    public async ValueTask InitializeAsync() => _plate = await ClassicalStarRemover.BuildAsync(
+        ClassicalStarRemoverTests.MakeField(3, skies: [0.20, 0.08, 0.01], gains: [0.8, 1.0, 0.003]).Image, cancellationToken: TestContext.Current.CancellationToken);
+
+    public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+}
+
 /// <summary>
 /// The classical starless plate builder against a field whose truth is known: a sky with a smooth nebula and a
 /// gradient, noise correlated as a master's is, a knot of structure three times a star's width, and Moffat stars of
@@ -23,7 +36,7 @@ namespace TianWen.Lib.Tests;
 /// </summary>
 // Not in the "Imaging" collection, which runs its classes one at a time for no reason but grouping: this class is
 // among its longest and shares no state with the rest, so it runs beside them (#2054).
-public class ClassicalStarRemoverTests(ITestOutputHelper output)
+public class ClassicalStarRemoverTests(UnequalSkiesFixture unequal, ITestOutputHelper output) : IClassFixture<UnequalSkiesFixture>
 {
     internal const int Size = 1024;
     internal const int Ring = 12;
@@ -551,11 +564,10 @@ public class ClassicalStarRemoverTests(ITestOutputHelper output)
     // #1873 review: a colour field with a dim channel, whose brightest covered sample (its sky 0.01 plus its brightest star, 20 x 0.003,
     // so about 0.07) sits under the luminance sky (the mean of 0.20, 0.08 and 0.01, about 0.097), must still have its stars subtracted.
     // Compared against the luminance sky, the guard left that channel a threshold of 0 and refused every star with light in it.
-    [Fact(Timeout = 300_000)]
-    public async Task AColourFieldWithUnequalChannelSkiesStillHasItsStarsSubtracted()
+    [Fact]
+    public void AColourFieldWithUnequalChannelSkiesStillHasItsStarsSubtracted()
     {
-        var field = MakeField(3, skies: [0.20, 0.08, 0.01], gains: [0.8, 1.0, 0.003]);
-        var plate = await ClassicalStarRemover.BuildAsync(field.Image, cancellationToken: TestContext.Current.CancellationToken);
+        var plate = unequal.Plate;
 
         var unsaturated = plate.Stars.Where(static s => !s.Saturated && s.Outcome is StarFitOutcome.Subtracted or StarFitOutcome.NoFit).ToArray();
         var refused = unsaturated.Count(static s => s.Outcome == StarFitOutcome.NoFit);
@@ -570,11 +582,10 @@ public class ClassicalStarRemoverTests(ITestOutputHelper output)
     // 24 px from the saturated star at (512, 900). Its second window was then cut THERE, on ground another tile of the
     // same phase was subtracting from, and the refused row was recorded there too, with numbers that differed from run
     // to run. A fit that has left its star is no fit: the row says where the source was found, and claims nothing.
-    [Fact(Timeout = 300_000)]
-    public async Task ASourceWhoseFitRunsAwayIsRecordedWhereItWasFoundAndNotWhereTheFitRanTo()
+    [Fact]
+    public void ASourceWhoseFitRunsAwayIsRecordedWhereItWasFoundAndNotWhereTheFitRanTo()
     {
-        var field = MakeField(3, skies: [0.20, 0.08, 0.01], gains: [0.8, 1.0, 0.003]);
-        var plate = await ClassicalStarRemover.BuildAsync(field.Image, cancellationToken: TestContext.Current.CancellationToken);
+        var plate = unequal.Plate;
 
         var refused = plate.Stars.Where(static s => s.Outcome == StarFitOutcome.NoFit).ToArray();
         foreach (var s in refused)
