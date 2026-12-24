@@ -1720,6 +1720,7 @@ internal partial record Session
         // The wheel does without a focuser that is gone: a light a few steps out of focus is worth more than none.
         if (telescope.Focuser?.Driver is { Connected: true } focuserDriver && await IsThereAsync(focuserDriver, cancellationToken))
         {
+            ReckonFromWhereItSaysItStands(focuserDriver);
             var (backlashIn, backlashOut) = GetEffectiveBacklash(focuserDriver);
             focuser = new FilterFocuser(
                 focuserDriver,

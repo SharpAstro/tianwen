@@ -57,6 +57,22 @@ public class SessionLostConnectionTests(ITestOutputHelper output)
         ctx.Session.GetFaultCount(mount).ShouldBe(2, "another loss is another fault: a cable that keeps falling out ends the run");
     }
 
+    /// <summary>Between two tries somebody else may open a device: the hub for a person, or the run itself, which waits for its guider in a way of its own.</summary>
+    [Fact(Timeout = 60_000)]
+    public async Task ADeviceThatSomebodyElseOpenedIsUsedAtOnce()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var ctx = await SessionTestHelper.CreateSessionAsync(output, cancellationToken: ct);
+        ctx.Camera.Unplug();
+        await ctx.Session.OpenAgainAsync(ctx.Camera, ct);
+        ctx.Camera.PlugIn();
+        await ctx.Camera.ConnectAsync(ct);
+
+        await Should.NotThrowAsync(async () => await ctx.Session.ResilientInvokeAsync(
+            ctx.Camera, c => ctx.Camera.SetCoolerOnAsync(true, c), ResilientCallOptions.NonIdempotentAction, ct));
+        ctx.Camera.Openings.ShouldBe((2, 1));
+    }
+
     /// <summary>A resilient call has the device opened before it asks, as a poll has, and what it asks is answered.</summary>
     [Fact(Timeout = 60_000)]
     public async Task ACallOfTheRunOpensTheDeviceItIsMadeOn()
@@ -256,14 +272,37 @@ public class SessionLostConnectionTests(ITestOutputHelper output)
             return ValueTask.CompletedTask;
         });
 
-        var refusal = await Should.ThrowAsync<IOException>(async () => await ctx.Session.MoveFocuserAsync(ctx.Focuser, 1100, ct));
+        var refusal = await Should.ThrowAsync<InvalidOperationException>(async () => await ctx.Session.MoveFocuserAsync(ctx.Focuser, 1100, ct));
 
         refusal.Message.ShouldContain("counts differently");
+        await Should.ThrowAsync<InvalidOperationException>(async () => await ctx.Session.MoveFocuserAsync(ctx.Focuser, 1000, ct), "an autofocus that failed goes back to where it began");
         (await ctx.Focuser.GetIsMovingAsync(ct), await ctx.Focuser.GetPositionAsync(ct)).ShouldBe((false, 0));
 
-        // What is asked for from here on is asked for in the new count.
+        // The next one asks it where it stands before it reckons.
+        ctx.Session.ReckonFromWhereItSaysItStands(ctx.Focuser);
         await ctx.Session.MoveFocuserAsync(ctx.Focuser, 50, ct);
         (await ctx.Focuser.GetIsMovingAsync(ct)).ShouldBeTrue();
+    }
+
+    /// <summary>The run looks after its devices while the focuser moves, so a poll may be what finds it, and a poll that fails tells nobody.</summary>
+    [Fact(Timeout = 60_000)]
+    public async Task AFocuserThatAPollFindsToCountDifferentlyIsNotToldToGoOnEither()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var ctx = await SessionTestHelper.CreateSessionAsync(output, cancellationToken: ct);
+        ctx.Focuser.CountsFrom(1000);
+        await ctx.Session.PollDeviceStatesAsync(ct);
+        UnplugForAMoment(ctx.Focuser, _ =>
+        {
+            ctx.Focuser.CountsFrom(0);
+            return ValueTask.CompletedTask;
+        });
+        await ctx.Session.PollDeviceStatesAsync(ct);
+        ctx.Focuser.Openings.ShouldBe((1, 1), "premise: the poll opened it");
+
+        await Should.ThrowAsync<InvalidOperationException>(async () => await ctx.Session.MoveFocuserAsync(ctx.Focuser, 1100, ct));
+
+        (await ctx.Focuser.GetIsMovingAsync(ct)).ShouldBeFalse();
     }
 
     /// <summary>One that stopped on its way, as a focuser does that lives on its USB cable, still counts as it did and is told to go on.</summary>

@@ -24,8 +24,8 @@ internal partial record Session
     /// </summary>
     internal static readonly TimeSpan OpenAgainInterval = TimeSpan.FromSeconds(10);
 
-    // The devices whose connection is gone, or that are back and not looked at yet: since when, and when a try to open them last ended.
-    private readonly ConcurrentDictionary<IDeviceDriver, (long Since, long LastTry)> _gone = new();
+    // The devices whose connection is gone: since when, when a try to open them last ended, and whether they opened and did not say how they stand.
+    private readonly ConcurrentDictionary<IDeviceDriver, (long Since, long LastTry, bool IsMute)> _gone = new();
 
     private static bool IsThere(IDeviceDriver driver) => driver is { Connected: true, ConnectionLost: false };
 
@@ -34,8 +34,7 @@ internal partial record Session
     /// tried again <see cref="OpenAgainInterval"/> later, by whoever asks for it then, and fails what it is asked meanwhile.
     /// </summary>
     /// <exception cref="SessionFailedException">The mount is back and points somewhere else than it did: it was stopped, and the run ends.</exception>
-    /// <exception cref="IOException">The focuser is back and counts differently, so what it was about to be told is not for it. Or a device is back that has not
-    /// said yet what it is asked before it is used.</exception>
+    /// <exception cref="IOException">The device is back and has not said yet what it is asked before it is used.</exception>
     internal ValueTask OpenAgainAsync(IDeviceDriver driver, CancellationToken cancellationToken)
         => IsThere(driver) && !_gone.ContainsKey(driver) ? ValueTask.CompletedTask : OpenGoneAsync(driver, cancellationToken);
 
@@ -55,7 +54,8 @@ internal partial record Session
             OnDriverReconnect(driver);
             gone.Since = _timeProvider.GetTimestamp();
         }
-        else if (_timeProvider.GetElapsedTime(gone.LastTry) < OpenAgainInterval)
+        // One that somebody else opened meanwhile is looked at now.
+        else if (_timeProvider.GetElapsedTime(gone.LastTry) < OpenAgainInterval && (gone.IsMute || !IsThere(driver)))
         {
             if (IsThere(driver))
             {
@@ -65,12 +65,12 @@ internal partial record Session
         }
 
         var isBack = false;
-        Exception? differs = null;
+        SessionFailedException? endsTheRun = null;
         try
         {
             if (IsThere(driver) || await ConnectAgainAsync(driver, isFirstTry: !isKnown, cancellationToken).ConfigureAwait(false))
             {
-                differs = await LookAtWhatIsBackAsync(driver, cancellationToken).ConfigureAwait(false);
+                endsTheRun = await LookAtWhatIsBackAsync(driver, cancellationToken).ConfigureAwait(false);
                 isBack = true;
             }
         }
@@ -83,17 +83,17 @@ internal partial record Session
             else
             {
                 // From the end of the try, which can take longer than the interval.
-                _gone[driver] = (gone.Since, _timeProvider.GetTimestamp());
+                _gone[driver] = (gone.Since, _timeProvider.GetTimestamp(), IsMute: IsThere(driver));
             }
         }
 
         if (isBack)
         {
             _logger.LogInformation("{Device} is connected again, after {Elapsed}.", driver.Name, _timeProvider.GetElapsedTime(gone.Since));
-            if (differs is not null)
+            if (endsTheRun is not null)
             {
-                _logger.LogError("{Difference}", differs.Message);
-                throw differs;
+                _logger.LogError("{Reason}", endsTheRun.Message);
+                throw endsTheRun;
             }
         }
     }
@@ -121,10 +121,10 @@ internal partial record Session
     }
 
     /// <summary>
-    /// What a device that is back is looked at for, before anything else is asked of it. Null where the run can go on with it; else what the caller is told, whose
-    /// call is not made. A device that does not answer here throws, and is looked at again before it is used.
+    /// What a device that is back is looked at for, before anything else is asked of it. Null where the run can go on with it, else why it ends. A device that does
+    /// not answer here throws, and is looked at again before it is used.
     /// </summary>
-    private async ValueTask<Exception?> LookAtWhatIsBackAsync(IDeviceDriver driver, CancellationToken cancellationToken)
+    private async ValueTask<SessionFailedException?> LookAtWhatIsBackAsync(IDeviceDriver driver, CancellationToken cancellationToken)
     {
         if (ReferenceEquals(driver, Setup.Mount.Driver))
         {
@@ -132,7 +132,8 @@ internal partial record Session
         }
         if (driver is IFocuserDriver focuser)
         {
-            return await LookWhatTheFocuserCountsAsync(focuser, cancellationToken).ConfigureAwait(false);
+            await LookWhatTheFocuserCountsAsync(focuser, cancellationToken).ConfigureAwait(false);
+            return null;
         }
         foreach (var telescope in Setup.Telescopes)
         {
@@ -227,7 +228,7 @@ internal partial record Session
     /// anywhere, the pier included. So one that is back has to point where it stood, or where it was sent, or still be on its way: only a controller that ran on
     /// knows either. Where it does not, its tracking is stopped and the run ends, and nothing moves it any more (<see cref="MountEndsTheRun"/>), a park least of all.
     /// </summary>
-    private async ValueTask<Exception?> LookWhereTheMountPointsAsync(IMountDriver mount, CancellationToken cancellationToken)
+    private async ValueTask<SessionFailedException?> LookWhereTheMountPointsAsync(IMountDriver mount, CancellationToken cancellationToken)
     {
         Interlocked.Increment(ref _mountOpenings);
 
@@ -286,6 +287,14 @@ internal partial record Session
     // Where each focuser can stand since it was last seen standing still: from there to wherever it was sent.
     private readonly ConcurrentDictionary<IFocuserDriver, (int Low, int High)> _focuserReach = new();
 
+    // The focusers that count from somewhere else since their connection was lost, and what there is to say of it.
+    private readonly ConcurrentDictionary<IFocuserDriver, string> _countsDifferently = new();
+
+    /// <summary>
+    /// An autofocus or a filter change begins, and is about to ask the focuser where it stands: what it reckons from that is in the focuser's count of now.
+    /// </summary>
+    internal void ReckonFromWhereItSaysItStands(IFocuserDriver focuser) => _countsDifferently.TryRemove(focuser, out _);
+
     private void NoteFocuserStands(IFocuserDriver focuser, int position)
     {
         if (!_gone.ContainsKey(focuser) && FocuserPositions.IsKnown(position))
@@ -294,36 +303,47 @@ internal partial record Session
         }
     }
 
-    /// <summary>Sends a focuser of the run to a position, which is absolute: it is sent there again where the call fails, as long as it counts as it did.</summary>
+    /// <summary>
+    /// Sends a focuser of the run to a position, which is absolute: it is sent there again where the call fails, as long as it counts as it did. Else the move fails, and
+    /// so does every other one that was reckoned before (<see cref="ReckonFromWhereItSaysItStands"/>), an autofocus' way back to where it began among them.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The focuser counts differently since its connection was lost, and is not sent there.</exception>
     internal ValueTask MoveFocuserAsync(IFocuserDriver focuser, int position, CancellationToken cancellationToken)
-    {
-        if (_focuserReach.TryGetValue(focuser, out var reach))
+        => ResilientInvokeAsync(focuser, ct =>
         {
-            _focuserReach[focuser] = (Math.Min(reach.Low, position), Math.Max(reach.High, position));
-        }
-        return ResilientInvokeAsync(focuser, ct => focuser.BeginMoveAsync(position, ct), ResilientCallOptions.AbsoluteMove, cancellationToken);
-    }
+            if (_countsDifferently.TryGetValue(focuser, out var why))
+            {
+                throw new InvalidOperationException(why);
+            }
+            if (_focuserReach.TryGetValue(focuser, out var reach))
+            {
+                _focuserReach[focuser] = (Math.Min(reach.Low, position), Math.Max(reach.High, position));
+            }
+            return focuser.BeginMoveAsync(position, ct);
+        }, ResilientCallOptions.AbsoluteMove, cancellationToken);
 
     /// <summary>
-    /// A focuser that was started again can count from somewhere else, without having moved. A move it was about to be told, or is told once more, would go
-    /// as far wrong as the counts differ, into its end stop at worst, so that call fails. The next one asks it where it stands and goes from there.
+    /// A focuser that was started again can count from somewhere else, without having moved. A position that was reckoned before is as far off as the counts
+    /// differ, and going there would end in its end stop at worst. A poll may be the one that finds it, in the middle of an autofocus, so it is kept.
     /// </summary>
-    private async ValueTask<Exception?> LookWhatTheFocuserCountsAsync(IFocuserDriver focuser, CancellationToken cancellationToken)
+    private async ValueTask LookWhatTheFocuserCountsAsync(IFocuserDriver focuser, CancellationToken cancellationToken)
     {
         if (!_focuserReach.TryGetValue(focuser, out var reach))
         {
-            return null;
+            return;
         }
 
         var position = await focuser.ReadStatusAsync(focuser.GetPositionAsync, cancellationToken).ConfigureAwait(false);
         if (!FocuserPositions.IsKnown(position) || (position >= reach.Low - FocuserSlackSteps && position <= reach.High + FocuserSlackSteps))
         {
-            return null;
+            return;
         }
 
+        var why = $"{focuser.Name} is back and counts differently: it says it stands at {position}, and stood "
+            + $"{(reach.Low == reach.High ? $"at {reach.Low}" : $"between {reach.Low} and {reach.High}")}. It is not sent anywhere that was reckoned before.";
+        _logger.LogError("{Reason}", why);
         _focuserReach[focuser] = (position, position);
-        return new IOException($"{focuser.Name} is back and counts differently: it says it stands at {position}, and stood "
-            + $"{(reach.Low == reach.High ? $"at {reach.Low}" : $"between {reach.Low} and {reach.High}")}. It is not told to go on with what it was doing.");
+        _countsDifferently[focuser] = why;
     }
 
     #endregion

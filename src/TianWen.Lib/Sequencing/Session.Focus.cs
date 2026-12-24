@@ -778,6 +778,7 @@ internal partial record Session
                 $"Telescope #{telescopeIndex + 1} has a focuser driver but no focuser device.");
         await LoadBacklashHistoryIfNeededAsync(focuser, focuserDevice, cancellationToken);
 
+        ReckonFromWhereItSaysItStands(focuser);
         var currentPos = await ResilientInvokeAsync(
             focuser, focuser.GetPositionAsync,
             ResilientCallOptions.IdempotentRead, cancellationToken);
