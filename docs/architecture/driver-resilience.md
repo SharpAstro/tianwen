@@ -343,7 +343,8 @@ found out: `DeviceDriverBase` left `Connected` only through a disconnect or a co
 so a resilient call's reconnect and the poll's opened nothing for nearly every device, and the log said "Reconnect succeeded". The run ended after five
 minutes with the device back on its bus. **Since 12.0 a driver says that its connection is gone (`IDeviceDriver.ConnectionLost`), and a connect opens the device
 again.** That a run does so on its own, and only where the connection is really gone and not after one lost answer, is the owner's decision of 2026-12-24.
-It was left open in #1224, whose own subject, telling a person that a device dropped off, still is.
+It was left open in #1224, whose own subject is telling a person that a device dropped off. That is done for one that leaves USB (#1745,
+[what comes and goes on the node's USB](hosting-api.md#what-comes-and-goes-on-the-nodes-usb)).
 
 **What a driver says while it is gone.** It stays `Connected`, and fails what it is asked. Not connected, it would answer that nothing moves and nothing is
 parked, a run takes that for the device's word, and every `{ Connected: true }` leaves the device out. So `ThrowIfConnectionLost` stands in front of every
@@ -396,7 +397,8 @@ once where the connection is gone.
 - A QHY camera and the wheel on its cable share one handle, which closes when both let go of it.
 - A Canon body has a connection of its own (`CanonCameraDriver`), which does not say when the body is gone.
 - A mount that is back and points somewhere else is not put right by a plate solve and a sync, which would save the night. It ends it.
-- Nobody is told that a device dropped off, but by the log and the run's end: #1224.
+- A device that drops off without leaving USB (one on the network, one behind ASCOM or Alpaca, one whose own power is gone while its adapter stays) is told of
+  only by the log and the run's end: #1224.
 
 Tests: `LostConnectionTests` (every family), `SessionLostConnectionTests` (what a run looks at), `SessionImagingTests.LostConnection.cs` (in the imaging
 loop), `SerialConnectionTests`, `DeviceDriverConnectionTests`. Every fake driver can be unplugged and plugged in again (`FakeDeviceDriverBase.Unplug`,
