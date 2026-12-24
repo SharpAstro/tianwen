@@ -148,10 +148,10 @@ internal abstract class AscomDeviceDriverBase(AscomDevice device, IServiceProvid
     private static bool SaysItHasNoSuchMember(Exception ex)
         => ex.HResult is DISP_E_UNKNOWNNAME or DISP_E_MEMBERNOTFOUND or ASCOM_NOT_IMPLEMENTED or E_NOTIMPL;
 
-    // An out-of-process host of ours that ended breaks its pipe, which is no error of COM's.
-    private static bool SaysItsProgramEnded(Exception ex)
-        => ex is IOException
-        || ex.HResult is RPC_E_SERVER_DIED or RPC_E_SERVER_DIED_DNE or RPC_E_DISCONNECTED or CO_E_OBJNOTCONNECTED
+    // A helper process of ours that ended breaks its pipe, which is no error of COM's.
+    private bool SaysItsProgramEnded(Exception ex)
+        => ex is IOException ? _dispatchDevice.IsHosted
+        : ex.HResult is RPC_E_SERVER_DIED or RPC_E_SERVER_DIED_DNE or RPC_E_DISCONNECTED or CO_E_OBJNOTCONNECTED
             or RPC_S_SERVER_UNAVAILABLE or RPC_S_CALL_FAILED or RPC_S_CALL_FAILED_DNE;
 
     /// <summary>

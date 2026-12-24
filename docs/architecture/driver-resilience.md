@@ -7,8 +7,8 @@ Architecture reference for the driver-reconnect + retry layer shipped on branch
 **Goal:** a single USB bump, COM glitch, or TCP drop must not end the session.
 Previously, every driver call in the imaging hot path was a naked `await`; the
 first exception bubbled to `Session.RunAsync`'s outer catch, `SessionPhase.Failed`
-was set, and finalise ran. Now transient faults retry silently, repeated faults
-trigger proactive reconnects, and only a truly dead device escalates to a clean
+was set, and finalise ran. Now transient faults retry silently, a device whose
+connection is gone is opened again, and only a truly dead device escalates to a clean
 session exit.
 
 ## Top-level session workflow
@@ -58,24 +58,26 @@ Detail in [`fov-obstruction.md`](fov-obstruction.md).
 
 ## ResilientCall.InvokeAsync
 
-The wrapper every hot-path driver call goes through. Pre-reconnects disconnected
-drivers, retries idempotent ops with exponential backoff, rethrows immediately on
+The wrapper every hot-path driver call goes through. For a run it has a device opened again
+whose connection is gone (`Session.OpenAgainAsync`, [below](#a-connection-that-is-gone)) before every
+attempt, retries idempotent ops with exponential backoff, rethrows immediately on
 caller cancellation or non-transient exceptions.
 
 ```mermaid
 stateDiagram-v2
-    [*] --> PreReconnect
-    PreReconnect --> RunOp: Connected
-    PreReconnect --> RunOp: !Connected → onReconnect() + ConnectAsync
+    [*] --> OpenAgain
+    OpenAgain --> RunOp: the device is there, or is still gone (the call then fails)
+    OpenAgain --> NotToBeUsed: it is back and not as it was
 
     RunOp --> Return: op returns
     RunOp --> Cancelled: OperationCanceledException (caller ct)
     RunOp --> NonTransient: ArgumentException / InvalidOp / NotSupported / ...
-    RunOp --> Transient: IOException / SocketException / ObjectDisposed /<br/>TimeoutException / COMException / HttpRequestException /<br/>AlpacaException(driver failed) / AggregateException(all transient)
+    RunOp --> Transient: IOException / SocketException / ObjectDisposed /<br/>TimeoutException / COMException / HttpRequestException /<br/>AlpacaException(driver failed) / AggregateException(all transient),<br/>or anything while the connection is gone
 
     Return --> [*]
     Cancelled --> [*]: rethrow
     NonTransient --> [*]: rethrow
+    NotToBeUsed --> [*]: throw, the call is not made
 
     Transient --> CheckRetry
     CheckRetry --> Exhausted: attempt ≥ MaxAttempts
@@ -85,24 +87,22 @@ stateDiagram-v2
     Exhausted --> [*]: rethrow last
     NonIdem --> [*]: rethrow
 
-    Backoff --> InterReconnect: sleep(InitialBackoff · mul^attempt)
-    InterReconnect --> RunOp: Connected
-    InterReconnect --> RunOp: !Connected → onReconnect() + ConnectAsync
+    Backoff --> OpenAgain: sleep(InitialBackoff · mul^attempt)
 ```
 
 ### Presets
 
 | Preset | Attempts | Backoff | Use case |
 |--------|---------:|---------|----------|
-| `IdempotentRead` | 3 | 250 ms × 3.0 | A run's status and position reads, `WaitForSlewCompleteAsync` |
-| `StatusRead` | 3 | 250 ms × 3.0 | The same for a caller that is not a run, through `driver.ReadStatusAsync(driver.XAsync, ct)`: a job of the node, a preview, the limit watcher, a device helper. It never connects the device (below) |
+| `IdempotentRead` | 3 | 250 ms × 3.0 | A run's status and position reads, `WaitForSlewCompleteAsync`; and those of everybody else, through `driver.ReadStatusAsync(driver.XAsync, ct)`: a job of the node, a preview, the limit watcher, a device helper |
 | `PolledRead` | 1 | none | One ask of a loop that asks again within the second whatever the answer: a picture that is waited for (`TryGetImageAsync`) |
 | `NonIdempotentAction` | 1 | none | Slew issue, exposure start, dither, guider start (retry would double-issue) |
 | `AbsoluteMove` | 2 | 500 ms × 1.0 | Focuser / filter-wheel moves: target is an absolute coordinate, retry lands on the same position |
 
 **Only a run connects a device again.** It holds the device's lease, so nobody else can have disconnected it on purpose. For
 everybody else a disconnect may be one somebody asked for, and a device connected anew has lost what the caller had set on it.
-So `StatusRead` asks as often and does not connect: a driver found gone between two attempts throws its last failure.
+So nobody else hands `openAgain` in: a driver found not connected between two attempts throws its last failure, and one whose
+connection is gone is not asked a second time.
 
 ### Transient exception filter
 
@@ -186,7 +186,9 @@ an answer: a general error to the focuser's temperature says that it has none to
 **QHY's focuser and filter wheel on a serial port** fault on every read ([`qhy-serial-protocols.md`](qhy-serial-protocols.md)). Left as it was: a wheel on a
 camera's cable, whose binding answers -1 both for a wheel that turns and for a question the SDK refused (the last section there says why).
 
-**Native serial drivers**: each protocol document says which of its reads break the rule; #810 has the list.
+**Native serial drivers**: each protocol document says which of its reads break the rule; #810 has the list. An LX200 that does not say whether it slews
+has not stopped, and a SkyWatcher's board that does not say where an axis stands is not where it was last seen: both fault since 12.0. The steps the axis was
+last seen at used to go on being the position, and a goto counted from them.
 
 **PHD2** (`OpenPHD2GuiderDriver`, `JsonRpcClient`; `OpenPHD2GuiderConnectionTests` against `FakePhd2`, which follows PHD2's public source, and
 `Phd2SimulatorTests` against [the real one](../plans/device-simulator-ci.md#structure)). It says unasked what it does, and answers one request after
@@ -246,15 +248,15 @@ move is over. A run looks after its devices, and with them the mount's limits, f
 
 ## Per-driver fault counter
 
-Each `IDeviceDriver` has a session-scoped reconnect counter, incremented by
-`ResilientCall`'s `onReconnect` callback. Sustained healthy frames decay the
-counter; crossing the threshold trips escalation.
+Each `IDeviceDriver` has a session-scoped fault counter. A connection that is lost counts one, however many tries it takes to
+open the device again (`OpenGoneAsync`), and so does a connected device that does not answer three polls in a row. Sustained
+healthy frames decay the counter; crossing the threshold trips escalation: a cable that keeps falling out.
 
 ```mermaid
 stateDiagram-v2
     [*] --> Healthy: count = 0
-    Healthy --> Faulting: reconnect fires → count++
-    Faulting --> Faulting: reconnect fires → count++
+    Healthy --> Faulting: a connection is lost → count++
+    Faulting --> Faulting: and again → count++
     Faulting --> Healthy: DeviceFaultDecayFrames (10) successful<br/>frames in a row → count − 1
     Faulting --> Escalated: count ≥ DeviceFaultEscalationThreshold (5)
     Escalated --> [*]: ImagingLoop returns<br/>ImageLoopNextAction.DeviceUnrecoverable
@@ -271,9 +273,10 @@ breaks cleanly into `Finalise`.
 
 `PollDeviceStatesAsync` polls focuser position / temperature / moving and mount
 RA / Dec / HA / pier / slewing / tracking every imaging tick. Plain `CatchAsync`
-would swallow failures forever; `PollDriverReadAsync` counts them and fires a
-one-shot reconnect at the threshold so by the time the next exposure starts,
-reconnect is already in flight.
+would swallow failures forever; `PollDriverReadAsync` counts them, and has a device opened
+again whose connection is gone before it asks it (`OpenAgainAsync`), so by the time the next exposure
+starts it is there. A connected device that does not answer is told to connect once, at
+the threshold: Gemini's focuser and flat panel look at their connection then, and every other driver does nothing.
 
 ```mermaid
 stateDiagram-v2
@@ -307,15 +310,9 @@ cooling graph.
 
 ## A device that is gone and still says it is connected
 
-The fault counter above never catches it. A driver whose device has gone stays `Connected`, so its reconnect "succeeds" at
-once: one fault is counted and no more, while five are needed. Until 12.0 that did not show, since the failed reads were answered with values; once
-they fault, a run would poll such a mount until dawn.
-
-**This is so for nearly every driver, not for ASCOM and Alpaca alone.** `DeviceDriverBase` leaves `Connected` only through a disconnect or a connect that
-failed, and `ConnectAsync` returns at once while it is `Connected`, so neither a resilient call's reconnect nor the proactive one opens anything again.
-What does come back has a way of its own: a native camera (`DALCameraDriver.Recovery.cs`), PHD2 (above), Gemini's focuser and flat panel (their
-connect asks the port they hold whether anybody is there) and its power box (its reader gives a port up after three failed writes). Whether a run may
-reconnect a device that comes back is a decision in #1224, the issue about telling a person that a connected device dropped off.
+The fault counter above never catches it: one that is away counts one fault and no more, while five are needed. Until 12.0 that did not show, since the
+failed reads were answered with values; once they fault, a run would poll such a mount until dawn. A device whose connection is gone is opened again while
+it is waited for ([below](#a-connection-that-is-gone)); one that is only silent has nothing to open.
 
 - **One read says whether a device is there at all: its sign of life** (`PollSignOfLifeAsync`), the status no driver has without asking the
   device. It is whether the mount tracks, what a camera does or whether it has a picture, where a cover or its light stands. Every other read may be
@@ -333,7 +330,75 @@ reconnect a device that comes back is a decision in #1224, the issue about telli
   (`GotoForStageAsync`) wait for a mount that goes silent under way like the one before a target, and are told again, three times at most. They ended
   the night at the mount's first silence. A mount that goes silent while it flips fails the flip, and the target is repeated: that waits for the mount,
   and points it at the target from the side it is on by then.
-- A focuser or a filter wheel is not watched like this: the autofocus or the filter change that needs it fails by itself.
+- **A wheel or a camera that fails to do its part for the next light holds its own telescope back** (`StartsAsync` in the imaging loop): that one takes no
+  light and is tried again at every tick, the others go on, and after the same five minutes the run ends. The first such failure ended the night at once,
+  as an "Unexpected error". One that no second try mends, such as a slot the wheel has not, still does.
+- A focuser is not watched like this: the autofocus that needs it fails by itself, and a filter change does without its offset.
+
+## A connection that is gone
+
+A device that drops out (a cable that a slew pulls at, a hub without power, a server that was started again) is often back a minute later. Its driver never
+found out: `DeviceDriverBase` left `Connected` only through a disconnect or a connect that failed, and `ConnectAsync` returned at once while it was `Connected`,
+so a resilient call's reconnect and the poll's opened nothing for nearly every device, and the log said "Reconnect succeeded". The run ended after five
+minutes with the device back on its bus. **Since 12.0 a driver says that its connection is gone (`IDeviceDriver.ConnectionLost`), and a connect opens the device
+again.** That a run does so on its own, and only where the connection is really gone and not after one lost answer, is the owner's decision of 2026-12-24.
+It was left open in #1224, whose own subject, telling a person that a device dropped off, still is.
+
+**What a driver says while it is gone.** It stays `Connected`, and fails what it is asked. Not connected, it would answer that nothing moves and nothing is
+parked, a run takes that for the device's word, and every `{ Connected: true }` leaves the device out. So `ThrowIfConnectionLost` stands in front of every
+answer from memory and every neutral value. A try to open it that fails changes nothing about either.
+
+**What counts as gone, and what does not.** A device that does not answer in time says nothing about its connection, and closing it under what it does can do
+harm: it stops a goto, or resets a controller.
+
+| Family | Its connection is gone where |
+|---|---|
+| A serial port (`SerialConnection.IsLost`) | An exchange failed with anything but a timeout, a reply that was refused or a cancel, a write was never completed (`HasAbandonedIo`), or the port went down by itself. A reply takes the first back |
+| A network link (`TcpSerialConnection`) | The far end hung up, or a read or a write failed. UDP has no connection to lose |
+| A native camera (`Heard`) | Its SDK answers any call with "removed", "closed" or "no such camera". A refusal with another reason asks for the exposure's status as well, where ToupTek's library alone says it. After a reset it did not come back from |
+| ZWO's focuser and wheel (`ZWODriverException.SaysGone`) | The same three |
+| Alpaca (`OnErrorAnswered`) | The device says that it is not connected (0x407), as after its server was started again. A server that cannot be reached has said nothing |
+| ASCOM (`AskWhetherStillConnected`) | A call failed, and the driver, asked then, says that it is not connected; or its program has ended. Which code a driver gives is its own choice, so none is taken for either |
+| Gemini's focuser and panel | Their port is lost, or their own rebuilding of the connection failed |
+
+**A connect of such a driver opens the device again** (`DeviceDriverBase.ConnectAsync`). What is left of the connection is closed first: a port keeps its name
+for as long, and an SDK hands out one handle per device. The initialisation is told (`IsReopening`): a native camera keeps the window and the binning that
+were set on it, a SkyGuider Pro the place it points to, which only its driver knows. An ASCOM driver's COM object is made anew where its program
+has ended (`RenewableDispatchTransport`), which starts it. A stored serial port is looked for where it is plugged in now (#784). A person's Connect and an
+Alpaca client's do the same through the hub, but not under a run (`DeviceHub.ConnectAsync`).
+
+**A run does it in one place, `Session.OpenAgainAsync`**, which every resilient call and every poll goes through: at once, and then every ten seconds
+(`OpenAgainInterval`), counted from the end of the last try, since a try can take half a minute. Every loss is one fault.
+
+**What a run looks at before it goes on.** A device that is back is not always as the run left it:
+
+| Device | What is looked at |
+|---|---|
+| The mount (`LookWhereTheMountPointsAsync`) | A controller that was started again takes the place it stands at for its home, and a goto from there takes the telescope anywhere, the pier included. So it has to point where it stood when it last said so, or where it was last sent, or still be on its way (`MountPlace.CanBe`: one degree, and in right ascension the time that has gone by, for a mount that stood still). Else its tracking is stopped and the run ends, and it is sent nowhere and not parked. A SkyWatcher's driver finds a lost position out itself (#1954), and a mount without goto is sent nowhere |
+| The mount, tracking | One that points where it did and does not track any more is pointed at its target again; that is no limit of its own |
+| A goto under way | Counts as arrived only where the mount points where it was sent (`StandsWhereItWasSentAsync`): a driver may stop a goto it finds under way |
+| A focuser (`LookWhatTheFocuserCountsAsync`) | Has to count as it did: between where it last stood still and where it was sent since. Else the move that was about to be told, or told again, is not: from a counter that begins at zero it would go to the end stop. The next one starts from what it says |
+| A camera | The profile's readout mode at once; the run's gain, offset and cooling as its next exposure starts (`KeepAsync`, `KeepCooledAsync`). An exposure that was under way is lost |
+| A filter wheel | Is turned to the plan's slot before the next light, or to the one it held where the plan names none: a QHYCFW3 starts at its first slot |
+| The guide camera, and the mount | Are opened before the guider starts (`OpenWhatItGuidesWithAsync`): the guider built in here opens neither. PHD2 has connections of its own |
+
+A device that does not answer what it is asked here is looked at again ten seconds later, and nothing else is asked of it before.
+
+**A caller that waits for a port's lock is woken when the port closes** (`ExchangeLock`, #2322). The close disposed the semaphore, which wakes nobody: a poll
+that waited for a port as it was closed never came back. A driver closes its port through `CloseAfterExchangeAsync`: after the exchange under way, and at
+once where the connection is gone.
+
+**What it does not do.**
+
+- A QHY camera's SDK gives one error for everything, so its driver does not find out. After the five minutes the run ends, as before.
+- A QHY camera and the wheel on its cable share one handle, which closes when both let go of it.
+- A Canon body has a connection of its own (`CanonCameraDriver`), which does not say when the body is gone.
+- A mount that is back and points somewhere else is not put right by a plate solve and a sync, which would save the night. It ends it.
+- Nobody is told that a device dropped off, but by the log and the run's end: #1224.
+
+Tests: `LostConnectionTests` (every family), `SessionLostConnectionTests` (what a run looks at), `SessionImagingTests.LostConnection.cs` (in the imaging
+loop), `SerialConnectionTests`, `DeviceDriverConnectionTests`. Every fake driver can be unplugged and plugged in again (`FakeDeviceDriverBase.Unplug`,
+`PlugIn`, `OpenedAgain` for what it forgot).
 
 ## A guider that is gone
 
@@ -434,8 +499,8 @@ the worked example with its specific failure-class table.
 
 | Kind of call | Helper | Behaviour on throw |
 |---|---|---|
-| Hot-path driver call (slew, expose, get image, position read, dither, guide start) | `ResilientInvokeAsync` → `ResilientCall` | Classify → retry idempotent ones with backoff + reconnect, count fault, escalate at threshold |
-| Telemetry poll (`PollDeviceStatesAsync`, cooling ramp) | `PollDriverReadAsync` / `PollDriverReadAsyncIf` | Return fallback + count consecutive failures; fire proactive reconnect at threshold |
+| Hot-path driver call (slew, expose, get image, position read, dither, guide start) | `ResilientInvokeAsync` → `ResilientCall` | Classify → retry idempotent ones with backoff, open a device again whose connection is gone, count the loss, escalate at threshold |
+| Telemetry poll (`PollDeviceStatesAsync`, cooling ramp) | `PollDriverReadAsync` / `PollDriverReadAsyncIf` | Return fallback + count consecutive failures; open the device again whose connection is gone |
 | The same, where the caller decides by the answer | `PollDriverReadOrNullAsync`; for a device's sign of life `PollSignOfLifeAsync` | Null, and the caller goes on as before |
 | A picture that is waited for | `TryGetImageAsync` | Null, as with no picture yet. Logged as a warning once until the camera gives a picture again, then as debug: the loops ask every 100 ms |
 | A status outside a run (a job of the node, a preview, a device helper) | `driver.ReadStatusAsync` | Three tries, no reconnect, then what the driver threw |
@@ -599,10 +664,11 @@ and FC.SDK's `ShutterPressesTests`.
   `PerformMeridianFlipAsync`, `RoughFocusAsync`, `AutoFocusAsync`,
   `CenterOnTargetAsync`, `CoolCamerasToSetpointAsync`. Wrap via
   `ResilientInvokeAsync`.
-- **Don't forget the `onReconnect` callback.** `ResilientInvokeAsync` is
-  preferred over `ResilientCall.InvokeAsync` because it auto-wires
-  `OnDriverReconnect`. Outside a run a status is read through
+- **A run opens a device again through `Session.OpenAgainAsync` alone.** `ResilientInvokeAsync` hands it to
+  `ResilientCall.InvokeAsync`, so call that and not the latter. Outside a run a status is read through
   `driver.ReadStatusAsync`, which never connects the device.
+- **A driver answers from memory, or with a neutral value, only after `ThrowIfConnectionLost`**, and takes a missing reply for a lost
+  connection never: only its transport, its SDK or its server says that.
 - **Pick the preset deliberately.** Most reads are `IdempotentRead`. Anything
   effectful (slew issue, exposure start, dither, guide start) is
   `NonIdempotentAction`. Absolute-target moves (focuser, filter wheel) are
@@ -623,10 +689,8 @@ and FC.SDK's `ShutterPressesTests`.
   counted via `OnDriverReconnect`, two-consecutive-lost-counted-as-faults would
   trip escalation) but the explicit "empty after reconnect" detector is not
   implemented. Candidate for a follow-up PR.
-- **AbortSlew-first on reconnect.** Risk mitigation from the PLAN. Current code
-  handles it via the `IsSlewingAsync` check before re-issuing in
-  `PerformMeridianFlipAsync`; only material if a cold reconnect leaves a slew
-  queued at the mount. Can be a driver-level concern.
+- **AbortSlew-first on reconnect.** Risk mitigation from the PLAN. A mount that is back and still slews goes on
+  with its goto (`LookWhereTheMountPointsAsync`), and one that stands is asked whether it got there.
 
 ## Commits
 

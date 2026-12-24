@@ -22,6 +22,9 @@ internal sealed partial class AscomDispatchDevice : IDisposable
 
     private readonly RenewableDispatchTransport _renewable;
 
+    /// <inheritdoc cref="RenewableDispatchTransport.IsHosted"/>
+    public bool IsHosted => _renewable.IsHosted;
+
     /// <summary>Makes the COM object anew, for this wrapper and every other over the same device (<see cref="Dispatch"/>).</summary>
     public void Renew() => _renewable.Renew();
 

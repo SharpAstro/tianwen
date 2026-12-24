@@ -79,7 +79,7 @@ Written 2026-08-29, when the user referenced Frank FreeStar8n's MetaGuide. Two d
 | [skymap-gpu-overlays](skymap-gpu-overlays.md) | **PARTIAL ~35%** |
 | [tui-live-session-parity](tui-live-session-parity.md) | **PARTIAL ~20%** |
 | [first-light-resilience](first-light-resilience.md) | **DONE** (2 of 3 sub-plans shipped; sub-plan 3 deferred) |
-| [driver-resilience](driver-resilience.md) | **DONE** (merged to main as 6 PRs + ARCH doc) |
+| [driver-resilience](driver-resilience.md) | **DONE** (merged to main as 6 PRs + ARCH doc; since 12.0 a run opens a device again whose connection is gone, [the chapter](../architecture/driver-resilience.md#a-connection-that-is-gone)). Open: telling a person that a device dropped off (#1224), and the list of reads that still answer for a device that did not (#810) |
 | [fov-obstruction-detection](fov-obstruction-detection.md) | **DONE** (merged to main; scout UI/WebSocket surfacing, single-frame retry, Layer-2 recovery test all shipped) |
 | [catalog-binary-format](catalog-binary-format.md) | **DONE** (Option D + Phase 2A + 2B + both halves of 2C; init 729 -> 343 ms) |
 | [polar-alignment](polar-alignment.md) | **DONE ~85%** (Phases 1-5 shipped; refraction-corrected apparent pole + live pressure/temperature still pending) |
@@ -202,7 +202,7 @@ with mermaid state diagrams.
   `AbsoluteMove`. PR-B1 `1ce1d56`.
 - Phase 2 (hot-path audit / wrapping): **DONE**; idempotent reads (PR-B2 `be911f4`) and
   non-idempotent actions (PR-B3 `b1f02ba`) in `Session.Imaging.cs` and `Session.Focus.cs`.
-  Uniform via `Session.ResilientInvokeAsync` which auto-wires `OnDriverReconnect`.
+  Uniform via `Session.ResilientInvokeAsync`, which has a device opened again whose connection is gone (`OpenAgainAsync`, since 12.0).
 - Phase 3 (in-flight exposure handling): **PARTIAL**; `ImageLoopNextAction.DeviceUnrecoverable`
   added + escalation short-circuit wired. The explicit "GetImageAsync empty after
   reconnect → re-issue StartExposure without counting the frame" detector is not yet

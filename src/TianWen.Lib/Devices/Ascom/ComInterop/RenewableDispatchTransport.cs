@@ -16,6 +16,9 @@ internal sealed class RenewableDispatchTransport(Func<IDispatchTransport> create
 
     private IDispatchTransport Current => Volatile.Read(ref _current);
 
+    /// <summary>Whether the object lives in a helper process of ours, which is reached through a pipe.</summary>
+    public bool IsHosted => Current is RemoteDispatchTransport;
+
     /// <summary>
     /// Makes the object anew. The one before is only let go of, and never released: another thread may be inside a call on it, which a release would take the
     /// object away from, and its program is gone in any case. A helper process of ours is ended, which its own lock makes safe.

@@ -158,7 +158,8 @@ exception. `ResilientCall.IsTransient` (`src/TianWen.Lib/Sequencing/ResilientCal
 disposed-object, timeout and COM exceptions but **not `InvalidOperationException` or `FormatException`**, so
 every throw below gets no retry, no reconnect and no fault count. "Missing" includes a read the caller's own
 token ended: the transport's read helpers swallow that cancellation and report no reply. **#810** marks a
-violation; `InvalidOperation` is short for `InvalidOperationException`.
+violation; `InvalidOperation` is short for `InvalidOperationException`. A connection that is gone is another matter
+([`driver-resilience.md`](driver-resilience.md#a-connection-that-is-gone)): every exchange then throws an `IOException`, and a connect opens the mount again.
 
 | Member | Wire | Not connected | Connected: reply missing or timed out | Connected: reply does not parse |
 |---|---|---|---|---|
@@ -170,8 +171,8 @@ violation; `InvalidOperation` is short for `InvalidOperationException`.
 | `SetTrackingSpeedAsync` (virtual) | `:TQ#` / `:TL#` | `InvalidOperation` | no reply is read, so a lost command is invisible | n/a |
 | `GetAlignmentAsync` | `:GW#`, byte 1 | `InvalidOperation` | `InvalidOperation` (**#810**, wrong type) | `InvalidOperation` for a byte other than `A` `P` `G` (**#810**, wrong type) |
 | `IsTrackingAsync` (virtual) | `:GW#`, byte 2 | `InvalidOperation` | `InvalidOperation` (**#810**, wrong type) | `false` for any byte but `T` (**#810**) |
-| `SetTrackingAsync` (virtual) | pulse check, `:D#`, then `:AP#` / `:AL#` | `InvalidOperation` | `:D#` reads "not slewing" (**#810**) and the command goes out unacknowledged | as missing |
-| `IsSlewingAsync` (virtual) | `:D#` | `false` | `false`, "not slewing" (**#810**) | `false` for any first byte but `\|` or 0x7F, and for a reply over 9 bytes (**#810**) |
+| `SetTrackingAsync` (virtual) | pulse check, `:D#`, then `:AP#` / `:AL#` | `InvalidOperation` | `:D#`: `IOException`, and nothing goes out; the command itself is unacknowledged | as `IsSlewingAsync` |
+| `IsSlewingAsync` (virtual) | `:D#` | `false` | `IOException` (since 12.0; it read "not slewing", which ended a wait for the slew with the mount on its way) | `false` for any first byte but `\|` or 0x7F (**#810**) |
 | `IsPulseGuidingAsync` | none: true until the end tick `StartPulseGuideAsync` set | the local clock | n/a | n/a |
 | `AtHomeAsync`, `AtParkAsync` (virtual) | none: always `false` | | | |
 | `TryGetUTCDateFromMountAsync` | `:GC#`, `:GL#`, `:GG#`; date + time + offset, kind UTC | `null` | `InvalidOperation` (**#810**, wrong type) | `InvalidOperation` (**#810**, wrong type) |
@@ -189,8 +190,8 @@ violation; `InvalidOperation` is short for `InvalidOperationException`.
 | `SetSideOfPierAsync`, `MoveAxisAsync`, `UnparkAsync` (virtual), the four rate setters | none: always `InvalidOperation` | | | |
 | `ParkAsync` (virtual) | `:hP#` | `InvalidOperation` | not read | n/a |
 | `StartPulseGuideAsync` | `:GW#` tracking check, end tick, `:Mg` | `InvalidOperation` | `:GW#`: `InvalidOperation` (**#810**, wrong type); `:Mg` is not acknowledged | a `:GW#` byte 2 other than `T`: `InvalidOperation`, "tracking is off" |
-| `BeginSlewRaDecAsync` | pulse check, `:D#`, `:GR#` + `:Sr`, `:GD#` + `:Sd`, `:MS#` | `InvalidOperation` | `:D#` reads "not slewing" and the slew proceeds (**#810**); any later reply: `InvalidOperation` (**#810**, wrong type) | a garbage `:GR#` reads as high precision; a refused ack: `InvalidOperation` |
-| `AbortSlewAsync` | pulse check, `:D#`, `:Q#` only while slewing | returns, having sent nothing | `:D#` reads "not slewing", `:Q#` is never sent, and the call returns normally (**#810**) | as missing (**#810**) |
+| `BeginSlewRaDecAsync` | pulse check, `:D#`, `:GR#` + `:Sr`, `:GD#` + `:Sd`, `:MS#` | `InvalidOperation` | `:D#`: `IOException`; any later reply: `InvalidOperation` (**#810**, wrong type) | a garbage `:GR#` reads as high precision; a refused ack: `InvalidOperation` |
+| `AbortSlewAsync` | pulse check, `:D#`, `:Q#` only while slewing | returns, having sent nothing | `:D#`: `IOException`; it read "not slewing", so `:Q#` was never sent and the call returned normally | a garbage `:D#` still does that (**#810**) |
 | `SyncRaDecAsync` | side of pier, `:Sr`, `:Sd`, `:CM#` | `InvalidOperation` | `InvalidOperation` (**#810**, wrong type) | a garbage `:GR#` gives `Unknown`, then `InvalidOperation`; an empty `:CM#` reply throws |
 | `TimeIsSetByUs` | set by `SetUTCDateAsync` | | | |
 
@@ -252,7 +253,7 @@ which is also the serial device `FakeDevice` hands any mount port it has no othe
   `FakeMeadeLX200ProtocolMountDriver.SerialDevice` (and OnStep's) hands the fake to a test.
 
 Simpler than a real mount: every reply is already in memory, so a read never waits and a missing reply returns
-at once rather than at the caller's token, and there is no lost-reply knob (#810 asks for one). `:SL` answers an
+at once rather than at the caller's token. `RepliesToLose` loses the next replies, and `IsUnplugged` takes the mount away under its driver. `:SL` answers an
 unterminated `0`, which the fake's terminated read swallows as no reply; the date `:SL` / `:SC` set is never
 read back, and `TimeIsSetByUs` stays `false` (the ack read takes the first line of `:SC`'s block and the second
 discard read finds nothing). `:hP#` and the site-name commands are not implemented, so their write fails and
@@ -266,9 +267,7 @@ lunar; `OnStepMountTests` pins the same slew and site for OnStep. `MeadeLX200Rep
 ## Known issues
 
 - **#810, reads that invent a value or throw the wrong type** (the Mapping table). One line each:
-  `IsSlewingAsync` should throw `IOException` when connected and no terminated reply arrived (today a lost `:D#`
-  ends `WaitForSlewCompleteAsync` early, lets `SetTrackingAsync` and `BeginSlewRaDecAsync` through, and turns
-  `AbortSlewAsync` into a silent no-op); every missing-reply `InvalidOperationException` should be an
+  every missing-reply `InvalidOperationException` should be an
   `IOException`; a `NaN` from `HMSToHours` / `DMSToDegree` should throw `IOException`; `IsTrackingAsync` should
   throw on a byte other than `T` or `N` (the fake's two); a missing `:SL` / `:SC` ack should throw rather than
   pass. The session's meridian flip takes a slewing state it could not read for "still slewing", so it is ready for the throw.
