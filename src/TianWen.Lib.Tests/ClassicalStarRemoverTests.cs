@@ -13,7 +13,11 @@ using Xunit;
 
 namespace TianWen.Lib.Tests;
 
-/// <summary>The plate of a colour field whose three channels have unequal skies and gains, made once for the tests that read it.</summary>
+/// <summary>
+/// The plate of a colour field whose three channels have unequal skies and gains, made once for the tests that read it. It has four burnt-out stars: with
+/// five the photo would say how much light a star has, and they would go by their own (#2915). So they go by the field's form, which leaves something on a
+/// star's rim that is found as a source, and one of the tests is about such a source.
+/// </summary>
 public sealed class UnequalSkiesFixture : IAsyncLifetime
 {
     private StarlessPlate? _plate;
@@ -21,7 +25,9 @@ public sealed class UnequalSkiesFixture : IAsyncLifetime
     internal StarlessPlate Plate => _plate ?? throw new InvalidOperationException("the plate is not made yet");
 
     public async ValueTask InitializeAsync() => _plate = await ClassicalStarRemover.BuildAsync(
-        ClassicalStarRemoverTests.MakeField(3, skies: [0.20, 0.08, 0.01], gains: [0.8, 1.0, 0.003]).Image, cancellationToken: TestContext.Current.CancellationToken);
+        ClassicalStarRemoverTests.MakeField(3, skies: [0.20, 0.08, 0.01], gains: [0.8, 1.0, 0.003], burntOut: false,
+            extra: [.. new[] { (850.0, 150.0), (150.0, 850.0), (850.0, 850.0), (512.0, 900.0) }.Select(static at => new ClassicalStarRemoverTests.Injected(at.Item1, at.Item2, 20.0, true))]).Image,
+        cancellationToken: TestContext.Current.CancellationToken);
 
     public ValueTask DisposeAsync() => ValueTask.CompletedTask;
 }
@@ -62,7 +68,10 @@ public class ClassicalStarRemoverTests(UnequalSkiesFixture unequal, ITestOutputH
     // BurntOut: the scene's five burnt-out stars, just as many as it takes to read off how high this photo's stars burn out.
     // Clear: places with no random star within 30 px, as at the knot.
     // Red: how far off green's place, px, its stars lie at the middle, and by what share the lens draws it larger.
-    internal static Field MakeField(int channels, int seed = 7, (double X, double Y, double Peak)? giant = null, bool textured = false, Injected[]? extra = null, double[]? skies = null, double[]? gains = null, (int X, int Y, double Sigmas)[]? dents = null, int? dentChannel = null, double correlation = 0.35, (double X, double Y, double Peak, double Radius)[]? flats = null, (double X, double Y, double Peak, double Widths)[]? blobs = null, bool burntOut = true, (double X, double Y)[]? clear = null, (double Dx, double Dy, double Larger) red = default)
+    // Clip: how high stars burn out; a real photo's do at 5,000 to 10,000 noises, this scene's at 1,000 unless a test asks for more.
+    // Slope: how much the sky rises from left to right, noises a pixel, part of the truth.
+    // Glow: the light that a star of height one has so many px beside and under its middle on top of its form: an aureole, spikes.
+    internal static Field MakeField(int channels, int seed = 7, (double X, double Y, double Peak)? giant = null, bool textured = false, Injected[]? extra = null, double[]? skies = null, double[]? gains = null, (int X, int Y, double Sigmas)[]? dents = null, int? dentChannel = null, double correlation = 0.35, (double X, double Y, double Peak, double Radius)[]? flats = null, (double X, double Y, double Peak, double Widths)[]? blobs = null, bool burntOut = true, (double X, double Y)[]? clear = null, (double Dx, double Dy, double Larger) red = default, double clip = Clip, double slope = 0.0, Func<double, double, double>? glow = null)
     {
         var rng = new Random(seed);
         var alpha = Fwhm / (2.0 * Math.Sqrt(Math.Pow(2.0, 1.0 / Beta) - 1.0));
@@ -79,7 +88,7 @@ public class ClassicalStarRemoverTests(UnequalSkiesFixture unequal, ITestOutputH
                 for (var x = 0; x < Size; x++)
                 {
                     var nebula = 0.03 * Math.Exp(-((x - 400.0) * (x - 400.0) + (y - 600.0) * (y - 600.0)) / (2 * 120.0 * 120.0));
-                    var gradient = 0.01 * x / Size;
+                    var gradient = (0.01 * x / Size) + (slope * Sigma * x);
                     var ks = knot.Fwhm / 2.3548;
                     var knotValue = knot.Peak * Math.Exp(-((x - knot.X) * (x - knot.X) + (y - knot.Y) * (y - knot.Y)) / (2 * ks * ks));
                     var ripple = textured
@@ -141,6 +150,10 @@ public class ClassicalStarRemoverTests(UnequalSkiesFixture unequal, ITestOutputH
             {
                 var (x, y) = c == 0 ? InRed(s.X, s.Y, red) : (s.X, s.Y);
                 Render(plane, x, y, s.Peak * gains[c], alpha, Beta);
+                if (glow is not null)
+                {
+                    AddGlow(plane, x, y, s.Peak * gains[c], s.Saturated ? 90 : 20, glow);
+                }
             }
             planes[c] = new float[Size, Size];
             for (var y = 0; y < Size; y++)
@@ -148,7 +161,7 @@ public class ClassicalStarRemoverTests(UnequalSkiesFixture unequal, ITestOutputH
                 for (var x = 0; x < Size; x++)
                 {
                     var absent = x < Ring || y < Ring || x >= Size - Ring || y >= Size - Ring;
-                    var v = Math.Min(plane[y * Size + x], (float)Clip);
+                    var v = Math.Min(plane[y * Size + x], (float)clip);
                     planes[c][y, x] = absent ? 0f : v;
                     if (absent)
                     {
@@ -164,8 +177,9 @@ public class ClassicalStarRemoverTests(UnequalSkiesFixture unequal, ITestOutputH
                 }
             }
         }
-        var meta = new ImageMeta { SensorType = channels == 3 ? SensorType.Color : SensorType.Monochrome };
-        var image = new Image(planes, BitDepth.Float32, (float)Clip, 0f, 0f, meta);
+        // Its values are 0 to 1 also where its stars burn out higher: taken for camera counts, it has no star that the finder sees.
+        var meta = new ImageMeta { SensorType = channels == 3 ? SensorType.Color : SensorType.Monochrome, UnitReferred = true };
+        var image = new Image(planes, BitDepth.Float32, (float)clip, 0f, 0f, meta);
         return new Field(image, truth, stars, knot);
     }
 
@@ -250,6 +264,20 @@ public class ClassicalStarRemoverTests(UnequalSkiesFixture unequal, ITestOutputH
         }
     }
 
+    private static void AddGlow(float[] plane, double cx, double cy, double peak, int reach, Func<double, double, double> glow)
+    {
+        for (var y = Math.Max(0, (int)cy - reach); y <= Math.Min(Size - 1, (int)cy + reach); y++)
+        {
+            for (var x = Math.Max(0, (int)cx - reach); x <= Math.Min(Size - 1, (int)cx + reach); x++)
+            {
+                plane[(y * Size) + x] += (float)(peak * glow(x - cx, y - cy));
+            }
+        }
+    }
+
+    // The wide glow that a real photo's stars have round them, a ten-thousandth of their height 25 px out: the form's own light is long gone there.
+    private static double Aureole(double dx, double dy) => 0.01 * Math.Pow(1.0 + (((dx * dx) + (dy * dy)) / 36.0), -1.5);
+
     private static FittedStar? Nearest(StarlessPlate plate, double x, double y, double within = 1.5)
     {
         FittedStar? best = null;
@@ -287,6 +315,27 @@ public class ClassicalStarRemoverTests(UnequalSkiesFixture unequal, ITestOutputH
             }
         }
         return Math.Sqrt(sum2 / Math.Max(1, n)) / Sigma;
+    }
+
+    // The mean of plate minus truth in a ring round a point, in noise sigma, on channel c; of its left half alone for side -1, its right for +1.
+    private static double RingError(StarlessPlate plate, Field field, double x, double y, double from, double to, int c, int side = 0)
+    {
+        var plane = plate.Plate.GetChannelSpan(c);
+        double sum = 0;
+        var n = 0;
+        for (var yy = (int)(y - to); yy <= y + to; yy++)
+        {
+            for (var xx = (int)(x - to); xx <= x + to; xx++)
+            {
+                var d2 = ((xx - x) * (xx - x)) + ((yy - y) * (yy - y));
+                if (d2 >= from * from && d2 < to * to && (side == 0 || (xx - x) * side > 0))
+                {
+                    sum += plane[(yy * Size) + xx] - field.Truth[c][(yy * Size) + xx];
+                    n++;
+                }
+            }
+        }
+        return sum / n / Sigma;
     }
 
     [Fact(Timeout = 300_000)]
@@ -364,37 +413,307 @@ public class ClassicalStarRemoverTests(UnequalSkiesFixture unequal, ITestOutputH
         }
     }
 
+    // Six burnt-out stars three to seven times as high as the photo burns out, their burnt tops under 3 px in radius.
+    private static Injected[] BrightBurntOut(double clip) => [.. new[] { (250.3, 250.7), (640.0, 180.4), (420.6, 760.2), (700.8, 520.5), (900.4, 400.0), (200.0, 640.9) }
+        .Select((at, i) => new Injected(at.Item1, at.Item2, (3.0 + (0.8 * i)) * clip, true))];
+
+    /// <summary>
+    /// The form of a photo's stars is one for all of them, and off by some ten-thousandths of a star's height, which is whole noises under a real photo's
+    /// brightest (#2915, measured there: a drawn star is of the form it is drawn by). So a burnt-out star that high, here 15,000 to 35,000 noises, goes by
+    /// its own light, and leaves nothing. The sky here rises by .3 noises a pixel: read off the lower sides, its own light would take a cone of that along.
+    /// </summary>
+    [Fact(Timeout = 300_000)]
+    public async Task ABrightBurntOutStarGoesByItsOwnLightAndLeavesNothing()
+    {
+        const double Deep = 5.0;
+        var bright = BrightBurntOut(Deep);
+        var field = MakeField(3, extra: bright, clear: [.. bright.Select(static s => (s.X, s.Y))], clip: Deep, slope: 0.3);
+        var plate = await ClassicalStarRemover.BuildAsync(field.Image, cancellationToken: TestContext.Current.CancellationToken);
+
+        var worst = 0.0;
+        foreach (var s in bright)
+        {
+            var fitted = Nearest(plate, s.X, s.Y, 2.0).ShouldNotBeNull();
+            for (var c = 0; c < 3; c++)
+            {
+                var (near, far) = (RingError(plate, field, s.X, s.Y, 5.0, 9.0, c), RingError(plate, field, s.X, s.Y, 9.0, 16.0, c));
+                output.WriteLine($"({s.X}, {s.Y}) {s.Peak / Sigma:F0} noises, {fitted.Model}, {"RGB"[c]}: {near:+0.00;-0.00} noises at 5 to 9 px, {far:+0.00;-0.00} at 9 to 16");
+                worst = Math.Max(worst, Math.Max(Math.Abs(near), Math.Abs(far)));
+            }
+            fitted.Model.ShouldBe(StarFitModel.OwnLight);
+            (fitted.Amplitude / (s.Peak * 0.8)).ShouldBe(1.0, 0.15, "the table keeps how high it is (its gains are .8 in the middle), which the training's stars are drawn by");
+        }
+        worst.ShouldBeLessThan(1.2);
+    }
+
+    /// <summary>
+    /// A star's light is held to a floor, the sky's own level, and that floor slopes as the sky does. Held level, it kept the subtraction from taking the
+    /// star's whole light on its downhill side, out where the light is small: 1.5 noises stayed downhill there and 1.0 uphill (#2915). The sky here rises to the right.
+    /// </summary>
+    [Fact(Timeout = 300_000)]
+    public async Task ABrightStarOnASlopingSkyLeavesAsLittleDownhillAsUphill()
+    {
+        const double Deep = 5.0;
+        var bright = BrightBurntOut(Deep);
+        var field = MakeField(3, extra: bright, clear: [.. bright.Select(static s => (s.X, s.Y))], clip: Deep, slope: 0.3, glow: Aureole);
+        var plate = await ClassicalStarRemover.BuildAsync(field.Image, cancellationToken: TestContext.Current.CancellationToken);
+
+        // The two brightest, 31,000 and 35,000 noises high.
+        foreach (var s in bright[^2..])
+        {
+            for (var c = 0; c < 3; c++)
+            {
+                var (down, up) = (RingError(plate, field, s.X, s.Y, 28.0, 40.0, c, side: -1), RingError(plate, field, s.X, s.Y, 28.0, 40.0, c, side: 1));
+                output.WriteLine($"({s.X}, {s.Y}) {"RGB"[c]}: {down:+0.00;-0.00} noises downhill, {up:+0.00;-0.00} uphill, 28 to 40 px out");
+                (down - up).ShouldBeLessThan(0.3);
+            }
+        }
+    }
+
+    /// <summary>
+    /// A star so large that no form is fitted to its wings still says how high it is in its row, by the others' light, where it lights a nebula: the
+    /// light it is taken out by has its burnt top in the middle, a small part of its height.
+    /// </summary>
+    [Fact(Timeout = 300_000)]
+    public async Task AStarSizedByTheOthersSaysThatHeightNotItsBurntTop()
+    {
+        // Eight times where the photo burns out, and too wide in its burnt top for its wings to be fitted: its height comes from the others' light.
+        var lit = new Injected(530.3, 380.4, 8.0, true);
+        (double X, double Y, double Peak, double Widths) nebula = (lit.X, lit.Y, 80 * Sigma, 8.0);
+        Injected[] bright = [.. BrightBurntOut(Clip), lit];
+        var field = MakeField(1, extra: bright, clear: [.. bright.Select(static s => (s.X, s.Y))], blobs: [nebula]);
+        var plate = await ClassicalStarRemover.BuildAsync(field.Image, cancellationToken: TestContext.Current.CancellationToken);
+
+        TellStarsNear(plate, lit.X, lit.Y, 20.0);
+        var fitted = Nearest(plate, lit.X, lit.Y, 2.0).ShouldNotBeNull();
+        fitted.Model.ShouldBe(StarFitModel.OthersLight);
+        output.WriteLine($"{fitted.Amplitude:F2} for a star {lit.Peak:F1} high that burns out at {Clip}");
+        // The nebula counts into what the others' light says, so only that it is a height above the burnt top, which the row had said before.
+        ((double)fitted.Amplitude).ShouldBeGreaterThan(Clip);
+        fitted.ChannelAmplitudes.ShouldAllBe(a => a > Clip);
+    }
+
+    /// <summary>
+    /// A nebula that a star lights up is as round about it as the star's own light. NGC 2023 and IC 435 were gone from the Horsehead photo's plate, with
+    /// their stars taken by their own light (#2915). The photo's other bright stars say how much of it is the star's. Of a double star the second is found
+    /// once the first is out, and what is left round it then is the nebula and not its own light.
+    /// </summary>
+    [Theory(Timeout = 300_000)]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ANebulaRoundABurntOutStarStays(bool isDouble)
+    {
+        var lit = new Injected(530.3, 380.4, isDouble ? 2.6 : 5.0, true);
+        (double X, double Y, double Peak, double Widths) nebula = (lit.X, lit.Y, 40 * Sigma, 8.0);
+        Injected[] bright = [.. BrightBurntOut(Clip), lit, .. isDouble ? [new Injected(534.3, 379.8, 1.4, true)] : Array.Empty<Injected>()];
+        var field = MakeField(1, extra: bright, clear: [.. bright.Select(static s => (s.X, s.Y))], blobs: [nebula]);
+        var plate = await ClassicalStarRemover.BuildAsync(field.Image, cancellationToken: TestContext.Current.CancellationToken);
+
+        TellStarsNear(plate, lit.X, lit.Y, 20.0);
+        Nearest(plate, lit.X, lit.Y, 2.0).ShouldNotBeNull().Model.ShouldBe(StarFitModel.OthersLight);
+        // Its middle is filled, which makes it as bright as the nebula is round that place, and that is 12 noises less than at its peak.
+        foreach (var (from, to, limit) in new[] { (0.0, 8.0, 18.0), (12.0, 16.0, 3.0), (16.0, 24.0, 2.0) })
+        {
+            var error = RingError(plate, field, lit.X, lit.Y, from, to, 0);
+            output.WriteLine($"{from:F0} to {to:F0} px: {error:+0.00;-0.00} noises off a nebula 40 noises high");
+            Math.Abs(error).ShouldBeLessThan(limit);
+        }
+    }
+
+    private void TellStarsNear(StarlessPlate plate, double x, double y, double within)
+    {
+        foreach (var s in plate.Stars.Where(s => Math.Abs(s.X - x) < within && Math.Abs(s.Y - y) < within))
+        {
+            output.WriteLine($"({s.X:F1}, {s.Y:F1}) {s.Outcome} {s.Model} z={s.Significance:F0} saturated={s.Saturated} A={s.Amplitude / Sigma:F0} second={s.SecondPass}");
+        }
+    }
+
+    /// <summary>
+    /// A star beside a much brighter one stands in that one's light, which is as little its own as a nebula, and it may be looked at first: here it is on the
+    /// tile that is worked first. A pair of Orion's stayed in its plate as the nebula of the star beside it (#2915). Looked at again with that one out, it is as
+    /// high as it is, which its wings did not tell before.
+    /// </summary>
+    [Fact(Timeout = 300_000)]
+    public async Task AMuchBrighterNeighbourIsNoNebula()
+    {
+        const double Deep = 5.0;
+        var beside = new Injected(ClassicalStarRemover.TileSize - 10.7, 400.4, 10.0, true);
+        var brighter = new Injected(ClassicalStarRemover.TileSize + 9.8, 405.9, 150.0, true);
+        Injected[] bright = [.. BrightBurntOut(Deep), beside, brighter];
+        var field = MakeField(1, extra: bright, clear: [.. bright.Select(static s => (s.X, s.Y))], clip: Deep, glow: Aureole);
+        var plate = await ClassicalStarRemover.BuildAsync(field.Image, cancellationToken: TestContext.Current.CancellationToken);
+
+        TellStarsNear(plate, ClassicalStarRemover.TileSize, 403, 30.0);
+        foreach (var star in new[] { beside, brighter })
+        {
+            Nearest(plate, star.X, star.Y, 2.0).ShouldNotBeNull().Model.ShouldNotBe(StarFitModel.OthersLight);
+            foreach (var (from, to) in new[] { (0.0, 8.0), (8.0, 16.0), (16.0, 24.0) })
+            {
+                var error = RingError(plate, field, star.X, star.Y, from, to, 0);
+                output.WriteLine($"({star.X}, {star.Y}) {star.Peak / Sigma:F0} noises, {from:F0} to {to:F0} px: {error:+0.00;-0.00} noises");
+                Math.Abs(error).ShouldBeLessThan(2.0);
+            }
+        }
+        var again = Nearest(plate, beside.X, beside.Y, 2.0).ShouldNotBeNull();
+        again.Model.ShouldBe(StarFitModel.OwnLight);
+        (again.Amplitude / beside.Peak).ShouldBe(1.0, 0.15);
+    }
+
+    /// <summary>
+    /// How much light a star has far out is told by the photo's others, in most of which it is lost in the noise there. Read off each only as far as its own
+    /// light was seen, the others' ended at 20 px: the Running Chicken's brightest star was over four times it 27 px out, and kept its glow for a nebula. What
+    /// such a star stands on is as much the same all round it as its light is, and stays: a wide faint nebula here, and the bend of the sky about both. Orion's
+    /// photo lost 5 to 9 noises of NGC 1977 out to 100 px from its two stars, taken for a filter's reflection (#2915).
+    /// </summary>
+    [Fact(Timeout = 300_000)]
+    public async Task AStarFarBrighterThanTheOthersHasTheLightThatTheyHaveAndLeavesWhatItStandsOn()
+    {
+        const double Deep = 5.0;
+        var alone = new Injected(330.3, 330.8, 400.0, true);
+        var onNebula = new Injected(700.2, 690.6, 60.0, true);
+        (double X, double Y, double Peak, double Widths) nebula = (onNebula.X, onNebula.Y, 2.4 * Sigma, 40.0);
+        Injected[] others = [.. Enumerable.Range(0, 49).Select(static i => new Injected(120.0 + (130.0 * (i % 7)) + (0.13 * i), 122.0 + (130.0 * (i / 7)) + (0.07 * i), 4.0 * Deep, true))
+            .Where(s => new[] { alone, onNebula }.All(b => Math.Abs(s.X - b.X) > 70.0 || Math.Abs(s.Y - b.Y) > 70.0))];
+        Injected[] bright = [alone, onNebula, .. others];
+        // A tenth of the other scenes' glow, as real photos have it: a star of 20,000 noises has a quarter of a noise left 25 px out.
+        var field = MakeField(1, extra: bright, clear: [.. bright.Select(static s => (s.X, s.Y))], clip: Deep, burntOut: false, blobs: [nebula], glow: static (dx, dy) => 0.1 * Aureole(dx, dy));
+        var plate = await ClassicalStarRemover.BuildAsync(field.Image, cancellationToken: TestContext.Current.CancellationToken);
+
+        var worst = 0.0;
+        foreach (var star in new[] { alone, onNebula })
+        {
+            foreach (var (from, to) in new[] { (12.0, 20.0), (20.0, 28.0), (28.0, 40.0), (40.0, 55.0) })
+            {
+                var error = RingError(plate, field, star.X, star.Y, from, to, 0);
+                output.WriteLine($"({star.X}, {star.Y}) {star.Peak / Sigma:F0} noises, {others.Length} others of {others[0].Peak / Sigma:F0}, {from:F0} to {to:F0} px: {error:+0.00;-0.00} noises");
+                worst = Math.Max(worst, Math.Abs(error));
+            }
+            Nearest(plate, star.X, star.Y, 2.0).ShouldNotBeNull().Model.ShouldNotBe(StarFitModel.OthersLight);
+        }
+        // A noise is under three millionths of the brighter one's height.
+        worst.ShouldBeLessThan(1.3);
+    }
+
+    /// <summary>
+    /// A burnt-out star's top is not flat in a real stack: it differs by some percent from side to side, and what is within 2 % of its highest pixel lay
+    /// 1.8 px beside the middle of a star of the Running Chicken photo. A white blob was left on one side of it and a hole on the other (#2915).
+    /// </summary>
+    [Fact(Timeout = 300_000)]
+    public async Task ABurntOutTopHigherOnOneSideHasItsMiddleWhereItsLightHas()
+    {
+        const double Deep = 5.0;
+        Injected[] bright = [.. BrightBurntOut(Deep).Select(static s => s with { Peak = 2.0 * s.Peak })];
+        // The left of each top 5 % lower than its right.
+        var uneven = bright.SelectMany(static s => Enumerable.Range(0, 49).Select(i => (X: (int)Math.Round(s.X) - 3 + (i % 7), Y: (int)Math.Round(s.Y) - 3 + (i / 7)))
+            .Where(at => at.X < s.X && Math.Sqrt(((at.X - s.X) * (at.X - s.X)) + ((at.Y - s.Y) * (at.Y - s.Y))) < 3.0)
+            .Select(static at => (at.X, at.Y, -0.05 * Deep / Sigma))).ToArray();
+        var field = MakeField(1, extra: bright, clear: [.. bright.Select(static s => (s.X, s.Y))], clip: Deep, dents: uneven, glow: Aureole);
+        var plate = await ClassicalStarRemover.BuildAsync(field.Image, cancellationToken: TestContext.Current.CancellationToken);
+
+        foreach (var s in bright)
+        {
+            var fitted = Nearest(plate, s.X, s.Y, 3.0).ShouldNotBeNull();
+            var error = RingError(plate, field, s.X, s.Y, 0.0, 10.0, 0);
+            output.WriteLine($"({s.X}, {s.Y}) {s.Peak / Sigma:F0} noises, {fitted.Model}: found {fitted.X - s.X:+0.00;-0.00}, {fitted.Y - s.Y:+0.00;-0.00} px off, {error:+0.00;-0.00} noises left to 10 px");
+            Math.Sqrt(((fitted.X - s.X) * (fitted.X - s.X)) + ((fitted.Y - s.Y) * (fitted.Y - s.Y))).ShouldBeLessThan(0.4);
+            Math.Abs(error).ShouldBeLessThan(3.0);
+        }
+    }
+
+    // Where the drawn telescope's spikes point, degrees.
+    private static readonly double[] SpikeDegrees = [20.0, 110.0, 200.0, 290.0];
+
+    // As the Running Chicken photo's are, whose brightest star is 440,000 noises high, at ten times the light for stars a tenth as high: dark 34 px from the
+    // star, and there again past that.
+    private static double AureoleAndSpikes(double dx, double dy)
+    {
+        var light = Aureole(dx, dy);
+        foreach (var degrees in SpikeDegrees)
+        {
+            var (sin, cos) = Math.SinCos(double.DegreesToRadians(degrees));
+            var (along, across) = ((dx * cos) + (dy * sin), (dy * cos) - (dx * sin));
+            if (along > 0)
+            {
+                var turn = Math.PI * along / 34.0;
+                light += 2.5e-3 * Math.Pow(turn < 1e-6 ? 1.0 : Math.Sin(turn) / turn, 2.0) * Math.Exp(-across * across / 4.5);
+            }
+        }
+        return light;
+    }
+
+    /// <summary>
+    /// The spikes of a telescope's spider are taken off every bright star at once (<see cref="SharedSpikes"/>). Found one star at a time they came out as rows
+    /// of small stars, and where that row broke the end of a spike stood in the plate (#2915, the Running Chicken photo).
+    /// </summary>
+    [Fact(Timeout = 300_000)]
+    public async Task TheSpikesThatABrightStarSharesWithTheOthersComeOutToTheirEnds()
+    {
+        const double Deep = 5.0;
+        var bright = BrightBurntOut(Deep);
+        var field = MakeField(1, extra: bright, clear: [.. bright.Select(static s => (s.X, s.Y))], clip: Deep, glow: AureoleAndSpikes);
+        var plate = await ClassicalStarRemover.BuildAsync(field.Image, cancellationToken: TestContext.Current.CancellationToken);
+
+        foreach (var s in bright)
+        {
+            foreach (var (from, to) in new[] { (10, 20), (20, 30), (30, 40), (45, 57) })
+            {
+                var left = SpikeDegrees.Select(degrees => AlongError(plate, field, s.X, s.Y, degrees, from, to)).ToArray();
+                output.WriteLine($"({s.X}, {s.Y}) {s.Peak / Sigma:F0} noises, {from} to {to} px along each spike: {string.Join(" ", left.Select(static v => v.ToString("+0.00;-0.00")))} noises left");
+                // Under a filled place there is other noise than there was, 0.4 noises of it in the middle over 30 pixels.
+                left.ShouldAllBe(static v => Math.Abs(v) < 2.2);
+                Math.Abs(left.Average()).ShouldBeLessThan(1.2);
+            }
+        }
+    }
+
+    // The mean of plate minus truth along a ray from a point, 3 px wide, in noise sigma.
+    private static double AlongError(StarlessPlate plate, Field field, double x, double y, double degrees, int from, int to)
+    {
+        var plane = plate.Plate.GetChannelSpan(0);
+        var (sin, cos) = Math.SinCos(double.DegreesToRadians(degrees));
+        var sum = 0.0;
+        for (var r = from; r < to; r++)
+        {
+            for (var t = -1; t <= 1; t++)
+            {
+                var i = ((int)Math.Round(y + (r * sin) + (t * cos)) * Size) + (int)Math.Round(x + (r * cos) - (t * sin));
+                sum += plane[i] - field.Truth[0][i];
+            }
+        }
+        return sum / (3 * (to - from)) / Sigma;
+    }
+
     [Fact(Timeout = 300_000)]
     public async Task AGiantWhosePlateauPassesTheSkyAnnulusCapIsTakenAndLeavesNoHole()
     {
         // A plateau about 45 px in radius, wider than the 40 px a star's sky annulus is capped at, as eta Carinae's is at
-        // 288 mm (67 px): every annulus clamp's floor passed its ceiling there, and the master failed.
-        var field = MakeField(1, giant: (512.0, 512.0, 1.0e7));
+        // 288 mm (67 px): every annulus clamp's floor passed its ceiling there, and the master failed. The pipeline takes such a star out before this
+        // builder (BuildAfterGiantsAsync): the widest burnt tops left to it on five photos were 6.5 px. The builder alone reads its sky 104 to 128 px
+        // out, where this star, 1e10 noises high, has light yet, so that much of it may stay in its place. But none of the ground may go: the search for a
+        // filter's reflection that was here took a ring 5.7 noises deep, 60 to 80 px out, and the middle, all that was asked, was right to 0.1 (#2915).
+        const double Height = 1.0e7;
+        const double SkyFrom = 104.0;
+        var field = MakeField(1, giant: (512.0, 512.0, Height));
         var plate = await ClassicalStarRemover.BuildAsync(field.Image, cancellationToken: TestContext.Current.CancellationToken);
 
         var fitted = Nearest(plate, 512.0, 512.0, 3.0);
         fitted.ShouldNotBeNull();
-        var plateau = 0;
-        var truthPlane = field.Truth[0];
-        var platePlane = plate.Plate.GetChannelSpan(0);
-        double sum = 0;
-        for (var y = 512 - 45; y <= 512 + 45; y++)
-        {
-            for (var x = 512 - 45; x <= 512 + 45; x++)
-            {
-                if ((x - 512) * (x - 512) + (y - 512) * (y - 512) <= 40 * 40)
-                {
-                    sum += (platePlane[y * Size + x] - truthPlane[y * Size + x]) / Sigma;
-                    plateau++;
-                }
-            }
-        }
-        var bias = sum / plateau;
-        output.WriteLine($"giant: {fitted.Value.Outcome} saturated={fitted.Value.Saturated} inpainted={fitted.Value.Inpainted}; plate minus truth over its 40 px core {bias:F2} sigma a pixel");
+        output.WriteLine($"giant: {fitted.Value.Outcome} saturated={fitted.Value.Saturated} inpainted={fitted.Value.Inpainted}");
         fitted.Value.Outcome.ShouldBe(StarFitOutcome.Subtracted);
         fitted.Value.Saturated.ShouldBeTrue();
         fitted.Value.Inpainted.ShouldBeTrue();
-        Math.Abs(bias).ShouldBeLessThan(1.0, "the giant's core is neither a hole nor a glow");
+        var alpha = Fwhm / (2.0 * Math.Sqrt(Math.Pow(2.0, 1.0 / Beta) - 1.0));
+        var itsLightThere = Height * Math.Pow(1.0 + (SkyFrom * SkyFrom / (alpha * alpha)), -Beta) / Sigma;
+        foreach (var (from, to) in new[] { (0.0, 20.0), (20.0, 40.0), (46.0, 60.0), (60.0, 80.0), (80.0, SkyFrom), (SkyFrom, 128.0) })
+        {
+            var error = RingError(plate, field, 512.0, 512.0, from, to, 0);
+            output.WriteLine($"{from:F0} to {to:F0} px from its middle: {error:+0.00;-0.00} noises; its light where the sky is read: {itsLightThere:F1}");
+            error.ShouldBeGreaterThan(-1.0, $"a hole {from:F0} to {to:F0} px out");
+            if (to < SkyFrom)
+            {
+                error.ShouldBeLessThan(itsLightThere, $"a glow {from:F0} to {to:F0} px out");
+            }
+        }
     }
 
     [Fact(Timeout = 300_000)]

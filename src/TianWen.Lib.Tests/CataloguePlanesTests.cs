@@ -112,6 +112,10 @@ public sealed class CataloguePlanesTests
             .ShouldNotBeEmpty("the catalogue holds dark clouds there");
         var scene = await CatalogueScene.FromSolutionAsync(horsehead, 800, 800, db, ct);
         scene.Nebulae.ShouldAllBe(n => n.Type != ObjectType.DarkNeb);
+
+        // The Helix has one listed diameter: a size, and still no place in the planes, which the shipped remover was trained without.
+        db.TryGetShape(CatalogIndex.NGC7293, out _).ShouldBeTrue();
+        (await CatalogueScene.FromSolutionAsync(FrameAt(22.4941, -20.8372, 4.0, 600), 600, 600, db, ct)).Nebulae.ShouldNotContain(static n => n.Ellipse.Name == "NGC 7293");
     }
 
     [Fact]
