@@ -36,10 +36,9 @@ internal sealed class SharedGlow
     // light next to its burnt middle where the near ones said more, and by 12 % where all said the same.
     private const double Alike = .02, AlikeAcross = .35;
 
-    // A spider's line is in every bright star of a photo. The strongest so many are asked, and half of them must have it, their
-    // directions within this many degrees: one star alone may have a wisp of its nebula or a neighbour's glow for one.
+    // A spider's line is in every bright star of a photo. The strongest so many are asked, and half of them must have it: one star
+    // alone may have a wisp of its nebula or a neighbour's glow for one.
     private const int AskedForSpikes = 4;
-    private const double SameLineDegrees = 2;
 
     // The giants are scaled to each other from where both can be read out to here.
     private const double ScaledToPx = 60;
@@ -100,8 +99,6 @@ internal sealed class SharedGlow
     {
         var asked = Math.Min(giants.Count, AskedForSpikes);
         var shared = new List<(double One, double Other)>();
-        static bool Same((double One, double Other) line, (double One, double Other) other)
-            => Math.Abs(Math.IEEERemainder(line.One - other.One, Math.PI)) < double.DegreesToRadians(SameLineDegrees);
         for (var k = 0; k < asked; k++)
         {
             foreach (var line in giants[k].Spikes)
@@ -109,9 +106,9 @@ internal sealed class SharedGlow
                 var have = 0;
                 for (var j = 0; j < asked; j++)
                 {
-                    have += Array.Exists(giants[j].Spikes, other => Same(line, other)) ? 1 : 0;
+                    have += Array.Exists(giants[j].Spikes, other => SpiderSpikes.Same(line, other)) ? 1 : 0;
                 }
-                if (have >= Math.Max(2, (asked + 1) / 2) && !shared.Exists(other => Same(line, other)))
+                if (have >= Math.Max(2, (asked + 1) / 2) && !shared.Exists(other => SpiderSpikes.Same(line, other)))
                 {
                     shared.Add(line);
                 }

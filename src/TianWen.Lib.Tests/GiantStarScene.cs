@@ -19,7 +19,11 @@ internal sealed class GiantStarScene
     /// <summary>What the camera burns out at.</summary>
     public const float Ceiling = 0.9f;
 
-    private const float Sky = 0.05f;
+    /// <summary>Four more giants, for one with a nebula of its own to be held against, or for enough burnt-out stars.</summary>
+    public static readonly ImmutableArray<(double Dx, double Dy, double Share)> FourOthers = [(-360, -340, .9), (350, 365, .6), (-355, 345, 1.3), (365, -350, .7)];
+
+    /// <summary>The sky at the photo's left edge.</summary>
+    public const float Sky = 0.05f;
     private const double StarBeta = 3;
 
     public required int Size { get; init; }
@@ -28,6 +32,23 @@ internal sealed class GiantStarScene
     public required float[][,] Photo { get; init; }
     public required float[][,] Truth { get; init; }
     public required ImmutableArray<(double X, double Y, double Peak)> Stars { get; init; }
+
+    /// <summary>Draws something more on the photo and on the truth, in every colour: how high it stands over the sky by how far from its
+    /// middle.</summary>
+    public void Add(double x, double y, int reach, Func<double, double> height)
+    {
+        for (var py = Math.Max(0, (int)y - reach); py <= Math.Min(Size - 1, (int)y + reach); py++)
+        {
+            for (var px = Math.Max(0, (int)x - reach); px <= Math.Min(Size - 1, (int)x + reach); px++)
+            {
+                var more = height(Math.Sqrt(((px - x) * (px - x)) + ((py - y) * (py - y))));
+                foreach (var plane in (float[][,])[.. Photo, .. Truth])
+                {
+                    plane[py, px] = (float)Math.Min(plane[py, px] + more, Ceiling);
+                }
+            }
+        }
+    }
 
     public Image PhotoImage => ImageOf(Photo);
 

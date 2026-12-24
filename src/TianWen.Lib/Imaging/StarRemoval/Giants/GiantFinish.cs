@@ -26,15 +26,16 @@ internal sealed class GiantFinish
     private readonly double[] _sigma;
     private readonly double _fillPx;
     private readonly bool[] _leftOut, _usable, _burnt;
+    private readonly float[] _believed;
     private readonly float[][] _giant, _noise;
+    private readonly float[][]? _others;
     private readonly Ground? _ground;
     private readonly Dictionary<double, float[]> _weights = [];
 
     /// <summary>The nebula and the sky under a giant's light, where that was told from the light.</summary>
     /// <param name="Planes">A plane per colour of the inner window.</param>
     /// <param name="SeenFromPx">From here on the photo's own detail may show, held to the sky's.</param>
-    /// <param name="Elsewhere">Where another star's glow lies, or no data: nothing was read there.</param>
-    public sealed record Ground(float[][] Planes, double SeenFromPx, bool[] Elsewhere);
+    public sealed record Ground(float[][] Planes, double SeenFromPx);
 
     /// <param name="window">The inner window.</param>
     /// <param name="sigma">The sky's noise, per colour.</param>
@@ -43,10 +44,14 @@ internal sealed class GiantFinish
     /// <param name="burnt">The burnt pixels.</param>
     /// <param name="giant">The giant's light, a plane per colour.</param>
     /// <param name="noise">What the photo less the giant is off by.</param>
+    /// <param name="believed">How far what was read is the giant's: 1 wholly, 0 not at all, where another star's glow lies or no data.</param>
+    /// <param name="others">The other bright stars' light, which stays, a plane per colour; null for none.</param>
     /// <param name="ground">What lies under the giant's light, where that is known; null to read it off what lies round the fill.</param>
-    public GiantFinish(GiantWindow window, double[] sigma, double fillPx, bool[] leftOut, bool[] burnt, float[][] giant, float[][] noise, Ground? ground = null)
+    public GiantFinish(GiantWindow window, double[] sigma, double fillPx, bool[] leftOut, bool[] burnt, float[][] giant, float[][] noise, float[] believed,
+        float[][]? others = null, Ground? ground = null)
     {
-        (_window, _sigma, _fillPx, _leftOut, _burnt, _giant, _noise, _ground) = (window, sigma, fillPx, leftOut, burnt, giant, noise, ground);
+        (_window, _sigma, _fillPx, _leftOut, _burnt, _giant, _noise) = (window, sigma, fillPx, leftOut, burnt, giant, noise);
+        (_believed, _others, _ground) = (believed, others, ground);
         _usable = new bool[leftOut.Length];
         var share = new float[leftOut.Length];
         for (var i = 0; i < _usable.Length; i++)
@@ -170,6 +175,10 @@ internal sealed class GiantFinish
                 PutBackAsSeen(star, photo, fit.Draw([star]), kept);
             }
         }
+        for (var c = 0; _others is not null && c < channels; c++)
+        {
+            Add(kept[c], _others[c]);
+        }
         if (_ground is null)
         {
             var lines = Lines(rest);
@@ -227,7 +236,7 @@ internal sealed class GiantFinish
         // Not in the burnt middle, nor where another star's glow lies or no data. A burnt star was put back as seen already, its rim made
         // the same all the way round.
         bool Shows(int i)
-            => _window.Distance[i] > ground.SeenFromPx && !_burnt[i] && !ground.Elsewhere[i]
+            => _window.Distance[i] > ground.SeenFromPx && !_burnt[i] && _believed[i] > 0
                 && !asSeen.Exists(star => Math.Pow((i % side) - star.X, 2) + Math.Pow((i / side) - star.Y, 2) < asSeenPx * asSeenPx);
     }
 
@@ -491,7 +500,6 @@ internal sealed class GiantFinish
             (fine[i], middle[i]) = (rest[i] - low[i], low[i] - wide[i]);
         }
         HoldToTheSky(c, fine, blur: 3, most: 3.2, from: 4, to: 14);
-        var asSeen = known is null ? null : middle.AsSpan().ToArray();
         HoldToTheSky(c, middle, blur: 8, most: 3, from: 12, to: 40);
         var glare = DigFill.Gaussian(_giant[c], side, side, 4);
 
@@ -509,37 +517,27 @@ internal sealed class GiantFinish
             // Behind another star's glow there may be no wide light to be seen.
             var seesWide = _weights[wideBlur][i] > leastSeen;
             var broad = seesWide ? ground + (off * believe) : ground;
-            // Another star's glow is as far as it can be told no worse next to the fill than elsewhere, and shows less and less towards it like
-            // the rest. Cut off there, a small star in it lost its nearer half (28 px from a giant in the Pleiades).
-            var elsewhere = _ground is { Elsewhere: var hides } && hides[i];
-            double value;
-            if (distance[i] <= readFrom || (_leftOut[i] && !elsewhere && distance[i] < _fillPx + 8))
+            var value = broad;
+            if (distance[i] > readFrom)
             {
-                value = broad;
-            }
-            else if (_leftOut[i])
-            {
-                // A star's own pixels as the photo has them, but next to the giant never darker than what is round them, less its noise
-                // and a share of the star's own light: one thousands of noises high is not fitted to a few of them, and held to that it
-                // got a rim of coloured dots, every pixel where the fit is too high lifted up to the fit.
-                value = photo[i] - kept[i];
-                value -= under;
-                if (asSeen is not null && seesWide)
+                var asSeen = photo[i] - kept[i] - under;
+                if (!_leftOut[i])
                 {
-                    // Beside them the known ground is believed over the photo's own wide light, and its small detail is held to the sky's. What
-                    // the two take off or add goes on into here, less and less, or there is an edge (Maia, where the glow of 21 Tauri begins).
-                    value -= (off * (1 - believe) * Math.Min(2 * _weights[wideBlur][i], 1)) + ((asSeen[i] - middle[i]) * Math.Min(2 * _weights[lowBlur][i], 1));
+                    value += middle[i] + fine[i];
                 }
-                // Not where another star's glow lies: what is round that is too far off to say how dark the photo may be, and a nebula darker
-                // there than here got a flat patch with an edge (Maia, beside 21 Tauri).
-                if (!elsewhere)
+                else if (distance[i] >= _fillPx + 8)
                 {
+                    // A star's own pixels as the photo has them, but next to the giant never darker than what is round them, less its noise
+                    // and a share of the star's own light: one thousands of noises high is not fitted to a few of them, and held to that it
+                    // got a rim of coloured dots, every pixel where the fit is too high lifted up to the fit.
+                    value = asSeen;
                     value += (Math.Max(value, broad - (2.5 * sigma) - (starDoubt * Math.Max(kept[i], 0))) - value) * GiantFilters.Step(4, 14, _giant[c][i] / sigma) * (seesWide ? 1 : 1 - past);
                 }
-            }
-            else
-            {
-                value = broad + middle[i] + fine[i];
+                // Where another star's glow lies the photo stays as it is: what is round that is too far off to say how dark it may be, and a nebula
+                // darker there than here got a flat patch with an edge (Maia, beside 21 Tauri). Towards such a place all of the above is done less
+                // and less, or an edge stands where it begins; and it is seen no worse next to the fill than elsewhere: cut off there, a small star
+                // lost its nearer half (28 px from a giant in the Pleiades).
+                value += (1 - _believed[i]) * (asSeen - value);
             }
             var seen = GiantFilters.Step(seenFrom, _fillPx + 8, distance[i]);
             value = (ground * (1 - seen)) + (value * seen) + (grain[i] * Math.Sqrt(Math.Max(1 - (seen * seen), 0))) + kept[i];

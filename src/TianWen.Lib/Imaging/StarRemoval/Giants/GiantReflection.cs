@@ -356,8 +356,13 @@ internal readonly record struct GiantReflection(int RadiusPx, int X, int Y)
                 rings[r] += sum[r] / (weight[r] + 1e-12);
             }
             rings = GiantFilters.Smooth(rings, .8, LineEdge.Nearest);
-            // The disc ends at its edge.
+            // The disc ends at its edge, and it is light: it takes none away. Where it lies nearly about the star the photo shows only the two
+            // together. A disc below zero then held the star's own light as much too high, pass after pass.
             rings.AsSpan(RadiusPx + 12).Clear();
+            for (var r = 0; r < rings.Length; r++)
+            {
+                rings[r] = Math.Max(rings[r], 0);
+            }
         }
 
         // How uneven it is: once and twice round.
@@ -402,7 +407,7 @@ internal readonly record struct GiantReflection(int RadiusPx, int X, int Y)
             {
                 tilt += Math.Clamp(uneven[j], -.6, .6) * Turn(j, angle);
             }
-            result[i] = (float)(GiantMath.Read(places, rings, r) * (1 + (tilt * Math.Min(r / (RadiusPx * evenShare), 1))));
+            result[i] = (float)(GiantMath.Read(places, rings, r) * Math.Max(1 + (tilt * Math.Min(r / (RadiusPx * evenShare), 1)), 0));
         }
         return result;
 
