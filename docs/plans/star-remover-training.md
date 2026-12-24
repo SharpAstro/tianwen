@@ -1920,8 +1920,10 @@ one for every star and every colour of a photo, right to about a ten-thousandth 
 - **Nebula out to 100 px round the largest of them was gone.** Once such a star was out, a filter's reflection was looked for beside it, and whatever
   light lay in rings there was taken for one. Of six photos it acted on two, at seven stars, and all it took was nebula: round 42 and 45 Orionis 5 to 9
   noises of NGC 1977, with a black patch above the two, and round 9 Sagittarii a disc 70 px in radius out of the Lagoon's brightest part, with a
-  black rim. The Lagoon photo (2025-05-25) is a training photo, and the stored plates of its three stacks have a dark pit there. The nebulae that the
-  stars of NGC 1973 and NGC 1975 light round themselves were gone altogether, taken along with the stars' own light.
+  black rim. The Lagoon photo (2025-05-25) is a training photo, and the stored plates of its three stacks have a dark pit there. The dent was seen on
+  two of its cells on 2026-11-21 (#2293) and the photo's bright cells that failed were left out for it; what dug it was not known. 3 of the 1,336 cells the
+  shipped model learnt from hold a part of the pit. The nebulae that the stars of NGC 1973 and NGC 1975 light round themselves were gone altogether,
+  taken along with the stars' own light.
 
 **Measured**, all burnt-out stars that were taken by the form, 3 to 9 px from the star's middle against the sky 14 to 40 px out. "Too dark" and "too
 bright" are the share of the stars that are more than a noise off in any colour, before / after:
