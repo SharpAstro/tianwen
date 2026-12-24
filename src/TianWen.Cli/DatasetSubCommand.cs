@@ -279,11 +279,14 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
             Description = "Continue a stopped run, or bring a finished one up to date: a session is skipped " +
                           "when its tiles are still on disk AND the session ledger (stats/sessions.jsonl) says it " +
                           "was built from the same inputs and recipe -- every light's path, size and mtime, the " +
-                          "calibration library, the output-shaping options, the recipe version -- and its retained " +
-                          "master carries the plane the recipe now writes. A session whose fingerprint moved is " +
-                          "re-done from nothing (tiles, manifest rows, master and sidecars replaced); one the " +
-                          "ledger has never seen is trusted as it stands. Use the SAME roots and gates as the run " +
-                          "being continued.",
+                          "calibration library, the output-shaping options, a recipe version that is still kept -- and its " +
+                          "retained master carries the plane the recipe now writes. So a recipe 5 session is kept " +
+                          "under recipe 6 and not stacked again for the row stripe fix; --rebuild-session makes " +
+                          "it again. A session whose fingerprint moved is re-done from nothing (tiles, manifest " +
+                          "rows, master and sidecars replaced), and so is a kept session of an older recipe that " +
+                          "would have to be registered again; one the ledger has never seen is kept only " +
+                          "where its PSF record lists exactly today's lights. Use the SAME roots and gates as " +
+                          "the run being continued.",
         };
         var scratchRootOpt = new Option<string>("--scratch-root")
         {
