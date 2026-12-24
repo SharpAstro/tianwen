@@ -101,6 +101,14 @@ public enum DeviceQueryKey
     PortKey,
 
     /// <summary>
+    /// True where a person typed the port (a device's settings, <c>profile set-mount-port</c>), so a connect opens it as typed and
+    /// does not look for <see cref="PortKey"/>. The key stays beside it: an id that ends in it is only recognised by it
+    /// (<see cref="DeviceUriExtensions.ModelKey"/>), and without that no discovery would follow the device to its new port.
+    /// Transport state: a discovery that finds the device writes its port afresh, and this goes.
+    /// </summary>
+    PortTyped,
+
+    /// <summary>
     /// The firmware the device reported when discovery last saw it (#2040): a Skywatcher's motor board, a SkyGuider Pro's
     /// date code, an LX200/OnStep mount's <c>:GVN#</c>, a Gemini or QFOC board's version. EVIDENCE, never identity: an update
     /// changes it, so it is kept out of every device id and matched on by <c>FollowMovedPort</c>. Transport state, written by
@@ -129,6 +137,7 @@ public static class DeviceQueryKeyExtensions
             DeviceQueryKey.WpdDeviceId => true,
             DeviceQueryKey.PortIdentity => true,
             DeviceQueryKey.PortKey => true,
+            DeviceQueryKey.PortTyped => true,
             DeviceQueryKey.Firmware => true,
             _ => false
         };
@@ -177,6 +186,7 @@ public static class DeviceQueryKeyExtensions
             DeviceQueryKey.ReadoutMode => "readoutMode",
             DeviceQueryKey.PortIdentity => "portIdentity",
             DeviceQueryKey.PortKey => "portKey",
+            DeviceQueryKey.PortTyped => "portTyped",
             DeviceQueryKey.Firmware => "firmware",
             _ => key.ToString().ToLowerInvariant()
         };

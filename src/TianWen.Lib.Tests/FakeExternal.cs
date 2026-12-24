@@ -104,6 +104,10 @@ public class FakeExternal : IExternal
 
     public virtual Devices.Discovery.SerialPortIdentity? SerialPortIdentityOf(string port) => null;
 
+    public virtual IReadOnlyList<Devices.Discovery.ListedSerialPort> ListSerialPorts() => [];
+
+    public virtual bool IsSerialPortInUse(string port) => false;
+
     public ValueTask<ResourceLock> WaitForSerialPortEnumerationAsync(CancellationToken cancellationToken) => ValueTask.FromResult(ResourceLock.AlwaysUnlocked);
 
     /// <summary>

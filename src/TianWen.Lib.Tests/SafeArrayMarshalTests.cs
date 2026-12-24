@@ -275,12 +275,18 @@ public class SafeArrayMarshalTests
             _ = Channel.FromWxHImageData(SafeArrayMarshal.ToInt32Array2D(psa), recycled);
             var transposed = GC.GetAllocatedBytesForCurrentThread() - before;
 
-            before = GC.GetAllocatedBytesForCurrentThread();
-            var channel = SafeArrayMarshal.ToImageChannel(psa, recycled);
-            var direct = GC.GetAllocatedBytesForCurrentThread() - before;
+            // The least of several readings (#1331): a one-off of a few kilobytes from elsewhere is larger than the bound below.
+            var direct = AllocationReadings.Least(
+                () =>
+                {
+                    _ = SafeArrayMarshal.ToImageChannel(psa, recycled);
+                    return 0;
+                },
+                out _, out var readings);
 
-            TestContext.Current.TestOutputHelper?.WriteLine($"{width}x{height}: int copy + transpose {transposed:N0} B, direct read {direct:N0} B");
-            channel.Data.ShouldBeSameAs(recycled);
+            TestContext.Current.TestOutputHelper?.WriteLine(
+                $"{width}x{height}: int copy + transpose {transposed:N0} B, direct read {direct:N0} B at least (readings: {string.Join(", ", readings)})");
+            SafeArrayMarshal.ToImageChannel(psa, recycled).Data.ShouldBeSameAs(recycled);
             transposed.ShouldBeGreaterThanOrEqualTo(8L * width * height);
             direct.ShouldBeLessThan(1024L);
         }

@@ -34,7 +34,7 @@ public record IOptronDevice(Uri DeviceUri) : DeviceBase(DeviceUri)
         }
 
         return await external.OpenSerialDeviceAsync(
-            Query.QueryValue(DeviceQueryKey.Port) ?? throw new InvalidOperationException("No port specified"),
+            SerialPortToOpen(external, logger) ?? throw new InvalidOperationException("No port specified"),
             baud,
             encoding ?? Encoding.ASCII,
             cancellationToken: cancellationToken

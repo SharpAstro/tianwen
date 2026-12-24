@@ -29,7 +29,7 @@ public record class GeminiPowerBoxDevice(Uri DeviceUri) : DeviceBase(DeviceUri)
     };
 
     public override async ValueTask<ISerialConnection?> ConnectSerialDeviceAsync(IExternal external, ILogger logger, ITimeProvider timeProvider, int baud = GeminiPowerBoxProtocol.Baud, Encoding? encoding = null, CancellationToken cancellationToken = default)
-        => Query.QueryValue(DeviceQueryKey.Port) is { } port
+        => SerialPortToOpen(external, logger) is { } port
             // DTR and RTS asserted, as the vendor driver opens the port; the bench box answered with them on and sent no
             // boot chatter after the open (2026-10-21).
             ? await external.OpenSerialDeviceAsync(port, GeminiPowerBoxProtocol.Baud, encoding ?? Encoding.ASCII, assertControlLines: true, cancellationToken)

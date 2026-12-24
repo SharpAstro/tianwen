@@ -349,6 +349,7 @@ Serial.Lib already classifies every port this way, per port, from what the chip 
 - The id (step 2, below): a device on a `device` port, and since step 3 on a `socket` port, is keyed on that port, so
   `ReconcileUri` finds it again by identity on a new COM number, even with several of its model about (#783's case, for a
   cable that has a serial). A stored device on a `name` port, or on a serial two ports share, keeps the model rule.
+- A connect (#784, "A connect opens the port that has the key" below).
 - A client can say so: a serial device on a `socket` or `name` port is one that a re-plug elsewhere may lose ("keep it in
   the same USB socket, or use an adapter with a serial number"). A follow-up, not part of the first step.
 
@@ -382,6 +383,43 @@ So a cable moved from one mount to another carries its key with it, and the same
 socket, and EQDIR or the hand controller) is two keys. A serial number is also only as unique as the vendor made it: a clone
 adapter that ships one serial on every unit (`A50285BI` on cheap FT232 copies) gives two of them one key. Those two are never
 told apart by it: both keep their port ids and stay two devices (see above).
+
+#### A connect opens the port that has the key, not the name on the URI (#784)
+
+The port on a stored URI is where a discovery last found the device, and between two discoveries that name can become another
+device's. Linux gives `ttyUSB0`, `ttyUSB1` out in the order devices are plugged in, so two Gemini focusers plugged into their
+own sockets again in the other order have swapped names; and while a driver still holds a port that dropped off the bus, the
+device comes back under a new name, which a reconnect by the old one never finds. So every `ConnectSerialDeviceAsync` opens what
+`DeviceBase.SerialPortToOpen` answers, and never reads `port` for itself (`StoredSerialPortTests` looks for one that does). It
+lists the ports (`IExternal.ListSerialPorts`, 0.1 to 0.2 ms on the owner's laptop, no port opened) and looks for the stored key
+(`StoredSerialPort`):
+
+| The id | One port has the key | None has it, or several and the stored name is not among them |
+|---|---|---|
+| names the hardware itself (an OnStep UUID) | that port | the stored name |
+| ends in the port's key (`GeminiFocuser_socket-1a2b3c4d`) | that port | the stored name; **refused** (`SerialPortTakenException`) where it is a Linux `ttyUSBn` or `ttyACMn` that has another key now |
+| ends in the port's name (no key, or one two ports shared) | the stored name | the stored name |
+
+- **Refused, because nothing on the wire tells two of these devices apart**: the other focuser would answer, and be moved. The
+  message says what to do and reaches the user as it is, so a driver that turns a failed open into "could not connect" lets
+  this one through (`when (ex is not SerialPortTakenException)`).
+- **Not refused where the id names the hardware.** A mount in another socket is still that mount, and may well have its old name
+  again. No connect compares the UUID, so another LX200 or OnStep mount that has the name by then is opened in its place.
+- **Never refused for a COM name.** Windows keeps a COM number with the socket or with the bridge's serial, so there the stored
+  name is still evidence when the location path has changed (another dock, a BIOS update).
+- **A Discover follows as well**: a connected device's match moves to the port it is open on before "is this port in use" is
+  asked of it, and a profile's device is verified on the port that has its key now. A match whose connect would be refused is
+  dropped: another device has its old name open. No profile device is looked for on a port that has another one's key.
+- **A port typed by a person wins** (the OnStep's "Serial Port" setting, `profile set-mount-port`): `DeviceSettingHelper.WithQueryParam`
+  marks a changed port as typed (`portTyped`, a transport key), and it is opened as typed until a Discover finds the device again.
+  The two notes stay: an id that ends in the key is recognised by them alone (`Uri.ModelKey`), so without them no Discover would
+  follow the device to its new socket.
+- **What it cannot tell**: two identical devices without a serial number swapped between their sockets, and clone adapters that
+  share one serial.
+- **A `/dev/serial/by-path/` name cannot be typed as a port** (still #784): a connect takes a bare name only when it is a `COM` or
+  a `tty` one. Nobody needs to type one for a device that a Discover found, since its key says where it is.
+
+Pinned by `StoredSerialPortTests` over a fake host that names its ports in plug order; **not yet seen on a Linux computer**.
 
 #### Step 3: match on the evidence, and say what was followed
 

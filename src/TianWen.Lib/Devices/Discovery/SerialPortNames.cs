@@ -54,4 +54,15 @@ internal static class SerialPortNames
         normalized = string.Empty;
         return false;
     }
+
+    /// <summary>
+    /// Whether <paramref name="port"/> is a name Linux gives out in the order devices are plugged in (<c>ttyUSB0</c>, <c>ttyACM0</c>),
+    /// so it says nothing about which device has it now (#784). A Windows COM number is not: it stays with the USB socket, or with
+    /// the bridge's serial number (#783).
+    /// </summary>
+    public static bool FollowsPlugOrder(string port)
+    {
+        var name = ISerialConnection.CleanupPortName(port);
+        return name.StartsWith("/dev/ttyUSB", StringComparison.Ordinal) || name.StartsWith("/dev/ttyACM", StringComparison.Ordinal);
+    }
 }
