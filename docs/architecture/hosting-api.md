@@ -787,8 +787,8 @@ runs (`NodeUsbWatch`, a `BackgroundService`, over `IUsbBus`, which is `SharpAstr
 - **A device is back wherever it is plugged in.** One without a serial number has another instance id in every socket, so where
   that id is not back, a device like it (the same ids, the same serial number if it has one) that arrives elsewhere is it. A
   serial adapter without a serial number is the exception: a focuser and a flat panel can have the same one. Once one like it
-  has arrived elsewhere, the lines say when it left and nothing about whether it is back, and a fault after that is not put
-  down to it.
+  has arrived elsewhere, or another adapter in its own socket (a broken one that was replaced), the lines say when it left and
+  nothing about whether it is back, and a fault after that is not put down to it.
 - **A QHY camera is back once it has its firmware.** Without it the camera is another product, the number before its own, and on
   USB 3 it is in another port too. It arrives as that, leaves a second or two later and is back as itself. The events and the
   Debug lines have every step; it is one drop and one return.

@@ -116,8 +116,7 @@ public sealed class UsbHistory(ITimeProvider timeProvider) : IUsbHistory
                 return Keep(state with { Incidents = WithReturn(state.Incidents, alike, change, now) }, change, hasArrived: true);
             }
 
-            incident = incident with { PerhapsBack = incident.PerhapsBack.Add(gone.InstanceId, new UsbMoment(change.Device, change.At)) };
-            state = state with { Incidents = state.Incidents.SetItem(index, incident) };
+            state = state with { Incidents = state.Incidents.SetItem(index, WithPerhapsBack(incident, gone, change.Device, change.At)) };
         }
 
         // Attached before the watch began, and nobody missed it. A watch that broke and began again finds what came back meanwhile above,
@@ -152,16 +151,20 @@ public sealed class UsbHistory(ITimeProvider timeProvider) : IUsbHistory
 
         // Only the newest event of a socket is about what is in it now.
         var events = state.Events.ToBuilder();
+        var incidents = state.Incidents;
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         for (var i = events.Count - 1; i >= 0; i--)
         {
-            if (events[i] is { Device.LocationPath: { } location } known && seen.Add(location) && known is { HasArrived: true, SerialPort: null })
+            if (events[i] is { Device.LocationPath: { } location } known && seen.Add(location) && known is { HasArrived: true, SerialPort: null }
+                && PortOf(known.Device, onUsb) is { } port)
             {
-                events[i] = known with { SerialPort = PortOf(known.Device, onUsb) };
+                events[i] = known with { SerialPort = port };
+                // Now it is known to be a serial adapter, and so what the one before it in this socket was replaced by.
+                incidents = [.. incidents.Select(incident => incident.ReplacedBy(known.Device) is { } gone ? WithPerhapsBack(incident, gone, known.Device, known.At) : incident)];
             }
         }
 
-        Volatile.Write(ref _state, state with { Ports = onUsb, Events = events.ToImmutable() });
+        Volatile.Write(ref _state, state with { Ports = onUsb, Events = events.ToImmutable(), Incidents = incidents });
     }
 
     /// <summary>What there is to say of the incidents that are over by now.</summary>
@@ -278,6 +281,9 @@ public sealed class UsbHistory(ITimeProvider timeProvider) : IUsbHistory
         incident = incident with { Back = incident.Back.Add(missed.Gone.InstanceId, new UsbMoment(change.Device, change.At)), IsOver = false };
         return incidents.SetItem(missed.Index, SeenAt(incident, now));
     }
+
+    private static UsbIncident WithPerhapsBack(UsbIncident incident, UsbDevice gone, UsbDevice arrived, DateTimeOffset at)
+        => incident with { PerhapsBack = incident.PerhapsBack.Add(gone.InstanceId, new UsbMoment(arrived, at)) };
 
     private static ImmutableArray<UsbIncident> WithDeparture(State state, UsbBusChange change, DateTimeOffset now, Func<IReadOnlyList<DeviceBase>> inUse)
     {

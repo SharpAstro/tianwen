@@ -70,7 +70,7 @@ node's USB".
   6D on it (2026-12-24, its own `CLAUDE.md`, "Measured"); on Linux only with a device made of software.
 - **Discovery does not react to it.** A device that is plugged in is found by the next Discover, as before.
 - **Two cameras of one maker that USB has no name for** are not told apart (on Linux every Canon is a "Canon Digital Camera"), so
-  nothing is said of either unless both leave. What would tell is which one a driver has open, and no maker's SDK says it.
+  nothing is said of either unless both leave together. What would tell is which one a driver has open, and no maker's SDK says it.
 
 ## U3: transfers, and FC.SDK on them
 

@@ -12,7 +12,7 @@ internal readonly record struct UsbAway(string Name, DateTimeOffset LeftAt)
     /// <summary>When it was back; null while it is not.</summary>
     public DateTimeOffset? BackAt { get; init; }
 
-    /// <summary>When one like it was plugged in elsewhere, which may be it or another (<see cref="UsbIncident.PerhapsBack"/>); null when none was.</summary>
+    /// <summary>When something was plugged in that may be it or another device (<see cref="UsbIncident.PerhapsBack"/>); null when nothing was.</summary>
     public DateTimeOffset? PerhapsBackAt { get; init; }
 
     /// <summary>Whether it left because its hub did (<see cref="UsbIncident.HubItLeftWith"/>).</summary>

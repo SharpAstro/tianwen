@@ -35,8 +35,8 @@ internal sealed record UsbIncident(IReadOnlyList<UsbDevice> Before, ImmutableArr
     public ImmutableDictionary<string, UsbMoment> Back { get; init; } = NothingBack;
 
     /// <summary>
-    /// What of <see cref="Left"/> may be back, by the instance id it left with: one like it was plugged in elsewhere, and there are many like it
-    /// (<see cref="IsOneOfMany"/>).
+    /// What of <see cref="Left"/> may be back, by the instance id it left with, and what it may be back as: one like it that was plugged in elsewhere,
+    /// where there are many like it (<see cref="IsOneOfMany"/>), or another serial adapter in its socket (<see cref="ReplacedBy"/>).
     /// </summary>
     public ImmutableDictionary<string, UsbMoment> PerhapsBack { get; init; } = NothingBack;
 
@@ -87,16 +87,26 @@ internal sealed record UsbIncident(IReadOnlyList<UsbDevice> Before, ImmutableArr
 
     /// <summary>
     /// The first of the missing that <paramref name="arrived"/> is like, which was plugged in elsewhere then: without a serial number a device
-    /// has another instance id in every socket. Not a hub, of which nothing is said but what was on it.
+    /// has another instance id in every socket. Not a hub, of which nothing is said but what was on it, nor one of many that may be back already.
     /// </summary>
     public UsbDevice? MissingOneLike(UsbDevice arrived)
-        => Missing.FirstOrDefault(gone => !gone.IsHub && !PerhapsBack.ContainsKey(gone.InstanceId) && AreAlike(gone, arrived));
+        => Missing.FirstOrDefault(gone => !gone.IsHub && !(PerhapsBack.ContainsKey(gone.InstanceId) && IsOneOfMany(gone)) && AreAlike(gone, arrived));
 
     /// <summary>
     /// Whether one like <paramref name="gone"/> need not be it: a serial adapter without a serial number, the same in a focuser as in a flat
     /// panel. Another camera of the same model is rarer than one that was plugged in elsewhere.
     /// </summary>
-    public bool IsOneOfMany(UsbDevice gone) => gone.SerialNumber is null && Ports.Any(port => IsSameId(port.UsbLocation, gone.LocationPath));
+    public bool IsOneOfMany(UsbDevice gone) => gone.SerialNumber is null && IsSerial(gone);
+
+    /// <summary>
+    /// The missing serial adapter whose socket <paramref name="arrived"/>, another one, is in now. One that breaks is replaced by whatever is at hand, and the
+    /// focuser is on that one then, or somebody has plugged in something else there: nobody can tell.
+    /// </summary>
+    public UsbDevice? ReplacedBy(UsbDevice arrived)
+        => Missing.FirstOrDefault(gone => !PerhapsBack.ContainsKey(gone.InstanceId) && IsSerial(gone) && IsSameId(gone.LocationPath, arrived.LocationPath));
+
+    /// <summary>Whether <paramref name="device"/> had a serial port as this began.</summary>
+    private bool IsSerial(UsbDevice device) => Ports.Any(port => IsSameId(port.UsbLocation, device.LocationPath));
 
     /// <summary>One product, with one serial number where it has any.</summary>
     private static bool AreAlike(UsbDevice a, UsbDevice b) => a.VendorId == b.VendorId && a.ProductId == b.ProductId && a.SerialNumber == b.SerialNumber;

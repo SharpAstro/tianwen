@@ -600,6 +600,56 @@ public class UsbHistoryTests
         rig.Reports().ShouldHaveSingleItem().Note.ShouldNotBeNull().Message.ShouldBe("Gemini Focuser Pro dropped off USB and came back after 4 s.");
     }
 
+    /// <summary>
+    /// The adapter in the focuser's cable breaks, and one of another make takes its place. The focuser is on that one now, so an hour later its fault is not
+    /// that the old one never came back.
+    /// </summary>
+    [Fact]
+    public void An_adapter_that_was_replaced_is_not_away_for_ever()
+    {
+        var broken = FakeUsbTree.In(FakeUsbTree.Root, 1, 0x1A86, 0x7523, "USB Serial");
+        var other = FakeUsbTree.In(FakeUsbTree.Root, 1, 0x0403, 0x6001, "FT232R USB UART", serialNumber: "A10MOSEF");
+        var focuser = Gemini("GeminiFocuser_1", "/dev/ttyUSB0", "Gemini Focuser Pro");
+        var rig = new Rig(broken) { InUse = [focuser] };
+        rig.History.TakePorts([FakeUsbTree.PortOf(broken, "/dev/ttyUSB0")]);
+        rig.Take(rig.Usb.Leave(broken));
+        rig.Reports().ShouldHaveSingleItem().Note.ShouldNotBeNull().Kind.ShouldBe(NoteKind.UsbDeviceGone);
+        rig.Wait(60);
+
+        rig.Take(rig.Usb.Arrive(other));
+        rig.Beside(focuser).ShouldBe("It dropped off USB 70 s earlier and is not back.", "a stick in that socket would be no adapter");
+        rig.History.TakePorts([FakeUsbTree.PortOf(other, "/dev/ttyUSB0")]);
+        rig.Beside(focuser).ShouldBe("It dropped off USB 70 s earlier.");
+
+        rig.Reports().ShouldHaveSingleItem().Line.ShouldBe("FT232R USB UART (/dev/ttyUSB0) arrived on USB.");
+        rig.Clock.Advance(TimeSpan.FromHours(1));
+        rig.Beside(focuser).ShouldBeNull();
+    }
+
+    /// <summary>Two cables change places. The adapter with a serial number is known in the other's socket, whatever is in its own by then.</summary>
+    [Fact]
+    public void An_adapter_with_a_serial_number_is_back_though_another_took_its_socket()
+    {
+        UsbDevice In(int port, ushort vendorId, ushort productId, string? serialNumber) => new UsbDevice($"1-{port}")
+        {
+            VendorId = vendorId, ProductId = productId, SerialNumber = serialNumber, ParentInstanceId = FakeUsbTree.Root.InstanceId, Port = port,
+            LocationPath = $"/sys/devices/pci0000:00/0000:00:14.0/usb1/1-{port}",
+        };
+        UsbDevice Plain(int port) => In(port, 0x1A86, 0x7523, null);
+        UsbDevice Numbered(int port) => In(port, 0x0403, 0x6001, "A10MOSEF");
+        var rig = new Rig(Plain(1), Numbered(2)) { InUse = [Gemini("GeminiFocuser_1", "/dev/ttyUSB1", "Gemini Focuser Pro")] };
+        rig.History.TakePorts([FakeUsbTree.PortOf(Plain(1), "/dev/ttyUSB0"), FakeUsbTree.PortOf(Numbered(2), "/dev/ttyUSB1")]);
+
+        rig.Take(rig.Usb.Leave(Plain(1), Numbered(2)));
+        rig.Wait(3);
+        rig.Take(rig.Usb.Arrive(Plain(2)));
+        rig.History.TakePorts([FakeUsbTree.PortOf(Plain(2), "/dev/ttyUSB0")]);
+        rig.Wait(3);
+        rig.Take(rig.Usb.Arrive(Numbered(1)));
+
+        rig.Reports().ShouldHaveSingleItem().Note.ShouldNotBeNull().Message.ShouldBe("Gemini Focuser Pro dropped off USB and came back after 6 s.");
+    }
+
     /// <summary>Two bodies of one model that have serial numbers are two, in any socket.</summary>
     [Fact]
     public void One_of_the_same_model_with_another_serial_number_is_not_it()
