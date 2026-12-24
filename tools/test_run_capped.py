@@ -64,7 +64,8 @@ class RunCappedTests(unittest.TestCase):
         done = run("-c", FILL, seconds=5)
         self.assertIn("full", done.stdout, "premise: " + done.stderr)
         self.assertEqual(done.returncode, 124, done.stdout + done.stderr)
-        self.assertIn("ended after 5 s, its time; it took 300 MB at most, of 300 allowed", done.stdout)
+        # Windows counts the request it refused as well, so the most can read a little over the limit.
+        self.assertRegex(done.stdout, r"ended after 5 s, its time; it took (29|30)\d MB at most, of 300 allowed")
         self.assertLess(time.monotonic() - start, 30)
 
     def test_the_program_gets_its_arguments_as_they_were_given(self):
