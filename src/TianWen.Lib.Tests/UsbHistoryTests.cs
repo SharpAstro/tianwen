@@ -158,6 +158,30 @@ public class UsbHistoryTests
         report.Line.ShouldContain(PlaceOfTheHub);
     }
 
+    /// <summary>
+    /// A USB 3 hub is two hubs to the computer, one for each speed, and what hangs on it is spread over both. It is one reset all the same. The ids
+    /// are those of the VIA chip in two power boxes (#1749).
+    /// </summary>
+    [Fact]
+    public void A_USB_3_hub_is_two_hubs_and_one_reset()
+    {
+        var fast = FakeUsbTree.In(FakeUsbTree.Root, 17, 0x2109, 0x0817, "USB3.0 Hub") with { IsHub = true };
+        var slow = FakeUsbTree.In(FakeUsbTree.Root, 1, 0x2109, 0x2817, "USB2.0 Hub") with { IsHub = true };
+        var camera = FakeUsbTree.In(fast, 1, 0x03C3, 0x294A, "ASI294MC Pro");
+        var wheel = FakeUsbTree.In(slow, 2, 0x03C3, 0x1F01, "ZWO EFW");
+        var rig = new Rig(fast, slow, camera, wheel) { InUse = [Camera, Wheel] };
+
+        rig.Take(rig.Usb.Leave(camera, fast));
+        rig.Wait(0.4);
+        rig.Take(rig.Usb.Leave(wheel, slow));
+        rig.Wait(2);
+        rig.Take(rig.Usb.Arrive(slow, wheel, fast, camera));
+
+        var report = rig.Reports().ShouldHaveSingleItem();
+        report.Note.ShouldNotBeNull().Message.ShouldBe("A USB hub reset: ZWO ASI294MC Pro and ZWO EFW were gone for 2 s.");
+        report.Line.ShouldContain($"The hub: USB3.0 Hub, 2109:0817, at {fast.LocationPath}. The hub: USB2.0 Hub, 2109:2817, at {slow.LocationPath}.");
+    }
+
     [Fact]
     public void Two_of_three_on_a_hub_are_not_a_hub_reset()
     {
