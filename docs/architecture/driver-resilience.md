@@ -334,10 +334,14 @@ it is waited for ([below](#a-connection-that-is-gone)); one that is only silent 
   for want of an answer, or it points somewhere else, or lost its power, which a SkyWatcher's driver finds as it is opened or told to park. Nobody is asked any
   more whether to restore that. Nothing is said of a mount that is there and has neither a switch for its tracking nor a park, since it tracks on after every
   run, nor of one that is slow on its way to its park.
+- **A goto that is under way as the run ends is ended first** (`MountLimitAction.EndGotoAsync`, in `StopTrackingAtEndAsync`): a run that is cancelled on the way
+  leaves one. An OnStep takes neither a stop nor a park until it is over, went on to its target and tracked on from there. The way to a park that a limit sent the
+  mount on is let be.
 - **A park command that fails is no refusal yet** (`SendToParkAsync`). It is lost with its reply or with the connection, which some drivers find out only then,
-  and OnStep's fails once the way has taken a minute. So the mount is asked whether it is parked, or moves, and is waited for. One that says that it stands and is
-  not parked is told once more, and so is one that a new connection stopped on its way. One that refuses twice is left standing, as the log says. One that gives
-  no answer is given up after `MaxDeviceSilence`: counted in looks alone that took hours, where each look ran into its driver's timeout.
+  and OnStep's waits for the park, so it fails over a reply that is lost on the way. So the mount is asked whether it is parked, or moves, and is waited for. One
+  that says that it stands and is not parked is told once more, and so is one that a new connection stopped on its way. One that refuses twice is left standing,
+  as the log says. One that gives no answer is given up after `MaxDeviceSilence`: counted in looks alone that took hours, where each look ran into its driver's
+  timeout.
 - **So is it on the way there, and before the first target.** The slew to where the run focuses and the one to where the guider calibrates
   (`GotoForStageAsync`) wait for a mount that goes silent under way like the one before a target, and are told again, three times at most. They ended
   the night at the mount's first silence. A mount that goes silent while it flips fails the flip, and the target is repeated: that waits for the mount,

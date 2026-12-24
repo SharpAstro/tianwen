@@ -312,6 +312,9 @@ camera's gain, offset, readout mode and cooling, and a wheel's filter. With it:
   its pier, so it is stopped and not parked, and the run ends and says so;
 - a focuser that is back and counts from somewhere else is not told to go on with its move;
 - a run that could not stop or park its mount as it ended says so, however it ended: only the log did, and the night read as complete;
+- a run that is cancelled while the mount slews ends the goto before it stops and parks the mount. An OnStep takes neither while it moves, so it went on to its
+  target and tracked on from there;
+- a park command that gets lost is given once more, and an OnStep has four minutes to get to its park, where one that slews slowly read as failed after one;
 - a wheel or a camera that is away holds up its own telescope only;
 - an ASCOM driver whose program was closed or crashed is started again;
 - Connect does the same for a device that dropped out while no run holds it.

@@ -3,6 +3,7 @@ using Shouldly;
 using System;
 using System.Collections.Specialized;
 using System.IO;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using TianWen.Lib.Astrometry;
@@ -172,7 +173,7 @@ public class SessionLostConnectionTests(ITestOutputHelper output)
     {
         var ct = TestContext.Current.CancellationToken;
         var ctx = await SessionTestHelper.CreateSessionAsync(output, cancellationToken: ct,
-            mountLimits: new MountLimitConfiguration(Enabled: true, HorizonResponse: MountLimitResponse.Park));
+            mountLimits: ParkAtTheHorizon);
         var (mount, ra) = await PointAsync(ctx, ct);
         mount.LostStops = 1;
         // Five hours past the meridian, where what is low sets: a limit is for that alone.
@@ -186,6 +187,17 @@ public class SessionLostConnectionTests(ITestOutputHelper output)
         (await mount.AtParkAsync(ct)).ShouldBeFalse("what it says of itself is below the horizon limit, which would park it from where it is not");
     }
 
+    private static readonly MountLimitConfiguration ParkAtTheHorizon = new(Enabled: true, HorizonResponse: MountLimitResponse.Park);
+
+    /// <summary>Has the mount track below the horizon, five hours past the meridian, where what is low sets; its right ascension.</summary>
+    private static async Task<double> SetsAsync(FakeMountDriver mount, CancellationToken ct)
+    {
+        var ra = CoordinateUtils.ConditionRA(await mount.GetSiderealTimeAsync(ct) - 5.0);
+        await mount.SetPositionAsync(ra, -30, ct);
+        await mount.SetTrackingAsync(true, ct);
+        return ra;
+    }
+
     /// <summary>
     /// A limit that parks the mount sends it somewhere too. A connection that drops on the way there, and is back once the mount is parked, is no lost position.
     /// </summary>
@@ -193,13 +205,9 @@ public class SessionLostConnectionTests(ITestOutputHelper output)
     public async Task AMountThatALimitParkedHasNotLostItsPosition()
     {
         var ct = TestContext.Current.CancellationToken;
-        var ctx = await SessionTestHelper.CreateSessionAsync(output, cancellationToken: ct,
-            mountLimits: new MountLimitConfiguration(Enabled: true, HorizonResponse: MountLimitResponse.Park));
+        var ctx = await SessionTestHelper.CreateSessionAsync(output, cancellationToken: ct, mountLimits: ParkAtTheHorizon);
         var mount = (FakeMountDriver)ctx.Mount;
-        // Five hours past the meridian, where what is low sets.
-        var ra = CoordinateUtils.ConditionRA(await mount.GetSiderealTimeAsync(ct) - 5.0);
-        await mount.SetPositionAsync(ra, -30, ct);
-        await mount.SetTrackingAsync(true, ct);
+        var ra = await SetsAsync(mount, ct);
         mount.Parked = () => UnplugForAMoment(mount, c => mount.SetPositionAsync(ra, 90, c));
 
         await ctx.Session.PollDeviceStatesAsync(ct);
@@ -408,8 +416,8 @@ public class SessionLostConnectionTests(ITestOutputHelper output)
     }
 
     /// <summary>
-    /// OnStep's driver waits a minute for the park and fails then, however far the way is, and the mount refuses another command while it moves. The run took that for
-    /// a mount that does not park, and disconnected it on its way.
+    /// OnStep's driver waits for the park, so its command fails over a reply that is lost on the way, and the mount refuses another one while it moves. The run took
+    /// that for a mount that does not park, and disconnected it on its way.
     /// </summary>
     [Fact(Timeout = 60_000)]
     public async Task AMountOnItsWayToItsParkIsWaitedForThoughItsCommandFailed()
@@ -424,7 +432,7 @@ public class SessionLostConnectionTests(ITestOutputHelper output)
             setsOut.IsCompletedSuccessfully.ShouldBeTrue("premise");
             mount.ParkTakesPolls = 5;
             mount.ParkFault = () => new InvalidOperationException("refused, it moves (test)");
-            return new TimeoutException("not there after a minute (test)");
+            return new IOException("no answer on the way (test)");
         };
 
         await ctx.Session.RunFlatsOnlyAsync(TwilightPeriod.Dusk, ct);
@@ -555,8 +563,27 @@ public class SessionLostConnectionTests(ITestOutputHelper output)
         var (mount, _) = await PointAsync(ctx, ct);
         mount.CanPark = false;
         using var cancelled = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        using var cancel = ctx.TimeProvider.CreateTimer(_ => cancelled.Cancel(), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
-        ctx.Session.PhaseChanged += (_, e) =>
+        ValueTask<bool>? isOnItsWay = null;
+        using var cancel = ctx.TimeProvider.CreateTimer(_ =>
+        {
+            isOnItsWay ??= mount.IsSlewingAsync(ct);
+            cancelled.Cancel();
+        }, null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+        CancelFiveSecondsIntoTheFlats(ctx, cancel);
+
+        await ctx.Session.RunFlatsOnlyAsync(TwilightPeriod.Dusk, cancelled.Token);
+
+        ctx.Session.Phase.ShouldBe(SessionPhase.Aborted);
+        ctx.Session.FailureReason.ShouldBeNull();
+        ctx.Camera.LastExposureStartTime.ShouldBeNull("premise: it was cancelled before the flats switch the tracking off themselves");
+        (await isOnItsWay.ShouldNotBeNull()).ShouldBeTrue("premise: that was on the way to them");
+        await mount.ConnectAsync(ct);
+        (await mount.IsTrackingAsync(ct)).ShouldBeFalse();
+        (await mount.IsSlewingAsync(ct)).ShouldBeFalse("it went on to where it was sent");
+    }
+
+    private static void CancelFiveSecondsIntoTheFlats(SessionTestContext ctx, ITimer cancel)
+        => ctx.Session.PhaseChanged += (_, e) =>
         {
             if (e.NewPhase is SessionPhase.Flats)
             {
@@ -564,13 +591,46 @@ public class SessionLostConnectionTests(ITestOutputHelper output)
             }
         };
 
+    /// <summary>
+    /// An OnStep takes neither a stop nor a park while it slews. A run that was cancelled on the way left it slewing: it went on to its target and tracked on from
+    /// there, into its pier. The goto is ended first.
+    /// </summary>
+    [Fact(Timeout = 60_000)]
+    public async Task AFlatRunThatIsCancelledOnTheWayEndsTheGotoFirst()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var ctx = await SessionTestHelper.CreateSessionAsync(output, cancellationToken: ct, configuration: SkyFlats, mountPort: "OnStep");
+        var port = ctx.Mount.ShouldBeOfType<FakeOnStepMountDriver>().SerialDevice.ShouldNotBeNull();
+        using var cancelled = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        using var cancel = ctx.TimeProvider.CreateTimer(_ => cancelled.Cancel(), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+        CancelFiveSecondsIntoTheFlats(ctx, cancel);
+
         await ctx.Session.RunFlatsOnlyAsync(TwilightPeriod.Dusk, cancelled.Token);
 
         ctx.Session.Phase.ShouldBe(SessionPhase.Aborted);
         ctx.Session.FailureReason.ShouldBeNull();
-        ctx.Camera.LastExposureStartTime.ShouldBeNull("premise: it was cancelled before the flats switch the tracking off themselves");
-        await mount.ConnectAsync(ct);
-        (await mount.IsTrackingAsync(ct)).ShouldBeFalse();
+        string.Join(' ', port.Commands.Where(command => command is ":MS#" or ":Q#" or ":Td#" or ":hP#")).ShouldBe(":MS# :Q# :Td# :hP#");
+    }
+
+    /// <summary>A limit sends the mount to its park, and the run ends over it. That way is no goto of the run's, and is not ended.</summary>
+    [Fact(Timeout = 60_000)]
+    public async Task AMountThatALimitSentToItsParkIsNotStoppedOnItsWay()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var ctx = await SessionTestHelper.CreateSessionAsync(output, cancellationToken: ct,
+            configuration: SessionTestHelper.DefaultConfiguration with { WarmCamerasOnSessionEnd = false }, mountLimits: ParkAtTheHorizon);
+        var mount = (FakeMountDriver)ctx.Mount;
+        await SetsAsync(mount, ct);
+        mount.ParkTakesPolls = 50;
+        await ctx.Session.PollDeviceStatesAsync(ct);
+        (await mount.IsSlewingAsync(ct)).ShouldBeTrue("premise: the limit sent it to its park");
+        int? pollsLeft = null;
+        mount.Parked = () => pollsLeft ??= mount.ParkTakesPolls;
+
+        await ctx.Session.Finalise(ct);
+
+        pollsLeft.ShouldNotBeNull("premise: it is told to park as the run ends too").ShouldBeGreaterThan(0, "it was stopped on its way");
+        ctx.Session.MountLeft.ShouldBeNull();
     }
 
     /// <summary>

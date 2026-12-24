@@ -667,6 +667,12 @@ internal sealed class FakeMountDriver(FakeDevice fakeDevice, IServiceProvider se
         ThrowIfUnplugged();
         _isSlewing = false;
         Interlocked.Exchange(ref _slewTimer, null)?.Dispose();
+        if (IsOnItsWayToPark)
+        {
+            // A park that is cut short is no park.
+            _isParked = false;
+            ParkTakesPolls = 0;
+        }
         // An abort stops axis motion too, as ASCOM's does.
         (_primaryAxisRate, _secondaryAxisRate) = (0, 0);
         Interlocked.Exchange(ref _axisTimer, null)?.Dispose();

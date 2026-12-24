@@ -344,9 +344,14 @@ internal class OnStepMountDriver<TDevice>(TDevice device, IServiceProvider servi
 
     /// <summary>
     /// Park-completion timeout. OnStep parks typically complete within 10-20 s for a
-    /// nearby home position; allow generous headroom for far-from-home parks.
+    /// nearby home position; allow generous headroom for far-from-home parks, as much as
+    /// for the way home (<see cref="HomeTimeout"/>): a mount that slews at a degree a second
+    /// needs more than a minute for a quarter turn, and its park read as failed.
     /// </summary>
-    private static readonly TimeSpan ParkTimeout = TimeSpan.FromSeconds(60);
+    private static readonly TimeSpan ParkTimeout = TimeSpan.FromSeconds(240);
+
+    /// <summary>The longest an unpark is waited for, which moves nothing.</summary>
+    private static readonly TimeSpan UnparkTimeout = TimeSpan.FromSeconds(60);
 
     public override async ValueTask ParkAsync(CancellationToken cancellationToken = default)
     {
@@ -392,8 +397,9 @@ internal class OnStepMountDriver<TDevice>(TDevice device, IServiceProvider servi
     /// </summary>
     private async ValueTask WaitForParkStateAsync(bool parkedExpected, CancellationToken cancellationToken)
     {
+        var timeout = parkedExpected ? ParkTimeout : UnparkTimeout;
         var startTicks = TimeProvider.GetTimestamp();
-        var timeoutTicks = startTicks + (long)(ParkTimeout.TotalSeconds * TimeProvider.TimestampFrequency);
+        var timeoutTicks = startTicks + (long)(timeout.TotalSeconds * TimeProvider.TimestampFrequency);
 
         while (true)
         {
@@ -413,7 +419,7 @@ internal class OnStepMountDriver<TDevice>(TDevice device, IServiceProvider servi
             if (TimeProvider.GetTimestamp() > timeoutTicks)
             {
                 throw new TimeoutException(
-                    $"OnStep did not reach parked={parkedExpected} within {ParkTimeout.TotalSeconds:F0}s. Last status='{status.RawFlags}'");
+                    $"OnStep did not reach parked={parkedExpected} within {timeout.TotalSeconds:F0}s. Last status='{status.RawFlags}'");
             }
 
             await TimeProvider.SleepAsync(ParkPollInterval, cancellationToken);

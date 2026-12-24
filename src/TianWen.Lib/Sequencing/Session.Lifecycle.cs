@@ -383,13 +383,20 @@ internal partial record Session
         }
     }
 
-    /// <summary>Stops the tracking, or the mount would go on into its pier; true where it says that it stands.</summary>
+    /// <summary>Ends a goto under way and stops the tracking, or the mount would go on into its pier; true where it says that it stands.</summary>
     private async ValueTask<bool> StopTrackingAtEndAsync(CancellationToken cancellationToken)
     {
         var mount = Setup.Mount.Driver;
         // Ours, so the poll must not read the stop as the driver enforcing a limit of its own.
         _mountStopCommanded = true;
         await OpenAtEndAsync(mount, cancellationToken).ConfigureAwait(false);
+        // A run that is cancelled on the way leaves its goto under way. It ends in tracking, and some mounts take neither a stop nor a park before (OnStep). The way
+        // to a park, which a limit can have sent the mount on, is let be.
+        if (mount.Connected && !_mountSentToPark
+            && await CatchAsync(ct => mount.ReadStatusAsync(mount.IsSlewingAsync, ct), cancellationToken).ConfigureAwait(false))
+        {
+            await CatchAsync(ct => MountLimitAction.EndGotoAsync(mount, ct), cancellationToken).ConfigureAwait(false);
+        }
         if (Catch(() => mount.CanSetTracking))
         {
             // One that is back and does not say where it points is told all the same, which a resilient call would not do: to stop is right wherever it points.
@@ -458,7 +465,7 @@ internal partial record Session
                 {
                     return;
                 }
-                // A command that failed is no refusal while the mount moves: OnStep's fails once the way has taken a minute, and refuses another one meanwhile.
+                // A command that failed is no refusal while the mount moves: OnStep's waits for the park, so a reply lost on the way fails it, and it is refused then.
                 if (park is ParkAtEnd.OnItsWay && (!isTaken || Volatile.Read(ref _mountOpenings) != openings)
                     && await PollDriverReadOrNullAsync(mount, mount.IsSlewingAsync, ct) is false)
                 {
