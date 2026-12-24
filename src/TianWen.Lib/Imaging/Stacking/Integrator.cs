@@ -41,16 +41,10 @@ public sealed record IntegrationOptions(
     /// that scale and every star's flux; a rescale would not. Set ONE reference for a master and the
     /// halves built beside it, or the halves land on different sky levels.</para>
     ///
-    /// <para><b>LEAVING THIS NULL WITH <see cref="ApplyNormalization"/> OFF REPRODUCES #292.</b> That
-    /// combination deposits every frame at its own sky, which is exactly the state the Bayer-phase
-    /// level pattern was found in, and it is silent: the master is written, looks plausible, and
-    /// carries a fixed 2x2 pattern that only a phase measurement finds. It is unreachable today
-    /// because the one caller that integrates unnormalised -- the dataset bake, via
-    /// <c>SessionRegistrar</c> -- always sets a reference, so the null arm is reached only by a
-    /// caller yet to be written. It is deliberately NOT guarded: normalisation-on legitimately
-    /// leaves this null, and there is no way to tell "unnormalised on purpose, no reference needed"
-    /// from "forgot" at this level. A new unnormalised drizzle caller owes a reference, and owes a
-    /// phase measurement of its first master to prove it.</para>
+    /// <para><b>It chooses the master's LEVEL.</b> A drizzle also levels each frame's sky place by place (<see cref="LocalSky"/>, #2815), which
+    /// takes the pattern out with this or without it, and gives a master back what its own frames' skies come to. With one reference a master
+    /// and its halves stand on one level; without, each stands on its own frames'. Before #2815 this was the pattern's only cure, and it left
+    /// what the sky did in one place of a frame.</para>
     /// </summary>
     public Normalizer.CfaNormalizationStats? DrizzleSkyReference { get; init; }
 }
@@ -238,11 +232,10 @@ public static class Integrator
         // path this and left the in-RAM path without it, which is what a re-bake of V1045 Ori at HEAD
         // exposed: it chose InRamAllFrames and wrote no coverage plane at all.
         using IIntegrationSink coverageSinkInUse = new ArraySink(1, width, height);
-        // The standard error of each combined value, from the same column and mask, per channel, its scatter taken about
-        // each frame's drift (FrameDrift), in the units the column is combined in.
+        // The standard error of each combined value, from the same column and mask, per channel, and the frames' drift the
+        // column is levelled by (FrameDrift).
         using IIntegrationSink standardErrorSink = new ArraySink(channelCount, width, height);
-        var drift = FrameDrift.From(driftBlocks, width, height,
-            frameMin is { } mins && frameScale is { } scales ? (f, c, v) => (v - mins[c][f]) * scales[c][f] : null);
+        var drift = FrameDrift.From(driftBlocks, width, height);
 
         long totalRejections = 0;
 
@@ -329,20 +322,24 @@ public static class Integrator
         }
 
         var driftBlocks = new List<float[][]?>(frameCount);
+        using var drift = new FrameDrift.Reader();
         for (var f = 0; f < frameCount; f++)
         {
             if (min is not null && scale is not null)
             {
                 var stats = Normalizer.ComputeStats(frames[f]);
+                var scales = Normalizer.ComputeScales(stats, options.NormalizationTarget);
                 for (var ch = 0; ch < channelCount; ch++)
                 {
-                    var floor = stats.PerChannelFloor[ch];
-                    min[ch][f] = floor;
-                    scale[ch][f] = Normalizer.ComputeScale(stats.PerChannelMedian[ch], floor, options.NormalizationTarget);
+                    min[ch][f] = stats.PerChannelFloor[ch];
+                    scale[ch][f] = scales[ch];
                 }
+                driftBlocks.Add(drift.Read(frames[f], stats.PerChannelFloor, scales));
             }
-
-            driftBlocks.Add(FrameDrift.MeasureBlocks(frames[f]));
+            else
+            {
+                driftBlocks.Add(drift.Read(frames[f]));
+            }
             tick?.Invoke(IntegrationPhase.Normalizing, f + 1, frameCount);
         }
 

@@ -240,6 +240,92 @@ public static class StatisticsHelper
     }
 
     /// <summary>
+    /// Tukey's biweight mean: the mean of the values, each counting less the further it stands from their median and not at all from 4.685
+    /// robust sigmas on, times <paramref name="weights"/> where there are any (as many as the values, and none of them negative). Nearly the plain
+    /// mean's where the values are only noise (95 percent of its efficiency on Gaussian samples, where a median has 64), as good as blind to a few
+    /// that are not, and without a step where one of them crosses a threshold, which a clip has. NaN for no values.
+    /// </summary>
+    /// <remarks>
+    /// The median and the deviation are taken without the weights: they only say where to start and how wide to reach
+    /// (<see cref="RobustSigma"/>). Four steps from there leave a thousandth of what the start was off by, each keeping a sixth of it.
+    /// </remarks>
+    /// <param name="values">The values, all finite; left as they are.</param>
+    /// <param name="weights">A weight per value, or empty for equal ones.</param>
+    /// <param name="scratch">At least as long as <paramref name="values"/>; overwritten.</param>
+    public static float BiweightMean(ReadOnlySpan<float> values, ReadOnlySpan<float> weights, Span<float> scratch)
+    {
+        if (!weights.IsEmpty && weights.Length != values.Length)
+        {
+            throw new ArgumentException($"{values.Length} values against {weights.Length} weights", nameof(weights));
+        }
+        if (values.IsEmpty)
+        {
+            return float.NaN;
+        }
+
+        var copy = scratch[..values.Length];
+        values.CopyTo(copy);
+        var (median, sigma) = RobustSigma(copy);
+        if (!(sigma > 0))
+        {
+            return median;
+        }
+
+        var perReach = 1.0 / (BiweightReach * sigma);
+        double centre = median;
+        for (var step = 0; step < 4; step++)
+        {
+            double sum = 0, total = 0;
+            for (var i = 0; i < values.Length; i++)
+            {
+                var deviation = values[i] - centre;
+                var u = deviation * perReach;
+                var inside = 1.0 - (u * u);
+                if (inside > 0)
+                {
+                    var weight = weights.IsEmpty ? inside * inside : inside * inside * weights[i];
+                    sum += weight * deviation;
+                    total += weight;
+                }
+            }
+            if (!(total > 0))
+            {
+                break;
+            }
+            centre += sum / total;
+        }
+        return (float)centre;
+    }
+
+    /// <summary>How many robust sigmas from the centre a biweight stops counting a value: 95 percent of the plain mean's efficiency on Gaussian
+    /// samples.</summary>
+    internal const double BiweightReach = 4.685;
+
+    /// <summary>
+    /// The median of <paramref name="values"/> (overwritten) and their robust sigma, 1.4826 times the median absolute deviation. Where that is 0,
+    /// over half of them being one value, they are the counts of a sensor quieter than its own step: the nearest other value is a step away, and
+    /// noise that leaves over half of them on one count is under 0.74 of a step. 0 where all of them are one value.
+    /// </summary>
+    internal static (float Median, double Sigma) RobustSigma(Span<float> values)
+    {
+        var (median, mad) = MedianAndMad(values);
+        if (mad > 0)
+        {
+            return (median, 1.4826 * mad);
+        }
+        // They hold the deviations now.
+        var step = float.PositiveInfinity;
+        foreach (var deviation in values)
+        {
+            if (deviation > 0 && deviation < step)
+            {
+                step = deviation;
+            }
+        }
+        return (median, float.IsPositiveInfinity(step) ? 0 : 0.74 * step);
+    }
+
+    /// <summary>
     /// As <see cref="MedianAndMad(Span{float})"/> but using the <c>sorted[n / 2]</c> convention
     /// for both selections -- the UPPER of the two middle values when <paramref name="values"/>
     /// has an even length, where <see cref="MedianFast(Span{float})"/> averages them.

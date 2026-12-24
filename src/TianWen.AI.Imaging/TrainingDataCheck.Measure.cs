@@ -49,8 +49,9 @@ public static partial class TrainingDataCheck
     /// <summary>How far, in the spread of the answer round it, the answer under a removed star lies off its surroundings to be a hole or a spot.</summary>
     public const double OffAnswer = 0.5;
 
-    /// <summary>One session's share of a <see cref="Measures"/>.</summary>
-    public sealed record SessionMeasures(string SessionId, int Cells, int Draws, double Light, double CoreGlow, double Grain);
+    /// <summary>One session's share of a <see cref="Measures"/>. <paramref name="Grain"/> is its inputs' (<see cref="PixelPatternGrain"/>),
+    /// <paramref name="Stripes"/> its answers', which are the photo's own pixels wherever no star stood.</summary>
+    public sealed record SessionMeasures(string SessionId, int Cells, int Draws, double Light, double CoreGlow, double Grain, PixelStripes.Reading Stripes);
 
     /// <summary>What a set of tiles asks for.</summary>
     /// <param name="Source">The folder read.</param>
@@ -90,6 +91,7 @@ public static partial class TrainingDataCheck
         public int CatalogueKnown { get; set; }
         public int CatalogueFilled { get; set; }
         public List<double>[] Grain { get; set; } = [];
+        public (float Rows, float Columns, float Checkerboard)?[] Stripes { get; set; } = [];
     }
 
     /// <summary>Measures every cell of <paramref name="folder"/>: a trainer's cache where it holds <c>meta.json</c>, else a degrade export.</summary>
@@ -144,8 +146,10 @@ public static partial class TrainingDataCheck
         {
             var grain = PixelPatternGrain.OfBlocks(Enumerable.Range(0, group.Max(static r => r.Grain.Length))
                 .Select(c => group.Where(r => c < r.Grain.Length).SelectMany(r => r.Grain[c]).ToList()));
+            var stripes = PixelStripes.OfBlocks(Enumerable.Range(0, group.Max(static r => r.Stripes.Length))
+                .Select(c => group.Where(r => c < r.Stripes.Length).Select(r => r.Stripes[c])));
             sessions.Add(new SessionMeasures(group.Key, group.Count(), group.Sum(static r => r.Draws),
-                MeanOf(group.SelectMany(static r => r.Light)), MeanOf(group.SelectMany(static r => r.CoreGlow)), grain));
+                MeanOf(group.SelectMany(static r => r.Light)), MeanOf(group.SelectMany(static r => r.CoreGlow)), grain, stripes));
         }
         var light = readings.SelectMany(static r => r.Light).ToList();
         var glow = readings.SelectMany(static r => r.CoreGlow).ToList();
@@ -295,6 +299,10 @@ public static partial class TrainingDataCheck
         if (answerFault is not null)
         {
             reading.Faults.Add($"{cell.SessionId}: an answer {answerFault}");
+        }
+        else
+        {
+            reading.Stripes = [.. answerPlanes.Select(p => PixelStripes.Block(p, width, 0, 0, width))];
         }
         var answer = StarRemovalEval.Luminance(answerPlanes);
         var ring = answerFault is null ? CoreRing(answer, width) : null;

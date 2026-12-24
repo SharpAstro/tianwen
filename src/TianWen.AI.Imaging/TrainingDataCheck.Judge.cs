@@ -45,10 +45,10 @@ public static partial class TrainingDataCheck
     /// <summary>What the two sets are held to beside their tiles.</summary>
     /// <param name="Sessions">The session list the data was made for; empty where none was given.</param>
     /// <param name="HeldOut">Sessions that must not be trained on (a bake's test split, or the scores' guards); empty where none was given.</param>
-    /// <param name="MasterGrain">Stacks the data was cut from, each with its <see cref="PixelPatternGrain"/>.</param>
+    /// <param name="Stacks">Stacks the data was cut from, each with its <see cref="PixelPatternGrain"/> and its <see cref="PixelStripes"/>.</param>
     /// <param name="Options">The data's degrade options, and <paramref name="ReferenceOptions"/> the reference's; null where not known.</param>
     public sealed record Around(
-        ImmutableArray<string> Sessions, ImmutableArray<string> HeldOut, ImmutableArray<(string Name, double Grain)> MasterGrain,
+        ImmutableArray<string> Sessions, ImmutableArray<string> HeldOut, ImmutableArray<(string Name, double Grain, PixelStripes.Reading Stripes)> Stacks,
         ImmutableDictionary<string, string>? Options, ImmutableDictionary<string, string>? ReferenceOptions)
     {
         public static Around Nothing { get; } = new([], [], [], null, null);
@@ -97,6 +97,7 @@ public static partial class TrainingDataCheck
                 $"{(double.IsNaN(data.CatalogueShare) ? 0 : data.CatalogueShare):P0} of the tiles come with the catalogue's stars, against the reference's {reference.CatalogueShare:P0}.{(fails ? " Too many are blank, so the model learns to do without it." : "")}");
         }
         AddGrain(data, around, Say);
+        AddStripes(data, around, Say);
         AddOptions(around, Say);
         return findings.ToImmutable();
     }
@@ -149,11 +150,21 @@ public static partial class TrainingDataCheck
     private static void AddGrain(Measures data, Around around, Sayer say)
     {
         var grids = data.Sessions.Where(static s => s.Grain >= PixelPatternGrain.Bar).Select(static s => (Name: s.SessionId, s.Grain))
-            .Concat(around.MasterGrain.Where(static m => m.Grain >= PixelPatternGrain.Bar).Select(static m => (Name: "the stack " + m.Name, m.Grain)))
+            .Concat(around.Stacks.Where(static m => m.Grain >= PixelPatternGrain.Bar).Select(static m => (Name: "the stack " + m.Name, m.Grain)))
             .Select(static g => FormattableString.Invariant($"{g.Name} ({g.Grain:F2})")).ToList();
         say("grain", grids.Count > 0, grids.Count > 0
             ? (FormattableString)$"{grids.Count} repeat every second pixel, the sensor's colour grid showing through{Named(grids)}. Real sky does not."
-            : $"no tile's{(around.MasterGrain.Length > 0 ? FormattableString.Invariant($" nor any of {around.MasterGrain.Length} stacks'") : "")} repeats every second pixel.");
+            : $"no tile's{(around.Stacks.Length > 0 ? FormattableString.Invariant($" nor any of {around.Stacks.Length} stacks'") : "")} repeats every second pixel.");
+    }
+
+    private static void AddStripes(Measures data, Around around, Sayer say)
+    {
+        var striped = data.Sessions.Where(static s => s.Stripes.IsStriped).Select(static s => (Name: s.SessionId, s.Stripes))
+            .Concat(around.Stacks.Where(static m => m.Stripes.IsStriped).Select(static m => (Name: "the stack " + m.Name, m.Stripes)))
+            .Select(static s => $"{s.Name}, {s.Stripes}").ToList();
+        say("stripes", striped.Count > 0, striped.Count > 0
+            ? (FormattableString)$"{striped.Count} have every second row, column or field of pixels at another level{Named(striped)}. Stack them again (dataset build --rebuild-session)."
+            : $"no answer{(around.Stacks.Length > 0 ? FormattableString.Invariant($" nor any of {around.Stacks.Length} stacks") : "")} has every second row, column or field of pixels at another level.");
     }
 
     private static void AddOptions(Around around, Sayer say)

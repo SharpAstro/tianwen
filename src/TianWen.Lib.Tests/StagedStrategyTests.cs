@@ -122,6 +122,7 @@ public class StagedStrategyTests(ITestOutputHelper output) : IDisposable
     private static IntegrationResult Reference(IReadOnlyList<Image> images, IntegrationOptions options, PixelRect statsRect)
     {
         var staged = new List<StagedAlignedFrame>(images.Count);
+        using var drift = new FrameDrift.Reader();
         foreach (var image in images)
         {
             var stats = statsRect.Width > 0 && statsRect.Height > 0
@@ -130,7 +131,9 @@ public class StagedStrategyTests(ITestOutputHelper output) : IDisposable
             staged.Add(new StagedAlignedFrame(StreamingFrameReader.InMemoryOnly(image), image.ImageMeta, image.MaxValue, image.Pedestal,
                 stats.PerChannelFloor, stats.PerChannelMedian)
             {
-                DriftBlocks = FrameDrift.MeasureBlocks(image),
+                DriftBlocks = options.ApplyNormalization
+                    ? drift.Read(image, stats.PerChannelFloor, Normalizer.ComputeScales(stats, options.NormalizationTarget))
+                    : drift.Read(image),
             });
         }
         try

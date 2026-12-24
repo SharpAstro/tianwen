@@ -198,7 +198,9 @@ public sealed class DrizzleStrategy : IIntegrationStrategy
     /// <para><b>Each target is exactly the integration <see cref="RunAsync"/> would have run on its own
     /// frames</b>, bit for bit: its own accumulators, its own statistics, its own clip (the rejector,
     /// and so the thresholds, depend on the target's frame count), its own first-frame metadata, and its
-    /// frames deposited in the same order. Only the loading is shared. A half-master pair judged
+    /// frames deposited in the same order. Only the loading is shared, and which blocks of the canvas say
+    /// nothing of the sky (<see cref="LocalSky.SteepBlocks"/>, a giant star's): the stream's first frame
+    /// that reaches one says so for every target. A half-master pair judged
     /// against the master's statistics would no longer be independent of the other half, which is the
     /// property N2N training needs from it; this keeps them independent.</para>
     /// <para>Frames are prepared one ahead on a background task (<see cref="PrefetchDepth"/>) while the
@@ -299,18 +301,19 @@ public sealed class DrizzleStrategy : IIntegrationStrategy
         // A tick per frame in each pass, so the strip moves through a drizzle as it does through the staged strategies.
         var swStrat = Stopwatch.StartNew();
         var n = job.ExpectedFrameCount;
-        // Each streamed frame's drift blocks on the canvas grid, for the standard error's scatter (FrameDrift). One
-        // reference over every frame streamed serves every target: a shift all of a target's frames share moves none of
-        // its scatter.
-        var driftBlocks = new List<float[][]?>();
-        var anyScatter = Array.Exists(targets, static t => t.Scatter is not null);
+        // Each streamed frame's own local sky, which its photosites are deposited less of (LocalSky): a target's master is
+        // given back what its own frames' come to. Read in the first pass and used again in the second.
+        var skies = new List<LocalSky>();
+        var steep = options.LeavesSteepBlocksOut ? new LocalSky.SteepBlocks() : null;
+        LocalSky[]? known = null;
+        var prepared = 0;
         await foreach (var frame in Prefetch(job.RawBayerFrames(ct), Prepare, ct).WithCancellation(ct))
         {
             ct.ThrowIfCancellationRequested();
-            driftBlocks.Add(anyScatter
-                ? FrameDrift.ToCanvas(FrameDrift.MeasureCfaBlocks(frame.Raw, frame.Pattern), frame.Raw.Width, frame.Raw.Height,
-                    frame.Transform, canvasW, canvasH)
-                : null);
+            if (frame.Sky is { } sky)
+            {
+                skies.Add(sky);
+            }
             foreach (var target in targets)
             {
                 if (!target.Takes(frameIndex))
@@ -349,15 +352,14 @@ public sealed class DrizzleStrategy : IIntegrationStrategy
             target.EndPass(frameIndex);
         }
 
-        FrameDrift? drift = null;
         if (anyClip)
         {
             foreach (var target in targets)
             {
                 target.Moments?.ComputeSlope();
             }
-            drift = FrameDrift.From(driftBlocks, canvasW, canvasH);
-
+            known = skies.Count > 0 ? [.. skies] : null;
+            prepared = 0;
             frameIndex = 0;
             await foreach (var frame in Prefetch(job.RawBayerFrames(ct), Prepare, ct).WithCancellation(ct))
             {
@@ -371,7 +373,7 @@ public sealed class DrizzleStrategy : IIntegrationStrategy
 
                     var (rejected, total) = DrizzleKernel.IterateAndDepositClippedParallel(
                         frame.Raw, frame.Transform, frame.Pattern, halfP, moments, clip, target.Flux, target.Weight,
-                        canvasW, canvasH, badPixelMask, hasBadPixelMask, target.Scatter, drift, frameIndex, frame.Shifts);
+                        canvasW, canvasH, badPixelMask, hasBadPixelMask, target.Scatter, frame.Shifts);
                     target.RejectedDeposits += rejected;
                     target.TotalDeposits += total;
                 }
@@ -385,13 +387,13 @@ public sealed class DrizzleStrategy : IIntegrationStrategy
         var results = ImmutableArray.CreateBuilder<IntegrationResult>(targets.Length);
         foreach (var target in targets)
         {
-            results.Add(target.Finalise(applyNormalization, canvasW, canvasH, drift, frameIndex));
+            results.Add(target.Finalise(applyNormalization, canvasW, canvasH, skies));
         }
         return results.MoveToImmutable();
 
-        // One frame's plane ready to deposit, normalised (or sky-shifted) exactly as before, with its
-        // Bayer pattern and transform, plus what a target reads off its FIRST frame. Pure, so both
-        // passes deposit identical values, and run ahead on the prefetch task.
+        // One frame's plane ready to deposit, normalised (or sky-shifted) and less its own local sky, with its
+        // Bayer pattern and transform, plus what a target reads off its FIRST frame. Both passes deposit
+        // identical values. Run ahead on the prefetch task, one frame at a time and in the stream's order.
         PreparedFrame Prepare(RawBayerFrame frame)
         {
             var meta = frame.RawCfa.ImageMeta;
@@ -421,6 +423,18 @@ public sealed class DrizzleStrategy : IIntegrationStrategy
                 : job.Options.DrizzleSkyReference is { } skyReference
                     ? Normalizer.OffsetCfaToReference(frame.RawCfa, Normalizer.ComputeCfaStats(frame.RawCfa), skyReference)
                     : frame.RawCfa;
+            // That is the sky of the whole frame. What it did in one place of it (a gradient that turned, haze) would still
+            // reach the rows this frame feeds and not the next ones, so each place is levelled by its own (LocalSky).
+            LocalSky? sky = null;
+            if (options.LevelsLocalSky)
+            {
+                sky = known is null
+                    ? LocalSky.Measure(raw, pattern, frame.TransformToCanvas, frame.ColourShifts, canvasW, canvasH, steep)
+                    : known[prepared];
+                // In place only in a plane made here: the producer's frame states no hand-over.
+                raw = ReferenceEquals(raw, frame.RawCfa) ? sky.TakeOff(raw) : sky.TakeOffInPlace(raw);
+            }
+            prepared++;
             // UnitScaleDivisor, not MaxValue: the canonical [0, 1] divisor, which prefers a
             // DECLARED full scale (ImageMeta.SensorFullScaleAdu, i.e. a FITS SATURATE card) over
             // the frame's own observed peak. A no-op for raw subs, which declare nothing and fall
@@ -428,7 +442,7 @@ public sealed class DrizzleStrategy : IIntegrationStrategy
             // full scale -- a per-frame starless plate, whose brightest pixel was a star that has
             // been removed, so its peak understates its scale by ~7x.
             return new PreparedFrame(raw, frame.TransformToCanvas, pattern, meta,
-                frame.RawCfa.UnitScaleDivisor, frame.RawCfa.Pedestal, frame.ColourShifts);
+                frame.RawCfa.UnitScaleDivisor, frame.RawCfa.Pedestal, frame.ColourShifts, sky);
         }
     }
 
@@ -490,7 +504,7 @@ public sealed class DrizzleStrategy : IIntegrationStrategy
 
     /// <summary>One prepared frame and what a target reads off its first one.</summary>
     private readonly record struct PreparedFrame(
-        Image Raw, Matrix3x2 Transform, int[,] Pattern, ImageMeta Meta, float UnitScaleDivisor, float Pedestal, ChannelShifts Shifts);
+        Image Raw, Matrix3x2 Transform, int[,] Pattern, ImageMeta Meta, float UnitScaleDivisor, float Pedestal, ChannelShifts Shifts, LocalSky? Sky);
 
     /// <summary>One integration of a fused run: its accumulators, statistics, clip, and first-frame
     /// metadata, exactly the state <see cref="RunAsync"/> keeps for its one integration.</summary>
@@ -569,9 +583,9 @@ public sealed class DrizzleStrategy : IIntegrationStrategy
             _cursor = 0;
         }
 
-        /// <summary>The target's master; <paramref name="drift"/> is the stream's frame drift (null where none was
-        /// measured), of which this target's frames' mean is what its kept deposits' drift is measured against.</summary>
-        public IntegrationResult Finalise(bool applyNormalization, int canvasW, int canvasH, FrameDrift? drift, int streamLength)
+        /// <summary>The target's master; <paramref name="skies"/> are the streamed frames' local skies (empty where they were
+        /// not levelled); what this target's own frames' come to is given back to it.</summary>
+        public IntegrationResult Finalise(bool applyNormalization, int canvasW, int canvasH, IReadOnlyList<LocalSky> skies)
         {
             if (_frameCount == 0 || _refMeta is not { } refMeta)
             {
@@ -591,11 +605,13 @@ public sealed class DrizzleStrategy : IIntegrationStrategy
             var totalCells = (long)canvasH * canvasW * 3;
             // Before the divide, which turns the kept flux into the master in place: the error needs the kept sums.
             var standardError = Scatter is { } scatter
-                ? StandardErrorPlane.FromPlanes(
-                    scatter.StandardError(Weight, invMax, drift, drift?.MeanGrid(_frames.IsDefault ? [.. Enumerable.Range(0, streamLength)] : _frames)),
-                    refMeta)
+                ? StandardErrorPlane.FromPlanes(scatter.StandardError(Weight, invMax), refMeta)
                 : null;
             var coveredCells = DrizzleKernel.FinaliseDivide(Flux, Weight, invMax, canvasH, canvasW);
+            if (skies.Count > 0)
+            {
+                LocalSky.LevelOf(skies, _frames.IsDefault ? [.. Enumerable.Range(0, skies.Count)] : _frames).AddTo(Flux, invMax);
+            }
 
             var master = IntegratedMaster.Labelled(new Image(
                 data: Flux,

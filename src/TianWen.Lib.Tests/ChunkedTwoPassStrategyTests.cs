@@ -27,26 +27,27 @@ public class ChunkedTwoPassStrategyTests
     public async Task CrossNRejection_PicksOffSingleOutlier()
     {
         var ct = TestContext.Current.CancellationToken;
-        // 10 inlier frames at 0.50, one outlier at 0.95. Sigma-clip at
+        // 11 frames at 0.50, one of them at 0.95 on every third pixel. Sigma-clip at
         // kappa=3 should reject the outlier on a clean Gaussian-ish set;
         // here we use constants so sd is exactly 0 around the inliers and
         // the outlier sits at "infinitely many" sigma -- guaranteed reject.
-        var values = new[]
-        {
-            0.50f, 0.50f, 0.50f, 0.50f, 0.50f,
-            0.95f,                                  // outlier
-            0.50f, 0.50f, 0.50f, 0.50f, 0.50f,
-        };
+        // Not the whole frame at 0.95: that is another sky, and a frame is levelled
+        // by its own before the clip judges it (#2815).
         const int width = 8;
         const int height = 6;
 
-        var frames = new List<Image>(values.Length);
-        foreach (var v in values)
+        var frames = new List<Image>(11);
+        var outliers = 0L;
+        for (var f = 0; f < 11; f++)
         {
             var arr = new float[height, width];
             for (var y = 0; y < height; y++)
                 for (var x = 0; x < width; x++)
-                    arr[y, x] = v;
+                {
+                    var isOutlier = f == 5 && (x + y) % 3 == 0;
+                    arr[y, x] = isOutlier ? 0.95f : 0.50f;
+                    outliers += isOutlier ? 1 : 0;
+                }
             frames.Add(Image.FromChannel(arr, maxValue: 1f, minValue: 0f));
         }
 
@@ -75,9 +76,8 @@ public class ChunkedTwoPassStrategyTests
                     $"master[{y}, {x}] = {masterCh[y, x]} -- outlier wasn't rejected");
             }
         }
-        // The 0.95 frame contributed width*height rejected pixels per channel.
-        result.TotalRejections.ShouldBe((long)width * height);
-        result.MeanRejectionRate.ShouldBeInRange(0.08, 0.10);  // 1/11 ≈ 0.0909
+        result.TotalRejections.ShouldBe(outliers);
+        result.MeanRejectionRate.ShouldBe(1.0 / 33, 1e-9);  // one frame of eleven, on a third of its pixels
     }
 
     [Fact]
@@ -129,6 +129,7 @@ public class ChunkedTwoPassStrategyTests
         var ct = TestContext.Current.CancellationToken;
         const int width = 6;
         const int height = 4;
+        var outliers = 0L;
         var frames = new List<Image>(11);
         for (var f = 0; f < 11; f++)
         {
@@ -140,8 +141,10 @@ public class ChunkedTwoPassStrategyTests
                 {
                     for (var x = 0; x < width; x++)
                     {
-                        // Frame 5 is an outlier in channel 1 alone.
-                        plane[y, x] = f == 5 && c == 1 ? 0.95f : 0.50f;
+                        // Frame 5 is an outlier in channel 1 alone, on every third pixel (its whole channel would be another sky).
+                        var isOutlier = f == 5 && c == 1 && (x + y) % 3 == 0;
+                        plane[y, x] = isOutlier ? 0.95f : 0.50f;
+                        outliers += isOutlier ? 1 : 0;
                     }
                 }
                 planes[c] = plane;
@@ -161,7 +164,7 @@ public class ChunkedTwoPassStrategyTests
         {
             result.Master[c, 1, 2].ShouldBe(0.50f, 1e-6f, $"channel {c}");
         }
-        result.TotalRejections.ShouldBe((long)width * height, "only channel 1's outlier was rejected");
+        result.TotalRejections.ShouldBe(outliers, "only channel 1's outlier was rejected");
     }
 
     private static async IAsyncEnumerable<Image> EnumerateOnce(List<Image> frames)

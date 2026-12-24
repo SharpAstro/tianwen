@@ -42,12 +42,9 @@ internal readonly struct MomentsSink(DrizzleMoments moments) : IDropSink
 /// <summary>The clipped deposit: deposits a contribution only if <see cref="DrizzleClip.Keeps"/> it.
 /// <paramref name="counts"/> is [rejected, total], a one-element-each array so the struct can count.
 /// <c>localY</c> is relative to the deposit's own rows; the moments may carry halo rows above them
-/// (<see cref="DrizzleMoments.RowOffset"/>). <paramref name="drift"/> is the frames' drift (<see cref="FrameDrift"/>), read
-/// for frame <paramref name="driftFrame"/> at canvas row <c>localY + driftRowOffset</c>: the standard error's scatter is
-/// taken about it.</summary>
+/// (<see cref="DrizzleMoments.RowOffset"/>).</summary>
 internal readonly struct ClippedSink(
-    DrizzleMoments moments, DrizzleClip clip, float[][,] flux, float[][,] weight, long[] counts, DrizzleScatter? scatter = null,
-    FrameDrift? drift = null, int driftFrame = 0, int driftRowOffset = 0) : IDropSink
+    DrizzleMoments moments, DrizzleClip clip, float[][,] flux, float[][,] weight, long[] counts, DrizzleScatter? scatter = null) : IDropSink
 {
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public void Add(int channel, int localY, int localX, float value, float area)
@@ -72,14 +69,8 @@ internal readonly struct ClippedSink(
         if (scatter is not null)
         {
             // Centred on the cell's all-sample mean from the statistics pass, so the square stays small where the
-            // values are ADU-sized and a float does not cancel (DrizzleScatter), and taken about the frame's drift.
+            // values are ADU-sized and a float does not cancel (DrizzleScatter).
             var d = value - (sum / cellWeight);
-            if (drift is not null)
-            {
-                var frameDrift = drift.At(driftFrame, channel, localX, localY + driftRowOffset);
-                d -= frameDrift;
-                scatter.KeptDrift[channel][localY, localX] += area * frameDrift;
-            }
             scatter.AreaSquares[channel][localY, localX] += area * area;
             scatter.CentredSums[channel][localY, localX] += area * d;
             scatter.CentredSquares[channel][localY, localX] += area * d * d;
@@ -98,16 +89,10 @@ internal readonly struct ClippedSink(
 /// numbers near 1e7 where the variance is near 1e2 (the reason <see cref="DrizzleClip.Keeps"/> works in double).
 /// Deviations from a mean already in hand are small, so their squares accumulate in float without cancelling, and so do
 /// the deviations themselves (<see cref="CentredSums"/>), the cross term the formula also needs.</para>
-/// <para><b>Each deposit about its frame's drift</b> (<see cref="FrameDrift"/>), the sky and transparency a night moves
-/// through, which interleaved halves cancel: a drizzle shifts each frame's whole sky (<c>DrizzleSkyReference</c>) and still
-/// over-read the half pairs 5 to 12 percent (E16c S4's pilot) until the local drift was taken out too. The deviations are
-/// their own plane because the kept flux carries the drift.</para>
-/// <para><b>And what the composition does to the drift.</b> A Bayer drizzle builds each cell's colour from the frames whose
-/// photosites of that colour land on it, a different few at every cell, and its clip drops more: so the drift a cell
-/// averages is its kept deposits' (<see cref="KeptDrift"/>), less the mean its target's frames carry there, and that
-/// varies from cell to cell as noise the halves do not share. It is added to the variance, as
-/// <see cref="StandardErrorPlane.OfDrifting"/> adds it for a pixel column (a drifting fixture read the master's noise at
-/// 1.19 without it).</para>
+/// <para><b>What the sky did during the night is not in it</b>, though interleaved halves cancel it and a scatter read about nothing
+/// would hold it (E16c S4's pilot over-read the half pairs 5 to 12 percent): every frame is levelled place by place before it is
+/// deposited (<see cref="LocalSky"/>). Before #2815 the frames kept that drift, it was taken out of this scatter alone, and what a
+/// cell's own mix of frames made of it was in the master, where it is a stripe, and in this error as noise.</para>
 /// <para><b>The kept deposits' own scatter is safe here, where it was not for a pixel column</b>: the drizzle clip
 /// decides each deposit once, leave-one-out against the statistics pass, so it cannot tighten on a cell until its
 /// survivors cluster, which is what failed the survivors' scatter under an iterated clip.</para>
@@ -120,35 +105,28 @@ internal sealed class DrizzleScatter
 
     public float[][,] CentredSquares { get; }
 
-    public float[][,] KeptDrift { get; }
-
-    /// <summary>Canvas planes per channel a scatter adds to a clipped drizzle: area squared, deviation, its square, and the
-    /// kept deposits' drift.</summary>
-    internal const int PlanesPerChannel = 4;
+    /// <summary>Canvas planes per channel a scatter adds to a clipped drizzle: area squared, deviation, and its square.</summary>
+    internal const int PlanesPerChannel = 3;
 
     public DrizzleScatter(int channels, int height, int width)
     {
         AreaSquares = new float[channels][,];
         CentredSums = new float[channels][,];
         CentredSquares = new float[channels][,];
-        KeptDrift = new float[channels][,];
         for (var c = 0; c < channels; c++)
         {
             AreaSquares[c] = new float[height, width];
             CentredSums[c] = new float[height, width];
             CentredSquares[c] = new float[height, width];
-            KeptDrift[c] = new float[height, width];
         }
     }
 
     /// <summary>
     /// The standard error of each cell's weighted mean, times <paramref name="scale"/> (the master's own unit factor),
-    /// from the KEPT <paramref name="weight"/> (before it is divided into the master) and this scatter's own sums, with the
-    /// composition's drift added where <paramref name="drift"/> was measured: <paramref name="meanDrift"/> is the target's
-    /// frames' mean (<see cref="FrameDrift.MeanGrid"/>), read at canvas row <c>y + <paramref name="rowOffset"/></c>. NaN where
+    /// from the KEPT <paramref name="weight"/> (before it is divided into the master) and this scatter's own sums. NaN where
     /// a cell kept nothing or under two effective deposits.
     /// </summary>
-    public float[][,] StandardError(float[][,] weight, float scale, FrameDrift? drift = null, float[][]? meanDrift = null, int rowOffset = 0)
+    public float[][,] StandardError(float[][,] weight, float scale)
     {
         var channels = weight.Length;
         var result = new float[channels][,];
@@ -157,8 +135,7 @@ internal sealed class DrizzleScatter
             var h = weight[c].GetLength(0);
             var w = weight[c].GetLength(1);
             var plane = new float[h, w];
-            var (wt, aa, ds, dd, kd) = (weight[c], AreaSquares[c], CentredSums[c], CentredSquares[c], KeptDrift[c]);
-            var channel = c;
+            var (wt, aa, ds, dd) = (weight[c], AreaSquares[c], CentredSums[c], CentredSquares[c]);
             Parallel.For(0, h, y =>
             {
                 for (var x = 0; x < w; x++)
@@ -179,11 +156,6 @@ internal sealed class DrizzleScatter
                     }
                     double sd = ds[y, x];
                     var variance = Math.Max(0.0, (dd[y, x] - (sd * sd / sw)) / denominator) / effective;
-                    if (drift is not null && meanDrift is not null)
-                    {
-                        var composition = (kd[y, x] / sw) - drift.AtGrid(meanDrift, channel, x, y + rowOffset);
-                        variance += composition * composition;
-                    }
                     plane[y, x] = (float)(Math.Sqrt(variance) * scale);
                 }
             });

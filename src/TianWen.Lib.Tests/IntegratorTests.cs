@@ -66,17 +66,14 @@ public class IntegratorTests
     [Fact]
     public void Integrate_WithSigmaClipRejector_OutlierExcluded()
     {
-        // Five frames: four at 0.5 with tiny noise + one at 99 (cosmic ray).
-        // Mean combiner without rejector: ~(4*0.5 + 99)/5 = 20.2; useless.
+        // Five frames at 0.5 with a little noise, one with a pixel at 99 (cosmic ray).
+        // Mean combiner without rejector: ~(4*0.5 + 99)/5 = 20.2 there; useless.
         // With SigmaClip rejector: 99 dropped, mean = 0.5.
-        var f1 = MonoFrame(Constant(0.50f));
-        var f2 = MonoFrame(Constant(0.51f));
-        var f3 = MonoFrame(Constant(0.49f));
-        var f4 = MonoFrame(Constant(0.50f));
-        var outlier = MonoFrame(Constant(99.0f));
+        var hit = Noisy(0.50f, 4);
+        hit[7] = 99f;
 
         var result = Integrator.Integrate(
-            new List<Image> { f1, f2, f3, f4, outlier },
+            new List<Image> { MonoFrame(Noisy(0.50f, 0)), MonoFrame(Noisy(0.50f, 1)), MonoFrame(Noisy(0.50f, 2)), MonoFrame(Noisy(0.50f, 3)), MonoFrame(hit) },
             new IntegrationOptions(
                 Rejector: new SigmaClipRejector(3f, 3f, 5),
                 ApplyNormalization: false));
@@ -86,14 +83,43 @@ public class IntegratorTests
         {
             v.ShouldBeInRange(0.49f, 0.51f);
         }
-        // Each output pixel rejected 1 of 5 frames -> rejection rate 1/5 = 0.2
-        result.RejectionMap.ShouldNotBeNull();
-        foreach (var v in Flatten(result.RejectionMap))
+        // The hit pixel rejected 1 of 5 frames -> rejection rate 1/5 = 0.2 there, and nothing was rejected anywhere else
+        var rejected = Flatten(result.RejectionMap.ShouldNotBeNull());
+        for (var i = 0; i < rejected.Length; i++)
         {
-            v.ShouldBe(0.2f, tolerance: 1e-5f);
+            rejected[i].ShouldBe(i == 7 ? 0.2f : 0f, tolerance: 1e-5f);
         }
-        result.TotalRejections.ShouldBe(15L); // 1 rejection per output pixel x 15 pixels
-        result.MeanRejectionRate.ShouldBe(0.2, tolerance: 1e-6);
+        result.TotalRejections.ShouldBe(1L);
+        result.MeanRejectionRate.ShouldBe(0.2 / 15, tolerance: 1e-6);
+    }
+
+    /// <summary>
+    /// A frame whose whole sky stands off is not an outlier at every pixel: it is levelled before the clip judges it (#2815), its pixels stay in,
+    /// and its sky does not move the master's level.
+    /// </summary>
+    [Fact]
+    public void Integrate_WithSigmaClipRejector_AFrameWithAnotherSkyIsLevelledAndKept()
+    {
+        var frames = new List<Image> { MonoFrame(Noisy(0.50f, 0)), MonoFrame(Noisy(0.51f, 1)), MonoFrame(Noisy(0.49f, 2)), MonoFrame(Noisy(0.50f, 3)), MonoFrame(Noisy(0.90f, 4)) };
+
+        var result = Integrator.Integrate(frames, new IntegrationOptions(Rejector: new SigmaClipRejector(3f, 3f, 5), ApplyNormalization: false));
+
+        result.TotalRejections.ShouldBe(0L);
+        foreach (var v in Flatten(result.Master))
+        {
+            v.ShouldBe(0.5f, tolerance: 0.011f);
+        }
+    }
+
+    /// <summary>A sky of <paramref name="level"/> with a hundredth of noise, another in every frame, that leaves the frame's median on the sky.</summary>
+    private static float[] Noisy(float level, int frame)
+    {
+        var values = Constant(level);
+        for (var i = 0; i < values.Length; i++)
+        {
+            values[i] += 0.01f * (((i * 2) + (frame * (1 + (i % 2)))) % 3 - 1);
+        }
+        return values;
     }
 
     [Fact]

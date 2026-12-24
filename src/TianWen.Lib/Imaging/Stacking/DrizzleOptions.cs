@@ -41,4 +41,12 @@ public sealed record DrizzleOptions(
     /// Exists so the strategy + tests have a name to grep on when Phase 2
     /// lifts the restriction.</summary>
     public const int OutputScalePhase1 = 10;
+
+    /// <summary>Whether each frame's sky is levelled place by place before it is deposited (<see cref="LocalSky"/>, #2815). Off only in a
+    /// test, to show the stripe its frames would make.</summary>
+    internal bool LevelsLocalSky { get; init; } = true;
+
+    /// <summary>Whether that reading leaves a giant star's blocks out (<see cref="LocalSky.SteepBlocks"/>). Off only in a test: to show what they
+    /// would do, or because its frames have no noise to tell such a block by.</summary>
+    internal bool LeavesSteepBlocksOut { get; init; } = true;
 }

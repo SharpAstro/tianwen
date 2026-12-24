@@ -165,8 +165,9 @@ public class StandardErrorPlaneTests(ITestOutputHelper output)
     /// What a real night adds and the plane must not read as noise (E16c S4's pilot): each frame's sky offset, a gradient
     /// that turns, and a transparency that scales an extended nebula, at the sizes the pilot's nights measured (the sky
     /// drifting two of one frame's noise). Unnormalised, as the bake integrates. The plane is judged against the master's
-    /// own NOISE, its error less the frames' mean drift, which the fixture knows exactly: read about each frame's drift
-    /// (<see cref="FrameDrift"/>) it predicts it, read raw it over-reads.
+    /// own NOISE, its error less what the frames' drift made of it, which is the fixture's three shapes in whatever measure
+    /// the master took them (a clipped one is given back what the drifts come to, not their mean): read about each frame's
+    /// drift (<see cref="FrameDrift"/>) it predicts it, read raw it over-reads.
     /// </summary>
     [Theory]
     [InlineData(true, true, true)]
@@ -181,8 +182,14 @@ public class StandardErrorPlaneTests(ITestOutputHelper output)
         const double sigma = 0.01;
         const double nebula = 0.5;
         var rng = new Random(41);
-        var meanDrift = new double[size, size];
         var images = new List<Image>(frames);
+        double Blob(int x, int y)
+        {
+            var dx = x - (size / 2.0);
+            var dy = y - (size / 2.0);
+            return nebula * Math.Exp(-((dx * dx) + (dy * dy)) / (2 * 30.0 * 30.0));
+        }
+        double Slope(int x) => (x / (double)size) - 0.5;
         for (var f = 0; f < frames; f++)
         {
             var offset = 2 * sigma * Gaussian(rng);
@@ -193,21 +200,18 @@ public class StandardErrorPlaneTests(ITestOutputHelper output)
             {
                 for (var x = 0; x < size; x++)
                 {
-                    var dx = x - (size / 2.0);
-                    var dy = y - (size / 2.0);
-                    var blob = nebula * Math.Exp(-((dx * dx) + (dy * dy)) / (2 * 30.0 * 30.0));
-                    var drift = offset + (gradient * ((x / (double)size) - 0.5)) + (blob * transparency);
-                    meanDrift[y, x] += drift / frames;
-                    plane[y, x] = (float)(Truth + blob + drift + (sigma * Gaussian(rng)));
+                    var blob = Blob(x, y);
+                    plane[y, x] = (float)(Truth + blob + offset + (gradient * Slope(x)) + (blob * transparency) + (sigma * Gaussian(rng)));
                 }
             }
             images.Add(new Image([plane], BitDepth.Float32, 1f, 0f, 0f, new ImageMeta()));
         }
 
         // The in-memory integrator measures every frame's drift itself; the staged one is handed it at staging, or not.
+        using var drift = new FrameDrift.Reader();
         var staged = images.Select(i => new StagedAlignedFrame(StreamingFrameReader.InMemoryOnly(i), i.ImageMeta, i.MaxValue, i.Pedestal, null, null)
         {
-            DriftBlocks = measureDrift ? FrameDrift.MeasureBlocks(i) : null,
+            DriftBlocks = measureDrift ? drift.Read(i) : null,
         }).ToList();
         var options = new IntegrationOptions(Rejector: clipped ? new SigmaClipRejector() : null, ApplyNormalization: false);
         IntegrationResult result;
@@ -223,16 +227,43 @@ public class StandardErrorPlaneTests(ITestOutputHelper output)
             }
         }
 
+        // How much of an offset, a slope and the nebula the master's error holds, by least squares over its 16,384 pixels.
+        double Error(int x, int y) => result.Master[0, y, x] - Truth - Blob(x, y);
+        var normal = new double[3, 4];
+        for (var y = 0; y < size; y++)
+        {
+            for (var x = 0; x < size; x++)
+            {
+                double[] row = [1, Slope(x), Blob(x, y), Error(x, y)];
+                for (var i = 0; i < 3; i++)
+                {
+                    for (var j = 0; j < 4; j++)
+                    {
+                        normal[i, j] += row[i] * row[j];
+                    }
+                }
+            }
+        }
+        for (var i = 0; i < 3; i++)
+        {
+            for (var k = 0; k < 3; k++)
+            {
+                var factor = k == i ? 0 : normal[k, i] / normal[i, i];
+                for (var j = 0; j < 4; j++)
+                {
+                    normal[k, j] -= factor * normal[i, j];
+                }
+            }
+        }
+        var (offsetIn, slopeIn, nebulaIn) = (normal[0, 3] / normal[0, 0], normal[1, 3] / normal[1, 1], normal[2, 3] / normal[2, 2]);
+
         var standardError = result.StandardError.ShouldNotBeNull();
         double noiseSquares = 0, planeSquares = 0;
         for (var y = 0; y < size; y++)
         {
             for (var x = 0; x < size; x++)
             {
-                var dx = x - (size / 2.0);
-                var dy = y - (size / 2.0);
-                var blob = nebula * Math.Exp(-((dx * dx) + (dy * dy)) / (2 * 30.0 * 30.0));
-                var noise = result.Master[0, y, x] - Truth - blob - meanDrift[y, x];
+                var noise = Error(x, y) - offsetIn - (slopeIn * Slope(x)) - (nebulaIn * Blob(x, y));
                 var se = standardError[0, y, x];
                 noiseSquares += noise * noise;
                 planeSquares += se * se;

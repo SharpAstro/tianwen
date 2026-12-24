@@ -726,7 +726,20 @@ namespace TianWen.Lib.Tests
             var adopted = await DatasetBuildRunner.RunAsync(options with { Resume = true }, cancellationToken: ct);
             adopted.Redone.ShouldBe(0);
             adopted.Resumed.ShouldBe(2);
-            (await DatasetSessionLedger.ReadAsync(ledgerPath, cancellationToken: ct)).Count.ShouldBe(2, "adopted sessions are written to the ledger");
+            var entries = await DatasetSessionLedger.ReadAsync(ledgerPath, cancellationToken: ct);
+            entries.Count.ShouldBe(2, "adopted sessions are written to the ledger");
+
+            // A record proves the lights and not the recipe, so they are entered as the oldest one a resume keeps (#2815). Such a session
+            // stays as it is, and the run says so; one of a recipe before that is made again, as today's.
+            entries.Values.ShouldAllBe(static e => e.RecipeVersion == DatasetSessionLedger.OldestKeptRecipe);
+            var lines = new List<string>();
+            var kept = await DatasetBuildRunner.RunAsync(options with { Resume = true }, logger: null, progress: new SyncProgress(lines.Add), cancellationToken: ct);
+            kept.Redone.ShouldBe(0);
+            lines.Count(static l => l.Contains($"kept as recipe {DatasetSessionLedger.OldestKeptRecipe} made it; --rebuild-session", StringComparison.Ordinal)).ShouldBe(2);
+            var older = entries.Values.First() with { RecipeVersion = DatasetSessionLedger.OldestKeptRecipe - 1 };
+            await DatasetSessionLedger.AppendAsync(ledgerPath, older, ct);
+            (await DatasetBuildRunner.RunAsync(options with { Resume = true }, cancellationToken: ct)).Redone.ShouldBe(1);
+            (await DatasetSessionLedger.ReadAsync(ledgerPath, cancellationToken: ct))[older.SessionId].RecipeVersion.ShouldBe(DatasetSessionLedger.RecipeVersion);
 
             // A record that cannot prove it (one from before the dropped-sub column) reads as stale:
             // missing an edge case is tolerable, skipping a session that should be processed is not.

@@ -3224,6 +3224,11 @@ so the measurement S4 reads changed before the 82 were baked.
   (RCW 27 2026-01-23); the shipped estimator read them at 0.96 to 0.99 and 0.92. So the drizzle path is sound, and the
   Uranus-C Lagoon's over-read belongs to that field, the densest of the five (the shipped estimator read it at 0.46).
   Over the five pilot nights, 12 of 13 channels are within 10 percent, against the shipped estimator's 3.
+- **Since #2815 the drift comes off the frames themselves**, before the clip and before a drizzle's deposit, because it does reach the
+  master: as a stripe from one pixel row to the next. A staged frame's is read off its difference from the first frame, no longer off its
+  own medians, which took a giant star's glow for sky. So a master's drift no longer varies from pixel to pixel, both composition terms
+  are gone (`StandardErrorPlane.OfDrifting`, the kept-drift plane), and the drizzled night's "negligible" above holds for that night only.
+  [How a stack is levelled](../architecture/stacking-render-pipeline.md).
 - **Since the pilots informed the method, their five nights are reported apart** from the other 77 readings in S4's
   read, as well as in the total.
 

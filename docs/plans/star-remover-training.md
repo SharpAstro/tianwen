@@ -380,6 +380,8 @@ for real ones. It reads:
 - **blank star catalogue planes**;
 - **grain that repeats every second pixel** (`PixelPatternGrain`), in the tiles and in the stacks: a drawn-star tile carries noise of its own,
   so a bad stack does not show in it;
+- **stripes** (`PixelStripes`, #2815), in the answers and in the stacks: every second pixel row, column or field of a colour at another level
+  than those between. Read block by block, because a stripe turns over across a photo and one reading of all of it finds nothing;
 - **the options that differ from the reference's**, named and not judged. The degrade verb leaves its command in its export
   (`degrade-commands.jsonl`) for this. R25 was compared with R18's recipe, which hid three changes of about eleven.
 
@@ -399,8 +401,11 @@ them read 0.0085 (the prototype's own code). An export takes 8 to 15 s once its 
 
 **What it found in the data we had.** The real-photo cells the shipped model was trained on fail against its drawn ones: their answers are dug, the
 middle bright star's by 0.16 of the spread round it against 0.05, and eta Carinae 2025-01-14's 40 of 579 cells carry the sensor's colour grid in the
-photo and in the answer alike (0.74 against a bar of 0.15; its drizzled stack has it too). Both are open: the grid in #2815, the dug answers in #2207. The Lagoon 2025-05-25's second half, whose
-stack reads 0.35, never reached a tile with its grid: it is in no real-photo set, and a drawn-star tile draws its own noise.
+photo and in the answer alike (0.74 against a bar of 0.15; its drizzled stack has it too). The Lagoon 2025-05-25's second half, whose
+stack reads 0.35, never reached a tile with its grid: it is in no real-photo set, and a drawn-star tile draws its own noise. The grid is a stripe from
+one pixel row to the next, made by the frames' skies differing from place to place, and stacks made since #2815 have none
+([how a stack is levelled](../architecture/stacking-render-pipeline.md)); a stack made before keeps it until its session is stacked again. The dug
+answers are open in #2207.
 
 **The path itself has a functional test**, `TrainingDataPathTests`: eight made-up lights of lambda Centauri's field are stacked and solved, the stack gets
 its plate, the plate is repaired, and the shipped recipe's own command line draws the stars. The tests read the tiles, then do it again with a giant

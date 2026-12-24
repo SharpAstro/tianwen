@@ -17,7 +17,12 @@ A period-2 alternation of amplitude a gives +a and -a for the two halves, so the
 is a; a smooth gradient gives the same sign twice and cancels. Divided by the per-pixel noise
 (1.4826 MAD of the adjacent differences / sqrt 2), so it reads in the same sigma units as #292's
 table (R 1.05 / 0.59, B 0.80 / 1.02 unfixed; about 0.02 fixed). Also reports what fraction of the
-even-minus-odd differences share the sign of the median, 50 percent being pure noise."""
+even-minus-odd differences share the sign of the median, 50 percent being pure noise.
+
+It takes ONE median over the square, so a pattern that turns over inside it cancels: a stack whose red rows
+stood 2.7 times the grain apart, one way on the left and the other on the right, read 0.03 here, and its
+checkerboard 0.2 to 0.4 (#2815). The library's PixelStripes reads block by block, and `dataset build` prints
+it for every stack it makes."""
 import os
 import sys
 import numpy as np

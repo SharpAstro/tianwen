@@ -183,6 +183,69 @@ partly covered edges, which were the same drift: an edge pixel averages only the
 it. Pinned by `DrizzlePerFrameNormalizationTests` (the unnormalised pattern, then its removal at the
 reference's levels), `NormalizerCfaTests` and `DatasetSessionRegistrarTests`.
 
+**A frame's sky is levelled PLACE BY PLACE before the frames are mixed (#2815).** Both fixes above put a frame's WHOLE sky on one
+level. What its sky did in one place of it stayed: a gradient that turns through the night, haze, a cloud over one corner.
+Neighbouring pixels that average different frames then average different skies, and the master has a stripe from one pixel row to the
+next, red and blue opposite ways because their photosites sit on opposite rows. In eta Carinae 2025-01-14 (ASI585MC Pro at 24 mm, 116
+frames, many of them through cloud) the red rows stood 2.7 times the grain apart. It came in two ways and has one cure:
+
+- **In a Bayer drizzle** a cell's red comes only from the frames whose red photosites land on it, so an uneven dither feeds one row
+  from other frames than the next, clip or no clip. `LocalSky` reads each raw frame's sky on 32 px blocks OF THE CANVAS, so that every
+  frame's block is the same piece of sky, takes it off each photosite before the deposit, and gives the master one level back. It reads
+  each of the pattern's four photosites by itself, because a sensor can hold its two greens at two levels, which is a pattern of its own
+  (five raw frames of that night: 22 counts apart, a frame's noise being 500).
+- **In a stack of demosaiced frames** every pixel has every frame, and without a clip there is no stripe. **The clip makes it.** A frame
+  whose sky stands off is dropped where the noise carries it over the line and kept a pixel away; a filled-in red is the mean of measured
+  ones and quieter than they are, so its column drops the frame and the measured one beside it keeps it. `FrameDrift` already read each
+  frame's sky for the standard error; now it comes off every sample BEFORE the clip (`IntegrationColumnKernel`), and the level goes back
+  on. The demosaic is not to blame: any of them has quieter filled-in values.
+
+**On demosaiced frames the sky is how far a frame stands off the first one** (`FrameDrift.Reader`): every second pixel less the first
+frame's, the middle of those in each 32 px block, so the scene both show drops out before anything is measured. **A block whose pixels
+disagree is not read** and takes the drift beside it, because the glow round a giant star follows the seeing by thousands of counts and is
+no sky. The first form of this took the middle of each block's own values. It rode up and down that glow, and a stack of the Pleiades lost
+up to half of the light at one side of its brightest stars while every ordinary star kept all of its own. `AGiantStarKeepsItsLight` draws
+that star. **The block takes it before the frames are compared**: some of them read a block there and others do not, and the usual sky of those
+that do is not the night's, which the blocks beside it go by (`AFallingSkyLeavesNoPatchBesideAGiantStar`). What
+the levelling itself still moves beside such a star is some 2 percent of its light in a tile of 6 px at the most; the clip alone moves 6 to 11.
+
+**A drizzle leaves a giant star's blocks out as well** (`LocalSky.SteepBlocks`): those whose photosites spread over five times as far about
+their plane as in the frame's usual block, which on a raw light is 33 of some 9000 blocks at most. **The first frame that reaches a block says
+for all of them**, since a block that some frames read and others did not would leave the star's light in part of the frames, and no one level gives
+that back. With those blocks read a photo stood 11 to 14 of its grain off the truth 42 to 50 px from a drawn giant whose seeing changes by 12
+percent; a plain drizzle stands 5 off, and one without them 4 (`AGiantStarKeepsItsLightInADrizzle`).
+
+**What goes back is a robust mean of the frames' skies**, block by block (`BlockSurface.LevelOf`, `StatisticsHelper.BiweightMean`). Their
+plain mean would leave the cloud of a few frames in the master as a patch, now that the clip no longer sees it, and a clip of the readings
+would put a step between two blocks. A tree or a roof over a corner in a few frames is levelled like a cloud and no longer darkens the master; the stars
+there stay as they were, fewer frames having them. A stack nothing is clipped from (under five demosaiced frames) is combined as it comes, and the live
+view's running mean (`LiveAccumulatorStrategy`) is not levelled.
+
+**In a drizzle a reading must not follow the dither**, since the rows do. So a photosite at a block's edge counts by its share of the block, and the block's
+sky is a robust PLANE: about one level, a nebula's slope would widen what counts as sky and let the stars in, each as the dither samples it.
+On a steep flank a levelled drizzle is nearer to the sky than a plain one, whose cells take their samples from one side of their middle
+where the dither is uneven.
+
+**`PixelStripes` reads it, block by block of 256 px, because the stripe turns over.** `measure.py`'s one median over the central square read
+that stack's rows at 0.03. `dataset build` prints the reading for every stack and warns at 10 percent of the grain, and `dataset check-training`
+fails data cut from such a stack. The worst colour and pattern of each night, in percent of the grain:
+
+| night | camera | frames, kind | stored stack | the same lights again |
+|---|---|---|---|---|
+| eta Carinae 2025-01-14 | ASI585MC Pro | 115, drizzled | 268.6 (red rows) | 0.9 |
+| M42 2022-12-03 | ASI533MC Pro | 31, drizzled | 89.3 (green checkerboard) | 0.6 |
+| Lagoon 2025-05-25 | ASI585MC Pro | 52, drizzled | 29.2 (red rows) | 0.6 |
+| HIP 80609 2026-04-21 | ASI533MC Pro | 186, drizzled | 67.1 (blue rows) | 0.5 |
+| Omega Centauri 2024-02-16 | ASI533MC Pro | 79, drizzled | 24.6 (blue rows) | 0.8 |
+| Pleiades 2022-01-04 | iTelescope T68 | 20, demosaiced | 7.7 (red rows) | 0.8 |
+
+The largest of the nine readings (three colours, rows, columns and checkerboard) of any of these new stacks is 1.5 percent. The stars keep
+their light and their width: per night and colour the median star's light is 0.998 to 1.009 of what it was and its width 1.000 to 1.008, and
+the grain 0.92 to 1.00. The step at a photo's edge, where only some of the frames reach, goes too: the outermost 32 px of the Pleiades'
+stack stood 3 to 8 grains off the photo beside them, and stand 0 to 2 off now.
+
+Pinned by `StackStripeTests`, `PixelStripesTests`, `BlockGridTests` and `StandardErrorPlaneTests`.
+
 The old final `flux/weight * (1/sourceMaxValue)` divide is now
 the identity in the normalised case (dividing twice would re-introduce the bug in a different form)
 and survives only as the fallback for a caller that explicitly disables normalisation.

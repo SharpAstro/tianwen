@@ -29,6 +29,9 @@ between them in two directions:
   with the majority over that region, which is what sigma clipping is for -- but on a session where
   the obstruction creeps across the frame all night, the "minority" grows and the clip starts eating
   real signal instead.
+  **Since #2815 the wedge is levelled away before the clip**, as a cloud is ([how a stack is levelled](../architecture/stacking-render-pipeline.md)):
+  a roof in a minority of the frames no longer darkens the master (the corner of 12P, 2024-06-23). The stars there stay as they were, fewer frames
+  having them.
 - **Cloud and obstruction are indistinguishable to it.** Thin cloud drops the star count too. Same
   flag, same number, completely different remedy: cloud is a WAIT, a roof is a SLEW (live) or a MASK
   (post hoc).

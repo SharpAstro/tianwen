@@ -17,7 +17,8 @@ internal interface IColumnSamples
 
 /// <summary>
 /// The per-column integration, once (#2735): fill the column from its source and normalise it, count the finite samples,
-/// reject, combine, take the standard error (about each frame's drift where one was measured) and the rejection fraction.
+/// take each frame's drift off where one was measured (<see cref="FrameDrift"/>), reject, combine, give the level back, take the
+/// standard error and the rejection fraction.
 /// <see cref="Integrator"/> and <see cref="StreamingIntegrator"/> differ only in where a column's samples come from
 /// (<see cref="IColumnSamples"/>) and in how a strip is read and ticked; both then finish through <see cref="Finish"/>.
 /// The order of every floating-point operation is the one both integrators had, so the planes are bit-identical.
@@ -29,7 +30,6 @@ internal static class IntegrationColumnKernel
     {
         public float[] Column;
         public float[] KeepMask;
-        public float[] Adjusted;
         public float[] DriftRow;
         public long Rejections;
     }
@@ -51,13 +51,13 @@ internal static class IntegrationColumnKernel
 
     /// <summary>
     /// One column: <paramref name="column"/> and <paramref name="keepMask"/> (length at least the frame count) are scratch,
-    /// <paramref name="adjusted"/> and <paramref name="driftRow"/> are used only with drift (<see cref="FrameDrift.Row"/>
-    /// filled for this row). Returns the combined value; the finite count, the kept count and the standard error come out.
+    /// <paramref name="driftRow"/> is used only with drift (<see cref="FrameDrift.Row"/> filled for this row). Returns the
+    /// combined value; the finite count, the kept count and the standard error come out.
     /// </summary>
     internal static float Column<TSource>(
         in TSource source, int row, int col, in Settings settings,
         ReadOnlySpan<float> min, ReadOnlySpan<float> scale,
-        Span<float> column, Span<float> keepMask, ReadOnlySpan<float> driftRow, Span<float> adjusted,
+        Span<float> column, Span<float> keepMask, ReadOnlySpan<float> driftRow,
         out int finite, out int kept, out float standardError)
         where TSource : struct, IColumnSamples
     {
@@ -82,26 +82,23 @@ internal static class IntegrationColumnKernel
 
         var columnSpan = column[..n];
         var maskSpan = keepMask[..n];
+        float value;
         if (settings.Rejector is { } rejector)
         {
+            // Levelled before it is judged, or the clip drops a frame whose sky stands off at one pixel and keeps it at the next.
+            var level = settings.Drift?.TakeOff(columnSpan, driftRow, col) ?? 0f;
             kept = rejector.Reject(columnSpan, maskSpan);
+            value = settings.Combiner.Combine(columnSpan, maskSpan) + level;
         }
         else
         {
+            // Every pixel has every frame, so the drift does no harm in the value; only the scatter is read without it.
             maskSpan.Fill(1f);
             kept = n;
+            value = settings.Combiner.Combine(columnSpan, maskSpan);
+            settings.Drift?.TakeOff(columnSpan, driftRow, col);
         }
-
-        var value = settings.Combiner.Combine(columnSpan, maskSpan);
-        if (settings.Drift is null)
-        {
-            standardError = StandardErrorPlane.Of(columnSpan, maskSpan);
-        }
-        else
-        {
-            settings.Drift.Remove(columnSpan, driftRow, col, adjusted);
-            standardError = StandardErrorPlane.OfDrifting(columnSpan, adjusted, maskSpan);
-        }
+        standardError = StandardErrorPlane.Of(columnSpan, maskSpan);
         return value;
     }
 
@@ -120,7 +117,7 @@ internal static class IntegrationColumnKernel
         var width = settings.Width;
         var drift = settings.Drift;
         var rejector = settings.Rejector;
-        var driftLength = drift is null ? 0 : n * drift.GridWidth;
+        var driftLength = drift?.RowLength ?? 0;
         var master = sinks.Master;
         var reject = sinks.Reject;
         var coverage = sinks.Coverage;
@@ -132,7 +129,6 @@ internal static class IntegrationColumnKernel
             {
                 Column = ArrayPool<float>.Shared.Rent(n),
                 KeepMask = ArrayPool<float>.Shared.Rent(n),
-                Adjusted = drift is null ? [] : ArrayPool<float>.Shared.Rent(n),
                 DriftRow = drift is null ? [] : ArrayPool<float>.Shared.Rent(driftLength),
                 Rejections = 0,
             },
@@ -147,7 +143,6 @@ internal static class IntegrationColumnKernel
                 var standardErrorRow = standardErrorSink.GetRow(channel, row);
                 var driftRow = state.DriftRow.AsSpan(0, driftLength);
                 drift?.Row(channel, row, driftRow);
-                var adjusted = state.Adjusted.AsSpan(0, drift is null ? 0 : n);
                 var column = state.Column.AsSpan();
                 var keepMask = state.KeepMask.AsSpan();
                 var minSpan = min is null ? default : min.AsSpan();
@@ -155,7 +150,7 @@ internal static class IntegrationColumnKernel
 
                 for (var col = 0; col < width; col++)
                 {
-                    masterRow[col] = Column(source, row, col, settings, minSpan, scaleSpan, column, keepMask, driftRow, adjusted,
+                    masterRow[col] = Column(source, row, col, settings, minSpan, scaleSpan, column, keepMask, driftRow,
                         out var finite, out var kept, out var standardError);
                     coverageRow[col] += finite;
                     standardErrorRow[col] = standardError;
@@ -173,7 +168,6 @@ internal static class IntegrationColumnKernel
                 ArrayPool<float>.Shared.Return(state.KeepMask);
                 if (drift is not null)
                 {
-                    ArrayPool<float>.Shared.Return(state.Adjusted);
                     ArrayPool<float>.Shared.Return(state.DriftRow);
                 }
                 Interlocked.Add(ref totalRejections, state.Rejections);

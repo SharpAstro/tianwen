@@ -131,7 +131,10 @@ uses. The calibration library is hashed whole rather than resolved per session, 
 invalidates every session: conservative, rare, and what makes the decision cost one stat per light.
 `DatasetSessionLedger.RecipeVersion` is bumped by hand when a bake's outputs change for identical
 inputs, the `SimbadMergeSnapshot.AlgorithmVersion` precedent; a new option that changes what a
-session produces is added to `RecipeKey`, or a resume keeps the old outputs.
+session produces is added to `RecipeKey`, or a resume keeps the old outputs. A bump need not cost
+every store a bake: a session of `OldestKeptRecipe` or later is left as it is, the build says which
+recipe made it, and `--rebuild-session` makes it again by name (recipe 6, #2815, keeps recipe 5's).
+Raise `OldestKeptRecipe` with a change that every store has to take.
 Goal: train our own CNN denoiser (`IDenoiseEnhancer`) and non-stellar deconvolver
 (`INonStellarDeconvolver`) on the user's own image archive, shipped as versioned ONNX models through
 the existing `TianWen.AI` / `TianWen.AI.Imaging` stack; a third backend tier alongside RC-Astro

@@ -90,19 +90,22 @@ public class IntegrationColumnKernelTests(ITestOutputHelper output)
     private static List<StagedAlignedFrame> Stage(IReadOnlyList<Image> images, bool normalise, bool withDrift = true)
     {
         var staged = new List<StagedAlignedFrame>(images.Count);
+        using var drift = new FrameDrift.Reader();
         foreach (var image in images)
         {
             float[]? floor = null;
             float[]? median = null;
+            float[]? scale = null;
             if (normalise)
             {
                 var stats = Normalizer.ComputeStats(image);
                 floor = stats.PerChannelFloor;
                 median = stats.PerChannelMedian;
+                scale = Normalizer.ComputeScales(stats, new IntegrationOptions().NormalizationTarget);
             }
             staged.Add(new StagedAlignedFrame(StreamingFrameReader.InMemoryOnly(image), image.ImageMeta, image.MaxValue, image.Pedestal, floor, median)
             {
-                DriftBlocks = withDrift ? FrameDrift.MeasureBlocks(image) : null,
+                DriftBlocks = withDrift ? drift.Read(image, floor, scale) : null,
             });
         }
         return staged;
@@ -187,20 +190,21 @@ public class IntegrationColumnKernelTests(ITestOutputHelper output)
         var min = new float[FrameCount];
         var scale = new float[FrameCount];
         var blocks = new List<float[][]?>();
+        using var reader = new FrameDrift.Reader();
         for (var f = 0; f < FrameCount; f++)
         {
             var stats = Normalizer.ComputeStats(images[f]);
             min[f] = stats.PerChannelFloor[0];
             scale[f] = Normalizer.ComputeScale(stats.PerChannelMedian[0], min[f], options.NormalizationTarget);
-            blocks.Add(FrameDrift.MeasureBlocks(images[f]));
+            blocks.Add(reader.Read(images[f], stats.PerChannelFloor, Normalizer.ComputeScales(stats, options.NormalizationTarget)));
         }
-        var drift = FrameDrift.From(blocks, Width, Height, (f, c, v) => (v - min[f]) * scale[f]).ShouldNotBeNull();
-        var driftRow = new float[FrameCount * drift.GridWidth];
+        var drift = FrameDrift.From(blocks, Width, Height).ShouldNotBeNull();
+        var driftRow = new float[drift.RowLength];
         drift.Row(0, row, driftRow);
 
         var settings = new IntegrationColumnKernel.Settings(FrameCount, Width, rejector, new MeanCombiner(), drift);
         var value = IntegrationColumnKernel.Column(new HandColumn(samples), row, col, settings, min, scale,
-            new float[FrameCount], new float[FrameCount], driftRow, new float[FrameCount],
+            new float[FrameCount], new float[FrameCount], driftRow,
             out var finite, out var kept, out var standardError);
 
         finite.ShouldBe(FrameCount - 2);
@@ -267,7 +271,7 @@ public class IntegrationColumnKernelTests(ITestOutputHelper output)
 
         var settings = new IntegrationColumnKernel.Settings(FrameCount, Width, rejector, new MeanCombiner(), null);
         var value = IntegrationColumnKernel.Column(new HandColumn(samples), row, col, settings, min, scale,
-            new float[FrameCount], new float[FrameCount], [], new float[FrameCount],
+            new float[FrameCount], new float[FrameCount], [],
             out _, out var kept, out var standardError);
 
         standardError.ShouldBeGreaterThan(0f);

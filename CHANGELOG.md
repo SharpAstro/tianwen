@@ -57,6 +57,12 @@ its own (Merope, Maia) comes out as well and its nebula stays (#2897), for about
 say how much of the light is the star's. A giant in bright, uneven nebula, one on a photo cut closer than 230 pixels about it, an equal
 pair and a cluster are still left to the remover.
 
+**A colour stack has no stripes from one pixel row to the next** (#2815). Where the sky changed over a night in one part of the photo (haze, a
+cloud, a gradient that turns), a stack could have every second row of red and blue pixels at another level than the rows between, in the worst photo
+by nearly three times its grain. Each frame's sky is now levelled place by place before the frames are clipped or drizzled. `dataset build` prints
+how far each stack's rows, columns and checkerboard stand apart and warns of a striped one, and `dataset check-training` fails data cut from one. A
+store's sessions stay as they are; `--rebuild-session` stacks one again.
+
 **A training store chooses its demosaic** (#2787): `dataset build --debayer` sets how a colour session it does not
 Bayer-drizzle is demosaiced, VNG by default as before. On small stars VNG makes red and blue about a fifth wider than
 green, a purple rim round each star in the master; `MHCHeld` stays near what the photosites hold. A store baked without
