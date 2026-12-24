@@ -208,6 +208,12 @@ has yet to reach (`ctx.RunClock is { Asleep: 0 }`). Only for a stretch in which 
 clock: the guider and a cover are waited for in sleeps of their own, so the run is awake then too, and holding the clock locks
 up. So does holding it until the run has taken the step, asleep or not: its next look comes after a sleep.
 
+**What a test does to the rig for a while begins when the run has noticed it, not when it happens.** A guider that is closed was
+back two minutes later by the clock, and on a busy machine these were over before the run had asked it a second time: it said
+that it waits and was done with it between two of the pump's looks, so the test never saw it say so (`SessionGuiderLossTests`,
+twice on CI on 2026-12-24, #2927). The two minutes now begin at the first look that sees the run say it, and the clock is held
+only from there until the guider is back.
+
 **The pump advances on its own thread, so a fake device that reads the clock twice for one event can see it move
 in between.** The fake camera reported its start from one reading and armed the timer that ends the exposure from a
 second; a step landing between the two put the end that step late, past the session's wait for the reported end and

@@ -77,9 +77,9 @@ public class SessionGuiderLossTests(ITestOutputHelper output)
     }
 
     /// <summary>
-    /// Runs <paramref name="stage"/> to its end, and throws what it throws, with somebody at the computer who starts a guider that is gone after
-    /// <paramref name="guiderAway"/>, <see cref="Away"/> unless given (<paramref name="comesBack"/>), and a mount that goes silent for <see cref="Away"/>
-    /// (<paramref name="mountGoesSilent"/>).
+    /// Runs <paramref name="stage"/> to its end, and throws what it throws, with somebody at the computer who starts a guider that is gone <see cref="Away"/>
+    /// after the run said that it waits for it (<paramref name="comesBack"/>), or <paramref name="guiderAway"/> after it went, where that is given, and a mount that
+    /// goes silent for <see cref="Away"/> (<paramref name="mountGoesSilent"/>).
     /// </summary>
     private static async Task<Log> RunAsync(SessionTestContext ctx, Func<CancellationToken, Task> stage, CancellationToken ct,
         bool comesBack = true, Func<ValueTask<bool>>? mountGoesSilent = null, Func<ValueTask>? onIteration = null, TimeSpan? guiderAway = null)
@@ -108,8 +108,13 @@ public class SessionGuiderLossTests(ITestOutputHelper output)
                 if (guider.IsGone)
                 {
                     log.LightsWhenGone ??= ctx.Session.TotalFramesWritten;
-                    goneSince ??= now;
-                    guider.IsGone = !comesBack || now - goneSince < (guiderAway ?? Away);
+                    // Its two minutes begin when the run says that it waits. Begun when it went, they were over on a busy machine before the run had asked it
+                    // again: the run said so and was done with it between two of these looks, and nobody saw it (twice on CI, 2026-12-24).
+                    if (guiderAway is not null || ctx.Session.CurrentActivity is WaitingForTheGuider)
+                    {
+                        goneSince ??= now;
+                    }
+                    guider.IsGone = !comesBack || goneSince is not { } since || now - since < (guiderAway ?? Away);
                 }
 
                 if (silentSince is null && mountGoesSilent is not null && await mountGoesSilent())
@@ -128,9 +133,9 @@ public class SessionGuiderLossTests(ITestOutputHelper output)
                 }
             },
             progress: () => ctx.Session.ImagingLoopTicks,
-            // Time passes only while the run sleeps. On a busy machine the guider's two minutes were over before the run had asked it again, so that it said that
-            // it waits between two looks at it, where nobody saw it (twice on CI, 2026-12-24).
-            clockHeld: () => ctx.RunClock is { Asleep: 0 }, cancellationToken: ct);
+            // And they pass only while the run sleeps between two of its asks, each with its look at the mount, so that they hold as many on a busy machine as on a
+            // quiet one. Not held for longer: with its guider back the run waits for devices that sleep on this clock themselves.
+            clockHeld: () => comesBack && guider.IsGone && ctx.Session.CurrentActivity is WaitingForTheGuider && ctx.RunClock is { Asleep: 0 }, cancellationToken: ct);
         work.IsCompleted.ShouldBeTrue("the stage ends");
         await work;
         return log;
