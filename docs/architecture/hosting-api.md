@@ -785,10 +785,13 @@ runs (`NodeUsbWatch`, a `BackgroundService`, over `IUsbBus`, which is `SharpAstr
 - **A hub is blamed only where it was the hub**: it left too, or it stayed and everything on it left, two devices or more.
   Two devices in the computer's own ports that drop together are said as two.
 - **A device is back wherever it is plugged in.** One without a serial number has another instance id in every socket, so where
-  that id is not back, a device like it (the same ids, the same serial number if it has one) that arrives elsewhere is it. A
-  serial adapter without a serial number is the exception: a focuser and a flat panel can have the same one. Once one like it
-  has arrived elsewhere, or another adapter in its own socket (a broken one that was replaced), the lines say when it left and
-  nothing about whether it is back, and a fault after that is not put down to it.
+  that id is not back, a device like it (the same ids, the same serial number if it has one) that arrives elsewhere is it.
+- **Whether a serial adapter is back cannot always be told.** One without a serial number is the same in a focuser as in a flat
+  panel, so one like it that arrives elsewhere may be it or not. And any that breaks is replaced by another, as a rule in the
+  same socket, with the same focuser on it. After either the lines say when it left and nothing about whether it is back, and a
+  fault after that is not put down to it. What arrives in its socket counts only once it has a port, since with a bad cable
+  Windows lists an "Unknown USB Device" there. Installing a driver can take Windows minutes and the bus does not say when it is
+  done, so the node reads the ports again for that, 10 s, 30 s, 2 min and 10 min after the arrival.
 - **A QHY camera is back once it has its firmware.** Without it the camera is another product, the number before its own, and on
   USB 3 it is in another port too. It arrives as that, leaves a second or two later and is back as itself. The events and the
   Debug lines have every step; it is one drop and one return.

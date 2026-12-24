@@ -50,6 +50,9 @@ public class NodeUsbWatchTests
         public readonly UsbHistory History;
         public readonly NodeUsbWatch Watch;
 
+        /// <summary>The computer's serial ports.</summary>
+        public ListedSerialPort[] Ports = [];
+
         /// <summary>The notes the node has been given, in order.</summary>
         public readonly Channel<NotificationDto> Notes = Channel.CreateUnbounded<NotificationDto>();
 
@@ -72,7 +75,7 @@ public class NodeUsbWatchTests
             Computer.ListSerialPorts().Returns(_ =>
             {
                 PortReads.Writer.TryWrite(1);
-                return Array.Empty<ListedSerialPort>();
+                return Ports;
             });
             var node = Substitute.For<IHostedSession>();
             node.When(static n => n.AddNotification(Arg.Any<NotificationDto>())).Do(call => Notes.Writer.TryWrite(call.ArgAt<NotificationDto>(0)));
@@ -344,6 +347,44 @@ public class NodeUsbWatchTests
         await rig.PortReads.Reader.ReadAsync(ct);
         await rig.Watch.StopAsync(ct);
         rig.PortReads.Reader.TryRead(out _).ShouldBeFalse("a disconnect brings no port");
+    }
+
+    /// <summary>
+    /// The adapter in the focuser's cable was replaced, and Windows takes a minute to install the new one. The watch reads the ports again by itself, with
+    /// nothing else happening on the bus, until it has found the port.
+    /// </summary>
+    [Fact(Timeout = 30_000)]
+    public async Task An_adapter_that_is_slow_to_have_its_port_is_found_all_the_same()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var broken = FakeUsbTree.In(Hub, 3, 0x1A86, 0x7523, "USB Serial");
+        var other = FakeUsbTree.In(Hub, 3, 0x0403, 0x6001, "FT232R USB UART", serialNumber: "A10MOSEF");
+        var rig = new Rig { Ports = [FakeUsbTree.PortOf(broken, "COM5")] };
+        await rig.Watch.StartAsync(ct);
+        rig.Bus.Report(0, rig.Usb.Present(FakeUsbTree.Root, Hub, broken));
+        await rig.PortReads.Reader.ReadAsync(ct);
+        rig.Ports = [];
+        rig.Bus.Report(0, rig.Usb.Leave(broken));
+        await rig.Clock.WaitForTimerDueWithinAsync(UsbHistory.Quiet, UsbHistory.WaitForReturn, ct, "the end of the time it has to come back");
+        // Later, so that the next look being due later says that the loop has taken it in.
+        rig.Clock.Advance(TimeSpan.FromSeconds(5));
+        rig.Bus.Report(0, rig.Usb.Arrive(other));
+
+        await LookAfterAsync(UsbHistory.PortLooks[0]);
+        await LookAfterAsync(UsbHistory.PortLooks[1] - UsbHistory.PortLooks[0]);
+        rig.Ports = [FakeUsbTree.PortOf(other, "COM7")];
+        await LookAfterAsync(UsbHistory.PortLooks[2] - UsbHistory.PortLooks[1]);
+        await rig.Watch.StopAsync(ct);
+
+        rig.Watch.Changes[^1].SerialPort.ShouldBe("COM7");
+        rig.History.NextDue.ShouldBeNull("there is nothing to come back for");
+
+        async Task LookAfterAsync(TimeSpan wait)
+        {
+            await rig.Clock.WaitForTimerDueWithinAsync(wait - TimeSpan.FromSeconds(1), wait, ct, "the next look at the ports");
+            rig.Clock.Advance(wait);
+            await rig.PortReads.Reader.ReadAsync(ct);
+        }
     }
 
     [Fact(Timeout = 30_000)]

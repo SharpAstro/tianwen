@@ -44,33 +44,39 @@ public sealed class UsbHistory(ITimeProvider timeProvider) : IUsbHistory
     /// <summary>The same while something is missing: time enough for a hub and what is on it to come back one after the other.</summary>
     internal static readonly TimeSpan WaitForReturn = TimeSpan.FromSeconds(10);
 
+    /// <summary>
+    /// When the serial ports are read again, counted from its arrival, for a device that is in the socket of a missing serial adapter and has no port yet
+    /// (<see cref="UsbIncident.ReplacedBy"/>). Windows installs a driver in seconds where it has it and in minutes where it has to fetch it, and nothing on
+    /// the bus says when it is done.
+    /// </summary>
+    internal static readonly ImmutableArray<TimeSpan> PortLooks = [TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(30), TimeSpan.FromMinutes(2), TimeSpan.FromMinutes(10)];
+
     /// <summary>How many incidents are kept, each with the devices attached before it. One that something is still away from goes last.</summary>
     internal const int IncidentCapacity = 64;
 
     /// <summary>How many arrivals and removals are kept.</summary>
     internal const int EventCapacity = 256;
 
-    private sealed record State(ImmutableArray<UsbIncident> Incidents, ImmutableArray<UsbEvent> Events, ImmutableArray<ListedSerialPort> Ports);
+    /// <param name="PortsReadAt">When <paramref name="Ports"/> was read (<see cref="TakePorts"/>).</param>
+    private sealed record State(ImmutableArray<UsbIncident> Incidents, ImmutableArray<UsbEvent> Events, ImmutableArray<ListedSerialPort> Ports, DateTimeOffset PortsReadAt);
 
-    private State _state = new State([], [], []);
+    private State _state = new State([], [], [], DateTimeOffset.MinValue);
 
     /// <summary>The arrivals and removals so far, the newest last, the oldest dropped past <see cref="EventCapacity"/>.</summary>
     public ImmutableArray<UsbEvent> Events => Volatile.Read(ref _state).Events;
 
-    /// <summary>When the next incident is over unless more of it is seen; null while none is open.</summary>
+    /// <summary>
+    /// When to look again (<see cref="TakePorts"/>, then <see cref="Settle"/>): the next incident is over then unless more of it is seen, or an adapter may have
+    /// its port (<see cref="PortLooks"/>). Null while there is nothing to come back for.
+    /// </summary>
     public DateTimeOffset? NextDue
     {
         get
         {
-            DateTimeOffset? next = null;
-            foreach (var incident in Volatile.Read(ref _state).Incidents)
-            {
-                if (!incident.IsOver && (next is not { } sooner || incident.DueAt < sooner))
-                {
-                    next = incident.DueAt;
-                }
-            }
-            return next;
+            var state = Volatile.Read(ref _state);
+            return state.Incidents.Where(static incident => !incident.IsOver).Select(static incident => (DateTimeOffset?)incident.DueAt)
+                .Concat(NewestOfEachSocket(state.Events).Select(i => NextPortLook(state, state.Events[i])))
+                .Min();
         }
     }
 
@@ -149,23 +155,39 @@ public sealed class UsbHistory(ITimeProvider timeProvider) : IUsbHistory
             .. state.Ports.Where(old => !now.Any(port => UsbIncident.IsSameId(port.UsbLocation, old.UsbLocation) || StoredSerialPort.IsSamePort(port.Port, old.Port))),
         ];
 
-        // Only the newest event of a socket is about what is in it now.
         var events = state.Events.ToBuilder();
         var incidents = state.Incidents;
-        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        for (var i = events.Count - 1; i >= 0; i--)
+        foreach (var i in NewestOfEachSocket(state.Events))
         {
-            if (events[i] is { Device.LocationPath: { } location } known && seen.Add(location) && known is { HasArrived: true, SerialPort: null }
-                && PortOf(known.Device, onUsb) is { } port)
+            if (state.Events[i] is { HasArrived: true, SerialPort: null } arrival && PortOf(arrival.Device, onUsb) is { } port)
             {
-                events[i] = known with { SerialPort = port };
+                events[i] = arrival with { SerialPort = port };
                 // Now it is known to be a serial adapter, and so what the one before it in this socket was replaced by.
-                incidents = [.. incidents.Select(incident => incident.ReplacedBy(known.Device) is { } gone ? WithPerhapsBack(incident, gone, known.Device, known.At) : incident)];
+                incidents = [.. incidents.Select(incident => incident.ReplacedBy(arrival.Device) is { } gone ? WithPerhapsBack(incident, gone, arrival.Device, arrival.At) : incident)];
             }
         }
 
-        Volatile.Write(ref _state, state with { Ports = onUsb, Events = events.ToImmutable(), Incidents = incidents });
+        Volatile.Write(ref _state, new State(incidents, events.ToImmutable(), onUsb, PortsReadAt: timeProvider.GetUtcNow()));
     }
+
+    /// <summary>The newest event of each socket, by its place in <paramref name="events"/>: only that one is about what is in the socket now.</summary>
+    private static IEnumerable<int> NewestOfEachSocket(ImmutableArray<UsbEvent> events)
+    {
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        for (var i = events.Length - 1; i >= 0; i--)
+        {
+            if (events[i].Device.LocationPath is { } location && seen.Add(location))
+            {
+                yield return i;
+            }
+        }
+    }
+
+    /// <summary>When the ports are read again for <paramref name="newest"/>, the newest event of its socket (<see cref="PortLooks"/>); null for most.</summary>
+    private static DateTimeOffset? NextPortLook(State state, UsbEvent newest)
+        => newest is { HasArrived: true, SerialPort: null, Device.IsHub: false } && state.Incidents.Any(incident => incident.ReplacedBy(newest.Device) is not null)
+            ? PortLooks.Select(after => (DateTimeOffset?)(newest.At + after)).FirstOrDefault(at => at > state.PortsReadAt)
+            : null;
 
     /// <summary>What there is to say of the incidents that are over by now.</summary>
     /// <param name="inUse">The devices the node is using now.</param>

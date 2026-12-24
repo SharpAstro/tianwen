@@ -70,6 +70,7 @@ public class UsbHistoryTests
             for (var look = 0; History.NextDue is { } due && look < 100; look++)
             {
                 Clock.Advance(due > Clock.GetUtcNow() ? due - Clock.GetUtcNow() : TimeSpan.Zero);
+                History.TakePorts([]); // no port that is not known already
                 reports.AddRange(History.Settle(InUse));
             }
             return [.. reports];
@@ -624,6 +625,51 @@ public class UsbHistoryTests
         rig.Reports().ShouldHaveSingleItem().Line.ShouldBe("FT232R USB UART (/dev/ttyUSB0) arrived on USB.");
         rig.Clock.Advance(TimeSpan.FromHours(1));
         rig.Beside(focuser).ShouldBeNull();
+    }
+
+    /// <summary>
+    /// Windows may have to fetch the driver of the new adapter, and nothing on the bus says when it has. So the ports are read again a few times, for what may
+    /// have replaced an adapter and for nothing else.
+    /// </summary>
+    [Theory]
+    [InlineData(3, "2, 10, 30, 120, 600")] // the focuser's own socket
+    [InlineData(4, "2")] // the one beside it
+    public void The_ports_are_read_again_for_what_is_in_a_missing_adapters_socket(int port, string secondsAfter)
+    {
+        var rig = new Rig { InUse = [Focuser] };
+        rig.Take(rig.Usb.Leave(FocuserUsb));
+        rig.Reports();
+        var arrivedAt = rig.Clock.GetUtcNow();
+        rig.Take(rig.Usb.Arrive(FakeUsbTree.In(Hub, port, 0x0403, 0x6001, "FT232R USB UART", serialNumber: "A10MOSEF")));
+
+        var looks = new List<double>();
+        while (rig.History.NextDue is { } due && looks.Count < 10)
+        {
+            rig.Clock.Advance(due - rig.Clock.GetUtcNow());
+            rig.History.TakePorts([]);
+            rig.History.Settle(rig.InUse);
+            looks.Add((due - arrivedAt).TotalSeconds);
+        }
+
+        string.Join(", ", looks).ShouldBe(secondsAfter);
+    }
+
+    /// <summary>
+    /// With a bad cable the focuser drops off, and Windows lists something that it does not recognise in its socket. That has no port and is no other adapter: the
+    /// focuser is not back, and its cable is what to look at.
+    /// </summary>
+    [Fact]
+    public void What_Windows_does_not_recognise_has_replaced_nothing()
+    {
+        var rig = new Rig { InUse = [Focuser] };
+        rig.Take(rig.Usb.Leave(FocuserUsb));
+        rig.Wait(1);
+        rig.Take(rig.Usb.Arrive(FakeUsbTree.In(Hub, 3, 0x0000, 0x0002, null) with { SystemName = "Unknown USB Device (Device Descriptor Request Failed)" }));
+
+        var report = rig.Reports().ShouldHaveSingleItem();
+        report.Note.ShouldNotBeNull().Message.ShouldBe("Gemini Focuser Pro dropped off USB and is not back. Check its power and its cable.");
+        report.Line.ShouldContain("Unknown USB Device (Device Descriptor Request Failed) arrived on USB.");
+        rig.Beside(Focuser).ShouldNotBeNull().ShouldEndWith(" and is not back.");
     }
 
     /// <summary>Two cables change places. The adapter with a serial number is known in the other's socket, whatever is in its own by then.</summary>
