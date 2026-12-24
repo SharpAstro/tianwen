@@ -249,10 +249,11 @@ public sealed class SkywatcherPositionLossTests(ITestOutputHelper output) : IDis
     /// that closes on that word would close on the telescope.
     /// </summary>
     [Theory(Timeout = 30_000)]
-    [InlineData(true, false, true)]
-    [InlineData(false, false, false)]
+    [InlineData(true, true, false)]
     [InlineData(false, true, false)]
-    public async Task AParkThatWasCutShortIsNoPark(bool gotThere, bool losesPower, bool isParked)
+    [InlineData(false, false, true)]
+    [InlineData(false, true, true)]
+    public async Task AParkThatWasCutShortIsNoPark(bool gotThere, bool isLinkLost, bool isPowerLost)
     {
         var ct = TestContext.Current.CancellationToken;
         var rig = await ConnectAsync(Vienna, 16.3, ct);
@@ -261,20 +262,23 @@ public sealed class SkywatcherPositionLossTests(ITestOutputHelper output) : IDis
         await rig.Driver.ParkAsync(ct);
         rig.Clock.Advance(gotThere ? TimeSpan.FromMinutes(2) : TimeSpan.FromSeconds(3));
 
-        if (losesPower)
+        if (isPowerLost)
         {
             rig.Board.PowerCycle();
-            await rig.Driver.GetRightAscensionAsync(ct);
-            await rig.Driver.GetDeclinationAsync(ct);
-            rig.Driver.PositionLoss.ShouldNotBeNull("premise");
+        }
+        rig.Board.IsUnplugged = isLinkLost;
+        if (isLinkLost)
+        {
+            await rig.Driver.ConnectAsync(ct);
         }
         else
         {
-            rig.Board.IsUnplugged = true;
-            await rig.Driver.ConnectAsync(ct);
+            await rig.Driver.GetRightAscensionAsync(ct);
+            await rig.Driver.GetDeclinationAsync(ct);
         }
 
-        (await rig.Driver.AtParkAsync(ct)).ShouldBe(isParked);
+        (rig.Driver.PositionLoss is not null).ShouldBe(isPowerLost, "premise");
+        (await rig.Driver.AtParkAsync(ct)).ShouldBe(gotThere);
     }
 
     [Fact(Timeout = 30_000)]
