@@ -342,8 +342,8 @@ it is waited for ([below](#a-connection-that-is-gone)); one that is only silent 
   that says that it stands and is not parked is told once more, and so is one that a new connection stopped on its way. One that refuses twice is left standing,
   as the log says.
 - **"Not parked" counts once the mount itself has answered since it was told.** A SkyWatcher's driver says it from memory and an LX200's always, so a mount that
-  gave no answer read as one that refused, or was on its way, and nobody was told. Whether it moves is asked of the mount by every driver. One that gives no
-  answer is given up after `MaxDeviceSilence`: counted in looks alone that took hours, where each look ran into its driver's timeout.
+  gave no answer read as one that refused, or was on its way, and nobody was told. Whether it moves, every driver of a mount that slews asks the mount. One that
+  gives no answer is given up after `MaxDeviceSilence`: counted in looks alone that took hours, where each look ran into its driver's timeout.
 - **So is it on the way there, and before the first target.** The slew to where the run focuses and the one to where the guider calibrates
   (`GotoForStageAsync`) wait for a mount that goes silent under way like the one before a target, and are told again, three times at most. They ended
   the night at the mount's first silence. A mount that goes silent while it flips fails the flip, and the target is repeated: that waits for the mount,

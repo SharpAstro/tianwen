@@ -120,6 +120,19 @@ internal class FakeMeadeLX200SerialDevice: ISerialConnection
     /// <summary>Test seam: how many more replies are lost on their way.</summary>
     internal int RepliesToLose { get; set; }
 
+    private bool IsReplyLost()
+    {
+        if (RepliesToLose is 0)
+        {
+            return false;
+        }
+
+        RepliesToLose--;
+        _responseBuffer.Clear();
+        _responsePointer = 0;
+        return true;
+    }
+
     private ImmutableArray<string> _commands = [];
 
     /// <summary>
@@ -286,6 +299,11 @@ internal class FakeMeadeLX200SerialDevice: ISerialConnection
 
     public ValueTask<string?> TryReadExactlyAsync(int count, CancellationToken cancellationToken)
     {
+        if (IsReplyLost())
+        {
+            return ValueTask.FromResult<string?>(null);
+        }
+
         if (_responsePointer + count <= _responseBuffer.Length)
         {
             var chars = new char[count];
@@ -318,11 +336,8 @@ internal class FakeMeadeLX200SerialDevice: ISerialConnection
 
     public ValueTask<string?> TryReadTerminatedAsync(ReadOnlyMemory<byte> terminators, CancellationToken cancellationToken)
     {
-        if (RepliesToLose > 0)
+        if (IsReplyLost())
         {
-            RepliesToLose--;
-            _responseBuffer.Clear();
-            _responsePointer = 0;
             return ValueTask.FromResult<string?>(null);
         }
 
