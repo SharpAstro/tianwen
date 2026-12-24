@@ -189,7 +189,10 @@ internal static class PointSourceFinder
     /// </summary>
     internal static void CapByDifferenceNoise(Span<float> rms, ReadOnlySpan<float> plane, int width, int height, BitMatrix? absent, int block)
     {
-        if (DifferenceNoiseMap(plane, width, height, absent, block) is not { } local)
+        // Working memory, not a heap array: a plane of a large master is 100 MB, and the fill asks once a channel (#2907).
+        using var map = ScratchMemory.Rent<float>(width * height);
+        var local = map.AsSpan();
+        if (!DifferenceNoiseMap(plane, local, width, height, absent, block))
         {
             return;
         }
@@ -207,14 +210,16 @@ internal static class PointSourceFinder
     /// The pixel noise of <paramref name="plane"/> per cell of <paramref name="block"/> pixels, interpolated between
     /// cell centres: each cell's lag-1 difference spread, scaled by the correlation width the whole plane's differences
     /// give (<see cref="DifferenceNoise"/>). Blind, as differences are, to the structure and the confusion a cell's own
-    /// spread counts as noise. Null when the plane's differences do not fit the model.
+    /// spread counts as noise. Written into <paramref name="map"/>, every pixel of it; false, and nothing written, when the
+    /// plane's differences do not fit the model.
     /// </summary>
-    internal static float[]? DifferenceNoiseMap(ReadOnlySpan<float> plane, int width, int height, BitMatrix? absent, int block)
+    internal static bool DifferenceNoiseMap(
+        ReadOnlySpan<float> plane, Span<float> map, int width, int height, BitMatrix? absent, int block)
     {
         var (pixelSigma, correlationWidth) = DifferenceNoise(plane, width, height, absent);
         if (!(pixelSigma > 0) || !(correlationWidth > 0))
         {
-            return null;
+            return false;
         }
         var scale = 1.0 / Math.Sqrt(2.0 * (1.0 - Math.Exp(-1.0 / (4.0 * correlationWidth * correlationWidth))));
         var cellsX = (width + block - 1) / block;
@@ -256,7 +261,6 @@ internal static class PointSourceFinder
                 cells[k] = (float)pixelSigma;
             }
         }
-        var map = new float[width * height];
         for (var y = 0; y < height; y++)
         {
             var fy = Math.Clamp((y + 0.5) / block - 0.5, 0.0, cellsY - 1.0);
@@ -274,7 +278,7 @@ internal static class PointSourceFinder
                     + ty * ((1 - tx) * cells[y1 * cellsX + x0] + tx * cells[y1 * cellsX + x1]));
             }
         }
-        return map;
+        return true;
     }
 
     // 1.4826 x the MAD about the median of every value (RobustSigma's estimator on a short list).
