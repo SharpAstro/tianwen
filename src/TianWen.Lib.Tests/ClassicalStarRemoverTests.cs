@@ -25,17 +25,17 @@ namespace TianWen.Lib.Tests;
 // among its longest and shares no state with the rest, so it runs beside them (#2054).
 public class ClassicalStarRemoverTests(ITestOutputHelper output)
 {
-    private const int Size = 1024;
-    private const int Ring = 12;
-    private const double Sigma = 0.001;
-    private const double Sky = 0.1;
+    internal const int Size = 1024;
+    internal const int Ring = 12;
+    internal const double Sigma = 0.001;
+    internal const double Sky = 0.1;
     private const double Fwhm = 3.0;
     private const double Beta = 3.0;
-    private const double Clip = 0.9;
+    internal const double Clip = 0.9;
 
-    private sealed record Injected(double X, double Y, double Peak, bool Saturated);
+    internal sealed record Injected(double X, double Y, double Peak, bool Saturated);
 
-    private sealed record Field(Image Image, float[][] Truth, List<Injected> Stars, (double X, double Y, double Peak, double Fwhm) Knot);
+    internal sealed record Field(Image Image, float[][] Truth, List<Injected> Stars, (double X, double Y, double Peak, double Fwhm) Knot);
 
     /// <summary>The plain mono field, for a test outside this class that only needs a plate of stars to fit.</summary>
     internal static Image MonoField() => MakeField(1).Image;
@@ -44,7 +44,11 @@ public class ClassicalStarRemoverTests(ITestOutputHelper output)
     // smooth glow is not. Dents: single pixels of the finished image moved by so many sigma after the stars are rendered (a
     // peak pixel lower than the star's profile, or a dark pixel of the input's own), in dentChannel alone or in every channel.
     // Correlation: the noise's between neighbours, a stack's 0.35 unless a test asks for more (0.7 is the kernel's most).
-    private static Field MakeField(int channels, int seed = 7, (double X, double Y, double Peak)? giant = null, bool textured = false, Injected[]? extra = null, double[]? skies = null, double[]? gains = null, (int X, int Y, double Sigmas)[]? dents = null, int? dentChannel = null, double correlation = 0.35)
+    // Flats: small bright nebulae with a flat top (exp(-(r / Radius)^4)), part of the truth.
+    // Blobs: small nebulae of a star's own form, so many times as wide as one, part of the truth: how a photo's blur draws them.
+    // BurntOut: the scene's five burnt-out stars, just as many as it takes to read off how high this photo's stars burn out.
+    // Clear: places with no random star within 30 px, as at the knot.
+    internal static Field MakeField(int channels, int seed = 7, (double X, double Y, double Peak)? giant = null, bool textured = false, Injected[]? extra = null, double[]? skies = null, double[]? gains = null, (int X, int Y, double Sigmas)[]? dents = null, int? dentChannel = null, double correlation = 0.35, (double X, double Y, double Peak, double Radius)[]? flats = null, (double X, double Y, double Peak, double Widths)[]? blobs = null, bool burntOut = true, (double X, double Y)[]? clear = null)
     {
         var rng = new Random(seed);
         var alpha = Fwhm / (2.0 * Math.Sqrt(Math.Pow(2.0, 1.0 / Beta) - 1.0));
@@ -68,8 +72,18 @@ public class ClassicalStarRemoverTests(ITestOutputHelper output)
                         ? 4 * Sigma * Math.Sin(2 * Math.PI * x / 40.0) * Math.Sin(2 * Math.PI * y / 40.0)
                             * Math.Exp(-((x - 750.0) * (x - 750.0) + (y - 700.0) * (y - 700.0)) / (2 * 100.0 * 100.0))
                         : 0.0;
-                    truth[c][y * Size + x] = (float)((skies?[c] ?? Sky) + nebula + gradient + knotValue + ripple + Sigma * cNoise[y * Size + x]);
+                    var flat = 0.0;
+                    foreach (var f in flats ?? [])
+                    {
+                        var r2 = ((x - f.X) * (x - f.X) + (y - f.Y) * (y - f.Y)) / (f.Radius * f.Radius);
+                        flat += f.Peak * Math.Exp(-r2 * r2);
+                    }
+                    truth[c][y * Size + x] = (float)((skies?[c] ?? Sky) + nebula + gradient + knotValue + ripple + flat + Sigma * cNoise[y * Size + x]);
                 }
+            }
+            foreach (var b in blobs ?? [])
+            {
+                Render(truth[c], b.X, b.Y, b.Peak, b.Widths * alpha, Beta);
             }
         }
 
@@ -78,16 +92,19 @@ public class ClassicalStarRemoverTests(ITestOutputHelper output)
         {
             var x = Ring + 4 + rng.NextDouble() * (Size - 2 * Ring - 8);
             var y = Ring + 4 + rng.NextDouble() * (Size - 2 * Ring - 8);
-            if (Math.Abs(x - knot.X) < 30 && Math.Abs(y - knot.Y) < 30)
+            if ((Math.Abs(x - knot.X) < 30 && Math.Abs(y - knot.Y) < 30) || (clear ?? []).Any(at => Math.Abs(x - at.X) < 30 && Math.Abs(y - at.Y) < 30))
             {
                 continue;
             }
             stars.Add(new Injected(x, y, Sigma * Math.Exp(Math.Log(5) + rng.NextDouble() * (Math.Log(800) - Math.Log(5))), false));
         }
         // Saturated, far from each other; a close pair (1.33 FWHM apart); one beside the absent ring.
-        foreach (var (x, y) in new[] { (150.0, 150.0), (850.0, 150.0), (150.0, 850.0), (850.0, 850.0), (512.0, 900.0) })
+        if (burntOut)
         {
-            stars.Add(new Injected(x, y, 20.0, true));
+            foreach (var (x, y) in new[] { (150.0, 150.0), (850.0, 150.0), (150.0, 850.0), (850.0, 850.0), (512.0, 900.0) })
+            {
+                stars.Add(new Injected(x, y, 20.0, true));
+            }
         }
         stars.Add(new Injected(300.0, 450.0, 40 * Sigma, false));
         stars.Add(new Injected(304.0, 450.0, 20 * Sigma, false));
@@ -231,7 +248,7 @@ public class ClassicalStarRemoverTests(ITestOutputHelper output)
     }
 
     // RMS of plate minus truth within radius of a point, in noise sigma, on channel c.
-    private static double ErrorRms(StarlessPlate plate, Field field, double x, double y, double radius, int c = 0)
+    internal static double ErrorRms(StarlessPlate plate, Field field, double x, double y, double radius, int c = 0)
     {
         var plane = plate.Plate.GetChannelSpan(c);
         double sum2 = 0;
@@ -302,7 +319,7 @@ public class ClassicalStarRemoverTests(ITestOutputHelper output)
         var plate = await ClassicalStarRemover.BuildAsync(field.Image, cancellationToken: TestContext.Current.CancellationToken);
 
         var near = plate.Stars.Where(s => Math.Abs(s.X - field.Knot.X) < 6 && Math.Abs(s.Y - field.Knot.Y) < 6).ToArray();
-        output.WriteLine(string.Join("; ", near.Select(static s => $"{s.Outcome} w={s.WidthScale:F2} z={s.Significance:F1}")));
+        output.WriteLine(string.Join("; ", near.Select(static s => $"{s.Outcome} w={s.WidthScale:F2} z={s.Significance:F1} share={s.CatalogueShare:F2}")));
         near.ShouldNotContain(static s => s.Outcome == StarFitOutcome.Subtracted);
         ErrorRms(plate, field, field.Knot.X, field.Knot.Y, field.Knot.Fwhm).ShouldBeLessThan(0.5);
     }
@@ -442,14 +459,20 @@ public class ClassicalStarRemoverTests(ITestOutputHelper output)
 
     // #1867 review: the plate builder's margin, applied as the builder applies it: each channel against OvershootMargin (4) times its
     // own brightest covered sample, a row just under admitted and one just over refused, in any channel, and a non-number refused.
+    // And the height the star was fitted at against the brighter of the two (#2903), which is all there is to go by where no channel
+    // has a pixel: the last row is a fit that ran 132 px past the corner of a wide photo of the Carina Nebula.
     [Theory]
-    [InlineData(3.59, 0.2, false)]   // just under 4 x 0.9 in red
-    [InlineData(3.61, 0.2, true)]    // just over in red
-    [InlineData(0.5, 2.01, true)]    // just over 4 x 0.5 in green, the dimmer channel
-    [InlineData(0.5, 1.99, false)]   // just under in green
-    [InlineData(double.NaN, 0.2, true)]
-    public void TheOvershootMarginRefusesJustOverItAndAdmitsJustUnderItPerChannel(double red, double green, bool refused)
-        => ClassicalStarRemover.AmplitudeOvershoots([red, green], [0.9f, 0.5f]).ShouldBe(refused);
+    [InlineData(0.5, 3.59, 0.2, false)]   // just under 4 x 0.9 in red
+    [InlineData(0.5, 3.61, 0.2, true)]    // just over in red
+    [InlineData(0.5, 0.5, 2.01, true)]    // just over 4 x 0.5 in green, the dimmer channel
+    [InlineData(0.5, 0.5, 1.99, false)]   // just under in green
+    [InlineData(0.5, double.NaN, 0.2, true)]
+    [InlineData(3.59, 0.5, 0.2, false)]   // the star's own height just under 4 x 0.9, the brighter channel's
+    [InlineData(3.61, 0.5, 0.2, true)]    // just over
+    [InlineData(double.NaN, 0.5, 0.2, true)]
+    [InlineData(8.34e7, 0.0, 0.0, true)]
+    public void TheOvershootMarginRefusesJustOverItAndAdmitsJustUnderItPerChannel(double fitted, double red, double green, bool refused)
+        => ClassicalStarRemover.AmplitudeOvershoots(fitted, [red, green], [0.9f, 0.5f]).ShouldBe(refused);
 
     // #2352: a fit may end 32 px from its star (the tiles' reach of 128 less a window's 96) or, for a saturated star
     // with a plateau wider than that, the plateau's radius. Past the larger of the two, on either axis, it has left its
@@ -688,6 +711,37 @@ public class ClassicalStarRemoverTests(ITestOutputHelper output)
         }
         ring.Sort();
         return (deepest - ring[ring.Count / 2]) / Sigma;
+    }
+
+    [Fact]
+    public void APixelUnderAStarsLightBetweenOnesToBeFilledIsFilledTooAndNoOther()
+    {
+        // The core of a close pair as it was masked over Pismis 24's ridge: three pixels between the two stars were left out, open to the top.
+        string[] rows =
+        [
+            ".........",
+            ".###..##.",
+            ".####.###",
+            ".###.####",
+            ".########",
+            "..#####..",
+            ".........",
+        ];
+        var (mask, unlit) = (new BitMatrix(rows.Length, rows[0].Length), new BitMatrix(rows.Length, rows[0].Length));
+        for (var y = 0; y < rows.Length; y++)
+        {
+            for (var x = 0; x < rows[y].Length; x++)
+            {
+                mask[y, x] = unlit[y, x] = rows[y][x] == '#';
+            }
+        }
+
+        ClassicalStarRemover.CloseGaps(mask, 4, 3, 6, static (x, _) => x is >= 2 and <= 7);
+        ClassicalStarRemover.CloseGaps(unlit, 4, 3, 6, static (_, _) => false);
+
+        (mask[3, 4], mask[2, 5]).ShouldBe((true, true));
+        (mask[0, 4], mask[1, 0], mask[6, 4], mask[5, 1]).ShouldBe((false, false, false, false), "open sky");
+        Enumerable.Range(0, rows.Length).SelectMany(y => Enumerable.Range(0, rows[0].Length).Where(x => unlit[y, x] != (rows[y][x] == '#'))).ShouldBeEmpty("no star's light was there");
     }
 
     // #2449: a star whose peak pixel is lower than its profile, as an undersampled star's is after a stack's interpolation,

@@ -21,10 +21,17 @@ namespace TianWen.Lib.Imaging.StarRemoval;
 /// </remarks>
 internal static class HoleFill
 {
-    /// <summary>Fills <paramref name="holes"/> in every plane in place; returns each channel's measured noise correlation.</summary>
     /// <summary>How far above the data, in the local noise, a fill may sit before the data is taken instead.</summary>
     public const float CeilingSigma = 3f;
 
+    // The grain round a hole is read cell by cell, from the pixels within the reach of it: twice and four times as far where fewer than so many
+    // differences are left there, and not at all where there are still too few.
+    private const int GrainCell = 8;
+    private const int GrainReach = 6;
+    private const int MostGrainReach = 4 * GrainReach;
+    private const int MinGrainDifferences = 60;
+
+    /// <summary>Fills <paramref name="holes"/> in every plane in place; returns each channel's measured noise correlation.</summary>
     public static ImmutableArray<float> Fill(
         float[][] planes, int width, int height, BitMatrix holes, BitMatrix? absent, double fwhm, int seed, float[][]? ceiling, CancellationToken ct)
     {
@@ -57,6 +64,8 @@ internal static class HoleFill
             correlation[c] = rho;
             var k = rho > 1e-3f ? (1.0 - Math.Sqrt(1.0 - 2.0 * rho * rho)) / (2.0 * rho) : 0.0;
             var norm = 1.0 + 2.0 * k * k;
+            // What the second differences of the grain drawn below spread by, at a sigma of 1.
+            CapByTheGrainRound(rms, plane, width, height, holes, excluded, Math.Sqrt(6.0 - 8.0 * rho + 2.0 * k * k / norm), ct);
             PushPullFill.Fill(plane, width, height, holes, absent);
             for (var y = 0; y < height; y++)
             {
@@ -90,6 +99,82 @@ internal static class HoleFill
             }
         }
         return correlation.ToImmutableArray();
+    }
+
+    // Holds the grain to the photo's own just round each hole, by the second differences (a pixel against the two beside it), which a slope leaves
+    // at nothing. The differences of neighbours, the cap before this one, count a slope as noise, and their cells reach what stands beside a
+    // hole: over bright red nebula the grain was 1.5 times the photo's (half of 19 holes of 40 px and more, 2026-12-23), above Pismis 24's ridge
+    // 2.3 times, a red speckle where a pair of stars had been.
+    private static void CapByTheGrainRound(float[] rms, float[] plane, int width, int height, BitMatrix holes, BitMatrix excluded, double spread, CancellationToken ct)
+    {
+        var differences = new List<float>();
+        for (var top = 0; top < height; top += GrainCell)
+        {
+            ct.ThrowIfCancellationRequested();
+            for (var left = 0; left < width; left += GrainCell)
+            {
+                var (bottom, right) = (Math.Min(height, top + GrainCell), Math.Min(width, left + GrainCell));
+                var reach = AnyHole(top, left, bottom, right) ? GrainReach : int.MaxValue;
+                for (differences.Clear(); reach <= MostGrainReach && differences.Count < MinGrainDifferences; reach *= 2)
+                {
+                    differences.Clear();
+                    Gather(Math.Max(1, top - reach), Math.Max(1, left - reach), Math.Min(height - 1, bottom + reach), Math.Min(width - 1, right + reach));
+                }
+                if (differences.Count < MinGrainDifferences)
+                {
+                    continue;
+                }
+                var most = (float)(PointSourceFinder.RobustSigmaOf(differences) / spread);
+                for (var y = top; y < bottom && most > 0; y++)
+                {
+                    for (var x = left; x < right; x++)
+                    {
+                        if (holes[y, x])
+                        {
+                            rms[y * width + x] = Math.Min(rms[y * width + x], most);
+                        }
+                    }
+                }
+            }
+        }
+
+        bool AnyHole(int top, int left, int bottom, int right)
+        {
+            for (var y = top; y < bottom; y++)
+            {
+                for (var x = left; x < right; x++)
+                {
+                    if (holes[y, x])
+                    {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        }
+
+        void Gather(int top, int left, int bottom, int right)
+        {
+            for (var y = top; y < bottom; y++)
+            {
+                for (var x = left; x < right; x++)
+                {
+                    if (excluded[y, x])
+                    {
+                        continue;
+                    }
+                    var at = y * width + x;
+                    if (!excluded[y, x - 1] && !excluded[y, x + 1] && plane[at - 1] - 2f * plane[at] + plane[at + 1] is var across && float.IsFinite(across))
+                    {
+                        differences.Add(across);
+                    }
+                    if (!excluded[y - 1, x] && !excluded[y + 1, x] && plane[at - width] - 2f * plane[at] + plane[at + width] is var down && float.IsFinite(down))
+                    {
+                        differences.Add(down);
+                    }
+                }
+            }
+        }
     }
 
     // 1 - var(first difference) / (2 var) over present, unexcluded sky, both robust and in the rms map's units.

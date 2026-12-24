@@ -1626,6 +1626,147 @@ pixels the refill changes, and the offer to draft a recipe with plate pixels of 
 So no arm is registered on the rebuilt plates and none is drafted; the plates stay in `starless-2449` beside the
 stored ones, which R4h's and R4i's exports read; and the work carries on with those two arms' registered reads.
 
+#### The star catalogue says what is a star in the truth plates (2026-12-23, #2903)
+
+**The finding.** The builder knew a star by its form alone, and form is not enough. So every pair made from a plate taught the
+remover two faults, and the two are its own known ones:
+
+- **Small nebulae and galaxies were taken for stars.** A small bright nebula has a flat top, and so has a burnt-out star. A
+  flat-topped spot was fitted at the field's width, never asked for its own, taken whole, and its place filled. The plates of
+  the full bake of 2026-10-12 have lost the Ghost Head, the Bug, the small galaxy beside M83 (#2868) and some twenty galaxies on
+  the photo of comet 10P of 2026-08-16. Over the 201 photos they have taken 170 spots over 30 noises that have a name in the NGC
+  or IC and no star in the star catalogue, 107 of them as burnt-out stars.
+- **Stars on a nebula were left.** The search weighs a peak against the light's own structure round it, so on a bright knot it
+  finds none; or the fit grows over the nebula and is given up as one.
+
+**What asks now.** Every master is plate-solved, and the star database that ASTAP installs is on the computer. So the builder asks
+it about each spot (`CatalogueWitness`; `dataset starless-plates --core-catalogue`, on by default; our own reader, the largest
+database found). Without a solution or a database the catalogue is asked nothing and the form decides. That is not quite the form of
+before: the burnt-out height under **A flat top** below is a rule of the form, new here and applied with or without a catalogue, and
+so are the four fixes under **Four older faults**.
+
+- **The catalogue's stars are put where the photo has them** (`CataloguePlaces`). Most of the solutions have no distortion terms, so
+  they are right in the middle and off towards the corners: the worst of 25 regions is off by more than 2 px on 17 of 140 photos
+  and by more than 3 on 12, where a star is looked for within 3. A cubic is fitted to the offsets of the photo's bright sources. On
+  the Large Magellanic Cloud photo of 2021-12-11 it moves the stars by up to 12 px at the very edge, and 2,091 of its 2,263 brightest
+  sources have a star within 1.5 px, where 963 had. Whether it helps is counted with stars of the sources' own brightness only: in a
+  crowded field a faint one is close to any place.
+- **The brightness scale** is read off the photo's own lone stars (their scatter is 0.07 to 0.4 magnitudes, more through a narrow red
+  filter). It gives every spot a *share*: how much of its light the catalogued stars there bring. On the two photos looked at
+  star by star 90 % of the stars over 100 noises lie between 0.82 and 1.24, the nebulae under 0.11.
+- **No star** is a share under a quarter, for a spot the catalogue goes deep enough to have. Such a spot is not refused: catalogues
+  lack some stars, and dust makes a star brighter through a red filter than its catalogued magnitude says (1,216 spots on the
+  H-alpha photo of eta Carinae of 2025-02-06, all as narrow as a star). It only may be no wider than 1.3 times a star, where
+  others may be 1.6. Of the 6,738 such spots the stored plates have taken, 103 are wider.
+- **A wide spot whose stars bring half its light or more** is a group too close to part, and goes whole.
+- **A spot narrower than half a star** is a hot pixel by its form. Where the catalogue has a star of about its light, and the fit holds
+  at least a quarter of the light the spot was found by, it is a star that fills hardly more than a pixel, and goes. The wide Carina
+  photo of 2025-01-14, whose stars are 1.5 px wide in green and blue, has 584 of them: 306 stand on the stored plate, none on the new
+  one. What two stars taken as a pair leave is narrow too, but holds a tenth of that light or less, and is left alone.
+- **A catalogued star that still stands** after the search is looked for at its own place and held to its catalogued brightness. The
+  solution is off by a tenth of a pixel or so, the same for stars near each other; with that read off the lone stars, their
+  places agree to 0.03 px. Its height is fitted over a plane of sky. Where that finds more than the star can have, something else is
+  in it, such as the hump of a nebula, and it is fitted once more over a sky that bends. What that leaves is the star's height, and
+  where it leaves none there is no star. On five photos 533 of 3,494 such places are asked twice: 157 hold a star of less light, 47
+  none, and the others are taken at the most a star may be. The sky may not bend everywhere: in a crowd it takes a part of the star.
+- **A flat top** is a burnt-out star's only from half the height at which the photo burns out, over the photo's darkest sky, with or
+  without a catalogue; one under it that is wider than a star is judged as any other spot is. Where
+  fewer than five stars burn out near the photo's highest top, the catalogue is asked of each flat top. It is asked at the top's
+  middle: the brightest pixel of a giant may lie anywhere on it.
+- **A core dimmer than its own wings say** is how a star undersampled and burnt out looks, and how every galaxy does. Where the
+  catalogue has next to no light (a share under a tenth), it is no burnt-out star. Of the 195 spots the stored plates have taken as
+  burnt out with so little in the catalogue, 3 have a flat top. M105 and NGC 3384 had gone from the Leo photo of 2022-03-26 with
+  their halos.
+- **Where a missing star proves nothing, the form decides alone.** A burnt-out giant hides what the catalogue could say of its own
+  flank, up to four of its radii out (lumps 12 to 25 px from Lambda Centauri on the Running Chicken photo). And in the last 10 px of
+  a photo, or of its data, stars stand further from their places than the match allows: 3.6 px at that photo's right edge, 0 ten
+  columns further in.
+- **What is left standing as a nebula is kept from the fill** and from the clean-up after a star beside it: a small double nebula by the
+  Tarantula lost half of itself to its neighbour's clean-up. Not so what shows only once a star is taken out, no wider than that star's
+  disc and at most half as bright. That is the star's own: the arc of its coma, or the red that a lens throws out of focus beside the
+  rest (on the wide Carina photo of 2025-01-14 three times as wide as the green, up to 6 px off).
+- **A galaxy's core** is in the star database as a star of its own. Those are left out by the catalogued galaxies' places
+  (`GalaxyNuclei.WithoutNuclei`).
+
+**Four older faults, found on the way.** Between two holes a pixel or two could stay unfilled that had lain under a star's
+light; the fill spread them over both holes as a coloured patch. And the grain drawn into a hole was read off first differences,
+which count a slope as noise, so on a nebula's ridge it was up to seven times the photo's. It is now held to what second
+differences say just round the hole, which a slope does not touch.
+
+The third is a fit that ran off the photo. The last columns of the wide Carina photo of 2025-01-14 rise towards the edge, and a star
+of 32 noises was fitted there 181 px past the corner, to a height of 2.4e8 on a photo whose brightest sample is 0.97. The guard
+against such fits (#1867) asked each channel for its height, and off the photo no channel has a pixel to answer by, so each said 0.
+Nothing came off the plate for that star, and the fill, which goes as far as a star of that height would reach, painted the corner
+over, 560 px from there. The height a star was fitted at is held to the same bound now. That refuses 2 of 969,437 taken stars, both
+on this photo.
+
+The fourth is on a colour plate: each channel's height of a fitted star, single or one of a pair, was read in a window 2 px wider than
+the one the luminance was fitted in. Five pixels from a bright pair over a ridge the colours came out at less than half of the star, and
+the rest of it stayed. The channels are now read in the luminance fit's own window, which changes the colour heights of fitted stars.
+
+**Measured on fifteen whole photos**, from eight cameras. What stands of a star's light, over the ring round it, at the 98,385 lone
+stars the catalogue confirms: the share of them left standing, on the stored plate and on the new one. Over 400 noises none
+stands on either.
+
+| photo | 8 to 15 noises | 15 to 30 | 30 to 100 | 100 to 400 |
+|---|---|---|---|---|
+| Tarantula Nebula 2025-11-01, narrowband | 2.1 to 0.5 % | 1.9 to 0.6 % | 1.5 to 0.6 % | 0.0 % |
+| Bug Nebula 2025-05-20, narrowband | 0.6 to 0.0 % | 0.8 to 0.1 % | 0.6 to 0.1 % | 0.0 % |
+| Carina Nebula 2025-01-14, 24 mm lens, narrowband | 0.7 to 0.3 % | 3.2 to 0.6 % | 1.4 to 0.0 % | 1.9 to 0.0 % |
+| Rim Nebula 2026-02-16, narrowband | 3.3 to 0.1 % | 2.5 to 0.0 % | 0.6 to 0.0 % | 0.0 % |
+| Small Magellanic Cloud 2026-08-01, narrowband | 1.4 to 0.2 % | 1.2 to 0.1 % | 0.4 to 0.0 % | 0.0 % |
+| Carina Nebula 2024-03-07, S II alone | 3.4 to 0.4 % | 2.4 to 0.1 % | 2.0 to 0.0 % | 0.0 % |
+| Large Magellanic Cloud 2021-12-11 | 2.9 to 0.9 % | 2.3 to 0.8 % | 1.2 to 0.6 % | 0.0 % |
+| Large Magellanic Cloud 2021-12-29 | 2.9 to 0.7 % | 2.0 to 0.4 % | 1.2 to 0.5 % | 0.5 % |
+| Lagoon Nebula 2025-05-25 | 1.4 to 0.6 % | 0.9 to 0.1 % | 0.9 to 0.1 % | 0.0 % |
+| Running Chicken Nebula 2026-02-20 | 0.0 % | 0.4 to 0.0 % | 0.5 to 0.0 % | 0.1 to 0.0 % |
+| Orion Nebula 2022-12-03 | 1.0 to 0.1 % | 0.6 to 0.1 % | 0.3 % | 0.0 % |
+| comet 10P 2026-08-16 | 0.1 to 0.0 % | 0.1 to 0.0 % | 0.1 to 0.0 % | 0.0 % |
+| Rosette Nebula 2022-01-09, luminance | 0.2 % | 0.4 to 0.1 % | 0.0 % | 0.0 % |
+| Leo Triplet 2022-03-26, luminance | 0.0 % | 0.1 to 0.0 % | 0.1 % | 0.0 % |
+| M33 2021-12-29, blue alone | 0.7 to 0.3 % | 2.3 to 0.8 % | 0.6 % | 0.0 % |
+
+Where a star was, the new plate is darker than the sky by two to six noises at nine of the 4,842 lone stars of the wide Carina
+photo of 2025-01-14, three of them in the corner the stored plate had painted over, and at one on the Orion photo. On the others
+that is under 0.05 % of any group, on either plate.
+
+What the plates keep of the light of catalogued nebulae, clusters and galaxies:
+
+| object | photo | stored plate | new plate |
+|---|---|---|---|
+| Ghost Head (NGC 2080) | Tarantula Nebula | 0 % | 100 % |
+| IC 2145 | Tarantula Nebula | 2 % | 96 % |
+| nebula at 1662, 706 | Tarantula Nebula | 1 % | 98 % |
+| Bug Nebula | Bug Nebula | 0 % | 100 % |
+| IC 1644, NGC 248, NGC 395 | Small Magellanic Cloud | 0, 0, 6 % | 99, 96, 94 % |
+| star clusters NGC 1835, 1916, 2005, 2019 | Large Magellanic Cloud 2021-12-11 | 0 to 1 % | 95 to 97 % |
+| seven galaxies, M105 among them | Leo Triplet | 0 to 3 % | 100 % |
+| eight galaxies | comet 10P | 0 to 2 % | 99 to 101 % |
+
+**The two tables belong together.** Two trials had the first table to the digit and had erased the Ghost Head again. The height at which
+the photo burns out had been read off four soft stars, at a fortieth of it, so nearly every flat top passed for a burnt-out
+star's. Counting stars cannot see that. A picture did, and so does the light of known nebulae.
+
+**What it does not do.**
+
+- The stored plates are as they were. Making them again, and any training on them, is the owner's word.
+- 11 of the 201 photos have no plate solution in their file, and there the form decides alone.
+- A star cluster in another galaxy stays, being wider than a star. So does the trail of a moving object, for the most part.
+- Where two bright stars lie on a nebula's ridge the filled place is a guess. At the pair above the red ridge on the Bug photo it is
+  2.6 noises brighter in red than StarXTerminator's, of the 32 the two stars had.
+- Six close pairs of red stars that the catalogue lacks stay on the Lagoon photo, 31 to 55 noises high and 1.34 to 1.47 stars wide.
+  156 other spots go there that had stayed.
+- On the wide Carina photo of 2025-01-14, whose lens throws the red out of focus, a red arc stays beside a few of the brightest stars,
+  and one star 3 px from the photo's lower end stands.
+- With the giant stars taken out first (#2899), the builder has to be given the catalogue without them. Merope, already out, still
+  silences it for the small nebula IC 349 beside it: that stays on the Pleiades photo of 2022-01-04 and goes on the softer one of the
+  night after.
+- The finder still misses the faintest stars of a crowded field (#2203); the catalogue only names those whose peak stands three times
+  the pixels' noise high.
+- A galaxy's nucleus as narrow as a star still goes: that of M33 is 1.2 stars wide.
+- The model's own catalogue planes are drawn from the same solutions, unmoved (`CataloguePlanes`). On the photos above they are
+  as far off in the corners; not looked into here.
+
 ### R1: the injector
 
 Designed 2026-10-03, before any code, from R0's plates and the exporter as it stands
