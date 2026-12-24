@@ -18829,6 +18829,10 @@ So the nebula goes on under the burnt middle from all sides and has no edge. Wha
 - **Another star's glow has no edge in it** (Maia, beside 21 Tauri), nor is the place cut off where the filled middle ends: a small star
   28 px from a giant had lost its nearer half. This is now done for every giant, and for the light as well as for the finish (the other
   bright stars, below).
+- **The pixels of a small star get what is taken off round them.** They are left out of the reading, so what the finish holds to the known
+  nebula beside them it did not hold there: on a drawn photo a mask with nothing in it stood on the plate as a disc 2.5 to 8 noises over
+  or under its surroundings, and on the two deep nights there were 17 such places, up to 2.8 noises (found in the review of #2917). What is
+  taken off or added beside them goes on into them.
 - **What surely stands there stays as the photo has it.** A bright knot of the nebula is neither its ground nor a small star. IC 349,
   26 px from Merope and as bright there as Merope's own light, was put back as the one to three small stars that fit it: up to three
   times too bright in its middle, nothing of its rim, and others on the next night. So what the photo less the light has over the plate

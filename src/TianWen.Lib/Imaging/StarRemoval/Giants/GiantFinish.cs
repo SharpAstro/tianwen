@@ -500,6 +500,7 @@ internal sealed class GiantFinish
             (fine[i], middle[i]) = (rest[i] - low[i], low[i] - wide[i]);
         }
         HoldToTheSky(c, fine, blur: 3, most: 3.2, from: 4, to: 14);
+        var asRead = known is null ? null : middle.AsSpan().ToArray();
         HoldToTheSky(c, middle, blur: 8, most: 3, from: 12, to: 40);
         var glare = DigFill.Gaussian(_giant[c], side, side, 4);
 
@@ -531,6 +532,13 @@ internal sealed class GiantFinish
                     // and a share of the star's own light: one thousands of noises high is not fitted to a few of them, and held to that it
                     // got a rim of coloured dots, every pixel where the fit is too high lifted up to the fit.
                     value = asSeen;
+                    if (asRead is not null && seesWide)
+                    {
+                        // Round them the known ground is believed over the photo's own wide light, and its small detail is held to the sky's. What the
+                        // two take off or add there goes on into here, the more of it the more there was to read beside them. Else the mask of a small
+                        // star stands on the plate as a disc, as high as the photo is over the ground.
+                        value -= (off * (1 - believe) * Math.Min(2 * _weights[wideBlur][i], 1)) + ((asRead[i] - middle[i]) * Math.Min(2 * _weights[lowBlur][i], 1));
+                    }
                     value += (Math.Max(value, broad - (2.5 * sigma) - (starDoubt * Math.Max(kept[i], 0))) - value) * GiantFilters.Step(4, 14, _giant[c][i] / sigma) * (seesWide ? 1 : 1 - past);
                 }
                 // Where another star's glow lies the photo stays as it is: what is round that is too far off to say how dark it may be, and a nebula
