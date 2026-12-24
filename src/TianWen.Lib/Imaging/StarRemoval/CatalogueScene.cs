@@ -55,6 +55,14 @@ public sealed record CatalogueScene(
         ObjectType.RefNeb, ObjectType.GalNeb, ObjectType.HIIReg, ObjectType.EmObj, ObjectType.SNRemnant, ObjectType.PlanetaryNeb,
     };
 
+    /// <summary>
+    /// The catalogued globular clusters whose extent reaches the frame, each with its extent as a galaxy's (<see cref="GalaxyNuclei.EllipsesInFrame"/>).
+    /// What glows in one is the light of its own stars and no nebula, which <see cref="ClassicalStarRemover"/> has to know (#2933). The planes do not draw them.
+    /// </summary>
+    public ImmutableArray<GalaxyNuclei.Ellipse> Globulars { get; init; } = [];
+
+    private static readonly IReadOnlySet<ObjectType> GlobularTypes = new HashSet<ObjectType> { ObjectType.GlobCluster };
+
     /// <summary>The scene of a frame with no plate solution: it renders as all zeros.</summary>
     public static CatalogueScene Unsolved { get; } = new(false, double.NaN, [], [], []);
 
@@ -150,7 +158,10 @@ public sealed record CatalogueScene(
                 nebulae.Add(new NebulaEllipse(ellipse, type));
             }
         }
-        return new CatalogueScene(true, solution.PixelScaleArcsec, stars.ToImmutable(), galaxies, nebulae.ToImmutable());
+        return new CatalogueScene(true, solution.PixelScaleArcsec, stars.ToImmutable(), galaxies, nebulae.ToImmutable())
+        {
+            Globulars = [.. GalaxyNuclei.EllipsesInFrame(db, solution, width, height, GlobularTypes)],
+        };
     }
 
     /// <summary>This scene with <paramref name="extra"/> stars added (<c>image remove-stars --catalogue-extra</c>: the planted

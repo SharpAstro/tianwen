@@ -28,7 +28,9 @@ public enum CatalogueWord
 /// <param name="MostPeak">The most such a star may be, by the scatter of the photo's lone stars about its brightness scale.</param>
 /// <param name="Share">The part of the source's light that the catalogued stars about it bring at its place.</param>
 /// <param name="IsExact">Of a star that still stands: its place is known to a few hundredths of a pixel.</param>
-internal readonly record struct CatalogueFinding(CatalogueWord Word, double StarPeak = 0.0, double MostPeak = 0.0, double Share = 0.0, bool IsExact = false)
+/// <param name="Headroom">How many magnitudes fainter than the source the middle one of the catalogue's stars near there is; minus infinity where nothing is known.</param>
+internal readonly record struct CatalogueFinding(
+    CatalogueWord Word, double StarPeak = 0.0, double MostPeak = 0.0, double Share = 0.0, bool IsExact = false, double Headroom = double.NegativeInfinity)
 {
     /// <summary>Its catalogued stars bring most of its light: a star, or a group of them too close to part, and nothing under them is worth
     /// keeping. With less, what is wider than a star is a nebula with a star on it.</summary>
@@ -41,6 +43,9 @@ internal readonly record struct CatalogueFinding(CatalogueWord Word, double Star
     /// <summary>The catalogue goes deeper than the source is bright and has next to no light there: none of a star that burns out, nor of a
     /// reddened one.</summary>
     public bool IsWithoutLight => Word is CatalogueWord.NoStar && Share < CatalogueWitness.NextToNothingShare;
+
+    /// <summary>The catalogue has next to no light there and has every star as bright as that: the source is none, whatever it looks like.</summary>
+    public bool IsSurelyNoStar => IsWithoutLight && Headroom >= CatalogueWitness.SureMagnitudes;
 
     /// <summary>The source is the catalogue's own: no star was taken out there for anything the search found.</summary>
     public bool IsStanding => StarPeak > 0;
@@ -80,6 +85,13 @@ internal sealed class CatalogueWitness
     /// fifth of its light there through a narrow red filter.</summary>
     internal const double NextToNothingShare = 0.1;
 
+    /// <summary>How many magnitudes fainter than a source the middle one of the catalogue's stars near there has to be for the catalogue to have every star as
+    /// bright. A database of the brightest so many stars to the square degree thins out before it ends: in the Lagoon it has 99 in 100 of Gaia's stars half a
+    /// magnitude over that middle, 74 half a magnitude under it and 38 a magnitude under it. And a reddened star is up to a magnitude fainter there than the photo
+    /// says. Of the sources without a star's light Gaia has a star for 1 of 364 this far over the middle, on the Lagoon, Orion's nebula and the Tarantula, and for
+    /// five in six of those within half a magnitude of it.</summary>
+    internal const double SureMagnitudes = 1.5;
+
     /// <summary>Under this many lone stars with a catalogued one the photo has no brightness scale, and the catalogue says nothing.</summary>
     internal const int MinCalibrationStars = 20;
 
@@ -96,7 +108,7 @@ internal sealed class CatalogueWitness
     private const double LoneFwhm = 4.0, LoneFloorPx = 12.0, LoneShare = 0.1;
 
     // How deep the catalogue goes here: the magnitude four fifths of its stars within DepthReachPx are brighter than, less half a
-    // magnitude. A database of so many stars to the square degree ends earlier the more crowded the sky is.
+    // magnitude; and that of the middle one of them. A database of so many stars to the square degree ends earlier the more crowded the sky is.
     private const double DepthCellPx = 200.0, DepthReachPx = 400.0, DepthRank = 0.8, DepthMargin = 0.5;
     private const int MinDepthStars = 20;
 
@@ -119,7 +131,7 @@ internal sealed class CatalogueWitness
     private readonly double _fwhm;
     // The sources of the first look the brightness scale was read off.
     private readonly HashSet<int> _lone;
-    private readonly Dictionary<(int X, int Y), double> _depths = [];
+    private readonly Dictionary<(int X, int Y), (double Depth, double Middle)> _depths = [];
 
     private CatalogueWitness(
         IReadOnlyList<FrameStar> stars, CellList grid, HashSet<int> lone, double fwhmPx, double zeroPoint, double scatter, double peakPerLight, double burntPeak)
@@ -229,11 +241,13 @@ internal sealed class CatalogueWitness
         {
             // The same linear scale as light(): what the given stars bring of it.
             var explained = flux[i] * Math.Pow(10.0, 0.4 * _zeroPoint);
+            var (depth, middle) = DepthAt(sources[i].X, sources[i].Y);
             var word = !double.IsFinite(own[i]) ? CatalogueWord.Silent
                 : explained >= ExplainedShare * light(sources[i]) ? CatalogueWord.Star
-                : own[i] > DepthAt(sources[i].X, sources[i].Y) || OnAFlank(sources[i], own[i]) ? CatalogueWord.Silent
+                : own[i] > depth || OnAFlank(sources[i], own[i]) ? CatalogueWord.Silent
                 : CatalogueWord.NoStar;
-            findings[i] = new CatalogueFinding(word, Share: double.IsFinite(own[i]) ? LightAt(sources[i].X, sources[i].Y) / light(sources[i]) : 0.0);
+            findings[i] = new CatalogueFinding(
+                word, Share: double.IsFinite(own[i]) ? LightAt(sources[i].X, sources[i].Y) / light(sources[i]) : 0.0, Headroom: double.IsFinite(own[i]) ? middle - own[i] : double.NegativeInfinity);
             if (brightest[i] >= 0)
             {
                 _ownOf[brightest[i]] = _asked + i;
@@ -363,7 +377,7 @@ internal sealed class CatalogueWitness
     }
 
     // Read once per cell of DepthCellPx, about its centre; minus infinity where too few stars are near to say.
-    private double DepthAt(double x, double y)
+    private (double Depth, double Middle) DepthAt(double x, double y)
     {
         var cell = ((int)Math.Floor(x / DepthCellPx), (int)Math.Floor(y / DepthCellPx));
         if (!_depths.TryGetValue(cell, out var depth))
@@ -376,8 +390,8 @@ internal sealed class CatalogueWitness
                     near.Add(_stars[k].Magnitude);
                 }
             }
-            depth = near.Count < MinDepthStars ? double.NegativeInfinity
-                : StatisticsHelper.NthSmallest(CollectionsMarshal.AsSpan(near), (int)(DepthRank * (near.Count - 1))) - DepthMargin;
+            depth = near.Count < MinDepthStars ? (double.NegativeInfinity, double.NegativeInfinity)
+                : (StatisticsHelper.NthSmallest(CollectionsMarshal.AsSpan(near), (int)(DepthRank * (near.Count - 1))) - DepthMargin, Median(near));
             _depths.Add(cell, depth);
         }
         return depth;
