@@ -784,6 +784,14 @@ runs (`NodeUsbWatch`, a `BackgroundService`, over `IUsbBus`, which is `SharpAstr
   the one wording, for the log, the feed and a device's fault.
 - **A hub is blamed only where it was the hub**: it left too, or it stayed and everything on it left, two devices or more.
   Two devices in the computer's own ports that drop together are said as two.
+- **A device is back wherever it is plugged in.** One without a serial number has another instance id in every socket, so where
+  that id is not back, a device like it (the same ids, the same serial number if it has one) that arrives elsewhere is it. A
+  serial adapter without a serial number is the exception: a focuser and a flat panel can have the same one. Once one like it
+  has arrived elsewhere, the lines say when it left and nothing about whether it is back, and a fault after that is not put
+  down to it.
+- **A QHY camera is back once it has its firmware.** Without it the camera is another product, the number before its own, and on
+  USB 3 it is in another port too. It arrives as that, leaves a second or two later and is back as itself. The events and the
+  Debug lines have every step; it is one drop and one return.
 - **A hub with a bad cable resets all night.** After a `UsbDeviceDropped` note the next ones about the same devices are held
   back for 5 minutes and counted; the log has each of them. That a device is gone, or back after that, is always said.
 - **A run asks `IUsbHistory`**, which a host that watches nothing does not have: a reconnect and a picture that did not come

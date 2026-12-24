@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
+using System.Text.RegularExpressions;
 using SharpAstro.Usb;
 using TianWen.Lib.Devices.Discovery;
 
@@ -11,7 +12,7 @@ namespace TianWen.Lib.Devices.Usb;
 /// Finds a device of the node's among the computer's USB devices (#1745): a serial one by its port, any other by its maker's ids and its
 /// name (<see cref="DeviceBase.CanBeUsbDevice"/>), since no camera maker's SDK says which USB device its camera is.
 /// </summary>
-internal static class UsbDeviceMatch
+internal static partial class UsbDeviceMatch
 {
     /// <summary>
     /// The devices of <paramref name="attached"/> that <paramref name="device"/> can be: one, where something says which; several, where two
@@ -33,7 +34,7 @@ internal static class UsbDeviceMatch
             }
         }
 
-        ImmutableArray<UsbDevice> ofItsMaker = [.. attached.Where(usb => !usb.IsHub && device.CanBeUsbDevice(usb))];
+        ImmutableArray<UsbDevice> ofItsMaker = [.. attached.Where(usb => !usb.IsHub && device.CanBeUsbDevice(usb) && !IsAnotherModel(usb, device.DisplayName))];
         if (ofItsMaker.Length < 2)
         {
             return ofItsMaker;
@@ -45,6 +46,33 @@ internal static class UsbDeviceMatch
         var nearest = named.Min(static match => match.Off);
         return nearest == NotNamed ? ofItsMaker : [.. named.Where(match => match.Off == nearest).Select(static match => match.Usb)];
     }
+
+    /// <summary>
+    /// Whether <paramref name="bare"/> is what <paramref name="camera"/> is before it has its firmware. A QHY camera has none until its driver
+    /// loads it: it arrives, leaves a second or two later and is back as the product with the next number, one on USB 3 in another socket. So
+    /// QHY's Windows driver lists them, 73 cameras both ways and no number for both.
+    /// </summary>
+    public static bool IsBareFormOf(UsbDevice bare, UsbDevice camera)
+        => bare.VendorId == QhyVendorId && camera.VendorId == QhyVendorId && camera.ProductId == bare.ProductId + 1;
+
+    private const ushort QhyVendorId = 0x1618;
+
+    /// <summary>
+    /// Whether <paramref name="usb"/> says that it is another model than <paramref name="name"/>: each has a model number, and none is the
+    /// other's. An ASI120MM-S is not the ASI294MC Pro for being the only camera of the maker's attached.
+    /// </summary>
+    private static bool IsAnotherModel(UsbDevice usb, string name)
+    {
+        var numbers = ModelNumbers($"{usb.Product} {usb.SystemName}");
+        var wanted = ModelNumbers(name);
+        return numbers.Length > 0 && wanted.Length > 0 && !numbers.Intersect(wanted).Any();
+    }
+
+    /// <summary>The numbers in a name that can be a model's: "ASI294MC Pro" has 294, "USB2.0 Camera" has none.</summary>
+    private static string[] ModelNumbers(string name) => [.. ModelNumber().Matches(name).Select(static match => match.Value)];
+
+    [GeneratedRegex(@"\d{3,}", RegexOptions.CultureInvariant)]
+    private static partial Regex ModelNumber();
 
     private const int NotNamed = int.MaxValue;
 

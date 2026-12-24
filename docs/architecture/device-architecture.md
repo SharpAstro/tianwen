@@ -433,8 +433,11 @@ the evidence, and says nothing where there is none:
   (`ListedSerialPort.UsbLocation`, written as USB.Lib writes a socket). The port goes when the device does, so one that is away
   keeps the port it had until another device has that name or that socket.
 - **Any other by its maker's ids** (`DeviceBase.CanBeUsbDevice`, which a family overrides), and among several of that maker's by
-  the nearest name: "ZWO ASI294MC Pro" is the "ASI294MC Pro" and not the "ASI294MC".
-- **Where it can still be one of several** (two alike), only what is true of all of them is said of it.
+  the nearest name: "ZWO ASI294MC Pro" is the "ASI294MC Pro" and not the "ASI294MC". One whose name has another model number is
+  not it, though it be the only one attached: a guide camera "ASI120MM-S" is no "ZWO ASI294MC Pro".
+- **Where it can still be one of several** (two alike, or two that USB has no name for), only what is true of all of them is said
+  of it. One that is away already counts among them, if the device was in use when it left: with the main camera gone, the
+  guide camera is the only one of its maker's attached, and what happens to it is not the main camera's.
 - **Nothing is said of a device that nothing ties to USB**: one driven through ASCOM or Alpaca, one on the network, PHD2's
   camera. Its faults read as they always did.
 

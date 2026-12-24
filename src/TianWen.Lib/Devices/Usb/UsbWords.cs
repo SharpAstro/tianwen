@@ -12,6 +12,9 @@ internal readonly record struct UsbAway(string Name, DateTimeOffset LeftAt)
     /// <summary>When it was back; null while it is not.</summary>
     public DateTimeOffset? BackAt { get; init; }
 
+    /// <summary>When one like it was plugged in elsewhere, which may be it or another (<see cref="UsbIncident.PerhapsBack"/>); null when none was.</summary>
+    public DateTimeOffset? PerhapsBackAt { get; init; }
+
     /// <summary>Whether it left because its hub did (<see cref="UsbIncident.HubItLeftWith"/>).</summary>
     public bool WithItsHub { get; init; }
 
@@ -33,13 +36,15 @@ internal static class UsbWords
 
     /// <summary>
     /// An incident, in a sentence or two. <paramref name="inUse"/> is whether the node was using the devices: then they "dropped off", and
-    /// what to check is said for those that did not come back. A stick that somebody pulled out "left", and needs no advice.
+    /// what to check is said for those that did not come back. A stick that somebody pulled out "left", and needs no advice. Of one that may
+    /// be back it is said that it went, and no more.
     /// </summary>
     public static string Incident(IReadOnlyCollection<UsbAway> away, bool inUse)
     {
         var went = inUse ? "dropped off" : "left";
-        var (hubBack, hubMissing) = Split(away.Where(static a => a.WithItsHub));
-        var (ownBack, ownMissing) = Split(away.Where(static a => !a.WithItsHub));
+        var (hubBack, hubMissing, _) = Split(away.Where(static a => a.WithItsHub));
+        var (ownBack, ownMissing, _) = Split(away.Where(static a => !a.WithItsHub));
+        var (_, _, unknown) = Split(away);
         // Something of it is back, or the hub is: it reset. A hub that is gone with all of it was unplugged, or has lost its power.
         var isHubGone = hubMissing.Length > 0 && hubBack.Length == 0 && !hubMissing.Any(static a => a.IsHubBack);
 
@@ -62,6 +67,10 @@ internal static class UsbWords
         {
             said.Add(inUse ? $"{NamesOf(ownMissing)} {went} USB and {(ownMissing.Length == 1 ? "is" : "are")} not back." : $"{NamesOf(ownMissing)} {went} USB.");
         }
+        if (unknown.Length > 0)
+        {
+            said.Add($"{NamesOf(unknown)} {went} USB.");
+        }
 
         if (inUse && hubMissing.Length + ownMissing.Length is > 0 and var missing)
         {
@@ -78,7 +87,7 @@ internal static class UsbWords
     /// <summary>What came back after the incident had been said without it (<see cref="UsbAway.IsNews"/>), and what still has not.</summary>
     public static string Late(IReadOnlyCollection<UsbAway> away)
     {
-        var (back, missing) = Split(away);
+        var (back, missing, _) = Split(away);
         var now = back.Where(static a => a.IsNews).ToArray();
         var said = $"{NamesOf(now)} {(now.Length == 1 ? "is" : "are")} back on USB after {Longest(now)}.";
         return missing.Length == 0 ? said : $"{said} {NamesOf(missing)} still {(missing.Length == 1 ? "is" : "are")} not.";
@@ -100,7 +109,7 @@ internal static class UsbWords
         var since = last switch
         {
             { BackAt: not null } => isItsHub || times > 1 ? "" : " and came back",
-            { IsOver: false } => "",
+            { IsOver: false } or { PerhapsBackAt: not null } => "",
             _ when isItsHub && last.IsHubBack => ", and it is not back",
             _ => times > 1 ? ", and is not back" : " and is not back",
         };
@@ -133,9 +142,10 @@ internal static class UsbWords
     private static string Longest(IReadOnlyCollection<UsbAway> back)
         => Span(back.Max(static a => a.BackAt is { } at && at > a.LeftAt ? at - a.LeftAt : TimeSpan.Zero));
 
-    private static (UsbAway[] Back, UsbAway[] Missing) Split(IEnumerable<UsbAway> away)
+    /// <summary>What is back, what is not, and what may be either.</summary>
+    private static (UsbAway[] Back, UsbAway[] Missing, UsbAway[] Unknown) Split(IEnumerable<UsbAway> away)
     {
-        var both = away.ToLookup(static a => a.BackAt is not null);
-        return ([.. both[true]], [.. both[false]]);
+        var all = away.ToLookup(static a => (IsBack: a.BackAt is not null, MayBe: a is { BackAt: null, PerhapsBackAt: not null }));
+        return ([.. all[(true, false)]], [.. all[(false, false)]], [.. all[(false, true)]]);
     }
 }

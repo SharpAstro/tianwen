@@ -10,15 +10,20 @@ namespace TianWen.Lib.Devices.Usb;
 /// <summary>A USB device, and when it left or came.</summary>
 internal readonly record struct UsbMoment(UsbDevice Device, DateTimeOffset At);
 
+/// <summary>A USB device that is away, and the devices the node was using as it left.</summary>
+internal readonly record struct UsbAbsence(UsbDevice Device, IReadOnlyList<DeviceBase> InUse);
+
 /// <summary>
 /// What happened on USB in one go (#1745): what left together, what of it came back, and what arrived besides. A hub that resets takes
 /// everything on it along and brings it back, which the bus reports as a dozen changes and is one thing to say. Immutable:
 /// <see cref="UsbHistory"/> replaces it as more of it is seen.
 /// </summary>
 /// <param name="Before">Every device attached as it began, what left among them.</param>
+/// <param name="AwayAlready">What had left earlier and was not back as it began.</param>
 /// <param name="Ports">The serial ports as they were known then: Linux may have given a missing device's name to another one since.</param>
 /// <param name="InUse">The devices the node was using as it began.</param>
-internal sealed record UsbIncident(IReadOnlyList<UsbDevice> Before, ImmutableArray<ListedSerialPort> Ports, IReadOnlyList<DeviceBase> InUse)
+internal sealed record UsbIncident(IReadOnlyList<UsbDevice> Before, ImmutableArray<UsbAbsence> AwayAlready, ImmutableArray<ListedSerialPort> Ports,
+    IReadOnlyList<DeviceBase> InUse)
 {
     private static readonly ImmutableDictionary<string, UsbMoment> NothingBack =
         ImmutableDictionary.Create<string, UsbMoment>(StringComparer.OrdinalIgnoreCase);
@@ -28,6 +33,12 @@ internal sealed record UsbIncident(IReadOnlyList<UsbDevice> Before, ImmutableArr
 
     /// <summary>What of <see cref="Left"/> is back, by the instance id it left with, as it is now.</summary>
     public ImmutableDictionary<string, UsbMoment> Back { get; init; } = NothingBack;
+
+    /// <summary>
+    /// What of <see cref="Left"/> may be back, by the instance id it left with: one like it was plugged in elsewhere, and there are many like it
+    /// (<see cref="IsOneOfMany"/>).
+    /// </summary>
+    public ImmutableDictionary<string, UsbMoment> PerhapsBack { get; init; } = NothingBack;
 
     /// <summary>What arrived without having left.</summary>
     public ImmutableArray<UsbMoment> New { get; init; } = [];
@@ -47,35 +58,42 @@ internal sealed record UsbIncident(IReadOnlyList<UsbDevice> Before, ImmutableArr
     /// </summary>
     public ImmutableDictionary<string, UsbMoment>? BackWhenSaid { get; init; }
 
+    /// <summary>What left and is not back, as it was.</summary>
+    public IEnumerable<UsbDevice> Missing => Left.Where(gone => !Back.ContainsKey(gone.Device.InstanceId)).Select(static gone => gone.Device);
+
     /// <summary>Whether something that left is not back.</summary>
-    public bool IsSomethingMissing => Left.Any(gone => !Back.ContainsKey(gone.Device.InstanceId));
+    public bool IsSomethingMissing => Missing.Any();
+
+    /// <summary>Whether one of the missing is on its way back: <paramref name="bare"/> is what it is until it has its firmware.</summary>
+    public bool IsWaitingFor(UsbDevice bare) => Missing.Any(gone => UsbDeviceMatch.IsBareFormOf(bare, gone));
 
     /// <summary>Whether <paramref name="device"/> left in it, back by now or not.</summary>
     public bool HasLeft(UsbDevice device) => MomentItLeft(device) is not null;
 
-    /// <summary>
-    /// What <paramref name="arrived"/> left as, when it is one of the missing. The instance id alone does not tell: on Linux it names the
-    /// socket, whatever is plugged in there. And one device can come back as another: a QHY camera is one product until its firmware is
-    /// loaded and another after, seconds later in the same socket.
-    /// </summary>
-    public UsbDevice? MissingOne(UsbDevice arrived)
-    {
-        foreach (var (gone, _) in Left)
-        {
-            if (Back.ContainsKey(gone.InstanceId) || gone.VendorId != arrived.VendorId)
-            {
-                continue;
-            }
+    /// <summary>Whether <paramref name="device"/> was attached as it began.</summary>
+    public bool WasAttached(UsbDevice device) => Before.Any(other => IsSameId(other.InstanceId, device.InstanceId) && AreAlike(other, device));
 
-            var isTheSame = IsSameId(gone.InstanceId, arrived.InstanceId) && gone.ProductId == arrived.ProductId && gone.SerialNumber == arrived.SerialNumber;
-            var isWithItsFirmware = !IsOver && gone.ProductId != arrived.ProductId && IsSameId(gone.LocationPath, arrived.LocationPath);
-            if (isTheSame || isWithItsFirmware)
-            {
-                return gone;
-            }
-        }
-        return null;
-    }
+    /// <summary>
+    /// The one of the missing that <paramref name="arrived"/> is, by its instance id. That alone does not tell: on Linux it names the socket,
+    /// whatever is plugged in there.
+    /// </summary>
+    public UsbDevice? MissingOne(UsbDevice arrived) => Missing.FirstOrDefault(gone => IsSameId(gone.InstanceId, arrived.InstanceId) && AreAlike(gone, arrived));
+
+    /// <summary>
+    /// The first of the missing that <paramref name="arrived"/> is like, which was plugged in elsewhere then: without a serial number a device
+    /// has another instance id in every socket. Not a hub, of which nothing is said but what was on it.
+    /// </summary>
+    public UsbDevice? MissingOneLike(UsbDevice arrived)
+        => Missing.FirstOrDefault(gone => !gone.IsHub && !PerhapsBack.ContainsKey(gone.InstanceId) && AreAlike(gone, arrived));
+
+    /// <summary>
+    /// Whether one like <paramref name="gone"/> need not be it: a serial adapter without a serial number, the same in a focuser as in a flat
+    /// panel. Another camera of the same model is rarer than one that was plugged in elsewhere.
+    /// </summary>
+    public bool IsOneOfMany(UsbDevice gone) => gone.SerialNumber is null && Ports.Any(port => IsSameId(port.UsbLocation, gone.LocationPath));
+
+    /// <summary>One product, with one serial number where it has any.</summary>
+    private static bool AreAlike(UsbDevice a, UsbDevice b) => a.VendorId == b.VendorId && a.ProductId == b.ProductId && a.SerialNumber == b.SerialNumber;
 
     /// <summary>
     /// The hub <paramref name="device"/> left with, or null when it left on its own. Its hub left too, or stayed and lost everything on
@@ -117,6 +135,7 @@ internal sealed record UsbIncident(IReadOnlyList<UsbDevice> Before, ImmutableArr
         return new UsbAway(name, gone.At)
         {
             BackAt = Back.TryGetValue(device.InstanceId, out var back) ? back.At : null,
+            PerhapsBackAt = PerhapsBack.TryGetValue(device.InstanceId, out var like) ? like.At : null,
             WithItsHub = hub is not null,
             IsHubBack = hub is not null && (!HasLeft(hub) || Back.ContainsKey(hub.InstanceId)),
             IsOver = IsOver,
@@ -127,13 +146,23 @@ internal sealed record UsbIncident(IReadOnlyList<UsbDevice> Before, ImmutableArr
     /// <summary>
     /// How it went for a device of the node's, or null: it did not leave, or nothing says which USB device it is
     /// (<see cref="UsbDeviceMatch"/>). Where it can be any of several, it is said to have left only if all of them did, and to be back only
-    /// if all of them are.
+    /// if all of them are. What was away already is among those it can be, and did not leave this time.
     /// </summary>
     public UsbAway? AwayOf(DeviceBase device)
     {
         UsbAway? all = null;
-        foreach (var candidate in UsbDeviceMatch.In(Before, device, Ports))
+        foreach (var candidate in UsbDeviceMatch.In([.. Before, .. AwayAlready.Select(static absence => absence.Device)], device, Ports))
         {
+            if (AwayAlready.Where(absence => absence.Device == candidate).Select(static absence => absence.InUse).FirstOrDefault() is { } inUseThen)
+            {
+                // One that left before this device was in use is not it, as the camera that was swapped for this one.
+                if (inUseThen.Any(used => DeviceUriExtensions.DeviceKeyComparer.Equals(used.DeviceUri.DeviceKey, device.DeviceUri.DeviceKey)))
+                {
+                    return null;
+                }
+                continue;
+            }
+
             if (AwayOf(candidate, device.DisplayName) is not { } away)
             {
                 return null;

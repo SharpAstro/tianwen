@@ -44,7 +44,7 @@ public sealed class UsbHistory(ITimeProvider timeProvider) : IUsbHistory
     /// <summary>The same while something is missing: time enough for a hub and what is on it to come back one after the other.</summary>
     internal static readonly TimeSpan WaitForReturn = TimeSpan.FromSeconds(10);
 
-    /// <summary>How many incidents are kept, each with the devices attached before it.</summary>
+    /// <summary>How many incidents are kept, each with the devices attached before it. One that something is still away from goes last.</summary>
     internal const int IncidentCapacity = 64;
 
     /// <summary>How many arrivals and removals are kept.</summary>
@@ -84,33 +84,50 @@ public sealed class UsbHistory(ITimeProvider timeProvider) : IUsbHistory
         var now = timeProvider.GetUtcNow();
         var state = Volatile.Read(ref _state);
 
+        // A camera without its firmware is not back yet, and has not left once it has it: it is on its way.
+        if (IsBeforeItsFirmware(change, state.Incidents))
+        {
+            ImmutableArray<UsbIncident> waiting =
+                [.. state.Incidents.Select(incident => !incident.IsOver && incident.IsWaitingFor(change.Device) ? SeenAt(incident, now) : incident)];
+            return Keep(state with { Incidents = waiting }, change, hasArrived: change.Kind is not UsbChangeKind.Left);
+        }
+
         if (change.Kind is UsbChangeKind.Left)
         {
             return Keep(state with { Incidents = WithDeparture(state, change, now, inUse) }, change, hasArrived: false);
         }
 
-        // The newest first: a device that drops off again and again is missing from the last of them.
-        for (var i = state.Incidents.Length - 1; i >= 0; i--)
+        state = state with { Incidents = WithoutBareFormOf(change.Device, state.Incidents) };
+
+        // Back where it was, whenever it left.
+        if (MissedBy(state.Incidents, incident => incident.MissingOne(change.Device)) is { } own)
         {
-            var incident = state.Incidents[i];
-            if (incident.MissingOne(change.Device) is { } gone)
+            return Keep(state with { Incidents = WithReturn(state.Incidents, own, change, now) }, change, hasArrived: true);
+        }
+
+        // Or plugged in elsewhere. What a new watch lists may have been attached beside the missing one all along.
+        var isListed = change.Kind is UsbChangeKind.Present;
+        if (MissedBy(state.Incidents, incident => isListed && incident.WasAttached(change.Device) ? null : incident.MissingOneLike(change.Device)) is { } alike)
+        {
+            var (index, gone) = alike;
+            var incident = state.Incidents[index];
+            if (!incident.IsOneOfMany(gone))
             {
-                incident = incident with { Back = incident.Back.Add(gone.InstanceId, new UsbMoment(change.Device, change.At)), IsOver = false };
-                return Keep(state with { Incidents = state.Incidents.SetItem(i, SeenAt(incident, now)) }, change, hasArrived: true);
+                return Keep(state with { Incidents = WithReturn(state.Incidents, alike, change, now) }, change, hasArrived: true);
             }
+
+            incident = incident with { PerhapsBack = incident.PerhapsBack.Add(gone.InstanceId, new UsbMoment(change.Device, change.At)) };
+            state = state with { Incidents = state.Incidents.SetItem(index, incident) };
         }
 
         // Attached before the watch began, and nobody missed it. A watch that broke and began again finds what came back meanwhile above,
         // and while it is still listing what is attached, what it has not come to yet is not missing.
-        if (change.Kind is UsbChangeKind.Present)
+        if (isListed)
         {
-            if (state.Incidents.Any(incident => !incident.IsOver && incident.DueAt < now + Quiet))
+            Volatile.Write(ref _state, state with
             {
-                Volatile.Write(ref _state, state with
-                {
-                    Incidents = [.. state.Incidents.Select(incident => incident.DueAt < now + Quiet ? incident with { DueAt = now + Quiet } : incident)],
-                });
-            }
+                Incidents = [.. state.Incidents.Select(incident => incident.DueAt < now + Quiet ? incident with { DueAt = now + Quiet } : incident)],
+            });
             return null;
         }
 
@@ -188,8 +205,8 @@ public sealed class UsbHistory(ITimeProvider timeProvider) : IUsbHistory
         var timesWithItsHub = 0;
         for (var i = incidents.Length - 1; i >= 0; i--)
         {
-            // One it was back from before then is another story.
-            if (incidents[i].AwayOf(device) is not { } away || away.BackAt < since)
+            // One it was back from before then, or may have been, is another story.
+            if (incidents[i].AwayOf(device) is not { } away || (away.BackAt ?? away.PerhapsBackAt) < since)
             {
                 continue;
             }
@@ -211,10 +228,55 @@ public sealed class UsbHistory(ITimeProvider timeProvider) : IUsbHistory
             hasArrived ? null : PortOf(change.Device, state.Ports));
         Volatile.Write(ref _state, state with
         {
-            Incidents = Newest(state.Incidents, IncidentCapacity),
+            Incidents = WithinCapacity(state.Incidents),
             Events = Newest(state.Events.Add(kept), EventCapacity),
         });
         return kept;
+    }
+
+    /// <summary>
+    /// Whether the change is of a camera that has yet to load its firmware (<see cref="UsbDeviceMatch.IsBareFormOf"/>), as far as anyone can
+    /// tell yet: what it is with its firmware is missing, or attached already. One that nobody has seen before arrives like any other device.
+    /// </summary>
+    private static bool IsBeforeItsFirmware(UsbBusChange change, ImmutableArray<UsbIncident> incidents)
+        => incidents.Any(incident => incident.IsWaitingFor(change.Device))
+            || change.Kind is UsbChangeKind.Left && change.Attached.Any(other => UsbDeviceMatch.IsBareFormOf(change.Device, other));
+
+    /// <summary>
+    /// Without what <paramref name="arrived"/> was before it had its firmware, and with it the incidents that were nothing else: one camera was
+    /// plugged in, and nothing left.
+    /// </summary>
+    private static ImmutableArray<UsbIncident> WithoutBareFormOf(UsbDevice arrived, ImmutableArray<UsbIncident> incidents)
+    {
+        bool IsIt(UsbMoment one) => UsbDeviceMatch.IsBareFormOf(one.Device, arrived);
+        return
+        [
+            .. incidents.Select(incident => incident with { Left = incident.Left.RemoveAll(IsIt), New = incident.New.RemoveAll(IsIt) })
+                .Where(static incident => !incident.Left.IsEmpty || !incident.New.IsEmpty),
+        ];
+    }
+
+    /// <summary>
+    /// The newest incident that misses what arrived, and what it left as there; null where none does. The newest, since a device that drops off
+    /// again and again is missing from the last of them, and of two alike the last to leave is the one in somebody's hand.
+    /// </summary>
+    private static (int Index, UsbDevice Gone)? MissedBy(ImmutableArray<UsbIncident> incidents, Func<UsbIncident, UsbDevice?> missing)
+    {
+        for (var i = incidents.Length - 1; i >= 0; i--)
+        {
+            if (missing(incidents[i]) is { } gone)
+            {
+                return (i, gone);
+            }
+        }
+        return null;
+    }
+
+    private static ImmutableArray<UsbIncident> WithReturn(ImmutableArray<UsbIncident> incidents, (int Index, UsbDevice Gone) missed, UsbBusChange change, DateTimeOffset now)
+    {
+        var incident = incidents[missed.Index];
+        incident = incident with { Back = incident.Back.Add(missed.Gone.InstanceId, new UsbMoment(change.Device, change.At)), IsOver = false };
+        return incidents.SetItem(missed.Index, SeenAt(incident, now));
     }
 
     private static ImmutableArray<UsbIncident> WithDeparture(State state, UsbBusChange change, DateTimeOffset now, Func<IReadOnlyList<DeviceBase>> inUse)
@@ -230,13 +292,14 @@ public sealed class UsbHistory(ITimeProvider timeProvider) : IUsbHistory
                 SeenAt(newest with { Before = before, Left = newest.Left.Add(gone), LastLeftSeenAt = now }, now));
         }
 
-        return state.Incidents.Add(SeenAt(new UsbIncident(change.Attached, state.Ports, inUse()) { Left = [gone], LastLeftSeenAt = now }, now));
+        ImmutableArray<UsbAbsence> awayAlready = [.. state.Incidents.SelectMany(static incident => incident.Missing.Select(device => new UsbAbsence(device, incident.InUse)))];
+        return state.Incidents.Add(SeenAt(new UsbIncident(change.Attached, awayAlready, state.Ports, inUse()) { Left = [gone], LastLeftSeenAt = now }, now));
     }
 
     private static ImmutableArray<UsbIncident> WithArrival(State state, UsbBusChange change, DateTimeOffset now)
         => state.Incidents is [.., { IsOver: false } newest]
             ? state.Incidents.SetItem(state.Incidents.Length - 1, SeenAt(newest with { New = newest.New.Add(new UsbMoment(change.Device, change.At)) }, now))
-            : state.Incidents.Add(SeenAt(new UsbIncident(change.Attached, state.Ports, []) { New = [new UsbMoment(change.Device, change.At)] }, now));
+            : state.Incidents.Add(SeenAt(new UsbIncident(change.Attached, [], state.Ports, []) { New = [new UsbMoment(change.Device, change.At)] }, now));
 
     private static UsbIncident SeenAt(UsbIncident incident, DateTimeOffset now)
         => incident with { DueAt = now + (incident.IsSomethingMissing ? WaitForReturn : Quiet) };
@@ -312,6 +375,26 @@ public sealed class UsbHistory(ITimeProvider timeProvider) : IUsbHistory
             }
         }
         return null;
+    }
+
+    /// <summary>
+    /// One fewer where there is one too many: the oldest that nothing is away from any more, else the oldest. A hub that resets all night must not
+    /// push out the camera that left at dusk, which is still not back.
+    /// </summary>
+    private static ImmutableArray<UsbIncident> WithinCapacity(ImmutableArray<UsbIncident> incidents)
+    {
+        if (incidents.Length <= IncidentCapacity)
+        {
+            return incidents;
+        }
+
+        // The newest is what has just changed.
+        var settled = 0;
+        while (settled < incidents.Length - 1 && incidents[settled].IsSomethingMissing)
+        {
+            settled++;
+        }
+        return incidents.RemoveAt(settled < incidents.Length - 1 ? settled : 0);
     }
 
     private static ImmutableArray<T> Newest<T>(ImmutableArray<T> all, int capacity)

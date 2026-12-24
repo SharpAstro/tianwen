@@ -36,7 +36,7 @@ public class UsbDeviceMatchTests
             (new ZWODevice(DeviceType.Camera, "a", "ZWO ASI462MC"), FakeUsbTree.In(Hub, 1, 0x03C3, 0x462B, "ASI462MC")),
             (new ZWODevice(DeviceType.FilterWheel, "b", "EFW 7"), FakeUsbTree.In(Hub, 2, 0x03C3, 0x1F01, "ZWO EFW")),
             (new ZWODevice(DeviceType.Focuser, "c", "EAF 0"), FakeUsbTree.In(Hub, 3, 0x03C3, 0x1F10, "ZWO EAF")),
-            (new QHYDevice(DeviceType.Camera, "d", "QHY5III462C"), FakeUsbTree.In(Hub, 4, 0x1618, 0x0588, "Q5III462C")),
+            (new QHYDevice(DeviceType.Camera, "d", "QHYminiCam8M"), FakeUsbTree.In(Hub, 4, 0x1618, 0x0588, null)),
             (new PlayerOneDevice(DeviceType.Camera, "e", "Uranus-C (IMX585)"), FakeUsbTree.In(Hub, 5, 0xA0A0, 0x5850, "Uranus-C")),
             (new SVBonyDevice(DeviceType.Camera, "f", "SVBONY SV605CC"), FakeUsbTree.In(Hub, 6, 0xF266, 0x9A0A, "SV605CC")),
             (new ToupTekDevice(DeviceType.Camera, "g", "GPM462M"), FakeUsbTree.In(Hub, 7, 0x0547, 0x14BC, "USB2.0 Camera")),
@@ -58,7 +58,8 @@ public class UsbDeviceMatchTests
     [Theory]
     [InlineData("ZWO ASI294MC", "ASI294MC")]
     [InlineData("ZWO ASI294MC Pro", "ASI294MC-Pro")]
-    [InlineData("ZWO ASI120MM-S", "ASI294MC, ASI294MC-Pro")] // named by neither, so it can be either
+    [InlineData("ZWO ASI294MM", "ASI294MC, ASI294MC-Pro")] // named by neither, so it can be either
+    [InlineData("ZWO ASI120MM-S", "")] // both are another model by their number
     public void Of_one_makers_cameras_it_is_the_one_with_the_nearest_name(string camera, string can)
     {
         UsbDevice[] attached = [Hub, FakeUsbTree.In(Hub, 1, 0x03C3, 0x294A, "ASI294MC"), FakeUsbTree.In(Hub, 2, 0x03C3, 0x294B, "ASI294MC-Pro")];
@@ -68,11 +69,47 @@ public class UsbDeviceMatchTests
         string.Join(", ", found.Select(static usb => usb.Product)).ShouldBe(can);
     }
 
+    /// <summary>
+    /// The main camera's cable is still in the bag, and the guide camera is the only one of the maker's attached. Its name says that it is another, where
+    /// USB has a name for it that holds a model number.
+    /// </summary>
+    [Theory]
+    [InlineData("ZWO ASI294MC Pro", "ASI120MM-S", false)]
+    [InlineData("ZWO ASI294MC Pro", "ASI294MC-Pro", true)]
+    [InlineData("ZWO ASI120MM Mini(guider)", "ASI120MM Mini", true)]
+    [InlineData("ZWO ASI294MC Pro", "USB2.0 Camera", true)]
+    [InlineData("ZWO ASI294MC Pro", null, true)]
+    public void The_only_camera_attached_is_not_it_when_it_is_another_model(string camera, string? product, bool canBe)
+    {
+        var usb = FakeUsbTree.In(Hub, 1, 0x03C3, 0x120A, product);
+
+        UsbDeviceMatch.In([Hub, usb], new ZWODevice(DeviceType.Camera, "a", camera), []).Contains(usb).ShouldBe(canBe);
+    }
+
+    /// <summary>
+    /// The product a QHY camera is without its firmware, and with it. The numbers are those of QHY's own Windows driver; the first two pairs were seen on a
+    /// computer of ours.
+    /// </summary>
+    [Theory]
+    [InlineData(0x0940, 0x0941, true)] // PoleMaster
+    [InlineData(0x0587, 0x0588, true)] // miniCam8
+    [InlineData(0x0462, 0x0463, true)] // QHY5III462
+    [InlineData(0x0941, 0x0940, false)]
+    [InlineData(0x0941, 0x0941, false)]
+    [InlineData(0x0587, 0x0941, false)]
+    public void A_camera_without_its_firmware_is_the_product_before(int bare, int camera, bool isIt)
+        => UsbDeviceMatch.IsBareFormOf(FakeUsbTree.In(Hub, 1, 0x1618, (ushort)bare, null), FakeUsbTree.In(Hub, 2, 0x1618, (ushort)camera, null)).ShouldBe(isIt);
+
+    /// <summary>Two products of another maker's with neighbouring numbers are two products.</summary>
+    [Fact]
+    public void Only_QHY_numbers_its_cameras_that_way()
+        => UsbDeviceMatch.IsBareFormOf(FakeUsbTree.In(Hub, 1, 0x03C3, 0x294A, null), FakeUsbTree.In(Hub, 1, 0x03C3, 0x294B, null)).ShouldBeFalse();
+
     /// <summary>A QHY wheel on a camera's cable is on USB as that camera. One with a serial port of its own is not, port listed or not.</summary>
     [Fact]
     public void A_wheel_with_a_serial_port_is_found_by_it_and_never_taken_for_the_camera()
     {
-        var camera = FakeUsbTree.In(Hub, 1, 0x1618, 0x0588, "Q5III462C");
+        var camera = FakeUsbTree.In(Hub, 1, 0x1618, 0x0588, null);
         var bridge = FakeUsbTree.In(Hub, 2, 0x0403, 0x6001, "FT232R USB UART");
         UsbDevice[] attached = [Hub, camera, bridge];
         var onTheCamera = new QHYDevice(DeviceType.FilterWheel, "a", "QHYCFW3");
