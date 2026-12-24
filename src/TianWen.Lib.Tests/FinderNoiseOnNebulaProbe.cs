@@ -49,8 +49,8 @@ public sealed class FinderNoiseOnNebulaProbe(ITestOutputHelper output)
         var level = new float[lum.Length];
         sky.FillRms(rms);
         sky.FillBackground(level);
-        var local = PointSourceFinder.DifferenceNoiseMap(lum, width, height, absent, PointSourceFinder.SkyBlockFor(fwhm));
-        Assert.NotNull(local);
+        var local = new float[lum.Length];
+        Assert.True(PointSourceFinder.DifferenceNoiseMap(lum, local, width, height, absent, PointSourceFinder.SkyBlockFor(fwhm)));
 
         bool Inside(int x, int y) => Math.Abs(x - box[0]) < box[2] && Math.Abs(y - box[1]) < box[2];
         foreach (var inside in new[] { true, false })

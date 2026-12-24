@@ -80,6 +80,54 @@ public class HoleSweepNoiseTests
     }
 
     [Fact]
+    public void TheCapsNoiseMapIsWorkingMemoryWrittenWhole()
+    {
+        const int w = 1024;
+        const float sigma = 0.01f;
+        var rng = new Random(7);
+        // Noise correlated as a master's is, each pixel the mean of a 2 x 2 patch: white noise does not fit the model the
+        // map is read under, and no map is made.
+        var white = new float[(w + 1) * (w + 1)];
+        for (var i = 0; i < white.Length; i++)
+        {
+            white[i] = sigma * (float)Gaussian(rng);
+        }
+        var plane = new float[w * w];
+        for (var y = 0; y < w; y++)
+        {
+            for (var x = 0; x < w; x++)
+            {
+                var i = y * (w + 1) + x;
+                plane[y * w + x] = 0.1f + (white[i] + white[i + 1] + white[i + w + 1] + white[i + w + 2]) / 4f;
+            }
+        }
+        var block = PointSourceFinder.SkyBlockFor(2.5);
+        var rms = new float[w * w];
+
+        // What the cap writes, from a map that starts as NaN: a pixel the map left unwritten would keep its spread of 1.
+        using (ScratchMemory.HoldStartsAsNaN())
+        {
+            Array.Fill(rms, 1f);
+            PointSourceFinder.CapByDifferenceNoise(rms, plane, w, w, null, block);
+        }
+        rms.ShouldAllBe(v => v < 2f * sigma);
+
+        // The differences' own lists cost the same in both readings, so what the cap allocates over them is the map's.
+        var differences = AllocationReadings.Least(
+            () => PointSourceFinder.DifferenceNoise(plane, w, w, null).PixelSigma > 0 ? 1 : 0, out _, out _);
+        var cap = AllocationReadings.Least(
+            () =>
+            {
+                PointSourceFinder.CapByDifferenceNoise(rms, plane, w, w, null, block);
+                return 0;
+            },
+            out _, out var readings);
+
+        TestContext.Current.TestOutputHelper?.WriteLine($"cap {string.Join(", ", readings)} B, the differences alone {differences} B");
+        (cap - differences).ShouldBeLessThan(w * w * sizeof(float) / 4);
+    }
+
+    [Fact]
     public void TheHoleSweepReadsItsNoiseOnceBeforeItsRounds()
     {
         if (ChromeMeasuresThroughTheEngineTests.FindSourceRoot() is not { } root)
