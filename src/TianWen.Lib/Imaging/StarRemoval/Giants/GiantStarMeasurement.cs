@@ -70,8 +70,6 @@ internal sealed class GiantStarMeasurement
     // On the whole window: the spikes, the small stars, and what each may be off by.
     private float[][] _spikes, _spikesDoubt, _stars, _starsDoubt;
 
-    // Where another star's glow hid the spikes when they were read last.
-    private bool[] _spikesUnread;
     private readonly (double One, double Other)[] _spikeLines;
     private SpiderSpikes? _spider;
     private readonly StarForm? _form;
@@ -108,7 +106,7 @@ internal sealed class GiantStarMeasurement
         _channels = photo.Length;
         _photo = Array.ConvertAll(photo, static plane => Array.ConvertAll(plane, static v => float.IsFinite(v) ? v : 0));
         _noData = NoData(_photo);
-        _unread = _spikesUnread = Unread(others?.Doubt);
+        _unread = Unread(others?.Doubt);
         var (x, y, burnt) = Centre(_photo);
         _burntPx = burnt;
         (_offsetX, _offsetY) = ((int)Math.Round(x) - InnerHalf, (int)Math.Round(y) - InnerHalf);
@@ -499,10 +497,8 @@ internal sealed class GiantStarMeasurement
             for (var i = 0; i < detail.Length; i++)
             {
                 var clear = detail[i] / Math.Max(_sigma[c], _spikesDoubt[c][i]);
-                // What is left of a spike where another star hid it when the spikes were read last is no star's: masked, it would never be read.
-                var guessed = _spikesUnread[i] && _spikesDoubt[c][i] > 0;
-                hit[i] |= !guessed && clear > hitAt && _whole.Distance[i] >= outerPx;
-                wide[i] |= !guessed && clear > wideAt && _whole.Distance[i] > outerWidePx;
+                hit[i] |= clear > hitAt && _whole.Distance[i] >= outerPx;
+                wide[i] |= clear > wideAt && _whole.Distance[i] > outerWidePx;
             }
         }
         var mask = GiantFilters.Spread(hit, wide, WholeSide, WholeSide);
@@ -940,7 +936,6 @@ internal sealed class GiantStarMeasurement
             return;
         }
         _spider.Fit(LessTheGiant(_stars, _othersLight, ground: false), _leftOut, _unread, starsAreOut: _nearStars is not null);
-        _spikesUnread = _unread;
         (_spikes, _spikesDoubt) = _spider.Draw();
     }
 
@@ -1023,7 +1018,6 @@ internal sealed class GiantStarMeasurement
         var noise = ParallelPlanes(c =>
         {
             var plane = Array.ConvertAll(_spikesDoubt[c], v => (float)Math.Max(v, _sigma[c]));
-            TensorPrimitives.Max(plane, _othersOff[c], plane);
             for (var i = 0; i < _inner.Distance.Length; i++)
             {
                 plane[ToWhole(i)] = Math.Max(plane[ToWhole(i)], _noise[c][i]);

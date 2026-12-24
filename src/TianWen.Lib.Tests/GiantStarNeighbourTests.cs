@@ -76,6 +76,10 @@ public class GiantStarNeighbourTests(ITestOutputHelper output)
     [InlineData(140, 14, .1, 6, 71)]
     // The spike's line, read off the 50 px this side of it, had a bend and lay 2.5 px beside the spike further out: 66 stayed there.
     [InlineData(140, 14, .1, 6, 9)]
+    // Too little of the two arms is seen to match them. Without the opposite one's light as it is, 158 too much came off.
+    [InlineData(75, 20, .1, 4, 21)]
+    // Read with the other star's light still in it, the spike came off 40 too strong.
+    [InlineData(60, 14, .1, 3, 71)]
     public void ASpikeThatRunsPastAnotherStarComesOffToo(double along, double beside, double share, double strength, int seed)
     {
         var (sin, cos) = Math.SinCos(.31);
