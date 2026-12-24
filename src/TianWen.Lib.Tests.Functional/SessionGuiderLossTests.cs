@@ -178,7 +178,8 @@ public class SessionGuiderLossTests(ITestOutputHelper output)
 
         await RunAsync(ctx, Observing(ctx), ct, onIteration: async () =>
         {
-            if (stoppedAt is null && ctx.Session.CurrentActivity is WaitingForTheGuider)
+            // Once the run has seen it track: a mount that it has only ever seen stopped did not stop on its own.
+            if (stoppedAt is null && ctx.Session.CurrentActivity is WaitingForTheGuider && ctx.Session.MountState.IsTracking)
             {
                 await ctx.Mount.SetTrackingAsync(false, ct);
                 stoppedAt = await ctx.Mount.GetDeclinationAsync(ct);
