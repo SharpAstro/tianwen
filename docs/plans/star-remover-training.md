@@ -2041,7 +2041,7 @@ otherwise on these three photos, filled ones mostly, did so by eleven noises at 
 #### What the star catalogue would have and has not is no star (2026-12-25, #2933)
 
 What the star catalogue has no star for went all the same where it was as narrow as a star, since a catalogue lacks a few. That took small knots out of bright
-nebulae and left smooth spots there, and it took out small galaxies: of the 2,179 catalogued galaxies in the field of M83 the plate had lost 621, among them the middle
+nebulae and left smooth spots there, and it took out small galaxies: of the 2,138 catalogued galaxies on the photo of M83 the plate had lost 622, among them the middle
 of two clusters of the Shapley Supercluster.
 
 **Gaia DR3 is the truth.** It goes two magnitudes deeper than our star database, which is made from it and has the brightest 8,000 stars to the square degree. It has a
@@ -2060,7 +2060,7 @@ holds for a faint source of a 3 nm photo in a broad one, and not the other way r
 Lagoon knots, and 83 knots of Orion stars.)
 
 **Where the database goes deep enough its word is enough** (`CatalogueFinding.IsSurelyNoStar`), on any ground. On three more photos, M83's field, the Helix and the
-Horsehead, Gaia has a star for none of 551 such sources. 299 of the 343 in M83's field lie on a galaxy of HyperLEDA, as one star in 75 does.
+Horsehead, Gaia has a star for none of 533 such sources. Nearly nine in ten of those in M83's field lie on a galaxy of HyperLEDA, and one star in 75 does.
 
 **Why the middle star, and 1.5 magnitudes.** A database of so many stars to the square degree thins out before it ends. In the Lagoon it has 99 in 100 of
 Gaia's stars half a magnitude over its middle one, 74 half a magnitude under it and 38 a magnitude under it. And it is cut off by blue light, its magnitudes
@@ -2070,7 +2070,7 @@ a magnitude, as `CatalogueWord.NoStar` is, it had said of 740 stars of the Lagoo
 **The depth is read close by too** (`CatalogueWitness.SureCloseMagnitudes`): of the 40 stars nearest to the source the middle one has to be a magnitude
 fainter. In a crowd the database ends sooner than round about. 3.8 arc minutes from the middle of the globular cluster M80, further out than its listed size,
 it lacks stars of magnitude 15, while the middle one within 400 px is of 17.4; of the 40 nearest it is of 15.8. On nine photos the wider middle alone was sure
-of 42 stars that they are none, 40 of them in and about M4, and the two together of none of those. They let go of 59 of the 875 that are no stars.
+of 42 stars that they are none, 37 of them in M4, and the two together of none of those. They let go of 59 of the 875 that are no stars.
 
 **Only sources up to 20 noises are asked** (`MostNoisesAsked`), whatever ground they stand on. The database goes by blue light, and has a hundredth to a tenth
 of the light that the photo has of a very red star: one of Ophiuchus, of magnitude 11.9 and of 16.3 in blue, is in it at the very place and counted as next to
@@ -2102,16 +2102,19 @@ its sides as a star does.
 
 | photo | no stars without a catalogued one: stay now | catalogued stars: stand now | stars that the catalogue lacks: stand now |
 | --- | --- | --- | --- |
-| Orion's nebula, 2022-12-03 | 218 of 218 | 0 of 1,386 | 1 of 10 |
-| Lagoon, 2025-05-25 | 94 of 99 | 4 of 4,350 | 111 of 2,269 |
-| Tarantula, 2025-11-01 | 207 of 235 | 3 of 3,548 | 90 of 1,297 |
-| M83's field, 2023-05-15 | 357 of 390 | 0 of 13,441 | 3 of 456 |
-| Helix, 2024-09-03 | 127 of 130 | 1 of 4,311 | 0 of 27 |
+| Orion's nebula, 2022-12-03 | 215 of 218 | 0 of 1,386 | 1 of 10 |
+| Lagoon, 2025-05-25 | 94 of 99 | 4 of 4,350 | 114 of 2,269 |
+| Tarantula, 2025-11-01 | 205 of 235 | 3 of 3,548 | 89 of 1,297 |
+| M83's field, 2023-05-15 | 356 of 390 | 0 of 13,441 | 3 of 456 |
+| Helix, 2024-09-03 | 124 of 130 | 1 of 4,311 | 0 of 27 |
 | Horsehead, 2025-10-28 | 138 of 142 | 0 of 1,262 | 5 of 21 |
-| Ophiuchus, 2024-05-28 | 9 of 30 | 0 of 17,380 | 4 of 843 |
+| Ophiuchus, 2024-05-28 | 9 of 30 | 0 of 17,380 | 2 of 843 |
+| Small Magellanic Cloud, 2024-10-02 | 15 of 20 | 0 of 10,508 | 61 of 18,128 |
 
-The stars that stand are of 5 to 6 noises, nearly all of them. Of the 2,179 catalogued galaxies in M83's field 303 still go, where 621 went before: at 158 the star catalogue has
-a star, since Gaia lists the core of many a small galaxy as one, and 112 lie on the flank of a bright star or are fainter than the catalogue goes there.
+The stars that stand are of 5 to 6 noises, nearly all of them. The brightest is a red one of the Tarantula's photo, of 19 noises on bright nebula, whose blue light the
+database would not have. Its colour is not the nebula's, but asked of all of them a limit that takes 8 stars in 100 takes 3 knots. Of the 2,138 catalogued galaxies on M83's
+photo 305 still go, where 622 went before: at 159 the star catalogue has a star, since Gaia lists the core of many a small galaxy as one, and 112 lie on the flank of a bright
+star or are fainter than the catalogue goes there.
 
 #### A step in a stack's frame count is no row of stars (2026-12-25, #2936)
 
