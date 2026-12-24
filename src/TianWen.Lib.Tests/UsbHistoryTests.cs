@@ -371,12 +371,12 @@ public class UsbHistoryTests
 
     /// <summary>
     /// A QHY camera is one product until its driver has loaded its firmware, and another after. The USB 2 PoleMaster does that in one socket. The USB 3
-    /// miniCam8 starts as a USB 2 device, which is another port of the root hub, though the plug never moved (the ports are those of a real one).
+    /// miniCam8 starts as a USB 2 device, which is another port of the root hub, though the plug never moved (the ports and names are those of real ones).
     /// </summary>
     private static (UsbDevice Bare, UsbDevice Loaded, DeviceBase Camera) Qhy(bool isUsb3) => isUsb3
-        ? (FakeUsbTree.In(FakeUsbTree.Root, 1, 0x1618, 0x0587, null), FakeUsbTree.In(FakeUsbTree.Root, 17, 0x1618, 0x0588, null),
+        ? (FakeUsbTree.In(FakeUsbTree.Root, 1, 0x1618, 0x0587, "WestBridge "), FakeUsbTree.In(FakeUsbTree.Root, 17, 0x1618, 0x0588, "QHYminiCam8-20250408"),
             new QHYDevice(DeviceType.Camera, "QHYminiCam8M-1a2b", "QHYminiCam8M"))
-        : (FakeUsbTree.In(FakeUsbTree.Root, 5, 0x1618, 0x0940, null), FakeUsbTree.In(FakeUsbTree.Root, 5, 0x1618, 0x0941, null),
+        : (FakeUsbTree.In(FakeUsbTree.Root, 5, 0x1618, 0x0940, null), FakeUsbTree.In(FakeUsbTree.Root, 5, 0x1618, 0x0941, "QHY-PoleMaster   "),
             new QHYDevice(DeviceType.Camera, "POLEMASTER-3c4d", "POLEMASTER"));
 
     /// <summary>Its power fails. It comes back without its firmware, leaves once it has it, and is back with it: one drop, however long that takes.</summary>

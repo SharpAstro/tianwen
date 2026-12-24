@@ -42,7 +42,7 @@ internal static partial class UsbDeviceMatch
 
         // The nearest name: "ZWO ASI294MC Pro" holds both "ASI294MC Pro" and "ASI294MC", and only the first is it.
         var name = Letters(device.DisplayName);
-        var named = ofItsMaker.Select(usb => (Usb: usb, Off: Math.Min(Off(usb.Product, name), Off(usb.SystemName, name)))).ToArray();
+        var named = ofItsMaker.Select(usb => (Usb: usb, Off: NamesOf(usb).Min(other => Off(Letters(other), name)))).ToArray();
         var nearest = named.Min(static match => match.Off);
         return nearest == NotNamed ? ofItsMaker : [.. named.Where(match => match.Off == nearest).Select(static match => match.Usb)];
     }
@@ -63,7 +63,7 @@ internal static partial class UsbDeviceMatch
     /// </summary>
     private static bool IsAnotherModel(UsbDevice usb, string name)
     {
-        var numbers = ModelNumbers($"{usb.Product} {usb.SystemName}");
+        var numbers = NamesOf(usb).SelectMany(ModelNumbers).ToArray();
         var wanted = ModelNumbers(name);
         return numbers.Length > 0 && wanted.Length > 0 && !numbers.Intersect(wanted).Any();
     }
@@ -74,19 +74,24 @@ internal static partial class UsbDeviceMatch
     [GeneratedRegex(@"\d{3,}", RegexOptions.CultureInvariant)]
     private static partial Regex ModelNumber();
 
+    /// <summary>
+    /// What a USB device calls itself, and what the system calls it; empty where they do not say. Without the date of its firmware, which a QHY camera
+    /// puts behind its name: a miniCam8 is "QHYminiCam8-20250408" there and "QHYminiCam8M" to QHY's SDK.
+    /// </summary>
+    private static ImmutableArray<string> NamesOf(UsbDevice usb) => [WithoutDate(usb.Product), WithoutDate(usb.SystemName)];
+
+    private static string WithoutDate(string? name) => name is null ? "" : FirmwareDate().Replace(name, "");
+
+    [GeneratedRegex(@"-20\d{6}(?!\d)", RegexOptions.CultureInvariant)]
+    private static partial Regex FirmwareDate();
+
     private const int NotNamed = int.MaxValue;
 
     /// <summary>How many letters lie between a USB device's name and <paramref name="name"/> where one holds the other, else <see cref="NotNamed"/>.</summary>
-    private static int Off(string? usbName, string name)
-    {
-        if (usbName is null || name.Length == 0 || Letters(usbName) is not { Length: > 0 } other)
-        {
-            return NotNamed;
-        }
-        return other.Contains(name, StringComparison.Ordinal) || name.Contains(other, StringComparison.Ordinal)
-            ? Math.Abs(other.Length - name.Length)
+    private static int Off(string usbName, string name)
+        => usbName.Length > 0 && name.Length > 0 && (usbName.Contains(name, StringComparison.Ordinal) || name.Contains(usbName, StringComparison.Ordinal))
+            ? Math.Abs(usbName.Length - name.Length)
             : NotNamed;
-    }
 
     /// <summary>The letters and digits of a name, in lower case: "ASI294MC Pro" and "ASI294MC-Pro" are one.</summary>
     private static string Letters(string name) => string.Concat(name.Where(char.IsLetterOrDigit).Select(char.ToLowerInvariant));

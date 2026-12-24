@@ -28,19 +28,25 @@ public class UsbDeviceMatchTests
     private static readonly DeviceBase CanonOnUsb = new CanonDevice(new Uri("Camera://CanonDevice/063051001234?port=wpd#Canon%20EOS%206D"));
     private static readonly DeviceBase CanonOnWifi = new CanonDevice(new Uri("Camera://CanonDevice/063051001234?port=wifi&host=192.168.0.1#Canon%20EOS%206D"));
 
+    /// <summary>
+    /// Real devices of every maker's, by the names that they and Windows give them (read on one computer, 2026-12-24). Few are the
+    /// names their SDKs have, and a QHY camera's ends with the date of its firmware.
+    /// </summary>
     [Fact]
     public void Each_makers_device_is_found_among_all_the_others()
     {
         (DeviceBase Device, UsbDevice Usb)[] bench =
         [
-            (new ZWODevice(DeviceType.Camera, "a", "ZWO ASI462MC"), FakeUsbTree.In(Hub, 1, 0x03C3, 0x462B, "ASI462MC")),
-            (new ZWODevice(DeviceType.FilterWheel, "b", "EFW 7"), FakeUsbTree.In(Hub, 2, 0x03C3, 0x1F01, "ZWO EFW")),
-            (new ZWODevice(DeviceType.Focuser, "c", "EAF 0"), FakeUsbTree.In(Hub, 3, 0x03C3, 0x1F10, "ZWO EAF")),
-            (new QHYDevice(DeviceType.Camera, "d", "QHYminiCam8M"), FakeUsbTree.In(Hub, 4, 0x1618, 0x0588, null)),
-            (new PlayerOneDevice(DeviceType.Camera, "e", "Uranus-C (IMX585)"), FakeUsbTree.In(Hub, 5, 0xA0A0, 0x5850, "Uranus-C")),
-            (new SVBonyDevice(DeviceType.Camera, "f", "SVBONY SV605CC"), FakeUsbTree.In(Hub, 6, 0xF266, 0x9A0A, "SV605CC")),
-            (new ToupTekDevice(DeviceType.Camera, "g", "GPM462M"), FakeUsbTree.In(Hub, 7, 0x0547, 0x14BC, "USB2.0 Camera")),
-            (CanonOnUsb, FakeUsbTree.In(Hub, 8, 0x04A9, 0x3250, "Canon Digital Camera")),
+            (new ZWODevice(DeviceType.Camera, "a", "ZWO ASI462MC"), Real(1, 0x03C3, 0x462B, "ASI462MC", "ZWO ASI462MC Camera")),
+            (new ZWODevice(DeviceType.Camera, "b", "ZWO ASI120MM-S"), Real(2, 0x03C3, 0x120D, "ASI120MM-S", "ZWO ASI120MM-S Camera")),
+            (new ZWODevice(DeviceType.FilterWheel, "c", "EFW 7"), Real(3, 0x03C3, 0x1F01, "ZWO EFW", "USB Input Device")),
+            (new ZWODevice(DeviceType.Focuser, "d", "EAF 0"), Real(4, 0x03C3, 0x1F10, "ZWO EFF", "USB Input Device")),
+            (new QHYDevice(DeviceType.Camera, "e", "QHYminiCam8M"), Real(5, 0x1618, 0x0588, "QHYminiCam8-20250408", "QHYCameras_IO")),
+            (new QHYDevice(DeviceType.Camera, "f", "POLEMASTER"), Real(6, 0x1618, 0x0941, "QHY-PoleMaster   ", "QHYCameras_IO")),
+            (new PlayerOneDevice(DeviceType.Camera, "g", "Uranus-C (IMX585)"), Real(7, 0xA0A0, 0x5850, "Uranus-C", "POA URANUS-C Camera")),
+            (new SVBonyDevice(DeviceType.Camera, "h", "SVBONY SV605CC"), Real(8, 0xF266, 0x9A0A, "SVBONY SV605CC", "SVBONY USB Camera")),
+            (new ToupTekDevice(DeviceType.Camera, "i", "GPM462M"), Real(9, 0x0547, 0x14BC, "USB3.0 Camera", "USB3.0 Camera")),
+            (CanonOnUsb, Real(10, 0x04A9, 0x3250, "Canon Digital Camera", "Canon EOS 6D")),
         ];
         UsbDevice[] attached = [FakeUsbTree.Root, Hub, .. bench.Select(static pair => pair.Usb)];
 
@@ -49,6 +55,9 @@ public class UsbDeviceMatchTests
             UsbDeviceMatch.In(attached, device, []).ShouldBe([usb], device.DisplayName);
         }
     }
+
+    private static UsbDevice Real(int port, ushort vendorId, ushort productId, string product, string systemName)
+        => FakeUsbTree.In(Hub, port, vendorId, productId, product) with { SystemName = systemName };
 
     [Fact]
     public void A_camera_on_the_network_is_no_USB_device()
