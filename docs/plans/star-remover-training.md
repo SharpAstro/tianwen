@@ -1786,14 +1786,67 @@ star's. Counting stars cannot see that. A picture did, and so does the light of 
   156 other spots go there that had stayed.
 - On the wide Carina photo of 2025-01-14, whose lens throws the red out of focus, a red arc stays beside a few of the brightest stars,
   and one star 3 px from the photo's lower end stands.
-- With the giant stars taken out first (#2899), the builder has to be given the catalogue without them. Merope, already out, still
-  silences it for the small nebula IC 349 beside it: that stays on the Pleiades photo of 2022-01-04 and goes on the softer one of the
-  night after.
+- IC 349, the small nebula beside Merope, goes from both Pleiades photos of January 2022: a burnt-out giant silences the catalogue for what
+  stands beside it. With the giants out first it stays (the next section).
 - The finder still misses the faintest stars of a crowded field (#2203); the catalogue only names those whose peak stands three times
   the pixels' noise high.
 - A galaxy's nucleus as narrow as a star still goes: that of M33 is 1.2 stars wide.
 - The model's own catalogue planes are drawn from the same solutions, unmoved (`CataloguePlanes`). On the photos above they are
   as far off in the corners; not looked into here.
+
+#### The giant stars come out of the truth plates first (2026-12-24, #2910)
+
+**The finding.** The builder has one form for every star of a photo, and a giant has more than a form: rays, a spider's spikes, a
+reflection beside its middle. The builder takes a round profile off it and fills what is far off that. Of the full bake's 201 photos 81
+have a giant, 280 in all, 93 of them on the two wide nights of the Pleiades. How uneven a plate is where a giant stood (within four times
+its filled middle, 30 px at the least and 120 at the most), over the 30 px round that, was read at each of them. On the stored plates it is
+more than twice as uneven at 125 places and more than five times at 33: whole discs, a crater with dark rays round Antares, spikes 150 px
+long round lambda Centauri. A training pair counts from 30 px off a burnt-out star on, so a part of all that was the remover's target.
+
+**What is done.** The step that takes the giants out before our remover ([Giant stars by measurement](#giant-stars-by-measurement-2026-12-22))
+runs before the builder too (`ClassicalStarRemover.BuildAfterGiantsAsync`; `dataset starless-plates`, on by default; `--no-giant-step` leaves
+it out, and the report says which it was). The builder then works on a photo without them, and four things have to be handed on:
+
+- **How high the photo burns out** is read with the giants in it. On many photos nothing else does.
+- **The catalogue is asked without the stars of the giants' filled middles.** They would be looked for again at their own places. A giant that
+  is gone also no longer silences the catalogue beside it, so IC 349, next to Merope, stays on both nights.
+- **The plate's list of stars and its masks hold the giants**, since the training tiles are cut by them. A giant's middle is marked as filled and
+  not as subtracted: 11 of the 280 are wider than the 30 px that a pair leaves out round a burnt-out star, and what is in there is a guess, no
+  truth.
+- **The field's star form**, which the drawn stars of the training take, is measured on the photo without its giants too. A profile
+  measured afterwards (`--profiles-only`) follows the store's record of each plate, not the run's option.
+
+**Measured on six photos** with 117 giants: how many of a photo's giants leave a place more than twice as uneven as what is round it, how many
+more than five times, and the worst. The stored plates are the full bake's; the builder without the step is the one of the same day, which asks
+the star catalogue (#2903).
+
+| photo | giants | stored plate | builder without the step | giants first |
+| --- | --- | --- | --- | --- |
+| Pleiades, 2022-01-04, 635 mm | 50 | 16, 1; 6.3 | 15, 1; 6.0 | 6, 0; 4.3 |
+| Pleiades, 2022-01-05, 635 mm | 43 | 15, 1; 7.0 | 14, 1; 5.1 | 8, 2; 5.4 |
+| Pleiades, 2025-10-28, 270 mm | 11 | 6, 3; 35 | 6, 3; 35 | 2, 1; 5.1 |
+| Horsehead field, 2025-10-28, 270 mm | 7 | 2, 2; 9.3 | 2, 2; 9.9 | 1, 0; 4.4 |
+| Running Chicken, 2026-02-20, 600 mm | 4 | 3, 1; 14 | 3, 1; 24 | 0, 0; 1.7 |
+| Ophiuchus with Antares, 2024-05-28, 130 mm | 2 | 2, 0; 2.8 | 2, 0; 2.8 | 0, 0; 1.1 |
+| all | 117 | 44, 8 | 42, 8 | 17, 3 |
+
+Of the 17 that are left 13 are giants with a nebula of their own, which is uneven itself. The other four, Atlas on both nights, Pleione and one
+star near the edge, have two faint lobes of the telescope's own light (#2919). IC 349, the small nebula beside Merope, keeps all of the light the
+step leaves it, on both nights; without the step the builder took it out on both, since the burnt-out giant silenced the catalogue. No more
+small stars stay than without the step: at most .2 % of the lone stars that the catalogue confirms, in any brightness.
+
+A photo without a giant comes out the same to the byte, plate and masks (the Tarantula Nebula of 2025-11-01). The step costs 10 to 40 s of processor
+time a giant: on four cores half a minute to two minutes on most photos, seven to eight on the two with 43 and 50 giants.
+
+**What it does not do.**
+
+- The stored plates are as they were. Making them again, and any training on them, is the owner's word.
+- Two giants 33 px apart on the Pleiades photos (3424, 1508 and 3404, 1534 on 2022-01-04) keep a faint blotch beside them, 4 to 12 noises high.
+- Where a burnt-out star stood that is no giant by the rules, the plate can be too dark or too bright in one colour (#2915).
+- Beside the brightest giants of the two deep Pleiades nights two faint lobes stay, opposite each other, 45 to 105 px out and up to 4 noises high. They
+  look like wisps of nebula, and are the telescope's own light (#2919).
+- Close to a giant the grain is a little too smooth: 40 to 70 px from one the detail 3 to 6 px wide has 28 to 61 % of the photo's own
+  height, the finest 94 to 100 %.
 
 ### R1: the injector
 
@@ -19023,7 +19076,9 @@ within 30 px of the star, against the same plate 110 px away, both blurred by 2 
   be found and stay, 14 to 21 noises along them.
 - The comet stack's removal of stars from every single frame does not run it (`StackingPipeline` calls the remover itself).
 
-**Where it runs.** `NarrowbandCombination.SplitStarsAsync(..., removeGiants)`, before the remover and only for one whose
+**Where it runs.** In the builder of the truth plates, before anything else is done to the photo
+([The giant stars come out of the truth plates first](#the-giant-stars-come-out-of-the-truth-plates-first-2026-12-24-2910)). And in
+`NarrowbandCombination.SplitStarsAsync(..., removeGiants)`, before the remover and only for one whose
 `IStarRemover.TakesGiantStep` says so (`OnnxTianWenStarRemover`, `TianWenStarRemover`; RC-Astro's takes the photo as it is). The
 giant's own entry leaves the catalogue planes with it (`CatalogueScene.WithoutGiants`), since they would point at a star that is
 no longer there (kept, the filled middle comes out 0.1 noise darker). The dig fill and the hold at the photo read the photo

@@ -33,7 +33,8 @@ public enum StarFitModel
     /// is the model's peak, past the clip for a saturated star.</summary>
     Moffat = 1,
 
-    /// <summary>A giant's own symmetric profile: its amplitude is the profile's first ring, not an extrapolated peak.</summary>
+    /// <summary>A giant's own symmetric profile, or one taken out by measurement (<see cref="GiantStarRemoval"/>): its amplitude is the
+    /// profile's first ring, or its burnt middle, not an extrapolated peak.</summary>
     Profile = 2,
 
     /// <summary>A blend fitted as two field-width stars: the amplitude is the brighter's.</summary>
@@ -141,9 +142,11 @@ public sealed record StarlessPlateStatistics(
 /// <param name="Statistics">The report's measures.</param>
 /// <param name="FieldProfile">The profile every star was subtracted with, the one its catalogued amplitude means anything
 /// with (null only where a caller built the record itself).</param>
+/// <param name="Giants">How many of <paramref name="Stars"/>, the last ones, are giants taken out by measurement before the first star was
+/// fitted (<see cref="ClassicalStarRemover.BuildAfterGiantsAsync"/>).</param>
 public sealed record StarlessPlate(
     Image Plate, BitMatrix Subtracted, BitMatrix Inpainted, ImmutableArray<FittedStar> Stars, StarlessPlateStatistics Statistics,
-    StarlessFieldProfile? FieldProfile = null);
+    StarlessFieldProfile? FieldProfile = null, int Giants = 0);
 
 /// <summary>Knobs of the classical builder; the defaults are the design's (docs/plans/star-remover-training.md, R0).</summary>
 /// <param name="DetectionSigma">The finder's threshold for a point source, first and second pass.</param>
