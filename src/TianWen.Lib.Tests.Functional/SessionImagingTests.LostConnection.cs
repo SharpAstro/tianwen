@@ -91,6 +91,27 @@ public partial class SessionImagingTests
     }
 
     /// <summary>
+    /// One whose driver's program was started again knows where it points, and tracks no more. It has reached no limit and the target is not over: it is pointed there
+    /// again.
+    /// </summary>
+    [Fact(Timeout = 120_000)]
+    public async Task AMountThatIsBackAndTracksNoMoreIsPointedAtTheTargetAgain()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var ctx = await CreateImagingSessionAsync(EveryFaultCounts, M13For(TimeSpan.FromMinutes(12)), cancellationToken: ct);
+        ctx.External.MaxFitsWrites = 100;
+        var mount = (FakeMountDriver)ctx.Mount;
+        mount.OpenedAgain = c => mount.SetTrackingAsync(false, c);
+        var outage = new Outage(ctx, mount, TimeSpan.FromMinutes(1), () => TakesFrame(ctx, 2));
+
+        var next = await ImageUntilTheLoopEndsAsync(ctx, outage.Step, ct);
+
+        mount.Openings.Opened.ShouldBe(1, "premise");
+        next.ShouldBe(ImageLoopNextAction.RepeatCurrentObservation);
+        ctx.Session.MountLimitVerdict.IsBreached.ShouldBeFalse();
+    }
+
+    /// <summary>
     /// A camera that lost its power stands at its own gain, with its cooler off. Every light after it is taken at the run's gain and cooled, or they would need darks of
     /// their own.
     /// </summary>
@@ -163,6 +184,27 @@ public partial class SessionImagingTests
         wheel.Openings.Opened.ShouldBe(1);
         ctx.Session.ExposureLog.ShouldContain(entry => entry.Timestamp > back);
         ctx.Session.ExposureLog.Select(static entry => entry.FilterName).Distinct().ShouldBe([wheel.Filters[slot].Filter.DisplayName]);
+    }
+
+    /// <summary>The focuser moves by as much as two filters differ. A light that is that far out of focus is worth more than none.</summary>
+    [Fact(Timeout = 120_000)]
+    public async Task AFocuserThatStaysAwayKeepsNoFilterFromItsLights()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        FilterExposure[] plan = [new(Red, TimeSpan.FromSeconds(30)), new(Green, TimeSpan.FromSeconds(30))];
+        await using var ctx = await CreateImagingSessionAsync(EveryFaultCounts, M13Through(TimeSpan.FromMinutes(12), plan), withFilterWheel: true, cancellationToken: ct);
+        ctx.External.MaxFitsWrites = 100;
+        var wheel = ctx.FilterWheel.ShouldBeOfType<FakeFilterWheelDriver>();
+        wheel.Filters[Red].Position.ShouldNotBe(wheel.Filters[Green].Position, "premise: the focuser is wanted for the change");
+        var outage = new Outage(ctx, ctx.Focuser, away: null, () => TakesFrame(ctx, 2));
+
+        var next = await ImageUntilTheLoopEndsAsync(ctx, outage.Step, ct);
+
+        var gone = outage.From.ShouldNotBeNull("premise");
+        output.WriteLine($"{next}; gone from {gone:T}: {string.Join(", ", ctx.Session.ExposureLog.Select(static e => $"{e.Timestamp:T} {e.FilterName}"))}");
+        next.ShouldBe(ImageLoopNextAction.AdvanceToNextObservation);
+        // One minute on, so that none of them had begun before.
+        ctx.Session.ExposureLog.Where(entry => entry.Timestamp > gone + TimeSpan.FromMinutes(1)).Select(static entry => entry.FilterName).Distinct().Count().ShouldBe(2);
     }
 
     /// <summary>One that does not come back ends the run like a camera that does not: nobody knows what the lights would be taken through.</summary>

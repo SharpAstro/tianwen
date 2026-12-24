@@ -495,8 +495,11 @@ internal sealed class FakeCmosState(string serial)
 
     public bool Present { get; set; } = true;
 
-    /// <summary>The camera was unplugged: its SDK lists none, and answers every call on the one it had open that it was removed.</summary>
+    /// <summary>The camera was unplugged: its SDK lists none, and answers every call on the one it had open with <see cref="AnswerWhenUnplugged"/>.</summary>
     public bool IsUnplugged { get; set; }
+
+    /// <summary>That it was removed, unless a test has it refuse in another way. Of the exposure's status it always says that: some SDKs say it nowhere else.</summary>
+    public CMOSErrorCode AnswerWhenUnplugged { get; set; } = CMOSErrorCode.CameraRemoved;
 
     public int EnumerationsUntilBackAfterReset { get; set; } = 1;
 
@@ -1117,7 +1120,7 @@ internal readonly struct FakeCmosCamera(FakeCmosState state, int generation, int
         if (state.IsUnplugged)
         {
             (value, isAuto) = (0, false);
-            return CMOSErrorCode.CameraRemoved;
+            return state.AnswerWhenUnplugged;
         }
         state.NoteCall();
         state.NoteUse();
@@ -1131,7 +1134,7 @@ internal readonly struct FakeCmosCamera(FakeCmosState state, int generation, int
         using var call = state.EnterCall(generation);
         if (state.IsUnplugged)
         {
-            return CMOSErrorCode.CameraRemoved;
+            return state.AnswerWhenUnplugged;
         }
         state.NoteUse();
         state.OnSetControl?.Invoke(controlType);
@@ -1151,7 +1154,7 @@ internal readonly struct FakeCmosCamera(FakeCmosState state, int generation, int
         using var call = state.EnterCall(generation);
         if (state.IsUnplugged)
         {
-            return CMOSErrorCode.CameraRemoved;
+            return state.AnswerWhenUnplugged;
         }
         state.StartCount++;
         if (state.LoseNext > 0)
@@ -1224,7 +1227,7 @@ internal readonly struct FakeCmosCamera(FakeCmosState state, int generation, int
         if (state.IsUnplugged)
         {
             (width, height, bin, pixelDataFormat) = (0, 0, 0, state.Format);
-            return CMOSErrorCode.CameraRemoved;
+            return state.AnswerWhenUnplugged;
         }
         (width, height, bin, pixelDataFormat) = (state.Width, state.Height, state.Bin, state.Format);
         if (state.FailNextGetRoi)

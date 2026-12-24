@@ -2,6 +2,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Numerics.Tensors;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -666,8 +667,13 @@ internal sealed class FakeCameraDriver : FakeDeviceDriverBase, ICameraDriver, IV
 
     public int CameraYSize { get; }
 
+    private string _readoutMode = "Normal";
+
+    /// <summary>None, as a camera says that has only one. Test seam: what one with several offers.</summary>
+    public IReadOnlyList<string> ReadoutModes { get; internal set; } = [];
+
     public ValueTask<string?> GetReadoutModeAsync(CancellationToken cancellationToken = default)
-        => ValueTask.FromResult<string?>("Normal");
+        => ValueTask.FromResult<string?>(_readoutMode);
 
     public ValueTask SetReadoutModeAsync(string? value, CancellationToken cancellationToken = default)
     {
@@ -675,10 +681,11 @@ internal sealed class FakeCameraDriver : FakeDeviceDriverBase, ICameraDriver, IV
         {
             throw new InvalidOperationException("Camera is not connected");
         }
-        else if(value is not "Normal")
+        else if (value is not "Normal" && (value is null || !ReadoutModes.Contains(value)))
         {
             throw new ArgumentException("Readout mode must be \"Normal\"", nameof(value));
         }
+        _readoutMode = value;
         return ValueTask.CompletedTask;
     }
 

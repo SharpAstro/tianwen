@@ -22,6 +22,7 @@ namespace TianWen.Lib.Tests;
 /// connect left both axes uninitialised and logged a warning (#1953). The fake board answers <c>:F3</c> as that mount does.</item>
 /// <item>A connected board that gives no status is a fault, never "stopped" (#1956, the SkyWatcher case of #810): the made-up
 /// "stopped" ended a slew-wait mid-slew and read a tracking mount as stopped.</item>
+/// <item>Nor is one that does not say where an axis stands (<c>:j</c>) where it was last seen (#810): a goto counted from there ends somewhere else.</item>
 /// </list>
 /// </summary>
 [Collection("Skywatcher")]
@@ -85,6 +86,55 @@ public class SkywatcherAxisStatusTests(ITestOutputHelper output)
 
         await Should.ThrowAsync<IOException>(async () => await driver.IsTrackingAsync(ct));
         (await driver.IsTrackingAsync(ct)).ShouldBeTrue();
+    }
+
+    [Theory(Timeout = 30_000)]
+    [InlineData(null)]
+    [InlineData("!0\r")]
+    public async Task AMountThatDoesNotSayWhereItStandsThrowsInsteadOfReadingWhereItWas(string? reply)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var (driver, board) = await ConnectAsync(ct);
+        board.InjectCommandFault('j', '1', occurrences: 1, response: reply);
+
+        await Should.ThrowAsync<IOException>(async () => await driver.GetRightAscensionAsync(ct));
+
+        double.IsFinite(await driver.GetRightAscensionAsync(ct)).ShouldBeTrue("asked again, it answers");
+    }
+
+    /// <summary>
+    /// The driver asks where the axes stand all through a goto, and a last time at its end, before it has the mount track. With that last reply lost the goto was over
+    /// all the same, and a board that does not track by itself stood still from then on. So each of the replies is lost once here.
+    /// </summary>
+    [Fact(Timeout = 60_000)]
+    public async Task AGotoEndsWithTheMountTrackingWhicheverReplyIsLost()
+    {
+        var ct = TestContext.Current.CancellationToken;
+
+        var replies = await GotoAsync(lost: null);
+        replies.ShouldBeGreaterThan(2, "premise");
+        for (var lost = 0; lost < replies; lost++)
+        {
+            await GotoAsync(lost);
+        }
+
+        async Task<int> GotoAsync(int? lost)
+        {
+            var (driver, board) = await ConnectAsync(ct);
+            board.StopsAtTheEndOfAGoto = true;
+            var lst = await driver.GetSiderealTimeAsync(ct);
+            await driver.BeginSlewRaDecAsync(CoordinateUtils.ConditionRA(lst + 1.0), -60.0, ct);
+            var before = board.CommandLogSnapshot.Length;
+            if (lost is { } nth)
+            {
+                board.InjectCommandFault('j', '1', occurrences: 1, response: null, skipFirstMatches: nth);
+            }
+
+            (await driver.WaitForSlewCompleteAsync(ct)).ShouldBeTrue();
+
+            (await driver.IsTrackingAsync(ct)).ShouldBeTrue($"with reply {lost} lost");
+            return board.CommandLogSnapshot[before..].Count(static command => command == ":j1");
+        }
     }
 
     [Fact(Timeout = 30_000)]

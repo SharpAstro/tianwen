@@ -89,7 +89,7 @@ internal partial record Session
     }
 
     /// <summary>To <paramref name="target"/>, where it stands no lower than the run observes.</summary>
-    private ValueTask<GotoOutcome> GotoTargetAsync(Target target, CancellationToken cancellationToken)
+    internal ValueTask<GotoOutcome> GotoTargetAsync(Target target, CancellationToken cancellationToken)
         => GotoAsync(ct => BeginGotoAsync(target, ct), leavesTheLimits: false, cancellationToken);
 
     /// <summary>

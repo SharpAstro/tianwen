@@ -258,6 +258,9 @@ internal class FakeSkywatcherSerialDevice : ISerialConnection
 
     public bool IsOpen { get; private set; }
 
+    /// <summary>Test seam: the board stops its axes at the end of a goto, and tracks only once it is told to.</summary>
+    internal bool StopsAtTheEndOfAGoto { get; set; }
+
     /// <summary>Test seam: the mount is unplugged under its driver: its port takes nothing any more, and says that it is gone.</summary>
     internal bool IsUnplugged { get; set; }
 
@@ -343,7 +346,8 @@ internal class FakeSkywatcherSerialDevice : ISerialConnection
                     _raDirection = _raSouthern ? 1 : 0;
                     _raSlewDegPerSec = 0;
                     _raHighSpeed = false;
-                    // _raRunning stays true, now tracking at sidereal rate
+                    // _raRunning stays true, now tracking at sidereal rate, but for a board that stops here.
+                    _raRunning = !StopsAtTheEndOfAGoto;
                 }
                 else
                 {

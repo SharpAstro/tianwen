@@ -110,10 +110,22 @@ internal sealed class External(
 
     public ValueTask<ResourceLock> WaitForSerialPortEnumerationAsync(CancellationToken cancellationToken) => _serialPortEnumerationSemaphore.AcquireLockAsync(cancellationToken);
 
-    public async ValueTask<ISerialConnection> OpenSerialDeviceAsync(string address, int baud, Encoding encoding, bool assertControlLines = false, CancellationToken cancellationToken = default)
+    // Serial.Lib bounds the open (a stuck USB bridge, or a Bluetooth port connecting to its remote end, cannot hold
+    // the caller) and throws a SerialException naming what went wrong: missing, busy, or not opened in time.
+    // assertControlLines asserts DTR + RTS on open (needed by some USB-serial bridges, e.g. the Gemini FlatPanel's
+    // CH341); false keeps every other device's open as it was.
+    public ValueTask<ISerialConnection> OpenSerialDeviceAsync(string address, int baud, Encoding encoding, bool assertControlLines = false, CancellationToken cancellationToken = default)
+        => HandOutOrOpenAsync(address,
+            async ct => await SerialConnection.OpenAsync(address, baud, encoding, logger, assertControlLines, timeProvider, ct).ConfigureAwait(false),
+            cancellationToken);
+
+    /// <summary>
+    /// The connection to a port that is open here already, handed out again rather than opened twice (the second open would find it busy), else the one that
+    /// <paramref name="open"/> makes. One that is lost is closed first: nothing goes through it any more, and its handle can still keep the port's name.
+    /// </summary>
+    internal async ValueTask<ISerialConnection> HandOutOrOpenAsync(
+        string address, Func<CancellationToken, ValueTask<ISerialConnection>> open, CancellationToken cancellationToken)
     {
-        // A port already open here is handed out again rather than opened twice (the second open would find it busy). One that is lost is closed first:
-        // nothing goes through it any more, and its handle can still keep the port's name.
         if (_serialConnections.TryGetValue(address, out var existing))
         {
             if (existing.CanExchange)
@@ -126,11 +138,7 @@ internal sealed class External(
             }
         }
 
-        // Serial.Lib bounds the open (a stuck USB bridge, or a Bluetooth port connecting to its remote end, cannot hold
-        // the caller) and throws a SerialException naming what went wrong: missing, busy, or not opened in time.
-        // assertControlLines asserts DTR + RTS on open (needed by some USB-serial bridges, e.g. the Gemini FlatPanel's
-        // CH341); false keeps every other device's open as it was.
-        var connection = await SerialConnection.OpenAsync(address, baud, encoding, logger, assertControlLines, timeProvider, cancellationToken).ConfigureAwait(false);
+        var connection = await open(cancellationToken).ConfigureAwait(false);
         _serialConnections[address] = connection;
         return connection;
     }

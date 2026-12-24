@@ -566,7 +566,7 @@ internal partial record Session(
             var decRead = await PollDriverReadOrNullAsync(mount, mount.GetDeclinationAsync, cancellationToken);
             if (raRead is { } atRa && decRead is { } atDec)
             {
-                NoteMountStood(mount, atRa, atDec);
+                NoteMountStood(atRa, atDec);
             }
             var (ra, dec) = (raRead ?? _mountState.RightAscension, decRead ?? _mountState.Declination);
 

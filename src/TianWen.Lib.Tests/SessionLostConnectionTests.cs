@@ -1,11 +1,14 @@
 using Shouldly;
 using System;
+using System.Collections.Specialized;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 using TianWen.Lib.Astrometry;
+using TianWen.Lib.Astrometry.PlateSolve;
 using TianWen.Lib.Devices;
 using TianWen.Lib.Devices.Fake;
+using TianWen.Lib.Imaging;
 using TianWen.Lib.Sequencing;
 using Xunit;
 
@@ -87,6 +90,23 @@ public class SessionLostConnectionTests(ITestOutputHelper output)
         (await ctx.Camera.GetCoolerOnAsync(ct)).ShouldBeTrue();
     }
 
+    /// <summary>A camera that lost its power reads out as it does by itself, and lights in two modes need two sets of darks.</summary>
+    [Fact(Timeout = 60_000)]
+    public async Task ACameraThatIsBackReadsOutInTheModeOfTheProfile()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var ctx = await SessionTestHelper.CreateSessionAsync(output,
+            cameraQuery: new NameValueCollection { [DeviceQueryKey.ReadoutMode.Key] = "Low noise" }, cancellationToken: ct);
+        ctx.Camera.ReadoutModes = ["Normal", "Low noise"];
+        await ctx.Camera.SetReadoutModeAsync("Low noise", ct);
+        UnplugForAMoment(ctx.Camera, c => ctx.Camera.SetReadoutModeAsync("Normal", c));
+
+        await ctx.Session.OpenAgainAsync(ctx.Camera, ct);
+
+        ctx.Camera.Openings.ShouldBe((1, 1));
+        (await ctx.Camera.GetReadoutModeAsync(ct)).ShouldBe("Low noise");
+    }
+
     #region The mount
 
     // Well away from the pole, where a mount that was started again stands for all it knows.
@@ -153,12 +173,100 @@ public class SessionLostConnectionTests(ITestOutputHelper output)
         var ctx = await SessionTestHelper.CreateSessionAsync(output, cancellationToken: ct,
             mountLimits: new MountLimitConfiguration(Enabled: true, HorizonResponse: MountLimitResponse.Park));
         var (mount, ra) = await PointAsync(ctx, ct);
+        mount.LostStops = 1;
         UnplugForAMoment(mount, c => mount.SetPositionAsync(ra, -80, c));
 
         await Should.NotThrowAsync(async () => await ctx.Session.PollDeviceStatesAsync(ct));
 
         ctx.Session.PositionLostEndsRun.ShouldBeTrue();
+        ctx.Session.FailureReason.ShouldNotBeNull().ShouldContain("stop it at the mount");
+        (await mount.IsTrackingAsync(ct)).ShouldBeTrue("premise: the stop got lost, and a limit is for a mount that tracks");
         (await mount.AtParkAsync(ct)).ShouldBeFalse("what it says of itself is below the horizon limit, which would park it from where it is not");
+    }
+
+    /// <summary>Two hours east of a place, which a fake mount takes 20 s to get to.</summary>
+    private static double FarFrom(double ra) => CoordinateUtils.ConditionRA(ra + 2.0);
+
+    /// <summary>One that still slews is on the way that this run sent it, and nowhere that it was seen before.</summary>
+    [Fact(Timeout = 60_000)]
+    public async Task AMountThatIsBackAndStillOnItsWayIsGoneOnWith()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var ctx = await SessionTestHelper.CreateSessionAsync(output, cancellationToken: ct);
+        var (mount, ra) = await PointAsync(ctx, ct);
+        await mount.BeginSlewRaDecAsync(FarFrom(ra), Dec, ct);
+        UnplugForAMoment(mount);
+        await ctx.TimeProvider.SleepAsync(TimeSpan.FromSeconds(10), ct);
+
+        await ctx.Session.OpenAgainAsync(mount, ct);
+
+        (await mount.IsSlewingAsync(ct)).ShouldBeTrue("premise");
+        ctx.Session.PositionLostEndsRun.ShouldBeFalse();
+    }
+
+    /// <summary>A goto needs no computer to get there: a mount that is back stands where the run sent it, and was never seen there.</summary>
+    [Fact(Timeout = 60_000)]
+    public async Task AMountThatArrivedWhileItWasGoneIsGoneOnWith()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var ctx = await SessionTestHelper.CreateSessionAsync(output, cancellationToken: ct);
+        var (mount, ra) = await PointAsync(ctx, ct);
+        using var pulled = ctx.TimeProvider.CreateTimer(_ => mount.Unplug(), null, TimeSpan.FromSeconds(5), Timeout.InfiniteTimeSpan);
+
+        await Should.ThrowAsync<IOException>(async () => await ctx.Session.GotoTargetAsync(new Target(FarFrom(ra), Dec, "Far away", null), ct));
+        await ctx.TimeProvider.SleepAsync(TimeSpan.FromMinutes(1), ct);
+        mount.PlugIn();
+
+        (await ctx.Session.EnsureMountTracksAsync(ct)).ShouldBeNull();
+        ctx.Session.PositionLostEndsRun.ShouldBeFalse();
+        (await mount.GetRightAscensionAsync(ct)).ShouldBe(FarFrom(ra), 0.1, "premise: it got there");
+    }
+
+    /// <summary>Some drivers stop a goto that they find under way as they connect. The mount stands still then, as one that has arrived does.</summary>
+    [Fact(Timeout = 60_000)]
+    public async Task AGotoThatTheNewConnectionStoppedHasNotArrived()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var ctx = await SessionTestHelper.CreateSessionAsync(output, cancellationToken: ct);
+        var (mount, ra) = await PointAsync(ctx, ct);
+        using var pulled = ctx.TimeProvider.CreateTimer(_ => UnplugForAMoment(mount, c => mount.AbortSlewAsync(c)), null, TimeSpan.FromSeconds(5), Timeout.InfiniteTimeSpan);
+
+        var outcome = await ctx.Session.GotoTargetAsync(new Target(FarFrom(ra), Dec, "Far away", null), ct);
+
+        mount.Openings.ShouldBe((1, 1), "premise");
+        ctx.Session.FailureReason.ShouldBeNull();
+        outcome.ShouldBe(Session.GotoOutcome.NotFinished);
+    }
+
+    /// <summary>A plate solver that finds the telescope <paramref name="offsetDeg"/> further north than the mount says.</summary>
+    private sealed class SolverThatFindsItOff(double offsetDeg) : IPlateSolver
+    {
+        public string Name => "Off";
+
+        public float Priority => 1f;
+
+        public ValueTask<bool> CheckSupportAsync(CancellationToken cancellationToken = default) => ValueTask.FromResult(true);
+
+        public Task<PlateSolveResult> SolveFileAsync(string fitsFile, ImageDim? imageDim = null, float range = IPlateSolver.DefaultRange,
+            WCS? searchOrigin = null, double? searchRadius = null, CancellationToken cancellationToken = default)
+            => Task.FromResult(new PlateSolveResult(searchOrigin is { } at ? new WCS(at.CenterRA, at.CenterDec + offsetDeg) : null as WCS?, TimeSpan.Zero));
+    }
+
+    /// <summary>A sync changes what the mount says of where it points by as much as it was off. What it said before is no measure of that any more.</summary>
+    [Fact(Timeout = 60_000)]
+    public async Task AMountThatWasSyncedAndNotAskedSinceStandsWhereItWasSyncedTo()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var ctx = await SessionTestHelper.CreateSessionAsync(output, plateSolverOverride: new SolverThatFindsItOff(3), cancellationToken: ct);
+        var (mount, _) = await PointAsync(ctx, ct);
+        (await ctx.Session.PlateSolveAndSyncAsync(0, TimeSpan.FromSeconds(5), ct)).ShouldBeTrue("premise");
+        (await mount.GetDeclinationAsync(ct)).ShouldBe(Dec + 3, 0.2, "premise");
+        UnplugForAMoment(mount);
+
+        await Should.NotThrowAsync(async () => await ctx.Session.OpenAgainAsync(mount, ct));
+
+        mount.Openings.ShouldBe((1, 1));
+        ctx.Session.PositionLostEndsRun.ShouldBeFalse();
     }
 
     /// <summary>One whose driver's program was started again knows where it points and tracks no more. No limit of its own stopped it: the target is pointed at again.</summary>
@@ -318,13 +426,15 @@ public class SessionLostConnectionTests(ITestOutputHelper output)
     {
         var ct = TestContext.Current.CancellationToken;
         var ctx = await FocuserAtAThousandAsync(ct);
-        UnplugForAMoment(ctx.Focuser, _ =>
+        await ctx.Session.MoveFocuserAsync(ctx.Focuser, 1100, ct);
+        UnplugForAMoment(ctx.Focuser, async c =>
         {
+            await ctx.Focuser.BeginHaltAsync(c);
             ctx.Focuser.CountsFrom(1040);
-            return ValueTask.CompletedTask;
         });
 
         await ctx.Session.MoveFocuserAsync(ctx.Focuser, 1100, ct);
+        ctx.Focuser.Openings.ShouldBe((1, 1), "premise");
         while (await ctx.Focuser.GetIsMovingAsync(ct))
         {
             await ctx.TimeProvider.SleepAsync(OneSecond, ct);

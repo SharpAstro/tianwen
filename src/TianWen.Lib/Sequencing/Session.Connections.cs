@@ -186,10 +186,10 @@ internal partial record Session
     // How often the mount was opened again: a goto that finds another number at its end asks whether it got there.
     private int _mountOpenings;
 
-    /// <summary>The mount stands at a place, or slews past it: what a look after a lost connection compares with. Not while such a look is still to come.</summary>
-    private void NoteMountStood(IMountDriver mount, double ra, double dec)
+    /// <summary>The mount stands at a place, or slews past it: what a look after a lost connection compares with.</summary>
+    private void NoteMountStood(double ra, double dec)
     {
-        if (!_gone.ContainsKey(mount) && double.IsFinite(ra) && double.IsFinite(dec))
+        if (double.IsFinite(ra) && double.IsFinite(dec))
         {
             _mountStood = new MountPlace(ra, dec, _timeProvider.GetTimestamp());
         }
@@ -307,7 +307,7 @@ internal partial record Session
 
     private void NoteFocuserStands(IFocuserDriver focuser, int position)
     {
-        if (!_gone.ContainsKey(focuser) && FocuserPositions.IsKnown(position))
+        if (FocuserPositions.IsKnown(position))
         {
             _focuserReach[focuser] = (position, position);
         }

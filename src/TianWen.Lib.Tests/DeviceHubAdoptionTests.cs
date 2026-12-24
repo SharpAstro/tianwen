@@ -125,6 +125,24 @@ public class DeviceHubAdoptionTests(ITestOutputHelper output)
         ofRun.Driver.ShouldBeSameAs(driver);
     }
 
+    /// <summary>A driver that a run built and connected itself, and whose cable was out before the hub took it, was taken as it was.</summary>
+    [Fact]
+    public async Task ADriverWhoseConnectionIsGoneIsOpenedAgainAsTheHubTakesIt()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var (services, hub) = Build();
+        var ofRun = new Mount(new FakeDevice(DeviceType.Mount, 1), services);
+        await ofRun.Driver.ConnectAsync(ct);
+        var driver = ofRun.Driver.ShouldBeOfType<FakeMountDriver>();
+        driver.Unplug();
+        driver.PlugIn();
+
+        await ofRun.ConnectAsync(hub, ct);
+
+        ofRun.Driver.ShouldBeSameAs(driver);
+        driver.Openings.ShouldBe((1, 1));
+    }
+
     [Fact]
     public async Task AnEntryWhoseDriverWentDownIsReplacedByTheNextAdoption()
     {

@@ -156,6 +156,25 @@ public class SessionGuiderLossTests(ITestOutputHelper output)
     }
 
     /// <summary>
+    /// The guider built in here looks through a camera of the rig, which nobody but the guider asks for anything. One whose cable was out for a moment between two
+    /// targets stayed gone, and every target after that was skipped, as the guiding did not start.
+    /// </summary>
+    [Fact(Timeout = 120_000)]
+    public async Task AGuideCameraThatWasGoneForAMomentIsOpenedAgainBeforeTheGuidingStarts()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var ctx = await CreateAsync(ct);
+        var guideCamera = ctx.Session.Setup.GuiderSetup.Camera.ShouldNotBeNull().Driver.ShouldBeOfType<FakeCameraDriver>();
+        guideCamera.Unplug();
+        guideCamera.PlugIn();
+
+        await RunAsync(ctx, Observing(ctx), ct);
+
+        guideCamera.Openings.ShouldBe((1, 1));
+        ctx.Session.TotalFramesWritten.ShouldBeGreaterThan(0);
+    }
+
+    /// <summary>
     /// The mount stops at a limit of its own while the run waits for the guider to stop before a target. The limit has acted once, so the slew that followed the
     /// wait sent the mount on its way, tracking again.
     /// </summary>

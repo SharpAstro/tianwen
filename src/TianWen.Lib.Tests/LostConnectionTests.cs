@@ -19,6 +19,7 @@ using TianWen.Lib.Devices.Ascom.ComInterop;
 using TianWen.Lib.Devices.Fake;
 using TianWen.Lib.Devices.Gemini;
 using TianWen.Lib.Devices.QHYCCD;
+using TianWen.Lib.Extensions;
 using TianWen.Lib.Imaging;
 using TianWen.Lib.Sequencing;
 using Xunit;
@@ -170,7 +171,10 @@ public class LostConnectionTests(ITestOutputHelper output)
 
     #region Focusers, wheels and panels on a port
 
-    /// <summary>The cable between a computer and a device: every connect opens a connection of its own while it is plugged in, and none while it is not.</summary>
+    /// <summary>
+    /// The cable between a computer and a device: every connect opens a connection of its own while it is plugged in, and none while it is not, nor while an
+    /// earlier one is still open, which keeps the port's name.
+    /// </summary>
     private sealed class Cable(Func<ISerialConnection> device)
     {
         private bool _pluggedIn = true;
@@ -182,6 +186,10 @@ public class LostConnectionTests(ITestOutputHelper output)
             if (!_pluggedIn)
             {
                 return ValueTask.FromException<ISerialConnection?>(new IOException("There is no serial port COM9."));
+            }
+            if (Connections.Exists(static earlier => earlier.IsOpen))
+            {
+                return ValueTask.FromException<ISerialConnection?>(new IOException("COM9 is in use."));
             }
             var connection = new UnpluggableConnection(device());
             Connections.Add(connection);
@@ -297,6 +305,52 @@ public class LostConnectionTests(ITestOutputHelper output)
         cable.Connections[0].Closes.ShouldBeGreaterThan(0);
     }
 
+    /// <summary>
+    /// A port that is open here is handed out again, since it opens only once. One whose device is gone was handed out like any other, and nothing went through it.
+    /// </summary>
+    [Fact(Timeout = 30_000)]
+    public async Task APortWhoseDeviceIsGoneIsOpenedAnewAndNotHandedOutAgain()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var services = new ServiceCollection().AddLogging().AddExternal().BuildServiceProvider();
+        var external = services.GetRequiredService<IExternal>().ShouldBeOfType<External>();
+        var cable = new Cable(static () => new FakeQfocSerialDevice());
+        ValueTask<ISerialConnection> OpenAsync() => external.HandOutOrOpenAsync("serial:COM9", async _ => (await cable.OpenAsync()).ShouldNotBeNull(), ct);
+
+        var first = await OpenAsync();
+        (await OpenAsync()).ShouldBeSameAs(first);
+        cable.Pull();
+        cable.PlugIn();
+
+        var second = await OpenAsync();
+
+        second.ShouldNotBeSameAs(first);
+        second.CanExchange.ShouldBeTrue();
+        cable.Connections.Count.ShouldBe(2);
+    }
+
+    /// <summary>
+    /// A device that is back on another port has another address, and the hub builds it a new driver. The old one is let go of first: what it still holds, the port
+    /// here or an SDK's one handle, is in the new one's way.
+    /// </summary>
+    [Fact(Timeout = 30_000)]
+    public async Task ADeviceThatIsBackAtAnotherAddressIsLetGoOfBeforeItIsOpenedThere()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var cable = new Cable(static () => new FakeQfocSerialDevice());
+        var hub = new FakeExternal(output, new FakeTimeProviderWrapper()).BuildServiceProvider().GetRequiredService<IDeviceHub>();
+        var gone = await hub.ConnectAsync(new QhyOnACable(new("focuser://QHYDevice/QFOC_COM9?port=serial:COM9#QFOC"), cable), ct);
+        cable.Pull();
+        cable.PlugIn();
+        gone.ConnectionLost.ShouldBeTrue("premise");
+
+        var back = await hub.ConnectAsync(new QhyOnACable(new("focuser://QHYDevice/QFOC_COM9?port=serial:COM10#QFOC"), cable), ct);
+
+        back.ShouldNotBeSameAs(gone);
+        (back.Connected, back.ConnectionLost).ShouldBe((true, false));
+        gone.Connected.ShouldBeFalse();
+    }
+
     #endregion
 
     #region Native cameras
@@ -355,6 +409,22 @@ public class LostConnectionTests(ITestOutputHelper output)
         state.IsUnplugged = false;
         await camera.ConnectAsync(ct);
         (await camera.GetCameraStateAsync(ct)).ShouldBe(CameraState.Idle, "an exposure that failed to start left it in error, for good");
+    }
+
+    /// <summary>One SDK answers whatever it is asked with what became of the camera; another only refuses, and says it of the exposure.</summary>
+    [Theory(Timeout = 30_000)]
+    [InlineData(CMOSErrorCode.CameraRemoved)]
+    [InlineData(CMOSErrorCode.GeneralError)]
+    public async Task ANativeCameraThatIsGoneIsFoundOutHoweverItsSdkRefuses(CMOSErrorCode answer)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var (camera, state, _) = await ScriptedDalCamera.ConnectAsync(output);
+        await using var disposal = camera;
+        (state.IsUnplugged, state.AnswerWhenUnplugged) = (true, answer);
+
+        await Should.ThrowAsync<IOException>(async () => await camera.GetCCDTemperatureAsync(ct));
+
+        camera.ConnectionLost.ShouldBeTrue();
     }
 
     /// <summary>A refusal with any other reason says nothing about the connection.</summary>
