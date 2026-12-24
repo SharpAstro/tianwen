@@ -2951,12 +2951,14 @@ internal sealed partial class CelestialObjectDB : ICelestialObjectDB
             ? new HashSet<string>(commonNamesArr)
             : EmptyNameSet;
 
-        if (Half.TryParse(majAxStr, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var majAx)
-            && Half.TryParse(minAxStr, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var minAx))
+        if (Half.TryParse(majAxStr, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var majAx))
         {
+            // OpenNGC lists a round object with one diameter and leaves the other axis empty: M13, Omega Centauri, the Helix and nearly every planetary
+            // nebula. Read with both axes or not at all, 979 objects had no size (#2937).
+            var isOneDiameter = !Half.TryParse(minAxStr, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var minAx);
             var posAng = Half.TryParse(posAngStr, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var posAngFloat)
                 ? posAngFloat : HalfUndefined;
-            _shapesByIndex[indexEntry] = new CelestialObjectShape(majAx, minAx, posAng);
+            _shapesByIndex[indexEntry] = new CelestialObjectShape(majAx, isOneDiameter ? majAx : minAx, posAng, isOneDiameter);
         }
 
         var ra = HMSToHours(raHMS);
@@ -3453,9 +3455,10 @@ internal sealed partial class CelestialObjectDB : ICelestialObjectDB
                     for (var i = 0; i < xrefs.Count; i++)
                     {
                         var x = xrefs[i];
-                        if (x != default)
+                        // An outline of its own is better than this one, a single listed diameter is not.
+                        if (x != default && !(_shapesByIndex.TryGetValue(x, out var listed) && !listed.IsOneDiameter))
                         {
-                            _shapesByIndex.TryAdd(x, shape);
+                            _shapesByIndex[x] = shape;
                         }
                     }
                 }

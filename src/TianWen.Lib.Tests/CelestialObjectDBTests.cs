@@ -602,6 +602,27 @@ public class CelestialObjectDBTests
         ((double)shape.PositionAngle).ShouldBeInRange(expectedPA - 1.0, expectedPA + 1.0);
     }
 
+    /// <summary>OpenNGC lists a round object with one diameter. It is as wide the other way.</summary>
+    [Theory]
+    [InlineData("NGC5139", 27.0)]  // Omega Centauri
+    [InlineData("NGC6205", 16.5)]  // M13
+    [InlineData("NGC7293", 16.33)] // the Helix
+    [InlineData("Mel111", 253.5)]  // the Coma cluster, of the addendum
+    public async Task GivenAnObjectListedWithOneDiameterThenItIsRound(string name, double diameter)
+    {
+        var db = await InitDBAsync();
+
+        CatalogUtils.TryGetCleanedUpCatalogName(name, out var catalogIndex).ShouldBeTrue();
+        db.TryGetShape(catalogIndex, out var shape).ShouldBeTrue($"{name} has a size");
+
+        ((double)shape.MajorAxis).ShouldBe(diameter, 0.05);
+        shape.MinorAxis.ShouldBe(shape.MajorAxis);
+        Half.IsNaN(shape.PositionAngle).ShouldBeTrue();
+        shape.IsOneDiameter.ShouldBeTrue();
+        db.TryGetShape(CatalogIndex.NGC7331, out var both).ShouldBeTrue();
+        both.IsOneDiameter.ShouldBeFalse("a galaxy listed with both axes");
+    }
+
     [Fact]
     public async Task GivenStarWhenTryGetShapeThenNoShapeData()
     {

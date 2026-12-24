@@ -139,8 +139,9 @@ public sealed record CatalogueScene(
         var nebulae = ImmutableArray.CreateBuilder<NebulaEllipse>();
         foreach (var (index, type, ra, dec, x, y) in GalaxyNuclei.CataloguedInFrame(db, solution, width, height, GalaxyNuclei.MaxSemiMajorPx, NebulaTypes))
         {
-            // A nebula enters only with a catalogued shape: a position alone (Sharpless, RCW) says nothing of its extent.
-            if (!db.TryGetShape(index, out var shape))
+            // A nebula enters only with a catalogued shape: a position alone (Sharpless, RCW) says nothing of its extent. One with a single diameter,
+            // as the Helix and nearly every planetary nebula, stays out: the shipped remover was trained without them in its planes (#2937).
+            if (!db.TryGetShape(index, out var shape) || shape.IsOneDiameter)
             {
                 continue;
             }
