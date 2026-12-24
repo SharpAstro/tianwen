@@ -683,9 +683,14 @@ at (+0.33, +0.09) and (0, 0), so the alignment put blue 0.2 px OFF its place. St
 draws red larger, since the ones near the edge lay over the pixel. Now each star's light under a round weight and its first moment about where the
 law puts it are added over the stars and divided once, at the end: what the photosites miss of one star they have too much of in another. The
 weight follows the colour's own width (1.2 times it, 2 to 4 px), and no star is left out for what its red or blue says. On the drawn stars that
-reads both colours within 0.01 px over 300 of them. The reference is still read star by star: green has a photosite in every row and column.
-On raw frames of four other nights (Orion, Tarantula, Pleiades, HD 71216) it puts both colours within 0.06 px of where their stacks made without
-an alignment have them; the old reading was up to 0.06 px off there too, since their stars are wider.
+reads both colours to about 0.02 px (rms) over 300 of them. The limits are asked of the law that settles, not of a step on the way to it
+(a first step can overshoot): the shift at the frame's middle (`MaxOffsetPx`) and the share (`MaxLarger`), since in pixels a share grows with the frame. The reference is still read star by star: green has a photosite in every row and column.
+Then it is read once more through each colour's own window, and those two readings are compared. A lens draws a corner star lopsided, so its middle
+lies elsewhere for every width of the window, and against green's own, narrower centroid both colours read 0.007 % smaller than they are (HD 71216, the
+Lagoon): the aligned stack had red 0.13 px and blue 0.17 px off in its corners, where they had lain right. Through one window the frames of five nights
+agree with their stacks made without an alignment to 0.03 px in the corners.
+At the frame's middle it puts both colours within 0.06 px of where those stacks have them (Orion, Tarantula, Pleiades, HD 71216, the Lagoon); the old
+reading was up to 0.06 px off there too, since their stars are wider.
 
 **Where it applies.** The measure pass reads each colour frame's offsets once, on the CALIBRATED MOSAIC with the stars its
 detection just found (no second detection pass), as `ChannelShifts` in the frame's own source pixels, taken out BEFORE the

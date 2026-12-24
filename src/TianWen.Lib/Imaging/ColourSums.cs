@@ -64,15 +64,16 @@ internal static class ColourSums
 
     /// <summary>
     /// Reads a colour's law about <paramref name="stars"/>, on the photosites of <paramref name="colour"/> (every pixel where <paramref name="pattern"/>
-    /// is null). Null where fewer than <paramref name="leastStars"/> have their window on the frame, the colour has no light there, or its place does not
-    /// settle within <paramref name="mostOffset"/> px of the stars.
+    /// is null). Null where fewer than <paramref name="leastStars"/> have their window on the frame, the colour has no light there, its law does not
+    /// settle, or the settled law lies further than <paramref name="mostShift"/> px off at the frame's middle along an axis or draws the colour larger
+    /// by more than <paramref name="mostLarger"/>.
     /// </summary>
     /// <param name="weight">The weight to begin with (<see cref="WeightFor"/>); it follows the colour's own width from there, unless it is
     /// <paramref name="held"/>.</param>
     /// <param name="held">Whether the weight stays as it is: another colour's <see cref="Law.Weight"/>, to be compared with it.</param>
     /// <param name="sized">Whether the share is read too; without it the law is a shift alone.</param>
     public static Law? Read(float[,] plane, int[,]? pattern, int colour, ReadOnlySpan<ColourSite> stars, Vector2 middle, double weight,
-        bool held, bool sized, double mostOffset, int leastStars)
+        bool held, bool sized, double mostShift, double mostLarger, int leastStars)
     {
         var (u, v, sky) = (new float[stars.Length], new float[stars.Length], new float[stars.Length]);
         var (light, alongX, alongY, size) = (new float[stars.Length], new float[stars.Length], new float[stars.Length], new float[stars.Length]);
@@ -87,10 +88,6 @@ internal static class ColourSums
                 var star = stars[i];
                 var (fromX, fromY) = ((double)star.X - middle.X, (double)star.Y - middle.Y);
                 var (offX, offY) = (dx + (larger * fromX), dy + (larger * fromY));
-                if (Math.Max(Math.Abs(offX), Math.Abs(offY)) > mostOffset)
-                {
-                    return null;
-                }
                 var (x, y) = (star.X + offX, star.Y + offY);
                 if (isSettling)
                 {
@@ -149,7 +146,10 @@ internal static class ColourSums
             }
             else if (Math.Max(Math.Abs(stepX), Math.Abs(stepY)) < SettledPx && Math.Abs(share) * middle.Length() < SettledAtCornerPx)
             {
-                return Settled(count, all, gain, about, atU / all, atV / all);
+                // Asked of the law that settled, never of a step on the way to it: a first step can overshoot a colour that lies within both (#2916).
+                return Math.Max(Math.Abs(dx), Math.Abs(dy)) > mostShift || Math.Abs(larger) > mostLarger
+                    ? null
+                    : Settled(count, all, gain, about, atU / all, atV / all);
             }
         }
         return null;

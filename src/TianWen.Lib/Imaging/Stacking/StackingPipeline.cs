@@ -976,12 +976,14 @@ public sealed partial class StackingPipeline(
                 colourShifts[path] = ChannelShifts.From(reading, colourLarger);
             }
         }
+        Vector3? demosaicedLarger = null;
         if (demosaicedShifts is not null)
         {
-            var demosaicedLarger = ColourMagnification.OfRun(demosaicedReadingOf.Values);
+            var left = ColourMagnification.OfRun(demosaicedReadingOf.Values);
+            demosaicedLarger = left;
             foreach (var (path, reading) in demosaicedReadingOf)
             {
-                demosaicedShifts[path] = ChannelShifts.From(reading, demosaicedLarger);
+                demosaicedShifts[path] = ChannelShifts.From(reading, left);
             }
         }
         if (colourFromManifest > 0)
@@ -1005,7 +1007,7 @@ public sealed partial class StackingPipeline(
         }
         if (colourReadings.Count + colourUnmeasured > 0)
         {
-            ColourAlignmentReport.Log(logger, colourReadings, colourUnmeasured, colourLarger);
+            ColourAlignmentReport.Log(logger, colourReadings, colourUnmeasured, colourLarger, demosaicedLarger);
         }
 
         if (options.MeasureOnly)
