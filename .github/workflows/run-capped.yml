@@ -1,0 +1,23 @@
+# Runs the check of tools/run-capped.ps1, which keeps a build or a test run on somebody's own computer within a memory limit and a time. The check
+# starts real processes in Windows job objects, so it is no test of the suites, and it runs only on a PR that changes the script or the check.
+name: run-capped
+
+on:
+  pull_request:
+    paths:
+      - 'tools/run-capped.ps1'
+      - 'tools/test_run_capped.py'
+      - '.github/workflows/run-capped.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  run-capped:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Test the memory limit and the time limit
+        run: python -m unittest -v tools/test_run_capped.py
