@@ -89,11 +89,19 @@ public static class DeviceSettingHelper
         => device is not null && device.Settings.Any(s => s.Key == key && s.Mask);
 
     /// <summary>
-    /// Returns a new URI with the specified query parameter set to the given value.
+    /// Returns a new URI with the specified query parameter set to the given value. Another serial port set this way is a person's
+    /// choice, so what a discovery noted about the port before it goes: a connect looks for the device by that key first
+    /// (<see cref="Discovery.StoredSerialPort"/>) and would open the old port again, whatever was typed.
     /// </summary>
     public static Uri WithQueryParam(Uri uri, string key, string value)
     {
         var query = HttpUtility.ParseQueryString(uri.Query);
+        if (string.Equals(key, DeviceQueryKey.Port.Key, StringComparison.OrdinalIgnoreCase) && !Discovery.StoredSerialPort.IsSamePort(query[key], value))
+        {
+            query.Remove(DeviceQueryKey.PortIdentity.Key);
+            query.Remove(DeviceQueryKey.PortKey.Key);
+        }
+
         query[key] = value;
         var builder = new UriBuilder(uri) { Query = query.ToString() };
         return builder.Uri;

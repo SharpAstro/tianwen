@@ -675,15 +675,14 @@ internal class ProfileSubCommand(
         var port = parseResult.GetRequiredValue(portOption);
         var baud = parseResult.GetValue(baudOption);
 
-        var query = HttpUtility.ParseQueryString(data.Value.Mount.Query);
-        query[DeviceQueryKey.Port.Key] = port;
+        // The settings' own rule, so a port typed here replaces what a discovery noted about the one before.
+        var mount = DeviceSettingHelper.WithQueryParam(data.Value.Mount, DeviceQueryKey.Port.Key, port);
         if (baud.HasValue)
         {
-            query[DeviceQueryKey.Baud.Key] = baud.Value.ToString(CultureInfo.InvariantCulture);
+            mount = DeviceSettingHelper.WithQueryParam(mount, DeviceQueryKey.Baud.Key, baud.Value.ToString(CultureInfo.InvariantCulture));
         }
 
-        var builder = new UriBuilder(data.Value.Mount) { Query = query.ToString() };
-        var newData = data.Value with { Mount = builder.Uri };
+        var newData = data.Value with { Mount = mount };
         await SaveAndListAsync(selectedProfile, newData, parseResult, cancellationToken);
 
         consoleHost.WriteScrollable($"Mount port set to '{port}'{(baud.HasValue ? $" at {baud.Value} baud" : "")}");

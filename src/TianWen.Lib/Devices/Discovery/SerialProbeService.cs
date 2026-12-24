@@ -103,11 +103,14 @@ internal sealed class SerialProbeService : ISerialProbeService
 
     public async ValueTask ProbeAllAsync(CancellationToken cancellationToken)
     {
+        // Every port, the ones in use too: a device is looked for on the port that has its key now, not on the name it had (#784).
+        var listed = _external.ListSerialPorts();
+
         // Only what is not connected is found afresh. A connected driver's port is never probed (the enumeration leaves it
         // out), so clearing its match dropped a connected mount from the device list on every Discover.
         foreach (var (probeName, matches) in _results)
         {
-            var kept = matches.RemoveAll(m => !_external.IsSerialPortInUse(m.Port));
+            var kept = matches.Select(m => OnItsPortNow(m, listed)).Where(m => _external.IsSerialPortInUse(m.Port)).ToImmutableArray();
             if (kept.IsEmpty)
             {
                 _results.TryRemove(probeName, out _);
@@ -132,7 +135,9 @@ internal sealed class SerialProbeService : ISerialProbeService
             ports = _external.EnumerateAvailableSerialPorts(portLock);
         }
 
+        // A profile's device is verified on the port it is on now, so one whose port only changed its name is found at the first look.
         var pinned = _pinnedPortsProvider is { } provider ? await provider.GetPinnedPortsAsync(cancellationToken) : [];
+        pinned = [.. pinned.Select(p => StoredSerialPort.ByItsKey(p.ExpectedUri, listed) is { } now ? p with { Port = now } : p)];
 
         _logger.LogDebug("Enumerated {PortCount} serial port(s); {ProbeCount} probe(s) registered; {PinnedCount} pinned.",
             ports.Count, _probes.Length, pinned.Count);
@@ -660,6 +665,16 @@ internal sealed class SerialProbeService : ISerialProbeService
             conn.VerboseTag = previousTag;
         }
     }
+
+    /// <summary>
+    /// The match on the port its device is on now. A connect opens a device by its port's own key, so it can be open under another
+    /// name than the one it was found with: by that old name a connected focuser would be dropped from the list, and the other
+    /// one, which has the name now, kept twice.
+    /// </summary>
+    private static SerialProbeMatch OnItsPortNow(SerialProbeMatch match, IReadOnlyList<ListedSerialPort> listed)
+        => StoredSerialPort.ByItsKey(match.DeviceUri, listed) is { } port && !StoredSerialPort.IsSamePort(port, match.Port)
+            ? match with { Port = port, DeviceUri = StoredSerialPort.OnPort(match.DeviceUri, port) }
+            : match;
 
     private void PublishMatch(string probeName, SerialProbeMatch match)
     {

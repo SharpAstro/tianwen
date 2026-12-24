@@ -5,6 +5,7 @@ using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using TianWen.Lib.Connections;
+using TianWen.Lib.Devices.Discovery;
 
 namespace TianWen.Lib.Devices.QHYCCD;
 
@@ -64,7 +65,7 @@ internal class QHYSerialControlledFilterWheelDriver(QHYDevice device, IServicePr
                 return (true, CONNECTION_ID_EXCLUSIVE, new QHYSerialFilterWheelInfo(conn));
             }
         }
-        catch (Exception)
+        catch (Exception ex) when (ex is not SerialPortTakenException)
         {
             // Failed to open serial port
         }

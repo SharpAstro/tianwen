@@ -142,11 +142,13 @@ public class CliVerbsThroughTheNodeTests(ITestOutputHelper output)
             "the id is the one the node gave it");
 
         (await cli.RunAsync(ct, "profile", "set-mount", "--active", "CLI rig", "FakeMount1")).ShouldBe(0, cli.Errors.ToString());
+        (await cli.RunAsync(ct, "profile", "set-mount-port", "--active", "CLI rig", "--port", "COM9", "--baud", "28800")).ShouldBe(0, cli.Errors.ToString());
         (await cli.RunAsync(ct, "profile", "set-site", "--active", "CLI rig", "--lat", "48.2", "--lon", "16.3")).ShouldBe(0, cli.Errors.ToString());
 
         cli.Errors.ToString().ShouldBeEmpty();
         var edited = (await cli.ProfileNamedAsync("CLI rig", ct)).Data.ShouldNotBeNull();
         DeviceBase.SameDevice(edited.Mount, new FakeDevice(DeviceType.Mount, 1).DeviceUri).ShouldBeTrue($"the mount: {edited.Mount}");
+        (edited.Mount.QueryValue(DeviceQueryKey.Port), edited.Mount.QueryValue(DeviceQueryKey.Baud)).ShouldBe(("COM9", "28800"));
         (edited.SiteLatitude, edited.SiteLongitude).ShouldBe((48.2, 16.3));
     }
 
