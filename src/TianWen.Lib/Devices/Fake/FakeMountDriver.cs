@@ -369,6 +369,7 @@ internal sealed class FakeMountDriver(FakeDevice fakeDevice, IServiceProvider se
 
     public async ValueTask SetTrackingAsync(bool tracking, CancellationToken cancellationToken)
     {
+        ThrowIfUnplugged();
         if (tracking) _atHome = false;
         using var @lock = await _sem.AcquireLockAsync(cancellationToken);
         if (tracking && RefusesTracking)
@@ -423,6 +424,7 @@ internal sealed class FakeMountDriver(FakeDevice fakeDevice, IServiceProvider se
 
     public ValueTask ParkAsync(CancellationToken cancellationToken)
     {
+        ThrowIfUnplugged();
         _isTracking = false;
         _isParked = true;
         _atHome = true;
@@ -649,6 +651,7 @@ internal sealed class FakeMountDriver(FakeDevice fakeDevice, IServiceProvider se
 
     public ValueTask AbortSlewAsync(CancellationToken cancellationToken)
     {
+        ThrowIfUnplugged();
         _isSlewing = false;
         Interlocked.Exchange(ref _slewTimer, null)?.Dispose();
         // An abort stops axis motion too, as ASCOM's does.
@@ -664,6 +667,7 @@ internal sealed class FakeMountDriver(FakeDevice fakeDevice, IServiceProvider se
         {
             throw new InvalidOperationException("Mount is not connected");
         }
+        ThrowIfUnplugged();
 
         if (SlewFault is { } fault)
         {
@@ -773,6 +777,7 @@ internal sealed class FakeMountDriver(FakeDevice fakeDevice, IServiceProvider se
 
     public async ValueTask SyncRaDecAsync(double ra, double dec, CancellationToken cancellationToken)
     {
+        ThrowIfUnplugged();
         _atHome = false;
         using var @lock = await _sem.AcquireLockAsync(cancellationToken);
         _ra = ra;

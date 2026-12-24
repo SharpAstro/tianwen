@@ -149,6 +149,9 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
     /// <inheritdoc/>
     public MountPositionLoss? PositionLoss => Volatile.Read(ref _positionLoss);
 
+    /// <inheritdoc/>
+    public bool NoticesPositionLoss => true;
+
     /// <summary>
     /// Refuses a move while the position is lost (<see cref="PositionLoss"/>), naming what to do instead. Asks the board first
     /// (two <c>:f</c>): one that lost power while connected answers with its axes not initialised, and a move from the home it

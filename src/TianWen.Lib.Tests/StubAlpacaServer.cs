@@ -62,6 +62,9 @@ internal sealed class StubAlpacaServer : HttpMessageHandler
 
     public void Refuse(string member, int number, string words) => _refusals[member] = (number, words);
 
+    /// <summary>Answers <paramref name="member"/> again, which it refused.</summary>
+    public void Accept(string member) => _refusals.TryRemove(member, out _);
+
     /// <summary>Answers <paramref name="member"/> with an HTTP status and nothing more, as a server does that has no such route.</summary>
     public void AnswerBarely(string member, HttpStatusCode status) => _bareAnswers[member] = status;
 

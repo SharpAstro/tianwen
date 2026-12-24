@@ -40,6 +40,9 @@ internal abstract class FakePositionBasedDriver(FakeDevice fakeDevice, IServiceP
     /// <summary>Test seam: something holds it. It says that it moves and does not, until it is halted or sent off again.</summary>
     internal bool IsStuck { get; set; }
 
+    /// <summary>Test seam: the device says that it stands here, without having moved: its count was lost, or it was started again.</summary>
+    internal void CountsFrom(int position) => _position = position;
+
     /// <summary>Whether a move is under way.</summary>
     protected bool IsMoving => Volatile.Read(ref _currentMove) is not null;
 
@@ -51,6 +54,7 @@ internal abstract class FakePositionBasedDriver(FakeDevice fakeDevice, IServiceP
     /// <remarks>Does not validate inputs (subclass responsibility)</remarks>
     protected virtual Task BeginSetPositionAsync(int position, CancellationToken cancellationToken = default)
     {
+        ThrowIfUnplugged();
         var currentPosition = _position;
 
         if (currentPosition != position)

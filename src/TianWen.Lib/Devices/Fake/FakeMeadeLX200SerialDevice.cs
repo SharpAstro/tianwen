@@ -111,6 +111,15 @@ internal class FakeMeadeLX200SerialDevice: ISerialConnection
 
     public bool IsOpen { get; private set; }
 
+    /// <summary>Test seam: the mount is unplugged under its driver: its port takes nothing any more, and says that it is gone.</summary>
+    internal bool IsUnplugged { get; set; }
+
+    /// <inheritdoc/>
+    public bool IsLost => IsOpen && IsUnplugged;
+
+    /// <summary>Test seam: how many more replies are lost on their way.</summary>
+    internal int RepliesToLose { get; set; }
+
     private ImmutableArray<string> _commands = [];
 
     /// <summary>
@@ -309,6 +318,14 @@ internal class FakeMeadeLX200SerialDevice: ISerialConnection
 
     public ValueTask<string?> TryReadTerminatedAsync(ReadOnlyMemory<byte> terminators, CancellationToken cancellationToken)
     {
+        if (RepliesToLose > 0)
+        {
+            RepliesToLose--;
+            _responseBuffer.Clear();
+            _responsePointer = 0;
+            return ValueTask.FromResult<string?>(null);
+        }
+
         var chars = new char[_responseBuffer.Length - _responsePointer];
         var terminatorChars = Encoding.GetString(terminators.Span);
 
@@ -348,6 +365,11 @@ internal class FakeMeadeLX200SerialDevice: ISerialConnection
 
     public ValueTask<bool> TryWriteAsync(ReadOnlyMemory<byte> data, CancellationToken cancellationToken)
     {
+        if (IsUnplugged)
+        {
+            return ValueTask.FromResult(false);
+        }
+
         var dataStr = Encoding.GetString(data.Span);
 
 #if DEBUG

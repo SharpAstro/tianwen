@@ -43,8 +43,8 @@ internal partial record Session(
     private long _fetchesGivenUp;
     private long _totalExposureTimeTicks;
 
-    // Per-driver fault accumulator. Incremented by ResilientCall via its
-    // onReconnect callback; decremented in the imaging loop after every
+    // Per-driver fault accumulator. Incremented once for every connection that
+    // is lost (OpenAgainAsync); decremented in the imaging loop after every
     // DeviceFaultDecayFrames successful frames. When any driver crosses
     // Configuration.DeviceFaultEscalationThreshold, the observation loop
     // trips DeviceUnrecoverable and finalises cleanly.
@@ -529,9 +529,15 @@ internal partial record Session(
 
             if (telescope.Focuser?.Driver is { Connected: true } focuser)
             {
-                focPos = await PollDriverReadAsync(focuser, focuser.GetPositionAsync, focPos, cancellationToken);
+                // Whether it moves is asked first, as of the mount below: where it says no, the position is the one it stands at.
+                var isMoving = await PollDriverReadOrNullAsync(focuser, focuser.GetIsMovingAsync, cancellationToken);
+                var position = await PollDriverReadOrNullAsync(focuser, focuser.GetPositionAsync, cancellationToken);
+                if (isMoving is false && position is { } stands)
+                {
+                    NoteFocuserStands(focuser, stands);
+                }
+                (focMoving, focPos) = (isMoving ?? focMoving, position ?? focPos);
                 focTemp = await PollDriverReadAsync(focuser, focuser.GetTemperatureAsync, focTemp, cancellationToken);
-                focMoving = await PollDriverReadAsync(focuser, focuser.GetIsMovingAsync, focMoving, cancellationToken);
             }
 
             if (focPos != current.FocusPosition || focTemp != current.FocuserTemperature || focMoving != current.FocuserIsMoving)
@@ -556,8 +562,13 @@ internal partial record Session(
             // tracking" for a mount that is fine -- exactly the signature the driver-stop detector below
             // looks for.
             var isSlewing = await PollDriverReadAsync(mount, mount.IsSlewingAsync, _mountState.IsSlewing, cancellationToken);
-            var ra = await PollDriverReadAsync(mount, mount.GetRightAscensionAsync, _mountState.RightAscension, cancellationToken);
-            var dec = await PollDriverReadAsync(mount, mount.GetDeclinationAsync, _mountState.Declination, cancellationToken);
+            var raRead = await PollDriverReadOrNullAsync(mount, mount.GetRightAscensionAsync, cancellationToken);
+            var decRead = await PollDriverReadOrNullAsync(mount, mount.GetDeclinationAsync, cancellationToken);
+            if (raRead is { } atRa && decRead is { } atDec)
+            {
+                NoteMountStood(mount, atRa, atDec);
+            }
+            var (ra, dec) = (raRead ?? _mountState.RightAscension, decRead ?? _mountState.Declination);
 
             // Derive J2000 coords so the sky-map reticle renders in the same frame as catalog
             // stars/objects. Treating the native topocentric (JNOW) read as J2000 is off by ~22'
@@ -629,6 +640,13 @@ internal partial record Session(
             if (mount.PositionLoss is not null)
             {
                 await ResolveMountPositionLossAsync(mount, cancellationToken);
+                return;
+            }
+
+            // Nor of one that came back from a lost connection pointing somewhere else (LookWhereTheMountPointsAsync): it was stopped, and a park for its
+            // limit would set out from where it is not.
+            if (PositionLostEndsRun)
+            {
                 return;
             }
 

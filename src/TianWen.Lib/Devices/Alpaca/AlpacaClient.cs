@@ -18,8 +18,12 @@ namespace TianWen.Lib.Devices.Alpaca;
 /// </summary>
 /// <param name="httpClient">The HTTP client every call goes through.</param>
 /// <param name="timeProvider">The clock the ImageBytes download's time budget runs on, so a test's fake clock ends it when advanced past it.</param>
-internal sealed class AlpacaClient(HttpClient httpClient, ITimeProvider timeProvider)
+/// <param name="onError">Told the number of every error a device answers with, before the call throws it (<see cref="For"/>).</param>
+internal sealed class AlpacaClient(HttpClient httpClient, ITimeProvider timeProvider, Action<int>? onError = null)
 {
+    /// <summary>This client for one driver, which is told of every error its device answers with, whichever call it was.</summary>
+    public AlpacaClient For(Action<int> onError) => new(httpClient, timeProvider, onError);
+
     private int _clientTransactionId;
 
     private int NextTransactionId() => Interlocked.Increment(ref _clientTransactionId);
@@ -64,10 +68,11 @@ internal sealed class AlpacaClient(HttpClient httpClient, ITimeProvider timeProv
             ?? throw new InvalidOperationException("Alpaca response deserialized to null");
     }
 
-    private static void ThrowOnError(int errorNumber, string? errorMessage)
+    private void ThrowOnError(int errorNumber, string? errorMessage)
     {
         if (errorNumber != 0)
         {
+            onError?.Invoke(errorNumber);
             throw new AlpacaException(errorNumber, errorMessage);
         }
     }

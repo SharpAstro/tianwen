@@ -489,6 +489,9 @@ internal sealed class FakeCmosState(string serial)
 
     public bool Present { get; set; } = true;
 
+    /// <summary>The camera was unplugged: its SDK lists none, and answers every call on the one it had open that it was removed.</summary>
+    public bool IsUnplugged { get; set; }
+
     public int EnumerationsUntilBackAfterReset { get; set; } = 1;
 
     public int EnumerationsLeft { get; set; }
@@ -899,7 +902,7 @@ internal sealed class FakeCmosState(string serial)
             Present = true;
         }
 
-        return Present;
+        return Present && !IsUnplugged;
     }
 }
 
@@ -1105,6 +1108,11 @@ internal readonly struct FakeCmosCamera(FakeCmosState state, int generation, int
     public CMOSErrorCode GetControlValue(CMOSControlType controlType, out int value, out bool isAuto)
     {
         using var call = state.EnterCall(generation);
+        if (state.IsUnplugged)
+        {
+            (value, isAuto) = (0, false);
+            return CMOSErrorCode.CameraRemoved;
+        }
         state.NoteCall();
         state.NoteUse();
         state.OnGetControl?.Invoke(controlType);
@@ -1115,6 +1123,10 @@ internal readonly struct FakeCmosCamera(FakeCmosState state, int generation, int
     public CMOSErrorCode SetControlValue(CMOSControlType controlType, int value, bool isAuto = false)
     {
         using var call = state.EnterCall(generation);
+        if (state.IsUnplugged)
+        {
+            return CMOSErrorCode.CameraRemoved;
+        }
         state.NoteUse();
         state.OnSetControl?.Invoke(controlType);
         if (controlType is CMOSControlType.TargetTemperature && state.TargetTemperatureAnswer is not CMOSErrorCode.Success and var refused)
@@ -1131,6 +1143,10 @@ internal readonly struct FakeCmosCamera(FakeCmosState state, int generation, int
     public CMOSErrorCode StartLightExposure()
     {
         using var call = state.EnterCall(generation);
+        if (state.IsUnplugged)
+        {
+            return CMOSErrorCode.CameraRemoved;
+        }
         state.StartCount++;
         if (state.LoseNext > 0)
         {
@@ -1163,6 +1179,11 @@ internal readonly struct FakeCmosCamera(FakeCmosState state, int generation, int
     public CMOSErrorCode GetExposureStatus(out ExposureStatus exposureStatus)
     {
         using var call = state.EnterCall(generation);
+        if (state.IsUnplugged)
+        {
+            exposureStatus = ExposureStatus.Idle;
+            return CMOSErrorCode.CameraRemoved;
+        }
         exposureStatus = state.Current switch
         {
             FakeCmosState.Frame.Lost => ExposureStatus.Working,
@@ -1194,6 +1215,11 @@ internal readonly struct FakeCmosCamera(FakeCmosState state, int generation, int
     public CMOSErrorCode GetROIFormat(out int width, out int height, out int bin, out PixelDataFormat pixelDataFormat)
     {
         using var call = state.EnterCall(generation);
+        if (state.IsUnplugged)
+        {
+            (width, height, bin, pixelDataFormat) = (0, 0, 0, state.Format);
+            return CMOSErrorCode.CameraRemoved;
+        }
         (width, height, bin, pixelDataFormat) = (state.Width, state.Height, state.Bin, state.Format);
         if (state.FailNextGetRoi)
         {

@@ -12,8 +12,8 @@ namespace TianWen.Lib.Sequencing;
 internal static class MountLimitAction
 {
     /// <summary>A stop may be asked for as often as it takes. Nothing is connected for it: a mount somebody disconnected is theirs.</summary>
-    private static readonly ResilientCallOptions Stop = ResilientCallOptions.StatusRead with { OperationName = "stop" };
-    private static readonly ResilientCallOptions Park = ResilientCallOptions.NonIdempotentAction with { OperationName = "park", Reconnects = false };
+    private static readonly ResilientCallOptions Stop = ResilientCallOptions.IdempotentRead with { OperationName = "stop" };
+    private static readonly ResilientCallOptions Park = ResilientCallOptions.NonIdempotentAction with { OperationName = "park" };
 
     /// <summary>
     /// Ends a goto under way, stops the tracking, and parks the mount where <paramref name="verdict"/> asks for it and the mount can. The tracking goes off first

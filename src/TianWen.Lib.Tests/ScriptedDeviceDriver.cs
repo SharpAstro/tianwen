@@ -34,6 +34,15 @@ internal sealed class ScriptedDeviceDriver(FakeDevice device, IServiceProvider s
     /// <summary>When set, an open waits on it before answering.</summary>
     public TaskCompletionSource? HoldOpen { get; set; }
 
+    /// <summary>The connection is gone, as a device's SDK or its server says it.</summary>
+    public void Lose() => NoteConnectionLost("the test says so");
+
+    /// <summary>What a close answers: a dead connection may not close.</summary>
+    public bool Closes { get; set; } = true;
+
+    /// <summary>Of every initialisation, whether the driver knew it for one that follows a lost connection.</summary>
+    public ImmutableArray<bool> Reopenings { get; private set; } = [];
+
     public int Opens => Volatile.Read(ref _opens);
 
     public int Inits => Volatile.Read(ref _inits);
@@ -54,6 +63,7 @@ internal sealed class ScriptedDeviceDriver(FakeDevice device, IServiceProvider s
     protected override ValueTask<bool> InitDeviceAsync(CancellationToken cancellationToken)
     {
         var init = Interlocked.Increment(ref _inits);
+        Reopenings = Reopenings.Add(IsReopening);
         return ValueTask.FromResult(InitAnswers[Math.Min(init, InitAnswers.Length) - 1]());
     }
 
@@ -62,6 +72,6 @@ internal sealed class ScriptedDeviceDriver(FakeDevice device, IServiceProvider s
         ImmutableInterlocked.Update(ref _closedIds, static (ids, id) => ids.Add(id), connectionId);
 
         // As SGP's does: only the id it opened closes anything.
-        return Task.FromResult(connectionId == OpenedId);
+        return Task.FromResult(Closes && connectionId == OpenedId);
     }
 }

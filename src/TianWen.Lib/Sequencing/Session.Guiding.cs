@@ -46,7 +46,8 @@ internal partial record Session
                 {
                     await StopGuidingAsync(ct);
                 }
-                return !_guiderOwesAStop && await guider.StartGuidingLoopAsync(Configuration.GuidingTries, MountMayTrackOnAsync, ct);
+                return !_guiderOwesAStop && await CatchAsync(OpenWhatItGuidesWithAsync, ct)
+                    && await guider.StartGuidingLoopAsync(Configuration.GuidingTries, MountMayTrackOnAsync, ct);
             },
             ResilientCallOptions.NonIdempotentAction, cancellationToken);
         if (guides)
@@ -54,6 +55,17 @@ internal partial record Session
             _guidingErrors.Clear(); // of the tries before the one that worked, and no reason why it stops later
         }
         return guides;
+
+        // The guider built in here looks through a camera of the rig and moves its mount, and opens neither again: that is the run's to do. PHD2 has connections of
+        // its own.
+        async ValueTask OpenWhatItGuidesWithAsync(CancellationToken ct)
+        {
+            await OpenAgainAsync(Setup.Mount.Driver, ct);
+            if (Setup.GuiderSetup.Camera?.Driver is { } guideCamera)
+            {
+                await OpenAgainAsync(guideCamera, ct);
+            }
+        }
 
         // A start can take many minutes, and the poll is what keeps the mount's limits. One that stands still at its limit has nothing to guide.
         async ValueTask<bool> MountMayTrackOnAsync(CancellationToken ct)

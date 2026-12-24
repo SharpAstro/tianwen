@@ -227,15 +227,15 @@ internal partial record Session
         // it never made.
         // Ours, so the poll must not read the stop as the driver enforcing a limit of its own.
         _mountStopCommanded = true;
-        var trackingStopped = await CatchAsync(async cancellationToken =>
-        {
-            if (mount.Driver.CanSetTracking)
-            {
-                await mount.Driver.SetTrackingAsync(false, cancellationToken).ConfigureAwait(false);
-            }
-
-            return !await mount.Driver.ReadStatusAsync(mount.Driver.IsTrackingAsync, cancellationToken).ConfigureAwait(false);
-        }, cancellationToken).ConfigureAwait(false);
+        // A mount whose connection is gone is opened again for this, or it would track on into its pier. One that is back and points somewhere else was
+        // stopped by the look at it, which is why it is not told here.
+        var told = !Catch(() => mount.Driver.CanSetTracking) || await CatchAsync(
+            ct => mount.Driver.Connected
+                ? ResilientInvokeAsync(mount.Driver, stop => mount.Driver.SetTrackingAsync(false, stop), ResilientCallOptions.IdempotentRead, ct)
+                : mount.Driver.SetTrackingAsync(false, ct),
+            cancellationToken).ConfigureAwait(false);
+        var trackingStopped = (told || PositionLostEndsRun) && await CatchAsync(
+            async ct => !await mount.Driver.ReadStatusAsync(mount.Driver.IsTrackingAsync, ct).ConfigureAwait(false), cancellationToken).ConfigureAwait(false);
 
         if (!trackingStopped)
         {
@@ -264,7 +264,7 @@ internal partial record Session
         var parkPositionKnown = !Volatile.Read(ref _positionLostEndsRun);
         if (!parkPositionKnown)
         {
-            _logger.LogWarning("Finalise: not parking {Mount}: its position after the power loss is not confirmed.", mount.Driver.Name);
+            _logger.LogWarning("Finalise: not parking {Mount}: where it points is not known.", mount.Driver.Name);
         }
         bool parkInitiated = parkPositionKnown && Catch(() => mount.Driver.CanPark) && await CatchAsync(mount.Driver.ParkAsync, cancellationToken).ConfigureAwait(false);
 
@@ -633,6 +633,23 @@ internal partial record Session
         }
     }
 
+    /// <summary>The profile's readout mode, where the camera has several: the run's frames are taken in it.</summary>
+    private async ValueTask SetReadoutModeOfProfileAsync(Camera camera, CancellationToken cancellationToken)
+    {
+        if (camera.Device.DeviceUri.QueryValue(DeviceQueryKey.ReadoutMode) is { Length: > 0 } readoutMode
+            && camera.Driver.ReadoutModes.Count > 1)
+        {
+            try
+            {
+                await camera.Driver.SetReadoutModeAsync(readoutMode, cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+            {
+                _logger.LogWarning(ex, "Camera {Camera} keeps its readout mode, not the profile's {Mode}", camera.Device.DisplayName, readoutMode);
+            }
+        }
+    }
+
     /// <summary>
     /// Connects one OTA's devices (camera, focuser, filter wheel, cover), settles the gain and offset the run keeps the camera at, and stamps
     /// the camera's denormalised properties (telescope name, focal length, aperture, site lat/lon). Shared by the
@@ -646,20 +663,8 @@ internal partial record Session
         _logger.LogDebug("Init: connecting OTA #{OtaIndex} camera {Camera}", index, camera);
         await ConnectOrFailAsync(camera, $"camera '{camera.Device.DisplayName}' on telescope '{telescope.Name}'", null, cancellationToken).ConfigureAwait(false);
 
-        // The profile's readout mode, for a camera that was already connected: its connect set it then, but a dark run or a
-        // client may have switched it since, and the run's frames are taken in the profile's.
-        if (camera.Device.DeviceUri.QueryValue(DeviceQueryKey.ReadoutMode) is { Length: > 0 } readoutMode
-            && camera.Driver.ReadoutModes.Count > 1)
-        {
-            try
-            {
-                await camera.Driver.SetReadoutModeAsync(readoutMode, cancellationToken).ConfigureAwait(false);
-            }
-            catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
-            {
-                _logger.LogWarning(ex, "Init: camera {Camera} keeps its readout mode, not the profile's {Mode}", camera.Device.DisplayName, readoutMode);
-            }
-        }
+        // For a camera that was already connected: its connect set it then, but a dark run or a client may have switched it since.
+        await SetReadoutModeOfProfileAsync(camera, cancellationToken).ConfigureAwait(false);
 
         // After the readout mode, which a camera's gain range can depend on.
         await SettleCameraSettingsAsync(telescope, index, cancellationToken).ConfigureAwait(false);

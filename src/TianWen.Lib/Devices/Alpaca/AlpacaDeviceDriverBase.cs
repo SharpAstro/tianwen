@@ -17,7 +17,10 @@ internal record struct AlpacaDeviceInfo();
 internal abstract class AlpacaDeviceDriverBase(AlpacaDevice device, IServiceProvider serviceProvider)
     : DeviceDriverBase<AlpacaDevice, AlpacaDeviceInfo>(device, serviceProvider), IDeviceDriver
 {
-    protected AlpacaClient Client => _device.Client ?? throw new InvalidOperationException("AlpacaClient is not set on the device");
+    private AlpacaClient? _client;
+
+    /// <summary>The device's client, with this driver told of what the device refuses (<see cref="OnErrorAnswered"/>).</summary>
+    protected AlpacaClient Client => _client ??= _device.Client?.For(OnErrorAnswered) ?? throw new InvalidOperationException("AlpacaClient is not set on the device");
 
     protected string BaseUrl => _device.BaseUrl;
     protected string AlpacaDeviceType => _device.AlpacaDeviceType;
@@ -30,6 +33,18 @@ internal abstract class AlpacaDeviceDriverBase(AlpacaDevice device, IServiceProv
     // ASCOM.ErrorCodes, as they cross the wire.
     private const int NotImplemented = 0x400;
     private const int NotConnected = 0x407;
+
+    /// <summary>
+    /// A device that says it is not connected has lost its connection, as one does whose server was started again. A server that does not answer at all has
+    /// said nothing of the kind: it may be the network, and there is nothing to connect until it answers.
+    /// </summary>
+    private void OnErrorAnswered(int errorNumber)
+    {
+        if (errorNumber is NotConnected)
+        {
+            NoteConnectionLost("its server says that it is not connected");
+        }
+    }
 
     /// <summary>
     /// What the device answers, at the connect, for something it may do without, or <paramref name="whereRefused"/>: one without it refuses every read, so that
@@ -115,6 +130,12 @@ internal abstract class AlpacaDeviceDriverBase(AlpacaDevice device, IServiceProv
 
     protected override async Task<bool> DoDisconnectDeviceAsync(int connectionId, CancellationToken cancellationToken)
     {
+        if (IsReopening)
+        {
+            // It says itself that it is not connected, so there is nothing to disconnect; and one that said so by mistake is not stopped in what it does.
+            return true;
+        }
+
         try
         {
             await PutMethodAsync("connected", [new("Connected", "false")], cancellationToken);

@@ -28,9 +28,21 @@ internal abstract class AscomDeviceDriverBase(AscomDevice device, IServiceProvid
     private const int ASCOM_NOT_IMPLEMENTED = unchecked((int)0x80040400);
     private const int E_NOTIMPL = unchecked((int)0x80004001);
 
+    // What COM says of an object whose program has ended.
+    private const int RPC_E_SERVER_DIED = unchecked((int)0x80010007);
+    private const int RPC_E_SERVER_DIED_DNE = unchecked((int)0x80010012);
+    private const int RPC_E_DISCONNECTED = unchecked((int)0x80010108);
+    private const int CO_E_OBJNOTCONNECTED = unchecked((int)0x800401FD);
+    private const int RPC_S_SERVER_UNAVAILABLE = unchecked((int)0x800706BA);
+    private const int RPC_S_CALL_FAILED = unchecked((int)0x800706BE);
+    private const int RPC_S_CALL_FAILED_DNE = unchecked((int)0x800706BF);
+
     // serviceProvider is the base primary-ctor parameter (in scope for field initializers); the factory
     // resolves an ILoggerFactory from it to log the in-proc-vs-out-of-process routing decision.
     protected readonly AscomDispatchDevice _dispatchDevice = new(device.DeviceId, serviceProvider);
+
+    // The program behind the COM object has ended: the next connect makes the object anew, which starts it again.
+    private bool _programEnded;
 
     public override string Name => SafeGet(() => _dispatchDevice.Name, _device.DisplayName);
 
@@ -54,6 +66,7 @@ internal abstract class AscomDeviceDriverBase(AscomDevice device, IServiceProvid
         {
             Logger.LogWarning(ex, "ASCOM {DeviceId} {Member} threw {Type}: {Msg}",
                 _device.DeviceId, member, ex.GetType().Name, ex.Message);
+            AskWhetherStillConnected(ex);
             return fallback;
         }
     }
@@ -68,6 +81,7 @@ internal abstract class AscomDeviceDriverBase(AscomDevice device, IServiceProvid
         {
             Logger.LogWarning(ex, "ASCOM {DeviceId} {Member} threw {Type}: {Msg}",
                 _device.DeviceId, member, ex.GetType().Name, ex.Message);
+            AskWhetherStillConnected(ex);
         }
     }
 
@@ -85,6 +99,7 @@ internal abstract class AscomDeviceDriverBase(AscomDevice device, IServiceProvid
         {
             Logger.LogWarning(ex, "ASCOM {DeviceId} {Member} threw {Type}: {Msg}",
                 _device.DeviceId, member, ex.GetType().Name, ex.Message);
+            AskWhetherStillConnected(ex);
             return Task.FromException(ex);
         }
     }
@@ -100,6 +115,7 @@ internal abstract class AscomDeviceDriverBase(AscomDevice device, IServiceProvid
         {
             Logger.LogWarning(ex, "ASCOM {DeviceId} {Member} threw {Type}: {Msg}",
                 _device.DeviceId, member, ex.GetType().Name, ex.Message);
+            AskWhetherStillConnected(ex);
             return ValueTask.FromException(ex);
         }
     }
@@ -124,12 +140,48 @@ internal abstract class AscomDeviceDriverBase(AscomDevice device, IServiceProvid
         }
         catch (Exception ex)
         {
+            AskWhetherStillConnected(ex);
             return ValueTask.FromException<T>(new IOException($"Could not read the {what} of {_device.DisplayName}: {ex.Message}", ex));
         }
     }
 
     private static bool SaysItHasNoSuchMember(Exception ex)
         => ex.HResult is DISP_E_UNKNOWNNAME or DISP_E_MEMBERNOTFOUND or ASCOM_NOT_IMPLEMENTED or E_NOTIMPL;
+
+    // An out-of-process host of ours that ended breaks its pipe, which is no error of COM's.
+    private static bool SaysItsProgramEnded(Exception ex)
+        => ex is IOException
+        || ex.HResult is RPC_E_SERVER_DIED or RPC_E_SERVER_DIED_DNE or RPC_E_DISCONNECTED or CO_E_OBJNOTCONNECTED
+            or RPC_S_SERVER_UNAVAILABLE or RPC_S_CALL_FAILED or RPC_S_CALL_FAILED_DNE;
+
+    /// <summary>
+    /// Asks the driver, after a call that failed, whether it is connected at all. That tells a connection that is gone, for the next connect to open again
+    /// (<see cref="IDeviceDriver.ConnectionLost"/>), from a call that was refused or lost: the codes a driver gives for either are its own.
+    /// </summary>
+    private void AskWhetherStillConnected(Exception failure)
+    {
+        if (!Connected || ConnectionLost || SaysItHasNoSuchMember(failure))
+        {
+            return;
+        }
+
+        try
+        {
+            if (!_dispatchDevice.Connected)
+            {
+                NoteConnectionLost("its driver says that it is not connected");
+            }
+        }
+        catch (Exception ex) when (SaysItsProgramEnded(ex))
+        {
+            Volatile.Write(ref _programEnded, true);
+            NoteConnectionLost($"the program of its driver has ended ({ex.Message})");
+        }
+        catch (Exception ex)
+        {
+            Logger.LogDebug(ex, "ASCOM {DeviceId} did not say whether it is connected: {Msg}", _device.DeviceId, ex.Message);
+        }
+    }
 
     /// <summary>
     /// Whether the driver answers for a member the ASCOM contract lets it do without, asked once, at the connect. One without it throws on every read, so
@@ -154,6 +206,12 @@ internal abstract class AscomDeviceDriverBase(AscomDevice device, IServiceProvid
     {
         try
         {
+            if (Volatile.Read(ref _programEnded))
+            {
+                _dispatchDevice.Renew();
+                Volatile.Write(ref _programEnded, false);
+            }
+
             var usedLegacyConnect = TryPlatform7Connect() is false;
             if (usedLegacyConnect)
             {
@@ -176,6 +234,11 @@ internal abstract class AscomDeviceDriverBase(AscomDevice device, IServiceProvid
 
     protected override async Task<bool> DoDisconnectDeviceAsync(int connectionId, CancellationToken cancellationToken)
     {
+        if (Volatile.Read(ref _programEnded))
+        {
+            return true;
+        }
+
         try
         {
             var usedLegacyDisconnect = TryPlatform7Disconnect() is false;

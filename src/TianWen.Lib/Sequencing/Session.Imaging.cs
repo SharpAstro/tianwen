@@ -543,6 +543,12 @@ internal partial record Session
         // Fetches in a row (a tick that finds the camera not idle starts the count again) that found the camera idle with a picture it said was ready but could not give: past MaxFailedFetches the
         // frame is lost, so a bad frame costs one frame and not the night.
         var failedFetches = new int[scopes];
+        // The wheel or the camera on which an OTA's next light has failed to start, and since when (StartsAsync); null while its lights start.
+        var startFailsOn = new (IDeviceDriver Device, long Since)?[scopes];
+        // The slot the wheel holds where the plan names none. A wheel that is started again turns to its first slot (QHY's CFW3), and the rest of the lights
+        // would be taken through another filter.
+        var heldSlots = new int[scopes];
+        Array.Fill(heldSlots, -1);
         // The starlight of each OTA's newest light, and whether that light is still to be looked at (the looks at the end of a tick).
         var newestLight = new Starlight?[scopes];
         var toLookAt = new bool[scopes];
@@ -720,9 +726,11 @@ internal partial record Session
                     }
 
                     // Switch filter if needed
-                    if (currentEntry.FilterPosition >= 0 && telescope.FilterWheel?.Driver is { Connected: true } filterWheelDriver)
+                    var slot = currentEntry.FilterPosition >= 0 ? currentEntry.FilterPosition : heldSlots[i];
+                    if (slot >= 0 && telescope.FilterWheel?.Driver is { Connected: true } filterWheelDriver
+                        && !await StartsAsync(i, filterWheelDriver, ct => SwitchFilterIfNeededAsync(i, filterWheelDriver, slot, ct)))
                     {
-                        await SwitchFilterIfNeededAsync(i, filterWheelDriver, currentEntry.FilterPosition, cancellationToken);
+                        continue;
                     }
 
                     // Stamp per-exposure FITS denorm fields (focuser position, filter)
@@ -741,11 +749,19 @@ internal partial record Session
                         ct: cancellationToken).ConfigureAwait(false);
 
                     frameFilterPositions[i] = await GetCurrentFilterPositionAsync(i, cancellationToken);
+                    if (slot < 0)
+                    {
+                        heldSlots[i] = frameFilterPositions[i];
+                    }
 
                     var subExposureSec = (int)Math.Ceiling(currentEntry.SubExposure.TotalSeconds);
                     currentSubExposuresSec[i] = subExposureSec;
                     var frameExpTime = TimeSpan.FromSeconds(subExposureSec);
-                    expStartTimes[i] = await StartRunExposureAsync(i, frameExpTime, FrameType.Light, cancellationToken);
+                    if (!await StartsAsync(i, camerDriver,
+                        async ct => expStartTimes[i] = await StartRunExposureAsync(i, frameExpTime, FrameType.Light, ct)))
+                    {
+                        continue;
+                    }
                     framePending[i] = true;
                     // This exposure's guide tally: every correction from here to the close is counted, not the ring's last 300 (#2100)
                     OpenExposureGuideWindow(i, expStartTimes[i], frameExpTime);
@@ -817,9 +833,9 @@ internal partial record Session
                 break;
             }
 
-            if (TryFindSilentDriver() is { } silent)
+            if ((TryFindSilentDriver() ?? TryFindWhatStartsNoLight()) is { } silent)
             {
-                _logger.LogError("{Device} has answered nothing for {Silence}; aborting observation as DeviceUnrecoverable.", silent.Name, SilentFor(silent));
+                _logger.LogError("{Device} has answered nothing for {Silence}, or started no light; aborting observation as DeviceUnrecoverable.", silent.Name, MaxDeviceSilence);
                 _observingEndedBy = DoesNotAnswer(silent);
                 await WriteQueuedImagesToFitsFilesAsync();
                 next = ImageLoopNextAction.DeviceUnrecoverable;
@@ -1358,6 +1374,14 @@ internal partial record Session
         // fight P5 exists to prevent. So an undecided exit asks the detector again, at the tick cadence,
         // until it has had its full look; a stop that turns out to be ours, or a goto-completion race,
         // still leaves the way it always did.
+        //
+        // One that is back from a lost connection and does not track (LookWhereTheMountPointsAsync) can be found by that condition as well: it is pointed at the
+        // target again.
+        if (next is null && Interlocked.Exchange(ref _repointAfterPositionRestore, 0) == 1)
+        {
+            next = ImageLoopNextAction.RepeatCurrentObservation;
+        }
+
         if (next is null && !cancellationToken.IsCancellationRequested && mount.Driver.Connected)
         {
             for (var look = 0; look < DriverStopDebouncePolls && !Volatile.Read(ref _limitReached); look++)
@@ -1401,6 +1425,47 @@ internal partial record Session
                 }
             }
             return false;
+        }
+
+        // Has the wheel or the camera of an OTA do its part for the next light. False where it does not answer: the OTA takes no light then and is tried again at
+        // every tick, and the others go on. One that drops out for a minute ended the night here.
+        async ValueTask<bool> StartsAsync(int telescopeIndex, IDeviceDriver device, Func<CancellationToken, ValueTask> start)
+        {
+            var failsAlready = startFailsOn[telescopeIndex] is { } known && ReferenceEquals(known.Device, device);
+            try
+            {
+                await start(cancellationToken);
+                if (failsAlready)
+                {
+                    startFailsOn[telescopeIndex] = null;
+                }
+                return true;
+            }
+            catch (Exception ex) when (!cancellationToken.IsCancellationRequested && (device.ConnectionLost || ResilientCall.IsTransient(ex)))
+            {
+                if (!failsAlready)
+                {
+                    startFailsOn[telescopeIndex] = (device, _timeProvider.GetTimestamp());
+                }
+                _logger.Log(failsAlready ? LogLevel.Debug : LogLevel.Error, ex,
+                    "Telescope #{TelescopeNumber} starts no light, since {Device} does not answer: {Message}. It is tried again for {Patience}.",
+                    telescopeIndex + 1, device.Name, ex.Message, MaxDeviceSilence);
+                ShowIdle(telescopeIndex);
+                return false;
+            }
+        }
+
+        // The device on which an OTA's lights have failed to start for as long as a silent one is waited for.
+        IDeviceDriver? TryFindWhatStartsNoLight()
+        {
+            foreach (var failing in startFailsOn)
+            {
+                if (failing is { } since && _timeProvider.GetElapsedTime(since.Since) >= MaxDeviceSilence)
+                {
+                    return since.Device;
+                }
+            }
+            return null;
         }
 
         // What an OTA's newest light asks for stops the guiding, which would spoil a frame another OTA is exposing. So while one is under way
@@ -1652,7 +1717,8 @@ internal partial record Session
     {
         var telescope = Setup.Telescopes[telescopeIndex];
         FilterFocuser? focuser = null;
-        if (telescope.Focuser?.Driver is { Connected: true } focuserDriver)
+        // The wheel does without a focuser that is gone: a light a few steps out of focus is worth more than none.
+        if (telescope.Focuser?.Driver is { Connected: true } focuserDriver && await IsThereAsync(focuserDriver, cancellationToken))
         {
             var (backlashIn, backlashOut) = GetEffectiveBacklash(focuserDriver);
             focuser = new FilterFocuser(
