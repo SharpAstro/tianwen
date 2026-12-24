@@ -2062,10 +2062,14 @@ Lagoon knots, and 83 knots of Orion stars.)
 **Where the database goes deep enough its word is enough** (`CatalogueFinding.IsSurelyNoStar`), on any ground. On three more photos, M83's field, the Helix and the
 Horsehead, Gaia has a star for none of 551 such sources. 299 of the 343 in M83's field lie on a galaxy of HyperLEDA, as one star in 75 does.
 
-**Why the middle star, and 1.5 magnitudes.** A database of so many stars to the square degree thins out before it ends. In the Lagoon it has 99 in 100 of Gaia's stars half
-a magnitude over its middle one, 74 half a magnitude under it and 38 a magnitude under it. And it is cut off by blue light: a star reddened by dust is up to a magnitude
-fainter there than it is on the photo. Measured by the 80th percentile less half a magnitude, as
-`CatalogueWord.NoStar` is, it had said of 740 stars of the Lagoon and the Tarantula that they are none.
+**Why the middle star, and 1.5 magnitudes.** A database of so many stars to the square degree thins out before it ends. In the Lagoon it has 99 in 100 of
+Gaia's stars half a magnitude over its middle one, 74 half a magnitude under it and 38 a magnitude under it. Measured by the 80th percentile less half a
+magnitude, as `CatalogueWord.NoStar` is, it had said of 740 stars of the Lagoon and the Tarantula that they are none.
+
+**It is asked by the source's blue light as well** (`Headroom`), for blue light is what the database is cut off by: a star reddened by dust is up to a
+magnitude fainter there than it is on the photo, and a carbon star two. One of the Small Magellanic Cloud, of magnitude 14.9 and of 17.1 in blue, stood in the
+plate of 2024-10-02 as something that is no star. Of 1,509 very red stars that the database lacks, there and on the photo of the Running Chicken (BP-RP over
+1.8 and over 2.5), it had said so of two by all of their light, and says so of none by their blue. A photo of one colour cannot be asked that.
 
 **Where it does not go so deep, two things tell a knot from a star** (`NebulaKnots`): how bright the nebula is, and whether the source stands over the highest of eight sides
 just past a star's own light, as a star does and a piece of a ridge does not. From 16 noises of nebula on a source has to stand over it by the logarithm of how much more
@@ -2080,7 +2084,8 @@ over 15 noises by moonlight or a town alone, and of a photo of the Helix (2024-0
 high as the nebula round it. The catalogue has a star of magnitude 12.2 at the very place and a dozen more within 6 px, and still only 15 % of the light, for the core's
 stars run into one.
 
-**Nor in a globular cluster** (`CatalogueScene.Globulars`), too crowded for any catalogue. @OMEGA@ How far a cluster reaches the catalogue knows since #2937.
+**Nor in a globular cluster** (`CatalogueScene.Globulars`), too crowded for any catalogue: without that two stars in three stayed in the middle of Omega
+Centauri. As many go there as before now, 16.4 on every 1,000 square pixels of its middle 50 px. How far a cluster reaches the catalogue knows since #2937.
 
 **All of them go back in before the first is asked** (`LeaveTheKnots`). A ridge had been taken out as a row of stars, and with the others out each of them stands over
 its sides as a star does.
