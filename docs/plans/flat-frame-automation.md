@@ -95,7 +95,8 @@ flows through the ordinary calibrator path with no session branching.
   `ConnectForFlatsAsync` -> `SetPhase(Cooling)` cool-to-setpoint -> `SetPhase(Flats)` dispatch ->
   `finally` `FinaliseFlatsAsync` (`SetPhase(Finalising)` then the terminal phase) -- with the same
   try/catch/finally shape (and abort/exception -> `Aborted`/`Failed`) as `RunAsync`, but **none** of the
-  wait-for-dark / focus / guider-calibration / observation-loop stages.
+  wait-for-dark / focus / guider-calibration / observation-loop stages. Sky flats that the mount prevents (it is parked and
+  may not be unparked, or it lost its position) end it `Failed` with that for its reason; it read "Flats complete".
   - **`ConnectForFlatsAsync`** connects only the flat-relevant device subset: each OTA's camera / focuser
     / filter wheel / cover (via the shared `ConnectTelescopeAsync`, extracted from `InitialisationAsync`),
     **plus the mount only for sky-flats** (slew + tracking) and **never the guider**. Configured site

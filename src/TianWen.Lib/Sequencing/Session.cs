@@ -1094,12 +1094,8 @@ internal partial record Session(
             // What follows (flats) is no observation's: its own gain and offset end with it.
             _observationUnderWay = null;
 
-            // The mount lost its position and the run ended on it (#1954): a failure with its reason, and no end-of-night
-            // flats, which may slew a mount nobody knows the position of.
-            if (Volatile.Read(ref _positionLostEndsRun))
-            {
-                throw new SessionFailedException(_failureReason ?? "The mount lost its position.");
-            }
+            // Then no end-of-night flats either, which may slew a mount nobody knows the position of.
+            FailIfPositionLost();
 
             // Optional end-of-session flat block. Runs on normal completion only (an abort/exception
             // skips straight to Finalise), and BEFORE Finalise warms the cameras so the flats are taken
@@ -1121,6 +1117,9 @@ internal partial record Session(
                     _logger.LogError(ex, "End-of-session flats failed; continuing to Finalise.");
                 }
             }
+
+            // Lost during the flats: the lights are safe, but the mount is not parked.
+            FailIfPositionLost();
 
             if (_observingEndedBy is { } endedBy)
             {

@@ -43,7 +43,8 @@ internal partial record Session
             if (!await ConnectForFlatsAsync(needMount, cancellationToken).ConfigureAwait(false))
             {
                 _logger.LogError("On-demand flat run: device connect failed, aborting.");
-                _failureReason = "Could not connect the devices needed for flats. Check the log for the device that failed.";
+                // The mount that may not be unparked is no device that failed, and has said so.
+                _failureReason ??= "Could not connect the devices needed for flats. Check the log for the device that failed.";
                 SetPhase(SessionPhase.Failed);
                 return;
             }
@@ -63,6 +64,8 @@ internal partial record Session
                 if (!await TakeSkyFlatsAsync(skyFlatPeriod, cancellationToken).ConfigureAwait(false))
                 {
                     _logger.LogWarning("Sky flats skipped: {Reason}", _failureReason);
+                    SetPhase(SessionPhase.Failed);
+                    return;
                 }
             }
             else

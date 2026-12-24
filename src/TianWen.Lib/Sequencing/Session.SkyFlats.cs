@@ -99,9 +99,10 @@ internal partial record Session
         // A mount that does not get there, or cannot say so, costs the flats their pointing, not the flats.
         var there = await CatchAsync(ct => GotoZenithAsync(haTilt, leavesTheLimits: true, ct), cancellationToken, GotoOutcome.NotFinished).ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
-        if (there is GotoOutcome.MountEndsTheRun)
+        // Found before it was sent, or on its way, which throws: it was stopped there, and the telescope may look at the ground.
+        if (PositionLostEndsRun)
         {
-            _logger.LogWarning("The mount lost its position, so it is not sent near the zenith for {Period} sky flats; skipping them.", period);
+            _logger.LogWarning("The mount lost its position, so no {Period} sky flats are taken with it.", period);
             return false;
         }
         if (there is not GotoOutcome.Arrived)

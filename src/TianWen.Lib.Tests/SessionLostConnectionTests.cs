@@ -186,9 +186,14 @@ public class SessionLostConnectionTests(ITestOutputHelper output)
         (await mount.AtParkAsync(ct)).ShouldBeFalse("what it says of itself is below the horizon limit, which would park it from where it is not");
     }
 
-    /// <summary>A flat run parks its mount as it ends, but not one that does not know where it points.</summary>
-    [Fact(Timeout = 60_000)]
-    public async Task AFlatRunThatFindsItSomewhereElseDoesNotParkIt()
+    /// <summary>
+    /// A flat run parks its mount as it ends, but not one that does not know where it points. It takes no flats with it either, be it lost before the run sends it
+    /// near the zenith or on its way there.
+    /// </summary>
+    [Theory(Timeout = 60_000)]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AFlatRunThatFindsItSomewhereElseDoesNotParkIt(bool isOnItsWay)
     {
         var ct = TestContext.Current.CancellationToken;
         var ctx = await SessionTestHelper.CreateSessionAsync(output, cancellationToken: ct,
@@ -201,22 +206,35 @@ public class SessionLostConnectionTests(ITestOutputHelper output)
                 FlatSkySunAltitudeDarkDeg = -90,
             });
         var (mount, ra) = await PointAsync(ctx, ct);
-        // After the run's first look at where the mount stands, before it sends it near the zenith.
+        using var pulled = ctx.TimeProvider.CreateTimer(_ => StartItAgain(), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
         ctx.Session.PhaseChanged += (_, e) =>
         {
-            if (e.NewPhase is SessionPhase.Cooling)
+            // After the run's first look at where the mount stands, before it sends it near the zenith.
+            if (e.NewPhase is SessionPhase.Cooling && !isOnItsWay)
             {
-                UnplugForAMoment(mount, c => mount.SetPositionAsync(ra, 90, c));
+                StartItAgain();
+            }
+            else if (e.NewPhase is SessionPhase.Flats && isOnItsWay)
+            {
+                pulled.Change(TimeSpan.FromSeconds(5), Timeout.InfiniteTimeSpan);
             }
         };
 
         await ctx.Session.RunFlatsOnlyAsync(TwilightPeriod.Dusk, ct);
 
         ctx.Session.PositionLostEndsRun.ShouldBeTrue("premise");
+        ctx.Camera.LastExposureStartTime.ShouldBeNull("where it stands, the telescope may look at the ground");
+        ctx.Session.Phase.ShouldBe(SessionPhase.Failed, "a run that ends as complete does not say why there are no flats");
         ctx.Session.FailureReason.ShouldNotBeNull().ShouldContain("not parked");
         mount.OpenedAgain = null;
         await mount.ConnectAsync(ct);
         (await mount.AtParkAsync(ct)).ShouldBeFalse();
+
+        void StartItAgain() => UnplugForAMoment(mount, async ValueTask (c) =>
+        {
+            await mount.AbortSlewAsync(c);
+            await mount.SetPositionAsync(ra, 90, c);
+        });
     }
 
     /// <summary>Two hours east of a place, which a fake mount takes 20 s to get to.</summary>

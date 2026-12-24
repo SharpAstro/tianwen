@@ -124,6 +124,18 @@ internal partial record Session
     /// <summary>For tests: the restore was declined, and the run ends where the loop next looks.</summary>
     internal bool PositionLostEndsRun => Volatile.Read(ref _positionLostEndsRun);
 
+    /// <summary>
+    /// The mount lost its position and the run ended on it (#1954): a failure with its reason. The mount was stopped and is not parked, which a run that ends as
+    /// complete does not say.
+    /// </summary>
+    private void FailIfPositionLost()
+    {
+        if (PositionLostEndsRun)
+        {
+            throw new SessionFailedException(_failureReason ?? "The mount lost its position.");
+        }
+    }
+
     /// <summary>For tests: a restore is waiting for the loop to point the current target again.</summary>
     internal bool RepointAfterPositionRestorePending => Volatile.Read(ref _repointAfterPositionRestore) == 1;
 

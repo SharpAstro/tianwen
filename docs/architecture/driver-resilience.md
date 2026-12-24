@@ -325,7 +325,8 @@ it is waited for ([below](#a-connection-that-is-gone)); one that is only silent 
   pulses fail, and that brings the run back to where it asks whether the mount tracks. One that does answer, and does not take the tracking, ends the
   observing at once, in its own words.
 - **A night that ended this way is told as one.** The flats are still taken, and then the run ends as failed with the device for its reason
-  (`_observingEndedBy`), where it read as complete. So does one whose driver used up its reconnects.
+  (`_observingEndedBy`), where it read as complete. So does one whose driver used up its reconnects, and one whose mount lost its position, be it only during
+  the flats (`FailIfPositionLost`): the mount is not parked then, and somebody has to know.
 - **So is it on the way there, and before the first target.** The slew to where the run focuses and the one to where the guider calibrates
   (`GotoForStageAsync`) wait for a mount that goes silent under way like the one before a target, and are told again, three times at most. They ended
   the night at the mount's first silence. A mount that goes silent while it flips fails the flip, and the target is repeated: that waits for the mount,

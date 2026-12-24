@@ -1351,6 +1351,54 @@ public class SessionLifecycleTests(ITestOutputHelper output)
     }
 
     /// <summary>
+    /// Flats that fail at the end of a night cost it nothing, so it is complete. Not where the mount is back from a lost connection by then and points somewhere
+    /// else: it was stopped and is not parked, and a night that ends as complete does not say so.
+    /// </summary>
+    [Fact(Timeout = 120_000)]
+    public async Task ANightWhoseMountIsLostDuringTheFlatsIsToldAsOne()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var observations = new[]
+        {
+            new ScheduledObservation(
+                new Target(3.7886, 24.1167, "M45", null), WinterNight, TimeSpan.FromMinutes(5), AcrossMeridian: false,
+                FilterPlan: FilterPlanBuilder.BuildSingleFilterPlan(TimeSpan.FromSeconds(30)), Gain: 0, Offset: 0),
+        };
+        await using var ctx = await SessionTestHelper.CreateSessionAsync(output, observations: observations, now: WinterNight,
+            configuration: SessionTestHelper.DefaultConfiguration with
+            {
+                TakeFlatsOnSessionEnd = true,
+                FlatSource = FlatIlluminationSource.TwilightSky,
+                FlatSkySunAltitudeBrightDeg = 90,
+                FlatSkySunAltitudeDarkDeg = -90,
+            }, cancellationToken: ct);
+        ctx.Camera.TrueBestFocus = 1000;
+        ctx.Camera.FocusPosition = 1000;
+        await ctx.Focuser.BeginMoveAsync(1000, ct);
+        var mount = (FakeMountDriver)ctx.Mount;
+        ctx.Session.PhaseChanged += (_, e) =>
+        {
+            if (e.NewPhase is SessionPhase.Flats)
+            {
+                // Started again, it takes the pole for where it stands.
+                mount.Unplug();
+                mount.OpenedAgain = c => mount.SetPositionAsync(0, 90, c);
+                mount.PlugIn();
+            }
+        };
+
+        ctx.TimeProvider.ExternalTimePump = true;
+        var run = ctx.Track(Task.Run(async () => await ctx.Session.RunAsync(ctx.Token), ctx.Token));
+        await ctx.TimeProvider.PumpUntilCompletedAsync(run, TimeSpan.FromHours(24), progress: () => ctx.Session.ImagingLoopTicks, cancellationToken: ct);
+        await run;
+
+        output.WriteLine($"The run ended {ctx.Session.Phase} with {ctx.Session.TotalFramesWritten} frames: {ctx.Session.FailureReason}");
+        ctx.Session.TotalFramesWritten.ShouldBeGreaterThan(0, "premise: the night had its lights");
+        ctx.Session.Phase.ShouldBe(SessionPhase.Failed);
+        ctx.Session.FailureReason.ShouldNotBeNull().ShouldContain("not parked");
+    }
+
+    /// <summary>
     /// A night that the mount's limit ended is a complete one: the mount stands where it may, and nothing is broken. Here it has no tracking-off and comes to its
     /// limit in the gap between two targets, where the imaging loop, which ends a run at a limit itself, does not look.
     /// </summary>
