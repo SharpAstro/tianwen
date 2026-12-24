@@ -208,16 +208,16 @@ has yet to reach (`ctx.RunClock is { Asleep: 0 }`). Only for a stretch in which 
 clock: the guider and a cover are waited for in sleeps of their own, so the run is awake then too, and holding the clock locks
 up. So does holding it until the run has taken the step, asleep or not: its next look comes after a sleep.
 
-**What a run says while it waits is noted as it goes to sleep with it (`DeviceClock.OnSleep`), never by a look between two steps
-of the clock.** The pump looks when it gets to it. A run that a busy machine is late with says that it waits, sleeps its five
-seconds and is done with it between two of those looks, and a test that asks whether it was said fails although it was
-(`SessionGuiderLossTests`, twice on CI on 2026-12-24, #2927). The hook runs on the run's own thread, before the clock can move on
-for it.
+**What a test does to the rig for a while is timed from the ask of the run that notices it.** A guider that was closed was back
+two minutes after it went. The clock runs on while any device sleeps on it, so a few milliseconds in which the run is at work are
+minutes of it: the guider was back before the run had asked it once, and a test that expects the run to wait for it failed
+(`SessionGuiderLossTests`, on CI on 2026-12-24, #2927). It is now back two minutes after the run asked it in vain. Timed from
+when the test sees the run say that it waits will not do either: by then a run 0.3 s late had given the guider up.
 
-**What a test does to the rig for a while is timed from the ask of the run that notices it.** A guider that was closed is back
-two minutes after the run asked it in vain. Timed from when it went, it was back before a late run had asked at all. Timed from
-when the test saw the run say so, it was still away when the run gave it up: 0.3 s of a busy machine are more than five minutes
-of this clock while any device sleeps on it.
+**What a run says while it waits is noted as it goes to sleep with it (`DeviceClock.OnSleep`), never by a look between two steps
+of the clock.** The pump looks when it gets to it, and a run whose guider is back at its second ask says that it waits, sleeps its
+five seconds and is done with it between two of those looks (the same test, on CI on the same day). The hook runs on the run's own
+thread, before the clock can move on for it.
 
 **The pump advances on its own thread, so a fake device that reads the clock twice for one event can see it move
 in between.** The fake camera reported its start from one reading and armed the timer that ends the exposure from a

@@ -92,7 +92,8 @@ public class SessionGuiderLossTests(ITestOutputHelper output)
         DateTimeOffset? silentSince = null;
         var (goneSince, awaitedSince) = (0L, 0L);
 
-        // The time away begins with the ask that the run then waits for. Begun when the guider went, it was over on a busy machine before the run had asked at all.
+        // The time away begins with the ask that the run then waits for. Begun when the guider went, it was over before the run had asked at all: a few ms in which
+        // the run is at work are minutes of this clock (on CI, 2026-12-24, #2927).
         void StartTheGuiderWhenItIsTime()
         {
             var now = ctx.TimeProvider.GetUtcNow().UtcTicks;
@@ -105,8 +106,8 @@ public class SessionGuiderLossTests(ITestOutputHelper output)
             }
         }
 
-        // What the run says is noted on its own thread, as it goes to sleep with it. The looks below come between two steps of the clock, and where a busy machine
-        // was late with the run a whole wait began and ended between two of them: nobody saw it say so (twice on CI, 2026-12-24, #2927).
+        // What the run says is noted on its own thread, as it goes to sleep with it. The looks below come between two steps of the clock, and a short wait can begin
+        // and end between two of them: nobody saw the run say so (on CI, 2026-12-24, #2927).
         clock.OnSleep = async () =>
         {
             if (ctx.Session.CurrentActivity is not WaitingForTheGuider)
