@@ -177,7 +177,7 @@ internal static class HoleFill
     // differences give: the map counts a crowded field's faint stars and a bright nebula's structure as noise
     // (in M42's core a fill sat 0.26 above data whose noise is a hundredth of that, inside a margin of three of
     // the map's sigmas).
-    private static void Noise(float[] plane, int width, int height, BitMatrix excluded, double fwhm, Span<float> rms)
+    private static void Noise(ReadOnlySpan<float> plane, int width, int height, BitMatrix excluded, double fwhm, Span<float> rms)
     {
         var skyMap = BackgroundMap.Estimate(plane, width, height, excluded, new BackgroundMapOptions(BlockSize: PointSourceFinder.SkyBlockFor(fwhm)));
         skyMap.FillRms(rms);
@@ -200,13 +200,8 @@ internal static class HoleFill
             ct.ThrowIfCancellationRequested();
             var plane = planes[c];
             var rms = noise.AsSpan();
-            Noise(plane, width, height, excluded, fwhm, rms);
-            var rho = Math.Clamp(LagOneCorrelation(plane, width, height, rms, excluded), 0f, 0.7f);
+            var (rho, k) = GrainRound(plane, width, height, holes, excluded, fwhm, rms, ct);
             correlation[c] = rho;
-            var k = rho > 1e-3f ? (1.0 - Math.Sqrt(1.0 - 2.0 * rho * rho)) / (2.0 * rho) : 0.0;
-            var norm = 1.0 + 2.0 * k * k;
-            // What the second differences of the grain drawn below spread by, at a sigma of 1.
-            CapByTheGrainRound(rms, plane, width, height, holes, excluded, Math.Sqrt(6.0 - 8.0 * rho + 2.0 * k * k / norm), ct);
             PushPullFill.Fill(plane, width, height, holes, absent);
             for (var y = 0; y < height; y++)
             {
@@ -222,24 +217,69 @@ internal static class HoleFill
                         plane[at] = top[c][at];
                         continue;
                     }
-                    double g = 0;
-                    for (var j = -1; j <= 1; j++)
-                    {
-                        var ky = j == 0 ? 1.0 : k;
-                        for (var i = -1; i <= 1; i++)
-                        {
-                            var kx = i == 0 ? 1.0 : k;
-                            if (kx * ky != 0)
-                            {
-                                g += kx * ky * HashGaussian(seed, c, x + i, y + j);
-                            }
-                        }
-                    }
-                    plane[y * width + x] += (float)(rms[y * width + x] * g / norm);
+                    plane[at] += GrainAt(rms[at], k, seed, c, x, y);
                 }
             }
         }
         return correlation.ToImmutableArray();
+    }
+
+    /// <summary>
+    /// Gives the levels that stand in <paramref name="holes"/> the grain of the plane round them, drawn as <see cref="Fill"/> draws its own: for a
+    /// filling that was made on a plane of another grain (<see cref="ColoursOnGreen"/>).
+    /// </summary>
+    public static void AddGrain(
+        Memory<float> plane, int width, int height, BitMatrix holes, BitMatrix? absent, double fwhm, int seed, int channel, CancellationToken ct)
+    {
+        if (!holes.Any())
+        {
+            return;
+        }
+        using var noise = ScratchMemory.Rent<float>(width * height);
+        var values = plane.Span;
+        var rms = noise.AsSpan();
+        var (_, k) = GrainRound(plane, width, height, holes, Either(holes, absent, width, height), fwhm, rms, ct);
+        for (var y = 0; y < height; y++)
+        {
+            for (var x = holes.NextSetBit(y, 0); x >= 0; x = holes.NextSetBit(y, x + 1))
+            {
+                if (absent?[y, x] != true)
+                {
+                    values[y * width + x] += GrainAt(rms[y * width + x], k, seed, channel, x, y);
+                }
+            }
+        }
+    }
+
+    // The grain a plane has round its holes: how strong it is at each pixel, into rms, how alike two neighbours are, and what share of its neighbours'
+    // draws each pixel takes for that.
+    private static (float Rho, double K) GrainRound(
+        ReadOnlyMemory<float> plane, int width, int height, BitMatrix holes, BitMatrix excluded, double fwhm, Span<float> rms, CancellationToken ct)
+    {
+        Noise(plane.Span, width, height, excluded, fwhm, rms);
+        var rho = Math.Clamp(LagOneCorrelation(plane.Span, width, height, rms, excluded), 0f, 0.7f);
+        var k = rho > 1e-3f ? (1.0 - Math.Sqrt(1.0 - 2.0 * rho * rho)) / (2.0 * rho) : 0.0;
+        // What the second differences of the grain drawn by it spread by, at a sigma of 1.
+        CapByTheGrainRound(rms, plane, width, height, holes, excluded, Math.Sqrt(6.0 - 8.0 * rho + 2.0 * k * k / (1.0 + 2.0 * k * k)), ct);
+        return (rho, k);
+    }
+
+    private static float GrainAt(float rms, double k, int seed, int channel, int x, int y)
+    {
+        double g = 0;
+        for (var j = -1; j <= 1; j++)
+        {
+            var ky = j == 0 ? 1.0 : k;
+            for (var i = -1; i <= 1; i++)
+            {
+                var kx = i == 0 ? 1.0 : k;
+                if (kx * ky != 0)
+                {
+                    g += kx * ky * HashGaussian(seed, channel, x + i, y + j);
+                }
+            }
+        }
+        return (float)(rms * g / (1.0 + 2.0 * k * k));
     }
 
     // Near a hole, the small islands of pixels far off what is round them, in one channel. The steep edge of a nebula and a filament are far off as well,
@@ -411,7 +451,7 @@ internal static class HoleFill
     // at nothing. The differences of neighbours, the cap before this one, count a slope as noise, and their cells reach what stands beside a
     // hole: over bright red nebula the grain was 1.5 times the photo's (half of 19 holes of 40 px and more, 2026-12-23), above Pismis 24's ridge
     // 2.3 times, a red speckle where a pair of stars had been.
-    private static void CapByTheGrainRound(Span<float> rms, float[] plane, int width, int height, BitMatrix holes, BitMatrix excluded, double spread, CancellationToken ct)
+    private static void CapByTheGrainRound(Span<float> rms, ReadOnlyMemory<float> plane, int width, int height, BitMatrix holes, BitMatrix excluded, double spread, CancellationToken ct)
     {
         var differences = new List<float>();
         for (var top = 0; top < height; top += GrainCell)
@@ -461,6 +501,7 @@ internal static class HoleFill
 
         void Gather(int top, int left, int bottom, int right)
         {
+            var values = plane.Span;
             for (var y = top; y < bottom; y++)
             {
                 for (var x = left; x < right; x++)
@@ -470,11 +511,11 @@ internal static class HoleFill
                         continue;
                     }
                     var at = y * width + x;
-                    if (!excluded[y, x - 1] && !excluded[y, x + 1] && plane[at - 1] - 2f * plane[at] + plane[at + 1] is var across && float.IsFinite(across))
+                    if (!excluded[y, x - 1] && !excluded[y, x + 1] && values[at - 1] - 2f * values[at] + values[at + 1] is var across && float.IsFinite(across))
                     {
                         differences.Add(across);
                     }
-                    if (!excluded[y - 1, x] && !excluded[y + 1, x] && plane[at - width] - 2f * plane[at] + plane[at + width] is var down && float.IsFinite(down))
+                    if (!excluded[y - 1, x] && !excluded[y + 1, x] && values[at - width] - 2f * values[at] + values[at + width] is var down && float.IsFinite(down))
                     {
                         differences.Add(down);
                     }
@@ -484,7 +525,7 @@ internal static class HoleFill
     }
 
     // 1 - var(first difference) / (2 var) over present, unexcluded sky, both robust and in the rms map's units.
-    private static float LagOneCorrelation(float[] plane, int width, int height, ReadOnlySpan<float> rms, BitMatrix excluded)
+    private static float LagOneCorrelation(ReadOnlySpan<float> plane, int width, int height, ReadOnlySpan<float> rms, BitMatrix excluded)
     {
         var diffs = new List<float>();
         for (var y = 0; y < height; y += 2)

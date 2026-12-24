@@ -61,7 +61,8 @@ public class ClassicalStarRemoverTests(UnequalSkiesFixture unequal, ITestOutputH
     // Blobs: small nebulae of a star's own form, so many times as wide as one, part of the truth: how a photo's blur draws them.
     // BurntOut: the scene's five burnt-out stars, just as many as it takes to read off how high this photo's stars burn out.
     // Clear: places with no random star within 30 px, as at the knot.
-    internal static Field MakeField(int channels, int seed = 7, (double X, double Y, double Peak)? giant = null, bool textured = false, Injected[]? extra = null, double[]? skies = null, double[]? gains = null, (int X, int Y, double Sigmas)[]? dents = null, int? dentChannel = null, double correlation = 0.35, (double X, double Y, double Peak, double Radius)[]? flats = null, (double X, double Y, double Peak, double Widths)[]? blobs = null, bool burntOut = true, (double X, double Y)[]? clear = null)
+    // Red: how far off green's place, px, its stars lie at the middle, and by what share the lens draws it larger.
+    internal static Field MakeField(int channels, int seed = 7, (double X, double Y, double Peak)? giant = null, bool textured = false, Injected[]? extra = null, double[]? skies = null, double[]? gains = null, (int X, int Y, double Sigmas)[]? dents = null, int? dentChannel = null, double correlation = 0.35, (double X, double Y, double Peak, double Radius)[]? flats = null, (double X, double Y, double Peak, double Widths)[]? blobs = null, bool burntOut = true, (double X, double Y)[]? clear = null, (double Dx, double Dy, double Larger) red = default)
     {
         var rng = new Random(seed);
         var alpha = Fwhm / (2.0 * Math.Sqrt(Math.Pow(2.0, 1.0 / Beta) - 1.0));
@@ -138,7 +139,8 @@ public class ClassicalStarRemoverTests(UnequalSkiesFixture unequal, ITestOutputH
             float[] plane = [.. truth[c]];
             foreach (var s in stars)
             {
-                Render(plane, s.X, s.Y, s.Peak * gains[c], alpha, Beta);
+                var (x, y) = c == 0 ? InRed(s.X, s.Y, red) : (s.X, s.Y);
+                Render(plane, x, y, s.Peak * gains[c], alpha, Beta);
             }
             planes[c] = new float[Size, Size];
             for (var y = 0; y < Size; y++)
@@ -166,6 +168,10 @@ public class ClassicalStarRemoverTests(UnequalSkiesFixture unequal, ITestOutputH
         var image = new Image(planes, BitDepth.Float32, (float)Clip, 0f, 0f, meta);
         return new Field(image, truth, stars, knot);
     }
+
+    /// <summary>Where the light of a place of green lies in a <paramref name="red"/> of its own.</summary>
+    internal static (double X, double Y) InRed(double x, double y, (double Dx, double Dy, double Larger) red)
+        => (x + red.Dx + (red.Larger * (x - ((Size - 1) / 2.0))), y + red.Dy + (red.Larger * (y - ((Size - 1) / 2.0))));
 
     // White Gaussian through a separable [a, 1, a] kernel, so neighbours correlate as a stack's warp makes them.
     private static float[] CorrelatedNoise(Random rng, int w, int h, double rho)

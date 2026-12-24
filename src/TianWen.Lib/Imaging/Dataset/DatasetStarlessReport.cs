@@ -100,10 +100,13 @@ public static class DatasetStarlessReport
     /// <param name="CoreRadii">The plate's filled regions' equivalent radii: count, p50, p90, max.</param>
     /// <param name="Giants">Of the saturated stars, those taken out by measurement before the builder saw the master.</param>
     /// <param name="GiantsFirst">Whether that step ran on the master: with none taken out, it found no giant.</param>
+    /// <param name="ColoursOffPx">How far off green, px, the master has its red or blue in the corner where one lies furthest, where its stars were taken
+    /// out of each colour where that colour lies (<see cref="StarlessPlate.Colours"/>); 0 where they went out of all colours at one place.</param>
     public sealed record StarlessMasterRecord(
         string Master, int Width, int Height, int Channels, DateTimeOffset MeasuredUtc,
         int Found, int Subtracted, int Knots, int TooNarrow, int NoFit, int Merged, int Saturated, int SecondPass,
-        StarlessPlateStatistics Statistics, ImmutableArray<FillProbeBand> Fill, ImmutableArray<float> CoreRadii, int Giants = 0, bool GiantsFirst = false);
+        StarlessPlateStatistics Statistics, ImmutableArray<FillProbeBand> Fill, ImmutableArray<float> CoreRadii, int Giants = 0, bool GiantsFirst = false,
+        float ColoursOffPx = 0f);
 
     /// <summary>Runs the report. <paramref name="embedded"/> is the catalogue asked where no star database is installed.</summary>
     public static async Task<RunResult> RunAsync(
@@ -215,12 +218,12 @@ public static class DatasetStarlessReport
                     sources.Count(static s => s.Outcome == StarFitOutcome.Merged),
                     sources.Count(static s => s.Saturated),
                     sources.Count(static s => s.SecondPass),
-                    plate.Statistics, fill, Summarise(cores), plate.Giants, options.GiantsFirst);
+                    plate.Statistics, fill, Summarise(cores), plate.Giants, options.GiantsFirst, plate.Colours.MaxLength);
                 await JsonLinesFile.AppendRecordAsync(storePath, record, DatasetStarlessJsonContext.Default.StarlessMasterRecord, cancellationToken);
                 store[name] = record;
                 image.Release();
                 measured++;
-                progress?.Report($"[starless] {name}: {record.Found} found, {record.Subtracted} subtracted, {(record.Giants > 0 ? $"{record.Giants} of them giants by measurement, " : "")}{record.Knots} knots, inpaint {plate.Statistics.InpaintFraction:P2}, {plate.Statistics.DugCores} dug cores refilled, {plate.Statistics.Seconds:F0} s");
+                progress?.Report($"[starless] {name}: {record.Found} found, {record.Subtracted} subtracted, {(record.Giants > 0 ? $"{record.Giants} of them giants by measurement, " : "")}{record.Knots} knots, inpaint {plate.Statistics.InpaintFraction:P2}, {plate.Statistics.DugCores} dug cores refilled{(record.ColoursOffPx > 0f ? $", each colour where it lies (up to {record.ColoursOffPx:F2} px off green)" : "")}, {plate.Statistics.Seconds:F0} s");
                 await WriteMarkdownAsync(reportPath, store.Values, cancellationToken);
             }
             catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
@@ -237,7 +240,8 @@ public static class DatasetStarlessReport
     // The profiles-only pass: a plate built before profiles were kept is given the one its builder subtracted with, measured
     // again by the same calibration (deterministic on the same master), and the store's own record of that calibration (the
     // luminance's beta) says whether it is the same one. The record also says whether the plate's builder saw the master without its
-    // giants; a step that took none out measures what no step does, and a master with no record is measured without it.
+    // giants; a step that took none out measures what no step does, and a master with no record is measured without it. So with its colours laid
+    // together: a plate from before that is measured on the master as it is.
     private static async Task<RunResult> ProfilesAsync(
         RunOptions options, StarlessPlateOptions builder, string platesDir, Dictionary<string, StarlessMasterRecord> store, string stopPath,
         string reportPath, ILogger? logger, IProgress<string>? progress, ICelestialObjectDB? embedded, CancellationToken cancellationToken)
@@ -271,9 +275,10 @@ public static class DatasetStarlessReport
                     continue;
                 }
                 store.TryGetValue(name, out var record);
+                var asBuilt = record is { ColoursOffPx: > 0f } ? builder : builder with { ColourGapPx = 0f };
                 var profile = record is { Giants: > 0 }
-                    ? await ClassicalStarRemover.MeasureFieldProfileAfterGiantsAsync(image, await SceneAsync(wcs, image, embedded, cancellationToken), builder, logger, cancellationToken)
-                    : await ClassicalStarRemover.MeasureFieldProfileAsync(image, builder, logger, cancellationToken);
+                    ? await ClassicalStarRemover.MeasureFieldProfileAfterGiantsAsync(image, await SceneAsync(wcs, image, embedded, cancellationToken), asBuilt, logger, cancellationToken)
+                    : await ClassicalStarRemover.MeasureFieldProfileAsync(image, asBuilt, logger, cancellationToken);
                 image.Release();
                 var check = record is not null
                     ? Math.Abs(profile.Luminance.Beta - record.Statistics.FieldBeta) <= 1e-3 * Math.Max(1.0, record.Statistics.FieldBeta)
@@ -355,6 +360,9 @@ public static class DatasetStarlessReport
         sb.AppendLine("Giants: of the saturated stars, those taken out by measurement before the builder saw the master;");
         sb.AppendLine("\"no giant step\" where the step was not run on the master.");
         sb.AppendLine();
+        sb.AppendLine("Colours: how far off green, px, red or blue lies in the corner where it lies furthest, on a master whose stars were taken out");
+        sb.AppendLine("of each colour where that colour lies (#2926); \"-\" where they went out of all colours at one place.");
+        sb.AppendLine();
         sb.AppendLine("Holes: subtracted stars whose core sits more than 3 sigma over root n below the plate's own sky in an annulus");
         sb.AppendLine("beyond them, as a percentage of the band (5-20 / 20-100 / 100+), against the null: the same test at random");
         sb.AppendLine("star-free places of the plate, which a correlated noise fails more often than a Gaussian would.");
@@ -364,8 +372,8 @@ public static class DatasetStarlessReport
         sb.AppendLine("at sky positions at least 10 px from every source. A hole is a core whose MEAN is low; a speckle is a dark pixel the");
         sb.AppendLine("mean hides beside a bright one, a star subtracted a fraction of a pixel off.");
         sb.AppendLine();
-        sb.AppendLine("| Master | ch | found | sub | knots | sat | holes | speckles | inpaint | resid 5-10 / 10-20 / 20-50 / 50-100 / 100+ | bias 5-20 / 100+ | leftover 5-10 / 10-20 / 20+ | faint centre / corners | FWHM, beta (field) | cores n / p50 / p90 / max px | fill r6 | fill r12 | fill r24 | grain r12 | s |");
-        sb.AppendLine("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|");
+        sb.AppendLine("| Master | ch | found | sub | knots | sat | colours | holes | speckles | inpaint | resid 5-10 / 10-20 / 20-50 / 50-100 / 100+ | bias 5-20 / 100+ | leftover 5-10 / 10-20 / 20+ | faint centre / corners | FWHM, beta (field) | cores n / p50 / p90 / max px | fill r6 | fill r12 | fill r24 | grain r12 | s |");
+        sb.AppendLine("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|");
         foreach (var r in records.OrderBy(static r => r.Master, StringComparer.OrdinalIgnoreCase))
         {
             var st = r.Statistics;
@@ -379,6 +387,7 @@ public static class DatasetStarlessReport
             var g12 = r.Fill.FirstOrDefault(x => x.Radius == 12).GrainRatio;
             sb.Append("| ").Append(r.Master).Append(" | ").Append(r.Channels)
                 .Append(" | ").Append(r.Found).Append(" | ").Append(r.Subtracted).Append(" | ").Append(r.Knots + r.TooNarrow).Append(" | ").Append(r.Saturated).Append(!r.GiantsFirst ? " (no giant step)" : r.Giants > 0 ? string.Create(CultureInfo.InvariantCulture, $" ({r.Giants} giants)") : "")
+                .Append(" | ").Append(r.ColoursOffPx > 0f ? F(r.ColoursOffPx) : "-")
                 .Append(" | ").Append(HolePercent(b.Take(2))).Append(" / ").Append(HolePercent(b.Skip(2).Take(2))).Append(" / ").Append(HolePercent(b.Skip(4)))
                 .Append(" (null ").Append(F(st.HoleNullRate * 100f)).Append(")")
                 .Append(" | ").Append(SpeckleCell(st.Speckles))

@@ -1,6 +1,7 @@
 using Shouldly;
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
@@ -236,6 +237,75 @@ public class DatasetStarlessReportTests(ITestOutputHelper output) : IDisposable
         var row = report.Split('\n').Where(static l => l.StartsWith("| master.fits ", StringComparison.Ordinal)).ShouldHaveSingleItem();
         row.Contains("(no giant step)", StringComparison.Ordinal).ShouldBe(!plateWithGiantsOut);
         row.Contains("(1 giants)", StringComparison.Ordinal).ShouldBe(plateWithGiantsOut);
+    }
+
+    // #2926: a plate whose stars went out of red where red lies says so in the store and the report, and a profile measured by itself later follows that
+    // record: it is measured on the master with its colours laid together, or as it is, never by the run's option.
+    [Theory]
+    [InlineData(0f)]
+    [InlineData(.1f)]
+    public async Task AProfileIsMeasuredOnTheColoursItsPlateWasBuiltFrom(float colourGapPx)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        Directory.CreateDirectory(_root);
+        var masterPath = Path.Combine(_root, "master.fits");
+        ColourMaster(redX: .7, redY: -.3).WriteToFitsFile(masterPath);
+        var (statsDir, platesDir) = (Path.Combine(_root, "out", "stats"), Path.Combine(_root, "out", "plates"));
+        var options = new DatasetStarlessReport.RunOptions([masterPath], Path.Combine(_root, "out"), ProbeHoles: 0,
+            Plate: StarlessPlateOptions.Default with { ColourGapPx = colourGapPx });
+        (await DatasetStarlessReport.RunAsync(options, cancellationToken: ct)).Measured.ShouldBe(1);
+        var profilePath = StarlessFieldProfile.PathFor(platesDir, "master");
+        var written = await File.ReadAllTextAsync(profilePath, ct);
+
+        File.Delete(profilePath);
+        var lines = new List<string>();
+        (await DatasetStarlessReport.RunAsync(options with { ProfilesOnly = true, Plate = null }, progress: new Immediate(lines.Add), cancellationToken: ct)).Measured.ShouldBe(1);
+
+        (await File.ReadAllTextAsync(profilePath, ct)).ShouldBe(written);
+        lines.ShouldContain(static l => l.Contains("matches the plate's beta", StringComparison.Ordinal));
+        var off = (await DatasetStarlessReport.ReadAsync(Path.Combine(statsDir, DatasetStarlessReport.StoreFileName), cancellationToken: ct))["master.fits"].ColoursOffPx;
+        var report = await File.ReadAllTextAsync(Path.Combine(statsDir, DatasetStarlessReport.ReportFileName), ct);
+        var colours = report.Split('\n').Where(static l => l.StartsWith("| master.fits ", StringComparison.Ordinal)).ShouldHaveSingleItem().Split('|')[7].Trim();
+        output.WriteLine($"{off:0.000} px off, in the report {colours}");
+        if (colourGapPx > 0f)
+        {
+            ((double)off).ShouldBe(Math.Sqrt((.7 * .7) + (.3 * .3)), .05);
+            colours.ShouldBe(off.ToString("F2", CultureInfo.InvariantCulture));
+        }
+        else
+        {
+            (off, colours).ShouldBe((0f, "-"));
+        }
+    }
+
+    /// <summary>A small colour master, its red off green by so much.</summary>
+    private static Image ColourMaster(double redX, double redY)
+    {
+        const int size = 320;
+        var rng = new Random(3);
+        var stars = Enumerable.Range(0, 130).Select(_ => (X: 12 + (rng.NextDouble() * (size - 24)), Y: 12 + (rng.NextDouble() * (size - 24)), Peak: .02 + (rng.NextDouble() * .3))).ToArray();
+        var profile = StarProfile.Round(StarProfileFamily.Moffat, 3.0, 3.0);
+        var planes = new float[3][,];
+        for (var c = 0; c < planes.Length; c++)
+        {
+            var plane = planes[c] = new float[size, size];
+            for (var i = 0; i < plane.Length; i++)
+            {
+                plane[i / size, i % size] = (float)(0.1 + (0.001 * StarInjection.Gaussian(rng)));
+            }
+            foreach (var star in stars)
+            {
+                var (cx, cy) = c == 0 ? (star.X + redX, star.Y + redY) : (star.X, star.Y);
+                for (var y = Math.Max(0, (int)cy - 12); y <= Math.Min(size - 1, (int)cy + 12); y++)
+                {
+                    for (var x = Math.Max(0, (int)cx - 12); x <= Math.Min(size - 1, (int)cx + 12); x++)
+                    {
+                        plane[y, x] += (float)(star.Peak * profile.PixelMean(x, y, cx, cy));
+                    }
+                }
+            }
+        }
+        return new Image(planes, BitDepth.Float32, 1f, 0f, 0f, new ImageMeta { SensorType = SensorType.Color });
     }
 
     /// <summary>A small mono master: a flat sky, white noise and a scatter of round Moffat stars.</summary>

@@ -356,8 +356,8 @@ Full rules: `docs/plans/ai-enhancement.md`, `docs/plans/rc-astro-enhancers.md`, 
   serve; the split protects cores, then fills our plate's digs (one choice, `ChooseFor`). It reads catalogue planes, so a
   shipped catalogue model needs a blank share above 0 (callers with no plate solution run it on blank planes).
 - **Giant stars are taken out by measurement before our star remover** (`GiantStarRemoval`, #2892), in the split, for a remover whose
-  `TakesGiantStep` says so, and before the builder of the truth plates (#2910); a score of the model alone passes `--no-giant-step`. A pixel
-  without data leaves the step exactly as it came.
+  `TakesGiantStep` says so, and before the builder of the truth plates (#2910), which gets a photo whose red and blue lie on its green
+  (`ColoursOnGreen`, #2926); a score of the model alone passes `--no-giant-step`. A pixel without data leaves the step exactly as it came.
 - **Nothing trains a star remover before `dataset check-training` has passed its data**, export and cache alike, against the shipped model's
   (#2813; `docs/plans/star-remover-training.md`, "Nothing trains before its finished tiles are checked").
 - **A change to the builder of the truth plates (`ClassicalStarRemover`) is judged by the light that known nebulae and galaxies keep, never
