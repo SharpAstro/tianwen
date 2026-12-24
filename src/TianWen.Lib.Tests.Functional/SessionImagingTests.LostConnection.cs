@@ -17,9 +17,14 @@ namespace TianWen.Lib.Tests.Functional;
 /// </summary>
 public partial class SessionImagingTests
 {
-    /// <summary>A cable that is out from a moment of the run on, and in again <paramref name="away"/> later, or never.</summary>
+    /// <summary>
+    /// A cable that is out from a moment of the run on, and in again <paramref name="away"/> after the run first tried to open the device, or never. Not that long
+    /// after it went: the clock goes on while a busy machine is late with the run, for which the device had then never been away.
+    /// </summary>
     private sealed class Outage(SessionTestContext ctx, FakeDeviceDriverBase device, TimeSpan? away, Func<bool> begins)
     {
+        private DateTimeOffset? _noticed;
+
         public DateTimeOffset? From { get; private set; }
 
         public DateTimeOffset? Until { get; private set; }
@@ -35,10 +40,14 @@ public partial class SessionImagingTests
                     device.Unplug();
                 }
             }
-            else if (Until is null && now - From >= away)
+            else if (Until is null)
             {
-                Until = now;
-                device.PlugIn();
+                _noticed ??= device.Openings.Tried > 0 ? now : null;
+                if (now - _noticed >= away)
+                {
+                    Until = now;
+                    device.PlugIn();
+                }
             }
         }
     }

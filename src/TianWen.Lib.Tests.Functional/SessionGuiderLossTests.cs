@@ -85,7 +85,8 @@ public class SessionGuiderLossTests(ITestOutputHelper output)
     /// Not that long after it went: the clock goes on while a busy machine is late with the run, which then found the guider there and had nothing to wait for.
     /// </remarks>
     private static async Task<Log> RunAsync(SessionTestContext ctx, Func<CancellationToken, Task> stage, CancellationToken ct,
-        bool comesBack = true, Func<ValueTask<bool>>? mountGoesSilent = null, Func<ValueTask>? onIteration = null, bool guiderIsBackAtOnce = false)
+        bool comesBack = true, Func<ValueTask<bool>>? mountGoesSilent = null, Func<ValueTask>? onIteration = null, bool guiderIsBackAtOnce = false,
+        Func<bool>? clockHeld = null)
     {
         var guider = GuiderOf(ctx);
         var mount = MountOf(ctx);
@@ -130,7 +131,7 @@ public class SessionGuiderLossTests(ITestOutputHelper output)
                     await onIteration();
                 }
             },
-            progress: () => ctx.Session.ImagingLoopTicks, cancellationToken: ct);
+            progress: () => ctx.Session.ImagingLoopTicks, clockHeld: clockHeld, cancellationToken: ct);
         work.IsCompleted.ShouldBeTrue("the stage ends");
         await work;
         return log;
@@ -310,7 +311,10 @@ public class SessionGuiderLossTests(ITestOutputHelper output)
         await using var ctx = await CreateAsync(ct);
         GuiderOf(ctx).IsGoneWhenAskedTo(command);
 
-        var log = await RunAsync(ctx, async token => await ctx.Session.CalibrateGuiderAsync(token), ct);
+        // The run finds it gone without waiting for anything, but what reads the guider for the graph sleeps on the clock meanwhile. It took five minutes from under
+        // a run that was late, which then gave the guider up.
+        var log = await RunAsync(ctx, async token => await ctx.Session.CalibrateGuiderAsync(token), ct,
+            clockHeld: () => GuiderOf(ctx).IsGone && ctx.Session.CurrentActivity is not WaitingForTheGuider);
 
         log.LightsWhenGone.ShouldNotBeNull("premise: it went");
         (await GuiderOf(ctx).IsGuidingAsync(ct)).ShouldBeTrue();
