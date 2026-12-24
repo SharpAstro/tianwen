@@ -94,7 +94,7 @@ internal sealed class CatalogueWitness
 
     /// <summary>And how many the middle one of the <see cref="ClosestStars"/> nearest to it. In a crowd the database ends sooner than round about: 3.8 arc minutes
     /// from the middle of the globular cluster M80 it lacks stars of magnitude 15 and has the others within 400 px to 17.4 and beyond, but of the 40 nearest the middle one is of
-    /// 15.8. On nine photos the sources that the wider middle alone was sure of held 42 stars, 40 of them in M4, and this one is sure of none of them. It
+    /// 15.8. On nine photos the sources that the wider middle alone was sure of held 42 stars, 37 of them in M4, and this one is sure of none of them. It
     /// costs 59 of the 875 that are no stars.</summary>
     internal const double SureCloseMagnitudes = 1.0;
 
