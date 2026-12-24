@@ -284,8 +284,8 @@ the primary angle folded into (-180, 180] and negated in the south, the secondar
 `ParkAsync` disarms the refinement, stop-waits both axes and drives each to step 0 with `SlewAxisToAsync`
 from the **cached** positions (no `:j` refresh, unlike the slew pass), then sets `_isParked` at once.
 `AtParkAsync` reads that flag, `UnparkAsync` clears it and sends nothing, `AtHomeAsync` compares the cached
-steps with 0, and `CanSetPark` is false. A connect that does not find the mount at step 0 clears the flag too, and so does a
-lost position: the park was cut short.
+steps with 0, and `CanSetPark` is false. A connect that finds the park's goto still running stops it and clears the flag, and
+so does a lost position: the park was cut short.
 
 ## Mapping to `IMountDriver`
 

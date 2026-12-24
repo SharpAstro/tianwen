@@ -1802,10 +1802,9 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
             var lastKnown = await RecallLastKnownPositionAsync(cancellationToken);
             _remembered = null;
             Volatile.Write(ref _positionLoss, DetectPositionLoss(lastKnown, axesInitialised, _posRa, _posDec, _cprRa, _cprDec));
-            // A park that the stop above cut short is no park.
-            _isParked = _isParked && IsAtHome && _positionLoss is null;
             if (_positionLoss is { } loss)
             {
+                _isParked = false; // it had not got there
                 Logger.LogError("{Mount}: {Loss} The encoders read {Ra} and {Dec} steps (axes initialised: {Initialised}); it last knew {LastRa} and {LastDec}.",
                     Name, loss.Describe(Name), _posRa, _posDec, axesInitialised, loss.LastKnown.RaSteps, loss.LastKnown.DecSteps);
             }
@@ -2018,6 +2017,8 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
         if (status.IsRunning && !status.IsTracking)
         {
             Logger.LogWarning("Skywatcher axis {Axis} was running a goto when connected; stopping it before reading its position", axis);
+            // A park that is cut short is no park. Not asked by where the mount stands: a park that got there can end a little off home.
+            _isParked = false;
             await StopAxisAndWaitAsync(axis, cancellationToken);
         }
     }
