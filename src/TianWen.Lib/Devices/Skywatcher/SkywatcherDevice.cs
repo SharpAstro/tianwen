@@ -71,6 +71,6 @@ public record SkywatcherDevice(Uri DeviceUri) : DeviceBase(DeviceUri)
             baud = uriBaud;
         }
 
-        return await external.OpenSerialDeviceAsync(port, baud, encoding ?? Encoding.ASCII, cancellationToken: cancellationToken);
+        return await external.OpenSerialDeviceAsync(SerialPortToOpen(external, logger) ?? port, baud, encoding ?? Encoding.ASCII, cancellationToken: cancellationToken);
     }
 }

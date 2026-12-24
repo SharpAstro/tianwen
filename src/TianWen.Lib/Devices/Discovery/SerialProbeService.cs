@@ -103,11 +103,14 @@ internal sealed class SerialProbeService : ISerialProbeService
 
     public async ValueTask ProbeAllAsync(CancellationToken cancellationToken)
     {
+        // Every port, the ones in use too: a device is looked for on the port that has its key now, not on the name it had (#784).
+        var listed = _external.ListSerialPorts();
+
         // Only what is not connected is found afresh. A connected driver's port is never probed (the enumeration leaves it
         // out), so clearing its match dropped a connected mount from the device list on every Discover.
         foreach (var (probeName, matches) in _results)
         {
-            var kept = matches.RemoveAll(m => !_external.IsSerialPortInUse(m.Port));
+            var kept = matches.Select(m => OnItsPortNow(m, listed)).OfType<SerialProbeMatch>().Where(m => _external.IsSerialPortInUse(m.Port)).ToImmutableArray();
             if (kept.IsEmpty)
             {
                 _results.TryRemove(probeName, out _);
@@ -132,7 +135,7 @@ internal sealed class SerialProbeService : ISerialProbeService
             ports = _external.EnumerateAvailableSerialPorts(portLock);
         }
 
-        var pinned = _pinnedPortsProvider is { } provider ? await provider.GetPinnedPortsAsync(cancellationToken) : [];
+        var pinned = _pinnedPortsProvider is { } provider ? OnTheirPortsNow(await provider.GetPinnedPortsAsync(cancellationToken), listed) : [];
 
         _logger.LogDebug("Enumerated {PortCount} serial port(s); {ProbeCount} probe(s) registered; {PinnedCount} pinned.",
             ports.Count, _probes.Length, pinned.Count);
@@ -659,6 +662,41 @@ internal sealed class SerialProbeService : ISerialProbeService
             }
             conn.VerboseTag = previousTag;
         }
+    }
+
+    /// <summary>
+    /// The match on the port its device is on now. A connect opens a device by its port's own key, so it can be open under another
+    /// name than the one it was found with: by that old name a connected focuser would be dropped from the list, and the other
+    /// one, which has the name now, kept twice. Null where a connect is refused: the device is not plugged in, and the one that has
+    /// its old name open is another.
+    /// </summary>
+    private static SerialProbeMatch? OnItsPortNow(SerialProbeMatch match, IReadOnlyList<ListedSerialPort> listed)
+        => StoredSerialPort.PortNow(match.DeviceUri, match.Port, listed) is not { } port ? null
+            : StoredSerialPort.IsSamePort(port, match.Port) ? match
+            : match with { Port = port, DeviceUri = StoredSerialPort.OnPort(match.DeviceUri, port) };
+
+    /// <summary>
+    /// The profile's devices, each to be verified on the port it is on now, so one whose port only changed its name is found at the
+    /// first look. A device is left out where a connect to it is refused, and where no port has its key and the one with its old
+    /// name has another's: two on one port would open it twice at once. The general probe finds whatever is on a port left out here.
+    /// </summary>
+    private static IReadOnlyList<PinnedSerialPort> OnTheirPortsNow(IReadOnlyList<PinnedSerialPort> pinned, IReadOnlyList<ListedSerialPort> listed)
+    {
+        var byKey = pinned.Select(p => StoredSerialPort.ByItsKey(p.ExpectedUri, listed)).ToArray();
+        var now = new List<PinnedSerialPort>(pinned.Count);
+        foreach (var (pin, itsPort) in pinned.Zip(byKey))
+        {
+            if (itsPort is not null)
+            {
+                now.Add(pin with { Port = itsPort });
+            }
+            else if (StoredSerialPort.PortNow(pin.ExpectedUri, pin.Port, listed) is not null && !byKey.Any(other => StoredSerialPort.IsSamePort(other, pin.Port)))
+            {
+                now.Add(pin);
+            }
+        }
+
+        return now;
     }
 
     private void PublishMatch(string probeName, SerialProbeMatch match)

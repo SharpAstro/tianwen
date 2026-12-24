@@ -4,6 +4,7 @@ using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
+using TianWen.Lib.Devices.Discovery;
 
 namespace TianWen.Lib.Devices.QHYCCD;
 
@@ -244,7 +245,7 @@ internal class QHYFocuserDriver(QHYDevice device, IServiceProvider serviceProvid
                 return (true, CONNECTION_ID_EXCLUSIVE, new QHYFocuserInfo(new QfocConnection(conn)));
             }
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not SerialPortTakenException)
         {
             Logger.LogError(ex, "Failed to open serial port for QFOC focuser {DeviceId}", _device.DeviceId);
         }

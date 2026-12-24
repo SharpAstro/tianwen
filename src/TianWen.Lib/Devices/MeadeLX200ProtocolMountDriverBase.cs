@@ -1012,7 +1012,7 @@ internal abstract class MeadeLX200ProtocolMountDriverBase<TDevice>(TDevice devic
                 serialDevice = null;
             }
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not Discovery.SerialPortTakenException)
         {
             serialDevice = null;
             Logger.LogError(ex, "Error when connecting to serial port {DeviceUri}", _device.DeviceUri);

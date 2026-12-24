@@ -167,6 +167,14 @@ says why** for ASCOM and Alpaca devices, such as a port that another program hol
 ones it has now, where they were those of the moment it was connected; and TianWen's own Alpaca server says what went wrong with a device that did not
 answer in time, where its client got an empty error.
 
+**On Linux a serial device is opened where it is plugged in, not by a name another one has by now** (#784). Linux names USB serial ports in the
+order they are plugged in. Two identical Gemini focusers that were plugged in again in the other order while TianWen ran changed places without a
+word, and a device that dropped off the bus for a moment came back under a new name, where a reconnect never looked. Every serial device is now
+opened on the port that has its own key, the adapter's serial number or the USB socket, whatever that port is called today. Where it is not plugged
+in and its old name is another device's, the connect is refused and says to plug it back in or to run Discover. A port you type yourself, in an
+OnStep's settings or with `profile set-mount-port`, is opened as you typed it until a Discover finds the device again. The names on the Equipment tab
+("Gemini Focuser Pro on /dev/ttyUSB0") follow the device too. Tested without a Linux computer: a report from one is welcome.
+
 **A run can image with a mount driven through ASCOM.** The clock of such a mount could not be read (since 3.0), which passed for a mount that has none. A
 run waited for its slews by that clock, so it ended at its first one with "Could not achieve initial focus", and it converts its targets by it. A goto from
 the sky atlas worked. The clock counts now, as every other mount's does; a run sets it when it starts.

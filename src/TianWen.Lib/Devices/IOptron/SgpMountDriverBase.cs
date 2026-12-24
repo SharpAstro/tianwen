@@ -10,6 +10,7 @@ using TianWen.DAL;
 using TianWen.Lib.Astrometry;
 using TianWen.Lib.Astrometry.SOFA;
 using TianWen.Lib.Connections;
+using TianWen.Lib.Devices.Discovery;
 using static TianWen.Lib.Astrometry.Constants;
 
 namespace TianWen.Lib.Devices.IOptron;
@@ -507,7 +508,7 @@ internal abstract partial class SgpMountDriverBase<TDevice>(TDevice device, ISer
                 serialDevice = null;
             }
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not SerialPortTakenException)
         {
             serialDevice = null;
             Logger.LogError(ex, "Error when connecting to serial port {DeviceUri}", _device.DeviceUri);

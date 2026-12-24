@@ -9,6 +9,7 @@ using TianWen.DAL;
 using TianWen.Lib.Astrometry;
 using TianWen.Lib.Astrometry.SOFA;
 using TianWen.Lib.Connections;
+using TianWen.Lib.Devices.Discovery;
 using TianWen.Lib.Devices.Guider;
 using static TianWen.Lib.Astrometry.Constants;
 
@@ -1679,7 +1680,7 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
                 serialDevice = null;
             }
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not SerialPortTakenException)
         {
             serialDevice = null;
             Logger.LogError(ex, "Error when connecting to serial port {DeviceUri}", _device.DeviceUri);

@@ -296,10 +296,13 @@ public static class DeviceDiscoveryExtensions
             }
         }
 
+        // The same device on another port: its display name ends in the port too, and would go on naming the old one.
+        var stored = discoveredQuery[DeviceQueryKey.Port.Key] is { Length: > 0 } port ? Discovery.StoredSerialPort.OnPort(storedUri, port) : storedUri;
+
         // A display name that carries the firmware is the discovered one's when the firmware changed, or it keeps the old one.
         var firmwareChanged = storedFirmware is { Length: > 0 } && discoveredFirmware is { Length: > 0 }
             && !string.Equals(storedFirmware, discoveredFirmware, StringComparison.OrdinalIgnoreCase);
-        var builder = new UriBuilder(identityFromDiscovered ? discoveredUri : storedUri) { Query = merged.ToQueryString() };
+        var builder = new UriBuilder(identityFromDiscovered ? discoveredUri : stored) { Query = merged.ToQueryString() };
         if (firmwareChanged && !identityFromDiscovered)
         {
             builder.Fragment = discoveredUri.Fragment.TrimStart('#');
