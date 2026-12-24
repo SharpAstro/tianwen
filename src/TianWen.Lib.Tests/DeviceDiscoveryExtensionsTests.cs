@@ -332,6 +332,7 @@ public class DeviceDiscoveryExtensionsTests
         var (moved, movedChanged) = otherSockets.ReconcileProfileData(WithFocusers(stored), ProfileFollow.ForSelected());
 
         System.Web.HttpUtility.ParseQueryString(renumbered.OTAs[0].Focuser.ShouldNotBeNull().Query)["port"].ShouldBe("serial:COM7", "the same socket is the same id");
+        DeviceBase.DisplayNameOf(renumbered.OTAs[0].Focuser.ShouldNotBeNull()).ShouldBe("Gemini Focuser Pro on COM7", "and its name says where it is now, not where it was");
         movedChanged.ShouldBeFalse();
         moved.OTAs[0].Focuser.ShouldBe(stored);
     }

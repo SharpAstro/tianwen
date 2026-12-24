@@ -4,6 +4,7 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Net;
 using System.Text;
 using System.Threading;
@@ -99,6 +100,13 @@ internal sealed class External(
 
     public Discovery.SerialPortIdentity? SerialPortIdentityOf(string port)
         => _serialPortIdentities.TryGetValue(port, out var identity) ? identity : null;
+
+    public IReadOnlyList<Discovery.ListedSerialPort> ListSerialPorts()
+    {
+        var described = SerialPorts.Enumerate();
+        return [.. described.Select(info => new Discovery.ListedSerialPort(
+            $"{ISerialConnection.SerialProto}{info.PortName}", Discovery.SerialPortIdentity.Of(info, described)))];
+    }
 
     public ValueTask<ResourceLock> WaitForSerialPortEnumerationAsync(CancellationToken cancellationToken) => _serialPortEnumerationSemaphore.AcquireLockAsync(cancellationToken);
 

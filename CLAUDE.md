@@ -178,6 +178,8 @@ driver (a new native driver ships its doc in its first commit).
 - **Every vendor SDK call through `_deviceInfo` goes inside `using var sdk = EnterSdk();`.** A reopen or reset publishes a
   new cell (`PublishDeviceInfo`), never writes `_deviceInfo` in place.
 - **Vendor native binaries live in `TianWen.Devices.Native`; only `tianwen-server` references it.**
+- **A stored serial port is where the device was, not where it is**: a connect opens `DeviceBase.SerialPortToOpen`, the port
+  that has its key now, never the URI's `port`; `SerialPortTakenException` reaches the user as it is.
 - **A profile scan never probes a COM port**; a port that will not take bytes is given up (`HasAbandonedIo`); a Bluetooth
   port that cannot be an instrument is not probed (`SerialProbeExclusion`).
 - **Every read on an `ISerialConnection` ends at its `ReplyTimeout`**; raise it for a reply that waits on motion, never

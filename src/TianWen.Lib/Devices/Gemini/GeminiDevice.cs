@@ -30,8 +30,7 @@ public record class GeminiDevice(Uri DeviceUri) : DeviceBase(DeviceUri)
 
     public override async ValueTask<ISerialConnection?> ConnectSerialDeviceAsync(IExternal external, ILogger logger, ITimeProvider timeProvider, int baud = GeminiFlatPanelProtocol.Baud, Encoding? encoding = null, CancellationToken cancellationToken = default)
     {
-        var port = Query.QueryValue(DeviceQueryKey.Port);
-        if (port is null)
+        if (SerialPortToOpen(external, logger) is not { } port)
         {
             return null;
         }
