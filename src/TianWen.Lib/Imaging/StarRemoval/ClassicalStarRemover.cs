@@ -108,6 +108,28 @@ public static class ClassicalStarRemover
         }
     }
 
+    // Whether a burnt-out star that still stands shows its own edge on a few sides: the photo burnt out (at the level and over) no further from it than its height
+    // puts the end of its top. The Trapezium's four stand inside what Orion's nebula burnt out, which reaches 7 to 12 px from them where their own tops would end
+    // at 3 to 5. What of it is theirs cannot be told, so they stay. Theta2 Orionis A stands at its edge, and has three sides free. Read within the box alone.
+    internal static bool ShowsItsEdge(ReadOnlySpan<float> light, int width, in PixelRect box, double x, double y, double ownTop, double level)
+    {
+        var edges = 0;
+        for (var k = 0; k < 8; k++)
+        {
+            var (sin, cos) = Math.SinCos(k * Math.PI / 4.0);
+            for (var r = 1; r <= ownTop + EdgeSlackPx; r++)
+            {
+                var (px, py) = ((int)Math.Round(x + (r * cos)), (int)Math.Round(y + (r * sin)));
+                if (box.Contains(px, py) && light[(py * width) + px] < level)
+                {
+                    edges++;
+                    break;
+                }
+            }
+        }
+        return edges >= LeastEdges;
+    }
+
     // The height a star that still stands is taken at, and whether the fit with the bent sky says so; null where no star shows. Over a plane of
     // sky it is a star from a quarter of what the catalogue says it brings. Found at more than the most it may bring, something else is in it: the
     // hump of a nebula, or the fall of a brighter star's light. Only then may the sky bend, as it takes a part of the star for itself where others
@@ -315,6 +337,11 @@ public static class ClassicalStarRemover
     private const double TopShare = 0.9;
     private const double MiddleRingsPx = 5.0;
     private const int LeastPairs = 12;
+
+    // From which share of the height at which the photo's stars burn out a top is held against the catalogue (StandsWhereStarsBurnOut), and on how many of
+    // eight sides a burnt-out star that still stands has to show its own edge, so many px at most past where its height puts it (ShowsItsEdge).
+    private const double CutOffShare = 0.9, EdgeSlackPx = 2.0;
+    private const int LeastEdges = 3;
 
     // The height of a star that no form was fitted to is read in so many rings past its top, and a wide one is held against the others in so many at least.
     private const int HeightRings = 5;
@@ -1355,6 +1382,16 @@ public static class ClassicalStarRemover
             return s.Significance >= options.BetaFitSigma && CoreIsCompressed(s, Math.Max(_rms[index], 1e-12), _sky[index], plateau, ground);
         }
 
+        // Whether a place stands as high as the photo's burnt-out stars do. Where the catalogue then has a good deal more light than the photo shows, a star's top was
+        // cut off there. Its form alone does not say so on the brightest nebula: the noise that a source is weighed in is that nebula's own structure, and under 50 of
+        // it no source is asked for a flat top; and stacked, a burnt-out top varies by a few percent. Theta2 Orionis A and B, at 18 and 47 of those noises, and
+        // Herschel 36 beside the Lagoon's Hourglass, at 32, stood in the truth plates for it, and a star at 49 left a ring (#2934).
+        private bool StandsWhereStarsBurnOut(PointSource s, in PixelRect ground, out double top)
+        {
+            top = PlateauOf(Square(ground, s.PeakX, s.PeakY, 1, write: false));
+            return _burntHeight > 0 && !_catalogueSaysWhatBurnsOut && top - _photoSky >= CutOffShare * _burntHeight;
+        }
+
         // Where the catalogue is asked about a source: the middle of a flat top, whose brightest pixel may lie anywhere on it (9 px from
         // Alnitak's own middle), and the star is looked for within a few pixels.
         private PointSource AtItsMiddle(PointSource s) =>
@@ -1427,6 +1464,15 @@ public static class ClassicalStarRemover
             }
             fit.Saturated = LooksBurnt(s, ground, out var plateau, out var flat);
             fit.Plateau = plateau;
+            if (!fit.Saturated && catalogue.Word is not CatalogueWord.NoStar && catalogue.Share >= CatalogueWitness.BurntOutShare && StandsWhereStarsBurnOut(s, ground, out _))
+            {
+                // On the flank of a burnt-out star and not at its place: that star still stands, and is taken where the catalogue has it (TakeStanding).
+                if (catalogue.Word is CatalogueWord.Silent)
+                {
+                    return fit;
+                }
+                fit.Saturated = true;
+            }
             // The widest a star may be here. Where the catalogue goes deeper than this source is bright and has no star for it, it is
             // held to a star's own width: catalogues lack a few stars, and those are as narrow as the others.
             var maxWidth = catalogue.Word is CatalogueWord.NoStar ? options.MaxWidthScaleWithoutStar : options.MaxWidthScale;
@@ -1654,14 +1700,27 @@ public static class ClassicalStarRemover
 
         // A catalogued star that still stands. Its place and its form are known, so only its height is fitted, over a sky no wider than the star
         // (StandingHeight). The place is fitted only where the solution does not give it: on a nebula the fit slides uphill
-        // (the star in Pismis 24's knot by 0.4 px, which left a grey dot of it).
+        // (the star in Pismis 24's knot by 0.4 px, which left a grey dot of it). One that is burnt out shows its height in its wings alone, and its top is filled.
         private Fit TakeStanding(PointSource s, Fit fit, CatalogueFinding star, double sigma, in PixelRect ground)
         {
             var psf = LumPsf(1.0);
             // The model's height for a peak pixel's: over what the model puts in that pixel, for a star a quarter pixel off its middle each
             // way, the middle of what they are.
             var perPeak = 1.0 / Model(psf, 0, 0, 0.25, 0.25);
-            if (CutWindow(s, StandingWindowFwhm * psf.Fwhm, double.PositiveInfinity, ground, s.X, s.Y, narrow: true) is not { } window)
+            var (reach, saturationCut) = (StandingWindowFwhm * psf.Fwhm, double.PositiveInfinity);
+            var sky = _sky[(s.PeakY * _width) + s.PeakX];
+            if (StandsWhereStarsBurnOut(s, ground, out var top) && star.StarPeak >= CatalogueWitness.BurntOutShare * (top - sky))
+            {
+                var ownTop = psf.RadiusAtLevel(perPeak * star.StarPeak, top - sky);
+                var box = Square(ground, s.PeakX, s.PeakY, (int)Math.Ceiling(ownTop + EdgeSlackPx) + 1, write: false);
+                if (!ShowsItsEdge(_lum, _width, box, s.X, s.Y, ownTop, sky + (TopShare * (top - sky))))
+                {
+                    return fit;
+                }
+                (fit.Saturated, fit.Plateau) = (true, top);
+                (reach, saturationCut) = ((4.0 * psf.Fwhm) + (3.0 * ownTop), sky + (0.7 * (top - sky)));
+            }
+            if (CutWindow(s, reach, saturationCut, ground, s.X, s.Y, narrow: true) is not { } window)
             {
                 return fit;
             }
@@ -1681,7 +1740,7 @@ public static class ClassicalStarRemover
             final = final with { X = x, Y = y, Width = 1.0, Amplitude = height };
             (fit.X, fit.Y, fit.Beta, fit.Amplitude, fit.FitRadius, fit.FromCatalogue) = (x, y, _beta, final.Amplitude, final.Radius, true);
             (fit.Sky, fit.SkyX, fit.SkyY, fit.WindowX, fit.WindowY) = (final.Sky, final.SkyX, final.SkyY, final.WindowX, final.WindowY);
-            return TakeFitted(s, fit, final, share, double.PositiveInfinity, sigma, ground, isBent);
+            return TakeFitted(s, fit, final, share, saturationCut, sigma, ground, isBent);
         }
 
         // How high a star stands in one colour, by that colour's form of the field fitted where the star's own fit lies; 0 where there is nothing to fit.
