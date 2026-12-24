@@ -13,7 +13,7 @@ namespace TianWen.Lib.Tests;
 /// <summary>
 /// A bright star near a giant stays on the plate. Where its glow began to stand out of the giant's a line ran round it: up to there the giant's rays
 /// were taken and behind it not, and the neighbour's own light was taken in front of it and stayed behind. On two wide photos of the Pleiades the edge
-/// was 6 to 20 noises high in places, and a small star on it lost half of itself (#2910).
+/// was 6 to 30 noises high in places, and a small star on it lost half of itself (#2913).
 /// </summary>
 public class GiantStarNeighbourTests(ITestOutputHelper output)
 {
@@ -156,7 +156,7 @@ public class GiantStarNeighbourTests(ITestOutputHelper output)
         var towards = Math.Atan2(Giant.Y - Star.Y, Giant.X - Star.X);
         var light = OnAWindow(i => 6 + Of(i, Star) + Of(i, Weak) + (Math.Abs(Math.IEEERemainder(Math.Atan2((i / Side) - Star.Y, (i % Side) - Star.X) - towards, 2 * Math.PI)) < .39 ? 40 : 0));
 
-        var (read, _, doubt) = new OtherStars([Weak, Star], Giant, Side).Read([light], usable: Array.ConvertAll(light, static _ => true), giant: [OnAWindow(i => Of(i, Giant))], [1]);
+        var (read, _, doubt) = new OtherStars([Weak, Star], Giant, Side).Read([light], usable: static _ => true, giant: static (_, i) => (float)Of(i, Giant), [1]);
 
         var (most, at) = (0.0, 0);
         var (seen, hidden) = (0, 0);
@@ -190,7 +190,7 @@ public class GiantStarNeighbourTests(ITestOutputHelper output)
         var strong = StarAt(Star.X, Star.Y, glare);
         var light = OnAWindow(i => glare / 4000 * Glow(From(i, strong.X, strong.Y), falls));
 
-        var (read, _, doubt) = new OtherStars([strong], Giant, Side).Read([light], usable: Array.ConvertAll(light, static _ => true), giant: [OnAWindow(i => Of(i, Giant))], [1]);
+        var (read, _, doubt) = new OtherStars([strong], Giant, Side).Read([light], usable: static _ => true, giant: static (_, i) => (float)Of(i, Giant), [1]);
 
         var (most, left, hidden) = (0.0, 0, 0);
         for (var i = 0; i < light.Length; i++)
@@ -210,13 +210,33 @@ public class GiantStarNeighbourTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void AnotherStarsLightOnlyFalls()
+    {
+        // A ring 3 noises high is round it, 57 to 65 px out, where its own light is 1.7 and less.
+        var star = StarAt(Star.X, Star.Y, 100);
+        var light = OnAWindow(i => Of(i, star) + (From(i, star.X, star.Y) is > 57 and < 65 ? 3 : 0));
+
+        var (read, _, _) = new OtherStars([star], Giant, Side).Read([light], usable: static _ => true, giant: static (_, i) => (float)Of(i, Giant), [1]);
+
+        var (rise, off) = (0.0, 0.0);
+        for (var x = (int)star.X + 13; x < Side; x++)
+        {
+            var i = ((int)star.Y * Side) + x;
+            (rise, off) = (Math.Max(rise, read[0][i] - read[0][i - 1]), Math.Max(off, Math.Abs(read[0][i] - Of(i, star)) / Math.Max(1, .05 * Of(i, star))));
+        }
+        output.WriteLine(string.Create(CultureInfo.InvariantCulture, $"from one pixel to the next further out it rises by {rise:0.00} noises at the most, and is {off:0.00} off"));
+        rise.ShouldBeLessThan(.01);
+        off.ShouldBeLessThan(1);
+    }
+
+    [Fact]
     public void AStarOfWhichTooLittleIsSeenIsNotReadAndHidesWhatItDid()
     {
         // It stands right in a corner of the photo.
         var light = OnAWindow(i => Of(i, Star));
         var others = new OtherStars([Star], Giant, Side);
 
-        var (read, _, doubt) = others.Read([light], usable: [.. Enumerable.Range(0, light.Length).Select(static i => i % Side <= Star.X && i / Side <= Star.Y)], giant: [OnAWindow(i => Of(i, Giant))], [1]);
+        var (read, _, doubt) = others.Read([light], usable: static i => i % Side <= Star.X && i / Side <= Star.Y, giant: static (_, i) => (float)Of(i, Giant), [1]);
 
         read[0].ShouldAllBe(static left => left == 0);
         // All of its light is in the giant's, as before anything was read.

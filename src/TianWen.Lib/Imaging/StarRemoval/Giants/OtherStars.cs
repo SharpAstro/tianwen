@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
+using System.Linq;
 using System.Threading.Tasks;
 using TianWen.Lib.Stat;
 
@@ -10,7 +11,7 @@ namespace TianWen.Lib.Imaging.StarRemoval.Giants;
 /// The other bright stars on a giant's window, which stay. Where such a star's glow stands out, the giant's light cannot be read. But the glow does not
 /// end at that line, it is some hundredths of the giant's light there. Taken for the giant's it went on the near side of the line and stayed on the far
 /// one, and nobody could say of what the giant holds more beside it (a ray, a wide side of its glow) whether it goes on behind: on two photos of the
-/// Pleiades an edge of 6 to 20 noises stood there. So that light is read as well, set aside while the giant is measured, and put back.
+/// Pleiades an edge of 6 to 30 noises stood there. So that light is read as well, set aside while the giant is measured, and put back.
 /// </summary>
 internal sealed class OtherStars
 {
@@ -52,7 +53,9 @@ internal sealed class OtherStars
         _side = side;
         (Doubt, _whose) = (new float[side * side], new int[side * side]);
         Array.Fill(_whose, -1);
-        var strongest = new float[side * side];
+        using var strengths = ScratchMemory.Rent<float>(side * side);
+        var strongest = strengths.AsSpan();
+        strongest.Clear();
         var here = new List<GiantCandidate>();
         foreach (var star in stars)
         {
@@ -81,6 +84,9 @@ internal sealed class OtherStars
         }
     }
 
+    /// <summary>Whether there are any near enough.</summary>
+    public bool Any => !_stars.IsEmpty;
+
     /// <summary>How much of them is in the giant's light, against what may be missed of that: more than 1 hides it. This is as far as that is known before
     /// any of them is read, by their whole glow.</summary>
     public float[] Doubt { get; }
@@ -91,10 +97,10 @@ internal sealed class OtherStars
     /// <summary>Their light, a plane per colour of the whole window; what that may be off by, which is all the glow of a star of which too little is seen to
     /// read it; and how much is in the giant's light still (<see cref="Doubt"/>) once theirs is off.</summary>
     /// <param name="light">The photo less the giant, the ground and the small stars, a plane per colour.</param>
-    /// <param name="usable">Where that can be read.</param>
-    /// <param name="giant">The giant's light, a plane per colour.</param>
+    /// <param name="usable">Whether that can be read at a pixel.</param>
+    /// <param name="giant">The giant's light, by colour and pixel.</param>
     /// <param name="sigma">The sky's noise, per colour.</param>
-    public (float[][] Light, float[][] Off, float[] Doubt) Read(float[][] light, bool[] usable, float[][] giant, double[] sigma)
+    public (float[][] Light, float[][] Off, float[] Doubt) Read(float[][] light, Predicate<int> usable, Func<int, int, float> giant, double[] sigma)
     {
         var (planes, off) = (Array.ConvertAll(light, static plane => new float[plane.Length]), Array.ConvertAll(light, static plane => new float[plane.Length]));
         for (var k = 0; k < _stars.Length; k++)
@@ -121,7 +127,10 @@ internal sealed class OtherStars
         {
             for (var i = 0; i < doubt.Length; i++)
             {
-                doubt[i] = Math.Max(doubt[i], (float)(off[c][i] / Math.Max(Least * sigma[c], OfGiant * giant[c][i])));
+                if (off[c][i] > 0)
+                {
+                    doubt[i] = Math.Max(doubt[i], (float)(off[c][i] / Math.Max(Least * sigma[c], OfGiant * giant(c, i))));
+                }
             }
         }
         return (planes, off, doubt);
@@ -141,7 +150,7 @@ internal sealed class OtherStars
 
     // The pixels round a star, ring by ring and in each direction by direction, but for those where a weaker star is the brightest: that one's light is
     // not off yet, a stronger one's is. A ring is two pixels wide, so each is in two of them. Written to start: where each of these places begins.
-    private ScratchMemory<int> ByRingAndDirection(int k, bool[] usable, int[] start)
+    private ScratchMemory<int> ByRingAndDirection(int k, Predicate<int> usable, int[] start)
     {
         var star = _stars[k];
         var rings = (start.Length - 1) / Directions;
@@ -159,7 +168,7 @@ internal sealed class OtherStars
         {
             foreach (var (at, x, y) in Box(star, rings + 1))
             {
-                if (usable[at] && _whose[at] <= k)
+                if (_whose[at] <= k && usable(at))
                 {
                     var (dx, dy) = (x - star.X, y - star.Y);
                     var ring = (int)(Math.Sqrt((dx * dx) + (dy * dy)) + .5);
@@ -204,6 +213,13 @@ internal sealed class OtherStars
         }
         var level = StatisticsHelper.MedianFast(levels);
         falls = Array.ConvertAll(GiantMath.FillGaps(falls), fall => Math.Max(fall - level, 0));
+
+        // From its brightest ring on a star's light only falls, so what lies round it like a ring is none of its. Taken for the star's once, it stayed so: the
+        // giant's light was read that much too low under it, and a ring of 3 noises stood on the plate.
+        for (var r = Array.IndexOf(falls, falls.Max()) + 1; r < falls.Length; r++)
+        {
+            falls[r] = Math.Min(falls[r], falls[r - 1]);
+        }
 
         // The level holds the star's own light still, up to half a noise and more of a strong one, and that much is missing all the way in: with nine stars
         // about a giant a whole noise was. What is known of the glow says how much it is against what stands over the level at half that distance, and how it

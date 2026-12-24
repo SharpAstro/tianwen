@@ -9,7 +9,7 @@ namespace TianWen.Lib.Tests;
 
 /// <summary>
 /// A telescope's spider draws the same lines through every star of a photo. Through a weak giant they are too faint to be found by
-/// themselves, and near it they passed for small stars in a row and stayed (#2910: at the three weaker giants on the photo of the
+/// themselves, and near it they passed for small stars in a row and stayed (#2913: at the three weaker giants on the photo of the
 /// Running Chicken Nebula of 2026-02-20). So <see cref="GiantStarRemoval"/> takes them along the lines of the photo's strongest cross.
 /// </summary>
 public class GiantStarSpiderTests(ITestOutputHelper output)

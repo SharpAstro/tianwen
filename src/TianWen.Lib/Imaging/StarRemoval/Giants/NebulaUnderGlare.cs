@@ -44,11 +44,11 @@ internal sealed class NebulaUnderGlare
     // On another photo the light is so many times more or less off. What the star itself lights up is so many times as high as the nebula is
     // uneven further out. Of 21 stars with a nebula on four photos twice is the likeliest for 14 and none for 6. Without twice here a star had
     // to do with none or eight times, which were as unlikely as each other, and the same star was given the one on one night and the other on
-    // the next (Electra, a pale disc on the first and none on the second).
+    // the next (Electra, a pale disc on the one and none on the other).
     private static readonly double[] OffTimes = [.125, .25, .5, 1, 2, 4], LitTimes = [0, 2, 8, 32, 128];
 
-    // The 21st is Electra on that first night, and eight times is wrong there, though e to the 3 likelier: the nebula came out as high as Maia's,
-    // where on the second night, and through a small telescope whose glow hides less of it, it is half as high. A smooth light round the star is
+    // The 21st is Electra on the night with the disc, and eight times is wrong there, though e to the 3 likelier: the nebula came out as high as
+    // Maia's, where on the other night, and through a small telescope whose glow hides less of it, it is half as high. A smooth light round the star is
     // also what the borrowed light is off by. So more than twice has to be this much likelier.
     private const double MoreLitCosts = 5;
 
