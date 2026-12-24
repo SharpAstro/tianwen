@@ -393,22 +393,14 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
 
     public virtual async ValueTask<double> GetRightAscensionAsync(CancellationToken cancellationToken)
     {
-        var response = await SendAndReceiveAsync('j', '1', null, cancellationToken);
-        if (SkywatcherProtocol.TryParseResponse(response, out var data) && data.Length >= 6)
-        {
-            _posRa = SkywatcherProtocol.DecodePosition(data.AsSpan(0, 6));
-        }
+        _posRa = await ReadStepsAsync('1', cancellationToken) ?? _posRa;
         await RememberPositionAsync(_isSlewingRa || _isSlewingDec, force: false, cancellationToken);
         return StepsToRa(_posRa, _posDec);
     }
 
     public virtual async ValueTask<double> GetDeclinationAsync(CancellationToken cancellationToken)
     {
-        var response = await SendAndReceiveAsync('j', '2', null, cancellationToken);
-        if (SkywatcherProtocol.TryParseResponse(response, out var data) && data.Length >= 6)
-        {
-            _posDec = SkywatcherProtocol.DecodePosition(data.AsSpan(0, 6));
-        }
+        _posDec = await ReadStepsAsync('2', cancellationToken) ?? _posDec;
         await RememberPositionAsync(_isSlewingRa || _isSlewingDec, force: false, cancellationToken);
         return StepsToDec(_posDec);
     }
@@ -441,14 +433,21 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
     /// Returns raw encoder position as long for the given axis.
     /// </summary>
     public async ValueTask<long?> GetAxisPositionAsync(TelescopeAxis axis, CancellationToken cancellationToken)
+        => await ReadStepsAsync(axis == TelescopeAxis.Primary ? '1' : '2', cancellationToken);
+
+    /// <summary>
+    /// Where an axis stands, in steps from home; null where the mount is not connected. A connected board that does not say it is a transient fault and
+    /// never a value (#810): the steps it was last seen at are those of a while ago, and a goto counted from them ends somewhere else.
+    /// </summary>
+    private async ValueTask<int?> ReadStepsAsync(char axis, CancellationToken cancellationToken)
     {
-        var axisChar = axis == TelescopeAxis.Primary ? '1' : '2';
-        var response = await SendAndReceiveAsync('j', axisChar, null, cancellationToken);
+        var response = await SendAndReceiveAsync('j', axis, null, cancellationToken);
         if (SkywatcherProtocol.TryParseResponse(response, out var data) && data.Length >= 6)
         {
             return SkywatcherProtocol.DecodePosition(data.AsSpan(0, 6));
         }
-        return null;
+
+        return Connected ? throw new IOException($"Skywatcher axis {axis} position :j{axis} got no valid reply ({response ?? "none"})") : null;
     }
 
     /// <inheritdoc/>
@@ -561,8 +560,15 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
                         return true;
                     }
                 }
-                _gotoTargetRa = double.NaN; // arrived (or attempts exhausted) -- goto complete
+                // Read before the goto is written off: where the board does not answer, the next poll comes back here, or the tracking below would never be
+                // resumed. One that was aborted or replaced by another meanwhile is not this poll's to end.
+                var goingTo = _gotoTargetRa;
                 await ReadPositionsAsync(cancellationToken);
+                if (_gotoTargetRa != goingTo)
+                {
+                    return !double.IsNaN(_gotoTargetRa);
+                }
+                _gotoTargetRa = double.NaN; // arrived (or attempts exhausted) -- goto complete
                 await RememberPositionAsync(moving: false, force: true, cancellationToken);
 
                 // A completed GoTo resumes sidereal tracking on a real SkyWatcher rig -- this mirrors
@@ -1282,13 +1288,12 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
         //   mount that has never moved is Normal and the connect-time pole sync round-trips to HA 0.
         // This is the REPORTING half of GSS's model; SkyToSteps is the CHOOSING half, and the two
         // must agree or a goto lands in a state it then mis-reports.
-        var response = await SendAndReceiveAsync('j', '2', null, cancellationToken);
-        if (SkywatcherProtocol.TryParseResponse(response, out var data) && data.Length >= 6 && _cprDec > 0)
+        if (_cprDec == 0 || await ReadStepsAsync('2', cancellationToken) is not { } steps)
         {
-            _posDec = SkywatcherProtocol.DecodePosition(data.AsSpan(0, 6));
-            return IsThroughThePole(_posDec) ? PointingState.ThroughThePole : PointingState.Normal;
+            return PointingState.Normal;
         }
-        return PointingState.Normal;
+        _posDec = steps;
+        return IsThroughThePole(steps) ? PointingState.ThroughThePole : PointingState.Normal;
     }
 
     /// <summary>
@@ -1504,17 +1509,11 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
         throw new TimeoutException($"{Name} was still slewing home after {HomeSlewTimeout.TotalMinutes:0} minutes");
     }
 
-    /// <summary>Reads both encoders into the cached positions; an unanswered read leaves its axis's cache as it was.</summary>
+    /// <summary>Reads both encoders into the cached positions, which stay as they were where the mount is not connected (<see cref="ReadStepsAsync"/>).</summary>
     private async ValueTask ReadPositionsAsync(CancellationToken cancellationToken)
     {
-        if (SkywatcherProtocol.TryParseResponse(await SendAndReceiveAsync('j', '1', null, cancellationToken), out var ra) && ra.Length >= 6)
-        {
-            _posRa = SkywatcherProtocol.DecodePosition(ra.AsSpan(0, 6));
-        }
-        if (SkywatcherProtocol.TryParseResponse(await SendAndReceiveAsync('j', '2', null, cancellationToken), out var dec) && dec.Length >= 6)
-        {
-            _posDec = SkywatcherProtocol.DecodePosition(dec.AsSpan(0, 6));
-        }
+        _posRa = await ReadStepsAsync('1', cancellationToken) ?? _posRa;
+        _posDec = await ReadStepsAsync('2', cancellationToken) ?? _posDec;
     }
 
     #endregion
@@ -1774,17 +1773,7 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
             await StopGotoOnConnectAsync('2', cancellationToken);
 
             // Query current positions
-            var posRaResponse = await SendAndReceiveAsync('j', '1', null, cancellationToken);
-            if (SkywatcherProtocol.TryParseResponse(posRaResponse, out var posRaData) && posRaData.Length >= 6)
-            {
-                _posRa = SkywatcherProtocol.DecodePosition(posRaData.AsSpan(0, 6));
-            }
-
-            var posDecResponse = await SendAndReceiveAsync('j', '2', null, cancellationToken);
-            if (SkywatcherProtocol.TryParseResponse(posDecResponse, out var posDecData) && posDecData.Length >= 6)
-            {
-                _posDec = SkywatcherProtocol.DecodePosition(posDecData.AsSpan(0, 6));
-            }
+            await ReadPositionsAsync(cancellationToken);
 
             // POSITION LOST (#1954): read the init bits BEFORE initialising, since :F sets them. A board that comes back from a
             // power loss reads home wherever the mount stands; it still connects, but refuses every move until the operator
@@ -1825,30 +1814,29 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
 
     protected override async Task<bool> DoDisconnectDeviceAsync(int connectionId, CancellationToken cancellationToken)
     {
-        if (connectionId == CONNECTION_ID_EXCLUSIVE)
+        if (connectionId != CONNECTION_ID_EXCLUSIVE || _deviceInfo.SerialDevice is not { } port)
         {
-            if (_deviceInfo.SerialDevice is { IsOpen: true } port)
+            return false;
+        }
+
+        if (port.CanExchange)
+        {
+            // Where it stands as the link goes: the last thing a crash or a power loss after this would need.
+            try
             {
-                // Where it stands as the link goes: the last thing a crash or a power loss after this would need.
-                try
-                {
-                    await ReadPositionsAsync(cancellationToken);
-                    await RememberPositionAsync(_isSlewingRa || _isSlewingDec, force: true, cancellationToken);
-                }
-                catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
-                {
-                    Logger.LogWarning(ex, "{Mount}: could not read its position as it disconnected", Name);
-                }
-                await port.WaitAsync(cancellationToken);
-                return await port.TryCloseAsync();
+                await ReadPositionsAsync(cancellationToken);
+                await RememberPositionAsync(_isSlewingRa || _isSlewingDec, force: true, cancellationToken);
             }
-            else if (_deviceInfo.SerialDevice is { })
+            catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
             {
-                return true;
+                Logger.LogWarning(ex, "{Mount}: could not read its position as it disconnected", Name);
             }
         }
-        return false;
+        return await port.CloseAfterExchangeAsync(cancellationToken);
     }
+
+    /// <inheritdoc/>
+    protected override bool TransportIsLost => _deviceInfo.SerialDevice is not { CanExchange: true };
 
     #endregion
 
@@ -1856,18 +1844,22 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
 
     private async ValueTask<string?> SendAndReceiveAsync(char cmd, char axis, string? data, CancellationToken cancellationToken)
     {
-        if (_deviceInfo.SerialDevice is not { IsOpen: true } port)
+        string? reply = null;
+        if (_deviceInfo.SerialDevice is { IsOpen: true } port)
         {
-            return null;
+            using var @lock = await port.WaitAsync(cancellationToken);
+            var command = SkywatcherProtocol.BuildCommand(cmd, axis, data);
+            if (await port.TryWriteAsync(command, cancellationToken))
+            {
+                reply = await port.TryReadTerminatedAsync(CrTerminator, cancellationToken);
+            }
         }
 
-        using var @lock = await port.WaitAsync(cancellationToken);
-        var command = SkywatcherProtocol.BuildCommand(cmd, axis, data);
-        if (!await port.TryWriteAsync(command, cancellationToken))
+        if (reply is null)
         {
-            return null;
+            ThrowIfConnectionLost();
         }
-        return await port.TryReadTerminatedAsync(CrTerminator, cancellationToken);
+        return reply;
     }
 
     /// <summary>
@@ -1894,6 +1886,7 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
     {
         if (_deviceInfo.SerialDevice is not { IsOpen: true } port)
         {
+            ThrowIfConnectionLost();
             throw new InvalidOperationException("Serial port is not connected");
         }
 
@@ -1901,6 +1894,7 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
         var command = SkywatcherProtocol.BuildCommand(cmd, axis, data);
         if (!await port.TryWriteAsync(command, cancellationToken))
         {
+            ThrowIfConnectionLost();
             throw new InvalidOperationException($"Failed to write command :{cmd}{axis}");
         }
         return new SkywatcherAck(await port.TryReadTerminatedAsync(CrTerminator, cancellationToken));
@@ -2054,7 +2048,7 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
         // A connected board that gives no valid status is a transient FAULT, never "stopped" (#810, #1956): the made-up
         // "stopped" ended a slew-wait mid-slew and read a tracking mount as stopped. GSServer faults the slew the same way
         // (SlewFault). The session's resilience layer retries or reconnects on the throw. Not connected keeps the neutral value.
-        if (_deviceInfo.SerialDevice is { IsOpen: true })
+        if (Connected || _deviceInfo.SerialDevice is { IsOpen: true })
         {
             throw new IOException($"Skywatcher axis {axis} status :f{axis} got no valid reply ({response ?? "none"})");
         }

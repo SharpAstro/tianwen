@@ -262,6 +262,9 @@ internal class QHYFocuserDriver(QHYDevice device, IServiceProvider serviceProvid
         return true;
     }
 
+    /// <inheritdoc/>
+    protected override bool TransportIsLost => _deviceInfo.Focuser is not { CanExchange: true };
+
     protected override async ValueTask<bool> InitDeviceAsync(CancellationToken cancellationToken)
     {
         if (_deviceInfo.Focuser is not { } focuser)

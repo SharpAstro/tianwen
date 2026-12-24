@@ -112,10 +112,18 @@ internal sealed class External(
 
     public async ValueTask<ISerialConnection> OpenSerialDeviceAsync(string address, int baud, Encoding encoding, bool assertControlLines = false, CancellationToken cancellationToken = default)
     {
-        // A port already open here is handed out again rather than opened twice (the second open would find it busy).
-        if (_serialConnections.TryGetValue(address, out var existing) && existing.IsOpen)
+        // A port already open here is handed out again rather than opened twice (the second open would find it busy). One that is lost is closed first:
+        // nothing goes through it any more, and its handle can still keep the port's name.
+        if (_serialConnections.TryGetValue(address, out var existing))
         {
-            return existing;
+            if (existing.CanExchange)
+            {
+                return existing;
+            }
+            if (existing.IsLost)
+            {
+                _ = await existing.TryCloseAsync().ConfigureAwait(false);
+            }
         }
 
         // Serial.Lib bounds the open (a stuck USB bridge, or a Bluetooth port connecting to its remote end, cannot hold

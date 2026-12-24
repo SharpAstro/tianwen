@@ -562,6 +562,22 @@ internal abstract partial class DALCameraDriver<TDevice, TDeviceInfo> : DALDevic
     }
 
     /// <summary>
+    /// Passes on what the SDK answered, noting where a refusal says that the camera itself is gone: unplugged, or back from that as one the SDK does not
+    /// know as open, for the next connect to open again (<see cref="IDeviceDriver.ConnectionLost"/>). One library says so in every answer and another only
+    /// of the exposure's status, so a refusal with another reason asks for that as well. Inside an SDK scope, as every call.
+    /// </summary>
+    private CMOSErrorCode Heard(CMOSErrorCode answer)
+    {
+        if (answer is not CMOSErrorCode.Success && (SaysGone(answer) ? answer : _deviceInfo.GetExposureStatus(out _)) is var said && SaysGone(said))
+        {
+            NoteConnectionLost($"its SDK answers {said}");
+        }
+        return answer;
+
+        static bool SaysGone(CMOSErrorCode code) => code is CMOSErrorCode.CameraRemoved or CMOSErrorCode.CameraClosed or CMOSErrorCode.InvalidId;
+    }
+
+    /// <summary>
     /// What the open camera's SDK says a control stands at. One it does not say is a fault and never a value, so that a resilient call asks again
     /// (<c>docs/architecture/driver-resilience.md</c>). A camera that is closed, or closing, is not asked and keeps <paramref name="whereNotOpen"/>.
     /// </summary>
@@ -570,9 +586,9 @@ internal abstract partial class DALCameraDriver<TDevice, TDeviceInfo> : DALDevic
         using var sdk = EnterSdk();
         if (!sdk.Entered)
         {
-            return ValueTask.FromResult(whereNotOpen);
+            return ConnectionLost ? ValueTask.FromException<T>(ConnectionGone()) : ValueTask.FromResult(whereNotOpen);
         }
-        if (_deviceInfo.GetControlValue(control, out var value, out _) is var code and not CMOSErrorCode.Success)
+        if (Heard(_deviceInfo.GetControlValue(control, out var value, out _)) is var code and not CMOSErrorCode.Success)
         {
             return ValueTask.FromException<T>(new IOException($"Could not read the {what} of {_device.DisplayName}: its SDK answered {code}",
                 OperationalException(code, $"Failed to read {control}, with error code {code}")));
@@ -593,8 +609,9 @@ internal abstract partial class DALCameraDriver<TDevice, TDeviceInfo> : DALDevic
         {
             throw NotConnectedException();
         }
-        else if (value < GainMin || value > GainMax || _deviceInfo.SetControlValue(CMOSControlType.Gain, value) is not CMOSErrorCode.Success)
+        else if (value < GainMin || value > GainMax || Heard(_deviceInfo.SetControlValue(CMOSControlType.Gain, value)) is not CMOSErrorCode.Success)
         {
+            ThrowIfConnectionLost();
             throw new ArgumentOutOfRangeException(nameof(value), value, $"Gain must be between {GainMin} and {GainMax} inclusive");
         }
         return ValueTask.CompletedTask;
@@ -615,8 +632,9 @@ internal abstract partial class DALCameraDriver<TDevice, TDeviceInfo> : DALDevic
         {
             throw NotConnectedException();
         }
-        else if (value < OffsetMin || value > OffsetMax || _deviceInfo.SetControlValue(CMOSControlType.BlackLevel, value) is not CMOSErrorCode.Success)
+        else if (value < OffsetMin || value > OffsetMax || Heard(_deviceInfo.SetControlValue(CMOSControlType.BlackLevel, value)) is not CMOSErrorCode.Success)
         {
+            ThrowIfConnectionLost();
             throw new ArgumentOutOfRangeException(nameof(value), value, $"Offset must be between {OffsetMin} and {OffsetMax} inclusive");
         }
         return ValueTask.CompletedTask;
@@ -648,7 +666,11 @@ internal abstract partial class DALCameraDriver<TDevice, TDeviceInfo> : DALDevic
             return false;
         }
 
-        InitCamera();
+        // Opened again after its connection was lost, the camera keeps the settings its owner published, as it does over a reset
+        // (FindAgainAndRestoreAsync). The exposure that was under way is gone with the handle it was started on.
+        InitCamera(publishSettings: !IsReopening);
+        Interlocked.Exchange(ref _camImageReady, IMAGE_STATE_NO_IMG);
+        _camState = CameraState.Idle;
         return true;
     }
 
@@ -894,7 +916,7 @@ internal abstract partial class DALCameraDriver<TDevice, TDeviceInfo> : DALDevic
             return _camState;
         }
 
-        if (_deviceInfo.GetExposureStatus(out var snapStatus) is CMOSErrorCode.Success)
+        if (Heard(_deviceInfo.GetExposureStatus(out var snapStatus)) is CMOSErrorCode.Success)
         {
             switch (snapStatus)
             {
@@ -940,7 +962,13 @@ internal abstract partial class DALCameraDriver<TDevice, TDeviceInfo> : DALDevic
         {
             throw NotConnectedException();
         }
-        else if (GetCameraStateInternal() is CameraState.Error)
+
+        var state = GetCameraStateInternal();
+        if (ConnectionLost)
+        {
+            return ValueTask.FromException<bool>(ConnectionGone());
+        }
+        else if (state is CameraState.Error)
         {
             return ValueTask.FromResult(false);
         }
@@ -950,8 +978,14 @@ internal abstract partial class DALCameraDriver<TDevice, TDeviceInfo> : DALDevic
         return ValueTask.FromResult(isReady);
     }
 
+    /// <summary>
+    /// A fault where the camera is gone: the state it was last in is no answer of its own, and it is this that a run takes for the camera's sign of life.
+    /// </summary>
     public ValueTask<CameraState> GetCameraStateAsync(CancellationToken cancellationToken = default)
-        => ValueTask.FromResult(GetCameraStateInternal());
+    {
+        var state = GetCameraStateInternal();
+        return ConnectionLost ? ValueTask.FromException<CameraState>(ConnectionGone()) : ValueTask.FromResult(state);
+    }
 
     public ValueTask<double> GetCCDTemperatureAsync(CancellationToken cancellationToken = default)
         => CanGetCCDTemperature
@@ -972,7 +1006,7 @@ internal abstract partial class DALCameraDriver<TDevice, TDeviceInfo> : DALDevic
         {
             throw OperationalException(CMOSErrorCode.GeneralError, "Getting cooler power on is not supported");
         }
-        else if (_deviceInfo.GetControlValue(CMOSControlType.CoolerPowerPercent, out var percentage, out _) is var code and not CMOSErrorCode.Success)
+        else if (Heard(_deviceInfo.GetControlValue(CMOSControlType.CoolerPowerPercent, out var percentage, out _)) is var code and not CMOSErrorCode.Success)
         {
             throw OperationalException(code, $"Failed to get cooler power, with error code {code}");
         }
@@ -998,7 +1032,7 @@ internal abstract partial class DALCameraDriver<TDevice, TDeviceInfo> : DALDevic
         {
             throw OperationalException(CMOSErrorCode.GeneralError, "Cooler on is not supported");
         }
-        else if (_deviceInfo.SetControlValue(CMOSControlType.CoolerOn, Convert.ToInt32(value)) is var code and not CMOSErrorCode.Success)
+        else if (Heard(_deviceInfo.SetControlValue(CMOSControlType.CoolerOn, Convert.ToInt32(value))) is var code and not CMOSErrorCode.Success)
         {
             throw OperationalException(code, $"Failed to turn cooler {(value ? "on" : "off")}, with error code {code}");
         }
@@ -1016,8 +1050,9 @@ internal abstract partial class DALCameraDriver<TDevice, TDeviceInfo> : DALDevic
         {
             throw OperationalException(CMOSErrorCode.GeneralError, "Cooler set CCD temp is not supported");
         }
-        else if (_deviceInfo.GetControlValue(CMOSControlType.TargetTemperature, out var val, out _) is not CMOSErrorCode.Success)
+        else if (Heard(_deviceInfo.GetControlValue(CMOSControlType.TargetTemperature, out var val, out _)) is not CMOSErrorCode.Success)
         {
+            ThrowIfConnectionLost();
             // NOT an error: a camera with no setpoint engaged has no target to report, which QHY
             // signals by answering out of band. Throwing here would be counted as a driver fault by
             // the resilience layer on EVERY telemetry poll and eventually trigger a spurious
@@ -1059,7 +1094,7 @@ internal abstract partial class DALCameraDriver<TDevice, TDeviceInfo> : DALDevic
         }
 
         var wholeDegrees = (int)Math.Round(value, MidpointRounding.AwayFromZero);
-        if (_deviceInfo.SetControlValue(CMOSControlType.TargetTemperature, wholeDegrees) is var code and not CMOSErrorCode.Success)
+        if (Heard(_deviceInfo.SetControlValue(CMOSControlType.TargetTemperature, wholeDegrees)) is var code and not CMOSErrorCode.Success)
         {
             throw OperationalException(code, $"Failed to set the cooler's target to {wholeDegrees} °C, with error code {code}");
         }
@@ -1095,7 +1130,7 @@ internal abstract partial class DALCameraDriver<TDevice, TDeviceInfo> : DALDevic
                 throw NotConnectedException();
             }
 
-            dataAfterExpErrorCode = _deviceInfo.GetDataAfterExposure(nativeBuffer.Pointer, expBufferSize);
+            dataAfterExpErrorCode = Heard(_deviceInfo.GetDataAfterExposure(nativeBuffer.Pointer, expBufferSize));
         }
         if (dataAfterExpErrorCode is not CMOSErrorCode.Success)
         {
@@ -1317,27 +1352,21 @@ internal abstract partial class DALCameraDriver<TDevice, TDeviceInfo> : DALDevic
                 var setStartXYErrorCode = _deviceInfo.SetStartPosition(settingsSnapshot.StartX, settingsSnapshot.StartY);
                 if (setROIErrorCode is not CMOSErrorCode.Success)
                 {
-                    _camState = CameraState.Error;
-                    throw OperationalException(setROIErrorCode, $"Failed to set ROI format: {settingsSnapshot}");
+                    throw StartRefused(setROIErrorCode, $"Failed to set ROI format: {settingsSnapshot}");
                 }
                 else if (setStartXYErrorCode is not CMOSErrorCode.Success)
                 {
-                    _camState = CameraState.Error;
-                    throw OperationalException(setStartXYErrorCode, $"Failed to set X-Y offset of ROI to x={settingsSnapshot.StartX}, y={settingsSnapshot.StartY}");
+                    throw StartRefused(setStartXYErrorCode, $"Failed to set X-Y offset of ROI to x={settingsSnapshot.StartX}, y={settingsSnapshot.StartY}");
                 }
             }
         }
         else if (getROIErrorCode is not CMOSErrorCode.Success)
         {
-            _camState = CameraState.Error;
-
-            throw OperationalException(getROIErrorCode, "Failed to retrieve current ROI format");
+            throw StartRefused(getROIErrorCode, "Failed to retrieve current ROI format");
         }
         else
         {
-            _camState = CameraState.Error;
-
-            throw OperationalException(getStartXYErrorCode, "Failed to retrieve X-Y offset of ROI");
+            throw StartRefused(getStartXYErrorCode, "Failed to retrieve X-Y offset of ROI");
         }
 
         // reallocate buffer if required
@@ -1359,15 +1388,13 @@ internal abstract partial class DALCameraDriver<TDevice, TDeviceInfo> : DALDevic
                 var setExposureErrorCode = _deviceInfo.SetControlValue(CMOSControlType.Exposure, durationInNanoSecs);
                 if (setExposureErrorCode is not CMOSErrorCode.Success)
                 {
-                    _camState = CameraState.Error;
-                    throw OperationalException(setExposureErrorCode, $"Failed to set exposure to {durationInNanoSecs} ns");
+                    throw StartRefused(setExposureErrorCode, $"Failed to set exposure to {durationInNanoSecs} ns");
                 }
             }
         }
         else
         {
-            _camState = CameraState.Error;
-            throw OperationalException(getExposureErrorCode, "Failed to retrieve current exposure settings");
+            throw StartRefused(getExposureErrorCode, "Failed to retrieve current exposure settings");
         }
 
         var startExposureErrorCode = frameType.NeedsOpenShutter
@@ -1389,8 +1416,14 @@ internal abstract partial class DALCameraDriver<TDevice, TDeviceInfo> : DALDevic
         }
         else
         {
+            throw StartRefused(startExposureErrorCode, $"Failed to start exposure frame type={frameType} duration={durationInNanoSecs} ns");
+        }
+
+        Exception StartRefused(CMOSErrorCode code, string message)
+        {
+            _ = Heard(code);
             _camState = CameraState.Error;
-            throw OperationalException(startExposureErrorCode, $"Failed to start exposure frame type={frameType} duration={durationInNanoSecs} ns");
+            return OperationalException(code, message);
         }
     }
 
@@ -1422,7 +1455,7 @@ internal abstract partial class DALCameraDriver<TDevice, TDeviceInfo> : DALDevic
         var startCode = selfTimed
             ? _deviceInfo.PulseGuideOn(guideDirection, duration)
             : _deviceInfo.PulseGuideOn(guideDirection);
-        if (startCode is var code and not CMOSErrorCode.Success)
+        if (Heard(startCode) is var code and not CMOSErrorCode.Success)
         {
             throw OperationalException(code, $"Failed to pulse guide {guideDirection} for {duration:o}");
         }
