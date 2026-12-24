@@ -94,7 +94,12 @@ internal sealed class StubAlpacaServer : HttpMessageHandler
         }
         if (request.Method == HttpMethod.Put)
         {
-            _sent.Enqueue((member, request.Content is { } form ? await form.ReadAsStringAsync(cancellationToken) : ""));
+            var form = request.Content is { } content ? await content.ReadAsStringAsync(cancellationToken) : "";
+            _sent.Enqueue((member, form));
+            if (member is "connected")
+            {
+                _values[member] = form.EndsWith("Connected=false", StringComparison.Ordinal) ? "false" : "true";
+            }
             return Json("""{"ClientTransactionID":0,"ServerTransactionID":0,"ErrorNumber":0,"ErrorMessage":""}""");
         }
 

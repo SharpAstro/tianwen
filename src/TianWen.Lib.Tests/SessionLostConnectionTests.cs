@@ -255,6 +255,17 @@ public class SessionLostConnectionTests(ITestOutputHelper output)
 
     #region The focuser
 
+    /// <summary>A run that last saw its focuser standing at 1000.</summary>
+    private async Task<SessionTestContext> FocuserAtAThousandAsync(CancellationToken ct)
+    {
+        var ctx = await SessionTestHelper.CreateSessionAsync(output, cancellationToken: ct);
+        ctx.Session.AllocateObservableState();
+        ctx.Focuser.CountsFrom(1000);
+        await ctx.Session.PollDeviceStatesAsync(ct);
+        ctx.Session.CameraStates[0].FocusPosition.ShouldBe(1000, "premise");
+        return ctx;
+    }
+
     /// <summary>
     /// A move is told again where the call failed, since it goes to an absolute position. To a focuser that was started again and counts from zero that position is
     /// somewhere else: this one stood at 1000 and would have been driven 1100 steps out.
@@ -263,9 +274,7 @@ public class SessionLostConnectionTests(ITestOutputHelper output)
     public async Task AFocuserThatCountsDifferentlyIsNotToldToGoOn()
     {
         var ct = TestContext.Current.CancellationToken;
-        var ctx = await SessionTestHelper.CreateSessionAsync(output, cancellationToken: ct);
-        ctx.Focuser.CountsFrom(1000);
-        await ctx.Session.PollDeviceStatesAsync(ct);
+        var ctx = await FocuserAtAThousandAsync(ct);
         UnplugForAMoment(ctx.Focuser, _ =>
         {
             ctx.Focuser.CountsFrom(0);
@@ -289,9 +298,7 @@ public class SessionLostConnectionTests(ITestOutputHelper output)
     public async Task AFocuserThatAPollFindsToCountDifferentlyIsNotToldToGoOnEither()
     {
         var ct = TestContext.Current.CancellationToken;
-        var ctx = await SessionTestHelper.CreateSessionAsync(output, cancellationToken: ct);
-        ctx.Focuser.CountsFrom(1000);
-        await ctx.Session.PollDeviceStatesAsync(ct);
+        var ctx = await FocuserAtAThousandAsync(ct);
         UnplugForAMoment(ctx.Focuser, _ =>
         {
             ctx.Focuser.CountsFrom(0);
@@ -310,9 +317,7 @@ public class SessionLostConnectionTests(ITestOutputHelper output)
     public async Task AFocuserThatStoppedOnItsWayIsToldAgain()
     {
         var ct = TestContext.Current.CancellationToken;
-        var ctx = await SessionTestHelper.CreateSessionAsync(output, cancellationToken: ct);
-        ctx.Focuser.CountsFrom(1000);
-        await ctx.Session.PollDeviceStatesAsync(ct);
+        var ctx = await FocuserAtAThousandAsync(ct);
         UnplugForAMoment(ctx.Focuser, _ =>
         {
             ctx.Focuser.CountsFrom(1040);

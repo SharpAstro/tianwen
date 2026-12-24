@@ -2,6 +2,7 @@ using System;
 using System.Collections;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.IO;
 using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
@@ -193,7 +194,7 @@ public class DALCameraRecoveryTests(ITestOutputHelper output)
     }
 
     [Fact]
-    public async Task ACameraThatDoesNotComeBackAfterItsResetIsLeftInErrorAndSaysSo()
+    public async Task ACameraThatDoesNotComeBackAfterItsResetIsGoneUntilAConnectFindsIt()
     {
         var (camera, state, time) = await NewConnectedCameraAsync(canReset: true);
         state.EnumerationsUntilBackAfterReset = int.MaxValue;
@@ -205,7 +206,12 @@ public class DALCameraRecoveryTests(ITestOutputHelper output)
             camera.StartExposureAsync(Exposure, cancellationToken: TestContext.Current.CancellationToken).AsTask());
 
         state.ResetCount.ShouldBe(1);
-        (await camera.GetCameraStateAsync(TestContext.Current.CancellationToken)).ShouldBe(CameraState.Error);
+        (camera.Connected, camera.ConnectionLost).ShouldBe((true, true));
+        await Should.ThrowAsync<IOException>(camera.GetCameraStateAsync(TestContext.Current.CancellationToken).AsTask());
+
+        state.EnumerationsLeft = 1;
+        await camera.ConnectAsync(TestContext.Current.CancellationToken);
+        (await camera.GetCameraStateAsync(TestContext.Current.CancellationToken)).ShouldBe(CameraState.Idle);
     }
 
     [Fact]
@@ -244,7 +250,7 @@ public class DALCameraRecoveryTests(ITestOutputHelper output)
     }
 
     [Fact]
-    public async Task ACameraWhoseSdkRefusesItsInitAfterItsResetIsLeftInErrorAndSaysSo()
+    public async Task ACameraWhoseSdkRefusesItsInitAfterItsResetIsGoneAndItsHandleStaysToBeClosed()
     {
         var (camera, state, time) = await NewConnectedCameraAsync(canReset: true);
         state.LoseNext = 2;
@@ -259,7 +265,7 @@ public class DALCameraRecoveryTests(ITestOutputHelper output)
         state.ResetCount.ShouldBe(1);
         state.StartCount.ShouldBe(2, "no exposure is started on a handle its SDK refused");
         state.CallsBeforeSdkStep.ShouldBe(0, "nothing is read or set on a handle its SDK refused");
-        (await camera.GetCameraStateAsync(TestContext.Current.CancellationToken)).ShouldBe(CameraState.Error);
+        (camera.Connected, camera.ConnectionLost).ShouldBe((true, true));
 
         // The refused handle stays open for the disconnect to close, as a camera that does not come back leaves none.
         state.Opens.ShouldBe(2);

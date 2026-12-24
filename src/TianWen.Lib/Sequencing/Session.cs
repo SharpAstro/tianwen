@@ -947,9 +947,9 @@ internal partial record Session(
     /// <summary>
     /// Allocates the per-telescope observable-surface arrays (camera states, last-captured images, viewer
     /// channels, frame metrics + history) so the telemetry properties don't index empty arrays. Called at the
-    /// top of every run entry point (<see cref="RunAsync"/>, <see cref="RunFlatsOnlyAsync"/>).
+    /// top of every run entry point (<see cref="RunAsync"/>, <see cref="RunFlatsOnlyAsync"/>). Before it, a poll looks at no telescope.
     /// </summary>
-    private void AllocateObservableState()
+    internal void AllocateObservableState()
     {
         _cameraStates = CameraExposureState.UnsetFor(Setup.Telescopes.Length);
         ReleaseCapturedImages();

@@ -535,8 +535,8 @@ DAL vendor:
    `ResetDevice()`, re-find it by the same identity `DoConnectDeviceAsync` uses (up to 20 s), re-run
    `InitCamera`, and restore the driver's settings (ROI, binning, bit depth, fast readout) plus gain,
    offset, white balance, cooler target and cooler on, read from the wedged device before the reset.
-   A camera that does not come back leaves the driver in `CameraState.Error` and throws, which the
-   session's own rungs then handle. A frame that arrives clears the count.
+   A camera that does not come back is gone for its driver ([above](#a-connection-that-is-gone)), which
+   throws: a run goes on trying to open it, every ten seconds. A frame that arrives clears the count.
 
 Measured on a ToupTek G3M678M 2026-09-23, the one body that can reset from software today: 1 lost
 trigger in 600 with no SDK event at all (only the deadline sees it; the next trigger worked), and video
