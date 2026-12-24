@@ -135,6 +135,8 @@ session produces is added to `RecipeKey`, or a resume keeps the old outputs. A b
 every store a bake: a session of `OldestKeptRecipe` or later is left as it is, the build says which
 recipe made it, and `--rebuild-session` makes it again by name (recipe 6, #2815, keeps recipe 5's).
 Raise `OldestKeptRecipe` with a change that every store has to take.
+A kept session stays whole: one a resume would register again (its retained master missing, or a PSF
+record to measure from the lights) is made again, tiles and all, never given a newer stack beside them.
 Goal: train our own CNN denoiser (`IDenoiseEnhancer`) and non-stellar deconvolver
 (`INonStellarDeconvolver`) on the user's own image archive, shipped as versioned ONNX models through
 the existing `TianWen.AI` / `TianWen.AI.Imaging` stack; a third backend tier alongside RC-Astro

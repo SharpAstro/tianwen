@@ -61,8 +61,9 @@ public static class DatasetSessionLedger
 
     /// <summary>
     /// The oldest recipe whose sessions a resume leaves as they are. A later one that betters some sessions and spoils none need not cost
-    /// every store a bake: the build says how many are kept, and one is made again by its name (<c>--rebuild-session</c>). Raise it to
-    /// <see cref="RecipeVersion"/> with a change that every store has to take.
+    /// every store a bake: the build says how many are kept, and one is made again by its name (<c>--rebuild-session</c>). One that a
+    /// resume would register again anyway (its retained master missing, a PSF record to measure from the lights) is made again whole, never
+    /// given a later recipe's stack beside its own tiles. Raise it to <see cref="RecipeVersion"/> with a change that every store has to take.
     /// </summary>
     public const int OldestKeptRecipe = 5;
 

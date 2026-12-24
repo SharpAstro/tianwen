@@ -811,6 +811,74 @@ namespace TianWen.Lib.Tests
         }
 
         /// <summary>
+        /// A kept session of an older recipe stays whole (#2914's review): where a resume would register it again, to recover its
+        /// retained master or to measure a PSF record from its lights, it is made again, so no stack of today's recipe is left beside
+        /// the older one's tiles. A re-measure that reads the retained master leaves it kept.
+        /// </summary>
+        [Fact]
+        public async Task Run_Resume_MakesAKeptSessionAgain_WhereItWouldBeRegisteredAgain()
+        {
+            var ct = TestContext.Current.CancellationToken;
+            var root = Path.Combine(_dir, "archive");
+            var m42 = Path.Combine(root, "M42", "LIGHT");
+            Directory.CreateDirectory(m42);
+            Directory.CreateDirectory(Path.Combine(root, "DARK"));
+            RgbBayerSyntheticFixture.WriteSyntheticLights(m42);
+            RgbBayerSyntheticFixture.WriteSyntheticDarks(Path.Combine(root, "DARK"));
+
+            var outDir = Path.Combine(_dir, "out");
+            var options = new DatasetBuildOptions
+            {
+                ArchiveRoots = [root],
+                OutputDir = outDir,
+                MinExposure = TimeSpan.FromSeconds(0.5),
+                MaxExposure = TimeSpan.FromMinutes(5),
+                MinSubsPerSession = 4,
+                TileSize = 64,
+                CellsPerSession = 20,
+                SubsPerCell = 3,
+            };
+            var first = await DatasetBuildRunner.RunAsync(options, cancellationToken: ct);
+            first.Registered.ShouldBe(1);
+            var ledgerPath = Path.Combine(outDir, "stats", DatasetSessionLedger.FileName);
+            var psfPath = Path.Combine(outDir, "stats", DatasetPsfStore.FileName);
+
+            // The store as an older recipe left it: with no ledger, a record that proves the lights is entered as the oldest kept one.
+            async Task<string> KeptAsync()
+            {
+                File.Delete(ledgerPath);
+                (await DatasetBuildRunner.RunAsync(options with { Resume = true }, cancellationToken: ct)).Redone.ShouldBe(0);
+                var entry = (await DatasetSessionLedger.ReadAsync(ledgerPath, cancellationToken: ct)).Values.ShouldHaveSingleItem();
+                entry.RecipeVersion.ShouldBe(DatasetSessionLedger.OldestKeptRecipe);
+                return entry.SessionId;
+            }
+
+            async Task MadeAgainAsync(DatasetBuildOptions resume, string night)
+            {
+                var run = await DatasetBuildRunner.RunAsync(resume, cancellationToken: ct);
+                run.Redone.ShouldBe(1);
+                run.TotalTiles.ShouldBe(first.TotalTiles);
+                RetainedMasterStore.Exists(outDir, night).ShouldBeTrue();
+                (await DatasetSessionLedger.ReadAsync(ledgerPath, cancellationToken: ct))[night].RecipeVersion
+                    .ShouldBe(DatasetSessionLedger.RecipeVersion);
+            }
+
+            // Its retained master measured again is the older recipe's own stack, so it stays kept.
+            var night = await KeptAsync();
+            (await DatasetBuildRunner.RunAsync(options with { Resume = true, ForcePsfRemeasure = true }, cancellationToken: ct))
+                .Redone.ShouldBe(0);
+
+            // Its retained master gone.
+            RetainedMasterStore.Remove(outDir, night);
+            await MadeAgainAsync(options with { Resume = true }, night);
+
+            // Its PSF record gone, and asked for.
+            night = await KeptAsync();
+            File.Delete(psfPath);
+            await MadeAgainAsync(options with { Resume = true, FillMissingPsf = true }, night);
+        }
+
+        /// <summary>
         /// A night that is re-done takes its two flip sides with it (#2891's review). A side is written under an id of
         /// its own, so clearing the night's id alone kept the side's old master (the store never writes over a file that
         /// is there) and put the side's new rows beside its old ones, every tile of it counted twice, while the ledger

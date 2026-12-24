@@ -235,6 +235,18 @@ public static class DatasetBuildRunner
             }
             return false;
         }
+        // Whether a session whose tiles stand would still have its lights registered and stacked again below, to recover its master
+        // or to measure its PSF. A stack made now is this recipe's, so a kept session of an older one cannot take it beside its tiles.
+        bool RegistersAgain(string sessionId, IReadOnlyDictionary<string, DatasetPsfNoiseReport.SessionPsf> records)
+        {
+            var masterMissing = options.RetainSessionMasters && !RetainedMasterStore.Exists(outDir, sessionId);
+            if (!records.ContainsKey(sessionId))
+            {
+                return masterMissing || options.ForcePsfRemeasure || options.FillMissingPsf;
+            }
+            // The subs alone are measured without a stack, and a retained master that is there is measured as it is.
+            return !options.RemeasureSubs && (options.RetainSessionMasters ? masterMissing : options.ForcePsfRemeasure);
+        }
         // How far each stack's pixel rows, columns and checkerboard stand from the pixels between them (#2815), said where it is made: a
         // striped stack looks like any other in every number of the report.
         string StripesOf(string sessionId, Image master)
@@ -465,6 +477,13 @@ public static class DatasetBuildRunner
                     && entry.Fingerprint != DatasetSessionLedger.FingerprintOf(session, calibrationDigest, recipeKey, entry.RecipeVersion))
                 {
                     staleBecause = "inputs changed";
+                }
+                // A kept session stays whole: one that would be registered again is made again, tiles and all, so no master or
+                // PSF record of this recipe stands beside an older one's tiles.
+                else if (staleBecause is null && entry is { RecipeVersion: < DatasetSessionLedger.RecipeVersion }
+                    && RegistersAgain(session.Id, psfBySession))
+                {
+                    staleBecause = $"recipe {entry.RecipeVersion} session would be registered again";
                 }
                 // Present AND incomplete. A MISSING master is not a changed input: retention is
                 // best-effort, a store built with it off has none, and the forced re-measure path
