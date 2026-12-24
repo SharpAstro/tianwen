@@ -120,6 +120,11 @@ internal partial record Session
     private SiteConditions ResolveSiteConditions()
         => SiteConditions.Resolve(Setup.Weather?.Driver is { Connected: true } weather ? weather : null);
 
+    /// <summary>
+    /// The wait for dark. A mount that was left tracking rests from here on, whether there is something to wait for or not: the rough focus starts it again
+    /// (<see cref="InitialRoughFocusAsync"/>), once the cameras are cold.
+    /// </summary>
+    /// <exception cref="SessionFailedException">The mount cannot be stopped and tracked to its limit meanwhile, or it lost its position.</exception>
     internal async ValueTask WaitUntilTenMinutesBeforeAmateurAstroTwilightEndsAsync(CancellationToken cancellationToken)
     {
         // Wait until 10 minutes before the first scheduled observation starts.
@@ -142,12 +147,16 @@ internal partial record Session
         {
             _logger.LogInformation("Waiting {Diff} until 10 minutes before first observation at {FirstStart}",
                 diff, firstStart);
-            await _timeProvider.SleepAsync(diff, cancellationToken).ConfigureAwait(false);
+            if (await WaitAtRestAsync(waitUntil.UtcDateTime, _ => ValueTask.FromResult(_timeProvider.GetUtcNow().UtcDateTime), cancellationToken).ConfigureAwait(false) is { } ended)
+            {
+                throw new SessionFailedException(ended);
+            }
         }
         else
         {
             _logger.LogInformation("First observation at {FirstStart} already started or starting soon (diff={Diff})",
                 firstStart, diff);
+            await RestMountAsync(cancellationToken).ConfigureAwait(false);
         }
     }
 
@@ -176,9 +185,7 @@ internal partial record Session
     /// and every existing test) short-circuit at the first branch, so current behaviour is
     /// preserved exactly for those paths. Uses <see cref="GetMountUtcNowAsync"/> -- the same clock
     /// the observation-loop condition uses -- not <c>_timeProvider.GetUtcNow()</c>, so the two never
-    /// disagree. Sleeps in &lt;= 1 min chunks so cancellation stays responsive and the fake-time
-    /// pump in tests advances it naturally; cancellation unwinds via <see cref="OperationCanceledException"/>
-    /// like every other <c>SleepAsync</c> call site.
+    /// disagree. The mount rests meanwhile (<see cref="WaitAtRestAsync"/>).
     /// </remarks>
     internal async ValueTask<ScheduledStartOutcome> WaitForScheduledStartAsync(
         ScheduledObservation observation, DateTime sessionEndTime, CancellationToken cancellationToken)
@@ -216,19 +223,7 @@ internal partial record Session
             "Waiting {Wait} until scheduled start {Start:o} (lead {Lead}) of {Target}.",
             waitUntil - now, observation.Start, lead, observation.Target);
 
-        while (true)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            now = await GetMountUtcNowAsync(cancellationToken);
-            var remaining = waitUntil - now;
-            if (remaining <= TimeSpan.Zero)
-            {
-                break;
-            }
-
-            var chunk = remaining < TimeSpan.FromMinutes(1) ? remaining : TimeSpan.FromMinutes(1);
-            await _timeProvider.SleepAsync(chunk, cancellationToken).ConfigureAwait(false);
-        }
+        await WaitAtRestAsync(waitUntil, GetMountUtcNowAsync, cancellationToken).ConfigureAwait(false);
 
         // Pathological overshoot: only reachable with a clock that jumps a whole slot in one chunk.
         var startOfImaging = await GetMountUtcNowAsync(cancellationToken);
@@ -241,6 +236,32 @@ internal partial record Session
         }
 
         return ScheduledStartOutcome.Proceed;
+    }
+
+    /// <summary>
+    /// Waits until <paramref name="until"/> on <paramref name="clock"/> for a sky or a target that cannot be taken yet, with the mount at rest
+    /// (<see cref="RestMountAsync"/>) and looked at every minute: what is shown of it stays true, and one that cannot rest keeps its limits. Whoever waits
+    /// switches the tracking on again (<see cref="EnsureMountTracksAsync"/>).
+    /// </summary>
+    /// <returns>Null once the time has come; else what ended the wait, and ends the run (<see cref="MountEndsTheRun"/>).</returns>
+    private async ValueTask<string?> WaitAtRestAsync(DateTime until, Func<CancellationToken, ValueTask<DateTime>> clock, CancellationToken cancellationToken)
+    {
+        await RestMountAsync(cancellationToken).ConfigureAwait(false);
+        while (MountEndsTheRun is null)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var remaining = until - await clock(cancellationToken).ConfigureAwait(false);
+            if (remaining <= TimeSpan.Zero)
+            {
+                return null;
+            }
+
+            var chunk = remaining < TimeSpan.FromMinutes(1) ? remaining : TimeSpan.FromMinutes(1);
+            await _timeProvider.SleepAsync(chunk, cancellationToken).ConfigureAwait(false);
+            await PollDeviceStatesAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        return MountEndsTheRun;
     }
 
     internal async ValueTask<DateTime> SessionEndTimeAsync(DateTime startTime, CancellationToken cancellationToken)

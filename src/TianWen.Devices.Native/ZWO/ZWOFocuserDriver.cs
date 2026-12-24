@@ -9,29 +9,42 @@ using static ZWOptical.SDK.EAFFocuser.EAF_ERROR_CODE;
 
 namespace TianWen.Lib.Devices.ZWO;
 
+/// <remarks>
+/// What the open focuser's SDK does not say is a fault and never a value (<c>docs/architecture/driver-resilience.md</c>). A focuser that is closed, or
+/// closing, is not asked: it has no position, does not move and has no temperature.
+/// </remarks>
 internal class ZWOFocuserDriver(ZWODevice device, IServiceProvider sp) : DALDeviceDriverBase<ZWODevice, EAF_INFO>(device, sp), IFocuserDriver
 {
     public override string? DriverInfo => $"ZWO Electronic Focuser Driver v{DriverVersion}";
 
     protected override INativeDeviceIterator<EAF_INFO> NewIterator() => new DeviceIterator<EAF_INFO>();
 
+    protected override ValueTask<bool> InitDeviceAsync(CancellationToken cancellationToken)
+    {
+        using var sdk = EnterSdk();
+        if (sdk.Entered)
+        {
+            MaxStep = EAFGetMaxStep(ConnectionId, out var maxStep) is EAF_SUCCESS ? maxStep : _deviceInfo.MaxStep;
+        }
+
+        return ValueTask.FromResult(sdk.Entered);
+    }
+
     public bool Absolute => true;
 
     public ValueTask<bool> GetIsMovingAsync(CancellationToken cancellationToken = default)
-        => EAFIsMoving(ConnectionId, out var isMoving, out _) is var code && code is EAF_SUCCESS
-            ? ValueTask.FromResult(isMoving)
-            : throw new ZWODriverException(code, "Failed to determine if focuser is moving");
+        => ReadAsync(static id => (EAFIsMoving(id, out var isMoving, out _), isMoving), "moving state", false);
 
-    public int MaxIncrement => int.MinValue;
+    /// <summary>The whole travel: the SDK takes any target within it.</summary>
+    public int MaxIncrement => MaxStep;
 
-    public int MaxStep => EAFGetMaxStep(ConnectionId, out var maxStep) is var code && code is EAF_SUCCESS
-        ? maxStep
-        : throw new ZWODriverException(code, "Failed get max step size");
+    /// <summary>
+    /// The greatest position that was set in the focuser, else its model's. Read once, at the connect: the SDK does not say it while the focuser moves.
+    /// </summary>
+    public int MaxStep { get; private set; }
 
     public ValueTask<int> GetPositionAsync(CancellationToken cancellationToken = default)
-        => EAFGetPosition(ConnectionId, out var position) is var code && code is EAF_SUCCESS
-            ? ValueTask.FromResult(position)
-            : throw new ZWODriverException(code, "Failed to get focuser position");
+        => ReadAsync(static id => (EAFGetPosition(id, out var position), position), "position", FocuserPositions.None);
 
     public bool CanGetStepSize => false;
 
@@ -48,28 +61,38 @@ internal class ZWOFocuserDriver(ZWODevice device, IServiceProvider sp) : DALDevi
 
     public int BacklashStepsOut { get; set; } = -1;
 
+    /// <summary>NaN as well where the focuser has no usable temperature, which its SDK says with a general error.</summary>
     public ValueTask<double> GetTemperatureAsync(CancellationToken cancellationToken = default)
-        => ValueTask.FromResult(EAFGetTemp(ConnectionId, out var temp) is EAF_SUCCESS ? temp : double.NaN);
+        => ReadAsync(static id => EAFGetTemp(id, out var celsius) is var code && code is EAF_ERROR_GENERAL_ERROR ? (EAF_SUCCESS, double.NaN) : (code, celsius),
+            "temperature", double.NaN);
 
     public override string? Description { get; } = $"ZWO EAF driver using C# SDK wrapper v{EAFGetSDKVersion()}";
 
     public Task BeginHaltAsync(CancellationToken cancellationToken = default)
-    {
-        if (EAFStop(ConnectionId) is var code && code is EAF_SUCCESS)
-        {
-            return Task.CompletedTask;
-        }
-
-        throw new ZWODriverException(code, $"Failed to halt focuser");
-    }
+        => CommandAsync(EAFStop, $"Failed to halt {Name}");
 
     public Task BeginMoveAsync(int position, CancellationToken cancellationToken = default)
+        => CommandAsync(id => EAFMove(id, position), $"Failed to move {Name} to {position}");
+
+    /// <summary>What the open focuser's SDK says; <paramref name="whereNotOpen"/> where the focuser is closed, or closing.</summary>
+    private ValueTask<T> ReadAsync<T>(Func<int, (EAF_ERROR_CODE Code, T Value)> read, string what, T whereNotOpen)
     {
-        if (EAFMove(ConnectionId, position) is var code && code is EAF_SUCCESS)
+        using var sdk = EnterSdk();
+        if (!sdk.Entered)
         {
-            return Task.CompletedTask;
+            return ValueTask.FromResult(whereNotOpen);
         }
 
-        throw new ZWODriverException(code, $"Failed to move focuser to {position}");
+        var (code, value) = read(ConnectionId);
+        return code is EAF_SUCCESS
+            ? ValueTask.FromResult(value)
+            : ValueTask.FromException<T>(ZWODriverException.ForRefused(code, $"Failed to get the {what} of {Name}"));
+    }
+
+    private Task CommandAsync(Func<int, EAF_ERROR_CODE> command, string refusal)
+    {
+        using var sdk = EnterSdk();
+        var code = sdk.Entered ? command(ConnectionId) : EAF_ERROR_CLOSED;
+        return code is EAF_SUCCESS ? Task.CompletedTask : Task.FromException(ZWODriverException.ForRefused(code, refusal));
     }
 }

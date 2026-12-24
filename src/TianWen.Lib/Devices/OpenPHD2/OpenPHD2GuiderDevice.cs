@@ -25,8 +25,12 @@ public record class OpenPHD2GuiderDevice(Uri DeviceUri) : GuiderDeviceBase(Devic
         return (host.Address.ToString(), instanceId > 0 ? (uint)instanceId : 1);
     }
 
+    /// <summary>
+    /// The profile's name goes into the address as its last part. What would end that part early or read as an escape there is escaped here ("Rig #2" was cut
+    /// to "Rig", and so was "Rig #3"); everything else is left to <see cref="Uri"/>, so the addresses in saved profiles stay what they are.
+    /// </summary>
     internal static string MakeDeviceId(string host, uint instance, string? profileName = null) => profileName is { Length: > 0 }
-        ? $"{host}/{instance}/{profileName.Trim()}"
+        ? $"{host}/{instance}/{profileName.Trim().Replace("%", "%25").Replace("#", "%23").Replace("?", "%3F")}"
         : $"{host}/{instance}";
 
     internal static (string Host, uint InstanceId, string? ProfileName) ParseDeviceId(string deviceId)
@@ -44,7 +48,8 @@ public record class OpenPHD2GuiderDevice(Uri DeviceUri) : GuiderDeviceBase(Devic
 
         var host = deviceIdSplit[0];
 
-        if (deviceIdSplit.Length is 3 && deviceIdSplit[2] is { Length: > 0 } profileName && !string.IsNullOrWhiteSpace(profileName))
+        // The id is the address's path, where a space is "%20": the name is the one PHD2 knows its profile by.
+        if (deviceIdSplit.Length is 3 && Uri.UnescapeDataString(deviceIdSplit[2]) is var profileName && !string.IsNullOrWhiteSpace(profileName))
         {
             return (host, instanceId, profileName.Trim());
         }

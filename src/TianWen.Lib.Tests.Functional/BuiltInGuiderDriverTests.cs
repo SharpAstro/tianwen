@@ -85,6 +85,49 @@ public class BuiltInGuiderDriverTests(ITestOutputHelper output)
         (await driver.IsGuidingAsync(ct)).ShouldBeFalse();
     }
 
+    /// <summary>
+    /// What the end of a run does: the guiding stops, then the tracking, then the mount parks. The stop left the mount in the middle of a pulse, an OnStep refuses
+    /// both during one, and it tracked on after the night.
+    /// </summary>
+    [Fact(Timeout = 60_000)]
+    public async Task AnOnStepInAGuidePulseStopsAndParksOnceTheGuiderHasStopped()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var clock = new FakeTimeProviderWrapper(new DateTimeOffset(2025, 6, 15, 22, 0, 0, TimeSpan.Zero));
+        var sp = new FakeExternal(output, clock).BuildServiceProvider();
+        await using var mount = new FakeOnStepMountDriver(new FakeDevice(DeviceType.Mount, 1, new NameValueCollection
+        {
+            { DeviceQueryKey.Port.Key, "OnStep" },
+            { DeviceQueryKey.Latitude.Key, "48.2" },
+            { DeviceQueryKey.Longitude.Key, "16.3" }
+        }), sp);
+        await mount.ConnectAsync(ct);
+        await mount.SetTrackingAsync(true, ct);
+        await using var camera = new FakeCameraDriver(new FakeDevice(DeviceType.Camera, 1), sp);
+        await camera.ConnectAsync(ct);
+        camera.NumX = 512;
+        camera.NumY = 512;
+        var driver = new BuiltInGuiderDriver(new BuiltInGuiderDevice(new Uri("guider://BuiltInGuiderDevice/builtin?pulseGuideSource=Mount#Built-in Guider")), sp);
+        driver.LinkDevices(mount, camera);
+        await driver.ConnectAsync(ct);
+
+        clock.ExternalTimePump = true;
+        await driver.GuideAsync(settlePixels: 1.5, settleTime: 3, settleTimeout: 60, ct);
+        await clock.PumpUntilAsync(() => mount.SerialDevice is { IsPulseGuiding: true }, TimeSpan.FromMinutes(2), cancellationToken: ct);
+
+        async Task EndAsync()
+        {
+            await driver.StopCaptureAsync(TimeSpan.FromSeconds(5), ct);
+            await mount.SetTrackingAsync(false, ct);
+            await mount.ParkAsync(ct);
+        }
+        var ended = EndAsync(); // as far as it gets before the clock moves on
+        await clock.PumpUntilCompletedAsync(ended, TimeSpan.FromMinutes(1), cancellationToken: ct);
+        await ended;
+
+        (await mount.AtParkAsync(ct)).ShouldBeTrue();
+    }
+
     [Fact]
     public void GivenPulseGuideRouterWithCameraSourceThenRoutesToCamera()
     {

@@ -15,7 +15,7 @@ namespace TianWen.Lib.Devices.QHYCCD;
 internal sealed class QhyCfw3SerialProbe : ISerialProbe
 {
     public string Name => "QHYCFW3";
-    public int BaudRate => QHYSerialControlledFilterWheelDriver.CFW_BAUD;
+    public int BaudRate => QhyCfw3Connection.Baud;
     public Encoding Encoding => Encoding.ASCII;
     public ProbeExclusivity Exclusivity => ProbeExclusivity.Shared;
     // VRS is fixed-length (8 bytes, no terminator) so this probe runs last within its
@@ -29,14 +29,9 @@ internal sealed class QhyCfw3SerialProbe : ISerialProbe
 
     public async ValueTask<SerialProbeMatch?> ProbeAsync(string port, ISerialConnection conn, CancellationToken cancellationToken)
     {
-        var fwVersion = await QHYSerialControlledFilterWheelDriver.ProbeAsync(conn, cancellationToken);
-        if (fwVersion is null)
-        {
-            return null;
-        }
-
-        var slotCount = await QHYSerialControlledFilterWheelDriver.QuerySlotCountAsync(conn, cancellationToken);
-        if (slotCount <= 0)
+        var wheel = new QhyCfw3Connection(conn);
+        if (await wheel.ReadFirmwareAsync(asks: 1, cancellationToken) is not { } fwVersion
+            || await wheel.ReadSlotCountAsync(cancellationToken) is not { } slotCount)
         {
             return null;
         }

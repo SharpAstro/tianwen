@@ -20,16 +20,8 @@ internal class AlpacaFocuserDriver(AlpacaDevice device, IServiceProvider service
         _maxStep = await Client.GetIntAsync(BaseUrl, AlpacaDeviceType, AlpacaDeviceNumber, "maxstep", cancellationToken);
         TempCompAvailable = await Client.GetBoolAsync(BaseUrl, AlpacaDeviceType, AlpacaDeviceNumber, "tempcompavailable", cancellationToken);
 
-        try
-        {
-            StepSize = await Client.GetDoubleAsync(BaseUrl, AlpacaDeviceType, AlpacaDeviceNumber, "stepsize", cancellationToken);
-            CanGetStepSize = !double.IsNaN(StepSize);
-        }
-        catch
-        {
-            StepSize = double.NaN;
-            CanGetStepSize = false;
-        }
+        StepSize = await AskAsync(ct => Client.GetDoubleAsync(BaseUrl, AlpacaDeviceType, AlpacaDeviceNumber, "stepsize", ct), "step size", double.NaN, cancellationToken);
+        CanGetStepSize = !double.IsNaN(StepSize);
 
         _hasTemperature = await AnswersAsync(ReadTemperatureAsync, "temperature", cancellationToken);
 

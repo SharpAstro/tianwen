@@ -50,11 +50,40 @@ internal abstract class FakeDeviceDriverBase(FakeDevice fakeDevice, IServiceProv
     /// </summary>
     internal ConcurrentDictionary<string, int> UnansweredReads { get; } = new();
 
+    /// <summary>Test seam: told of a status read as it is asked, by the name of its method, for what happens between two of them.</summary>
+    internal Action<string>? ReadAsked { get; set; }
+
     /// <summary>
     /// Test seam: the device answers no status read at all, as one that lost its cable or its power, while its driver goes on saying it is connected, as an
     /// ASCOM or an Alpaca one does. What the driver knows without asking it goes on being answered.
     /// </summary>
     internal bool AnswersNothing { get; set; }
+
+    /// <summary>
+    /// Test seam: the device is gone and its driver knows it, as PHD2's does once PHD2 was closed or hangs: it is not connected, and no connect succeeds until
+    /// this is false again. It is not connected then either, before somebody connects it.
+    /// </summary>
+    internal bool IsGone
+    {
+        get => Volatile.Read(ref _isGone);
+        set
+        {
+            Volatile.Write(ref _isGone, value);
+            if (value)
+            {
+                Volatile.Write(ref _connected, false);
+                OnGone();
+            }
+        }
+    }
+
+    /// <summary>Called when the device is gone (<see cref="IsGone"/>). Override to end what it was doing.</summary>
+    protected virtual void OnGone() { }
+
+    /// <summary>What a connect fails with while the device is gone (<see cref="IsGone"/>).</summary>
+    protected virtual Exception NotThere() => new IOException($"{Name} is not there (test seam)");
+
+    private bool _isGone;
 
     /// <summary>What a status read answers, or the fault of one that goes unanswered.</summary>
     protected ValueTask<T> Answer<T>(T value, [CallerMemberName] string read = "")
@@ -71,6 +100,7 @@ internal abstract class FakeDeviceDriverBase(FakeDevice fakeDevice, IServiceProv
 
     private bool GoesUnanswered(string read)
     {
+        ReadAsked?.Invoke(read);
         if (AnswersNothing)
         {
             return true;
@@ -104,6 +134,11 @@ internal abstract class FakeDeviceDriverBase(FakeDevice fakeDevice, IServiceProv
 
     public ValueTask ConnectAsync(CancellationToken cancellationToken = default)
     {
+        if (IsGone)
+        {
+            return ValueTask.FromException(NotThere());
+        }
+
         SetConnect(true);
 
         return ValueTask.CompletedTask;

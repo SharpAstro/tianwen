@@ -116,4 +116,74 @@ public class JsonRpcClientTests
 
         (await seen.Task.WaitAsync(TimeSpan.FromSeconds(5), ct)).ShouldBe("GuideStep");
     }
+
+    /// <summary>
+    /// The other side closed the connection, which goes on saying that it is connected and takes the next request: nobody is left to answer it, and it
+    /// waited for ever.
+    /// </summary>
+    [Fact(Timeout = 30_000)]
+    public async Task ACallAfterTheOtherSideClosedFailsAtOnce()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var conn = new FakeLineConnection();
+        var told = "";
+        using var client = new JsonRpcClient(conn, onError: (ex, _) => told = ex.Message);
+        var loop = client.ReceiveLoopAsync(ct);
+        client.HasEnded.ShouldBeFalse();
+
+        conn.Dispose();
+        await loop;
+
+        client.HasEnded.ShouldBeTrue();
+        conn.IsConnected.ShouldBeTrue();
+        told.ShouldBe("The other side closed the connection");
+        await Should.ThrowAsync<JsonRpcException>(async () => await client.CallAsync("get", null, ct));
+        conn.Written.ShouldBeEmpty();
+    }
+
+    [Fact(Timeout = 30_000)]
+    public async Task ANotificationItsHandlerCannotTakeCostsThatNotificationAlone()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var conn = new FakeLineConnection();
+        var errors = new ConcurrentQueue<string>();
+        using var client = new JsonRpcClient(conn,
+            onNotification: (doc, _) => throw new InvalidOperationException("no such event"),
+            onError: (ex, context) => errors.Enqueue($"{ex.Message} while {context}"));
+        _ = client.ReceiveLoopAsync(ct);
+
+        conn.PushInbound("{\"Event\":\"Unheard\"}");
+        var call = client.CallAsync("get", null, ct);
+        conn.PushInbound("""{"jsonrpc":"2.0","id":1,"result":true}""");
+
+        using var response = await call;
+        response.RootElement.GetProperty("result").GetBoolean().ShouldBeTrue();
+        errors.ShouldBe(["no such event while handling: {\"Event\":\"Unheard\"}"]);
+    }
+
+    /// <summary>The owner that closes a connection while a notification is being handled has no fault to hear of.</summary>
+    [Fact(Timeout = 30_000)]
+    public async Task AnEndAskedForWhileANotificationIsHandledIsNoError()
+    {
+        var conn = new FakeLineConnection();
+        var errors = new ConcurrentQueue<Exception>();
+        var handling = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var client = new JsonRpcClient(conn,
+            onNotification: async (doc, token) =>
+            {
+                handling.TrySetResult();
+                await Task.Delay(Timeout.Infinite, token);
+            },
+            onError: (ex, _) => errors.Enqueue(ex));
+        using var owner = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        var loop = client.ReceiveLoopAsync(owner.Token);
+
+        conn.PushInbound("{\"Event\":\"Slow\"}");
+        await handling.Task;
+        await owner.CancelAsync();
+        await loop;
+
+        errors.ShouldBeEmpty();
+        client.HasEnded.ShouldBeTrue();
+    }
 }

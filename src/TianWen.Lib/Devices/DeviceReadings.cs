@@ -42,11 +42,14 @@ public readonly record struct CameraReading(
     /// <summary>The offset it stands at; null when it has none or cannot say. Nullable, so that <c>default(CameraReading)</c> says unknown, not 0.</summary>
     public int? Offset { get; init; }
 
-    /// <summary>The lowest offset it takes, or the first place in its list of them; null when it has none or does not say.</summary>
+    /// <summary>The lowest offset it takes, or the first place in its list of them; null when it has no offset to set.</summary>
     public int? OffsetMin { get; init; }
 
     /// <summary>The highest offset it takes, as <see cref="OffsetMin"/> the lowest.</summary>
     public int? OffsetMax { get; init; }
+
+    /// <summary>The names of its offsets, for one that takes the place of a name and no number; empty for any other, as <see cref="GainModes"/> for the gain.</summary>
+    public ImmutableArray<string> OffsetModes { get; init; } = [];
 
     /// <summary>The gain it stands at, or null when it has none or cannot say.</summary>
     public short? KnownGain => (UsesGainValue || UsesGainMode) && Gain != short.MinValue ? Gain : null;

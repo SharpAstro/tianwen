@@ -3,6 +3,8 @@ using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using Shouldly;
+using TianWen.Lib.Astrometry;
+using TianWen.Lib.Devices;
 using TianWen.Lib.Sequencing;
 using Xunit;
 
@@ -95,6 +97,27 @@ public class SessionSkyFlatsTests(ITestOutputHelper output)
         (await ctx.Session.TakeSkyFlatsAsync(TwilightPeriod.Dusk, ct)).ShouldBeTrue();
 
         (await ctx.Mount.AtParkAsync(ct)).ShouldBeFalse("the dusk block unparks at its slew, as the run's first move of the mount");
+    }
+
+    /// <summary>A mount limit that ended the run does not cost it its flats: the goto near the zenith leads away from the limit, and the tracking is off there.</summary>
+    [Fact(Timeout = 60_000)]
+    public async Task TakeSkyFlatsAsync_DawnAfterAMountLimit_StillSlewsNearTheZenith()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var ctx = await SessionTestHelper.CreateSessionAsync(
+            output, configuration: SkyFlatConfig with { FlatsPerFilter = 1 },
+            mountLimits: new MountLimitConfiguration(Enabled: true, MeridianWarnMinutes: 5.0, MeridianActionExtraMinutes: 5.0), cancellationToken: ct);
+        // An hour past the meridian, on the side it came from.
+        await ctx.Mount.SyncRaDecAsync(CoordinateUtils.ConditionRA(await ctx.Mount.GetSiderealTimeAsync(ct) - 1.0), 20.0, ct);
+        await ctx.Mount.SetSideOfPierAsync(PointingState.ThroughThePole, ct);
+        await ctx.Mount.SetTrackingAsync(true, ct);
+        await ctx.Session.PollDeviceStatesAsync(ct);
+        ctx.Session.MountLimitVerdict.Kind.ShouldBe(MountLimitKind.Meridian, "premise: the limit has acted");
+
+        (await ctx.Session.TakeSkyFlatsAsync(TwilightPeriod.Dawn, ct)).ShouldBeTrue();
+
+        (await ctx.Mount.GetDeclinationAsync(ct)).ShouldBe(await ctx.Mount.GetSiteLatitudeAsync(ct), 0.1);
+        (await ctx.Mount.IsTrackingAsync(ct)).ShouldBeFalse();
     }
 
     [Fact(Timeout = 60_000)]

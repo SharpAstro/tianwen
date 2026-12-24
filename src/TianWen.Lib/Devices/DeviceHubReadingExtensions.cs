@@ -43,8 +43,9 @@ public static class DeviceHubReadingExtensions
             var state = await logger.CatchAsync(camera.GetCameraStateAsync, cancellationToken, CameraState.NotConnected);
             var gain = await logger.CatchAsync(camera.GetGainAsync, cancellationToken, short.MinValue);
             var offset = camera.HasOffset ? await logger.CatchAsync(camera.GetOffsetAsync, cancellationToken, int.MinValue) : int.MinValue;
+            var offsetModes = !camera.UsesOffsetValue && camera.UsesOffsetMode && camera.Offsets is { Count: > 0 } offsets ? [.. offsets] : ImmutableArray<string>.Empty;
             (int? Least, int? Most) offsetRange = camera.UsesOffsetValue ? (camera.OffsetMin, camera.OffsetMax)
-                : camera.UsesOffsetMode && camera.Offsets is { Count: > 0 } offsets ? (0, offsets.Count - 1)
+                : offsetModes.Length > 0 ? (0, offsetModes.Length - 1)
                 : (null, null);
             var gainModes = camera.UsesGainMode && camera.Gains is { Count: > 0 } gains ? [.. gains] : ImmutableArray<string>.Empty;
             ImmutableArray<string> readoutModes = camera.ReadoutModes is { Count: > 1 } modes ? [.. modes] : [];
@@ -67,6 +68,7 @@ public static class DeviceHubReadingExtensions
                 Offset = offset != int.MinValue ? offset : null,
                 OffsetMin = offsetRange.Least,
                 OffsetMax = offsetRange.Most,
+                OffsetModes = offsetModes,
                 PreCool = hub.TryGetPreCoolReading(cameraUri, out var preCool) ? preCool : null
             };
         }

@@ -134,7 +134,7 @@ internal abstract class DeviceDriverBase<TDevice, TDeviceInfo>(TDevice device, I
             if (!connectSuccess)
             {
                 Volatile.Write(ref _connectionState, CONNECTION_FAILURE);
-                throw new InvalidOperationException($"Could not connect to device {_device.DeviceId} ({_device.DisplayName})");
+                throw ConnectFailure();
             }
 
             // CONNECTED while it initialises, since an initialisation talks to the device through the driver's own
@@ -174,6 +174,10 @@ internal abstract class DeviceDriverBase<TDevice, TDeviceInfo>(TDevice device, I
             _transition.Release();
         }
     }
+
+    /// <summary>What a connect that could not open the device throws. The reason goes into the message too: a job's Error and the GUI show that alone.</summary>
+    protected InvalidOperationException ConnectFailure(Exception? reason = null)
+        => new($"Could not connect to device {_device.DeviceId} ({_device.DisplayName}){(reason is null ? "" : $": {reason.Message}")}", reason);
 
     /// <summary>
     /// Closes the transport. A driver with nothing open (it never connected, it was disconnected already, or a connect

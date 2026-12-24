@@ -26,8 +26,8 @@ on their own:
 | `MeadeDeviceSource` | 9600 | 250ms | LX200 `:GVP#…` | Multi-command sequence |
 | `OnStepDeviceSource` | 9600 | 250ms | LX200 `:GVP#` + `^On[-]?Step` regex | First-connect can be slow |
 | `IOptronDeviceSource` | 28800 | 500ms | LX200-ish `:MRSVE#` | Different baud isolates it |
-| `QHYDeviceSource` (CFW3 phase) | 9600 | 500ms | `VRS` (3 ASCII bytes) | Probe in `QHYSerialControlledFilterWheelDriver.ProbeAsync` |
-| `QHYDeviceSource` (QFOC phase) | 9600 | 1500ms | JSON `{"cmd_id":1}` | Probe in `QHYFocuserDriver.ProbeAsync` |
+| `QHYDeviceSource` (CFW3 phase) | 9600 | 500ms | `VRS` (3 ASCII bytes) | Now `QhyCfw3SerialProbe` |
+| `QHYDeviceSource` (QFOC phase) | 9600 | 1500ms | JSON `{"cmd_id":1}` | Now `QfocSerialProbe` |
 
 Existing partial centralization: `IExternal.WaitForSerialPortEnumerationAsync()`
 serializes *enumeration* (single semaphore) and `External._serialConnections`

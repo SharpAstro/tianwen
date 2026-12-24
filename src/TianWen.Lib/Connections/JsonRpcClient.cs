@@ -27,6 +27,8 @@ SOFTWARE.
 using System;
 using System.Buffers;
 using System.Collections.Concurrent;
+using System.IO;
+using System.Net.Sockets;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
@@ -64,6 +66,13 @@ internal sealed class JsonRpcClient(
     // receive loop always finds the waiter, whatever the interleaving.
     private readonly ConcurrentDictionary<long, TaskCompletionSource<JsonDocument>> _pending = [];
     private long _messageId;
+    private int _ended;
+
+    /// <summary>
+    /// Whether the receive loop has ended, after which no request is answered any more. The socket does not tell: after the other side closed it in good order
+    /// it goes on saying that it is connected, and may take another request.
+    /// </summary>
+    public bool HasEnded => Volatile.Read(ref _ended) != 0;
 
     /// <summary>
     /// Reads and dispatches inbound messages until the connection closes (<c>ReadLineAsync</c> returns
@@ -71,6 +80,7 @@ internal sealed class JsonRpcClient(
     /// </summary>
     public async Task ReceiveLoopAsync(CancellationToken cancellationToken)
     {
+        var closedByPeer = false;
         string? line = null;
         try
         {
@@ -95,7 +105,8 @@ internal sealed class JsonRpcClient(
 
                 if (line is null)
                 {
-                    break; // peer disconnected
+                    closedByPeer = true;
+                    break;
                 }
 
                 JsonDocument message;
@@ -123,14 +134,26 @@ internal sealed class JsonRpcClient(
                 }
                 else if (onNotification is { } handler)
                 {
-                    // Notification: the handler owns the document.
-                    await handler(message, cancellationToken).ConfigureAwait(false);
+                    // Notification: the handler owns the document. One it cannot take costs that notification: ending the loop over it would leave every
+                    // later request without its answer.
+                    try
+                    {
+                        await handler(message, cancellationToken).ConfigureAwait(false);
+                    }
+                    catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+                    {
+                        onError?.Invoke(ex, $"handling: {line}");
+                    }
                 }
                 else
                 {
                     message.Dispose();
                 }
             }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            // Closed by its owner while a notification was being handled: no fault.
         }
         catch (Exception ex)
         {
@@ -143,10 +166,19 @@ internal sealed class JsonRpcClient(
             // letting them hang.
             FailAllPending(new JsonRpcException("Connection closed before a response arrived"));
         }
+
+        if (closedByPeer)
+        {
+            // Told after the end is noted, so that whoever hears of it finds the connection gone.
+            onError?.Invoke(new EndOfStreamException("The other side closed the connection"), "reading from input stream");
+        }
     }
 
     private void FailAllPending(Exception reason)
     {
+        // Noted first, and with a full fence here and in CallAsync, which registers its request and then looks: a request under way is failed below, and one
+        // registered after that finds the note.
+        Interlocked.Exchange(ref _ended, 1);
         foreach (var kv in _pending)
         {
             if (_pending.TryRemove(kv.Key, out var pending))
@@ -186,7 +218,23 @@ internal sealed class JsonRpcClient(
         JsonDocument response;
         try
         {
-            if (!await connection.WriteLineAsync(buffer.WrittenMemory, cancellationToken).ConfigureAwait(false))
+            Interlocked.MemoryBarrier();
+            if (HasEnded)
+            {
+                throw new JsonRpcException($"The connection is closed, nobody is there to answer '{method}'");
+            }
+
+            bool sent;
+            try
+            {
+                sent = await connection.WriteLineAsync(buffer.WrittenMemory, cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is IOException or SocketException or ObjectDisposedException or InvalidOperationException)
+            {
+                throw new JsonRpcException($"Failed to send request '{method}': {ex.Message}", inner: ex);
+            }
+
+            if (!sent)
             {
                 throw new JsonRpcException($"Failed to send request '{method}'");
             }

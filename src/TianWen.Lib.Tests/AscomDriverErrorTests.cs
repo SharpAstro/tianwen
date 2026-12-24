@@ -1,7 +1,11 @@
 using System;
+using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
+using System.Threading.Tasks;
 using Shouldly;
+using TianWen.Lib.Devices;
+using TianWen.Lib.Devices.Ascom;
 using TianWen.Lib.Devices.Ascom.ComInterop;
 using Xunit;
 
@@ -12,8 +16,22 @@ namespace TianWen.Lib.Tests;
 /// the driver's own over beside it; that was not taken, so "not implemented" and "the mount did not answer" were the same failure, in nobody's words.
 /// </summary>
 [SupportedOSPlatform("windows")]
-public class AscomDriverErrorTests
+public class AscomDriverErrorTests(ITestOutputHelper output)
 {
+    /// <summary>They are what a job of the node and the GUI show of a connect that failed. They were in the log alone.</summary>
+    [Fact(Timeout = 30_000)]
+    public async Task AConnectThatFailsSaysWhyInTheDriversOwnWords()
+    {
+        var com = new ScriptedAscomObject(new Dictionary<string, object> { ["Connected"] = false });
+        com.Fail("Connected", unchecked((int)0x80040501), "COM7 is in use by another program.");
+        await using var focuser = new AscomFocuserDriver(new AscomDevice(DeviceType.Focuser, "ASCOM.Scripted.Focuser", "Scripted focuser"), com.ServicesFor(new RecordingLogger(), output));
+
+        var failure = await Should.ThrowAsync<InvalidOperationException>(async () => await focuser.ConnectAsync(TestContext.Current.CancellationToken));
+
+        failure.Message.ShouldBe("Could not connect to device ASCOM.Scripted.Focuser (Scripted focuser): COM7 is in use by another program.");
+        focuser.Connected.ShouldBeFalse();
+    }
+
     [Theory]
     [InlineData(nameof(DriverThatRaisesErrors.NotImplemented), unchecked((int)0x80040400), "Property read NotImplemented is not implemented in this driver.")]
     [InlineData(nameof(DriverThatRaisesErrors.Lost), unchecked((int)0x80040500), "The mount did not answer.")]

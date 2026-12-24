@@ -31,7 +31,7 @@ internal partial record Session(
 
     const int UNINITIALIZED_OBSERVATION_INDEX = -1;
 
-    private readonly ConcurrentQueue<GuiderEventArgs> _guiderEvents = [];
+    private readonly ConcurrentQueue<GuidingErrorEventArgs> _guidingErrors = [];
     private readonly ConcurrentDictionary<int, FrameMetrics[]> _baselineByObservation = [];
     // Focus-drift baselines, and the samples collecting them, one per acquisition setting (#820).
     private readonly ConcurrentDictionary<DriftBaselineKey, FrameMetrics> _driftBaselines = [];
@@ -87,6 +87,8 @@ internal partial record Session(
     private volatile string? _guiderState;
     private volatile SettleProgress? _guiderSettleProgress;
     private volatile bool _ditherPending;
+    /// <summary>Whether the next guide sample is marked as a dither's on the graph.</summary>
+    internal bool IsDitherPending => _ditherPending;
     /// <summary>One open per-exposure guide tally per OTA (#2100); null while no window is open.</summary>
     private ExposureGuideTally?[] _exposureTallies = [];
     private TimeSpan _guideExposure;
@@ -128,6 +130,10 @@ internal partial record Session(
     private bool _limitActed;
     private bool _limitReached;
     private MountLimitVerdict _limitVerdict = MountLimitVerdict.Clear;
+
+    // The mount is at rest, or in a goto that began at rest and has not been clear of the limits since. True until it was first looked at. See
+    // EnforceMountLimitsAsync.
+    private bool _stoodStill = true;
 
     // P5 (mount-safety-limits.md): a mount that stops tracking WITHOUT being asked is reporting its own
     // limit (or a stall), and must be read as a limit stop rather than a fault -- or fought, since the
@@ -543,6 +549,13 @@ internal partial record Session(
         var mount = Setup.Mount.Driver;
         if (mount.Connected)
         {
+            // Whether it slews is asked first: all that is read after a "no" is of one pose. Asked after the hour angle, a flip that ended in between gave the
+            // hour angle of the one side with the pier side of the other, which is hours past the meridian limit.
+            // Slewing BEFORE tracking: on the SkyWatcher driver IsSlewingAsync is the goto-completion hook
+            // that resumes tracking, so read the other way round a poll can see "not slewing, not
+            // tracking" for a mount that is fine -- exactly the signature the driver-stop detector below
+            // looks for.
+            var isSlewing = await PollDriverReadAsync(mount, mount.IsSlewingAsync, _mountState.IsSlewing, cancellationToken);
             var ra = await PollDriverReadAsync(mount, mount.GetRightAscensionAsync, _mountState.RightAscension, cancellationToken);
             var dec = await PollDriverReadAsync(mount, mount.GetDeclinationAsync, _mountState.Declination, cancellationToken);
 
@@ -581,11 +594,6 @@ internal partial record Session(
             }
 
             var hourAngle = await PollDriverReadAsync(mount, mount.GetHourAngleAsync, _mountState.HourAngle, cancellationToken);
-            // Slewing BEFORE tracking: on the SkyWatcher driver IsSlewingAsync is the goto-completion hook
-            // that resumes tracking, so read the other way round a poll can see "not slewing, not
-            // tracking" for a mount that is fine -- exactly the signature the driver-stop detector below
-            // looks for.
-            var isSlewing = await PollDriverReadAsync(mount, mount.IsSlewingAsync, _mountState.IsSlewing, cancellationToken);
             var isTracking = await PollSignOfLifeAsync(mount, mount.IsTrackingAsync, cancellationToken) ?? _mountState.IsTracking;
             // The rate the mount really tracks at, whoever set it (the Preview's Track row shows it).
             var trackingRate = isTracking
@@ -684,7 +692,7 @@ internal partial record Session(
 
     /// <summary>
     /// Evaluates this rig's configured mechanical limits against the state just polled, and acts on
-    /// the verdict at most once per entry into the limit.
+    /// the verdict once per entry into the limit; again only where the mount did not stop.
     /// </summary>
     /// <remarks>
     /// <para>Lives on the poll rather than the imaging tick because the poll is what every slew
@@ -710,6 +718,21 @@ internal partial record Session(
             return;
         }
 
+        // Not clear, and not past anything: what was last found of it stands. (A mount that never said its pier side is judged without one.)
+        var pierSideIsOwed = _pierSideMayHaveMoved && _mountState.PierSide is not PointingState.Unknown;
+        if (!MountLimits.CanBeJudged(_mountState.IsSlewing || pierSideIsOwed, _mountState.PrimaryAxisAngleDeg))
+        {
+            return;
+        }
+
+        // The limit answers a mount that tracks past it, and a goto that goes there. One that stands past it was stopped there, by the node in the evening or
+        // by the limit last night, or is parked there: it goes no further, and the goto that follows takes it out. Told to stop for where it stood, a run ended
+        // at its first target.
+        if (!_mountState.IsSlewing)
+        {
+            _stoodStill = !_mountState.IsTracking;
+        }
+
         // The pointing state is what tells the decider which way the hour angle counts: a rig that has
         // flipped is safe however far west it tracks, and the first cut of this stopped every such rig
         // ~30 min after its flip. The axis angle, where the driver has one, makes even that moot -- it
@@ -726,22 +749,31 @@ internal partial record Session(
             MountLimits.TrustedPointingState(
                 mount.PointingStateSource, _mountState.PierSide, _verifiedPointingState),
             _mountState.PrimaryAxisAngleDeg,
-            _mountState.Altitude, _mountState.IsTracking, _limitActed, limits, _mountState.Declination);
+            _mountState.Altitude, _mountState.IsTracking && !_mountState.IsSlewing, _limitActed || _stoodStill, limits, _mountState.Declination);
         if (verdict.IsBreached)
         {
             // What the operator reads says what THIS mount will do: a tracker that cannot be stopped is not said to be
             // about to stop, or to have stopped (#1483).
-            verdict = verdict with { MountCannotBeStopped = MountLimits.CannotBeStopped(mount.CanSetTracking, mount.CanPark, verdict.Kind, limits) };
+            verdict = verdict with
+            {
+                MountCannotBeStopped = MountLimits.CannotBeStopped(mount.CanSetTracking, mount.CanPark, verdict.Kind, limits),
+                MountDoesNotTrack = verdict.Latched && !_limitActed,
+            };
         }
 
         if (!verdict.IsBreached)
         {
+            _stoodStill = false;
             if (Volatile.Read(ref _limitActed))
             {
                 _logger.LogInformation("Mount is clear of its safety limits again.");
                 Volatile.Write(ref _limitActed, false);
             }
-            _limitVerdict = verdict;
+            // The limit's own park takes the mount out of it. The run still ends on what it reached, and says so.
+            if (!_limitReached)
+            {
+                _limitVerdict = verdict;
+            }
             return;
         }
 
@@ -757,33 +789,9 @@ internal partial record Session(
         // mount nothing here can stop, that no command is sent. It said "Responding with StopTracking" of such a mount,
         // and a second line then repeated the verdict's own words (#2333).
         _logger.LogError("Mount safety limit: {Verdict} {Acting}", verdict.Describe(), verdict.ActingNote());
-        Volatile.Write(ref _limitActed, true);
         _limitReached = true;
         _mountStopCommanded = true;
-
-        // Stop tracking first in BOTH responses. A park is motion across a path nothing has checked,
-        // so the axis should not still be driving toward the limit while it is under way -- and if
-        // the park then fails, a stopped mount is a better place to have left the rig than a
-        // tracking one.
-        // Where the mount can, as MountLimitWatcher does: a tracker with no tracking-off (the SkyGuider Pro) is not
-        // asked for what it cannot do, and is not said to have stopped (#1483).
-        if (mount.CanSetTracking)
-        {
-            await ResilientInvokeAsync(
-                mount, ct => mount.SetTrackingAsync(false, ct),
-                ResilientCallOptions.NonIdempotentAction, cancellationToken);
-        }
-
-        if (verdict.Response is MountLimitResponse.Park && mount.CanPark)
-        {
-            await ResilientInvokeAsync(
-                mount, mount.ParkAsync, ResilientCallOptions.NonIdempotentAction, cancellationToken);
-        }
-        else if (verdict.Response is MountLimitResponse.Park && mount.CanSetTracking)
-        {
-            // A mount that can neither park nor stop was told so in the line that acts (ActingNote), once.
-            _logger.LogWarning("Mount safety limit asked for a park, but this mount cannot park; tracking was stopped instead.");
-        }
+        Volatile.Write(ref _limitActed, await MountLimitAction.CarryOutAsync(mount, verdict, _mountState.IsSlewing, _logger, cancellationToken));
     }
 
     internal void AppendGuideErrorSample(GuideErrorSample sample)

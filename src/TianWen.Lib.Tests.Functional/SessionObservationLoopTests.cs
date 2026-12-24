@@ -6,8 +6,10 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using TianWen.Lib.Astrometry;
 using TianWen.Lib.Devices;
 using TianWen.Lib.Devices.Fake;
+using TianWen.Lib.Devices.Skywatcher;
 using TianWen.Lib.Sequencing;
 using TianWen.Lib.Tests;
 using Xunit;
@@ -70,9 +72,16 @@ public class SessionObservationLoopTests(ITestOutputHelper output)
     /// Uses small time increments to avoid racing ahead of the observation loop.
     /// Returns when the loop completes or the wall-clock timeout expires.
     /// </summary>
-    private static async Task RunObservationLoopWithTimePumpAsync(
+    private static Task RunObservationLoopWithTimePumpAsync(
         SessionTestContext ctx,
         TimeSpan subExposure,
+        CancellationToken cancellationToken)
+        => RunObservationLoopWithTimePumpAsync(ctx, onIteration: null, cancellationToken);
+
+    /// <summary>The same, with <paramref name="onIteration"/> run between two advances of the clock.</summary>
+    private static async Task RunObservationLoopWithTimePumpAsync(
+        SessionTestContext ctx,
+        Func<int, ValueTask>? onIteration,
         CancellationToken cancellationToken)
     {
         // Enable external time pump mode: the obs loop's SleepAsync will wait for
@@ -83,7 +92,7 @@ public class SessionObservationLoopTests(ITestOutputHelper output)
 
         // Pump time in small increments: the obs loop yields on SleepAsync until
         // we advance past its target time, ensuring deterministic sequencing.
-        await ctx.TimeProvider.PumpUntilCompletedAsync(loopTask, TimeSpan.FromHours(24),
+        await ctx.TimeProvider.PumpUntilCompletedAsync(loopTask, TimeSpan.FromHours(24), onIteration,
             progress: () => ctx.Session.ImagingLoopTicks, cancellationToken: cancellationToken);
 
         loopTask.IsCompleted.ShouldBeTrue("observation loop should have completed within timeout");
@@ -1211,6 +1220,239 @@ public class SessionObservationLoopTests(ITestOutputHelper output)
 
         output.WriteLine($"Frames written: {ctx.Session.TotalFramesWritten}");
         output.WriteLine($"Final observation index: {ctx.Session.CurrentObservationIndex}");
+    }
+
+    /// <summary>Two targets, the second three hours after the first. Tracked on, the first is past the meridian limit after an hour and a half.</summary>
+    private static ScheduledObservation[] TwoTargetsHoursApart()
+        => [FiveMinutesOf("Early", 5.588, -5.391, TimeSpan.Zero), FiveMinutesOf("Late", 8.5, 20.0, TimeSpan.FromHours(3))];
+
+    private static ScheduledObservation FiveMinutesOf(string name, double ra, double dec, TimeSpan after) => new(
+        new Target(ra, dec, name, null),
+        WinterNightStart + after,
+        TimeSpan.FromMinutes(5),
+        AcrossMeridian: false,
+        FilterPlan: FilterPlanBuilder.BuildSingleFilterPlan(TimeSpan.FromSeconds(30)),
+        Gain: 0,
+        Offset: 0);
+
+    /// <summary>
+    /// A goto to the west goes past no limit: the tube changes sides on the way. Judged under way by the side it came from, two and a half hours west of the
+    /// meridian were two hours past the limit, and the run ended there.
+    /// </summary>
+    [Theory(Timeout = 120_000)]
+    [InlineData(null)]
+    [InlineData("LX200")]
+    [InlineData("OnStep")]
+    [InlineData("SkyWatcher")]
+    public async Task AGotoFromTheEastToTheWestReachesNoLimit(string? mountPort)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var ctx = await CreateWinterSessionAsync(
+            [FiveMinutesOf("East", 5.588, -5.391, TimeSpan.Zero), FiveMinutesOf("West", 2.3, 35.0, TimeSpan.FromMinutes(5))], mountPort: mountPort,
+            mountLimits: new MountLimitConfiguration(Enabled: true), coupleCameraToMount: false, cancellationToken: ct);
+        await ctx.Mount.SetSiteLatitudeAsync(48.2, ct);
+        await ctx.Mount.SetSiteLongitudeAsync(16.3, ct);
+        var frames = CaptureFrames(ctx);
+
+        await RunObservationLoopWithTimePumpAsync(ctx, onIteration: null, ct);
+
+        ctx.Session.MountLimitVerdict.IsBreached.ShouldBeFalse(ctx.Session.MountLimitVerdict.Describe());
+        frames.ShouldContain(f => f.TargetName == "East");
+        frames.ShouldContain(f => f.TargetName == "West");
+    }
+
+    /// <summary>
+    /// A mount that stands past its limit as the run begins, where the node stopped it in the evening or where it is parked level, is taken out of there by the
+    /// run's first goto. It was stopped on its way, and the run ended at its first target.
+    /// </summary>
+    [Theory(Timeout = 120_000)]
+    [InlineData(null)]
+    [InlineData("SkyWatcher")]
+    public async Task AMountThatStandsPastItsLimitAsTheRunBeginsIsTakenOutOfThere(string? mountPort)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var ctx = await CreateWinterSessionAsync([FiveMinutesOf("East", 5.588, -5.391, TimeSpan.Zero)], mountPort: mountPort,
+            mountLimits: new MountLimitConfiguration(Enabled: true), coupleCameraToMount: false, cancellationToken: ct);
+        await ctx.Mount.SetSiteLatitudeAsync(48.2, ct);
+        await ctx.Mount.SetSiteLongitudeAsync(16.3, ct);
+        var lst = await ctx.Mount.GetSiderealTimeAsync(ct);
+        if (mountPort is null)
+        {
+            await ctx.Mount.SyncRaDecAsync(CoordinateUtils.ConditionRA(lst - 6), 0, ct); // level in the west
+        }
+        else
+        {
+            // West first, which puts the tube on that side; an hour east of the meridian it is then an hour past it (SessionMountLimitTests).
+            await ctx.Mount.SyncRaDecAsync(CoordinateUtils.ConditionRA(lst - 1), 45, ct);
+            await ctx.Mount.SyncRaDecAsync(CoordinateUtils.ConditionRA(lst + 1), 45, ct);
+        }
+        await ctx.Mount.SetTrackingAsync(false, ct);
+        var frames = CaptureFrames(ctx);
+
+        await ctx.Session.PollDeviceStatesAsync(ct); // as the run does when it has connected its devices
+        var asItBegan = ctx.Session.MountLimitVerdict;
+        await RunObservationLoopWithTimePumpAsync(ctx, onIteration: null, ct);
+
+        asItBegan.IsBreached.ShouldBeTrue("premise: it stands past its limit");
+        ctx.Session.MountLimitVerdict.IsBreached.ShouldBeFalse(ctx.Session.MountLimitVerdict.Describe());
+        frames.ShouldNotBeEmpty();
+    }
+
+    /// <summary>
+    /// A goto that never comes to an end is given up after its time and sent again, a few times and no more. Nothing is imaged from it, under a mount that says
+    /// it is still on its way.
+    /// </summary>
+    [Theory(Timeout = 120_000)]
+    [InlineData(1, "First, Second")]
+    [InlineData(Session.MaxSlewAttemptsPerObservation, "Second")]
+    public async Task AGotoThatNeverEndsIsGivenUpAndSentAgain(int endless, string imaged)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var ctx = await CreateWinterSessionAsync(
+            [FiveMinutesOf("First", 5.588, -5.391, TimeSpan.Zero), FiveMinutesOf("Second", 8.5, 20.0, TimeSpan.FromMinutes(5))],
+            coupleCameraToMount: false, cancellationToken: ct);
+        var mount = ctx.Mount.ShouldBeOfType<FakeMountDriver>();
+        mount.EndlessGotos = endless;
+        var frames = CaptureFrames(ctx);
+
+        await RunObservationLoopWithTimePumpAsync(ctx, onIteration: null, ct);
+
+        mount.EndlessGotos.ShouldBe(0, "premise: each was sent");
+        string.Join(", ", frames.Select(f => f.TargetName).Distinct()).ShouldBe(imaged);
+    }
+
+    /// <summary>
+    /// A goto that comes to the mount's limit on its way ends there, and the run with it: neither the centring nor the next target sends the mount on, and no
+    /// camera exposes over the mount that stands.
+    /// </summary>
+    [Fact(Timeout = 120_000)]
+    public async Task AGotoThatComesToTheLimitEndsTheRunThere()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        // The limit is an hour before the meridian here, at 75 degrees of the RA axis, and the target close to it, at 87.
+        await using var ctx = await CreateWinterSessionAsync(
+            [FiveMinutesOf("Past it", 4.9, -5.0, TimeSpan.Zero), FiveMinutesOf("Before it", 8.5, 20.0, TimeSpan.FromMinutes(5))], mountPort: "SkyWatcher",
+            mountLimits: new MountLimitConfiguration(Enabled: true, MeridianWarnMinutes: -60, MeridianActionExtraMinutes: 0),
+            coupleCameraToMount: false, cancellationToken: ct);
+        await ctx.Mount.SetSiteLatitudeAsync(48.2, ct);
+        await ctx.Mount.SetSiteLongitudeAsync(16.3, ct);
+        var frames = CaptureFrames(ctx);
+
+        await RunObservationLoopWithTimePumpAsync(ctx, onIteration: null, ct);
+
+        ctx.Session.MountLimitVerdict.Kind.ShouldBe(MountLimitKind.Meridian, ctx.Session.MountLimitVerdict.Describe());
+        ctx.Session.CurrentObservationIndex.ShouldBe(0);
+        frames.ShouldBeEmpty();
+        ctx.Camera.LastExposureStartTime.ShouldBeNull("the scout takes no picture there either");
+        (await ctx.Mount.IsTrackingAsync(ct)).ShouldBeFalse();
+        (await ctx.Mount.GetAxisAngleAsync(TelescopeAxis.Primary, ct)).ShouldNotBeNull().ShouldBeInRange(75, 81);
+    }
+
+    /// <summary>
+    /// The mount rests in a gap between two targets. It tracked on with the first, past its limits and in the end to the pier: the poll keeps them, the wait
+    /// did not poll, and the node leaves a mount to the run that holds it. Here the run then ended on the limit as it went to the second target.
+    /// </summary>
+    [Fact(Timeout = 120_000)]
+    public async Task TheMountRestsInTheGapBetweenTwoTargets()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var ctx = await CreateWinterSessionAsync(TwoTargetsHoursApart(), mountPort: "SkyWatcher",
+            mountLimits: new MountLimitConfiguration(Enabled: true), coupleCameraToMount: false, cancellationToken: ct);
+        await ctx.Mount.SetSiteLatitudeAsync(48.2, ct);
+        await ctx.Mount.SetSiteLongitudeAsync(16.3, ct);
+        var frames = CaptureFrames(ctx);
+        bool? tracksInTheGap = null;
+        bool? shownToTrackInTheGap = null;
+        bool? guidesInTheGap = null;
+
+        await RunObservationLoopWithTimePumpAsync(ctx, async _ =>
+        {
+            if (tracksInTheGap is null && ctx.TimeProvider.GetUtcNow() >= WinterNightStart.AddHours(1))
+            {
+                tracksInTheGap = await ctx.Mount.IsTrackingAsync(ct);
+                shownToTrackInTheGap = ctx.Session.MountState.IsTracking;
+                guidesInTheGap = await ctx.Session.Setup.Guider.Driver.IsGuidingAsync(ct);
+            }
+        }, ct);
+
+        tracksInTheGap.ShouldBe(false);
+        shownToTrackInTheGap.ShouldBe(false);
+        guidesInTheGap.ShouldBe(false, "every correction would move an axis that stands still");
+        ctx.Session.MountLimitVerdict.IsBreached.ShouldBeFalse(ctx.Session.MountLimitVerdict.Describe());
+        frames.ShouldContain(f => f.TargetName == "Early");
+        frames.ShouldContain(f => f.TargetName == "Late");
+    }
+
+    /// <summary>A mount with no tracking-off tracks on through the gap, so it is looked at there, and the run ends as it comes to its limit.</summary>
+    [Fact(Timeout = 120_000)]
+    public async Task AMountThatCannotBeStoppedEndsTheRunInTheGapWhereItComesToItsLimit()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var ctx = await CreateWinterSessionAsync(TwoTargetsHoursApart(), mountLimits: new MountLimitConfiguration(Enabled: true),
+            coupleCameraToMount: false, cancellationToken: ct);
+        await ctx.Mount.SetTrackingAsync(true, ct);
+        ctx.Mount.ShouldBeOfType<FakeMountDriver>().CanSetTracking = false;
+        var frames = CaptureFrames(ctx);
+
+        await RunObservationLoopWithTimePumpAsync(ctx, onIteration: null, ct);
+
+        ctx.Session.MountLimitVerdict.Kind.ShouldBe(MountLimitKind.Meridian);
+        ctx.TimeProvider.GetUtcNow().ShouldBeLessThan(WinterNightStart.AddHours(2), "as it comes there, not at the next target");
+        ctx.Session.CurrentObservationIndex.ShouldBe(1);
+        frames.ShouldNotContain(f => f.TargetName == "Late");
+    }
+
+    /// <summary>A mount that loses its power in the gap is asked about there, and with nobody to answer nothing moves it any more.</summary>
+    [Fact(Timeout = 120_000)]
+    public async Task AMountThatLosesItsPositionInTheGapIsNotSentToTheNextTarget()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var ctx = await CreateWinterSessionAsync(TwoTargetsHoursApart(), mountPort: "SkyWatcher", coupleCameraToMount: false, cancellationToken: ct);
+        await ctx.Mount.SetSiteLatitudeAsync(48.2, ct);
+        await ctx.Mount.SetSiteLongitudeAsync(16.3, ct);
+        var board = ctx.Mount.ShouldBeAssignableTo<SkywatcherMountDriverBase<FakeDevice>>().ShouldNotBeNull()
+            .SerialConnection.ShouldBeOfType<FakeSkywatcherSerialDevice>();
+        var lost = false;
+
+        await RunObservationLoopWithTimePumpAsync(ctx, _ =>
+        {
+            if (!lost && ctx.TimeProvider.GetUtcNow() >= WinterNightStart.AddHours(1))
+            {
+                board.PowerCycle();
+                lost = true;
+            }
+            return ValueTask.CompletedTask;
+        }, ct);
+
+        ctx.Session.PositionLostEndsRun.ShouldBeTrue();
+        ctx.Session.FailureReason.ShouldNotBeNull().ShouldContain("lost power");
+        ctx.TimeProvider.GetUtcNow().ShouldBeLessThan(WinterNightStart.AddHours(2));
+        board.Steps.ShouldBe((0, 0));
+    }
+
+    /// <summary>A target that clears the horizon limit in a few minutes is waited for with the mount at rest, and taken with it tracking again.</summary>
+    [Fact(Timeout = 120_000)]
+    public async Task TheMountRestsWhileATargetRises()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        ScheduledObservation[] observations =
+        [
+            new(new Target(9.85, 0.0, "Rising", null), WinterNightStart, TimeSpan.FromMinutes(5), AcrossMeridian: false,
+                FilterPlan: FilterPlanBuilder.BuildSingleFilterPlan(TimeSpan.FromSeconds(30)), Gain: 0, Offset: 0),
+        ];
+        await using var ctx = await CreateWinterSessionAsync(observations, SessionTestHelper.DefaultConfiguration with { MinHeightAboveHorizon = 10 },
+            coupleCameraToMount: false, cancellationToken: ct);
+        var mount = ctx.Mount.ShouldBeOfType<FakeMountDriver>();
+        mount.RefusesToSlewAtRest = true;
+        await mount.SetTrackingAsync(true, ct);
+        var frames = CaptureFrames(ctx);
+        var rested = false;
+
+        await RunObservationLoopWithTimePumpAsync(ctx, async _ => rested |= !await mount.IsTrackingAsync(ct), ct);
+
+        rested.ShouldBeTrue();
+        mount.RefusedSlewCount.ShouldBe(0);
+        frames.ShouldNotBeEmpty();
     }
 
     /// <summary>

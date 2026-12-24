@@ -101,6 +101,14 @@ public class FakeCameraMountCouplingTests(ITestOutputHelper output)
         return pumped;
     }
 
+    /// <summary>Stops the guider and moves the clock on for it: a stop waits for the pulse the mount is in.</summary>
+    private static async Task StopGuiderAsync(FakeTimeProviderWrapper timeProvider, BuiltInGuiderDriver guider, CancellationToken ct)
+    {
+        var stop = guider.StopCaptureAsync(TimeSpan.FromSeconds(5), ct).AsTask();
+        await timeProvider.PumpUntilCompletedAsync(stop, TimeSpan.FromMinutes(1), clockHeld: PulsesOf(guider), cancellationToken: ct);
+        await stop;
+    }
+
     /// <summary>The clock waits for the guided mount's pulses: what a pump of these tests passes as <c>clockHeld</c> (#2330).</summary>
     private static Func<bool> PulsesOf(BuiltInGuiderDriver guider)
         => guider.MountDriver.ShouldNotBeNull("the guider is linked to its mount before its clock is pumped").HasAPulseToAttendTo;
@@ -335,7 +343,7 @@ public class FakeCameraMountCouplingTests(ITestOutputHelper output)
         guider.GuideDifferentStarReacquisitions.ShouldBeLessThanOrEqualTo(2,
             "an isolated re-lock is acceptable, but repeatedly swapping the guide star while supposedly locked is the reported instability");
 
-        await guider.StopCaptureAsync(TimeSpan.FromSeconds(5), ct);
+        await StopGuiderAsync(timeProvider, guider, ct);
     }
 
     /// <summary>
@@ -406,7 +414,7 @@ public class FakeCameraMountCouplingTests(ITestOutputHelper output)
         pumpedDuringSettle.TotalSeconds.ShouldBeLessThan(settleTimeoutSec,
             "settle must complete well within the timeout, not ride it out");
 
-        await guider.StopCaptureAsync(TimeSpan.FromSeconds(5), ct);
+        await StopGuiderAsync(timeProvider, guider, ct);
     }
 
     /// <summary>
@@ -467,7 +475,7 @@ public class FakeCameraMountCouplingTests(ITestOutputHelper output)
         guidingError.ShouldBeNull("a transient cloud during the first calibration must not abort the session -- the retry recovers");
         (await guider.IsGuidingAsync(ct)).ShouldBeTrue("once the cloud clears, the calibration retry must succeed and guiding must start");
 
-        await guider.StopCaptureAsync(TimeSpan.FromSeconds(5), ct);
+        await StopGuiderAsync(timeProvider, guider, ct);
     }
 
     /// <summary>
@@ -523,7 +531,7 @@ public class FakeCameraMountCouplingTests(ITestOutputHelper output)
         var stats = await guider.GetStatsAsync(ct);
         stats.ShouldNotBeNull();
 
-        await guider.StopCaptureAsync(TimeSpan.FromSeconds(5), ct);
+        await StopGuiderAsync(timeProvider, guider, ct);
 
         var ngDir = new System.IO.DirectoryInfo(System.IO.Path.Combine(external.ProfileFolder.FullName, "NeuralGuider"));
         var savedSamples = ngDir.Exists ? ngDir.GetFiles("*.ngm") : System.Array.Empty<System.IO.FileInfo>();
@@ -634,7 +642,7 @@ public class FakeCameraMountCouplingTests(ITestOutputHelper output)
         (await guider.IsGuidingAsync(ct)).ShouldBeTrue("must reach Guiding so a calibration is cached for reuse");
 
         // Stop (slew-to-target in a real session), cloud over, restart with the cached calibration.
-        await guider.StopCaptureAsync(TimeSpan.FromSeconds(5), ct);
+        await StopGuiderAsync(timeProvider, guider, ct);
 
         // Drain the loop's in-flight exposure before restarting; a real session slews for a
         // minute between stop and restart, so the camera is never still Exposing at re-start.
@@ -726,7 +734,7 @@ public class FakeCameraMountCouplingTests(ITestOutputHelper output)
         await PumpUntilStateAsync("Guiding");
         appState.ShouldBe("Guiding", "once the cloud clears the tracker re-acquires and the lost-lock flag clears");
 
-        await guider.StopCaptureAsync(TimeSpan.FromSeconds(5), ct);
+        await StopGuiderAsync(timeProvider, guider, ct);
     }
 
     /// <summary>

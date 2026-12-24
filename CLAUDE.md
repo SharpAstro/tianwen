@@ -112,7 +112,7 @@ Full rules: `docs/architecture/testing.md`, `docs/architecture/session-test-harn
 - **Any test that drives a `Session` is `[Collection("Session")]`** (it calls `SessionTestHelper.CreateSessionAsync`).
 - **No wall-clock timeout inside a test**: `[Fact(Timeout = ...)]` plus `TestContext.Current.CancellationToken`. A
   `Timeout` on a synchronous test does nothing. Never set `parallelAlgorithm: aggressive`.
-- A fake-clock `SleepAsync` throws on a cancelled token; a guider's `StopCaptureAsync` returns only once its loop exited.
+- A fake-clock `SleepAsync` throws on a cancelled token; a guider's `StopCaptureAsync` returns only once its loop exited, so on a pumped clock the stop is pumped.
 - Every test project carries `xunit.runner.json` AND copies it to the output. Diagnose a slow suite from one TRX, not reruns;
   what a test allocates from `TIANWEN_TEST_COST_FILE` (`docs/architecture/ci-test-times.md`).
 - **A test shard in CI runs the program it was handed and restores nothing** (`dotnet test --test-modules`, #2896; same doc).
@@ -124,7 +124,7 @@ Full rules: `docs/architecture/testing.md`, `docs/architecture/session-test-harn
 - **A change under `training/` runs `python training/run_tests.py`** (CI's `test-training`, CPU only, required by `gate`). A check in
   `test_n2n_functional.py` is also given its fault and must see it; a tiny run goes through `script_run.run_script`, not a new process.
 - **A long job handed to pilot prints `pilot: progress` and `pilot: state` lines**, worded only by `training/denoise/pilot_progress.py`, `training/denoise/pilot-progress.ps1` and `PilotJobProgress` (`training/README.md`, "Progress lines for pilot jobs").
-- `TianWen.Lib.Tests.Simulators` is opt-in (`SimulatorGate`; `TIANWEN_ALPACA_SIM`, `TIANWEN_ASCOM_CI`) and skips, never
+- `TianWen.Lib.Tests.Simulators` is opt-in (`SimulatorGate`; `TIANWEN_ALPACA_SIM`, `TIANWEN_ASCOM_CI`, `TIANWEN_PHD2_SIM`) and skips, never
   fails, with no simulator: `docs/plans/device-simulator-ci.md`.
 
 ### Driving the GUI and the TUI unattended
@@ -260,20 +260,26 @@ Full rules: `docs/architecture/session-invariants.md`, `docs/architecture/driver
   `Session.RecordLatestLightCloud`).
 - **Whether the sky is clear again is asked of starlight, never of a count of stars** (`Starlight`), against the target's clearest light
   (`ClearSky`), never its newest. What stops the guiding waits for the frames under way (`WaitsForFramesUnderWay`).
-- **A wait of more than seconds over a tracking mount sleeps through `SleepWatchingTheRigAsync`**: the poll is what keeps the mount's limits.
+- **A wait of more than seconds over a tracking mount sleeps through `SleepWatchingTheRigAsync`**: the poll is what keeps the mount's limits. One that looks
+  at nothing (dark, a gap between targets) rests the mount (`WaitAtRestAsync`).
 - **What keeps exposures from starting is `holdExposures`**: they start at the top of the imaging loop's pass, so leaving a pass early holds none back.
+- **A run's mount is set going in one place, `Session.Goto.cs`** (every goto by `GotoAsync`, the tracking by `EnsureMountTracksAsync`; `OnePlaceSetsTheMountGoingTests`):
+  it asks last thing whether the mount has ended the run (`MountEndsTheRun`), so no caller does.
 - **Mount limits are not the meridian flip** (`MountLimits.Evaluate`): horizon keys on hour angle; only a measured or
   session-verified pointing state may drive the meridian test; `alreadyActed` latches; config is on
   `ProfileData.MountLimits`; a limit routes to `ImageLoopNextAction.LimitReached`; a mount that stops tracking unasked is
   a limit event. `default(PointingState)` is `Normal`: place a test mount by sync. `MountLimitWatcher` enforces with no
-  session running.
-- **A guide pulse is two methods**: `StartPulseGuideAsync` starts and returns; `PulseGuideAsync` starts and waits. A
-  test of the non-blocking starter needs `ExternalTimePump` and a `[Fact(Timeout=...)]`. A driver that times a pulse
-  itself holds it through `PulseHold.RunAsync`: the timer is armed before the caller is told (#2330).
+  session running. A goto is judged on its way only where the RA axis is read, a mount at rest past its limit is left alone, and the stop is
+  `MountLimitAction`, which ends the goto first.
+- **A guide pulse is two methods**: `StartPulseGuideAsync` starts and returns; `PulseGuideAsync` starts and waits, for the pulse's end
+  when it is cancelled too: a mount refuses its next command during one. A test of the non-blocking starter needs `ExternalTimePump`
+  and a `[Fact(Timeout=...)]`. A driver that times a pulse itself holds it through `PulseHold.RunAsync`: the timer is armed before the
+  caller is told (#2330).
 - **Every hot-path driver call goes through `Session.ResilientInvokeAsync`** with a preset (`IdempotentRead`,
   `NonIdempotentAction`, `AbsoluteMove`). A lost exposure throws nothing: `DALCameraDriver` gives it up itself.
 - **A failed read is an unknown, never "arrived", "not parked" or "stopped tracking"** (`PollDriverReadOrNullAsync`; outside a run
   `ReadStatusAsync`). A mount or a camera that gives no sign of life for five minutes ends the run (`PollSignOfLifeAsync`).
+- **A run commands its guider only through `Session.Guiding.cs`**: one that is gone is waited for before a slew, and is never the end of the night by itself.
 - **A command that fails backward needs verified retry** (`SendCommandVerifiedAsync`); do not widen it to every command.
 - Canon: every announced object goes through one queue; mirror lockup is per exposure.
 - Backlash is inferred from each autofocus (`BacklashEstimator`). Polar alignment is one routine, `PolarAlignmentRun`,
