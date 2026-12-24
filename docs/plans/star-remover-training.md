@@ -1873,8 +1873,9 @@ the code of this section.
 | HD 71216, 130 mm | 0.1 px | 43 / 43 / 41 % | 1.15 / 1.15 / 1.14 |
 
 The smudge beside a bright star, red less green on the side red leans to less the other side, in noises: 0.61 / 0.24 / 0.32 at the brightest
-Pleiades stars more than half a pixel off, 0.25 / -0.04 / 0.05 at Carina's of 200 to 1,000 noises. Known nebulae and star clusters on the
-Tarantula photo keep their light in all three: the Ghost Head 99 to 100 %, IC 2145 97 %, NGC 2019 97 %, NGC 2005 98 %.
+Pleiades stars more than half a pixel off (0.18 instead of 0.32 since #2915, which takes those stars out by their own light), 0.25 / -0.04 / 0.05 at
+Carina's of 200 to 1,000 noises. Known nebulae and star clusters on the Tarantula photo keep their light in all three: the Ghost Head 99 to 100 %,
+IC 2145 97 %, NGC 2019 97 %, NGC 2005 98 %.
 
 The builder's way does about as well as another stack; it still fills more of the small stars on the Lagoon (69 % against 56 %), the Tarantula
 (43 against 38 %) and Orion (34 against 31 %). It saves
@@ -1934,7 +1935,9 @@ bright" are the share of the stars that are more than a noise off in any colour,
 | Running Chicken, 2026-02-20 | 190 | 18 / 0 % | 10 / 4 % | 0.70 / 0.39 | 1.60 / 0.75 |
 | Lagoon, 2025-05-25 | 133 | 10 / 0 % | 5 / 2 % | 0.69 / 0.37 | 1.09 / 0.71 |
 | eta Carinae, 24 mm, 2025-01-14 | 22 | 5 / 0 % | 27 / 0 % | 0.74 / 0.29 | 2.05 / 0.42 |
-| together | 542 | 13 / 0 % | 14 / 3 % | 0.71 / 0.36 | 1.60 / 0.72 |
+| Large Magellanic Cloud, 2021-12-11 | 87 | 34 / 0 % | 3 / 1 % | 0.85 / 0.42 | 1.46 / 0.69 |
+| Antares, 2024-05-28 | 47 | 0 / 0 % | 17 / 0 % | 0.35 / 0.27 | 1.46 / 0.49 |
+| together | 676 | 15 / 0 % | 13 / 3 % | 0.71 / 0.36 | 1.54 / 0.71 |
 
 Within 16 px of the 671 brightest stars of the first six the darkest small spot is under -5 noises at 1 % (15 before) and the brightest over 9 at 1 % (11
 before). The wide glow the brightest leave, 12 to 28 px out against 50 to 75, is 0.1 to 0.3 noises (0.4 to 1.1 before).
@@ -1973,7 +1976,10 @@ before). The wide glow the brightest leave, 12 to 28 px out against 50 to 75, is
   noises a pixel and 0.6 where by more, now 0.1. The slope is that of a plane through a ring of sky round the star, from where its light ends. The plane
   the star's own fit stands on will not do: it leans with the star's spikes and neighbours, and with it off the own light took 0.3 to 0.5 noises of
   flat sky along.
-- **No reflection is looked for here any more.** A giant's is taken out with the giant, before this builder (`GiantStarRemoval`, #2910).
+- **No reflection is looked for here any more.** A giant's is taken out with the giant, before this builder (`GiantStarRemoval`, #2910). On a drawn giant
+  with a burnt top 45 px in radius the search had dug a ring 5.7 noises deep, 60 to 80 px out, while its middle, all that the test asked for, was right to
+  0.1. The builder alone now leaves 3 to 6 noises of such a star's own light, for it still shines where the builder reads its sky, 104 to 128 px out. The
+  widest burnt tops that the giants' step left to the builder on five photos were 6.5 px.
 
 **The star table** says which way a star went (`StarFitModel`): `OwnLight`, with the height its wings give, so the injector still draws from it, and
 `OthersLight` for one with a nebula of its own, which it does not. The pool grew from 1,434 stars to 1,589 on the first six photos.
@@ -1995,7 +2001,8 @@ colour on the Pleiades photo (2.7 at most), and one in thirty on Orion's. The ph
 the catalogue and by their spikes alike, so an end of their spikes can stay, at a noise or two. The Horsehead photo has a thin vertical streak through its
 brightest stars that is under the noise for all others, and it stays. One place beside Alcyone in the Pleiades keeps a noise of light that it did not
 before. A star is asked for a burnt top only from 50 of the finder's noises on, and on the brightest nebula those are high: one in the Lagoon's middle
-(1906,1360 of that photo) stands at 49, goes by the form and leaves a small yellow ring. The heights in #2915's first table are in the photos' own counts
+(1906,1360 of that photo) stands at 49, goes by the form and leaves a small yellow ring (#2934). Small knots of bright nebula that the catalogue has no
+star for are still taken out as stars (#2933). The heights in #2915's first table are in the photos' own counts
 and not in noises.
 
 ### R1: the injector

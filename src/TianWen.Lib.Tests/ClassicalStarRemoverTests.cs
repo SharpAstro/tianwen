@@ -13,7 +13,11 @@ using Xunit;
 
 namespace TianWen.Lib.Tests;
 
-/// <summary>The plate of a colour field whose three channels have unequal skies and gains, made once for the tests that read it.</summary>
+/// <summary>
+/// The plate of a colour field whose three channels have unequal skies and gains, made once for the tests that read it. It has four burnt-out stars: with
+/// five the photo would say how much light a star has, and they would go by their own (#2915). So they go by the field's form, which leaves something on a
+/// star's rim that is found as a source, and one of the tests is about such a source.
+/// </summary>
 public sealed class UnequalSkiesFixture : IAsyncLifetime
 {
     private StarlessPlate? _plate;
@@ -21,7 +25,9 @@ public sealed class UnequalSkiesFixture : IAsyncLifetime
     internal StarlessPlate Plate => _plate ?? throw new InvalidOperationException("the plate is not made yet");
 
     public async ValueTask InitializeAsync() => _plate = await ClassicalStarRemover.BuildAsync(
-        ClassicalStarRemoverTests.MakeField(3, skies: [0.20, 0.08, 0.01], gains: [0.8, 1.0, 0.003]).Image, cancellationToken: TestContext.Current.CancellationToken);
+        ClassicalStarRemoverTests.MakeField(3, skies: [0.20, 0.08, 0.01], gains: [0.8, 1.0, 0.003], burntOut: false,
+            extra: [.. new[] { (850.0, 150.0), (150.0, 850.0), (850.0, 850.0), (512.0, 900.0) }.Select(static at => new ClassicalStarRemoverTests.Injected(at.Item1, at.Item2, 20.0, true))]).Image,
+        cancellationToken: TestContext.Current.CancellationToken);
 
     public ValueTask DisposeAsync() => ValueTask.CompletedTask;
 }
@@ -634,33 +640,33 @@ public class ClassicalStarRemoverTests(UnequalSkiesFixture unequal, ITestOutputH
     public async Task AGiantWhosePlateauPassesTheSkyAnnulusCapIsTakenAndLeavesNoHole()
     {
         // A plateau about 45 px in radius, wider than the 40 px a star's sky annulus is capped at, as eta Carinae's is at
-        // 288 mm (67 px): every annulus clamp's floor passed its ceiling there, and the master failed.
-        var field = MakeField(1, giant: (512.0, 512.0, 1.0e7));
+        // 288 mm (67 px): every annulus clamp's floor passed its ceiling there, and the master failed. The pipeline takes such a star out before this
+        // builder (BuildAfterGiantsAsync): the widest burnt tops left to it on five photos were 6.5 px. The builder alone reads its sky 104 to 128 px
+        // out, where this star, 1e10 noises high, has light yet, so that much of it may stay in its place. But none of the ground may go: the search for a
+        // filter's reflection that was here took a ring 5.7 noises deep, 60 to 80 px out, and the middle, all that was asked, was right to 0.1 (#2915).
+        const double Height = 1.0e7;
+        const double SkyFrom = 104.0;
+        var field = MakeField(1, giant: (512.0, 512.0, Height));
         var plate = await ClassicalStarRemover.BuildAsync(field.Image, cancellationToken: TestContext.Current.CancellationToken);
 
         var fitted = Nearest(plate, 512.0, 512.0, 3.0);
         fitted.ShouldNotBeNull();
-        var plateau = 0;
-        var truthPlane = field.Truth[0];
-        var platePlane = plate.Plate.GetChannelSpan(0);
-        double sum = 0;
-        for (var y = 512 - 45; y <= 512 + 45; y++)
-        {
-            for (var x = 512 - 45; x <= 512 + 45; x++)
-            {
-                if ((x - 512) * (x - 512) + (y - 512) * (y - 512) <= 40 * 40)
-                {
-                    sum += (platePlane[y * Size + x] - truthPlane[y * Size + x]) / Sigma;
-                    plateau++;
-                }
-            }
-        }
-        var bias = sum / plateau;
-        output.WriteLine($"giant: {fitted.Value.Outcome} saturated={fitted.Value.Saturated} inpainted={fitted.Value.Inpainted}; plate minus truth over its 40 px core {bias:F2} sigma a pixel");
+        output.WriteLine($"giant: {fitted.Value.Outcome} saturated={fitted.Value.Saturated} inpainted={fitted.Value.Inpainted}");
         fitted.Value.Outcome.ShouldBe(StarFitOutcome.Subtracted);
         fitted.Value.Saturated.ShouldBeTrue();
         fitted.Value.Inpainted.ShouldBeTrue();
-        Math.Abs(bias).ShouldBeLessThan(1.0, "the giant's core is neither a hole nor a glow");
+        var alpha = Fwhm / (2.0 * Math.Sqrt(Math.Pow(2.0, 1.0 / Beta) - 1.0));
+        var itsLightThere = Height * Math.Pow(1.0 + (SkyFrom * SkyFrom / (alpha * alpha)), -Beta) / Sigma;
+        foreach (var (from, to) in new[] { (0.0, 20.0), (20.0, 40.0), (46.0, 60.0), (60.0, 80.0), (80.0, SkyFrom), (SkyFrom, 128.0) })
+        {
+            var error = RingError(plate, field, 512.0, 512.0, from, to, 0);
+            output.WriteLine($"{from:F0} to {to:F0} px from its middle: {error:+0.00;-0.00} noises; its light where the sky is read: {itsLightThere:F1}");
+            error.ShouldBeGreaterThan(-1.0, $"a hole {from:F0} to {to:F0} px out");
+            if (to < SkyFrom)
+            {
+                error.ShouldBeLessThan(itsLightThere, $"a glow {from:F0} to {to:F0} px out");
+            }
+        }
     }
 
     [Fact(Timeout = 300_000)]

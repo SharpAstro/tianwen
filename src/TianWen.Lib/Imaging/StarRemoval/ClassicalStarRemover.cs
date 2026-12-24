@@ -288,8 +288,8 @@ public static class ClassicalStarRemover
 
     // From this height on, in noises, a burnt-out star is taken out by its own light and no longer by the field's form (#2915). That form is one for
     // every star and colour and right to about a ten-thousandth of a star's height: a fifth of a noise here, more than a whole one at the brightest.
-    // On seven photos (2026-12-25) it left 13 percent of the 542 stars from here up in a place more than a noise too dark in some colour and their own
-    // light none; too bright 14 and 3. Below, neither leaves one too dark, and on bright nebula their own light leaves a little too much.
+    // On nine photos (2026-12-25) it left 15 percent of the 676 stars from here up in a place more than a noise too dark in some colour and their own
+    // light none; too bright 13 and 3. Below, neither leaves one too dark, and on bright nebula their own light leaves a little too much.
     private const double OwnLightSigma = 2000.0;
 
     // How wide a ring of sky round such a star its slope is read in, px.
