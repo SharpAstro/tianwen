@@ -340,7 +340,8 @@ it is waited for ([below](#a-connection-that-is-gone)); one that is only silent 
 - **A park command that fails is no refusal yet** (`SendToParkAsync`). It is lost with its reply or with the connection, which some drivers find out only then,
   and OnStep's waits for the park, so it fails over a reply that is lost on the way. So the mount is asked whether it is parked, or moves, and is waited for. One
   that says that it stands and is not parked is told once more, and so is one that a new connection stopped on its way. One that refuses twice is left standing,
-  as the log says.
+  as the log says. A SkyWatcher's park throws at the first command of its gotos that the board does not take, or it would
+  read as parked with its axes standing; it counts its gotos from where the axes stand as it is given again.
 - **"Not parked" counts once the mount itself has answered since it was told.** A SkyWatcher's driver says it from memory and an LX200's always, so a mount that
   gave no answer read as one that refused, or was on its way, and nobody was told. Whether it moves, every driver of a mount that slews asks the mount. One that
   gives no answer is given up after `MaxDeviceSilence`: counted in looks alone that took hours, where each look ran into its driver's timeout.

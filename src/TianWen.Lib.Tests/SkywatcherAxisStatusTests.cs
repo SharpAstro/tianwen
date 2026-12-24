@@ -137,6 +137,41 @@ public class SkywatcherAxisStatusTests(ITestOutputHelper output)
         }
     }
 
+    /// <summary>
+    /// A park whose goto the board does not take read as parked, and whoever asked was never told: the mount stood where it was. It is given again, from wherever
+    /// the first one got the axes to.
+    /// </summary>
+    /// <param name="command">The command of the goto whose reply is lost.</param>
+    /// <param name="axis">The axis it is for. With the second one, the first is on its way by then.</param>
+    [Theory(Timeout = 60_000)]
+    [InlineData('G', '1')]
+    [InlineData('H', '1')]
+    [InlineData('M', '1')]
+    [InlineData('J', '1')]
+    [InlineData('J', '2')]
+    public async Task AParkWhoseGotoIsNotTakenThrowsAndCanBeGivenAgain(char command, char axis)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var (driver, board) = await ConnectAsync(ct);
+        board.StopsAtTheEndOfAGoto = true;
+        var lst = await driver.GetSiderealTimeAsync(ct);
+        await driver.BeginSlewRaDecAsync(CoordinateUtils.ConditionRA(lst + 3.0), -30.0, ct);
+        (await driver.WaitForSlewCompleteAsync(ct)).ShouldBeTrue();
+        board.InjectCommandFault(command, axis, occurrences: 1, response: null);
+
+        await Should.ThrowAsync<SkywatcherDriverException>(async () => await driver.ParkAsync(ct));
+
+        (await driver.AtParkAsync(ct)).ShouldBeFalse();
+        // Time for an axis that did set off to get part of the way.
+        await driver.TimeProvider.SleepAsync(TimeSpan.FromSeconds(2), ct);
+
+        await driver.ParkAsync(ct);
+
+        (await driver.AtParkAsync(ct)).ShouldBeTrue();
+        (await driver.WaitForSlewCompleteAsync(ct)).ShouldBeTrue();
+        board.Steps.ShouldBe((0, 0));
+    }
+
     [Fact(Timeout = 30_000)]
     public async Task AReconnectStopsAGotoStillRunningBeforeItReadsThePosition()
     {

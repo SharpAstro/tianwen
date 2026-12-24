@@ -702,7 +702,9 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
         await SlewAxisToAsync('2', _posDec, targetDecSteps, cancellationToken);
     }
 
-    private async ValueTask SlewAxisToAsync(char axis, int currentSteps, int targetSteps, CancellationToken cancellationToken)
+    /// <param name="mustBeTaken">Throws at the first command of the sequence that the board does not take, so nothing after it is sent. A goto and going home
+    /// look where the axes got to and need no word for it; a park is answered from memory afterwards (<see cref="AtParkAsync"/>), so it does.</param>
+    private async ValueTask SlewAxisToAsync(char axis, int currentSteps, int targetSteps, CancellationToken cancellationToken, bool mustBeTaken = false)
     {
         var delta = targetSteps - currentSteps;
         if (delta == 0)
@@ -723,10 +725,23 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
         var func = absDelta > lowSpeedMarginSteps ? SkywatcherMotionFunc.HighSpeedGoto : SkywatcherMotionFunc.LowSpeedGoto;
         var breakSteps = func == SkywatcherMotionFunc.HighSpeedGoto ? 3500u : 0u;
 
-        await SendCommandAsync('G', axis, SkywatcherProtocol.EncodeMotionMode(func, forward, IsSouthernHemisphere), cancellationToken);
-        await SendCommandAsync('H', axis, SkywatcherProtocol.EncodeUInt24((uint)absDelta), cancellationToken); // step count
-        await SendCommandAsync('M', axis, SkywatcherProtocol.EncodeUInt24(breakSteps), cancellationToken); // break-point increment
-        await SendCommandAsync('J', axis, null, cancellationToken); // start
+        await SendAsync('G', SkywatcherProtocol.EncodeMotionMode(func, forward, IsSouthernHemisphere));
+        await SendAsync('H', SkywatcherProtocol.EncodeUInt24((uint)absDelta)); // step count
+        await SendAsync('M', SkywatcherProtocol.EncodeUInt24(breakSteps)); // break-point increment
+        await SendAsync('J', null); // start
+
+        async ValueTask SendAsync(char cmd, string? data)
+        {
+            if (!mustBeTaken)
+            {
+                await SendCommandAsync(cmd, axis, data, cancellationToken);
+            }
+            else if (await SendCommandRawAsync(cmd, axis, data, cancellationToken) is { Accepted: false } ack)
+            {
+                // Not sent again here: a :J whose reply was lost may be running by now. Whoever asked for the park gives the whole of it again, from a stop.
+                throw new SkywatcherDriverException(cmd, axis, ack.Response);
+            }
+        }
     }
 
     public async ValueTask AbortSlewAsync(CancellationToken cancellationToken)
@@ -1444,13 +1459,18 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
         // pending iterative-goto refinement or it would chase the old sky target after
         // the park slew stops.
         _gotoTargetRa = double.NaN;
+        // Not parked until both gotos are under way, so one that fails does not leave an earlier park's answer standing.
+        _isParked = false;
         // Stop both axes (tracking may be running) before the home goto; the goto's
         // :G is rejected with !2 on a moving motor.
         await StopAxisAndWaitAsync('1', cancellationToken);
         await StopAxisAndWaitAsync('2', cancellationToken);
+        // The goto is relative, so counted from where the axes stand now: a park that is given again after one that got half way
+        // would otherwise go past home by as far as the first one moved.
+        await ReadPositionsAsync(cancellationToken);
         // Slew to home position (0x800000 = step 0)
-        await SlewAxisToAsync('1', _posRa, 0, cancellationToken);
-        await SlewAxisToAsync('2', _posDec, 0, cancellationToken);
+        await SlewAxisToAsync('1', _posRa, 0, cancellationToken, mustBeTaken: true);
+        await SlewAxisToAsync('2', _posDec, 0, cancellationToken, mustBeTaken: true);
         _isParked = true;
     }
 

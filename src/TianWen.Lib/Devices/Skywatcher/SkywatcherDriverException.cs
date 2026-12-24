@@ -7,11 +7,12 @@ namespace TianWen.Lib.Devices.Skywatcher;
 /// it did not help.
 /// </summary>
 /// <remarks>
-/// <para>Raised only by <c>SendCommandVerifiedAsync</c>, which is used for the handful of commands
+/// <para>Raised by <c>SendCommandVerifiedAsync</c>, which is used for the handful of commands
 /// that put an axis back into a safe state after a pulse: restoring the sidereal step period
 /// (<c>:I1</c>) and stopping an axis that a pulse started (<c>:K1</c> / <c>:K2</c>). Ordinary
 /// commands stay best-effort and merely log, because a rejection there costs one guide correction
-/// and the next frame re-issues it.</para>
+/// and the next frame re-issues it. A park also raises it, at the first command of its gotos that
+/// the board does not take: it would otherwise read as parked with its axes standing.</para>
 ///
 /// <para><b>Why these commands and not the others.</b> Every other command in the driver fails
 /// FORWARD: a lost <c>:G</c> loses a pulse, a lost <c>:J</c> loses a move, and the guide loop
@@ -37,6 +38,15 @@ public sealed class SkywatcherDriverException : Exception
         Data["Command"] = $":{cmd}{axis}";
         Data["Response"] = Describe(lastResponse);
         Data["Attempts"] = attempts;
+    }
+
+    /// <summary>A command of a park's goto, sent once, that the board did not take.</summary>
+    internal SkywatcherDriverException(char cmd, char axis, string? lastResponse)
+        : base($"Skywatcher command :{cmd}{axis} was not acknowledged (response: {Describe(lastResponse)}), so the mount is not parked.")
+    {
+        Data["Command"] = $":{cmd}{axis}";
+        Data["Response"] = Describe(lastResponse);
+        Data["Attempts"] = 1;
     }
 
     /// <summary>
