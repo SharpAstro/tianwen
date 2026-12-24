@@ -50,6 +50,18 @@ public class ColourMagnificationTests
         ChannelShifts.From(ChannelOffsetsResult.Unmeasured(CfaChannel.Green, 3, Middle)).IsZero.ShouldBeTrue();
     }
 
+    // A debayered stack takes out what the demosaic left, which is less than the mosaic's share: the run says both.
+    [Fact]
+    public void TheRunSaysTheMosaicsShareAndTheDemosaicedOne()
+    {
+        var logger = new RecordingLogger();
+
+        ColourAlignmentReport.Log(logger, [Frame(.00122, 2e-5)], 0, new Vector3(.00122f, 0f, 0f), new Vector3(.0007f, 0f, 0f));
+
+        logger.Messages.ShouldContain(m => m.Contains("on the raw mosaic") && m.Contains("+0.122 %") && m.Contains("drizzled"));
+        logger.Messages.ShouldContain(m => m.Contains("demosaiced planes") && m.Contains("+0.070 %") && m.Contains("debayered"));
+    }
+
     // The canvas place of a star is its place in green, and red's light, further out, has to come to it: by the warp's matrix and by the deposit alike.
     [Theory]
     [InlineData(0f, 0f, 0f)]

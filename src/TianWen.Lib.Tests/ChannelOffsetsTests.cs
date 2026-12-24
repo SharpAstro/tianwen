@@ -202,6 +202,9 @@ public class ChannelOffsetsTests(ITestOutputHelper output)
     [InlineData(0.33, 0.09, 0, 2.0)]
     [InlineData(-0.2, 0.4, 0, 0.64)]
     [InlineData(0, 0, 0, 2.0)]
+    // About 4 and 7 px off in a corner: the first step towards a law overshoots it, and the limit of a colour's shift is not one on its corners.
+    [InlineData(0, 0, 0.0045, 0.64)]
+    [InlineData(0.33, 0.09, 0.0075, 0.64)]
     public async Task NarrowStarsReadWhereTheirLightLies(double dx, double dy, double larger, double redSigma)
     {
         var mosaic = NarrowStars(600, (dx, dy), larger, redSigma);
@@ -222,6 +225,22 @@ public class ChannelOffsetsTests(ITestOutputHelper output)
         ((double)shifts.Blue.Y).ShouldBe(0d, 0.06);
         read.Red.Larger.ShouldBe(larger, 1.5e-4);
         read.Red.ErrorX.ShouldBeLessThan(0.03);
+    }
+
+    // The shift at the frame's middle and the share have a bound each: a colour 3 px off in the corners by its share alone has no shift to speak of.
+    [Theory]
+    [InlineData(1f, 0.02f, true)]
+    [InlineData(5f, 0.001f, false)]
+    public async Task TheShiftAndTheShareAreBoundedEachOnItsOwn(float maxOffsetPx, float maxLarger, bool reads)
+    {
+        var mosaic = NarrowStars(600, (0, 0), 0.0045, 0.64);
+        var defaults = new StackingOptions(string.Empty, string.Empty);
+        var (stars, _) = await FrameRegistration.DetectAsync(mosaic, defaults.CentroidDebayerAlg, defaults.SnrMin, defaults.MinStars,
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        var read = mosaic.ChannelOffsets(stars, options: new ChannelOffsetOptions { MaxOffsetPx = maxOffsetPx, MaxLarger = maxLarger });
+
+        read.IsMeasured.ShouldBe(reads);
     }
 
     [Fact]

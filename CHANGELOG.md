@@ -75,7 +75,8 @@ colours, as before.
 **Red and blue are put where they belong in photos with small stars, too** (#2916). On frames whose stars are under 2 pixels wide, the stacker
 misread how far red and blue lie from green, since each star lights only one or two of the sensor's red or blue pixels. On a 24 mm night it moved
 blue 0.2 pixels away from green instead of leaving it there. It now reads each colour off all the stars together, which on test stars of that size is right
-to 0.01 pixels. `ChannelOffsetOptions.MaxOffsetPx` is now how far a colour as a whole may lie off, 5 pixels, no longer a limit for each star.
+to about 0.02 pixels. `ChannelOffsetOptions.MaxOffsetPx` is now how far a colour as a whole may lie off at the middle of the photo, 5 pixels, no
+longer a limit for each star; how much larger it may be drawn is a limit of its own, `MaxLarger`, 2 %.
 
 **A training store chooses its demosaic** (#2787): `dataset build --debayer` sets how a colour session it does not
 Bayer-drizzle is demosaiced, VNG by default as before. On small stars VNG makes red and blue about a fifth wider than

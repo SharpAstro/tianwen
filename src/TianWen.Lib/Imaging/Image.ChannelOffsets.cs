@@ -99,9 +99,14 @@ public sealed record ChannelOffsetOptions
     /// <summary>A star with a neighbour this fraction of its flux (or more) inside reach of its window is crowded, and skipped.</summary>
     public float CrowdingFluxFraction { get; init; } = 0.1f;
 
-    /// <summary>A colour whose light lies further than this, px, from any star of the reference along an axis reads nothing. It is asked of the colour, never
-    /// of a star: stars left out for what their own colour said took the reading with them (#2916).</summary>
+    /// <summary>A colour whose light lies further than this, px, off the reference at the frame's middle along an axis reads nothing. It is asked of the
+    /// colour, never of a star: stars left out for what their own colour said took the reading with them (#2916). What a lens adds toward the corners is
+    /// <see cref="MaxLarger"/>'s to bound, since in pixels it grows with the frame.</summary>
     public float MaxOffsetPx { get; init; } = 5f;
+
+    /// <summary>A colour drawn larger (or smaller) than the reference by more than this share reads nothing. 0.02 is 2 %, over ten times what the widest
+    /// lens measured draws red larger by (0.12 %).</summary>
+    public float MaxLarger { get; init; } = 0.02f;
 }
 
 public partial class Image
@@ -229,7 +234,7 @@ public partial class Image
         ChannelOffset? ReadColour(CfaChannel channel)
         {
             var read = ColourSums.Read(planes[cfa ? 0 : (int)channel], pattern, (int)channel, CollectionsMarshal.AsSpan(sites), middle, weight,
-                sized: sites.Count >= ColourMagnification.MinStars, options.MaxOffsetPx, options.MinStars);
+                sized: sites.Count >= ColourMagnification.MinStars, options.MaxOffsetPx, options.MaxLarger, options.MinStars);
             return read is { } law
                 ? new ChannelOffset(law.Dx + (law.Larger * (starsAt.X - middle.X)), law.Dy + (law.Larger * (starsAt.Y - middle.Y)), law.Stars,
                     law.SpreadX, law.SpreadY, law.Larger, law.LargerError)
