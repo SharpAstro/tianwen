@@ -12,6 +12,7 @@ using TianWen.Lib.Astrometry.PlateSolve;
 using TianWen.Lib.Astrometry.SOFA;
 using TianWen.Lib.Devices;
 using TianWen.Lib.Devices.Guider;
+using TianWen.Lib.Devices.Usb;
 using TianWen.Lib.Extensions;
 using TianWen.Lib.Imaging;
 
@@ -28,6 +29,8 @@ internal partial record Session(
 {
     private readonly ILogger _logger = ServiceProvider.GetRequiredService<ILoggerFactory>().CreateLogger(nameof(Session));
     private readonly ITimeProvider _timeProvider = ServiceProvider.GetRequiredService<ITimeProvider>();
+    // Only a node that watches this computer's USB has one (#1745).
+    private readonly IUsbHistory? _usbHistory = ServiceProvider.GetService<IUsbHistory>();
 
     const int UNINITIALIZED_OBSERVATION_INDEX = -1;
 

@@ -432,6 +432,13 @@
     <SiblingReference Include="SharpAstro.Serial" Repo="Serial.Lib" Project="Serial.Lib\src\Serial.Lib\Serial.Lib.csproj" />
   </ItemGroup>
 
+  <!-- USB.Lib: the computer's USB devices, the hub each one hangs off, and what comes and goes (SharpAstro.Usb), under Devices/Usb.
+       It opens no device (docs/plans/usb-lib.md).
+       Sibling repo's csproj lives at ../USB.Lib/src/USB.Lib/USB.Lib.csproj. -->
+  <ItemGroup>
+    <SiblingReference Include="SharpAstro.Usb" Repo="USB.Lib" Project="USB.Lib\src\USB.Lib\USB.Lib.csproj" />
+  </ItemGroup>
+
   <!-- Node.Lib: LocalOnlyMode and CircularBuffer, lifted from here (the one copy now), and ContainedProcess, which holds a
        workbench step's worker process down (ContainedStepWorkerLauncher). Under UseLocalSiblings like every other
        sibling, so a plane, which finds no sibling clone, restores the package as CI does. No .Debug twin: nuget.org carries

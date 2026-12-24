@@ -21,13 +21,20 @@ namespace TianWen.Lib.Tests;
 /// caller, and the axis ran for all of that fake time: 40 ms of a busy machine became several pulse lengths, and a
 /// calibration lost its star. On a real mount the same delay is 40 ms of motion, so it is the test's clock that is
 /// wrong, not the driver.</para>
-/// <para>A driver asks for its clock once, as it is made, which is what makes one clock for each device possible.</para>
+/// <para>A driver asks for its clock once, as it is made, which is what makes one clock for each device possible. So does a
+/// session, which can be given one the same way (<see cref="SessionTestContext.RunClock"/>).</para>
 /// </remarks>
-/// <param name="wakesLate">Real time every device's thread is held up as each of its sleeps ends: a busy machine, on demand.</param>
-internal sealed class ClockPerDevice(IServiceProvider inner, FakeTimeProviderWrapper clock, TimeSpan wakesLate = default) : IKeyedServiceProvider
+/// <param name="next">The clock for whoever asks next.</param>
+internal sealed class ClockPerDevice(IServiceProvider inner, Func<DeviceClock> next) : IKeyedServiceProvider
 {
+    /// <param name="wakesLate">Real time every device's thread is held up as each of its sleeps ends: a busy machine, on demand.</param>
+    public ClockPerDevice(IServiceProvider inner, FakeTimeProviderWrapper clock, TimeSpan wakesLate = default)
+        : this(inner, () => new DeviceClock(clock, wakesLate))
+    {
+    }
+
     public object? GetService(Type serviceType)
-        => serviceType == typeof(ITimeProvider) ? new DeviceClock(clock, wakesLate) : inner.GetService(serviceType);
+        => serviceType == typeof(ITimeProvider) ? next() : inner.GetService(serviceType);
 
     // The hub makes a device from its URI with a keyed lookup, so this answers those as the provider it stands before does.
     public object? GetKeyedService(Type serviceType, object? serviceKey)
@@ -42,6 +49,10 @@ internal sealed class ClockPerDevice(IServiceProvider inner, FakeTimeProviderWra
     /// <summary>The hub of a rig whose devices each have their own clock. For <c>AddSingleton&lt;IDeviceHub&gt;</c>.</summary>
     public static DeviceHub Hub(IServiceProvider services, FakeTimeProviderWrapper clock, TimeSpan wakesLate = default)
         => new DeviceHub(new ClockPerDevice(services, clock, wakesLate), services.GetRequiredService<ILogger<DeviceHub>>());
+
+    /// <summary>The hub of a rig whose devices share <paramref name="clock"/> with the run that waits for them (<see cref="SessionTestContext.RunClock"/>).</summary>
+    public static DeviceHub Hub(IServiceProvider services, DeviceClock clock)
+        => new DeviceHub(new ClockPerDevice(services, () => clock), services.GetRequiredService<ILogger<DeviceHub>>());
 }
 
 /// <summary>One device's view of the test's clock: the same time, and a count of the device's own sleeps that are not over.</summary>

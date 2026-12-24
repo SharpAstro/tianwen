@@ -67,6 +67,12 @@ public static class NodeWire
     /// </summary>
     public const string AccessChangedEvent = "ACCESS-CHANGED";
 
+    /// <summary>
+    /// The event a node pushes for every USB device that arrives at its computer or leaves it, carrying the change under <c>Usb</c>
+    /// (<see cref="Dto.UsbChangeDto.TryFromEvent"/>). A latency hint: <c>GET /api/v1/usb/changes</c> is authoritative.
+    /// </summary>
+    public const string UsbChangedEvent = "USB-CHANGED";
+
     /// <summary>How often a client asking for control polls its request, which is what keeps the request alive.</summary>
     public static readonly System.TimeSpan ControlRequestPollInterval = System.TimeSpan.FromSeconds(2);
 

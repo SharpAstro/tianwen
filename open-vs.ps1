@@ -75,6 +75,7 @@ $siblings = @"
     <Project Path="../SER.Lib/src/SER.Lib/SER.Lib.csproj" />
     <Project Path="../Lzip.Lib/src/Lzip.Lib/Lzip.Lib.csproj" />
     <Project Path="../Serial.Lib/src/Serial.Lib/Serial.Lib.csproj" />
+    <Project Path="../USB.Lib/src/USB.Lib/USB.Lib.csproj" />
     <Project Path="../LAN.Lib/src/LAN.Lib/LAN.Lib.csproj" />
     <Project Path="../Node.Lib/src/Node.Lib/Node.Lib.csproj" />
     <Project Path="../Node.Lib/src/Node.Lib.Hosting/Node.Lib.Hosting.csproj" />
