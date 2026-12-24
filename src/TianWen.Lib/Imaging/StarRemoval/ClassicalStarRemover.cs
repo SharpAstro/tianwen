@@ -367,6 +367,52 @@ public static class ClassicalStarRemover
         => BuildAsync(image, options, logger, tileThreads: -1, recorder: null, fillDugCores: true, retestDugCores: false, TileOrder.Forward, cancellationToken, stars);
 
     /// <summary>
+    /// The plate of a photo whose giant stars are taken out by measurement first (<see cref="GiantStarRemoval"/>), and everything else by this
+    /// builder (#2910). A giant's glare, rays, spikes and reflection are its own, and the builder, which has one form for every star of a photo,
+    /// left a crater with a bright rim where Antares was. The plate's masks and its stars hold a giant as they do any other star. The plate of a photo
+    /// without one is that of <see cref="BuildAsync(Image, IReadOnlyList{FrameStar}, StarlessPlateOptions, ILogger, CancellationToken)"/>.
+    /// </summary>
+    /// <param name="scene">What the catalogue says is on <paramref name="image"/> (<see cref="CatalogueScene.FromSolutionAsync"/>), by which a
+    /// giant is told from a comet or a globular cluster; null or unsolved to go by the form alone.</param>
+    public static Task<StarlessPlate> BuildAfterGiantsAsync(
+        Image image, CatalogueScene? scene, IReadOnlyList<FrameStar>? stars, StarlessPlateOptions? options = null, ILogger? logger = null,
+        CancellationToken cancellationToken = default)
+        => AfterGiantsAsync(image, scene, logger, (without, giants) => BuildAsync(without, options, logger, tileThreads: -1, recorder: null, fillDugCores: true,
+            retestDugCores: false, TileOrder.Forward, cancellationToken, stars, giants), cancellationToken);
+
+    /// <summary>
+    /// The profile <see cref="BuildAfterGiantsAsync"/> subtracts the stars of <paramref name="image"/> with, measured without building the plate.
+    /// </summary>
+    public static Task<StarlessFieldProfile> MeasureFieldProfileAfterGiantsAsync(
+        Image image, CatalogueScene? scene, StarlessPlateOptions? options = null, ILogger? logger = null, CancellationToken cancellationToken = default)
+        => AfterGiantsAsync(image, scene, logger, (without, giants) => MeasureFieldProfileAsync(without, options, giants, logger, cancellationToken), cancellationToken);
+
+    /// <summary>The photo as it came, and the giants that are out of the one the plate is built from.</summary>
+    internal sealed record GiantsTaken(Image From, ImmutableArray<RemovedGiant> Giants);
+
+    // Works on the photo without its giants, which is nobody's after that; on the photo itself where there is none.
+    private static async Task<T> AfterGiantsAsync<T>(Image image, CatalogueScene? scene, ILogger? logger, Func<Image, GiantsTaken?, Task<T>> work, CancellationToken cancellationToken)
+    {
+        var (without, giants) = await Task.Run(() => GiantStarRemoval.Apply(image, scene, progress: null, cancellationToken), cancellationToken);
+        if (giants.IsEmpty)
+        {
+            return await work(image, null);
+        }
+        foreach (var giant in giants)
+        {
+            logger?.LogInformation("ClassicalStarRemover: a giant star taken out by measurement {Giant}", giant.Describe());
+        }
+        try
+        {
+            return await work(without, new GiantsTaken(image, giants));
+        }
+        finally
+        {
+            without.Release();
+        }
+    }
+
+    /// <summary>
     /// <see cref="BuildAsync(Image, StarlessPlateOptions, ILogger, CancellationToken)"/> with the tiles of a phase fitted
     /// on at most <paramref name="tileThreads"/> threads at once (-1: as many as the pool runs), and every rectangle the
     /// build reads or writes recorded into <paramref name="recorder"/> in a DEBUG build: what the tests of #2378 drive.
@@ -394,7 +440,8 @@ public static class ClassicalStarRemover
     /// </summary>
     internal static async Task<StarlessPlate> BuildAsync(
         Image image, StarlessPlateOptions? options, ILogger? logger, int tileThreads, TileAccessRecorder? recorder,
-        bool fillDugCores, bool retestDugCores, TileOrder tileOrder, CancellationToken cancellationToken, IReadOnlyList<FrameStar>? stars = null)
+        bool fillDugCores, bool retestDugCores, TileOrder tileOrder, CancellationToken cancellationToken, IReadOnlyList<FrameStar>? stars = null,
+        GiantsTaken? giants = null)
     {
         ArgumentNullException.ThrowIfNull(image);
         options ??= StarlessPlateOptions.Default;
@@ -409,7 +456,7 @@ public static class ClassicalStarRemover
         }
 
         var sw = Stopwatch.StartNew();
-        var builder = await CreateBuilderAsync(image, options, logger, cancellationToken);
+        var builder = await CreateBuilderAsync(image, options, giants, logger, cancellationToken);
         builder.TileThreads = tileThreads;
         builder.TileOrder = tileOrder;
         builder.Recorder = recorder;
@@ -425,15 +472,19 @@ public static class ClassicalStarRemover
     /// stars, so the same numbers) without fitting a star: what a plate store built before profiles were kept is given
     /// one with.
     /// </summary>
-    public static async Task<StarlessFieldProfile> MeasureFieldProfileAsync(
+    public static Task<StarlessFieldProfile> MeasureFieldProfileAsync(
         Image image, StarlessPlateOptions? options = null, ILogger? logger = null, CancellationToken cancellationToken = default)
+        => MeasureFieldProfileAsync(image, options, giants: null, logger, cancellationToken);
+
+    private static async Task<StarlessFieldProfile> MeasureFieldProfileAsync(
+        Image image, StarlessPlateOptions? options, GiantsTaken? giants, ILogger? logger, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(image);
-        var builder = await CreateBuilderAsync(image, options ?? StarlessPlateOptions.Default, logger, cancellationToken);
+        var builder = await CreateBuilderAsync(image, options ?? StarlessPlateOptions.Default, giants, logger, cancellationToken);
         return await Task.Run(builder.MeasureFieldProfile, cancellationToken);
     }
 
-    private static async Task<Builder> CreateBuilderAsync(Image image, StarlessPlateOptions options, ILogger? logger, CancellationToken cancellationToken)
+    private static async Task<Builder> CreateBuilderAsync(Image image, StarlessPlateOptions options, GiantsTaken? giants, ILogger? logger, CancellationToken cancellationToken)
     {
         var channels = image.Shape.ChannelCount;
         var fwhm = new float[channels + 1];
@@ -449,7 +500,7 @@ public static class ClassicalStarRemover
         // masters, and a seed that light would size every calibration window to the core alone.
         var seedBeta = Math.Min(beta[channels], MaxSeedBeta);
         var lumPsf = new MoffatPsf(MoffatPsf.AlphaFor(fwhm[channels], seedBeta), seedBeta);
-        return new Builder(image, options, lumPsf, fwhm, beta, logger, cancellationToken);
+        return new Builder(image, options, lumPsf, fwhm, beta, logger, cancellationToken) { Taken = giants };
     }
 
     private static async Task<(float Fwhm, float Beta)> MeasurePsfAsync(Image image, int channel, ILogger? logger, CancellationToken ct)
@@ -529,6 +580,11 @@ public static class ClassicalStarRemover
 
         /// <summary>The star catalogue's stars placed on the photo; null where it is not solved or none was asked.</summary>
         public IReadOnlyList<FrameStar>? CatalogueStars { get; set; }
+
+        /// <summary>The giants that are out of the photo already, and the photo with them; null where there was none.</summary>
+        public GiantsTaken? Taken { get; init; }
+
+        private ImmutableArray<RemovedGiant> Giants => Taken?.Giants ?? [];
 
         // The cover as HasLeftItsStar is handed it, made at its first use and kept: the rule is asked for every fit of
         // every star, on every tile's thread. Two threads that make it at once make two that answer alike, and either
@@ -636,7 +692,7 @@ public static class ClassicalStarRemover
             var tops = TopsOf(found);
             _burntHeight = BurntHeight(found, tops);
             // What the star catalogue says of each source, in the order of the sources; nothing without one.
-            var witness = CatalogueStars is { Count: > 0 } catalogued ? CatalogueWitness.Read(catalogued, found, Light, lumPsf.Fwhm, _burntHeight > 0 ? BurntOutLevel.LevelFraction * _burntHeight : double.PositiveInfinity, logger) : null;
+            var witness = CatalogueStars?.Where(s => !Giants.Any(g => g.Filled(s.X, s.Y))).ToArray() is { Length: > 0 } catalogued ? CatalogueWitness.Read(catalogued, found, Light, lumPsf.Fwhm, _burntHeight > 0 ? BurntOutLevel.LevelFraction * _burntHeight : double.PositiveInfinity, logger) : null;
             CatalogueFinding[] Ask(PointSource[] asked) => witness?.Judge(Array.ConvertAll(asked, AtItsMiddle), Light) ?? new CatalogueFinding[asked.Length];
             var said = Ask(found).ToList();
             // On a photo of few burnt-out stars the flat tops that height was read off are nebulae and soft stars. It still is no higher than
@@ -757,6 +813,7 @@ public static class ClassicalStarRemover
             CleanRemnants(subtracted, inpainted, nebulae);
             HoleFill.TakeIslandsOut(_work, _width, _height, inpainted, _absent, lumPsf.Fwhm, Ceiling(), ct);
             RefreshLuminance();
+            MarkGiants(subtracted, inpainted);
 
             var stars = Describe(sources, fitList, secondFrom, inpainted, said);
             var statistics = Measure(stars, inpainted, subtracted, correlation, dugCores, sw);
@@ -766,7 +823,7 @@ public static class ClassicalStarRemover
                 _width, _height, _channels, stars.Length, stars.Count(static s => s.Outcome == StarFitOutcome.Subtracted),
                 stars.Count(static s => s.Outcome is StarFitOutcome.Knot or StarFitOutcome.TooNarrow), statistics.InpaintFraction,
                 _fieldScale, sw.ElapsedMilliseconds);
-            return new StarlessPlate(plate, subtracted, inpainted, stars, statistics, FieldProfile());
+            return new StarlessPlate(plate, subtracted, inpainted, stars, statistics, FieldProfile(), Giants.Length);
         }
 
         public StarlessFieldProfile MeasureFieldProfile()
@@ -803,8 +860,9 @@ public static class ClassicalStarRemover
             _fullScale = new float[_channels];
             for (var c = 0; c < _channels; c++)
             {
+                // With its giants: they are what shows where the photo burns out, and without them the brightest star left would pass for burnt out.
                 var top = float.NegativeInfinity;
-                var plane = _work[c];
+                var plane = (Taken?.From ?? image).GetChannelSpan(c);
                 for (var i = 0; i < n; i++)
                 {
                     if (plane[i] > top && !IsAbsent(i % _width, i / _width))
@@ -1146,12 +1204,17 @@ public static class ClassicalStarRemover
             return false;
         }
 
-        // The sources bright enough to be asked for their tops, by their place in found, each with its top's height over the photo's sky: the
-        // highest first.
+        // The sources bright enough to be asked for their tops, by their place in found, and the giants that were taken out before (-1), each with
+        // its top's height over the photo's sky: the highest first.
         private (int Index, double Height)[] TopsOf(PointSource[] found) =>
             [.. Enumerable.Range(0, found.Length).Where(i => found[i].Significance >= 50f)
                 .Select(i => (Index: i, Height: PlateauOf(Square(_frame, found[i].PeakX, found[i].PeakY, PlateauReach, write: false)) - _photoSky))
+                .Concat(Giants.Select(g => (Index: -1, Height: TopsOf(g).Average() - _photoSky)))
                 .OrderByDescending(static t => t.Height)];
+
+        // The light of a giant's burnt middle in each colour, sky and all.
+        private double[] TopsOf(RemovedGiant giant) => Taken is not { From: var photo } ? []
+            : [.. Enumerable.Range(0, _channels).Select(c => InjectionPopulation.CoreMax(photo.GetChannelSpan(c), _width, _height, giant.X, giant.Y, Math.Max(giant.BurntPx, 1.0)))];
 
         // How high over the photo's sky a star burns out (0 where it does not say): the BurntOutLevel.LevelRank-th
         // highest of the sources flagged as burnt out, the rule the drawn stars are held to (#1241). Read from the highest down,
@@ -1161,7 +1224,7 @@ public static class ClassicalStarRemover
             var flagged = 0;
             foreach (var (index, height) in tops)
             {
-                if (counts?.Invoke(index) != false && LooksBurnt(found[index], _frame, out _, out _) && ++flagged == BurntOutLevel.LevelRank)
+                if ((index < 0 || (counts?.Invoke(index) != false && LooksBurnt(found[index], _frame, out _, out _))) && ++flagged == BurntOutLevel.LevelRank)
                 {
                     return height;
                 }
@@ -3547,9 +3610,70 @@ public static class ClassicalStarRemover
         private ImmutableArray<float> FillHoles(BitMatrix holes)
             => HoleFill.Fill(_work, _width, _height, holes, _absent, lumPsf.Fwhm, options.Seed, Ceiling(), ct);
 
+        // Where the giants' light was taken out, as BuildSubtractedMask has it of the stars, and their filled middles. Those are a guess and
+        // no truth: a training pair counts what was subtracted (RealPairMask), and the 30 px it leaves out round a burnt-out star are fewer
+        // than some giants have filled.
+        private void MarkGiants(BitMatrix subtracted, BitMatrix inpainted)
+        {
+            if (Taken is not { From: var photo })
+            {
+                return;
+            }
+            var taken = new double[_width];
+            for (var y = 0; y < _height; y++)
+            {
+                Array.Clear(taken);
+                for (var c = 0; c < _channels; c++)
+                {
+                    var with = photo.GetChannelSpan(c).Slice(y * _width, _width);
+                    var without = image.GetChannelSpan(c).Slice(y * _width, _width);
+                    for (var x = 0; x < _width; x++)
+                    {
+                        taken[x] += (with[x] - without[x]) / (double)_channels;
+                    }
+                }
+                for (var x = 0; x < _width; x++)
+                {
+                    if (Math.Abs(taken[x]) > 0.1 * _rms[y * _width + x] && !IsAbsent(x, y))
+                    {
+                        subtracted[y, x] = true;
+                    }
+                }
+            }
+            foreach (var giant in Giants)
+            {
+                for (var y = Math.Max(0, (int)(giant.Y - giant.FilledPx)); y <= Math.Min(_height - 1, giant.Y + giant.FilledPx); y++)
+                {
+                    for (var x = Math.Max(0, (int)(giant.X - giant.FilledPx)); x <= Math.Min(_width - 1, giant.X + giant.FilledPx); x++)
+                    {
+                        if (giant.Filled(x, y) && !IsAbsent(x, y))
+                        {
+                            (inpainted[y, x], subtracted[y, x]) = (true, false);
+                        }
+                    }
+                }
+            }
+        }
+
+        // A giant that was taken out before is a burnt-out star like the others in the list, with its burnt middle over the plate as its light.
+        private FittedStar Describe(RemovedGiant giant)
+        {
+            var at = (int)Math.Clamp(Math.Round(giant.Y), 0, _height - 1) * _width + (int)Math.Clamp(Math.Round(giant.X), 0, _width - 1);
+            var tops = TopsOf(giant);
+            var skies = Enumerable.Range(0, _channels).Select(c => AnnulusMedianPlane(_work[c], giant.X, giant.Y, giant.FilledPx + 1.0, giant.FilledPx + 7.0, _frame)).ToArray();
+            var (light, sigma, sky) = (tops.Zip(skies, static (top, sky) => top - sky).ToArray(), Math.Max(_rms[at], 1e-12), skies.Average());
+            var fit = new Fit { X = giant.X, Y = giant.Y, Width = 1.0, Beta = _beta, Amplitude = light.Average(), Sky = sky, ChannelAmplitudes = light, Saturated = true, Outcome = StarFitOutcome.Subtracted };
+            var isCatalogued = CatalogueStars?.Any(s => giant.Filled(s.X, s.Y)) == true;
+            return new FittedStar(
+                (float)giant.X, (float)giant.Y, (float)(fit.Amplitude / sigma), (float)fit.Amplitude, 1f, (float)sky, (float)sigma,
+                StarFitOutcome.Subtracted, Saturated: true, Inpainted: true, float.NaN, float.NaN, SecondPass: false, (float)ChannelHoleDepth(fit, giant.FilledPx),
+                StarFitModel.Profile, [.. light.Select(static a => (float)a)], _holeNoise[at] > 0 ? (_sky[at] - _photoSky) / _holeNoise[at] : float.NaN,
+                _texture.At(at % _width, at / _width), isCatalogued ? CatalogueWord.Star : CatalogueWord.Silent, isCatalogued ? 1f : 0f);
+        }
+
         private ImmutableArray<FittedStar> Describe(List<PointSource> sources, List<Fit> fits, int secondFrom, BitMatrix inpainted, List<CatalogueFinding> said)
         {
-            var stars = ImmutableArray.CreateBuilder<FittedStar>(sources.Count);
+            var stars = ImmutableArray.CreateBuilder<FittedStar>(sources.Count + Giants.Length);
             var skyFloor = _photoSky;
             for (var k = 0; k < sources.Count; k++)
             {
@@ -3630,6 +3754,7 @@ public static class ClassicalStarRemover
                     f.Outcome, f.Saturated, touched || (f.Outcome == StarFitOutcome.Subtracted && inside && inpainted[cy, cx]),
                     residual, bias, k >= secondFrom, holeDepth, model, amplitudes, skyAbove, texture, said[k].Word, (float)said[k].Share));
             }
+            stars.AddRange(Giants.Select(Describe));
             return stars.MoveToImmutable();
         }
 

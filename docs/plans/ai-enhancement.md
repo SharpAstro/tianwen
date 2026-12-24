@@ -558,6 +558,8 @@ per rule and points here.
     shipped one does); `image remove-giants` always asks it.
   - **A pixel without data stays exactly what it was**, zero or no number. A tiny number in a zero's place moves the black point
     the runner stretches with, and every small star then keeps a ring.
+  - **The builder of the training's truth plates runs it too** (`ClassicalStarRemover.BuildAfterGiantsAsync`, #2910, 2026-12-24): its one round
+    form left a giant's rays and spikes in the plate, which was the remover's target there.
   - **Turning it off:** `image remove-stars --no-giant-step`; the scoring scripts pass it, so their rows stay the model alone.
     `image remove-giants` is the step on its own.
 - **TianWen's own remover's plate has its digs filled, by default** (`DigFill`, #2204, adopted 2026-11-18). Our models
