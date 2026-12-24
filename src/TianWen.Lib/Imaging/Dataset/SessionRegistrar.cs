@@ -837,7 +837,7 @@ public static class SessionRegistrar
                     return null;
                 }
             }
-            var calibrated = calibrator?.Apply(raw) ?? raw;
+            var calibrated = (calibrator ?? Calibrator.NoMasters).Apply(raw);
             if (calibrated.IsCfaMosaic)
             {
                 cfaSkies.Add(Normalizer.ComputeCfaStats(calibrated));
@@ -1269,7 +1269,7 @@ public static class SessionRegistrar
                 token.ThrowIfCancellationRequested();
                 var sub = subsList[i];
                 var raw = await sub.Source.LoadFullAsync(token);
-                yield return new RawBayerFrame(calibrator?.Apply(raw) ?? raw, sub.TransformToCanvas);
+                yield return new RawBayerFrame((calibrator ?? Calibrator.NoMasters).Apply(raw), sub.TransformToCanvas);
             }
         }
     }

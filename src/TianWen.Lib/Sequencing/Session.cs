@@ -1172,6 +1172,9 @@ internal partial record Session(
         GC.SuppressFinalize(this);
     }
 
+    /// <summary>How often <see cref="GuideStatsPoller"/> polls: it sleeps beside the run on the run's clock, which a test tells apart by this.</summary>
+    internal static readonly TimeSpan GuideStatsPollInterval = TimeSpan.FromSeconds(2);
+
     /// <summary>
     /// Polls guide stats and settle progress on a timer, feeding the UI during phases
     /// where the imaging loop isn't running (e.g. calibration + initial settle).
@@ -1207,7 +1210,7 @@ internal partial record Session(
                     catch (OperationCanceledException) { break; }
                     catch { /* ignore transient errors */ }
 
-                    await timeProvider.SleepAsync(TimeSpan.FromSeconds(2), ct);
+                    await timeProvider.SleepAsync(GuideStatsPollInterval, ct);
                 }
             }, _cts.Token);
         }

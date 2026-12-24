@@ -78,6 +78,8 @@ public enum DiskKind
 /// <param name="LiveStacking">True when the caller wants frame-at-a-time
 /// incremental accumulation (Welford online; docs/plans/stacking.md Phase 14).
 /// Filters the strategy set down to live-capable implementations.</param>
+/// <param name="Debayer">The demosaic a colour mosaic is stacked with. Not every strategy can do every one
+/// (<see cref="TilePipelinedStrategy.RefusalFor"/>).</param>
 public sealed record IntegrationProbe(
     int FrameCount,
     int FrameWidth,
@@ -104,7 +106,8 @@ public sealed record IntegrationProbe(
     bool EmitRejectionMap = true,
     bool LiveStacking = false,
     long FreeRamBytes = 0,
-    WarpInterpolation Interpolation = WarpInterpolation.Lanczos3Clamped)
+    WarpInterpolation Interpolation = WarpInterpolation.Lanczos3Clamped,
+    DebayerAlgorithm Debayer = DebayerAlgorithm.AHD)
 {
     /// <summary>Bytes one frame occupies as float32 in RAM.</summary>
     public long FrameBytes => (long)FrameWidth * FrameHeight * ChannelCount * sizeof(float);
@@ -160,7 +163,8 @@ public sealed record IntegrationProbe(
         DiskKind stagingDiskKind = DiskKind.Unknown,
         bool emitRejectionMap = true,
         bool liveStacking = false,
-        WarpInterpolation interpolation = WarpInterpolation.Lanczos3Clamped)
+        WarpInterpolation interpolation = WarpInterpolation.Lanczos3Clamped,
+        DebayerAlgorithm debayer = DebayerAlgorithm.AHD)
     {
         var budget = MemoryBudget.Current;
         var physicalRam = budget.TotalBytes;
@@ -184,7 +188,8 @@ public sealed record IntegrationProbe(
             LiveStacking: liveStacking,
             FreeRamBytes: currentlyFree,
             SensorType: sensorType,
-            Interpolation: interpolation);
+            Interpolation: interpolation,
+            Debayer: debayer);
     }
 }
 

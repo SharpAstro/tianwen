@@ -1,6 +1,7 @@
 using Shouldly;
 using System;
-using System.Collections.Generic;
+using System.Collections.Concurrent;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using TianWen.Lib.Devices;
@@ -43,7 +44,7 @@ public class SessionGuiderLossTests(ITestOutputHelper output)
             new ScheduledObservation(target ?? M45, WinterNightStart, TimeSpan.FromMinutes(minutes), AcrossMeridian: target is not null,
                 FilterPlan: FilterPlanBuilder.BuildSingleFilterPlan(TimeSpan.FromSeconds(30)), Gain: 0, Offset: 0),
         ];
-        var ctx = await SessionTestHelper.CreateSessionAsync(output, configuration, observations, now: WinterNightStart, focalLength: 480, mountPort: null, cancellationToken: ct);
+        var ctx = await SessionTestHelper.CreateSessionAsync(output, configuration, observations, now: WinterNightStart, focalLength: 480, mountPort: null, withRunClock: true, cancellationToken: ct);
         ctx.Camera.TrueBestFocus = TrueBestFocusPosition;
         ctx.Camera.FocusPosition = TrueBestFocusPosition;
         await MoveFocuserAsync(ctx, TrueBestFocusPosition, ct);
@@ -72,58 +73,93 @@ public class SessionGuiderLossTests(ITestOutputHelper output)
         /// <summary>Whether the graph was to mark a dither while the run waited for the guider.</summary>
         public bool MarksADitherWhileItWaits { get; set; }
 
-        /// <summary>What the run said it did, each with the mount's hour angles it had read by then.</summary>
-        public Dictionary<string, HashSet<double>> Activities { get; } = [];
+        /// <summary>
+        /// At each sleep in which the run said that it waits for the guider: the hour angle it had last read of the mount, and how long it was to sleep.
+        /// </summary>
+        public ConcurrentQueue<(double HourAngle, TimeSpan Duration)> Waits { get; } = [];
     }
 
     /// <summary>
-    /// Runs <paramref name="stage"/> to its end, and throws what it throws, with somebody at the computer who starts a guider that is gone <see cref="Away"/> after
-    /// the run says that it waits for it (<paramref name="comesBack"/>), or at once (<paramref name="guiderIsBackAtOnce"/>), and a mount that goes silent for
-    /// <see cref="Away"/> (<paramref name="mountGoesSilent"/>).
+    /// Runs <paramref name="stage"/> to its end, and throws what it throws, with somebody at the computer who starts a guider that is gone <see cref="Away"/>
+    /// after the run began to wait for it (<paramref name="comesBack"/>), or <paramref name="guiderAway"/> after it went, where that is given, and a mount that
+    /// goes silent (<paramref name="mountGoesSilent"/>) and answers again <see cref="Away"/> after the run first asked it in vain. <paramref name="onWait"/> is called as the run goes to sleep to wait for the guider.
     /// </summary>
-    /// <remarks>
-    /// Not that long after it went: the clock goes on while a busy machine is late with the run, which then found the guider there and had nothing to wait for.
-    /// </remarks>
     private static async Task<Log> RunAsync(SessionTestContext ctx, Func<CancellationToken, Task> stage, CancellationToken ct,
-        bool comesBack = true, Func<ValueTask<bool>>? mountGoesSilent = null, Func<ValueTask>? onIteration = null, bool guiderIsBackAtOnce = false,
-        Func<bool>? clockHeld = null)
+        bool comesBack = true, Func<ValueTask<bool>>? mountGoesSilent = null, Func<ValueTask>? onIteration = null, TimeSpan? guiderAway = null, Func<ValueTask>? onWait = null)
     {
         var guider = GuiderOf(ctx);
         var mount = MountOf(ctx);
+        var clock = ctx.RunClock.ShouldNotBeNull();
         var log = new Log();
-        DateTimeOffset? waitedForSince = null, silentSince = null;
+        var silenced = false;
+        var (goneSince, awaitedSince, mountAwaitedSince) = (0L, 0L, 0L);
+
+        // Timed as the guider's time away is, from the ask of the run. Asked before the silence is looked at, so no ask that late goes unanswered.
+        mount.ReadAsked = _ =>
+        {
+            if (!comesBack || !mount.AnswersNothing)
+            {
+                return;
+            }
+            var now = ctx.TimeProvider.GetUtcNow().UtcTicks;
+            Interlocked.CompareExchange(ref mountAwaitedSince, now, 0L);
+            if (now >= Interlocked.Read(ref mountAwaitedSince) + Away.Ticks)
+            {
+                mount.AnswersNothing = false;
+            }
+        };
+
+        // The time away begins with the ask that the run then waits for. Begun when the guider went, it was over before the run had asked at all: a few ms in which
+        // the run is at work are minutes of this clock (on CI, 2026-12-24, #2927).
+        void StartTheGuiderWhenItIsTime()
+        {
+            var now = ctx.TimeProvider.GetUtcNow().UtcTicks;
+            Interlocked.CompareExchange(ref goneSince, now, 0L);
+            var isBack = guiderAway is { } away ? now >= Interlocked.Read(ref goneSince) + away.Ticks
+                : Interlocked.Read(ref awaitedSince) is > 0L and var since && now >= since + Away.Ticks;
+            if (comesBack && isBack)
+            {
+                guider.IsGone = false;
+            }
+        }
+
+        // What the run says is noted on its own thread, as it goes to sleep with it. The looks below come between two steps of the clock, and a short wait can begin
+        // and end between two of them: nobody saw the run say so (on CI, 2026-12-24, #2927).
+        clock.OnSleep = async duration =>
+        {
+            // The guide poll of a calibration sleeps on this clock too, on a thread of its own: only the run's sleeps are its waits.
+            if (duration == Session.GuideStatsPollInterval || ctx.Session.CurrentActivity is not WaitingForTheGuider)
+            {
+                return;
+            }
+            log.Waits.Enqueue((ctx.Session.MountState.HourAngle, duration));
+            log.MarksADitherWhileItWaits |= ctx.Session.IsDitherPending;
+            if (guider is { IsGone: true, AskedInVain: { } asked })
+            {
+                Interlocked.CompareExchange(ref awaitedSince, asked.UtcTicks, 0L);
+                StartTheGuiderWhenItIsTime();
+            }
+            if (onWait is not null)
+            {
+                await onWait();
+            }
+        };
 
         ctx.TimeProvider.ExternalTimePump = true;
         var work = ctx.Track(Task.Run(async () => await stage(ctx.Token), ctx.Token));
         await ctx.TimeProvider.PumpUntilCompletedAsync(work, TimeSpan.FromHours(24),
             onIteration: async _ =>
             {
-                var now = ctx.TimeProvider.GetUtcNow();
-                if (ctx.Session.CurrentActivity is { } activity)
-                {
-                    if (!log.Activities.TryGetValue(activity, out var hourAngles))
-                    {
-                        log.Activities[activity] = hourAngles = [];
-                    }
-                    hourAngles.Add(ctx.Session.MountState.HourAngle);
-                    log.MarksADitherWhileItWaits |= activity is WaitingForTheGuider && ctx.Session.IsDitherPending;
-                }
-
                 if (guider.IsGone)
                 {
                     log.LightsWhenGone ??= ctx.Session.TotalFramesWritten;
-                    waitedForSince ??= ctx.Session.CurrentActivity is WaitingForTheGuider ? now : null;
-                    guider.IsGone = !comesBack || !(guiderIsBackAtOnce || now - waitedForSince >= Away);
+                    StartTheGuiderWhenItIsTime();
                 }
 
-                if (silentSince is null && mountGoesSilent is not null && await mountGoesSilent())
+                if (!silenced && mountGoesSilent is not null && await mountGoesSilent())
                 {
-                    silentSince = now;
+                    silenced = true;
                     mount.AnswersNothing = true;
-                }
-                else if (comesBack && now - silentSince >= Away)
-                {
-                    mount.AnswersNothing = false;
                 }
 
                 if (onIteration is not null)
@@ -131,7 +167,12 @@ public class SessionGuiderLossTests(ITestOutputHelper output)
                     await onIteration();
                 }
             },
-            progress: () => ctx.Session.ImagingLoopTicks, clockHeld: clockHeld, cancellationToken: ct);
+            progress: () => ctx.Session.ImagingLoopTicks,
+            // Between two of its asks for a guider that is gone the clock moves only while the run sleeps, or a busy machine takes it past the five minutes after
+            // which it gives a silent one up. Not held for longer: with its guider back the run waits for devices that sleep on this clock themselves. The guide
+            // poll of a calibration is not the run's sleep, or the clock would run on under a run that is at work.
+            clockHeld: () => comesBack && guider.IsGone && ctx.Session.CurrentActivity is WaitingForTheGuider
+                && clock.AsleepButFor(Session.GuideStatsPollInterval) is 0, cancellationToken: ct);
         work.IsCompleted.ShouldBeTrue("the stage ends");
         await work;
         return log;
@@ -155,8 +196,9 @@ public class SessionGuiderLossTests(ITestOutputHelper output)
 
         ctx.Session.TotalFramesWritten.ShouldBeGreaterThan(0);
         guider.GuideStartAttempts.ShouldBe(1);
-        log.Activities.ShouldContainKey(WaitingForTheGuider);
-        log.Activities[WaitingForTheGuider].Count.ShouldBeGreaterThan(3, "the mount is looked at all the while: that is what keeps its limits");
+        log.Waits.ShouldNotBeEmpty("it says that it waits");
+        log.Waits.Select(wait => wait.HourAngle).Distinct().Count().ShouldBe(log.Waits.Count, "the mount is looked at before each new wait: that is what keeps its limits");
+        log.Waits.ShouldAllBe(wait => wait.Duration <= TimeSpan.FromSeconds(5), "and no wait is so long that it is looked at seldom");
     }
 
     /// <summary>
@@ -191,9 +233,10 @@ public class SessionGuiderLossTests(ITestOutputHelper output)
         guider.IsGone = true;
         double? stoppedAt = null;
 
-        await RunAsync(ctx, Observing(ctx), ct, onIteration: async () =>
+        await RunAsync(ctx, Observing(ctx), ct, onWait: async () =>
         {
-            if (stoppedAt is null && ctx.Session.CurrentActivity is WaitingForTheGuider)
+            // Once the run has seen it track: a mount that it has only ever seen stopped did not stop on its own.
+            if (stoppedAt is null && ctx.Session.MountState.IsTracking)
             {
                 await ctx.Mount.SetTrackingAsync(false, ct);
                 stoppedAt = await ctx.Mount.GetDeclinationAsync(ct);
@@ -235,7 +278,7 @@ public class SessionGuiderLossTests(ITestOutputHelper output)
         log.LightsWhenGone.ShouldNotBeNull("premise: it went");
         ctx.Session.TotalFramesWritten.ShouldBeGreaterThan(log.LightsWhenGone.Value);
         (await GuiderOf(ctx).IsGuidingAsync(ct)).ShouldBeTrue("the last lights were guided");
-        log.Activities.ShouldContainKey(WaitingForTheGuider);
+        log.Waits.ShouldNotBeEmpty("it says that it waits");
         log.MarksADitherWhileItWaits.ShouldBeFalse("the graph marks no dither that was refused");
     }
 
@@ -275,7 +318,7 @@ public class SessionGuiderLossTests(ITestOutputHelper output)
         guider.GuidesOnWhileGone = true;
         guider.IsGoneWhenAskedTo(nameof(IGuider.StopCaptureAsync), 2); // the first is before the slew to the target
 
-        var log = await RunAsync(ctx, Observing(ctx), ct, guiderIsBackAtOnce: true); // as the network is
+        var log = await RunAsync(ctx, Observing(ctx), ct, guiderAway: TimeSpan.Zero); // the network is back at once
 
         log.LightsWhenGone.ShouldNotBeNull("premise: it went");
         ctx.Session.MeridianFlipCount.ShouldBe(1);
@@ -311,14 +354,11 @@ public class SessionGuiderLossTests(ITestOutputHelper output)
         await using var ctx = await CreateAsync(ct);
         GuiderOf(ctx).IsGoneWhenAskedTo(command);
 
-        // The run finds it gone without waiting for anything, but what reads the guider for the graph sleeps on the clock meanwhile. It took five minutes from under
-        // a run that was late, which then gave the guider up.
-        var log = await RunAsync(ctx, async token => await ctx.Session.CalibrateGuiderAsync(token), ct,
-            clockHeld: () => GuiderOf(ctx).IsGone && ctx.Session.CurrentActivity is not WaitingForTheGuider);
+        var log = await RunAsync(ctx, async token => await ctx.Session.CalibrateGuiderAsync(token), ct);
 
         log.LightsWhenGone.ShouldNotBeNull("premise: it went");
         (await GuiderOf(ctx).IsGuidingAsync(ct)).ShouldBeTrue();
-        log.Activities.ShouldContainKey(WaitingForTheGuider);
+        log.Waits.ShouldNotBeEmpty("it says that it waits");
         ctx.Session.CurrentActivity.ShouldBeNull("and no longer once it is there: the phase says what the run does");
     }
 

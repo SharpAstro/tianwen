@@ -85,7 +85,7 @@ public static class IntegrationStrategySelector
     /// The pipeline's pick: against this computer's probe, or, for a workbench step (<paramref name="nominalHost"/>),
     /// against the fixed nominal host with this computer then only having to fit the one chosen.
     /// </summary>
-    /// <exception cref="InvalidOperationException">Nominal host only: this computer cannot run the pick.</exception>
+    /// <exception cref="IntegrationRefusedException">Nominal host only: this computer cannot run the pick.</exception>
     public static Selection PickForHost(
         IntegrationProbe probe, bool nominalHost, int frames,
         IntegrationStrategyKind? preferred = null, IEnumerable<IIntegrationStrategy>? pool = null)
@@ -93,7 +93,7 @@ public static class IntegrationStrategySelector
         var selection = Pick(nominalHost ? probe.ToNominalHost() : probe, preferred: preferred, pool: pool);
         if (nominalHost && NominalHostRefusal(selection, probe, frames, preferred) is { } refusal)
         {
-            throw new InvalidOperationException(refusal);
+            throw new IntegrationRefusedException(refusal);
         }
 
         return selection;
@@ -112,7 +112,7 @@ public static class IntegrationStrategySelector
     /// <see cref="StrategyFit.CanRun"/> is false on the chosen candidate.</param>
     /// <param name="pool">Strategies to consider. Defaults to one instance of
     /// each built-in strategy.</param>
-    /// <exception cref="InvalidOperationException">No strategy fit and no
+    /// <exception cref="IntegrationRefusedException">No strategy fit and no
     /// override was supplied.</exception>
     public static Selection Pick(
         IntegrationProbe probe,
@@ -179,7 +179,7 @@ public static class IntegrationStrategySelector
         if (survivors.Count == 0)
         {
             var rationaleList = string.Join("; ", evaluated.Select(c => $"{c.Strategy.Kind}={c.Fit.Rationale}"));
-            throw new InvalidOperationException(
+            throw new IntegrationRefusedException(
                 $"No integration strategy fits probe (N={probe.FrameCount}, canvas={probe.CanvasWidth}x{probe.CanvasHeight}, " +
                 $"ramFree={probe.AvailableRamBytes / 1e9:F1}GB, diskFree={probe.AvailableDiskBytes / 1e9:F1}GB): {rationaleList}");
         }

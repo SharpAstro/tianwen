@@ -92,6 +92,25 @@ public class ClockPerDeviceTests(ITestOutputHelper output)
         await sleep;
     }
 
+    /// <summary>A pump that waits for a run leaves out the poll that sleeps beside it, or that poll's sleep passes for the run's.</summary>
+    [Fact(Timeout = 30_000)]
+    public async Task ASleepOfTheLeftOutLengthIsNotCounted()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var time = new FakeTimeProviderWrapper(Start) { ExternalTimePump = true };
+        var device = new DeviceClock(time, wakesLate: TimeSpan.Zero);
+        var poll = TimeSpan.FromSeconds(2);
+
+        var polled = device.SleepAsync(poll, ct);
+        device.Asleep.ShouldBe(1);
+        device.AsleepButFor(poll).ShouldBe(0);
+        var sleep = device.SleepAsync(Pulse, ct);
+        device.AsleepButFor(poll).ShouldBe(1);
+        time.Advance(poll);
+        await polled;
+        await sleep;
+    }
+
     /// <summary>
     /// The instant a device counts as its sleep's is the park's own, told once the pump can already step to it and before
     /// the sleep counts as a waiter: a read of the clock before the park is one the pump can advance past (#2330).
