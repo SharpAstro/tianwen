@@ -136,7 +136,9 @@ public partial class Image
     /// Green is its two diagonal phases together.</para>
     /// <para><b>The reference is read star by star, the other two over all stars at once.</b> A star's place is its centroid in the reference,
     /// Gaussian-weighted and iterated about its own answer over that colour's own background, on green's photosites in every row. Red and blue have one
-    /// in every second row and column, too few for a narrow star to say where it lies; all the stars together say it.</para>
+    /// in every second row and column, too few for a narrow star to say where it lies; all the stars together say it. The reference is then read that way
+    /// too, through each colour's own window, and it is those two that are compared: a lens draws a corner star lopsided, so its middle depends on how
+    /// wide one looks, and against the star's own centroid every colour read 0.007 % smaller than it is on two real nights.</para>
     /// <para><b>A star is skipped, never repaired,</b> when it is too faint (<see cref="ChannelOffsetOptions.MinSnr"/>), too near
     /// the edge, crowded (a neighbour of <see cref="ChannelOffsetOptions.CrowdingFluxFraction"/> of its flux within reach), saturated in any colour, or
     /// has no centroid in the reference: always for what it is in the reference, <b>never for where its red or blue reads</b>. That gate, a pixel once,
@@ -228,12 +230,20 @@ public partial class Image
 
         ChannelOffset? ReadColour(CfaChannel channel)
         {
-            var read = ColourSums.Read(planes[cfa ? 0 : (int)channel], pattern, (int)channel, CollectionsMarshal.AsSpan(sites), middle, weight,
-                sized: sites.Count >= ColourMagnification.MinStars, options.MaxOffsetPx, options.MinStars);
-            return read is { } law
-                ? new ChannelOffset(law.Dx + (law.Larger * (starsAt.X - middle.X)), law.Dy + (law.Larger * (starsAt.Y - middle.Y)), law.Stars,
-                    law.SpreadX, law.SpreadY, law.Larger, law.LargerError)
-                : null;
+            // The reference through the very same window: its own centroid, a narrower one, finds the middle of a lopsided star elsewhere.
+            if (Through(channel, weight, held: false) is not { } law || Through(reference, law.Weight, held: true) is not { } same)
+            {
+                return null;
+            }
+            var larger = law.Larger - same.Larger;
+            return new ChannelOffset(law.Dx - same.Dx + (larger * (starsAt.X - middle.X)), law.Dy - same.Dy + (larger * (starsAt.Y - middle.Y)),
+                Math.Min(law.Stars, same.Stars), Both(law.SpreadX, same.SpreadX), Both(law.SpreadY, same.SpreadY), larger, Both(law.LargerError, same.LargerError));
+
+            ColourSums.Law? Through(CfaChannel colour, double weight, bool held)
+                => ColourSums.Read(planes[cfa ? 0 : (int)colour], pattern, (int)colour, CollectionsMarshal.AsSpan(sites), middle, weight, held,
+                    sized: sites.Count >= ColourMagnification.MinStars, options.MaxOffsetPx, options.MinStars);
+
+            static double Both(double one, double other) => Math.Sqrt((one * one) + (other * other));
         }
 
         bool IsSaturatedInAnyColour(float x, float y)

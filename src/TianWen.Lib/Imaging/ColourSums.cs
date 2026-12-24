@@ -32,7 +32,9 @@ internal static class ColourSums
     /// <param name="SpreadX">How far one star alone would be off along x, px. The sums over all of them are off by this over the square root of the stars.</param>
     /// <param name="SpreadY">As <paramref name="SpreadX"/>, along y.</param>
     /// <param name="Stars">The stars the sums are over: those whose whole window lies on the frame and holds data.</param>
-    public readonly record struct Law(double Dx, double Dy, double Larger, double LargerError, double SpreadX, double SpreadY, int Stars);
+    /// <param name="Weight">The weight they were read under, px. Two colours are compared under one: a star that is lopsided, as a lens draws it in a
+    /// corner, has its middle elsewhere for every width of the window.</param>
+    public readonly record struct Law(double Dx, double Dy, double Larger, double LargerError, double SpreadX, double SpreadY, int Stars, double Weight);
 
     // The weight's sigma is this many times the stars' own in the colour, held between the two, px. A narrower one asks a star between two photosites
     // for light it has none of; a wider one takes in the neighbours.
@@ -65,10 +67,12 @@ internal static class ColourSums
     /// is null). Null where fewer than <paramref name="leastStars"/> have their window on the frame, the colour has no light there, or its place does not
     /// settle within <paramref name="mostOffset"/> px of the stars.
     /// </summary>
-    /// <param name="weight">The weight to begin with (<see cref="WeightFor"/>); it follows the colour's own width from there.</param>
+    /// <param name="weight">The weight to begin with (<see cref="WeightFor"/>); it follows the colour's own width from there, unless it is
+    /// <paramref name="held"/>.</param>
+    /// <param name="held">Whether the weight stays as it is: another colour's <see cref="Law.Weight"/>, to be compared with it.</param>
     /// <param name="sized">Whether the share is read too; without it the law is a shift alone.</param>
     public static Law? Read(float[,] plane, int[,]? pattern, int colour, ReadOnlySpan<ColourSite> stars, Vector2 middle, double weight,
-        bool sized, double mostOffset, int leastStars)
+        bool held, bool sized, double mostOffset, int leastStars)
     {
         var (u, v, sky) = (new float[stars.Length], new float[stars.Length], new float[stars.Length]);
         var (light, alongX, alongY, size) = (new float[stars.Length], new float[stars.Length], new float[stars.Length], new float[stars.Length]);
@@ -139,7 +143,7 @@ internal static class ColourSums
 
             if (isSettling)
             {
-                var wanted = WeightFor(Math.Sqrt(own));
+                var wanted = held ? weight : WeightFor(Math.Sqrt(own));
                 isSettling = Math.Abs(wanted - weight) > WidthSettled;
                 weight += 0.7 * (wanted - weight);
             }
@@ -169,7 +173,7 @@ internal static class ColourSums
             }
             var ofOne = gain * Math.Sqrt(count) / all;
             return new Law(dx, dy, larger, sized && about > 0 ? gain * Math.Sqrt(turning) / about : double.NaN,
-                ofOne * Math.Sqrt(acrossX), ofOne * Math.Sqrt(acrossY), count);
+                ofOne * Math.Sqrt(acrossX), ofOne * Math.Sqrt(acrossY), count, weight);
         }
     }
 

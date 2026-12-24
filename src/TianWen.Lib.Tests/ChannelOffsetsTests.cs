@@ -153,9 +153,10 @@ public class ChannelOffsetsTests(ITestOutputHelper output)
 
     /// <summary>
     /// Stars as a short lens draws them: green and blue 1.5 px wide, red blurred by <paramref name="redSigma"/>, at places drawn at random, so that they stand
-    /// anywhere in the 2 x 2 cell. Blue lies exactly on green.
+    /// anywhere in the 2 x 2 cell. Blue lies exactly on green. With a <paramref name="tail"/> every star has a third of its light in one, alike in every
+    /// colour, that points away from the frame's middle and is so many px long in a corner.
     /// </summary>
-    private static Image NarrowStars(int count, (double Dx, double Dy) red, double redLarger, double redSigma, double blueGain = 0.7)
+    private static Image NarrowStars(int count, (double Dx, double Dy) red, double redLarger, double redSigma, double blueGain = 0.7, double tail = 0)
     {
         const int width = 1500, height = 1100, reach = 12;
         const double narrow = 0.64, apart = 30;
@@ -189,6 +190,13 @@ public class ChannelOffsetsTests(ITestOutputHelper output)
                         : (x, y);
                     var top = peak * (colour == 0 ? 0.6 : colour == 1 ? 1 : blueGain) * narrow * narrow / (sigma * sigma);
                     data[py, px] += (float)(top * Math.Exp(-(((px - cx) * (px - cx)) + ((py - cy) * (py - cy))) / (2 * sigma * sigma)));
+                    if (tail != 0)
+                    {
+                        const double wide = 1.3;
+                        var corner = Math.Sqrt((width * width) + (height * height)) / 2;
+                        var (tx, ty) = (cx + (tail * (x - ((width - 1) / 2d)) / corner), cy + (tail * (y - ((height - 1) / 2d)) / corner));
+                        data[py, px] += (float)(top * sigma * sigma / (2 * wide * wide) * Math.Exp(-(((px - tx) * (px - tx)) + ((py - ty) * (py - ty))) / (2 * wide * wide)));
+                    }
                 }
             }
         }
@@ -222,6 +230,25 @@ public class ChannelOffsetsTests(ITestOutputHelper output)
         ((double)shifts.Blue.Y).ShouldBe(0d, 0.06);
         read.Red.Larger.ShouldBe(larger, 1.5e-4);
         read.Red.ErrorX.ShouldBeLessThan(0.03);
+    }
+
+    // Every colour is read through a window of its own width, and green had its own, narrower one: on real nights with stars that point away from the
+    // middle red and blue both read smaller than they are, and the stack had them 0.15 px too far out in its corners.
+    [Fact]
+    public async Task StarsThatAreLopsidedAlikeInEveryColourAreLargerInNone()
+    {
+        var mosaic = NarrowStars(600, (0, 0), 0, 0.64, tail: 3);
+        var defaults = new StackingOptions(string.Empty, string.Empty);
+        var (stars, _) = await FrameRegistration.DetectAsync(mosaic, defaults.CentroidDebayerAlg, defaults.SnrMin, defaults.MinStars,
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        var read = mosaic.ChannelOffsets(stars);
+
+        var corner = read.Middle.Length();
+        output.WriteLine($"{read.StarsUsed} stars; in the corners red {read.Red.Larger * corner:0.000} px further out, blue {read.Blue.Larger * corner:0.000}");
+        read.StarsUsed.ShouldBeGreaterThan(400);
+        (read.Red.Larger * corner).ShouldBe(0d, 0.1);
+        (read.Blue.Larger * corner).ShouldBe(0d, 0.1);
     }
 
     [Fact]
