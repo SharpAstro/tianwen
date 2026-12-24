@@ -36,16 +36,22 @@ internal readonly record struct GiantCandidate(double X, double Y, double TopPx,
     /// <summary>Its light this far out, in units of the sky's noise, as it falls from one distance it was read at to the other.</summary>
     public double LightAt(double r) => Glare * Math.Pow(Math.Max(r / GiantStarFinder.GlarePx, 1), -Power);
 
+    /// <summary>Its light at a place on the photo, in units of the sky's noise.</summary>
+    public double LightAt(double x, double y) => LightAt(Distance(x - X, y - Y));
+
     /// <summary>How far out its light comes down to this many times the sky's noise, pixels.</summary>
     public double ReachOf(double light) => GiantStarFinder.GlarePx * Math.Pow(Math.Max(Glare / light, 1), 1 / Power);
 
     /// <summary>Whether its light at a place on the photo is more than <paramref name="least"/> times the sky's noise and stands out of the
     /// light <paramref name="star"/> has there.</summary>
-    public bool StandsOutOf(GiantCandidate star, double x, double y, double least)
+    public bool StandsOutOf(GiantCandidate star, double x, double y, double least) => HeightOver(star, x, y, least) > 1;
+
+    /// <summary>How many times as high its light at a place on the photo is as what stands out there: <paramref name="least"/> times the
+    /// sky's noise, or a twentieth of the light <paramref name="star"/> has there.</summary>
+    public double HeightOver(GiantCandidate star, double x, double y, double least)
     {
         const double ofStar = .05;
-        var light = LightAt(Distance(x - X, y - Y));
-        return light > least && light > ofStar * star.LightAt(Distance(x - star.X, y - star.Y));
+        return LightAt(x, y) / Math.Max(least, ofStar * star.LightAt(x, y));
     }
 
     /// <summary>
@@ -58,7 +64,7 @@ internal readonly record struct GiantCandidate(double X, double Y, double TopPx,
         // What the giant has there, against what is read twice as far out round this star. A giant's light that far from it is up to six
         // times what it falls to by its first 24 px.
         const double much = .1;
-        return Glare < giant.Glare && giant.LightAt(Distance(X - giant.X, Y - giant.Y)) > much * Glare * Fall ? this with { Fall = Math.Min(Fall, giant.Fall) } : this;
+        return Glare < giant.Glare && giant.LightAt(X, Y) > much * Glare * Fall ? this with { Fall = Math.Min(Fall, giant.Fall) } : this;
     }
 
     private static double Distance(double dx, double dy) => Math.Sqrt((dx * dx) + (dy * dy));

@@ -154,7 +154,7 @@ public static class GiantStarRemoval
             }
         }
         EachRow((c, photo, own, count) => planes[c].AsSpan(photo, count).CopyTo(window[c].AsSpan(own)));
-        var measured = new GiantStarMeasurement(window, OtherGlow(giant, others, x0, y0, side), shared, spider, cancellationToken);
+        var measured = new GiantStarMeasurement(window, OtherStarsOn(giant, others, x0, y0, side), shared, spider, cancellationToken);
         if (measured.Plate() is not { } plate)
         {
             return null;
@@ -164,23 +164,10 @@ public static class GiantStarRemoval
             measured.Reflection?.RadiusPx ?? 0, [.. measured.SpikeDirections], HasNebula: shared is not null), () => measured.Glow(x0, y0), measured.SpikeLines);
     }
 
-    // Where on a giant's window another bright star's glow stands out, of the sky and of the giant's own light.
-    internal static bool[] OtherGlow(GiantCandidate giant, List<GiantCandidate> others, int x0, int y0, int side)
+    // The other bright stars on a giant's window.
+    internal static OtherStars OtherStarsOn(GiantCandidate giant, List<GiantCandidate> others, int x0, int y0, int side)
     {
-        const double least = .5;
-        var glow = new bool[side * side];
-        foreach (var star in others)
-        {
-            var other = star.InTheLightOf(giant);
-            var (ox, oy, reach) = (other.X - x0, other.Y - y0, other.ReachOf(least));
-            for (var y = Math.Max(0, (int)(oy - reach)); y <= Math.Min(side - 1, (int)(oy + reach) + 1); y++)
-            {
-                for (var x = Math.Max(0, (int)(ox - reach)); x <= Math.Min(side - 1, (int)(ox + reach) + 1); x++)
-                {
-                    glow[(y * side) + x] |= other.StandsOutOf(giant, x + x0, y + y0, least);
-                }
-            }
-        }
-        return glow;
+        GiantCandidate On(GiantCandidate star) => star with { X = star.X - x0, Y = star.Y - y0 };
+        return new OtherStars(others.ConvertAll(On), On(giant), side);
     }
 }

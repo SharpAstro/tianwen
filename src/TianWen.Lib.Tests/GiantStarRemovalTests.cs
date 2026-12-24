@@ -347,14 +347,16 @@ public class GiantStarRemovalTests(GiantStarRemovalFixture measured, LitGiantFix
         (inside - outside).ShouldBe(0, light / 4);
     }
 
-    // The darkest and the brightest place of a ring round the giant, each the mean of 9 by 9 pixels of the plate less the photo that
-    // never had the giant, in units of the sky's noise; none within `apart` px of `butNot`, nor beside a small star, whose light may
-    // go with the giant's where it is too faint to be known for one.
-    private static ((double Light, int X, int Y) Darkest, (double Light, int X, int Y) Brightest) Places(GiantStarScene scene, Image plate, double from, double to, (double X, double Y) butNot, double apart)
+    // The darkest and the brightest place of a ring round the giant and the middle value of them all, each place the mean of 9 by 9 pixels
+    // of the plate less the photo that never had the giant, in units of the sky's noise; none within `apart` px of `butNot`, nor beside a
+    // small star, whose light may go with the giant's where it is too faint to be known for one.
+    private static ((double Light, int X, int Y) Darkest, (double Light, int X, int Y) Brightest, double Middle) Places(GiantStarScene scene, Image plate,
+        double from, double to, (double X, double Y) butNot, double apart)
     {
         const int half = 4, across = (2 * half) + 1;
         const double besideStar = 14;
         (double Light, int X, int Y) darkest = (double.PositiveInfinity, 0, 0), brightest = (double.NegativeInfinity, 0, 0);
+        var all = new List<double>();
         for (var y = (int)(scene.Y - to); y <= scene.Y + to; y += 3)
         {
             for (var x = (int)(scene.X - to); x <= scene.X + to; x += 3)
@@ -372,6 +374,7 @@ public class GiantStarRemovalTests(GiantStarRemovalFixture measured, LitGiantFix
                     sum += plate[0, py, px] - scene.Truth[0][py, px];
                 }
                 var mean = sum / (across * across) / GiantStarScene.Noise;
+                all.Add(mean);
                 if (mean < darkest.Light)
                 {
                     darkest = (mean, x, y);
@@ -382,15 +385,19 @@ public class GiantStarRemovalTests(GiantStarRemovalFixture measured, LitGiantFix
                 }
             }
         }
-        return (darkest, brightest);
+        return (darkest, brightest, GiantMath.Median(all));
     }
 
-    [Fact]
-    public void ABrightStarOfAPhotoThatDrawsItsStarsWideDigsNoHolesRoundAGiantBesideIt()
+    [Theory]
+    // Its rest was taken for a ray, and five dark spots stood round the giant as far out as the star.
+    [InlineData(41)]
+    // A small star stands half in its light, 17 px from it. The half that was seen was taken for the giant's light, an arc 1.7 noises high.
+    [InlineData(43)]
+    public void ABrightStarOfAPhotoThatDrawsItsStarsWideDigsNoHolesRoundAGiantBesideIt(int seed)
     {
         // As on a photo of the Pleiades: a star not burnt, 88 px off, whose light reaches 30 px from its middle, further than the small
-        // stars' form is read. Its rest was taken for a ray, and five dark spots stood round the giant as far out as the star.
-        var scene = GiantStarScene.Draw(size: 700, channels: 1, spikes: false, reflection: false, stars: 160, nebula: 0, seed: 41,
+        // stars' form is read.
+        var scene = GiantStarScene.Draw(size: 700, channels: 1, spikes: false, reflection: false, stars: 160, nebula: 0, seed,
             starFwhm: 6.5, bright: (-8, -88, .55));
 
         var (plate, giants) = GiantStarRemoval.Apply(scene.PhotoImage, catalogue: null, progress: null, TestContext.Current.CancellationToken);
@@ -398,26 +405,31 @@ public class GiantStarRemovalTests(GiantStarRemovalFixture measured, LitGiantFix
         var giant = giants.ShouldHaveSingleItem();
         output.WriteLine(giant.Describe());
         giant.X.ShouldBe(scene.X, .5);
-        var (darkest, brightest) = Places(scene, plate, giant.FilledPx + 12, 150, (scene.X - 8, scene.Y - 88), apart: 34);
-        output.WriteLine(string.Create(CultureInfo.InvariantCulture, $"places round the giant: {darkest.Light:+0.00;-0.00} at {darkest.X}, {darkest.Y} to {brightest.Light:+0.00;-0.00} at {brightest.X}, {brightest.Y}, in the sky's noise; the star is at {scene.X - 8:0}, {scene.Y - 88:0}"));
-        darkest.Light.ShouldBeGreaterThan(-1);
-        brightest.Light.ShouldBeLessThan(1);
+        var (darkest, brightest, middle) = Places(scene, plate, giant.FilledPx + 12, 150, (scene.X - 8, scene.Y - 88), apart: 34);
+        output.WriteLine(string.Create(CultureInfo.InvariantCulture, $"places round the giant: {darkest.Light:+0.00;-0.00} at {darkest.X}, {darkest.Y} to {brightest.Light:+0.00;-0.00} at {brightest.X}, {brightest.Y}, in the sky's noise, their middle value {middle:+0.00;-0.00}; the star is at {scene.X - 8:0}, {scene.Y - 88:0}"));
+        // The giant's own light 100 px out is known to some tenths of a noise, all the way round alike. A hole or an arc is what differs from that.
+        middle.ShouldBe(0, .5);
+        (darkest.Light - middle).ShouldBeGreaterThan(-.9);
+        (brightest.Light - middle).ShouldBeLessThan(.9);
     }
 
     // The rays read off a light that is known by direction and distance: 1 for the round glow, the rays on top of it. `seen` says where
     // the photo can be used (what is not is hidden by another star's glow), `glow` how strong the round glow is, in noises.
-    private static (GiantWindow Window, float[] Rays, float[] Fine, double[] Lift) RaysOf(Func<double, double, double> relative, Func<double, double, bool> seen, Func<double, double> glow)
+    private static (GiantWindow Window, float[] Rays, float[] Fine, double[] Lift) RaysOf(Func<double, double, double> relative, Func<double, double, bool> seen, Func<double, double> glow,
+        Func<double, double, double>? believed = null)
     {
         const int side = 411;
         var window = new GiantWindow(side, 205.4, 204.8);
-        var (plane, hidden) = (new float[side * side], new bool[side * side]);
+        var (plane, hidden, share) = (new float[side * side], new bool[side * side], new float[side * side]);
         for (var i = 0; i < plane.Length; i++)
         {
-            plane[i] = (float)relative(DirectionOf(window, i), window.Distance[i]);
-            hidden[i] = !seen(DirectionOf(window, i), window.Distance[i]);
+            var (direction, r) = (DirectionOf(window, i), (double)window.Distance[i]);
+            (plane[i], hidden[i]) = ((float)relative(direction, r), !seen(direction, r));
+            // Nothing is believed in a hidden place, and all of the rest is if not said otherwise.
+            share[i] = hidden[i] ? 0 : (float)(believed?.Invoke(direction, r) ?? 1);
         }
         var reader = new GiantRays(window);
-        var (rays, fine, lift) = reader.Read(reader.Unroll(plane), reader.Seen(hidden), reader.Seen(hidden), glow, noise: 1);
+        var (rays, fine, lift) = reader.Read(reader.Unroll(plane), reader.Seen(hidden), reader.Seen(hidden), reader.Unroll(share), glow, noise: 1);
         return (window, rays, fine, lift);
     }
 
@@ -665,11 +677,13 @@ public class GiantStarRemovalTests(GiantStarRemovalFixture measured, LitGiantFix
     [Fact]
     public void TheLightRoundAnotherStarsPlaceIsNoRayOfTheGiants()
     {
-        // Another star 60 px from the giant, its light as strong as the giant's glow where the place it hides ends, 32 px from it, and
-        // less further on. Read as a ray that goes on into the place, it was taken off there too, and left a dark rim just inside.
+        // Another star 60 px from the giant. Where the place it hides ends, 32 px from it, a twentieth of the giant's glow is its light still, and less
+        // further on. Read as a ray that goes on into the place, it was taken off there too, and left a dark rim just inside.
         const double far = 60, reach = 32;
         static double Off(double direction, double r) => Math.Sqrt(Math.Pow((r * Math.Cos(direction - .4)) - far, 2) + Math.Pow(r * Math.Sin(direction - .4), 2));
-        var (window, rays, fine, _) = RaysOf(static (direction, r) => 1 + Math.Exp((reach - Off(direction, r)) / 8), static (direction, r) => Off(direction, r) > reach, static _ => 100);
+        static double Left(double direction, double r) => Math.Exp((reach - Off(direction, r)) / 8);
+        var (window, rays, fine, _) = RaysOf(static (direction, r) => 1 + (.05 * Left(direction, r)), static (direction, r) => Off(direction, r) > reach, static _ => 100,
+            static (direction, r) => OtherStars.Believed((float)Left(direction, r)));
 
         var (most, count) = (0.0, 0);
         for (var i = 0; i < rays.Length; i++)
@@ -682,7 +696,7 @@ public class GiantStarRemovalTests(GiantStarRemovalFixture measured, LitGiantFix
         }
         output.WriteLine(string.Create(CultureInfo.InvariantCulture, $"just inside the place, on {count} pixels: at most {most:0.000} of the glow read as a ray"));
         count.ShouldBeGreaterThan(50);
-        most.ShouldBeLessThan(.05);
+        most.ShouldBeLessThan(.032);
     }
 
     // The form read off 81 stars 40 px apart, their middles a little beside the pixels'. `star` is a star's light in noises, by the
@@ -842,7 +856,7 @@ public class GiantStarRemovalTests(GiantStarRemovalFixture measured, LitGiantFix
             giant[i] = (float)(noise * 5200 * Math.Pow(12 / Math.Max(window.Distance[i], 5), 2.4));
             scatter[i] = noise;
         }
-        var finish = new GiantFinish(window, [noise], fillPx: 36, hidden, burnt: new bool[count], [giant], [scatter]);
+        var finish = new GiantFinish(window, [noise], fillPx: 36, hidden, burnt: new bool[count], [giant], [scatter], believed: Array.ConvertAll(hidden, static hides => hides ? 0f : 1));
 
         var plate = finish.Plate([rest], [rest], stars: null, fit: null, check: null, grain: [new float[count]], top: [1])[0];
 
@@ -857,24 +871,26 @@ public class GiantStarRemovalTests(GiantStarRemovalFixture measured, LitGiantFix
 
     // The finish beside a giant that stands in the middle of a nebula 120 noises high and 30 px wide, which is known. The photo less the
     // giant is that nebula and, so many noises more, what a place adds to it. Both and the plate, in noises. The giant's light is this
-    // many noises 12 px out. A small star of that form may stand so far from it, so many noises high.
-    private static (GiantWindow Window, float[] Nebula, float[] Photo, float[] Plate) FinishOverAKnownNebula(Func<double, double, double> more, Func<double, double, bool> elsewhere,
+    // many noises 12 px out, and believed by this share; where that is 0 another star's glow hides it. A small star of that form may stand so far from it, so
+    // many noises high.
+    private static (GiantWindow Window, float[] Nebula, float[] Photo, float[] Plate) FinishOverAKnownNebula(Func<double, double, double> more, Func<double, double, double> believed,
         double strength = 5200, (StarForm Form, double Dx, double Dy, double Light)? small = null)
     {
         const float noise = 1e-4f;
         const double sky = 500;
         var window = new GiantWindow(411, 205.4, 204.8);
         var count = window.Distance.Length;
-        var (nebula, photo, giant, scatter, hidden) = (new float[count], new float[count], new float[count], new float[count], new bool[count]);
+        var (nebula, photo, giant, scatter, share) = (new float[count], new float[count], new float[count], new float[count], new float[count]);
         for (var i = 0; i < count; i++)
         {
             var (dx, dy, r) = ((i % window.Side) - window.X, (i / window.Side) - window.Y, window.Distance[i]);
             nebula[i] = (float)(noise * (sky + (120 * Math.Exp(-r * r / (2 * 30 * 30)))));
             photo[i] = (float)(nebula[i] + (noise * more(dx, dy)));
             giant[i] = (float)(noise * strength * Math.Pow(12 / Math.Max(r, 5), 2.4));
-            (scatter[i], hidden[i]) = (noise, elsewhere(dx, dy));
+            (scatter[i], share[i]) = (noise, (float)believed(dx, dy));
         }
-        var finish = new GiantFinish(window, [noise], fillPx: 16, hidden, burnt: new bool[count], [giant], [scatter], new GiantFinish.Ground([nebula], 13, hidden));
+        var hidden = Array.ConvertAll(share, static s => s <= 0);
+        var finish = new GiantFinish(window, [noise], fillPx: 16, hidden, burnt: new bool[count], [giant], [scatter], share, ground: new GiantFinish.Ground([nebula], 13));
         var rest = photo.AsSpan().ToArray();
         var (stars, fit, check) = (default(NearStar[]), default(NearStarFit), default(NearStarCheck));
         if (small is { } star)
@@ -896,7 +912,7 @@ public class GiantStarRemovalTests(GiantStarRemovalFixture measured, LitGiantFix
     public void AKnownNebulaIsNotLoweredBesideTheGiant()
     {
         // Smoothed over 9 px along with the photo, its slope came out up to 5 noises too low just past the filled middle.
-        var (window, nebula, _, plate) = FinishOverAKnownNebula(static (_, _) => 0, static (_, _) => false);
+        var (window, nebula, _, plate) = FinishOverAKnownNebula(static (_, _) => 0, static (_, _) => 1);
 
         var most = Enumerable.Range(0, plate.Length).Where(i => window.Distance[i] < 120).Max(i => (double)Math.Abs(plate[i] - nebula[i]));
         output.WriteLine(string.Create(CultureInfo.InvariantCulture, $"at most {most:0.00} noises off the nebula"));
@@ -913,7 +929,7 @@ public class GiantStarRemovalTests(GiantStarRemovalFixture measured, LitGiantFix
         // Merope. This one stands in 2,100 noises of the giant's light: 600 are less than the check asks of a star there, 1,200 are more.
         var (form, _) = FormOf(static (dx, dy) => 300 * Math.Exp(-((dx * dx) + (dy * dy)) / 5));
         const double dx = -16.5, dy = 5.8;
-        var (window, _, photo, plate) = FinishOverAKnownNebula(static (_, _) => 0, static (_, _) => false, small: (form.ShouldNotBeNull(), dx, dy, light));
+        var (window, _, photo, plate) = FinishOverAKnownNebula(static (_, _) => 0, static (_, _) => 1, small: (form.ShouldNotBeNull(), dx, dy, light));
 
         var most = Enumerable.Range(0, plate.Length).Where(i => window.Distance[i] < 40).Max(i => (double)Math.Abs(plate[i] - photo[i]));
         output.WriteLine(string.Create(CultureInfo.InvariantCulture, $"of {light:0} noises at most {most:0.0} are gone or added"));
@@ -923,22 +939,25 @@ public class GiantStarRemovalTests(GiantStarRemovalFixture measured, LitGiantFix
     [Fact]
     public void WhereAnotherStarsGlowBeginsBesideAKnownNebulaThereIsNoEdge()
     {
-        // Up to that border the nebula is believed over the photo's own wide light, 10 noises more here, and wisps this strong are held to
-        // what the sky shows. Behind it the photo stays as it is, and a dark step stood there beside Maia.
-        const double borderPx = 40;
-        var (window, _, photo, plate) = FinishOverAKnownNebula(static (dx, _) => 10 + (10 * Math.Cos(2 * Math.PI * dx / 23)), static (_, dy) => dy > borderPx);
+        // Beside the giant the nebula is believed over the photo's own wide light, 10 noises more here, and wisps this strong are held to what the sky
+        // shows. Behind the border the photo stays as it is, and a dark step stood there beside Maia. Towards it the giant's light is believed less.
+        const double borderPx = 40, overPx = 14;
+        var (window, _, photo, plate) = FinishOverAKnownNebula(static (dx, _) => 10 + (10 * Math.Cos(2 * Math.PI * dx / 23)), static (_, dy) => 1 - GiantFilters.Step(borderPx - overPx, borderPx, dy));
 
-        var row = (int)(window.Y + borderPx);
+        double Taken(int x, int beforePx)
+        {
+            var at = (((int)(window.Y + borderPx) - beforePx) * window.Side) + x;
+            return photo[at] - plate[at];
+        }
         var (taken, steps) = (new List<double>(), new List<double>());
         for (var x = 150; x < 260; x++)
         {
-            var (near, behind) = ((row * window.Side) + x, ((row + 1) * window.Side) + x);
-            taken.Add(Math.Abs(plate[near] - photo[near]));
-            steps.Add(Math.Abs(plate[behind] - photo[behind] - (plate[near] - photo[near])));
+            taken.Add(Math.Abs(Taken(x, (int)overPx + 2)));
+            steps.AddRange(Enumerable.Range(-3, 20).Select(before => Math.Abs(Taken(x, before) - Taken(x, before + 1))));
         }
-        output.WriteLine(string.Create(CultureInfo.InvariantCulture, $"up to the border {Middle([.. taken.Order()]):0.00} noises are taken off or added, at most {taken.Max():0.00}; the step at it is {Middle([.. steps.Order()]):0.00}, at most {steps.Max():0.00}"));
+        output.WriteLine(string.Create(CultureInfo.InvariantCulture, $"before that up to {taken.Max():0.00} noises are taken off or added; from one row to the next at most {steps.Max():0.00} change"));
         taken.Max().ShouldBeGreaterThan(4, "or there is nothing to make a step of");
-        steps.Max().ShouldBeLessThan(1);
+        steps.Max().ShouldBeLessThan(1.5);
     }
 
     [Fact]
@@ -947,7 +966,7 @@ public class GiantStarRemovalTests(GiantStarRemovalFixture measured, LitGiantFix
         // On one side the light of a giant no stronger than this was taken 40 noises too high in the last pixels before its burnt middle, a
         // tenth of it. Averaged with the others those pixels put a dark crescent into the plate further out, where the light is so weak that
         // the photo is believed (a star of the Pleiades, on one of two nights).
-        var (window, nebula, _, plate) = FinishOverAKnownNebula(static (dx, dy) => dx > 0 && (dx * dx) + (dy * dy) < 17.5 * 17.5 ? -40 : 0, static (_, _) => false, strength: 420);
+        var (window, nebula, _, plate) = FinishOverAKnownNebula(static (dx, dy) => dx > 0 && (dx * dx) + (dy * dy) < 17.5 * 17.5 ? -40 : 0, static (_, _) => 1, strength: 420);
 
         var most = Enumerable.Range(0, plate.Length).Where(i => window.Distance[i] is > 20 and < 120).Max(i => (double)Math.Abs(plate[i] - nebula[i]));
         output.WriteLine(string.Create(CultureInfo.InvariantCulture, $"at most {most:0.00} noises off the nebula from 20 px out"));
@@ -960,7 +979,7 @@ public class GiantStarRemovalTests(GiantStarRemovalFixture measured, LitGiantFix
         // 27 px from the giant, where another star's glow lies over the photo. Everything there up to 24 px was the fill, and the star had
         // its nearer side cut off with a straight edge (the Pleiades again).
         const double at = 27, high = 40;
-        var (window, _, photo, plate) = FinishOverAKnownNebula(static (dx, dy) => high * Math.Exp(-((dx * dx) + Math.Pow(dy + at, 2)) / 12), static (_, dy) => dy < -20, strength: 420);
+        var (window, _, photo, plate) = FinishOverAKnownNebula(static (dx, dy) => high * Math.Exp(-((dx * dx) + Math.Pow(dy + at, 2)) / 12), static (_, dy) => dy < -20 ? 0 : 1, strength: 420);
 
         var most = 0.0;
         for (var i = 0; i < plate.Length; i++)
