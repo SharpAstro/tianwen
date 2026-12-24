@@ -157,10 +157,11 @@ public sealed class RemoveGiantsOperation(ICelestialObjectDB? objectDb = null) :
 
     /// <inheritdoc/>
     /// <remarks>Version 2 (2026-12-23, #2897): a giant with a nebula of its own is taken out too, and the nebula stays; the same settings
-    /// give other pixels on a photo with one.</remarks>
+    /// give other pixels on a photo with one. Version 3 (2026-12-24, #2913): beside a bright neighbour of a giant no hard edge stays and no
+    /// small star loses a part of itself; the same settings give other pixels on a photo with a giant.</remarks>
     public override OperationDescription Description { get; } = new(
         Id,
-        Version: 2,
+        Version: 3,
         Title: "Remove giant stars",
         Verb: "image remove-giants",
         OperationOutputKind.Stored,
