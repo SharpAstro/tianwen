@@ -244,12 +244,13 @@ public class DatasetStarlessReportTests(ITestOutputHelper output) : IDisposable
     [Theory]
     [InlineData(0f)]
     [InlineData(.1f)]
+    [InlineData(.5f)] // red is laid by it and blue is not, though the profile run's default would lay both
     public async Task AProfileIsMeasuredOnTheColoursItsPlateWasBuiltFrom(float colourGapPx)
     {
         var ct = TestContext.Current.CancellationToken;
         Directory.CreateDirectory(_root);
         var masterPath = Path.Combine(_root, "master.fits");
-        ColourMaster(redX: .7, redY: -.3).WriteToFitsFile(masterPath);
+        ColourMaster(redX: .7, redY: -.3, blueX: -.25).WriteToFitsFile(masterPath);
         var (statsDir, platesDir) = (Path.Combine(_root, "out", "stats"), Path.Combine(_root, "out", "plates"));
         var options = new DatasetStarlessReport.RunOptions([masterPath], Path.Combine(_root, "out"), ProbeHoles: 0,
             Plate: StarlessPlateOptions.Default with { ColourGapPx = colourGapPx });
@@ -278,8 +279,8 @@ public class DatasetStarlessReportTests(ITestOutputHelper output) : IDisposable
         }
     }
 
-    /// <summary>A small colour master, its red off green by so much.</summary>
-    private static Image ColourMaster(double redX, double redY)
+    /// <summary>A small colour master, its red and blue off green by so much.</summary>
+    private static Image ColourMaster(double redX, double redY, double blueX)
     {
         const int size = 320;
         var rng = new Random(3);
@@ -295,7 +296,7 @@ public class DatasetStarlessReportTests(ITestOutputHelper output) : IDisposable
             }
             foreach (var star in stars)
             {
-                var (cx, cy) = c == 0 ? (star.X + redX, star.Y + redY) : (star.X, star.Y);
+                var (cx, cy) = c switch { 0 => (star.X + redX, star.Y + redY), 2 => (star.X + blueX, star.Y), _ => (star.X, star.Y) };
                 for (var y = Math.Max(0, (int)cy - 12); y <= Math.Min(size - 1, (int)cy + 12); y++)
                 {
                     for (var x = Math.Max(0, (int)cx - 12); x <= Math.Min(size - 1, (int)cx + 12); x++)

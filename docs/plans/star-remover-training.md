@@ -1875,7 +1875,8 @@ The smudge beside a bright star, red less green on the side red leans to less th
 Pleiades stars more than half a pixel off, 0.25 / -0.04 / 0.05 at Carina's of 200 to 1,000 noises. Known nebulae and star clusters on the
 Tarantula photo keep their light in all three: the Ghost Head 99 to 100 %, IC 2145 97 %, NGC 2019 97 %, NGC 2005 98 %.
 
-The builder's way does about as well as another stack; only on the Lagoon it still fills more of the small stars (69 % against 56 %). It saves
+The builder's way does about as well as another stack; it still fills more of the small stars on the Lagoon (69 % against 56 %), the Tarantula
+(43 against 38 %) and Orion (34 against 31 %). It saves
 the 10 hours of stacking 41 sessions again, and the training photos keep the gaps that photos from other programs have. The shipped remover takes stars out of both kinds of stack about equally well (red, today / aligned:
 0.67 / 0.66, 0.87 / 0.84, 0.80 / 0.77, 0.94 / 0.87, 1.01 / 1.09, 0.86 / 0.86). Whether a model trained on either would be better is not
 measured.
