@@ -399,7 +399,8 @@ once where the connection is gone.
 
 Tests: `LostConnectionTests` (every family), `SessionLostConnectionTests` (what a run looks at), `SessionImagingTests.LostConnection.cs` (in the imaging
 loop), `SerialConnectionTests`, `DeviceDriverConnectionTests`. Every fake driver can be unplugged and plugged in again (`FakeDeviceDriverBase.Unplug`,
-`PlugIn`, `OpenedAgain` for what it forgot).
+`PlugIn`, `OpenedAgain` for what it forgot). In a pumped test it is plugged in again so long after the run first tried to open it, never after it went: the
+clock goes on while a busy machine is late with the run, for which the device had then never been away.
 
 ## A guider that is gone
 
