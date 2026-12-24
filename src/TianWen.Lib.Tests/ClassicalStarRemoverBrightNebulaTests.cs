@@ -30,12 +30,14 @@ public class ClassicalStarRemoverBrightNebulaTests(ITestOutputHelper output)
         var plate = await ClassicalStarRemover.BuildAsync(field.Image, ClassicalStarRemoverCatalogueTests.CatalogueOf(field), options: null, cancellationToken: TestContext.Current.CancellationToken);
 
         // The first in its middle and beside it, for further out the clouds are higher than its light. The second beside its top, which on a nebula so bright is
-        // hardly higher than what it covers.
+        // hardly higher than what it covers. A star's middle is where the light round its top is most alike on opposite sides, up to 2 px from the top's own: on
+        // three photos of the store that leaves less than the top's own middle does, and in clouds as high as the star it is anywhere in those 2 px.
+        const double Near = 2.5;
         foreach (var (name, at, rings) in new[] { ("narrow", narrow, new[] { (0.0, 3.0), (3.0, 6.0) }), ("wide", wide, [(6.0, 9.0)]) })
         {
             var near = plate.Stars.Where(s => Math.Abs(s.X - at.X) < 6 && Math.Abs(s.Y - at.Y) < 6).ToArray();
             output.WriteLine($"{name}: " + string.Join("; ", near.Select(static s => $"({s.X:F1}, {s.Y:F1}) {s.Outcome} {s.Model} burnt={s.Saturated} z={s.Significance:F1} height {s.Amplitude / Sigma:F0}")));
-            near.ShouldContain(s => s.Outcome == StarFitOutcome.Subtracted && s.Saturated && Math.Abs(s.X - at.X) < 1 && Math.Abs(s.Y - at.Y) < 1, $"the {name} star is known for a burnt-out one");
+            near.ShouldContain(s => s.Outcome == StarFitOutcome.Subtracted && s.Saturated && Math.Abs(s.X - at.X) < Near && Math.Abs(s.Y - at.Y) < Near, $"the {name} star is known for a burnt-out one");
             foreach (var (from, to) in rings)
             {
                 var (left, was) = (Off(plate.Plate, field, at, from, to), Off(field.Image, field, at, from, to));
@@ -43,7 +45,7 @@ public class ClassicalStarRemoverBrightNebulaTests(ITestOutputHelper output)
                 Math.Abs(left).ShouldBeLessThan(0.4 * was, $"the {name} star's light, {from:F0} to {to:F0} px from it");
             }
         }
-        plate.Stars.Where(s => Math.Abs(s.X - narrow.X) < 1 && Math.Abs(s.Y - narrow.Y) < 1).Max(static s => s.Significance).ShouldBeLessThan(50f, "or it shows nothing that a flat top's own rule does not see");
+        plate.Stars.Where(s => Math.Abs(s.X - narrow.X) < Near && Math.Abs(s.Y - narrow.Y) < Near).Max(static s => s.Significance).ShouldBeLessThan(50f, "or it shows nothing that a flat top's own rule does not see");
         plate.Stars.Where(s => Math.Abs(s.X - wide.X) < 6 && Math.Abs(s.Y - wide.Y) < 6).ShouldContain(static s => s.Significance < 50f && s.Outcome == StarFitOutcome.Merged, "what was found of it beside its middle is a part of it");
         var kept = Off(plate.Plate, field, knot, 0.0, 5.0);
         output.WriteLine($"the knot: {kept:+0.0;-0.0} noises off, of its {KnotHigh / Sigma:F0}");
