@@ -65,6 +65,15 @@ tree or a thick cloud before part of its sky has no part in the stack there, so 
 how far each stack's rows, columns and checkerboard stand apart and warns of a striped one, and `dataset check-training` fails data cut from one. A
 store's sessions stay as they are; `--rebuild-session` stacks one again.
 
+**No fine rows in green from a camera whose two greens differ** (#2922). A colour camera has two green pixels in every cell, and some sensors read one of them a
+little brighter; on the ASI462MC they are a fifth of the noise apart. The demosaic drew that into the photo as faint rows, which stacking brought
+out. Each photo now has its two greens brought to one level first, where they are that far apart. Of the seven colour cameras tried only this one
+was; the stacks of the others come out as before.
+
+**`tianwen stack --stack-debayer VNG` stacks to the end** (#2929). With any demosaic but AHD the stacker could choose the one strategy that works strip by
+strip, which only AHD can, and end with an error after it had registered every light. It now passes that strategy over, and refuses
+`--strategy TilePipelined` with such a demosaic in one sentence before it reads a light.
+
 **No red tails on the stars near the edge of a wide photo** (#2916). A lens draws each colour at a slightly different size; a 24 mm lens behind a
 dual-band filter puts red nearly 3 pixels further out than green in the corners. The stacker moved red and blue as a whole and could not undo that. It now
 reads off the stars how much larger the lens draws each colour, once for the whole run, and makes it as small as green without resampling
@@ -195,6 +204,15 @@ opened on the port that has its own key, the adapter's serial number or the USB 
 in and its old name is another device's, the connect is refused and says to plug it back in or to run Discover. A port you type yourself, in an
 OnStep's settings or with `profile set-mount-port`, is opened as you typed it until a Discover finds the device again. The names on the Equipment tab
 ("Gemini Focuser Pro on /dev/ttyUSB0") follow the device too. Tested without a Linux computer: a report from one is welcome.
+
+**When USB loses a device, TianWen says so** (#1745). "The camera stopped" is often the hub: a power box whose USB hub resets takes the camera, the
+filter wheel and the focuser along, and each of them failed by itself with nothing to tie them together. TianWen watches the USB of the computer the rig is
+on now. "A USB hub reset: ZWO ASI294MC Pro, ZWO EFW and Gemini Focuser Pro were gone for 2 s." stands once in the notifications, with what to check
+where something did not come back. The lines about a lost frame, a lost picture and a reconnect say what USB did to that device just before, and a night
+that a lost device ended sends you to the hub where it was the hub. The log has every arrival and removal with its time, ids, hub and port, and
+`GET /api/v1/usb/changes` and the `USB-CHANGED` event give them to a client, without serial numbers. It works on Windows and Linux, for every device with a
+serial port and for the cameras, wheels and focusers of ZWO, QHY, Player One, SVBONY, ToupTek and Canon; a device driven through ASCOM or Alpaca cannot be
+tied to its plug. Tested without a hub that drops: a report from one is welcome.
 
 **A run can image with a mount driven through ASCOM.** The clock of such a mount could not be read (since 3.0), which passed for a mount that has none. A
 run waited for its slews by that clock, so it ended at its first one with "Could not achieve initial focus", and it converts its targets by it. A goto from

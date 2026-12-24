@@ -8,6 +8,7 @@ using System.Threading.Tasks;
 using TianWen.Lib.Astrometry.Focus;
 using TianWen.Lib.Devices;
 using TianWen.Lib.Devices.Fake;
+using TianWen.Lib.Devices.Usb;
 using TianWen.Lib.Imaging;
 using TianWen.Lib.Sequencing;
 using TianWen.Lib.Tests;
@@ -35,14 +36,14 @@ public class SessionLifecycleTests(ITestOutputHelper output)
     /// time fires a fake clock's timers, and an advance made meanwhile on another returns without firing any: held up in the middle of one,
     /// the test let the session run through all 1,000 of its waits for a cover in 7 ms, before the timer that opens it had fired (#2462).
     /// </remarks>
-    private static async Task<TTask> PumpedAsync<TTask>(FakeTimeProviderWrapper clock, Func<TTask> start, CancellationToken ct)
+    private static async Task<TTask> PumpedAsync<TTask>(FakeTimeProviderWrapper clock, Func<TTask> start, CancellationToken ct, Func<bool>? clockHeld = null)
         where TTask : Task
     {
         clock.ExternalTimePump = true;
         try
         {
             var work = start();
-            await clock.PumpUntilCompletedAsync(work, TimeSpan.FromHours(4), cancellationToken: ct);
+            await clock.PumpUntilCompletedAsync(work, TimeSpan.FromHours(4), clockHeld: clockHeld, cancellationToken: ct);
             return work;
         }
         finally
@@ -840,7 +841,7 @@ public class SessionLifecycleTests(ITestOutputHelper output)
         var ct = TestContext.Current.CancellationToken;
         // The limit is an hour before the meridian here, at 75 degrees of the RA axis. Both stages go to half an hour from it.
         await using var ctx = await SessionTestHelper.CreateSessionAsync(output, now: WinterNight, mountPort: "SkyWatcher",
-            mountLimits: new MountLimitConfiguration(Enabled: true, MeridianWarnMinutes: -60, MeridianActionExtraMinutes: 0), cancellationToken: ct);
+            mountLimits: new MountLimitConfiguration(Enabled: true, MeridianWarnMinutes: -60, MeridianActionExtraMinutes: 0), withRunClock: true, cancellationToken: ct);
         await ctx.Mount.SetSiteLatitudeAsync(48.2, ct);
         await ctx.Mount.SetSiteLongitudeAsync(16.3, ct);
         string? reason = null;
@@ -856,7 +857,10 @@ public class SessionLifecycleTests(ITestOutputHelper output)
             {
                 reason = (await Should.ThrowAsync<SessionFailedException>(async () => await ctx.Session.CalibrateGuiderAsync(ctx.Token))).Message;
             }
-        }, ctx.Token)), ct);
+        }, ctx.Token)), ct,
+        // The run looks at the limit four times a second of the clock, which waits for each look. On a busy machine the goto went on past the limit to its own
+        // end, at 82.5 degrees, between two of them (once on CI, 2026-12-24).
+        clockHeld: () => ctx.RunClock is { Asleep: 0 });
 
         reason.ShouldNotBeNull().ShouldStartWith("Meridian limit reached");
         (await ctx.Mount.IsTrackingAsync(ct)).ShouldBeFalse();
@@ -889,7 +893,7 @@ public class SessionLifecycleTests(ITestOutputHelper output)
     {
         // LX200 mount needed: InitialRoughFocusAsync slews internally via WaitForSlewCompleteAsync
         // which requires the serial protocol's timer-based slew to interleave with SleepAsync pumping.
-        var ctx = await SessionTestHelper.CreateSessionAsync(output, now: now, mountPort: "LX200", cancellationToken: ct);
+        var ctx = await SessionTestHelper.CreateSessionAsync(output, now: now, mountPort: "LX200", withRunClock: true, cancellationToken: ct);
 
         // Enable synthetic star field rendering at best focus
         ctx.Camera.TrueBestFocus = 1000;
@@ -909,13 +913,13 @@ public class SessionLifecycleTests(ITestOutputHelper output)
     /// <summary>
     /// Whether rough focus saw its stars, <paramref name="onStep"/> run after each step of the clock; false also when <paramref name="stop"/> ended it. It looks
     /// at its cameras ten times a second for as long as it lasts, which is minutes here, so the clock takes longer steps, each still short enough that
-    /// one ends inside the shortest exposure.
+    /// one ends inside the shortest exposure. The clock stands still while <paramref name="clockHeld"/> says so.
     /// </summary>
-    private static async Task<bool> RoughFocusAsync(SessionTestContext ctx, Func<ValueTask> onStep, CancellationToken stop, CancellationToken ct)
+    private static async Task<bool> RoughFocusAsync(SessionTestContext ctx, Func<ValueTask> onStep, CancellationToken stop, CancellationToken ct, Func<bool>? clockHeld = null)
     {
         ctx.TimeProvider.ExternalTimePump = true;
         var work = ctx.Track(Task.Run(async () => await ctx.Session.InitialRoughFocusAsync(stop), stop));
-        await ctx.TimeProvider.PumpUntilCompletedAsync(work, TimeSpan.FromHours(2), onIteration: _ => onStep(), finestStep: TimeSpan.FromMilliseconds(500), cancellationToken: ct);
+        await ctx.TimeProvider.PumpUntilCompletedAsync(work, TimeSpan.FromHours(2), onIteration: _ => onStep(), finestStep: TimeSpan.FromMilliseconds(500), clockHeld: clockHeld, cancellationToken: ct);
         ctx.TimeProvider.ExternalTimePump = false;
         return !work.IsCanceled && await work;
     }
@@ -1017,7 +1021,10 @@ public class SessionLifecycleTests(ITestOutputHelper output)
                 ctx.Camera.WithholdsPicture = false;
             }
             return ValueTask.CompletedTask;
-        }, ctx.Token, ct);
+        }, ctx.Token, ct,
+        // Once it looks at its camera the clock moves only while the run sleeps between two looks. On a busy machine it went through the whole quarter of an
+        // hour in the middle of one, and the run rightly pointed anew (once on CI, 2026-12-24; 9 times in 10 with a look that takes three seconds).
+        clockHeld: () => exposures.Count > 0 && ctx.RunClock is { Asleep: 0 });
 
         found.ShouldBeTrue();
         exposures[1].Asked.ShouldBe(exposures[0].Asked, "the same picture again: a longer one says nothing about a picture that never came");
@@ -1245,9 +1252,21 @@ public class SessionLifecycleTests(ITestOutputHelper output)
         }
     }
 
-    /// <summary>A night that ended because a device was gone read as complete, and only the log said otherwise.</summary>
-    [Fact(Timeout = 120_000)]
-    public async Task ANightThatASilentMountEndedIsToldAsOne()
+    /// <summary>
+    /// A night that ended because a device was gone read as complete, and only the log said otherwise. Where the node knows that USB lost the device
+    /// (#1745), the words say that, and send the person to the hub and not to a mount that has nothing wrong with it.
+    /// </summary>
+    /// <param name="isSilent">Whether the mount goes silent; else it comes back each time it is asked and is lost again, until its reconnects are used up.</param>
+    /// <param name="usb">What the node knows of its USB; null on a host that does not watch it.</param>
+    /// <param name="why">What the person is told.</param>
+    [Theory(Timeout = 120_000)]
+    [InlineData(true, null, "does not answer any more. Check its power and its connection, then start again.")]
+    [InlineData(true, "Its USB hub dropped off 3 min earlier and is not back.",
+        "does not answer any more. Its USB hub dropped off 3 min earlier and is not back. Check the hub's power and its cable, then start again.")]
+    [InlineData(false, null, "keeps losing its connection. Check its power and its cable, then start again.")]
+    [InlineData(false, "Its USB hub reset 5 times, the last 2 s earlier.",
+        "keeps losing its connection. Its USB hub reset 5 times, the last 2 s earlier. Check the hub's power and its cable, then start again.")]
+    public async Task ANightThatALostMountEndedIsToldAsOne(bool isSilent, string? usb, string why)
     {
         var ct = TestContext.Current.CancellationToken;
         var observations = new[]
@@ -1256,27 +1275,41 @@ public class SessionLifecycleTests(ITestOutputHelper output)
                 new Target(3.7886, 24.1167, "M45", null), WinterNight, TimeSpan.FromMinutes(30), AcrossMeridian: false,
                 FilterPlan: FilterPlanBuilder.BuildSingleFilterPlan(TimeSpan.FromSeconds(30)), Gain: 0, Offset: 0),
         };
-        await using var ctx = await SessionTestHelper.CreateSessionAsync(output, observations: observations, now: WinterNight, cancellationToken: ct);
+        var history = usb is null ? null : new ScriptedUsbHistory(DeviceType.Mount, new UsbTrouble(usb, IsItsHub: true));
+        await using var ctx = await SessionTestHelper.CreateSessionAsync(output, observations: observations, now: WinterNight, usbHistory: history, cancellationToken: ct);
         ctx.Camera.TrueBestFocus = 1000;
         ctx.Camera.FocusPosition = 1000;
         await ctx.Focuser.BeginMoveAsync(1000, ct);
         var mount = (FakeMountDriver)ctx.Mount;
+        var isLost = false;
 
         ctx.TimeProvider.ExternalTimePump = true;
         var run = ctx.Track(Task.Run(async () => await ctx.Session.RunAsync(ctx.Token), ctx.Token));
         await ctx.TimeProvider.PumpUntilCompletedAsync(run, TimeSpan.FromHours(24),
             onIteration: _ =>
             {
-                mount.AnswersNothing |= ctx.Session.ImagingLoopTicks >= 3;
+                if (!isLost && ctx.Session.ImagingLoopTicks >= 3)
+                {
+                    isLost = true;
+                    mount.AnswersNothing = isSilent;
+                    for (var reconnect = 0; !isSilent && reconnect < 5; reconnect++)
+                    {
+                        ctx.Session.OnDriverReconnect(mount);
+                    }
+                }
                 return ValueTask.CompletedTask;
             },
             progress: () => ctx.Session.ImagingLoopTicks, cancellationToken: ct);
         await run;
 
         output.WriteLine($"The run ended {ctx.Session.Phase} with {ctx.Session.TotalFramesWritten} frames: {ctx.Session.FailureReason}");
-        mount.AnswersNothing.ShouldBeTrue("premise: it went silent while the run imaged");
+        isLost.ShouldBeTrue("premise: the mount was lost while the run imaged");
         ctx.Session.Phase.ShouldBe(SessionPhase.Failed);
-        ctx.Session.FailureReason.ShouldBe($"{mount.Name} does not answer any more. Check its power and its connection, then start again.");
+        ctx.Session.FailureReason.ShouldBe($"{mount.Name} {why}");
+        if (history is not null)
+        {
+            history.AskedSince[^1].ShouldBe(WinterNight, TimeSpan.FromMinutes(1), "all that USB did in this night counts, not only the last minutes");
+        }
     }
 
     /// <summary>

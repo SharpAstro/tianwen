@@ -20,6 +20,7 @@
 
     <PackageVersion Include="SharpAstro.Lzip" Version="2.0.*" />
     <PackageVersion Include="SharpAstro.Serial" Version="2.0.*" />
+    <PackageVersion Include="SharpAstro.Usb" Version="1.0.*" />
 
     <PackageVersion Include="SharpAstro.LAN" Version="3.0.*" />
     <!-- The per-user node's socket location, lock and Kestrel hosting, lifted out of TianWen.Hosting (SharpAstro/Node.Lib). -->

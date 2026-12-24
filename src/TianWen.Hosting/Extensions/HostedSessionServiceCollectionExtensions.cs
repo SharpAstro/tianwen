@@ -16,6 +16,7 @@ using TianWen.Hosting.Dto;
 using TianWen.Hosting.WebSocket;
 using TianWen.Lib.Devices;
 using TianWen.Lib.Devices.Guider;
+using TianWen.Lib.Devices.Usb;
 using TianWen.Lib.Sequencing;
 
 namespace TianWen.Hosting.Extensions;
@@ -59,6 +60,19 @@ public static class HostedSessionServiceCollectionExtensions
     {
         services.TryAddSingleton<TianWen.Lib.IO.ISuspendNotice>(TianWen.Lib.IO.SuspendNotices.ForThisOs);
         return services.AddHostedService<NodeSuspendStop>();
+    }
+
+    /// <summary>
+    /// Watches this computer's USB (<see cref="NodeUsbWatch"/>, #1745), and lets a run say what it did beside a device's fault. For a
+    /// node that has real hardware: one told <c>--fake-devices</c> has nothing there to lose.
+    /// </summary>
+    public static IServiceCollection AddNodeUsbWatch(this IServiceCollection services)
+    {
+        services.TryAddSingleton<IUsbBus, UsbBus>();
+        services.AddSingleton<UsbHistory>();
+        services.AddSingleton<IUsbHistory>(sp => sp.GetRequiredService<UsbHistory>());
+        services.AddSingleton<NodeUsbWatch>();
+        return services.AddHostedService(sp => sp.GetRequiredService<NodeUsbWatch>());
     }
 
     /// <summary>
@@ -194,6 +208,7 @@ public static class HostedSessionServiceCollectionExtensions
         native.MapMountApi();
         native.MapGuiderApi();
         native.MapDeviceApi();
+        native.MapUsbApi();
         native.MapBlindSolveApi();
         native.MapJobApi();
         native.MapImageApi();

@@ -60,6 +60,32 @@ public class IntegrationStrategySelectorTests
         inRam.Fit.Rationale.ShouldContain("RAM");
     }
 
+    /// <summary>
+    /// The strip strategy demosaics a strip at a time, which only AHD can (#2929). Chosen for another demosaic it registered every frame and then ended
+    /// the run in an unhandled exception. Lights that need no demosaic have no such limit.
+    /// </summary>
+    [Theory]
+    [InlineData(DebayerAlgorithm.VNG)]
+    [InlineData(DebayerAlgorithm.MHC)]
+    [InlineData(DebayerAlgorithm.MHCHeld)]
+    [InlineData(DebayerAlgorithm.BilinearMono)]
+    [InlineData(DebayerAlgorithm.Auto)]
+    public void TheStripStrategyIsPassedOverForADemosaicItCannotDo(DebayerAlgorithm debayer)
+    {
+        var strips = new TilePipelinedStrategy();
+        var budget = new ResourceBudget();
+        var probe = BigGroup(sensor: SensorType.RGGB);
+        strips.Evaluate(probe, budget).CanRun.ShouldBeTrue("AHD is the stack's own default");
+
+        var refused = strips.Evaluate(probe with { Debayer = debayer }, budget);
+
+        refused.CanRun.ShouldBeFalse();
+        refused.Rationale.ShouldContain($"{debayer} cannot");
+        IntegrationStrategySelector.Pick(probe with { Debayer = debayer }).Chosen.Kind.ShouldNotBe(IntegrationStrategyKind.TilePipelined);
+        strips.Evaluate(probe with { Debayer = debayer, SensorType = SensorType.Monochrome }, budget).CanRun.ShouldBeTrue();
+        strips.Evaluate(probe with { Debayer = debayer, SensorType = SensorType.Color }, budget).CanRun.ShouldBeTrue();
+    }
+
     [Fact]
     public void BigGroup_RGGB_PicksBayerDrizzle()
     {

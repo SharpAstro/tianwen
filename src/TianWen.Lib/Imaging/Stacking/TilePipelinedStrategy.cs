@@ -72,18 +72,31 @@ public sealed class TilePipelinedStrategy : IIntegrationStrategy
 
     public bool SupportsLiveStacking => false;
 
+    /// <summary>
+    /// Why this strategy cannot stack such lights, or null where it can: whatever is done to a strip has to be possible without the rest of
+    /// its frame.
+    /// </summary>
+    internal static string? RefusalFor(SensorType sensor, DebayerAlgorithm debayer, WarpInterpolation interpolation) => interpolation switch
+    {
+        // A strip is warped alone and would set its own sky and scale for the root, so the warp refuses it.
+        WarpInterpolation.Lanczos3Rooted => "Lanczos3Rooted shifts whole frames, which a strip does not (#2444)",
+        // Image.DebayerRegionIntoAsync: the other demosaics have no form for a part of a frame.
+        _ when sensor is not (SensorType.Monochrome or SensorType.Color) && debayer != DebayerAlgorithm.AHD
+            => $"it demosaics a strip at a time, which AHD can and {debayer} cannot (#2929)",
+        _ => null,
+    };
+
     public StrategyFit Evaluate(IntegrationProbe probe, ResourceBudget budget)
     {
-        // A strip is warped alone and would set its own sky and scale for the root: the warp refuses it (#2444), so say so
-        // here, before any frame is read.
-        if (probe.Interpolation == WarpInterpolation.Lanczos3Rooted)
+        // Said here, so that the selector does not pick it and the run fail once every frame is registered.
+        if (RefusalFor(probe.SensorType, probe.Debayer, probe.Interpolation) is { } refusal)
         {
             return new StrategyFit(
                 CanRun: false,
                 EstimatedRamBytes: 0,
                 EstimatedDiskBytes: 0,
                 EstimatedDuration: TimeSpan.MaxValue,
-                Rationale: "Lanczos3Rooted shifts whole frames, which a strip does not (#2444)");
+                Rationale: refusal);
         }
 
         // Memory model: the cache can hold up to N debayered frames (~N x

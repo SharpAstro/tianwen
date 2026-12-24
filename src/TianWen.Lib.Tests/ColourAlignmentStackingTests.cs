@@ -2,10 +2,12 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using Shouldly;
 using TianWen.Lib.Imaging;
 using TianWen.Lib.Imaging.Stacking;
+using TianWen.Lib.Stat;
 using Xunit;
 
 namespace TianWen.Lib.Tests;
@@ -63,7 +65,7 @@ public class ColourAlignmentStackingTests(ITestOutputHelper output)
     private static double Gaussian(Random rnd)
         => Math.Sqrt(-2d * Math.Log(1d - rnd.NextDouble())) * Math.Cos(2d * Math.PI * rnd.NextDouble());
 
-    private static void WriteLights(string lightsDir, double redLarger = 0d, int starless = -1)
+    private static void WriteLights(string lightsDir, double redLarger = 0d, int starless = -1, float greensApart = 0f, bool still = false)
     {
         var stars = StarField();
         var dither = new Random(7);
@@ -73,10 +75,10 @@ public class ColourAlignmentStackingTests(ITestOutputHelper output)
             // A whole-pixel wander (as a guider's dither) plus a fixed lattice of sub-pixel phases, 5 x 4 over the 2 px Bayer cell: the
             // drizzle then samples every colour evenly whatever the draw, so what the master reads is the correction and not the luck
             // of twenty random phases (which read 0.03 px off with nothing to correct).
-            var wanderX = f == 0 ? 0d : Math.Round((dither.NextDouble() * 6d) - 3d);
-            var wanderY = f == 0 ? 0d : Math.Round((dither.NextDouble() * 6d) - 3d);
-            var ditherX = wanderX + ((f % 5) * 0.4d);
-            var ditherY = wanderY + ((f / 5) * 0.5d);
+            var wanderX = f == 0 || still ? 0d : Math.Round((dither.NextDouble() * 6d) - 3d);
+            var wanderY = f == 0 || still ? 0d : Math.Round((dither.NextDouble() * 6d) - 3d);
+            var ditherX = still ? 0d : wanderX + ((f % 5) * 0.4d);
+            var ditherY = still ? 0d : wanderY + ((f / 5) * 0.5d);
             var dispersion = Dispersion(f);
             var rnd = new Random(100 + f);
             var data = new float[Size, Size];
@@ -92,7 +94,7 @@ public class ColourAlignmentStackingTests(ITestOutputHelper output)
                         _ => (0d, 0d),
                     };
                     var (level, gain) = Colours[colour];
-                    var value = (double)level;
+                    var value = (double)level + (colour == 1 && (y & 1) == 1 ? greensApart : 0f);
                     // The lens draws a colour larger about the frame's middle, wherever the dither puts a star.
                     var larger = colour == 0 ? redLarger : 0d;
                     foreach (var (sx, sy, amplitude) in f == starless ? [] : stars)
@@ -136,7 +138,8 @@ public class ColourAlignmentStackingTests(ITestOutputHelper output)
     }
 
     private async Task<GroupResult> StackAsync(
-        TempStackingWorkspace workspace, IntegrationStrategyKind? forced, bool disableDrizzle, bool alignColours, string? manifestPath)
+        TempStackingWorkspace workspace, IntegrationStrategyKind? forced, bool disableDrizzle, bool alignColours, string? manifestPath,
+        DebayerAlgorithm debayer = DebayerAlgorithm.AHD)
     {
         var ct = TestContext.Current.CancellationToken;
         var options = new StackingOptions(
@@ -147,7 +150,8 @@ public class ColourAlignmentStackingTests(ITestOutputHelper output)
             DrizzleOptions: new DrizzleOptions(MinFrameCount: 6),
             ManifestPath: manifestPath,
             RejectCloud: false,
-            AlignColours: alignColours);
+            AlignColours: alignColours,
+            StackDebayerAlg: debayer);
         var pipeline = new StackingPipeline(options, new XunitLogger(output), catalogDb: null);
 
         var results = new List<GroupResult>();
@@ -164,9 +168,8 @@ public class ColourAlignmentStackingTests(ITestOutputHelper output)
         return result;
     }
 
-    private async Task<ChannelOffsetsResult> ReadMasterAsync(TempStackingWorkspace workspace, GroupResult result)
+    private static Image LoadMaster(TempStackingWorkspace workspace, GroupResult result)
     {
-        var ct = TestContext.Current.CancellationToken;
         // The autocrop: the covered part of the canvas, with no NaN margin for the detection to trip over.
         result.MasterFitsPath.ShouldNotBeNull();
         var masterPath = result.MasterFitsPath;
@@ -176,8 +179,13 @@ public class ColourAlignmentStackingTests(ITestOutputHelper output)
         Image.TryReadFitsFile(File.Exists(autocrop) ? autocrop : masterPath, out var master).ShouldBeTrue();
         master.ShouldNotBeNull();
         master.ChannelCount.ShouldBe(3);
+        return master;
+    }
 
-        var stars = await master.FindStarsAsync(channel: 1, snrMin: 20f, minStars: 15, cancellationToken: ct);
+    private async Task<ChannelOffsetsResult> ReadMasterAsync(TempStackingWorkspace workspace, GroupResult result)
+    {
+        var master = LoadMaster(workspace, result);
+        var stars = await master.FindStarsAsync(channel: 1, snrMin: 20f, minStars: 15, cancellationToken: TestContext.Current.CancellationToken);
         var read = master.ChannelOffsets(stars);
         output.WriteLine($"master stars {stars.Count}, used {read.StarsUsed}; red ({read.Red.Dx:+0.000;-0.000},{read.Red.Dy:+0.000;-0.000}) blue ({read.Blue.Dx:+0.000;-0.000},{read.Blue.Dy:+0.000;-0.000})");
         read.IsMeasured.ShouldBeTrue();
@@ -241,6 +249,61 @@ public class ColourAlignmentStackingTests(ITestOutputHelper output)
         await StackAsync(workspace, kind, disableDrizzle: false, alignColours: true, manifestPath: null);
 
         output.Output.ShouldContain($"colour alignment: {FrameCount - 1} of {FrameCount} frames measured, 1 aligned with zero offsets");
+    }
+
+    /// <summary>
+    /// A camera that holds its two greens at two levels (#2922), here one of a pixel's noise apart. The demosaic carries the step into green row by row, the
+    /// same in every frame, so the stack keeps it while its noise falls. The frames lie on each other: where they wander by odd steps too, the rows
+    /// average out, and how well they do is the luck of a night.
+    /// </summary>
+    [Theory]
+    [InlineData(IntegrationStrategyKind.InRamAllFrames)]
+    [InlineData(IntegrationStrategyKind.TilePipelined)]
+    public async Task TheStackOfACameraWithTwoLevelsOfGreenHasNoRowPatternAndTheRunSaysSo(IntegrationStrategyKind kind)
+    {
+        using var workspace = new TempStackingWorkspace();
+        WriteLights(workspace.LightsDir, greensApart: Noise, still: true);
+        var master = LoadMaster(workspace, await StackAsync(workspace, kind, disableDrizzle: true, alignColours: true, manifestPath: null));
+
+        // Neighbouring rows, pixel by pixel, so that the stars drop out.
+        var green = master.GetChannelArray(1);
+        var steps = new List<float>();
+        var levels = new List<float>();
+        for (var y = 8; y < master.Height - 9; y++)
+        {
+            for (var x = 8; x < master.Width - 8; x++)
+            {
+                levels.Add(green[y, x]);
+                steps.Add((y & 1) == 0 ? green[y + 1, x] - green[y, x] : green[y, x] - green[y + 1, x]);
+            }
+        }
+        // The master is written on a scale of its own; green's level is what the lights were drawn with.
+        var perUnit = Colours[1].Level / Median(levels);
+        var rows = Median(steps) * perUnit;
+        output.WriteLine($"odd rows of green stand {rows:+0.000;-0.000} over even ones, the camera's greens {Noise} apart");
+        Math.Abs(rows).ShouldBeLessThan(0.02f * Noise);
+        output.Output.ShouldContain($"of a pixel's noise apart on {FrameCount} of {FrameCount} lights; each is brought to one level");
+
+        static float Median(List<float> values) => StatisticsHelper.MedianFast(CollectionsMarshal.AsSpan(values));
+    }
+
+    /// <summary>
+    /// Only AHD has a form for a strip of a frame. Asked for another demosaic, the strip strategy registered every light and then ended in an unhandled
+    /// exception (#2929). Stated by hand it is refused now, before a light is read.
+    /// </summary>
+    [Fact]
+    public async Task AStatedStrategyThatCannotDoTheDemosaicIsRefusedBeforeALightIsRead()
+    {
+        using var workspace = new TempStackingWorkspace();
+        WriteLights(workspace.LightsDir);
+
+        var refusal = await Should.ThrowAsync<IntegrationRefusedException>(() => StackAsync(
+            workspace, IntegrationStrategyKind.TilePipelined, disableDrizzle: true, alignColours: true, manifestPath: null, DebayerAlgorithm.VNG));
+
+        output.WriteLine(refusal.Message);
+        refusal.Message.ShouldContain("--strategy TilePipelined cannot stack these lights");
+        refusal.Message.ShouldContain("AHD can and VNG cannot");
+        output.Output.ShouldNotContain("colour alignment");
     }
 
     [Theory]

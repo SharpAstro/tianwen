@@ -75,7 +75,7 @@ public sealed class WarpedSubSource(
         var raw = await sub.Source.LoadFullAsync(cancellationToken);
         // Calibrator.Apply CONSUMES the light, the one deliberate exception to naming an ownership
         // transfer (CalibratorOwnershipTests), so `raw` must not be touched after this line.
-        var calibrated = calibrator?.Apply(raw) ?? raw;
+        var calibrated = (calibrator ?? Calibrator.NoMasters).Apply(raw);
         var debayered = await calibrated.DebayerAsync(debayerAlgorithm, cancellationToken: cancellationToken);
         return await debayered.WarpToReferenceGridAsync(
             sub.TransformToCanvas, canvasWidth, canvasHeight, warpInterpolation, cancellationToken);

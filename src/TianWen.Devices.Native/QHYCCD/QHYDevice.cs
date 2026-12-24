@@ -11,6 +11,10 @@ public record class QHYDevice(Uri DeviceUri) : DeviceBase(DeviceUri)
         // calls primary constructor
     }
 
+    /// <summary>A camera, and a wheel on a camera's cable, which is on USB as that camera. A wheel or a focuser with a serial port is found by it.</summary>
+    internal override bool CanBeUsbDevice(SharpAstro.Usb.UsbDevice usb)
+        => usb.VendorId == 0x1618 && Query.QueryValue(DeviceQueryKey.Port) is not { Length: > 0 };
+
     protected override IDeviceDriver? NewInstanceFromDevice(IServiceProvider sp) => DeviceType switch
     {
         DeviceType.Camera => new QHYCameraDriver(this, sp),

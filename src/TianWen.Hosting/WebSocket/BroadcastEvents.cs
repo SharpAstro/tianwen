@@ -102,6 +102,18 @@ internal static class BroadcastEvents
     };
 
     /// <summary>
+    /// A USB device arrived at the node's computer or left it. The latency hint: <c>GET /api/v1/usb/changes</c> is authoritative (#1745).
+    /// </summary>
+    public static WebSocketEventDto UsbChanged(UsbChangeDto change) => new WebSocketEventDto
+    {
+        Event = Api.NodeWire.UsbChangedEvent,
+        Data = new Dictionary<string, object?>
+        {
+            [UsbChangeDto.EventKey] = change
+        }
+    };
+
+    /// <summary>
     /// A frame source shows a new frame. The latency hint: <c>GET /api/v1/frames/{source}/latest</c> is authoritative (P4
     /// part 2, #931).
     /// </summary>

@@ -134,7 +134,7 @@ invalidates every session: conservative, rare, and what makes the decision cost 
 inputs, the `SimbadMergeSnapshot.AlgorithmVersion` precedent; a new option that changes what a
 session produces is added to `RecipeKey`, or a resume keeps the old outputs. A bump need not cost
 every store a bake: a session of `OldestKeptRecipe` or later is left as it is, the build says which
-recipe made it, and `--rebuild-session` makes it again by name (recipe 6, #2815, keeps recipe 5's).
+recipe made it, and `--rebuild-session` makes it again by name (recipe 6, #2815, keeps recipe 5's; recipe 7, #2922, keeps both).
 Raise `OldestKeptRecipe` with a change that every store has to take.
 A kept session stays whole: one a resume would register again (its retained master missing, or a PSF
 record to measure from the lights) is made again, tiles and all, never given a newer stack beside them.

@@ -1342,6 +1342,8 @@ What is settled:
   down to 80 %. The frame records the target the sensor was held at. The hour at 80 % ran clean behind this hub, so
   the ceiling keeps a run out of the duty the stalls came with; it does not explain them. Not yet seen acting on
   hardware.
+- **The node's log has the hub's side of it now** (#1745): when the hub reset, what went with it and what came back, and beside
+  a lost frame how long before it that was. So the next stall says by itself whether the hub went first.
 - **A power box's current is not evidence here.** The Gemini box samples volts and amps once every 3 s, instantaneously,
   against the cooler's PWM, so its reading sits at 2 A or at idle for minutes as the two clocks drift and flickers at the
   crossings, while the cooler runs steadily. Only an average over minutes estimates the draw (power-boxes P5, #1733).
