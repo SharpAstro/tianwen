@@ -97,6 +97,13 @@ public abstract record class DeviceBase(Uri DeviceUri)
     [JsonIgnore]
     public virtual ImmutableArray<DeviceSettingDescriptor> Settings => [];
 
+    /// <summary>
+    /// Whether <paramref name="usb"/>, a USB device of this computer, can be this one by its maker's ids (#1745,
+    /// <see cref="Usb.UsbDeviceMatch"/>). For a device that its maker's SDK drives: no SDK says which USB device its camera is. False
+    /// by default, which is right for one on the network, for an ASCOM driver, and for one with a serial port, which is found by the port.
+    /// </summary>
+    internal virtual bool CanBeUsbDevice(SharpAstro.Usb.UsbDevice usb) => false;
+
     protected virtual string? CustomToString() => null;
 
     public sealed override string ToString()

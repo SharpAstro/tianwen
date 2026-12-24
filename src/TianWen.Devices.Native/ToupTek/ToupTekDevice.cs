@@ -10,6 +10,9 @@ public record class ToupTekDevice(Uri DeviceUri) : DeviceBase(DeviceUri)
         // calls primary constructor
     }
 
+    /// <summary>The two vendor ids of ToupTek's own udev rules, for every brand it builds for. The second is a chip maker's, on other things too.</summary>
+    internal override bool CanBeUsbDevice(SharpAstro.Usb.UsbDevice usb) => usb.VendorId is 0x0547 or 0x04B4;
+
     /// <summary>
     /// Cameras only for now. The same SDK also drives ToupTek's own filter wheels and focusers
     /// (<c>TOUPCAM_FLAG_FILTERWHEEL</c> and the AAF calls), through the camera handle rather than a

@@ -78,8 +78,8 @@ Full rules: `docs/architecture/sibling-builds-and-releases.md`. A release is one
 version literal in a csproj or workflow is a regression.
 
 - In-house libraries (`DIR.Lib`, `SdlVulkan.Renderer`, `Console.Lib`, `FITS.Lib`, `FC.SDK`, `ZWOptical.SDK`, `QHYCCD.SDK`,
-  `Fonts.Lib`, `SER.Lib`, `Lzip.Lib`, `Serial.Lib`, `LAN.Lib`, `Node.Lib`, `WebGl.Renderer`, `AppShell`, `TianWen.DAL`,
-  `Codecs`) are sibling clones at `../<repo>`.
+  `Fonts.Lib`, `SER.Lib`, `Lzip.Lib`, `Serial.Lib`, `USB.Lib`, `LAN.Lib`, `Node.Lib`, `WebGl.Renderer`, `AppShell`,
+  `TianWen.DAL`, `Codecs`) are sibling clones at `../<repo>`.
 - **One property, `UseLocalSiblings`, switches all of them to ProjectReference, and only when EVERY sibling folder exists
   under its repo's current name**; override with `-p:UseLocalSiblings=false`. CI always uses packages.
 - A sibling is one `SiblingReference` line in the csproj (never a paired ItemGroup), also in the `Exists(...)` list
@@ -184,6 +184,8 @@ driver (a new native driver ships its doc in its first commit).
   port that cannot be an instrument is not probed (`SerialProbeExclusion`).
 - **Every read on an `ISerialConnection` ends at its `ReplyTimeout`**; raise it for a reply that waits on motion, never
   make it infinite. Serial I/O is Serial.Lib's; closing is asynchronous (`TryCloseAsync`, `CloseInBackground`).
+- **A device's fault is said with what USB did to it** (`UsbTroubleBeside`, the node's `UsbHistory`): a new line about a lost
+  device or frame owes it, and a new device family on USB overrides `DeviceBase.CanBeUsbDevice`.
 - **A run claims its devices from the hub** (`TryAcquireLease`, `DeviceLeaseSet`, `DeviceOwnershipGate`); every new kind
   of run owes the same. Read `Driver` only after `ConnectAsync(hub)`. Reads are never leased.
 - **Never guard hardware access on a UI flag**: ask `DeviceOwnershipGate` and show its refusal. `DisconnectAsync(force:
@@ -356,8 +358,8 @@ Full rules: `docs/plans/ai-enhancement.md`, `docs/plans/rc-astro-enhancers.md`, 
   serve; the split protects cores, then fills our plate's digs (one choice, `ChooseFor`). It reads catalogue planes, so a
   shipped catalogue model needs a blank share above 0 (callers with no plate solution run it on blank planes).
 - **Giant stars are taken out by measurement before our star remover** (`GiantStarRemoval`, #2892), in the split, for a remover whose
-  `TakesGiantStep` says so, and before the builder of the truth plates (#2910); a score of the model alone passes `--no-giant-step`. A pixel
-  without data leaves the step exactly as it came.
+  `TakesGiantStep` says so, and before the builder of the truth plates (#2910), which gets a photo whose red and blue lie on its green
+  (`ColoursOnGreen`, #2926); a score of the model alone passes `--no-giant-step`. A pixel without data leaves the step exactly as it came.
 - **Nothing trains a star remover before `dataset check-training` has passed its data**, export and cache alike, against the shipped model's
   (#2813; `docs/plans/star-remover-training.md`, "Nothing trains before its finished tiles are checked").
 - **A change to the builder of the truth plates (`ClassicalStarRemover`) is judged by the light that known nebulae and galaxies keep, never

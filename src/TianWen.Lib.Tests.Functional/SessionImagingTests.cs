@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging;
 using Shouldly;
 using System;
 using System.Collections.Concurrent;
@@ -9,6 +10,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using TianWen.Lib.Devices;
 using TianWen.Lib.Devices.Fake;
+using TianWen.Lib.Devices.Usb;
 using TianWen.Lib.Imaging;
 using TianWen.Lib.Sequencing;
 using Xunit;
@@ -29,6 +31,8 @@ public class SessionImagingTests(ITestOutputHelper output)
         ScheduledObservation[]? observations = null,
         DateTimeOffset? now = null,
         bool withFilterWheel = false,
+        ILoggerProvider? logsTo = null,
+        IUsbHistory? usbHistory = null,
         CancellationToken cancellationToken = default)
     {
         var config = configuration ?? SessionTestHelper.DefaultConfiguration;
@@ -40,7 +44,7 @@ public class SessionImagingTests(ITestOutputHelper output)
         // 'await using' disposes it. Disposing here would cancel the context's token and return a
         // dead context. That was already true before teardown did anything, the no-op Dispose just
         // hid it.
-        var ctx = await SessionTestHelper.CreateSessionAsync(output, config, obs, now: now, withFilterWheel: withFilterWheel, cancellationToken: cancellationToken);
+        var ctx = await SessionTestHelper.CreateSessionAsync(output, config, obs, now: now, withFilterWheel: withFilterWheel, logsTo: logsTo, usbHistory: usbHistory, cancellationToken: cancellationToken);
 
         ctx.Camera.TrueBestFocus = TrueBestFocusPosition;
         ctx.Camera.FocusPosition = TrueBestFocusPosition; // at perfect focus
@@ -406,6 +410,35 @@ public class SessionImagingTests(ITestOutputHelper output)
         ctx.Session.ExposureLog.Length.ShouldBe(0, "no picture was ever given");
         ctx.Session.FetchesGivenUp.ShouldBeGreaterThanOrEqualTo((started - 1) * Session.MaxFailedFetches,
             "a frame is given up only after MaxFailedFetches fetches, never after the first failed one");
+    }
+
+    /// <summary>
+    /// "Frame #7 is lost" sent a person to the camera. Beside it stands what USB did to it while it exposed that frame (#1745): what happened before the frame
+    /// began did not lose it.
+    /// </summary>
+    [Fact(Timeout = 120_000)]
+    public async Task ALostFrameIsSaidWithWhatUsbDidSinceItBegan()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var log = new RecordingLogger();
+        var usb = new ScriptedUsbHistory(DeviceType.Camera, new UsbTrouble("Its USB hub reset 2 s earlier.", IsItsHub: true));
+        await using var ctx = await CreateImagingSessionAsync(observations: M13For(TimeSpan.FromMinutes(5)), logsTo: log, usbHistory: usb, cancellationToken: ct);
+        ctx.Camera.WithholdsPicture = true;
+        var began = new List<DateTimeOffset>();
+
+        await ImageUntilTheLoopEndsAsync(ctx, () =>
+        {
+            if (ctx.Camera.LastExposureStartTime is { } started && !began.Contains(started))
+            {
+                began.Add(started);
+            }
+        }, ct);
+
+        output.WriteLine($"exposures from {string.Join(", ", began.Select(static at => $"{at:HH:mm:ss}"))}; asked since {string.Join(", ", usb.AskedSince.Select(static at => $"{at:HH:mm:ss}"))}");
+        log.At(LogLevel.Error).ShouldContain(static line => line.EndsWith("frame #1 is lost and the next exposure starts. Its USB hub reset 2 s earlier.", StringComparison.Ordinal));
+        began.Count.ShouldBeGreaterThan(2, "premise: each lost frame is followed by the next exposure");
+        usb.AskedSince.ShouldNotBeEmpty();
+        usb.AskedSince.ShouldBeSubsetOf(began, "since the exposure of the frame that is lost, and of no other");
     }
 
     /// <summary>
