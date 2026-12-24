@@ -107,7 +107,8 @@ logged and the call returns) or `SendCommandVerifiedAsync` (below).
    and 3, which throws since #1956.
 2. `:q1010000`, `:a1`, `:a2`, `:b1`, `:s1`, `:s2`, `:g1`, then `:f1` / `:f2`: an axis still running a GOTO is stopped
    and waited for (`StopAxisAndWaitAsync`) before `:j1`, `:j2`, so a reconnect never reads positions off a moving mount
-   or has its next `:G` refused `!2`. A tracking or constant-speed axis keeps running (#1955; GSServer's
+   or has its next `:G` refused `!2`. The goto is not gone on with: its target is forgotten, and whoever sent it sends it
+   again. A connect moves no mount, since it can be the next evening. A tracking or constant-speed axis keeps running (#1955; GSServer's
    `AxesStopValidate` stops both). Each other unanswered read leaves its
    field at the default (CPR 0, timer 0, ratio 16, worm 0, position 0) and **the connect still succeeds**.
 3. `:f1`, `:f2` again, read BEFORE any `:F` sets the init bits, against the last known position written down for this
@@ -283,7 +284,8 @@ the primary angle folded into (-180, 180] and negated in the south, the secondar
 `ParkAsync` disarms the refinement, stop-waits both axes and drives each to step 0 with `SlewAxisToAsync`
 from the **cached** positions (no `:j` refresh, unlike the slew pass), then sets `_isParked` at once.
 `AtParkAsync` reads that flag, `UnparkAsync` clears it and sends nothing, `AtHomeAsync` compares the cached
-steps with 0, and `CanSetPark` is false.
+steps with 0, and `CanSetPark` is false. A connect that does not find the mount at step 0 clears the flag too, and so does a
+lost position: the park was cut short.
 
 ## Mapping to `IMountDriver`
 

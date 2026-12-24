@@ -181,16 +181,22 @@ public sealed class SkywatcherPositionLossTests(ITestOutputHelper output) : IDis
 
     /// <summary>
     /// The driver keeps a goto's target to refine it. A board that was started again reads home, so sending it again would move
-    /// the mount by as much as it was off (#2322), with the link dropped or not.
+    /// the mount by as much as it was off (#2322), with the link dropped or not. Before the first goto of a night only home was written
+    /// down, so there is no position that the mount could be said to have lost.
     /// </summary>
     [Theory(Timeout = 30_000)]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task AGotoUnderWayWhenTheMountLostPowerIsNotSentAgain(bool isLinkLostToo)
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    public async Task AGotoUnderWayWhenTheMountLostPowerIsNotSentAgain(bool isLinkLostToo, bool isTheFirst)
     {
         var ct = TestContext.Current.CancellationToken;
         var rig = await ConnectAsync(Vienna, 16.3, ct);
-        await GotoEastAsync(rig, ct);
+        if (!isTheFirst)
+        {
+            await GotoEastAsync(rig, ct);
+        }
 
         var lst = await rig.Driver.GetSiderealTimeAsync(ct);
         await rig.Driver.BeginSlewRaDecAsync(CoordinateUtils.ConditionRA(lst - 3.0), 40.0, ct);
@@ -208,9 +214,67 @@ public sealed class SkywatcherPositionLossTests(ITestOutputHelper output) : IDis
         rig.Clock.Advance(TimeSpan.FromSeconds(10));
         (await rig.Driver.IsSlewingAsync(ct)).ShouldBeFalse();
 
-        rig.Driver.PositionLoss.ShouldNotBeNull();
+        (rig.Driver.PositionLoss is null).ShouldBe(isTheFirst);
         var board = ((SkywatcherMountDriverBase<FakeDevice>)rig.Driver).SerialConnection.ShouldBeOfType<FakeSkywatcherSerialDevice>();
         board.Steps.ShouldBe((0, 0), "nothing moved off the home it reads");
+    }
+
+    /// <summary>
+    /// A goto that was under way when only the connection went is stopped by the next connect. The driver kept its target, and sent the mount there again as soon as
+    /// it was asked whether it slews: a person who connects the next evening would see it move off, to where the target was the night before.
+    /// </summary>
+    [Fact(Timeout = 30_000)]
+    public async Task AConnectDoesNotGoOnWithAGoto()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var rig = await ConnectAsync(Vienna, 16.3, ct);
+        var lst = await rig.Driver.GetSiderealTimeAsync(ct);
+        await rig.Driver.BeginSlewRaDecAsync(CoordinateUtils.ConditionRA(lst + 1.1), 0.0, ct);
+        rig.Clock.Advance(TimeSpan.FromSeconds(3));
+        (await rig.Driver.IsSlewingAsync(ct)).ShouldBeTrue("premise: the goto is under way");
+
+        rig.Board.IsUnplugged = true;
+        await rig.Driver.ConnectAsync(ct);
+        var stoppedAt = rig.Board.Steps;
+
+        (await rig.Driver.IsSlewingAsync(ct)).ShouldBeFalse();
+        rig.Clock.Advance(TimeSpan.FromSeconds(10));
+        (await rig.Driver.IsSlewingAsync(ct)).ShouldBeFalse();
+        rig.Board.Steps.ShouldBe(stoppedAt);
+        stoppedAt.ShouldNotBe((0, 0), "premise: it was on its way");
+    }
+
+    /// <summary>
+    /// A park is a goto to the board's home, and the driver says "parked" from when it is sent. One that a new connection or a power loss cut short is no park: a roof
+    /// that closes on that word would close on the telescope.
+    /// </summary>
+    [Theory(Timeout = 30_000)]
+    [InlineData(true, false, true)]
+    [InlineData(false, false, false)]
+    [InlineData(false, true, false)]
+    public async Task AParkThatWasCutShortIsNoPark(bool gotThere, bool losesPower, bool isParked)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var rig = await ConnectAsync(Vienna, 16.3, ct);
+        rig.Board.StopsAtTheEndOfAGoto = true;
+        await GotoEastAsync(rig, ct);
+        await rig.Driver.ParkAsync(ct);
+        rig.Clock.Advance(gotThere ? TimeSpan.FromMinutes(2) : TimeSpan.FromSeconds(3));
+
+        if (losesPower)
+        {
+            rig.Board.PowerCycle();
+            await rig.Driver.GetRightAscensionAsync(ct);
+            await rig.Driver.GetDeclinationAsync(ct);
+            rig.Driver.PositionLoss.ShouldNotBeNull("premise");
+        }
+        else
+        {
+            rig.Board.IsUnplugged = true;
+            await rig.Driver.ConnectAsync(ct);
+        }
+
+        (await rig.Driver.AtParkAsync(ct)).ShouldBe(isParked);
     }
 
     [Fact(Timeout = 30_000)]

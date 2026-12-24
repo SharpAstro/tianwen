@@ -351,6 +351,10 @@ It was left open in #1224, whose own subject is telling a person that a device d
 parked, a run takes that for the device's word, and every `{ Connected: true }` leaves the device out. So `ThrowIfConnectionLost` stands in front of every
 answer from memory and every neutral value. A try to open it that fails changes nothing about either.
 
+**A connect moves nothing.** SkyWatcher's driver keeps the target of a goto to refine it, and forgets it as it connects. It would go on with it by itself, a
+second later or, where a person connects it, the next evening. The run finds that the mount does not stand where it was sent (`StandsWhereItWasSentAsync`) and
+sends it again. A park that was cut short is not taken for one either.
+
 **What counts as gone, and what does not.** A device that does not answer in time says nothing about its connection, and closing it under what it does can do
 harm: it stops a goto, or resets a controller.
 

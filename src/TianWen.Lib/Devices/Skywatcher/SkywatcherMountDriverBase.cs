@@ -187,6 +187,7 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
         {
             if (Interlocked.CompareExchange(ref _positionLoss, loss, null) is null)
             {
+                _isParked = false; // it had not got there
                 Logger.LogError("{Mount}: {Loss} Its axes are no longer initialised: it lost power while connected.", Name, loss.Describe(Name));
             }
             return;
@@ -1779,6 +1780,11 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
                 }
             }
 
+            // A connect moves no mount: the goto that was under way when the connection went is not gone on with, and whoever sent it
+            // sends it again. This can be the next evening, with the target somewhere else, and after a power loss it would be counted
+            // from a false home. Before the axes are stopped, or a poll takes that for a goto that ended short of its target.
+            _gotoTargetRa = double.NaN;
+
             // A reconnect can find a goto still running: stop it before the positions are read, so they are not read off a
             // moving mount and the next :G is not refused with !2. Only a GOTO: a tracking or constant-speed axis keeps
             // running, so a reconnect mid-run keeps tracking (#1955, the owner's choice; GSServer's AxesStopValidate stops both).
@@ -1796,12 +1802,8 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
             var lastKnown = await RecallLastKnownPositionAsync(cancellationToken);
             _remembered = null;
             Volatile.Write(ref _positionLoss, DetectPositionLoss(lastKnown, axesInitialised, _posRa, _posDec, _cprRa, _cprDec));
-            // A goto that was pending when the connection dropped is not sent again by a board that was started again, or whose
-            // position is lost: it would be counted from a false home.
-            if (!axesInitialised || _positionLoss is not null)
-            {
-                _gotoTargetRa = double.NaN;
-            }
+            // A park that the stop above cut short is no park.
+            _isParked = _isParked && IsAtHome && _positionLoss is null;
             if (_positionLoss is { } loss)
             {
                 Logger.LogError("{Mount}: {Loss} The encoders read {Ra} and {Dec} steps (axes initialised: {Initialised}); it last knew {LastRa} and {LastDec}.",
