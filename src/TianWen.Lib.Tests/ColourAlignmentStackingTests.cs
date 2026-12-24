@@ -297,7 +297,7 @@ public class ColourAlignmentStackingTests(ITestOutputHelper output)
         using var workspace = new TempStackingWorkspace();
         WriteLights(workspace.LightsDir);
 
-        var refusal = await Should.ThrowAsync<InvalidOperationException>(() => StackAsync(
+        var refusal = await Should.ThrowAsync<IntegrationRefusedException>(() => StackAsync(
             workspace, IntegrationStrategyKind.TilePipelined, disableDrizzle: true, alignColours: true, manifestPath: null, DebayerAlgorithm.VNG));
 
         output.WriteLine(refusal.Message);

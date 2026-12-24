@@ -1,8 +1,11 @@
 using System;
+using System.IO;
+using System.Numerics;
 using System.Threading.Tasks;
 using Shouldly;
 using TianWen.Lib.Imaging;
 using TianWen.Lib.Imaging.Calibration;
+using TianWen.Lib.Imaging.Dataset;
 using Xunit;
 
 namespace TianWen.Lib.Tests;
@@ -136,6 +139,35 @@ public class GreenBalanceTests(ITestOutputHelper output)
             }
             return Math.Abs(sum[1] - sum[0]) / ((Height - 8) / 2 * (Width - 8));
         }
+    }
+
+    /// <summary>A session with no dark and no flat, or whose lights arrive calibrated, has no calibrator, and its greens are levelled all the same.</summary>
+    [Fact]
+    public async Task ADatasetSubWithoutACalibratorHasNoRowPatternEither()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        using var folders = new TempFolders();
+        var folder = folders.Create("green-balance");
+        var path = Path.Combine(folder.FullName, "light.fits");
+        Light(Seen).WriteToFitsFile(path);
+        var source = new FrameInfo(path, Width, Height, 1, BitDepth.Float32, Light(Seen).ImageMeta);
+        var subs = new WarpedSubSource(null, DebayerAlgorithm.VNG, WarpInterpolation.Bilinear, Width, Height);
+
+        var sub = await subs.LoadAsync(new SessionRegistrar.RegisteredSub(source, null, Matrix3x2.Identity, default), cancellationToken);
+
+        var green = sub.GetChannelArray(1);
+        var sum = new double[2];
+        for (var y = 6; y < Height - 6; y++)
+        {
+            for (var x = 6; x < Width - 6; x++)
+            {
+                sum[y & 1] += green[y, x];
+            }
+        }
+        var apart = Math.Abs(sum[1] - sum[0]) / ((Height - 12) / 2 * (Width - 12));
+        output.WriteLine($"neighbouring rows of green apart: {apart:0.00}, a pixel's noise being {Noise}");
+        // Left as it came the rows stand some 0.1 of the noise apart or more.
+        apart.ShouldBeLessThan(0.02 * Noise);
     }
 
     [Theory]

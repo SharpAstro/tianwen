@@ -618,7 +618,7 @@ public sealed partial class StackingPipeline(
     {
         if (TilePipelinedStrategy.RefusalFor(sensor, options.StackDebayerAlg, options.WarpInterpolation) is { } why)
         {
-            throw new InvalidOperationException($"--strategy TilePipelined cannot stack these lights: {why}. Choose another, such as --strategy Float16Staged.");
+            throw new IntegrationRefusedException($"--strategy TilePipelined cannot stack these lights: {why}. Choose another, such as --strategy Float16Staged.");
         }
     }
 

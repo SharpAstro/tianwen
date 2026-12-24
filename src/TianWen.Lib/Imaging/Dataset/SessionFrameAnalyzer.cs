@@ -82,7 +82,7 @@ public static class SessionFrameAnalyzer
         CancellationToken cancellationToken = default)
     {
         var raw = await frame.LoadFullAsync(cancellationToken);
-        var calibrated = calibrator?.Apply(raw) ?? raw;
+        var calibrated = (calibrator ?? Calibrator.NoMasters).Apply(raw);
         // The measure pass is the one place the calibrated pixels are already in hand, so the
         // session bad-pixel accumulator (task #22) piggybacks here rather than costing its own
         // load+calibrate pass. BEFORE DetectAsync, whose internal debayer can rescale the
