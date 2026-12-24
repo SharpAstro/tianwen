@@ -13,7 +13,9 @@ namespace TianWen.Lib.Devices.Skywatcher;
 /// commands stay best-effort and merely log, because a rejection there costs one guide correction
 /// and the next frame re-issues it. A park also raises it, at the first command of its gotos that
 /// the board does not take: it would otherwise read as parked with its axes standing. The driver does not
-/// send that command again; whoever asked for the park gives the whole of it again.</para>
+/// send that command again; giving the whole park again is left to the caller of <c>ParkAsync</c>. The park
+/// of a safety limit (<c>MountLimitAction</c>) is asked once and only logs the failure: with no run the mount then
+/// stands where it is, and in a run the limit ends it, whose finaliser parks.</para>
 ///
 /// <para><b>Why a pulse's restore commands and not its others.</b> The others fail
 /// FORWARD: a lost <c>:G</c> loses a pulse, a lost <c>:J</c> loses a move, and the guide loop

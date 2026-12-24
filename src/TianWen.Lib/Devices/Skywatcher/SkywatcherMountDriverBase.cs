@@ -738,7 +738,7 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
             }
             else if (await SendCommandRawAsync(cmd, axis, data, cancellationToken) is { Accepted: false } ack)
             {
-                // Not sent again here: a :J whose reply was lost may be running by now. Whoever asked for the park gives the whole of it again, from a stop.
+                // Not sent again here: a :J whose reply was lost may be running by now. The caller may give the whole park again, from a stop; a safety limit's does not.
                 throw new SkywatcherDriverException(cmd, axis, ack.Response);
             }
         }
