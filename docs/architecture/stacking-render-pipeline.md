@@ -275,7 +275,9 @@ row. It is the same in every frame, so it stays in the stack while the noise fal
 reads how far each green stands off the mean of the four beside it diagonally, all of the other kind, so that a sloping sky is no step,
 and moves each kind by half of it. It does so only from 0.1 of a pixel's noise on, and a frame below that comes back as it was: on one night of each
 colour camera and filter of the archive (17, 2026-12-24) the ASI462MC's greens stood 0.21 to 0.22 apart and every other camera's 0.04 at most. The night it
-was found on (Helix 2024-08-18, ASI462MC, demosaiced) had neighbouring rows of green @BEFORE@ percent of the grain apart, and @AFTER@ stacked again.
+was found on (Helix 2024-08-18, ASI462MC, demosaiced) had neighbouring rows of green 20 percent of the grain apart in its stack of 186 lights, and 1
+percent stacked again; in the stacks of 76 and of 24 lights it was the columns, 8 and 12 percent apart, and is under 1. Red and blue came out as before. The run's
+log says how far apart the greens stood and on how many of the lights.
 Pinned by `GreenBalanceTests` and `ColourAlignmentStackingTests`.
 
 The old final `flux/weight * (1/sourceMaxValue)` divide is now
