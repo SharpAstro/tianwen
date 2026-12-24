@@ -65,6 +65,11 @@ tree or a thick cloud before part of its sky has no part in the stack there, so 
 how far each stack's rows, columns and checkerboard stand apart and warns of a striped one, and `dataset check-training` fails data cut from one. A
 store's sessions stay as they are; `--rebuild-session` stacks one again.
 
+**No fine rows in green from a camera whose two greens differ** (#2922). A colour camera has two green pixels in every cell, and some sensors read one of them a
+little brighter; on the ASI462MC they are a fifth of the noise apart. The demosaic drew that into the photo as faint rows, which stacking brought
+out. Each photo now has its two greens brought to one level first, where they are that far apart. Of the seven colour cameras tried only this one
+was; the stacks of the others come out as before.
+
 **No red tails on the stars near the edge of a wide photo** (#2916). A lens draws each colour at a slightly different size; a 24 mm lens behind a
 dual-band filter puts red nearly 3 pixels further out than green in the corners. The stacker moved red and blue as a whole and could not undo that. It now
 reads off the stars how much larger the lens draws each colour, once for the whole run, and makes it as small as green without resampling

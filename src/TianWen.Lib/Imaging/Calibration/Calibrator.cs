@@ -153,7 +153,15 @@ public sealed record Calibrator(
     /// </summary>
     /// <exception cref="ArgumentException">A master's shape doesn't match the
     /// light's. Surfaced from <see cref="Image.Subtract"/> / <see cref="Image.Divide"/>.</exception>
-    public Image Apply(Image light)
+    /// <remarks>Last of all the two greens of a mosaic are brought to one level, where the sensor holds them at two
+    /// (<see cref="GreenBalance"/>, #2922). After the flat, which takes out what of it is a gain.</remarks>
+    public Image Apply(Image light) => Apply(light, out _);
+
+    /// <summary>
+    /// As <see cref="Apply(Image)"/>. <paramref name="greensApart"/> is how far apart the two greens stood that were brought to one level, in
+    /// a pixel's noise, and 0 where they were on one already.
+    /// </summary>
+    internal Image Apply(Image light, out float greensApart)
     {
         // Ownership arrives with the argument, so every step below can release what it consumed
         // WITHOUT asking whether it owns it -- the answer is always yes. For an intermediate with no
@@ -196,14 +204,14 @@ public sealed record Calibrator(
             result = next;
         }
 
-        return result;
+        return GreenBalance.Level(result, out greensApart);
     }
 
     /// <summary>
     /// Tile-mode calibration: applies the same arithmetic as <see cref="Apply"/>
     /// but to a single-channel slice of a light frame. Reads the corresponding
     /// region of each master directly from its <c>float[,]</c> backing array; 
-    /// no full calibrated image is materialised.
+    /// no full calibrated image is materialised. It does not level the two greens, which are read over a whole frame.
     /// </summary>
     /// <param name="lightTile">Light-frame tile pixels, row-major,
     /// length <c>regionWidth * regionHeight</c>.</param>

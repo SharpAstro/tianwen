@@ -7,6 +7,7 @@ using System.IO;
 using System.Linq;
 using System.Numerics;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
@@ -839,6 +840,8 @@ public sealed partial class StackingPipeline(
         var colourUnmeasured = 0;
         var demosaicedMissing = 0;
         var demosaicedMeasuredOnRerun = 0;
+        // How far apart the two greens stood on each light that had them brought to one level (#2922).
+        var greensApart = new List<float>();
         // Each light's data digest, taken once when a manifest is in play (the offsets lookup below and the transform lookup after
         // the measure pass both join on it).
         var lightDigests = manifest is not null ? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) : null;
@@ -856,7 +859,11 @@ public sealed partial class StackingPipeline(
             var (rawSky, rawPatchiness) = cloudGrades is not null
                 ? (LightGrading.RawSkyLevel(raw), raw.SkyPatchiness(raw.ReferenceStarChannel))
                 : (float.NaN, float.NaN);
-            var calibrated = calibrator.Apply(raw);
+            var calibrated = calibrator.Apply(raw, out var apart);
+            if (apart > 0f)
+            {
+                greensApart.Add(apart);
+            }
             // BEFORE DetectAsync, whose internal debayer can rescale the calibrated frame in
             // place: the accumulator must see the same values the integration producers' own
             // Apply emits. (The outlier test is scale-invariant per frame, but seeing the
@@ -968,6 +975,12 @@ public sealed partial class StackingPipeline(
             });
         }
         timings.Record(StageNames.Measure, measureStart, lightList.Count, measuredPixels);
+        if (greensApart.Count > 0)
+        {
+            logger.LogInformation(
+                "  the camera's two greens stand {Apart:0.00} of a pixel's noise apart on {Count} of {Total} lights; each is brought to one level",
+                StatisticsHelper.MedianFast(CollectionsMarshal.AsSpan(greensApart)), greensApart.Count, lightList.Count);
+        }
         var colourLarger = ColourMagnification.OfRun(colourReadings);
         if (colourShifts is not null)
         {
