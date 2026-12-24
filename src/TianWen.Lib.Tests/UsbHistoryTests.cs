@@ -383,8 +383,8 @@ public class UsbHistoryTests
     [Theory]
     [InlineData(false, 1)]
     [InlineData(true, 1)]
-    [InlineData(false, 8)]
-    [InlineData(true, 8)]
+    [InlineData(false, 9)] // by then anything else would have been given up on
+    [InlineData(true, 9)]
     public void A_camera_that_loads_its_firmware_is_back_once_it_has_it(bool isUsb3, double secondsToLoad)
     {
         var (bare, loaded, qhy) = Qhy(isUsb3);
@@ -598,6 +598,34 @@ public class UsbHistoryTests
         rig.Take(rig.Usb.Arrive(At("1-4", 4)));
 
         rig.Reports().ShouldHaveSingleItem().Note.ShouldNotBeNull().Message.ShouldBe("Gemini Focuser Pro dropped off USB and came back after 4 s.");
+    }
+
+    /// <summary>Two bodies of one model that have serial numbers are two, in any socket.</summary>
+    [Fact]
+    public void One_of_the_same_model_with_another_serial_number_is_not_it()
+    {
+        UsbDevice Body(int port, string serialNumber) => FakeUsbTree.In(Hub, port, 0x04A9, 0x32F5, "Canon Digital Camera", serialNumber);
+        var rig = new Rig(Hub, Body(1, "0123")) { InUse = [new CanonDevice(new Uri("Camera://CanonDevice/123021005678?port=wpd#Canon%20EOS%20R6"))] };
+        rig.Take(rig.Usb.Leave(Body(1, "0123")));
+        rig.Wait(3);
+
+        rig.Take(rig.Usb.Arrive(Body(2, "4567")));
+
+        rig.Reports().ShouldHaveSingleItem().Note.ShouldNotBeNull().Message.ShouldBe("Canon EOS R6 dropped off USB and is not back. Check its power and its cable.");
+    }
+
+    /// <summary>Half of all hubs have the same chip and no serial number. Another one is not the power box that has lost its power.</summary>
+    [Fact]
+    public void A_hub_like_the_one_that_left_is_not_it()
+    {
+        var rig = new Rig();
+        rig.Take(rig.Usb.Leave(CameraUsb, WheelUsb, FocuserUsb, Hub));
+        rig.Reports();
+
+        rig.Take(rig.Usb.Arrive(FakeUsbTree.Hub(6)));
+
+        rig.Reports().ShouldHaveSingleItem().Line.ShouldBe("USB2.0 Hub arrived on USB.");
+        rig.Beside(Camera).ShouldBe("Its USB hub dropped off 12 s earlier and is not back.");
     }
 
     /// <summary>On Linux an instance id is the socket's name, so whatever is plugged in there next has it too.</summary>
