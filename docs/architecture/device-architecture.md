@@ -410,7 +410,9 @@ lists the ports (`IExternal.ListSerialPorts`, 0.1 to 0.2 ms on the owner's lapto
 - **A port typed by a person wins** (the OnStep's "Serial Port" setting, `profile set-mount-port`): `DeviceSettingHelper.WithQueryParam`
   drops the two notes when the port changes, so the port is opened as typed until a Discover finds the device again.
 - **What it cannot tell**: two identical devices without a serial number swapped between their sockets, and clone adapters that
-  share one serial. A `/dev/serial/by-path/` name typed as the port is opened as it is, but no discovery lists it (still #784).
+  share one serial.
+- **A `/dev/serial/by-path/` name cannot be typed as a port** (still #784): a connect takes a bare name only when it is a `COM` or
+  a `tty` one. Nobody needs to type one for a device that a Discover found, since its key says where it is.
 
 Pinned by `StoredSerialPortTests` over a fake host that names its ports in plug order; **not yet seen on a Linux computer**.
 
