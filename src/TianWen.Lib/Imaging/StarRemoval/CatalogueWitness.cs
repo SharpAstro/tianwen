@@ -28,8 +28,7 @@ public enum CatalogueWord
 /// <param name="MostPeak">The most such a star may be, by the scatter of the photo's lone stars about its brightness scale.</param>
 /// <param name="Share">The part of the source's light that the catalogued stars about it bring at its place.</param>
 /// <param name="IsExact">Of a star that still stands: its place is known to a few hundredths of a pixel.</param>
-/// <param name="Headroom">How many magnitudes fainter than the source the middle one of the catalogue's stars near there is, by all of the source's light or by its
-/// blue, whichever is less; minus infinity where nothing is known.</param>
+/// <param name="Headroom">How many magnitudes fainter than the source the middle one of the catalogue's stars near there is; minus infinity where nothing is known.</param>
 internal readonly record struct CatalogueFinding(
     CatalogueWord Word, double StarPeak = 0.0, double MostPeak = 0.0, double Share = 0.0, bool IsExact = false, double Headroom = double.NegativeInfinity)
 {
@@ -90,8 +89,7 @@ internal sealed class CatalogueWitness
     /// bright. A database of the brightest so many stars to the square degree thins out before it ends: in the Lagoon it has 99 in 100 of Gaia's stars half a
     /// magnitude over that middle, 74 half a magnitude under it and 38 a magnitude under it. And a reddened star is up to a magnitude fainter there than the photo
     /// says. Of the sources without a star's light Gaia has a star for 1 of 364 this far over the middle, on the Lagoon, Orion's nebula and the Tarantula, and for
-    /// five in six of those within half a magnitude of it. The source has to be as far over it by its blue light too, for that is what the database is cut off by:
-    /// a carbon star of the Small Magellanic Cloud, of magnitude 14.9 and 17.1 in blue, was none by all of its light.</summary>
+    /// five in six of those within half a magnitude of it.</summary>
     internal const double SureMagnitudes = 1.5;
 
     /// <summary>Under this many lone stars with a catalogued one the photo has no brightness scale, and the catalogue says nothing.</summary>
@@ -129,19 +127,19 @@ internal sealed class CatalogueWitness
     private readonly bool[] _given;
     private readonly int[] _ownOf;
     private int _asked;
-    private readonly double _match, _flank, _zeroPoint, _blueZeroPoint, _peakPerLight, _most, _burntMagnitude;
+    private readonly double _match, _flank, _zeroPoint, _peakPerLight, _most, _burntMagnitude;
     private readonly double _fwhm;
     // The sources of the first look the brightness scale was read off.
     private readonly HashSet<int> _lone;
     private readonly Dictionary<(int X, int Y), (double Depth, double Middle)> _depths = [];
 
     private CatalogueWitness(
-        IReadOnlyList<FrameStar> stars, CellList grid, HashSet<int> lone, double fwhmPx, double zeroPoint, double blueZeroPoint, double scatter, double peakPerLight, double burntPeak)
+        IReadOnlyList<FrameStar> stars, CellList grid, HashSet<int> lone, double fwhmPx, double zeroPoint, double scatter, double peakPerLight, double burntPeak)
     {
         (_stars, _grid, _lone, _fwhm, _given, _ownOf) = (stars, grid, lone, fwhmPx, new bool[stars.Count], new int[stars.Count]);
         Array.Fill(_ownOf, -1);
         (_match, _flank) = (Math.Max(MatchFloorPx, MatchFwhm * fwhmPx), Math.Max(FlankFloorPx, FlankFwhm * fwhmPx));
-        (_zeroPoint, _blueZeroPoint, _peakPerLight, _most) = (zeroPoint, blueZeroPoint, peakPerLight, Math.Pow(10.0, 0.4 * MostScatters * scatter));
+        (_zeroPoint, _peakPerLight, _most) = (zeroPoint, peakPerLight, Math.Pow(10.0, 0.4 * MostScatters * scatter));
         _burntMagnitude = zeroPoint - 2.5 * Math.Log10(burntPeak / peakPerLight);
     }
 
@@ -154,17 +152,15 @@ internal sealed class CatalogueWitness
     /// <param name="fwhmPx">The width of the photo's stars.</param>
     /// <param name="burntPeak">The height over the sky from which the photo's stars burn out; infinity where it does not say.</param>
     /// <param name="logger">Told the scale, or why there is none.</param>
-    /// <param name="blue">A source's light in the photo's blue, on any one linear scale; null for a photo without colours.</param>
     public static CatalogueWitness? Read(
-        IReadOnlyList<FrameStar> stars, PointSource[] found, Func<PointSource, double> light, double fwhmPx, double burntPeak = double.PositiveInfinity, ILogger? logger = null,
-        Func<PointSource, double>? blue = null)
+        IReadOnlyList<FrameStar> stars, PointSource[] found, Func<PointSource, double> light, double fwhmPx, double burntPeak = double.PositiveInfinity, ILogger? logger = null)
     {
         var match = Math.Max(MatchFloorPx, MatchFwhm * fwhmPx);
         var lone = Math.Max(LoneFloorPx, LoneFwhm * fwhmPx);
         stars = CataloguePlaces.OnThePhoto(stars, found, match, logger);
         var grid = new CellList(stars.Count, k => (stars[k].X, stars[k].Y));
         var sources = new CellList(found.Length, k => (found[k].X, found[k].Y));
-        var (zeroPoints, blueZeroPoints, heights, calibrators) = (new List<double>(), new List<double>(), new List<double>(), new HashSet<int>());
+        var (zeroPoints, heights, calibrators) = (new List<double>(), new List<double>(), new HashSet<int>());
         for (var i = 0; i < found.Length; i++)
         {
             var s = found[i];
@@ -188,10 +184,6 @@ internal sealed class CatalogueWitness
                 zeroPoints.Add(2.5 * Math.Log10(own / flux));
                 heights.Add(s.Peak / own);
                 calibrators.Add(i);
-                if (blue?.Invoke(s) is > 0 and var ownBlue)
-                {
-                    blueZeroPoints.Add(2.5 * Math.Log10(ownBlue / flux));
-                }
             }
         }
         if (zeroPoints.Count < MinCalibrationStars)
@@ -203,8 +195,7 @@ internal sealed class CatalogueWitness
         var scatter = 1.4826 * Median(zeroPoints.ConvertAll(z => Math.Abs(z - zeroPoint)));
         logger?.LogInformation("CatalogueWitness: {Stars} catalogued stars, the brightness scale read off {Count} lone ones, scatter {Scatter:F2} mag.",
             stars.Count, zeroPoints.Count, scatter);
-        var blueZeroPoint = blueZeroPoints.Count >= MinCalibrationStars ? Median(blueZeroPoints) : double.NaN;
-        return new CatalogueWitness(stars, grid, calibrators, fwhmPx, zeroPoint, blueZeroPoint, scatter, Median(heights), burntPeak);
+        return new CatalogueWitness(stars, grid, calibrators, fwhmPx, zeroPoint, scatter, Median(heights), burntPeak);
     }
 
     /// <summary>
@@ -212,10 +203,7 @@ internal sealed class CatalogueWitness
     /// in place and brightness: so the photo's first look is asked first, and what a later look finds where a star was taken out has
     /// no star any more.
     /// </summary>
-    /// <param name="sources">The sources asked about.</param>
-    /// <param name="light">A source's light over its sky, on the scale <see cref="Read"/> was given.</param>
-    /// <param name="blue">Its light in the photo's blue, on the scale <see cref="Read"/> was given; null for a photo without colours.</param>
-    public CatalogueFinding[] Judge(PointSource[] sources, Func<PointSource, double> light, Func<PointSource, double>? blue = null)
+    public CatalogueFinding[] Judge(PointSource[] sources, Func<PointSource, double> light)
     {
         var grid = new CellList(sources.Length, k => (sources[k].X, sources[k].Y));
         // The magnitude a star with each source's light would have.
@@ -259,8 +247,7 @@ internal sealed class CatalogueWitness
                 : own[i] > depth || OnAFlank(sources[i], own[i]) ? CatalogueWord.Silent
                 : CatalogueWord.NoStar;
             findings[i] = new CatalogueFinding(
-                word, Share: double.IsFinite(own[i]) ? LightAt(sources[i].X, sources[i].Y) / light(sources[i]) : 0.0,
-                Headroom: word is CatalogueWord.NoStar ? middle - Math.Max(own[i], InBlue(sources[i])) : double.NegativeInfinity);
+                word, Share: double.IsFinite(own[i]) ? LightAt(sources[i].X, sources[i].Y) / light(sources[i]) : 0.0, Headroom: double.IsFinite(own[i]) ? middle - own[i] : double.NegativeInfinity);
             if (brightest[i] >= 0)
             {
                 _ownOf[brightest[i]] = _asked + i;
@@ -268,10 +255,6 @@ internal sealed class CatalogueWitness
         }
         _asked += sources.Length;
         return findings;
-
-        // The magnitude of a common star with as much blue light; brighter than any where the photo has no colours to say it.
-        double InBlue(PointSource s) => blue is null || !double.IsFinite(_blueZeroPoint) ? double.NegativeInfinity
-            : blue(s) is > 0 and var l ? _blueZeroPoint - 2.5 * Math.Log10(l) : double.PositiveInfinity;
     }
 
     // What the catalogue's stars bring at a place, on the scale of light(): each by how far off it lies. The search weighs the light with a

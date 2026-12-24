@@ -54,29 +54,6 @@ public class CatalogueWitnessTests
         said.ShouldAllBe(static f => f.Word == CatalogueWord.Star && !f.IsStanding);
     }
 
-    /// <summary>
-    /// A database that goes three magnitudes deeper than a source has it if it is a star, but by its blue light: a carbon star is two magnitudes fainter there, and
-    /// one of the Small Magellanic Cloud stood in its truth plate as no star. One with the blue light of the others is none.
-    /// </summary>
-    [Theory]
-    [InlineData(0.6, true)]
-    [InlineData(0.05, false)]
-    [InlineData(0.0, false)]
-    public void WhatHasNextToNoBlueLightMayBeAStarThatTheCatalogueLacks(double blueShare, bool isSurelyNone)
-    {
-        var (found, stars) = Sky();
-        var rng = new Random(4);
-        stars.AddRange(Enumerable.Range(0, 2000).Select(_ => Star(10.0 + (600.0 * rng.NextDouble()), 10.0 + (600.0 * rng.NextDouble()), 10.0 + (10.0 * rng.NextDouble()))));
-        var asked = Source(70, 70, 200);
-        double Blue(PointSource s) => s.Significance * (s == asked ? blueShare : 0.6);
-        var witness = CatalogueWitness.Read(stars, [.. found], static s => s.Significance, Fwhm, blue: Blue).ShouldNotBeNull();
-
-        var said = witness.Judge([.. found, asked], static s => s.Significance, Blue)[^1];
-
-        said.IsWithoutLight.ShouldBeTrue("the catalogue has no star there");
-        said.IsSurelyNoStar.ShouldBe(isSurelyNone);
-    }
-
     [Fact]
     public void ABrightSourceWithNoStarOrAFarFainterOneIsNoStar()
     {

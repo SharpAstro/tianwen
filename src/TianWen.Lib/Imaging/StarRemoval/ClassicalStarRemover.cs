@@ -346,6 +346,11 @@ public static class ClassicalStarRemover
     // What share of its height over the finder's sky a source has to have of its own, over what is just round it, to be taken for a star that the catalogue lacks.
     private const double LeastOwnShare = 0.5;
 
+    // Up to how high a source is, in the finder's noises, that it is asked whether it is a star at all where the catalogue has no light (LeaveTheKnots). Of 830 on
+    // seven photos that are 5 to 20 high where the catalogue would have a star Gaia has one for one, and for two of the nine that are higher: a star of BP - RP 4
+    // to 6 has a hundredth to a tenth of its light in the catalogue's blue. As high as that a source's own form tells a galaxy from a star.
+    private const double MostNoisesAsked = 20.0;
+
     // The height of a star that no form was fitted to is read in so many rings past its top, and a wide one is held against the others in so many at least.
     private const int HeightRings = 5;
     private const int LeastRings = 8;
@@ -818,9 +823,8 @@ public static class ClassicalStarRemover
             var tops = TopsOf(found);
             _burntHeight = BurntHeight(found, tops);
             // What the star catalogue says of each source, in the order of the sources; nothing without one.
-            Func<PointSource, double>? blue = _channels == 3 ? BlueLight : null;
-            var witness = CatalogueStars?.Where(s => !Giants.Any(g => g.Filled(s.X, s.Y))).ToArray() is { Length: > 0 } catalogued ? CatalogueWitness.Read(catalogued, found, Light, lumPsf.Fwhm, _burntHeight > 0 ? BurntOutLevel.LevelFraction * _burntHeight : double.PositiveInfinity, logger, blue) : null;
-            CatalogueFinding[] Ask(PointSource[] asked) => witness?.Judge(Array.ConvertAll(asked, AtItsMiddle), Light, blue) ?? new CatalogueFinding[asked.Length];
+            var witness = CatalogueStars?.Where(s => !Giants.Any(g => g.Filled(s.X, s.Y))).ToArray() is { Length: > 0 } catalogued ? CatalogueWitness.Read(catalogued, found, Light, lumPsf.Fwhm, _burntHeight > 0 ? BurntOutLevel.LevelFraction * _burntHeight : double.PositiveInfinity, logger) : null;
+            CatalogueFinding[] Ask(PointSource[] asked) => witness?.Judge(Array.ConvertAll(asked, AtItsMiddle), Light) ?? new CatalogueFinding[asked.Length];
             var said = Ask(found).ToList();
             // On a photo of few burnt-out stars the flat tops that height was read off are nebulae and soft stars. It still is no higher than
             // where stars burn out, but a nebula may reach half of it. So it is read again without the sources the catalogue has whole, and
@@ -1247,14 +1251,14 @@ public static class ClassicalStarRemover
         // taken out as a row of stars, and each of them passes for one once the others are out. What a brighter star left of itself is not asked, nor where the
         // catalogue has a tenth of the light: R136, the cluster in the Tarantula's middle, stands ten times as high as the nebula round it, and the catalogue has
         // some of its stars and not the light of all. Nor in a globular cluster, too crowded for any catalogue: of the core of Omega Centauri two stars in three
-        // stayed. One that no form fitted would be tried once more in the refinement, so it is asked too.
+        // stayed. Nor is one of more than MostNoisesAsked. One that no form fitted would be tried once more in the refinement, so it is asked too.
         private void LeaveTheKnots(PointSource[] sources, List<Fit> fits, List<CatalogueFinding> said, int secondFrom)
         {
             double noise = PlainNoise();
             var on = new Dictionary<int, double>();
             for (var i = 0; i < fits.Count; i++)
             {
-                if (!said[i].IsWithoutLight || fits[i] is not { Saturated: false, Profile: null, Outcome: StarFitOutcome.Subtracted or StarFitOutcome.NoFit }
+                if (!said[i].IsWithoutLight || sources[i].Significance > MostNoisesAsked || fits[i] is not { Saturated: false, Profile: null, Outcome: StarFitOutcome.Subtracted or StarFitOutcome.NoFit }
                     || (i >= secondFrom && IsLeftOfAStar(fits[i], fits)) || Globulars.Any(g => GalaxyNuclei.Inside(g, sources[i].X, sources[i].Y)))
                 {
                     continue;
@@ -1470,10 +1474,8 @@ public static class ClassicalStarRemover
         }
 
         // The light just past a star's own on the eight sides of a place, a star as wide as the finder has it.
-        private SourceSides SidesOf(double x, double y, in PixelRect ground) => SidesOf(_lum, x, y, ground);
-
-        private SourceSides SidesOf(float[] plane, double x, double y, in PixelRect ground)
-            => SourceSides.At(plane, _width, _absent, Square(ground, (int)Math.Round(x), (int)Math.Round(y), SourceSides.Reach(lumPsf.Fwhm), write: false), x, y, lumPsf.Fwhm);
+        private SourceSides SidesOf(double x, double y, in PixelRect ground)
+            => SourceSides.At(_lum, _width, _absent, Square(ground, (int)Math.Round(x), (int)Math.Round(y), SourceSides.Reach(lumPsf.Fwhm), write: false), x, y, lumPsf.Fwhm);
 
         // How much of its height a source has of its own, over the middle one of its eight sides: the finder weighs it against the sky of a block of the photo.
         // Beside a step in a stack's frame count that sky is far too dark, and every peak of the noise on the bright side was a star: 893 of them in 8 px along the
@@ -1504,9 +1506,6 @@ public static class ClassicalStarRemover
 
         // A source's light over its sky, on the finder's own scale.
         private double Light(PointSource s) => s.Significance * (double)_rms[s.PeakY * _width + s.PeakX];
-
-        // Its light in the photo's blue, over the middle one of its eight sides.
-        private double BlueLight(PointSource s) => SidesOf(_work[^1], s.X, s.Y, _frame).Own;
 
         // A top this far under the height at which the photo's stars burn out is no burnt-out star's, and where the photo does not say how
         // high that is, neither is one the catalogue has whole. Nor is one that is not even flat, where the catalogue has no light: a core
