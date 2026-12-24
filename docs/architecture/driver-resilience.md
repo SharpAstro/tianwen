@@ -331,8 +331,9 @@ it is waited for ([below](#a-connection-that-is-gone)); one that is only silent 
   the night at the mount's first silence. A mount that goes silent while it flips fails the flip, and the target is repeated: that waits for the mount,
   and points it at the target from the side it is on by then.
 - **A wheel or a camera that fails to do its part for the next light holds its own telescope back** (`StartsAsync` in the imaging loop): that one takes no
-  light and is tried again at every tick, the others go on, and after the same five minutes the run ends. The first such failure ended the night at once,
-  as an "Unexpected error". One that no second try mends, such as a slot the wheel has not, still does.
+  light and is tried again at every tick, the others go on, and after the same five minutes of trying the run ends (`StartFailure`): the time between two
+  failures counts, a minute of it at most, so one failure before the lights are held back for a flip or a dither is no five minutes of silence. The first
+  such failure ended the night at once, as an "Unexpected error". One that no second try mends, such as a slot the wheel has not, still does.
 - A focuser is not watched like this: the autofocus that needs it fails by itself, and a filter change does without its offset.
 
 ## A connection that is gone

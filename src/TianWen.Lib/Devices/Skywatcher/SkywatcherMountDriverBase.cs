@@ -179,12 +179,14 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
     /// </summary>
     private async ValueTask LostPowerWhileConnectedAsync(CancellationToken cancellationToken)
     {
+        // A goto under way was counted from a place the board does not know any more: no refinement pass sends it again.
+        _gotoTargetRa = double.NaN;
+
         if ((_remembered ?? await RecallLastKnownPositionAsync(cancellationToken)) is { } lastKnown
             && DetectPositionLoss(lastKnown, axesInitialised: false, _posRa, _posDec, _cprRa, _cprDec) is { } loss)
         {
             if (Interlocked.CompareExchange(ref _positionLoss, loss, null) is null)
             {
-                _gotoTargetRa = double.NaN;
                 Logger.LogError("{Mount}: {Loss} Its axes are no longer initialised: it lost power while connected.", Name, loss.Describe(Name));
             }
             return;
@@ -510,6 +512,14 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
             Logger.LogDebug("IsSlewingAsync=true: RA(running={RaRun},tracking={RaTrk}) Dec(running={DecRun},tracking={DecTrk})",
                 statusRa.IsRunning, statusRa.IsTracking, statusDec.IsRunning, statusDec.IsTracking);
             return true;
+        }
+
+        // A board that lost power with a goto pending answers with its axes not initialised. The refinement below would send that
+        // goto again, counted from the home the board reads now.
+        if (!double.IsNaN(_gotoTargetRa) && !(statusRa.IsInitDone && statusDec.IsInitDone))
+        {
+            await LostPowerWhileConnectedAsync(cancellationToken);
+            return false;
         }
 
         // GSS audit finding 2, for slews: the progress flag must be observable when the starter returns.
@@ -1786,6 +1796,12 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
             var lastKnown = await RecallLastKnownPositionAsync(cancellationToken);
             _remembered = null;
             Volatile.Write(ref _positionLoss, DetectPositionLoss(lastKnown, axesInitialised, _posRa, _posDec, _cprRa, _cprDec));
+            // A goto that was pending when the connection dropped is not sent again by a board that was started again, or whose
+            // position is lost: it would be counted from a false home.
+            if (!axesInitialised || _positionLoss is not null)
+            {
+                _gotoTargetRa = double.NaN;
+            }
             if (_positionLoss is { } loss)
             {
                 Logger.LogError("{Mount}: {Loss} The encoders read {Ra} and {Dec} steps (axes initialised: {Initialised}); it last knew {LastRa} and {LastDec}.",

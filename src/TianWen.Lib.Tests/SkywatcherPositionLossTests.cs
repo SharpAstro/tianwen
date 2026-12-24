@@ -179,6 +179,40 @@ public sealed class SkywatcherPositionLossTests(ITestOutputHelper output) : IDis
         (loss.LastKnown.RaSteps, loss.LastKnown.DecSteps).ShouldBe(before);
     }
 
+    /// <summary>
+    /// The driver keeps a goto's target to refine it. A board that was started again reads home, so sending it again would move
+    /// the mount by as much as it was off (#2322), with the link dropped or not.
+    /// </summary>
+    [Theory(Timeout = 30_000)]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AGotoUnderWayWhenTheMountLostPowerIsNotSentAgain(bool isLinkLostToo)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var rig = await ConnectAsync(Vienna, 16.3, ct);
+        await GotoEastAsync(rig, ct);
+
+        var lst = await rig.Driver.GetSiderealTimeAsync(ct);
+        await rig.Driver.BeginSlewRaDecAsync(CoordinateUtils.ConditionRA(lst - 3.0), 40.0, ct);
+        rig.Clock.Advance(TimeSpan.FromSeconds(3));
+        (await rig.Driver.IsSlewingAsync(ct)).ShouldBeTrue("premise: the goto is under way");
+
+        rig.Board.IsUnplugged = isLinkLostToo;
+        rig.Board.PowerCycle();
+        if (isLinkLostToo)
+        {
+            await rig.Driver.ConnectAsync(ct);
+        }
+
+        (await rig.Driver.IsSlewingAsync(ct)).ShouldBeFalse();
+        rig.Clock.Advance(TimeSpan.FromSeconds(10));
+        (await rig.Driver.IsSlewingAsync(ct)).ShouldBeFalse();
+
+        rig.Driver.PositionLoss.ShouldNotBeNull();
+        var board = ((SkywatcherMountDriverBase<FakeDevice>)rig.Driver).SerialConnection.ShouldBeOfType<FakeSkywatcherSerialDevice>();
+        board.Steps.ShouldBe((0, 0), "nothing moved off the home it reads");
+    }
+
     [Fact(Timeout = 30_000)]
     public async Task APollAfterAPowerLossWhileConnectedNeverWritesTheHomeItReadsDown()
     {

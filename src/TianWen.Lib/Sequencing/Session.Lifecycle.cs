@@ -392,6 +392,11 @@ internal partial record Session
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
+            // The look at a mount that is back ended the run, and has said why (LookWhereTheMountPointsAsync).
+            if (PositionLostEndsRun)
+            {
+                return null;
+            }
             // A mount that can neither park nor unpark is not parked, and a goto does not even ask it (MountGoto.IsParkedAsync): a driver that fails on the
             // question there must not end a run that works.
             if (!mount.CanPark && !mount.CanUnpark)

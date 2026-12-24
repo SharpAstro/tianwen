@@ -314,6 +314,21 @@ internal partial record Session
     private TimeSpan GuiderRecoveryGrace =>
         Configuration.GuiderRecoveryGrace ?? SessionConfiguration.DefaultGuiderRecoveryGrace;
 
+    /// <summary>
+    /// The wheel or the camera on which an OTA's next light has failed to start, and for how long it has been tried. Only the time from one failure to the next
+    /// counts, and no more of it than <see cref="MaxCountedBetweenTries"/>: while exposures are held back (a flip, a dither, a pause) nothing is tried, so one
+    /// failure before a long hold is not a silence that long.
+    /// </summary>
+    internal readonly record struct StartFailure(IDeviceDriver Device, long LastFailed, TimeSpan TriedFor)
+    {
+        /// <summary>Above the time between two ticks and a try to open the device, which can take half a minute.</summary>
+        internal static readonly TimeSpan MaxCountedBetweenTries = TimeSpan.FromMinutes(1);
+
+        /// <summary>It failed again, at <paramref name="now"/>, <paramref name="sinceLast"/> after the last time.</summary>
+        internal StartFailure Again(long now, TimeSpan sinceLast)
+            => this with { LastFailed = now, TriedFor = TriedFor + (sinceLast < MaxCountedBetweenTries ? sinceLast : MaxCountedBetweenTries) };
+    }
+
     /// <summary>How <see cref="ImagingLoopAsync"/> should react to the guider's reported health.
     /// See <see cref="DecideGuiderIntervention"/>.</summary>
     internal enum GuiderInterventionAction
@@ -543,8 +558,8 @@ internal partial record Session
         // Fetches in a row (a tick that finds the camera not idle starts the count again) that found the camera idle with a picture it said was ready but could not give: past MaxFailedFetches the
         // frame is lost, so a bad frame costs one frame and not the night.
         var failedFetches = new int[scopes];
-        // The wheel or the camera on which an OTA's next light has failed to start, and since when (StartsAsync); null while its lights start.
-        var startFailsOn = new (IDeviceDriver Device, long Since)?[scopes];
+        // The wheel or the camera on which an OTA's next light has failed to start, and for how long it has been tried (StartsAsync); null while its lights start.
+        var startFailsOn = new StartFailure?[scopes];
         // The slot the wheel holds where the plan names none. A wheel that is started again turns to its first slot (QHY's CFW3), and the rest of the lights
         // would be taken through another filter.
         var heldSlots = new int[scopes];
@@ -1431,7 +1446,8 @@ internal partial record Session
         // every tick, and the others go on. One that drops out for a minute ended the night here.
         async ValueTask<bool> StartsAsync(int telescopeIndex, IDeviceDriver device, Func<CancellationToken, ValueTask> start)
         {
-            var failsAlready = startFailsOn[telescopeIndex] is { } known && ReferenceEquals(known.Device, device);
+            var known = startFailsOn[telescopeIndex] is { } failure && ReferenceEquals(failure.Device, device) ? failure : (StartFailure?)null;
+            var failsAlready = known is not null;
             try
             {
                 await start(cancellationToken);
@@ -1443,10 +1459,10 @@ internal partial record Session
             }
             catch (Exception ex) when (!cancellationToken.IsCancellationRequested && (device.ConnectionLost || ResilientCall.IsTransient(ex)))
             {
-                if (!failsAlready)
-                {
-                    startFailsOn[telescopeIndex] = (device, _timeProvider.GetTimestamp());
-                }
+                var now = _timeProvider.GetTimestamp();
+                startFailsOn[telescopeIndex] = known is { } before
+                    ? before.Again(now, _timeProvider.GetElapsedTime(before.LastFailed, now))
+                    : new StartFailure(device, now, TimeSpan.Zero);
                 _logger.Log(failsAlready ? LogLevel.Debug : LogLevel.Error, ex,
                     "Telescope #{TelescopeNumber} starts no light, since {Device} does not answer: {Message}. It is tried again for {Patience}.",
                     telescopeIndex + 1, device.Name, ex.Message, MaxDeviceSilence);
@@ -1460,9 +1476,9 @@ internal partial record Session
         {
             foreach (var failing in startFailsOn)
             {
-                if (failing is { } since && _timeProvider.GetElapsedTime(since.Since) >= MaxDeviceSilence)
+                if (failing is { } failure && failure.TriedFor >= MaxDeviceSilence)
                 {
-                    return since.Device;
+                    return failure.Device;
                 }
             }
             return null;

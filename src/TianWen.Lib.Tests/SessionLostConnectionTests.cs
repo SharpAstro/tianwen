@@ -1,3 +1,4 @@
+using NSubstitute;
 using Shouldly;
 using System;
 using System.Collections.Specialized;
@@ -185,6 +186,39 @@ public class SessionLostConnectionTests(ITestOutputHelper output)
         (await mount.AtParkAsync(ct)).ShouldBeFalse("what it says of itself is below the horizon limit, which would park it from where it is not");
     }
 
+    /// <summary>A flat run parks its mount as it ends, but not one that does not know where it points.</summary>
+    [Fact(Timeout = 60_000)]
+    public async Task AFlatRunThatFindsItSomewhereElseDoesNotParkIt()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var ctx = await SessionTestHelper.CreateSessionAsync(output, cancellationToken: ct,
+            configuration: SessionTestHelper.DefaultConfiguration with
+            {
+                FlatSource = FlatIlluminationSource.TwilightSky,
+                SetpointCCDTemperature = new SetpointTemp(20, SetpointTempKind.Normal),
+                WarmCamerasOnSessionEnd = false,
+                FlatSkySunAltitudeBrightDeg = 90,
+                FlatSkySunAltitudeDarkDeg = -90,
+            });
+        var (mount, ra) = await PointAsync(ctx, ct);
+        // After the run's first look at where the mount stands, before it sends it near the zenith.
+        ctx.Session.PhaseChanged += (_, e) =>
+        {
+            if (e.NewPhase is SessionPhase.Cooling)
+            {
+                UnplugForAMoment(mount, c => mount.SetPositionAsync(ra, 90, c));
+            }
+        };
+
+        await ctx.Session.RunFlatsOnlyAsync(TwilightPeriod.Dusk, ct);
+
+        ctx.Session.PositionLostEndsRun.ShouldBeTrue("premise");
+        ctx.Session.FailureReason.ShouldNotBeNull().ShouldContain("not parked");
+        mount.OpenedAgain = null;
+        await mount.ConnectAsync(ct);
+        (await mount.AtParkAsync(ct)).ShouldBeFalse();
+    }
+
     /// <summary>Two hours east of a place, which a fake mount takes 20 s to get to.</summary>
     private static double FarFrom(double ra) => CoordinateUtils.ConditionRA(ra + 2.0);
 
@@ -359,6 +393,31 @@ public class SessionLostConnectionTests(ITestOutputHelper output)
     [InlineData(3.0, 89.0, 9.0, 89.0, 0, false)]
     public void ThePlaceIsMeasuredOnTheSphere(double stoodRa, double stoodDec, double ra, double dec, int minutes, bool canBe)
         => new Session.MountPlace(stoodRa, stoodDec, 0).CanBe(ra, dec, TimeSpan.FromMinutes(minutes)).ShouldBe(canBe);
+
+    #endregion
+
+    #region What starts no light
+
+    /// <summary>
+    /// A wheel or a camera that starts no light ends the run after <see cref="Session.MaxDeviceSilence"/> of trying. One failure before the lights are held back
+    /// for long (a flip, a dither) is no such silence.
+    /// </summary>
+    [Theory]
+    [InlineData(1, 600, false)]
+    [InlineData(2, 600, false)]
+    [InlineData(31, 10, true)]
+    [InlineData(30, 10, false)]
+    public void OnlyTheTimeItWasTriedCountsAsSilence(int failures, int secondsBetween, bool isGivenUp)
+    {
+        var between = TimeSpan.FromSeconds(secondsBetween);
+        var failing = new Session.StartFailure(Substitute.For<IDeviceDriver>(), 0, TimeSpan.Zero);
+        for (var failure = 1; failure < failures; failure++)
+        {
+            failing = failing.Again(failure, between);
+        }
+
+        (failing.TriedFor >= Session.MaxDeviceSilence).ShouldBe(isGivenUp);
+    }
 
     #endregion
 

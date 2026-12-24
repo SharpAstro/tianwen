@@ -195,7 +195,13 @@ internal partial record Session
         {
             var mount = Setup.Mount;
             _currentActivity = "Parking mount\u2026";
-            if (Catch(() => mount.Driver.CanPark) && await CatchAsync(mount.Driver.ParkAsync, cancellationToken).ConfigureAwait(false))
+            // As Finalise: never a mount that does not know where it points, since a park from there goes wherever that is not.
+            var parkPositionKnown = !PositionLostEndsRun;
+            if (!parkPositionKnown)
+            {
+                _logger.LogWarning("Finalise: not parking {Mount}: where it points is not known.", mount.Driver.Name);
+            }
+            if (parkPositionKnown && Catch(() => mount.Driver.CanPark) && await CatchAsync(mount.Driver.ParkAsync, cancellationToken).ConfigureAwait(false))
             {
                 var guard = 0;
                 while (!await PollDriverReadAsync(mount.Driver, mount.Driver.AtParkAsync, false, cancellationToken).ConfigureAwait(false) && guard++ < IDeviceDriver.MAX_FAILSAFE)
