@@ -412,9 +412,11 @@ internal sealed class FakeMountDriver(FakeDevice fakeDevice, IServiceProvider se
     /// <summary>Test seam: how many more times the connected mount says it is not parked once told to park, as one on its way there does.</summary>
     internal int ParkTakesPolls { get; set; }
 
+    private bool IsOnItsWayToPark => _isParked && Connected && ParkTakesPolls > 0;
+
     public ValueTask<bool> AtParkAsync(CancellationToken cancellationToken)
     {
-        if (_isParked && Connected && ParkTakesPolls > 0)
+        if (IsOnItsWayToPark)
         {
             ParkTakesPolls--;
             return Answer(false);
@@ -658,7 +660,7 @@ internal sealed class FakeMountDriver(FakeDevice fakeDevice, IServiceProvider se
     // --- Slewing ---
 
     public ValueTask<bool> IsSlewingAsync(CancellationToken cancellationToken)
-        => Answer(_isSlewing || Volatile.Read(ref _axisTimer) is not null);
+        => Answer(_isSlewing || Volatile.Read(ref _axisTimer) is not null || IsOnItsWayToPark);
 
     public ValueTask AbortSlewAsync(CancellationToken cancellationToken)
     {

@@ -187,6 +187,29 @@ public class SessionLostConnectionTests(ITestOutputHelper output)
     }
 
     /// <summary>
+    /// A limit that parks the mount sends it somewhere too. A connection that drops on the way there, and is back once the mount is parked, is no lost position.
+    /// </summary>
+    [Fact(Timeout = 60_000)]
+    public async Task AMountThatALimitParkedHasNotLostItsPosition()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var ctx = await SessionTestHelper.CreateSessionAsync(output, cancellationToken: ct,
+            mountLimits: new MountLimitConfiguration(Enabled: true, HorizonResponse: MountLimitResponse.Park));
+        var mount = (FakeMountDriver)ctx.Mount;
+        // Five hours past the meridian, where what is low sets.
+        var ra = CoordinateUtils.ConditionRA(await mount.GetSiderealTimeAsync(ct) - 5.0);
+        await mount.SetPositionAsync(ra, -30, ct);
+        await mount.SetTrackingAsync(true, ct);
+        mount.Parked = () => UnplugForAMoment(mount, c => mount.SetPositionAsync(ra, 90, c));
+
+        await ctx.Session.PollDeviceStatesAsync(ct);
+        await ctx.Session.PollDeviceStatesAsync(ct);
+
+        mount.Openings.Opened.ShouldBe(1, "premise: the limit parked it, and it was opened again");
+        ctx.Session.PositionLostEndsRun.ShouldBeFalse();
+    }
+
+    /// <summary>
     /// A flat run parks its mount as it ends, but not one that does not know where it points. It takes no flats with it either, be it lost before the run sends it
     /// near the zenith or on its way there.
     /// </summary>
@@ -346,6 +369,126 @@ public class SessionLostConnectionTests(ITestOutputHelper output)
             ? $"The run stopped {mount.Name} and did not see it parked, since it does not answer. Check where it stands."
             : null);
         ctx.Session.Phase.ShouldBe(isSilent ? SessionPhase.Failed : SessionPhase.Complete);
+    }
+
+    /// <summary>
+    /// A park command that fails is no refusal yet. It is lost with its reply, or with the connection, which a driver can find out only then: a night's cameras warm
+    /// up between the stop and the park. The mount stood there unparked, and is told once more where it is back and stands.
+    /// </summary>
+    /// <param name="secondsAway">How long the connection is gone from the command on; null where only the reply is lost.</param>
+    [Theory(Timeout = 60_000)]
+    [InlineData(null)]
+    [InlineData(0)]
+    [InlineData(30)]
+    public async Task AParkCommandThatIsLostIsGivenAgain(int? secondsAway)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var ctx = await SessionTestHelper.CreateSessionAsync(output, cancellationToken: ct, configuration: SkyFlats);
+        var (mount, _) = await PointAsync(ctx, ct);
+        ITimer? isBack = null;
+        mount.ParkFault = () =>
+        {
+            mount.ParkFault = null;
+            if (secondsAway is { } seconds)
+            {
+                mount.Unplug();
+                isBack = ctx.TimeProvider.CreateTimer(_ => mount.PlugIn(), null, TimeSpan.FromSeconds(seconds), Timeout.InfiniteTimeSpan);
+            }
+            return new IOException("no answer (test)");
+        };
+
+        await ctx.Session.RunFlatsOnlyAsync(TwilightPeriod.Dusk, ct);
+        isBack?.Dispose();
+
+        mount.ParkFault.ShouldBeNull("premise: the first command was lost");
+        ctx.Session.FailureReason.ShouldBeNull();
+        ctx.Session.Phase.ShouldBe(SessionPhase.Complete);
+        await mount.ConnectAsync(ct);
+        (await mount.AtParkAsync(ct)).ShouldBeTrue();
+    }
+
+    /// <summary>
+    /// OnStep's driver waits a minute for the park and fails then, however far the way is, and the mount refuses another command while it moves. The run took that for
+    /// a mount that does not park, and disconnected it on its way.
+    /// </summary>
+    [Fact(Timeout = 60_000)]
+    public async Task AMountOnItsWayToItsParkIsWaitedForThoughItsCommandFailed()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var ctx = await SessionTestHelper.CreateSessionAsync(output, cancellationToken: ct, configuration: SkyFlats);
+        var (mount, _) = await PointAsync(ctx, ct);
+        mount.ParkFault = () =>
+        {
+            mount.ParkFault = null;
+            var setsOut = mount.ParkAsync(ct);
+            setsOut.IsCompletedSuccessfully.ShouldBeTrue("premise");
+            mount.ParkTakesPolls = 5;
+            mount.ParkFault = () => new InvalidOperationException("refused, it moves (test)");
+            return new TimeoutException("not there after a minute (test)");
+        };
+
+        await ctx.Session.RunFlatsOnlyAsync(TwilightPeriod.Dusk, ct);
+
+        mount.ParkTakesPolls.ShouldBe(0, "it was asked until it said it was parked");
+        ctx.Session.FailureReason.ShouldBeNull();
+        ctx.Session.Phase.ShouldBe(SessionPhase.Complete);
+    }
+
+    /// <summary>A new connection can stop the mount on its way to its park, as it can a goto (a SkyWatcher's does): it is sent there once more.</summary>
+    [Fact(Timeout = 60_000)]
+    public async Task AParkThatANewConnectionStoppedIsGivenAgain()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var ctx = await SessionTestHelper.CreateSessionAsync(output, cancellationToken: ct, configuration: SkyFlats);
+        var (mount, ra) = await PointAsync(ctx, ct);
+        mount.ParkTakesPolls = 5;
+        mount.Parked = () =>
+        {
+            mount.Parked = null;
+            UnplugForAMoment(mount, async c =>
+            {
+                // As it had just set out.
+                await mount.UnparkAsync(c);
+                await mount.SetPositionAsync(ra, Dec, c);
+            });
+        };
+
+        await ctx.Session.RunFlatsOnlyAsync(TwilightPeriod.Dusk, ct);
+
+        mount.Openings.Opened.ShouldBe(1, "premise: it was opened again");
+        ctx.Session.FailureReason.ShouldBeNull();
+        await mount.ConnectAsync(ct);
+        (await mount.AtParkAsync(ct)).ShouldBeTrue();
+    }
+
+    /// <summary>
+    /// A mount that is gone can take its driver's whole timeout to say so each time it is asked, as one behind a server that is not there any more does. Counted in
+    /// looks alone, the end of a run waited for it for hours.
+    /// </summary>
+    [Fact(Timeout = 60_000)]
+    public async Task AMountThatGoesSilentOnItsWayToItsParkIsGivenUp()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var ctx = await SessionTestHelper.CreateSessionAsync(output, cancellationToken: ct, configuration: SkyFlats);
+        var (mount, _) = await PointAsync(ctx, ct);
+        DateTimeOffset? silentSince = null;
+        mount.Parked = () =>
+        {
+            silentSince = ctx.TimeProvider.GetUtcNow();
+            mount.AnswersNothing = true;
+        };
+        mount.ReadAsked = _ =>
+        {
+            if (mount.AnswersNothing)
+            {
+                ctx.TimeProvider.Advance(TimeSpan.FromSeconds(20));
+            }
+        };
+
+        await ctx.Session.RunFlatsOnlyAsync(TwilightPeriod.Dusk, ct);
+
+        (ctx.TimeProvider.GetUtcNow() - silentSince.ShouldNotBeNull()).ShouldBeLessThan(Session.MaxDeviceSilence * 2);
+        ctx.Session.FailureReason.ShouldBe($"The run stopped {mount.Name} and did not see it parked, since it does not answer. Check where it stands.");
     }
 
     /// <summary>

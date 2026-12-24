@@ -345,7 +345,7 @@ internal partial record Session
     /// <summary>What became of the park.</summary>
     private enum ParkAtEnd
     {
-        /// <summary>The mount was not sent: it cannot park, or answers and refused.</summary>
+        /// <summary>The mount was not sent: it cannot park, or it answers and stands, told twice.</summary>
         NotSent,
 
         /// <summary>The mount was not sent, since nobody knows where it points: it lost its position, or is gone, or is back and does not say.</summary>
@@ -406,36 +406,40 @@ internal partial record Session
 
     /// <summary>
     /// Parks the mount, where it may be: never one whose position is unknown or unconfirmed after a power loss, since a park from there goes wherever that position
-    /// is not (#1954), nor one that is gone, or is back and has not said yet where it points: nobody has looked at it (<see cref="OpenAgainAsync"/>).
+    /// is not (#1954), nor one that is gone, or is back and has not said yet where it points: nobody has looked at it (<see cref="OpenAgainAsync"/>). One that stands
+    /// and is not parked is told once more: a command is lost with its reply, or with the connection, and a new connection can stop the mount on its way.
     /// </summary>
     private async ValueTask<ParkAtEnd> ParkAtEndAsync(CancellationToken cancellationToken)
     {
         var mount = Setup.Mount.Driver;
-        // It may have been gone, or silent, as it was told to stop: a night's cameras warm up in between.
-        await OpenAtEndAsync(mount, cancellationToken).ConfigureAwait(false);
-        if (PositionLostEndsRun || !IsLookedAt(mount))
+        var park = ParkAtEnd.NotSent;
+        for (var attempt = 1; attempt <= 2 && park is ParkAtEnd.NotSent; attempt++)
         {
-            _logger.LogWarning("Finalise: not parking {Mount}: where it points is not known.", mount.Name);
-            return ParkAtEnd.NotKnownWhereItPoints;
-        }
-        if (!Catch(() => mount.CanPark))
-        {
-            return ParkAtEnd.NotSent;
-        }
-        _mountSentToPark = true;
-        if (!await CatchAsync(mount.ParkAsync, cancellationToken).ConfigureAwait(false))
-        {
-            // A command that fails does not say why. A mount that answers refused it; one that has gone, or gives no answer, is not seen parked.
-            var isParked = IsThere(mount)
-                ? await PollDriverReadOrNullAsync(mount, mount.AtParkAsync, cancellationToken).ConfigureAwait(false)
-                : null;
-            return isParked switch
+            // It may have been gone, or silent, as it was told to stop: a night's cameras warm up in between.
+            await OpenAtEndAsync(mount, cancellationToken).ConfigureAwait(false);
+            if (PositionLostEndsRun || !IsLookedAt(mount))
             {
-                true => ParkAtEnd.Parked,
-                false => ParkAtEnd.NotSent,
-                null => ParkAtEnd.SentAndSilent,
-            };
+                _logger.LogWarning("Finalise: not parking {Mount}: where it points is not known.", mount.Name);
+                return ParkAtEnd.NotKnownWhereItPoints;
+            }
+            if (!Catch(() => mount.CanPark))
+            {
+                return ParkAtEnd.NotSent;
+            }
+            park = await SendToParkAsync(mount, cancellationToken).ConfigureAwait(false);
         }
+        return park;
+    }
+
+    /// <summary>
+    /// Tells the mount to park, and waits until it says that it is parked. <see cref="ParkAtEnd.NotSent"/> where it says that it stands and is not parked, and the
+    /// command failed or the mount was opened again since.
+    /// </summary>
+    private async ValueTask<ParkAtEnd> SendToParkAsync(IMountDriver mount, CancellationToken cancellationToken)
+    {
+        _mountSentToPark = true;
+        var openings = Volatile.Read(ref _mountOpenings);
+        var isTaken = await CatchAsync(mount.ParkAsync, cancellationToken).ConfigureAwait(false);
 
         var park = ParkAtEnd.SentAndSilent;
         await CatchAsync(async ValueTask (CancellationToken ct) =>
@@ -443,14 +447,22 @@ internal partial record Session
             // A mount that does not say whether it is parked is on its way still: over one lost reply it was disconnected while it moved.
             for (var i = 0; i <= IDeviceDriver.MAX_FAILSAFE; i++)
             {
-                park = await PollDriverReadOrNullAsync(mount, mount.AtParkAsync, ct) switch
+                park = await PollSignOfLifeAsync(mount, mount.AtParkAsync, ct) switch
                 {
                     true => ParkAtEnd.Parked,
                     false => ParkAtEnd.OnItsWay,
                     null => ParkAtEnd.SentAndSilent,
                 };
-                if (park is ParkAtEnd.Parked)
+                // One that is gone can take its driver's whole timeout to say so, each time it is asked: given up as during the night.
+                if (park is ParkAtEnd.Parked || SilentFor(mount) >= MaxDeviceSilence)
                 {
+                    return;
+                }
+                // A command that failed is no refusal while the mount moves: OnStep's fails once the way has taken a minute, and refuses another one meanwhile.
+                if (park is ParkAtEnd.OnItsWay && (!isTaken || Volatile.Read(ref _mountOpenings) != openings)
+                    && await PollDriverReadOrNullAsync(mount, mount.IsSlewingAsync, ct) is false)
+                {
+                    park = ParkAtEnd.NotSent;
                     return;
                 }
                 await _timeProvider.SleepAsync(TimeSpan.FromMilliseconds(100), ct);
