@@ -388,7 +388,7 @@ below the horizon, and it is 20° below the horizon now." Where only some filter
 word. A run let go of the mount then, and the next evening it was asked about as a mount that had lost its power, or the run ended at that question with nobody
 there. A mount that tracks on by itself after a slew turned away from its park position all day. It says so once it stands there now, as ASCOM asks, and slews
 until then. A polar alignment that ends with a park keeps the mount until it is parked, and a park that somebody stops is told as stopped after ten seconds, where
-it was waited for five minutes.
+it was waited for five minutes. A run that ends with its mount standing short of its park has failed now, and says to check where it stands.
 
 **PHD2 guides with the profile chosen in the Equipment tab.** It guided with whichever one stood in PHD2, since TianWen compared the chosen name with itself.
 A chosen profile that PHD2 does not have ends the start of a run, which says so. A profile with `#`, `?` or `%` in its name has to be chosen once more: its

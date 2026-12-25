@@ -16,7 +16,7 @@ public static class MountPark
     /// <summary>
     /// How long a mount may say neither that it is parked nor that it slews. It may not have set off yet, and a driver may say that it stands before it says that it is parked.
     /// </summary>
-    private static readonly TimeSpan LongestPause = TimeSpan.FromSeconds(10);
+    internal static readonly TimeSpan LongestPause = TimeSpan.FromSeconds(10);
 
     private static readonly TimeSpan Poll = TimeSpan.FromMilliseconds(250);
 

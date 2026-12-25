@@ -345,7 +345,9 @@ it is waited for ([below](#a-connection-that-is-gone)); one that is only silent 
 - **Parked is a mount that says so and no longer slews.** ASCOM has a driver say the first before the second, and there are drivers that say it as the mount sets
   out, as TianWen's own for the SkyWatcher did until 12.0: a run that lets go on that word lets go of a mount on its way. A run asks for both in `SendToParkAsync`;
   everybody else parks through `MountPark.ParkAsync` (the node's job, the end of a polar alignment), which gives up a mount that has stood for ten seconds without
-  saying that it is parked, since somebody stopped it, or it never says so (an LX200).
+  saying that it is parked, since somebody stopped it, or it never says so (an LX200). A run says the same after the same ten seconds, but only of a mount whose
+  driver can say "parked" (`CanSayItIsParked`, false for the LX200 command set), and asks such a mount every time whether it moves: a SkyWatcher's driver gives a
+  park up after its third slew. An LX200 is left as it was, since a parked one may answer nothing any more.
 - **"Not parked" counts once the mount itself has answered since it was told.** A SkyWatcher's driver says it from memory where its park was cut short, and an LX200's always, so a mount that
   gave no answer read as one that refused, or was on its way, and nobody was told. Whether it moves, every driver of a mount that slews asks the mount. One that
   gives no answer is given up after `MaxDeviceSilence`: counted in looks alone that took hours, where each look ran into its driver's timeout.

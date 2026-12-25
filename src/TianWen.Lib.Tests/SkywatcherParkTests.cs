@@ -350,8 +350,68 @@ public class SkywatcherParkTests(ITestOutputHelper output)
         const int wire = 0x800000 + 100_000;
         (await rig.Board.TryWriteAsync(Encoding.ASCII.GetBytes($":E2{wire & 0xFF:X2}{(wire >> 8) & 0xFF:X2}{(wire >> 16) & 0xFF:X2}\r"), ct)).ShouldBeTrue();
         (await rig.Board.TryReadTerminatedAsync("\r"u8.ToArray(), ct)).ShouldBe("=");
-        await rig.Driver.GetDeclinationAsync(ct);
 
+        (await rig.Driver.AtParkAsync(ct)).ShouldBeFalse("asked with nothing else read first");
+    }
+
+    /// <summary>Time for the park's gotos to end and, after that, for a board that tracks on to leave the park position: the fake ends a goto at the end of one advance.</summary>
+    private static void TrackOnFromThePark(Rig rig)
+    {
+        rig.Clock.Advance(TimeSpan.FromMinutes(1));
+        rig.Clock.Advance(TimeSpan.FromMinutes(1));
+        rig.OffHomeArcsec.ShouldBeGreaterThan(SkywatcherMountDriverBase<FakeDevice>.HomeToleranceArcsec, "premise: it tracked on from its park");
+    }
+
+    /// <summary>A poll that is going on with a park waits for its last short slew. A move that is given then is kept: the poll stopped it again.</summary>
+    [Theory(Timeout = 30_000)]
+    [InlineData(nameof(IMountDriver.SetTrackingAsync))]
+    [InlineData(nameof(IMountDriver.MoveAxisAsync))]
+    public async Task AMoveGivenWhileAPollGoesOnWithAParkIsKept(string move)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var rig = await AwayFromHomeAsync(tracksOn: true, ct);
+        await rig.Driver.ParkAsync(ct);
+        TrackOnFromThePark(rig);
+        rig.Clock.ExternalTimePump = true;
+        var poll = rig.Driver.IsSlewingAsync(ct).AsTask();
+        await rig.Clock.WaitForFirstWaiterAsync(poll, ct);
+        poll.IsCompleted.ShouldBeFalse("premise: it waits for its slew");
+
+        var moved = move == nameof(IMountDriver.SetTrackingAsync)
+            ? rig.Driver.SetTrackingAsync(true, ct).AsTask()
+            : rig.Driver.MoveAxisAsync(TelescopeAxis.Primary, 1.0, ct).AsTask();
+        await rig.Clock.PumpUntilCompletedAsync(Task.WhenAll(poll, moved), TimeSpan.FromMinutes(1), cancellationToken: ct);
+        await moved;
+
+        rig.Board.RaMotion.Running.ShouldBeTrue("the poll stopped what took the park's place");
+        (await rig.Driver.AtParkAsync(ct)).ShouldBeFalse();
+    }
+
+    /// <summary>An abort between a poll's look and the start of its slew: the start went out after the stop.</summary>
+    [Fact(Timeout = 30_000)]
+    public async Task AnAbortAsAPollSendsTheMountOnStopsIt()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var rig = await AwayFromHomeAsync(tracksOn: true, ct);
+        await rig.Driver.ParkAsync(ct);
+        TrackOnFromThePark(rig);
+        // Pumped: a clock that runs on with every sleep would run the abort's wait out while the poll was still sending.
+        rig.Clock.ExternalTimePump = true;
+        Task? aborted = null;
+        rig.Board.CommandReceived = command =>
+        {
+            if (aborted is null && command.StartsWith(":G1", StringComparison.Ordinal))
+            {
+                aborted = rig.Driver.AbortSlewAsync(ct).AsTask();
+            }
+        };
+
+        var poll = rig.Driver.IsSlewingAsync(ct).AsTask();
+        var abort = aborted.ShouldNotBeNull("premise: the poll sent the mount on");
+        await rig.Clock.PumpUntilCompletedAsync(Task.WhenAll(poll, abort), TimeSpan.FromMinutes(1), cancellationToken: ct);
+        await abort;
+
+        rig.Board.RaMotion.Running.ShouldBeFalse();
         (await rig.Driver.AtParkAsync(ct)).ShouldBeFalse();
     }
 }

@@ -79,6 +79,41 @@ public class ParkAtTheEndOfARunTests(ITestOutputHelper output)
         ctx.Session.FailureReason.ShouldBeNull();
     }
 
+    /// <summary>A driver that gives a park up says that its mount is not parked and does not slew, as a SkyWatcher's does after its last try. The run was complete and said nothing.</summary>
+    [Fact(Timeout = 60_000)]
+    public async Task AMountThatStoppedShortOfItsParkIsTold()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var ctx = await SessionTestHelper.CreateSessionAsync(
+            output, SessionTestHelper.DefaultConfiguration with { WarmCamerasOnSessionEnd = false }, cancellationToken: ct);
+        var mount = ctx.Mount.ShouldBeOfType<FakeMountDriver>();
+        mount.ParkTakesPolls = int.MaxValue;
+        ITimer? stopper = null;
+        mount.Parked = () => stopper = ctx.TimeProvider.CreateTimer(_ => _ = mount.AbortSlewAsync(ct).AsTask(), null, TimeSpan.FromSeconds(1), Timeout.InfiniteTimeSpan);
+
+        await ctx.Session.Finalise(ct);
+        stopper?.Dispose();
+
+        ctx.Session.MountLeft.ShouldBe($"{mount.Name} has stopped and does not say that it is parked. Check where it stands.");
+    }
+
+    /// <summary>"Parked" from a driver that then does not say whether its mount still slews is not yet parked.</summary>
+    [Fact(Timeout = 60_000)]
+    public async Task AMountThatSaysItIsParkedAndThenDoesNotSayWhetherItSlewsIsTold()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var ctx = await SessionTestHelper.CreateSessionAsync(
+            output, SessionTestHelper.DefaultConfiguration with { WarmCamerasOnSessionEnd = false }, cancellationToken: ct);
+        var mount = ctx.Mount.ShouldBeOfType<FakeMountDriver>();
+        mount.SaysParkedAsItSetsOut = true;
+        mount.ParkTakesPolls = int.MaxValue;
+        mount.Parked = () => mount.UnansweredReads[nameof(IMountDriver.IsSlewingAsync)] = int.MaxValue;
+
+        await ctx.Session.Finalise(ct);
+
+        ctx.Session.MountLeft.ShouldBe($"The run stopped {mount.Name} and did not see it parked, since it does not answer. Check where it stands.");
+    }
+
     private async Task<(SessionTestContext Ctx, FakeSkywatcherSerialDevice Board)> TrackingRigAsync(CancellationToken ct)
     {
         var ctx = await SessionTestHelper.CreateSessionAsync(output, SessionTestHelper.DefaultConfiguration with { WarmCamerasOnSessionEnd = false }, mountPort: "SkyWatcher", cancellationToken: ct);

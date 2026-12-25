@@ -56,6 +56,35 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
 
     private void EndParkOnItsWay() => Interlocked.CompareExchange(ref _park, ParkProgress.NotParked, ParkProgress.OnItsWay);
 
+    /// <summary>
+    /// Ends a park for a move that takes its place, before that move's first command. A poll that is going on with the park holds <see cref="_gotoRefineInFlight"/>, and it is
+    /// waited out: its next stop would undo the move, or its next slew go on beside it.
+    /// </summary>
+    /// <param name="isDoneToo">Whether a mount that got to its park is not parked any more either, as after every move but going home, which goes to the same place.</param>
+    private async ValueTask EndParkForAMoveAsync(bool isDoneToo, CancellationToken cancellationToken)
+    {
+        // The poll looks at this before each stop.
+        End();
+        if (await TakeGotoGateAsync(cancellationToken))
+        {
+            // Again: a park that held the gate as this was asked has set itself on its way meanwhile.
+            End();
+            Interlocked.Exchange(ref _gotoRefineInFlight, 0);
+        }
+
+        void End()
+        {
+            if (isDoneToo)
+            {
+                _park = ParkProgress.NotParked;
+            }
+            else
+            {
+                EndParkOnItsWay();
+            }
+        }
+    }
+
     // Number of guide pulses currently executing (Interlocked inc/dec around StartPulseGuideAsync).
     // A pulse runs the axis "running, not tracking" -- the same wire signature as a slew -- so
     // IsSlewingAsync masks axis motion while this is > 0 and IsPulseGuidingAsync reports it
@@ -362,51 +391,61 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
     {
         if (tracking)
         {
-            // Sidereal single-axis tracking is equatorial-only; alt-az needs a dual-axis predictor.
-            EnsureEquatorialAlignment("Tracking");
-            // Tracking turns the RA axis away from the position a restore writes back; off stays allowed.
-            await EnsurePositionKnownAsync("Tracking", cancellationToken);
-            _park = ParkProgress.NotParked;
-
-            if (_cprRa == 0 || _tmrFreq == 0)
-            {
-                return;
-            }
-
-            // Tracking runs the RA axis as a low-speed slew in the hemisphere's sidereal
-            // direction: forward in the north, reverse in the south (GSS feeds EqS the
-            // negated rate).
-            var south = IsSouthernHemisphere;
-            var siderealDegPerSec = SIDEREAL_RATE / 3600.0;
-            var t1 = SkywatcherProtocol.ComputeT1Preset(_tmrFreq, _cprRa, siderealDegPerSec, false, _highSpeedRatio);
-
-            var status = await QueryAxisStatusAsync('1', cancellationToken);
-            if (status.IsRunning && status.IsTracking && status.IsForward == !south && !status.IsHighSpeed)
-            {
-                // Already running at a constant-speed rate in the tracking direction
-                // (e.g. firmware auto-resumed tracking after a GOTO): change only the
-                // step period: GSS AxisSlew's rateChangeOnly path. Re-sending :G here
-                // would be rejected by real firmware (!2 motor not stopped). Only in the
-                // LOW-speed func: a high-speed run reads the same :I at the high-speed
-                // ratio, so a sidereal period there tracks 16x too fast while every status
-                // says tracking (found holding a button at the fast slew, 2026-10-20).
-                await SendCommandAsync('I', '1', SkywatcherProtocol.EncodeUInt24(t1), cancellationToken);
-            }
-            else
-            {
-                if (status.IsRunning)
-                {
-                    await StopAxisAndWaitAsync('1', cancellationToken);
-                }
-                await SendCommandAsync('G', '1', SkywatcherProtocol.EncodeMotionMode(SkywatcherMotionFunc.LowSpeedSlew, forward: !south, south), cancellationToken);
-                await SendCommandAsync('I', '1', SkywatcherProtocol.EncodeUInt24(t1), cancellationToken);
-                await SendCommandAsync('J', '1', null, cancellationToken);
-            }
+            await EnsureCanTrackAsync(cancellationToken);
+            await EndParkForAMoveAsync(isDoneToo: true, cancellationToken);
+            await TrackAtSiderealAsync(cancellationToken);
         }
         else
         {
             Volatile.Write(ref _raMoveOverTracking, 0);
             await SendCommandAsync('K', '1', null, cancellationToken); // decelerate stop RA
+        }
+    }
+
+    private async ValueTask EnsureCanTrackAsync(CancellationToken cancellationToken)
+    {
+        // Sidereal single-axis tracking is equatorial-only; alt-az needs a dual-axis predictor.
+        EnsureEquatorialAlignment("Tracking");
+        // Tracking turns the RA axis away from the position a restore writes back; off stays allowed.
+        await EnsurePositionKnownAsync("Tracking", cancellationToken);
+    }
+
+    /// <summary>Sets the RA axis tracking. It ends no park and waits for no poll, so the end of a goto, which holds the gate, can call it.</summary>
+    private async ValueTask TrackAtSiderealAsync(CancellationToken cancellationToken)
+    {
+        if (_cprRa == 0 || _tmrFreq == 0)
+        {
+            return;
+        }
+
+        // Tracking runs the RA axis as a low-speed slew in the hemisphere's sidereal
+        // direction: forward in the north, reverse in the south (GSS feeds EqS the
+        // negated rate).
+        var south = IsSouthernHemisphere;
+        var siderealDegPerSec = SIDEREAL_RATE / 3600.0;
+        var t1 = SkywatcherProtocol.ComputeT1Preset(_tmrFreq, _cprRa, siderealDegPerSec, false, _highSpeedRatio);
+
+        var status = await QueryAxisStatusAsync('1', cancellationToken);
+        if (status.IsRunning && status.IsTracking && status.IsForward == !south && !status.IsHighSpeed)
+        {
+            // Already running at a constant-speed rate in the tracking direction
+            // (e.g. firmware auto-resumed tracking after a GOTO): change only the
+            // step period: GSS AxisSlew's rateChangeOnly path. Re-sending :G here
+            // would be rejected by real firmware (!2 motor not stopped). Only in the
+            // LOW-speed func: a high-speed run reads the same :I at the high-speed
+            // ratio, so a sidereal period there tracks 16x too fast while every status
+            // says tracking (found holding a button at the fast slew, 2026-10-20).
+            await SendCommandAsync('I', '1', SkywatcherProtocol.EncodeUInt24(t1), cancellationToken);
+        }
+        else
+        {
+            if (status.IsRunning)
+            {
+                await StopAxisAndWaitAsync('1', cancellationToken);
+            }
+            await SendCommandAsync('G', '1', SkywatcherProtocol.EncodeMotionMode(SkywatcherMotionFunc.LowSpeedSlew, forward: !south, south), cancellationToken);
+            await SendCommandAsync('I', '1', SkywatcherProtocol.EncodeUInt24(t1), cancellationToken);
+            await SendCommandAsync('J', '1', null, cancellationToken);
         }
     }
 
@@ -613,12 +652,13 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
                 // GSServer's SkyServer.GoToAsync, which ends with `Tracking = tracking || Tracking`.
                 // This is our only post-goto hook (BeginSlew is fire-and-forget; completion is
                 // poll-detected here), and it runs exactly once per goto under the _gotoRefineInFlight
-                // gate. SetTrackingAsync is idempotent when the axis already auto-resumed (it only
+                // gate, which is why it does not go through SetTrackingAsync (that waits for the gate). It is idempotent when the axis already auto-resumed (it only
                 // re-times the step period via :I). Best-effort: a tracking-resume hiccup must not
                 // break slew-completion detection -- let cancellation propagate, swallow the rest.
                 try
                 {
-                    await SetTrackingAsync(true, cancellationToken);
+                    await EnsureCanTrackAsync(cancellationToken);
+                    await TrackAtSiderealAsync(cancellationToken);
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
@@ -637,7 +677,7 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
     {
         EnsureEquatorialAlignment("Slewing to RA/Dec");
         await EnsurePositionKnownAsync("A goto", cancellationToken);
-        _park = ParkProgress.NotParked;
+        await EndParkForAMoveAsync(isDoneToo: true, cancellationToken);
         // A slew ends any move riding on tracking: the goto resumes tracking itself.
         Volatile.Write(ref _raMoveOverTracking, 0);
 
@@ -776,11 +816,35 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
         _gotoTargetRa = double.NaN;
         EndParkOnItsWay();
         Volatile.Write(ref _raMoveOverTracking, 0);
-        // Instant stop both axes
-        await SendCommandAsync('L', '1', null, cancellationToken);
-        await SendCommandAsync('L', '2', null, cancellationToken);
+        // Read before the stop: a pass that holds the gate now may be out and have let go of it by the time the stop is answered.
+        var wasSending = Volatile.Read(ref _gotoRefineInFlight) != 0;
+        await StopBothAtOnceAsync();
+
+        // A poll, or a goto's first pass, that was sending its slew as this was asked sends the rest of it after the stop: wait for it to be out, and stop again.
+        if (wasSending)
+        {
+            var held = await TakeGotoGateAsync(cancellationToken);
+            try
+            {
+                EndParkOnItsWay();
+                await StopBothAtOnceAsync();
+            }
+            finally
+            {
+                if (held)
+                {
+                    Interlocked.Exchange(ref _gotoRefineInFlight, 0);
+                }
+            }
+        }
         _isSlewingRa = false;
         _isSlewingDec = false;
+
+        async ValueTask StopBothAtOnceAsync()
+        {
+            await SendCommandAsync('L', '1', null, cancellationToken);
+            await SendCommandAsync('L', '2', null, cancellationToken);
+        }
     }
 
     public virtual async ValueTask SyncRaDecAsync(double ra, double dec, CancellationToken cancellationToken)
@@ -833,7 +897,7 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
         if (rate != 0.0)
         {
             await EnsurePositionKnownAsync("Moving the mount", cancellationToken);
-            _park = ParkProgress.NotParked;
+            await EndParkForAMoveAsync(isDoneToo: true, cancellationToken);
         }
 
         if (axis is TelescopeAxis.Primary && (Volatile.Read(ref _raMoveOverTracking) == 1 || (rate != 0.0 && await IsTrackingAsync(cancellationToken))))
@@ -1378,9 +1442,9 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
         // The same target, the other solution: exactly what a goto does when the destination's pier side
         // differs from the current one, so it shares the goto's refinement state and its command-time
         // choice of solution (see _gotoPointingState).
+        await EndParkForAMoveAsync(isDoneToo: true, cancellationToken);
         var ra = await GetRightAscensionAsync(cancellationToken);
         var dec = await GetDeclinationAsync(cancellationToken);
-        _park = ParkProgress.NotParked;
         _gotoPointingState = pointingState;
         _gotoTargetRa = ra;
         _gotoTargetDec = dec;
@@ -1479,8 +1543,8 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
 
     /// <inheritdoc/>
     /// <remarks>
-    /// Of a mount on its way to its park this looks whether it is there, since whoever waits for a park may ask nothing else. One that was moved from there since, with its
-    /// handset say, is not parked.
+    /// Of a mount on its way to its park this looks whether it is there, since whoever waits for a park may ask nothing else. A parked one has its encoders read, since its
+    /// handset, say, can have moved it from there, and whoever asks this may ask nothing else either.
     /// </remarks>
     public async ValueTask<bool> AtParkAsync(CancellationToken cancellationToken)
     {
@@ -1488,7 +1552,15 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
         {
             await IsSlewingAsync(cancellationToken);
         }
-        return _park is ParkProgress.Parked && IsAtHome;
+        if (_park is not ParkProgress.Parked)
+        {
+            return false;
+        }
+        if (Connected)
+        {
+            await ReadPositionsAsync(cancellationToken);
+        }
+        return IsAtHome;
     }
 
     public async ValueTask ParkAsync(CancellationToken cancellationToken)
@@ -1569,6 +1641,11 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
     {
         while (true)
         {
+            // Before the stop: what aborted this park or took its place has the mount now.
+            if (_park is not ParkProgress.OnItsWay)
+            {
+                return;
+            }
             if (await StandsAtHomeAsync(cancellationToken))
             {
                 Interlocked.CompareExchange(ref _park, ParkProgress.Parked, ParkProgress.OnItsWay);
@@ -1593,11 +1670,8 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
         }
     }
 
-    public ValueTask UnparkAsync(CancellationToken cancellationToken)
-    {
-        _park = ParkProgress.NotParked;
-        return ValueTask.CompletedTask;
-    }
+    public async ValueTask UnparkAsync(CancellationToken cancellationToken)
+        => await EndParkForAMoveAsync(isDoneToo: true, cancellationToken);
 
     /// <summary>
     /// Home is the power-on position, encoder zero (counterweight down, at the pole): a Synta board has no home sensor, so it
@@ -1626,7 +1700,7 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
         await EnsurePositionKnownAsync("Going home", cancellationToken);
         // Home is an ENCODER position, not a sky one: disarm any pending iterative-goto refinement, as the park does.
         _gotoTargetRa = double.NaN;
-        EndParkOnItsWay();
+        await EndParkForAMoveAsync(isDoneToo: false, cancellationToken);
         for (var slews = 0; !await StandsAtHomeAsync(cancellationToken); slews++)
         {
             if (slews == MaxSlewsHome)

@@ -287,7 +287,7 @@ internal partial record Session
             ["Covers closed"] = coversClosed,
             ["Tracking stopped"] = trackingStopped,
             ["Guider stopped"] = guiderStopped,
-            ["Park initiated"] = park is ParkAtEnd.SentAndSilent or ParkAtEnd.OnItsWay or ParkAtEnd.Parked,
+            ["Park initiated"] = park is ParkAtEnd.SentAndSilent or ParkAtEnd.OnItsWay or ParkAtEnd.StoppedShort or ParkAtEnd.Parked,
             ["Park completed"] = park is ParkAtEnd.Parked,
             ["Camera cooler at ambient"] = cooledCamerasToAmbient,
             ["Guider disconnected"] = guiderDisconnected,
@@ -356,6 +356,9 @@ internal partial record Session
 
         /// <summary>The mount was sent, and said a long time later that it is not parked yet.</summary>
         OnItsWay,
+
+        /// <summary>The mount was sent, stands, and does not say that it is parked though its driver can (<see cref="IMountDriver.CanSayItIsParked"/>).</summary>
+        StoppedShort,
 
         /// <summary>The mount says that it is parked.</summary>
         Parked,
@@ -452,6 +455,7 @@ internal partial record Session
         await CatchAsync(async ValueTask (CancellationToken ct) =>
         {
             bool? isMoving = null;
+            long? standsSince = null;
             // A mount that does not say whether it is parked is on its way still: over one lost reply it was disconnected while it moved.
             for (var i = 0; i <= IDeviceDriver.MAX_FAILSAFE; i++)
             {
@@ -460,20 +464,34 @@ internal partial record Session
                 var mayStand = !isTaken || Volatile.Read(ref _mountOpenings) != openings;
                 // That it is not parked, an LX200's driver says without asking the mount, and a SkyWatcher's where its park was cut short. So the mount itself has to have
                 // answered since it was told. Once will do: an LX200 that is parked may say nothing any more, and its driver never knows that it is.
-                if (isParked is true || mayStand || isMoving is null)
+                // One whose driver can say that it is parked is asked every time whether it moves: it can stop short of its park, a SkyWatcher's gives that up.
+                if (isParked is true || mayStand || isMoving is null || mount.CanSayItIsParked)
                 {
                     isMoving = await PollDriverReadOrNullAsync(mount, mount.IsSlewingAsync, ct);
                 }
                 NoteSignOfLife(mount, isParked is not null && isMoving is not null);
                 park = (isParked, isMoving) switch
                 {
-                    (true, not true) => ParkAtEnd.Parked,
+                    (true, false) => ParkAtEnd.Parked,
                     (null, _) or (_, null) => ParkAtEnd.SentAndSilent,
                     (false, false) when mayStand => ParkAtEnd.NotSent,
                     _ => ParkAtEnd.OnItsWay,
                 };
+                // Stood for as long as MountPark waits: it may not have set off yet, and a driver may say that it stands before it says that it is parked.
+                if ((isParked, isMoving) is (false, false) && !mayStand && mount.CanSayItIsParked)
+                {
+                    standsSince ??= _timeProvider.GetTimestamp();
+                    if (_timeProvider.GetElapsedTime(standsSince.Value) >= MountPark.LongestPause)
+                    {
+                        park = ParkAtEnd.StoppedShort;
+                    }
+                }
+                else
+                {
+                    standsSince = null;
+                }
                 // One that is gone can take its driver's whole timeout to say so, each time it is asked: given up as during the night.
-                if (park is ParkAtEnd.NotSent || (isParked, isMoving) is (true, false) || SilentFor(mount) >= MaxDeviceSilence)
+                if (park is ParkAtEnd.NotSent or ParkAtEnd.StoppedShort or ParkAtEnd.Parked || SilentFor(mount) >= MaxDeviceSilence)
                 {
                     return;
                 }
@@ -503,6 +521,7 @@ internal partial record Session
             _ when !mount.Connected => null,
             ParkAtEnd.OnItsWay or ParkAtEnd.Parked => null,
             ParkAtEnd.NotSent when isStopped || (!mount.CanSetTracking && !mount.CanPark) => null,
+            ParkAtEnd.StoppedShort when isStopped => $"{mount.Name} has stopped and does not say that it is parked. Check where it stands.",
             _ when isStopped => $"The run stopped {mount.Name} and did not see it parked, since it does not answer. Check where it stands.",
             _ => $"The run could neither stop nor park {mount.Name}. It may track on: stop it at the mount.",
         };

@@ -298,9 +298,15 @@ such a board would have left again. After three slews (`MaxSlewsHome`) the mount
 that it is parked before it says that it no longer slews.
 
 **What ends a park:** any other move, one that is done too; an abort, a lost position and a new connection while it is on
-its way (a connect stops a goto it finds running). `UnparkAsync` sends nothing. `AtParkAsync` wants the cached steps at home
-as well, so a parked mount that its handset has moved is not parked. `AtHomeAsync` compares the cached steps with 0, and
+its way (a connect stops a goto it finds running). `UnparkAsync` sends nothing. `AtParkAsync` of a parked mount reads both
+encoders, so one that its handset has moved is not parked. `AtHomeAsync` compares the cached steps with 0, and
 `CanSetPark` is false.
+
+**A move waits out the poll that is going on with a park** (`EndParkForAMoveAsync`): that poll holds the gate over its stop, its
+slew and its short wait, and its next stop would undo a jog or the tracking that had just been accepted. The park is ended
+first, which the poll looks at before every stop, then the gate is taken and let go. An abort stops at once, and where the
+gate was held it waits and stops again, since a slew that was being sent goes out behind the first stop. The end of a goto
+holds the gate itself, so it resumes tracking without that wait.
 
 *Until 12.0 it said "parked" as both gotos set out, up to a minute early.* A run let go of the mount on that word, and its
 driver had last seen it on its way. The next evening it read home, which is how a board looks that lost its power, so the run
@@ -329,7 +335,7 @@ gone every one of them throws an `IOException`, and a connect opens the mount ag
 | `BeginSlewRaDecAsync`, `ParkAsync`, `MoveAxisAsync` | stop-waits, `:j`, `:G` `:H` `:M` `:J`; `MoveAxisAsync` `:G` `:I` `:J` (rate 0: `:K`; an RA move on a tracking mount `:I1` alone or the same, its rate 0 a verified `:I1`, above) | a lost `:f` or `:j` throws `IOException`; a refused `:G` is only logged, except by `ParkAsync`, which throws `SkywatcherDriverException` at a `:G`, `:H`, `:M` or `:J` that is not acknowledged |
 | `StartPulseGuideAsync` | as tabled above | start commands best-effort; restore and stop verified, then `SkywatcherDriverException`; a lost `:f1` throws `IOException` |
 | `IsPulseGuidingAsync` | none | the in-flight counter; re-throws a parked fault |
-| `AtParkAsync` | none, but of a mount on its way to its park what `IsSlewingAsync` sends, the rest of the way included | on its way: throws `IOException`, as `IsSlewingAsync`; else the driver's own state |
+| `AtParkAsync` | of a mount on its way to its park what `IsSlewingAsync` sends, the rest of the way included; of a parked one `:j1`, `:j2`; else none | on its way or parked: throws `IOException` for no answer; else the driver's own state |
 | `DestinationSideOfPierAsync`, `GetSiderealTimeAsync`, `GetWormPeriodStepsAsync`, guide-rate getters, site, time, `AtHomeAsync` | none | host clock and cached values; `GetWormPeriodStepsAsync` is 0 when `:s` went unanswered at connect |
 | `Get/SetRightAscensionRateAsync`, `Get/SetDeclinationRateAsync` | none | getters 0; setters throw `InvalidOperationException` |
 
