@@ -2159,8 +2159,10 @@ star, half a degree off the sensor's own side at most, is as wide as a star, and
 
 **Each star is asked for its own** (`EdgeSpikes`), along the sensor's two directions. One star says little of a spike, for there are neighbours and nebulae
 beside it, so all of that is asked for: both sides, each 6 times over what is left of the light beside that form, the one at most 3 times as high as the
-other, no wider than a star, and at most a degree off. Of the 1,448 bright stars on this camera's 17 photos it finds 14 with such a line, all of them up and
-down, and 13 of those stand in the lowest 272 px, where 96 of the stars do. The last stands by the upper edge. The rays that the iris of a camera lens gives
+other, no wider than a star, and at most a degree off. Of the 1,448 bright stars on this camera's 17 photos it finds 15 with such a line, all of them up and
+down, and 14 of those stand in the lowest 272 px, where 96 of the stars do. The last stands by the upper edge. A small star that stands on the line is no word
+against it: a star of the Sculptor photo has one 38 px out, and was refused for it at first, though its line is as clear as the others'. Such a bump of up to 8
+rows, 14 px out or further, is left out of the reading, the rest has to say on its own that there is a line, and the line goes on beneath the small star. The rays that the iris of a camera lens gives
 to all of a photo's stars point anywhere, and one that runs a few degrees off the sensor's side looks the same close to the star. So the star is refused where
 both sides have more light along any direction up to 8 degrees off; a neighbour there gives it to one side only. The light is taken out in pieces along it,
 each colour as it was read and falling all the way out, so that a small star on the line is no part of it.

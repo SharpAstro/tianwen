@@ -98,6 +98,25 @@ public class EdgeSpikesTests(ITestOutputHelper output)
         spikes.At(0, 3.0, 24.0).ShouldBeLessThan(2.0);
     }
 
+    /// <summary>A star of the Sculptor photo has a small one on its line, 38 px out. It hides no line, and its light is no part of what the line has there and nearer in.</summary>
+    [Theory]
+    [InlineData(20.0, 60.0)]
+    [InlineData(38.0, 60.0)]
+    [InlineData(38.0, 250.0)]
+    [InlineData(52.0, 60.0)]
+    public void ASmallStarOnTheLineHidesItNotAndIsNoPartOfIt(double at, double height)
+    {
+        var (planes, star) = Photo((dx, dy) => Bent(dy, dx, 20.0) + (height * Math.Exp(-((dx * dx) + ((dy - at) * (dy - at))) / 2.4)));
+
+        var spikes = EdgeSpikes.Read(planes, Side, Side, absent: null, star, shared: []).ShouldNotBeNull();
+
+        foreach (var along in new[] { -30.0, -14.0, 14.0, at - 6.0, at, at + 6.0 })
+        {
+            output.WriteLine($"{along} px: {spikes.At(0, 0.0, along):F1} noises, the line drawn with {Bent(along, 0.0, 20.0):F1}");
+            spikes.At(0, 0.0, along).ShouldBe(Bent(along, 0.0, 20.0), Math.Max(1.5, 0.12 * Bent(along, 0.0, 20.0)));
+        }
+    }
+
     [Theory]
     [InlineData("nothing")]
     [InlineData("one side")]

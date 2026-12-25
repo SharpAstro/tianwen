@@ -17,11 +17,11 @@ namespace TianWen.Lib.Imaging.StarRemoval;
 /// <para>
 /// One star alone tells little of a spike, for there are neighbours and nebulae beside it. What an edge does to its light tells it from both: the line goes to both
 /// sides of the star and along the sensor's own sides, is as wide as a star, and has a quarter of the light at twice the distance. Of the 1,448 bright stars on the
-/// 17 photos of the camera with that guider 14 have such a line, all of them up and down, and 13 of those stand in the lowest 272 px, where 96 of the stars do.
+/// 17 photos of the camera with that guider 15 have such a line, all of them up and down, and 14 of those stand in the lowest 272 px, where 96 of the stars do.
 /// </para>
 /// <para>
-/// A sensor whose pixels have small lenses in rows and columns gives every bright star a faint cross of the same kind. On four photos of a QSI camera 52 of 136 have
-/// it up and down and 37 left and right. Where a photo's stars share it <see cref="SharedSpikes"/> has it already, and no
+/// A sensor whose pixels have small lenses in rows and columns gives every bright star a faint cross of the same kind. On four photos of a QSI camera 58 of 136 have
+/// it up and down and 54 left and right. Where a photo's stars share it <see cref="SharedSpikes"/> has it already, and no
 /// star is asked for another along it: beside the cross of a spider on a photo of Omega Centauri nine of 81 stars were given one, and it changed no more than a
 /// noise of what was left there, as often for the worse.
 /// </para>
@@ -60,6 +60,11 @@ internal sealed class EdgeSpikes
 
     // With fewer rows of pixels on a side, by the photo's edge or where there is no data, nothing is said.
     private const int LeastRows = 16;
+
+    // A small star on the line is a bump in it: so many rows at most, no nearer to the star than this, px, and so many times over what is left beside the form;
+    // and so many rows on either side of those have some of its light.
+    private const int MostBumpRows = 8, BumpFromPx = 14, BumpSkirtRows = 2;
+    private const double LeastBump = 4.0;
 
     // How it is told how wide it is: in such steps, px, and out to where it has this share of its middle's light.
     private const double AcrossStep = 0.5;
@@ -149,12 +154,13 @@ internal sealed class EdgeSpikes
             {
                 continue;
             }
+            var (starsUp, starsDown) = (RowsOfStars(all, about, slope, -1, star.Noise), RowsOfStars(all, about, slope, +1, star.Noise));
             var along = new float[channels][][];
             var pieces = 0;
             for (var c = 0; c < channels; c++)
             {
                 var own = light.Slice(c * Side * Side, Side * Side);
-                along[c] = [AlongIt(own, about, slope, -1, across, out var up), AlongIt(own, about, slope, +1, across, out var down)];
+                along[c] = [AlongIt(own, about, slope, -1, across, starsUp, out var up), AlongIt(own, about, slope, +1, across, starsDown, out var down)];
                 pieces = Math.Max(pieces, Math.Max(up, down));
             }
             if (pieces > 0)
@@ -279,8 +285,8 @@ internal sealed class EdgeSpikes
         var clearest = 0.0;
         for (var k = -Most; k <= Most; k++)
         {
-            var (up, upTimes) = HalfOf(light, about, SlopeOf(k), -1, noise);
-            var (down, downTimes) = HalfOf(light, about, SlopeOf(k), +1, noise);
+            var (up, upTimes, _) = HalfOf(light, about, SlopeOf(k), -1, noise);
+            var (down, downTimes, _) = HalfOf(light, about, SlopeOf(k), +1, noise);
             at[k + Most] = (up, down, Math.Min(upTimes, downTimes));
             clearest = Math.Max(clearest, at[k + Most].Times);
         }
@@ -310,44 +316,123 @@ internal sealed class EdgeSpikes
         static double SlopeOf(int step) => Math.Tan(double.DegreesToRadians(step * TiltStep));
     }
 
-    // How high one side of it stands 10 px from the star, by the form that an edge gives it, and how many times over what that form leaves.
-    private static (double Height, double Times) HalfOf(ReadOnlySpan<float> light, in About about, double slope, int sign, double noise)
+    // How high one side of it stands 10 px from the star, by the form that an edge gives it, how many times over what that form leaves, and that.
+    private static (double Height, double Times, double Left) HalfOf(ReadOnlySpan<float> light, in About about, double slope, int sign, double noise)
     {
         Span<double> read = stackalloc double[TellToPx - TellFromPx];
         Span<double> form = stackalloc double[TellToPx - TellFromPx];
-        var (n, own, all) = (0, 0.0, 0.0);
+        var n = 0;
         for (var r = TellFromPx; r < TellToPx; r++)
         {
-            var row = about.RowAt(sign, r);
-            var line = about.LineAt(row, slope);
-            var middle = (int)Math.Round(line);
-            if (!about.Has(row, middle - 1) || !about.Has(row, middle + 1))
+            if (LightAt(light, about, slope, sign, r) is { } here)
             {
-                continue;
+                (read[n], form[n++]) = (here, FormAt(about.AlongAt(about.RowAt(sign, r))));
             }
-            var on = (light[about.Index(row, middle - 1)] + light[about.Index(row, middle)] + light[about.Index(row, middle + 1)]) / 3f;
-            var beside = Beside(light, about, row, line);
-            if (!float.IsFinite(on - beside))
-            {
-                continue;
-            }
-            (read[n], form[n]) = (on - beside, FormAt(about.AlongAt(row)));
-            own += read[n] * form[n];
-            all += form[n] * form[n];
-            n++;
         }
         if (n < LeastRows)
         {
             return default;
         }
-        var height = own / all;
-        var left = 0.0;
+        var whole = FitWithout(read[..n], form[..n], 0, 0, noise);
+        Span<double> over = stackalloc double[n];
         for (var i = 0; i < n; i++)
         {
-            var off = read[i] - (height * form[i]);
-            left += off * off;
+            over[i] = read[i] - (whole.Height * form[i]);
         }
-        return (height, height * Math.Sqrt(all) / Math.Max(Math.Sqrt(left / n), noise / Math.Sqrt(3.0)));
+        // A small star on the line is no word against it: one 38 px out had a star of the Sculptor photo refused whose line is as clear as the others'. Without
+        // its rows the rest has to say on its own that there is a line.
+        var (top, from, to) = BumpIn(over, form[..n]);
+        if (n - (to - from) >= LeastRows && FitWithout(read[..n], form[..n], from, to, noise) is var rest && read[top] - (rest.Height * form[top]) >= LeastBump * rest.Left)
+        {
+            return rest;
+        }
+        return whole;
+    }
+
+    // The light of the line's middle, three pixels wide, so many px to one side of the star, over what is beside it; null where either is missing.
+    private static double? LightAt(ReadOnlySpan<float> light, in About about, double slope, int sign, int r)
+    {
+        var row = about.RowAt(sign, r);
+        var line = about.LineAt(row, slope);
+        var middle = (int)Math.Round(line);
+        if (!about.Has(row, middle - 1) || !about.Has(row, middle + 1))
+        {
+            return null;
+        }
+        var over = ((light[about.Index(row, middle - 1)] + light[about.Index(row, middle)] + light[about.Index(row, middle + 1)]) / 3f) - Beside(light, about, row, line);
+        return float.IsFinite(over) ? over : null;
+    }
+
+    // Whether a small star stands on the line, by how far that is from this one, px.
+    private static bool[] RowsOfStars(ReadOnlySpan<float> light, in About about, double slope, int sign, double noise)
+    {
+        var (height, _, left) = HalfOf(light, about, slope, sign, noise);
+        var rows = new bool[MostPx];
+        for (var r = BumpFromPx; r < MostPx; r++)
+        {
+            if (LightAt(light, about, slope, sign, r) is { } here && here - (height * FormAt(r)) >= LeastBump * left)
+            {
+                var from = Math.Max(BumpFromPx, r - BumpSkirtRows);
+                rows.AsSpan(from, Math.Min(MostPx, r + BumpSkirtRows + 1) - from).Fill(true);
+            }
+        }
+        return rows;
+    }
+
+    // The form fitted to the rows but those of a bump: its height, how many times that is over what it leaves, and that.
+    private static (double Height, double Times, double Left) FitWithout(ReadOnlySpan<double> read, ReadOnlySpan<double> form, int from, int to, double noise)
+    {
+        var (own, all, left) = (0.0, 0.0, 0.0);
+        for (var i = 0; i < read.Length; i++)
+        {
+            if (i < from || i >= to)
+            {
+                own += read[i] * form[i];
+                all += form[i] * form[i];
+            }
+        }
+        var height = own / all;
+        for (var i = 0; i < read.Length; i++)
+        {
+            if (i < from || i >= to)
+            {
+                var off = read[i] - (height * form[i]);
+                left += off * off;
+            }
+        }
+        left = Math.Max(Math.Sqrt(left / (read.Length - (to - from))), noise / Math.Sqrt(3.0));
+        return (height, height * Math.Sqrt(all) / left, left);
+    }
+
+    // The row that stands highest over the form, and the rows about it out to where the light is back on it.
+    private static (int Top, int From, int To) BumpIn(ReadOnlySpan<double> over, ReadOnlySpan<double> form)
+    {
+        // Nearer to the star the line is highest and says the most, so nothing is left out there. The rows go outwards.
+        var first = 0;
+        while (first < form.Length && form[first] > FormAt(BumpFromPx))
+        {
+            first++;
+        }
+        if (first == form.Length)
+        {
+            return default;
+        }
+        var top = first;
+        for (var i = first + 1; i < over.Length; i++)
+        {
+            top = over[i] > over[top] ? i : top;
+        }
+        var (from, to) = (top, top + 1);
+        while (to - from < MostBumpRows)
+        {
+            var (before, after) = (from > first ? over[from - 1] : 0.0, to < over.Length ? over[to] : 0.0);
+            if (Math.Max(before, after) <= 0.0)
+            {
+                break;
+            }
+            (from, to) = before > after ? (from - 1, to) : (from, to + 1);
+        }
+        return (top, from, to);
     }
 
     // A quarter of the light at twice the distance; one 10 px from the star.
@@ -411,9 +496,9 @@ internal sealed class EdgeSpikes
 
     private static int PieceCount { get; } = (int)Math.Ceiling(Math.Log((double)MostPx / FromPx) / Math.Log(PieceRatio));
 
-    // One colour's light of its middle on one side of the star, piece by piece: of each the middle of its rows, and falling all the way out, as an edge's does. So a
+    // One colour's light of its middle on one side of the star, piece by piece: of each the middle of its rows, and falling all the way out, as an edge's does. A
     // small star on it is no part of it. How many pieces stand over their own noise comes with it, and past them it has none.
-    private static float[] AlongIt(ReadOnlySpan<float> light, in About about, double slope, int sign, float[] across, out int pieces)
+    private static float[] AlongIt(ReadOnlySpan<float> light, in About about, double slope, int sign, float[] across, bool[] stars, out int pieces)
     {
         var along = new float[PieceCount];
         var weights = new float[PieceCount];
@@ -426,6 +511,10 @@ internal sealed class EdgeSpikes
             var middle = MiddleOf(piece);
             for (var r = (int)Math.Ceiling(StartOf(piece)); r < EndOf(piece); r++)
             {
+                if (stars[r])
+                {
+                    continue;
+                }
                 var row = about.RowAt(sign, r);
                 var line = about.LineAt(row, slope);
                 var beside = Beside(light, about, row, line);
@@ -446,6 +535,11 @@ internal sealed class EdgeSpikes
             }
             if (n == 0)
             {
+                if (piece > 0 && weights[piece - 1] > 0 && stars[(int)middle])
+                {
+                    // It goes on beneath the small star by its form.
+                    (along[piece], weights[piece], noise[piece]) = ((float)(along[piece - 1] * Math.Pow(MiddleOf(piece - 1) / middle, 2)), 1f, 0f);
+                }
                 continue;
             }
             rows[..n].CopyTo(off);
