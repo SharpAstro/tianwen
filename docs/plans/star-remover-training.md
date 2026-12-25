@@ -374,8 +374,10 @@ for real ones. It reads:
 - **held-out nights** that are trained on. One the reference was trained on too is said and not failed: eta Carinae 2025-01-14, a forced test
   night, is in the shipped model's data;
 - **the light to take** per tile, **the share of tiles a giant fills**, and **the glow asked away round the answers' bright cores**: at most 1.2
-  times the reference's each. Under 0.8 times its light, or with no bright star to take at all, stars are missing from the inputs and the model would
-  learn to leave them;
+  times the reference's each;
+- **the stars without the giants**: the light of the tiles that ask for 0.05 at most, 0.8 to 1.4 times the reference's. Under it, or with no
+  bright star to take at all, stars are missing from the inputs and the model would learn to leave them. Fewer giants than the reference has are said
+  and do not fail (#2953, below);
 - **holes and spots in the answers** under bright removed stars;
 - **blank star catalogue planes**;
 - **grain that repeats every second pixel** (`PixelPatternGrain`), in the tiles and in the stacks: a drawn-star tile carries noise of its own,
@@ -395,6 +397,25 @@ for real ones. It reads:
 | R25 without `--burnt-core-star` | 1.23 | 1.38 | 1.41 | not trained | fails |
 | R18, the first with `--burnt-core-star` | 1.22 | 1.63 | 1.76 | failed its guards | fails |
 | R25 | 1.48 | 1.95 | 2.44 | ate Orion and the Helix | fails |
+
+**The giants are counted by themselves (2026-12-26, #2953).** Until then the light had to be at least 0.8 times the reference's in all, and that says
+nothing of the stars where a round leaves the giants out: 30 % of the shipped model's light lies in the 6 % of its tiles that one fills. Since R25 a draw
+that asks for more than 0.05 is replaced by another of the same place, because more of that light ate nebulae, and giants are taken out by measurement
+before the model (`GiantStarRemoval`). Such data was refused with "stars are missing", though all of them were there. Every cell and every draw of the
+caches still on disk, times the shipped model's:
+
+| data | light in all | tiles a giant fills | stars without the giants | its model | until now | now |
+|---|---|---|---|---|---|---|
+| R17's, R19's, R21's and R23's drawn halves | 0.98 to 1.01 | 0.95 to 1.01 | 0.99 to 1.01 | | passes | passes |
+| R25 | 1.49 | 1.95 | 1.23 | ate Orion and the Helix | fails | fails |
+| R25 with its giants replaced | 1.11 | 0.78 | 1.30 | nearly clean, one seed | passes | passes |
+| seven later sets with their giants replaced | 0.86 to 0.99 | 0.13 to 0.36 | 1.10 to 1.26 | | passes | passes |
+| R27b | 0.77 | 0.05 | 1.02 | leaves 32.7 % of the faint stars on bright nebula, the shipped one 48.4 % | fails | passes |
+| R28 | 0.76 | 0.05 | 1.01 | not trained yet | fails | passes |
+
+The stars without the giants have an upper bound of their own, 1.4 times: the bound over all tiles would let them ask 1.6 times the shipped model's
+where the giants are left out (1.2 x 0.0203 / 0.0152). The highest reading of a set that trained well is 1.30 (R25 with its giants replaced); no set is
+known that failed on this number alone, so 1.4 is a judgement.
 
 **Every cell is read, never a sample.** A few tiles carry these numbers: 220 of the reference's 757 cached cells read its glow as 0.0054 where all of
 them read 0.0085 (the prototype's own code). An export takes 8 to 15 s once its files are in memory and up to two minutes from a cold disk.
