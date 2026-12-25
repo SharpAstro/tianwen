@@ -16,8 +16,8 @@ internal partial record Session
     // 1 while a prompt about the lost position is open: a slew wait and the imaging loop both poll, and must not ask twice.
     private int _positionLossAsking;
 
-    // Set when the operator (or the unattended policy) declined the restore: the run ends where the loop next looks.
-    private bool _positionLostEndsRun;
+    // Set, with what to tell the person, when the operator (or the unattended policy) declined the restore: the run ends where the loop next looks.
+    private volatile string? _positionLostReason;
 
     // Set by a restore: the loop points the current target again, from the position the mount now knows.
     private int _repointAfterPositionRestore;
@@ -34,7 +34,7 @@ internal partial record Session
 
     /// <summary>
     /// True when the mount's position is known: never lost, or restored now through the prompt. False while it is lost, a
-    /// prompt about it is already open elsewhere, or the restore was declined (<see cref="_positionLostEndsRun"/>).
+    /// prompt about it is already open elsewhere, or the restore was declined (<see cref="PositionLostEndsRun"/>).
     /// </summary>
     private async ValueTask<bool> ResolveMountPositionLossAsync(IMountDriver mount, CancellationToken cancellationToken)
     {
@@ -42,7 +42,7 @@ internal partial record Session
         {
             return true;
         }
-        if (Volatile.Read(ref _positionLostEndsRun) || Interlocked.CompareExchange(ref _positionLossAsking, 1, 0) != 0)
+        if (PositionLostEndsRun || Interlocked.CompareExchange(ref _positionLossAsking, 1, 0) != 0)
         {
             return false;
         }
@@ -122,15 +122,29 @@ internal partial record Session
     }
 
     /// <summary>For tests: the restore was declined, and the run ends where the loop next looks.</summary>
-    internal bool PositionLostEndsRun => Volatile.Read(ref _positionLostEndsRun);
+    internal bool PositionLostEndsRun => _positionLostReason is not null;
+
+    /// <summary>
+    /// The mount lost its position and the run ended on it (#1954): a failure with its reason. The mount was stopped and is not parked, which a run that ends as
+    /// complete does not say.
+    /// </summary>
+    private void FailIfPositionLost()
+    {
+        if (_positionLostReason is { } lost)
+        {
+            // What ended the observing came first, and is not lost over it: the mount's is said beside it (EndIn).
+            throw new SessionFailedException(_observingEndedBy ?? lost);
+        }
+    }
 
     /// <summary>For tests: a restore is waiting for the loop to point the current target again.</summary>
     internal bool RepointAfterPositionRestorePending => Volatile.Read(ref _repointAfterPositionRestore) == 1;
 
     private bool EndRunOnLostPosition(string reason)
     {
-        _failureReason = reason;
-        Volatile.Write(ref _positionLostEndsRun, true);
+        // Not over the reason of a run that something else has ended: the finaliser may be the one to find this (EndIn).
+        _failureReason ??= reason;
+        _positionLostReason ??= reason;
         return false;
     }
 }

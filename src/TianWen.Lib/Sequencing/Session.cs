@@ -46,8 +46,8 @@ internal partial record Session(
     private long _fetchesGivenUp;
     private long _totalExposureTimeTicks;
 
-    // Per-driver fault accumulator. Incremented by ResilientCall via its
-    // onReconnect callback; decremented in the imaging loop after every
+    // Per-driver fault accumulator. Incremented once for every connection that
+    // is lost (OpenAgainAsync); decremented in the imaging loop after every
     // DeviceFaultDecayFrames successful frames. When any driver crosses
     // Configuration.DeviceFaultEscalationThreshold, the observation loop
     // trips DeviceUnrecoverable and finalises cleanly.
@@ -532,9 +532,15 @@ internal partial record Session(
 
             if (telescope.Focuser?.Driver is { Connected: true } focuser)
             {
-                focPos = await PollDriverReadAsync(focuser, focuser.GetPositionAsync, focPos, cancellationToken);
+                // Whether it moves is asked first, as of the mount below: where it says no, the position is the one it stands at.
+                var isMoving = await PollDriverReadOrNullAsync(focuser, focuser.GetIsMovingAsync, cancellationToken);
+                var position = await PollDriverReadOrNullAsync(focuser, focuser.GetPositionAsync, cancellationToken);
+                if (isMoving is false && position is { } stands)
+                {
+                    NoteFocuserStands(focuser, stands);
+                }
+                (focMoving, focPos) = (isMoving ?? focMoving, position ?? focPos);
                 focTemp = await PollDriverReadAsync(focuser, focuser.GetTemperatureAsync, focTemp, cancellationToken);
-                focMoving = await PollDriverReadAsync(focuser, focuser.GetIsMovingAsync, focMoving, cancellationToken);
             }
 
             if (focPos != current.FocusPosition || focTemp != current.FocuserTemperature || focMoving != current.FocuserIsMoving)
@@ -559,8 +565,13 @@ internal partial record Session(
             // tracking" for a mount that is fine -- exactly the signature the driver-stop detector below
             // looks for.
             var isSlewing = await PollDriverReadAsync(mount, mount.IsSlewingAsync, _mountState.IsSlewing, cancellationToken);
-            var ra = await PollDriverReadAsync(mount, mount.GetRightAscensionAsync, _mountState.RightAscension, cancellationToken);
-            var dec = await PollDriverReadAsync(mount, mount.GetDeclinationAsync, _mountState.Declination, cancellationToken);
+            var raRead = await PollDriverReadOrNullAsync(mount, mount.GetRightAscensionAsync, cancellationToken);
+            var decRead = await PollDriverReadOrNullAsync(mount, mount.GetDeclinationAsync, cancellationToken);
+            if (raRead is { } atRa && decRead is { } atDec)
+            {
+                NoteMountStood(atRa, atDec);
+            }
+            var (ra, dec) = (raRead ?? _mountState.RightAscension, decRead ?? _mountState.Declination);
 
             // Derive J2000 coords so the sky-map reticle renders in the same frame as catalog
             // stars/objects. Treating the native topocentric (JNOW) read as J2000 is off by ~22'
@@ -632,6 +643,13 @@ internal partial record Session(
             if (mount.PositionLoss is not null)
             {
                 await ResolveMountPositionLossAsync(mount, cancellationToken);
+                return;
+            }
+
+            // Nor of one that came back from a lost connection pointing somewhere else (LookWhereTheMountPointsAsync): it was stopped, and a park for its
+            // limit would set out from where it is not.
+            if (PositionLostEndsRun)
+            {
                 return;
             }
 
@@ -794,6 +812,10 @@ internal partial record Session(
         _logger.LogError("Mount safety limit: {Verdict} {Acting}", verdict.Describe(), verdict.ActingNote());
         _limitReached = true;
         _mountStopCommanded = true;
+        if (verdict.Response is MountLimitResponse.Park && mount.CanPark)
+        {
+            _mountSentToPark = true;
+        }
         Volatile.Write(ref _limitActed, await MountLimitAction.CarryOutAsync(mount, verdict, _mountState.IsSlewing, _logger, cancellationToken));
     }
 
@@ -932,9 +954,9 @@ internal partial record Session(
     /// <summary>
     /// Allocates the per-telescope observable-surface arrays (camera states, last-captured images, viewer
     /// channels, frame metrics + history) so the telemetry properties don't index empty arrays. Called at the
-    /// top of every run entry point (<see cref="RunAsync"/>, <see cref="RunFlatsOnlyAsync"/>).
+    /// top of every run entry point (<see cref="RunAsync"/>, <see cref="RunFlatsOnlyAsync"/>). Before it, a poll looks at no telescope.
     /// </summary>
-    private void AllocateObservableState()
+    internal void AllocateObservableState()
     {
         _cameraStates = CameraExposureState.UnsetFor(Setup.Telescopes.Length);
         ReleaseCapturedImages();
@@ -1002,7 +1024,7 @@ internal partial record Session(
 
             // A mount that came up having lost its position was asked about by that poll: a decline ends the run before
             // anything moves, and a restore needs no repoint yet, since nothing has been pointed (#1954).
-            if (Volatile.Read(ref _positionLostEndsRun))
+            if (PositionLostEndsRun)
             {
                 SetPhase(SessionPhase.Failed);
                 return;
@@ -1076,12 +1098,8 @@ internal partial record Session(
             // What follows (flats) is no observation's: its own gain and offset end with it.
             _observationUnderWay = null;
 
-            // The mount lost its position and the run ended on it (#1954): a failure with its reason, and no end-of-night
-            // flats, which may slew a mount nobody knows the position of.
-            if (Volatile.Read(ref _positionLostEndsRun))
-            {
-                throw new SessionFailedException(_failureReason ?? "The mount lost its position.");
-            }
+            // Then no end-of-night flats either, which may slew a mount nobody knows the position of.
+            FailIfPositionLost();
 
             // Optional end-of-session flat block. Runs on normal completion only (an abort/exception
             // skips straight to Finalise), and BEFORE Finalise warms the cameras so the flats are taken
@@ -1103,6 +1121,9 @@ internal partial record Session(
                     _logger.LogError(ex, "End-of-session flats failed; continuing to Finalise.");
                 }
             }
+
+            // Lost during the flats: the lights are safe, but the mount is not parked.
+            FailIfPositionLost();
 
             if (_observingEndedBy is { } endedBy)
             {
@@ -1140,7 +1161,7 @@ internal partial record Session(
             await Finalise(CancellationToken.None).ConfigureAwait(false);
 
             // Restore the terminal state so the UI shows Complete/Aborted/Failed, not Finalising
-            SetPhase(terminalPhase);
+            EndIn(terminalPhase);
         }
     }
 

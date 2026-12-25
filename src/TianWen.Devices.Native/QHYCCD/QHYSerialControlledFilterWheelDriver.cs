@@ -88,6 +88,9 @@ internal class QHYSerialControlledFilterWheelDriver(QHYDevice device, IServicePr
         return true;
     }
 
+    /// <inheritdoc/>
+    protected override bool TransportIsLost => _deviceInfo.Wheel is not { CanExchange: true };
+
     protected override async ValueTask<bool> InitDeviceAsync(CancellationToken cancellationToken)
     {
         if (_deviceInfo.Wheel is not { } wheel)

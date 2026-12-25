@@ -95,13 +95,15 @@ flows through the ordinary calibrator path with no session branching.
   `ConnectForFlatsAsync` -> `SetPhase(Cooling)` cool-to-setpoint -> `SetPhase(Flats)` dispatch ->
   `finally` `FinaliseFlatsAsync` (`SetPhase(Finalising)` then the terminal phase) -- with the same
   try/catch/finally shape (and abort/exception -> `Aborted`/`Failed`) as `RunAsync`, but **none** of the
-  wait-for-dark / focus / guider-calibration / observation-loop stages.
+  wait-for-dark / focus / guider-calibration / observation-loop stages. Sky flats that the mount prevents (it is parked and
+  may not be unparked, or it lost its position) end it `Failed` with that for its reason; it read "Flats complete".
   - **`ConnectForFlatsAsync`** connects only the flat-relevant device subset: each OTA's camera / focuser
     / filter wheel / cover (via the shared `ConnectTelescopeAsync`, extracted from `InitialisationAsync`),
     **plus the mount only for sky-flats** (slew + tracking) and **never the guider**. Configured site
     drives the mount sync + denorm stamp; the mount's own site is the fallback when the profile has none.
   - **`FinaliseFlatsAsync`** is a focused counterpart to `Finalise`: abort exposures, close covers, warm
-    cameras, park + disconnect the mount when connected, disconnect the OTA devices. Because it never
+    cameras, stop and park the mount with the same two routines (`StopTrackingAtEndAsync`, `ParkAtEndAsync`; a
+    mount without goto is left as it was aimed) and disconnect it when connected, disconnect the OTA devices. Because it never
     touches the guider, it avoids the full finaliser's spurious "partial shutdown" report for devices a
     flat run never used.
   - Dispatch: `TwilightSky` calls `TakeSkyFlatsAsync(period)` **directly** so the caller-chosen dawn/dusk

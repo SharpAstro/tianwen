@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Text;
 using System.Threading;
@@ -232,7 +233,7 @@ public class SgpOutOfStepReplayTests(ITestOutputHelper output)
         }
     }
 
-    /// <summary>A move on a port that has closed is refused like any other command, and the axis is not recorded as moving.</summary>
+    /// <summary>A move on a port that has closed fails like any other command, and sends nothing: opened again, the mount says that it stands.</summary>
     [Fact(Timeout = 30_000)]
     public async Task AMoveOnAClosedPortIsRefusedAndNotRecordedAsMoving()
     {
@@ -244,9 +245,13 @@ public class SgpOutOfStepReplayTests(ITestOutputHelper output)
         try
         {
             await mount.Last.ShouldNotBeNull().TryCloseAsync();
+            var sent = mount.Traffic.Count;
 
-            await Should.ThrowAsync<InvalidOperationException>(async () => await driver.MoveAxisAsync(TelescopeAxis.Primary, 0.5, ct));
+            await Should.ThrowAsync<IOException>(async () => await driver.MoveAxisAsync(TelescopeAxis.Primary, 0.5, ct));
 
+            mount.Traffic.Count.ShouldBe(sent);
+            driver.ConnectionLost.ShouldBeTrue();
+            await driver.ConnectAsync(ct);
             (await driver.IsSlewingAsync(ct)).ShouldBeFalse("nothing was sent, so nothing moves");
         }
         finally

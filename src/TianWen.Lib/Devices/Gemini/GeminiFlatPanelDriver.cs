@@ -1,6 +1,7 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using System;
+using System.IO;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -43,14 +44,29 @@ internal sealed class GeminiFlatPanelDriver(GeminiDevice device, IServiceProvide
         => ValueTask.FromResult(CoverStatus.NotPresent);
 
     public ValueTask<CalibratorStatus> GetCalibratorStateAsync(CancellationToken cancellationToken = default)
-        => _conn is { IsOpen: true } conn
-            ? GeminiFlatPanelProtocol.GetCalibratorStateAsync(conn, cancellationToken)
-            : ValueTask.FromResult(CalibratorStatus.Unknown);
+        => AskAsync(conn => GeminiFlatPanelProtocol.GetCalibratorStateAsync(conn, cancellationToken), CalibratorStatus.Unknown);
 
-    public async ValueTask<int> GetBrightnessAsync(CancellationToken cancellationToken = default)
-        => _conn is { IsOpen: true } conn
-            ? await GeminiFlatPanelProtocol.GetBrightnessAsync(conn, cancellationToken).ConfigureAwait(false)
-            : 0;
+    public ValueTask<int> GetBrightnessAsync(CancellationToken cancellationToken = default)
+        => AskAsync(conn => GeminiFlatPanelProtocol.GetBrightnessAsync(conn, cancellationToken), 0);
+
+    /// <summary>
+    /// What the panel says; <paramref name="whereNotConnected"/> where it is not connected. The protocol has a value of its own for a panel that says nothing, so a
+    /// connection that is gone is a fault here, and flats are not taken of a panel that nobody could switch on.
+    /// </summary>
+    private async ValueTask<T> AskAsync<T>(Func<ISerialConnection, ValueTask<T>> ask, T whereNotConnected)
+    {
+        var answer = _conn is { IsOpen: true } conn ? await ask(conn).ConfigureAwait(false) : whereNotConnected;
+        ThrowIfConnectionLost();
+        return answer;
+    }
+
+    private void ThrowIfConnectionLost()
+    {
+        if (ConnectionLost)
+        {
+            throw new IOException($"The connection to {device.DisplayName} is gone");
+        }
+    }
 
     // No motorised flap to move.
     public Task BeginOpen(CancellationToken cancellationToken = default) => Task.CompletedTask;
@@ -59,14 +75,13 @@ internal sealed class GeminiFlatPanelDriver(GeminiDevice device, IServiceProvide
 
     public async Task BeginCalibratorOn(int brightness, CancellationToken cancellationToken = default)
     {
-        if (_conn is not { IsOpen: true } conn)
+        if (_conn is { IsOpen: true } conn)
         {
-            return;
+            await GeminiFlatPanelProtocol.SetLightAsync(conn, on: true, TimeProvider, cancellationToken).ConfigureAwait(false);
+            await TimeProvider.SleepAsync(CommandSettle, cancellationToken).ConfigureAwait(false);
+            await GeminiFlatPanelProtocol.SetBrightnessAsync(conn, brightness, TimeProvider, cancellationToken).ConfigureAwait(false);
         }
-
-        await GeminiFlatPanelProtocol.SetLightAsync(conn, on: true, TimeProvider, cancellationToken).ConfigureAwait(false);
-        await TimeProvider.SleepAsync(CommandSettle, cancellationToken).ConfigureAwait(false);
-        await GeminiFlatPanelProtocol.SetBrightnessAsync(conn, brightness, TimeProvider, cancellationToken).ConfigureAwait(false);
+        ThrowIfConnectionLost();
     }
 
     public async Task BeginCalibratorOff(CancellationToken cancellationToken = default)
@@ -75,6 +90,7 @@ internal sealed class GeminiFlatPanelDriver(GeminiDevice device, IServiceProvide
         {
             await GeminiFlatPanelProtocol.SetLightAsync(conn, on: false, TimeProvider, cancellationToken).ConfigureAwait(false);
         }
+        ThrowIfConnectionLost();
     }
 
     /// <summary>Diagnostic hook (not part of <see cref="ICoverDriver"/>): pulses the panel beeper
@@ -97,6 +113,9 @@ internal sealed class GeminiFlatPanelDriver(GeminiDevice device, IServiceProvide
 
     public bool Connected => _connected;
 
+    /// <inheritdoc/>
+    public bool ConnectionLost => _connected && _conn is not { CanExchange: true };
+
     public DeviceType DriverType => DeviceType.CoverCalibrator;
 
     public IExternal External { get; } = serviceProvider.GetRequiredService<IExternal>();
@@ -113,25 +132,30 @@ internal sealed class GeminiFlatPanelDriver(GeminiDevice device, IServiceProvide
         // ConnectAsync directly) rebuilds the connection instead of no-opping against a dead handle.
         // TryClose marks the stale connection not-open, which also evicts it from IExternal's
         // per-address connection cache on the reopen below.
-        if (_conn is { IsOpen: true } existing)
+        // One that is known to be gone is not asked first.
+        if (_conn is { } existing)
         {
-            string? identity = null;
-            try
+            if (existing.CanExchange)
             {
-                identity = await GeminiFlatPanelProtocol.IdentifyAsync(existing, cancellationToken).ConfigureAwait(false);
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException)
-            {
-                Logger.LogWarning(ex, "Gemini FlatPanel {DeviceId}: liveness handshake threw on a nominally open connection.", device.DeviceId);
+                string? identity = null;
+                try
+                {
+                    identity = await GeminiFlatPanelProtocol.IdentifyAsync(existing, cancellationToken).ConfigureAwait(false);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    Logger.LogWarning(ex, "Gemini FlatPanel {DeviceId}: liveness handshake threw on a nominally open connection.", device.DeviceId);
+                }
+
+                if (identity == GeminiFlatPanelProtocol.Identity)
+                {
+                    _connected = true;
+                    return;
+                }
+
+                Logger.LogWarning("Gemini FlatPanel {DeviceId}: open connection did not answer the identity handshake; rebuilding the connection.", device.DeviceId);
             }
 
-            if (identity == GeminiFlatPanelProtocol.Identity)
-            {
-                _connected = true;
-                return;
-            }
-
-            Logger.LogWarning("Gemini FlatPanel {DeviceId}: open connection did not answer the identity handshake; rebuilding the connection.", device.DeviceId);
             await existing.TryCloseAsync().ConfigureAwait(false);
             _conn = null;
         }

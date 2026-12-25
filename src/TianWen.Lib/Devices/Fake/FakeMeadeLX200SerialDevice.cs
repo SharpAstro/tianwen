@@ -111,6 +111,28 @@ internal class FakeMeadeLX200SerialDevice: ISerialConnection
 
     public bool IsOpen { get; private set; }
 
+    /// <summary>Test seam: the mount is unplugged under its driver: its port takes nothing any more, and says that it is gone.</summary>
+    internal bool IsUnplugged { get; set; }
+
+    /// <inheritdoc/>
+    public bool IsLost => IsOpen && IsUnplugged;
+
+    /// <summary>Test seam: how many more replies are lost on their way.</summary>
+    internal int RepliesToLose { get; set; }
+
+    private bool IsReplyLost()
+    {
+        if (RepliesToLose is 0)
+        {
+            return false;
+        }
+
+        RepliesToLose--;
+        _responseBuffer.Clear();
+        _responsePointer = 0;
+        return true;
+    }
+
     private ImmutableArray<string> _commands = [];
 
     /// <summary>
@@ -277,6 +299,11 @@ internal class FakeMeadeLX200SerialDevice: ISerialConnection
 
     public ValueTask<string?> TryReadExactlyAsync(int count, CancellationToken cancellationToken)
     {
+        if (IsReplyLost())
+        {
+            return ValueTask.FromResult<string?>(null);
+        }
+
         if (_responsePointer + count <= _responseBuffer.Length)
         {
             var chars = new char[count];
@@ -309,6 +336,11 @@ internal class FakeMeadeLX200SerialDevice: ISerialConnection
 
     public ValueTask<string?> TryReadTerminatedAsync(ReadOnlyMemory<byte> terminators, CancellationToken cancellationToken)
     {
+        if (IsReplyLost())
+        {
+            return ValueTask.FromResult<string?>(null);
+        }
+
         var chars = new char[_responseBuffer.Length - _responsePointer];
         var terminatorChars = Encoding.GetString(terminators.Span);
 
@@ -348,6 +380,11 @@ internal class FakeMeadeLX200SerialDevice: ISerialConnection
 
     public ValueTask<bool> TryWriteAsync(ReadOnlyMemory<byte> data, CancellationToken cancellationToken)
     {
+        if (IsUnplugged)
+        {
+            return ValueTask.FromResult(false);
+        }
+
         var dataStr = Encoding.GetString(data.Span);
 
 #if DEBUG
@@ -388,6 +425,11 @@ internal class FakeMeadeLX200SerialDevice: ISerialConnection
 
                 case ":AP#":
                     _isTracking = true;
+                    break;
+
+                case ":hP#":
+                    // Goes to its park, which is not modelled but for the tracking, and answers nothing.
+                    _isTracking = false;
                     break;
 
                 case ":TQ#":

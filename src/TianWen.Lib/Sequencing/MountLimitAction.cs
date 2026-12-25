@@ -12,8 +12,20 @@ namespace TianWen.Lib.Sequencing;
 internal static class MountLimitAction
 {
     /// <summary>A stop may be asked for as often as it takes. Nothing is connected for it: a mount somebody disconnected is theirs.</summary>
-    private static readonly ResilientCallOptions Stop = ResilientCallOptions.StatusRead with { OperationName = "stop" };
-    private static readonly ResilientCallOptions Park = ResilientCallOptions.NonIdempotentAction with { OperationName = "park", Reconnects = false };
+    private static readonly ResilientCallOptions Stop = ResilientCallOptions.IdempotentRead with { OperationName = "stop" };
+    private static readonly ResilientCallOptions Park = ResilientCallOptions.NonIdempotentAction with { OperationName = "park" };
+
+    /// <summary>
+    /// Ends a goto under way, and waits until the mount stands: it runs out over a second or two, and an LX200 takes no word about its tracking before that.
+    /// </summary>
+    public static async ValueTask EndGotoAsync(IMountDriver mount, CancellationToken cancellationToken)
+    {
+        await ResilientCall.InvokeAsync(mount, mount.AbortSlewAsync, Stop, cancellationToken).ConfigureAwait(false);
+        for (var look = 0; look < 20 && await mount.ReadStatusAsync(mount.IsSlewingAsync, cancellationToken).ConfigureAwait(false); look++)
+        {
+            await mount.TimeProvider.SleepAsync(TimeSpan.FromMilliseconds(250), cancellationToken).ConfigureAwait(false);
+        }
+    }
 
     /// <summary>
     /// Ends a goto under way, stops the tracking, and parks the mount where <paramref name="verdict"/> asks for it and the mount can. The tracking goes off first
@@ -31,12 +43,7 @@ internal static class MountLimitAction
         {
             if (isSlewing)
             {
-                await ResilientCall.InvokeAsync(mount, mount.AbortSlewAsync, Stop, cancellationToken).ConfigureAwait(false);
-                // It runs out over a second or two, and an LX200 takes no word about its tracking before it stands.
-                for (var look = 0; look < 20 && await mount.ReadStatusAsync(mount.IsSlewingAsync, cancellationToken).ConfigureAwait(false); look++)
-                {
-                    await mount.TimeProvider.SleepAsync(TimeSpan.FromMilliseconds(250), cancellationToken).ConfigureAwait(false);
-                }
+                await EndGotoAsync(mount, cancellationToken).ConfigureAwait(false);
             }
 
             // Where the mount can. A tracker with no tracking-off (the SkyGuider Pro) used to be "stopped" by a call that

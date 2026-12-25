@@ -2036,6 +2036,9 @@ out the same to the last bit. In the Large Magellanic Cloud five stars of 1,200 
 the catalogue's word (1.4 to 1.9 times the light that shows), and the brightest of them leaves less of the yellow patch that it left. The other small places that came out
 otherwise on these three photos, filled ones mostly, did so by eleven noises at most, and nothing of it is seen.
 
+**The six stored plates**, made again: five are free of such stars. The sixth, Orion's nebula of 2021-11-28, has no plate solution in its file, so nothing changes there and its
+star stands; on a copy with a solution (#2923) it goes. The second stack of the Lagoon has the Hourglass back, which its stored plate had lost.
+
 **What stays.** Where Herschel 36 stood its place is filled a little brighter than the dark lane that it stood at the end of.
 
 #### What the star catalogue would have and has not is no star (2026-12-25, #2933)
@@ -2074,10 +2077,17 @@ of 42 stars that they are none, 37 of them in M4, and the two together of none o
 
 **Only sources up to 20 noises are asked** (`MostNoisesAsked`), whatever ground they stand on. The database goes by blue light, and has a hundredth to a tenth
 of the light that the photo has of a very red star: one of Ophiuchus, of magnitude 11.9 and of 16.3 in blue, is in it at the very place and counted as next to
-nothing. Without the limit six such stars stood in the trial plates of five photos, the highest at 609 noises, where one of 830 sources of 5 to 20 noises was
-a star. That a catalogued star is at the very place does not tell them from galaxies: 4 in 10 of the small ones of M83's field have one, their core. As high
+nothing. Without the limit six such stars stood in the trial plates of five photos, the highest at 609 noises; of the 777 sources of 5 to 20 noises that the
+two depths are sure of on seven photos none is a star. That a catalogued star is at the very place does not tell them from galaxies: 4 in 10 of the small ones of M83's field have one, their core. As high
 as that a source's own form does. What it costs are a few compact galaxies, and planetary nebulae of the Large Magellanic Cloud (SMP 63, 75, 78 and 92), which
 look like stars.
+
+**A source fainter than the catalogue goes is not asked**, on purpose (`CatalogueWord.Silent`). Of the sources that the builder
+still takes out there in the open (no brighter source has a third of their light at that place), on the eight photos of the table
+below Gaia has 13,714 as stars and 129 as none, 98 of those 129 5 to 6 noises high and 116 under 8: asking the knot rule there could
+only leave stars standing. Where a brighter source does have a third of their light, Gaia has 7,182 of the 10,118 sources still
+taken out as stars, so most of what goes on a brighter star's flank is a star of its own. `Silent` is also what the builder makes
+of `NoStar` on a giant's flank and within 10 px of where the photo or its data ends (`WhereItCounts`).
 
 **Where it does not go so deep, two things tell a knot from a star** (`NebulaKnots`): how bright the nebula is, and whether the source stands over the highest of eight sides
 just past a star's own light, as a star does and a piece of a ridge does not. From 16 noises of nebula on a source has to stand over it by the logarithm of how much more

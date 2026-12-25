@@ -3,6 +3,7 @@ using System;
 using System.Buffers.Text;
 using System.Collections.Generic;
 using System.Globalization;
+using System.IO;
 using System.Runtime.CompilerServices;
 using System.Text;
 using System.Threading;
@@ -256,6 +257,11 @@ internal abstract class MeadeLX200ProtocolMountDriverBase<TDevice>(TDevice devic
         using var response = ArrayPoolHelper.Rent<byte>(10);
 
         var bytesRead = await SendAndReceiveRawAsync(DCommand, response, cancellationToken);
+        if (bytesRead < 0 && Connected)
+        {
+            // A lost reply is no end of a slew: a wait for one ended with the mount still on its way (#810).
+            throw new IOException($"{_device.DisplayName} did not say whether it slews (:D#)");
+        }
         var isSlewing = bytesRead is >= 1 && response[0] is (byte)'|' or 0x7f;
 
         return isSlewing;
@@ -1029,25 +1035,10 @@ internal abstract class MeadeLX200ProtocolMountDriverBase<TDevice>(TDevice devic
     }
 
     protected override async Task<bool> DoDisconnectDeviceAsync(int connectionId, CancellationToken cancellationToken)
-    {
-        if (connectionId == CONNECTION_ID_EXCLUSIVE)
-        {
-            if (_deviceInfo.SerialDevice is { IsOpen: true } port)
-            {
-                await port.WaitAsync(cancellationToken);
-                return await port.TryCloseAsync();
-            }
-            else if (_deviceInfo.SerialDevice is { })
-            {
-                return true;
-            }
-            else
-            {
-                return false;
-            }
-        }
-        return false;
-    }
+        => connectionId == CONNECTION_ID_EXCLUSIVE && _deviceInfo.SerialDevice is { } port && await port.CloseAfterExchangeAsync(cancellationToken);
+
+    /// <inheritdoc/>
+    protected override bool TransportIsLost => _deviceInfo.SerialDevice is not { CanExchange: true };
 
     private static readonly ReadOnlyMemory<byte> GVPCommand = "GVP"u8.ToArray();
     private static readonly ReadOnlyMemory<byte> GVNCommand = "GVN"u8.ToArray();
@@ -1135,6 +1126,7 @@ internal abstract class MeadeLX200ProtocolMountDriverBase<TDevice>(TDevice devic
             return reply;
         }
 
+        ThrowIfConnectionLost();
         return null;
     }
 
@@ -1157,6 +1149,7 @@ internal abstract class MeadeLX200ProtocolMountDriverBase<TDevice>(TDevice devic
             return bytesRead;
         }
 
+        ThrowIfConnectionLost();
         return -1;
     }
 
@@ -1179,6 +1172,7 @@ internal abstract class MeadeLX200ProtocolMountDriverBase<TDevice>(TDevice devic
             return reply;
         }
 
+        ThrowIfConnectionLost();
         return null;
     }
 
@@ -1211,6 +1205,8 @@ internal abstract class MeadeLX200ProtocolMountDriverBase<TDevice>(TDevice devic
 
     private async ValueTask RecoverFromLostReplyAsync(ISerialConnection port, ReadOnlyMemory<byte> command, CancellationToken cancellationToken)
     {
+        // The silence of a port that is gone is not the mount's, and there is no buffer to clear behind it.
+        ThrowIfConnectionLost();
         Logger.LogWarning("No reply to :{Command}# from {Device} within {Timeout}; clearing the mount's command buffer",
             _encoding.GetString(command.Span), _device.DisplayName, ReplyTimeout);
         await ClearCommandBufferAsync(port, cancellationToken);
@@ -1227,6 +1223,7 @@ internal abstract class MeadeLX200ProtocolMountDriverBase<TDevice>(TDevice devic
         }
         else
         {
+            ThrowIfConnectionLost();
             throw new InvalidOperationException("Mount is not connected");
         }
     }
@@ -1260,6 +1257,7 @@ internal abstract class MeadeLX200ProtocolMountDriverBase<TDevice>(TDevice devic
 
         if (!await port.TryWriteAsync(raw, cancellationToken))
         {
+            ThrowIfConnectionLost();
             throw new InvalidOperationException($"Failed to send raw message {_encoding.GetString(raw)}");
         }
     }

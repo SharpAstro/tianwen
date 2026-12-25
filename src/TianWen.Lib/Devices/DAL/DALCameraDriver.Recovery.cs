@@ -237,8 +237,8 @@ internal abstract partial class DALCameraDriver<TDevice, TDeviceInfo>
     /// Finds the camera again after <paramref name="after"/> (a reset or a close), waiting up to
     /// <see cref="ResetReappearTimeout"/> for it to come back on the bus, and restores the controls in
     /// <paramref name="restore"/>, after the vendor's own SDK step has run on the handle found. A camera that does not come back,
-    /// or whose SDK refuses to initialise the handle found (left open for the disconnect to close), leaves the driver in
-    /// <see cref="CameraState.Error"/> and throws.
+    /// or whose SDK refuses to initialise the handle found (left open for the disconnect to close), is gone for its driver, until a
+    /// connect opens it again (<see cref="IDeviceDriver.ConnectionLost"/>), and this throws.
     /// </summary>
     private async ValueTask FindAgainAndRestoreAsync(List<(CMOSControlType Control, int Value)> restore, string after,
         CancellationToken cancellationToken)

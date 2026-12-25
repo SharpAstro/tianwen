@@ -81,6 +81,68 @@ public class DeviceHubAdoptionTests(ITestOutputHelper output)
         own.Connected.ShouldBeFalse("its own driver never connected, so the device has one driver");
     }
 
+    /// <summary>A person's Connect, or an Alpaca client's, on a device whose cable was out handed back the driver as it was.</summary>
+    [Fact]
+    public async Task AConnectOpensADeviceAgainWhoseConnectionIsGone()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var (_, hub) = Build();
+        var device = new FakeDevice(DeviceType.Focuser, 1);
+        var driver = (FakeFocuserDriver)await hub.ConnectAsync(device, ct);
+        driver.Unplug();
+
+        await Should.ThrowAsync<System.IO.IOException>(async () => await hub.ConnectAsync(device, ct));
+        driver.ConnectionLost.ShouldBeTrue();
+
+        driver.PlugIn();
+        (await hub.ConnectAsync(device, ct)).ShouldBeSameAs(driver);
+        driver.ConnectionLost.ShouldBeFalse();
+    }
+
+    /// <summary>
+    /// Under a run it is the run that opens it, which looks at what became of the device before it goes on: a mount that was started again does not know where it
+    /// points. Only the taking over by the run itself does it here, and one that cannot be opened is the reason that the run does not begin.
+    /// </summary>
+    [Fact]
+    public async Task ADeviceThatIsGoneUnderARunIsOpenedByTheRunAlone()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var (services, hub) = Build();
+        var device = new FakeDevice(DeviceType.Mount, 1);
+        var driver = (FakeMountDriver)await hub.ConnectAsync(device, ct);
+        hub.TryAcquireLease(device.DeviceUri, "a run", out var lease).ShouldBeTrue();
+        using var held = lease;
+        var ofRun = new Mount(device, services);
+        driver.Unplug();
+
+        (await hub.ConnectAsync(device, ct)).ShouldBeSameAs(driver);
+        driver.Openings.ShouldBe((0, 0));
+
+        await Should.ThrowAsync<System.IO.IOException>(async () => await ofRun.ConnectAsync(hub, ct));
+        driver.PlugIn();
+        await ofRun.ConnectAsync(hub, ct);
+        driver.Openings.ShouldBe((2, 1));
+        ofRun.Driver.ShouldBeSameAs(driver);
+    }
+
+    /// <summary>A driver that a run built and connected itself, and whose cable was out before the hub took it, was taken as it was.</summary>
+    [Fact]
+    public async Task ADriverWhoseConnectionIsGoneIsOpenedAgainAsTheHubTakesIt()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var (services, hub) = Build();
+        var ofRun = new Mount(new FakeDevice(DeviceType.Mount, 1), services);
+        await ofRun.Driver.ConnectAsync(ct);
+        var driver = ofRun.Driver.ShouldBeOfType<FakeMountDriver>();
+        driver.Unplug();
+        driver.PlugIn();
+
+        await ofRun.ConnectAsync(hub, ct);
+
+        ofRun.Driver.ShouldBeSameAs(driver);
+        driver.Openings.ShouldBe((1, 1));
+    }
+
     [Fact]
     public async Task AnEntryWhoseDriverWentDownIsReplacedByTheNextAdoption()
     {

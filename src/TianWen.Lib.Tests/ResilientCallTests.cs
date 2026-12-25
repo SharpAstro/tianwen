@@ -61,6 +61,9 @@ public class ResilientCallTests
         public ITimeProvider TimeProvider { get; }
         public bool Connected => _connected;
 
+        /// <summary>The connection is gone, until a connect opens it again.</summary>
+        public bool ConnectionLost { get; set; }
+
         public ValueTask ConnectAsync(CancellationToken cancellationToken = default)
         {
             ConnectCalls++;
@@ -69,6 +72,7 @@ public class ResilientCallTests
                 throw ex;
             }
             _connected = ConnectSucceeds;
+            ConnectionLost = false;
             return ValueTask.CompletedTask;
         }
 
@@ -154,18 +158,65 @@ public class ResilientCallTests
         driver.OpCalls.ShouldBe(1);
     }
 
+    /// <summary>What a run hands in: it opens the device again where that is needed, as <c>Session.OpenAgainAsync</c> does.</summary>
+    private static ValueTask OpenAgainAsync(IDeviceDriver driver, CancellationToken ct)
+        => driver is { Connected: true, ConnectionLost: false } ? ValueTask.CompletedTask : driver.ConnectAsync(ct);
+
     [Fact]
-    public async Task GivenDisconnectedDriverWhenInvokedThenPreReconnects()
+    public async Task ADeviceThatIsGoneIsOpenedBeforeAnActionThatIsToldOnce()
     {
         var time = new FakeTimeProviderWrapper();
         var driver = new FakeFlakyDriver(time, connectedInitially: false);
 
         var result = await ResilientCall.InvokeAsync(
-            driver, driver.OpAsync, ResilientCallOptions.NonIdempotentAction, TestContext.Current.CancellationToken);
+            driver, driver.OpAsync, ResilientCallOptions.NonIdempotentAction, TestContext.Current.CancellationToken, OpenAgainAsync);
 
         result.ShouldBe(1);
         driver.ConnectCalls.ShouldBe(1);
         driver.OpCalls.ShouldBe(1);
+    }
+
+    /// <summary>Whatever a driver throws while its connection is gone is said of that, a refusal no less than a fault.</summary>
+    [Fact]
+    public async Task ACallThatFailsWithItsConnectionIsMadeAgainOnceThatIsOpen()
+    {
+        var driver = new FakeFlakyDriver(new FakeTimeProviderWrapper(), connectedInitially: true, new InvalidOperationException("Mount is not connected"));
+
+        ValueTask<int> LosesItsConnectionAsync(CancellationToken ct)
+        {
+            driver.ConnectionLost |= driver.OpCalls == 0;
+            return driver.OpAsync(ct);
+        }
+
+        (await ResilientCall.InvokeAsync(
+            driver, LosesItsConnectionAsync, ResilientCallOptions.IdempotentRead, TestContext.Current.CancellationToken, OpenAgainAsync)).ShouldBe(2);
+        driver.ConnectCalls.ShouldBe(1);
+    }
+
+    /// <summary>Nobody but a run opens a connection again, and on one that is gone no further try is worth its wait.</summary>
+    [Fact]
+    public async Task WithNobodyToOpenItACallOnAGoneConnectionIsMadeOnce()
+    {
+        var time = new FakeTimeProviderWrapper();
+        var driver = new FakeFlakyDriver(time, connectedInitially: true, Transient) { ConnectionLost = true };
+        var start = time.GetUtcNow();
+
+        await Should.ThrowAsync<IOException>(async () => await driver.ReadStatusAsync(driver.OpAsync, TestContext.Current.CancellationToken));
+
+        (driver.OpCalls, driver.ConnectCalls).ShouldBe((1, 0));
+        time.GetUtcNow().ShouldBe(start);
+    }
+
+    /// <summary>A device that is back and must not be used as if nothing had happened: the call is not made, however often it may be.</summary>
+    [Fact]
+    public async Task WhatOpeningItThrowsIsTheCallers()
+    {
+        var driver = new FakeFlakyDriver(new FakeTimeProviderWrapper(), connectedInitially: true);
+
+        (await Should.ThrowAsync<IOException>(async () => await ResilientCall.InvokeAsync(
+            driver, driver.OpAsync, ResilientCallOptions.IdempotentRead, TestContext.Current.CancellationToken, (_, _) => throw new IOException("counts differently"))))
+            .Message.ShouldBe("counts differently");
+        driver.OpCalls.ShouldBe(0);
     }
 
     [Fact]
@@ -175,7 +226,6 @@ public class ResilientCallTests
         var driver = new FakeFlakyDriver(time, connectedInitially: true, Transient);
         // Simulate: the op() call disconnects the driver on failure.
         // We approximate by flipping Connected to false before the retry.
-        var reconnects = 0;
 
         async ValueTask<int> DisconnectThenOpAsync(CancellationToken ct)
         {
@@ -189,11 +239,9 @@ public class ResilientCallTests
 
         var result = await ResilientCall.InvokeAsync(
             driver, DisconnectThenOpAsync,
-            ResilientCallOptions.IdempotentRead, TestContext.Current.CancellationToken,
-            onReconnect: _ => reconnects++);
+            ResilientCallOptions.IdempotentRead, TestContext.Current.CancellationToken, OpenAgainAsync);
 
         result.ShouldBe(2);
-        reconnects.ShouldBe(1);
         driver.ConnectCalls.ShouldBe(1);
     }
 
@@ -231,20 +279,6 @@ public class ResilientCallTests
             }, ResilientCallOptions.NonIdempotentAction, TestContext.Current.CancellationToken);
 
         calls.ShouldBe(1);
-    }
-
-    [Fact]
-    public async Task GivenOnReconnectCallbackWhenReconnectHappensThenCallbackFires()
-    {
-        var time = new FakeTimeProviderWrapper();
-        var driver = new FakeFlakyDriver(time, connectedInitially: false);
-        var callbackCount = 0;
-
-        await ResilientCall.InvokeAsync(
-            driver, driver.OpAsync, ResilientCallOptions.NonIdempotentAction, TestContext.Current.CancellationToken,
-            onReconnect: _ => callbackCount++);
-
-        callbackCount.ShouldBe(1);
     }
 
     [Fact]

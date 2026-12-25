@@ -346,9 +346,9 @@ public static class ClassicalStarRemover
     // What share of its height over the finder's sky a source has to have of its own, over what is just round it, to be taken for a star that the catalogue lacks.
     private const double LeastOwnShare = 0.5;
 
-    // Up to how high a source is, in the finder's noises, that it is asked whether it is a star at all where the catalogue has no light (LeaveTheKnots). Of 830 on
-    // seven photos that are 5 to 20 high where the catalogue would have a star Gaia has one for one, and for two of the nine that are higher: a star of BP - RP 4
-    // to 6 has a hundredth to a tenth of its light in the catalogue's blue. As high as that a source's own form tells a galaxy from a star.
+    // Up to how high a source is, in the finder's noises, that it is asked whether it is a star at all where the catalogue has no light (LeaveTheKnots). Of 777 on
+    // seven photos that are 5 to 20 high where the catalogue would have a star Gaia has one for none, and for one of the eight that are higher: a star of BP - RP
+    // 4 to 6 has a hundredth to a tenth of its light in the catalogue's blue. As high as that a source's own form tells a galaxy from a star.
     private const double MostNoisesAsked = 20.0;
 
     // The height of a star that no form was fitted to is read in so many rings past its top, and a wide one is held against the others in so many at least.
@@ -448,8 +448,18 @@ public static class ClassicalStarRemover
     /// judge every source by its form alone.</param>
     public static Task<StarlessPlate> BuildAsync(
         Image image, IReadOnlyList<FrameStar>? stars, StarlessPlateOptions? options, ILogger? logger = null, CancellationToken cancellationToken = default)
+        => BuildWithoutGiantStepAsync(image, scene: null, stars, options, logger, cancellationToken);
+
+    /// <summary>
+    /// <see cref="BuildAsync(Image, IReadOnlyList{FrameStar}, StarlessPlateOptions, ILogger, CancellationToken)"/> with what the catalogue says is on
+    /// <paramref name="image"/>: the plate without the giant step (<c>dataset starless-plates --no-giant-step</c>), which still has to know the globular
+    /// clusters (<see cref="CatalogueScene.Globulars"/>), since what stands in one are stars and no knots (#2933).
+    /// </summary>
+    internal static Task<StarlessPlate> BuildWithoutGiantStepAsync(
+        Image image, CatalogueScene? scene, IReadOnlyList<FrameStar>? stars, StarlessPlateOptions? options, ILogger? logger = null,
+        CancellationToken cancellationToken = default)
         => EachColourWhereItLiesAsync(image, options, logger, laid => BuildAsync(laid, options, logger, tileThreads: -1, recorder: null, fillDugCores: true,
-            retestDugCores: false, TileOrder.Forward, cancellationToken, stars), cancellationToken);
+            retestDugCores: false, TileOrder.Forward, cancellationToken, stars, globulars: scene?.Globulars), cancellationToken);
 
     /// <summary>
     /// The plate of a photo whose giant stars are taken out by measurement first (<see cref="GiantStarRemoval"/>), and everything else by this
@@ -1480,7 +1490,7 @@ public static class ClassicalStarRemover
         // How much of its height a source has of its own, over the middle one of its eight sides: the finder weighs it against the sky of a block of the photo.
         // Beside a step in a stack's frame count that sky is far too dark, and every peak of the noise on the bright side was a star: 893 of them in 8 px along the
         // edge of an Orion photo, where 8 px elsewhere hold 9 (#2936). 96 to 100 in 100 of those have less than half of their height of their own, and of the
-        // catalogued stars as faint two in a hundred at most.
+        // catalogued stars of 5 to 12 noises one in a hundred at most.
         private double OwnShare(PointSource s, double x, double y, in PixelRect ground)
         {
             var sides = SidesOf(x, y, ground);

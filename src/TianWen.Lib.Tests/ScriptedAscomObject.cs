@@ -38,6 +38,9 @@ internal sealed class ScriptedAscomObject(Dictionary<string, object> members, pa
     private readonly ConcurrentQueue<string> _asked = new();
     private readonly ConcurrentQueue<string> _called = new();
 
+    /// <summary>The program that made this object has ended: every call on it fails from here on, whatever it is.</summary>
+    public bool ProgramEnded { get; set; }
+
     /// <summary>Every name it was asked for and has not, in order.</summary>
     public string[] Refused => [.. _refused];
 
@@ -96,14 +99,24 @@ internal sealed class ScriptedAscomObject(Dictionary<string, object> members, pa
 
     private void ThrowIfFailing(string name)
     {
+        ThrowIfProgramEnded();
         if (_failing.TryGetValue(name, out var failure))
         {
             throw failure;
         }
     }
 
+    private void ThrowIfProgramEnded()
+    {
+        if (ProgramEnded)
+        {
+            throw new COMException("The RPC server is unavailable.", ServerUnavailable);
+        }
+    }
+
     private COMException Refuse(string name)
     {
+        ThrowIfProgramEnded();
         _refused.Enqueue(name);
         return new COMException($"Unknown name {name}", DISP_E_UNKNOWNNAME);
     }
