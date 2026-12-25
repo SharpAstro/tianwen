@@ -42,10 +42,8 @@ namespace TianWen.UI.Abstractions
     /// </summary>
     public partial class SkyMapTab<TSurface>(Renderer<TSurface> renderer) : PixelWidgetBase<TSurface>(renderer), IPointerMoveChange
     {
-        private static readonly RGBAColor32 InfoPanelBg   = new(0x10, 0x10, 0x1C, 0xE0);
-        private static readonly RGBAColor32 InfoText      = new(0xCC, 0xCC, 0xCC, 0xFF);
-        private static readonly RGBAColor32 PlanetLabel   = new(0xFF, 0xEE, 0x88, 0xFF);
-        private static readonly RGBAColor32 GridLabelColor = new(0x60, 0x80, 0xA0, 0xCC);
+        /// <summary>The map's colours in the theme in force: asked for at each draw, so F12 reaches everything with the next frame.</summary>
+        protected static SkyMapColors Colors => SkyMapColors.Current;
 
         private const float BaseFontSize = 12f;
 
@@ -209,7 +207,7 @@ namespace TianWen.UI.Abstractions
                     return;
                 }
 
-                RenderLayout(Layout.Builder.Spacer().Bg(new RGBAColor32(0x06, 0x06, 0x10, 0xFF)), contentRect);
+                RenderLayout(Layout.Builder.Spacer().Bg(Colors.Loading), contentRect);
 
                 // Distinguish "catalog is loading" from "catalog isn't loading because
                 // we have no site coordinates". The latter is blocked until the user
@@ -225,7 +223,7 @@ namespace TianWen.UI.Abstractions
                 DrawText(message.AsSpan(), fontPath,
                     contentRect.X, contentRect.Y + contentRect.Height * 0.45f,
                     contentRect.Width, 60,
-                    BaseFontSize * dpiScale, InfoText, TextAlign.Center, TextAlign.Center);
+                    BaseFontSize * dpiScale, Colors.StripText, TextAlign.Center, TextAlign.Center);
                 return;
             }
 
@@ -472,9 +470,8 @@ namespace TianWen.UI.Abstractions
                 InfoStripBytes += LayerAllocated();
 
                 // Crosshair
-                var crossColor = new RGBAColor32(0xFF, 0xFF, 0xFF, 0x40);
-                FillRect(cx - 10, cy, 20, 1, crossColor);
-                FillRect(cx, cy - 10, 1, 20, crossColor);
+                FillRect(cx - 10, cy, 20, 1, Colors.Crosshair);
+                FillRect(cx, cy - 10, 1, 20, Colors.Crosshair);
             }
 
             // First-load hint: while the full Tycho-2 star field is still building off-thread
@@ -487,7 +484,7 @@ namespace TianWen.UI.Abstractions
                 DrawText("Loading stars...".AsSpan(), fontPath,
                     contentRect.X + 12f * dpiScale, contentRect.Y + 10f * dpiScale,
                     220f * dpiScale, 18f * dpiScale,
-                    BaseFontSize * dpiScale * 0.85f, InfoText, TextAlign.Near, TextAlign.Center);
+                    BaseFontSize * dpiScale * 0.85f, Colors.StripText, TextAlign.Near, TextAlign.Center);
             }
 
             // Search modal + info panel: drawn LAST of this pass so their clickable regions win hit
@@ -891,7 +888,7 @@ namespace TianWen.UI.Abstractions
             }
 
             double sunAltDeg = State.GetSunAltitudeDegCached(viewingTime, siteLat, siteLon);
-            RenderLayout(Layout.Builder.Spacer().Bg(SkyMapState.SkyBackgroundColorForSunAltitude(sunAltDeg)), contentRect);
+            RenderLayout(Layout.Builder.Spacer().Bg(Colors.Sky.At(sunAltDeg)), contentRect);
         }
 
         /// <summary>
@@ -967,7 +964,7 @@ namespace TianWen.UI.Abstractions
 
                 DrawText(label.AsSpan(), fontPath,
                     x, y, w, h,
-                    fontSize, GridLabelColor, TextAlign.Near, TextAlign.Near);
+                    fontSize, Colors.GridLabel, TextAlign.Near, TextAlign.Near);
             }
         }
 
@@ -1136,8 +1133,6 @@ namespace TianWen.UI.Abstractions
         }
 
 
-        private static readonly RGBAColor32 ConstellNameColor = new(0x60, 0x90, 0x60, 0xB0);
-
         /// <summary>
         /// Draw constellation names at the centroid of each constellation's boundary strips.
         /// </summary>
@@ -1206,7 +1201,7 @@ namespace TianWen.UI.Abstractions
                 }
                 DrawText(name.AsSpan(), fontPath,
                     sx - tw * 0.5f, sy - fontSize * 0.5f, tw + 4, fontSize * 1.2f,
-                    fontSize, ConstellNameColor, TextAlign.Center, TextAlign.Center);
+                    fontSize, Colors.ConstellationName, TextAlign.Center, TextAlign.Center);
             }
         }
 
@@ -1293,7 +1288,7 @@ namespace TianWen.UI.Abstractions
 
                     DrawText(name.AsSpan(), fontPath,
                         sx + labelOffset, sy - fontSize, 100, fontSize * 1.2f,
-                        fontSize, planetColor, TextAlign.Near, TextAlign.Center);
+                        fontSize, Colors.PlanetName ?? planetColor, TextAlign.Near, TextAlign.Center);
 
                     // Make the label clickable. The dot itself is already selectable via the map-wide
                     // click resolver (the planet pass hit-tests within ClickToleranceScreenPx of the
@@ -1367,11 +1362,6 @@ namespace TianWen.UI.Abstractions
             return label;
         }
 
-        // A radiant is warm amber on the atlas's dark sky; Night takes the palette's accent (red, never blue) for the mark and
-        // the body text for the name, which is what Night reads from.
-        private static readonly RGBAColor32 ShowerColor      = new(0xFF, 0xB8, 0x5C, 0xFF);
-        private static readonly RGBAColor32 ShowerLabelColor = new(0xFF, 0xD8, 0xA0, 0xFF);
-
         private readonly Dictionary<CatalogIndex, MarkerLabelEntry> _showerLabels = [];
 
         /// <summary>
@@ -1390,9 +1380,7 @@ namespace TianWen.UI.Abstractions
                 return;
             }
 
-            var night = GuiTheme.State == UiThemeState.Night;
-            var markColor = night ? GuiTheme.Palette.Accent : ShowerColor;
-            var nameColor = night ? GuiTheme.Palette.BodyText : ShowerLabelColor;
+            var (mark, nameColor) = (Colors.Shower, Colors.ShowerName);
             var dpiScale = DpiScale;
             var ring = 5f * dpiScale;
             var rayInner = 7f * dpiScale;
@@ -1418,7 +1406,6 @@ namespace TianWen.UI.Abstractions
                 {
                     continue;
                 }
-                var mark = markColor;
                 DrawCircle(sx, sy, ring, mark, 1.5f);
                 for (var i = 0; i < 8; i++)
                 {
@@ -1439,9 +1426,6 @@ namespace TianWen.UI.Abstractions
                 RegisterLabel(sx + rayOuter + 3f * dpiScale, sy - fontSize, 190f * dpiScale, fontSize * 1.2f, entry.Hit, entry.OnClick);
             }
         }
-
-        private static readonly RGBAColor32 CometColor      = new(0x88, 0xEE, 0xCC, 0xFF);
-        private static readonly RGBAColor32 CometLabelColor = new(0xAA, 0xFF, 0xDD, 0xFF);
 
         /// <summary>
         /// Draw ephemeris-computed comet markers + labels, the comet twin of <see cref="DrawPlanetLabels"/>.
@@ -1516,8 +1500,8 @@ namespace TianWen.UI.Abstractions
                 {
                     continue;
                 }
-                var comaColor = CometColor;
-                var labelColor = CometLabelColor;
+                var comaColor = Colors.Comet;
+                var labelColor = Colors.CometName;
 
                 // Anti-solar tail: a short segment from the coma pointing directly away from the Sun.
                 if (!float.IsNaN(sunX))
@@ -1540,7 +1524,7 @@ namespace TianWen.UI.Abstractions
                 {
                     DrawCircle(sx, sy,
                         OverlayEngine.PinnedHaloMinSemiMajorPx * dpiScale * OverlayEngine.PinnedHaloScale,
-                        OverlayEngine.PinnedHaloColor, OverlayEngine.PinnedHaloStrokePx);
+                        Colors.PinnedHalo, OverlayEngine.PinnedHaloStrokePx);
                 }
 
                 // Coma: filled dot + a soft ring so it reads distinctly from a star/planet dot.
@@ -1609,8 +1593,6 @@ namespace TianWen.UI.Abstractions
             return entry;
         }
 
-        private static readonly RGBAColor32 TimeShiftColor = new(0x88, 0xCC, 0xFF, 0xFF);
-
         private void DrawInfoStrip(RectF32 rect, float fontSize,
             float cx, float cy, DateTimeOffset viewingTime, TimeSpan siteTimeZone, bool isTimeShifted)
         {
@@ -1623,7 +1605,7 @@ namespace TianWen.UI.Abstractions
             if (!_keptStripBack.TryGet(default, backRect, Scale, fontPath, GuiTheme.PaletteGeneration, out var back))
             {
                 back = _keptStripBack.Keep(default, backRect, Scale, fontPath, GuiTheme.PaletteGeneration,
-                    ArrangeLayout(Layout.Builder.Spacer().Bg(InfoPanelBg), backRect));
+                    ArrangeLayout(Layout.Builder.Spacer().Bg(Colors.StripBg), backRect));
             }
             PaintLayout(back);
 
@@ -1682,7 +1664,7 @@ namespace TianWen.UI.Abstractions
             // The time on the right, blue when time-shifted, inside its controls (SkyMapTab.TimeControls): the
             // steps the arrow keys take either side of it, a press on the time for the night's landmarks, and
             // Now while scrubbed. The info text takes what they leave, so the two can no longer overlap.
-            var timeColor = isTimeShifted ? TimeShiftColor : InfoText;
+            var timeColor = isTimeShifted ? Colors.ShiftedTime : Colors.StripText;
             var stripFont = fontSize * 0.85f;
             var stripRect = new RectF32(rect.X + 8, stripY, rect.Width - 16, stripH);
             var scrubbed = State.TimeOffset != TimeSpan.Zero;
@@ -1762,7 +1744,7 @@ namespace TianWen.UI.Abstractions
                 PushClip(infoRect.X, stripY, infoRect.Width, stripH);
                 DrawText(info.AsSpan(), fontPath,
                     infoRect.X, stripY, infoRect.Width, stripH,
-                    stripFont, InfoText, TextAlign.Near, TextAlign.Center);
+                    stripFont, Colors.StripText, TextAlign.Near, TextAlign.Center);
                 PopClip();
             }
         }
@@ -1823,11 +1805,6 @@ namespace TianWen.UI.Abstractions
         /// <inheritdoc cref="ModeHorizonAction"/>
         internal const string ModeEquatorialAction = "SkyMapMode:Equatorial";
 
-        // The chosen segment carries the map's own warm title ink on a lifted panel, so the frame in force reads at a
-        // glance against the starfield; the other is the strip's plain text, a press away.
-        private static readonly RGBAColor32 ModeSelectedFill = new(0x37, 0x48, 0x5C, 0xFF);
-        private static readonly RGBAColor32 ModeSelectedInk = new(0xE8, 0xDC, 0xB4, 0xFF);
-
         /// <summary>
         /// Switches the view's frame, as P does: Horizon (alt-az, the horizon kept parallel to the window) or Equatorial
         /// (celestial north up). Either way the new frame is established by a level, since nothing else takes a roll
@@ -1869,7 +1846,8 @@ namespace TianWen.UI.Abstractions
                 new(SkyMapMode.Horizon, "Alt/Az") { Hit = new HitResult.ButtonHit(ModeHorizonAction), Tooltip = "Horizon kept level (P)" },
                 new(SkyMapMode.Equatorial, "Equatorial") { Hit = new HitResult.ButtonHit(ModeEquatorialAction), Tooltip = "Celestial north up (P)" },
             ];
-            var style = new Layout.ButtonGroupStyle(ModeSelectedFill, InfoPanelBg, ModeSelectedInk, InfoText, GuiTheme.Hover(InfoPanelBg))
+            // The frame in force stands out (SkyMapColors.ChosenFrame); the other is the strip's plain text, a press away.
+            var style = SkyMapColors.ChosenFrame.InGroup(Colors.StripBg, Colors.StripText, GuiTheme.Hover(Colors.StripBg)) with
             {
                 Gap = 2f,
                 CornerRadius = 3f,

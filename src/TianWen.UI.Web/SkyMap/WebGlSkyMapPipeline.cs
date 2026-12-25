@@ -53,11 +53,13 @@ namespace TianWen.UI.Web.SkyMap
                 float sinLST;
                 float cosLST;
                 int   horizonClip;
-                // A view that is not the sky (the orrery's backdrop): Night's tint (zero = none), a brightness, and the gnomonic
-                // projection. Mirrors skymap_star.vert / skymap_mw.frag and SkyMapUbo.
+                // Night's tint (zero = none), for what glows without being a point; then what a view that is not the sky (the
+                // orrery's backdrop) has of its own: a brightness, the gnomonic projection, and whether its stars are tinted
+                // too. Mirrors skymap_star.vert / skymap_mw.frag / skymap_hzfill.frag and SkyMapUbo.
                 vec3  tint;
                 float brightness;
                 int   gnomonic;
+                int   tintsStars;
             };
             """;
 
@@ -159,7 +161,7 @@ namespace TianWen.UI.Web.SkyMap
 
                 vCorner = aCorner;
                 vColor = bvToRgb(aBvColor);
-                if (any(greaterThan(tint, vec3(0.0)))) {
+                if (tintsStars != 0 && any(greaterThan(tint, vec3(0.0)))) {
                     vColor = vec3(dot(vColor, vec3(0.2126, 0.7152, 0.0722))) * tint;
                 }
 
@@ -432,6 +434,12 @@ namespace TianWen.UI.Web.SkyMap
             in vec2 vScreenPos;
             out vec4 FragColor;
 
+            vec3 tinted(vec3 ground) {
+                return any(greaterThan(tint, vec3(0.0)))
+                    ? vec3(dot(ground, vec3(0.2126, 0.7152, 0.0722))) * tint
+                    : ground;
+            }
+
             void main() {
                 // Inverse stereographic projection: screen pixel -> camera-space unit vector
                 float x = (vScreenPos.x - viewportCenter.x) / pixelsPerRadian;
@@ -447,7 +455,7 @@ namespace TianWen.UI.Web.SkyMap
                     float sinAlt = sinLat * j2000.z
                         + cosLat * (cosLST * j2000.x + sinLST * j2000.y);
                     if (sinAlt >= 0.0) discard;
-                    FragColor = vec4(mix(groundTint, groundDeep, clamp(-sinAlt / 0.17, 0.0, 1.0)), 1.0);
+                    FragColor = vec4(tinted(mix(groundTint, groundDeep, clamp(-sinAlt / 0.17, 0.0, 1.0))), 1.0);
                     return;
                 }
 
@@ -472,7 +480,7 @@ namespace TianWen.UI.Web.SkyMap
 
                 // Darker with depth, down to -10 degrees (sin(10deg) ~ 0.17); never translucent.
                 float depth = clamp(-sinAlt / 0.17, 0.0, 1.0);
-                FragColor = vec4(mix(groundTint, groundDeep, depth), 1.0);
+                FragColor = vec4(tinted(mix(groundTint, groundDeep, depth)), 1.0);
             }
             """;
 
@@ -539,17 +547,6 @@ namespace TianWen.UI.Web.SkyMap
                 FragColor = vec4(mw * uColor.a, 0.0);
             }
             """;
-
-        // Line colors mirror VkSkyMapPipeline.Draw's PushLineColor constants.
-        // The RA/Dec grid colour now comes from SkyMapGpuGeometry.GridColorAt(fade), shared with the
-        // Vulkan pipeline; this local copy was also a flat 0x70 against the desktop's 0xB0 at full
-        // fade, so the browser grid was dimmer than the desktop one at every zoom.
-        private static readonly RGBAColor32 AltAzColor = new(0x80, 0xA0, 0x30, 0x80);
-        private static readonly RGBAColor32 MeridianColor = new(0x30, 0xDD, 0x30, 0xA0);
-        private static readonly RGBAColor32 EclipticColor = new(0xE0, 0xC0, 0x40, 0xB0);
-        private static readonly RGBAColor32 BoundaryColor = new(0xAA, 0x44, 0x44, 0x80);
-        private static readonly RGBAColor32 FigureColor = new(0x40, 0x80, 0xDD, 0x90);
-        private static readonly RGBAColor32 HorizonColor = new(0x80, 0x40, 0x20, 0xFF);
 
         private readonly WebGlRenderer _renderer;
         private readonly PipelineHandle _starPipeline;
@@ -924,6 +921,8 @@ namespace TianWen.UI.Web.SkyMap
         // The line geometry, back to front: grid, Alt/Az, meridian, ecliptic, boundaries, figures, horizon.
         private void DrawLines(SkyMapState state, SiteContext site)
         {
+            // The map's one table, which the Vulkan pipeline draws its lines from too.
+            var colors = SkyMapColors.Current;
             _renderer.UsePipeline(_linePipeline);
 
             if (state.DrawOwnGrid)
@@ -950,19 +949,19 @@ namespace TianWen.UI.Web.SkyMap
 
             if (state.ShowAltAzGrid && site.IsValid && _meridianAltAzVertexCount > _meridianVertexCount)
             {
-                _renderer.SetPipelineColor(AltAzColor);
+                _renderer.SetPipelineColor(colors.AltAzLine);
                 _renderer.DrawBuffer(_meridianAltAz, _meridianVertexCount, _meridianAltAzVertexCount - _meridianVertexCount);
             }
 
             if (site.IsValid && _meridianVertexCount > 0)
             {
-                _renderer.SetPipelineColor(MeridianColor);
+                _renderer.SetPipelineColor(colors.Meridian);
                 _renderer.DrawBuffer(_meridianAltAz, 0, _meridianVertexCount);
             }
 
             if (_eclipticVertexCount > 0)
             {
-                _renderer.SetPipelineColor(EclipticColor);
+                _renderer.SetPipelineColor(colors.Ecliptic);
                 _renderer.DrawBuffer(_ecliptic, 0, _eclipticVertexCount);
             }
 
@@ -970,20 +969,20 @@ namespace TianWen.UI.Web.SkyMap
             _renderer.UsePipeline(_faintBelowHorizonLinePipeline);
             if (state.ShowConstellationBoundaries && _boundaryVertexCount > 0)
             {
-                _renderer.SetPipelineColor(BoundaryColor);
+                _renderer.SetPipelineColor(colors.ConstellationBoundary);
                 _renderer.DrawBuffer(_boundaries, 0, _boundaryVertexCount);
             }
 
             if (state.ShowConstellationFigures && _figureVertexCount > 0)
             {
-                _renderer.SetPipelineColor(FigureColor);
+                _renderer.SetPipelineColor(colors.ConstellationFigure);
                 _renderer.DrawBuffer(_figures, 0, _figureVertexCount);
             }
 
             if (state.ShowHorizon && _horizonVertexCount > 0)
             {
                 _renderer.UsePipeline(_wholeLinePipeline);
-                _renderer.SetPipelineColor(HorizonColor);
+                _renderer.SetPipelineColor(colors.Horizon);
                 _renderer.DrawBuffer(_horizon, 0, _horizonVertexCount);
             }
         }

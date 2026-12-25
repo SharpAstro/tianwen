@@ -350,14 +350,13 @@ namespace TianWen.UI.Abstractions
 
                     var a = OverlayEngine.MarkerAlpha(
                         item.IsPinned, item.RA, item.Dec, clipBelowHorizon, site, fovAlpha);
-                    var (r, g, b) = item.Color;
-                    var col = item.IsPinned
-                        ? new RGBAColor32(0xFF, 0x90, 0x50, (byte)(a * 255f))
-                        : RGBAColor32.FromFloat(r, g, b, a);
+                    var colors = Colors;
+                    var nameAlpha = item.IsPinned ? a : colors.NameAlpha(a);
+                    var col = colors.Of(item.ObjectType, item.IsPinned, nameAlpha);
                     // A host's selection wears the host's colour here, so the host draws no second name.
                     if (State.HostSelection is { } hostSel && hostSel.Index == item.Index)
                     {
-                        col = new RGBAColor32(hostSel.Color.Red, hostSel.Color.Green, hostSel.Color.Blue, (byte)(a * 255f));
+                        col = new RGBAColor32(hostSel.Color.Red, hostSel.Color.Green, hostSel.Color.Blue, (byte)(nameAlpha * 255f));
                     }
                     for (var i = 0; i < item.LabelLines.Count; i++)
                     {
@@ -432,10 +431,7 @@ namespace TianWen.UI.Abstractions
                 var alpha = OverlayEngine.MarkerAlpha(
                     cand.IsPinned, cand.RA, cand.Dec, clipBelowHorizon, site, fovAlpha);
 
-                var (cr, cg, cb) = cand.Color;
-                var color = cand.IsPinned
-                    ? OverlayEngine.PinnedMarkerColor with { Alpha = (byte)(alpha * 255f) }
-                    : RGBAColor32.FromFloat(cr, cg, cb, alpha);
+                var color = Colors.Of(cand.ObjectType, cand.IsPinned, alpha);
 
                 // Pinned halo behind the marker (geometry shared with the GPU path via
                 // OverlayEngine.PinnedHalo*), so a planned target is spottable at any zoom. An
@@ -445,7 +441,7 @@ namespace TianWen.UI.Abstractions
                 // the same ellipse-reads-as-a-circle defect the search selection marker had.
                 if (cand.IsPinned)
                 {
-                    var haloColor = OverlayEngine.PinnedHaloColor with { Alpha = (byte)(OverlayEngine.PinnedHaloColor.Alpha * fovAlpha) };
+                    var haloColor = Colors.PinnedHaloAt(fovAlpha);
                     var haloFloorPx = OverlayEngine.PinnedHaloMinSemiMajorPx * dpiScale;
                     if (cand.Marker is OverlayCandidateMarker.Ellipse he)
                     {

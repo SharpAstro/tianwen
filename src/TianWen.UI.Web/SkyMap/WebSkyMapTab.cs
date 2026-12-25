@@ -202,9 +202,10 @@ namespace TianWen.UI.Web.SkyMap
         // cache exists to remove. The horizon term is the site's own hour angle bucketed to 30 s, the
         // same bucket UpdateFrame uses for the horizon and meridian line sets and for the same reason
         // -- an object crosses the horizon at real-clock speed, not at input speed.
+        // The colours are written into the stream, so they are in the key too.
         private readonly record struct OverlayInstanceKey(
             int CandidateVersion, int CandidateCount, float ArcminToPixels,
-            float DpiScale, float FovAlpha, bool ClipBelowHorizon, double LstBucket);
+            float DpiScale, float FovAlpha, bool ClipBelowHorizon, double LstBucket, SkyMapColors Colors);
 
         private OverlayInstanceKey _overlayInstanceKey;
         private bool _hasOverlayInstanceKey;
@@ -231,20 +232,18 @@ namespace TianWen.UI.Web.SkyMap
             float arcminToPixels, double ppr, float cxView, float cyView,
             float dpiScale, float fovAlpha, bool clipBelowHorizon, SiteContext site)
         {
+            var colors = Colors;
             var key = new OverlayInstanceKey(
                 candidateVersion, candidates.Count, arcminToPixels, dpiScale, fovAlpha,
                 clipBelowHorizon,
-                clipBelowHorizon && site.IsValid ? Math.Round(site.LST * 120.0) / 120.0 : 0.0);
+                clipBelowHorizon && site.IsValid ? Math.Round(site.LST * 120.0) / 120.0 : 0.0,
+                colors);
             if (!_hasOverlayInstanceKey || !_overlayInstanceKey.Equals(key))
             {
-                // The browser has no theme switcher, so the halo takes the engine's fixed landmark
-                // colour rather than the desktop's themed accent.
                 OverlayEllipseInstances.Build(
                     candidates, _overlayInstances,
                     arcminToPixels, dpiScale, fovAlpha, clipBelowHorizon, site,
-                    OverlayEngine.PinnedMarkerColor,
-                    OverlayEngine.PinnedHaloColor with { Alpha = (byte)(OverlayEngine.PinnedHaloColor.Alpha * fovAlpha) },
-                    State.MirrorView);
+                    colors, State.MirrorView);
                 _pipeline.SubmitOverlayInstances(CollectionsMarshal.AsSpan(_overlayInstances));
                 _overlayInstanceKey = key;
                 _hasOverlayInstanceKey = true;
@@ -264,10 +263,7 @@ namespace TianWen.UI.Web.SkyMap
                 var alpha = OverlayEngine.MarkerAlpha(
                     item.IsPinned, item.RA, item.Dec, clipBelowHorizon, site, fovAlpha);
 
-                var (r, g, b) = item.Color;
-                var color = item.IsPinned
-                    ? OverlayEngine.PinnedMarkerColor with { Alpha = (byte)(alpha * 255f) }
-                    : RGBAColor32.FromFloat(r, g, b, alpha);
+                var color = colors.Of(item.ObjectType, item.IsPinned, alpha);
                 var armPx = item.Marker.ArmPx;
                 DrawLine(item.ScreenX - armPx, item.ScreenY, item.ScreenX + armPx, item.ScreenY, color);
                 DrawLine(item.ScreenX, item.ScreenY - armPx, item.ScreenX, item.ScreenY + armPx, color);

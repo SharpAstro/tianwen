@@ -22,7 +22,8 @@ public readonly record struct StarMarkCount(int FoundInView, int FoundShown, int
 /// </summary>
 /// <remarks>
 /// <b>The shape says which, and the colour repeats it</b>: a ring and ticks are told apart without seeing red and green, and
-/// in the Night palette, whose marks are two warm colours with no blue in them.
+/// in the Night palette, whose marks are two warm colours with no blue in them (<see cref="SkyMapColors.FoundStar"/>,
+/// <see cref="SkyMapColors.CatalogueStar"/>).
 /// </remarks>
 public static class StarMarkLegend
 {
@@ -34,16 +35,6 @@ public static class StarMarkLegend
     private static readonly RGBAColor32 Sky = new RGBAColor32(0x10, 0x10, 0x10, 0xFF);
 
     private const float SwatchSize = 22f;
-
-    /// <summary>The ring round a star found in the frame.</summary>
-    public static RGBAColor32 FoundColor => GuiTheme.State == UiThemeState.Night
-        ? new RGBAColor32(0xFF, 0x48, 0x00, 0xFF)
-        : new RGBAColor32(0xFF, 0x5A, 0x4D, 0xFF);
-
-    /// <summary>The ticks about a star of the catalogue.</summary>
-    public static RGBAColor32 CatalogueColor => GuiTheme.State == UiThemeState.Night
-        ? new RGBAColor32(0xC8, 0xA0, 0x00, 0xFF)
-        : new RGBAColor32(0x3D, 0xE0, 0x7A, 0xFF);
 
     /// <summary>What the legend says of the found stars, and of the catalogue's; the second null while nothing is known of it.</summary>
     public static (string Found, string? Catalogue, string? Note) Words(StarMarks? marks, int measured, bool looking, StarMarkCount count)

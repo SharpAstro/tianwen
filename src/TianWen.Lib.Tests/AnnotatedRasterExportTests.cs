@@ -10,6 +10,8 @@ using System.Threading.Tasks;
 using SharpAstro.Exif;
 using SharpAstro.Png;
 using Shouldly;
+using TianWen.Lib.Astrometry;
+using TianWen.Lib.Astrometry.Catalogs;
 using TianWen.Lib.Imaging;
 using TianWen.UI.Abstractions;
 using Xunit;
@@ -281,12 +283,14 @@ namespace TianWen.Lib.Tests
             _ => 1,
         };
 
-        private static async Task<PngImage> ExportAnnotatedAsync(AstroImageDocument document, ViewerState state)
+        internal static async Task<PngImage> ExportAnnotatedAsync(AstroImageDocument document, ViewerState state,
+            DotNext.Threading.AsyncLazy<ICelestialObjectDB>? catalogue = null)
         {
             var path = Path.Combine(Path.GetTempPath(), $"annotated-{Guid.NewGuid():N}.png");
             try
             {
-                await AnnotatedRasterExport.WriteAsync(document, state, path, AnnotatedRasterFormat.Png);
+                await AnnotatedRasterExport.WriteAsync(document, state, path, AnnotatedRasterFormat.Png, catalogue,
+                    cancellationToken: TestContext.Current.CancellationToken);
                 return PngReader.Decode(await File.ReadAllBytesAsync(path));
             }
             finally
@@ -332,7 +336,7 @@ namespace TianWen.Lib.Tests
             }
         }
 
-        private static ViewerState NewState() => new ViewerState
+        internal static ViewerState NewState() => new ViewerState
         {
             StretchMode = StretchMode.None,
             ShowGrid = false,
@@ -365,7 +369,7 @@ namespace TianWen.Lib.Tests
                 DebayerAlgorithm.None);
         }
 
-        private static async Task<AstroImageDocument> NewDocumentAsync()
+        internal static async Task<AstroImageDocument> NewDocumentAsync()
         {
             var plane = new float[ImageH, ImageW];
             for (var y = 0; y < ImageH; y++)
@@ -384,6 +388,89 @@ namespace TianWen.Lib.Tests
                         0f, 0f, -1, FocuserPositions.None, Filter.None, 1, 1, float.NaN, SensorType.Monochrome, 0, 0,
                         RowOrder.TopDown, float.NaN, float.NaN)),
                 DebayerAlgorithm.None);
+        }
+    }
+
+    /// <summary>What the theme does to a saved file: nothing. Apart from <see cref="AnnotatedRasterExportTests"/>, because it switches the theme of the whole process.</summary>
+    [Collection(ThemeCollection.Name)]
+    public sealed class AnnotatedRasterExportThemeTests
+    {
+        /// <summary>The same for the other marks over a photo: the objects with their names, and the coordinate grid's labels.</summary>
+        [Fact]
+        public async Task AFileSavedAtNightHasTheObjectsAndGridLabelsOfTheDay()
+        {
+            const int width = 600, height = 400;
+            const double scaleDeg = 2.0 / 3600.0;
+            var db = await SharedCatalogDB.InitAsync(TestContext.Current.CancellationToken);
+            db.TryLookupByIndex(CatalogIndex.NGC5194, out var galaxy).ShouldBeTrue();
+            var catalogue = new DotNext.Threading.AsyncLazy<ICelestialObjectDB>(db);
+            var wcs = new WCS(galaxy.RA, galaxy.Dec)
+            {
+                CRPix1 = width / 2.0,
+                CRPix2 = height / 2.0,
+                CD1_1 = -scaleDeg,
+                CD1_2 = 0.0,
+                CD2_1 = 0.0,
+                CD2_2 = -scaleDeg,
+            };
+            var document = await AstroImageDocument.AdoptImageAsync(
+                new Image([new float[height, width]], BitDepth.Int16, 65535f, 0f, 0f,
+                    new ImageMeta("synth", DateTimeOffset.UnixEpoch, TimeSpan.Zero, FrameType.Light, "",
+                        0f, 0f, -1, FocuserPositions.None, Filter.None, 1, 1, float.NaN, SensorType.Monochrome, 0, 0,
+                        RowOrder.TopDown, float.NaN, float.NaN)),
+                DebayerAlgorithm.None, wcs, filePath: "synthetic.fits", cancellationToken: TestContext.Current.CancellationToken);
+
+            var state = AnnotatedRasterExportTests.NewState();
+            Task<PngImage> ExportAsync() => AnnotatedRasterExportTests.ExportAnnotatedAsync(document, state, catalogue);
+            var bare = await ExportAsync();
+            state.ShowGrid = true;
+            var gridOnly = await ExportAsync();
+            gridOnly.Pixels.AsSpan().SequenceEqual(bare.Pixels).ShouldBeFalse("the grid's labels are in the file");
+            state.ShowGrid = false;
+            state.ShowOverlays = true;
+            (await ExportAsync()).Pixels.AsSpan().SequenceEqual(bare.Pixels).ShouldBeFalse("the galaxy's marker and name are in the file");
+
+            state.ShowGrid = true;
+            var byDay = await ExportAsync();
+            try
+            {
+                GuiTheme.Apply(UiThemeState.Night, desktopIsDark: true);
+                (await ExportAsync()).Pixels.AsSpan().SequenceEqual(byDay.Pixels).ShouldBeTrue("the file has the window's night colours in it");
+            }
+            finally
+            {
+                GuiTheme.Apply(UiThemeState.Dark, desktopIsDark: true);
+            }
+        }
+
+        /// <summary>
+        /// A picture saved at the mount, with the window in Night, is the one the same press saves on a desk: a file is looked at anywhere. The marks in the window
+        /// do take the night's colours, and the file is drawn by the same code.
+        /// </summary>
+        [Fact]
+        public async Task AFileSavedAtNightHasTheMarksOfTheDay()
+        {
+            var document = await AnnotatedRasterExportTests.NewDocumentAsync();
+            document.RecordStars(new StarList(
+            [
+                new ImagedStar(HFD: 8f, StarFWHM: 8f, SNR: 100f, Flux: 1000f, XCentroid: 48f, YCentroid: 32f, Ellipticity: 0f),
+            ]));
+            var state = AnnotatedRasterExportTests.NewState();
+            var bare = await AnnotatedRasterExportTests.ExportAnnotatedAsync(document, state);
+            state.ShowStarOverlay = true;
+
+            var byDay = await AnnotatedRasterExportTests.ExportAnnotatedAsync(document, state);
+            byDay.Pixels.AsSpan().SequenceEqual(bare.Pixels).ShouldBeFalse("the star's ring is in the file, or nothing below is being compared");
+            try
+            {
+                GuiTheme.Apply(UiThemeState.Night, desktopIsDark: true);
+                var atNight = await AnnotatedRasterExportTests.ExportAnnotatedAsync(document, state);
+                atNight.Pixels.AsSpan().SequenceEqual(byDay.Pixels).ShouldBeTrue("the file has the window's night colours in it");
+            }
+            finally
+            {
+                GuiTheme.Apply(UiThemeState.Dark, desktopIsDark: true);
+            }
         }
     }
 }

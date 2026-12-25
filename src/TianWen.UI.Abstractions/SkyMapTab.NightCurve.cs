@@ -170,7 +170,7 @@ public partial class SkyMapTab<TSurface>
         float Y(double altitude) => baseline - (float)(Math.Clamp(altitude, 0d, scaleMax) / scaleMax) * rect.Height;
         float X(DateTimeOffset time) => x0 + w * (float)Math.Clamp((time - curve.AstroDark) / span, 0d, 1d);
 
-        var lineColour = Night ? GuiTheme.Palette.Accent : SparklineLine;
+        var lineColour = Colors.ChartLine;
         var minY = Y(curve.MinAltitude);
 
         // The shade, one thin column at a time between the minimum level and the line: the altitude is interpolated between
@@ -198,8 +198,8 @@ public partial class SkyMapTab<TSurface>
         }
 
         // The horizon and the minimum altitude the planner counts above.
-        DrawLine(x0, baseline, x0 + w, baseline, Night ? GuiTheme.Palette.Separator : SparklineAxis);
-        DrawLine(x0, minY, x0 + w, minY, SparklineLabelColour with { Alpha = 0xA0 });
+        DrawLine(x0, baseline, x0 + w, baseline, Colors.ChartAxis);
+        DrawLine(x0, minY, x0 + w, minY, Colors.ChartLabel with { Alpha = 0xA0 });
 
         var prevX = 0f;
         var prevY = 0f;
@@ -219,7 +219,7 @@ public partial class SkyMapTab<TSurface>
         if (viewingTime >= curve.AstroDark && viewingTime <= curve.AstroTwilight)
         {
             var nowX = X(viewingTime);
-            var now = Night ? GuiTheme.Palette.BodyText : SparklineNow;
+            var now = Colors.ChartNow;
             DrawLine(nowX, rect.Y, nowX, baseline, now with { Alpha = 0x60 });
             var position = (viewingTime - curve.AstroDark) / span * (samples.Length - 1);
             var j = Math.Min((int)position, samples.Length - 2);

@@ -325,7 +325,7 @@ namespace TianWen.UI.Abstractions
             }
 
             GridLabelPlacements.Add(new GridLabelPlacement(label, isDec, lx, ly, labelX, labelY));
-            DrawText(label, labelX, labelY, labelSize, GridLabelColor);
+            DrawText(label, labelX, labelY, labelSize, MapColors.PhotoGridLabel);
         }
 
         private static string FormatRALabel(double raHours, double spacingArcsec)
@@ -481,7 +481,7 @@ namespace TianWen.UI.Abstractions
             const float MarkerStrokePx = 1.5f;
             foreach (var item in items)
             {
-                var (r, g, b) = item.Color;
+                var color = MapColors.Of(item.ObjectType);
                 var marker = item.Marker;
                 switch (marker.Kind)
                 {
@@ -504,11 +504,10 @@ namespace TianWen.UI.Abstractions
 
                         DrawEllipseOverlay(item.ScreenX, item.ScreenY,
                             marker.SemiMajorPx, marker.SemiMinorPx, marker.AngleRad,
-                            FloatToColor(r, g, b, 1.0f), MarkerStrokePx);
+                            color, MarkerStrokePx);
                         break;
                     case OverlayMarkerKind.Cross:
-                        DrawCrossOverlay(item.ScreenX, item.ScreenY, marker.ArmPx,
-                            FloatToColor(r, g, b, 1.0f));
+                        DrawCrossOverlay(item.ScreenX, item.ScreenY, marker.ArmPx, color);
                         break;
                     case OverlayMarkerKind.Circle:
                         if (OverlayEngine.RingEnclosesRect(item.ScreenX, item.ScreenY, marker.RadiusPx - MarkerStrokePx,
@@ -519,7 +518,7 @@ namespace TianWen.UI.Abstractions
 
                         DrawEllipseOverlay(item.ScreenX, item.ScreenY,
                             marker.RadiusPx, marker.RadiusPx, 0f,
-                            FloatToColor(r, g, b, 0.9f), MarkerStrokePx);
+                            MapColors.Of(item.ObjectType, isPinned: false, 0.9f), MarkerStrokePx);
                         break;
                 }
             }
@@ -547,8 +546,7 @@ namespace TianWen.UI.Abstractions
             OverlayEngine.PlaceLabels(toLabel, labelSize, labelPad, MeasureText,
                 label =>
                 {
-                    var (r, g, b) = label.Item.Color;
-                    DrawOverlayLabelLines(label.Item.LabelLines, label.X, label.Y, lineH, labelSize, r, g, b);
+                    DrawOverlayLabelLines(label.Item.LabelLines, label.X, label.Y, lineH, labelSize, MapColors.Of(label.Item.ObjectType));
                     placed[label.Item] = label;
                 },
                 reservedRegions: reserved);
@@ -701,14 +699,15 @@ namespace TianWen.UI.Abstractions
             }
         }
 
-        private void DrawOverlayLabelLines(IReadOnlyList<string> lines, float x, float y, float lineH, float fontSize, float r, float g, float b)
+        private void DrawOverlayLabelLines(IReadOnlyList<string> lines, float x, float y, float lineH, float fontSize, RGBAColor32 color)
         {
+            // First line full intensity; continuation lines dimmed. Dim by scaling
+            // the RGB toward black (the original behaviour) rather than via alpha.
+            const float dim = SkyMapColors.FurtherLinesFade;
+            var further = MapColors.FurtherLines ?? RGBAColor32.FromFloat(color.RedF * dim, color.GreenF * dim, color.BlueF * dim, 1f);
             for (int li = 0; li < lines.Count; li++)
             {
-                // First line full intensity; continuation lines dimmed. Dim by scaling
-                // the RGB toward black (the original behaviour) rather than via alpha.
-                var dim = li == 0 ? 1.0f : 0.7f;
-                DrawText(lines[li], x, y + li * lineH, fontSize, RGBAColor32.FromFloat(r * dim, g * dim, b * dim, 1f));
+                DrawText(lines[li], x, y + li * lineH, fontSize, li == 0 ? color : further);
             }
         }
 
@@ -744,7 +743,7 @@ namespace TianWen.UI.Abstractions
         {
             var semiMajor = ring.Pair ? ring.OuterMajor : ring.InnerMajor;
             var semiMinor = ring.Pair ? ring.OuterMinor : ring.InnerMinor;
-            FillEllipseOverlay(ring.ScreenX, ring.ScreenY, semiMajor, semiMinor, ring.AngleRad, OverlayEngine.HoverSpotColor);
+            FillEllipseOverlay(ring.ScreenX, ring.ScreenY, semiMajor, semiMinor, ring.AngleRad, MapColors.Hover);
         }
 
         private void RenderSelectedStar(ViewerState state, ImagedStar star)
@@ -1009,9 +1008,5 @@ namespace TianWen.UI.Abstractions
             var angleRad = MathF.Atan2(u.Y, u.X);
             return (semiMajor, semiMinor, angleRad, RingHalfWidth(semiMajor, semiMinor, angleRad));
         }
-
-        private static RGBAColor32 FloatToColor(float r, float g, float b, float a)
-            => RGBAColor32.FromFloat(r, g, b, a);
-
     }
 }

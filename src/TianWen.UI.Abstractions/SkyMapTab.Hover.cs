@@ -466,7 +466,7 @@ namespace TianWen.UI.Abstractions
             _hoverDrawnBounds = wash.Bounds(contentRect);
             if (wash.Shaped)
             {
-                Renderer.FillEllipse((wash.X, wash.Y), wash.SemiAxisU, wash.SemiAxisV, OverlayEngine.HoverSpotColor);
+                Renderer.FillEllipse((wash.X, wash.Y), wash.SemiAxisU, wash.SemiAxisV, Colors.Hover);
                 return;
             }
 
@@ -474,7 +474,7 @@ namespace TianWen.UI.Abstractions
                 new RectInt(
                     new PointInt((int)MathF.Ceiling(wash.X + wash.Radius), (int)MathF.Ceiling(wash.Y + wash.Radius)),
                     new PointInt((int)MathF.Floor(wash.X - wash.Radius), (int)MathF.Floor(wash.Y - wash.Radius))),
-                OverlayEngine.HoverSpotColor);
+                Colors.Hover);
         }
 
         /// <summary>

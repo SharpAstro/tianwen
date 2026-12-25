@@ -252,7 +252,7 @@ namespace TianWen.UI.Abstractions
         /// in the accent next to the map's own orange "North America Nebula / NGC 7000". Set by the
         /// host every frame it paints the map; cleared when it stops.
         /// </summary>
-        public (CatalogIndex Index, SharpAstro.Raster.RGBAColor32 Color)? HostSelection { get; set; }
+        public (CatalogIndex Index, RGBAColor32 Color)? HostSelection { get; set; }
 
         /// <summary>
         /// Current mount pointing for the reticle overlay. Null when no mount is connected
@@ -524,7 +524,7 @@ namespace TianWen.UI.Abstractions
         /// (e.g. site outside the ephemeris validity range).
         /// </summary>
         /// <remarks>
-        /// Used by <see cref="SkyBackgroundColorForSunAltitude"/> to tint the sky map
+        /// Used by <see cref="SkyMapColors.Sky"/> to tint the sky map
         /// background to match the planner's twilight zones (day / civil / nautical /
         /// astronomical / full night).
         /// </remarks>
@@ -1426,36 +1426,6 @@ namespace TianWen.UI.Abstractions
             {
                 VSOP87a.ReduceJ2000(idx, when, out _, out _, out _);
             }
-        }
-
-        /// <summary>
-        /// Maps sun altitude to a sky-map background colour, matching the planner's
-        /// civil / nautical / astronomical twilight zones but shifted darker so it
-        /// reads as "sky, not chart axis". Pass <see cref="double.NaN"/> (no site) to
-        /// get the dark-night default.
-        /// </summary>
-        public static RGBAColor32 SkyBackgroundColorForSunAltitude(double sunAltDeg)
-        {
-            // Palette anchors (A = fully transparent, 0xFF = opaque):
-            //   Day      sun above  5 deg : dusty blue  (darker than real daylight so
-            //                               stars stay visible; this is still an app,
-            //                               not a simulator)
-            //   Golden   sun   0 to  5 deg : purple/magenta
-            //   Civil    sun  -6 to  0 deg : dark blue
-            //   Nautical sun -12 to -6 deg : darker blue
-            //   Astro    sun -18 to -12 deg : very dark blue
-            //   Night    sun below -18 deg : almost black
-            if (double.IsNaN(sunAltDeg) || sunAltDeg < -18)
-                return new RGBAColor32(0x02, 0x03, 0x08, 0xFF); // night (darker than before)
-            if (sunAltDeg < -12)
-                return new RGBAColor32(0x0A, 0x0C, 0x1C, 0xFF); // astro
-            if (sunAltDeg < -6)
-                return new RGBAColor32(0x14, 0x14, 0x2A, 0xFF); // nautical
-            if (sunAltDeg < 0)
-                return new RGBAColor32(0x20, 0x20, 0x38, 0xFF); // civil
-            if (sunAltDeg < 5)
-                return new RGBAColor32(0x3A, 0x2C, 0x54, 0xFF); // golden hour
-            return new RGBAColor32(0x28, 0x34, 0x50, 0xFF);     // daylight dusty blue
         }
 
         /// <summary>

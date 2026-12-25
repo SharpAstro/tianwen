@@ -106,62 +106,6 @@ public class OverlayEngineTests
         bayerPriority.ShouldBeLessThan(flamsteedPriority);
     }
 
-    // --- GetOverlayColor ---
-
-    [Theory]
-    [InlineData(ObjectType.Galaxy)]
-    [InlineData(ObjectType.PairG)]
-    [InlineData(ObjectType.GroupG)]
-    public void GetOverlayColor_Galaxies_AreCyan(ObjectType ot)
-    {
-        var (r, g, b) = OverlayEngine.GetOverlayColor(ot);
-        r.ShouldBe(0.0f);
-        g.ShouldBe(0.8f);
-        b.ShouldBe(0.8f);
-    }
-
-    [Theory]
-    [InlineData(ObjectType.OpenCluster)]
-    [InlineData(ObjectType.GlobCluster)]
-    [InlineData(ObjectType.Association)]
-    public void GetOverlayColor_Clusters_AreYellow(ObjectType ot)
-    {
-        var (r, g, b) = OverlayEngine.GetOverlayColor(ot);
-        r.ShouldBe(1.0f);
-        g.ShouldBe(0.8f);
-        b.ShouldBe(0.0f);
-    }
-
-    [Theory]
-    [InlineData(ObjectType.Star)]
-    [InlineData(ObjectType.DoubleStar)]
-    [InlineData(ObjectType.Mira)]
-    public void GetOverlayColor_Stars_AreWhite(ObjectType ot)
-    {
-        var (r, g, b) = OverlayEngine.GetOverlayColor(ot);
-        r.ShouldBe(1.0f);
-        g.ShouldBe(1.0f);
-        b.ShouldBe(1.0f);
-    }
-
-    [Fact]
-    public void GetOverlayColor_PlanetaryNeb_IsPurple()
-    {
-        var (r, g, b) = OverlayEngine.GetOverlayColor(ObjectType.PlanetaryNeb);
-        r.ShouldBe(0.6f);
-        g.ShouldBe(0.3f);
-        b.ShouldBe(1.0f);
-    }
-
-    [Fact]
-    public void GetOverlayColor_DarkNeb_IsGray()
-    {
-        var (r, g, b) = OverlayEngine.GetOverlayColor(ObjectType.DarkNeb);
-        r.ShouldBe(0.6f);
-        g.ShouldBe(0.6f);
-        b.ShouldBe(0.6f);
-    }
-
     // --- GetExtendedMagCutoff ---
 
     [Theory]
@@ -533,26 +477,6 @@ public class OverlayEngineTests
         float.IsFinite(scale).ShouldBeTrue();
     }
 
-    // --- GetOverlayColor edge cases ---
-
-    [Fact]
-    public void GetOverlayColor_EmissionObject_IsOrange()
-    {
-        var (r, g, b) = OverlayEngine.GetOverlayColor(ObjectType.EmObj);
-        r.ShouldBe(1.0f);
-        g.ShouldBe(0.4f);
-        b.ShouldBe(0.25f);
-    }
-
-    [Fact]
-    public void GetOverlayColor_HIIRegion_IsOrange()
-    {
-        var (r, g, b) = OverlayEngine.GetOverlayColor(ObjectType.HIIReg);
-        r.ShouldBe(1.0f);
-        g.ShouldBe(0.4f);
-        b.ShouldBe(0.25f);
-    }
-
     // --- GetNamePriority edge cases ---
 
     [Fact]
@@ -592,7 +516,7 @@ public class OverlayEngineTests
         items.Count.ShouldBeGreaterThanOrEqualTo(1);
         items[0].Marker.Kind.ShouldBe(OverlayMarkerKind.Ellipse);
         items[0].LabelLines.Count.ShouldBeGreaterThanOrEqualTo(1);
-        items[0].Color.ShouldBe((0.0f, 0.8f, 0.8f)); // cyan for galaxies
+        items[0].ObjectType.ShouldBe(obj.ObjectType, "the marker and the name are coloured by it");
     }
 
     [Fact]
@@ -611,7 +535,7 @@ public class OverlayEngineTests
 
         items.Count.ShouldBeGreaterThanOrEqualTo(1);
         items[0].Marker.Kind.ShouldBe(OverlayMarkerKind.Cross);
-        items[0].Color.ShouldBe((1.0f, 1.0f, 1.0f)); // white for stars
+        items[0].ObjectType.ShouldBe(ObjectType.Star, "the marker and the name are coloured by it");
     }
 
     [Fact]
@@ -793,6 +717,7 @@ public class OverlayEngineTests
         {
             ScreenX = screenX,
             ScreenY = screenY,
+            ObjectType = ObjectType.Star,
             Marker = new OverlayMarker { Kind = OverlayMarkerKind.Cross },
             LabelLines = ["X"],
             LabelPriority = 10f,
@@ -883,6 +808,7 @@ public class OverlayEngineTests
         {
             ScreenX = 500f,
             ScreenY = 500f,
+            ObjectType = ObjectType.SNRemnant,
             Marker = new OverlayMarker { Kind = OverlayMarkerKind.Cross },
             LabelLines = ["Veil Nebula", "NGC 6960"],
             LabelPriority = 10f,

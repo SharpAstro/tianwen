@@ -19,11 +19,13 @@ layout(set = 0, binding = 0, std140) uniform SkyMapUBO {
     float sinLST;
     float cosLST;
     int   horizonClip;
-    // A view that is not the sky (the orrery's backdrop): a luminance tint (zero = none, Night's), a brightness factor (1 = the sky's
-    // own), and a gnomonic projection (the orrery camera's perspective) in place of the stereographic one.
+    // Night's luminance tint (zero = none), for what glows without being a point. Then what a view that is not the sky (the orrery's
+    // backdrop) has of its own: a brightness factor (1 = the sky's own), and a gnomonic projection (the orrery camera's perspective)
+    // in place of the stereographic one.
     vec3  tint;
     float brightness;
     int   gnomonic;
+    int   tintsStars;   // 0 = the stars keep their colours, the sky's; 1 = tinted with the rest, a backdrop's
 } ubo;
 
 layout(location = 0) out vec2 vCorner;       // for radial falloff in FS
@@ -150,7 +152,7 @@ void main() {
 
     vCorner = aCorner;
     vColor = bvToRgb(aBvColor);
-    if (any(greaterThan(ubo.tint, vec3(0.0)))) {
+    if (ubo.tintsStars != 0 && any(greaterThan(ubo.tint, vec3(0.0)))) {
         vColor = vec3(dot(vColor, vec3(0.2126, 0.7152, 0.0722))) * ubo.tint;
     }
 

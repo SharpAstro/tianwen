@@ -142,12 +142,12 @@ namespace TianWen.UI.Abstractions
         {
             if (onPicture)
             {
-                DrawEllipseOverlay(x, y, radius, radius, 0f, StarMarkLegend.FoundColor, stroke);
+                DrawEllipseOverlay(x, y, radius, radius, 0f, MapColors.FoundStar, stroke);
             }
             else
             {
                 // On the renderer, not through the overlay's own call: that one draws on the picture.
-                Renderer.DrawEllipse((x, y), (radius, 0f), (0f, radius), StarMarkLegend.FoundColor, stroke);
+                Renderer.DrawEllipse((x, y), (radius, 0f), (0f, radius), MapColors.FoundStar, stroke);
             }
         }
 
@@ -158,7 +158,7 @@ namespace TianWen.UI.Abstractions
         private void DrawCatalogueMark(float x, float y, float radius, float unit)
         {
             var dpi = unit;
-            var color = StarMarkLegend.CatalogueColor;
+            var color = MapColors.CatalogueStar;
             var thick = MathF.Max(1f, MathF.Round(StarMarkStroke * dpi));
             var length = 5f * dpi;
             var from = radius + (1.5f * dpi);

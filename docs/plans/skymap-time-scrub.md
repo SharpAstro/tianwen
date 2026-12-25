@@ -73,7 +73,7 @@ refactor:
     VkSkyMapTab.cs:403,467,515,885).
   - `State.GetSunAltitudeDegCached(viewingTime, siteLat, siteLon)`
     (`SkyMapState.cs:209-226`, 10 s drift-keyed cache) -> sky background palette
-    (`SkyBackgroundColorForSunAltitude`, lines 277-299) + Milky Way alpha
+    (`SkyMapColors.Sky`) + Milky Way alpha
     (`VkSkyMapTab.cs:222-225`).
   - `State.GetPlanetPositionsCached(viewingTime)` (`SkyMapState.cs:251-269`,
     exact-DateTimeOffset cache key) -> all planets incl. Moon via `VSOP87a.ReduceJ2000`.
