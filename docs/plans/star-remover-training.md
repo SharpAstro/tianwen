@@ -2146,6 +2146,36 @@ not is given up for the time being and asked once more when its neighbours are o
 Within 70 px of that photo's edge 2,652 sources without a catalogued star had been taken out, and 114 are now. Where the catalogue goes deep enough #2933 would keep them as well;
 this rule holds for a photo without a plate solution too.
 
+#### In a photo's last rows a source has to stand over its own row (2026-12-25, #2936)
+
+That rule ended the rows of false stars where the step lies some pixels inside the photo, and not in the photo's very last rows: 410 of 410 stayed on the luminance of Orion of
+2022-12-03. Few frames of a stack reach those rows. So they are brighter than the photo beside them and up to ten times as noisy, and the finder weighs a source against the sky
+and the noise of a block of the photo. Half of its height of its own such a peak has all the same: there are only a few such rows, and the middle one of its eight sides lies past them.
+
+**Along the row the noise is the same everywhere** (`LastRows`). Within 10 px of where the photo or its data ends, a source up to 20 noises high that is no catalogued star has to
+stand over its own row by four of that row's own noises (over its column, where the end lies to a side). Both are read under the finder's filter, 40 px to either side or more. Judged by
+Gaia at three places along the edges of the Lagoon and of Omega Centauri, 153 of 160 false finds do not, and 12 of the 16 faint stars there that our catalogue lacks. Farther in it would be
+the stars that go: from 30 px on 54 of 140, and one of 13 false finds. Catalogued stars are not asked, for 620 of the 2,162 under 12 noises in the last 10 px of 13 photos do not
+stand so high over their row.
+
+| photo | finds in the 8 px at the end, before | now | in 8 px elsewhere |
+|---|---|---|---|
+| Rosette, 2021-12-31 | 544 | 0 | 43 |
+| Centaurus A, luminance, 2022-03-12 | 474 | 65 | 142 |
+| Orion, luminance, 2022-12-03 | 410 | 8 | 15 |
+| Omega Centauri, 2026-02-20 | 330 | 24 | 81 |
+| Horsehead, 2025-10-28 | 179 | 23 | 26 |
+| Lagoon, 2025-05-25, second half of the night | 157 | 31 | 39 |
+| Pleiades, 2025-10-28 | 115 | 8 | 17 |
+| Helix, 2025-08-09, the night and its first half | 106 and 109 | 5 and 4 | 2 |
+| Vela, luminance, 2022-12-03 | 106 | 1 | 30 |
+| Helix, luminance, 2024-08-12 | 41 | 0 | 2 |
+
+Of the stars that the catalogue has there none goes for it, but for a few that the search finds at just 5 noises one time and not the other.
+
+**What stays:** further in, a step that is lower than those of the first rule. The luminance photo of Vela has 108 finds at one, 60 px from its end, where 8 px elsewhere hold 30, and the
+Helix by luminance 17, where they hold 2.
+
 ### R1: the injector
 
 Designed 2026-10-03, before any code, from R0's plates and the exporter as it stands

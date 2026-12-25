@@ -27,8 +27,10 @@ namespace TianWen.Lib.Tests;
 /// So every reading is handed back, and a test writes them to its output: the next one leaves its size and its
 /// position in the run's TRX.</para>
 /// <para>This is for a bound a few kilobytes would break (zero, or under a kilobyte). A test that asserts "less than
-/// half a frame" has room for a one-off and needs none of this. It reads the calling thread only; work a call fans out
-/// to the pool is <c>AllocationsCollection</c>'s to measure.</para>
+/// half a frame" has room for a one-off and needs none of this, unless the call rents planes from <see cref="Array2DPool{T}"/>.
+/// All tests share that pool, by shape, and one that another test holds just then is made new: a whole plane more in that
+/// reading (<c>WaveletSharpenTests</c> on 2026-12-25: 548,360 bytes where 289,000 are usual). It reads the calling thread
+/// only; work a call fans out to the pool is <c>AllocationsCollection</c>'s to measure.</para>
 /// </remarks>
 internal static class AllocationReadings
 {

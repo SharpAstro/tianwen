@@ -29,8 +29,9 @@ public enum CatalogueWord
 /// <param name="Share">The part of the source's light that the catalogued stars about it bring at its place.</param>
 /// <param name="IsExact">Of a star that still stands: its place is known to a few hundredths of a pixel.</param>
 /// <param name="HasAllAsBright">The catalogue has every star there that is as bright as the source.</param>
+/// <param name="IsNoiseOfItsRow">It has no star there, and the photo says that the source is a peak of the noise in one of its last rows (<see cref="LastRows"/>).</param>
 internal readonly record struct CatalogueFinding(
-    CatalogueWord Word, double StarPeak = 0.0, double MostPeak = 0.0, double Share = 0.0, bool IsExact = false, bool HasAllAsBright = false)
+    CatalogueWord Word, double StarPeak = 0.0, double MostPeak = 0.0, double Share = 0.0, bool IsExact = false, bool HasAllAsBright = false, bool IsNoiseOfItsRow = false)
 {
     /// <summary>Its catalogued stars bring most of its light: a star, or a group of them too close to part, and nothing under them is worth
     /// keeping. With less, what is wider than a star is a nebula with a star on it.</summary>
