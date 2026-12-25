@@ -333,9 +333,10 @@ labels two solid bars of green. It is 7 % now, the rings and marks included.
   time apart all read "5h35m".
 - **No name lies over another, and none is cut by the pane's edge while
   another side of its mark has room** (`WcsAnnotationLayer.PlaceMarkerLabel`,
-  `PlaceRingLabel`). The poles' names are placed first, then the rings', and
-  a label of the grid that would run into one of them, or into another of the
-  grid's, is left out.
+  `PlaceRingLabel`). The poles' names are placed first, then the rings', then
+  "Alt" and "Az" at the ends of the meridian lines, and a label of the grid
+  that would run into one of them, or into another of the grid's, is left
+  out.
 
 **Generic WCS annotation primitive, not a polar-specific shader mode**.
 The shader extension we add for polar alignment is a *general-purpose

@@ -72,6 +72,9 @@ namespace TianWen.Lib.Tests
             protected override HistogramDisplay? GetHistogramDisplay() => null;
 
             public RectF32 Pane => ImageAreaRect;
+
+            /// <summary>What a backend asks for, to draw the lines by.</summary>
+            public EquatorialGridSpacing Spacing(ViewerState state, in WCS wcs) => GridSpacing(state, wcs);
         }
 
         private static WCS Solved()
@@ -157,6 +160,61 @@ namespace TianWen.Lib.Tests
             viewer.Render(document, state);
 
             viewer.PreparedGridWcs.ShouldNotBeNull("the quad grid is the only grid here");
+        }
+
+        /// <summary>
+        /// A backend hands the frame's own solution to the spacing and the labels hand the linear one. Where the distortion carries the middle of the view over a step's
+        /// boundary, the lines and their labels took different steps.
+        /// </summary>
+        [Fact]
+        public async Task TheLinesAndTheLabelsTakeOneSpacingOnADistortedFrame()
+        {
+            var ct = TestContext.Current.CancellationToken;
+            using var renderer = new RgbaImageRenderer(WindowW, WindowH);
+            var viewer = new GridViewer(renderer);
+            var document = await DocumentAsync(ct);
+            var state = NewState(sky: false, zoom: 1f);
+            viewer.Render(document, state);
+
+            // A distortion far past any lens's: a hundred pixels below the reference pixel, where the middle of the view is, it moves the sky by thirty thousand, so that the two
+            // readings of the declination there are degrees apart.
+            var distortion = new double[2, 2];
+            distortion[0, 1] = 300;
+            var linear = Solved() with { CenterDec = 80, CRPix2 = (ImageH / 2.0) - 100 };
+            var distorted = linear with { SipOrder = 1, SipA = new double[2, 2], SipB = distortion };
+
+            var atTheMiddle = distorted.PixelToSky(ImageW / 2.0, ImageH / 2.0).ShouldNotBeNull().Dec;
+            var view = Math.Min(viewer.Pane.Width, viewer.Pane.Height) * 2.0;
+            EquatorialGridSpacing.For(view, atTheMiddle).ShouldNotBe(EquatorialGridSpacing.For(view, 80), "the two readings differ in step, or this asks nothing");
+
+            viewer.Spacing(state, distorted).ShouldBe(viewer.Spacing(state, linear));
+        }
+
+        /// <summary>The names at the ends of the meridian lines are placed by the rule of the marks' names, after them, and the grid's labels keep off them.</summary>
+        [Fact]
+        public async Task TheNameOfALineGivesWayToTheNameOfAMark()
+        {
+            var ct = TestContext.Current.CancellationToken;
+            using var renderer = new RgbaImageRenderer(WindowW, WindowH);
+            var viewer = new GridViewer(renderer);
+            var document = await DocumentAsync(ct);
+            var state = NewState(sky: false, zoom: 1f);
+            var wcs = document.Findings.Wcs.ShouldNotBeNull();
+            var end = wcs.PixelToSky(ImageW / 2.0, ImageH / 2.0).ShouldNotBeNull();
+            var start = wcs.PixelToSky(ImageW / 2.0, ImageH - 10.0).ShouldNotBeNull();
+            var red = new RGBAColor32(255, 0, 0, 255);
+
+            viewer.Annotation = new WcsAnnotation(
+                [new SkyMarker(end.RA, end.Dec, SkyMarkerGlyph.Dot, red, "The name of a mark", SizePx: 0f)],
+                [],
+                [new SkyArrow(start.RA, start.Dec, end.RA, end.Dec, red, "Alt", ThicknessPx: 1f, HeadSizePx: 0f)]);
+            viewer.Render(document, state);
+
+            var (markers, _, arrows, written) = viewer.AnnotationNames(state, wcs);
+            arrows.Length.ShouldBe(1);
+            arrows[0].Width.ShouldBeGreaterThan(0);
+            WcsAnnotationLayer.LiesOver(arrows[0], markers[0]).ShouldBeFalse($"{arrows[0]} and {markers[0]}");
+            written.ShouldContain(arrows[0], "the grid's labels keep off what is in this list");
         }
 
         /// <summary>

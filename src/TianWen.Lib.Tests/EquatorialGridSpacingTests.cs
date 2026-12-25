@@ -71,6 +71,27 @@ public class EquatorialGridSpacingTests
         parallels.Zip(parallels.Skip(1)).ShouldAllBe(static pair => pair.First != pair.Second);
     }
 
+    /// <summary>
+    /// A 24 mm lens's frame zoomed far out is several hundred degrees across. Half such a view is more than the 90 degrees to a pole, which was asked of a clamp whose
+    /// min then lay over its max, and it threw on the render thread.
+    /// </summary>
+    [Theory]
+    [InlineData(181)]
+    [InlineData(199.14)]
+    [InlineData(744)]
+    public void AViewOverHalfTheSkyStillHasAGrid(double viewDegrees)
+    {
+        foreach (var dec in new[] { 0, 30, -88, 90 })
+        {
+            var spacing = EquatorialGridSpacing.For(viewDegrees * 3600, dec);
+
+            var steps = 24 * 3600 / spacing.RaSeconds;
+            steps.ShouldBe(Math.Round(steps), 1e-6);
+            steps.ShouldBeGreaterThanOrEqualTo(4);
+            spacing.DecDegrees.ShouldBeInRange(Math.Min(viewDegrees / 8, 50), 50);
+        }
+    }
+
     [Fact]
     public void ALabelIsWrittenToTheUnitOfItsStep()
     {

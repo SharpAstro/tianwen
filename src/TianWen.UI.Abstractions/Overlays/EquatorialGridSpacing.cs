@@ -43,7 +43,8 @@ public readonly record struct EquatorialGridSpacing(double RaSeconds, double Dec
     public static EquatorialGridSpacing For(double viewArcsec, double centreDecDeg)
     {
         var apart = viewArcsec / LinesAcross;
-        var fromPoleDeg = Math.Clamp(90 - Math.Abs(centreDecDeg), viewArcsec / 2 / 3600, 90);
+        // Not Math.Clamp: a wide field zoomed far out is over 180 degrees across, where half a view is more than 90 and Clamp throws for a min above its max.
+        var fromPoleDeg = Math.Min(Math.Max(90 - Math.Abs(centreDecDeg), viewArcsec / 2 / 3600), 90);
         return new EquatorialGridSpacing(StepOf(RaSteps, apart / 15 / Math.Sin(fromPoleDeg * Math.PI / 180)), StepOf(DecSteps, apart));
 
         static double StepOf(ImmutableArray<double> steps, double atLeast)

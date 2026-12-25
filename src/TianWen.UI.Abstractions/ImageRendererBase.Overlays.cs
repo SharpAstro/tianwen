@@ -21,15 +21,17 @@ namespace TianWen.UI.Abstractions
 
         /// <summary>
         /// How far apart the grid's lines stand in the view as it is now (<see cref="EquatorialGridSpacing.For"/>), by the declination in the middle of what is seen of the
-        /// frame. A backend draws the lines by it and <see cref="RenderGridLabels"/> writes their labels.
+        /// frame. A backend draws the lines by it and <see cref="RenderGridLabels"/> writes their labels. Both read the declination in <see cref="GridWcs"/>, whatever solution
+        /// they hand in, so that on a distorted frame near a step's boundary the lines and the labels cannot take different steps.
         /// </summary>
         protected EquatorialGridSpacing GridSpacing(ViewerState state, in WCS wcs)
         {
             var layout = CurrentViewportLayout(state);
             var pane = _layout.ImageArea;
             var (x, y) = WcsAnnotationLayer.ScreenToImage(pane.X + (pane.Width * 0.5f), pane.Y + (pane.Height * 0.5f), layout);
-            var viewArcsec = MathF.Min(pane.Width, pane.Height) / layout.Zoom * wcs.PixelScaleArcsec;
-            return EquatorialGridSpacing.For(viewArcsec, wcs.PixelToSky(x, y)?.Dec ?? wcs.CenterDec);
+            var linear = GridWcs(wcs);
+            var viewArcsec = MathF.Min(pane.Width, pane.Height) / layout.Zoom * linear.PixelScaleArcsec;
+            return EquatorialGridSpacing.For(viewArcsec, linear.PixelToSky(x, y)?.Dec ?? linear.CenterDec);
         }
 
         /// <summary>
@@ -535,16 +537,16 @@ namespace TianWen.UI.Abstractions
         }
 
         /// <summary>
-        /// Where the names of the <see cref="Annotation"/> are written, a box for each of its markers and of its rings (an empty one where it has none), and all that there are
-        /// in one list: none over another, and none past the pane's edge while another side of it has room. The markers' are placed first, since they say which pole it is,
-        /// and a ring's only how wide it is.
+        /// Where the names of the <see cref="Annotation"/> are written, a box for each of its markers, of its rings and of its lines (an empty one where it has none), and all
+        /// that there are in one list: none over another, and none past the pane's edge while another side of it has room. The markers' are placed first, since they say which
+        /// pole it is, then the rings', which say how wide it is, and last those at the end of a line.
         /// </summary>
-        private (ImmutableArray<RectF32> Markers, ImmutableArray<RectF32> Rings, List<RectF32> Written) AnnotationNames(ViewerState state, WCS wcs)
+        internal (ImmutableArray<RectF32> Markers, ImmutableArray<RectF32> Rings, ImmutableArray<RectF32> Arrows, List<RectF32> Written) AnnotationNames(ViewerState state, WCS wcs)
         {
             var written = new List<RectF32>();
             if (Annotation.IsEmpty)
             {
-                return ([], [], written);
+                return ([], [], [], written);
             }
 
             var layout = CurrentViewportLayout(state);
@@ -565,7 +567,17 @@ namespace TianWen.UI.Abstractions
                     : default);
             }
 
-            return (markers.ToImmutable(), rings.ToImmutable(), written);
+            var arrows = ImmutableArray.CreateBuilder<RectF32>();
+            foreach (var arrow in Annotation.Arrows.IsDefault ? [] : Annotation.Arrows)
+            {
+                // Beside the line's end, as a marker of no size is named. One that projects to a point is not drawn, so it has no name either.
+                arrows.Add(arrow.Label is { Length: > 0 } label && WcsAnnotationLayer.ProjectArrow(arrow, wcs, layout) is { } placement && !IsPoint(placement)
+                    ? Written(WcsAnnotationLayer.PlaceMarkerLabel(new MarkerPlacement(placement.EndScreenX, placement.EndScreenY, placement.IsEndOnScreen), 0f,
+                        WidthOf(label), AnnotationNameSize, AnnotationNamePad, pane, written))
+                    : default);
+            }
+
+            return (markers.ToImmutable(), rings.ToImmutable(), arrows.ToImmutable(), written);
 
             float WidthOf(string label) => MeasureText(label, AnnotationNameSize);
 
@@ -574,6 +586,14 @@ namespace TianWen.UI.Abstractions
                 written.Add(box);
                 return box;
             }
+        }
+
+        /// <summary>A line whose two ends project to about the same pixel carries no direction, so neither it nor its name is drawn.</summary>
+        private static bool IsPoint(in ArrowPlacement arrow)
+        {
+            var dx = arrow.EndScreenX - arrow.StartScreenX;
+            var dy = arrow.EndScreenY - arrow.StartScreenY;
+            return (dx * dx) + (dy * dy) < 1f;
         }
 
         private float AnnotationNameSize => FontSize * 0.85f;
@@ -595,8 +615,7 @@ namespace TianWen.UI.Abstractions
             var layout = CurrentViewportLayout(state);
 
             var labelSize = AnnotationNameSize;
-            var labelPad = AnnotationNamePad;
-            var (markerNames, ringNames, _) = AnnotationNames(state, wcs);
+            var (markerNames, ringNames, arrowNames, _) = AnnotationNames(state, wcs);
 
             // Rings drawn first so marker glyphs draw on top of them.
             if (!Annotation.Rings.IsDefaultOrEmpty)
@@ -652,16 +671,15 @@ namespace TianWen.UI.Abstractions
 
             if (!Annotation.Arrows.IsDefaultOrEmpty)
             {
-                foreach (var arrow in Annotation.Arrows)
+                for (var i = 0; i < arrowNames.Length; i++)
                 {
+                    var arrow = Annotation.Arrows[i];
                     if (WcsAnnotationLayer.ProjectArrow(arrow, wcs, layout) is not { } placement) continue;
 
                     var dx = placement.EndScreenX - placement.StartScreenX;
                     var dy = placement.EndScreenY - placement.StartScreenY;
                     var len = MathF.Sqrt(dx * dx + dy * dy);
-                    // Skip degenerate arrows (start and end project to ~same
-                    // pixel) -- a single dot would carry no direction info.
-                    if (len < 1f) continue;
+                    if (IsPoint(placement)) continue;
 
                     DrawLineOverlay(placement.StartScreenX, placement.StartScreenY,
                         placement.EndScreenX, placement.EndScreenY,
@@ -693,11 +711,7 @@ namespace TianWen.UI.Abstractions
 
                     if (!string.IsNullOrEmpty(arrow.Label))
                     {
-                        DrawText(arrow.Label,
-                            placement.EndScreenX + labelPad,
-                            placement.EndScreenY - labelSize * 0.5f,
-                            labelSize,
-                            arrow.Color);
+                        DrawText(arrow.Label, arrowNames[i].X, arrowNames[i].Y, labelSize, arrow.Color);
                     }
                 }
             }
