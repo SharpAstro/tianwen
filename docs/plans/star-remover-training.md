@@ -2086,8 +2086,10 @@ look like stars.
 still takes out there in the open (no brighter source has a third of their light at that place), on the eight photos of the table
 below Gaia has 13,714 as stars and 129 as none, 98 of those 129 5 to 6 noises high and 116 under 8: asking the knot rule there could
 only leave stars standing. Where a brighter source does have a third of their light, Gaia has 7,182 of the 10,118 sources still
-taken out as stars, so most of what goes on a brighter star's flank is a star of its own. `Silent` is also what the builder makes
-of `NoStar` on a giant's flank and within 10 px of where the photo or its data ends (`WhereItCounts`).
+taken out as stars. That is a sum over the eight and it differs by photo: the Small Magellanic Cloud has 5,586 of the 10,118, 96 in
+100 of them stars. On the other seven 1,847 of 4,532 are stars, and on Orion, the Helix, the Horsehead and M83's field 81 to 98 in
+100 of what goes on a flank is no star. `Silent` is also what the builder makes of `NoStar` on a giant's flank and within 10 px of
+where the photo or its data ends (`WhereItCounts`).
 
 **Where it does not go so deep, two things tell a knot from a star** (`NebulaKnots`): how bright the nebula is, and whether the source stands over the highest of eight sides
 just past a star's own light, as a star does and a piece of a ridge does not. From 16 noises of nebula on a source has to stand over it by the logarithm of how much more
@@ -2146,11 +2148,30 @@ not is given up for the time being and asked once more when its neighbours are o
 Within 70 px of that photo's edge 2,652 sources without a catalogued star had been taken out, and 114 are now. Where the catalogue goes deep enough #2933 would keep them as well;
 this rule holds for a photo without a plate solution too.
 
+**On part of the photos that #2936 names that is enough.** The rows go where the step lies some pixels inside the photo, and not in its very last rows, which the next section is
+about. Finds under 12 noises in the strip of 8 px along the step, and in a strip elsewhere:
+
+| photo | before | with this rule | a strip elsewhere |
+| --- | --- | --- | --- |
+| Orion, colour, 2022-12-03 | 893 | 11 | 14 |
+| Helix, luminance, 2024-08-12 | 607 | 17 | 2 |
+| Helix, 2024-09-03 | 542 | 2 | 8 |
+| Vela, luminance, 2022-12-03 | 952 | 39 | 30 |
+| Vela, colour, 2022-12-03 | 725 | 66 | 41 |
+| Orion, luminance, 2021-11-28 | 322 | 21 | 32 |
+| Centaurus A, 2022-03-12 | 778 | 59 | 97 |
+| Omega Centauri, 2026-02-20 | 829 | 330 | 81 |
+| Orion, luminance, 2022-12-03 | 410 | 410 | 15 |
+| Rosette, 2021-12-31 | 535 | 544 | 43 |
+| Helix, 2025-08-09, the first of two stacks | 112 | 109 | 2 |
+| Helix, 2025-08-09, the second | 109 | 106 | 2 |
+| Lagoon, 2025-05-25, the second half of the night | 479 | 157 | 39 |
+
 #### In a photo's last rows a source has to stand over its own row (2026-12-25, #2936)
 
-That rule ended the rows of false stars where the step lies some pixels inside the photo, and not in the photo's very last rows: 410 of 410 stayed on the luminance of Orion of
-2022-12-03. Few frames of a stack reach those rows. So they are brighter than the photo beside them and up to ten times as noisy, and the finder weighs a source against the sky
-and the noise of a block of the photo. Half of its height of its own such a peak has all the same: there are only a few such rows, and the middle one of its eight sides lies past them.
+In a photo's very last rows the false stars stayed: 410 of 410 on the luminance of Orion of 2022-12-03. Few frames of a stack reach those rows. So they are brighter than the
+photo beside them and up to ten times as noisy, and the finder weighs a source against the sky and the noise of a block of the photo. Half of its height of its own such a peak
+has all the same: there are only a few such rows, and the middle one of its eight sides lies past them.
 
 **Along the row the noise is the same everywhere** (`LastRows`). Within 10 px of where the photo or its data ends, a source up to 20 noises high that is no catalogued star has to
 stand over its own row by four of that row's own noises (over its column, where the end lies to a side). Both are read under the finder's filter, 40 px to either side or more. Judged by
