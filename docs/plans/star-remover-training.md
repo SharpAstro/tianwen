@@ -2082,6 +2082,11 @@ two depths are sure of on seven photos none is a star. That a catalogued star is
 as that a source's own form does. What it costs are a few compact galaxies, and planetary nebulae of the Large Magellanic Cloud (SMP 63, 75, 78 and 92), which
 look like stars.
 
+**A source fainter than the catalogue goes is not asked**, on purpose (`CatalogueWord.Silent`). Of the sources that the builder
+still takes out there in the open (no brighter source has a third of their light at that place), on the eight photos of the table
+below Gaia has 13,714 as stars and 129 as none, nearly all of the 129 5 to 6 noises high: asking the knot rule there could only
+leave stars standing. The other `Silent` sources lie on a brighter star's flank, where what is taken out is that star's light.
+
 **Where it does not go so deep, two things tell a knot from a star** (`NebulaKnots`): how bright the nebula is, and whether the source stands over the highest of eight sides
 just past a star's own light, as a star does and a piece of a ridge does not. From 16 noises of nebula on a source has to stand over it by the logarithm of how much more
 nebula there is, as a share of how far it stands over the middle side: 0.22 at 20 noises, 0.63 at 30, and from 43 on more than a star has. That is where a source is as
