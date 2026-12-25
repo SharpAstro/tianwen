@@ -354,11 +354,10 @@ public class NightCalendarTests(ITestOutputHelper output)
     public void TheDrawnMoonIsLitByItsIlluminationOnTheRightLimb(double illumination, bool litOnRight)
     {
         using var renderer = new RgbaImageRenderer(220, 220);
-        var popover = new NightCalendarPopover<RgbaImage>(renderer);
         var lit = new RGBAColor32(0xff, 0xff, 0xff, 0xff);
         var dark = new RGBAColor32(0x00, 0x00, 0xff, 0xff);
 
-        popover.DrawMoonPhase(new RectF32(10f, 10f, 200f, 200f), illumination, litOnRight, lit, dark);
+        MoonPhaseDisc.Draw(renderer, new RectF32(10f, 10f, 200f, 200f), illumination, litOnRight, lit, dark);
 
         var pixels = renderer.Surface.Pixels;
         long litCount = 0, discCount = 0, litX = 0;

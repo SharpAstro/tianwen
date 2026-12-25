@@ -4,6 +4,7 @@ using System.Linq;
 using DIR.Lib;
 using SharpAstro.Raster;
 using Shouldly;
+using TianWen.Lib.Astrometry.Lunar;
 using TianWen.Lib.Devices.Weather;
 using TianWen.UI.Abstractions;
 using Xunit;
@@ -104,6 +105,63 @@ public class AltitudeChartNightTests
         BlueOf(Draw()).Values.Sum().ShouldBeGreaterThan(Width * Height / 2, "by day the sky of the chart itself has blue");
         InTheTheme(UiThemeState.Night, static () => BlueOf(Draw()).OrderByDescending(static b => b.Value).Take(8).ShouldBeEmpty());
     }
+
+    /// <summary>
+    /// The Moon's phase at the top of its curve says how much of it is lit, at night too. The tint makes a glyph as bright as its own brightest pixels, so the emoji of a
+    /// new Moon was a full one; the phase is drawn there, and a new Moon is a ring that is still seen.
+    /// </summary>
+    [Fact]
+    public void AtNightTheMoonIsAsBrightAsItsPhase()
+        => InTheTheme(UiThemeState.Night, static () =>
+        {
+            (double Light, double LitTo, int Seen) MoonOf(double illumination, bool waxing, double latitude = 48)
+            {
+                var (ground, chart) = (Paint(null, illumination, waxing, latitude), Paint(MeeusMoon.GetPhaseEmoji(illumination, waxing, latitude < 0), illumination, waxing, latitude));
+                double light = 0, across = 0, all = 0, acrossAll = 0;
+                var seen = 0;
+                for (var at = 0; at < chart.Length; at += 4)
+                {
+                    if (chart.AsSpan(at, 4).SequenceEqual(ground.AsSpan(at, 4)))
+                    {
+                        continue;
+                    }
+
+                    var color = new RGBAColor32(chart[at], chart[at + 1], chart[at + 2], 0xff);
+                    var luminance = (double)RGBAColor32.ContrastRatio(color, new RGBAColor32(0, 0, 0, 0xff)) - 1;
+                    var x = at / 4 % Width;
+                    (light, across) = (light + luminance, across + (luminance * x));
+                    (all, acrossAll) = (all + 1, acrossAll + x);
+                    if ((double)RGBAColor32.ContrastRatio(color, GuiTheme.SkyBand(0.09f)) >= GuiTheme.MarkContrast)
+                    {
+                        seen++;
+                    }
+                }
+
+                return (light, (across / light) - (acrossAll / all), seen);
+            }
+
+            var (full, half, young) = (MoonOf(1, false), MoonOf(0.5, true), MoonOf(0, true));
+            full.Seen.ShouldBeGreaterThan(150, "a full Moon is a disc");
+            half.Light.ShouldBeInRange(0.5 * full.Light, 0.75 * full.Light);
+            young.Light.ShouldBeLessThan(0.45 * full.Light, "a new Moon is not lit");
+            young.Seen.ShouldBeGreaterThan(20, "and is seen by its edge");
+
+            // Waxing, it is lit on the right as the north sees it and on the left as the south does.
+            half.LitTo.ShouldBeGreaterThan(1);
+            MoonOf(0.5, false).LitTo.ShouldBeLessThan(-1);
+            MoonOf(0.5, true, latitude: -38).LitTo.ShouldBeLessThan(-1);
+
+            static byte[] Paint(string? phase, double illumination, bool waxing, double latitude)
+            {
+                var state = PlannerNight.Build(targets: 1);
+                (state.MoonPhaseEmoji, state.MoonIllumination, state.MoonWaxing, state.SiteLatitude) = (phase, illumination, waxing, latitude);
+                state.MoonAltitudeProfile = [.. Enumerable.Range(0, 50).Select(static i => (PlannerNight.CivilDusk.AddMinutes(10 * i), 75.0 - Math.Abs(i - 25)))];
+                using var renderer = new RgbaImageRenderer(Width, Height);
+                renderer.UsePalette(GuiTheme.Palette);
+                AltitudeChartRenderer.Render(renderer, state, AppFace.Text, 0, 0, Width, Height, emojiFontPath: AppFace.Emoji);
+                return [.. renderer.Surface.Pixels];
+            }
+        });
 
     /// <summary>
     /// By day the selected curve is wider and a step brighter. At night a step brighter is the next target's colour (the olive one's was 5 from the dim yellow), so it is

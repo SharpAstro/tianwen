@@ -737,6 +737,9 @@ chart and cost about the light of the focus's amber at the most, for the six who
   well; at night that step is another target's colour.
 - **A category that something else tells apart needs no set of its own**: `GuiTheme.InHueAtNight` gives its own light in the night's hue.
   The weather band's fills take it (#2856), where the glyph on each says which weather it is.
+- **The Moon's phase is drawn at night, not an emoji** (`MoonPhaseDisc`, which the night calendar's cells are drawn with). A tinted glyph is as bright
+  as its own brightest pixels, so a new Moon came out as bright as a full one. What is lit has the colour of the Moon's curve, and a line round the disc
+  is what a new Moon is seen by. By day it is the emoji it was.
 - `AltitudeChartNightTests` holds the measures, and reads the pixels of a chart with nine targets, every weather and the Moon for blue.
 
 The cameras' traces on the Live Session tab were done before this: the accent and the dim ink, where the column says which camera it is. The

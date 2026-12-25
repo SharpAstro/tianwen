@@ -6,6 +6,7 @@ using System.Runtime.InteropServices;
 using DIR.Lib;
 using SharpAstro.Raster;
 using TianWen.Lib;
+using TianWen.Lib.Astrometry.Lunar;
 using TianWen.Lib.Devices;
 using TianWen.Lib.Devices.Weather;
 using TianWen.Lib.Sequencing;
@@ -1418,11 +1419,28 @@ public static class AltitudeChartRenderer
             DrawDashedCurve(renderer, smoothed, MoonCurveColor, dotSize: 1, dashLen: 4, gapLen: 4);
         }
 
-        // Draw moon phase emoji at the peak altitude
-        if (state.MoonPhaseEmoji is { } emoji && MoonGlyphRect(state, timeToX, altToY, dpiScale) is { } emojiRect)
+        // The Moon's phase at the peak altitude.
+        if (state.MoonPhaseEmoji is not { } emoji || MoonGlyphRect(state, timeToX, altToY, dpiScale) is not { } phaseRect)
         {
-            renderer.DrawText(emoji, emojiFontPath, FontSize(chartH, 16, dpiScale), WhiteColor,
-                emojiRect, TextAlign.Center, TextAlign.Center);
+            return;
+        }
+
+        var size = FontSize(chartH, 16, dpiScale);
+        if (renderer.ColorGlyphTint is null)
+        {
+            renderer.DrawText(emoji, emojiFontPath, size, WhiteColor,
+                phaseRect, TextAlign.Center, TextAlign.Center);
+        }
+        else
+        {
+            // Not the emoji where it is tinted: a new Moon is then as bright as a full one. The disc is as large as the emoji, with a line round it,
+            // in the colour of its curve.
+            var line = MathF.Max(1f, MathF.Floor(dpiScale));
+            var across = MathF.Round(size) + (2f * line);
+            var disc = new RectF32(phaseRect.UpperLeft.X + MathF.Round((phaseRect.Width - across) / 2f), phaseRect.UpperLeft.Y + MathF.Round((phaseRect.Height - across) / 2f), across, across);
+            var lit = GuiTheme.Palette.Warn;
+            MoonPhaseDisc.Draw(renderer, disc, state.MoonIllumination, MeeusMoon.IsLitOnRight(state.MoonWaxing, state.SiteLatitude < 0),
+                lit, dark: GuiTheme.Mix(BackgroundColor, lit, 0.18f), edge: GuiTheme.Palette.DimText, edgeWidth: line);
         }
     }
 
