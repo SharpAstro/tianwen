@@ -35,7 +35,6 @@ namespace TianWen.Lib.Tests;
 /// actually happened -- otherwise the extra headroom would silently license the very allocation
 /// the test exists to forbid.</para>
 /// </summary>
-[Collection("Imaging")]
 public class TiffStreamingDecodeAllocationTests
 {
     // Big enough that the raster dominates the noise floor, small enough to stay a unit test.

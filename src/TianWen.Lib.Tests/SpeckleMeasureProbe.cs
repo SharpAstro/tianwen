@@ -22,7 +22,6 @@ namespace TianWen.Lib.Tests;
 /// <c>stats/starless-plates.jsonl</c> beside <c>plates</c>), so existing plates are split without a rebuild. Each master's
 /// rates go to <c>TIANWEN_SPECKLE_OUT</c> (a JSONL file) when set, and a summary over every master ends the output.</para>
 /// </summary>
-[Collection("Imaging")]
 public sealed class SpeckleMeasureProbe(ITestOutputHelper output)
 {
     // The last band's and class's upper edge is infinite, as in the plate store's own context.

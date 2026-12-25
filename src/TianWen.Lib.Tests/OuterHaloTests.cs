@@ -15,7 +15,6 @@ namespace TianWen.Lib.Tests;
 /// The outer halo (#1870): the second, wide, faint Moffat under an injected star, its fit per rig to the census's LINEAR
 /// clipped-star profiles, the reach it gives a star's drawing window, and what it is through the export's input stretch.
 /// </summary>
-[Collection("Imaging")]
 public class OuterHaloTests(ITestOutputHelper output)
 {
     private static readonly OuterHalo Known = new(4e-3, 6.0, 1.2);

@@ -11,7 +11,6 @@ namespace TianWen.Lib.Tests
     /// <see cref="System.NullReferenceException"/> on the first frame with no OBJECT, after scanning
     /// 11,487 headers and 28 sessions -- the whole run lost to one absent card.
     /// </summary>
-    [Collection("Imaging")]
     public class CalibrationCoverageCleanTests
     {
         [Fact]

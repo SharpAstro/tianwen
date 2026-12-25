@@ -17,7 +17,6 @@ namespace TianWen.Lib.Tests;
 /// plate took for a star put back by core protection, and the plate's pits filled): the cores come back only where the
 /// catalogue can tell a catalogued star from a nucleus, and a pit under a removed star is filled whatever the cores.
 /// </summary>
-[Collection("Imaging")]
 public sealed class StarlessPlateRepairTests(ITestOutputHelper output) : IDisposable
 {
     private readonly TempFolders _folders = new();

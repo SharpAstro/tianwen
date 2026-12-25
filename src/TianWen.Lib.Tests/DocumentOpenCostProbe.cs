@@ -13,7 +13,6 @@ namespace TianWen.Lib.Tests;
 /// source bit depth). Answers "why is opening a big TIFF slow" with a per-stage breakdown instead of
 /// an inference from the code shape. Not an assertion -- read the output.
 /// </summary>
-[Collection("Imaging")]
 public class DocumentOpenCostProbe(ITestOutputHelper output)
 {
     private const string EnvVar = "TIANWEN_DOC_OPEN_COST_PROBE";

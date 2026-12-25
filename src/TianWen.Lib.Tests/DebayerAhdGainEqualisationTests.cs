@@ -15,7 +15,6 @@ namespace TianWen.Lib.Tests;
 /// 2 px point source gets its red and blue peaks displaced and its colour ratio inflated. AHD equalises
 /// the CFA gains before interpolating and undoes them after, so the ratios and centroids survive.
 /// </summary>
-[Collection("Imaging")]
 public class DebayerAhdGainEqualisationTests(ITestOutputHelper output)
 {
     private const int Size = 96;

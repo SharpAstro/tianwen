@@ -14,7 +14,6 @@ namespace TianWen.Lib.Tests;
 /// Region-warp is the Phase 8.2 primitive the tile-pipelined integrator
 /// uses to bound peak RAM by strip rather than full canvas.
 /// </summary>
-[Collection("Imaging")]
 public class WarpRegionAsyncTests
 {
     private const int CanvasW = 48;

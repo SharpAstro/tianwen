@@ -13,7 +13,6 @@ namespace TianWen.Lib.Tests
     /// thing the two injection arms differ in, a level that follows the signal, and a stretch that can
     /// be handed one frame's parameters and applied to another.
     /// </summary>
-    [Collection("Imaging")]
     public class LinearDegradationTests(ITestOutputHelper output)
     {
         private const int W = 96;

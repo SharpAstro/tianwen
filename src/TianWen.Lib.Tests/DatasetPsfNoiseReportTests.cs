@@ -17,7 +17,6 @@ namespace TianWen.Lib.Tests
     /// PSF/noise distribution report from a registered synthetic session and asserts the field-radius
     /// profile, ordered percentiles, and Markdown rendering.
     /// </summary>
-    [Collection("Imaging")]
     public class DatasetPsfNoiseReportTests(ITestOutputHelper output) : IDisposable
     {
         private readonly string _dir = Path.Combine(Path.GetTempPath(), "psfreport-" + Guid.NewGuid().ToString("N")[..8]);

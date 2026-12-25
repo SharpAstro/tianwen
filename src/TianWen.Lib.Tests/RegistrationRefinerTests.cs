@@ -19,7 +19,6 @@ namespace TianWen.Lib.Tests;
 /// <c>SortedStarList(new StarList(new ConcurrentBag&lt;ImagedStar&gt;(...)))</c>
 /// chain -- no FITS I/O needed, so the cases run in &lt; 10 ms each.
 /// </summary>
-[Collection("Imaging")]
 public class RegistrationRefinerTests
 {
     /// <summary>

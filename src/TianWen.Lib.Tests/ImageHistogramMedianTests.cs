@@ -14,7 +14,6 @@ namespace TianWen.Lib.Tests;
 /// dominating the low bins, so both thresholds resolve to the same bin and
 /// the bug stays latent.
 /// </summary>
-[Collection("Imaging")]
 public class ImageHistogramMedianTests
 {
     private static Image Constant(float value, int width, int height)

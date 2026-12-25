@@ -23,7 +23,6 @@ namespace TianWen.Lib.Tests;
 /// exposes no setter -- and the point here is to hand the renderer a CHOSEN triple and see whether it
 /// survives.</para>
 /// </summary>
-[Collection("Imaging")]
 public class StretchLinkedRealImageWhiteBalanceTests(ITestOutputHelper output)
 {
     // A real 3-channel narrowband colour crop, the same frame StretchTests_ColorImagelinked renders.

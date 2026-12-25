@@ -24,7 +24,6 @@ namespace TianWen.Lib.Tests;
 /// both run through one project, on one set of stand-in enhancers, and the chain's last result is the enhance's, pixel
 /// for pixel. This is the enhance retrofit's test (the owner's choices, 2026-11-26): one routine per step.
 /// </summary>
-[Collection("Imaging")]
 public sealed class EnhanceChainTests(ITestOutputHelper output) : IDisposable
 {
     private readonly TempFolders _folders = new();

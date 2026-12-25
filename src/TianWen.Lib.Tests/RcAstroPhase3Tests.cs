@@ -18,7 +18,6 @@ namespace TianWen.Lib.Tests;
 /// Uses a fake <see cref="IRcAstroCli"/> so it runs with no real binary: backend choice
 /// is asserted via which factory ran, tuning via the captured CLI args.
 /// </summary>
-[Collection("Imaging")]
 public class RcAstroPhase3Tests : IDisposable
 {
     private readonly TempFolders _folders = new TempFolders();

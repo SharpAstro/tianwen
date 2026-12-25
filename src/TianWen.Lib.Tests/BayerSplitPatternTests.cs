@@ -19,7 +19,6 @@ namespace TianWen.Lib.Tests;
 /// mixed up the offsets could not accidentally pass -- and the round trip has to return the exact
 /// original mosaic.</para>
 /// </summary>
-[Collection("Imaging")]
 public class BayerSplitPatternTests
 {
     private const float RedValue = 10f, Green1Value = 20f, Green2Value = 30f, BlueValue = 40f;

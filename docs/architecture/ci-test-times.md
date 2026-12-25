@@ -111,8 +111,15 @@ Linux and 934 on Windows (against 1067 and 1228), and the x64 shards start about
   shard names, and by December it needed 13.6 minutes on Windows where the others needed 3 to 5, and hit the job's limit of 15 on
   the next run. From the seventh minute one test ran on four cores: 227 of its classes are in the `Imaging` collection, 11.2 minutes
   one after another, though the collection guards nothing. Its two longest left it, `GiantStarRemovalTests` (197 s: eight runs of the
-  step over five giants each) and `N2nDenoiserTests` (150 s), which leaves a chain of 5.4 minutes. A new test class of more than a few
-  seconds does not belong in `Imaging`.
+  step over five giants each) and `N2nDenoiserTests` (150 s), which leaves a chain of 5.4 minutes.
+- **Two days later it did so again, and the `Imaging` collection is gone** (#2950). Its chain had grown to 454 s of the 696 the shard
+  tested for (run 51766213620), one test at a time from the eighth minute, since every new imaging class copied the attribute from its
+  neighbours: 279 files carried it. It had no definition, no fixture, and nothing its classes shared but one exact reading of a counter
+  of the whole process (`FitsPooledReadTests`), which now asks for its own array. A test class joins a collection only where that
+  collection's definition says what it guards (`EveryTestCollectionSaysWhatItGuardsTests`, with the older undefined ones on a list that
+  only gets shorter). The shards were balanced again from the same run: the last one, which takes every class no other shard names, had
+  gathered 1898 s summed on Windows against 646 to 930, and holds 1054 against 971 to 1031; on Linux x64 2380 against 1025 to 1186
+  became 1437 against 1368 to 1441.
 - **Round 4's test build skips analyzers and XML documentation**, which only report and which `build` still runs over
   the same sources: a full rebuild of the unit test project's graph took 1m55s against 3m50s. The catalog
   preprocessing comes from a cache keyed on its inputs (`.github/actions/catalog-cache`), the Linux x64 shards run

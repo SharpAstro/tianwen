@@ -89,7 +89,6 @@ internal sealed class CancelWhenPlannedOperation(CancellationTokenSource toCance
 /// A set of frames as an image's original (#2467): a folder is an image of the project, its key is every frame's place
 /// and digest, and the digest index beside the store keeps a frame from being read twice to say the same thing.
 /// </summary>
-[Collection("Imaging")]
 public sealed class WorkbenchFrameSetTests : IDisposable
 {
     // Every frame is written under a time the test states, so "its time moved" is a fact here and never the clock's.

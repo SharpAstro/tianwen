@@ -14,7 +14,6 @@ namespace TianWen.Lib.Tests;
 /// giant's chromatic aureole and pedestal (<see cref="GiantStarDraw.Chromatic"/>, <see cref="GiantStarDraw.Pedestal"/>), a giant on
 /// the faintest ground, and a reflection nebula lit from off its star (<see cref="ReflectionNebulae.OffsetScales"/>).
 /// </summary>
-[Collection("Imaging")]
 public class BrightStarLookTests
 {
     private const int Size = 256;

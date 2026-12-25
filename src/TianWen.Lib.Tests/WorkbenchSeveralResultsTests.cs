@@ -88,7 +88,6 @@ internal sealed class SaysExtraOperation : Operation<AddSettings>
 /// A step with fixed inputs that gives several results (#2465, for <c>image denoise --colour</c>): each result is kept
 /// under a key of its own, another image starts from an extra one, and the step is kept only when all are there.
 /// </summary>
-[Collection("Imaging")]
 public sealed class WorkbenchSeveralResultsTests : IDisposable
 {
     private const float Tolerance = 1e-6f;

@@ -18,7 +18,6 @@ namespace TianWen.Lib.Tests
     /// quantise-then-compress, and the assertions below are on the SIZE and on what survives the
     /// round trip, since a storage change that loses the values is worse than the bytes it saved.</para>
     /// </summary>
-    [Collection("Imaging")]
     public class MapSidecarStorageTests : IDisposable
     {
         private const int W = 320;

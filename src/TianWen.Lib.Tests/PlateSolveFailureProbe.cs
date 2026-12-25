@@ -27,7 +27,6 @@ namespace TianWen.Lib.Tests;
 /// successful solve is on the record and a failed one leaves nothing behind at the default level --
 /// backwards, since failure is when the detail is wanted.</para>
 /// </remarks>
-[Collection("Imaging")]
 public class PlateSolveFailureProbe(ITestOutputHelper output)
 {
     private const string PathVar = "TIANWEN_STAR_PROBE_FITS";

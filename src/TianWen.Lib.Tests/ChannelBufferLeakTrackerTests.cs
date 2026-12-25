@@ -29,7 +29,6 @@ namespace TianWen.Lib.Tests
     /// <para>In the <see cref="Collection"/> that serialises against <c>FitsPooledReadTests</c>, which
     /// is the only other suite that produces buffers at <c>WrapPooledPlanes</c>.</para>
     /// </remarks>
-    [Collection("Imaging")]
     [Trait("Category", "DebugOnly")]
     public class ChannelBufferLeakTrackerTests
     {

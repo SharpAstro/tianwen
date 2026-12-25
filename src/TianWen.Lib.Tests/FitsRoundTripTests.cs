@@ -8,7 +8,6 @@ using TianWen.Lib.Devices;
 
 namespace TianWen.Lib.Tests;
 
-[Collection("Imaging")]
 public class FitsRoundTripTests(ITestOutputHelper testOutput)
 {
     [Theory]

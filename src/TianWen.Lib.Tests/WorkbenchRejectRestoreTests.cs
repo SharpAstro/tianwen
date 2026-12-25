@@ -18,7 +18,6 @@ namespace TianWen.Lib.Tests;
 /// Reject and restore a light by hand (#1644): each is a setting of the stack step (so its key changes and the capture folder is never written),
 /// the stack leaves a hand-rejected light out with a fate of its own, and a light the gate dropped that is restored is stacked.
 /// </summary>
-[Collection("Imaging")]
 public sealed class WorkbenchRejectRestoreTests(ITestOutputHelper output) : IDisposable
 {
     private const int FrameSize = 512;

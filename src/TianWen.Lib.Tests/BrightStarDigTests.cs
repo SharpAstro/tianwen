@@ -15,7 +15,6 @@ namespace TianWen.Lib.Tests;
 /// uses cast to float32; the read itself on frames built here with known answers. Parity with <c>dig_read.py</c> on the
 /// held-out masters is the PR's table, not a test: the masters are not in the repo.
 /// </summary>
-[Collection("Imaging")]
 public class BrightStarDigTests
 {
     private const int Size = 400;

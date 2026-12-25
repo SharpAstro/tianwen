@@ -23,7 +23,6 @@ namespace TianWen.Lib.Tests;
 /// colour's own shift, and the photosite then takes the colour its cell gives it, so the shift lives in the SOURCE pixels as the
 /// optics put it. Each strategy runs the same lights; the bound is the same for all of them.
 /// </remarks>
-[Collection("Imaging")]
 public class ColourAlignmentStackingTests(ITestOutputHelper output)
 {
     private const int Size = 256;

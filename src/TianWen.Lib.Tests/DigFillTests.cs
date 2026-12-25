@@ -15,7 +15,6 @@ namespace TianWen.Lib.Tests;
 /// the sky around it, light left standing is lowered within its cap, and nothing else moves. Its agreement with the Python
 /// it was ported from is measured on whole masters by <c>training/star-removal/dig_fill_parity.py</c>, not here.
 /// </summary>
-[Collection("Imaging")]
 public class DigFillTests
 {
     private const int Size = 128;

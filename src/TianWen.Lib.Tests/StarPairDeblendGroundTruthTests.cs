@@ -27,7 +27,6 @@ namespace TianWen.Lib.Tests;
 /// cannot come from a third star. Noise is seeded, so a run is reproducible; the amplitude is well
 /// above the SNR floor, so nothing here is a faint-star detection question.</para>
 /// </remarks>
-[Collection("Imaging")]
 public class StarPairDeblendGroundTruthTests(ITestOutputHelper output)
 {
     private const int Size = 400;

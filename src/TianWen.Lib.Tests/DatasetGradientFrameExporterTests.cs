@@ -19,7 +19,6 @@ namespace TianWen.Lib.Tests;
 /// <see cref="DatasetGradientFrameExporter"/> (gradient-remover-training.md, G2): the session and split a
 /// master maps to, the frame file, and the thin band's level step measured against a known one.
 /// </summary>
-[Collection("Imaging")]
 public sealed class DatasetGradientFrameExporterTests(ITestOutputHelper output) : IDisposable
 {
     private const int W = 512, H = 384, Ring = 6, Strip = 48, Size = 64;

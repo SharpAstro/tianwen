@@ -25,7 +25,6 @@ namespace TianWen.Lib.Tests;
 /// and on the shipped weights, and the rule that it serves only <c>--ai-backend tianwen</c> with a stated kernel (the
 /// owner's call, 2026-10-09; Auto waits on #741).
 /// </summary>
-[Collection("Imaging")]
 public class OnnxTianWenDeconvolverTests(ITestOutputHelper output) : IDisposable
 {
     private readonly TempFolders _temp = new();

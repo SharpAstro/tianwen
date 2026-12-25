@@ -16,7 +16,6 @@ namespace TianWen.Lib.Tests;
 /// <see cref="CoreStars"/> (#2242): inside a protected core the catalogued stars stay removed, and the nucleus, which the
 /// catalogue has no star for, takes the input back as before.
 /// </summary>
-[Collection("Imaging")]
 public class CoreStarsTests(ITestOutputHelper output)
 {
     internal const int Size = 512;

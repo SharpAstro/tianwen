@@ -21,7 +21,6 @@ namespace TianWen.Lib.Tests;
 /// built from, never against a previous output, so a change that makes the fit worse goes red for a
 /// reason the message states.
 /// </summary>
-[Collection("Imaging")]
 public class ClassicalBackgroundExtractorTests(ITestOutputHelper output)
 {
     private const int W = 256;

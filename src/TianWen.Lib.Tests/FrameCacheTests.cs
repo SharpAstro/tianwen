@@ -5,7 +5,6 @@ using Xunit;
 
 namespace TianWen.Lib.Tests;
 
-[Collection("Imaging")]
 public class FrameCacheTests
 {
     private const long Gb = 1024L * 1024L * 1024L;

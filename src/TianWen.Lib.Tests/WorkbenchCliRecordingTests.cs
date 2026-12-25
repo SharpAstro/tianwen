@@ -16,7 +16,6 @@ namespace TianWen.Lib.Tests;
 /// they made or ran, a <c>run</c> keeps the workflow an earlier verb recorded, and a refused <c>run</c> of a folder that is no project
 /// records nothing. The verb is built with a fake <see cref="TianWen.Lib.Devices.IExternal"/> and a fake clock.
 /// </summary>
-[Collection("Imaging")]
 public sealed class WorkbenchCliRecordingTests(ITestOutputHelper output) : IDisposable
 {
     private readonly TempFolders _folders = new();

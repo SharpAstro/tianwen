@@ -17,7 +17,6 @@ namespace TianWen.Lib.Tests;
 /// they came from, and must carry the provenance that keeps the scan from eating them as lights on
 /// the next run.</para>
 /// </summary>
-[Collection("Imaging")]
 public class StackingIntermediateDumpTests(ITestOutputHelper output)
 {
     private static async Task<(GroupResult Result, string StagingDir)> RunAsync(

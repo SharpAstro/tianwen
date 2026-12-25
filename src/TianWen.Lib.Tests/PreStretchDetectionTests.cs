@@ -24,7 +24,6 @@ namespace TianWen.Lib.Tests;
 /// defect was that the FITS path never asked. A test on the detector alone would have passed
 /// throughout.</para>
 /// </summary>
-[Collection("Imaging")]
 public class PreStretchDetectionTests
 {
     [Theory]

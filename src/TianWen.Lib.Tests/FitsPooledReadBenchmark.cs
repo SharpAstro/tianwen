@@ -29,7 +29,6 @@ namespace TianWen.Lib.Tests
     /// <c>TIANWEN_FITS_BENCH_PARALLEL</c> sets the worker count (default 8, the setting that made
     /// the archive survey run out of memory on 32-bit stacks).</para>
     /// </summary>
-    [Collection("Imaging")]
     public class FitsPooledReadBenchmark(ITestOutputHelper output)
     {
         private readonly record struct Measurement(

@@ -36,8 +36,6 @@ namespace TianWen.Lib.Tests;
 /// plausible-looking picture, and a frame fed 100x below the training band did for two weeks.
 /// </para>
 /// </summary>
-// Not in the "Imaging" collection, which runs its classes one at a time for no reason but grouping: this class is
-// among its longest and shares no state with the rest, so it runs beside them (#2054, #2900).
 public class N2nDenoiserTests(ITestOutputHelper output)
 {
     private const string FixtureResource = "TianWen.Lib.Tests.Data.n2n-parity-fixture.json";

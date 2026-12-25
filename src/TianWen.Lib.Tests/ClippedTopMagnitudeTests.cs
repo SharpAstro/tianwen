@@ -13,7 +13,6 @@ namespace TianWen.Lib.Tests;
 /// real star's and a drawn giant's, the match of the plate catalogue's saturated stars to the scene, the per-session line, and the
 /// fallback that is never the virtual flux.
 /// </summary>
-[Collection("Imaging")]
 public class ClippedTopMagnitudeTests
 {
     private const float Clip = 1f;

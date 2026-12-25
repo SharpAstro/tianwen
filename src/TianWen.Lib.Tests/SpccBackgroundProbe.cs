@@ -18,7 +18,6 @@ namespace TianWen.Lib.Tests;
 /// supplies the path, so no absolute path is committed).
 /// </para>
 /// </summary>
-[Collection("Imaging")]
 public class SpccBackgroundProbe(ITestOutputHelper output)
 {
     private const string EnvVar = "TIANWEN_SPCC_BG_PROBE";

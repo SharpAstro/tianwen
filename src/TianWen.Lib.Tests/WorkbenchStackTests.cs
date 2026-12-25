@@ -27,7 +27,6 @@ namespace TianWen.Lib.Tests;
 /// settings are the verb's options that choose what is stacked and how, and every one of them reaches the pipeline
 /// through the verb as it does through the step.
 /// </summary>
-[Collection("Imaging")]
 public sealed class WorkbenchStackTests(ITestOutputHelper output) : IDisposable
 {
     private readonly TempFolders _folders = new();

@@ -28,7 +28,6 @@ namespace TianWen.Lib.Tests;
 /// gated like the rest of the denoiser's (an LFS pointer stub skips them).
 /// </para>
 /// </summary>
-[Collection("Imaging")]
 public class ModelContractTests : IDisposable
 {
     private readonly TempFolders _temp = new();

@@ -11,7 +11,6 @@ namespace TianWen.Lib.Tests;
 /// pick one. The stacker demosaics frames in ADU, where a plain 0.01 is nothing: the noise did pick, and red and blue came out noisier
 /// than the same frame on [0, 1] gave.
 /// </summary>
-[Collection("Imaging")]
 public sealed class VngFrameScaleTests
 {
     private const int Size = 256;
