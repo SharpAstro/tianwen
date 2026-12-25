@@ -12,7 +12,6 @@ namespace TianWen.Lib.Tests;
 /// Pleiads our remover leaves whole, a shoulder past it and a far wing out past the measured halo's reach, drawn from a stream of
 /// its own.
 /// </summary>
-[Collection("Imaging")]
 public class GiantStarTests
 {
     /// <summary>

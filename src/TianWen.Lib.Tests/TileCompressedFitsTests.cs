@@ -22,7 +22,6 @@ namespace TianWen.Lib.Tests
     /// multi-extension FITS, whose image lives in an extension by choice rather than by
     /// necessity, and which was equally unreadable before.</para>
     /// </summary>
-    [Collection("Imaging")]
     public class TileCompressedFitsTests : IDisposable
     {
         private const string Fixture = "tilecompressed.fz";

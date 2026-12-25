@@ -23,7 +23,6 @@ namespace TianWen.Lib.Tests;
 /// shadows and rescale for every rendered pixel, and <c>Histogram.Mean</c> drives
 /// <c>Background()</c>'s mode search, which sets the star-detection threshold.</para>
 /// </remarks>
-[Collection("Imaging")]
 public class HistogramSelectionParityTests
 {
     [Theory]

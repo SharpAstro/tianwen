@@ -25,7 +25,6 @@ namespace TianWen.Lib.Tests;
 /// its reference pixel to wherever the solver canonicalises it, so only the sky at a named pixel is
 /// comparable between two solutions.
 /// </remarks>
-[Collection("Imaging")]
 public class IncrementalSolverTests(ITestOutputHelper output)
 {
     private const int Width = 512;

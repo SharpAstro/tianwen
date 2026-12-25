@@ -18,7 +18,6 @@ namespace TianWen.Lib.Tests;
 /// master's own share, renders each saturated star alone on an empty plate, and reads its linear light at 5 / 8 / 12 px (ring
 /// medians) beside the master's own saturated stars read the same way.
 /// </summary>
-[Collection("Imaging")]
 public sealed class MeasuredSaturatedRenderProbe(ITestOutputHelper output)
 {
     [Fact]

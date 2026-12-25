@@ -6,7 +6,6 @@ using Xunit;
 
 namespace TianWen.Lib.Tests;
 
-[Collection("Imaging")]
 public class WinsorizedSigmaClipRejectorTests
 {
     private static (int kept, float[] mask) RejectWithMask(ReadOnlySpan<float> column, float low = 3f, float high = 3f, int maxIter = 5)

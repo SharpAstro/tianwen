@@ -51,7 +51,6 @@ internal sealed class ServedOperation : Operation<AddSettings>
 /// What serves a step is in its key, and naming it can cost a licence probe (an RC-Astro role asks whether its product
 /// is licensed, #2475's review): a plan asks it once for an operation and its settings, however many steps have them.
 /// </summary>
-[Collection("Imaging")]
 public sealed class WorkbenchServedTests : IDisposable
 {
     private readonly TempFolders _folders = new();

@@ -21,7 +21,6 @@ namespace TianWen.Lib.Tests;
 /// the frame's METADATA (a wrong or missing pixel scale), the fake's own star PROJECTION (positions
 /// that do not agree with the catalog they were drawn from), or the SOLVER.
 /// </summary>
-[Collection("Imaging")]
 public class FakeFieldSolveProbe(ITestOutputHelper output)
 {
     private sealed class OutputLogger(ITestOutputHelper output) : ILogger

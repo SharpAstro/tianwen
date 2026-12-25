@@ -14,7 +14,6 @@ namespace TianWen.Lib.Tests;
 /// stretch, measured back by level. The plane has to be right where the scalar was wrong, in bright structure,
 /// so the test frame has a sky and a bright nebula and every level between.
 /// </summary>
-[Collection("Imaging")]
 public class StretchedNoiseTests(ITestOutputHelper output)
 {
     private const int Size = 384;

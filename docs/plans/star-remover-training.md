@@ -2248,10 +2248,13 @@ there has to stand over its left and its right side each by itself, in three of 
 star does not. A side
 whose light ends in the ragged rows is read once more from 13. One star says little of a spike, for there are neighbours and nebulae
 beside it, so all of that is asked for: both sides, each 6 times over what is left of the light beside that form, the one at most 3 times as high as the
-other, no wider than a star, and at most a degree off. Of the 1,448 bright stars on this camera's 17 photos it finds 28 with such a line. 27 of them are up and
-down (one of those left and right too): 21 stand in the lowest 272 px, five within 320 px of the upper edge, and one 307 px above the lower one. The 28th
-is false and stays: along the row of a star beside the Trapezium (Orion, 2025-10-15, at 1591, 861) it takes 25 px of the nebula's own light, 3 to 10
-noises where the nebula has thousands. A small star that stands on the line is no word
+other, no wider than a star, and at most a degree off. Run by itself on each stored photo, over the 1,448 bright stars of this camera's 17, it finds 28 with
+such a line. 27 of them are up and down (one of those left and right too): 21 stand in the lowest 272 px, five within 320 px of the upper edge, and one 307 px
+above the lower one. That is the reader alone, not the builder: no giant step before it and no shared spikes taken out first. The 28th is false there: along
+the row of a star beside the Trapezium (Orion, 2025-10-15, at 1591, 861) it would take 25 px of the nebula's own light, 3 to 10 noises where the nebula has
+thousands. The truth plate does not have it: built with the giant step first, as `dataset starless-plates` does, the builder names no star of that photo and takes
+nothing there. Two stars of the Statue of Liberty photo that are among the 28 get no line of their own in the builder either, since the giant step takes them.
+A small star that stands on the line is no word
 against it: a star of the Sculptor photo has one 38 px out, and was refused for it at first, though its line is as clear as the others'. Such a bump of up to 8
 rows, 14 px out or further, is left out of the reading, the rest has to say on its own that there is a line, and the line goes on beneath the small star. The rays that the iris of a camera lens gives
 to all of a photo's stars point anywhere, and one that runs a few degrees off the sensor's side looks the same close to the star. So the star is refused where

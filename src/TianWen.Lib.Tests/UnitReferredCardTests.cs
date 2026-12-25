@@ -23,7 +23,6 @@ namespace TianWen.Lib.Tests;
 /// 2.995, which judged by its peak alone is ADU. Read that way its histogram, its background and its star list were empty,
 /// and every step after it in a chain divided the frame by 2.995.
 /// </remarks>
-[Collection("Imaging")]
 public sealed class UnitReferredCardTests(ITestOutputHelper output) : IDisposable
 {
     private const int Width = 512;

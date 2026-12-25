@@ -12,7 +12,6 @@ namespace TianWen.Lib.Tests;
 /// half pair, each half stretched by its OWN stretch as the bake stores it and taken back to linear before the two
 /// are differenced. The truth is the noise the fixture put into each half.
 /// </summary>
-[Collection("Imaging")]
 public class HalfPairNoiseTests(ITestOutputHelper output)
 {
     private const int Size = 256;

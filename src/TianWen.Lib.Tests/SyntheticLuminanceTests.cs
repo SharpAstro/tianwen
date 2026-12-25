@@ -8,7 +8,6 @@ namespace TianWen.Lib.Tests;
 
 /// <summary><see cref="PsfMatch"/>, <see cref="SyntheticLuminance"/> and <see cref="LuminanceDetail"/>: mono channels brought
 /// to one star width, made a luminance, and that luminance's detail given to each channel.</summary>
-[Collection("Imaging")]
 public class SyntheticLuminanceTests(ITestOutputHelper output)
 {
     private const int Size = 384;

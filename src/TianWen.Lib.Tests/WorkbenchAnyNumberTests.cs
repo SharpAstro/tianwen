@@ -95,7 +95,6 @@ internal sealed class SetAndNamedOperation : Operation<AddSettings>
 /// An operation that takes any number of images as a set (#2468, for <c>planetary compose</c>): one step whichever edit
 /// list holds it and in whatever order it names the others, and a result the step may leave out.
 /// </summary>
-[Collection("Imaging")]
 public sealed class WorkbenchAnyNumberTests : IDisposable
 {
     private const float Tolerance = 1e-5f;

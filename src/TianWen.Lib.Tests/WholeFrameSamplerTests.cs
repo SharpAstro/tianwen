@@ -12,7 +12,6 @@ namespace TianWen.Lib.Tests;
 /// (docs/plans/gradient-remover-training.md, section 3 "Edges"): the placement, the partition, and that
 /// an absent edge never enters a mean.
 /// </summary>
-[Collection("Imaging")]
 public class WholeFrameSamplerTests
 {
     [Fact]

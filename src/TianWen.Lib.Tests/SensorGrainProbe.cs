@@ -14,7 +14,6 @@ namespace TianWen.Lib.Tests;
 /// turn), one file per line of TIANWEN_GRAINPROBE_LEVELS (tab separated: name, frames, sky level R G B, one frame's noise
 /// R G B), for a reader that shifts and averages the frames as a stack does and compares the grain with that master's.
 /// </summary>
-[Collection("Imaging")]
 public sealed class SensorGrainProbe(ITestOutputHelper output)
 {
     private const int Size = 264, Frames = 192;

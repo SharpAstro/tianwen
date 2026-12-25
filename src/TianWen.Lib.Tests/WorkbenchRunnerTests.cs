@@ -354,7 +354,6 @@ internal sealed class BreakOperation : Operation<AddSettings>
 /// nothing the second time, a changed setting runs its step and the steps after it and none before, a derived step
 /// stores nothing, and nothing is decided by a file's date.
 /// </summary>
-[Collection("Imaging")]
 public sealed class WorkbenchRunnerTests : IDisposable
 {
     private const float Tolerance = 1e-6f;

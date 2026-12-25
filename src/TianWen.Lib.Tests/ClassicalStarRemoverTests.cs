@@ -40,8 +40,6 @@ public sealed class UnequalSkiesFixture : IAsyncLifetime
 /// compared with the field before the stars were added, noise included, so what is measured is the subtraction's own
 /// error and nothing else.
 /// </summary>
-// Not in the "Imaging" collection, which runs its classes one at a time for no reason but grouping: this class is
-// among its longest and shares no state with the rest, so it runs beside them (#2054).
 public class ClassicalStarRemoverTests(UnequalSkiesFixture unequal, ITestOutputHelper output) : IClassFixture<UnequalSkiesFixture>
 {
     internal const int Size = 1024;
@@ -555,6 +553,42 @@ public class ClassicalStarRemoverTests(UnequalSkiesFixture unequal, ITestOutputH
     [InlineData(CatalogueWord.Silent, StarFitOutcome.TooNarrow, false)]
     public void AStarOfTheCatalogueIsNotPutBackAsStructure(CatalogueWord word, StarFitOutcome refit, bool stays)
         => ClassicalStarRemover.IsStarCalledStructure(new CatalogueFinding(word), refit).ShouldBe(stays);
+
+    /// <summary>
+    /// The same through a build. 121 knots of two to four stars, all of them in the catalogue: one source of one of them is taken by its first fit, and with its
+    /// neighbours out its refit calls it narrower than a star. That was found by looking through 24 such skies; a change of the fit can move it, and then this
+    /// shows nothing until another is found.
+    /// </summary>
+    [Fact(Timeout = 300_000)]
+    public async Task ARefitThatCallsAStarOfTheCatalogueTooNarrowLeavesItTakenOut()
+    {
+        const int Seed = 18;
+        var rng = new Random(Seed);
+        var extra = new List<Injected>();
+        for (var gy = 0; gy < 11; gy++)
+        {
+            for (var gx = 0; gx < 11; gx++)
+            {
+                double x = 60 + (gx * 90) + rng.NextDouble(), y = 60 + (gy * 90) + rng.NextDouble();
+                var peak = Sigma * Math.Exp(Math.Log(12) + (rng.NextDouble() * Math.Log(20)));
+                var count = 2 + rng.Next(3);
+                for (var k = 0; k < count; k++)
+                {
+                    var (r, angle) = (k == 0 ? 0.0 : 1.0 + (5.0 * rng.NextDouble()), rng.NextDouble() * 2 * Math.PI);
+                    extra.Add(new Injected(x + (r * Math.Cos(angle)), y + (r * Math.Sin(angle)), k == 0 ? peak : peak * (0.1 + (0.9 * rng.NextDouble())), false));
+                }
+            }
+        }
+        var field = MakeField(1, Seed, extra: [.. extra]);
+        var plate = await ClassicalStarRemover.BuildAsync(field.Image, ClassicalStarRemoverCatalogueTests.CatalogueOf(field), options: null,
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        // Where its first fit had it, which is what stands when the refit is refused.
+        var there = plate.Stars.Where(static s => Math.Abs(s.X - 64.3) < 1.5 && Math.Abs(s.Y - 866.7) < 1.5).ToArray();
+        output.WriteLine(string.Join("; ", there.Select(static s => $"({s.X:F2}, {s.Y:F2}) {s.Outcome} z={s.Significance:F1} {s.Catalogue}")));
+        there.ShouldContain(static s => Math.Abs(s.X - 64.82) < 0.1 && Math.Abs(s.Y - 867.30) < 0.1 && s.Outcome == StarFitOutcome.Subtracted && s.Catalogue == CatalogueWord.Star);
+        there.ShouldNotContain(static s => s.Outcome == StarFitOutcome.TooNarrow);
+    }
 
     private void TellStarsNear(StarlessPlate plate, double x, double y, double within)
     {

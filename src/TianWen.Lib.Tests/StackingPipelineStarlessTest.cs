@@ -24,7 +24,6 @@ namespace TianWen.Lib.Tests;
 /// (min 1796 / med 3928 / max 65535) returned min = med = max = 1, while the same frame divided by
 /// its container full scale returned min 0.028 / med 0.055 / max 0.14.</para>
 /// </summary>
-[Collection("Imaging")]
 public class StackingPipelineStarlessTest(ITestOutputHelper output)
 {
     /// <summary>

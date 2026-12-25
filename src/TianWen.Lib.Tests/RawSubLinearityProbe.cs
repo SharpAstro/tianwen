@@ -24,7 +24,6 @@ namespace TianWen.Lib.Tests;
 /// <para>Set <c>TIANWEN_LINEARITY_SUBS</c> (a folder of raw subs, not recursive, or semicolon-separated files),
 /// <c>TIANWEN_LINEARITY_OUT</c> (the CSV) and optionally <c>TIANWEN_LINEARITY_MAX</c> (subs at most, default 12).</para>
 /// </summary>
-[Collection("Imaging")]
 public sealed class RawSubLinearityProbe(ITestOutputHelper output)
 {
     private const int SkyInner = 10;

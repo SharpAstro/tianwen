@@ -22,7 +22,6 @@ namespace TianWen.Lib.Tests;
 /// cases print the SHA-256 of every plane (lines starting <c>PLANES</c>) and every <c>Evaluate</c> fit over a sweep of probes
 /// (lines starting <c>FIT</c>), so a refactor can be compared with the output of the code before it.
 /// </summary>
-[Collection("Imaging")]
 public class StagedStrategyTests(ITestOutputHelper output) : IDisposable
 {
     private readonly TempFolders _folders = new();

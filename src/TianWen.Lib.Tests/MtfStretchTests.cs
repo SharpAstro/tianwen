@@ -13,7 +13,6 @@ namespace TianWen.Lib.Tests;
 /// to an ML model's training distribution (e.g. AI4 NAFNet at
 /// target_median = 0.25).
 /// </summary>
-[Collection("Imaging")]
 public class MtfStretchTests
 {
     private const float Eps = 1e-5f;

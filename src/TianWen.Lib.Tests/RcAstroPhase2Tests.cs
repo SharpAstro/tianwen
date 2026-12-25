@@ -18,7 +18,6 @@ namespace TianWen.Lib.Tests;
 /// noise-&gt;strength map, the present+licensed selectors, and CLI-gated
 /// end-to-end smoke tests for both products.
 /// </summary>
-[Collection("Imaging")]
 public class RcAstroPhase2Tests(ITestOutputHelper output)
 {
     [Theory]

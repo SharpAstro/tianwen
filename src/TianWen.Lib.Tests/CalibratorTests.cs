@@ -7,7 +7,6 @@ using Xunit;
 
 namespace TianWen.Lib.Tests;
 
-[Collection("Imaging")]
 public class CalibratorTests
 {
     // 5x3 mono test images (15 floats): deliberately not a multiple of

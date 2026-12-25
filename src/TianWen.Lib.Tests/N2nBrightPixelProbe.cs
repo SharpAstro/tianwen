@@ -30,7 +30,6 @@ namespace TianWen.Lib.Tests;
 /// counted, and every pixel's stretched input (<c>_stretched.fits</c>), so where the large moves sit can be read beyond the
 /// listed few.
 /// </summary>
-[Collection("Imaging")]
 public class N2nBrightPixelProbe(ITestOutputHelper output)
 {
     private const string PathVar = "TIANWEN_N2N_BRIGHT_FITS";

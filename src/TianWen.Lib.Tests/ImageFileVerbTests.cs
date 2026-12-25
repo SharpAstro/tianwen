@@ -23,7 +23,6 @@ namespace TianWen.Lib.Tests;
 /// The image command's verbs about an image as a file, run as the terminal runs them: <c>info</c> (#513), <c>histogram</c> (#514),
 /// <c>debayer</c> (#510), <c>resize</c> (#2281) and <c>convert</c> (#515).
 /// </summary>
-[Collection("Imaging")]
 public sealed class ImageFileVerbTests : IDisposable
 {
     private readonly TempFolders _folders = new();

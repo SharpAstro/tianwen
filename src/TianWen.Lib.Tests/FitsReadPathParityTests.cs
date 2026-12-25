@@ -24,7 +24,6 @@ namespace TianWen.Lib.Tests;
 /// reader quietly refused, by comparing the HDU reader with itself. So each case also says whether the
 /// reader must have taken it.
 /// </remarks>
-[Collection("Imaging")]
 public class FitsReadPathParityTests
 {
     // Odd sizes on purpose: every row and plane ends inside a vector, so the scalar tails run.

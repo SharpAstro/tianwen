@@ -19,7 +19,6 @@ namespace TianWen.Lib.Tests;
 /// steps go on from, how many lights a workflow needs, and which darks are the lights' own camera's. Each was an answer of its own on each
 /// side until 2026-12-22.
 /// </summary>
-[Collection("Imaging")]
 public sealed class WorkbenchImportAgreesWithTheStackTests(ITestOutputHelper output) : IDisposable
 {
     private readonly TempFolders _folders = new();

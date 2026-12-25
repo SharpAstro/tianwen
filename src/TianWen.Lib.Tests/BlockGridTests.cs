@@ -8,7 +8,6 @@ using Xunit;
 namespace TianWen.Lib.Tests;
 
 /// <summary>What a frame's sky is read on place by place (#2815): the picture's blocks, what is read between them, and the robust mean of a block.</summary>
-[Collection("Imaging")]
 public class BlockGridTests(ITestOutputHelper output)
 {
     [Theory]

@@ -28,7 +28,6 @@ namespace TianWen.Lib.Tests;
 /// light count (default 135). It is a measurement, run off the owner's laptop (on DE1 or CI); it asserts only that no phase
 /// stood still past <see cref="LongestSilence"/> while work went on.</para>
 /// </remarks>
-[Collection("Imaging")]
 public sealed class StackPhaseTimingProbe(ITestOutputHelper output)
 {
     /// <summary>The longest the strip may stand still while a phase works: "never stands still for more than a few seconds".</summary>

@@ -14,7 +14,6 @@ namespace TianWen.Lib.Tests;
 /// (k / 3 times a power of two); the measures then on frames built here with known answers. Parity on the real masters
 /// is the PR's table, not a test: the masters are not in the repo.
 /// </summary>
-[Collection("Imaging")]
 public class StarlessCheckTests
 {
     private static double[] Values(int n)

@@ -19,7 +19,6 @@ namespace TianWen.Lib.Tests;
 /// times 65535 fell past the histogram's bins, and the viewer's open failed with "Median and MAD should
 /// have been calculated".
 /// </remarks>
-[Collection("Imaging")]
 public class FitsContradictedRangeTests
 {
     // Odd sizes, so every plane ends inside a vector and the scalar tail runs.

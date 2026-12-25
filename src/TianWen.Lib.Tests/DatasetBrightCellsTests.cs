@@ -12,7 +12,6 @@ namespace TianWen.Lib.Tests;
 /// (<see cref="DatasetCellList"/>). A cell is bright when a tenth of it lies at a level of 0.45 or more and below
 /// 0.95, read as the scorer reads a level: the channels' mean, low-passed, inside the rim.
 /// </summary>
-[Collection("Imaging")]
 public class DatasetBrightCellsTests
 {
     private const int Size = 256;

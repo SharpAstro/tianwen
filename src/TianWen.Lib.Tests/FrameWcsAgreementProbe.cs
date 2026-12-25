@@ -24,7 +24,6 @@ namespace TianWen.Lib.Tests
     /// stale or the detections are not stars, and the solver was right to refuse.</para>
     /// <para>Gated: set <c>TIANWEN_WCS_AGREE_FITS</c> to a plate-solved FITS.</para>
     /// </remarks>
-    [Collection("Imaging")]
     public class FrameWcsAgreementProbe(ITestOutputHelper output)
     {
         [Fact]

@@ -22,7 +22,6 @@ namespace TianWen.Lib.Tests;
 /// Calibrate as a step (#2567): the calibration masters of a capture made once, into the project's masters folder, where the Grade and the
 /// Stack steps after it take each one instead of building it again; its finding lists them and is the file <c>tianwen stack --masters-only</c> writes.
 /// </summary>
-[Collection("Imaging")]
 public sealed class WorkbenchCalibrateTests(ITestOutputHelper output) : IDisposable
 {
     private readonly TempFolders _folders = new();

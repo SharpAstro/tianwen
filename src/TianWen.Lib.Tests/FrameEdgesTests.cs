@@ -56,6 +56,40 @@ public class FrameEdgesTests(ITestOutputHelper output)
         }
     }
 
+    /// <summary>
+    /// The side of the rule that can lose stars: faint ones that it does ask. They lie beside a low step, on the side where it asks, where the rows are no
+    /// noisier than the rest, and no catalogue speaks for them. Each stands out of its row and goes (#2936).
+    /// </summary>
+    [Fact(Timeout = 300_000)]
+    public async Task AFaintStarThatStandsOutOfItsRowBesideAStepIsTakenOut()
+    {
+        const int Step = 960;
+        const double High = 5.0, Faint = 12.0;
+        (double X, double Y)[] stars = [(200.3, Step - 5.2), (420.6, Step - 4.4)];
+        var even = MakeField(1, extra: [.. stars.Select(static at => new Injected(at.X, at.Y, Faint * Sigma, false))], clear: stars);
+        var light = even.Image.GetChannelSpan(0).ToArray();
+        var (planes, absent) = (new float[Size, Size], new BitMatrix(Size, Size));
+        for (var i = 0; i < light.Length; i++)
+        {
+            var (y, x) = Math.DivRem(i, Size);
+            absent[y, x] = !(light[i] > 0);
+            light[i] -= y >= Step && light[i] > 0 ? (float)(High * Sigma) : 0f;
+            planes[y, x] = light[i];
+        }
+        var image = new Image([planes], even.Image.BitDepth, even.Image.MaxValue, 0f, 0f, even.Image.ImageMeta);
+        var plate = await ClassicalStarRemover.BuildAsync(image, cancellationToken: TestContext.Current.CancellationToken);
+
+        foreach (var (x, y) in stars)
+        {
+            var found = plate.Stars.Where(s => Math.Abs(s.X - x) < 1.5 && Math.Abs(s.Y - y) < 1.5).ToArray();
+            output.WriteLine($"star at {x}, {y}: " + string.Join("; ", found.Select(static s => $"({s.X:F1}, {s.Y:F1}) {s.Outcome} z={s.Significance:F1}")));
+            var noises = FrameEdges.NoisesOverItsRow(light, Size, Size, absent, (int)Math.Round(x), (int)Math.Round(y), fwhm: 3.0);
+            output.WriteLine($"{noises:F1} noises over its row");
+            double.IsFinite(noises).ShouldBeTrue("a source that is not weighed against its row shows nothing");
+            found.ShouldContain(static s => s.Outcome == StarFitOutcome.Subtracted && s.Significance <= 20f, $"the star at {x}, {y}");
+        }
+    }
+
     /// <summary>One bright pixel of a photo of plain noise, and how many noises of its row it stands over that row: only where a part of the frames ends near it.</summary>
     [Theory]
     [InlineData("in the open", 100, 60, false)]

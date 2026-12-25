@@ -90,7 +90,6 @@ internal sealed class SaysNamedOperation : Operation<AddSettings>
 /// under its name with the files that belong beside it, the step keeps the list of them, and an image of the project
 /// starts from one by its name.
 /// </summary>
-[Collection("Imaging")]
 public sealed class WorkbenchNamedResultsTests : IDisposable
 {
     private static readonly DateTime Written = new(2026, 11, 20, 21, 0, 0, DateTimeKind.Utc);

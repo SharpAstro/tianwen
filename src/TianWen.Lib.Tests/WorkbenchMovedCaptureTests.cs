@@ -15,7 +15,6 @@ namespace TianWen.Lib.Tests;
 /// renamed or copied to. Until 2026-12-22 project.json held the folder's full path: a moved night was refused as missing, and a copy went on
 /// stacking the original's frames.
 /// </summary>
-[Collection("Imaging")]
 public sealed class WorkbenchMovedCaptureTests : IDisposable
 {
     private readonly TempFolders _folders = new();

@@ -17,7 +17,6 @@ namespace TianWen.Lib.Tests
     /// <c>.fz</c> and a SER capture. Geometry rules (fit inside the edge, keep the aspect, never
     /// upscale) are the shell's contract and are pinned per container.
     /// </summary>
-    [Collection("Imaging")]
     public class ThumbnailRendererTests
     {
         [Fact]

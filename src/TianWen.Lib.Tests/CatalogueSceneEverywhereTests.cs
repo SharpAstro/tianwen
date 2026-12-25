@@ -19,7 +19,6 @@ namespace TianWen.Lib.Tests;
 /// <c>image remove-stars</c>: the enhance program's star split and <c>image combine</c> read it by the same routine
 /// (<see cref="CatalogueScene.ForRemoverAsync"/>), and every step that runs such a remover names the planes in its key (#2722).
 /// </summary>
-[Collection("Imaging")]
 public sealed class CatalogueSceneEverywhereTests
 {
     private const int Size = 64;

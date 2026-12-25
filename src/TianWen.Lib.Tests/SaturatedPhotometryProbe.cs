@@ -26,7 +26,6 @@ namespace TianWen.Lib.Tests;
 /// <para>Set <c>TIANWEN_SATEDGE_BAKE</c>, <c>TIANWEN_SATEDGE_PLATES</c>, <c>TIANWEN_SATEDGE_OUT</c> and
 /// <c>TIANWEN_SATEDGE_SESSIONS</c> as for <see cref="SaturatedEdgeProbe"/>.</para>
 /// </summary>
-[Collection("Imaging")]
 public sealed class SaturatedPhotometryProbe(ITestOutputHelper output)
 {
     [Fact]

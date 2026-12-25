@@ -17,7 +17,6 @@ namespace TianWen.Lib.Tests;
 ///   - the "lifts dim bg above identity" semantic that the old impl
 ///     failed (key regression guard for the port).
 /// </summary>
-[Collection("Imaging")]
 public class GhsCurveTests
 {
     private static Image MakeRamp(int n)

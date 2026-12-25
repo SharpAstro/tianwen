@@ -27,7 +27,6 @@ namespace TianWen.Lib.Tests;
 /// sides cut to the smaller count) and <b>disc</b> (both sides cut to the disc that is in frame at any camera angle,
 /// then to equal counts).</para>
 /// </remarks>
-[Collection("Imaging")]
 public class ScaleLadderProbe(ITestOutputHelper output)
 {
     private const string FramesVar = "TIANWEN_SCALE_LADDER_FRAMES";

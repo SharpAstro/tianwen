@@ -17,7 +17,6 @@ namespace TianWen.Lib.Tests
     /// dither -- the sharpest possible stand-in, since a broad PSF only makes the star EASIER to
     /// tell apart (it is an outlier at each position for the same minority of frames).
     /// </summary>
-    [Collection("Imaging")]
     public class BadPixelAccumulatorTests
     {
         private const int Size = 128;

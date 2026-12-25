@@ -19,7 +19,6 @@ namespace TianWen.Lib.Tests;
 /// moves it, and Blend then places the comet by the two: a step that built its result without the input's metadata would show here as a
 /// missing origin, not as a refusal at run time.
 /// </summary>
-[Collection("Imaging")]
 public sealed class CometChainOriginTests(ITestOutputHelper output) : IDisposable
 {
     private readonly TempFolders _folders = new();
