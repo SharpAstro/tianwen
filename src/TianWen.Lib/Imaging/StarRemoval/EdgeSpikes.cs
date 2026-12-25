@@ -16,12 +16,12 @@ namespace TianWen.Lib.Imaging.StarRemoval;
 /// </para>
 /// <para>
 /// One star alone tells little of a spike, for there are neighbours and nebulae beside it. What an edge does to its light tells it from both: the line goes to both
-/// sides of the star and along the sensor's own sides, is as wide as a star, and has a quarter of the light at twice the distance. Of the 1,752 bright stars on the
-/// 17 photos of the camera with that guider 11 have such a line up and down, one left and right, and one in all of six slanted directions.
+/// sides of the star and along the sensor's own sides, is as wide as a star, and has a quarter of the light at twice the distance. Of the 1,448 bright stars on the
+/// 17 photos of the camera with that guider 14 have such a line, all of them up and down, and 13 of those stand in the lowest 272 px, where 96 of the stars do.
 /// </para>
 /// <para>
-/// A sensor whose pixels have small lenses in rows and columns gives every bright star a faint cross of the same kind. On four photos of a QSI camera 57 of 199 have
-/// it up and down and 45 left and right, and none in any of the slanted directions. Where a photo's stars share it <see cref="SharedSpikes"/> has it already, and no
+/// A sensor whose pixels have small lenses in rows and columns gives every bright star a faint cross of the same kind. On four photos of a QSI camera 52 of 136 have
+/// it up and down and 37 left and right. Where a photo's stars share it <see cref="SharedSpikes"/> has it already, and no
 /// star is asked for another along it: beside the cross of a spider on a photo of Omega Centauri nine of 81 stars were given one, and it changed no more than a
 /// noise of what was left there, as often for the worse.
 /// </para>

@@ -2149,20 +2149,21 @@ star, half a degree off the sensor's own side at most, is as wide as a star, and
 
 **Each star is asked for its own** (`EdgeSpikes`), along the sensor's two directions. One star says little of a spike, for there are neighbours and nebulae
 beside it, so all of that is asked for: both sides, each 6 times over what is left of the light beside that form, the one at most 3 times as high as the
-other, no wider than a star, and at most a degree off. Measured on 13,178 bright stars of 152 photos: of the 1,752 on this camera's 17 photos 11 have such a
-line up and down, one left and right, and one in all of six slanted directions that no edge explains. The rays that the iris of a camera lens gives to all of
-a photo's stars point anywhere, and one that runs a few degrees off the sensor's side looks the same close to the star. So the star is refused where both sides
-have more light along any direction up to 8 degrees off; a neighbour there gives it to one side only. The light is taken out in pieces along it, each colour as
-it was read and falling all the way out, so that a small star on the line is no part of it.
+other, no wider than a star, and at most a degree off. Of the 1,448 bright stars on this camera's 17 photos it finds 14 with such a line, all of them up and
+down, and 13 of those stand in the lowest 272 px, where 96 of the stars do. The last stands by the upper edge. The rays that the iris of a camera lens gives
+to all of a photo's stars point anywhere, and one that runs a few degrees off the sensor's side looks the same close to the star. So the star is refused where
+both sides have more light along any direction up to 8 degrees off; a neighbour there gives it to one side only. The light is taken out in pieces along it,
+each colour as it was read and falling all the way out, so that a small star on the line is no part of it.
 
 **What all of them have must be shared** (`SharedSpikes`). The middle over a photo's bright stars goes by their height, so that a few of the highest can say
 it alone. On the Sculptor photo they did, and all the others lost a line that they never had, up to one and a half noises deep. Now the stars vote. A star has
 it where both of its sides hold at least half of that middle, and it counts for as much as it can tell: fully where that light is four times its own scatter
-over all directions, and less with the square of it where it is not. Two in three must have it. SHARES_BY_PHOTO
+over all directions, and less with the square of it where it is not. Two in three must have it. On the photos whose stars do share a cross 97 (Omega
+Centauri), 86 (the Running Chicken) and 84 (LDN 1622, by the lenses of the sensor's pixels) in 100 of that weight have it, and on the Sculptor photo 48.
 
-**Along a side that a shared spike runs along no star is asked for one of its own.** The shared one is out by then, and what is left there is by how much this star's is
-unlike the others'. Beside the cross of the spider on the photo of Omega Centauri nine of 81 stars were given a line in a trial. It changed what was left there by a
-noise or so, as often for the worse.
+**Along a side that a shared spike runs along no star is asked for one of its own.** The shared one is out by then, and what is left there is by how much this
+star's is unlike the others'. Beside the cross of the spider on the photo of Omega Centauri nine of 81 stars were given a line in a trial. It changed what was
+left there by a noise or so, as often for the worse.
 
 ### R1: the injector
 
