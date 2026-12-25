@@ -429,7 +429,7 @@ public class GiantStarRemovalTests(GiantStarRemovalFixture measured, LitGiantFix
             share[i] = hidden[i] ? 0 : (float)(believed?.Invoke(direction, r) ?? 1);
         }
         var reader = new GiantRays(window);
-        var (rays, fine, lift) = reader.Read(reader.Unroll(plane), reader.Seen(hidden), reader.Seen(hidden), reader.Unroll(share), glow, noise: 1);
+        var (rays, fine, lift, _) = reader.Read(reader.Unroll(plane), reader.Seen(hidden), reader.Seen(hidden), reader.Unroll(share), glow, noise: 1);
         return (window, rays, fine, lift);
     }
 

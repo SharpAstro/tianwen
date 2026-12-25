@@ -51,10 +51,11 @@ public sealed class CombineOperation(
     /// other pixels on such a photo. Version 7 (2026-12-22): its star split takes a giant star out by measurement before
     /// TianWen's own remover sees the master (<see cref="StarRemoval.GiantStarRemoval"/>); the same settings give other pixels on a
     /// master with one. Version 8 (2026-12-23, #2897): so is a giant with a nebula of its own, and the nebula stays. Version 9
-    /// (2026-12-24, #2913): beside a bright neighbour of a giant no hard edge stays and no small star loses a part of itself.</remarks>
+    /// (2026-12-24, #2913): beside a bright neighbour of a giant no hard edge stays and no small star loses a part of itself. Version 10
+    /// (2026-12-25, #2919): what a telescope draws at the same place beside all giants of a photo goes with them.</remarks>
     public override OperationDescription Description { get; } = new(
         Id,
-        Version: 9,
+        Version: 10,
         Title: "Combine",
         Verb: "image combine",
         OperationOutputKind.Stored,

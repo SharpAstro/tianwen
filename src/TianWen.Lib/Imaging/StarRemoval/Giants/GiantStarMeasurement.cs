@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Collections.Immutable;
 using System.Numerics.Tensors;
 using System.Threading;
 using System.Threading.Tasks;
@@ -44,6 +45,7 @@ internal sealed class GiantStarMeasurement
 
     private readonly CancellationToken _cancellationToken;
     private readonly SharedGlow? _shared;
+    private readonly TelescopeLight? _telescope;
     private readonly int _channels;
     private readonly GiantWindow _whole, _inner;
 
@@ -81,6 +83,8 @@ internal sealed class GiantStarMeasurement
     private readonly double[][] _farGround;
     // How much too bright the middle of the photo less the giant is, by the distance: GiantRays.Read, taken off again before the ground is read.
     private readonly double[][] _lift;
+    // How much more or less light than the round one its sides hold, by direction and distance.
+    private readonly float[][] _sides;
     private readonly Profile[] _profiles;
     private GiantReflection? _reflection;
 
@@ -100,9 +104,11 @@ internal sealed class GiantStarMeasurement
     /// <param name="spider">The lines a stronger giant of the photo shows. Every star of a photo has the same spider before it, and a
     /// weaker one's lines are too faint far out to be found: they passed for small stars in a row and stayed on the plate.</param>
     /// <param name="cancellationToken">Ends the measurement.</param>
-    public GiantStarMeasurement(float[][] photo, OtherStars? others, SharedGlow? shared, (double One, double Other)[] spider, CancellationToken cancellationToken)
+    /// <param name="telescope">What the photo's giants, measured before, have shown to be the telescope's light. Null where that is not known.</param>
+    public GiantStarMeasurement(float[][] photo, OtherStars? others, SharedGlow? shared, (double One, double Other)[] spider, CancellationToken cancellationToken,
+        TelescopeLight? telescope = null)
     {
-        (_cancellationToken, _shared, _others) = (cancellationToken, shared, others);
+        (_cancellationToken, _shared, _others, _telescope) = (cancellationToken, shared, others, telescope);
         _channels = photo.Length;
         _photo = Array.ConvertAll(photo, static plane => Array.ConvertAll(plane, static v => float.IsFinite(v) ? v : 0));
         _noData = NoData(_photo);
@@ -148,7 +154,7 @@ internal sealed class GiantStarMeasurement
         _reflectionLight = Planes(InnerSide);
         _ground = Planes(InnerSide);
         _noise = Planes(InnerSide);
-        (_nearGround, _farGround, _lift) = (new double[_channels][], new double[_channels][], new double[_channels][]);
+        (_nearGround, _farGround, _lift, _sides) = (new double[_channels][], new double[_channels][], new double[_channels][], new float[_channels][]);
         _profiles = new Profile[_channels];
     }
 
@@ -178,6 +184,30 @@ internal sealed class GiantStarMeasurement
 
     /// <summary>The small stars fitted near the giant.</summary>
     public IReadOnlyList<NearStar> NearStars => _nearStars ?? [];
+
+    /// <summary>The spots in the giant's glare that were looked at as small stars, as last read.</summary>
+    public ImmutableArray<WeighedSpot> Spots { get; private set; } = [];
+
+    /// <summary>The sides of its glow as last read, for what the giants of its photo have in common; null for a giant with a nebula of its own.</summary>
+    /// <param name="x0">Where the whole window's corner lies on the photo.</param>
+    /// <param name="y0">Where the whole window's corner lies on the photo.</param>
+    public GiantSides? Sides(int x0, int y0)
+    {
+        if (_shared is not null)
+        {
+            return null;
+        }
+        var round = new double[_channels][];
+        for (var c = 0; c < round.Length; c++)
+        {
+            round[c] = new double[GiantRays.Steps];
+            for (var step = 0; step < round[c].Length; step++)
+            {
+                round[c][step] = _profiles[c].At(GiantRays.DistanceOf(step)) / _sigma[c];
+            }
+        }
+        return new GiantSides(x0 + _whole.X, y0 + _whole.Y, round, Array.ConvertAll(_sides, GiantSides.Of));
+    }
 
     /// <summary>
     /// The giant's glow as last read, for what the giants of its photo have in common. Its reflection goes with it: every bright star of the
@@ -802,13 +832,13 @@ internal sealed class GiantStarMeasurement
                 round[i] = (float)profile.At(_inner.Distance[i]);
                 light[i] /= (float)Math.Max(round[i], .2 * _sigma[c]);
             }
-            var (whole, fine, lift) = rays.Read(rays.Unroll(light), seen, open, believed, r => Math.Max(profile.At(r), .2 * _sigma[c]), _sigma[c]);
+            var (whole, fine, lift, sides) = rays.Read(rays.Unroll(light), seen, open, believed, r => Math.Max(profile.At(r), .2 * _sigma[c]), _sigma[c], _telescope?.Sides?[c]);
             var glare = new float[light.Length];
             for (var i = 0; i < glare.Length; i++)
             {
                 glare[i] = round[i] * Math.Max(1 + whole[i], 0);
             }
-            (_profiles[c], _farGround[c], _ground[c], _round[c], _fineRays[c], _glare[c], _lift[c]) = (profile, surface, ground, round, fine, glare, lift);
+            (_profiles[c], _farGround[c], _ground[c], _round[c], _fineRays[c], _glare[c], _lift[c], _sides[c]) = (profile, surface, ground, round, fine, glare, lift, sides);
         });
     }
 
@@ -1044,18 +1074,38 @@ internal sealed class GiantStarMeasurement
         var stars = fit.Search(light, noise, usable, _nearStars, burnt, rounds, threshold);
 
         // What is no star but a piece of the giant's glare goes back to the giant, or the two would feed on each other.
-        var (sure, _) = Check(_form).Judge(OnInner(stars), Array.ConvertAll(Minus(light, fit.Draw(stars)), Inner), GiantLight(), InnerNoise());
-        var kept = new List<NearStar>();
+        var (sure, glare) = Check(_form).Judge(OnInner(stars), Array.ConvertAll(Minus(light, fit.Draw(stars)), Inner), GiantLight(), InnerNoise());
+        var (kept, spots) = (new List<NearStar>(), ImmutableArray.CreateBuilder<WeighedSpot>());
         for (var k = 0; k < stars.Length; k++)
         {
-            if (sure[k] && !IsPieceOfASpike(stars[k]))
+            var isStar = sure[k] && !IsPieceOfASpike(stars[k]);
+            if (glare[k] > NearStarCheck.GlareFrom)
+            {
+                var (dx, dy, share) = (stars[k].X - _whole.X, stars[k].Y - _whole.Y, ShareOfTheGiant(stars[k]));
+                isStar &= _telescope?.Spots?.Has(dx, dy, share) != true;
+                spots.Add(new WeighedSpot(dx, dy, share, isStar));
+            }
+            if (isStar)
             {
                 kept.Add(stars[k]);
             }
         }
+        Spots = spots.ToImmutable();
         _nearStars = [.. kept];
         (_stars, _starsDoubt) = (fit.Draw(_nearStars), fit.DrawDoubt(_nearStars));
         _left = LessSpikesAndStars();
+    }
+
+    // How high a small star stands, as a share of the giant's round light at its place, all colours together.
+    private double ShareOfTheGiant(NearStar star)
+    {
+        var r = Math.Sqrt(((star.X - _whole.X) * (star.X - _whole.X)) + ((star.Y - _whole.Y) * (star.Y - _whole.Y)));
+        var (own, giant) = (0.0, 0.0);
+        for (var c = 0; c < _channels; c++)
+        {
+            (own, giant) = (own + (star.Light[c] / _sigma[c]), giant + (_profiles[c].At(r) / _sigma[c]));
+        }
+        return own / Math.Max(giant, 1e-3);
     }
 
     // Close to the giant a piece of a spike has a star's form. A star on a spike makes that arm brighter than the spider's other

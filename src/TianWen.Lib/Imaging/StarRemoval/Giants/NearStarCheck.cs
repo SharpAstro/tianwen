@@ -21,8 +21,11 @@ namespace TianWen.Lib.Imaging.StarRemoval.Giants;
 internal sealed class NearStarCheck(StarForm form, GiantWindow window, double[] sigma, bool[] burnt, double giantWrong = NearStarCheck.GiantWrong,
     bool amongWisps = false)
 {
-    // The glare begins where the giant's light is this many times the noise, and closest in is where it is that many.
-    private const double GlareFrom = 12, StrongGlareFrom = 150, GlareToPx = 203;
+    /// <summary>The glare begins where the giant's light is this many times the noise.</summary>
+    public const double GlareFrom = 12;
+
+    // Closest in is where it is that many.
+    private const double StrongGlareFrom = 150, GlareToPx = 203;
 
     /// <summary>The share of itself a giant's own light is off by, mostly.</summary>
     public const double GiantWrong = .04;
