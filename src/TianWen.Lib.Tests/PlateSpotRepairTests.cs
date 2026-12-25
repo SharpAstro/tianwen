@@ -179,6 +179,47 @@ public sealed class PlateSpotRepairTests
         middle.ShouldBeGreaterThan(edge - 1.0, $"the spot's middle ({middle:F1} sigma over the sky) is filled from its edge ({edge:F1})");
     }
 
+    [Theory]
+    [InlineData(CatalogueWord.NoStar, true)]
+    [InlineData(CatalogueWord.Star, false)]
+    [InlineData(CatalogueWord.Silent, false)]
+    public void WhatTheStarCatalogueHasNoStarForStaysAndAnyOtherKnotIsFilled(CatalogueWord word, bool stays)
+    {
+        // A point source that the builder left as structure. Where the star catalogue has no star it is a small galaxy or a knot of nebula
+        // (#2933), and the truth keeps it though the finder sees it, down to the light a star beside it would have been filled over.
+        var plate = Scene();
+        var knot = new FittedStar(MissedX, MissedY, Significance: 12f, Amplitude: 12 * Noise, WidthScale: 1.2f, Sky: Sky, LocalSigma: Noise,
+            StarFitOutcome.Knot, Saturated: false, Inpainted: false, CoreResidual: float.NaN, CoreBias: float.NaN, SecondPass: false, HoleDepth: float.NaN, Catalogue: word);
+        var beside = (int)Math.Ceiling(1.5 * Fwhm);
+        var neighbour = new FittedStar(MissedX + beside, MissedY, Significance: 40f, Amplitude: 40 * Noise, WidthScale: 1f, Sky: Sky, LocalSigma: Noise,
+            StarFitOutcome.Subtracted, Saturated: false, Inpainted: false, CoreResidual: 1f, CoreBias: 0f, SecondPass: false, HoleDepth: 0f);
+
+        var outcome = PlateSpotRepair.Repair(ImageOf(plate), absent: null, Fwhm, [knot, neighbour], [], seed: 1);
+        var repaired = PlaneOf(outcome.Plate);
+
+        MeanExcess(plate, MissedX, MissedY, 2).ShouldBeGreaterThan(5.0, "the source is bright in the plate");
+        if (!stays)
+        {
+            MeanExcess(repaired, MissedX, MissedY, 2).ShouldBeInRange(-1.0, 1.0, "a star left as a knot is filled to its sky");
+            outcome.NoStars.ShouldBe(0);
+            return;
+        }
+        outcome.NoStars.ShouldBe(1);
+        var kept = (int)Math.Floor(PlateSpotRepair.ReachPx(knot, Fwhm));
+        kept.ShouldBeGreaterThan((int)Math.Ceiling(PlateSpotRepair.KnotRadiusPx(knot, Fwhm)), "its light reaches further than its own width");
+        for (var y = MissedY - kept; y <= MissedY + kept; y++)
+        {
+            for (var x = MissedX - kept; x <= MissedX + kept; x++)
+            {
+                if (((x - MissedX) * (x - MissedX)) + ((y - MissedY) * (y - MissedY)) <= kept * kept)
+                {
+                    repaired[y, x].ShouldBe(plate[y, x], $"the plate is kept as it is at ({x}, {y}), the star beside it or not");
+                }
+            }
+        }
+        outcome.Filled[(MissedY * Size) + MissedX + beside + (int)Math.Ceiling(1.5 * Fwhm)].ShouldBeTrue("the star beside it is filled beyond");
+    }
+
     [Fact]
     public void AGalaxyTheFrameLiesInsideProtectsNothing()
     {

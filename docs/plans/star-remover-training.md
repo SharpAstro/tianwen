@@ -16654,6 +16654,23 @@ flagged 37 of its 40 cells; the Small Magellanic Cloud's (NGC 292) is the same c
 can push M31 or M33 over the half too, and their nuclei are then filled; `GalaxyNuclei`'s own cut (past 1,000 px
 semi-major axis) does not depend on the frame.
 
+**What the builder kept because the star catalogue has no star there is not filled (2026-12-25, #2948).** The rule above is from a time when a point
+source on a plate was a star that the builder had missed. Since #2903 and #2933 the builder keeps small galaxies and knots of nebula that look like
+stars, for the star catalogue goes deeper there and has none, and it writes that down with them (`Knot`, `NoStar`). The repair filled them again: on
+the 47 tiles of M83's row 244 of them stand out in the photo, and the finished answers held a median of 1 to 4 % of their light; only those in a
+catalogued galaxy's ellipse were whole. So no drawn tile would have shown the model such an object among stars, whatever the plates kept. Now such a
+source stays as far as its own light reaches (`PlateSpotRepair.IsNoStar`, `ReachPx`), seen by the finder or not, and a star beside it is filled up to
+there: on the same tiles and plate the answers hold a median of 100 to 104 % of the light, 233 of the 244 keep four fifths of it where 31 did, and the bright dots
+that are no such source are two, as before. A knot that the catalogue has a star for, or says nothing of, is filled as before.
+
+**The real-photo pairs said the opposite of the plates there, so their loss leaves such sources out.** Their answers are older models' pictures, and those
+models took small galaxies and knots for stars: on the 48 tiles of M83's field 238 such sources stand out in the photo where the loss counts, and the
+answers held a median of 7 % of the light of those up to 10 noises, 1 % of 10 to 20 and nothing of three in four of the brighter ones. The teacher
+mask has no word for them, for it knows the catalogued galaxies alone, and those from 16 px. `tianwen dataset teacher-mask-knots --cache <cache>
+--keep <teacher mask> --plates <store> --out <new mask>` (`TeacherMaskKnots`) takes the mask a round has and leaves out the same sources, as far as the
+repair keeps them (`PlateSpotRepair.KeptRadiusPx`), read from the star tables of the new plates. The table must be of the very stack that the pairs were
+cut from. A photo with no table, or with one from before the star catalogue was asked, is refused, for its pairs would go on teaching it unseen.
+
 **How a spot is filled**, each rule from a fault the screen or a 1:1 look found, and each cause measured, two of them on
 the real plate through the repair itself:
 - The level is carried in from the spot's edge (`FillInward`: a layered start, then the harmonic surface). The light near
