@@ -56,9 +56,31 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
 
     private void EndParkOnItsWay() => Interlocked.CompareExchange(ref _park, ParkProgress.NotParked, ParkProgress.OnItsWay);
 
+    // Counts of the stops given, only ever raised. A move that may wait (EndParkForAMoveAsync, a park) reads its count as it is asked and looks again once the gate is
+    // had: a stop or an abort given meanwhile found nothing of it to stop, so it is not sent after all.
+    private int _aborts;
+    private int _trackingOffs;
+    private int _jogStopsRa;
+    private int _jogStopsDec;
+
+    /// <summary>What ends a waiting tracking-on: an abort, or tracking turned off.</summary>
+    private int TrackingStops => Volatile.Read(ref _aborts) + Volatile.Read(ref _trackingOffs);
+
+    /// <summary>What ends a waiting move of one axis: an abort, or that axis' rate 0.</summary>
+    private int JogStops(TelescopeAxis axis) => Volatile.Read(ref _aborts) + Volatile.Read(ref (axis == TelescopeAxis.Primary ? ref _jogStopsRa : ref _jogStopsDec));
+
+    /// <summary>A goto, flip, park or going home that an abort overtook throws, since its caller would otherwise wait for it and take the mount to be there.</summary>
+    private void ThrowIfAbortedSince(int aborts, string move)
+    {
+        if (Volatile.Read(ref _aborts) != aborts)
+        {
+            throw new InvalidOperationException($"{Name}: {move} was aborted before it began");
+        }
+    }
+
     /// <summary>
     /// Ends a park for a move that takes its place, before that move's first command. A poll that is going on with the park holds <see cref="_gotoRefineInFlight"/>, and it is
-    /// waited out: its next stop would undo the move, or its next slew go on beside it.
+    /// waited out: its next stop would undo the move, or its next slew go on beside it. A stop can be given during that wait, so the caller looks at the counts above after it.
     /// </summary>
     /// <param name="isDoneToo">Whether a mount that got to its park is not parked any more either, as after every move but going home, which goes to the same place.</param>
     private async ValueTask EndParkForAMoveAsync(bool isDoneToo, CancellationToken cancellationToken)
@@ -391,12 +413,18 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
     {
         if (tracking)
         {
+            var stops = TrackingStops;
             await EnsureCanTrackAsync(cancellationToken);
             await EndParkForAMoveAsync(isDoneToo: true, cancellationToken);
+            if (TrackingStops != stops)
+            {
+                return; // turned off again, or aborted, while this waited
+            }
             await TrackAtSiderealAsync(cancellationToken);
         }
         else
         {
+            Interlocked.Increment(ref _trackingOffs);
             Volatile.Write(ref _raMoveOverTracking, 0);
             await SendCommandAsync('K', '1', null, cancellationToken); // decelerate stop RA
         }
@@ -676,8 +704,10 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
     public virtual async ValueTask BeginSlewRaDecAsync(double ra, double dec, CancellationToken cancellationToken)
     {
         EnsureEquatorialAlignment("Slewing to RA/Dec");
+        var aborts = Volatile.Read(ref _aborts);
         await EnsurePositionKnownAsync("A goto", cancellationToken);
         await EndParkForAMoveAsync(isDoneToo: true, cancellationToken);
+        ThrowIfAbortedSince(aborts, "A goto");
         // A slew ends any move riding on tracking: the goto resumes tracking itself.
         Volatile.Write(ref _raMoveOverTracking, 0);
 
@@ -812,7 +842,8 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
     public async ValueTask AbortSlewAsync(CancellationToken cancellationToken)
     {
         // Disarm any pending iterative-goto refinement FIRST -- an abort must not be
-        // followed by a refinement pass chasing the cancelled target, nor by the rest of a park.
+        // followed by a refinement pass chasing the cancelled target, nor by the rest of a park, nor by a move still waiting to be sent.
+        Interlocked.Increment(ref _aborts);
         _gotoTargetRa = double.NaN;
         EndParkOnItsWay();
         Volatile.Write(ref _raMoveOverTracking, 0);
@@ -896,8 +927,17 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
 
         if (rate != 0.0)
         {
+            var stops = JogStops(axis);
             await EnsurePositionKnownAsync("Moving the mount", cancellationToken);
             await EndParkForAMoveAsync(isDoneToo: true, cancellationToken);
+            if (JogStops(axis) != stops)
+            {
+                return; // stopped, or aborted, while this waited: sent now, the axis would run on
+            }
+        }
+        else
+        {
+            Interlocked.Increment(ref (axis == TelescopeAxis.Primary ? ref _jogStopsRa : ref _jogStopsDec));
         }
 
         if (axis is TelescopeAxis.Primary && (Volatile.Read(ref _raMoveOverTracking) == 1 || (rate != 0.0 && await IsTrackingAsync(cancellationToken))))
@@ -1425,6 +1465,7 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
     public async ValueTask SetSideOfPierAsync(PointingState pointingState, CancellationToken cancellationToken)
     {
         EnsureEquatorialAlignment("Set side of pier");
+        var aborts = Volatile.Read(ref _aborts);
         await EnsurePositionKnownAsync("A meridian flip", cancellationToken);
         if (pointingState is not (PointingState.Normal or PointingState.ThroughThePole))
         {
@@ -1443,6 +1484,7 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
         // differs from the current one, so it shares the goto's refinement state and its command-time
         // choice of solution (see _gotoPointingState).
         await EndParkForAMoveAsync(isDoneToo: true, cancellationToken);
+        ThrowIfAbortedSince(aborts, "A meridian flip");
         var ra = await GetRightAscensionAsync(cancellationToken);
         var dec = await GetDeclinationAsync(cancellationToken);
         _gotoPointingState = pointingState;
@@ -1565,6 +1607,7 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
 
     public async ValueTask ParkAsync(CancellationToken cancellationToken)
     {
+        var aborts = Volatile.Read(ref _aborts);
         await EnsurePositionKnownAsync("Parking", cancellationToken);
         // Parking targets a fixed ENCODER position, not a sky position -- disarm any
         // pending iterative-goto refinement or it would chase the old sky target after
@@ -1575,6 +1618,7 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
         var isOut = false;
         try
         {
+            ThrowIfAbortedSince(aborts, "A park");
             // One that fails does not leave an earlier park's answer standing.
             _slewsToPark = 0;
             _park = ParkProgress.OnItsWay;
@@ -1697,10 +1741,12 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
     public async ValueTask FindHomeAsync(CancellationToken cancellationToken)
     {
         EnsureEquatorialAlignment("Going home");
+        var aborts = Volatile.Read(ref _aborts);
         await EnsurePositionKnownAsync("Going home", cancellationToken);
         // Home is an ENCODER position, not a sky one: disarm any pending iterative-goto refinement, as the park does.
         _gotoTargetRa = double.NaN;
         await EndParkForAMoveAsync(isDoneToo: false, cancellationToken);
+        ThrowIfAbortedSince(aborts, "Going home");
         for (var slews = 0; !await StandsAtHomeAsync(cancellationToken); slews++)
         {
             if (slews == MaxSlewsHome)

@@ -387,6 +387,79 @@ public class SkywatcherParkTests(ITestOutputHelper output)
         (await rig.Driver.AtParkAsync(ct)).ShouldBeFalse();
     }
 
+    /// <summary>A move that waits for a poll has sent nothing yet: a stop given meanwhile went out first, and the move after it ran on.</summary>
+    [Theory(Timeout = 30_000)]
+    [InlineData(nameof(IMountDriver.MoveAxisAsync), "release")]
+    [InlineData(nameof(IMountDriver.MoveAxisAsync), "abort")]
+    [InlineData(nameof(IMountDriver.SetTrackingAsync), "off")]
+    [InlineData(nameof(IMountDriver.SetTrackingAsync), "abort")]
+    [InlineData(nameof(IMountDriver.BeginSlewRaDecAsync), "abort")]
+    [InlineData(nameof(IMountDriver.ParkAsync), "abort")]
+    [InlineData(nameof(IMountDriver.FindHomeAsync), "abort")]
+    public async Task AStopGivenWhileAMoveWaitsForAPollIsNotOvertakenByIt(string move, string stop)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var rig = await AwayFromHomeAsync(tracksOn: true, ct);
+        var target = CoordinateUtils.ConditionRA(await rig.Driver.GetSiderealTimeAsync(ct) - 3.0);
+        await rig.Driver.ParkAsync(ct);
+        TrackOnFromThePark(rig);
+        rig.Clock.ExternalTimePump = true;
+        var poll = rig.Driver.IsSlewingAsync(ct).AsTask();
+        await rig.Clock.WaitForFirstWaiterAsync(poll, ct);
+        poll.IsCompleted.ShouldBeFalse("premise: it waits for its slew");
+
+        var moved = move switch
+        {
+            nameof(IMountDriver.MoveAxisAsync) => rig.Driver.MoveAxisAsync(TelescopeAxis.Primary, 1.0, ct).AsTask(),
+            nameof(IMountDriver.SetTrackingAsync) => rig.Driver.SetTrackingAsync(true, ct).AsTask(),
+            nameof(IMountDriver.BeginSlewRaDecAsync) => rig.Driver.BeginSlewRaDecAsync(target, -60.0, ct).AsTask(),
+            nameof(IMountDriver.ParkAsync) => rig.Driver.ParkAsync(ct).AsTask(),
+            _ => rig.Driver.FindHomeAsync(ct).AsTask(),
+        };
+        moved.IsCompleted.ShouldBeFalse("premise: it waits for the poll");
+        var before = rig.Board.CommandLogSnapshot.Length;
+        var stopped = stop switch
+        {
+            "release" => rig.Driver.MoveAxisAsync(TelescopeAxis.Primary, 0.0, ct).AsTask(),
+            "off" => rig.Driver.SetTrackingAsync(false, ct).AsTask(),
+            _ => rig.Driver.AbortSlewAsync(ct).AsTask(),
+        };
+        // The move's own end is looked at below: a goto, park or going home says that it was aborted.
+        await rig.Clock.PumpUntilCompletedAsync(Task.WhenAll(poll, stopped, moved.ContinueWith(static _ => { }, TaskScheduler.Default)), TimeSpan.FromMinutes(1), cancellationToken: ct);
+        await stopped;
+        if (move is nameof(IMountDriver.MoveAxisAsync) or nameof(IMountDriver.SetTrackingAsync))
+        {
+            await moved;
+        }
+        else
+        {
+            await Should.ThrowAsync<InvalidOperationException>(moved);
+        }
+
+        rig.Board.CommandLogSnapshot[before..].ShouldNotContain(static command => command.StartsWith(":J", StringComparison.Ordinal), "nothing was started after the stop");
+        rig.Board.RaMotion.Running.ShouldBeFalse();
+    }
+
+    /// <summary>The release of one axis says nothing about the other.</summary>
+    [Fact(Timeout = 30_000)]
+    public async Task AReleaseOfTheOtherAxisKeepsAMoveThatWaits()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var rig = await AwayFromHomeAsync(tracksOn: true, ct);
+        await rig.Driver.ParkAsync(ct);
+        TrackOnFromThePark(rig);
+        rig.Clock.ExternalTimePump = true;
+        var poll = rig.Driver.IsSlewingAsync(ct).AsTask();
+        await rig.Clock.WaitForFirstWaiterAsync(poll, ct);
+
+        var moved = rig.Driver.MoveAxisAsync(TelescopeAxis.Primary, 1.0, ct).AsTask();
+        await rig.Driver.MoveAxisAsync(TelescopeAxis.Seconary, 0.0, ct);
+        await rig.Clock.PumpUntilCompletedAsync(Task.WhenAll(poll, moved), TimeSpan.FromMinutes(1), cancellationToken: ct);
+        await moved;
+
+        rig.Board.RaMotion.Running.ShouldBeTrue();
+    }
+
     /// <summary>An abort between a poll's look and the start of its slew: the start went out after the stop.</summary>
     [Fact(Timeout = 30_000)]
     public async Task AnAbortAsAPollSendsTheMountOnStopsIt()
