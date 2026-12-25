@@ -124,8 +124,10 @@ internal partial record Session
                 failure = ex;
             }
 
-            failedSince ??= _timeProvider.GetTimestamp();
-            var waited = _timeProvider.GetElapsedTime(failedSince.Value);
+            // One reading for both, so the first failure has waited exactly nothing.
+            var now = _timeProvider.GetTimestamp();
+            failedSince ??= now;
+            var waited = _timeProvider.GetElapsedTime(failedSince.Value, now);
             if (waited >= MaxDeviceSilence)
             {
                 _logger.LogError(failure, "Guider {Guider} has not stopped for {Waited}, and has been asked long enough.", Setup.Guider, waited);

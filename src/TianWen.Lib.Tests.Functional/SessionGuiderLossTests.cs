@@ -411,7 +411,7 @@ public class SessionGuiderLossTests(ITestOutputHelper output)
         {
             refusal.ShouldBe($"The guider is gone and did not come back: {GuiderGone}");
             sinceTheFailure.ShouldBeGreaterThanOrEqualTo(Session.MaxDeviceSilence);
-            sinceTheFailure.ShouldBeLessThan(2 * Session.MaxDeviceSilence);
+            sinceTheFailure.ShouldBeLessThan(Session.MaxDeviceSilence + TimeSpan.FromSeconds(10), "five minutes, and no more than one more wait");
         }
         waits.ShouldBeGreaterThan(0, "it waited before it took the guider for back, or for gone");
     }

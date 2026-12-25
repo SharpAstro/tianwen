@@ -323,7 +323,7 @@ it is waited for ([below](#a-connection-that-is-gone)); one that is only silent 
   because a loop that comes by only every few minutes would otherwise give a device up over two lost replies.
 - **Before a target the mount is waited for as long** (`EnsureMountTracksAsync`). A mount that is gone stops the guiding within seconds, since its
   pulses fail, and that brings the run back to where it asks whether the mount tracks. One that does answer, and does not take the tracking, ends the
-  observing at once, in its own words.
+  observing at once, in its own words. The five minutes there count from the first ask that failed, as for a guider (#2958).
 - **A night that ended this way is told as one.** The flats are still taken, and then the run ends as failed with the device for its reason
   (`_observingEndedBy`), where it read as complete. So does one whose driver used up its reconnects, and one whose mount lost its position, be it only during
   the flats (`FailIfPositionLost`): the mount is not parked then, and somebody has to know.
