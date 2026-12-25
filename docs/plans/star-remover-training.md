@@ -2086,8 +2086,10 @@ look like stars.
 still takes out there in the open (no brighter source has a third of their light at that place), on the eight photos of the table
 below Gaia has 13,714 as stars and 129 as none, 98 of those 129 5 to 6 noises high and 116 under 8: asking the knot rule there could
 only leave stars standing. Where a brighter source does have a third of their light, Gaia has 7,182 of the 10,118 sources still
-taken out as stars, so most of what goes on a brighter star's flank is a star of its own. `Silent` is also what the builder makes
-of `NoStar` on a giant's flank and within 10 px of where the photo or its data ends (`WhereItCounts`).
+taken out as stars. That is a sum over the eight and it differs by photo: the Small Magellanic Cloud has 5,586 of the 10,118, 96 in
+100 of them stars. On the other seven 1,847 of 4,532 are stars, and on Orion, the Helix, the Horsehead and M83's field 81 to 98 in
+100 of what goes on a flank is no star. `Silent` is also what the builder makes of `NoStar` on a giant's flank and within 10 px of
+where the photo or its data ends (`WhereItCounts`).
 
 **Where it does not go so deep, two things tell a knot from a star** (`NebulaKnots`): how bright the nebula is, and whether the source stands over the highest of eight sides
 just past a star's own light, as a star does and a piece of a ridge does not. From 16 noises of nebula on a source has to stand over it by the logarithm of how much more
@@ -2145,6 +2147,26 @@ not is given up for the time being and asked once more when its neighbours are o
 
 Within 70 px of that photo's edge 2,652 sources without a catalogued star had been taken out, and 114 are now. Where the catalogue goes deep enough #2933 would keep them as well;
 this rule holds for a photo without a plate solution too.
+
+**The rows are gone on part of the photos that #2936 names, not on all, and #2936 is open.** They go where the step lies some pixels
+inside the photo and not in its very last rows. Few frames reach those rows, so they are brighter and up to ten times noisier than
+the block of the photo that a source is weighed against. That needs a rule of its own. Finds under 12 noises in the strip of 8 px
+along the step, and in a strip elsewhere (no count yet for the thirteenth photo named, the Lagoon's stack flip=b, 479 before):
+
+| photo | before | now | a strip elsewhere |
+| --- | --- | --- | --- |
+| Orion, colour, 2022-12-03 | 893 | 11 | 14 |
+| Helix, luminance, 2024-08-12 | 607 | 17 | 2 |
+| Helix, 2024-09-03 | 542 | 2 | 8 |
+| Vela, luminance, 2022-12-03 | 952 | 39 | 30 |
+| Vela, colour, 2022-12-03 | 725 | 66 | 41 |
+| Orion, luminance, 2021-11-28 | 322 | 21 | 32 |
+| Centaurus A, 2022-03-12 | 778 | 59 | 97 |
+| Omega Centauri, 2026-02-20 | 829 | 330 | 81 |
+| Orion, luminance, 2022-12-03 | 410 | 410 | 15 |
+| Rosette, 2021-12-31 | 535 | 544 | 43 |
+| Helix, 2025-08-09, the first of two stacks | 112 | 109 | 2 |
+| Helix, 2025-08-09, the second | 109 | 106 | 2 |
 
 #### The spikes that only some of a photo's stars have (2026-12-25, #2939)
 
