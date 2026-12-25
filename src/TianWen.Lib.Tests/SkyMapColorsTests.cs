@@ -127,7 +127,7 @@ public class SkyMapColorsTests
         day.NameOf(ObjectType.Galaxy, isPinned: true, line: 0, alpha: 1f).ShouldBe(day.PinnedMarker);
 
         night.NameOf(ObjectType.HIIReg, isPinned: false, line: 0, alpha: 1f).ShouldBe(night.Nebula);
-        night.NameOf(ObjectType.HIIReg, isPinned: false, line: 1, alpha: 1f).ShouldBe(night.FurtherLines);
+        night.FurtherLines.ShouldBe(night.NameOf(ObjectType.HIIReg, isPinned: false, line: 1, alpha: 1f));
         night.NameOf(ObjectType.HIIReg, isPinned: true, line: 0, alpha: 1f).ShouldBe(night.PinnedMarker);
     }
 
