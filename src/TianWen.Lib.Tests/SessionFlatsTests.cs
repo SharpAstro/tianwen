@@ -168,6 +168,39 @@ public class SessionFlatsTests(ITestOutputHelper output)
         files.ShouldAllBe(f => Directory.GetParent(f)!.Name == "Flat");
     }
 
+    /// <summary>Flats started by hand that took none said "Flats complete", whatever stood in the way.</summary>
+    /// <param name="panel">The panel that the telescope has.</param>
+    /// <param name="why">What the person is told; {0} is the telescope.</param>
+    [Theory(Timeout = 60_000)]
+    [InlineData("none", "No flats were taken. There is no flat panel for {0}. Assign one to it in the equipment, or take sky flats.")]
+    [InlineData("broken", "No flats were taken. The flat panel did not connect for {0}.")]
+    [InlineData("nobody at the switch", "No flats were taken. Nobody said that the flat panel is on for {0}.")]
+    [InlineData("left off", "No flats were taken. The flat panel was too dim for Luminance, Red, Green, Blue. Raise its brightness.")]
+    public async Task RunFlatsOnlyAsync_WhenNoneWereTaken_EndsFailedAndSaysWhy(string panel, string why)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var config = SessionTestHelper.DefaultConfiguration with
+        {
+            FlatSource = FlatIlluminationSource.Calibrator,
+            SetpointCCDTemperature = new SetpointTemp(20, SetpointTempKind.Normal),
+            WarmCamerasOnSessionEnd = false,
+            FlatAduTolerance = 0.01,
+            FlatMaxBrackets = 3,
+            FlatInitialExposure = TimeSpan.FromMilliseconds(1),
+            FlatMinExposure = TimeSpan.FromMilliseconds(1),
+            FlatMaxExposure = TimeSpan.FromMilliseconds(1),
+            UnattendedPromptResponse = panel is "left off" ? UnattendedPromptResponse.Proceed : UnattendedPromptResponse.Decline,
+        };
+        await using var ctx = await SessionTestHelper.CreateSessionAsync(
+            output, configuration: config, withManualCover: panel is "nobody at the switch" or "left off", withFilterWheel: true,
+            coverFactory: panel is "broken" ? sp => new Cover(new BrokenCoverDevice(), sp) : null, cancellationToken: ct);
+
+        await ctx.Session.RunFlatsOnlyAsync(TwilightPeriod.Dusk, ct);
+
+        ctx.Session.FailureReason.ShouldBe(string.Format(System.Globalization.CultureInfo.InvariantCulture, why, ctx.Session.Setup.Telescopes[0].Name));
+        ctx.Session.Phase.ShouldBe(SessionPhase.Failed);
+    }
+
     [Fact(Timeout = 30_000)]
     public async Task TakeFlatsAsync_NoCalibrator_SkipsWithoutWritingFlats()
     {

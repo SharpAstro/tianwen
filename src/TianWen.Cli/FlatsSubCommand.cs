@@ -179,11 +179,13 @@ internal sealed class FlatsSubCommand(
             var written = Math.Max(0, CountFlats(flatsRoot) - before);
             var ok = ended?.Phase is SessionPhase.Complete;
             consoleHost.WriteScrollable($"[flats] {(ok ? "complete" : ended?.Phase.ToString() ?? "lost")}: {written} flat frame(s) written to {flatsRoot}.");
-            if (!ok && ended?.FailureReason is { } reason)
+            // Of a run that is complete too: some of the flats it was asked for may be missing, and a script that goes on with them has to know.
+            var reason = ended?.FailureReason is { Length: > 0 } said ? said : null;
+            if (reason is not null)
             {
                 consoleHost.WriteError($"[flats] {reason}");
             }
-            return ok ? 0 : 2;
+            return ok && reason is null ? 0 : 2;
         });
 
         return flatsCommand;

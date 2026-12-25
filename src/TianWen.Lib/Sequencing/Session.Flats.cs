@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Logging;
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
@@ -13,6 +14,34 @@ namespace TianWen.Lib.Sequencing;
 
 internal partial record Session
 {
+    /// <summary>
+    /// Flats the run was asked for and has none of. It goes on with the next telescope or filter, and whoever started it by hand is told at its end
+    /// (<see cref="RunFlatsOnlyAsync"/>). A night is not failed for its flats, and does not ask.
+    /// </summary>
+    /// <param name="Cause">Why there are none, as a sentence that goes on with "for" and what they are for.</param>
+    /// <param name="For">What they are for: a filter, a telescope.</param>
+    /// <param name="Remedy">What a person can do about it, where there is something.</param>
+    private readonly record struct MissingFlats(string Cause, string For, string? Remedy = null);
+
+    private readonly List<MissingFlats> _missingFlats = [];
+    private int _flatsWritten;
+
+    /// <summary>The flats that are missing, a sentence for each cause: "The sky was too dark already for Ha, OIII. Start them earlier."</summary>
+    private string MissingFlatsInWords()
+        => string.Join(' ', _missingFlats
+            .GroupBy(static missing => (missing.Cause, missing.Remedy), static missing => missing.For)
+            .Select(static group => $"{group.Key.Cause} for {string.Join(", ", group.Distinct())}.{(group.Key.Remedy is { } remedy ? $" {remedy}" : "")}"));
+
+    /// <summary>What a set of flats is for, in words: the filter, with its telescope where there are several; the telescope where it has no filter wheel.</summary>
+    private string FlatSetInWords(OTA telescope, IFilterWheelDriver? filterWheel, int position)
+        => position < 0 || filterWheel is null ? telescope.Name
+            : Setup.Telescopes.Length > 1 ? $"{filterWheel.Filters[position].DisplayName} of {telescope.Name}"
+            : filterWheel.Filters[position].DisplayName;
+
+    private const string NoFlatPanel = "There is no flat panel";
+    private const string NoFlatPanelRemedy = "Assign one to it in the equipment, or take sky flats.";
+    private const string NoFlatImage = "The camera gave no image";
+
     /// <summary>
     /// Automated flat acquisition (end-of-session or on-demand). Dispatches on
     /// <see cref="SessionConfiguration.FlatSource"/>: <see cref="FlatIlluminationSource.TwilightSky"/> runs
@@ -73,6 +102,7 @@ internal partial record Session
             {
                 _logger.LogWarning("Telescope #{TelescopeNumber} '{Name}': no cover/calibrator device; skipping flats (assign a cover/calibrator or a Manual Light Panel to the OTA, or use FlatSource=TwilightSky for sky-flats).",
                     i + 1, telescope.Name);
+                _missingFlats.Add(new MissingFlats(NoFlatPanel, telescope.Name, NoFlatPanelRemedy));
                 continue;
             }
 
@@ -82,6 +112,7 @@ internal partial record Session
             if (!await CatchAsync(ct => cover.ConnectAsync(DeviceHub, ct), cancellationToken).ConfigureAwait(false))
             {
                 _logger.LogWarning("Telescope #{TelescopeNumber} '{Name}': could not connect cover/calibrator; skipping flats for this OTA.", i + 1, telescope.Name);
+                _missingFlats.Add(new MissingFlats("The flat panel did not connect", telescope.Name));
                 continue;
             }
 
@@ -91,6 +122,7 @@ internal partial record Session
             if (await PollDriverReadAsync(coverDriver, coverDriver.GetCalibratorStateAsync, CalibratorStatus.Unknown, cancellationToken) is CalibratorStatus.NotPresent)
             {
                 _logger.LogWarning("Telescope #{TelescopeNumber} '{Name}': cover has no calibrator panel; skipping flats.", i + 1, telescope.Name);
+                _missingFlats.Add(new MissingFlats(NoFlatPanel, telescope.Name, NoFlatPanelRemedy));
                 continue;
             }
 
@@ -111,6 +143,7 @@ internal partial record Session
                 if (!proceed)
                 {
                     _logger.LogInformation("Telescope #{TelescopeNumber} '{Name}': user skipped manual-panel flats.", i + 1, telescope.Name);
+                    _missingFlats.Add(new MissingFlats("Nobody said that the flat panel is on", telescope.Name));
                     continue;
                 }
             }
@@ -119,6 +152,7 @@ internal partial record Session
             if (!await TurnCalibratorOnAndWaitAsync(coverDriver, brightness, i, cancellationToken).ConfigureAwait(false))
             {
                 _logger.LogError("Telescope #{TelescopeNumber} '{Name}': calibrator did not become ready; skipping flats for this OTA.", i + 1, telescope.Name);
+                _missingFlats.Add(new MissingFlats("The flat panel did not come on", telescope.Name));
                 continue;
             }
 
@@ -166,6 +200,7 @@ internal partial record Session
             // Auto-exposure: bracket toward the target level, discarding the metering frames.
             var exposure = Clamp(initialExposure, minExposure, maxExposure);
             TimeSpan? convergedExposure = null;
+            var (cause, remedy) = (NoFlatImage, default(string));
             for (var attempt = 0; attempt < maxBrackets && !cancellationToken.IsCancellationRequested; attempt++)
             {
                 var meteringFrame = await CaptureFlatFrameAsync(otaIndex, exposure, cancellationToken).ConfigureAwait(false);
@@ -207,6 +242,7 @@ internal partial record Session
                 if (decision.Action is FlatExposureAction.Fail)
                 {
                     _logger.LogWarning("Telescope #{TelescopeNumber} filter '{Filter}': {Reason}", otaIndex + 1, filterName, decision.Reason);
+                    (cause, remedy) = level > target ? ("The flat panel was too bright", "Lower its brightness.") : ("The flat panel was too dim", "Raise its brightness.");
                     break;
                 }
 
@@ -216,12 +252,14 @@ internal partial record Session
             if (convergedExposure is not { } converged)
             {
                 _logger.LogWarning("Telescope #{TelescopeNumber} filter '{Filter}': no converged flat exposure; no flats written for this filter.", otaIndex + 1, filterName);
+                _missingFlats.Add(new MissingFlats(cause, FlatSetInWords(telescope, filterWheel, position), remedy));
                 continue;
             }
 
             _logger.LogInformation("Telescope #{TelescopeNumber} filter '{Filter}': converged at {Exposure:F3}s; capturing {Count} flat(s).",
                 otaIndex + 1, filterName, converged.TotalSeconds, flatsPerFilter);
 
+            var writtenBefore = _flatsWritten;
             for (var frame = 0; frame < flatsPerFilter && !cancellationToken.IsCancellationRequested; frame++)
             {
                 _currentActivity = $"OTA {otaIndex + 1} · {filterName} · flat {frame + 1}/{flatsPerFilter}";
@@ -244,6 +282,11 @@ internal partial record Session
 
                 // Publish the kept flat to the GUI live preview (ownership transfer, previous released).
                 PublishFlatPreview(otaIndex, flat);
+            }
+
+            if (_flatsWritten == writtenBefore)
+            {
+                _missingFlats.Add(new MissingFlats(NoFlatImage, FlatSetInWords(telescope, filterWheel, position)));
             }
         }
     }
@@ -374,6 +417,7 @@ internal partial record Session
         _logger.LogInformation("Writing flat FITS file {FitsFilePath}", fitsFilePath);
         await External.WriteFitsFileAsync(image, fitsFilePath);
 
+        _flatsWritten++;
         _lastFramePath = fitsFilePath;
         return fitsFilePath;
     }

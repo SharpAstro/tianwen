@@ -102,9 +102,10 @@ public static class SessionNotes
         _ => null,
     };
 
-    /// <summary>A flat run that has ended in <paramref name="phase"/>.</summary>
+    /// <summary>A flat run that has ended in <paramref name="phase"/>. One that is complete gives a reason too where some of the flats it was asked for are missing.</summary>
     public static SessionNote ForFlatRunEnd(SessionPhase phase, string? failureReason) => phase switch
     {
+        SessionPhase.Complete when failureReason is { Length: > 0 } missing => new SessionNote(NotificationSeverity.Warning, $"Some flats are missing. {missing}", NoteKind.FlatsComplete),
         SessionPhase.Complete => Info(NoteKind.FlatsComplete, "Flats complete"),
         SessionPhase.Aborted => new SessionNote(NotificationSeverity.Warning, failureReason is { Length: > 0 } left ? $"Flat run cancelled. {left}" : "Flat run cancelled", NoteKind.FlatRunCancelled),
         SessionPhase.Failed => new SessionNote(NotificationSeverity.Error, failureReason is { Length: > 0 } why ? $"Flats failed: {why}" : "Flats failed", NoteKind.FlatsFailed),

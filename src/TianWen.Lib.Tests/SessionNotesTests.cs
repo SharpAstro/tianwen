@@ -52,6 +52,15 @@ public class SessionNotesTests
         SessionNotes.ForFlatRunEnd(SessionPhase.Aborted, "Stop the mount.").Message.ShouldBe("Flat run cancelled. Stop the mount.");
     }
 
+    /// <summary>Flats that some filters have none of read "Flats complete", and somebody found out at the next stack.</summary>
+    [Fact]
+    public void AFlatRunThatIsCompleteSaysWhatIsMissing()
+    {
+        SessionNotes.ForFlatRunEnd(SessionPhase.Complete, null).ShouldBe(new SessionNote(NotificationSeverity.Info, "Flats complete", NoteKind.FlatsComplete));
+        SessionNotes.ForFlatRunEnd(SessionPhase.Complete, "30 flats were taken. The sky was too dark already for Ha.").ShouldBe(new SessionNote(
+            NotificationSeverity.Warning, "Some flats are missing. 30 flats were taken. The sky was too dark already for Ha.", NoteKind.FlatsComplete));
+    }
+
     [Fact]
     public void EveryNoteSaysWhatKindOfEventItIs()
     {

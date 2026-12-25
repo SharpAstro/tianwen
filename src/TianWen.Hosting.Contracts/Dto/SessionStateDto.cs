@@ -58,7 +58,9 @@ public sealed class SessionStateDto
 
     public required SessionPhase Phase { get; init; }
     public string? CurrentActivity { get; init; }
-    /// <summary>User-facing reason when <see cref="Phase"/> is Failed (which device / what to check); null otherwise.</summary>
+    /// <summary>
+    /// User-facing reason when <see cref="Phase"/> is Failed (which device / what to check), or what is missing of a flat run that is Complete; null otherwise.
+    /// </summary>
     public string? FailureReason { get; init; }
     public required int TotalFramesWritten { get; init; }
     public required double TotalExposureTimeSeconds { get; init; }
