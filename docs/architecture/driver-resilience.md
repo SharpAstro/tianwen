@@ -323,7 +323,7 @@ it is waited for ([below](#a-connection-that-is-gone)); one that is only silent 
   because a loop that comes by only every few minutes would otherwise give a device up over two lost replies.
 - **Before a target the mount is waited for as long** (`EnsureMountTracksAsync`). A mount that is gone stops the guiding within seconds, since its
   pulses fail, and that brings the run back to where it asks whether the mount tracks. One that does answer, and does not take the tracking, ends the
-  observing at once, in its own words.
+  observing at once, in its own words. The five minutes there count from the first ask that failed, as for a guider (#2958).
 - **A night that ended this way is told as one.** The flats are still taken, and then the run ends as failed with the device for its reason
   (`_observingEndedBy`), where it read as complete. So does one whose driver used up its reconnects, and one whose mount lost its position, be it only during
   the flats (`FailIfPositionLost`): the mount is not parked then, and somebody has to know.
@@ -436,7 +436,7 @@ right. **So a run gives the guider no command but through `Session.Guiding.cs`:*
 
 | Who asks | A guider that does not answer |
 |---|---|
-| Before the slew to a target, and before the guider calibrates (`EnsureGuidingStoppedAsync`) | Is connected again as soon as it is there, and waited for up to five minutes (`MaxDeviceSilence`), with the mount's limits kept meanwhile. Then the run ends: "The guider is gone and did not come back", or "The guider did not stop, so the mount could not be moved", with what it said |
+| Before the slew to a target, and before the guider calibrates (`EnsureGuidingStoppedAsync`) | Is connected again as soon as it is there, and waited for up to five minutes (`MaxDeviceSilence`), counted from the first ask that failed (#2958), with the mount's limits kept meanwhile. Then the run ends: "The guider is gone and did not come back", or "The guider did not stop, so the mount could not be moved", with what it said |
 | A start (`StartGuidingAsync`) | Connects it first. On a target one that was lost as it started repeats the target, three times at most, where a start that failed for another reason passes on to the next: that says something of the target, a lost guider does not. At the calibration the same three times, and then the run ends with what the guider said went wrong, or with what to check. The mount's limits are kept all the while |
 | A stop for a refocus or a meridian flip (`StopGuidingAsync`) | Is noted and nothing waits: the focus is put right and the mount goes over all the same |
 | A dither, the pause for cloud and its end (`TryGuiderAsync`) | Is noted. The imaging loop's next pass asks whether it guides and starts it, as after any loss of the star |
