@@ -277,7 +277,7 @@ The FITS viewer's grid, objects and star marks follow at night; the photo under 
 **The planner's curves have colours for the night.** They went on in blue, purple and teal. At night they are amber, red, olive, orange, yellow and brown,
 which are easier to tell apart than the day's six and cost under half their light. The selected one is drawn twice as wide as the others. The weather
 band above them has no blue any more either (#2856). The Moon at the top of its curve shows its phase at night too: as an emoji in orange, a new Moon had
-looked like a full one.
+looked like a full one. On a very tall chart (a 4K screen at 100 %) no hour or name runs into it any more, by day either.
 
 **A picture has black round it at night.** The FITS viewer and the camera's picture on the Live Session tab had the day's grey there, four fifths of the
 light of a viewer with no picture open. Red, green and blue are red, olive and brown at night, on the toolbar's buttons (#2858) and in the histogram, which

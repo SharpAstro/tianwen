@@ -62,11 +62,11 @@ public sealed class ViewerNightGpuTests(VkViewerGpuFixture gpu, ITestOutputHelpe
     /// The viewer's frame by day and, after F12, the next one at night, both kept as pictures under <paramref name="name"/>; where the picture is in it; and the colour the
     /// night gives the histogram's edge.
     /// </summary>
-    private async Task<(byte[] ByDay, byte[] AtNight, RectF32 Picture, RGBAColor32 Edge)> FramesAsync(AstroImageDocument document, ViewerState state, Func<WcsAnnotation> annotation, string name)
+    private async Task<(byte[] ByDay, byte[] AtNight, RectF32 Picture, RGBAColor32 Edge)> FramesAsync(AstroImageDocument document, ViewerState state, Func<WcsAnnotation> annotation, string name, float dpi = 1f)
     {
         var viewer = gpu.Invoke(() => new VkImageRenderer(gpu.Renderer.ShouldNotBeNull(), Width, Height)
         {
-            DpiScale = 1f, FontPath = AppFace.Text, EmojiFontPath = AppFace.Emoji, Bus = new SignalBus(), Offer = ToolbarOffer.FileViewer.With(ToolbarAction.Enhance),
+            DpiScale = dpi, FontPath = AppFace.Text, EmojiFontPath = AppFace.Emoji, Bus = new SignalBus(), Offer = ToolbarOffer.FileViewer.With(ToolbarAction.Enhance),
         });
 
         byte[] Frame() => gpu.Invoke(() =>
@@ -111,12 +111,13 @@ public sealed class ViewerNightGpuTests(VkViewerGpuFixture gpu, ITestOutputHelpe
 
     /// <summary>
     /// A bluish picture, a level for each channel and a soft bright patch: its histogram is three humps that overlap. And a picture of one channel, with its one curve.
-    /// A strip of either is black, which is a column at the very left of the histogram.
+    /// A strip of either is black and one is white, which are a column at the very left of the histogram and one at its very right.
     /// </summary>
     [Theory(Timeout = 60_000)]
-    [InlineData(3)]
-    [InlineData(1)]
-    public async Task NothingRoundAPictureHasBlueAtNight(int channels)
+    [InlineData(3, 1f)]
+    [InlineData(1, 1f)]
+    [InlineData(3, 1.5f)]
+    public async Task NothingRoundAPictureHasBlueAtNight(int channels, float dpi)
     {
         if (!gpu.VulkanAvailable)
         {
@@ -128,9 +129,9 @@ public sealed class ViewerNightGpuTests(VkViewerGpuFixture gpu, ITestOutputHelpe
         var random = new Random(38);
         var document = await DocumentAsync(channels, imageW, imageH, (c, x, y) =>
         {
-            if (y < 20)
+            if (y is < 20 or >= imageH - 20)
             {
-                return 0f;
+                return y < 20 ? 0f : 1f;
             }
 
             var noise = MathF.Sqrt(-2f * MathF.Log(1f - random.NextSingle())) * MathF.Cos(MathF.Tau * random.NextSingle());
@@ -140,17 +141,19 @@ public sealed class ViewerNightGpuTests(VkViewerGpuFixture gpu, ITestOutputHelpe
         var state = new ViewerState { ShowFileList = true, ShowHistogram = true, ShowInfoPanel = true, StretchMode = StretchMode.None, NeedsTextureUpdate = true, ZoomToFit = false, Zoom = 1f };
         state.ImageFileNames.AddRange(["NGC 7293 Helix.fits", "M 31 Andromeda.fits", "IC 1805 Heart.fits"]);
 
-        var (byDay, atNight, picture, edge) = await FramesAsync(document, state, static () => WcsAnnotation.Empty, $"viewer-{channels}");
+        var (byDay, atNight, picture, edge) = await FramesAsync(document, state, static () => WcsAnnotation.Empty, $"viewer-{channels}-{dpi}", dpi);
 
         BlueOutside(byDay, picture).Count.ShouldBeGreaterThan(Width * Height / 2, "by day the ground and the panels have blue, or the night below proves nothing");
         var (blue, first) = BlueOutside(atNight, picture);
         blue.ShouldBe(0, first);
 
-        // The histogram's box is as black as the ground at night, so it has an edge: round the box and not on it, where the picture's blacks would be under it.
+        // The histogram's box is as black as the ground at night, so it has an edge: round the box and not on it, where the picture's blacks and whites would be under it.
         var (left, top, right, bottom) = FrameOf(atNight, edge);
         (right - left).ShouldBeGreaterThan(200, "the edge of the histogram");
-        var litBlacks = Enumerable.Range(top + 1, bottom - top - 1).Count(y => atNight[(((y * Width) + left + 1) * 4)] > 60);
-        litBlacks.ShouldBeGreaterThan((bottom - top) * 8 / 10, "the column of the picture's blacks, the first inside the edge");
+        var line = (int)MathF.Round(dpi, MidpointRounding.ToEven);
+        int LitIn(int x) => Enumerable.Range(top + line, bottom - top + 1 - (2 * line)).Count(y => atNight[((y * Width) + x) * 4] > 60);
+        LitIn(left + line).ShouldBeGreaterThan((bottom - top) * 8 / 10, "the column of the picture's blacks, the first inside the edge");
+        LitIn(right - line).ShouldBeGreaterThan((bottom - top) * 8 / 10, "the column of its whites, the last inside the edge");
     }
 
     /// <summary>What is drawn over a picture, on a black one: the grid with its degrees, the stars found with their legend, and the poles, rings and arrow of a polar alignment.</summary>

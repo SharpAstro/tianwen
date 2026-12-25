@@ -97,9 +97,12 @@ namespace TianWen.UI.Abstractions
                 histLeft, histTop, histLeft + histW, histTop + histH, Width, Height);
             if (ViewerTheme.HistogramEdge is { } edge)
             {
-                // Round the box, not on it: its first and its last column are a picture's blacks and whites.
-                var width = Scale.ToSurface(1f);
-                RenderLayout(Layout.Builder.Spacer().Stretch().Border(edge, 1f), new RectF32(histLeft - width, histTop - width, histW + (2f * width), histH + (2f * width)));
+                // Round the pixels of the box, not on them: its first and its last column are a picture's blacks and whites. So in whole pixels, as a border is stroked:
+                // at 150 % one design unit is a pixel and a half, and its border two.
+                var line = MathF.Max(1f, MathF.Round(Scale.ToSurface(1f)));
+                var (left, top) = (MathF.Floor(histLeft) - line, MathF.Floor(histTop) - line);
+                var (right, bottom) = (MathF.Ceiling(histLeft + histW) + line, MathF.Ceiling(histTop + histH) + line);
+                RenderLayout(Layout.Builder.Spacer().Stretch().Border(edge, line), new RectF32(left, top, right - left, bottom - top), scale: DesignScale.One);
             }
 
             // The LOG button is a DECLARED node, not four hand-laid rects. The engine measures it,

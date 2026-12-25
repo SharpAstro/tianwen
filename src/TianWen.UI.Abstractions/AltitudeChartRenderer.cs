@@ -1420,40 +1420,49 @@ public static class AltitudeChartRenderer
         }
 
         // The Moon's phase at the peak altitude.
-        if (state.MoonPhaseEmoji is not { } emoji || MoonGlyphRect(state, timeToX, altToY, dpiScale) is not { } phaseRect)
+        if (state.MoonPhaseEmoji is not { } emoji || MoonGlyphRect(state, timeToX, altToY, chartH, dpiScale) is not { } phaseRect)
         {
             return;
         }
 
-        var size = FontSize(chartH, 16, dpiScale);
         if (renderer.ColorGlyphTint is null)
         {
-            renderer.DrawText(emoji, emojiFontPath, size, WhiteColor,
+            renderer.DrawText(emoji, emojiFontPath, MoonPhaseSize(chartH, dpiScale), WhiteColor,
                 phaseRect, TextAlign.Center, TextAlign.Center);
         }
         else
         {
             // Not the emoji where it is tinted: a new Moon is then as bright as a full one. The disc is as large as the emoji, with a line round it,
             // in the colour of its curve.
-            var line = MathF.Max(1f, MathF.Floor(dpiScale));
-            var across = MathF.Round(size) + (2f * line);
+            var across = MoonDiscAcross(chartH, dpiScale);
             var disc = new RectF32(phaseRect.UpperLeft.X + MathF.Round((phaseRect.Width - across) / 2f), phaseRect.UpperLeft.Y + MathF.Round((phaseRect.Height - across) / 2f), across, across);
             var lit = GuiTheme.Palette.Warn;
             MoonPhaseDisc.Draw(renderer, disc, state.MoonIllumination, MeeusMoon.IsLitOnRight(state.MoonWaxing, state.SiteLatitude < 0),
-                lit, dark: GuiTheme.Mix(BackgroundColor, lit, 0.18f), edge: GuiTheme.Palette.DimText, edgeWidth: line);
+                lit, dark: GuiTheme.Mix(BackgroundColor, lit, 0.18f), edge: GuiTheme.Palette.DimText, edgeWidth: MoonDiscLine(dpiScale));
         }
     }
 
     /// <summary>Where the Moon's phase stands, over the highest point of its curve; null where it has none to show.</summary>
-    private static RectInt? MoonGlyphRect(PlannerState state, Func<DateTimeOffset, int> timeToX, Func<double, int> altToY, float dpiScale)
+    private static RectInt? MoonGlyphRect(PlannerState state, Func<DateTimeOffset, int> timeToX, Func<double, int> altToY, int chartH, float dpiScale)
     {
         if (state.MoonPhaseEmoji is null || state.MoonAltitudeProfile is not { Count: > 1 } profile || profile.MaxBy(static p => p.Alt) is not { Alt: > 0 } peak)
         {
             return null;
         }
 
-        return MakeRect(timeToX(peak.Time) - Px(12, dpiScale), altToY(peak.Alt) - Px(20, dpiScale), Px(24, dpiScale), Px(18, dpiScale));
+        // The phase is larger on a taller chart, and its box with it: else the words that keep off the box run into it, and it lies on its own curve.
+        var (width, height) = (Px(24, dpiScale), Px(18, dpiScale));
+        var across = (int)MathF.Ceiling(MoonDiscAcross(chartH, dpiScale));
+        var (wider, taller) = (Math.Max(0, across - width), Math.Max(0, across - height));
+        return MakeRect(timeToX(peak.Time) - Px(12, dpiScale) - (wider / 2), altToY(peak.Alt) - Px(20, dpiScale) - taller, width + wider, height + taller);
     }
+
+    private static float MoonPhaseSize(int chartH, float dpiScale) => FontSize(chartH, 16, dpiScale);
+
+    private static float MoonDiscLine(float dpiScale) => MathF.Max(1f, MathF.Floor(dpiScale));
+
+    /// <summary>How wide the disc is that is drawn at night, the line round it included.</summary>
+    private static float MoonDiscAcross(int chartH, float dpiScale) => MathF.Round(MoonPhaseSize(chartH, dpiScale)) + (2f * MoonDiscLine(dpiScale));
 
     /// <summary>
     /// Draws a dashed curve (alternating dots and gaps) from an array of pixel coordinates.
@@ -1582,7 +1591,7 @@ public static class AltitudeChartRenderer
         string HourOf(DateTimeOffset t) => t.ToOffset(state.SiteTimeZone).ToString("HH:mm");
 
         var words = new PlotWords<TSurface>(renderer, fontFamily, new RectF32(plotX, plotY, plotW, plotH), dpiScale);
-        if (MoonGlyphRect(state, TimeToX, AltToY, dpiScale) is { } moon)
+        if (MoonGlyphRect(state, TimeToX, AltToY, areaH, dpiScale) is { } moon)
         {
             words.KeepOff(new RectF32(moon.UpperLeft.X, moon.UpperLeft.Y, moon.Width, moon.Height));
         }
