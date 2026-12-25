@@ -162,11 +162,12 @@ namespace TianWen.UI.Abstractions
         /// <para>
         /// <see cref="UiPalette.ColorGlyphTint"/> recolours a colour emoji from ContentBg (black) up to Accent (#ff6a00), so the
         /// tab icons keep their shapes in Night's one hue. Chosen 2026-12-19 by its rod index (tools/theme-mocks.py's weights)
-        /// over tianwen's emoji: 8.7 % of what the full-colour emoji cost then. It is 9.9 % since SharpAstro.Fonts 3.4, which draws a
-        /// quarter of every glyph's solid pixels in a colour that has 3:1 on any ground of this palette (EveryEmojiIsSeenAtNightTests).
-        /// SeparatorStrong to Accent (10.8 % then) is the fallback if the darkest outlines are lost at the mount. It is the same Accent tint the orrery backdrop and planet
-        /// bodies are drawn in. Light and Dark state no tint, so their emoji keep their own colours. Built from the roles, never
-        /// a new literal, and ONE static reference: <see cref="Apply"/> compares palettes by reference.
+        /// over tianwen's emoji: 8.7 % of what the full-colour emoji cost then. It is 10.3 % since SharpAstro.Fonts 3.5, which draws a
+        /// quarter of every glyph's solid pixels in a colour that has 3:1 on any ground of this palette, and its outline in one that is
+        /// told apart from it (EveryEmojiIsSeenAtNightTests). SeparatorStrong to Accent (10.8 % then) is the fallback if the darkest
+        /// outlines are lost at the mount. It is the same Accent tint the orrery backdrop and planet bodies are drawn in. Light and
+        /// Dark state no tint, so their emoji keep their own colours. Built from the roles, never a new literal, and ONE static
+        /// reference: <see cref="Apply"/> compares palettes by reference.
         /// </para>
         /// </remarks>
         public static UiPalette NightPalette { get; } = NightRoles with { ColorGlyphTint = new GlyphTint(NightRoles.ContentBg, NightRoles.Accent) };

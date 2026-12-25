@@ -813,8 +813,10 @@ under it, by day too: `SharpAstro.SdlVulkan` guessed from each pixel whether a g
     black has too: of the emoji that the UI draws twelve had less than a quarter of their solid pixels in a colour with 3:1 on a selected
     row, the tabs of the sky map (1.4:1) and of the session setup among them, and a first repair of the emoji's edges made it worse with
     every test green. SharpAstro.Fonts 3.4 lifts each glyph until a quarter of those pixels is 0.7 of the way to the accent, 3.1:1 on a
-    selected row and 3.9:1 on black. The icons' light is 9.9 % of the full colours' for it. `EveryEmojiIsSeenAtNightTests` reads the emoji
-    from the sources of the UI and asks 3:1 on every ground they can rest on.
+    selected row and 3.9:1 on black. By that the house of the side bar lost its roof and the target its outer ring, so 3.5 draws all but
+    the darkest 0.15 of a glyph 0.4 of the way or further (1.5:1 on a selected row), but for what is less bright than that beside its
+    brightest part. The icons' light is 10.3 % of the full colours' for both. `EveryEmojiIsSeenAtNightTests` reads the emoji from the
+    sources of the UI and asks for the bright quarter and for the outline on every ground they can rest on.
   - Tracked by #2848.
 
 ## Moved from CLAUDE.md, 2026-11-15
