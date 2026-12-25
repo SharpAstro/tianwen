@@ -553,7 +553,7 @@ namespace TianWen.UI.Abstractions
             foreach (var marker in Annotation.Markers.IsDefault ? [] : Annotation.Markers)
             {
                 markers.Add(marker.Label is { Length: > 0 } label && WcsAnnotationLayer.ProjectMarker(marker, wcs, layout) is { } placement
-                    ? Written(WcsAnnotationLayer.PlaceMarkerLabel(placement, marker.SizePx, MeasureText(label, AnnotationNameSize), AnnotationNameSize, AnnotationNamePad, pane, written))
+                    ? Written(WcsAnnotationLayer.PlaceMarkerLabel(placement, marker.SizePx, WidthOf(label), AnnotationNameSize, AnnotationNamePad, pane, written))
                     : default);
             }
 
@@ -561,11 +561,13 @@ namespace TianWen.UI.Abstractions
             foreach (var ring in Annotation.Rings.IsDefault ? [] : Annotation.Rings)
             {
                 rings.Add(ring.Label is { Length: > 0 } label && WcsAnnotationLayer.ProjectRing(ring, wcs, layout) is { RadiusScreenPx: >= 1f } placement
-                    ? Written(WcsAnnotationLayer.PlaceRingLabel(placement, MeasureText(label, AnnotationNameSize), AnnotationNameSize, AnnotationNamePad, pane, written))
+                    ? Written(WcsAnnotationLayer.PlaceRingLabel(placement, WidthOf(label), AnnotationNameSize, AnnotationNamePad, pane, written))
                     : default);
             }
 
             return (markers.ToImmutable(), rings.ToImmutable(), written);
+
+            float WidthOf(string label) => MeasureText(label, AnnotationNameSize);
 
             RectF32 Written(RectF32 box)
             {
