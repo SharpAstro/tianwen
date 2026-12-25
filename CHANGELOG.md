@@ -284,8 +284,9 @@ was the brightest thing beside a dark picture. The marks of a polar alignment ha
 the white balance do.
 
 **A polar alignment can be seen under its grid,** by day and at night. The lines of right ascension stood so close at a pole that they covered the camera's
-picture in blue, with a green bar of hours at its top and bottom. They are as far apart now as the lines of declination, at a pole as anywhere. The names of the
-poles, the rings and the centre of rotation no longer lie over each other or run out of the picture. A tick on a button has no white line under it any more.
+picture in blue, with a green bar of hours at its top and bottom. They are as far apart now as the lines of declination, at a pole as anywhere, and where they
+are seconds of time apart their hours say the seconds: in a narrow picture lines beside each other had read the same. The names of the poles, the rings and the
+centre of rotation no longer lie over each other or run out of the picture. A tick or a star on a button has no white line at its edge any more.
 
 **At night what is chosen has an orange edge and orange words on a dark ground.** It was a patch of dark orange whose words were hard to read (2.9:1, now
 6.8:1): the chosen one of a few, a button of the viewer that is on, the slot being filled on the Equipment tab, the planner's rating filter. The buttons that

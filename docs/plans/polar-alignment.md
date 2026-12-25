@@ -328,7 +328,9 @@ labels two solid bars of green. It is 7 % now, the rings and marks included.
   With a pole in the view they are measured half a view away from it. The
   steps in right ascension are whole parts of the 24 hours (15 s, 1 min, 1 h),
   so the grid closes at 0h, and a label is written to the unit of its own
-  step: near a pole a line an hour further on is "10h", not "10h00m".
+  step. Both labels went by the step in declination before: near a pole each
+  hour was "10h00m", and in a picture 10 arcminutes high lines 8 seconds of
+  time apart all read "5h35m".
 - **No name lies over another, and none is cut by the pane's edge while
   another side of its mark has room** (`WcsAnnotationLayer.PlaceMarkerLabel`,
   `PlaceRingLabel`). The poles' names are placed first, then the rings', and
