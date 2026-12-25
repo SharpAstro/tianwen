@@ -2036,6 +2036,9 @@ out the same to the last bit. In the Large Magellanic Cloud five stars of 1,200 
 the catalogue's word (1.4 to 1.9 times the light that shows), and the brightest of them leaves less of the yellow patch that it left. The other small places that came out
 otherwise on these three photos, filled ones mostly, did so by eleven noises at most, and nothing of it is seen.
 
+**The six stored plates**, made again: five are free of such stars. The sixth, Orion's nebula of 2021-11-28, has no plate solution in its file, so nothing changes there and its
+star stands; on a copy with a solution (#2923) it goes. The second stack of the Lagoon has the Hourglass back, which its stored plate had lost.
+
 **What stays.** Where Herschel 36 stood its place is filled a little brighter than the dark lane that it stood at the end of.
 
 #### What the star catalogue would have and has not is no star (2026-12-25, #2933)
