@@ -1067,6 +1067,10 @@ public class WireframeSweepTests
     [InlineData("sky map, layer palette")]
     [InlineData("sky map, selected object")]
     [InlineData("sky map, the Sun's goto asks")]
+    // And the planner, its chart with it (the chart's glyphs, which take a face of their own, are AltitudeChartNightTests').
+    [InlineData("planner")]
+    [InlineData(PlannerNightScene)]
+    [InlineData("planner, suggestions open")]
     public async Task WhatStandsOnTheScreenAllNightSpendsNoBlue(string tab)
     {
         try

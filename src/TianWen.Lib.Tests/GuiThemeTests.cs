@@ -74,6 +74,26 @@ namespace TianWen.Lib.Tests
             Contrast(p.Error, p.PanelBg).ShouldBeGreaterThanOrEqualTo(4.5);
         }
 
+        /// <summary>A category's colour, which has no role to be looked up by: itself by day, and at night its own light in the accent, translucent where it was.</summary>
+        [Fact]
+        public void AColourWithoutARoleIsItsOwnLightAtNight()
+        {
+            var snow = new RGBAColor32(50, 55, 70, 180);
+            GuiTheme.InHueAtNight(snow).ShouldBe(snow);
+            try
+            {
+                GuiTheme.Apply(UiThemeState.Night, desktopIsDark: true);
+                GuiTheme.InHueAtNight(new RGBAColor32(255, 255, 255, 255)).ShouldBe(GuiTheme.NightPalette.Accent);
+                var atNight = GuiTheme.InHueAtNight(snow);
+                (atNight.Blue, atNight.Alpha).ShouldBe(((byte)0, snow.Alpha));
+                atNight.Red.ShouldBeGreaterThan(GuiTheme.InHueAtNight(new RGBAColor32(20, 50, 40, 180)).Red, "a clear hour's fill is the darker one at night too");
+            }
+            finally
+            {
+                GuiTheme.Apply(UiThemeState.Dark, desktopIsDark: true);
+            }
+        }
+
         // Every (text role, surface role) pair the UI actually paints, checked in one place. This exists
         // because eyeballing screenshots missed three real failures that arithmetic caught at once:
         // SeparatorStrong used as placeholder text (1.5-1.9:1, invisible in ALL three states), DimText on

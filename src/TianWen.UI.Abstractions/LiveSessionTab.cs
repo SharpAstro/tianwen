@@ -182,7 +182,7 @@ namespace TianWen.UI.Abstractions
 
         // Per-camera color palette (temp = solid, power = same hue lighter)
         // Categorical: camera index N, no severity to express, so a role lookup would collapse
-        // them onto one another. Stays local and fixed, like the schedule's target colours.
+        // them onto one another. Stays local, like the schedule's target colours.
         private static readonly RGBAColor32[] CameraTempColors =
         [
             new RGBAColor32(0x44, 0x88, 0xff, 0xff), // blue

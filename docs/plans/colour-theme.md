@@ -535,7 +535,8 @@ tests stating the intent, so a later reader finds the reasoning instead of the n
 300 literals to 98, and the 98 are the point: each is either a **categorical series** (schedule
 target N, camera N, weather class, sky-map object class) where a role lookup would collapse
 distinct things onto one colour, or the **two-trace exemption**. Every one carries a comment
-saying which, so a future sweep does not "finish the job" by breaking them.
+saying which, so a future sweep does not "finish the job" by breaking them. (Each of the four has colours for
+the night by now: "The atlas at night" and "The planner's curves at night".)
 
 **A tint has to stay derived, or the sweep just relocates the problem.** Replacing
 `#1a1a24` with a hand-picked "slightly lighter than the panel" is the same frozen literal in a new
@@ -705,6 +706,33 @@ The photo alone was a fifth of the Orion view's light.
 
 What the shaders draw is held by `SkyMapNightGpuTests`: the glow without blue, the stars byte for byte the day's, and no blue on the whole
 tab from the first frame after F12.
+
+## The planner's curves at night (2026-12-25)
+
+The altitude chart draws each target in one of six colours, blue, purple, teal, gold, orange and dark teal, and kept them at night, since a
+target has no role for the palette to look up. The owner asked to look first for colours that work, and to fall back on something else, a line
+pattern say, only where there are none. There are. The search ran over the colours without blue that are 3:1 on each twilight zone of the
+chart and cost about the light of the focus's amber at the most, for the six whose closest two are furthest apart (CIEDE2000):
+
+| Six colours | Closest two | Light, a curve | On the chart |
+|---|---|---|---|
+| The day's | 16 | 0.296 | |
+| From red to amber only | 15 | 0.094 | Three of the six run together |
+| With two that lean to green, as far apart as can be | 21 | 0.116 | Three equally light |
+| **The same hues, no two equally light** | **21** | **0.125** | |
+
+- **`AltitudeChartRenderer.NightTargetColors` is the last of them**: amber, red, olive, orange, dim yellow, brown. Green is spent here because
+  it is what buys the difference. How light a curve is differs from every other's by 3.6 steps of L* or more, since hue is what a
+  dark-adapted eye loses first. The first three are 35 apart, and most nights have no more.
+- **The selected curve is told by its width at night**, 4 units where the others have 2, in its own colour. By day it is a step brighter as
+  well; at night that step is another target's colour.
+- **A category that something else tells apart needs no set of its own**: `GuiTheme.InHueAtNight` gives its own light in the night's hue.
+  The weather band's fills take it (#2856), where the glyph on each says which weather it is.
+- `AltitudeChartNightTests` holds the measures, and reads the pixels of a chart with nine targets, every weather and the Moon for blue. The
+  screen sweep reads the planner's.
+
+The cameras' traces on the Live Session tab were done before this: the accent and the dim ink, where the column says which camera it is. The
+guide graph's two keep the day's, as decided below.
 
 ## Decisions taken
 

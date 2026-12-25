@@ -1,12 +1,15 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 using DIR.Lib;
+using SharpAstro.Png;
 using SharpAstro.Raster;
 using Shouldly;
 using TianWen.Lib.Astrometry.Catalogs;
 using TianWen.Lib.Astrometry.SOFA;
+using TianWen.Lib.Devices;
 using TianWen.Lib.Sequencing;
 using TianWen.UI.Abstractions;
 using TianWen.UI.Shared;
@@ -31,7 +34,7 @@ public sealed class SkyMapNightGpuTests(VkSkyMapGpuFixture gpu) : IClassFixture<
     private static readonly DateTimeOffset When = new(2026, 9, 22, 20, 0, 0, TimeSpan.Zero);
 
     /// <summary>Fainter than which no star is drawn: none is this bright.</summary>
-    private const float NoStars = -30f;
+    internal const float NoStars = -30f;
 
     internal static byte[] InTheTheme(UiThemeState state, Func<byte[]> frame)
     {
@@ -114,8 +117,9 @@ public sealed class SkyMapNightGpuTests(VkSkyMapGpuFixture gpu) : IClassFixture<
 }
 
 /// <summary>
-/// F12 with the atlas open: from the first frame of the night there is no blue on it but the stars' and the planets', which are off here. Every other thing it can
-/// draw is on: the grids, the ground, the figures, objects with their names, a pinned one, the mount, the panels, and an object's photo.
+/// F12 with the atlas open: from the first frame of the night there is no blue on it but the stars', which are left out here, and the planets', which are never in
+/// this view: it looks at the southern horizon from Melbourne, further from the ecliptic than its corners reach. Everything else the atlas draws is on: the grids,
+/// the ground, the figures, objects with their names, a pinned one that is selected as well, the mount, the panels, and an object's photo.
 /// </summary>
 [Collection(GpuCollection.Name)]
 public sealed class SkyMapTabAtNightGpuTests(VkObjectOverlayGpuFixture gpu, ITestOutputHelper output) : IClassFixture<VkObjectOverlayGpuFixture>
@@ -152,12 +156,13 @@ public sealed class SkyMapTabAtNightGpuTests(VkObjectOverlayGpuFixture gpu, ITes
 
         var ct = TestContext.Current.CancellationToken;
         var db = await SharedCatalogDB.InitAsync(ct);
-        db.TryLookupByIndex("M42", out var orion).ShouldBeTrue();
+        db.TryLookupByIndex("NGC 104", out var tucanae).ShouldBeTrue();
         const double latitude = -37.8, longitude = 145.0;
+        var site = SiteContext.Create(latitude, longitude, Instant);
         var planner = new PlannerState
         {
             ObjectDb = db, SiteLatitude = latitude, SiteLongitude = longitude, SiteTimeZone = TimeSpan.FromHours(11), PlanningDate = Instant,
-            Proposals = [new ProposedObservation(new Target(orion.RA, orion.Dec, "M42", orion.Index))],
+            Proposals = [new ProposedObservation(new Target(tucanae.RA, tucanae.Dec, "47 Tucanae", tucanae.Index))],
         };
         var time = new FakeTimeProviderWrapper(Instant);
         var tab = gpu.Invoke(() => new VkSkyMapTab(gpu.Renderer.ShouldNotBeNull())
@@ -193,12 +198,12 @@ public sealed class SkyMapTabAtNightGpuTests(VkObjectOverlayGpuFixture gpu, ITes
         Frame(); // the first frame looks at the pole; the view below is set after it
         var state = tab.State;
         state.Mode = SkyMapMode.Horizon;
-        // Orion's sword in the middle of a view that reaches the northern horizon.
-        (state.CenterRA, state.CenterDec, state.FieldOfViewDeg) = (orion.RA, orion.Dec + 20, 110);
-        state.MagnitudeLimit = -30f;
-        (state.ShowPlanets, state.ShowObjectOverlay, state.ShowDarkNebulae, state.ShowAltAzGrid) = (false, true, true, true);
-        state.MountOverlay = new SkyMapMountOverlay(5.683, -2.46, "EQ6-R", IsSlewing: false, IsTracking: true, SensorFovDeg: (3.0, 2.0));
-        state.Search.InfoPanel = SkyMapInfoPanelData.FromCatalogObject(orion, latitude, longitude, Instant, SiteContext.Create(latitude, longitude, Instant), null, db);
+        // Fifteen degrees over the horizon, below the pole.
+        (state.CenterRA, state.CenterDec, state.FieldOfViewDeg) = ((site.LST + 12) % 24, -(90 + latitude + 15), 60);
+        state.MagnitudeLimit = SkyMapNightGpuTests.NoStars;
+        (state.ShowObjectOverlay, state.ShowDarkNebulae, state.ShowAltAzGrid) = (true, true, true);
+        state.MountOverlay = new SkyMapMountOverlay((site.LST + 10.5) % 24, -62, "EQ6-R", IsSlewing: false, IsTracking: true, SensorFovDeg: (3.0, 2.0));
+        state.Search.InfoPanel = SkyMapInfoPanelData.FromCatalogObject(tucanae, latitude, longitude, Instant, site, null, db);
 
         try
         {
@@ -212,7 +217,10 @@ public sealed class SkyMapTabAtNightGpuTests(VkObjectOverlayGpuFixture gpu, ITes
             var inHue = new ObjectPicture(1, 1, [OneColorPhoto.Color.Red, OneColorPhoto.Color.Green, OneColorPhoto.Color.Blue, 0xFF]).InHue(hue).Rgba;
             var atNight = await FrameWithThePhotoAsync(new RGBAColor32(inHue[0], inHue[1], inHue[2], 0xFF));
             BlueOf(atNight).ShouldBeEmpty("with the photo back in the night's hue");
-            output.WriteLine($"{tab.OverlayCounts}; at night {SkyMapNightGpuTests.Count(atNight).Lit} pixels are lit");
+            var folder = SharedTestData.CreateTempTestOutputDir(nameof(SkyMapTabAtNightGpuTests));
+            await File.WriteAllBytesAsync(Path.Combine(folder, "atlas-by-day.png"), PngWriter.Encode(byDay, Width, Height), ct);
+            await File.WriteAllBytesAsync(Path.Combine(folder, "atlas-at-night.png"), PngWriter.Encode(atNight, Width, Height), ct);
+            output.WriteLine($"{tab.OverlayCounts}; at night {SkyMapNightGpuTests.Count(atNight).Lit} pixels are lit; {folder}");
         }
         finally
         {

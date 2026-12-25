@@ -272,6 +272,10 @@ ground and an object's photo are drawn in orange alone. The stars and the planet
 gave the eye. By day it is as it was, but for the halo of a pinned target on the desktop, which has the orange of its marker now. The FITS viewer's grid,
 objects and star marks follow at night; the photo under them does not, and a saved annotated picture has the day's marks in every theme.
 
+**The planner's curves have colours for the night.** They went on in blue, purple and teal. At night they are amber, red, olive, orange, yellow and brown,
+which are easier to tell apart than the day's six and cost under half their light. The selected one is drawn twice as wide as the others. The weather
+band above them has no blue any more either (#2856).
+
 **At night what is chosen has an orange edge and orange words on a dark ground.** It was a patch of dark orange whose words were hard to read (2.9:1, now
 6.8:1): the chosen one of a few, a button of the viewer that is on, the slot being filled on the Equipment tab, the planner's rating filter. The buttons that
 show a value and change it, on the Equipment tab, the flats and the polar alignment, look as every other button does at night. The control the keyboard is on and

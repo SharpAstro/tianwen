@@ -562,6 +562,23 @@ namespace TianWen.UI.Abstractions
         /// </remarks>
         public static RGBAColor32 SkyBand(float t) => Mix(new RGBAColor32(0, 0, 0, 0xff), Palette.Info, t);
 
+        /// <summary>
+        /// A colour that has no role, a category's, as the theme in force can show it: itself by day, and at night its own light in the night's one hue
+        /// (<see cref="UiPalette.Accent"/>), as the Milky Way and an object's photo are drawn (<see cref="SkyMapColors.Tint"/>). Categories of one light look alike
+        /// then, so something else has to say which is which.
+        /// </summary>
+        public static RGBAColor32 InHueAtNight(RGBAColor32 color)
+        {
+            if (State is not UiThemeState.Night)
+            {
+                return color;
+            }
+
+            var light = (0.2126f * color.RedF) + (0.7152f * color.GreenF) + (0.0722f * color.BlueF);
+            var hue = Palette.Accent;
+            return RGBAColor32.FromFloat(light * hue.RedF, light * hue.GreenF, light * hue.BlueF, color.AlphaF);
+        }
+
         /// <summary>Ink legible on <see cref="SkyBand"/>, which is dark whatever the theme.</summary>
         /// <remarks>
         /// <para>
