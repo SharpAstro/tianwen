@@ -16,9 +16,10 @@ namespace TianWen.Lib.Imaging.StarRemoval;
 /// </para>
 /// <para>
 /// One star alone tells little of a spike, for there are neighbours and nebulae beside it. What an edge does to its light tells it from both: the line goes to both
-/// sides of the star and along the sensor's own sides, is as wide as a star, and has a quarter of the light at twice the distance. Of the 1,448 bright stars on the
-/// 17 photos of the camera with that guider 28 are read as having one: 27 up and down, 21 of them in the lowest 272 px and five within 320 px of the upper edge,
-/// and one false one along the row of a star beside the Trapezium.
+/// sides of the star and along the sensor's own sides, is as wide as a star, and has a quarter of the light at twice the distance. Run by itself on each of the
+/// 17 photos of the camera with that guider, without the giant step or the shared spikes before it, it reads 28 of their 1,448 bright stars as having one: 27 up
+/// and down, 21 of them in the lowest 272 px and five within 320 px of the upper edge, and one false one along the row of a star beside the Trapezium, which the
+/// builder, with the giant step first, does not have.
 /// </para>
 /// <para>
 /// A sensor whose pixels have small lenses in rows and columns gives every bright star a faint cross of the same kind. On four photos of a QSI camera 58 of 136 have

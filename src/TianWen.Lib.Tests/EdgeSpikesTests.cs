@@ -172,6 +172,24 @@ public class EdgeSpikesTests(ITestOutputHelper output)
         }
     }
 
+    /// <summary>
+    /// A line is looked for by the three pixels of its middle and taken out by its whole width. With no data two pixels beside it over the star, the look finds it
+    /// on both sides and only the lower one has light to take, and an edge's line goes to both.
+    /// </summary>
+    [Fact]
+    public void ALineWithLightToTakeOnOneSideOnlyIsLeft()
+    {
+        var (planes, star) = Photo(static (dx, dy) => Bent(dy, dx, 25.0));
+        EdgeSpikes.Read(planes, Side, Side, absent: null, star, shared: []).ShouldNotBeNull();
+        var absent = new BitMatrix(Side, Side);
+        for (var y = 0; y < (int)Y - 6; y++)
+        {
+            absent[y, (int)X + 2] = true;
+        }
+
+        EdgeSpikes.Read(planes, Side, Side, absent, star, shared: []).ShouldBeNull();
+    }
+
     [Theory]
     [InlineData("nothing")]
     [InlineData("one side")]
