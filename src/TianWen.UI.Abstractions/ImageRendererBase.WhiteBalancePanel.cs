@@ -88,9 +88,9 @@ namespace TianWen.UI.Abstractions
 
         private static readonly RGBAColor32[] WbChannelFill =
         [
-            RGBAColor32.FromFloat(0.85f, 0.32f, 0.32f, 1f),
-            RGBAColor32.FromFloat(0.34f, 0.74f, 0.38f, 1f),
-            RGBAColor32.FromFloat(0.38f, 0.56f, 0.92f, 1f),
+            ViewerTheme.WhiteBalanceDials.Red,
+            ViewerTheme.WhiteBalanceDials.Green,
+            ViewerTheme.WhiteBalanceDials.Blue,
         ];
 
         private static readonly string[] WbChannelLabels = ["R", "G", "B"];

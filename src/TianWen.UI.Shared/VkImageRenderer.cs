@@ -26,17 +26,6 @@ public class VkImageRenderer : ImageRendererBase<VulkanContext>, IDisposable
     private StretchMode? _histogramLastStretchMode;
     private float _histogramLastNormFactor;
 
-    /// <summary>
-    /// Grid spacing options in arcseconds, from fine to coarse.
-    /// Must match the base class for WCS grid shader parameters.
-    /// </summary>
-    private static readonly double[] GridSpacingsArcsec =
-    [
-        1, 2, 5, 10, 15, 30,                           // sub-arcminute
-        60, 120, 300, 600, 900, 1800,                   // arcminutes
-        3600, 7200, 18000, 36000, 90000, 180000,        // degrees
-    ];
-
     public VkImageRenderer(VkRenderer renderer, uint width, uint height) : base(renderer)
     {
         _renderer = renderer;
@@ -148,16 +137,16 @@ public class VkImageRenderer : ImageRendererBase<VulkanContext>, IDisposable
     /// <remarks>
     /// <b>Cleared to the pane's own ground, not to black.</b> This layer covers the WHOLE pane, so
     /// its clear colour is what shows everywhere the picture does not reach -- which makes it the
-    /// letterbox, and the letterbox has a stated colour (<see cref="ImageRendererBase{TSurface}.CanvasBackground"/>,
-    /// 0x1a1a1a in tianwen-fits and 0x121218 in the GUI, each matching the colour its host clears the
-    /// window to). Hard-coded black here meant the ground CHANGED with the cache: black while the
+    /// letterbox, and the letterbox has a stated colour (<see cref="ImageRendererBase{TSurface}.CanvasGround"/>,
+    /// 0x1a1a1a in tianwen-fits and 0x121218 in the GUI, black in either at night, each matching the colour its host
+    /// clears the window to). Hard-coded black here meant the ground CHANGED with the cache: black while the
     /// layer was in use, the canvas colour on every path that declines it (the A/B split, the sky
     /// behind the frame, the first frame after a load). Reported on auto-crop, which is simply where
     /// it becomes obvious -- cropping shrinks the picture, so there is suddenly enough letterbox to
     /// see the difference in.
     /// </remarks>
     protected override bool TryBeginCachedLayerPass(int width, int height)
-        => _renderer.BeginCachedLayer((uint)width, (uint)height, CanvasBackground);
+        => _renderer.BeginCachedLayer((uint)width, (uint)height, CanvasGround);
 
     /// <inheritdoc/>
     protected override void EndCachedLayerPass() => _renderer.EndCachedLayer();
@@ -353,23 +342,10 @@ public class VkImageRenderer : ImageRendererBase<VulkanContext>, IDisposable
             // strips that also shrink the pane, and it quietly tied grid spacing to the PROJECTION dims
             // -- so drawing this same quad into a differently sized target would change the spacing for
             // no reason the caller could see.
-            var pane = ImageAreaRect;
-            var viewImagePixels = MathF.Min(pane.Width, pane.Height) / state.Zoom;
-            var viewArcsec = viewImagePixels * pixelScaleArcsec;
-            var spacingArcsec = GridSpacingsArcsec[^1];
-            foreach (var candidate in GridSpacingsArcsec)
-            {
-                if (candidate >= viewArcsec / 8.0)
-                {
-                    spacingArcsec = candidate;
-                    break;
-                }
-            }
-
-            var spacingRad = (float)(spacingArcsec / 3600.0 * (Math.PI / 180.0));
-            var spacingRArad = (float)(spacingArcsec / 3600.0 / 15.0 * (Math.PI / 12.0));
-            gridSpacingRA = spacingRArad;
-            gridSpacingDec = spacingRad;
+            // GridSpacing reads it, and the labels are written by the same spacing.
+            var spacing = GridSpacing(state, gw);
+            gridSpacingRA = (float)(spacing.RaHours * (Math.PI / 12.0));
+            gridSpacingDec = (float)(spacing.DecDegrees * (Math.PI / 180.0));
             gridLineWidth = (float)(1.5 * pixelScaleArcsec / state.Zoom / 3600.0 * (Math.PI / 180.0));
 
             crPix1 = (float)gw.CRPix1;
@@ -476,7 +452,8 @@ public class VkImageRenderer : ImageRendererBase<VulkanContext>, IDisposable
             channelCount: histogram.ChannelCount,
             logPeak: histogram.LogPeak,
             linearPeak: histogram.LinearPeak,
-            logScale: state.HistogramLogScale);
+            logScale: state.HistogramLogScale,
+            curves: histogram.ChannelCount >= 3 ? ViewerTheme.HistogramCurves : ViewerTheme.HistogramCurves with { Red = ViewerTheme.HistogramCurve });
 
         _fitsPipeline.RecordHistogramDraw(
             cmd,

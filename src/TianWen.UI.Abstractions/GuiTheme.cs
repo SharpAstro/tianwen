@@ -162,10 +162,12 @@ namespace TianWen.UI.Abstractions
         /// <para>
         /// <see cref="UiPalette.ColorGlyphTint"/> recolours a colour emoji from ContentBg (black) up to Accent (#ff6a00), so the
         /// tab icons keep their shapes in Night's one hue. Chosen 2026-12-19 by its rod index (tools/theme-mocks.py's weights)
-        /// over tianwen's emoji: 8.7 % of what the full-colour emoji cost today. SeparatorStrong to Accent (10.8 %) is the
-        /// fallback if the darkest outlines are lost at the mount. It is the same Accent tint the orrery backdrop and planet
-        /// bodies are drawn in. Light and Dark state no tint, so their emoji keep their own colours. Built from the roles, never
-        /// a new literal, and ONE static reference: <see cref="Apply"/> compares palettes by reference.
+        /// over tianwen's emoji: 8.7 % of what the full-colour emoji cost then. It is 10.3 % since SharpAstro.Fonts 3.5, which draws a
+        /// quarter of every glyph's solid pixels in a colour that has 3:1 on any ground of this palette, and its outline in one that is
+        /// told apart from it (EveryEmojiIsSeenAtNightTests). SeparatorStrong to Accent (10.8 % then) is the fallback if the darkest
+        /// outlines are lost at the mount. It is the same Accent tint the orrery backdrop and planet bodies are drawn in. Light and
+        /// Dark state no tint, so their emoji keep their own colours. Built from the roles, never a new literal, and ONE static
+        /// reference: <see cref="Apply"/> compares palettes by reference.
         /// </para>
         /// </remarks>
         public static UiPalette NightPalette { get; } = NightRoles with { ColorGlyphTint = new GlyphTint(NightRoles.ContentBg, NightRoles.Accent) };
@@ -337,7 +339,7 @@ namespace TianWen.UI.Abstractions
         public static RGBAColor32 ReadableInkWhenLit(RGBAColor32 fill, RGBAColor32 lit, RGBAColor32 ink) => ReadableOnBoth(fill, lit, ink);
 
         // The ink moved toward the one of the two fills' best inks that does better on the worse of them, to the first tenth that is read on both.
-        private static RGBAColor32 ReadableOnBoth(RGBAColor32 fill, RGBAColor32 lit, RGBAColor32 ink) => MovedUntilRead(fill, lit, ink, WordContrast);
+        internal static RGBAColor32 ReadableOnBoth(RGBAColor32 fill, RGBAColor32 lit, RGBAColor32 ink) => MovedUntilRead(fill, lit, ink, WordContrast);
 
         /// <summary>The least contrast of a mark, and of a word that takes no press, with what it stands on (WCAG's 3:1 for what is not body text).</summary>
         public const double MarkContrast = 3.0;

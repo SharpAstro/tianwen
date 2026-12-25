@@ -31,8 +31,8 @@ public static class StarMarkLegend
     public const string FoundFillKey = "star-mark-found";
     public const string CatalogueFillKey = "star-mark-catalogue";
 
-    /// <summary>What the marks stand on in the legend: a picture's dark sky, in every palette, so they look as they do on it.</summary>
-    private static readonly RGBAColor32 Sky = new RGBAColor32(0x10, 0x10, 0x10, 0xFF);
+    /// <summary>What the marks stand on in the legend: a picture's dark sky, in every palette, so they look as they do on it, and at night the black round one.</summary>
+    private static RGBAColor32 Sky => ViewerTheme.Ground(new RGBAColor32(0x10, 0x10, 0x10, 0xFF));
 
     private const float SwatchSize = 22f;
 

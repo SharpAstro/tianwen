@@ -8,6 +8,7 @@ layout(set = 0, binding = 0, std140) uniform HistogramUBO {
     float logPeak;      // offset  4
     float linearPeak;   // offset  8
     int   logScale;     // offset 12
+    vec4  curves[3];    // offset 16, each channel's colour in the theme in force (ViewerTheme); a picture of one channel has its own in the first
 } ubo;
 
 layout(set = 1, binding = 0) uniform sampler2D uHist0;
@@ -36,14 +37,14 @@ void main() {
     vec3 color = vec3(0.0);
     float alpha = 0.0;
 
+    // The stronger of each primary where curves overlap, never the sum. By day they share none, so all three are grey either way;
+    // at night they share two, and the sum would be a yellow brighter than anything on the screen.
+    if (y <= n0) { color = ubo.curves[0].rgb; alpha = 0.7; }
     if (ubo.channelCount >= 3) {
         float n1 = scaleValue(texture(uHist1, vec2(x, 0.5)).r);
         float n2 = scaleValue(texture(uHist2, vec2(x, 0.5)).r);
-        if (y <= n0) { color.r += 0.85; alpha = max(alpha, 0.7); }
-        if (y <= n1) { color.g += 0.85; alpha = max(alpha, 0.7); }
-        if (y <= n2) { color.b += 0.85; alpha = max(alpha, 0.7); }
-    } else {
-        if (y <= n0) { color = vec3(0.8); alpha = 0.7; }
+        if (y <= n1) { color = max(color, ubo.curves[1].rgb); alpha = 0.7; }
+        if (y <= n2) { color = max(color, ubo.curves[2].rgb); alpha = 0.7; }
     }
 
     FragColor = vec4(color, alpha);
