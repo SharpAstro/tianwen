@@ -757,7 +757,8 @@ namespace TianWen.Lib.Sequencing.PolarAlignment
                 case PolarAlignmentOnDone.Park:
                     if (_mount.CanPark)
                     {
-                        try { await _mount.ParkAsync(CancellationToken.None); }
+                        // Until it is there: the claim is given back after this, and whatever took the mount next would find it on its way.
+                        try { await MountPark.ParkAsync(_mount, _mount.Name, _timeProvider, CancellationToken.None); }
                         catch (Exception ex) { _logger.LogWarning(ex, "PolarAlignment: ParkAsync failed during dispose"); }
                     }
                     break;

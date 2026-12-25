@@ -615,8 +615,9 @@ public sealed class WorkbenchEnhanceParityTests(ITestOutputHelper output) : IDis
         // Version 9 has version 8's program, step for step; what changed is that a giant star is measured and taken out before our own remover
         // sees the photo (docs/plans/star-remover-training.md, "Giant stars by measurement"). Version 10 has version 9's program, step for
         // step; what changed is that a giant with a nebula of its own is taken out too (#2897). Version 11 has version 10's program, step for
-        // step; what changed is that no hard edge stays beside a giant's bright neighbour (#2913).
-        new EnhanceOperation(new SharpenPipeline()).Description.Version.ShouldBe(11, "this test pins version 11's program: pin the new one with the new number");
+        // step; what changed is that no hard edge stays beside a giant's bright neighbour (#2913). Version 12 has version 11's program, step for
+        // step; what changed is that what a telescope draws at the same place beside all giants of a photo goes with them (#2919).
+        new EnhanceOperation(new SharpenPipeline()).Description.Version.ShouldBe(12, "this test pins version 12's program: pin the new one with the new number");
 
         (await ProgramAsync(EnhanceCapabilities.AllRoles(deblur: false), new EnhanceSettings())).Program.ToSteps().ToArray().ShouldBe(
         [

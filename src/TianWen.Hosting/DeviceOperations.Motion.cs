@@ -31,9 +31,6 @@ internal sealed partial class DeviceOperations
     /// <summary>How often a job asks a moving device whether it has settled.</summary>
     private static readonly TimeSpan SettlePoll = TimeSpan.FromMilliseconds(250);
 
-    /// <summary>The longest a park may take before the job gives it up (a filter wheel's is <see cref="FilterChange.ArrivalTimeout"/>).</summary>
-    private static readonly TimeSpan ParkTimeout = TimeSpan.FromMinutes(5);
-
     /// <summary>
     /// Moves the focuser to a position, or by a number of steps from where it is, as a job that ends when it has stopped.
     /// A second move while one runs is refused rather than joined: a move to another position is not the same move.
@@ -267,7 +264,7 @@ internal sealed partial class DeviceOperations
         });
     }
 
-    /// <summary>Parks the mount, as a job that ends when it reports itself parked.</summary>
+    /// <summary>Parks the mount, as a job that ends when it stands there (<see cref="MountPark"/>).</summary>
     public ResponseEnvelope<JobDto> Park(string deviceUri)
     {
         if (!TryIdle<IMountDriver>(deviceUri, "mount", out var uri, out var mount, out var refused))
@@ -288,16 +285,7 @@ internal sealed partial class DeviceOperations
         {
             try
             {
-                await mount.ParkAsync(ct);
-                var deadline = timeProvider.GetUtcNow() + ParkTimeout;
-                while (!await mount.ReadStatusAsync(mount.AtParkAsync, ct))
-                {
-                    if (timeProvider.GetUtcNow() > deadline)
-                    {
-                        throw new TimeoutException($"{name} did not report itself parked within {ParkTimeout.TotalMinutes:F0} minutes");
-                    }
-                    await timeProvider.SleepAsync(SettlePoll, ct);
-                }
+                await MountPark.ParkAsync(mount, name, timeProvider, ct);
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {

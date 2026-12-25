@@ -25,6 +25,8 @@ internal partial record Session
         var mountConnected = false;
 
         _failureReason = null;
+        _missingFlats.Clear();
+        _flatsWritten = 0;
 
         // A flat run owns the hardware exactly as completely as a full session -- which is the case the old
         // UI-flag guards all missed, because FlatsBootstrapper deliberately leaves LiveSessionState.IsRunning
@@ -75,6 +77,19 @@ internal partial record Session
                 await TakeFlatsAsync(cancellationToken).ConfigureAwait(false);
             }
 
+            // The loops that take them end without a word when they are cancelled.
+            cancellationToken.ThrowIfCancellationRequested();
+            // Nor does one that finds no panel, or a sky too dark, fail: it goes on with the next, and a run that took none at all said that it was complete.
+            if (_flatsWritten == 0)
+            {
+                _failureReason = $"No flats were taken. {MissingFlatsInWords()}".TrimEnd();
+                SetPhase(SessionPhase.Failed);
+                return;
+            }
+            if (_missingFlats.Count > 0)
+            {
+                _failureReason = $"{(_flatsWritten == 1 ? "1 flat was" : $"{_flatsWritten} flats were")} taken. {MissingFlatsInWords()}";
+            }
             SetPhase(SessionPhase.Complete);
         }
         catch (OperationCanceledException)

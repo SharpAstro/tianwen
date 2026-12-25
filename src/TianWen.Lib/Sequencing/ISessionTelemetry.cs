@@ -143,6 +143,7 @@ namespace TianWen.Lib.Sequencing
         /// User-facing reason the session entered <see cref="SessionPhase.Failed"/> (e.g. which device could
         /// not be connected and what to check) -- plain language, no stack traces. Null while the session has
         /// not failed. Surfaces in the GUI notification feed, the hosted <c>/state</c> endpoint, and the CLI.
+        /// A flat run that is <see cref="SessionPhase.Complete"/> says here which of the flats it was asked for are missing.
         /// </summary>
         string? FailureReason { get; }
 

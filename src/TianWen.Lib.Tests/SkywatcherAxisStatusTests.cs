@@ -167,8 +167,8 @@ public class SkywatcherAxisStatusTests(ITestOutputHelper output)
 
         await driver.ParkAsync(ct);
 
-        (await driver.AtParkAsync(ct)).ShouldBeTrue();
         (await driver.WaitForSlewCompleteAsync(ct)).ShouldBeTrue();
+        (await driver.AtParkAsync(ct)).ShouldBeTrue();
         board.Steps.ShouldBe((0, 0));
     }
 

@@ -187,6 +187,8 @@ driver (a new native driver ships its doc in its first commit).
   make it infinite. Serial I/O is Serial.Lib's; closing is asynchronous (`TryCloseAsync`, `CloseInBackground`).
 - **A device's fault is said with what USB did to it** (`UsbTroubleBeside`, the node's `UsbHistory`): a new line about a lost
   device or frame owes it, and a new device family on USB overrides `DeviceBase.CanBeUsbDevice`.
+- **A mount is parked once it says so and no longer slews**: park through `MountPark.ParkAsync` (a run through
+  `Session.SendToParkAsync`), which wait for both, never by `ParkAsync` alone (`driver-resilience.md`).
 - **A run claims its devices from the hub** (`TryAcquireLease`, `DeviceLeaseSet`, `DeviceOwnershipGate`); every new kind
   of run owes the same. Read `Driver` only after `ConnectAsync(hub)`. Reads are never leased.
 - **Never guard hardware access on a UI flag**: ask `DeviceOwnershipGate` and show its refusal. `DisconnectAsync(force:
@@ -292,7 +294,8 @@ Full rules: `docs/architecture/session-invariants.md`, `docs/architecture/driver
 - Backlash is inferred from each autofocus (`BacklashEstimator`). Polar alignment is one routine, `PolarAlignmentRun`,
   ended by cancellation (`docs/plans/polar-alignment.md`).
 - **Flats** (`docs/plans/flat-frame-automation.md`): `FlatSource` has two values; flat matching is by FITS headers, never
-  the path; the GUI surface is a mode on the Live Session tab; with no prompt subscriber the session answers `Decline`.
+  the path; the GUI surface is a mode on the Live Session tab; with no prompt subscriber the session answers `Decline`; what
+  gives up a filter or a telescope adds to `_missingFlats`, or flats started by hand end as complete without them.
 
 ### Deep-Sky Stacking (`TianWen.Lib.Imaging.Stacking`)
 
