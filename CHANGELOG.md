@@ -284,6 +284,9 @@ light of a viewer with no picture open. Red, green and blue are red, olive and b
 was the brightest thing beside a dark picture. The marks of a polar alignment have colours for the night too. The picture itself keeps its colours, as the dials of
 the white balance do.
 
+**Every emoji can be read at night.** Twelve of those that the app draws could not, the icons of the sky map and of the session setup among them: but for a
+few bright spots they were nearly black. By day an emoji has no dark line round it any more.
+
 **A polar alignment can be seen under its grid,** by day and at night. The lines of right ascension stood so close at a pole that they covered the camera's
 picture in blue, with a green bar of hours at its top and bottom. They are as far apart now as the lines of declination, at a pole as anywhere, and where they
 are seconds of time apart their hours say the seconds: in a narrow picture lines beside each other had read the same. The names of the poles, the rings and the

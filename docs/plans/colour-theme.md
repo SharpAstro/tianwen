@@ -801,14 +801,20 @@ under it, by day too: `SharpAstro.SdlVulkan` guessed from each pixel whether a g
   2026-12-19); its alternatives, a monochrome fallback or shapes drawn by hand, traded a legible icon for a compliant one, and the
   tint keeps both. `GuiTheme.NightPalette.ColorGlyphTint` is `new GlyphTint(ContentBg, Accent)`: black up to the accent, both
   named by role, so a glyph keeps its shape and its light and dark and takes Night's one hue. Chosen by its rod index
-  (`tools/theme-mocks.py`'s weights) over tianwen's emoji: 8.7 % of what the full-colour emoji cost today. SeparatorStrong to
-  Accent (10.8 %) is the fallback if the darkest outlines are lost at the mount. It is the same Accent tint the orrery backdrop and
+  (`tools/theme-mocks.py`'s weights) over tianwen's emoji: 8.7 % of what the full-colour emoji cost then. SeparatorStrong to
+  Accent (10.8 % then) is the fallback if the darkest outlines are lost at the mount. It is the same Accent tint the orrery backdrop and
   planet bodies are drawn in. Light and Dark state no tint, so their emoji keep their own colours.
   - **The wiring:** the palette states the tint, and the frame calls DIR.Lib's `Renderer.UsePalette` where it picks its palette
     (`VkGuiRenderer.Render` right after `BeginFrame`, before the tab content paints; `VkPlannerTab` on the renderer of its altitude
     chart). No app sets a renderer's tint itself (SharpAstro/.github#33, #35); `GlyphTintSourceTests` holds it. Files written
     to disk (`AnnotatedRasterExport`, `ReportChart`) keep the glyphs' own colours; the web host takes the tint with
     SharpAstro/WebGl.Renderer#28.
+  - **An icon has to be read at night, not only be in its hue** (2026-12-26). The tests asked for the hue, which a glyph that is nearly
+    black has too: of the emoji that the UI draws twelve had less than a quarter of their solid pixels in a colour with 3:1 on a selected
+    row, the tabs of the sky map (1.4:1) and of the session setup among them, and a first repair of the emoji's edges made it worse with
+    every test green. SharpAstro.Fonts 3.4 lifts each glyph until a quarter of those pixels is 0.7 of the way to the accent, 3.1:1 on a
+    selected row and 3.9:1 on black. The icons' light is 9.9 % of the full colours' for it. `EveryEmojiIsSeenAtNightTests` reads the emoji
+    from the sources of the UI and asks 3:1 on every ground they can rest on.
   - Tracked by #2848.
 
 ## Moved from CLAUDE.md, 2026-11-15
