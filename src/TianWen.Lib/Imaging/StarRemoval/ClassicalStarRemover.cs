@@ -2532,44 +2532,68 @@ public static class ClassicalStarRemover
             return starlight;
         }
 
-        // The spikes that the photo's bright stars have in common come out before any star is fitted. Left to the passes they were found as rows of small stars, or
-        // not found, and the ends of them stood in the plate.
+        // The spikes that the photo's bright stars have in common come out before any star is fitted, and then those that one of them has of its own. Left to the
+        // passes they were found as rows of small stars, or not found, and the ends of them stood in the plate.
         private void TakeSpikesOut()
         {
-            if (SharedSpikes.Read(_work, _width, _height, _absent, _brightest, ct) is not { } spikes)
-            {
-                return;
-            }
             var places = new BitMatrix(_height, _width);
-            foreach (var star in _brightest)
+            var shared = SharedSpikes.Read(_work, _width, _height, _absent, _brightest, ct, logger);
+            if (shared is not null)
             {
-                var (cx, cy) = ((int)Math.Round(star.X), (int)Math.Round(star.Y));
-                for (var y = Math.Max(0, cy - spikes.ReachPx); y <= Math.Min(_height - 1, cy + spikes.ReachPx); y++)
+                foreach (var star in _brightest)
                 {
-                    for (var x = Math.Max(0, cx - spikes.ReachPx); x <= Math.Min(_width - 1, cx + spikes.ReachPx); x++)
+                    TakeOut(star, shared.ReachPx, (c, dx, dy) => star.Heights[c] * shared.At(c, dx, dy), places);
+                }
+                _spikePlaces = places;
+                RefreshLuminance();
+                logger?.LogInformation("ClassicalStarRemover: the spikes of {Stars} bright stars point to {Degrees} degrees and reach {Reach} px.",
+                    _brightest.Length, string.Join(", ", shared.Degrees.Select(static d => d.ToString("F0", CultureInfo.InvariantCulture))), shared.ReachPx);
+            }
+            var own = new EdgeSpikes?[_brightest.Length];
+            ParallelFor.Run(own.Length, i => own[i] = EdgeSpikes.Read(_work, _width, _height, _absent, _brightest[i], shared?.Degrees ?? []));
+            ct.ThrowIfCancellationRequested();
+            var those = new List<string>();
+            for (var i = 0; i < own.Length; i++)
+            {
+                if (own[i] is { } spikes)
+                {
+                    TakeOut(_brightest[i], spikes.ReachPx, spikes.At, places);
+                    those.Add(FormattableString.Invariant($"({_brightest[i].X:F0}, {_brightest[i].Y:F0})"));
+                }
+            }
+            if (those.Count > 0)
+            {
+                _spikePlaces = places;
+                RefreshLuminance();
+                logger?.LogInformation("ClassicalStarRemover: {Count} of {Stars} bright stars have spikes of their own along the sensor's sides: {Places}.",
+                    those.Count, _brightest.Length, string.Join(", ", those));
+            }
+        }
+
+        private void TakeOut(in BrightStar star, int reachPx, Func<int, double, double, double> lightAt, BitMatrix places)
+        {
+            var (cx, cy) = ((int)Math.Round(star.X), (int)Math.Round(star.Y));
+            for (var y = Math.Max(0, cy - reachPx); y <= Math.Min(_height - 1, cy + reachPx); y++)
+            {
+                for (var x = Math.Max(0, cx - reachPx); x <= Math.Min(_width - 1, cx + reachPx); x++)
+                {
+                    if (IsAbsent(x, y))
                     {
-                        if (IsAbsent(x, y))
-                        {
-                            continue;
-                        }
-                        var sum = 0.0;
-                        for (var c = 0; c < _channels; c++)
-                        {
-                            var light = star.Heights[c] * spikes.At(c, x - star.X, y - star.Y);
-                            _work[c][(y * _width) + x] -= (float)light;
-                            sum += light;
-                        }
-                        if (sum / _channels >= SpikeFillSigma * star.Noise)
-                        {
-                            places[y, x] = true;
-                        }
+                        continue;
+                    }
+                    var sum = 0.0;
+                    for (var c = 0; c < _channels; c++)
+                    {
+                        var light = lightAt(c, x - star.X, y - star.Y);
+                        _work[c][(y * _width) + x] -= (float)light;
+                        sum += light;
+                    }
+                    if (sum / _channels >= SpikeFillSigma * star.Noise)
+                    {
+                        places[y, x] = true;
                     }
                 }
             }
-            _spikePlaces = places;
-            RefreshLuminance();
-            logger?.LogInformation("ClassicalStarRemover: the spikes of {Stars} bright stars point to {Degrees} degrees and reach {Reach} px.",
-                _brightest.Length, string.Join(", ", spikes.Degrees.Select(static d => d.ToString("F0", CultureInfo.InvariantCulture))), spikes.ReachPx);
         }
 
         // Where they are bright enough to be filled.

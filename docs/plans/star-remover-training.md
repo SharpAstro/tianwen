@@ -2228,6 +2228,46 @@ The builder was read as a whole, with the rules of the last days together, and r
   Now it is held to the star's own light ring by ring, and past the end of that to the last it has (`HeldToTheOthers`). The disc is gone, M43 keeps 5 to 7 noises more round its star, the
   glow of NGC 2023 changes by 0.7 noises at most, and IC 435 by nothing.
 
+#### The spikes that only some of a photo's stars have (2026-12-25, #2939)
+
+On the Pleiades photo of 2025-10-28 two bright stars near the lower edge have a line of light up and down, and its ends stood in the truth plate. The owner
+saw them, and knew where they come from: an off-axis guider's prism. It stands beside the sensor and close to it. Only the light of the stars near it passes
+its straight edge, which bends a part of that light into a line across itself. A telescope without a spider can have spikes, then, and they are not every
+star's.
+
+**How it looks.** On a photo of the Sculptor galaxy through the same telescope four stars in the lowest 190 px have it, with 2 to 31 ten-thousandths of their
+height 12 to 24 px out; three more down there have one at most, two by the upper edge about one, and the others next to nothing. It goes to both sides of the
+star, half a degree off the sensor's own side at most, is as wide as a star, and has a quarter of the light at twice the distance.
+
+**Each star is asked for its own** (`EdgeSpikes`), along the sensor's two directions. The round light is taken off about its own middle, found first: a middle
+a quarter of a pixel wrong leaves one side of the line brighter than the other, and a burnt-out star's is often off by as much, which had a star of the Rosette
+photo answer by half a pixel. A star that says nothing from 9 px out is asked once more from 13: just past a burnt top the rows stand several noises low. There
+the range is short enough for a filament to pass for the form, so the light then has to fall as well, on one side of the star at least. And a line found only
+there has to stand over its left and its right side each by itself, in three of those four (up and down, left and right), which nebula that rises across a
+star does not. A side
+whose light ends in the ragged rows is read once more from 13. One star says little of a spike, for there are neighbours and nebulae
+beside it, so all of that is asked for: both sides, each 6 times over what is left of the light beside that form, the one at most 3 times as high as the
+other, no wider than a star, and at most a degree off. Of the 1,448 bright stars on this camera's 17 photos it finds 28 with such a line. 27 of them are up and
+down (one of those left and right too): 21 stand in the lowest 272 px, five within 320 px of the upper edge, and one 307 px above the lower one. The 28th
+is false and stays: along the row of a star beside the Trapezium (Orion, 2025-10-15, at 1591, 861) it takes 25 px of the nebula's own light, 3 to 10
+noises where the nebula has thousands. A small star that stands on the line is no word
+against it: a star of the Sculptor photo has one 38 px out, and was refused for it at first, though its line is as clear as the others'. Such a bump of up to 8
+rows, 14 px out or further, is left out of the reading, the rest has to say on its own that there is a line, and the line goes on beneath the small star. The rays that the iris of a camera lens gives
+to all of a photo's stars point anywhere, and one that runs a few degrees off the sensor's side looks the same close to the star. So the star is refused where
+both sides have more light along any direction up to 8 degrees off; a neighbour there gives it to one side only. The light is taken out in pieces along it,
+each colour as it was read and falling all the way out, so that a small star on the line is no part of it.
+
+**What all of them have must be shared** (`SharedSpikes`). The middle over a photo's bright stars goes by their height, so that a few of the highest can say
+it alone. On the Sculptor photo they did, and all the others lost a line that they never had, up to one and a half noises deep. Now the stars vote. A star has
+it where both of its sides hold at least half of that middle, and it counts for as much as it can tell: fully where that light is four times its own scatter
+over all directions, and less with the square of it where it is not. Two in three must have it. On the photos whose stars do share a cross 97 (Omega
+Centauri) and 86 (the Running Chicken) in 100 of that weight have it, and on LDN 1622, by the lenses of the sensor's pixels, 69 to 88 by colour and direction (its
+four stored masters, without a plate solution, so Ha and Red stand only a few points above what is asked). On the Sculptor photo 48 have it.
+
+**Along a side that a shared spike runs along no star is asked for one of its own.** The shared one is out by then, and what is left there is by how much this
+star's is unlike the others'. Beside the cross of the spider on the photo of Omega Centauri nine of 81 stars were given a line in a trial. It changed what was
+left there by a noise or so, as often for the worse.
+
 ### R1: the injector
 
 Designed 2026-10-03, before any code, from R0's plates and the exporter as it stands
