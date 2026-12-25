@@ -2,6 +2,7 @@ using System;
 using System.Collections;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.IO;
 using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
@@ -193,7 +194,7 @@ public class DALCameraRecoveryTests(ITestOutputHelper output)
     }
 
     [Fact]
-    public async Task ACameraThatDoesNotComeBackAfterItsResetIsLeftInErrorAndSaysSo()
+    public async Task ACameraThatDoesNotComeBackAfterItsResetIsGoneUntilAConnectFindsIt()
     {
         var (camera, state, time) = await NewConnectedCameraAsync(canReset: true);
         state.EnumerationsUntilBackAfterReset = int.MaxValue;
@@ -205,7 +206,12 @@ public class DALCameraRecoveryTests(ITestOutputHelper output)
             camera.StartExposureAsync(Exposure, cancellationToken: TestContext.Current.CancellationToken).AsTask());
 
         state.ResetCount.ShouldBe(1);
-        (await camera.GetCameraStateAsync(TestContext.Current.CancellationToken)).ShouldBe(CameraState.Error);
+        (camera.Connected, camera.ConnectionLost).ShouldBe((true, true));
+        await Should.ThrowAsync<IOException>(camera.GetCameraStateAsync(TestContext.Current.CancellationToken).AsTask());
+
+        state.EnumerationsLeft = 1;
+        await camera.ConnectAsync(TestContext.Current.CancellationToken);
+        (await camera.GetCameraStateAsync(TestContext.Current.CancellationToken)).ShouldBe(CameraState.Idle);
     }
 
     [Fact]
@@ -244,7 +250,7 @@ public class DALCameraRecoveryTests(ITestOutputHelper output)
     }
 
     [Fact]
-    public async Task ACameraWhoseSdkRefusesItsInitAfterItsResetIsLeftInErrorAndSaysSo()
+    public async Task ACameraWhoseSdkRefusesItsInitAfterItsResetIsGoneAndItsHandleStaysToBeClosed()
     {
         var (camera, state, time) = await NewConnectedCameraAsync(canReset: true);
         state.LoseNext = 2;
@@ -259,7 +265,7 @@ public class DALCameraRecoveryTests(ITestOutputHelper output)
         state.ResetCount.ShouldBe(1);
         state.StartCount.ShouldBe(2, "no exposure is started on a handle its SDK refused");
         state.CallsBeforeSdkStep.ShouldBe(0, "nothing is read or set on a handle its SDK refused");
-        (await camera.GetCameraStateAsync(TestContext.Current.CancellationToken)).ShouldBe(CameraState.Error);
+        (camera.Connected, camera.ConnectionLost).ShouldBe((true, true));
 
         // The refused handle stays open for the disconnect to close, as a camera that does not come back leaves none.
         state.Opens.ShouldBe(2);
@@ -488,6 +494,12 @@ internal sealed class FakeCmosState(string serial)
     }
 
     public bool Present { get; set; } = true;
+
+    /// <summary>The camera was unplugged: its SDK lists none, and answers every call on the one it had open with <see cref="AnswerWhenUnplugged"/>.</summary>
+    public bool IsUnplugged { get; set; }
+
+    /// <summary>That it was removed, unless a test has it refuse in another way. Of the exposure's status it always says that: some SDKs say it nowhere else.</summary>
+    public CMOSErrorCode AnswerWhenUnplugged { get; set; } = CMOSErrorCode.CameraRemoved;
 
     public int EnumerationsUntilBackAfterReset { get; set; } = 1;
 
@@ -899,7 +911,7 @@ internal sealed class FakeCmosState(string serial)
             Present = true;
         }
 
-        return Present;
+        return Present && !IsUnplugged;
     }
 }
 
@@ -1105,6 +1117,11 @@ internal readonly struct FakeCmosCamera(FakeCmosState state, int generation, int
     public CMOSErrorCode GetControlValue(CMOSControlType controlType, out int value, out bool isAuto)
     {
         using var call = state.EnterCall(generation);
+        if (state.IsUnplugged)
+        {
+            (value, isAuto) = (0, false);
+            return state.AnswerWhenUnplugged;
+        }
         state.NoteCall();
         state.NoteUse();
         state.OnGetControl?.Invoke(controlType);
@@ -1115,6 +1132,10 @@ internal readonly struct FakeCmosCamera(FakeCmosState state, int generation, int
     public CMOSErrorCode SetControlValue(CMOSControlType controlType, int value, bool isAuto = false)
     {
         using var call = state.EnterCall(generation);
+        if (state.IsUnplugged)
+        {
+            return state.AnswerWhenUnplugged;
+        }
         state.NoteUse();
         state.OnSetControl?.Invoke(controlType);
         if (controlType is CMOSControlType.TargetTemperature && state.TargetTemperatureAnswer is not CMOSErrorCode.Success and var refused)
@@ -1131,6 +1152,10 @@ internal readonly struct FakeCmosCamera(FakeCmosState state, int generation, int
     public CMOSErrorCode StartLightExposure()
     {
         using var call = state.EnterCall(generation);
+        if (state.IsUnplugged)
+        {
+            return state.AnswerWhenUnplugged;
+        }
         state.StartCount++;
         if (state.LoseNext > 0)
         {
@@ -1163,6 +1188,11 @@ internal readonly struct FakeCmosCamera(FakeCmosState state, int generation, int
     public CMOSErrorCode GetExposureStatus(out ExposureStatus exposureStatus)
     {
         using var call = state.EnterCall(generation);
+        if (state.IsUnplugged)
+        {
+            exposureStatus = ExposureStatus.Idle;
+            return CMOSErrorCode.CameraRemoved;
+        }
         exposureStatus = state.Current switch
         {
             FakeCmosState.Frame.Lost => ExposureStatus.Working,
@@ -1194,6 +1224,11 @@ internal readonly struct FakeCmosCamera(FakeCmosState state, int generation, int
     public CMOSErrorCode GetROIFormat(out int width, out int height, out int bin, out PixelDataFormat pixelDataFormat)
     {
         using var call = state.EnterCall(generation);
+        if (state.IsUnplugged)
+        {
+            (width, height, bin, pixelDataFormat) = (0, 0, 0, state.Format);
+            return state.AnswerWhenUnplugged;
+        }
         (width, height, bin, pixelDataFormat) = (state.Width, state.Height, state.Bin, state.Format);
         if (state.FailNextGetRoi)
         {

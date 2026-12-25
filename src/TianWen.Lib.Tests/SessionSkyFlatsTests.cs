@@ -134,6 +134,21 @@ public class SessionSkyFlatsTests(ITestOutputHelper output)
         (await ctx.Mount.AtParkAsync(ct)).ShouldBeTrue();
     }
 
+    /// <summary>Flats asked for by hand that this refusal ended said that a device had failed to connect, and sent the person to the log for it.</summary>
+    [Fact(Timeout = 60_000)]
+    public async Task RunFlatsOnlyAsync_WhenTheRunMayNotUnpark_EndsFailedAndSaysWhy()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var ctx = await SessionTestHelper.CreateSessionAsync(
+            output, configuration: SkyFlatConfig with { UnparkMount = false, WarmCamerasOnSessionEnd = false }, withFilterWheel: true, cancellationToken: ct);
+        await ctx.Mount.ParkAsync(ct);
+
+        await ctx.Session.RunFlatsOnlyAsync(TwilightPeriod.Dusk, ct);
+
+        ctx.Session.Phase.ShouldBe(SessionPhase.Failed);
+        ctx.Session.FailureReason.ShouldNotBeNull().ShouldContain("Unpark Mount is off");
+    }
+
     [Fact(Timeout = 30_000)]
     public async Task TakeSkyFlatsAsync_WindowAlreadyPast_SkipsWithoutWritingFlats()
     {

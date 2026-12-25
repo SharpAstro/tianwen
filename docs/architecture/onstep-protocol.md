@@ -158,7 +158,8 @@ sidereal time less `:GR#`. Not yet seen on a mount: the northern sign, and an ax
 2. The code assumes the ack means "park started", and that `:GU#` then shows `I` and finally `P` or `F`.
 3. `WaitForParkStateAsync(parkedExpected: true)` polls `:GU#` every 250 ms (`ParkPollInterval`, slept through
    `ITimeProvider.SleepAsync`, so fake time drives it in tests). `F` throws `InvalidOperationException`; `P`
-   logs and returns; past 60 s (`ParkTimeout`) it throws `TimeoutException` naming the last raw flags.
+   logs and returns; past 240 s (`ParkTimeout`, as long as for the way home; 60 s until 12.0, less than a slow mount needs for a quarter
+   turn) it throws `TimeoutException` naming the last raw flags. An unpark, which moves nothing, has 60 s (`UnparkTimeout`).
 4. `UnparkAsync` is the same with `:hR#` and `parkedExpected: false`: it returns at the first reply lacking `P`.
 5. `SetParkAsync` sends `:hQ#`, checks for `1`, and does not poll.
 
@@ -169,6 +170,10 @@ starts; if it does not, an unpark after a failed park throws.
 **During a guide pulse firmware 4.24 refuses a park with `0` and a goto with `8`** (`validateGoto` in `Goto.ino`, which `park()` asks as
 well); OnStepX ends the pulse first (`Goto::validate`). The driver itself refuses a goto and a change of the tracking then. So a guider's stop
 waits until the mount has carried out its last pulse (`PulseGuideTargetExtensions`): a run that ended in one left the mount tracking, not parked.
+
+**While the mount moves, firmware 4.24 refuses a park with `0`** (`park()` in `Park.ino`), on a goto as on the way to the park; OnStepX refuses it on a goto
+(`Park::request`). For `:GU#` the way to the park is a goto: `N` is missing until the mount is there. So a run ends a goto that is under way before it stops
+and parks the mount, and one whose park command failed is asked whether it moves before that counts as a refusal (`driver-resilience.md`).
 
 One trap sits in the base: its `SendAsync` calls `AtParkAsync` before every command unless `CanUnpark` or
 `CanSetPark` is true. OnStep's `AtParkAsync` is itself a command, sent under the port lock, so the two
@@ -251,7 +256,7 @@ no retry, no reconnect and no fault count. **X** marks a violation of #810.
 | `AtParkAsync` | `:GU#` | `InvalidOperationException` | `InvalidOperationException` (**X**, wrong type) | `false`, not parked (**X**) |
 | `PointingStateSource` | `Measured` | | | |
 | `GetSideOfPierAsync` | `:Gm#` | `Unknown` | `Unknown` (**X**) | `Unknown` (**X**) |
-| `ParkAsync` | `:hP#`, then the `:GU#` poll | `InvalidOperationException` | `InvalidOperationException`, for the ack or a poll (**X**, wrong type) | ack: `InvalidOperationException`; poll: keeps polling, then `TimeoutException` at 60 s |
+| `ParkAsync` | `:hP#`, then the `:GU#` poll | `InvalidOperationException` | `InvalidOperationException`, for the ack or a poll (**X**, wrong type) | ack: `InvalidOperationException`; poll: keeps polling, then `TimeoutException` at 240 s |
 | `UnparkAsync` | `:hR#`, then the `:GU#` poll | `InvalidOperationException` | as `ParkAsync` (**X**, wrong type) | ack: `InvalidOperationException`; poll: returns at once, "unparked" (**X**) |
 | `GetAxisAngleAsync` | `:GW#`, `:GX42#` / `:GX43#` | `InvalidOperationException` | `InvalidOperationException` | `null`, no angle (the limit falls back to the hour angle) |
 | `SetUTCDateAsync` | `:GG#`, `:Gt#`, `:Gg#`, maybe `:SG`, `:SC`, `:SL`, then the clock read back | `InvalidOperationException` | `InvalidOperationException` | refused: `InvalidOperationException` naming the digit; read back more than a minute out: a warning |

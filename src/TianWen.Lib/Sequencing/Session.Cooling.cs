@@ -28,6 +28,8 @@ internal partial record Session
     /// <returns>True if ambient temperature was reached.</returns>
     internal async ValueTask<bool> CoolCamerasToAmbientAsync(double maxRateCPerMinute)
     {
+        _keptSetpointsC = [];
+
         // Each camera aims at its own resolved target (WarmUpTarget, the hub's rule too), and one already within
         // CameraReading's tolerance of it has nothing to warm, as the hub's WarmCameraAsync decides with the same inputs.
         var ambient = new SetpointTemp(sbyte.MinValue, SetpointTempKind.Ambient);
@@ -94,15 +96,64 @@ internal partial record Session
     /// to match them.
     /// </summary>
     /// <returns>True if every camera that can be cooled reached its setpoint.</returns>
-    internal ValueTask<bool> CoolCamerasForImagingAsync(CancellationToken cancellationToken)
+    internal async ValueTask<bool> CoolCamerasForImagingAsync(CancellationToken cancellationToken)
     {
         var targets = new SetpointTemp[Setup.Telescopes.Length];
         for (var i = 0; i < targets.Length; i++)
         {
             targets[i] = Configuration.SetpointOf(i);
         }
-        return CoolCamerasToSetpointAsync(Configuration.SetpointCCDTemperature, Configuration.CooldownMaxRate, 80, SetupointDirection.Down, cancellationToken,
-            targets, Array.ConvertAll(targets, LabelOf));
+        var reached = await CoolCamerasToSetpointAsync(Configuration.SetpointCCDTemperature, Configuration.CooldownMaxRate, 80, SetupointDirection.Down,
+            cancellationToken, targets, Array.ConvertAll(targets, LabelOf)).ConfigureAwait(false);
+
+        // What the cool-down left each camera at, which is not its target where the night is too warm for that.
+        var kept = new double?[targets.Length];
+        for (var i = 0; i < kept.Length; i++)
+        {
+            var camera = Setup.Telescopes[i].Camera.Driver;
+            kept[i] = camera is { CanGetCoolerOn: true, CanSetCoolerOn: true, CanSetCCDTemperature: true }
+                && await PollDriverReadOrNullAsync(camera, camera.GetCoolerOnAsync, cancellationToken) is true
+                && await PollDriverReadOrNullAsync(camera, camera.GetSetCCDTemperatureAsync, cancellationToken) is { } setpoint && double.IsFinite(setpoint)
+                    ? setpoint
+                    : null;
+        }
+        _keptSetpointsC = kept;
+        return reached;
+    }
+
+    /// <summary>
+    /// What each telescope's camera is kept cooled to, by its place in the rig, from the end of the cool-down to the warm-up; null for one that is not cooled.
+    /// </summary>
+    private double?[] _keptSetpointsC = [];
+
+    /// <summary>
+    /// Cools a camera again that stands with its cooler off, as one does that lost its power or its connection: at once and not by a ramp, as a native camera does
+    /// after a reset of its own (<c>DALCameraDriver.Recovery.cs</c>). What is wanted of the cooler is what the cool-down recorded (<see cref="CoolerIntent"/>).
+    /// </summary>
+    /// <remarks>A camera that does not answer here is exposed as it stands, as one is that cannot be kept at its gain.</remarks>
+    private async ValueTask KeepCooledAsync(int telescopeIndex, CancellationToken cancellationToken)
+    {
+        if (telescopeIndex >= _keptSetpointsC.Length || _keptSetpointsC[telescopeIndex] is not { } wanted)
+        {
+            return;
+        }
+
+        var camera = Setup.Telescopes[telescopeIndex].Camera.Driver;
+        try
+        {
+            if (await camera.GetCoolerOnAsync(cancellationToken).ConfigureAwait(false))
+            {
+                return;
+            }
+
+            await camera.SetSetCCDTemperatureAsync(wanted, cancellationToken).ConfigureAwait(false);
+            await camera.SetCoolerOnAsync(true, cancellationToken).ConfigureAwait(false);
+            _logger.LogWarning("{Camera} stood with its cooler off; it is cooled to {Setpoint:F1} \u00B0C again.", camera.Name, wanted);
+        }
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+        {
+            _logger.LogWarning(ex, "{Camera} could not be kept cooled to {Setpoint:F1} \u00B0C; the exposure is taken as it stands.", camera.Name, wanted);
+        }
     }
 
     private static string LabelOf(SetpointTemp target) => target.Kind switch

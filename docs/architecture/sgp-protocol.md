@@ -212,7 +212,8 @@ Every exchange takes the port's lock (`ISerialConnection.WaitAsync`) and goes th
 
 "Not connected" below means the port is not open: the driver tests `_deviceInfo.SerialDevice` for
 `IsOpen`, not `Connected`. A **bold** entry breaks the #810 rule that a connected read with no valid reply
-throws a transient exception.
+throws a transient exception. Where the connection is gone, and not one reply, every member below throws an `IOException`, and a connect opens the mount again
+([`driver-resilience.md`](driver-resilience.md#a-connection-that-is-gone)). The driver's own reckoning outlasts that: the mount points where it did.
 
 ### Members that talk to the mount
 
@@ -239,7 +240,7 @@ the last connect, sync or setter.
 
 | Member | Returns |
 |---|---|
-| `IsTrackingAsync` | `true` while connected, without asking: the mount has no tracking-off, a stop resumes tracking. It used to read `:MGAS#` and answer `false` on any reply that did not parse, which was every read during a move (`:HRAS02...`) and every stale reply; two such polls latch `DriverEnforcedStop` and end a run |
+| `IsTrackingAsync` | `true` while connected, without asking: the mount has no tracking-off, a stop resumes tracking. An `IOException` while the connection is gone: a run takes the answer for the mount's sign of life. It used to read `:MGAS#` and answer `false` on any reply that did not parse, which was every read during a move (`:HRAS02...`) and every stale reply; two such polls latch `DriverEnforcedStop` and end a run |
 | `GetRightAscensionAsync` | the RA of the last `SyncRaDecAsync`, `0.0` before any. Held constant: neither time nor `MoveAxisAsync` moves it. Following a move is the slew-less plan's P3; the tracking-start anchor that was written here and never read is gone (#1483) |
 | `GetDeclinationAsync` | +90 or -90 from the hemisphere (the connect's `:MGAS#`, or `SetHemisphereAsync`), or the Dec of the last `SyncRaDecAsync` |
 | `GetTargetRightAscensionAsync` / `GetTargetDeclinationAsync` | `0.0` always (`_targetRa` is never set); the +90 or -90 set at connect, which neither a sync nor `SetHemisphereAsync` updates |
@@ -286,9 +287,8 @@ Nothing is written to the mount at connect: no hemisphere, tracking rate, time o
 no deadline, a mount that never answers holds the connect until the caller's token fires.
 `InitDeviceAsync` catches every exception, logs "Failed to initialize SGP mount" and returns `false`, which
 `ConnectAsync` turns into an `InvalidOperationException`, closing the port it opened and leaving the driver
-not connected, so a retry runs the whole connect again (#806). `DoDisconnectDeviceAsync` takes the port lock and
-closes the port. The lock is not given back: the real connection disposes its semaphore as it closes, so a
-release after the close would throw (#1483 read this as a leak; what is wrong is the transport's, #2322).
+not connected, so a retry runs the whole connect again (#806). `DoDisconnectDeviceAsync` takes the port lock,
+closes the port and gives the lock back (`CloseAfterExchangeAsync`), which wakes whoever waits for it (#2322).
 
 ## Discovery
 
@@ -374,7 +374,7 @@ reply must throw a transient exception, never return a value). The bold rows abo
   `ResilientCall.IsTransient` does not retry.
 
 #810 also asks for a lost-reply knob on each fake serial device, which `FakeSgpSerialDevice` does not have
-yet (see The fake).
+yet (see The fake). It can be unplugged under its driver (`IsUnplugged`).
 
 ## Firmware Analysis (SGPro_20170518.bin)
 

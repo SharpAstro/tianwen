@@ -303,6 +303,29 @@ A read that a connected ASCOM device does not answer throws an `IOException` whe
 own has to expect that; `ReadStatusAsync` on a driver asks up to three times. `IGuider.StartGuidingLoopAsync` takes, before its cancellation token, what it
 asks while it waits: a call that passes the token by position has to name it.
 
+**A device that drops out during a run is opened again.** A cable that a slew pulls at, a hub without power or a server that is started again can take a
+device away for a minute. TianWen never opened it again, though its log said "Reconnect succeeded": a mount or a camera that had long been back was waited for
+until the run ended after five minutes, and a filter wheel or a camera that was about to take a light ended it at once. A run now opens a device again once its
+connection is really gone, not after one lost answer: at once, and then every ten seconds, for up to five minutes. What the device forgot is put back: a
+camera's gain, offset, readout mode and cooling, and a wheel's filter. With it:
+- a mount that is back and does not point where it did was started again, and does not know where it points. A goto from there could drive the telescope into
+  its pier, so it is stopped and not parked, and the run ends and says so;
+- a focuser that is back and counts from somewhere else is not told to go on with its move;
+- a run that could not stop or park its mount as it ended says so, however it ended: only the log did, and the night read as complete;
+- a run that is cancelled while the mount slews ends the goto before it stops and parks the mount. An OnStep takes neither while it moves, so it went on to its
+  target and tracked on from there;
+- a park command that gets lost is given once more, and an OnStep has four minutes to get to its park, where one that slews slowly read as failed after one;
+- a wheel or a camera that is away holds up its own telescope only;
+- an ASCOM driver whose program was closed or crashed is started again;
+- Connect does the same for a device that dropped out while no run holds it.
+
+A QHY camera and a Canon do not say that they are gone, so a run still ends after five minutes without them. **This has run against stand-ins only, not with
+real cables pulled**, so a report from a night with a loose one is welcome.
+
+**A mount that does not answer is not taken for one that stands still, two more times.** An LX200 or an OnStep that did not say whether it slews counted as arrived, and
+a SkyWatcher that did not say where its axes stand counted as standing where it was last seen (#810). And closing a serial port wakes whoever waits for it,
+which was left waiting for good (#2322).
+
 **PHD2 that is closed, hangs or is started again.** TianWen went by the network connection, which goes on saying that it is connected after PHD2 was
 closed, and no request to PHD2 had a time limit: while PHD2 hung, a run stood still, with the mount tracking on and the end of the run, its parking,
 warm-up and covers, never reached. A PHD2 that was closed, or leaves a request unanswered for 30 s, now counts as gone, and one that falls silent is asked.
@@ -343,7 +366,8 @@ a tree from cloud. Where the goto back got lost, the run went on from up there f
 does not help the target is pointed and centred anew. A camera that failed as the scout looked again, once the tree had been waited out, ended the run.
 
 **A mount that refuses to point at the zenith no longer costs the sky flats.** They are taken where the telescope stands, as they are where it does not get
-there. Such a refusal ended flats asked for by hand with "Unexpected error", and a run went on without its flats.
+there. Such a refusal ended flats asked for by hand with "Unexpected error", and a run went on without its flats. Flats asked for by hand while the mount is
+parked and a run may not unpark it say so now; they blamed a device that would not connect.
 
 **PHD2 guides with the profile chosen in the Equipment tab.** It guided with whichever one stood in PHD2, since TianWen compared the chosen name with itself.
 A chosen profile that PHD2 does not have ends the start of a run, which says so. A profile with `#`, `?` or `%` in its name has to be chosen once more: its

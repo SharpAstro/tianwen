@@ -31,12 +31,25 @@ public interface IDeviceDriver : IAsyncDisposable, IDisposable
     /// </summary>
     ITimeProvider TimeProvider { get; }
 
+    /// <summary>
+    /// Whether the driver was connected and not disconnected since. A device that dropped off changes nothing about it: its driver stays connected and
+    /// fails what it is asked, since one that is not connected answers with neutral values (not slewing, not parked) that would be taken for the device's.
+    /// </summary>
     bool Connected { get; }
+
+    /// <summary>
+    /// Whether a <see cref="Connected"/> driver knows that its connection is gone, so that nothing it is asked can reach the device until
+    /// <see cref="ConnectAsync"/> has opened it again: its port was unplugged or has a dead handle, its SDK says the device was removed, its server says it
+    /// is not connected. A device that does not answer is NOT that, and one lost reply never is (<c>docs/architecture/driver-resilience.md</c>,
+    /// "A connection that is gone"). False where the driver cannot tell.
+    /// </summary>
+    bool ConnectionLost => false;
 
     /// <summary>
     /// Connects to the device asynchronously.
     /// Will throw if <see cref="CanAsyncConnect"/> is <see langword="false"/>.
-    /// Should return immidiately if already <see cref="Connected"/>.
+    /// Should return immidiately if already <see cref="Connected"/>, unless <see cref="ConnectionLost"/>: then the device is opened again. One that will not
+    /// open yet throws and stays connected and lost, for the next call to try.
     /// </summary>
     /// <returns>Awaitable task, if completed, device is connected</returns>
     /// <exception cref="InvalidOperationException">Thrown if async connection is not supported</exception>

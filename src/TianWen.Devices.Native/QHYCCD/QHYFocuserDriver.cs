@@ -130,8 +130,15 @@ internal class QHYFocuserDriver(QHYDevice device, IServiceProvider serviceProvid
 
     public async ValueTask<bool> GetIsMovingAsync(CancellationToken cancellationToken = default)
     {
+        if (!Connected)
+        {
+            return false;
+        }
+
+        ThrowIfConnectionLost();
+
         // Never asked to move, or seen to arrive: nothing to ask the device.
-        if (!Connected || Volatile.Read(ref _motion).Target is null)
+        if (Volatile.Read(ref _motion).Target is null)
         {
             return false;
         }
@@ -261,6 +268,9 @@ internal class QHYFocuserDriver(QHYDevice device, IServiceProvider serviceProvid
         }
         return true;
     }
+
+    /// <inheritdoc/>
+    protected override bool TransportIsLost => _deviceInfo.Focuser is not { CanExchange: true };
 
     protected override async ValueTask<bool> InitDeviceAsync(CancellationToken cancellationToken)
     {

@@ -183,7 +183,7 @@ internal partial record Session
 
     /// <summary>
     /// Starts an exposure of the run on the camera of telescope <paramref name="telescopeIndex"/>, which is first seen to stand at the gain and
-    /// offset the run keeps it at, and set back to them where it does not. Every exposure of a run starts here but the rough focus's, which is
+    /// offset the run keeps it at and to be cooled (<see cref="KeepCooledAsync"/>), and set back where it is not. Every exposure of a run starts here but the rough focus's, which is
     /// taken at a high gain of its own and puts the camera's back when it has seen its stars.
     /// </summary>
     /// <remarks>The look is part of the resilient call, behind its reconnect: that is what loses the settings.</remarks>
@@ -197,6 +197,7 @@ internal partial record Session
             var kept = telescopeIndex < _keptCameraSettings.Length ? _keptCameraSettings[telescopeIndex] : default;
             await KeepAsync(camera, CameraSetting.GainOf(camera), _observationUnderWay?.Gain ?? kept.Gain, ct).ConfigureAwait(false);
             await KeepAsync(camera, CameraSetting.OffsetOf(camera), _observationUnderWay?.Offset ?? kept.Offset, ct).ConfigureAwait(false);
+            await KeepCooledAsync(telescopeIndex, ct).ConfigureAwait(false);
             return await camera.StartExposureAsync(duration, frameType, ct).ConfigureAwait(false);
         }
     }

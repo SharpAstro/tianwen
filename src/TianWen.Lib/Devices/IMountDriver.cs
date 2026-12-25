@@ -432,6 +432,12 @@ public interface IMountDriver : IDeviceDriver
     MountPositionLoss? PositionLoss => null;
 
     /// <summary>
+    /// Whether the driver finds out itself that the mount lost its position (<see cref="PositionLoss"/>). A run looks where any other mount points once its
+    /// connection was opened again, before it sends it anywhere.
+    /// </summary>
+    bool NoticesPositionLoss => false;
+
+    /// <summary>
     /// Restores the position of a mount that lost it (<see cref="PositionLoss"/>): the operator's word for where the mount is.
     /// A sync to a plate solve (<see cref="SyncRaDecAsync"/>) restores it as well.
     /// </summary>

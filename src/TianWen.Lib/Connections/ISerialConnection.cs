@@ -29,6 +29,17 @@ public interface ISerialConnection : IAsyncDisposable
     bool IsOpen { get; }
 
     /// <summary>
+    /// True while the connection is gone and was not closed here: the device was unplugged, its handle is dead (a device that was unplugged and is back
+    /// has a new one), the far end hung up, or the port was given up (<see cref="HasAbandonedIo"/>). Nothing brings it back but a new connection, once
+    /// this one is closed. A device that does not answer in time is NOT that: its connection may be as good as ever, so a driver opens a device again
+    /// for this and never for a missing reply (<see cref="Devices.IDeviceDriver.ConnectionLost"/>). Default false, for a connection that cannot tell.
+    /// </summary>
+    bool IsLost => false;
+
+    /// <summary>Whether an exchange can go through at all: the connection is open and not lost.</summary>
+    bool CanExchange => IsOpen && !IsLost;
+
+    /// <summary>
     /// The longest one read may wait for its reply, unless a caller's token ends it sooner: <see cref="DefaultReplyTimeout"/>
     /// unless a driver says otherwise. Every transport bounds every read by it, so a device that stops answering (powered
     /// off, a cable pulled, a board that crashed) fails the read instead of holding the connection, and the port lock its

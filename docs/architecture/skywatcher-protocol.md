@@ -97,7 +97,8 @@ driver cannot tell them apart, which is fact 1 of #810.
 
 The driver never sends `:S` (absolute goto target), `:d`, `:D`, `:W` or the advanced `:X` set. Reads go
 through `SendAndReceiveAsync`, actions through `SendCommandAsync` (best-effort: a refusal or silence is
-logged and the call returns) or `SendCommandVerifiedAsync` (below).
+logged and the call returns) or `SendCommandVerifiedAsync` (below). A park's gotos are the exception: each
+command is sent once, and one the board does not acknowledge is thrown ("Park / home").
 
 ## Connect / init sequence
 
@@ -107,7 +108,8 @@ logged and the call returns) or `SendCommandVerifiedAsync` (below).
    and 3, which throws since #1956.
 2. `:q1010000`, `:a1`, `:a2`, `:b1`, `:s1`, `:s2`, `:g1`, then `:f1` / `:f2`: an axis still running a GOTO is stopped
    and waited for (`StopAxisAndWaitAsync`) before `:j1`, `:j2`, so a reconnect never reads positions off a moving mount
-   or has its next `:G` refused `!2`. A tracking or constant-speed axis keeps running (#1955; GSServer's
+   or has its next `:G` refused `!2`. The goto is not gone on with: its target is forgotten, and whoever sent it sends it
+   again. A connect moves no mount, since it can be the next evening. A tracking or constant-speed axis keeps running (#1955; GSServer's
    `AxesStopValidate` stops both). Each other unanswered read leaves its
    field at the default (CPR 0, timer 0, ratio 16, worm 0, position 0) and **the connect still succeeds**.
 3. `:f1`, `:f2` again, read BEFORE any `:F` sets the init bits, against the last known position written down for this
@@ -250,10 +252,10 @@ clock").
 
 **Verified** means `SendCommandVerifiedAsync`: up to three attempts, each accepted only on `=`, then
 `SkywatcherDriverException`. These three are the commands that fail BACKWARD, leaving an axis at a rate
-the driver believes it cancelled ([`gss-parity-audit.md`](../plans/gss-parity-audit.md) finding 3); every
-other command fails forward and stays best-effort. They run in a `finally` under `CancellationToken.None`,
-so a cancelled pulse still restores. A fault after "commanded" has no caller, so it is parked in
-`_pendingPulseFault` and re-thrown by the next `StartPulseGuideAsync` **and by `IsPulseGuidingAsync`**,
+the driver believes it cancelled ([`gss-parity-audit.md`](../plans/gss-parity-audit.md) finding 3); a
+pulse's other commands fail forward and stay best-effort. (A park's gotos throw too, "Park / home".) The three run in a
+`finally` under `CancellationToken.None`, so a cancelled pulse still restores. A fault after "commanded" has no caller,
+so it is parked in `_pendingPulseFault` and re-thrown by the next `StartPulseGuideAsync` **and by `IsPulseGuidingAsync`**,
 inside the guide frame that caused it; a cancellation is logged, never parked. `ResilientCall.IsTransient`
 does not accept `SkywatcherDriverException` (it derives from `Exception`), so the resilience layer never
 retries it; it reaches the session as a `GuidingErrorEvent` from `BuiltInGuiderDriver`.
@@ -280,19 +282,23 @@ the primary angle folded into (-180, 180] and negated in the south, the secondar
 
 ## Park / home
 
-`ParkAsync` disarms the refinement, stop-waits both axes and drives each to step 0 with `SlewAxisToAsync`
-from the **cached** positions (no `:j` refresh, unlike the slew pass), then sets `_isParked` at once.
+`ParkAsync` disarms the refinement, clears `_isParked`, stop-waits both axes, reads both positions (`:j1`,
+`:j2`), so a park given again counts from where the axes got to, and drives each to step 0 with `SlewAxisToAsync`.
+It throws `SkywatcherDriverException` at the first of `:G`, `:H`, `:M` or `:J` that the board does not
+acknowledge, sends nothing after it and leaves the mount not parked: the command is not sent again there, since
+a `:J` whose reply was lost may be running. Once both gotos are under way it sets `_isParked`, without waiting
+for them to arrive.
 `AtParkAsync` reads that flag, `UnparkAsync` clears it and sends nothing, `AtHomeAsync` compares the cached
-steps with 0, and `CanSetPark` is false.
+steps with 0, and `CanSetPark` is false. A connect that finds the park's goto still running stops it and clears the flag, and
+so does a lost position: the park was cut short.
 
 ## Mapping to `IMountDriver`
 
 The last column is what the member does when CONNECTED and the reply is missing, late or unparseable.
-Reads behave the same when NOT connected (`SendAndReceiveAsync` returns `null` for a closed port), so they
-cannot tell the two apart; an action on a closed port, or one whose write fails, throws
-`InvalidOperationException`, which `ResilientCall.IsTransient` also does not accept. **Violation** marks a
-read that returns a value where [`driver-resilience.md`](driver-resilience.md) requires a transient throw
-(#810); the suggested fix is one line each.
+A read of a mount that is NOT connected keeps the cached or neutral value; an action on a closed port, or one whose
+write fails, throws `InvalidOperationException`, which `ResilientCall.IsTransient` does not accept. Where the connection is
+gone every one of them throws an `IOException`, and a connect opens the mount again
+([`driver-resilience.md`](driver-resilience.md#a-connection-that-is-gone)).
 
 | Member | Wire | Connected, no valid reply |
 |--------|------|---------------------------|
@@ -300,13 +306,13 @@ read that returns a value where [`driver-resilience.md`](driver-resilience.md) r
 | `IsTrackingAsync` | `:f1` | throws `IOException`, as above. It used to answer `false`, and an RA pulse then took the stopped-axis branch and its verified `:K1` stopped tracking |
 | `SetTrackingAsync(true)` | `:f1`, then `:I1`, or `:G1` `:I1` `:J1` | a lost `:f1` throws `IOException`; silently does nothing while CPR or the timer frequency is 0 |
 | `SetTrackingAsync(false)`, `AbortSlewAsync`, `SyncRaDecAsync`, `CameraSnapAsync`, guide-rate setters | `:K1`; `:L1` `:L2`; `:E1` `:E2`; `:O1`; `:P1` (`:P2` for Dec) | best-effort: logged, returns; a sync updates the cache as though it took |
-| `GetRightAscensionAsync`, `GetDeclinationAsync`, `GetTargetRightAscensionAsync`, `GetTargetDeclinationAsync`, `GetHourAngleAsync` | `:j1` / `:j2` (the target getters read the current position) | **Violation.** The cached steps of the last good read, converted at the current LST (a stale RA also drifts); 0 steps if never read. A non-hex `=` reply throws `FormatException`, not transient. Fix: throw `IOException` when the reply does not parse |
-| `GetAxisPositionAsync` | `:j` | **Violation.** `null`, the interface's "no encoder data". Fix: throw instead |
-| `GetAxisAngleAsync` | `:j` | **Violation.** `null`, the "no axis model" answer, so the limit falls back to the hour-angle tier on stale positions. Fix: throw, keeping `null` for alt-az and CPR 0 |
-| `GetSideOfPierAsync` | `:j2` | **Violation.** `PointingState.Normal`, a definite and MEASURED answer the flip decision and the verified-pointing latch trust. Fix: throw instead |
-| `SetSideOfPierAsync` | `:j2`, `:j1`, `:j2`, one goto pass | inherits the `Normal` fallback: can skip a needed flip or flip the other way |
-| `BeginSlewRaDecAsync`, `ParkAsync`, `MoveAxisAsync` | stop-waits, `:j`, `:G` `:H` `:M` `:J`; `MoveAxisAsync` `:G` `:I` `:J` (rate 0: `:K`; an RA move on a tracking mount `:I1` alone or the same, its rate 0 a verified `:I1`, above) | **Violation, via `:f`.** A lost `:f` ends a stop-wait early, the next `:G` is refused `!2` and only logged, and the move is lost silently |
-| `StartPulseGuideAsync` | as tabled above | start commands best-effort; restore and stop verified, then `SkywatcherDriverException`; its `:f1` inherits the `IsTrackingAsync` violation |
+| `GetRightAscensionAsync`, `GetDeclinationAsync`, `GetTargetRightAscensionAsync`, `GetTargetDeclinationAsync`, `GetHourAngleAsync` | `:j1` / `:j2` (the target getters read the current position) | throws `IOException` (`ReadStepsAsync`, since 12.0). They answered with the steps of the last good read, converted at the current LST, so a stale RA drifted, and a goto was counted from them. A non-hex `=` reply throws `FormatException`, not transient |
+| `GetAxisPositionAsync` | `:j` | throws `IOException`, as above. `null` is "no encoder data", for a mount that is not connected |
+| `GetAxisAngleAsync` | `:j` | throws `IOException`, as above; `null` stays the answer of an alt-az mount, one with CPR 0 and one that lost its position. It was `null` here too, so the limit fell back to the hour angle |
+| `GetSideOfPierAsync` | `:j2` | throws `IOException`, as above. It read `PointingState.Normal`, a definite and MEASURED answer that the flip decision and the verified-pointing latch trust |
+| `SetSideOfPierAsync` | `:j2`, `:j1`, `:j2`, one goto pass | throws `IOException`, as above |
+| `BeginSlewRaDecAsync`, `ParkAsync`, `MoveAxisAsync` | stop-waits, `:j`, `:G` `:H` `:M` `:J`; `MoveAxisAsync` `:G` `:I` `:J` (rate 0: `:K`; an RA move on a tracking mount `:I1` alone or the same, its rate 0 a verified `:I1`, above) | a lost `:f` or `:j` throws `IOException`; a refused `:G` is only logged, except by `ParkAsync`, which throws `SkywatcherDriverException` at a `:G`, `:H`, `:M` or `:J` that is not acknowledged |
+| `StartPulseGuideAsync` | as tabled above | start commands best-effort; restore and stop verified, then `SkywatcherDriverException`; a lost `:f1` throws `IOException` |
 | `IsPulseGuidingAsync` | none | the in-flight counter; re-throws a parked fault |
 | `DestinationSideOfPierAsync`, `GetSiderealTimeAsync`, `GetWormPeriodStepsAsync`, guide-rate getters, site, time, `AtParkAsync`, `AtHomeAsync` | none | host clock and cached values; `GetWormPeriodStepsAsync` is 0 when `:s` went unanswered at connect |
 | `Get/SetRightAscensionRateAsync`, `Get/SetDeclinationRateAsync` | none | getters 0; setters throw `InvalidOperationException` |
@@ -347,7 +353,7 @@ URI with `port=SkyWatcher` (`SessionTestHelper` `mountPort: "SkyWatcher"`). The 
 - takes `InjectCommandFault(cmd, axis, occurrences, response, skipFirstMatches)`: the next matching
   commands answer `response`, or nothing when it is `null`, and do not reach the state machine. With
   `null` it is the per-command lost-reply knob #810 asks for; note an empty buffer reads `null` at once,
-  where hardware would wait on the transport;
+  where hardware would wait on the transport. `IsUnplugged` takes the mount away under its driver, until the next connect;
 - records the last 4096 commands (`CommandLogSnapshot`) for wire assertions;
 - persists per `FakeDevice` instance and clock, so a reconnect finds the same board (a goto still running, #1955), and
   `PowerCycle()` cuts its power as a plug pulled: motors stop, encoders read home, init bits clear (#1954). Only a board
@@ -365,8 +371,6 @@ Tests: `SkywatcherProtocolTests`, `SkywatcherAxisStatusTests`, `SkywatcherPositi
 
 ## Known issues
 
-- **The #810 violations tabled above.** The worst left is `GetSideOfPierAsync`'s `Normal`; the axis status
-  (`QueryAxisStatusAsync`, which feeds `IsSlewingAsync`, `IsTrackingAsync` and every stop-wait) throws since #1956.
 - **Nothing pairs a reply with its command**, and nothing drains the input before a command: a reply that
   arrives after its read gave up is taken as the next command's answer.
 - **A half-initialised connect succeeds.** Only `:e1` and `:f` gate it; a lost `:a` or `:b` leaves CPR or the timer
@@ -379,8 +383,10 @@ Tests: `SkywatcherProtocolTests`, `SkywatcherAxisStatusTests`, `SkywatcherPositi
   both axes, reads the encoders, slews both to 0 and waits for the slew to end, up to three passes (a board that resumes
   tracking after a goto has moved RA off 0 by then), and returns only with both reading 0; a goto to the site's pole is
   this move.
-- **Park** drives to step 0 from cached positions and reads parked before it arrives; on a board that
-  resumes tracking after a goto (#638), as the fake does, RA tracks away from the park position.
+- **Park** drives to step 0 from the positions it reads once both axes are stopped, and reads parked before it arrives;
+  on a board that resumes tracking after a goto (#638), as the fake does, RA tracks away from the park position. One that got there while its
+  connection was gone comes back as a lost position: it reads home and was last seen elsewhere, which is how a board looks that
+  lost its power and was initialised by its handset. The driver cannot tell the two apart, and asks.
 - **Axis convention:** step 0 is hour angle 6 h at the pole, counterweight down. The pole sync that declared hour angle 0
   there was wrong and is gone (an AZ-GTi in Melbourne, 2026-10-31, turned 90 degrees too far after it). The east and west
   gotos that would verify the axis-solution choice on hardware are still #635's to run.

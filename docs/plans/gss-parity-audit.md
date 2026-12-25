@@ -503,7 +503,8 @@ self-correcting:
 move, and the guide loop re-issues a correction on its next frame. These three fail BACKWARD: the
 mount is left running at a rate the driver believes it has already cancelled. That asymmetry is the
 whole selection rule, and it is why making *all* commands fatal would be wrong rather than merely
-thorough -- it would turn a recoverable hiccup into a stopped guider.
+thorough -- it would turn a recoverable hiccup into a stopped guider. (Since #2925 this no longer holds for
+the commands of a park's goto, `:G`, `:H`, `:M` and `:J`, at which `ParkAsync` throws.)
 
 **The fix.** `SendCommandRawAsync` classifies the round-trip (`=` accepted / `!X` refused / null =
 no answer, which is a timeout and a genuinely different fact); `SendCommandAsync` keeps the

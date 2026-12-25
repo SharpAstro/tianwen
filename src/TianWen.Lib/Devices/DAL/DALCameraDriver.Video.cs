@@ -1095,7 +1095,7 @@ internal abstract partial class DALCameraDriver<TDevice, TDeviceInfo> : IVideoCa
 
     private void Check(CMOSErrorCode code, string what)
     {
-        if (code is not CMOSErrorCode.Success)
+        if (Heard(code) is not CMOSErrorCode.Success)
         {
             throw OperationalException(code, $"{Name} could not {what}");
         }

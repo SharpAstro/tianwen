@@ -19,7 +19,7 @@ internal sealed class SkywatcherUdpConnection : ISerialConnection
     private readonly IPEndPoint _remoteEndPoint;
     private readonly ITimeProvider _timeProvider;
     private readonly ILogger _logger;
-    private readonly SemaphoreSlim _semaphore = new(1, 1);
+    private readonly ExchangeLock _lock = new();
 
     public SkywatcherUdpConnection(string host, int port, Encoding encoding, ITimeProvider timeProvider, ILogger logger)
     {
@@ -44,6 +44,7 @@ internal sealed class SkywatcherUdpConnection : ISerialConnection
     private bool Close()
     {
         IsOpen = false;
+        _lock.Close();
         _client.Dispose();
         return true;
     }
@@ -54,7 +55,7 @@ internal sealed class SkywatcherUdpConnection : ISerialConnection
         return ValueTask.CompletedTask;
     }
 
-    public ValueTask<ResourceLock> WaitAsync(CancellationToken cancellationToken) => _semaphore.AcquireLockAsync(cancellationToken);
+    public ValueTask<ResourceLock> WaitAsync(CancellationToken cancellationToken) => _lock.WaitAsync($"The connection to {_remoteEndPoint}", cancellationToken);
 
     public async ValueTask<bool> TryWriteAsync(ReadOnlyMemory<byte> data, CancellationToken cancellationToken)
     {

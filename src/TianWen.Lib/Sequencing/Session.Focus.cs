@@ -48,7 +48,7 @@ internal partial record Session
     /// layer like every other hot-path driver call (#781): an absolute move may be re-issued, a read retried.
     /// </summary>
     private FocuserMotion ResilientMotion(IFocuserDriver focuser) => new(
-        (position, ct) => ResilientInvokeAsync(focuser, c => focuser.BeginMoveAsync(position, c), ResilientCallOptions.AbsoluteMove, ct),
+        (position, ct) => MoveFocuserAsync(focuser, position, ct),
         ct => ResilientInvokeAsync(focuser, focuser.GetIsMovingAsync, ResilientCallOptions.IdempotentRead, ct))
     {
         WhileItMovesAsync = PollDeviceStatesAsync,
@@ -778,6 +778,7 @@ internal partial record Session
                 $"Telescope #{telescopeIndex + 1} has a focuser driver but no focuser device.");
         await LoadBacklashHistoryIfNeededAsync(focuser, focuserDevice, cancellationToken);
 
+        ReckonFromWhereItSaysItStands(focuser);
         var currentPos = await ResilientInvokeAsync(
             focuser, focuser.GetPositionAsync,
             ResilientCallOptions.IdempotentRead, cancellationToken);
@@ -812,10 +813,7 @@ internal partial record Session
             // Move may have been started during previous iteration's download overlap
             if (!await ResilientInvokeAsync(focuser, focuser.GetIsMovingAsync, ResilientCallOptions.IdempotentRead, cancellationToken))
             {
-                await ResilientInvokeAsync(
-                    focuser,
-                    ct => focuser.BeginMoveAsync(targetPos, ct),
-                    ResilientCallOptions.AbsoluteMove, cancellationToken);
+                await MoveFocuserAsync(focuser, targetPos, cancellationToken);
             }
             await ResilientMotion(focuser).WaitUntilItStandsAsync(focuser, _timeProvider, cancellationToken);
 
@@ -847,10 +845,7 @@ internal partial record Session
                     // Start moving to next position during download (overlap)
                     if (!moveStarted && nextPos >= 0 && retries > 5)
                     {
-                        await ResilientInvokeAsync(
-                            focuser,
-                            ct => focuser.BeginMoveAsync(nextPos, ct),
-                            ResilientCallOptions.AbsoluteMove, cancellationToken);
+                        await MoveFocuserAsync(focuser, nextPos, cancellationToken);
                         moveStarted = true;
                     }
                     await _timeProvider.SleepAsync(TimeSpan.FromMilliseconds(100), cancellationToken);
@@ -1145,6 +1140,7 @@ internal partial record Session
 
             _logger.LogInformation("Plate solve: mount synced to solved position.");
             NoteMountSyncedBySolve();
+            _mountStood = await MountPlaceOfAsync(wcs.CenterRA, wcs.CenterDec, cancellationToken); // what it said before is another measure of the same place
             RecordPlateSolve(context, telescope.Name, succeeded: true, solution: wcs, result);
             return (true, wcs.CenterRA, wcs.CenterDec);
         }
