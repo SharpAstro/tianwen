@@ -117,9 +117,11 @@ Linux and 934 on Windows (against 1067 and 1228), and the x64 shards start about
   neighbours: 279 files carried it. It had no definition, no fixture, and nothing its classes shared but one exact reading of a counter
   of the whole process (`FitsPooledReadTests`), which now asks for its own array. A test class joins a collection only where that
   collection's definition says what it guards (`EveryTestCollectionSaysWhatItGuardsTests`, with the older undefined ones on a list that
-  only gets shorter). The shards were balanced again from the same run: the last one, which takes every class no other shard names, had
-  gathered 1898 s summed on Windows against 646 to 930, and holds 1054 against 971 to 1031; on Linux x64 2380 against 1025 to 1186
-  became 1437 against 1368 to 1441.
+  only gets shorter). The last shard, which takes every class no other shard names, had also gathered 1898 s summed on Windows against
+  646 to 930, so the shards were balanced again, twice: from that run, and then from the first run without the chain (51777093826). A
+  class that had the machine to itself takes up to four times as long beside three others (`StackStripeTests` 26 s, then 97), so the
+  first balance left the last shard at 1539 s against 748 to 1054. By the second run's times the shards hold 981 to 1102 s on Windows
+  and 1144 to 1398 on Linux x64. Balance from a run that has the change in it, not from the one before it.
 - **Round 4's test build skips analyzers and XML documentation**, which only report and which `build` still runs over
   the same sources: a full rebuild of the unit test project's graph took 1m55s against 3m50s. The catalog
   preprocessing comes from a cache keyed on its inputs (`.github/actions/catalog-cache`), the Linux x64 shards run
