@@ -80,19 +80,29 @@ internal class ZWOFocuserDriver(ZWODevice device, IServiceProvider sp) : DALDevi
         using var sdk = EnterSdk();
         if (!sdk.Entered)
         {
-            return ValueTask.FromResult(whereNotOpen);
+            return ConnectionLost ? ValueTask.FromException<T>(ConnectionGone()) : ValueTask.FromResult(whereNotOpen);
         }
 
         var (code, value) = read(ConnectionId);
         return code is EAF_SUCCESS
             ? ValueTask.FromResult(value)
-            : ValueTask.FromException<T>(ZWODriverException.ForRefused(code, $"Failed to get the {what} of {Name}"));
+            : ValueTask.FromException<T>(Refused(code, $"Failed to get the {what} of {Name}"));
     }
 
     private Task CommandAsync(Func<int, EAF_ERROR_CODE> command, string refusal)
     {
         using var sdk = EnterSdk();
         var code = sdk.Entered ? command(ConnectionId) : EAF_ERROR_CLOSED;
-        return code is EAF_SUCCESS ? Task.CompletedTask : Task.FromException(ZWODriverException.ForRefused(code, refusal));
+        return code is EAF_SUCCESS ? Task.CompletedTask : Task.FromException(Refused(code, refusal));
+    }
+
+    /// <summary>The fault of a call that did not succeed, noting where its code says that the focuser itself is gone (<see cref="IDeviceDriver.ConnectionLost"/>).</summary>
+    private Exception Refused(EAF_ERROR_CODE code, string refusal)
+    {
+        if (ZWODriverException.SaysGone(code))
+        {
+            NoteConnectionLost($"its SDK answers {code}");
+        }
+        return ZWODriverException.ForRefused(code, refusal);
     }
 }

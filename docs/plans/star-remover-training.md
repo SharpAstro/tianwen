@@ -2003,10 +2003,271 @@ stands on. It made no dent shallower (Orion, Horsehead), left a yellow patch at 
 colour on the Pleiades photo (2.7 at most), and one in thirty on Orion's. The photo's very brightest stars are up to 1.5 times as high as their wings say, by
 the catalogue and by their spikes alike, so an end of their spikes can stay, at a noise or two. The Horsehead photo has a thin vertical streak through its
 brightest stars that is under the noise for all others, and it stays. One place beside Alcyone in the Pleiades keeps a noise of light that it did not
-before. A star is asked for a burnt top only from 50 of the finder's noises on, and on the brightest nebula those are high: one in the Lagoon's middle
-(1906,1360 of that photo) stands at 49, goes by the form and leaves a small yellow ring (#2934). Small knots of bright nebula that the catalogue has no
+before. A burnt-out star on the brightest nebula was not known for one (#2934, below). Small knots of bright nebula that the catalogue has no
 star for are still taken out as stars (#2933). The heights in #2915's first table are in the photos' own counts
 and not in noises.
+
+#### Burnt-out stars on the brightest nebula (2026-12-25, #2934)
+
+In the middle of Orion's nebula Theta2 Orionis A and B stood in the truth plate as they stand in the photo, and in the Lagoon's middle Herschel 36, the star
+by the Hourglass: some of the brightest stars of those photos. Beside Herschel 36 a fourth left a ring. Of the 123 colour plates stored for the bake of
+2026-10-12 six have such stars standing, nine or more: Orion on two nights, the Lagoon in two stacks, the Trifid and the Tarantula.
+
+**Why.** A source is weighed in the noise round it, and on a rough bright nebula that noise is the nebula's own structure: Theta2 A stands at 18 of it, Herschel 36
+at 32, Theta2 B at 47 and the fourth at 49. A source is asked for a flat top only from 50 on. So these were fitted as stars with a whole top. That fit slid onto
+the Hourglass, or came out wider than a star, and was refused, and the fourth's left the ring. A lower bar would not do: the brighter knot of the Hourglass has a
+flatter top than Herschel 36, since a burnt top varies by a few percent once it is stacked.
+
+**What the photo and the star catalogue say together** (`ClassicalStarRemover`):
+
+- **A top that stands at nine tenths or more of the height at which the photo's stars burn out, where the catalogue has 1.3 times the light that shows, was cut
+  off**, however rough the ground. Of the sources under 200 noises that no form of theirs says are burnt out, those below that height have mostly 1.0 to 1.3
+  times the light that shows (0.3 to 1.6), and the eight at it 1.5 to 25 times. Without a plate solution nothing changes.
+- **What is found on the flank of such a star is left for the star's own turn.** The find on Theta2 A was 3 px from its middle, on the dark side of its wide top,
+  and taken there the star came out in four pieces, with a violet trace.
+- **A catalogued star that still stands burnt out is taken where the catalogue has it** (`TakeStanding`). Its place and form are known, its height is read off its
+  wings, no higher than the catalogue allows, and its top is filled. Beside so much nebula the wings say the height to a factor of two: 12.9 and 6.6 million counts
+  for Theta2 A in two looks, where the catalogue has 12.6.
+- **The Trapezium stays.** Its four stand inside what the nebula itself burnt out, 7 to 12 px about them where their own tops would end at 3 to 5. Which part of it
+  is theirs nobody can tell. So a star is taken only if on three of eight sides the photo is burnt out no further than its own height puts the end of its top
+  (`ShowsItsEdge`). One of the four, taken by its own light before that rule was in, took the whole bright middle of Orion's nebula with it.
+
+On Orion's and the Lagoon's photo Theta2 A and B, Herschel 36 and the ring are gone, and the Hourglass and the ridge beside Theta2 A stay. Six of the nine photos came
+out the same to the last bit. In the Large Magellanic Cloud five stars of 1,200 to 2,200 noises, whose tops had passed for whole ones, are known for burnt out by
+the catalogue's word (1.4 to 1.9 times the light that shows), and the brightest of them leaves less of the yellow patch that it left. The other small places that came out
+otherwise on these three photos, filled ones mostly, did so by eleven noises at most, and nothing of it is seen.
+
+**The six stored plates**, made again: five are free of such stars. The sixth, Orion's nebula of 2021-11-28, has no plate solution in its file, so nothing changes there and its
+star stands; on a copy with a solution (#2923) it goes. The second stack of the Lagoon has the Hourglass back, which its stored plate had lost.
+
+**What stays.** Where Herschel 36 stood its place is filled a little brighter than the dark lane that it stood at the end of.
+
+#### What the star catalogue would have and has not is no star (2026-12-25, #2933)
+
+What the star catalogue has no star for went all the same where it was as narrow as a star, since a catalogue lacks a few. That took small knots out of bright
+nebulae and left smooth spots there, and it took out small galaxies: of the 2,138 catalogued galaxies on the photo of M83 the plate had lost 622, among them the middle
+of two clusters of the Shapley Supercluster.
+
+**Gaia DR3 is the truth.** It goes two magnitudes deeper than our star database, which is made from it and has the brightest 8,000 stars to the square degree. It has a
+star for 99.5 to 100 in 100 of the catalogued sources of 5 to 60 noises on six photos. The sources without a catalogued star's light, on the Tarantula, the Lagoon and
+Orion's nebula, by how much fainter than the source the middle one of the database's stars within 400 px is:
+
+| the database's middle star is | nebula, in noises of the plain sky | stars | no stars |
+| --- | --- | --- | --- |
+| 1.5 magnitudes fainter or more | any | 1 | 363 |
+| nearer, or brighter | up to 10 | 2,737 | 186 |
+| | 10 to 25 | 240 | 134 |
+| | over 25 | 26 | 90 |
+
+(A second photo of the field through another filter was tried first, since a star is as bright in the one by the other as the photo's other stars and a knot is not. That
+holds for a faint source of a 3 nm photo in a broad one, and not the other way round: a faint star of the broad photo does not show through 3 nm. It called 644 stars of the
+Lagoon knots, and 83 knots of Orion stars.)
+
+**Where the database goes deep enough its word is enough** (`CatalogueFinding.IsSurelyNoStar`), on any ground. On three more photos, M83's field, the Helix and the
+Horsehead, Gaia has a star for none of 533 such sources. Nearly nine in ten of those in M83's field lie on a galaxy of HyperLEDA, and one star in 75 does.
+
+**Why the middle star, and 1.5 magnitudes.** A database of so many stars to the square degree thins out before it ends. In the Lagoon it has 99 in 100 of
+Gaia's stars half a magnitude over its middle one, 74 half a magnitude under it and 38 a magnitude under it. And it is cut off by blue light, its magnitudes
+being Gaia's blue ones to 0.04: a star reddened by dust is up to a magnitude fainter there than it is on the photo. Measured by the 80th percentile less half
+a magnitude, as `CatalogueWord.NoStar` is, it had said of 740 stars of the Lagoon and the Tarantula that they are none.
+
+**The depth is read close by too** (`CatalogueWitness.SureCloseMagnitudes`): of the 40 stars nearest to the source the middle one has to be a magnitude
+fainter. In a crowd the database ends sooner than round about. 3.8 arc minutes from the middle of the globular cluster M80, further out than its listed size,
+it lacks stars of magnitude 15, while the middle one within 400 px is of 17.4; of the 40 nearest it is of 15.8. On nine photos the wider middle alone was sure
+of 42 stars that they are none, 37 of them in M4, and the two together of none of those. They let go of 59 of the 875 that are no stars.
+
+**Only sources up to 20 noises are asked** (`MostNoisesAsked`), whatever ground they stand on. The database goes by blue light, and has a hundredth to a tenth
+of the light that the photo has of a very red star: one of Ophiuchus, of magnitude 11.9 and of 16.3 in blue, is in it at the very place and counted as next to
+nothing. Without the limit six such stars stood in the trial plates of five photos, the highest at 609 noises; of the 777 sources of 5 to 20 noises that the
+two depths are sure of on seven photos none is a star. That a catalogued star is at the very place does not tell them from galaxies: 4 in 10 of the small ones of M83's field have one, their core. As high
+as that a source's own form does. What it costs are a few compact galaxies, and planetary nebulae of the Large Magellanic Cloud (SMP 63, 75, 78 and 92), which
+look like stars.
+
+**A source fainter than the catalogue goes is not asked**, on purpose (`CatalogueWord.Silent`). Of the sources that the builder
+still takes out there in the open (no brighter source has a third of their light at that place), on the eight photos of the table
+below Gaia has 13,714 as stars and 129 as none, 98 of those 129 5 to 6 noises high and 116 under 8: asking the knot rule there could
+only leave stars standing. Where a brighter source does have a third of their light, Gaia has 7,182 of the 10,118 sources still
+taken out as stars. That is a sum over the eight and it differs by photo: the Small Magellanic Cloud has 5,586 of the 10,118, 96 in
+100 of them stars. On the other seven 1,847 of 4,532 are stars, and on Orion, the Helix, the Horsehead and M83's field 81 to 98 in
+100 of what goes on a flank is no star. `Silent` is also what the builder makes of `NoStar` on a giant's flank and within 10 px of
+where the photo or its data ends (`WhereItCounts`).
+
+**Where it does not go so deep, two things tell a knot from a star** (`NebulaKnots`): how bright the nebula is, and whether the source stands over the highest of eight sides
+just past a star's own light, as a star does and a piece of a ridge does not. From 16 noises of nebula on a source has to stand over it by the logarithm of how much more
+nebula there is, as a share of how far it stands over the middle side: 0.22 at 20 noises, 0.63 at 30, and from 43 on more than a star has. That is where a source is as
+likely the one as the other. Fitted to the Tarantula and asked of the Lagoon the two put a star over a knot in 91 of 100 pairs, and 85 the other way round. The colour, the
+texture, the width, how high a source is and how deep the database goes add nothing.
+
+**The nebula is measured from the darkest sky within 130 px**, not from the photo's: a gradient is no nebula. On 9 of the 201 stored photos the darkest sky of most places is
+over 15 noises by moonlight or a town alone, and of a photo of the Helix (2024-08-18) 97 % would have been bright nebula.
+
+**Where the catalogue has a tenth of the light it is not asked** (`CatalogueFinding.IsWithoutLight`). R136, the cluster in the Tarantula's middle, stands ten times as
+high as the nebula round it. The catalogue has a star of magnitude 12.2 at the very place and a dozen more within 6 px, and still only 15 % of the light, for the core's
+stars run into one.
+
+**Nor in a globular cluster** (`CatalogueScene.Globulars`), too crowded for any catalogue: without that two stars in three stayed in the middle of Omega
+Centauri. As many go there as before now, 16.4 on every 1,000 square pixels of its middle 50 px. How far a cluster reaches the catalogue knows since #2937.
+
+**All of them go back in before the first is asked** (`LeaveTheKnots`). A ridge had been taken out as a row of stars, and with the others out each of them stands over
+its sides as a star does.
+
+**The plates, judged by Gaia**, with this rule and the next one. Of the sources from 5 noises on that the plate had lost before:
+
+| photo | no stars without a catalogued one: stay now | catalogued stars: stand now | stars that the catalogue lacks: stand now |
+| --- | --- | --- | --- |
+| Orion's nebula, 2022-12-03 | 215 of 218 | 0 of 1,386 | 1 of 10 |
+| Lagoon, 2025-05-25 | 94 of 99 | 4 of 4,350 | 114 of 2,269 |
+| Tarantula, 2025-11-01 | 205 of 235 | 3 of 3,548 | 89 of 1,297 |
+| M83's field, 2023-05-15 | 356 of 390 | 0 of 13,441 | 3 of 456 |
+| Helix, 2024-09-03 | 124 of 130 | 1 of 4,311 | 0 of 27 |
+| Horsehead, 2025-10-28 | 138 of 142 | 0 of 1,262 | 5 of 21 |
+| Ophiuchus, 2024-05-28 | 9 of 30 | 0 of 17,380 | 2 of 843 |
+| Small Magellanic Cloud, 2024-10-02 | 15 of 20 | 0 of 10,508 | 61 of 18,128 |
+
+The stars that stand are of 5 to 6 noises, nearly all of them. The brightest is a red one of the Tarantula's photo, of 19 noises on bright nebula, whose blue light the
+database would not have. Its colour is not the nebula's, but asked of all of them a limit that takes 8 stars in 100 takes 3 knots. Of the 2,138 catalogued galaxies on M83's
+photo 305 still go, where 622 went before: at 159 the star catalogue has a star, since Gaia lists the core of many a small galaxy as one, and 112 lie on the flank of a bright
+star or are fainter than the catalogue goes there.
+
+#### A step in a stack's frame count is no row of stars (2026-12-25, #2936)
+
+Where only a part of a stack's frames overlaps, near its edge, the sky steps down, and the builder took the bright side of that step for a row of faint stars: 893 in the
+8 px beside the lower step of the Orion photo of 2022-12-03, where 8 px elsewhere hold 9. Of the 138 truth plates stored for the bake of 2026-10-12, 25 have such a
+row. The tiles there are not exported, but the stars drawn for training take their brightness and colour from a photo's whole star table, and one in seven of that
+photo's stars was a peak of the noise.
+
+**Why.** The finder weighs a source against the sky of a block of the photo. A block with the step in it has both levels in it, and the bright side stands many noises
+over that.
+
+**A source that the catalogue has no star for has to have half of its height of its own** (`OwnShare`): over the middle one of its eight sides, of what it stands over
+the finder's sky. Along that step 96 to 100 in 100 of the finds have less, and of the catalogued stars of 5 to 12 noises one in a hundred at most. Judged by Gaia (#2933) it
+leaves 73 of the 3,006 stars standing that the catalogue lacks on the Tarantula and the Lagoon, 56 of them of 5 to 6 noises, and with them 221 of the 480 sources there that
+are none. A limit in noises was tried first: of 3.5 it leaves half as many stars again standing on plain sky, and lets a fifth of the brighter finds along the step pass. It is
+asked where a source would be taken out as a star and not in the finder, for a burnt-out star with a wide top does not stand over what is just round it either. One that does
+not is given up for the time being and asked once more when its neighbours are out, since in a crowd it is their light that is round it.
+
+Within 70 px of that photo's edge 2,652 sources without a catalogued star had been taken out, and 114 are now. Where the catalogue goes deep enough #2933 would keep them as well;
+this rule holds for a photo without a plate solution too.
+
+**On part of the photos that #2936 names that is enough.** The rows go where the step lies some pixels inside the photo, and not in its very last rows, which the next section is
+about. Finds under 12 noises in the strip of 8 px along the step, and in a strip elsewhere:
+
+| photo | before | with this rule | a strip elsewhere |
+| --- | --- | --- | --- |
+| Orion, colour, 2022-12-03 | 893 | 11 | 14 |
+| Helix, luminance, 2024-08-12 | 607 | 17 | 2 |
+| Helix, 2024-09-03 | 542 | 2 | 8 |
+| Vela, luminance, 2022-12-03 | 952 | 39 | 30 |
+| Vela, colour, 2022-12-03 | 725 | 66 | 41 |
+| Orion, luminance, 2021-11-28 | 322 | 21 | 32 |
+| Centaurus A, 2022-03-12 | 778 | 59 | 97 |
+| Omega Centauri, 2026-02-20 | 829 | 330 | 81 |
+| Orion, luminance, 2022-12-03 | 410 | 410 | 15 |
+| Rosette, 2021-12-31 | 535 | 544 | 43 |
+| Helix, 2025-08-09, the first of two stacks | 112 | 109 | 2 |
+| Helix, 2025-08-09, the second | 109 | 106 | 2 |
+| Lagoon, 2025-05-25, the second half of the night | 479 | 157 | 39 |
+
+#### Where a part of the frames ends, a source has to stand over its own row (2026-12-25, #2936)
+
+In a photo's very last rows the false stars stayed: 410 of 410 on the luminance of Orion of 2022-12-03. Few frames of a stack reach those rows. So they are brighter than the
+photo beside them and up to ten times as noisy, and the finder weighs a source against the sky and the noise of a block of the photo. Half of its height of its own such a peak
+has all the same: there are only a few such rows, and the middle one of its eight sides lies past them. Further in, beside a step of a few noises, a part of the peaks passed that
+rule too: 109 in 8 px on the luminance of Vela, where 8 px elsewhere hold 30.
+
+**Along the row the sky and the noise are the same everywhere** (`FrameEdges`). A source up to 20 noises high that is no catalogued star has to stand over its own row by four of
+that row's own noises (over its column, where the end or the step lies to a side). Both are read under the finder's filter, 40 px to either side or more. It is asked in two places:
+
+- **Within 10 px of where the photo or its data ends.** Judged by Gaia at three places along the edges of the Lagoon and of Omega Centauri, 153 of 160 false finds do not stand so
+  high, and 12 of the 16 faint stars there that our catalogue lacks. Farther in, without a step, it would be the stars that go: from 30 px on 54 of 140, and one of 13 false finds.
+- **On the upper side of a step**, within 10 px of it and 140 px of the photo's ends. A step is told by how sharp it is: the level of the rows falls by 1.2 noises of a pixel or more from
+  one row to the next but one, and by three times more than over the two rows before those and the two after. Beside those of Vela's
+  luminance 175 of 228 false finds go by it, and 44 of 148 stars. These stand less than four noises over their column, and elsewhere the finder asks for five, so it does not find
+  such a star there either. From 200 to 500 px farther in none of 1,635 finds changed its fate. Near the edges of two stacks of the Lagoon, 12 to 150 px inside, 69 of 89 false finds
+  go, and 8 of 217 stars that the catalogue lacks. So near the ends of five other photos (M83's field, Ophiuchus, the Pleiades, the Small Magellanic Cloud, the Helix) Gaia's fields
+  hold 185 such stars, and none of them goes.
+
+**Why near the ends only.** A nebula seldom ends that sharply along a row of the sensor, and in a bright one it happens. Looked for all over the photo, the rule would leave 211 of the
+3,363 stars standing that the catalogue lacks in the Tarantula and the Lagoon, one in 16, and none on four other photos. A bright nebula that reaches a photo's end still pays that
+there. A first form of the rule asked for a level that goes on evenly to the one side for 8 px. It passed over a plateau of 10 px between two steps and a ridge of three rows before
+one, both on the colour photo of Vela.
+
+Catalogued stars are not asked, for 620 of the 2,162 under 12 noises in the last 10 px of 13 photos do not stand so high over their row.
+
+| photo | where | finds in 8 px, before | now | in 8 px elsewhere |
+| --- | --- | --- | --- | --- |
+| Rosette, 2021-12-31 | right end | 544 | 0 | 42 |
+| Centaurus A, luminance, 2022-03-12 | upper end | 474 | 65, 60 of them catalogued stars | 141 |
+| Orion, luminance, 2022-12-03 | upper end | 410 | 8 | 15 |
+| Omega Centauri, 2026-02-20 | upper end | 330 | 24 | 82 |
+| Horsehead, 2025-10-28 | upper end | 179 | 23 | 26 |
+| Lagoon, 2025-05-25, second half of the night | step at x 3848 | 157 | 30 | 37 |
+| Pleiades, 2025-10-28 | lower end | 115 | 8 | 16 |
+| Helix, 2025-08-09, the whole night | upper end | 106 | 5 | 2 |
+| Helix, 2025-08-09, its first half | upper end | 109 | 4 | 2 |
+| Helix, 2025-08-09, its second half | left end | 46 | 1 | 1 |
+| Helix, luminance, 2024-08-12 | right end | 41 | 0 | 2 |
+| the same | step at x 3240 | 17 | 2 | 2 |
+| Vela, luminance, 2022-12-03 | right end | 106 | 1 | 30 |
+| the same | step at x 3064 | 109 | 25 | 30 |
+| Vela, colour, 2022-12-03 | step at y 3037 | 94 | 30, 27 of them catalogued stars | 40 |
+| the same | step at x 3010 | 103 | 65, 53 of them catalogued stars | 42 |
+
+On the 21 photos that were made again no strip of 8 px along an end or a step holds a row of them any more; where one has two or three times as many finds without a catalogued star as
+the others there is no step, and they lie in clumps round bright stars. Of the 70,210 sources on the Ophiuchus photo two changed their fate, of the 58,003 on the one of M83 nine.
+
+#### A star is not put back, and loses no more light than it has (2026-12-25, #2945)
+
+The builder was read as a whole, with the rules of the last days together, and run on pieces of six photos. Two of what that found is fixed here; what can wait is in #2945.
+
+- **A refit does not put a star of the catalogue back.** The refinement gives each star its light back, fits it again with its neighbours out, and takes it by the new fit. Where that
+  failed the fit before it went back, but not where it called the star a knot of nebula or narrower than a star: so stars that the catalogue has there stood whole in the plate again
+  (`IsStarCalledStructure`). On the luminance of M33 of 2021-12-29 three go by it, of 21, 24 and 30 noises, on a piece of Vela's colour photo of 2022-12-03 one of 24.
+- **No star loses more light than it has.** A star that lights a nebula is taken by the light that the photo's others have for its height (#2915), and where most of those stand on
+  nebula, that light is partly nebula. On a piece of the Orion photo of 2025-10-15 it took a disc of 103 px in radius out of the nebula: up to 105 noises in red where the photo has 277.
+  On the whole photo, with more stars to compare with, there was none; a photo with a narrow field has no more stars than that piece.
+  Now it is held to the star's own light ring by ring, and past the end of that to the last it has (`HeldToTheOthers`). The disc is gone, M43 keeps 5 to 7 noises more round its star, the
+  glow of NGC 2023 changes by 0.7 noises at most, and IC 435 by nothing.
+
+#### The spikes that only some of a photo's stars have (2026-12-25, #2939)
+
+On the Pleiades photo of 2025-10-28 two bright stars near the lower edge have a line of light up and down, and its ends stood in the truth plate. The owner
+saw them, and knew where they come from: an off-axis guider's prism. It stands beside the sensor and close to it. Only the light of the stars near it passes
+its straight edge, which bends a part of that light into a line across itself. A telescope without a spider can have spikes, then, and they are not every
+star's.
+
+**How it looks.** On a photo of the Sculptor galaxy through the same telescope four stars in the lowest 190 px have it, with 2 to 31 ten-thousandths of their
+height 12 to 24 px out; three more down there have one at most, two by the upper edge about one, and the others next to nothing. It goes to both sides of the
+star, half a degree off the sensor's own side at most, is as wide as a star, and has a quarter of the light at twice the distance.
+
+**Each star is asked for its own** (`EdgeSpikes`), along the sensor's two directions. The round light is taken off about its own middle, found first: a middle
+a quarter of a pixel wrong leaves one side of the line brighter than the other, and a burnt-out star's is often off by as much, which had a star of the Rosette
+photo answer by half a pixel. A star that says nothing from 9 px out is asked once more from 13: just past a burnt top the rows stand several noises low. There
+the range is short enough for a filament to pass for the form, so the light then has to fall as well, on one side of the star at least. And a line found only
+there has to stand over its left and its right side each by itself, in three of those four (up and down, left and right), which nebula that rises across a
+star does not. A side
+whose light ends in the ragged rows is read once more from 13. One star says little of a spike, for there are neighbours and nebulae
+beside it, so all of that is asked for: both sides, each 6 times over what is left of the light beside that form, the one at most 3 times as high as the
+other, no wider than a star, and at most a degree off. Of the 1,448 bright stars on this camera's 17 photos it finds 28 with such a line. 27 of them are up and
+down (one of those left and right too): 21 stand in the lowest 272 px, five within 320 px of the upper edge, and one 307 px above the lower one. The 28th
+is false and stays: along the row of a star beside the Trapezium (Orion, 2025-10-15, at 1591, 861) it takes 25 px of the nebula's own light, 3 to 10
+noises where the nebula has thousands. A small star that stands on the line is no word
+against it: a star of the Sculptor photo has one 38 px out, and was refused for it at first, though its line is as clear as the others'. Such a bump of up to 8
+rows, 14 px out or further, is left out of the reading, the rest has to say on its own that there is a line, and the line goes on beneath the small star. The rays that the iris of a camera lens gives
+to all of a photo's stars point anywhere, and one that runs a few degrees off the sensor's side looks the same close to the star. So the star is refused where
+both sides have more light along any direction up to 8 degrees off; a neighbour there gives it to one side only. The light is taken out in pieces along it,
+each colour as it was read and falling all the way out, so that a small star on the line is no part of it.
+
+**What all of them have must be shared** (`SharedSpikes`). The middle over a photo's bright stars goes by their height, so that a few of the highest can say
+it alone. On the Sculptor photo they did, and all the others lost a line that they never had, up to one and a half noises deep. Now the stars vote. A star has
+it where both of its sides hold at least half of that middle, and it counts for as much as it can tell: fully where that light is four times its own scatter
+over all directions, and less with the square of it where it is not. Two in three must have it. On the photos whose stars do share a cross 97 (Omega
+Centauri) and 86 (the Running Chicken) in 100 of that weight have it, and on LDN 1622, by the lenses of the sensor's pixels, 69 to 88 by colour and direction (its
+four stored masters, without a plate solution, so Ha and Red stand only a few points above what is asked). On the Sculptor photo 48 have it.
+
+**Along a side that a shared spike runs along no star is asked for one of its own.** The shared one is out by then, and what is left there is by how much this
+star's is unlike the others'. Beside the cross of the spider on the photo of Omega Centauri nine of 81 stars were given a line in a trial. It changed what was
+left there by a noise or so, as often for the worse.
 
 ### R1: the injector
 

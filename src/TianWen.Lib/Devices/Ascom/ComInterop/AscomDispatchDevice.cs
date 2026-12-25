@@ -16,8 +16,17 @@ internal sealed partial class AscomDispatchDevice : IDisposable
         // The transport is in-proc DispatchObject for CET-safe drivers, or an out-of-process CET-off host
         // for in-proc .NET Framework drivers that would otherwise fastfail on connect. See
         // DispatchTransportFactory + docs/plans/ascom-oop-host.md.
-        _dispatch = DispatchTransportFactory.Create(progId, serviceProvider);
+        _renewable = new RenewableDispatchTransport(() => DispatchTransportFactory.Create(progId, serviceProvider));
+        _dispatch = _renewable;
     }
+
+    private readonly RenewableDispatchTransport _renewable;
+
+    /// <inheritdoc cref="RenewableDispatchTransport.IsHosted"/>
+    public bool IsHosted => _renewable.IsHosted;
+
+    /// <summary>Makes the COM object anew, for this wrapper and every other over the same device (<see cref="Dispatch"/>).</summary>
+    public void Renew() => _renewable.Renew();
 
     // Common ASCOM device members: generated implementations via source generator
     public partial string Name { get; }

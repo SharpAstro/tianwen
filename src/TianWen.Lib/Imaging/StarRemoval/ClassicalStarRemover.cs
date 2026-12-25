@@ -108,6 +108,28 @@ public static class ClassicalStarRemover
         }
     }
 
+    // Whether a burnt-out star that still stands shows its own edge on a few sides: the photo burnt out (at the level and over) no further from it than its height
+    // puts the end of its top. The Trapezium's four stand inside what Orion's nebula burnt out, which reaches 7 to 12 px from them where their own tops would end
+    // at 3 to 5. What of it is theirs cannot be told, so they stay. Theta2 Orionis A stands at its edge, and has three sides free. Read within the box alone.
+    internal static bool ShowsItsEdge(ReadOnlySpan<float> light, int width, in PixelRect box, double x, double y, double ownTop, double level)
+    {
+        var edges = 0;
+        for (var k = 0; k < 8; k++)
+        {
+            var (sin, cos) = Math.SinCos(k * Math.PI / 4.0);
+            for (var r = 1; r <= ownTop + EdgeSlackPx; r++)
+            {
+                var (px, py) = ((int)Math.Round(x + (r * cos)), (int)Math.Round(y + (r * sin)));
+                if (box.Contains(px, py) && light[(py * width) + px] < level)
+                {
+                    edges++;
+                    break;
+                }
+            }
+        }
+        return edges >= LeastEdges;
+    }
+
     // The height a star that still stands is taken at, and whether the fit with the bent sky says so; null where no star shows. Over a plane of
     // sky it is a star from a quarter of what the catalogue says it brings. Found at more than the most it may bring, something else is in it: the
     // hump of a nebula, or the fall of a brighter star's light. Only then may the sky bend, as it takes a part of the star for itself where others
@@ -167,6 +189,67 @@ public static class ClassicalStarRemover
             new PixelRect(0, 0, width, height),
             PixelRect.FromLTRB(tx * TileSize - MaxSubtractRadius, ty * TileSize - MaxSubtractRadius,
                 (tx + 1) * TileSize + MaxSubtractRadius, (ty + 1) * TileSize + MaxSubtractRadius));
+
+    /// <summary>
+    /// What of a bright star's own light is the star's, by what the photo's others have for its height. Its own is what is the same all round it, and so
+    /// is a nebula that it lights. A star that stands far over the others near its top lights one: it has the others' light in the place of its own, and
+    /// from the ring named on what is left is its nebula. Never more than its own: where most of a photo's bright stars stand on nebula, the others' light is
+    /// partly that, and took a disc of 103 px in radius out of the Orion Nebula, by up to 105 noises of 277 (2026-12-25).
+    /// </summary>
+    internal static (float[][] Light, int NebulaFromPx) HeldToTheOthers(float[][] own, double[] heights, double topRadius, double sigma, float[][] starlight)
+    {
+        var channels = own.Length;
+        // Its burnt top and the ring beside it stay as they were measured: they are filled anyway, and the others' tops are as wide as they are high.
+        var top = (int)Math.Ceiling(topRadius) + 3;
+        var held = Math.Max(LitFromPx, top + 1);
+        // How far its light in a ring stands over so many times the others', all colours together.
+        double Over(int b, double times)
+        {
+            var sum = 0.0;
+            for (var c = 0; c < channels; c++)
+            {
+                sum += (b < own[c].Length ? own[c][b] : 0f) - (times * heights[c] * starlight[c][b]);
+            }
+            return sum / channels;
+        }
+        var over = 0.0;
+        for (var b = held; b < Math.Max(LitToPx, held + LeastRings); b++)
+        {
+            over = Math.Max(over, Over(b, LitTimes));
+        }
+        if (over <= LitSigma * sigma)
+        {
+            return (own, 0);
+        }
+        // One star's light is off the others' by up to a half. Nearer in, what is left is as much that as the nebula: a white ring stood in the middle
+        // of NGC 2023. So its place is filled out to where that is an eighth of the nebula at most, or a noise.
+        var from = top + 1;
+        while (from < LitToPx && Over(from, 1.0 + NebulaOutshines) < 0 && Over(from, 0.0) - Over(from, 1.0) > 2.0 * sigma)
+        {
+            from++;
+        }
+        var reach = MaxSubtractRadius;
+        while (reach > held && Enumerable.Range(0, channels).All(c => heights[c] * starlight[c][reach - 1] < 0.1 * sigma))
+        {
+            reach--;
+        }
+        var light = new float[channels][];
+        for (var c = 0; c < channels; c++)
+        {
+            light[c] = new float[reach];
+            for (var b = 0; b < reach; b++)
+            {
+                var others = (float)(heights[c] * starlight[c][b]);
+                // Its own ends where it is lost in the noise, and from there it has no more than it had last.
+                light[c][b] = own[c].Length == 0 ? others : b <= top && b < own[c].Length ? own[c][b] : Math.Min(others, Math.Max(own[c][Math.Min(b, own[c].Length - 1)], 0f));
+            }
+        }
+        return (light, from);
+    }
+
+    /// <summary>A refit calls a star that the catalogue has there a knot of nebula, or narrower than a star. The fit before it had taken the star, and stands.</summary>
+    internal static bool IsStarCalledStructure(in CatalogueFinding said, StarFitOutcome refit)
+        => said.Word is CatalogueWord.Star && refit is StarFitOutcome.Knot or StarFitOutcome.TooNarrow;
 
     /// <summary>
     /// Whether a fit centred at (<paramref name="x"/>, <paramref name="y"/>) has left the star it was started on at
@@ -316,6 +399,19 @@ public static class ClassicalStarRemover
     private const double MiddleRingsPx = 5.0;
     private const int LeastPairs = 12;
 
+    // From which share of the height at which the photo's stars burn out a top is held against the catalogue (StandsWhereStarsBurnOut), and on how many of
+    // eight sides a burnt-out star that still stands has to show its own edge, so many px at most past where its height puts it (ShowsItsEdge).
+    private const double CutOffShare = 0.9, EdgeSlackPx = 2.0;
+    private const int LeastEdges = 3;
+
+    // What share of its height over the finder's sky a source has to have of its own, over what is just round it, to be taken for a star that the catalogue lacks.
+    private const double LeastOwnShare = 0.5;
+
+    // Up to how high a source is, in the finder's noises, that it is asked whether it is a star at all where the catalogue has no light (LeaveTheKnots). Of 777 on
+    // seven photos that are 5 to 20 high where the catalogue would have a star Gaia has one for none, and for one of the eight that are higher: a star of BP - RP
+    // 4 to 6 has a hundredth to a tenth of its light in the catalogue's blue. As high as that a source's own form tells a galaxy from a star.
+    private const double MostNoisesAsked = 20.0;
+
     // The height of a star that no form was fitted to is read in so many rings past its top, and a wide one is held against the others in so many at least.
     private const int HeightRings = 5;
     private const int LeastRings = 8;
@@ -331,7 +427,13 @@ public static class ClassicalStarRemover
 
     // Where that the catalogue has no star proves nothing: this many of a giant's radii (its plateau and rim) from its centre, and this
     // near where the photo ends.
-    private const double GiantFlankRadii = 4.0, EndReachPx = 10.0;
+    private const double GiantFlankRadii = 4.0, EndReachPx = FrameEdges.ReachPx;
+
+    // There a small source that it has no star for has to stand over its own row of the photo, by this many of that row's noises (FrameEdges). At three places
+    // along the edges of the Lagoon and of Omega Centauri 153 of the 160 finds that Gaia has no star for do not, and 12 of the 16 it has one for. From 30 px
+    // on it would be the stars that go: 54 of 140, and one of the 13 others. There it is asked beside a step in the frame count only. Beside those of Vela's
+    // luminance photo 175 of 228 false finds fall by it, and 44 of 148 stars, which would not have been found elsewhere either: there the finder asks for five.
+    private const double LeastOverItsRow = 4.0;
 
     // How many times as bright a star is as what it leaves behind of itself, at least.
     private const double LeftoverOf = 2.0;
@@ -413,8 +515,18 @@ public static class ClassicalStarRemover
     /// judge every source by its form alone.</param>
     public static Task<StarlessPlate> BuildAsync(
         Image image, IReadOnlyList<FrameStar>? stars, StarlessPlateOptions? options, ILogger? logger = null, CancellationToken cancellationToken = default)
+        => BuildWithoutGiantStepAsync(image, scene: null, stars, options, logger, cancellationToken);
+
+    /// <summary>
+    /// <see cref="BuildAsync(Image, IReadOnlyList{FrameStar}, StarlessPlateOptions, ILogger, CancellationToken)"/> with what the catalogue says is on
+    /// <paramref name="image"/>: the plate without the giant step (<c>dataset starless-plates --no-giant-step</c>), which still has to know the globular
+    /// clusters (<see cref="CatalogueScene.Globulars"/>), since what stands in one are stars and no knots (#2933).
+    /// </summary>
+    internal static Task<StarlessPlate> BuildWithoutGiantStepAsync(
+        Image image, CatalogueScene? scene, IReadOnlyList<FrameStar>? stars, StarlessPlateOptions? options, ILogger? logger = null,
+        CancellationToken cancellationToken = default)
         => EachColourWhereItLiesAsync(image, options, logger, laid => BuildAsync(laid, options, logger, tileThreads: -1, recorder: null, fillDugCores: true,
-            retestDugCores: false, TileOrder.Forward, cancellationToken, stars), cancellationToken);
+            retestDugCores: false, TileOrder.Forward, cancellationToken, stars, globulars: scene?.Globulars), cancellationToken);
 
     /// <summary>
     /// The plate of a photo whose giant stars are taken out by measurement first (<see cref="GiantStarRemoval"/>), and everything else by this
@@ -423,12 +535,13 @@ public static class ClassicalStarRemover
     /// without one is that of <see cref="BuildAsync(Image, IReadOnlyList{FrameStar}, StarlessPlateOptions, ILogger, CancellationToken)"/>.
     /// </summary>
     /// <param name="scene">What the catalogue says is on <paramref name="image"/> (<see cref="CatalogueScene.FromSolutionAsync"/>), by which a
-    /// giant is told from a comet or a globular cluster; null or unsolved to go by the form alone.</param>
+    /// giant is told from a comet or a globular cluster, and the light of a globular cluster from a nebula's (<see cref="CatalogueScene.Globulars"/>);
+    /// null or unsolved to go by the form alone.</param>
     public static Task<StarlessPlate> BuildAfterGiantsAsync(
         Image image, CatalogueScene? scene, IReadOnlyList<FrameStar>? stars, StarlessPlateOptions? options = null, ILogger? logger = null,
         CancellationToken cancellationToken = default)
         => EachColourWhereItLiesAsync(image, options, logger, laid => AfterGiantsAsync(laid, scene, logger, (without, giants) => BuildAsync(without, options, logger,
-            tileThreads: -1, recorder: null, fillDugCores: true, retestDugCores: false, TileOrder.Forward, cancellationToken, stars, giants), cancellationToken), cancellationToken);
+            tileThreads: -1, recorder: null, fillDugCores: true, retestDugCores: false, TileOrder.Forward, cancellationToken, stars, giants, scene?.Globulars), cancellationToken), cancellationToken);
 
     /// <summary>
     /// The profile <see cref="BuildAfterGiantsAsync"/> subtracts the stars of <paramref name="image"/> with, measured without building the plate.
@@ -512,7 +625,7 @@ public static class ClassicalStarRemover
     internal static async Task<StarlessPlate> BuildAsync(
         Image image, StarlessPlateOptions? options, ILogger? logger, int tileThreads, TileAccessRecorder? recorder,
         bool fillDugCores, bool retestDugCores, TileOrder tileOrder, CancellationToken cancellationToken, IReadOnlyList<FrameStar>? stars = null,
-        GiantsTaken? giants = null)
+        GiantsTaken? giants = null, IReadOnlyList<GalaxyNuclei.Ellipse>? globulars = null)
     {
         ArgumentNullException.ThrowIfNull(image);
         options ??= StarlessPlateOptions.Default;
@@ -534,6 +647,7 @@ public static class ClassicalStarRemover
         builder.FillDugCores = fillDugCores;
         builder.RetestDugCores = retestDugCores;
         builder.CatalogueStars = stars;
+        builder.Globulars = globulars ?? [];
         return await Task.Run(() => builder.Run(sw), cancellationToken);
     }
 
@@ -671,6 +785,9 @@ public static class ClassicalStarRemover
 
         /// <summary>The star catalogue's stars placed on the photo; null where it is not solved or none was asked.</summary>
         public IReadOnlyList<FrameStar>? CatalogueStars { get; set; }
+
+        /// <summary>The catalogued globular clusters on the photo; empty where none is known.</summary>
+        public IReadOnlyList<GalaxyNuclei.Ellipse> Globulars { get; set; } = [];
 
         /// <summary>The giants that are out of the photo already, and the photo with them; null where there was none.</summary>
         public GiantsTaken? Taken { get; init; }
@@ -891,6 +1008,10 @@ public static class ClassicalStarRemover
             // brighter of a pair the filter merged learns of its companion here.
             var all = sources.ToArray();
             DropDuplicates(all, fitList);
+            if (witness is not null)
+            {
+                LeaveTheKnots(all, fitList, said, secondFrom);
+            }
             var crowded = Crowding(all);
             for (var pass = 0; pass < RefinementPasses; pass++)
             {
@@ -902,10 +1023,12 @@ public static class ClassicalStarRemover
                         var before = fitList[i];
                         AddModel(before, +1);
                         var refit = FitAndSubtract(all[i], before, crowded[i], said[i], ground);
-                        if (refit.Outcome == StarFitOutcome.NoFit)
+                        if (refit.Outcome == StarFitOutcome.NoFit || IsStarCalledStructure(said[i], refit.Outcome))
                         {
                             // A refit that failed is no evidence against the fit it was to improve: that one goes back
                             // (the Orion master's 700-sigma star at the frame's edge was left whole by its refinement).
+                            // Nor is one that calls a star of the catalogue structure: three on M33's luminance, of 21 to 30
+                            // noises, stood whole again after it (2026-12-25).
                             AddModel(before, -1);
                             refit = before;
                         }
@@ -1202,6 +1325,71 @@ public static class ClassicalStarRemover
             return RadialCorrection.Build(pooled, reach, field.Alpha, stars);
         }
 
+        // What the catalogue has no star for stays where it would have one (CatalogueFinding.IsSurelyNoStar), and where it does not go deep enough to say so, if it
+        // is rather a knot of the nebula it lies on (NebulaKnots, #2933). All of them go back in first and are asked before any goes out again: a ridge had been
+        // taken out as a row of stars, and each of them passes for one once the others are out. What a brighter star left of itself is not asked, nor where the
+        // catalogue has a tenth of the light: R136, the cluster in the Tarantula's middle, stands ten times as high as the nebula round it, and the catalogue has
+        // some of its stars and not the light of all. Nor in a globular cluster, too crowded for any catalogue: of the core of Omega Centauri two stars in three
+        // stayed. Nor is one of more than MostNoisesAsked. One that no form fitted would be tried once more in the refinement, so it is asked too.
+        private void LeaveTheKnots(PointSource[] sources, List<Fit> fits, List<CatalogueFinding> said, int secondFrom)
+        {
+            double noise = PlainNoise();
+            var on = new Dictionary<int, double>();
+            for (var i = 0; i < fits.Count; i++)
+            {
+                if (!said[i].IsWithoutLight || sources[i].Significance > MostNoisesAsked || fits[i] is not { Saturated: false, Profile: null, Outcome: StarFitOutcome.Subtracted or StarFitOutcome.NoFit }
+                    || (i >= secondFrom && IsLeftOfAStar(fits[i], fits)) || Globulars.Any(g => GalaxyNuclei.Inside(g, sources[i].X, sources[i].Y)))
+                {
+                    continue;
+                }
+                var ground = (_sky[(sources[i].PeakY * _width) + sources[i].PeakX] - DarkestNear(sources[i].PeakX, sources[i].PeakY)) / noise;
+                if (said[i].IsSurelyNoStar || ground >= NebulaKnots.FromGround)
+                {
+                    on[i] = ground;
+                }
+            }
+            var asked = on.Keys.Order().ToArray();
+            if (asked.Length == 0)
+            {
+                return;
+            }
+            var stays = new bool[asked.Length];
+            (float X, float Y) At(int k) => (sources[asked[k]].X, sources[asked[k]].Y);
+            void Move(int k, int sign)
+            {
+                if (fits[asked[k]] is { Outcome: StarFitOutcome.Subtracted } f)
+                {
+                    AddModel(f, sign);
+                }
+            }
+            RunTiled(asked.Length, At, (k, _) => Move(k, +1));
+            RunTiled(asked.Length, At, (k, ground) =>
+            {
+                var f = fits[asked[k]];
+                var (x, y) = f.Outcome == StarFitOutcome.Subtracted ? (f.X, f.Y) : At(k);
+                stays[k] = said[asked[k]].IsSurelyNoStar || NebulaKnots.IsKnot(on[asked[k]], SidesOf(x, y, ground).OverTheHighest);
+            });
+            RunTiled(asked.Length, At, (k, _) =>
+            {
+                if (!stays[k])
+                {
+                    Move(k, -1);
+                }
+            });
+            for (var k = 0; k < asked.Length; k++)
+            {
+                if (stays[k])
+                {
+                    // Left as structure a star wide, which the clean-up keeps its hands off (NebulaeKept).
+                    var f = fits[asked[k]];
+                    (f.Outcome, f.StructureWidth) = (StarFitOutcome.Knot, Math.Max(1.0, f.StructureWidth));
+                    fits[asked[k]] = f;
+                }
+            }
+            logger?.LogInformation("ClassicalStarRemover: {Sure} small sources stay that the catalogue would have a star for, and {Knots} of {Count} others on bright nebula as knots of it.",
+                asked.Count(i => said[i].IsSurelyNoStar), stays.Where((stay, k) => stay && !said[asked[k]].IsSurelyNoStar).Count(), asked.Count(i => !said[i].IsSurelyNoStar));
+        }
+
         // A source within half a pixel of an earlier one is that source found twice (a pass boundary, a plateau): merged,
         // its model put back if it had been subtracted, so no star is taken out twice.
         private void DropDuplicates(PointSource[] sources, List<Fit> fits)
@@ -1364,6 +1552,30 @@ public static class ClassicalStarRemover
             return s.Significance >= options.BetaFitSigma && CoreIsCompressed(s, Math.Max(_rms[index], 1e-12), _sky[index], plateau, ground);
         }
 
+        // The light just past a star's own on the eight sides of a place, a star as wide as the finder has it.
+        private SourceSides SidesOf(double x, double y, in PixelRect ground)
+            => SourceSides.At(_lum, _width, _absent, Square(ground, (int)Math.Round(x), (int)Math.Round(y), SourceSides.Reach(lumPsf.Fwhm), write: false), x, y, lumPsf.Fwhm);
+
+        // How much of its height a source has of its own, over the middle one of its eight sides: the finder weighs it against the sky of a block of the photo.
+        // Beside a step in a stack's frame count that sky is far too dark, and every peak of the noise on the bright side was a star: 893 of them in 8 px along the
+        // edge of an Orion photo, where 8 px elsewhere hold 9 (#2936). 96 to 100 in 100 of those have less than half of their height of their own, and of the
+        // catalogued stars of 5 to 12 noises one in a hundred at most.
+        private double OwnShare(PointSource s, double x, double y, in PixelRect ground)
+        {
+            var sides = SidesOf(x, y, ground);
+            return sides.Own / Math.Max(sides.Top - _sky[(s.PeakY * _width) + s.PeakX], 1e-12);
+        }
+
+        // Whether a place stands as high as the photo's burnt-out stars do. Where the catalogue then has a good deal more light than the photo shows, a star's top was
+        // cut off there. Its form alone does not say so on the brightest nebula: the noise that a source is weighed in is that nebula's own structure, and under 50 of
+        // it no source is asked for a flat top; and stacked, a burnt-out top varies by a few percent. Theta2 Orionis A and B, at 18 and 47 of those noises, and
+        // Herschel 36 beside the Lagoon's Hourglass, at 32, stood in the truth plates for it, and a star at 49 left a ring (#2934).
+        private bool StandsWhereStarsBurnOut(PointSource s, in PixelRect ground, out double top)
+        {
+            top = PlateauOf(Square(ground, s.PeakX, s.PeakY, 1, write: false));
+            return _burntHeight > 0 && !_catalogueSaysWhatBurnsOut && top - _photoSky >= CutOffShare * _burntHeight;
+        }
+
         // Where the catalogue is asked about a source: the middle of a flat top, whose brightest pixel may lie anywhere on it (9 px from
         // Alnitak's own middle), and the star is looked for within a few pixels.
         private PointSource AtItsMiddle(PointSource s) =>
@@ -1434,8 +1646,22 @@ public static class ClassicalStarRemover
             {
                 return TakeStanding(s, fit, catalogue, sigma, ground);
             }
+            if (catalogue.IsNoiseOfItsRow)
+            {
+                fit.StructureWidth = 1.0;
+                return fit;
+            }
             fit.Saturated = LooksBurnt(s, ground, out var plateau, out var flat);
             fit.Plateau = plateau;
+            if (!fit.Saturated && catalogue.Word is not CatalogueWord.NoStar && catalogue.Share >= CatalogueWitness.BurntOutShare && StandsWhereStarsBurnOut(s, ground, out _))
+            {
+                // On the flank of a burnt-out star and not at its place: that star still stands, and is taken where the catalogue has it (TakeStanding).
+                if (catalogue.Word is CatalogueWord.Silent)
+                {
+                    return fit;
+                }
+                fit.Saturated = true;
+            }
             // The widest a star may be here. Where the catalogue goes deeper than this source is bright and has no star for it, it is
             // held to a star's own width: catalogues lack a few stars, and those are as narrow as the others.
             var maxWidth = catalogue.Word is CatalogueWord.NoStar ? options.MaxWidthScaleWithoutStar : options.MaxWidthScale;
@@ -1611,6 +1837,12 @@ public static class ClassicalStarRemover
             }
             if (!fit.Saturated)
             {
+                if (catalogue.Word is not CatalogueWord.Star && OwnShare(s, final.X, final.Y, ground) < LeastOwnShare)
+                {
+                    // Given up, not judged: in a crowd its neighbours' light is round it still, and with them out it is asked once more.
+                    (fit.Outcome, fit.StructureWidth) = (StarFitOutcome.NoFit, 1.0);
+                    return fit;
+                }
                 var px = (int)Math.Round(final.X);
                 var py = (int)Math.Round(final.Y);
                 if (!Square(ground, px, py, 0, write: false).IsEmpty)
@@ -1663,14 +1895,27 @@ public static class ClassicalStarRemover
 
         // A catalogued star that still stands. Its place and its form are known, so only its height is fitted, over a sky no wider than the star
         // (StandingHeight). The place is fitted only where the solution does not give it: on a nebula the fit slides uphill
-        // (the star in Pismis 24's knot by 0.4 px, which left a grey dot of it).
+        // (the star in Pismis 24's knot by 0.4 px, which left a grey dot of it). One that is burnt out shows its height in its wings alone, and its top is filled.
         private Fit TakeStanding(PointSource s, Fit fit, CatalogueFinding star, double sigma, in PixelRect ground)
         {
             var psf = LumPsf(1.0);
             // The model's height for a peak pixel's: over what the model puts in that pixel, for a star a quarter pixel off its middle each
             // way, the middle of what they are.
             var perPeak = 1.0 / Model(psf, 0, 0, 0.25, 0.25);
-            if (CutWindow(s, StandingWindowFwhm * psf.Fwhm, double.PositiveInfinity, ground, s.X, s.Y, narrow: true) is not { } window)
+            var (reach, saturationCut) = (StandingWindowFwhm * psf.Fwhm, double.PositiveInfinity);
+            var sky = _sky[(s.PeakY * _width) + s.PeakX];
+            if (StandsWhereStarsBurnOut(s, ground, out var top) && star.StarPeak >= CatalogueWitness.BurntOutShare * (top - sky))
+            {
+                var ownTop = psf.RadiusAtLevel(perPeak * star.StarPeak, top - sky);
+                var box = Square(ground, s.PeakX, s.PeakY, (int)Math.Ceiling(ownTop + EdgeSlackPx) + 1, write: false);
+                if (!ShowsItsEdge(_lum, _width, box, s.X, s.Y, ownTop, sky + (TopShare * (top - sky))))
+                {
+                    return fit;
+                }
+                (fit.Saturated, fit.Plateau) = (true, top);
+                (reach, saturationCut) = ((4.0 * psf.Fwhm) + (3.0 * ownTop), sky + (0.7 * (top - sky)));
+            }
+            if (CutWindow(s, reach, saturationCut, ground, s.X, s.Y, narrow: true) is not { } window)
             {
                 return fit;
             }
@@ -1690,7 +1935,7 @@ public static class ClassicalStarRemover
             final = final with { X = x, Y = y, Width = 1.0, Amplitude = height };
             (fit.X, fit.Y, fit.Beta, fit.Amplitude, fit.FitRadius, fit.FromCatalogue) = (x, y, _beta, final.Amplitude, final.Radius, true);
             (fit.Sky, fit.SkyX, fit.SkyY, fit.WindowX, fit.WindowY) = (final.Sky, final.SkyX, final.SkyY, final.WindowX, final.WindowY);
-            return TakeFitted(s, fit, final, share, double.PositiveInfinity, sigma, ground, isBent);
+            return TakeFitted(s, fit, final, share, saturationCut, sigma, ground, isBent);
         }
 
         // How high a star stands in one colour, by that colour's form of the field fitted where the star's own fit lies; 0 where there is nothing to fit.
@@ -2287,44 +2532,68 @@ public static class ClassicalStarRemover
             return starlight;
         }
 
-        // The spikes that the photo's bright stars have in common come out before any star is fitted. Left to the passes they were found as rows of small stars, or
-        // not found, and the ends of them stood in the plate.
+        // The spikes that the photo's bright stars have in common come out before any star is fitted, and then those that one of them has of its own. Left to the
+        // passes they were found as rows of small stars, or not found, and the ends of them stood in the plate.
         private void TakeSpikesOut()
         {
-            if (SharedSpikes.Read(_work, _width, _height, _absent, _brightest, ct) is not { } spikes)
-            {
-                return;
-            }
             var places = new BitMatrix(_height, _width);
-            foreach (var star in _brightest)
+            var shared = SharedSpikes.Read(_work, _width, _height, _absent, _brightest, ct, logger);
+            if (shared is not null)
             {
-                var (cx, cy) = ((int)Math.Round(star.X), (int)Math.Round(star.Y));
-                for (var y = Math.Max(0, cy - spikes.ReachPx); y <= Math.Min(_height - 1, cy + spikes.ReachPx); y++)
+                foreach (var star in _brightest)
                 {
-                    for (var x = Math.Max(0, cx - spikes.ReachPx); x <= Math.Min(_width - 1, cx + spikes.ReachPx); x++)
+                    TakeOut(star, shared.ReachPx, (c, dx, dy) => star.Heights[c] * shared.At(c, dx, dy), places);
+                }
+                _spikePlaces = places;
+                RefreshLuminance();
+                logger?.LogInformation("ClassicalStarRemover: the spikes of {Stars} bright stars point to {Degrees} degrees and reach {Reach} px.",
+                    _brightest.Length, string.Join(", ", shared.Degrees.Select(static d => d.ToString("F0", CultureInfo.InvariantCulture))), shared.ReachPx);
+            }
+            var own = new EdgeSpikes?[_brightest.Length];
+            ParallelFor.Run(own.Length, i => own[i] = EdgeSpikes.Read(_work, _width, _height, _absent, _brightest[i], shared?.Degrees ?? []));
+            ct.ThrowIfCancellationRequested();
+            var those = new List<string>();
+            for (var i = 0; i < own.Length; i++)
+            {
+                if (own[i] is { } spikes)
+                {
+                    TakeOut(_brightest[i], spikes.ReachPx, spikes.At, places);
+                    those.Add(FormattableString.Invariant($"({_brightest[i].X:F0}, {_brightest[i].Y:F0})"));
+                }
+            }
+            if (those.Count > 0)
+            {
+                _spikePlaces = places;
+                RefreshLuminance();
+                logger?.LogInformation("ClassicalStarRemover: {Count} of {Stars} bright stars have spikes of their own along the sensor's sides: {Places}.",
+                    those.Count, _brightest.Length, string.Join(", ", those));
+            }
+        }
+
+        private void TakeOut(in BrightStar star, int reachPx, Func<int, double, double, double> lightAt, BitMatrix places)
+        {
+            var (cx, cy) = ((int)Math.Round(star.X), (int)Math.Round(star.Y));
+            for (var y = Math.Max(0, cy - reachPx); y <= Math.Min(_height - 1, cy + reachPx); y++)
+            {
+                for (var x = Math.Max(0, cx - reachPx); x <= Math.Min(_width - 1, cx + reachPx); x++)
+                {
+                    if (IsAbsent(x, y))
                     {
-                        if (IsAbsent(x, y))
-                        {
-                            continue;
-                        }
-                        var sum = 0.0;
-                        for (var c = 0; c < _channels; c++)
-                        {
-                            var light = star.Heights[c] * spikes.At(c, x - star.X, y - star.Y);
-                            _work[c][(y * _width) + x] -= (float)light;
-                            sum += light;
-                        }
-                        if (sum / _channels >= SpikeFillSigma * star.Noise)
-                        {
-                            places[y, x] = true;
-                        }
+                        continue;
+                    }
+                    var sum = 0.0;
+                    for (var c = 0; c < _channels; c++)
+                    {
+                        var light = lightAt(c, x - star.X, y - star.Y);
+                        _work[c][(y * _width) + x] -= (float)light;
+                        sum += light;
+                    }
+                    if (sum / _channels >= SpikeFillSigma * star.Noise)
+                    {
+                        places[y, x] = true;
                     }
                 }
             }
-            _spikePlaces = places;
-            RefreshLuminance();
-            logger?.LogInformation("ClassicalStarRemover: the spikes of {Stars} bright stars point to {Degrees} degrees and reach {Reach} px.",
-                _brightest.Length, string.Join(", ", spikes.Degrees.Select(static d => d.ToString("F0", CultureInfo.InvariantCulture))), spikes.ReachPx);
         }
 
         // Where they are bright enough to be filled.
@@ -2357,57 +2626,6 @@ public static class ClassicalStarRemover
                 }
             }
             return heights;
-        }
-
-        // What of a bright star's own light is the star's, by what the photo's others have for its height. Its own is what is the same all round it, and so
-        // is a nebula that it lights. A star that stands far over the others near its top lights one: it has the others' light in the place of its own, and
-        // from the ring named on what is left is its nebula.
-        private (float[][] Light, int NebulaFromPx) HeldToTheOthers(float[][] own, double[] heights, double topRadius, double sigma, float[][] starlight)
-        {
-            // Its burnt top and the ring beside it stay as they were measured: they are filled anyway, and the others' tops are as wide as they are high.
-            var top = (int)Math.Ceiling(topRadius) + 3;
-            var held = Math.Max(LitFromPx, top + 1);
-            // How far its light in a ring stands over so many times the others', all colours together.
-            double Over(int b, double times)
-            {
-                var sum = 0.0;
-                for (var c = 0; c < _channels; c++)
-                {
-                    sum += (b < own[c].Length ? own[c][b] : 0f) - (times * heights[c] * starlight[c][b]);
-                }
-                return sum / _channels;
-            }
-            var over = 0.0;
-            for (var b = held; b < Math.Max(LitToPx, held + LeastRings); b++)
-            {
-                over = Math.Max(over, Over(b, LitTimes));
-            }
-            if (over <= LitSigma * sigma)
-            {
-                return (own, 0);
-            }
-            // One star's light is off the others' by up to a half. Nearer in, what is left is as much that as the nebula: a white ring stood in the middle
-            // of NGC 2023. So its place is filled out to where that is an eighth of the nebula at most, or a noise.
-            var from = top + 1;
-            while (from < LitToPx && Over(from, 1.0 + NebulaOutshines) < 0 && Over(from, 0.0) - Over(from, 1.0) > 2.0 * sigma)
-            {
-                from++;
-            }
-            var reach = MaxSubtractRadius;
-            while (reach > held && Enumerable.Range(0, _channels).All(c => heights[c] * starlight[c][reach - 1] < 0.1 * sigma))
-            {
-                reach--;
-            }
-            var light = new float[_channels][];
-            for (var c = 0; c < _channels; c++)
-            {
-                light[c] = new float[reach];
-                for (var b = 0; b < reach; b++)
-                {
-                    light[c][b] = b <= top && b < own[c].Length ? own[c][b] : (float)(heights[c] * starlight[c][b]);
-                }
-            }
-            return (light, from);
         }
 
         // The sky's slope across a star in each colour: a plane through the medians of 64 patches of a ring round it, from where its light ends. A symmetric
@@ -2656,12 +2874,24 @@ public static class ClassicalStarRemover
         // What the catalogue says of a source, without its "no star" where that proves nothing: there the source is judged by its form.
         // On a giant's flank, its lumps and the roots of its spikes are sources of their own. The witness knows a star's flank as far as a common
         // star's reaches, and Lambda Centauri's plateau alone is wider: what lay 12 to 25 px from its centre stayed as nebulae, and with it a
-        // part of its glow and a spike. And near where the photo ends, a star may have its centre past the end, or its image is cut.
-        private CatalogueFinding WhereItCounts(PointSource s, CatalogueFinding finding, List<(double X, double Y, double Radius, int SeedX, int SeedY)> giants) =>
-            finding.Word is CatalogueWord.NoStar
-            && (IsNearTheEnd(s) || giants.Exists(g => (g.X - s.X) * (g.X - s.X) + (g.Y - s.Y) * (g.Y - s.Y) <= GiantFlankRadii * GiantFlankRadii * g.Radius * g.Radius))
-                ? finding with { Word = CatalogueWord.Silent }
-                : finding;
+        // part of its glow and a spike. And near where the photo ends, a star may have its centre past the end, or its image is cut. There, and beside
+        // a step in the frame count, its row says whether the source is anything at all, on a photo without a catalogue as well. It is read before the fits, which
+        // touch only their own tile's ground.
+        private CatalogueFinding WhereItCounts(PointSource s, CatalogueFinding finding, List<(double X, double Y, double Radius, int SeedX, int SeedY)> giants)
+        {
+            if (finding.Word is CatalogueWord.Star)
+            {
+                return finding;
+            }
+            if (s.Significance <= MostNoisesAsked && FrameEdges.NoisesOverItsRow(_lum, _width, _height, _absent, s.PeakX, s.PeakY, lumPsf.Fwhm) < LeastOverItsRow)
+            {
+                finding = finding with { IsNoiseOfItsRow = true };
+            }
+            return finding.Word is CatalogueWord.NoStar
+                && (IsNearTheEnd(s) || giants.Exists(g => (g.X - s.X) * (g.X - s.X) + (g.Y - s.Y) * (g.Y - s.Y) <= GiantFlankRadii * GiantFlankRadii * g.Radius * g.Radius))
+                    ? finding with { Word = CatalogueWord.Silent }
+                    : finding;
+        }
 
         // Whether the photo ends, or its data does, within EndReachPx of a source in any of eight directions.
         private bool IsNearTheEnd(PointSource s)
@@ -4216,6 +4446,42 @@ public static class ClassicalStarRemover
                 }
             }
             return values.Count > 0 ? StatisticsHelper.NthSmallest(CollectionsMarshal.AsSpan(values), values.Count / 20) : float.NaN;
+        }
+
+        // The darkest sky near a place, its 5th percentile as the photo's (SkyFloor): a nebula ends there, and a gradient has hardly begun.
+        private float DarkestNear(int x, int y)
+        {
+            const int Step = 8;
+            var values = new List<float>();
+            var box = Square(_frame, x, y, NebulaKnots.ReachPx, write: false);
+            for (var py = box.Top; py < box.Bottom; py += Step)
+            {
+                for (var px = box.Left; px < box.Right; px += Step)
+                {
+                    if (!IsAbsent(px, py))
+                    {
+                        values.Add(_sky[(py * _width) + px]);
+                    }
+                }
+            }
+            return values.Count > 0 ? StatisticsHelper.NthSmallest(CollectionsMarshal.AsSpan(values), values.Count / 20) : float.NaN;
+        }
+
+        // The noise of the photo's plain sky: the pixels' own, its 10th percentile over the covered ones, every fourth each way.
+        private float PlainNoise()
+        {
+            var values = new List<float>((_width / 4 + 1) * (_height / 4 + 1));
+            for (var y = 0; y < _height; y += 4)
+            {
+                for (var x = 0; x < _width; x += 4)
+                {
+                    if (!IsAbsent(x, y) && _holeNoise[y * _width + x] is > 0 and var v)
+                    {
+                        values.Add(v);
+                    }
+                }
+            }
+            return values.Count > 0 ? StatisticsHelper.NthSmallest(CollectionsMarshal.AsSpan(values), values.Count / 10) : float.NaN;
         }
 
         // The core radius when a subtracted star's core, on the working plate, sits more than HoleSigma (in sigma over

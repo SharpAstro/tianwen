@@ -34,6 +34,19 @@ public class ZWORefusedCallTests
         notTried.ShouldBe([EFW_ERROR_CODE.EFW_ERROR_INVALID_VALUE, EFW_ERROR_CODE.EFW_ERROR_NOT_SUPPORTED]);
     }
 
+    /// <summary>
+    /// The codes after which no call reaches the device any more, until it is opened again: it was unplugged, or is back from that and not the one this program
+    /// has open. A device that moves, or is in error, is still there.
+    /// </summary>
+    [Fact]
+    public void ADeviceIsGoneWhereItsSdkSaysThatItWasRemovedOrIsNotOpen()
+    {
+        Enum.GetValues<EAF_ERROR_CODE>().Where(ZWODriverException.SaysGone)
+            .ShouldBe([EAF_ERROR_CODE.EAF_ERROR_INVALID_ID, EAF_ERROR_CODE.EAF_ERROR_REMOVED, EAF_ERROR_CODE.EAF_ERROR_CLOSED], ignoreOrder: true);
+        Enum.GetValues<EFW_ERROR_CODE>().Where(ZWODriverException.SaysGone)
+            .ShouldBe([EFW_ERROR_CODE.EFW_ERROR_INVALID_ID, EFW_ERROR_CODE.EFW_ERROR_REMOVED, EFW_ERROR_CODE.EFW_ERROR_CLOSED], ignoreOrder: true);
+    }
+
     [Fact]
     public void AFaultKeepsTheSdksOwnCodeAndWords()
     {

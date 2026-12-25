@@ -27,7 +27,9 @@ internal partial record Session
         /// <summary>The mount cannot go there, and was not sent.</summary>
         NotPossible,
 
-        /// <summary>The mount was sent, and did not come to an end in its time or is not connected any more.</summary>
+        /// <summary>
+        /// The mount was sent, and did not come to an end in its time, is not connected any more, or stands somewhere else since its connection was lost on the way.
+        /// </summary>
         NotFinished,
 
         /// <summary>The mount has ended the run (<see cref="Session.MountEndsTheRun"/>): it was not sent, or a limit stopped it on its way.</summary>
@@ -36,9 +38,7 @@ internal partial record Session
 
     /// <summary>Why nothing is to move the mount any more: it lost its position and nobody restored it, or it reached a limit. Null where neither is so.</summary>
     private string? MountEndsTheRun
-        => PositionLostEndsRun ? _failureReason ?? "The mount lost its position."
-            : Volatile.Read(ref _limitReached) ? _limitVerdict.Describe()
-            : null;
+        => _positionLostReason ?? (Volatile.Read(ref _limitReached) ? _limitVerdict.Describe() : null);
 
     /// <summary>
     /// Sends the mount and waits until it stands, with the rig polled all the way, which is what keeps the limits. A mount that a limit stopped stands still like
@@ -58,6 +58,7 @@ internal partial record Session
             return GotoOutcome.MountEndsTheRun;
         }
 
+        var openings = Volatile.Read(ref _mountOpenings);
         var begun = await begin(cancellationToken).ConfigureAwait(false);
         if (begun is not SlewPostCondition.Slewing)
         {
@@ -66,6 +67,10 @@ internal partial record Session
 
         var stands = await WaitForSlewAsync(cancellationToken).ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
+        if (stands && Volatile.Read(ref _mountOpenings) != openings)
+        {
+            stands = await StandsWhereItWasSentAsync(cancellationToken).ConfigureAwait(false);
+        }
         return IsNotToBeSent() ? GotoOutcome.MountEndsTheRun
             : stands ? GotoOutcome.Arrived
             : GotoOutcome.NotFinished;
@@ -82,7 +87,7 @@ internal partial record Session
     }
 
     /// <summary>To <paramref name="target"/>, where it stands no lower than the run observes.</summary>
-    private ValueTask<GotoOutcome> GotoTargetAsync(Target target, CancellationToken cancellationToken)
+    internal ValueTask<GotoOutcome> GotoTargetAsync(Target target, CancellationToken cancellationToken)
         => GotoAsync(ct => BeginGotoAsync(target, ct), leavesTheLimits: false, cancellationToken);
 
     /// <summary>
@@ -99,15 +104,28 @@ internal partial record Session
     /// <param name="leavesTheLimits">See <see cref="GotoAsync"/>.</param>
     /// <param name="cancellationToken"></param>
     private ValueTask<GotoOutcome> GotoZenithAsync(TimeSpan distMeridian, bool leavesTheLimits, CancellationToken cancellationToken)
-        => GotoAsync(ct => BeginGotoAsync((mount, c) => mount.BeginSlewToZenithAsync(distMeridian, c), ct), leavesTheLimits, cancellationToken);
+        => GotoAsync(
+            ct =>
+            {
+                NoteMountSentTo(distMeridian.TotalHours, Site?.Latitude ?? double.NaN);
+                return BeginGotoAsync((mount, c) => mount.BeginSlewToZenithAsync(distMeridian, c), ct);
+            },
+            leavesTheLimits, cancellationToken);
 
     /// <summary>To an hour angle and a declination, in the mount's own epoch.</summary>
     private ValueTask<GotoOutcome> GotoHourAngleDecAsync(double hourAngle, double dec, CancellationToken cancellationToken)
-        => GotoAsync(ct => BeginGotoAsync((mount, c) => mount.BeginSlewHourAngleDecAsync(hourAngle, dec, c), ct), leavesTheLimits: false, cancellationToken);
+        => GotoAsync(
+            ct =>
+            {
+                NoteMountSentTo(hourAngle, dec);
+                return BeginGotoAsync((mount, c) => mount.BeginSlewHourAngleDecAsync(hourAngle, dec, c), ct);
+            },
+            leavesTheLimits: false, cancellationToken);
 
     private async ValueTask<SlewPostCondition> BeginGotoAsync(Target target, CancellationToken cancellationToken)
     {
         var mount = Setup.Mount.Driver;
+        _mountSentTo = await MountPlaceOfAsync(target.RA, target.Dec, cancellationToken).ConfigureAwait(false);
         var (postCondition, _) = await ResilientInvokeAsync(
             mount, ct => mount.BeginSlewToTargetAsync(target, Configuration.MinHeightAboveHorizon, ct),
             ResilientCallOptions.NonIdempotentAction, cancellationToken).ConfigureAwait(false);

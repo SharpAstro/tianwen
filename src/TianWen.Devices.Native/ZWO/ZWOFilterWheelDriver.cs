@@ -63,11 +63,11 @@ internal class ZWOFilterWheelDriver(ZWODevice device, IServiceProvider sp) : DAL
         using var sdk = EnterSdk();
         if (!sdk.Entered)
         {
-            return ValueTask.FromResult(-1);
+            return ConnectionLost ? ValueTask.FromException<int>(ConnectionGone()) : ValueTask.FromResult(-1);
         }
 
         return EFWGetPosition(ConnectionId, out var position) is var code and not EFW_SUCCESS
-            ? ValueTask.FromException<int>(ZWODriverException.ForRefused(code, $"Failed to get the position of {Name}"))
+            ? ValueTask.FromException<int>(Refused(code, $"Failed to get the position of {Name}"))
             : ValueTask.FromResult(position);
     }
 
@@ -77,7 +77,17 @@ internal class ZWOFilterWheelDriver(ZWODevice device, IServiceProvider sp) : DAL
         var code = sdk.Entered ? EFWSetPosition(ConnectionId, position) : EFW_ERROR_CLOSED;
         return code is EFW_SUCCESS
             ? Task.CompletedTask
-            : Task.FromException(ZWODriverException.ForRefused(code, $"Failed to turn {Name} to position {position}"));
+            : Task.FromException(Refused(code, $"Failed to turn {Name} to position {position}"));
+    }
+
+    /// <summary>The fault of a call that did not succeed, noting where its code says that the wheel itself is gone (<see cref="IDeviceDriver.ConnectionLost"/>).</summary>
+    private Exception Refused(EFW_ERROR_CODE code, string refusal)
+    {
+        if (ZWODriverException.SaysGone(code))
+        {
+            NoteConnectionLost($"its SDK answers {code}");
+        }
+        return ZWODriverException.ForRefused(code, refusal);
     }
 
     public override string? Description { get; } = $"ZWO EFW driver using C# SDK wrapper v{EFWGetSDKVersion()}";

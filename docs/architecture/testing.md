@@ -107,7 +107,9 @@ come from `Microsoft.Testing.Extensions.CrashDump` / `.HangDump` / `.TrxReport`,
   `RaDecCellEnumerationTests.ANineCellWalkAllocatesNothing` read 5,336 B once
   in 87 full-suite runs for a walk with no allocating path. What the one-off is, is not known: tiered
   compilation's promotion was the guess, and an allocation-free walk called 60,000 times in a fresh process never
-  read anything but 0 B. A bound with room for a few kilobytes ("less than half a frame") needs none of this.
+  read anything but 0 B. A bound with room for a few kilobytes ("less than half a frame") needs none of this,
+  unless the call rents planes from `Array2DPool`, which all tests share by shape: one that another test holds just then is
+  made new, a whole plane more in that reading (`WaveletSharpenTests`, 2026-12-25).
 - **A test that takes 30 s or more on a CI runner is `[Trait("Category", "Heavy")]`** (the owner, 2026-10-10): the PR legs
   filter it out (`dotnet.yml`) and `heavy-tests.yml` runs it nightly against main and on dispatch; a local `dotnet test`
   runs everything. Tag by MEASUREMENT on a green x64 leg (its log prints each test's time), never by guess: 28 such tests

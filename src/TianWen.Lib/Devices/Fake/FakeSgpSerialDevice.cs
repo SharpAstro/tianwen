@@ -155,6 +155,12 @@ internal class FakeSgpSerialDevice : ISerialConnection
     }
 
     public bool IsOpen { get; private set; }
+
+    /// <summary>Test seam: the mount is unplugged under its driver: its port takes nothing any more, and says that it is gone.</summary>
+    internal bool IsUnplugged { get; set; }
+
+    /// <inheritdoc/>
+    public bool IsLost => IsOpen && IsUnplugged;
     public Encoding Encoding { get; }
 
     private void TrackingTimerCallback(object? state)
@@ -209,6 +215,11 @@ internal class FakeSgpSerialDevice : ISerialConnection
 
     public ValueTask<bool> TryWriteAsync(ReadOnlyMemory<byte> data, CancellationToken cancellationToken)
     {
+        if (IsUnplugged)
+        {
+            return ValueTask.FromResult(false);
+        }
+
         var dataStr = Encoding.GetString(data.Span);
 
 #if DEBUG

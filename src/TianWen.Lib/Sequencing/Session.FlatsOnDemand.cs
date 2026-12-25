@@ -43,7 +43,8 @@ internal partial record Session
             if (!await ConnectForFlatsAsync(needMount, cancellationToken).ConfigureAwait(false))
             {
                 _logger.LogError("On-demand flat run: device connect failed, aborting.");
-                _failureReason = "Could not connect the devices needed for flats. Check the log for the device that failed.";
+                // The mount that may not be unparked is no device that failed, and has said so.
+                _failureReason ??= "Could not connect the devices needed for flats. Check the log for the device that failed.";
                 SetPhase(SessionPhase.Failed);
                 return;
             }
@@ -63,6 +64,8 @@ internal partial record Session
                 if (!await TakeSkyFlatsAsync(skyFlatPeriod, cancellationToken).ConfigureAwait(false))
                 {
                     _logger.LogWarning("Sky flats skipped: {Reason}", _failureReason);
+                    SetPhase(SessionPhase.Failed);
+                    return;
                 }
             }
             else
@@ -96,7 +99,7 @@ internal partial record Session
             var terminalPhase = _phase;
             SetPhase(SessionPhase.Finalising);
             await FinaliseFlatsAsync(mountConnected, CancellationToken.None).ConfigureAwait(false);
-            SetPhase(terminalPhase);
+            EndIn(terminalPhase);
         }
     }
 
@@ -150,7 +153,7 @@ internal partial record Session
 
     /// <summary>
     /// Finaliser for the on-demand flat run: aborts any in-progress exposure, closes covers, warms the
-    /// cameras back to ambient (when <see cref="SessionConfiguration.WarmCamerasOnSessionEnd"/>), parks +
+    /// cameras back to ambient (when <see cref="SessionConfiguration.WarmCamerasOnSessionEnd"/>), stops, parks +
     /// disconnects the mount when it was connected, and disconnects the OTA devices. A focused counterpart
     /// to <see cref="Finalise"/> -- it does not touch the guider (never connected on this path), so it
     /// avoids the full finaliser's spurious "partial shutdown" report for the devices a flat run never used.
@@ -193,17 +196,14 @@ internal partial record Session
 
         if (mountConnected)
         {
-            var mount = Setup.Mount;
-            _currentActivity = "Parking mount\u2026";
-            if (Catch(() => mount.Driver.CanPark) && await CatchAsync(mount.Driver.ParkAsync, cancellationToken).ConfigureAwait(false))
+            // One without goto was not moved by the flats, and would lose what somebody aimed it at.
+            if (!MountPointsWithoutGoto)
             {
-                var guard = 0;
-                while (!await PollDriverReadAsync(mount.Driver, mount.Driver.AtParkAsync, false, cancellationToken).ConfigureAwait(false) && guard++ < IDeviceDriver.MAX_FAILSAFE)
-                {
-                    await _timeProvider.SleepAsync(TimeSpan.FromMilliseconds(100), cancellationToken).ConfigureAwait(false);
-                }
+                _currentActivity = "Parking mount\u2026";
+                var isStopped = await StopTrackingAtEndAsync(cancellationToken).ConfigureAwait(false);
+                NoteHowTheMountIsLeft(isStopped, await ParkAtEndAsync(cancellationToken).ConfigureAwait(false));
             }
-            await CatchAsync(mount.Driver.DisconnectAsync, cancellationToken).ConfigureAwait(false);
+            await CatchAsync(Setup.Mount.Driver.DisconnectAsync, cancellationToken).ConfigureAwait(false);
         }
 
         _currentActivity = "Disconnecting devices\u2026";

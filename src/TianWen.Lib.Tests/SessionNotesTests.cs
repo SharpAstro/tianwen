@@ -44,6 +44,14 @@ public class SessionNotesTests
         SessionNotes.ForFlatRunEnd(SessionPhase.Aborted, null).ShouldBe(new SessionNote(NotificationSeverity.Warning, "Flat run cancelled", NoteKind.FlatRunCancelled));
     }
 
+    /// <summary>Whoever aborts a run walks away from it, so what it left behind for them to look after is said there too.</summary>
+    [Fact]
+    public void ARunThatWasAbortedSaysWhatItLeftBehind()
+    {
+        SessionNotes.ForRunEnd(SessionPhase.Aborted, "Stop the mount.").ShouldNotBeNull().Message.ShouldBe("Session aborted. Stop the mount.");
+        SessionNotes.ForFlatRunEnd(SessionPhase.Aborted, "Stop the mount.").Message.ShouldBe("Flat run cancelled. Stop the mount.");
+    }
+
     [Fact]
     public void EveryNoteSaysWhatKindOfEventItIs()
     {

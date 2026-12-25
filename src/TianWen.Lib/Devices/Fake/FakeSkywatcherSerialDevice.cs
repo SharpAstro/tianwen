@@ -22,8 +22,7 @@ internal class FakeSkywatcherSerialDevice : ISerialConnection
     private readonly ILogger _logger;
     private readonly StringBuilder _responseBuffer = new();
     private int _responsePointer;
-    // The PORT's lock, not the board's: a driver's disconnect takes it and never gives it back (the port is closed under it), so a
-    // reopen is a new port handle with a lock of its own, as a real reconnect opens a new SerialConnection.
+    // The PORT's lock, not the board's: a reopen is a new port handle with a lock of its own, as a real reconnect opens a new SerialConnection.
     private SemaphoreSlim _semaphore = new(1, 1);
     // Guards the axis state, the response buffer and the command log against the tracking timer. A lock
     // rather than a CAS swap because one command mutates several fields and appends its reply as one step;
@@ -215,6 +214,7 @@ internal class FakeSkywatcherSerialDevice : ISerialConnection
         lock (_lockObj)
         {
             IsOpen = true;
+            IsUnplugged = false;
             OpenedBefore = true;
         }
         Volatile.Write(ref _semaphore, new SemaphoreSlim(1, 1));
@@ -257,6 +257,15 @@ internal class FakeSkywatcherSerialDevice : ISerialConnection
     internal ITimeProvider TimeProvider => _timeProvider;
 
     public bool IsOpen { get; private set; }
+
+    /// <summary>Test seam: the board stops its axes at the end of a goto, and tracks only once it is told to.</summary>
+    internal bool StopsAtTheEndOfAGoto { get; set; }
+
+    /// <summary>Test seam: the mount is unplugged under its driver: its port takes nothing any more, and says that it is gone.</summary>
+    internal bool IsUnplugged { get; set; }
+
+    /// <inheritdoc/>
+    public bool IsLost => IsOpen && IsUnplugged;
     public Encoding Encoding { get; }
 
     private void SimulationTimerCallback(object? state) => AdvanceSimulation();
@@ -337,7 +346,8 @@ internal class FakeSkywatcherSerialDevice : ISerialConnection
                     _raDirection = _raSouthern ? 1 : 0;
                     _raSlewDegPerSec = 0;
                     _raHighSpeed = false;
-                    // _raRunning stays true, now tracking at sidereal rate
+                    // _raRunning stays true, now tracking at sidereal rate, but for a board that stops here.
+                    _raRunning = !StopsAtTheEndOfAGoto;
                 }
                 else
                 {
@@ -407,6 +417,11 @@ internal class FakeSkywatcherSerialDevice : ISerialConnection
 
     public ValueTask<bool> TryWriteAsync(ReadOnlyMemory<byte> data, CancellationToken cancellationToken)
     {
+        if (IsUnplugged)
+        {
+            return ValueTask.FromResult(false);
+        }
+
         var dataStr = Encoding.GetString(data.Span);
 
 #if DEBUG

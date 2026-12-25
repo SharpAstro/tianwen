@@ -79,6 +79,9 @@ internal abstract class DALDeviceDriverBase<TDevice, TDeviceInfo>(TDevice device
     /// </summary>
     protected bool SdkGateShut => Volatile.Read(ref _sdkGate) != SdkOpen;
 
+    /// <summary>A gate that is shut and that nobody is about to open: what a recovery leaves whose device did not come back, and a refused reopen.</summary>
+    protected override bool TransportIsLost => SdkGateShut && Volatile.Read(ref _sdkClosers) == 0;
+
     private void ExitSdk() => Interlocked.Decrement(ref _sdkInFlight);
 
     /// <summary>One call's stay inside the SDK, ended when the scope is disposed.</summary>
@@ -97,11 +100,12 @@ internal abstract class DALDeviceDriverBase<TDevice, TDeviceInfo>(TDevice device
     }
 
     /// <summary>
-    /// Lets calls into the SDK again once a connect has found the device, unless a close or a reset is under way: then
-    /// the last of them opens it (<see cref="EndSdkClose"/>). A connect runs under the driver's transition, so no close
-    /// of its own runs beside it, and a reset finding the device again is itself a closer.
+    /// Lets calls into the SDK again once a connect has found the device and published its info, unless a close or a reset is
+    /// under way: then the last of them opens it (<see cref="EndSdkClose"/>). A connect runs under the driver's transition, so
+    /// no close of its own runs beside it, and a reset finding the device again is itself a closer.
     /// </summary>
-    private void OpenSdkGateUnlessClosing()
+    /// <remarks>Never before the info is published: a caller let in between the two would call the SDK with the handle that was closed.</remarks>
+    protected override void OnDeviceInfoPublished()
     {
         if (Volatile.Read(ref _sdkClosers) == 0)
         {
@@ -194,7 +198,6 @@ internal abstract class DALDeviceDriverBase<TDevice, TDeviceInfo>(TDevice device
                 if (isOpen && (IsSameSerialNumber(deviceInfo) || IsSameCustomId(deviceInfo) || IsSameName(deviceInfo)))
                 {
                     needsClosing = false;
-                    OpenSdkGateUnlessClosing();
                     return Task.FromResult((true, deviceInfo.ID, deviceInfo));
                 }
                 else if (isOpen)

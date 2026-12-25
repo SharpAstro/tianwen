@@ -62,6 +62,9 @@ internal sealed class StubAlpacaServer : HttpMessageHandler
 
     public void Refuse(string member, int number, string words) => _refusals[member] = (number, words);
 
+    /// <summary>Answers <paramref name="member"/> again, which it refused.</summary>
+    public void Accept(string member) => _refusals.TryRemove(member, out _);
+
     /// <summary>Answers <paramref name="member"/> with an HTTP status and nothing more, as a server does that has no such route.</summary>
     public void AnswerBarely(string member, HttpStatusCode status) => _bareAnswers[member] = status;
 
@@ -91,7 +94,12 @@ internal sealed class StubAlpacaServer : HttpMessageHandler
         }
         if (request.Method == HttpMethod.Put)
         {
-            _sent.Enqueue((member, request.Content is { } form ? await form.ReadAsStringAsync(cancellationToken) : ""));
+            var form = request.Content is { } content ? await content.ReadAsStringAsync(cancellationToken) : "";
+            _sent.Enqueue((member, form));
+            if (member is "connected")
+            {
+                _values[member] = form.EndsWith("Connected=false", StringComparison.Ordinal) ? "false" : "true";
+            }
             return Json("""{"ClientTransactionID":0,"ServerTransactionID":0,"ErrorNumber":0,"ErrorMessage":""}""");
         }
 

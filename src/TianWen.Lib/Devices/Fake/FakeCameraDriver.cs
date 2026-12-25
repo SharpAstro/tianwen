@@ -2,6 +2,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Numerics.Tensors;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -76,6 +77,16 @@ internal sealed class FakeCameraDriver : FakeDeviceDriverBase, ICameraDriver, IV
             && amplitude >= 0)
         {
             PePeakTopeakArcsec = amplitude;
+        }
+    }
+
+    /// <summary>The exposure that was under way is lost with the connection, and a picture that was not fetched.</summary>
+    protected override void OnOpenedAgain()
+    {
+        Interlocked.Exchange(ref _cameraState, (int)CameraState.Idle);
+        lock (_lock)
+        {
+            _lastImageData = null;
         }
     }
 
@@ -656,8 +667,13 @@ internal sealed class FakeCameraDriver : FakeDeviceDriverBase, ICameraDriver, IV
 
     public int CameraYSize { get; }
 
+    private string _readoutMode = "Normal";
+
+    /// <summary>None, as a camera says that has only one. Test seam: what one with several offers.</summary>
+    public IReadOnlyList<string> ReadoutModes { get; internal set; } = [];
+
     public ValueTask<string?> GetReadoutModeAsync(CancellationToken cancellationToken = default)
-        => ValueTask.FromResult<string?>("Normal");
+        => ValueTask.FromResult<string?>(_readoutMode);
 
     public ValueTask SetReadoutModeAsync(string? value, CancellationToken cancellationToken = default)
     {
@@ -665,10 +681,11 @@ internal sealed class FakeCameraDriver : FakeDeviceDriverBase, ICameraDriver, IV
         {
             throw new InvalidOperationException("Camera is not connected");
         }
-        else if(value is not "Normal")
+        else if (value is not "Normal" && (value is null || !ReadoutModes.Contains(value)))
         {
             throw new ArgumentException("Readout mode must be \"Normal\"", nameof(value));
         }
+        _readoutMode = value;
         return ValueTask.CompletedTask;
     }
 
@@ -686,6 +703,7 @@ internal sealed class FakeCameraDriver : FakeDeviceDriverBase, ICameraDriver, IV
             {
                 throw new InvalidOperationException("Camera is not connected");
             }
+            ThrowIfUnplugged();
 
             EndExposureIfDue();
 
@@ -735,6 +753,7 @@ internal sealed class FakeCameraDriver : FakeDeviceDriverBase, ICameraDriver, IV
 
     public ValueTask<short> GetGainAsync(CancellationToken cancellationToken = default)
     {
+        ThrowIfUnplugged();
         if (FailsGainReads)
         {
             return ValueTask.FromException<short>(new System.IO.IOException("The camera does not answer for its gain"));
@@ -748,6 +767,7 @@ internal sealed class FakeCameraDriver : FakeDeviceDriverBase, ICameraDriver, IV
 
     public ValueTask SetGainAsync(short value, CancellationToken cancellationToken = default)
     {
+        ThrowIfUnplugged();
         if (value < GainMin || value > GainMax)
         {
             throw new ArgumentException($"Gain must be between {GainMin} and {GainMax}", nameof(value));
@@ -769,6 +789,7 @@ internal sealed class FakeCameraDriver : FakeDeviceDriverBase, ICameraDriver, IV
 
     public ValueTask<int> GetOffsetAsync(CancellationToken cancellationToken = default)
     {
+        ThrowIfUnplugged();
         lock (_lock)
         {
             return ValueTask.FromResult(UsesOffsetValue ? _offset : int.MinValue);
@@ -777,6 +798,7 @@ internal sealed class FakeCameraDriver : FakeDeviceDriverBase, ICameraDriver, IV
 
     public ValueTask SetOffsetAsync(int value, CancellationToken cancellationToken = default)
     {
+        ThrowIfUnplugged();
         if (value < OffsetMin || value > OffsetMax)
         {
             throw new ArgumentException($"Offset must be between {OffsetMin} and {OffsetMax}", nameof(value));
@@ -1095,6 +1117,7 @@ internal sealed class FakeCameraDriver : FakeDeviceDriverBase, ICameraDriver, IV
 
     public ValueTask<double> GetCCDTemperatureAsync(CancellationToken cancellationToken = default)
     {
+        ThrowIfUnplugged();
         if (_unreadableTemperatureReads > 0)
         {
             _unreadableTemperatureReads--;
@@ -1138,6 +1161,7 @@ internal sealed class FakeCameraDriver : FakeDeviceDriverBase, ICameraDriver, IV
 
     public ValueTask SetCoolerOnAsync(bool value, CancellationToken cancellationToken = default)
     {
+        ThrowIfUnplugged();
         _coolerOn = value;
         if (!value)
         {
@@ -1151,6 +1175,7 @@ internal sealed class FakeCameraDriver : FakeDeviceDriverBase, ICameraDriver, IV
 
     public ValueTask SetSetCCDTemperatureAsync(double value, CancellationToken cancellationToken = default)
     {
+        ThrowIfUnplugged();
         if (this.SetpointRefusal(value) is { } refusal)
         {
             throw new ArgumentOutOfRangeException(nameof(value), value, refusal);
@@ -1174,6 +1199,7 @@ internal sealed class FakeCameraDriver : FakeDeviceDriverBase, ICameraDriver, IV
 
     public async ValueTask<DateTimeOffset> StartExposureAsync(TimeSpan duration, FrameType frameType = FrameType.Light, CancellationToken cancellationToken = default)
     {
+        ThrowIfUnplugged();
         // Test seam: simulate a transient driver fault (USB bump, COM glitch).
         // ResilientCall classifies IOException as transient, so it triggers the
         // appropriate retry/reconnect path depending on the call's preset.

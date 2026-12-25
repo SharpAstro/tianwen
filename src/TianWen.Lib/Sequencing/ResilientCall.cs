@@ -20,15 +20,19 @@ namespace TianWen.Lib.Sequencing;
 /// Classification:
 /// <list type="bullet">
 /// <item>Idempotent reads retry up to <see cref="ResilientCallOptions.MaxAttempts"/>
-/// with exponential backoff, reconnecting the driver between attempts when
-/// <see cref="IDeviceDriver.Connected"/> is false.</item>
-/// <item>Non-idempotent actions never retry but still pre-reconnect once before the
-/// first attempt if the driver reports disconnected; a cheap guard that is
-/// strictly safer than racing a dead handle.</item>
+/// with exponential backoff.</item>
+/// <item>Before every attempt, the first of a non-idempotent action included, a run has the driver
+/// opened again where its connection is gone (<c>Session.OpenAgainAsync</c>, the <c>openAgain</c> of
+/// each overload): strictly safer than racing a dead handle. Nobody else hands one in, so for them a
+/// driver is never connected from here: a disconnect may be one somebody asked for, and a device
+/// connected anew has lost what the caller had set on it.</item>
 /// <item><see cref="OperationCanceledException"/> that matches the caller's
 /// cancellation token is rethrown immediately, with no retry and no reconnect.</item>
 /// <item>Non-transient exceptions (caller bugs: argument / invalid-operation /
-/// not-supported) are rethrown immediately too.</item>
+/// not-supported) are rethrown immediately too, unless the connection is gone: whatever a
+/// driver throws then is said of that.</item>
+/// <item>What <c>openAgain</c> throws is the caller's: the device is back and is not to be
+/// used as if nothing had happened.</item>
 /// </list>
 /// </para>
 /// </summary>
@@ -39,21 +43,21 @@ internal static class ResilientCall
         Func<CancellationToken, ValueTask<T>> op,
         ResilientCallOptions options,
         CancellationToken cancellationToken,
-        Action<IDeviceDriver>? onReconnect = null)
-        => InvokeCoreAsync(driver, op, options, cancellationToken, onReconnect);
+        Func<IDeviceDriver, CancellationToken, ValueTask>? openAgain = null)
+        => InvokeCoreAsync(driver, op, options, cancellationToken, openAgain);
 
     public static async ValueTask InvokeAsync(
         IDeviceDriver driver,
         Func<CancellationToken, ValueTask> op,
         ResilientCallOptions options,
         CancellationToken cancellationToken,
-        Action<IDeviceDriver>? onReconnect = null)
+        Func<IDeviceDriver, CancellationToken, ValueTask>? openAgain = null)
     {
         await InvokeCoreAsync<object?>(driver, async ct =>
         {
             await op(ct).ConfigureAwait(false);
             return null;
-        }, options, cancellationToken, onReconnect).ConfigureAwait(false);
+        }, options, cancellationToken, openAgain).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -66,8 +70,8 @@ internal static class ResilientCall
         Func<CancellationToken, Task<T>> op,
         ResilientCallOptions options,
         CancellationToken cancellationToken,
-        Action<IDeviceDriver>? onReconnect = null)
-        => InvokeCoreAsync(driver, ct => new ValueTask<T>(op(ct)), options, cancellationToken, onReconnect);
+        Func<IDeviceDriver, CancellationToken, ValueTask>? openAgain = null)
+        => InvokeCoreAsync(driver, ct => new ValueTask<T>(op(ct)), options, cancellationToken, openAgain);
 
     /// <summary><see cref="Task"/>-returning (void) overload.</summary>
     public static async ValueTask InvokeAsync(
@@ -75,13 +79,13 @@ internal static class ResilientCall
         Func<CancellationToken, Task> op,
         ResilientCallOptions options,
         CancellationToken cancellationToken,
-        Action<IDeviceDriver>? onReconnect = null)
+        Func<IDeviceDriver, CancellationToken, ValueTask>? openAgain = null)
     {
         await InvokeCoreAsync<object?>(driver, async ct =>
         {
             await op(ct).ConfigureAwait(false);
             return null;
-        }, options, cancellationToken, onReconnect).ConfigureAwait(false);
+        }, options, cancellationToken, openAgain).ConfigureAwait(false);
     }
 
     private static async ValueTask<T> InvokeCoreAsync<T>(
@@ -89,7 +93,7 @@ internal static class ResilientCall
         Func<CancellationToken, ValueTask<T>> op,
         ResilientCallOptions options,
         CancellationToken cancellationToken,
-        Action<IDeviceDriver>? onReconnect)
+        Func<IDeviceDriver, CancellationToken, ValueTask>? openAgain)
     {
         using var _ = driver.Logger.BeginScope(new Dictionary<string, object?>
         {
@@ -97,19 +101,15 @@ internal static class ResilientCall
             ["Op"] = options.OperationName,
         });
 
-        // Pre-reconnect: cheap guard even for non-idempotent ops. A no-op if the
-        // driver already reports connected; a single ConnectAsync before the
-        // primary call otherwise: strictly safer than letting the op fail first.
-        if (!driver.Connected && options.Reconnects)
-        {
-            await TryReconnectAsync(driver, cancellationToken, onReconnect).ConfigureAwait(false);
-        }
-
-        Exception? lastException = null;
         var backoff = options.InitialBackoff;
 
-        for (var attempt = 1; attempt <= options.MaxAttempts; attempt++)
+        for (var attempt = 1; ; attempt++)
         {
+            if (openAgain is not null)
+            {
+                await openAgain(driver, cancellationToken).ConfigureAwait(false);
+            }
+
             try
             {
                 return await op(cancellationToken).ConfigureAwait(false);
@@ -118,15 +118,9 @@ internal static class ResilientCall
             {
                 throw;
             }
-            catch (Exception ex) when (IsTransient(ex))
+            // The last attempt, and an action that is told once, throw to the caller, whose policy sets the session-level response.
+            catch (Exception ex) when (options.IsIdempotent && attempt < options.MaxAttempts && IsWorthAnotherTry(driver, ex, openAgain is not null))
             {
-                lastException = ex;
-
-                if (!options.IsIdempotent || attempt >= options.MaxAttempts)
-                {
-                    break;
-                }
-
                 driver.Logger.LogWarning(ex,
                     "Resilient {Op} on {Device} failed (attempt {Attempt}/{Max}): {Message}. Backoff {Backoff} then retry.",
                     options.OperationName, driver.Name, attempt, options.MaxAttempts, ex.Message, backoff);
@@ -136,58 +130,20 @@ internal static class ResilientCall
                     await driver.TimeProvider.SleepAsync(backoff, cancellationToken).ConfigureAwait(false);
                 }
 
-                if (!driver.Connected)
+                if (openAgain is null && !driver.Connected)
                 {
-                    if (!options.Reconnects)
-                    {
-                        // Gone since the read failed. Asked again it would say what a device that is not connected says ("not moving", "not parked").
-                        break;
-                    }
-
-                    await TryReconnectAsync(driver, cancellationToken, onReconnect).ConfigureAwait(false);
+                    // Gone since the read failed. Asked again it would say what a device that is not connected says ("not moving", "not parked").
+                    throw;
                 }
 
                 backoff = ScaleBackoff(backoff, options.BackoffMultiplier);
             }
         }
-
-        // Exhausted attempts (idempotent) or single-shot non-idempotent failure.
-        // Rethrow to the caller, whose policy sets the session-level response.
-        throw lastException ?? new InvalidOperationException(
-            $"ResilientCall.InvokeAsync for {options.OperationName} on {driver.Name} exhausted retries without capturing an exception.");
     }
 
-    private static async ValueTask TryReconnectAsync(
-        IDeviceDriver driver,
-        CancellationToken cancellationToken,
-        Action<IDeviceDriver>? onReconnect)
-    {
-        onReconnect?.Invoke(driver);
-        try
-        {
-            await driver.ConnectAsync(cancellationToken).ConfigureAwait(false);
-            if (driver.Connected)
-            {
-                driver.Logger.LogInformation("Reconnect succeeded for {Device}.", driver.Name);
-            }
-            else
-            {
-                driver.Logger.LogWarning("Reconnect for {Device} returned but driver still reports disconnected.", driver.Name);
-            }
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-            throw;
-        }
-        catch (Exception ex)
-        {
-            // Plan: swallow ConnectAsync exceptions; a failed reconnect still counts
-            // as a spent attempt for the outer retry loop. The next op() call will
-            // either fail and increment again, or succeed after the device recovers.
-            driver.Logger.LogWarning(ex, "Reconnect attempt for {Device} threw {Type}: {Message}.",
-                driver.Name, ex.GetType().Name, ex.Message);
-        }
-    }
+    // On a connection that is gone the next attempt is worth it only for a caller who has it opened again before that.
+    private static bool IsWorthAnotherTry(IDeviceDriver driver, Exception ex, bool opensAgain)
+        => driver.ConnectionLost ? opensAgain : IsTransient(ex);
 
     private static TimeSpan ScaleBackoff(TimeSpan current, double multiplier)
     {

@@ -80,11 +80,14 @@ public static class SessionNotes
         _ => null,
     };
 
-    /// <summary>A session run that has ended in <paramref name="phase"/>, its failure named in the words it gave.</summary>
+    /// <summary>
+    /// A session run that has ended in <paramref name="phase"/>, its failure named in the words it gave. One that was aborted gives some too where it left something
+    /// behind that a person has to look after, such as a mount that may track on.
+    /// </summary>
     public static SessionNote? ForRunEnd(SessionPhase phase, string? failureReason) => phase switch
     {
         SessionPhase.Complete => Info(NoteKind.SessionComplete, "Session complete"),
-        SessionPhase.Aborted => new SessionNote(NotificationSeverity.Warning, "Session aborted", NoteKind.SessionAborted),
+        SessionPhase.Aborted => new SessionNote(NotificationSeverity.Warning, failureReason is { Length: > 0 } left ? $"Session aborted. {left}" : "Session aborted", NoteKind.SessionAborted),
         SessionPhase.Failed => new SessionNote(NotificationSeverity.Error, failureReason is { Length: > 0 } why ? $"Session failed: {why}" : "Session failed", NoteKind.SessionFailed),
         _ => null,
     };
@@ -103,7 +106,7 @@ public static class SessionNotes
     public static SessionNote ForFlatRunEnd(SessionPhase phase, string? failureReason) => phase switch
     {
         SessionPhase.Complete => Info(NoteKind.FlatsComplete, "Flats complete"),
-        SessionPhase.Aborted => new SessionNote(NotificationSeverity.Warning, "Flat run cancelled", NoteKind.FlatRunCancelled),
+        SessionPhase.Aborted => new SessionNote(NotificationSeverity.Warning, failureReason is { Length: > 0 } left ? $"Flat run cancelled. {left}" : "Flat run cancelled", NoteKind.FlatRunCancelled),
         SessionPhase.Failed => new SessionNote(NotificationSeverity.Error, failureReason is { Length: > 0 } why ? $"Flats failed: {why}" : "Flats failed", NoteKind.FlatsFailed),
         _ => Info(NoteKind.FlatRunFinished, "Flat run finished"),
     };
