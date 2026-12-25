@@ -5,6 +5,7 @@ using System.Numerics;
 using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
+using DIR.Lib;
 using SharpAstro.Raster;
 using Shouldly;
 using TianWen.Lib.Astrometry.Catalogs;
@@ -54,11 +55,31 @@ public class SkyMapColorsTests
             (nameof(night.Cluster), night.Cluster), (nameof(night.PlanetaryNebula), night.PlanetaryNebula), (nameof(night.DarkNebula), night.DarkNebula),
             (nameof(night.Star), night.Star), (nameof(night.Nebula), night.Nebula), (nameof(night.FurtherLines), night.FurtherLines),
             (nameof(night.PinnedMarker), night.PinnedMarker), (nameof(night.PathEvent), night.PathEvent),
+            // Written under the mount's reticle, a slew's target and a scheduled target.
+            (nameof(night.SlewingOrActive), night.SlewingOrActive), (nameof(night.TrackingOrScheduled), night.TrackingOrScheduled),
+            (nameof(night.MountIdle), night.MountIdle),
         ];
 
         words.Where(static w => w.Ink is null).ShouldBeEmpty("each of these has a colour of its own at night");
         words.SelectMany(w => SunAltitudes.Select(sun => (w.Word, Sun: sun, Contrast: w.Ink is { } ink ? ContrastOver(night.Sky.At(sun), ink) : 0f)))
             .Where(static r => r.Contrast < ReadAtNight).ShouldBeEmpty();
+    }
+
+    /// <summary>A wide view fades the markers down to 0.55 of themselves (<c>VkSkyMapTab</c> and the shared tab): a name has to be read there as well.</summary>
+    [Fact]
+    public void EveryNameOfAnObjectIsReadAtTheWidestViewAtNight()
+    {
+        var night = SkyMapColors.Night;
+        ObjectType[] kinds = [ObjectType.Galaxy, ObjectType.OpenCluster, ObjectType.PlanetaryNeb, ObjectType.DarkNeb, ObjectType.Star, ObjectType.HIIReg];
+
+        var names = from kind in kinds
+                    from line in new[] { 0, 1 }
+                    from sun in SunAltitudes
+                    select (Kind: kind, Line: line, Sun: sun,
+                        Contrast: ContrastOver(night.Sky.At(sun), night.NameOf(kind, isPinned: false, line, night.NameAlpha(0.55f))));
+
+        names.Where(static r => r.Contrast < ReadAtNight).ShouldBeEmpty();
+        SkyMapColors.Day.NameAlpha(0.55f).ShouldBe(0.55f, "by day a name fades with its marker");
     }
 
     [Fact]
@@ -258,6 +279,50 @@ public class SkyMapColorsThemeTests
             var accent = GuiTheme.NightPalette.Accent;
             BlockOf(map).ShouldBe((new Vector3(accent.RedF, accent.GreenF, accent.BlueF), 0));
             BlockOf(backdrop).ShouldBe(its);
+        });
+    }
+
+    /// <summary>The names on a map as wide as it goes: whole at night, where the markers have faded, and faded with them by day.</summary>
+    [Fact]
+    public async Task AtTheWidestViewANameKeepsItsWholeAlphaAtNight()
+    {
+        var db = await SharedCatalogDB.InitAsync(TestContext.Current.CancellationToken);
+        using var renderer = new TextCapturingRenderer(1200, 800);
+        var tab = new SkyMapPinnedHaloTests.HaloTestSkyMapTab(renderer) { FontPath = AppFace.Text };
+        var state = new PlannerState
+        {
+            ObjectDb = db,
+            SiteLatitude = 48.0,
+            SiteLongitude = 11.0,
+            SiteTimeZone = TimeSpan.FromHours(1),
+            PlanningDate = new DateTimeOffset(2026, 4, 15, 0, 0, 0, TimeSpan.FromHours(1)),
+        };
+        var time = new FakeTimeProviderWrapper(state.PlanningDate.Value);
+        var content = new RectF32(0, 0, renderer.Width, renderer.Height);
+        tab.Render(state, content, time);
+        tab.State.FieldOfViewDeg = 180.0;
+        tab.State.ShowObjectOverlay = true;
+        tab.State.ShowGrid = false;
+        tab.State.ShowLayerPalette = false;
+
+        // The names of nebulae and galaxies, in the colours of their kinds. The first frame of a view places no name.
+        RGBAColor32[] NamesDrawn(SkyMapColors colors)
+        {
+            tab.Render(state, content, time);
+            renderer.Inks.Clear();
+            tab.Render(state, content, time);
+            return [.. renderer.Inks.Select(static i => i.Color).Where(c => new[] { colors.Nebula, colors.Galaxy }.Any(k => c with { Alpha = 0xFF } == k))];
+        }
+
+        var byDay = NamesDrawn(SkyMapColors.Day);
+        byDay.ShouldNotBeEmpty();
+        byDay.ShouldAllBe(static c => c.Alpha < 0xFF, "by day a name fades with its marker");
+
+        InTheTheme(UiThemeState.Night, () =>
+        {
+            var atNight = NamesDrawn(SkyMapColors.Night);
+            atNight.ShouldNotBeEmpty();
+            atNight.ShouldAllBe(static c => c.Alpha == 0xFF);
         });
     }
 

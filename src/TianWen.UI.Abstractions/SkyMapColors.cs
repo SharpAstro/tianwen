@@ -141,6 +141,15 @@ public sealed record SkyMapColors
             : FurtherLines is { } designations ? Faded(designations, alpha)
             : Of(kind, isPinned, alpha * FurtherLinesFade);
 
+    /// <summary>
+    /// Whether an object's name fades with its marker where the view is wide. Not at night: its inks start too near what is read to give any of it away (the dim
+    /// one would be 2.1:1 at the widest view), while the day's white and cyan stay well over it.
+    /// </summary>
+    public required bool NamesFadeWithTheirMarkers { get; init; }
+
+    /// <summary>The alpha of an object's name, from the fade a wide view gives its marker.</summary>
+    public float NameAlpha(float markerAlpha) => NamesFadeWithTheirMarkers ? markerAlpha : 1f;
+
     /// <summary>What is left of a name's colour in the lines after its first, where <see cref="FurtherLines"/> states none.</summary>
     public const float FurtherLinesFade = 0.7f;
 
@@ -182,6 +191,17 @@ public sealed record SkyMapColors
 
     /// <summary>The marks along that way, with their words: a station, an opposition, a perihelion.</summary>
     public required RGBAColor32 PathEvent { get; init; }
+
+    // ── The mount and the schedule ──
+
+    /// <summary>The reticle of a slewing mount, the line and the mark of where it is going, and the target being observed.</summary>
+    public required RGBAColor32 SlewingOrActive { get; init; }
+
+    /// <summary>The reticle of a tracking mount, and a scheduled target that waits its turn.</summary>
+    public required RGBAColor32 TrackingOrScheduled { get; init; }
+
+    /// <summary>The reticle of a mount that neither slews nor tracks.</summary>
+    public required RGBAColor32 MountIdle { get; init; }
 
     // ── The strip and the panels over the map ──
 
@@ -334,6 +354,7 @@ public sealed record SkyMapColors
         Star = new RGBAColor32(0xFF, 0xFF, 0xFF, 0xFF),                  // white
         Nebula = new RGBAColor32(0xFF, 0x66, 0x40, 0xFF),                // orange
         FurtherLines = null,
+        NamesFadeWithTheirMarkers = true,
 
         PinnedHalo = new RGBAColor32(0xFF, 0x60, 0x20, 0x50),
         PinnedMarker = new RGBAColor32(0xFF, 0x70, 0x30, 0xFF),
@@ -341,6 +362,11 @@ public sealed record SkyMapColors
         Hover = new RGBAColor32(0xFF, 0xEE, 0x60, 0x30),
         BodyPath = null,
         PathEvent = new RGBAColor32(0xFF, 0xE0, 0x60, 0xFF),
+
+        // The dark theme's roles, in Light too: that theme's own inks are made for a white page.
+        SlewingOrActive = GuiTheme.DarkTheme.Palette.Warn,               // amber
+        TrackingOrScheduled = GuiTheme.DarkTheme.Palette.Success,        // green
+        MountIdle = GuiTheme.DarkTheme.Palette.DimText,                  // grey
 
         StripBg = new RGBAColor32(0x10, 0x10, 0x1C, 0xE0),
         StripText = new RGBAColor32(0xCC, 0xCC, 0xCC, 0xFF),
@@ -428,6 +454,7 @@ public sealed record SkyMapColors
             Nebula = night.Error,
             // Fainter than its own colour, a name in red or in the text's would be under what is read (2.9:1).
             FurtherLines = night.DimText,
+            NamesFadeWithTheirMarkers = false,
 
             PinnedHalo = night.Accent.WithAlpha(0x50),
             PinnedMarker = night.Accent,
@@ -435,6 +462,10 @@ public sealed record SkyMapColors
             Hover = night.Focus.WithAlpha(0x30),
             BodyPath = night.Warn,
             PathEvent = night.Focus,
+
+            SlewingOrActive = night.Warn,
+            TrackingOrScheduled = night.Success,
+            MountIdle = night.DimText,
 
             StripBg = night.PanelBg,
             StripText = night.BodyText,

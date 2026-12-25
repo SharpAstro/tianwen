@@ -697,6 +697,10 @@ The photo alone was a fifth of the Orion view's light.
   An object's photo is recoloured as it is loaded (`ObjectPicture.InHue`), so F12 loads it again out of the store's file.
 - **The sky is black while the Sun is below -18 degrees**, and lighter by a step for each twilight, up to a tenth of the text's hue by day:
   as light as leaves the dimmest name at 3.4:1.
+- **A name keeps its whole alpha at night where the view is wide.** Past 120 degrees the markers that are not pinned fade, down to 0.55, and
+  by day their names with them. At night the dim ink would be 2.1:1 there, so only the markers fade (`SkyMapColors.NameAlpha`).
+- **The mount's reticle, the line of a slew and the scheduled targets are in the table too** (amber, green, grey). By day they are the dark
+  theme's roles, in Light too, whose own amber and grey are made for a white page (about 3.3:1 on this sky).
 - **Night has room for five hues of object.** A planetary nebula shares the red with the other nebulae that shine. The second line of a name
   is the dim ink, whole: by day it is the first line's colour fainter, which at night would be 2.9:1.
 - **The FITS viewer's grid, objects and hover over a photo are the atlas's**, so they follow it. The photo there is the user's own and is

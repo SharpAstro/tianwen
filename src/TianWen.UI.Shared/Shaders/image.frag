@@ -36,9 +36,9 @@ layout(set = 0, binding = 0, std140) uniform StretchUBO {
     vec4  lumaStretch;         // offset 384  (x = lumaShadow, y = lumaMidtones, z = lumaRescale, w = star split's star saturation)
     vec4  stretchBlend;        // offset 400  (x = lumaBlend in [0,1], y = normalizeScale, z = debayerMode 0=bilinear/1=MHC, w = texelsPerPixel: mosaic texels per screen pixel, 0 = unknown = 1)
     // offset 416 (xyz = RA/Dec grid line RGB, w = its alpha). Written from
-    // SkyMapGpuGeometry.GridLineColor, which is the ONE definition of the EQ grid's colour: the same
+    // SkyMapColors.Current.GridLine, which is the ONE definition of the EQ grid's colour: the same
     // value reaches the sky map's own grid, so the two grids this shader hands over to each other
-    // cannot drift apart. It is a constant, not a per-draw choice, which is why no caller passes it.
+    // cannot drift apart. It follows the theme in force, not the draw, which is why no caller passes it.
     vec4  gridColor;
     // offset 432 (x = finish contrast 0..1, y = finish saturation, 1 = off; z = the star split's asinh beta, 0 for no
     // split; w = 1 / asinh(beta)). The stars plate (set 2) is LINEAR and stretched here by the CLI's colour asinh.

@@ -806,7 +806,7 @@ public sealed unsafe class VkSkyMapTab(VkRenderer renderer) : SkyMapTab<VulkanCo
             var item = placed.Item;
             var (lx, ly) = (placed.X, placed.Y);
             // Above the ground, as every placed item is (see the crosses above).
-            var labelAlpha = item.IsPinned ? 1f : fovAlpha;
+            var labelAlpha = item.IsPinned ? 1f : colors.NameAlpha(fovAlpha);
             // The box as placed: the widest line with the picture mark the placement reserved after the first.
             var maxLineW = placed.Width;
             for (var li = 0; li < item.LabelLines.Count; li++)
@@ -1028,11 +1028,9 @@ public sealed unsafe class VkSkyMapTab(VkRenderer renderer) : SkyMapTab<VulkanCo
         }
 
         // Colour by state: slewing = amber (user attention), tracking = green, idle = grey.
-        var color = mountOverlay.IsSlewing
-            ? TianWen.UI.Abstractions.GuiTheme.Palette.Warn   // amber: the active observation
-            : mountOverlay.IsTracking
-                ? TianWen.UI.Abstractions.GuiTheme.Palette.Success // scheduled and reachable
-                : TianWen.UI.Abstractions.GuiTheme.Palette.DimText; // not scheduled
+        var color = mountOverlay.IsSlewing ? Colors.SlewingOrActive
+            : mountOverlay.IsTracking ? Colors.TrackingOrScheduled
+            : Colors.MountIdle;
 
         // Sensor FOV rectangle is now drawn by the GPU LinePipeline (see BuildFovLines
         // in RenderSkyMap). No CPU drawing needed here.
@@ -1117,7 +1115,7 @@ public sealed unsafe class VkSkyMapTab(VkRenderer renderer) : SkyMapTab<VulkanCo
         }
 
         // Amber matches the slewing reticle / active scheduled target.
-        var amber = TianWen.UI.Abstractions.GuiTheme.Palette.Warn;
+        var amber = Colors.SlewingOrActive;
         var fontSize = baseFontSize * dpiScale;
         var lineH = fontSize * 1.2f;
 
@@ -1216,9 +1214,7 @@ public sealed unsafe class VkSkyMapTab(VkRenderer renderer) : SkyMapTab<VulkanCo
                 continue;
             }
             const byte alpha = 0xE0;
-            var color = isActive
-                ? TianWen.UI.Abstractions.GuiTheme.Palette.Warn.WithAlpha(alpha)  // active observation
-                : TianWen.UI.Abstractions.GuiTheme.Palette.Success.WithAlpha(alpha); // scheduled
+            var color = (isActive ? Colors.SlewingOrActive : Colors.TrackingOrScheduled).WithAlpha(alpha);
 
             VkOverlayShapes.DrawReticle(renderer, dpiScale,
                 sx, sy, radius: 9f, armLength: 14f, gap: 4f,

@@ -65,7 +65,7 @@ public sealed class SkyMapPinnedHaloTests
         }
     }
 
-    internal sealed class HaloTestSkyMapTab(RingCapturingRenderer renderer) : SkyMapTab<RgbaImage>(renderer)
+    internal sealed class HaloTestSkyMapTab(RgbaImageRenderer renderer) : SkyMapTab<RgbaImage>(renderer)
     {
         protected override void RenderSkyMap(
             ICelestialObjectDB db, RectF32 contentRect,

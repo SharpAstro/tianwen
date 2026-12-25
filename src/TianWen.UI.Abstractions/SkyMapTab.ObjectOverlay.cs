@@ -350,11 +350,13 @@ namespace TianWen.UI.Abstractions
 
                     var a = OverlayEngine.MarkerAlpha(
                         item.IsPinned, item.RA, item.Dec, clipBelowHorizon, site, fovAlpha);
-                    var col = Colors.Of(item.ObjectType, item.IsPinned, a);
+                    var colors = Colors;
+                    var nameAlpha = item.IsPinned ? a : colors.NameAlpha(a);
+                    var col = colors.Of(item.ObjectType, item.IsPinned, nameAlpha);
                     // A host's selection wears the host's colour here, so the host draws no second name.
                     if (State.HostSelection is { } hostSel && hostSel.Index == item.Index)
                     {
-                        col = new RGBAColor32(hostSel.Color.Red, hostSel.Color.Green, hostSel.Color.Blue, (byte)(a * 255f));
+                        col = new RGBAColor32(hostSel.Color.Red, hostSel.Color.Green, hostSel.Color.Blue, (byte)(nameAlpha * 255f));
                     }
                     for (var i = 0; i < item.LabelLines.Count; i++)
                     {
