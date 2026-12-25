@@ -362,6 +362,60 @@ public class SessionGuiderLossTests(ITestOutputHelper output)
         ctx.Session.CurrentActivity.ShouldBeNull("and no longer once it is there: the phase says what the run does");
     }
 
+    /// <summary>
+    /// More than the five minutes can pass during the first ask that fails (a computer that slept in the middle of it, or a test's clock under a busy machine,
+    /// #2958). The five minutes count from that failure, so the guider is waited for all the same, and given up only five minutes after it.
+    /// </summary>
+    /// <param name="comesBack">Whether the guider is there again after that ask, or stays away.</param>
+    [Theory(Timeout = 120_000)]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AGuiderIsWaitedForHoweverLongTheFirstAskTook(bool comesBack)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var ctx = await CreateAsync(ct);
+        var guider = GuiderOf(ctx);
+        var clock = ctx.RunClock.ShouldNotBeNull();
+        guider.IsGone = true;
+
+        // No pump: the run's sleeps move the clock themselves, and one thread uses it.
+        DateTimeOffset? firstFailed = null;
+        guider.OnAskedInVain = () =>
+        {
+            if (firstFailed is null)
+            {
+                ctx.TimeProvider.Advance(Session.MaxDeviceSilence + TimeSpan.FromMinutes(1));
+                firstFailed = ctx.TimeProvider.GetUtcNow();
+                guider.IsGone = !comesBack;
+            }
+        };
+        var waits = 0;
+        clock.OnSleep = _ =>
+        {
+            if (ctx.Session.CurrentActivity is WaitingForTheGuider)
+            {
+                waits++;
+            }
+            return ValueTask.CompletedTask;
+        };
+
+        var refusal = await ctx.Session.EnsureGuidingStoppedAsync(ct);
+
+        var sinceTheFailure = ctx.TimeProvider.GetUtcNow() - firstFailed.ShouldNotBeNull("premise: it was asked in vain");
+        if (comesBack)
+        {
+            refusal.ShouldBeNull();
+            ctx.Session.CurrentActivity.ShouldBeNull();
+        }
+        else
+        {
+            refusal.ShouldBe($"The guider is gone and did not come back: {GuiderGone}");
+            sinceTheFailure.ShouldBeGreaterThanOrEqualTo(Session.MaxDeviceSilence);
+            sinceTheFailure.ShouldBeLessThan(2 * Session.MaxDeviceSilence);
+        }
+        waits.ShouldBeGreaterThan(0, "it waited before it took the guider for back, or for gone");
+    }
+
     [Fact(Timeout = 120_000)]
     public async Task AGuiderThatDoesNotStartEndsTheRunWithWhatToCheck()
     {

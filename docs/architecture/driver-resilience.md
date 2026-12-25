@@ -436,7 +436,7 @@ right. **So a run gives the guider no command but through `Session.Guiding.cs`:*
 
 | Who asks | A guider that does not answer |
 |---|---|
-| Before the slew to a target, and before the guider calibrates (`EnsureGuidingStoppedAsync`) | Is connected again as soon as it is there, and waited for up to five minutes (`MaxDeviceSilence`), with the mount's limits kept meanwhile. Then the run ends: "The guider is gone and did not come back", or "The guider did not stop, so the mount could not be moved", with what it said |
+| Before the slew to a target, and before the guider calibrates (`EnsureGuidingStoppedAsync`) | Is connected again as soon as it is there, and waited for up to five minutes (`MaxDeviceSilence`), counted from the first ask that failed (#2958), with the mount's limits kept meanwhile. Then the run ends: "The guider is gone and did not come back", or "The guider did not stop, so the mount could not be moved", with what it said |
 | A start (`StartGuidingAsync`) | Connects it first. On a target one that was lost as it started repeats the target, three times at most, where a start that failed for another reason passes on to the next: that says something of the target, a lost guider does not. At the calibration the same three times, and then the run ends with what the guider said went wrong, or with what to check. The mount's limits are kept all the while |
 | A stop for a refocus or a meridian flip (`StopGuidingAsync`) | Is noted and nothing waits: the focus is put right and the mount goes over all the same |
 | A dither, the pause for cloud and its end (`TryGuiderAsync`) | Is noted. The imaging loop's next pass asks whether it guides and starts it, as after any loss of the star |

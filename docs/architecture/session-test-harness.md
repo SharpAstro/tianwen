@@ -213,7 +213,10 @@ two minutes after it went. The clock runs on while any device sleeps on it, so a
 minutes of it: the guider was back before the run had asked it once, and a test that expects the run to wait for it failed
 (`SessionGuiderLossTests`, on CI on 2026-12-24, #2927). It is now back two minutes after the run asked it in vain. Timed from
 when the test sees the run say that it waits will not do either: by then a run 0.3 s late had given the guider up. A mount
-that goes silent there is timed the same way, from its first read that goes unanswered (`ReadAsked`).
+that goes silent there is timed the same way, from its first read that goes unanswered (`ReadAsked`). The guide poll also
+keeps the clock moving while the run is at work, and `clockHeld` begins only with the run's first wait, so more than five
+minutes could pass during the first ask and the run gave the guider up unwaited for; it now counts from its first failed
+ask (#2958).
 
 **A poller beside the run sleeps on the run's clock too.** While a guider calibrates, its guide poll sleeps every
 `Session.GuideStatsPollInterval`, so `Asleep` is not 0 while the run is at work. A pump that holds the clock for the run

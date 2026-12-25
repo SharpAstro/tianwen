@@ -93,11 +93,13 @@ internal partial record Session
     /// <summary>
     /// Null once the guiding has stopped, which it has to before the mount slews; else, logged, what to tell the person. A guider that is gone is connected again as
     /// soon as it is back, and waited for as long as a silent mount is (<see cref="MaxDeviceSilence"/>): without it the run guides nothing.
+    /// The wait counts from the first ask that failed, not from before it: more than that long can pass during one ask (a computer that slept in the middle of
+    /// it), and a guider that was never waited for would be given up (#2958).
     /// </summary>
     internal async ValueTask<string?> EnsureGuidingStoppedAsync(CancellationToken cancellationToken)
     {
         var guider = Setup.Guider.Driver;
-        var askedSince = _timeProvider.GetTimestamp();
+        long? failedSince = null;
         var saidThatItWaits = false;
         while (true)
         {
@@ -122,7 +124,8 @@ internal partial record Session
                 failure = ex;
             }
 
-            var waited = _timeProvider.GetElapsedTime(askedSince);
+            failedSince ??= _timeProvider.GetTimestamp();
+            var waited = _timeProvider.GetElapsedTime(failedSince.Value);
             if (waited >= MaxDeviceSilence)
             {
                 _logger.LogError(failure, "Guider {Guider} has not stopped for {Waited}, and has been asked long enough.", Setup.Guider, waited);
