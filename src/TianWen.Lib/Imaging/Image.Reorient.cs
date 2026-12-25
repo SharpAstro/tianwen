@@ -116,6 +116,7 @@ public partial class Image
             DataSection = map.Apply(imageMeta.DataSection),
             BiasSection = map.Apply(imageMeta.BiasSection),
             Alignment = imageMeta.Alignment?.ForReorientation(map),
+            StackSection = map.Apply(imageMeta.StackSection),
             LimbEdge = map.IsExact ? imageMeta.LimbEdge : null,
         };
     }

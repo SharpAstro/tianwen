@@ -239,6 +239,15 @@ In the short sets that is more than the clip alone left them, because a line fit
 frames reach, at the photo's edge, keeps them. In a drizzle it holds for the second pass, whose photosites it masks, and a cell left empty by it takes
 what the first pass summed. A trail as wide as a block is left out the same way, and a narrower one is the clip's, as before.
 
+**What every frame reaches is stated in the master (`STACKSEC`, `ImageMeta.StackSection`, #2952).** A frame that is left out of a part of the picture
+is missing in the coverage plane there, and the plane was where the auto-crop and a model's stretch (`WellCoveredStretch`) read the rim: every frame on
+a count plane, 95 percent of full weight on a drizzle's. So such a part was taken for rim wherever it touches the border, and cut away. The Lagoon's flip
+side of 2025-05-25 (15 frames, one or two left out of half the picture in red and green) kept 11 percent of itself where its old stack kept 93, and eta
+Carinae 2025-01-14 (115 frames) 74 where it had kept 96; twelve other nights stacked again kept what they had within 3 percent. No bound on the plane tells
+the two apart: at 85 percent both nights are whole, but older stacks, whose frames are not levelled, would show the steps at their rims again. The
+registration knows the rectangle, so `tianwen stack` and the dataset's store write it into the master, and the crop is that rectangle less the holes the
+plane shows in it, the rule `_autocrop` is written by. Without the card everything is read as before.
+
 **In a drizzle a reading must not follow the dither**, since the rows do. So a photosite at a block's edge counts by its share of the block, and the block's
 sky is a robust PLANE: about one level, a nebula's slope would widen what counts as sky and let the stars in, each as the dither samples it.
 On a steep flank a levelled drizzle is nearer to the sky than a plain one, whose cells take their samples from one side of their middle

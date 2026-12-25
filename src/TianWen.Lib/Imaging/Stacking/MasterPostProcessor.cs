@@ -106,6 +106,11 @@ internal sealed class MasterPostProcessor(ILogger logger, ICelestialObjectDB? ca
             };
         }
 
+        // The master states the area every frame reaches, which its coverage plane cannot say (#2952): the crop below starts from it, and so
+        // does whoever opens the file later.
+        master = master.WithStackSection(autocropRect);
+        result = result with { Master = master };
+
         // The registration's intersection, less the holes the coverage plane shows in it: the one auto-crop routine (#2291).
         autocropRect = StackCrop(master, autocropRect, result.Coverage, logger);
 

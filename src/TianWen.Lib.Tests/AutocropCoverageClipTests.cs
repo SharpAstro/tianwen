@@ -118,6 +118,69 @@ public class AutocropCoverageClipTests
         Should.Throw<System.ArgumentException>(() => MasterAutoCrop.Scan(master, filePath: null, MasterAutoCropRule.ForStack));
     }
 
+    /// <summary>
+    /// A stack of 15 whose clip left two frames out of the lower left half of the picture, because their sky stood off there
+    /// (#2952): 13 of 15 is under both of the plane's own bounds, and the part touches the border.
+    /// </summary>
+    private static Image TwoFramesLeftOut(bool counts)
+        => Plane((x, y) => (y > x ? 13f : 15f) * (counts ? 1f : 0.9f + (0.2f * (((x * 7) + (y * 13)) % 17) / 16f)));
+
+    private static Image Unstated() => Plane(static (_, _) => 0.25f);
+    private static Image Stated() => Unstated().WithStackSection(Geometric);
+
+    /// <summary>
+    /// What a coverage plane counts is the frames that were used, not those that reach. Of the Lagoon's flip side of 2025-05-25 the
+    /// crop kept 11 % that way, and the training export 24 tiles where it had 40, all of them in one corner.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AFrameLeftOutOfAPartOfThePictureIsNoEdgeWhereTheMasterStatesWhatAllReach(bool counts)
+    {
+        // Premise: the plane alone says rim, and a rectangle beside a diagonal keeps a quarter of the picture or so.
+        var alone = MasterAutoCrop.Scan(Unstated(), MasterAutoCropRule.ForViewing, () => TwoFramesLeftOut(counts)).Rect;
+        ((long)alone.Width * alone.Height).ShouldBeLessThan((long)Size * Size * 2 / 5);
+
+        MasterAutoCrop.Scan(Stated(), MasterAutoCropRule.ForViewing, () => TwoFramesLeftOut(counts)).Rect.ShouldBe(Geometric);
+        WellCoveredStretch.Area(Stated(), TwoFramesLeftOut(counts)).ShouldBe(Geometric, "a model's stretch is measured over the same area");
+    }
+
+    /// <summary>The file of a stack opens cropped as the stack crops it: what is a hole there is one here.</summary>
+    [Fact]
+    public void HolesComeOffTheStatedAreaAsTheyDoInTheStack()
+    {
+        var wedge = Plane(static (x, y) => x + y < 28 ? 0f : 40f);
+
+        var opened = MasterAutoCrop.Scan(Stated(), MasterAutoCropRule.ForViewing, () => wedge).Rect;
+
+        opened.ShouldBe(StackCrop(wedge));
+        opened.ShouldNotBe(Geometric);
+    }
+
+    /// <summary>A crop by a program that keeps cards it does not know leaves one that no longer fits, and it is not believed.</summary>
+    [Fact]
+    public void AStatedAreaThatDoesNotLieInTheImageIsNotUsed()
+    {
+        var elsewhere = Unstated().WithStackSection(new PixelRect(8, 8, Size, Size));
+
+        MasterAutoCrop.Scan(elsewhere, MasterAutoCropRule.ForViewing, () => TwoFramesLeftOut(counts: false)).Rect
+            .ShouldBe(MasterAutoCrop.Scan(Unstated(), MasterAutoCropRule.ForViewing, () => TwoFramesLeftOut(counts: false)).Rect);
+    }
+
+    /// <summary>The stated area moves with the pixels, so the stack's <c>_autocrop</c> is not cropped a second time.</summary>
+    [Fact]
+    public void TheStatedAreaMovesWithACrop()
+    {
+        var cropped = Stated().Crop(Geometric);
+
+        cropped.ImageMeta.StackSection.ShouldBe(new PixelRect(0, 0, Geometric.Width, Geometric.Height));
+        MasterAutoCrop.Scan(cropped, MasterAutoCropRule.ForViewing, () => TwoFramesLeftOut(counts: false).Crop(Geometric)).Rect
+            .ShouldBe(new PixelRect(0, 0, Geometric.Width, Geometric.Height));
+
+        Stated().Crop(new PixelRect(0, 0, 40, 30)).ImageMeta.StackSection.ShouldBe(new PixelRect(4, 4, 36, 26));
+        Stated().Crop(new PixelRect(0, 0, 4, 4)).ImageMeta.StackSection.ShouldBeNull("nothing of the area is left");
+    }
+
     private static Image Plane(System.Func<int, int, float> valueAt)
     {
         var plane = new float[Size, Size];

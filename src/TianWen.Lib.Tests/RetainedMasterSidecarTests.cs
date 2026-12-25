@@ -4,6 +4,7 @@ using System.Linq;
 using Shouldly;
 using TianWen.AI.Imaging;
 using TianWen.Lib.Astrometry;
+using TianWen.Lib.Geometry;
 using TianWen.Lib.Imaging;
 using TianWen.Lib.Imaging.Stacking;
 using Xunit;
@@ -68,6 +69,18 @@ namespace TianWen.Lib.Tests
             }
             return new Image(planes, BitDepth.Float32, maxValue: 65535f, minValue: 0f, pedestal: 0f,
                 new ImageMeta { SensorType = SensorType.Color });
+        }
+
+        /// <summary>The dataset's masters state the area all their frames reach, which their coverage planes cannot say (#2952).</summary>
+        [Fact]
+        public void TheMasterStatesTheAreaEveryFrameReaches()
+        {
+            var reached = new PixelRect(2, 1, W - 5, H - 3);
+
+            RetainedMasterStore.Write(_root, SessionId, Frame(1000f), frameCount: 24, coverage: Frame(24f), stackSection: reached).ShouldBeTrue();
+
+            RetainedMasterStore.TryRead(_root, SessionId, out var read).ShouldBeTrue();
+            read.ImageMeta.StackSection.ShouldBe(reached);
         }
 
         [Fact]

@@ -486,7 +486,7 @@ Full rules: `docs/architecture/widgets-and-controls.md`, `docs/architecture/view
   `LiveStackPreviewSource` (video rate) are not interchangeable.
 - **GPU lifetime:** never call `UploadDocumentTextures` outside `PrepareFrame`; never destroy a bound Vulkan object
   (`VulkanContext.DeferDestroy`). Run under `SDLVK_VALIDATION=1 SDLVK_SYNC_VALIDATION=1` when touching this.
-- Auto-crop prefers the master's coverage plane; a crop is a clip every draw path owes. Absence is border-reachable;
+- Auto-crop goes by the area the master states (`STACKSEC`, #2952), else its coverage plane; a crop is a clip every draw path owes. Absence is border-reachable;
   `Image.FillInteriorHolesInPlace` is the only hole filler.
 - Read the catalogue through `ImageRendererBase.LoadedCatalog`. **The docked info strip reports; settings live in
   toolbar popovers.** A popover is a `Layout.Builder.Popover` node plus a `PopoverState`.

@@ -6,6 +6,7 @@ using System.Linq;
 using Microsoft.Extensions.Logging;
 using TianWen.Lib;
 using TianWen.Lib.Astrometry;
+using TianWen.Lib.Geometry;
 using TianWen.Lib.Imaging;
 using TianWen.Lib.Imaging.Stacking;
 using TianWen.Lib.IO;
@@ -141,7 +142,8 @@ namespace TianWen.AI.Imaging
             double meanRejectionRate = 0.0,
             Image? coverage = null,
             BitMatrix[]? badPixelMask = null,
-            Image? standardError = null)
+            Image? standardError = null,
+            PixelRect? stackSection = null)
         {
             var path = PathFor(outDir, sessionId);
             if (File.Exists(path))
@@ -182,7 +184,7 @@ namespace TianWen.AI.Imaging
 
             // Write-then-move, so an interrupted write cannot be read back as complete.
             var temp = path + PartialSuffix;
-            master.WriteToFitsFile(temp, wcs, extras);
+            (stackSection is { } reached ? master.WithStackSection(reached) : master).WriteToFitsFile(temp, wcs, extras);
             File.Move(temp, path, overwrite: true);
 
             // The coverage plane goes beside it, under the stacker's own name and cards, because

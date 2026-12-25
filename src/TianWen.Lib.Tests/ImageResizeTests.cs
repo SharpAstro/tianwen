@@ -122,6 +122,7 @@ public sealed class ImageResizeTests
         {
             PixelSizeX = 3.76f, PixelSizeY = 3.76f, BinX = 1, BinY = 1, FocalLength = 530, DeclaredPixelScale = 1.5f,
             DataSection = new PixelRect(3, 0, 13, 8),
+            StackSection = new PixelRect(1, 0, 14, 8),
             LimbEdge = 2.5,
             Alignment = new AlignmentProvenance("Sidereal", CanvasOriginX: 4, CanvasOriginY: 6, ReferenceFrame: "ref.fits", DriftPxPerHour: new System.Numerics.Vector2(4f, 6f)),
         };
@@ -132,6 +133,7 @@ public sealed class ImageResizeTests
         half.PixelSizeY.ShouldBe(7.52f, 1e-4f);
         half.DeclaredPixelScale.ShouldBe(3f, 1e-5f);
         half.DataSection.ShouldBe(new PixelRect(2, 0, 6, 4), "the new pixel that is half shielded is not lit");
+        half.StackSection.ShouldBe(new PixelRect(1, 0, 6, 4), "the new pixel that not every frame reaches whole is outside");
         var alignment = half.Alignment.ShouldNotBeNull();
         alignment.CanvasOriginX.ShouldBeNull();
         alignment.Basis.ShouldBe("Sidereal");

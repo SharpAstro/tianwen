@@ -172,8 +172,9 @@ public partial class Image
         }
 
         // The pixels now sit on the reference grid, not where the input's origin on its own stack's frame said: the card is dropped
-        // (a caller that knows the reference's origin states it), never left stating a place the pixels no longer are (#2568).
-        return new Image(output, BitDepth.Float32, MaxValue, MinValue, pedestal, imageMeta with { Alignment = null });
+        // (a caller that knows the reference's origin states it), never left stating a place the pixels no longer are (#2568). So is the area
+        // every frame reaches, which is a rectangle of the input's own grid.
+        return new Image(output, BitDepth.Float32, MaxValue, MinValue, pedestal, imageMeta with { Alignment = null, StackSection = null });
     }
 
     /// <summary>
@@ -1130,8 +1131,15 @@ public partial class Image
             data[c] = dst;
         }
 
-        // The origin on the stack's reference frame moves with the pixels, so a crop still says where it sits (#2568).
-        var meta = ImageMeta.Alignment is { } alignment ? ImageMeta with { Alignment = alignment.ForCrop(x0, y0) } : ImageMeta;
+        // The origin on the stack's reference frame moves with the pixels, so a crop still says where it sits (#2568), and so does the area
+        // every frame reaches. None is left where the crop holds nothing of it.
+        var meta = ImageMeta.Alignment is null && ImageMeta.StackSection is null ? ImageMeta : ImageMeta with
+        {
+            Alignment = ImageMeta.Alignment?.ForCrop(x0, y0),
+            StackSection = ImageMeta.StackSection is { } reached && PixelRect.Intersect(reached, new PixelRect(x0, y0, cw, ch)) is { IsEmpty: false } kept
+                ? new PixelRect(kept.X - x0, kept.Y - y0, kept.Width, kept.Height)
+                : null,
+        };
         return new Image(data, BitDepth.Float32, MaxValue, MinValue, Pedestal, meta);
     }
 

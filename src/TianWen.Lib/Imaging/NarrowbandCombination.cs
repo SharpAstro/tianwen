@@ -722,7 +722,7 @@ public static class NarrowbandCombination
             }
             planes[c] = plane;
         }
-        var meta = red.ImageMeta with { SensorType = SensorType.Color, Filter = Filter.None };
+        var meta = red.ImageMeta with { SensorType = SensorType.Color, Filter = Filter.None, StackSection = null }; // three stacks, three areas
         return new Image(planes, BitDepth.Float32, Math.Max(red.MaxValue, Math.Max(green.MaxValue, blue.MaxValue)), 0f, red.Pedestal, meta);
     }
 

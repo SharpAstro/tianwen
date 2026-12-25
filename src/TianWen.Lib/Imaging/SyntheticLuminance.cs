@@ -168,7 +168,7 @@ public static class SyntheticLuminance
         }
         var refImage = planes[reference];
         return new Image([luminance], BitDepth.Float32, refImage.MaxValue, refImage.MinValue, refImage.Pedestal,
-            refImage.ImageMeta with { Filter = Filter.Luminance });
+            refImage.ImageMeta with { Filter = Filter.Luminance, StackSection = null });
     }
 }
 
