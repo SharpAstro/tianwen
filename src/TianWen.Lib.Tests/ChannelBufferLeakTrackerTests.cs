@@ -23,12 +23,13 @@ namespace TianWen.Lib.Tests
     /// Debug leg in <c>dotnet.yml</c> selects on that trait. Any other suite that needs a DEBUG build
     /// joins by carrying the same trait -- the leg names no class, so nothing there has to be
     /// remembered.</para>
-    /// <para><b>Assertions are per PRODUCING SITE, never on the global count.</b> Other collections
-    /// run in parallel and create camera frames of their own, so a total is not this test's to
-    /// predict -- but a site is: nothing else in the tree constructs a buffer at these lines.</para>
-    /// <para>In the <see cref="Collection"/> that serialises against <c>FitsPooledReadTests</c>, which
-    /// is the only other suite that produces buffers at <c>WrapPooledPlanes</c>.</para>
+    /// <para><b>The counts come from a table of the whole process.</b> Every pooled read on any thread
+    /// adds to <c>WrapPooledPlanes</c> (pooled reads, master building, capture detection), and the leak
+    /// count is one number for all of them, so this class runs with nothing beside it
+    /// (<see cref="ChannelBufferLeakCollection"/>). Assertions on what is outstanding are still per
+    /// producing site, never on the global count: a buffer another test left behind stays in it.</para>
     /// </remarks>
+    [Collection("ChannelBufferLeaks")]
     [Trait("Category", "DebugOnly")]
     public class ChannelBufferLeakTrackerTests
     {

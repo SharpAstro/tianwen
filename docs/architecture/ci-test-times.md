@@ -114,8 +114,9 @@ Linux and 934 on Windows (against 1067 and 1228), and the x64 shards start about
   step over five giants each) and `N2nDenoiserTests` (150 s), which leaves a chain of 5.4 minutes.
 - **Two days later it did so again, and the `Imaging` collection is gone** (#2950). Its chain had grown to 454 s of the 696 the shard
   tested for (run 51766213620), one test at a time from the eighth minute, since every new imaging class copied the attribute from its
-  neighbours: 279 files carried it. It had no definition, no fixture, and nothing its classes shared but one exact reading of a counter
-  of the whole process (`FitsPooledReadTests`), which now asks for its own array. A test class joins a collection only where that
+  neighbours: 279 files carried it. It had no definition and no fixture, and two of its classes leaned on it for exact readings of the
+  whole process: `FitsPooledReadTests`, which now asks for its own array, and `ChannelBufferLeakTrackerTests` (the Debug leak
+  table, which every pooled read adds to), which now has a collection of its own that runs alone. A test class joins a collection only where that
   collection's definition says what it guards (`EveryTestCollectionSaysWhatItGuardsTests`, with the older undefined ones on a list that
   only gets shorter). The last shard, which takes every class no other shard names, had also gathered 1898 s summed on Windows against
   646 to 930, so the shards were balanced again, twice: from that run, and then from the first run without the chain (51777093826). A
