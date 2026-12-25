@@ -32,10 +32,9 @@ public class SkywatcherParkTests(ITestOutputHelper output)
         /// <summary>Lets the mount go on until it no longer slews, looking as often as a poll of the node or of a run does.</summary>
         public async Task UntilItStandsAsync(TimeSpan poll, CancellationToken ct)
         {
-            for (var look = 0; await Driver.IsSlewingAsync(ct); look++)
+            for (var end = Clock.GetUtcNow() + TimeSpan.FromMinutes(10); await Driver.IsSlewingAsync(ct); Clock.Advance(poll))
             {
-                look.ShouldBeLessThan(200, "it slews on and on");
-                Clock.Advance(poll);
+                Clock.GetUtcNow().ShouldBeLessThan(end, "it slews on and on");
             }
         }
     }
@@ -261,6 +260,31 @@ public class SkywatcherParkTests(ITestOutputHelper output)
         await Should.ThrowAsync<IOException>(async () => await rig.Driver.AtParkAsync(ct));
 
         (await rig.Driver.AtParkAsync(ct)).ShouldBeTrue("the next answer says so");
+    }
+
+    /// <summary>One that is disconnected on its way answers nothing any more, which was taken for a board that had lost its power.</summary>
+    [Theory(Timeout = 30_000)]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AMountThatIsDisconnectedOnItsWayHasNotLostItsPower(bool isParking)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var rig = await AwayFromHomeAsync(tracksOn: false, ct);
+        if (isParking)
+        {
+            await rig.Driver.ParkAsync(ct);
+        }
+        else
+        {
+            await rig.Driver.BeginSlewRaDecAsync(CoordinateUtils.ConditionRA(await rig.Driver.GetSiderealTimeAsync(ct) - 3.0), -60.0, ct);
+        }
+        rig.Clock.Advance(TimeSpan.FromSeconds(5));
+        await rig.Driver.DisconnectAsync(ct);
+
+        (await rig.Driver.IsSlewingAsync(ct)).ShouldBeFalse();
+        (await rig.Driver.AtParkAsync(ct)).ShouldBeFalse();
+
+        rig.Driver.PositionLoss.ShouldBeNull();
     }
 
     /// <summary>Its handset, or another program, can move a parked mount.</summary>

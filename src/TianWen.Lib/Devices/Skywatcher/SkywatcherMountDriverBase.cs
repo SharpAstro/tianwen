@@ -189,6 +189,11 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
     /// </summary>
     private async ValueTask LostPowerWhileConnectedAsync(CancellationToken cancellationToken)
     {
+        if (!Connected && _deviceInfo.SerialDevice is not { IsOpen: true })
+        {
+            return; // nobody has asked it: a mount that is not connected says nothing of its axes
+        }
+
         // A goto under way was counted from a place the board does not know any more: no refinement pass sends it again, and no park goes on.
         _gotoTargetRa = double.NaN;
         EndParkOnItsWay();

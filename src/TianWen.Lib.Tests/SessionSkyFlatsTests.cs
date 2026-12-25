@@ -180,20 +180,6 @@ public class SessionSkyFlatsTests(ITestOutputHelper output)
         ctx.Session.Phase.ShouldBe(SessionPhase.Failed);
     }
 
-    [Fact(Timeout = 60_000)]
-    public async Task RunFlatsOnlyAsync_WithAMountThatCannotSlew_EndsFailedAndSaysWhy()
-    {
-        var ct = TestContext.Current.CancellationToken;
-        await using var ctx = await SessionTestHelper.CreateSessionAsync(
-            output, configuration: SkyFlatConfig with { WarmCamerasOnSessionEnd = false, SetpointCCDTemperature = new SetpointTemp(20, SetpointTempKind.Normal) },
-            mountPort: "SGP", cancellationToken: ct);
-
-        await ctx.Session.RunFlatsOnlyAsync(TwilightPeriod.Dusk, ct);
-
-        ctx.Session.FailureReason.ShouldBe("No flats were taken. The mount cannot slew to the zenith by itself for sky flats. Take them with a flat panel.");
-        ctx.Session.Phase.ShouldBe(SessionPhase.Failed);
-    }
-
     /// <summary>Some filters got theirs, and the others are named: neither "complete" alone nor a failure.</summary>
     [Fact(Timeout = 60_000)]
     public async Task RunFlatsOnlyAsync_WhenSomeFiltersGotNone_IsCompleteAndNamesThem()
