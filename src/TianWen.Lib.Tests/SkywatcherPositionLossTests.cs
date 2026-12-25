@@ -245,8 +245,8 @@ public sealed class SkywatcherPositionLossTests(ITestOutputHelper output) : IDis
     }
 
     /// <summary>
-    /// A park is a goto to the board's home, and the driver says "parked" from when it is sent. One that a new connection or a power loss cut short is no park: a roof
-    /// that closes on that word would close on the telescope.
+    /// A park is a goto to the board's home. One that a new connection or a power loss cut short is no park: a roof that closes on that word would close on the
+    /// telescope.
     /// </summary>
     [Theory(Timeout = 30_000)]
     [InlineData(true, true, false)]

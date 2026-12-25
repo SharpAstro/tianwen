@@ -107,10 +107,15 @@ public interface IMountDriver : IDeviceDriver
 
     ValueTask<bool> AtHomeAsync(CancellationToken cancellationToken);
 
+    /// <summary>
+    /// Whether the mount stands at its park position. False while it is on its way there; true from before <see cref="IsSlewingAsync(CancellationToken)"/> turns false, as
+    /// ASCOM has it. A driver that cannot tell answers false.
+    /// </summary>
     ValueTask<bool> AtParkAsync(CancellationToken cancellationToken);
 
     /// <summary>
-    /// Async parking of the mount, will cause <see cref="IsSlewingAsync(CancellationToken)"/> to be  <see langword="true"/>.
+    /// Async parking of the mount, will cause <see cref="IsSlewingAsync(CancellationToken)"/> to be  <see langword="true"/>. Some drivers return once it is parked (OnStep's),
+    /// others at once: <see cref="MountPark"/> waits for either.
     /// </summary>
     ValueTask ParkAsync(CancellationToken cancellationToken);
 

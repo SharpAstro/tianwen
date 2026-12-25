@@ -1,0 +1,283 @@
+using Shouldly;
+using System;
+using System.Collections.Specialized;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+using TianWen.Lib.Astrometry;
+using TianWen.Lib.Devices;
+using TianWen.Lib.Devices.Fake;
+using TianWen.Lib.Devices.Skywatcher;
+using TianWen.Lib.Sequencing;
+using Xunit;
+
+namespace TianWen.Lib.Tests;
+
+/// <summary>
+/// A SkyWatcher is parked once it stands at its park position, and slews until then, as ASCOM has it. It said "parked" as its axes set off, up to a minute early: a roof that
+/// closes on that word would close on the telescope, and a run that let go of the mount then found it "lost" the next evening. A park is an encoder goto on each axis, and nothing
+/// on the wire says when it ends.
+/// </summary>
+[Collection("Skywatcher")]
+public class SkywatcherParkTests(ITestOutputHelper output)
+{
+    private sealed record Rig(IMountDriver Driver, FakeSkywatcherSerialDevice Board, FakeTimeProviderWrapper Clock)
+    {
+        /// <summary>How far from home the further axis stands, in arcseconds.</summary>
+        public double OffHomeArcsec => Math.Max(Math.Abs(Board.Steps.Ra), Math.Abs(Board.Steps.Dec)) / 9_024_000.0 * 1_296_000.0;
+
+        /// <summary>Lets the mount go on until it no longer slews, looking as often as a poll of the node or of a run does.</summary>
+        public async Task UntilItStandsAsync(TimeSpan poll, CancellationToken ct)
+        {
+            for (var look = 0; await Driver.IsSlewingAsync(ct); look++)
+            {
+                look.ShouldBeLessThan(200, "it slews on and on");
+                Clock.Advance(poll);
+            }
+        }
+    }
+
+    /// <summary>A mount that a goto took about a quarter turn from home on both axes.</summary>
+    /// <param name="tracksOn">The board tracks on from the end of a goto by itself, as some do (#638).</param>
+    /// <param name="startLatency">How long the board says that it does not run yet, once it is told to.</param>
+    private async Task<Rig> AwayFromHomeAsync(bool tracksOn, CancellationToken ct, TimeSpan startLatency = default)
+    {
+        var clock = new FakeTimeProviderWrapper(new DateTimeOffset(2026, 11, 1, 9, 0, 0, TimeSpan.Zero));
+        var sp = new FakeExternal(output, clock).BuildServiceProvider();
+        var driver = new Mount(new FakeDevice(DeviceType.Mount, 1, new NameValueCollection
+        {
+            { "latitude", "-37.8769444" },
+            { "longitude", "145.1775" },
+            { "port", "SkyWatcher" },
+            { "slewStartLatencyMs", startLatency.TotalMilliseconds.ToString(CultureInfo.InvariantCulture) },
+        }), sp).Driver;
+        await driver.ConnectAsync(ct);
+        var rig = new Rig(driver, ((SkywatcherMountDriverBase<FakeDevice>)driver).SerialConnection.ShouldBeOfType<FakeSkywatcherSerialDevice>(), clock);
+        rig.Board.StopsAtTheEndOfAGoto = !tracksOn;
+
+        await driver.BeginSlewRaDecAsync(CoordinateUtils.ConditionRA(await driver.GetSiderealTimeAsync(ct) + 1.1), 0.0, ct);
+        await rig.UntilItStandsAsync(TimeSpan.FromSeconds(5), ct);
+        rig.OffHomeArcsec.ShouldBeGreaterThan(3600, "premise");
+        return rig;
+    }
+
+    /// <summary>
+    /// However seldom it is asked: by the time a node looks again, a board that tracks on has left the park position, so the last short way is waited for within the look.
+    /// </summary>
+    [Theory(Timeout = 30_000)]
+    [InlineData(false, 0.1)]
+    [InlineData(false, 5.0)]
+    [InlineData(true, 0.1)]
+    [InlineData(true, 5.0)]
+    [InlineData(true, 60.0)]
+    public async Task AMountIsParkedOnceItStandsAtItsPark(bool tracksOn, double pollSeconds)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var rig = await AwayFromHomeAsync(tracksOn, ct);
+
+        await rig.Driver.ParkAsync(ct);
+
+        (await rig.Driver.AtParkAsync(ct)).ShouldBeFalse("it has only just set out");
+        for (var look = 0; !await rig.Driver.AtParkAsync(ct); look++)
+        {
+            look.ShouldBeLessThan(1_000, "it never says that it is parked");
+            rig.Clock.Advance(TimeSpan.FromSeconds(pollSeconds));
+        }
+        rig.OffHomeArcsec.ShouldBeLessThanOrEqualTo(SkywatcherMountDriverBase<FakeDevice>.HomeToleranceArcsec);
+        (await rig.Driver.IsSlewingAsync(ct)).ShouldBeFalse();
+
+        var parkedAt = rig.Board.Steps;
+        rig.Clock.Advance(TimeSpan.FromHours(6));
+        await rig.Driver.GetRightAscensionAsync(ct);
+        rig.Board.Steps.ShouldBe(parkedAt, "a parked mount stands still");
+        (await rig.Driver.AtParkAsync(ct)).ShouldBeTrue();
+    }
+
+    /// <summary>"The driver must set AtPark to True before setting Slewing to False" (ASCOM): whoever waits for the end of the slew asks then whether it is parked.</summary>
+    [Theory(Timeout = 30_000)]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AParkedMountSaysSoAsSoonAsItNoLongerSlews(bool tracksOn)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var rig = await AwayFromHomeAsync(tracksOn, ct);
+
+        await rig.Driver.ParkAsync(ct);
+        (await rig.Driver.IsSlewingAsync(ct)).ShouldBeTrue();
+        await rig.UntilItStandsAsync(TimeSpan.FromSeconds(1), ct);
+
+        (await rig.Driver.AtParkAsync(ct)).ShouldBeTrue();
+        (await rig.Driver.IsTrackingAsync(ct)).ShouldBeFalse();
+    }
+
+    /// <summary>A board that says for a moment that it does not run yet has not arrived.</summary>
+    [Theory(Timeout = 30_000)]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ABoardThatIsSlowToStartIsWaitedFor(bool tracksOn)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var rig = await AwayFromHomeAsync(tracksOn, ct, startLatency: TimeSpan.FromMilliseconds(700));
+        var before = rig.Board.CommandLogSnapshot.Length;
+
+        await rig.Driver.ParkAsync(ct);
+        for (var look = 0; look < 5; look++)
+        {
+            (await rig.Driver.AtParkAsync(ct)).ShouldBeFalse();
+        }
+        rig.Board.CommandLogSnapshot[before..].Count(static command => command.StartsWith(":J", StringComparison.Ordinal)).ShouldBe(2, "one start for each axis");
+        await rig.UntilItStandsAsync(TimeSpan.FromMilliseconds(100), ct);
+
+        (await rig.Driver.AtParkAsync(ct)).ShouldBeTrue();
+        rig.OffHomeArcsec.ShouldBeLessThanOrEqualTo(SkywatcherMountDriverBase<FakeDevice>.HomeToleranceArcsec);
+    }
+
+    [Fact(Timeout = 30_000)]
+    public async Task AMountThatStandsAtItsParkIsParkedAtOnce()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var rig = await AwayFromHomeAsync(tracksOn: false, ct);
+        await rig.Driver.FindHomeAsync(ct);
+        (await rig.Driver.AtParkAsync(ct)).ShouldBeFalse("premise: nobody has parked it");
+        var before = rig.Board.CommandLogSnapshot.Length;
+
+        await rig.Driver.ParkAsync(ct);
+
+        (await rig.Driver.AtParkAsync(ct)).ShouldBeTrue();
+        rig.Board.CommandLogSnapshot[before..].ShouldNotContain(static command => command.StartsWith(":J", StringComparison.Ordinal));
+    }
+
+    [Fact(Timeout = 30_000)]
+    public async Task AParkThatIsAbortedIsNoPark()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var rig = await AwayFromHomeAsync(tracksOn: false, ct);
+        await rig.Driver.ParkAsync(ct);
+        rig.Clock.Advance(TimeSpan.FromSeconds(5));
+
+        await rig.Driver.AbortSlewAsync(ct);
+
+        (await rig.Driver.IsSlewingAsync(ct)).ShouldBeFalse();
+        (await rig.Driver.AtParkAsync(ct)).ShouldBeFalse();
+        var stoppedAt = rig.Board.Steps;
+        rig.Clock.Advance(TimeSpan.FromMinutes(1));
+        (await rig.Driver.AtParkAsync(ct)).ShouldBeFalse();
+        rig.Board.Steps.ShouldBe(stoppedAt, "nobody sends it on");
+        rig.OffHomeArcsec.ShouldBeGreaterThan(3600, "premise: it was on its way");
+    }
+
+    /// <summary>A move takes its place, on its way or once it is done: "parked" was said of a mount that somebody had slewed away since.</summary>
+    [Theory(Timeout = 30_000)]
+    [InlineData(nameof(IMountDriver.BeginSlewRaDecAsync), false)]
+    [InlineData(nameof(IMountDriver.BeginSlewRaDecAsync), true)]
+    [InlineData(nameof(IMountDriver.MoveAxisAsync), false)]
+    [InlineData(nameof(IMountDriver.MoveAxisAsync), true)]
+    [InlineData(nameof(IMountDriver.SetTrackingAsync), false)]
+    [InlineData(nameof(IMountDriver.SetTrackingAsync), true)]
+    public async Task AnotherMoveEndsAPark(string move, bool isParked)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var rig = await AwayFromHomeAsync(tracksOn: true, ct);
+        await rig.Driver.ParkAsync(ct);
+        rig.Clock.Advance(TimeSpan.FromSeconds(5));
+        if (isParked)
+        {
+            await rig.UntilItStandsAsync(TimeSpan.FromSeconds(1), ct);
+        }
+        (await rig.Driver.AtParkAsync(ct)).ShouldBe(isParked, "premise");
+
+        switch (move)
+        {
+            case nameof(IMountDriver.BeginSlewRaDecAsync):
+                await rig.Driver.BeginSlewRaDecAsync(CoordinateUtils.ConditionRA(await rig.Driver.GetSiderealTimeAsync(ct) + 2.0), -60.0, ct);
+                break;
+            case nameof(IMountDriver.MoveAxisAsync):
+                await rig.Driver.MoveAxisAsync(TelescopeAxis.Primary, 1.0, ct);
+                break;
+            default:
+                await rig.Driver.SetTrackingAsync(true, ct);
+                break;
+        }
+
+        (await rig.Driver.AtParkAsync(ct)).ShouldBeFalse();
+        rig.Clock.Advance(TimeSpan.FromMinutes(1));
+        (await rig.Driver.AtParkAsync(ct)).ShouldBeFalse();
+        (await rig.Driver.IsTrackingAsync(ct) || await rig.Driver.IsSlewingAsync(ct)).ShouldBeTrue("what took its place goes on");
+    }
+
+    /// <summary>Tracking switched off, or the end of a guide pulse, stops the RA axis half way: it is sent on, and parked only once it is there.</summary>
+    [Theory(Timeout = 30_000)]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AnAxisThatIsStoppedOnTheWayIsSentOn(bool tracksOn)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var rig = await AwayFromHomeAsync(tracksOn, ct);
+        await rig.Driver.ParkAsync(ct);
+        rig.Clock.Advance(TimeSpan.FromSeconds(3));
+
+        await rig.Driver.SetTrackingAsync(false, ct);
+
+        (await rig.Driver.AtParkAsync(ct)).ShouldBeFalse();
+        await rig.UntilItStandsAsync(TimeSpan.FromSeconds(5), ct);
+        (await rig.Driver.AtParkAsync(ct)).ShouldBeTrue();
+        rig.OffHomeArcsec.ShouldBeLessThanOrEqualTo(SkywatcherMountDriverBase<FakeDevice>.HomeToleranceArcsec);
+    }
+
+    /// <summary>One that does not get there says so in the end, and is not slewed for ever.</summary>
+    [Fact(Timeout = 30_000)]
+    public async Task AMountThatDoesNotGetThereIsNotParked()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var rig = await AwayFromHomeAsync(tracksOn: false, ct);
+        await rig.Driver.ParkAsync(ct);
+        rig.Clock.Advance(TimeSpan.FromSeconds(3));
+        await rig.Driver.SetTrackingAsync(false, ct);
+        rig.Board.InjectCommandFault('J', '1', occurrences: 1_000, response: "!2\r");
+
+        await rig.UntilItStandsAsync(TimeSpan.FromSeconds(5), ct);
+
+        (await rig.Driver.AtParkAsync(ct)).ShouldBeFalse();
+        rig.OffHomeArcsec.ShouldBeGreaterThan(3600, "premise: RA was stopped on its way, and would not start again");
+
+        rig.Board.InjectCommandFault('J', '1', occurrences: 0, response: null);
+        await rig.Driver.ParkAsync(ct);
+        await rig.UntilItStandsAsync(TimeSpan.FromSeconds(5), ct);
+        (await rig.Driver.AtParkAsync(ct)).ShouldBeTrue("it can be given again");
+    }
+
+    [Fact(Timeout = 30_000)]
+    public async Task AMountThatDoesNotAnswerOnItsWayIsNotTakenForParked()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var rig = await AwayFromHomeAsync(tracksOn: false, ct);
+        await rig.Driver.ParkAsync(ct);
+        rig.Clock.Advance(TimeSpan.FromMinutes(1));
+        rig.Board.InjectCommandFault('f', '2', occurrences: 1, response: null);
+
+        await Should.ThrowAsync<IOException>(async () => await rig.Driver.AtParkAsync(ct));
+
+        (await rig.Driver.AtParkAsync(ct)).ShouldBeTrue("the next answer says so");
+    }
+
+    /// <summary>Its handset, or another program, can move a parked mount.</summary>
+    [Fact(Timeout = 30_000)]
+    public async Task AParkedMountThatStandsElsewhereSinceIsNotParked()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var rig = await AwayFromHomeAsync(tracksOn: false, ct);
+        await rig.Driver.ParkAsync(ct);
+        rig.Clock.Advance(TimeSpan.FromMinutes(1));
+        (await rig.Driver.AtParkAsync(ct)).ShouldBeTrue("premise");
+
+        const int wire = 0x800000 + 100_000;
+        (await rig.Board.TryWriteAsync(Encoding.ASCII.GetBytes($":E2{wire & 0xFF:X2}{(wire >> 8) & 0xFF:X2}{(wire >> 16) & 0xFF:X2}\r"), ct)).ShouldBeTrue();
+        (await rig.Board.TryReadTerminatedAsync("\r"u8.ToArray(), ct)).ShouldBe("=");
+        await rig.Driver.GetDeclinationAsync(ct);
+
+        (await rig.Driver.AtParkAsync(ct)).ShouldBeFalse();
+    }
+}

@@ -154,6 +154,36 @@ namespace TianWen.Lib.Tests
             moveCount.ShouldBe(2, "LeaveInPlace must not issue reverse MoveAxis");
         }
 
+        /// <summary>The claim on the mount is given back after the dispose: whatever takes the mount next must not find it on its way to the park.</summary>
+        [Fact]
+        public async Task DisposeAsync_Park_WaitsUntilTheMountIsParked()
+        {
+            var mount = BuildMockMount();
+            mount.CanPark.Returns(true);
+            mount.IsSlewingAsync(Arg.Any<CancellationToken>()).Returns(ValueTask.FromResult(true), ValueTask.FromResult(true), ValueTask.FromResult(false));
+            mount.AtParkAsync(Arg.Any<CancellationToken>()).Returns(ValueTask.FromResult(false), ValueTask.FromResult(false), ValueTask.FromResult(true));
+            var time = new FakeTimeProviderWrapper();
+            var source = new SyntheticAxisCaptureSource(GroundTruthAxis, deltaRad: 60.0 * DEGREES2RADIANS, timeProvider: time);
+
+            var config = PolarAlignmentConfiguration.Default with
+            {
+                RotationDeg = 60.0, SettleSeconds = 0, MaxFrame2Retries = 0,
+                OnDone = PolarAlignmentOnDone.Park,
+                ReferenceFrameAverages = 1,
+                MinStarsForSolve = 25, // align with synthetic solver's matched-stars output (ramp + Phase B gates)
+                RotationMinStars = 25, // align with synthetic solver's matched-stars output
+            };
+
+            var session = new PolarAlignmentSession(Substitute.For<IExternal>(), mount, source, Substitute.For<IPlateSolver>(), time, NullLogger.Instance, TestSite, config);
+            (await session.SolveAsync(CancellationToken.None)).Success.ShouldBeTrue();
+            mount.ClearReceivedCalls();
+
+            await session.DisposeAsync();
+
+            await mount.Received(1).ParkAsync(Arg.Any<CancellationToken>());
+            await mount.Received(3).AtParkAsync(Arg.Any<CancellationToken>());
+        }
+
         [Fact]
         public async Task SolveAsync_Frame2Fails_RetriesUpToConfiguredLimit()
         {
