@@ -301,6 +301,9 @@ internal class OnStepMountDriver<TDevice>(TDevice device, IServiceProvider servi
         return status.IsGotoInProgress;
     }
 
+    /// <inheritdoc/>
+    public override bool CanSayItIsParked => true;
+
     public override async ValueTask<bool> AtParkAsync(CancellationToken cancellationToken)
     {
         var status = await GetStatusAsync(cancellationToken);

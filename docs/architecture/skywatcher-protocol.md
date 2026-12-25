@@ -282,15 +282,42 @@ the primary angle folded into (-180, 180] and negated in the south, the secondar
 
 ## Park / home
 
-`ParkAsync` disarms the refinement, clears `_isParked`, stop-waits both axes, reads both positions (`:j1`,
-`:j2`), so a park given again counts from where the axes got to, and drives each to step 0 with `SlewAxisToAsync`.
-It throws `SkywatcherDriverException` at the first of `:G`, `:H`, `:M` or `:J` that the board does not
-acknowledge, sends nothing after it and leaves the mount not parked: the command is not sent again there, since
-a `:J` whose reply was lost may be running. Once both gotos are under way it sets `_isParked`, without waiting
-for them to arrive.
-`AtParkAsync` reads that flag, `UnparkAsync` clears it and sends nothing, `AtHomeAsync` compares the cached
-steps with 0, and `CanSetPark` is false. A connect that finds the park's goto still running stops it and clears the flag, and
-so does a lost position: the park was cut short.
+`ParkAsync` disarms the refinement and takes the gate a goto's first pass holds, so no poll ends anything beside it. It
+stop-waits both axes, reads both positions (`:j1`, `:j2`), so a park given again counts from where the axes got to, and
+sends each to step 0 with `SlewAxisToAsync`. It throws `SkywatcherDriverException` at the first of `:G`, `:H`, `:M` or `:J`
+that the board does not acknowledge, sends nothing after it and leaves the mount not parked: the command is not sent again
+there, since a `:J` whose reply was lost may be running. A mount that stands there already is parked at once.
+
+**It returns with both gotos under way, and the mount is parked once it stands there.** Until then it slews and is not
+parked, as ASCOM has it. Nothing on the wire says that a goto has ended, so a poll finds that, as it does for a goto to the
+sky: `IsSlewingAsync`, which `AtParkAsync` asks of a mount on its way (`ParkProgress`). The poll that finds both axes at the
+end of their gotos stops them, reads them, and slews what is left (`GoOnToParkAsync`). There is something left on a board
+that tracks on from the end of a goto (#638), and where an axis was stopped half way, by tracking switched off or by the end
+of a guide pulse. A short way, up to 2 s, is waited for within that poll: by the next one, 5 s later for the limit watcher,
+such a board would have left again. After three slews (`MaxSlewsHome`) the mount is not parked, which the log says. It says
+that it is parked before it says that it no longer slews.
+
+**What ends a park:** any other move, one that is done too; an abort, a lost position and a new connection while it is on
+its way (a connect stops a goto it finds running). `UnparkAsync` sends nothing. `AtParkAsync` of a parked mount reads both
+encoders, so one that its handset has moved is not parked. `AtHomeAsync` compares the cached steps with 0, and
+`CanSetPark` is false.
+
+**A move waits out the poll that is going on with a park** (`EndParkForAMoveAsync`): that poll holds the gate over its stop, its
+slew and its short wait, and its next stop would undo a jog or the tracking that had just been accepted. The park is ended
+first, which the poll looks at before every stop, then the gate is taken and let go. An abort stops at once, and where the
+gate was held it waits and stops again, since a slew that was being sent goes out behind the first stop. The end of a goto
+holds the gate itself, so it resumes tracking without that wait.
+
+**A stop is not overtaken by a waiting move.** While the move waits it has sent nothing, so a stop or an abort given then would go out first and the move after it.
+The driver counts the stops given, and a waiting move looks at its count once it has the gate: a jog is dropped by its own axis' rate 0 or an abort, tracking on by
+tracking off or an abort, and a goto, flip, park or going home by an abort, which they report by throwing. Going home looks
+before each of its slews, since a mount that an abort stopped on its way reads as one whose slew is over, and holds the gate
+while it sends one.
+
+*Until 12.0 it said "parked" as both gotos set out, up to a minute early.* A run let go of the mount on that word, and its
+driver had last seen it on its way. The next evening it read home, which is how a board looks that lost its power, so the run
+asked where the mount points, or ended with nobody there. A board that tracks on turned away from its park position all day,
+since nobody looked any more. `SkywatcherParkTests` and `ParkAtTheEndOfARunTests` hold both.
 
 ## Mapping to `IMountDriver`
 
@@ -314,7 +341,8 @@ gone every one of them throws an `IOException`, and a connect opens the mount ag
 | `BeginSlewRaDecAsync`, `ParkAsync`, `MoveAxisAsync` | stop-waits, `:j`, `:G` `:H` `:M` `:J`; `MoveAxisAsync` `:G` `:I` `:J` (rate 0: `:K`; an RA move on a tracking mount `:I1` alone or the same, its rate 0 a verified `:I1`, above) | a lost `:f` or `:j` throws `IOException`; a refused `:G` is only logged, except by `ParkAsync`, which throws `SkywatcherDriverException` at a `:G`, `:H`, `:M` or `:J` that is not acknowledged |
 | `StartPulseGuideAsync` | as tabled above | start commands best-effort; restore and stop verified, then `SkywatcherDriverException`; a lost `:f1` throws `IOException` |
 | `IsPulseGuidingAsync` | none | the in-flight counter; re-throws a parked fault |
-| `DestinationSideOfPierAsync`, `GetSiderealTimeAsync`, `GetWormPeriodStepsAsync`, guide-rate getters, site, time, `AtParkAsync`, `AtHomeAsync` | none | host clock and cached values; `GetWormPeriodStepsAsync` is 0 when `:s` went unanswered at connect |
+| `AtParkAsync` | of a mount on its way to its park what `IsSlewingAsync` sends, the rest of the way included; of a parked one `:j1`, `:j2`; else none | on its way or parked: throws `IOException` for no answer; else the driver's own state |
+| `DestinationSideOfPierAsync`, `GetSiderealTimeAsync`, `GetWormPeriodStepsAsync`, guide-rate getters, site, time, `AtHomeAsync` | none | host clock and cached values; `GetWormPeriodStepsAsync` is 0 when `:s` went unanswered at connect |
 | `Get/SetRightAscensionRateAsync`, `Get/SetDeclinationRateAsync` | none | getters 0; setters throw `InvalidOperationException` |
 
 `TrackingSpeeds` lists Sidereal, Lunar and Solar, but `SetTrackingSpeedAsync` throws `ArgumentException`
@@ -365,7 +393,7 @@ pointing the fake camera renders (`GetTruePointingNativeAsync`) adds polar misal
 terms of [`fake-disturbance-model.md`](fake-disturbance-model.md), and it overrides `SyncRaDecAsync` and
 `BeginSlewRaDecAsync` only to re-anchor that model. Because the fake executes whatever step targets it is
 given and reports the driver's own model back, it cannot catch an error in the axis convention itself.
-Tests: `SkywatcherProtocolTests`, `SkywatcherAxisStatusTests`, `SkywatcherPositionLossTests` (and
+Tests: `SkywatcherProtocolTests`, `SkywatcherAxisStatusTests`, `SkywatcherParkTests`, `SkywatcherPositionLossTests` (and
 `SessionPositionLossTests`, `NodeMountPositionLossTests`), `SkywatcherGssOracleTests`, `SkywatcherPulseRestoreTests`,
 `SkywatcherGuideRateTests`, `SkywatcherSerialProbeTests`, `FakeSkywatcherMountDriverTests`.
 
@@ -383,10 +411,9 @@ Tests: `SkywatcherProtocolTests`, `SkywatcherAxisStatusTests`, `SkywatcherPositi
   both axes, reads the encoders, slews both to 0 and waits for the slew to end, up to three passes (a board that resumes
   tracking after a goto has moved RA off 0 by then), and returns only with both reading 0; a goto to the site's pole is
   this move.
-- **Park** drives to step 0 from the positions it reads once both axes are stopped, and reads parked before it arrives;
-  on a board that resumes tracking after a goto (#638), as the fake does, RA tracks away from the park position. One that got there while its
-  connection was gone comes back as a lost position: it reads home and was last seen elsewhere, which is how a board looks that
-  lost its power and was initialised by its handset. The driver cannot tell the two apart, and asks.
+- **A park that got there while its connection was gone** comes back as a lost position: it reads home and was last seen
+  elsewhere, which is how a board looks that lost its power and was initialised by its handset. The driver cannot tell the two
+  apart, and asks.
 - **Axis convention:** step 0 is hour angle 6 h at the pole, counterweight down. The pole sync that declared hour angle 0
   there was wrong and is gone (an AZ-GTi in Melbourne, 2026-10-31, turned 90 degrees too far after it). The east and west
   gotos that would verify the axis-solution choice on hardware are still #635's to run.

@@ -312,8 +312,12 @@ public class CliVerbsThroughTheNodeTests(ITestOutputHelper output)
         cli.Hub.IsConnected(camera.DeviceUri).ShouldBeFalse("nothing was connected");
     }
 
-    [Fact(Timeout = 60_000)]
-    public async Task TheFlatsVerbFollowsTheNodesRunToItsOwnEndAndSaysHowItEnded()
+    /// <param name="missing">What the run says is missing of the flats it was asked for: a script that goes on with them has to know.</param>
+    /// <param name="exitCode">What the verb answers then.</param>
+    [Theory(Timeout = 60_000)]
+    [InlineData(null, 0)]
+    [InlineData("30 flats were taken. The sky was too dark already for Ha.", 2)]
+    public async Task TheFlatsVerbFollowsTheNodesRunToItsOwnEndAndSaysHowItEnded(string? missing, int exitCode)
     {
         var ct = TestContext.Current.CancellationToken;
         await using var cli = await Cli.StartAsync(output, ct);
@@ -334,11 +338,13 @@ public class CliVerbsThroughTheNodeTests(ITestOutputHelper output)
         }
         SawAPhase().ShouldBeTrue("premise: the verb read the run going on");
         run.Session.Phase.Returns(SessionPhase.Complete);
+        run.Session.FailureReason.Returns(missing);
         run.EndsOnItsOwn.TrySetResult();
         run.Finalise.TrySetResult();
 
-        (await verb).ShouldBe(0, $"{cli.Written}{cli.Errors}");
+        (await verb).ShouldBe(exitCode, $"{cli.Written}{cli.Errors}");
         cli.Written.ToString().ShouldContain("[flats] complete:");
+        cli.Errors.ToString().ShouldBe(missing is null ? "" : $"[flats] {missing}{Environment.NewLine}");
     }
 
     [Fact(Timeout = 60_000)]
@@ -384,7 +390,8 @@ public class CliVerbsThroughTheNodeTests(ITestOutputHelper output)
     {
         // The window the test above hit by chance once a run in a few dozen (#2000): the node has begun the run, and the
         // Ctrl+C lands before its answer to the start reaches the command. The node's own creation of the run presses it here,
-        // so the cancel is in flight with the start every time; the run must still be stopped on the node.
+        // so the cancel is in flight with the start every time; the run must still be stopped on the node. One that the stop finds
+        // before its first step never begins, so nothing here waits for it to have been cancelled: that hung the test for its 60 s.
         var ct = TestContext.Current.CancellationToken;
         await using var cli = await Cli.StartAsync(output, ct);
         (await cli.Host.SaveProfileAsync(new Profile(Guid.NewGuid(), "Flat rig",
@@ -405,7 +412,6 @@ public class CliVerbsThroughTheNodeTests(ITestOutputHelper output)
         cli.Node.Factory.Created.IsEmpty.ShouldBeFalse($"the flat run never reached the node: {cli.Errors}");
         var run = cli.Node.Factory.Created.Last();
 
-        await run.Cancelled.Task.WaitAsync(ct);
         run.Finalise.TrySetResult();
         try
         {
@@ -416,6 +422,11 @@ public class CliVerbsThroughTheNodeTests(ITestOutputHelper output)
             // As above: how a cancelled command ends is the command line's business.
         }
         cli.Written.ToString().ShouldContain("stopping the flat run on the node");
+        while (cli.Node.Node.IsRunning)
+        {
+            await Task.Delay(20, ct);
+        }
+        (!run.Started.Task.IsCompleted || run.RunToken.IsCancellationRequested).ShouldBeTrue("a run that began was not cancelled");
     }
 
     [Fact(Timeout = 60_000)]

@@ -258,6 +258,9 @@ internal class FakeSkywatcherSerialDevice : ISerialConnection
 
     public bool IsOpen { get; private set; }
 
+    /// <summary>Test seam: told of each command as the board takes it, terminator stripped, for a test to act in the middle of a sequence.</summary>
+    internal Action<string>? CommandReceived { get; set; }
+
     /// <summary>Test seam: the board stops its axes at the end of a goto, and tracks only once it is told to.</summary>
     internal bool StopsAtTheEndOfAGoto { get; set; }
 
@@ -431,6 +434,7 @@ internal class FakeSkywatcherSerialDevice : ISerialConnection
         // command must observe the motion that ran since the last 50ms tick, or
         // sub-tick guide pulses (J ... K within one period) would be lost entirely.
         AdvanceSimulation();
+        CommandReceived?.Invoke(dataStr.TrimEnd('\r'));
 
         lock (_lockObj)
         {

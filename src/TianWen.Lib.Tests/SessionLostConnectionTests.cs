@@ -275,6 +275,9 @@ public class SessionLostConnectionTests(ITestOutputHelper output)
         WarmCamerasOnSessionEnd = false,
         FlatSkySunAltitudeBrightDeg = 90,
         FlatSkySunAltitudeDarkDeg = -90,
+        // The first frame is a flat whatever it shows: a run that takes none has failed.
+        FlatAduTolerance = 1.0,
+        FlatsPerFilter = 1,
     };
 
     /// <summary>
@@ -802,7 +805,8 @@ public class SessionLostConnectionTests(ITestOutputHelper output)
 
         await ctx.Session.RunFlatsOnlyAsync(TwilightPeriod.Dusk, ct);
 
-        ctx.Session.Phase.ShouldBe(SessionPhase.Complete);
+        ctx.Session.FailureReason.ShouldBe("No flats were taken. The mount cannot slew to the zenith by itself for sky flats. Take them with a flat panel.", "and not a word of the mount");
+        ctx.Session.Phase.ShouldBe(SessionPhase.Failed);
         await mount.ConnectAsync(ct);
         (await mount.IsTrackingAsync(ct)).ShouldBeTrue();
     }
