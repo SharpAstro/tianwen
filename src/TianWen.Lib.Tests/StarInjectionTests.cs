@@ -1941,6 +1941,44 @@ public class StarInjectionTests(ITestOutputHelper output)
     }
 
     /// <summary>
+    /// #2946: the truth plates' builder takes stars on the star catalogue's word too, so a photo's star table holds some that nobody can see in the photo, up to a third
+    /// of its rows. Such a star is neither drawn nor counted: every draw is the one from the table without them, to the last bit. Its place stays known.
+    /// </summary>
+    [Theory]
+    [InlineData(null, LuminosityFunction.DetectionSigma)]
+    [InlineData(3.0, 3.0)]
+    public void AStarUnderTheFaintestOneDrawnIsNeitherDrawnNorCounted(double? faintFloor, double faintest)
+    {
+        const int size = 1024, cell = 256;
+        var (significances, rng) = PowerLawSignificances(0.8, 2500, new Random(3));
+        FittedStar At(double significance)
+            => PowerLawStar((float)(4 + (rng.NextDouble() * (size - 8))), (float)(4 + (rng.NextDouble() * (size - 8))), significance);
+        // Every third row is one that the catalogue alone vouches for, from 0.2 noises to just under the faintest drawn. One at the faintest itself is drawn.
+        var table = significances.Append((float)faintest)
+            .SelectMany((s, i) => i % 2 == 0 ? new[] { At(s), At(0.2 + (rng.NextDouble() * 0.999 * (faintest - 0.2))) } : [At(s)]).ToImmutableArray();
+        var seen = table.Where(s => s.Significance >= faintest).ToImmutableArray();
+        var unseen = table.Length - seen.Length;
+        unseen.ShouldBeGreaterThan(table.Length / 4);
+        InjectionPopulation Build(ImmutableArray<FittedStar> rows)
+            => InjectionPopulation.Build(rows, Image(size, 0.1f), Image(size, 0.1f), 1.0, [(2.5, 3.0)], null, faintFloor: faintFloor);
+
+        var (all, without) = (Build(table), Build(seen));
+
+        (all.TooFaint, without.TooFaint).ShouldBe((unseen, 0));
+        (all.CountedSites, all.AmplitudePool).ShouldBe((seen.Length, seen.Length));
+        all.Sites.ShouldBe(table.Length, "a star that is not drawn still has its place in the photo");
+        all.Luminosity?.ExtraPerCountedStar.ShouldBe(without.Luminosity.ShouldNotBeNull().ExtraPerCountedStar);
+        for (var seed = 0; seed < 12; seed++)
+        {
+            InjectionPlan Draw(InjectionPopulation population)
+                => population.Plan(256 * (seed % 3), 256 * (seed / 3), cell, 8, InjectionPlacement.Anywhere, StarProfileFamily.Moffat, 0.5, new Random(seed), faintRng: new Random(1000 + seed));
+            var (a, b) = (Draw(all), Draw(without));
+            a.Requested.ShouldBe(b.Requested);
+            a.Stars.Concat(a.Faint).Select(static s => (s.X, s.Y, s.Amplitudes[0])).ShouldBe(b.Stars.Concat(b.Faint).Select(static s => (s.X, s.Y, s.Amplitudes[0])));
+        }
+    }
+
+    /// <summary>
     /// The owner's cap on the faint stars (2026-10-23): a tile keeps its faint stars in their drawn order while the light of its
     /// stars under 5 sigma, the catalogue's own counted first, is under the cap, so no tile passes it by more than the last
     /// star kept; the cap draws nothing, so what it keeps is the plan's own prefix, and a cap no tile reaches keeps everything.

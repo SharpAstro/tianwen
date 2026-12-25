@@ -18419,6 +18419,14 @@ the export before. Two checks prove it on the capped export. Against a plain exp
 exported without the option), M42's master tiles and its injection rows other than the faint stars match. Over all 8
 sessions, against the uncapped export, every master tile and every degraded tile the cap left untouched matches.
 
+**A star of the table under the faintest one drawn is left out (2026-12-25, #2946).** Since #2903 the truth plates' builder
+takes stars on the star catalogue's word too, so a photo's star table holds some that nobody can see in the photo. On 21
+photos made again, 13.7 % of the 605,747 stars that are not burnt out stand under 5 noises and 5.3 % under 3; on Orion's
+luminance of 2021-11-28 it is 36 and 19 %. The export counted them for its tiles and drew them. Now a star under the
+floor, or under 5 noises where there is no floor, is neither counted nor drawn (`InjectionPopulation.TooFaint`, in the
+export's log). Its place stays known, so no star is drawn onto it. The tables of the rounds so far hold no such star (0 in the
+201 of October and the 19 of December's rounds), so an export from them is what it was.
+
 **The owner's decision (2026-10-23): each tile's faint light is capped, and the floor stays at 3.** Unresolved glow
 belongs in the starless image, so the extension is held per tile, not on the session average. The measure is the light
 of a tile's stars under 5 sigma (the catalogue's own included), as a mean level over the tile in the sky's sigma at the
