@@ -271,7 +271,7 @@ less of it through.
 ground and an object's photo are drawn in orange alone. The stars and the planets keep their colours. That leaves a little over a quarter of the light the atlas
 gave the eye. By day it is as it was, but for two things on the desktop: the halo of a pinned target has the orange of its marker now, and in the light
 theme the mount's reticle and its words, the line and the time of a slew, and the scheduled targets are drawn in the dark theme's amber, green and grey,
-since the light theme's were made for a white page and this sky is dark. The FITS viewer's grid,
+since the light theme's were made for a white page and this sky is dark. In the browser a pinned target's name has its marker's orange too. The FITS viewer's grid,
 objects and star marks follow at night; the photo under them does not, and a saved annotated picture has the day's marks in every theme.
 
 **The planner's curves have colours for the night.** They went on in blue, purple and teal. At night they are amber, red, olive, orange, yellow and brown,
