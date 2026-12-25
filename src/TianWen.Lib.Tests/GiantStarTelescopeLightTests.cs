@@ -17,12 +17,12 @@ namespace TianWen.Lib.Tests;
 public class GiantStarTelescopeLightTests(ITestOutputHelper output)
 {
     // Beside each giant a few small stars at places of their own, their light a share of the giant's between a hundredth and a half.
-    private static List<ImmutableArray<WeighedSpot>> Stars(int giants, int each, int seed)
+    private static List<ImmutableArray<WeighedSpot>> Stars(int giants, int each, int seed, double within = 45)
     {
         var rng = new Random(seed);
         return [.. Enumerable.Range(0, giants).Select(_ => Enumerable.Range(0, each).Select(_ =>
         {
-            var (r, angle) = (45 * Math.Sqrt(rng.NextDouble()), rng.NextDouble() * 2 * Math.PI);
+            var (r, angle) = (within * Math.Sqrt(rng.NextDouble()), rng.NextDouble() * 2 * Math.PI);
             return new WeighedSpot(r * Math.Cos(angle), r * Math.Sin(angle), Math.Pow(10, -2 + (1.7 * rng.NextDouble())), IsStar: true);
         }).ToImmutableArray())];
     }
@@ -58,6 +58,8 @@ public class GiantStarTelescopeLightTests(ITestOutputHelper output)
             shared.Has(16.2, 16.9, .4).ShouldBeFalse("it has ten times as much light there as the dot");
             shared.Has(20.8, 22.1, .05).ShouldBeTrue("the same spike has its knot a third further out");
             shared.Has(32, 34, .05).ShouldBeFalse("that is twice as far out");
+            shared.Has(11.4, 12.1, .05).ShouldBeTrue("a knot of the same spike may be that much nearer too");
+            shared.Has(8, 8.5, .05).ShouldBeFalse("that is twice as near");
             shared.Has(22, 17, .05).ShouldBeFalse("that is beside the spike");
             shared.Has(-16, -17, .05).ShouldBeFalse("that is on the giant's other side");
             spots.SelectMany(static beside => beside).Count(spot => spot.Share < .1 && shared.Has(spot.Dx, spot.Dy, spot.Share) && Math.Abs(spot.Dx - 16) > 3).ShouldBe(0);
@@ -71,6 +73,24 @@ public class GiantStarTelescopeLightTests(ITestOutputHelper output)
         var spots = Stars(giants: 40, each: 40, seed: 5);
 
         SharedSpots.From(spots).ShouldBeNull();
+    }
+
+    /// <summary>Spots are kept from each giant's glare, which ends close by for most: one of a single giant far out says nothing of how crowded it is near in.</summary>
+    [Fact]
+    public void OneSpotFarOutDoesNotMakeFourInACrowdASign()
+    {
+        var found = 0;
+        for (var seed = 0; seed < 100; seed++)
+        {
+            var spots = Stars(giants: 30, each: 6, seed, within: 20);
+            var without = SharedSpots.From(spots)?.Count ?? 0;
+            spots[0] = spots[0].Add(new WeighedSpot(200, 0, .1, IsStar: true));
+
+            (SharedSpots.From(spots)?.Count ?? 0).ShouldBe(without, $"field {seed}");
+            found += without > 0 ? 1 : 0;
+        }
+        output.WriteLine(string.Create(CultureInfo.InvariantCulture, $"a place found by chance in {found} of 100 fields"));
+        found.ShouldBeLessThan(5);
     }
 
     [Fact]
@@ -130,6 +150,7 @@ public class GiantStarTelescopeLightTests(ITestOutputHelper output)
     /// <summary>The whole step on a photo with five giants: beside four of them stands the telescope's dot, which looks like a small star, and beside the fifth, at
     /// that very place, a star.</summary>
     [Fact]
+    [Trait("Category", "Heavy")] // 40 to 59 s on CI
     public void ADotBesideFourGiantsGoesAndAStarAtThatPlaceBesideAFifthStays()
     {
         // Smaller and there are too few stars out of the giants' glare for the strongest giant to know what a star looks like.

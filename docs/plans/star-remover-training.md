@@ -19414,8 +19414,8 @@ what is known now. That is asked from four giants on, and it doubles the time wh
 the bit: on 19 other photos, 17 of them with 4 to 11 giants, no pixel changed.
 
 - **The dots** (`SharedSpots`). A spot that passed for a small star is the telescope's where four giants or more have one within 1.5 px of that place
-  with the same share of the giant's light, give or take 2.5 times, and four times as many as would by chance. A knot of the same thin spike up to half
-  as far out again counts too: beside four giants it stood there. A spot with more light than that is a star and stays. On the two nights ten spots go,
+  with the same share of the giant's light, give or take 2.5 times, and four times as many as would by chance, counted from the spots about as far from
+  their giants as that place. A knot of the same thin spike up to 1.5 times further out or nearer counts too: beside four giants it stood further out. A spot with more light than that is a star and stays. On the two nights ten spots go,
   6 to 24 noises high. Nine have no star in Gaia's list; the tenth is a star of magnitude 17 that stands exactly on the place. All the other 141 stars of
   that list beside the giants, up to 45 px out, stand as high as before.
 - **The patches** (`GiantSides`). How much more than the round glow each side of a giant holds, as a share of it, is read for every giant without a

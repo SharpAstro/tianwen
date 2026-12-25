@@ -50,18 +50,13 @@ internal sealed class SharedSpots
     public static SharedSpots? From(IReadOnlyList<ImmutableArray<WeighedSpot>> giants)
     {
         var all = new List<(int Giant, WeighedSpot Spot)>();
-        var reach = 0.0;
         for (var g = 0; g < giants.Count; g++)
         {
             foreach (var spot in giants[g])
             {
                 all.Add((g, spot));
-                reach = Math.Max(reach, Math.Sqrt((spot.Dx * spot.Dx) + (spot.Dy * spot.Dy)));
             }
         }
-        // How many of the other giants have a spot at any one place by chance.
-        var byChance = all.Count * (SamePx / Math.Max(reach, SamePx)) * (SamePx / Math.Max(reach, SamePx));
-        var fewest = Math.Max(FewestGiants, 1 + (TimesChance * byChance));
         var places = ImmutableArray.CreateBuilder<(double Dx, double Dy, double Share)>();
         foreach (var (_, spot) in all)
         {
@@ -75,7 +70,7 @@ internal sealed class SharedSpots
             {
                 have.Add(giant);
             }
-            if (have.Count >= fewest)
+            if (have.Count >= FewestGiants && have.Count >= 1 + (TimesChance * ByChance(all, spot)))
             {
                 places.Add((MiddleOf(static s => s.Dx), MiddleOf(static s => s.Dy), MiddleOf(static s => s.Share)));
             }
@@ -83,6 +78,25 @@ internal sealed class SharedSpots
             double MiddleOf(Func<WeighedSpot, double> of) => GiantMath.Median(alike.ConvertAll(other => of(other.Spot)));
         }
         return places.Count > 0 ? new SharedSpots(places.ToImmutable()) : null;
+    }
+
+    // How many of the other giants have a spot at one spot's place by chance, as the spots about as far from their giants as it is are spread. Spots are kept
+    // only from a giant's glare, which for most ends close by, so neither one spot far out nor the empty ground past the glare says anything of the crowd here.
+    private static double ByChance(List<(int Giant, WeighedSpot Spot)> all, WeighedSpot spot)
+    {
+        var away = FromGiant(spot);
+        var (inner, outer) = (away / AlongTimes, away + SamePx);
+        var around = 0;
+        foreach (var (_, other) in all)
+        {
+            if (FromGiant(other) is var at && at >= inner && at <= outer)
+            {
+                around++;
+            }
+        }
+        return around * SamePx * SamePx / ((outer * outer) - (inner * inner));
+
+        static double FromGiant(WeighedSpot of) => Math.Sqrt((of.Dx * of.Dx) + (of.Dy * of.Dy));
     }
 
     /// <summary>Whether a spot beside a giant is one of them, or a knot of the same spike a little nearer or further out.</summary>
