@@ -2084,8 +2084,10 @@ look like stars.
 
 **A source fainter than the catalogue goes is not asked**, on purpose (`CatalogueWord.Silent`). Of the sources that the builder
 still takes out there in the open (no brighter source has a third of their light at that place), on the eight photos of the table
-below Gaia has 13,714 as stars and 129 as none, nearly all of the 129 5 to 6 noises high: asking the knot rule there could only
-leave stars standing. The other `Silent` sources lie on a brighter star's flank, where what is taken out is that star's light.
+below Gaia has 13,714 as stars and 129 as none, 98 of those 129 5 to 6 noises high and 116 under 8: asking the knot rule there could
+only leave stars standing. Where a brighter source does have a third of their light, Gaia has 7,182 of the 10,118 sources still
+taken out as stars, so most of what goes on a brighter star's flank is a star of its own. `Silent` is also what the builder makes
+of `NoStar` on a giant's flank and within 10 px of where the photo or its data ends (`WhereItCounts`).
 
 **Where it does not go so deep, two things tell a knot from a star** (`NebulaKnots`): how bright the nebula is, and whether the source stands over the highest of eight sides
 just past a star's own light, as a star does and a piece of a ridge does not. From 16 noises of nebula on a source has to stand over it by the logarithm of how much more
