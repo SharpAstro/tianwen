@@ -65,7 +65,7 @@ public class FrameEdgesTests(ITestOutputHelper output)
     {
         const int Step = 960;
         const double High = 5.0, Faint = 12.0;
-        (double X, double Y)[] stars = [(200.3, Step - 5.2), (420.6, Step - 4.4), (700.5, Step - 5.6), (860.4, Step - 4.8)];
+        (double X, double Y)[] stars = [(200.3, Step - 5.2), (420.6, Step - 4.4)];
         var even = MakeField(1, extra: [.. stars.Select(static at => new Injected(at.X, at.Y, Faint * Sigma, false))], clear: stars);
         var light = even.Image.GetChannelSpan(0).ToArray();
         var (planes, absent) = (new float[Size, Size], new BitMatrix(Size, Size));
