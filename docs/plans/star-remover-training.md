@@ -2002,10 +2002,41 @@ stands on. It made no dent shallower (Orion, Horsehead), left a yellow patch at 
 colour on the Pleiades photo (2.7 at most), and one in thirty on Orion's. The photo's very brightest stars are up to 1.5 times as high as their wings say, by
 the catalogue and by their spikes alike, so an end of their spikes can stay, at a noise or two. The Horsehead photo has a thin vertical streak through its
 brightest stars that is under the noise for all others, and it stays. One place beside Alcyone in the Pleiades keeps a noise of light that it did not
-before. A star is asked for a burnt top only from 50 of the finder's noises on, and on the brightest nebula those are high: one in the Lagoon's middle
-(1906,1360 of that photo) stands at 49, goes by the form and leaves a small yellow ring (#2934). Small knots of bright nebula that the catalogue has no
+before. A burnt-out star on the brightest nebula was not known for one (#2934, below). Small knots of bright nebula that the catalogue has no
 star for are still taken out as stars (#2933). The heights in #2915's first table are in the photos' own counts
 and not in noises.
+
+#### Burnt-out stars on the brightest nebula (2026-12-25, #2934)
+
+In the middle of Orion's nebula Theta2 Orionis A and B stood in the truth plate as they stand in the photo, and in the Lagoon's middle Herschel 36, the star
+by the Hourglass: some of the brightest stars of those photos. Beside Herschel 36 a fourth left a ring. Of the 123 colour plates stored for the bake of
+2026-10-12 six have such stars standing, nine or more: Orion on two nights, the Lagoon in two stacks, the Trifid and the Tarantula.
+
+**Why.** A source is weighed in the noise round it, and on a rough bright nebula that noise is the nebula's own structure: Theta2 A stands at 18 of it, Herschel 36
+at 32, Theta2 B at 47 and the fourth at 49. A source is asked for a flat top only from 50 on. So these were fitted as stars with a whole top. That fit slid onto
+the Hourglass, or came out wider than a star, and was refused, and the fourth's left the ring. A lower bar would not do: the brighter knot of the Hourglass has a
+flatter top than Herschel 36, since a burnt top varies by a few percent once it is stacked.
+
+**What the photo and the star catalogue say together** (`ClassicalStarRemover`):
+
+- **A top that stands at nine tenths or more of the height at which the photo's stars burn out, where the catalogue has 1.3 times the light that shows, was cut
+  off**, however rough the ground. Of the sources under 200 noises that no form of theirs says are burnt out, those below that height have mostly 1.0 to 1.3
+  times the light that shows (0.3 to 1.6), and the eight at it 1.5 to 25 times. Without a plate solution nothing changes.
+- **What is found on the flank of such a star is left for the star's own turn.** The find on Theta2 A was 3 px from its middle, on the dark side of its wide top,
+  and taken there the star came out in four pieces, with a violet trace.
+- **A catalogued star that still stands burnt out is taken where the catalogue has it** (`TakeStanding`). Its place and form are known, its height is read off its
+  wings, no higher than the catalogue allows, and its top is filled. Beside so much nebula the wings say the height to a factor of two: 12.9 and 6.6 million counts
+  for Theta2 A in two looks, where the catalogue has 12.6.
+- **The Trapezium stays.** Its four stand inside what the nebula itself burnt out, 7 to 12 px about them where their own tops would end at 3 to 5. Which part of it
+  is theirs nobody can tell. So a star is taken only if on three of eight sides the photo is burnt out no further than its own height puts the end of its top
+  (`ShowsItsEdge`). One of the four, taken by its own light before that rule was in, took the whole bright middle of Orion's nebula with it.
+
+On Orion's and the Lagoon's photo Theta2 A and B, Herschel 36 and the ring are gone, and the Hourglass and the ridge beside Theta2 A stay. Six of the nine photos came
+out the same to the last bit. In the Large Magellanic Cloud five stars of 1,200 to 2,200 noises, whose tops had passed for whole ones, are known for burnt out by
+the catalogue's word (1.4 to 1.9 times the light that shows), and the brightest of them leaves less of the yellow patch that it left. The other small places that came out
+otherwise on these three photos, filled ones mostly, did so by eleven noises at most, and nothing of it is seen.
+
+**What stays.** Where Herschel 36 stood its place is filled a little brighter than the dark lane that it stood at the end of.
 
 ### R1: the injector
 
