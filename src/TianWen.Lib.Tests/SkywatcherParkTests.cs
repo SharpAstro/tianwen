@@ -21,7 +21,6 @@ namespace TianWen.Lib.Tests;
 /// closes on that word would close on the telescope, and a run that let go of the mount then found it "lost" the next evening. A park is an encoder goto on each axis, and nothing
 /// on the wire says when it ends.
 /// </summary>
-[Collection("Skywatcher")]
 public class SkywatcherParkTests(ITestOutputHelper output)
 {
     private sealed record Rig(IMountDriver Driver, FakeSkywatcherSerialDevice Board, FakeTimeProviderWrapper Clock)
