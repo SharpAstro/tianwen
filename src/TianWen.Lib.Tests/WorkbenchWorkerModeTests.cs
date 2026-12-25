@@ -23,7 +23,6 @@ namespace TianWen.Lib.Tests;
 /// child either does what <c>tianwen workbench step</c> does (it runs the request through <see cref="StepWorker"/> in memory) or
 /// writes the lines and the exit a test scripts.
 /// </summary>
-[Collection("Imaging")]
 public sealed class WorkbenchWorkerModeTests : IDisposable
 {
     private readonly TempFolders _folders = new();

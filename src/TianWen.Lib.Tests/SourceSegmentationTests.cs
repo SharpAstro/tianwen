@@ -11,7 +11,6 @@ namespace TianWen.Lib.Tests;
 /// The background map and the source segmentation on synthetic frames whose truth is known: a sky with
 /// a gradient and noise, Gaussian stars, a Gaussian nebula, a close pair, a canvas ring of exact zero.
 /// </summary>
-[Collection("Imaging")]
 public class SourceSegmentationTests(ITestOutputHelper output)
 {
     private const int W = 512;

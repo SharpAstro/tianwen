@@ -14,7 +14,6 @@ namespace TianWen.Lib.Tests;
 /// PNG is the exercised codec here because the test project already references SharpAstro.Png
 /// to encode the fixture in-memory (no on-disk binary fixture needed).
 /// </summary>
-[Collection("Imaging")]
 public class CodecsFacadeImportTests(ITestOutputHelper testOutput)
 {
     [Fact]

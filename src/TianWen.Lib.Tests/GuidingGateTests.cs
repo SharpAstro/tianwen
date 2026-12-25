@@ -9,7 +9,6 @@ namespace TianWen.Lib.Tests;
 /// The stacker's guiding line (#450): each light is judged on the guiding of its own exposure beside
 /// HFD, ellipticity and star count. In-memory metrics, no files.
 /// </summary>
-[Collection("Imaging")]
 public class GuidingGateTests
 {
     private const float Sigma = 3f;

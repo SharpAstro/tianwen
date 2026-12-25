@@ -19,7 +19,6 @@ namespace TianWen.Lib.Tests;
 /// its own sub-pixel place and at another one, and its ring medians at 1 to 8 px over its core are read beside its own.
 /// The figure printed is the source over the render, 1.00 where the draw is the star.
 /// </summary>
-[Collection("Imaging")]
 public sealed class MeasuredStarRingProbe(ITestOutputHelper output)
 {
     private const int Size = 81, Half = Size / 2, Rings = 9;

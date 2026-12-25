@@ -25,7 +25,6 @@ namespace TianWen.Lib.Tests;
 /// <para>The tests that read the weights are gated like the denoiser's: an LFS pointer stub skips them. Nothing here
 /// runs the model, so nothing here costs an inference.</para>
 /// </summary>
-[Collection("Imaging")]
 public class TianWenStarRemoverTests
 {
     private const string SkipWithoutWeights =

@@ -30,7 +30,6 @@ namespace TianWen.Lib.Tests;
 /// line, run through the real verb on the same pipeline, writes the step's file to the byte. Stand-in enhancers serve
 /// the star removal and the denoise; the gradient is the classical fit.
 /// </summary>
-[Collection("Imaging")]
 public sealed class WorkbenchEnhanceParityTests(ITestOutputHelper output) : IDisposable
 {
     private readonly TempFolders _folders = new();

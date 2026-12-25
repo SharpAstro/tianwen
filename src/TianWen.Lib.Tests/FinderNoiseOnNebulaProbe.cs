@@ -21,7 +21,6 @@ namespace TianWen.Lib.Tests;
 /// <c>x,y,half</c> (default the Orion master's M42 core, 1943,1663,300) and <c>TIANWEN_FINDER_NOISE_FWHM</c> (default
 /// 2.5).</para>
 /// </summary>
-[Collection("Imaging")]
 public sealed class FinderNoiseOnNebulaProbe(ITestOutputHelper output)
 {
     [Fact]

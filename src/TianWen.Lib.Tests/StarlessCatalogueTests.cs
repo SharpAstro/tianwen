@@ -8,7 +8,6 @@ using Xunit;
 
 namespace TianWen.Lib.Tests;
 
-[Collection("Imaging")]
 public class StarlessCatalogueTests : IDisposable
 {
     private readonly TempFolders _folders = new TempFolders();

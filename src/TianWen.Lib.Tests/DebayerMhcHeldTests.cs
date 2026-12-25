@@ -7,7 +7,6 @@ using Xunit;
 namespace TianWen.Lib.Tests;
 
 /// <summary>#2787: MHC draws a checkerboard of dark pixels round a small bright star, and held between its neighbours it does not.</summary>
-[Collection("Imaging")]
 public sealed class DebayerMhcHeldTests
 {
     private const int Size = 41, Centre = Size / 2;

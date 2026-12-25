@@ -25,7 +25,6 @@ namespace TianWen.Lib.Tests;
 /// integrated over a whole row. Noise is essential too: the noise-free case passed throughout, since
 /// with no noise there is nothing for a threshold to select between.</para>
 /// </remarks>
-[Collection("Imaging")]
 public class VngFlatFieldBiasTests
 {
     private const int Size = 192;

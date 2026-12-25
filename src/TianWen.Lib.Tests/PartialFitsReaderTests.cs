@@ -17,7 +17,6 @@ namespace TianWen.Lib.Tests;
 /// pixel-for-pixel equality. Guards against header-parse bugs, endian
 /// confusion, and BZERO/BSCALE misapplication in <see cref="PartialFitsReader"/>.
 /// </summary>
-[Collection("Imaging")]
 public class PartialFitsReaderTests
 {
     private const string FixtureName = "2026-02-15_00-56-23__-5.00_60.00s_0058";

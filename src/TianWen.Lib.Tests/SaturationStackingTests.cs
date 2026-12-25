@@ -16,7 +16,6 @@ namespace TianWen.Lib.Tests;
 /// The stacker writes the saturation sidecar SPCC's clip gate reads (#1991): per master pixel, how many lights had a
 /// photosite at the ADC ceiling there, found on the RAW decode and carried through the registration warp.
 /// </summary>
-[Collection("Imaging")]
 public class SaturationStackingTests(ITestOutputHelper output)
 {
     private const float Ceiling = 4500f;

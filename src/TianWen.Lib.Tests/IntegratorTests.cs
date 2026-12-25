@@ -8,7 +8,6 @@ using Xunit;
 
 namespace TianWen.Lib.Tests;
 
-[Collection("Imaging")]
 public class IntegratorTests
 {
     // 5x3 mono test frames (15 floats). Same shape across all tests so the

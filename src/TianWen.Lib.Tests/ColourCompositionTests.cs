@@ -17,7 +17,6 @@ namespace TianWen.Lib.Tests;
 /// <c>image</c> verbs run them: the two must give the same image, or the PixInsight-style steps and the one-call recipe
 /// would be two tools that drift.
 /// </summary>
-[Collection("Imaging")]
 public class ColourCompositionTests(ITestOutputHelper output)
 {
     private const int Size = 160;

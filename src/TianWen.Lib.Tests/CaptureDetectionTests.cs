@@ -17,7 +17,6 @@ namespace TianWen.Lib.Tests;
 /// the pixels (always marked unsure), a light no dark matches, a file under workdir that is never a frame, and a
 /// reassignment that is recorded, changes the stack step's key and is taken by the scan.
 /// </summary>
-[Collection("Imaging")]
 public sealed class CaptureDetectionTests : IDisposable
 {
     private const int Size = 32;

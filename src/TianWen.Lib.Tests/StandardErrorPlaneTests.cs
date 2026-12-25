@@ -14,7 +14,6 @@ namespace TianWen.Lib.Tests;
 /// single-frame estimate of it got wrong on structured fields. Frames with a known truth and known noise, a different
 /// noise per channel, margins only some frames reach, and outliers a clip removes.
 /// </summary>
-[Collection("Imaging")]
 public class StandardErrorPlaneTests(ITestOutputHelper output)
 {
     private const int Size = 64;

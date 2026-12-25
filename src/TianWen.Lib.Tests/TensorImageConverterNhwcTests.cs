@@ -12,7 +12,6 @@ namespace TianWen.Lib.Tests;
 /// the channels-innermost stripe pattern is correct and round-trips
 /// preserve every pixel byte-for-byte.
 /// </summary>
-[Collection("Imaging")]
 public class TensorImageConverterNhwcTests
 {
     private static Image MakeRgb(float[,] r, float[,] g, float[,] b)

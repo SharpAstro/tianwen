@@ -14,7 +14,6 @@ namespace TianWen.Lib.Tests;
 /// <see cref="ExtendedCoreMask"/> (#1658): the brightest part of a galaxy or nebula kept out of the stars layer whichever
 /// remover runs, and nothing else touched.
 /// </summary>
-[Collection("Imaging")]
 public class ExtendedCoreMaskTests(ITestOutputHelper output)
 {
     private const int Size = 512;

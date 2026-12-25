@@ -15,7 +15,6 @@ namespace TianWen.Lib.Tests;
 /// known airmass law: the fit recovers the law, leaves out a <c>BAD_CLOUD_</c> name and a twilight frame, keys two gains apart, and a
 /// saved model reads back equal, a second folder merging into the file without disturbing the first.
 /// </summary>
-[Collection("Imaging")]
 public class ExpectedSkyFitterTests(ITestOutputHelper output) : IDisposable
 {
     private const double Latitude = -37.9;

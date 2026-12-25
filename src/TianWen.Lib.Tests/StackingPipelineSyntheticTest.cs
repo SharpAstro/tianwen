@@ -35,7 +35,6 @@ namespace TianWen.Lib.Tests;
 ///     gives the rejector something concrete to throw out.</item>
 /// </list>
 /// </summary>
-[Collection("Imaging")]
 public class StackingPipelineSyntheticTest(ITestOutputHelper output)
 {
     // Frame size has to give FindStarsAsync enough actual detections to

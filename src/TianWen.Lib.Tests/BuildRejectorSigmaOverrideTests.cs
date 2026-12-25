@@ -14,7 +14,6 @@ namespace TianWen.Lib.Tests;
 /// forced the split -- its defaults are asymmetric the star-KEEPING way, and a comet-aligned stack
 /// wants a star clipped rather than preserved.</para>
 /// </summary>
-[Collection("Imaging")]
 public class BuildRejectorSigmaOverrideTests
 {
     [Theory]

@@ -43,7 +43,6 @@ namespace TianWen.Lib.Tests;
 /// (#2815, <see cref="StackStripeTests"/>) is off here: it takes the drawn pattern out by itself, and nothing would show
 /// whether the whole-frame step still works.</para>
 /// </summary>
-[Collection("Imaging")]
 public class DrizzlePerFrameNormalizationTests
 {
     private const int FrameSize = 48;

@@ -20,7 +20,6 @@ namespace TianWen.Lib.Tests;
 /// parallel loops held the pool, so on DE1 none of them arrived while it ran and the strip stood on the last registration line
 /// for 31.2 s of a 135 light stack (StackPhaseTimingProbe). <see cref="StackingPipeline.IntegrationTicks"/> passes them on inline.
 /// </remarks>
-[Collection("Imaging")]
 public class StackingIntegrationTicksTests(ITestOutputHelper output)
 {
     [Fact]

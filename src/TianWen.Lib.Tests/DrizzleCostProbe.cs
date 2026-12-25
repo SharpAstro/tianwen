@@ -24,7 +24,6 @@ namespace TianWen.Lib.Tests;
 /// copy of the first frame as dark and flat, because only its arithmetic is being timed; the transform
 /// is a small rotation plus a dither step per frame, like a session's.</para>
 /// </remarks>
-[Collection("Imaging")]
 public sealed class DrizzleCostProbe(ITestOutputHelper output)
 {
     [Fact]

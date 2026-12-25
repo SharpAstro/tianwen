@@ -19,7 +19,6 @@ namespace TianWen.Lib.Tests;
 /// test drives the real ONNX enhancers; it gates on model availability and
 /// skips silently otherwise.
 /// </summary>
-[Collection("Imaging")]
 public class SharpenPipelineTests(ITestOutputHelper output)
 {
     // --- Fake enhancers for validation + pass-through behaviour --------

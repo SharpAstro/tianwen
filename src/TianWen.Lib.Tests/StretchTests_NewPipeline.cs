@@ -27,7 +27,6 @@ namespace TianWen.Lib.Tests;
 /// Writes a TIFF per case to the temp test output dir so the visual result of each
 /// pipeline feature can be inspected.
 /// </summary>
-[Collection("Imaging")]
 public class StretchTests_NewPipeline(ITestOutputHelper output)
 {
     private const string Fixture = "Vela_SNR_Panel_10-Multi-NB-color-Hydrogen-alpha-Oxygen_III-crop";

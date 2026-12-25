@@ -11,7 +11,6 @@ namespace TianWen.Lib.Tests;
 /// <see cref="Image.Saturate"/>, <see cref="Image.ContrastBoost"/>). The mask is the reusable piece:
 /// ~1 over mid-tone signal, ~0 in background, ~0 in highlights (star cores).
 /// </summary>
-[Collection("Imaging")]
 public class ImageMaskTests
 {
     private static float[,] Fill(int w, int h, float v)

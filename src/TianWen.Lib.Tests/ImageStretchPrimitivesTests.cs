@@ -15,7 +15,6 @@ namespace TianWen.Lib.Tests;
 /// LUT or closed-form curve and underpin the AI sharpen dual-stretch
 /// CLI flow; this file backfills the missing safety net.
 /// </summary>
-[Collection("Imaging")]
 public class ImageStretchPrimitivesTests
 {
     private const float Eps = 1e-5f;

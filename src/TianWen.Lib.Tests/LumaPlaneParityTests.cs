@@ -13,7 +13,6 @@ namespace TianWen.Lib.Tests;
 /// pixels a lane, in parallel chunks, held bit for bit to the one-pixel-at-a-time loop it replaced. That means
 /// every sample of the plane, and the minimum, whose one order-dependent part is the sign of a zero.
 /// </summary>
-[Collection("Imaging")]
 public class LumaPlaneParityTests
 {
     [Theory]

@@ -24,7 +24,6 @@ namespace TianWen.Lib.Tests;
 /// <para>Nothing reports it: the star overlay, HFD/FWHM, Boost, Calibrate and SPCC are all gated on
 /// <c>Stars is { Count: &gt; 0 }</c>, so they simply go quiet.</para>
 /// </remarks>
-[Collection("Imaging")]
 public class UnitReferredImportStarDetectionTests(ITestOutputHelper output)
 {
     private const int Width = 512;

@@ -23,7 +23,6 @@ namespace TianWen.Lib.Tests
     /// and it is gated so a bare <c>dotnet test</c> does not pay for it. Run it with
     /// <c>TIANWEN_MASK_PROBE=1</c>.</para>
     /// </remarks>
-    [Collection("Imaging")]
     public class StarMaskDeblendProbe(ITestOutputHelper output)
     {
         [Theory]

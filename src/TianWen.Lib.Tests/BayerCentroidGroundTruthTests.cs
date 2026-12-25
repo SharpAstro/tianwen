@@ -23,7 +23,6 @@ namespace TianWen.Lib.Tests;
 /// first. If mono is accurate and mosaic is not, the debayer is the cause -- nothing else differs
 /// between the two paths.</para>
 /// </remarks>
-[Collection("Imaging")]
 public class BayerCentroidGroundTruthTests(ITestOutputHelper output)
 {
     private const int Size = 240;

@@ -19,7 +19,6 @@ namespace TianWen.Lib.Tests
     /// was gone; unrecoverably, because the field-radius profile is measured on the session master,
     /// which lives in scratch wiped per session. These pin the properties that guarantee is built on.
     /// </summary>
-    [Collection("Imaging")]
     public sealed class DatasetPsfStoreTests : IDisposable
     {
         private readonly string _dir = Path.Combine(Path.GetTempPath(), "psf-store-" + Guid.NewGuid().ToString("N"));

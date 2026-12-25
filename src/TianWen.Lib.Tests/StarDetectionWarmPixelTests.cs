@@ -18,7 +18,6 @@ namespace TianWen.Lib.Tests;
 /// <see cref="Image.SinglePhotositeFractionMax"/>; measured 0.92 to 0.99 against 0.15 to 0.41 on the real
 /// frames).
 /// </summary>
-[Collection("Imaging")]
 public class StarDetectionWarmPixelTests
 {
     private const int Size = 320;
