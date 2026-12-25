@@ -21,7 +21,6 @@ namespace TianWen.Lib.Tests;
 /// <c>TIANWEN_WELLCOVERED_PLATE</c> the starless plate on the master's grid and scale (optional). Prints the area, both
 /// stretches and how far each output moves, in each pixel's own noise, inside the area and outside it.
 /// </summary>
-[Collection("Imaging")]
 public class WellCoveredStretchProbe(ITestOutputHelper output)
 {
     [Fact]

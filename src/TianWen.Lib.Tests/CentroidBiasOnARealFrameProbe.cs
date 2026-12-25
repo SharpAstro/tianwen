@@ -26,7 +26,6 @@ namespace TianWen.Lib.Tests
     /// the raw mosaic is pulled by whichever filter is brighter.</para>
     /// <para>Gated: <c>TIANWEN_CENTROID_BIAS=1</c>.</para>
     /// </remarks>
-    [Collection("Imaging")]
     public class CentroidBiasOnARealFrameProbe(ITestOutputHelper output)
     {
         [Fact]

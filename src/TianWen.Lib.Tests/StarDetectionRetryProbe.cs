@@ -10,7 +10,6 @@ namespace TianWen.Lib.Tests;
 /// fixtures, so the cost of a retry chain that cannot reach its target is a measurement rather than
 /// an inference. Not an assertion -- read the output.
 /// </summary>
-[Collection("Imaging")]
 public class StarDetectionRetryProbe(ITestOutputHelper testOutputHelper)
 {
     [Theory]

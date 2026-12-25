@@ -29,7 +29,6 @@ namespace TianWen.Lib.Tests;
 /// unreachable however you opened the file. That is one symptom of a larger defect these tests also
 /// pin -- the two read paths were SEPARATE COPIES of the same ~35-card parse, and had drifted.</para>
 /// </summary>
-[Collection("Imaging")]
 public class FitsPixelScaleTests
 {
     private static ImageMeta Meta(int focalLength, float declaredPixelScale, TimeSpan? exposure = null,

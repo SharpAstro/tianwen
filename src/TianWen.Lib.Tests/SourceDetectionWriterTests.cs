@@ -15,7 +15,6 @@ namespace TianWen.Lib.Tests;
 /// 32-bit integer plane), the masks as 0 / 1, the background and noise maps as the floats the map
 /// answers, each stamped with its MAPKIND; and the CSV table has one row per segment in label order.
 /// </summary>
-[Collection("Imaging")]
 public class SourceDetectionWriterTests : IDisposable
 {
     private const int W = 256;

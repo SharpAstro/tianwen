@@ -29,7 +29,6 @@ namespace TianWen.Lib.Tests;
 /// Each assertion is against the SAME set integrated with no trail at all, so what is measured is
 /// the trail's residue, not anything the fixture's own noise or phase sampling puts there.</para>
 /// </remarks>
-[Collection("Imaging")]
 public class DrizzleOutlierRejectionTests : IDisposable
 {
     private readonly TempFolders _folders = new TempFolders();

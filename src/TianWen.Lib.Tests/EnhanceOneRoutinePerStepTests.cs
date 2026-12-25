@@ -16,7 +16,6 @@ namespace TianWen.Lib.Tests;
 /// per step. The deblur keeps a lifted star's light, the star removal is the guarded split, the denoise is the gated passes,
 /// and SCNR on the stars is a step of its own.
 /// </summary>
-[Collection("Imaging")]
 public sealed class EnhanceOneRoutinePerStepTests(ITestOutputHelper output) : IDisposable
 {
     private readonly TempFolders _folders = new();

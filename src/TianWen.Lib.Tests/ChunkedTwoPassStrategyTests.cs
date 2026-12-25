@@ -20,7 +20,6 @@ namespace TianWen.Lib.Tests;
 /// would not be cleanly rejected -- the new global threshold should kill
 /// it cleanly.
 /// </summary>
-[Collection("Imaging")]
 public class ChunkedTwoPassStrategyTests
 {
     [Fact]

@@ -11,7 +11,6 @@ namespace TianWen.Lib.Tests;
 /// R14's synthetic galaxies (<see cref="SyntheticGalaxies"/>, <c>dataset degrade --synthetic-galaxies</c>): a galaxy with
 /// structure added to a synthetic cell's level, so the truth keeps it whole, its knots only on its arms.
 /// </summary>
-[Collection("Imaging")]
 public class SyntheticGalaxyTests
 {
     private const int Size = 256;

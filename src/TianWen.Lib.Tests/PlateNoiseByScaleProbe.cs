@@ -19,7 +19,6 @@ namespace TianWen.Lib.Tests;
 /// <c>image remove-stars</c> and <c>nxt1</c> to <c>nxt3</c> from <c>image denoise</c> fed its own output; N2N is run here, once
 /// and on its own output, since the CLI's denoise takes NoiseXTerminator wherever it is licensed.
 /// </summary>
-[Collection("Imaging")]
 public class PlateNoiseByScaleProbe(ITestOutputHelper output)
 {
     private const string DirVar = "TIANWEN_PLATE_NOISE_DIR";

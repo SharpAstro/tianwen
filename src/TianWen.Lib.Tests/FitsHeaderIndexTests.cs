@@ -16,7 +16,6 @@ namespace TianWen.Lib.Tests;
 /// The archive scan's header index: an unchanged file is parsed from the header the last scan stored,
 /// through the same parse as a read, and a changed one is read again.
 /// </summary>
-[Collection("Imaging")]
 public sealed class FitsHeaderIndexTests : IDisposable
 {
     private readonly string _dir = Path.Combine(Path.GetTempPath(), "headerindex-" + Guid.NewGuid().ToString("N")[..8]);

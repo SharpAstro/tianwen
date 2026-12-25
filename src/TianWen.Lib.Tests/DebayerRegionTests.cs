@@ -6,7 +6,6 @@ using Xunit;
 
 namespace TianWen.Lib.Tests;
 
-[Collection("Imaging")]
 public class DebayerRegionTests
 {
     private const string BayerFixture = "RGGB_frame_bx0_by0_top_down";

@@ -19,7 +19,6 @@ namespace TianWen.Lib.Tests;
 /// Here the truth is a Gaussian field the test rendered, shifted by half a pixel on both axes, and the
 /// width is a background-subtracted second moment about the known position, model-free.
 /// </summary>
-[Collection("Imaging")]
 public class WarpInterpolationTests(ITestOutputHelper output)
 {
     private const int Size = 320;

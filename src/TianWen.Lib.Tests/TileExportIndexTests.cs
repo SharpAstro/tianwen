@@ -19,7 +19,6 @@ namespace TianWen.Lib.Tests;
 /// RGGB fixture, half-masters and noise planes included), so the reader and the exporter cannot drift apart: every row is
 /// in a cell, every tile is where the index says, and every sidecar extension is the exporters' own constant.
 /// </summary>
-[Collection("Imaging")]
 public sealed class TileExportIndexTests(ITestOutputHelper output) : IDisposable
 {
     private const int TileSize = 64;

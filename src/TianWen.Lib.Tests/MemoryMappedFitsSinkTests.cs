@@ -8,7 +8,6 @@ using Xunit;
 
 namespace TianWen.Lib.Tests;
 
-[Collection("Imaging")]
 public class MemoryMappedFitsSinkTests
 {
     // Helpers mirror IntegratorTests so both suites exercise the same shapes.

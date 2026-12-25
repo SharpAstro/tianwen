@@ -26,7 +26,6 @@ namespace TianWen.Lib.Tests
     /// that quietly did not happen: the old code passed <c>wcs: null</c> and dropped the map, and every
     /// call still reported success.</para>
     /// </summary>
-    [Collection("Imaging")]
     public class RetainedMasterSidecarTests : IDisposable
     {
         private const int W = 96;

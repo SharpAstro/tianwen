@@ -12,7 +12,6 @@ namespace TianWen.Lib.Tests;
 /// to a synthetic cell's level, so the truth keeps it, with the cell's giant standing at its centre in every draw
 /// (<see cref="GiantStarDraw.Draw"/>'s <c>standAt</c>).
 /// </summary>
-[Collection("Imaging")]
 public class ReflectionNebulaTests
 {
     private const int Size = 256;

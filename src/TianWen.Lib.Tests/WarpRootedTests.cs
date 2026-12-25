@@ -12,7 +12,6 @@ namespace TianWen.Lib.Tests;
 
 /// <summary>#2444: the clamped Lanczos-3 digs below the sky beside a star under 2 px wide; on the square root, held, it does not, and the peak
 /// is nearer the truth.</summary>
-[Collection("Imaging")]
 public sealed class WarpRootedTests
 {
     private const int Size = 161, Centre = Size / 2;

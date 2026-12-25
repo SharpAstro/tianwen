@@ -22,7 +22,6 @@ namespace TianWen.Lib.Tests;
 /// <c>tools/tianwen-ai-models-fetch.ps1</c>); skips silently when missing
 /// so CI / fresh-clone runs without the fetch don't fail.
 /// </summary>
-[Collection("Imaging")]
 public class GraXpertBackgroundExtractorSmokeTests(ITestOutputHelper output)
 {
     private static bool HasBgeModel(out string skipMessage)

@@ -16,7 +16,6 @@ namespace TianWen.Lib.Tests;
 /// present+licensed selector, and an end-to-end star-removal smoke test (gated
 /// on the CLI being installed and sxt licensed; skips silently otherwise).
 /// </summary>
-[Collection("Imaging")]
 public class RcAstroStarRemoverTests(ITestOutputHelper output)
 {
     [Fact]

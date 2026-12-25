@@ -13,7 +13,6 @@ namespace TianWen.Lib.Tests;
 /// with and without a 3 sigma clip, when its white-noise ratio is replaced by the noise field's own (what a per
 /// integration calibration would supply)? Linear, unstretched, a flat sky: it isolates the band's texture leak.
 /// </summary>
-[Collection("Imaging")]
 public class NoiseEstimatorFineBandProbe(ITestOutputHelper output)
 {
     [Theory]

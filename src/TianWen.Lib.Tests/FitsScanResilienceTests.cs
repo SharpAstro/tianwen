@@ -15,7 +15,6 @@ namespace TianWen.Lib.Tests
     /// NREs by unboxing a null when <c>DATE-OBS</c> is missing/unparseable); must be SKIPPED, not fatal.
     /// One bad file cannot abort a whole-archive scan.
     /// </summary>
-    [Collection("Imaging")]
     public class FitsScanResilienceTests : IDisposable
     {
         private readonly string _dir = Path.Combine(Path.GetTempPath(), "fitsresil-" + Guid.NewGuid().ToString("N")[..8]);

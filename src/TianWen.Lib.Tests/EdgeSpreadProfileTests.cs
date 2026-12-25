@@ -11,7 +11,6 @@ namespace TianWen.Lib.Tests;
 /// disc, each rendered sharp and then blurred, so the rim's FWHM and the edge's 10 to 90 width can be
 /// asserted against the blur that made them.
 /// </summary>
-[Collection("Imaging")]
 public class EdgeSpreadProfileTests(ITestOutputHelper output)
 {
     private const int W = 400;

@@ -29,7 +29,6 @@ namespace TianWen.Lib.Tests;
 /// the step's result and its luminance a result beside it, and both are the files <c>tianwen planetary compose</c>
 /// writes. Then the sharpening of a master again, which is the file <c>tianwen planetary sharpen --auto</c> writes.
 /// </summary>
-[Collection("Imaging")]
 public sealed class WorkbenchPlanetaryTests(ITestOutputHelper output) : IDisposable
 {
     private readonly TempFolders _folders = new();

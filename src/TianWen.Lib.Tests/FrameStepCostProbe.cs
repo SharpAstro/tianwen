@@ -25,7 +25,6 @@ namespace TianWen.Lib.Tests
     /// in the OS cache and only the decode and the allocation are left. A single file cannot show that
     /// difference at all.</para>
     /// </remarks>
-    [Collection("Imaging")]
     public class FrameStepCostProbe(ITestOutputHelper output)
     {
         private const string EnvVar = "TIANWEN_FRAME_STEP_PROBE";

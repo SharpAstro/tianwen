@@ -27,7 +27,6 @@ namespace TianWen.Lib.Tests;
 /// The white balance of a master that states none (#2284): measured from its stars against the star catalogue, after a plate solve where it has
 /// no solution, by the step and its verb to the byte; and what each says where there is no balance to be had.
 /// </summary>
-[Collection("Imaging")]
 public sealed class WorkbenchWhiteBalanceTests(ITestOutputHelper output) : IDisposable
 {
     private readonly TempFolders _folders = new();

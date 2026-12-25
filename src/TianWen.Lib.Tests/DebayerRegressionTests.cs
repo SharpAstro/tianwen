@@ -28,7 +28,6 @@ namespace TianWen.Lib.Tests;
 /// visually identical but bit-different output -- the kind of thing E2E
 /// numeric tolerances would absorb.</para>
 /// </summary>
-[Collection("Imaging")]
 public class DebayerRegressionTests
 {
     private const string FixtureName = "2026-02-15_00-56-23__-5.00_60.00s_0058";

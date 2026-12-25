@@ -23,7 +23,6 @@ namespace TianWen.Lib.Tests
     /// Read the ratio, not the count.</para>
     /// <para>Gated: set <c>TIANWEN_DEBLEND_PROBE=1</c>.</para>
     /// </remarks>
-    [Collection("Imaging")]
     public class StarDeblendYieldProbe(ITestOutputHelper output)
     {
         [Theory]

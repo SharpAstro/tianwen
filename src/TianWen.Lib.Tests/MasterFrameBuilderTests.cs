@@ -9,7 +9,6 @@ using TianWen.Lib.Devices;
 
 namespace TianWen.Lib.Tests;
 
-[Collection("Imaging")]
 public class MasterFrameBuilderTests
 {
     // Deterministic synthetic frame factory. Each frame is a 4x4 mono image

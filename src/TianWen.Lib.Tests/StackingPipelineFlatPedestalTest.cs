@@ -23,7 +23,6 @@ namespace TianWen.Lib.Tests;
 /// falloff exactly; subtracting only the bias leaves the thermal in and the falloff reads 0.8020.
 /// The tolerance sits between the two.</para>
 /// </summary>
-[Collection("Imaging")]
 public class StackingPipelineFlatPedestalTest(ITestOutputHelper output)
 {
     private const int Size = 32;

@@ -14,7 +14,6 @@ namespace TianWen.Lib.Tests;
 /// #2281: an image resized as a picture a person keeps (<see cref="Image.Resize"/>), and the plate solution that goes with it
 /// (<see cref="WCS.ResizedBy"/>).
 /// </summary>
-[Collection("Imaging")]
 public sealed class ImageResizeTests
 {
     private static Image Make(int width, int height, Func<int, int, float> value, ImageMeta meta = default)

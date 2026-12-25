@@ -33,7 +33,6 @@ namespace TianWen.Lib.Tests;
 ///     rather than silently producing a NaN-riddled master.</item>
 /// </list>
 /// </summary>
-[Collection("Imaging")]
 public class StackingPipelineRgbBayerDrizzleTest(ITestOutputHelper output)
 {
     [Fact]

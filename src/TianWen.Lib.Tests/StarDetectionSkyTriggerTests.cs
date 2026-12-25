@@ -13,7 +13,6 @@ namespace TianWen.Lib.Tests;
 /// level for the frame. Compared here with the frame-wide trigger it replaced, in one process, on the real frames
 /// the counts are pinned on.
 /// </summary>
-[Collection("Imaging")]
 public sealed class StarDetectionSkyTriggerTests(ITestOutputHelper output)
 {
     private static float Median(IEnumerable<float> values)

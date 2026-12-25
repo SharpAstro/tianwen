@@ -21,7 +21,6 @@ namespace TianWen.Lib.Tests;
 /// neither could: the stack's master states no white balance, which the deep-sky workflow's White balance step refused, and a Deblur nothing
 /// served blocked every step after it in both.
 /// </summary>
-[Collection("Imaging")]
 public sealed class WorkbenchWorkflowRunTests(ITestOutputHelper output) : IDisposable
 {
     private readonly TempFolders _folders = new();

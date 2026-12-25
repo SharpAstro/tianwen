@@ -19,7 +19,6 @@ namespace TianWen.Lib.Tests
     /// factor the gate would pick, over every committed real frame. Gated on
     /// <c>TIANWEN_BINNING_PROBE</c> so it stays off the suite.</para>
     /// </remarks>
-    [Collection("Imaging")]
     public class SolverBinningSamplingProbe(ITestOutputHelper output)
     {
         [Fact(Timeout = 900_000)]

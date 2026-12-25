@@ -23,7 +23,6 @@ namespace TianWen.Lib.Tests;
 /// one row's red comes from the early frames and the next one's from the late, and the light of the sky moves from the left of the frame to
 /// its right while its middle, which is what levelling a whole frame goes by, stays where it was. The end of that night was through cloud.
 /// </remarks>
-[Collection("Imaging")]
 public class StackStripeTests(ITestOutputHelper output) : IDisposable
 {
     private const int FrameSize = 256;

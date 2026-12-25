@@ -25,7 +25,6 @@ namespace TianWen.Lib.Tests
     /// something; testing a synthetic frame would have said something else and looked like the same
     /// thing.</para>
     /// </remarks>
-    [Collection("Imaging")]
     public class FirstPassDetectionLevelTests
     {
         /// <summary>The real M42 Ha numbers: 7177 must come down to the ladder's top rung, 30 x 74.</summary>

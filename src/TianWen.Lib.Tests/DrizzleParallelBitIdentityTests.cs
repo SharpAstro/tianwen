@@ -27,7 +27,6 @@ namespace TianWen.Lib.Tests;
 /// scales of one half and two, where a strip's source halo is easiest to get wrong. Equality is on the
 /// bit pattern, so a NaN compares equal to itself and nothing is tolerated.
 /// </remarks>
-[Collection("Imaging")]
 public class DrizzleParallelBitIdentityTests
 {
     private const int W = 203;

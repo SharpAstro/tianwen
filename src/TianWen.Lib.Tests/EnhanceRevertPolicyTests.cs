@@ -20,7 +20,6 @@ namespace TianWen.Lib.Tests;
 /// changes between the decision and its consequence, so keying on it would make the viewer behave
 /// differently on identical input for reasons the user cannot see.</para>
 /// </remarks>
-[Collection("Imaging")]
 public class EnhanceRevertPolicyTests
 {
     private static ImageMeta Meta() => new ImageMeta(

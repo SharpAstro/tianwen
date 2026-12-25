@@ -14,7 +14,6 @@ namespace TianWen.Lib.Tests;
 /// pedestal it had taken out included (<see cref="TianWen.Lib.Imaging.Calibration.MasterFrameBuilder"/>'s stamps). So the one key of a Calibrate step names the same
 /// masters in a project that has been worked in for weeks and in one made afresh over the same frames.
 /// </summary>
-[Collection("Imaging")]
 public sealed class WorkbenchMastersFollowTheirFramesTests : IDisposable
 {
     private const int W = 128;

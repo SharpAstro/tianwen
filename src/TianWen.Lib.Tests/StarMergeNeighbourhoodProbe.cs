@@ -16,7 +16,6 @@ namespace TianWen.Lib.Tests
     /// any peak map built on it is fiction.</para>
     /// <para>Gated: set <c>TIANWEN_MERGE_PROBE=x,y</c> (mosaic coordinates, e.g. <c>1561,1194</c>).</para>
     /// </remarks>
-    [Collection("Imaging")]
     public class StarMergeNeighbourhoodProbe(ITestOutputHelper output)
     {
         [Fact]

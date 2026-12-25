@@ -11,7 +11,6 @@ using Xunit;
 namespace TianWen.Lib.Tests;
 
 /// <summary>#1241: the grain of a stack of demosaiced frames, drawn the way the stack makes it.</summary>
-[Collection("Imaging")]
 public sealed class SensorNoiseTests(ITestOutputHelper output)
 {
     private const int Size = 256, Square = 16;
