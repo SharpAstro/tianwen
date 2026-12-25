@@ -21,7 +21,6 @@ namespace TianWen.Lib.Tests;
 /// "fewer than 2 matched frames". With the filter off the same frames stack, so the branch is not reached by a registration
 /// shortfall. A second test pins where the sky level is read (raw, not calibrated). (A group taken wholly in twilight no longer empties: a night with fewer than ten dark lights keeps its twilight lights.)
 /// </summary>
-[Collection("Imaging")]
 public class StackingCloudEmptiedGroupTest(ITestOutputHelper output)
 {
     private const int FrameSize = 512;

@@ -13,7 +13,6 @@ namespace TianWen.Lib.Tests;
 /// Unlinked stretch built on them rendered the card green. The rows below are that master's three channels, measured
 /// exactly on its pixels.
 /// </summary>
-[Collection("Imaging")]
 public class FaintFrameStretchStatsTests
 {
     private const float Bin = 1f / 65535f;

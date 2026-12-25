@@ -16,7 +16,6 @@ namespace TianWen.Lib.Tests
     /// This edits irreplaceable data in place, so the assertions are about BYTES, not behaviour.
     /// Every test that writes hashes the payload before and after and demands they be identical.
     /// </summary>
-    [Collection("Imaging")]
     public class FitsHeaderEditorTests : IDisposable
     {
         private const int Block = FitsHeaderEditor.BlockSize;

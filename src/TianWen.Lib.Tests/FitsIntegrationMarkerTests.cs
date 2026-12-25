@@ -23,7 +23,6 @@ namespace TianWen.Lib.Tests
     /// <see cref="IntegrationFitsWriter.IsTianWenProduct"/> says no, and the frame reads as a raw
     /// sub. <c>NUMFRAME</c> is on all five APP product kinds and is what closes it.</para>
     /// </summary>
-    [Collection("Imaging")]
     public class FitsIntegrationMarkerTests : IDisposable
     {
         private readonly string _dir = Path.Combine(Path.GetTempPath(), "fitsint-" + Guid.NewGuid().ToString("N")[..8]);

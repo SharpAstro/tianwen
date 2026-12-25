@@ -21,7 +21,6 @@ namespace TianWen.Lib.Tests
     /// call sites release an image and keep reading it -- safe only while file loads own their
     /// arrays outright. That asymmetry is the point of the flag and is asserted here.</para>
     /// </summary>
-    [Collection("Imaging")]
     public class FitsPooledReadTests : IDisposable
     {
         private readonly string _dir = Path.Combine(Path.GetTempPath(), "fitspool-" + Guid.NewGuid().ToString("N")[..8]);
@@ -122,9 +121,14 @@ namespace TianWen.Lib.Tests
             image.ShouldNotBeNull();
             image.GetChannel(0).Buffer.ShouldBeNull();
 
-            var before = Array2DPool<float>.ReturnCount;
+            var plane = image.GetChannelArray(0);
             image.Release();
-            Array2DPool<float>.ReturnCount.ShouldBe(before);
+
+            // Asked of the pool's bucket of this shape, which is this class's own, and not of ReturnCount: that one counts
+            // the whole process, and any test that runs beside this one may return an array between two readings of it.
+            var rented = Array2DPool<float>.Rent(Height, Width);
+            rented.ShouldNotBeSameAs(plane, "a release that is a no-op hands nothing to the pool");
+            Array2DPool<float>.Return(rented);
 
             // Still readable after release -- the behaviour existing call sites rely on.
             image.GetChannelSpan(0).Length.ShouldBe(Height * Width);

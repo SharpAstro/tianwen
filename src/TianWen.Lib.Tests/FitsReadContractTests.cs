@@ -26,7 +26,6 @@ namespace TianWen.Lib.Tests;
 /// failure, assign null, and then cast that null to <see cref="System.DateTime"/>. Fixed in FITS.Lib
 /// 5.0.401. That the fix is upstream is exactly why the contract is pinned here.</para>
 /// </summary>
-[Collection("Imaging")]
 public class FitsReadContractTests
 {
     /// <summary>

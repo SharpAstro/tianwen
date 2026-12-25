@@ -10,7 +10,6 @@ namespace TianWen.Lib.Tests;
 /// rejection on HFD + ellipticity with a hard 80% keep floor. Tests are
 /// pure-function and run in &lt; 5 ms each (no images, no I/O).
 /// </summary>
-[Collection("Imaging")]
 public class FrameQualityFilterTests
 {
     /// <summary>

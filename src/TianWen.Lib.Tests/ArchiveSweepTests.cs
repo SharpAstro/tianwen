@@ -16,7 +16,6 @@ namespace TianWen.Lib.Tests
     /// what is still READABLE afterwards, never only on the verdict returned. A sweep that reports
     /// success and leaves a path naming the wrong file is the failure worth catching.
     /// </summary>
-    [Collection("Imaging")]
     public class ArchiveSweepTests : IDisposable
     {
         private const int Block = FitsFixture.Block;

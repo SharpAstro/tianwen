@@ -63,6 +63,10 @@ come from `Microsoft.Testing.Extensions.CrashDump` / `.HangDump` / `.TrxReport`,
   sweep that spins to win a race holds a core while it waits and finds the fault only by luck. Use a clock that notes the order
   (`SleepReportingTimeProvider` in the lens-hold test) or a seam that stops the code at the known point (`AfterClaimLook` in the
   recording against interlude test), so the order is fixed and the test fails every time. The guard fails the PR's check on one.
+- **A test class joins a collection only where that collection has a definition whose summary says what it guards** (#2950,
+  `EveryTestCollectionSaysWhatItGuardsTests`): xUnit runs a collection's classes one after another, so a collection named for a
+  subject is a chain that holds up a CI shard. `Imaging` was one: 279 classes, 454 s on Windows, nothing guarded. The older
+  collections without a definition are on that test's list, which only gets shorter.
 - **A test class that calls `GuiTheme.Apply`, `ToggleNight` or `CycleTheme` is `[Collection(ThemeCollection.Name)]`** (#2169): the
   theme is process-static and its `State` and `PaletteGeneration` feed the sprite keys, Night tints and palette colours of every
   render test, and a `[Collection]` alone does not stop other collections running beside it, so `ThemeCollection` is defined with

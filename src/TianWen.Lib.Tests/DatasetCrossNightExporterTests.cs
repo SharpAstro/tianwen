@@ -19,7 +19,6 @@ namespace TianWen.Lib.Tests
     /// exporter records (rotation, gain, PSF, the residual noise correlation) therefore has a truth to
     /// be checked against, which no real pair offers.
     /// </summary>
-    [Collection("Imaging")]
     public class DatasetCrossNightExporterTests(ITestOutputHelper output) : IDisposable
     {
         private const int W = 640;

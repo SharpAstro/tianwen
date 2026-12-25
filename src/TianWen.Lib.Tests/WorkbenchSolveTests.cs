@@ -81,7 +81,6 @@ internal sealed class SaysFindingOperation : Operation<AddSettings>
 /// store and the pixels are not, the step after it takes the solution, and the step is the file
 /// <c>tianwen solve -o</c> writes. A stand-in solver answers a fixed solution, the same one for the step and the verb.
 /// </summary>
-[Collection("Imaging")]
 public sealed class WorkbenchSolveTests(ITestOutputHelper output) : IDisposable
 {
     private const float Tolerance = 1e-6f;

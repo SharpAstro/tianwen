@@ -14,7 +14,6 @@ namespace TianWen.Lib.Tests;
 /// one angle a session, a share drawn once a session and decided a star from the spikes' own stream, iris rays for a lens, and the
 /// k-fold reading that finds an iris's rays.
 /// </summary>
-[Collection("Imaging")]
 public class SpikesByOpticsTests
 {
     [Theory]

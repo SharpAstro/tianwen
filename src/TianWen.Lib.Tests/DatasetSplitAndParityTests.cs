@@ -15,7 +15,6 @@ namespace TianWen.Lib.Tests
     /// (<see cref="DatasetSplitWriter"/>) and the zero-skew parity check
     /// (<see cref="DatasetTileExporter.VerifyParityAsync"/>).
     /// </summary>
-    [Collection("Imaging")]
     public class DatasetSplitAndParityTests(ITestOutputHelper output) : IDisposable
     {
         private readonly string _dir = Path.Combine(Path.GetTempPath(), "splitparity-" + Guid.NewGuid().ToString("N")[..8]);

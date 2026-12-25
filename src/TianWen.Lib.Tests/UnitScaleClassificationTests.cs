@@ -21,7 +21,6 @@ namespace TianWen.Lib.Tests;
 /// was measured. A test that puts the outlier in the measured channel would pass for the wrong reason.
 /// </para>
 /// </remarks>
-[Collection("Imaging")]
 public class UnitScaleClassificationTests
 {
     private const int Size = 160;

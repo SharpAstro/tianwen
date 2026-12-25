@@ -13,7 +13,6 @@ namespace TianWen.Lib.Tests
     /// are pinned directly rather than only through the editor: "same file" and "how many names" are
     /// the two facts everything above them trusts.
     /// </summary>
-    [Collection("Imaging")]
     public class HardLinkProbeTests : IDisposable
     {
         private readonly TempFolders _folders = new TempFolders();

@@ -23,7 +23,6 @@ namespace TianWen.Lib.Tests
     /// Both are exercised end-to-end through <see cref="Image.TryReadFitsHeader"/> (the exact path the
     /// archive scan uses), plus a N.I.N.A.-style control so the fix can't regress normal files.
     /// </summary>
-    [Collection("Imaging")]
     public class AppMasterHeaderParseTests : IDisposable
     {
         private readonly string _dir = Path.Combine(Path.GetTempPath(), "appmaster-" + Guid.NewGuid().ToString("N")[..8]);

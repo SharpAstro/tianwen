@@ -27,7 +27,6 @@ namespace TianWen.Lib.Tests
     /// absolute +/-3 px slack in the pair window cover a fractional error it cannot cover at full
     /// size.</para>
     /// </remarks>
-    [Collection("Imaging")]
     public class SolverScaleToleranceTests(ITestOutputHelper output)
     {
         /// <summary>

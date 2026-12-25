@@ -13,7 +13,6 @@ namespace TianWen.Lib.Tests;
 /// flag, star geometry roll-up, per-channel background/noise, graceful
 /// behaviour on edge cases (constant image -> 0 stars, no crash).
 /// </summary>
-[Collection("Imaging")]
 public class ImageStatsTests
 {
     private const int Width = 640;

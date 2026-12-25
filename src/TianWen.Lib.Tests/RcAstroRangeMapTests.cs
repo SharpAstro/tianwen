@@ -15,7 +15,6 @@ namespace TianWen.Lib.Tests;
 /// gives the result back on the caller's scale: RC-Astro rescales a plate outside the range itself and returns its output on
 /// that scale, which put a starless red's sky at 0.031 where the plate's was 0.009.
 /// </summary>
-[Collection("Imaging")]
 public class RcAstroRangeMapTests
 {
     /// <summary>A product that changes nothing: it hands its input back, and remembers the range it was handed.</summary>

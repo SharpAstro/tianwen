@@ -13,7 +13,6 @@ namespace TianWen.Lib.Tests;
 /// Which flagged stars are burnt out (<see cref="BurntOutLevel"/>, --saturated-by-level, #1241): the photo's own level is read off
 /// its flagged stars, the ones that never come near it are ordinary bright stars, and nothing else of the catalogue moves.
 /// </summary>
-[Collection("Imaging")]
 public class BurntOutLevelTests
 {
     private const float Sky = 0.01f, Clip = 0.9f;

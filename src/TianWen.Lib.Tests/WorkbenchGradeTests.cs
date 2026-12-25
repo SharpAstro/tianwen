@@ -24,7 +24,6 @@ namespace TianWen.Lib.Tests;
 /// Grade as a step (#2649): the stack's own measure pass and judges over a folder of frames, nothing registered, its finding kept in the store
 /// and handed to the stack after it, and that finding the file <c>tianwen stack --grade-only</c> writes.
 /// </summary>
-[Collection("Imaging")]
 public sealed class WorkbenchGradeTests(ITestOutputHelper output) : IDisposable
 {
     private readonly TempFolders _folders = new();

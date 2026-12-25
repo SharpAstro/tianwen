@@ -22,7 +22,6 @@ namespace TianWen.Lib.Tests;
 /// project, hand changes counted and reported, a step added and removed, and the tree the screen draws. In memory and in a temporary
 /// folder; no frame is read.
 /// </summary>
-[Collection("Imaging")]
 public sealed class WorkbenchWorkflowTests : IDisposable
 {
     private readonly TempFolders _folders = new();

@@ -22,7 +22,6 @@ namespace TianWen.Lib.Tests;
 /// walk (its smallest exponent and its total magnitude), never on the number of bands, so the probe bands every
 /// frame whatever its size.
 /// </remarks>
-[Collection("Imaging")]
 public class ExactSumBoundProbe(ITestOutputHelper output)
 {
     private const string EnvVar = "TIANWEN_EXACT_SUM_PROBE";

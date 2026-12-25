@@ -28,7 +28,6 @@ namespace TianWen.Lib.Tests;
 /// each failure read and what a clean run reads; the comet plan has the table ("The first run through the workbench
 /// step").</para>
 /// </remarks>
-[Collection("Imaging")]
 public sealed class Comet10PAcceptanceProbe(ITestOutputHelper output)
 {
     /// <summary>How far round the body the residue is read: 10P's coma reaches about this far in green.</summary>

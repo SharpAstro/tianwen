@@ -22,7 +22,6 @@ namespace TianWen.Lib.Tests;
 /// first-touch page faults to whichever variant runs first, which is exactly how the first run of
 /// <c>DocumentOpenCostProbe</c> came to report 2.2 s for <c>Statistics</c>.
 /// </remarks>
-[Collection("Imaging")]
 public class HistogramCostDecompositionProbe(ITestOutputHelper output)
 {
     private const string EnvVar = "TIANWEN_HISTOGRAM_PROBE";

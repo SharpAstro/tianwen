@@ -26,7 +26,6 @@ namespace TianWen.Lib.Tests
     /// Inputs/Outputs once the output is newer than the input). Nothing about the repo, CI or the
     /// pages.yml web staging changes.</para>
     /// </remarks>
-    [Collection("Imaging")]
     public class Tycho2MappableResourceTests(ITestOutputHelper output)
     {
         private static string[] Tycho2Resources() =>
