@@ -2036,7 +2036,137 @@ out the same to the last bit. In the Large Magellanic Cloud five stars of 1,200 
 the catalogue's word (1.4 to 1.9 times the light that shows), and the brightest of them leaves less of the yellow patch that it left. The other small places that came out
 otherwise on these three photos, filled ones mostly, did so by eleven noises at most, and nothing of it is seen.
 
+**The six stored plates**, made again: five are free of such stars. The sixth, Orion's nebula of 2021-11-28, has no plate solution in its file, so nothing changes there and its
+star stands; on a copy with a solution (#2923) it goes. The second stack of the Lagoon has the Hourglass back, which its stored plate had lost.
+
 **What stays.** Where Herschel 36 stood its place is filled a little brighter than the dark lane that it stood at the end of.
+
+#### What the star catalogue would have and has not is no star (2026-12-25, #2933)
+
+What the star catalogue has no star for went all the same where it was as narrow as a star, since a catalogue lacks a few. That took small knots out of bright
+nebulae and left smooth spots there, and it took out small galaxies: of the 2,138 catalogued galaxies on the photo of M83 the plate had lost 622, among them the middle
+of two clusters of the Shapley Supercluster.
+
+**Gaia DR3 is the truth.** It goes two magnitudes deeper than our star database, which is made from it and has the brightest 8,000 stars to the square degree. It has a
+star for 99.5 to 100 in 100 of the catalogued sources of 5 to 60 noises on six photos. The sources without a catalogued star's light, on the Tarantula, the Lagoon and
+Orion's nebula, by how much fainter than the source the middle one of the database's stars within 400 px is:
+
+| the database's middle star is | nebula, in noises of the plain sky | stars | no stars |
+| --- | --- | --- | --- |
+| 1.5 magnitudes fainter or more | any | 1 | 363 |
+| nearer, or brighter | up to 10 | 2,737 | 186 |
+| | 10 to 25 | 240 | 134 |
+| | over 25 | 26 | 90 |
+
+(A second photo of the field through another filter was tried first, since a star is as bright in the one by the other as the photo's other stars and a knot is not. That
+holds for a faint source of a 3 nm photo in a broad one, and not the other way round: a faint star of the broad photo does not show through 3 nm. It called 644 stars of the
+Lagoon knots, and 83 knots of Orion stars.)
+
+**Where the database goes deep enough its word is enough** (`CatalogueFinding.IsSurelyNoStar`), on any ground. On three more photos, M83's field, the Helix and the
+Horsehead, Gaia has a star for none of 533 such sources. Nearly nine in ten of those in M83's field lie on a galaxy of HyperLEDA, and one star in 75 does.
+
+**Why the middle star, and 1.5 magnitudes.** A database of so many stars to the square degree thins out before it ends. In the Lagoon it has 99 in 100 of
+Gaia's stars half a magnitude over its middle one, 74 half a magnitude under it and 38 a magnitude under it. And it is cut off by blue light, its magnitudes
+being Gaia's blue ones to 0.04: a star reddened by dust is up to a magnitude fainter there than it is on the photo. Measured by the 80th percentile less half
+a magnitude, as `CatalogueWord.NoStar` is, it had said of 740 stars of the Lagoon and the Tarantula that they are none.
+
+**The depth is read close by too** (`CatalogueWitness.SureCloseMagnitudes`): of the 40 stars nearest to the source the middle one has to be a magnitude
+fainter. In a crowd the database ends sooner than round about. 3.8 arc minutes from the middle of the globular cluster M80, further out than its listed size,
+it lacks stars of magnitude 15, while the middle one within 400 px is of 17.4; of the 40 nearest it is of 15.8. On nine photos the wider middle alone was sure
+of 42 stars that they are none, 37 of them in M4, and the two together of none of those. They let go of 59 of the 875 that are no stars.
+
+**Only sources up to 20 noises are asked** (`MostNoisesAsked`), whatever ground they stand on. The database goes by blue light, and has a hundredth to a tenth
+of the light that the photo has of a very red star: one of Ophiuchus, of magnitude 11.9 and of 16.3 in blue, is in it at the very place and counted as next to
+nothing. Without the limit six such stars stood in the trial plates of five photos, the highest at 609 noises; of the 777 sources of 5 to 20 noises that the
+two depths are sure of on seven photos none is a star. That a catalogued star is at the very place does not tell them from galaxies: 4 in 10 of the small ones of M83's field have one, their core. As high
+as that a source's own form does. What it costs are a few compact galaxies, and planetary nebulae of the Large Magellanic Cloud (SMP 63, 75, 78 and 92), which
+look like stars.
+
+**A source fainter than the catalogue goes is not asked**, on purpose (`CatalogueWord.Silent`). Of the sources that the builder
+still takes out there in the open (no brighter source has a third of their light at that place), on the eight photos of the table
+below Gaia has 13,714 as stars and 129 as none, 98 of those 129 5 to 6 noises high and 116 under 8: asking the knot rule there could
+only leave stars standing. Where a brighter source does have a third of their light, Gaia has 7,182 of the 10,118 sources still
+taken out as stars. That is a sum over the eight and it differs by photo: the Small Magellanic Cloud has 5,586 of the 10,118, 96 in
+100 of them stars. On the other seven 1,847 of 4,532 are stars, and on Orion, the Helix, the Horsehead and M83's field 81 to 98 in
+100 of what goes on a flank is no star. `Silent` is also what the builder makes of `NoStar` on a giant's flank and within 10 px of
+where the photo or its data ends (`WhereItCounts`).
+
+**Where it does not go so deep, two things tell a knot from a star** (`NebulaKnots`): how bright the nebula is, and whether the source stands over the highest of eight sides
+just past a star's own light, as a star does and a piece of a ridge does not. From 16 noises of nebula on a source has to stand over it by the logarithm of how much more
+nebula there is, as a share of how far it stands over the middle side: 0.22 at 20 noises, 0.63 at 30, and from 43 on more than a star has. That is where a source is as
+likely the one as the other. Fitted to the Tarantula and asked of the Lagoon the two put a star over a knot in 91 of 100 pairs, and 85 the other way round. The colour, the
+texture, the width, how high a source is and how deep the database goes add nothing.
+
+**The nebula is measured from the darkest sky within 130 px**, not from the photo's: a gradient is no nebula. On 9 of the 201 stored photos the darkest sky of most places is
+over 15 noises by moonlight or a town alone, and of a photo of the Helix (2024-08-18) 97 % would have been bright nebula.
+
+**Where the catalogue has a tenth of the light it is not asked** (`CatalogueFinding.IsWithoutLight`). R136, the cluster in the Tarantula's middle, stands ten times as
+high as the nebula round it. The catalogue has a star of magnitude 12.2 at the very place and a dozen more within 6 px, and still only 15 % of the light, for the core's
+stars run into one.
+
+**Nor in a globular cluster** (`CatalogueScene.Globulars`), too crowded for any catalogue: without that two stars in three stayed in the middle of Omega
+Centauri. As many go there as before now, 16.4 on every 1,000 square pixels of its middle 50 px. How far a cluster reaches the catalogue knows since #2937.
+
+**All of them go back in before the first is asked** (`LeaveTheKnots`). A ridge had been taken out as a row of stars, and with the others out each of them stands over
+its sides as a star does.
+
+**The plates, judged by Gaia**, with this rule and the next one. Of the sources from 5 noises on that the plate had lost before:
+
+| photo | no stars without a catalogued one: stay now | catalogued stars: stand now | stars that the catalogue lacks: stand now |
+| --- | --- | --- | --- |
+| Orion's nebula, 2022-12-03 | 215 of 218 | 0 of 1,386 | 1 of 10 |
+| Lagoon, 2025-05-25 | 94 of 99 | 4 of 4,350 | 114 of 2,269 |
+| Tarantula, 2025-11-01 | 205 of 235 | 3 of 3,548 | 89 of 1,297 |
+| M83's field, 2023-05-15 | 356 of 390 | 0 of 13,441 | 3 of 456 |
+| Helix, 2024-09-03 | 124 of 130 | 1 of 4,311 | 0 of 27 |
+| Horsehead, 2025-10-28 | 138 of 142 | 0 of 1,262 | 5 of 21 |
+| Ophiuchus, 2024-05-28 | 9 of 30 | 0 of 17,380 | 2 of 843 |
+| Small Magellanic Cloud, 2024-10-02 | 15 of 20 | 0 of 10,508 | 61 of 18,128 |
+
+The stars that stand are of 5 to 6 noises, nearly all of them. The brightest is a red one of the Tarantula's photo, of 19 noises on bright nebula, whose blue light the
+database would not have. Its colour is not the nebula's, but asked of all of them a limit that takes 8 stars in 100 takes 3 knots. Of the 2,138 catalogued galaxies on M83's
+photo 305 still go, where 622 went before: at 159 the star catalogue has a star, since Gaia lists the core of many a small galaxy as one, and 112 lie on the flank of a bright
+star or are fainter than the catalogue goes there.
+
+#### A step in a stack's frame count is no row of stars (2026-12-25, #2936)
+
+Where only a part of a stack's frames overlaps, near its edge, the sky steps down, and the builder took the bright side of that step for a row of faint stars: 893 in the
+8 px beside the lower step of the Orion photo of 2022-12-03, where 8 px elsewhere hold 9. Of the 138 truth plates stored for the bake of 2026-10-12, 25 have such a
+row. The tiles there are not exported, but the stars drawn for training take their brightness and colour from a photo's whole star table, and one in seven of that
+photo's stars was a peak of the noise.
+
+**Why.** The finder weighs a source against the sky of a block of the photo. A block with the step in it has both levels in it, and the bright side stands many noises
+over that.
+
+**A source that the catalogue has no star for has to have half of its height of its own** (`OwnShare`): over the middle one of its eight sides, of what it stands over
+the finder's sky. Along that step 96 to 100 in 100 of the finds have less, and of the catalogued stars of 5 to 12 noises one in a hundred at most. Judged by Gaia (#2933) it
+leaves 73 of the 3,006 stars standing that the catalogue lacks on the Tarantula and the Lagoon, 56 of them of 5 to 6 noises, and with them 221 of the 480 sources there that
+are none. A limit in noises was tried first: of 3.5 it leaves half as many stars again standing on plain sky, and lets a fifth of the brighter finds along the step pass. It is
+asked where a source would be taken out as a star and not in the finder, for a burnt-out star with a wide top does not stand over what is just round it either. One that does
+not is given up for the time being and asked once more when its neighbours are out, since in a crowd it is their light that is round it.
+
+Within 70 px of that photo's edge 2,652 sources without a catalogued star had been taken out, and 114 are now. Where the catalogue goes deep enough #2933 would keep them as well;
+this rule holds for a photo without a plate solution too.
+
+**The rows are gone on part of the photos that #2936 names, not on all, and #2936 is open.** They go where the step lies some pixels
+inside the photo and not in its very last rows. Few frames reach those rows, so they are brighter and up to ten times noisier than
+the block of the photo that a source is weighed against. That needs a rule of its own. Finds under 12 noises in the strip of 8 px
+along the step, and in a strip elsewhere (no count yet for the thirteenth photo named, the Lagoon's stack flip=b, 479 before):
+
+| photo | before | now | a strip elsewhere |
+| --- | --- | --- | --- |
+| Orion, colour, 2022-12-03 | 893 | 11 | 14 |
+| Helix, luminance, 2024-08-12 | 607 | 17 | 2 |
+| Helix, 2024-09-03 | 542 | 2 | 8 |
+| Vela, luminance, 2022-12-03 | 952 | 39 | 30 |
+| Vela, colour, 2022-12-03 | 725 | 66 | 41 |
+| Orion, luminance, 2021-11-28 | 322 | 21 | 32 |
+| Centaurus A, 2022-03-12 | 778 | 59 | 97 |
+| Omega Centauri, 2026-02-20 | 829 | 330 | 81 |
+| Orion, luminance, 2022-12-03 | 410 | 410 | 15 |
+| Rosette, 2021-12-31 | 535 | 544 | 43 |
+| Helix, 2025-08-09, the first of two stacks | 112 | 109 | 2 |
+| Helix, 2025-08-09, the second | 109 | 106 | 2 |
 
 ### R1: the injector
 

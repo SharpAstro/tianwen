@@ -142,8 +142,12 @@ public static class GalaxyNuclei
     /// took the galaxy's arms, bar and knots as stars.
     /// </summary>
     public static IEnumerable<Ellipse> EllipsesInFrame(ICelestialObjectDB db, WCS wcs, int width, int height)
+        => EllipsesInFrame(db, wcs, width, height, GalaxyTypes);
+
+    /// <summary>The same of the catalogued objects of the <paramref name="types"/>.</summary>
+    internal static IEnumerable<Ellipse> EllipsesInFrame(ICelestialObjectDB db, WCS wcs, int width, int height, IReadOnlySet<ObjectType> types)
     {
-        foreach (var (index, ra, dec, x, y) in GalaxiesInFrame(db, wcs, width, height, MaxSemiMajorPx))
+        foreach (var (index, _, ra, dec, x, y) in CataloguedInFrame(db, wcs, width, height, MaxSemiMajorPx, types))
         {
             var ellipse = db.TryGetShape(index, out var shape)
                 ? EllipseFor(index.ToCanonical(), shape, ra, dec, x, y, wcs)

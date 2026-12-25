@@ -70,6 +70,20 @@ public class CatalogueWitnessTests
         Ask(310, 310, 200, Star(310, 310, 40)).IsWithoutLight.ShouldBeFalse();
     }
 
+    /// <summary>Beside a globular cluster a database of so many stars to the square degree ends sooner than round about.</summary>
+    [Fact]
+    public void WhatIsFarBrighterThanItsStarsIsSurelyNoneOfThemButNotInACrowd()
+    {
+        Ask(310, 310, 1200).IsSurelyNoStar.ShouldBeTrue();
+        Ask(310, 310, 300).IsSurelyNoStar.ShouldBeFalse("the middle one of its stars is not a magnitude fainter");
+
+        FrameStar[] crowd = [.. Enumerable.Range(0, 45).Select(static k => (R: 16.0 + (4.0 * (k % 4)), Angle: k * Math.Tau / 45.0))
+            .Select(static p => Star(310.0 + (p.R * Math.Cos(p.Angle)), 310.0 + (p.R * Math.Sin(p.Angle)), 1200))];
+        Ask(310, 310, 1200, crowd).IsWithoutLight.ShouldBeTrue();
+        Ask(310, 310, 1200, crowd).IsSurelyNoStar.ShouldBeFalse();
+        Ask(310, 310, 9000, crowd).IsSurelyNoStar.ShouldBeTrue("those are all far fainter too");
+    }
+
     [Fact]
     public void AStarOfAThirdOfTheLightIsStillTheSource()
         => Ask(70, 70, 300, Star(70.5, 70, 100)).Word.ShouldBe(CatalogueWord.Star);

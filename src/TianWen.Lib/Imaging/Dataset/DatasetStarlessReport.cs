@@ -184,9 +184,11 @@ public static class DatasetStarlessReport
                 {
                     progress?.Report($"[starless] {name}: " + (stars is null ? "no catalogued stars, each source is judged by its form alone" : $"{stars.Count} catalogued stars"));
                 }
+                // The scene either way: without the giant step the builder still has to know the globular clusters.
+                var scene = await SceneAsync(wcs, image, embedded, cancellationToken);
                 var plate = options.GiantsFirst
-                    ? await ClassicalStarRemover.BuildAfterGiantsAsync(image, await SceneAsync(wcs, image, embedded, cancellationToken), stars, builder, logger, cancellationToken)
-                    : await ClassicalStarRemover.BuildAsync(image, stars, builder, logger, cancellationToken);
+                    ? await ClassicalStarRemover.BuildAfterGiantsAsync(image, scene, stars, builder, logger, cancellationToken)
+                    : await ClassicalStarRemover.BuildWithoutGiantStepAsync(image, scene, stars, builder, logger, cancellationToken);
                 var fill = options.ProbeHoles > 0
                     ? StarlessFillProbe.Measure(plate, StarlessFillProbe.DefaultRadii, options.ProbeHoles, cancellationToken: cancellationToken)
                     : ImmutableArray<FillProbeBand>.Empty;
@@ -301,7 +303,7 @@ public static class DatasetStarlessReport
         return new RunResult(measured, skipped, failed, reportPath, stopped);
     }
 
-    // What the catalogue says is on a master, by which its giants are told; nothing where there is no catalogue at hand.
+    // What the catalogue says is on a master, by which its giants and globular clusters are told; nothing where there is no catalogue at hand.
     private static async Task<CatalogueScene?> SceneAsync(WCS? wcs, Image image, ICelestialObjectDB? embedded, CancellationToken cancellationToken)
         => embedded is null ? null : await CatalogueScene.FromSolutionAsync(wcs, image.Width, image.Height, embedded, cancellationToken);
 

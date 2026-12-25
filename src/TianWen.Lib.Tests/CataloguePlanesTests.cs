@@ -118,6 +118,19 @@ public sealed class CataloguePlanesTests
         (await CatalogueScene.FromSolutionAsync(FrameAt(22.4941, -20.8372, 4.0, 600), 600, 600, db, ct)).Nebulae.ShouldNotContain(static n => n.Ellipse.Name == "NGC 7293");
     }
 
+    /// <summary>Omega Centauri is a globular cluster with its extent, and none of the nebulae that the planes draw.</summary>
+    [Fact]
+    public async Task AGlobularClusterIsListedByItself()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var scene = await CatalogueScene.FromSolutionAsync(FrameAt(13.4465, -47.4795, 4.0, 800), 800, 800, await SharedCatalogDB.InitAsync(ct), ct);
+
+        var cluster = scene.Globulars.ShouldHaveSingleItem();
+        (cluster.Name, cluster.Shaped).ShouldBe(("NGC 5139", true));
+        cluster.SemiMajorPx.ShouldBe(27.0 * 60 / 4 / 2, 3.0, "27 arcminutes wide, at 4 arcseconds a pixel");
+        scene.Nebulae.ShouldNotContain(static n => n.Type == ObjectType.GlobCluster);
+    }
+
     [Fact]
     public void AStarsConeIsItsHeightAtTheCentreAndZeroAtItsReach()
     {
