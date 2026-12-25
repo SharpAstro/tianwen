@@ -190,12 +190,13 @@ internal partial record Session
     /// <summary>
     /// Null when the mount tracks, set to if it did not; else, logged, what to tell the person: at once, where the mount has ended the run, and it is left as it
     /// stands. A mount that does not answer is asked for as long as the imaging loop goes on without it (<see cref="MaxDeviceSilence"/>): it stops the guiding within
-    /// seconds, which brings the run back here, before the next slew.
+    /// seconds, which brings the run back here, before the next slew. The wait counts from the first ask that failed, as for a guider
+    /// (<see cref="EnsureGuidingStoppedAsync"/>): more than that long can pass during one ask (#2958).
     /// </summary>
     internal async ValueTask<string?> EnsureMountTracksAsync(CancellationToken cancellationToken)
     {
         var mount = Setup.Mount.Driver;
-        var askedSince = _timeProvider.GetTimestamp();
+        long? failedSince = null;
         var refusals = 0;
         while (true)
         {
@@ -219,7 +220,12 @@ internal partial record Session
                 failure = ex;
             }
 
-            if (await PollSignOfLifeAsync(mount, mount.IsTrackingAsync, cancellationToken) is not null && mount.Connected)
+            var isThere = await PollSignOfLifeAsync(mount, mount.IsTrackingAsync, cancellationToken) is not null && mount.Connected;
+
+            // One reading for both, taken once the whole of the first ask is over, so it has waited exactly nothing.
+            var now = _timeProvider.GetTimestamp();
+            failedSince ??= now;
+            if (isThere)
             {
                 // It is there, and does not do as it is told. Where the call failed, that may have been one lost reply: it is told once more.
                 if (failure is null || ++refusals > 1)
@@ -230,7 +236,7 @@ internal partial record Session
                         : $"The mount could not be set to track: {failure.Message}";
                 }
             }
-            else if (SilentFor(mount) >= MaxDeviceSilence || _timeProvider.GetElapsedTime(askedSince) >= MaxDeviceSilence
+            else if (SilentFor(mount) >= MaxDeviceSilence || _timeProvider.GetElapsedTime(failedSince.Value, now) >= MaxDeviceSilence
                 // The mount's own count: a camera or a focuser past its threshold says nothing about the mount.
                 || GetFaultCount(mount) >= Configuration.DeviceFaultEscalationThreshold)
             {

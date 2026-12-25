@@ -194,7 +194,17 @@ internal class FakeGuider(FakeDevice fakeDevice, IServiceProvider serviceProvide
 
     private long _askedInVain;
 
-    private void NoteAskedInVain() => Interlocked.Exchange(ref _askedInVain, TimeProvider.GetUtcNow().UtcTicks);
+    private void NoteAskedInVain()
+    {
+        Interlocked.Exchange(ref _askedInVain, TimeProvider.GetUtcNow().UtcTicks);
+        OnAskedInVain?.Invoke();
+    }
+
+    /// <summary>
+    /// Test hook: called on the asker's thread as an ask fails (<see cref="AskedInVain"/>), after the time of it is noted. A test lets time pass during the ask
+    /// with it, as for a computer that slept in the middle of one.
+    /// </summary>
+    internal Action? OnAskedInVain { get; set; }
 
     /// <summary>
     /// Test hook: when it was last asked to stop or to connect and could not, which is what a run that waits for its guider asks. Null while it never was.

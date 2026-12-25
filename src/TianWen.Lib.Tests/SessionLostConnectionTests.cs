@@ -530,6 +530,57 @@ public class SessionLostConnectionTests(ITestOutputHelper output)
     }
 
     /// <summary>
+    /// More than the five minutes can pass during the first ask about its tracking that fails (#2958). They count from that failure, so the mount is waited for
+    /// all the same, and given up only five minutes after it.
+    /// </summary>
+    /// <param name="comesBack">Whether the mount answers again after that ask, or stays silent.</param>
+    [Theory(Timeout = 60_000)]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AMountIsWaitedForHoweverLongTheFirstAskAboutItsTrackingTook(bool comesBack)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var ctx = await SessionTestHelper.CreateSessionAsync(output, cancellationToken: ct, withRunClock: true);
+        var (mount, _) = await PointAsync(ctx, ct);
+        mount.AnswersNothing = true;
+
+        DateTimeOffset? slept = null;
+        mount.ReadAsked = _ =>
+        {
+            if (slept is null)
+            {
+                ctx.TimeProvider.Advance(Session.MaxDeviceSilence + TimeSpan.FromMinutes(1));
+                slept = ctx.TimeProvider.GetUtcNow();
+            }
+        };
+        DateTimeOffset? firstWait = null;
+        ctx.RunClock.ShouldNotBeNull().OnSleep = _ =>
+        {
+            if (ctx.Session.CurrentActivity is not null)
+            {
+                firstWait ??= ctx.TimeProvider.GetUtcNow();
+                mount.AnswersNothing = !comesBack;
+            }
+            return ValueTask.CompletedTask;
+        };
+
+        var refusal = await ctx.Session.EnsureMountTracksAsync(ct);
+
+        var firstFailed = firstWait.ShouldNotBeNull("it waited before it took the mount for back, or for gone");
+        if (comesBack)
+        {
+            refusal.ShouldBeNull();
+        }
+        else
+        {
+            refusal.ShouldNotBeNull().ShouldContain("does not answer");
+            var sinceTheFailure = ctx.TimeProvider.GetUtcNow() - firstFailed;
+            sinceTheFailure.ShouldBeGreaterThanOrEqualTo(Session.MaxDeviceSilence);
+            sinceTheFailure.ShouldBeLessThan(Session.MaxDeviceSilence + TimeSpan.FromSeconds(10), "five minutes, and no more than one more wait");
+        }
+    }
+
+    /// <summary>
     /// A mount that is gone can take its driver's whole timeout to say so each time it is asked, as one behind a server that is not there any more does. Counted in
     /// looks alone, the end of a run waited for it for hours.
     /// </summary>
