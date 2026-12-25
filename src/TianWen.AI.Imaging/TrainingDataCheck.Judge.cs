@@ -22,9 +22,20 @@ public static partial class TrainingDataCheck
     /// </remarks>
     public const double Limit = 1.2;
 
-    /// <summary>The least light a set may ask for, times the reference's: under it stars are missing from the inputs, and the model learns to leave
-    /// them. The exports of good models read 0.97 at least; nothing lower was ever trained, so this is a margin and not a measured bar.</summary>
+    /// <summary>The least light the draws without a giant may ask for, times the reference's: under it stars are missing from the inputs, and the
+    /// model learns to leave them.</summary>
+    /// <remarks>
+    /// Of the draws without a giant (<see cref="Measures.OrdinaryLight"/>), because the few that one fills carry 30 % of the shipped model's light and
+    /// say nothing of the other stars (#2953). The rounds since R25 put another draw of the same place where one asks for more than
+    /// <see cref="HeavyDraw"/>. R27b's data asks for 0.77 times the light in all and for as much as the shipped model's without the giants, and its
+    /// four models leave fewer faint stars behind than the shipped one. There is no upper bound here: R25's data with its giants taken out reads
+    /// 1.30 and its model is nearly clean, so too much light is judged over all draws, as before.
+    /// </remarks>
     public const double LeastLight = 0.8;
+
+    /// <summary>Under this many times the reference's share of heavy draws the check says so. It does not stop the training: giants are taken out by
+    /// measurement before the model (<c>GiantStarRemoval</c>), and a round may leave them out on purpose.</summary>
+    public const double FewGiants = 0.5;
 
     /// <summary>How many more of the bright stars than the reference's may have a hole, or a spot, in the answer under them: a share.</summary>
     public const double OffAnswerMargin = 0.05;
@@ -67,11 +78,14 @@ public static partial class TrainingDataCheck
         AddRows(data, reference, around, Say);
 
         var light = data.Light / reference.Light;
-        Say("light to take", !(light is >= LeastLight and <= Limit),
-            $"a tile asks for {data.Light:F4} of light on average, {light:F2} times the reference's {reference.Light:F4} (between {LeastLight:F2} and {Limit:F2} times).{(light is >= LeastLight and <= Limit ? "" : light < LeastLight ? " Stars are missing from the inputs: the model is taught to leave them." : " The model is taught to take too much." + Most(data, static s => s.Light))}");
+        Say("light to take", !(light <= Limit),
+            $"a tile asks for {data.Light:F4} of light on average, {light:F2} times the reference's {reference.Light:F4} (at most {Limit:F2} times).{(light <= Limit ? "" : " The model is taught to take too much." + Most(data, static s => s.Light))}");
+        var ordinary = data.OrdinaryLight / reference.OrdinaryLight;
+        Say("stars without the giants", !(ordinary >= LeastLight),
+            $"a tile that no giant fills asks for {data.OrdinaryLight:F4} of light on average, {ordinary:F2} times the reference's {reference.OrdinaryLight:F4} (at least {LeastLight:F2} times).{(ordinary >= LeastLight ? "" : " Stars are missing from the inputs: the model is taught to leave them.")}");
         var heavy = data.HeavyShare / Math.Max(reference.HeavyShare, 0.01);
         Say("giants", !(heavy <= Limit),
-            $"{data.HeavyShare:P1} of the tiles ask for more than {HeavyDraw} of light, against the reference's {reference.HeavyShare:P1} (at most {Limit:F2} times).{(heavy <= Limit ? "" : " A few tile-filling stars will outweigh all the others in the loss.")}");
+            $"{data.HeavyShare:P1} of the tiles ask for more than {HeavyDraw} of light, against the reference's {reference.HeavyShare:P1} (at most {Limit:F2} times).{(heavy < FewGiants && reference.HeavyShare > 0.01 ? " Far fewer: right where they were left out on purpose, and then the model has to be run behind the giant step." : heavy <= Limit ? "" : " A few tile-filling stars will outweigh all the others in the loss.")}");
 
         if (data.CoreDraws == 0)
         {

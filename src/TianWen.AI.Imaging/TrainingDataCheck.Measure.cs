@@ -61,6 +61,7 @@ public static partial class TrainingDataCheck
     /// block of exact zeros; <paramref name="FirstBroken"/> names one and says why.</param>
     /// <param name="ShortCells">Cells with fewer inputs than the set's fullest.</param>
     /// <param name="Light">Input less answer, the mean over a tile, averaged over the draws.</param>
+    /// <param name="OrdinaryLight">The same over the draws that ask for <see cref="HeavyDraw"/> at most: the stars without the giants. NaN with none.</param>
     /// <param name="HeavyShare">The share of draws that ask for more than <see cref="HeavyDraw"/>.</param>
     /// <param name="CoreGlow">Round the answers' bright cores, the median light taken, averaged over the <paramref name="CoreDraws"/> draws
     /// that hold one; NaN with none.</param>
@@ -71,7 +72,7 @@ public static partial class TrainingDataCheck
     /// <param name="CatalogueShare">The share of draws whose star catalogue planes hold anything; NaN for data made without them.</param>
     /// <param name="Sessions">Each session's own numbers, by id.</param>
     public sealed record Measures(
-        string Source, int Cells, int Draws, int Broken, string? FirstBroken, int ShortCells, double Light, double HeavyShare,
+        string Source, int Cells, int Draws, int Broken, string? FirstBroken, int ShortCells, double Light, double OrdinaryLight, double HeavyShare,
         double CoreGlow, int CoreDraws, double UnderStars, double DugShare, double SpotShare, int Stars, double CatalogueShare,
         ImmutableArray<SessionMeasures> Sessions);
 
@@ -157,7 +158,7 @@ public static partial class TrainingDataCheck
         var known = readings.Sum(static r => r.CatalogueKnown);
         var faults = readings.SelectMany(static r => r.Faults).ToList();
         return new Measures(folder, readings.Length, readings.Sum(static r => r.Draws), faults.Count, faults.FirstOrDefault(),
-            readings.Count(r => r.Draws < fullest), MeanOf(light), Share(light, static v => v > HeavyDraw), MeanOf(glow), glow.Count,
+            readings.Count(r => r.Draws < fullest), MeanOf(light), MeanOf(light.Where(static v => v <= HeavyDraw)), Share(light, static v => v > HeavyDraw), MeanOf(glow), glow.Count,
             MedianOf(under), Share(under, static v => v < -OffAnswer), Share(under, static v => v > OffAnswer), under.Count,
             known == 0 ? double.NaN : readings.Sum(static r => r.CatalogueFilled) / (double)known, sessions.ToImmutable());
     }
