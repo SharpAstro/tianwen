@@ -2191,7 +2191,7 @@ other, no wider than a star, and at most a degree off. Run by itself on each sto
 such a line. 27 of them are up and down (one of those left and right too): 21 stand in the lowest 272 px, five within 320 px of the upper edge, and one 307 px
 above the lower one. That is the reader alone, not the builder: no giant step before it and no shared spikes taken out first. The 28th is false there: along
 the row of a star beside the Trapezium (Orion, 2025-10-15, at 1591, 861) it would take 25 px of the nebula's own light, 3 to 10 noises where the nebula has
-thousands. The truth plate does not have it: built with the giant step first, as `dataset starless` does, the builder names no star of that photo and takes
+thousands. The truth plate does not have it: built with the giant step first, as `dataset starless-plates` does, the builder names no star of that photo and takes
 nothing there. Two stars of the Statue of Liberty photo that are among the 28 get no line of their own in the builder either, since the giant step takes them.
 A small star that stands on the line is no word
 against it: a star of the Sculptor photo has one 38 px out, and was refused for it at first, though its line is as clear as the others'. Such a bump of up to 8
