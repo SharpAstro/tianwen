@@ -5,7 +5,7 @@ namespace TianWen.UI.Abstractions.Overlays;
 
 /// <summary>
 /// A fully computed overlay item ready for rendering.
-/// Contains screen coordinates, colors, marker shape, and label lines.
+/// Contains screen coordinates, the kind of object, marker shape, and label lines.
 /// </summary>
 public sealed class OverlayItem
 {
@@ -50,8 +50,11 @@ public sealed class OverlayItem
     /// <summary>Declination in degrees (J2000).</summary>
     public double Dec { get; init; }
 
-    /// <summary>Overlay color (R, G, B) in 0..1 range.</summary>
-    public (float R, float G, float B) Color { get; init; }
+    /// <summary>
+    /// The kind of object, which says the colour of its marker and its name where they are drawn
+    /// (<see cref="SkyMapColors.Of(ObjectType, bool, float)"/>). Never the colour itself: an item outlives the theme it was made in.
+    /// </summary>
+    public required ObjectType ObjectType { get; init; }
 
     /// <summary>The visual marker to draw (ellipse, cross, or circle).</summary>
     public required OverlayMarker Marker { get => _marker; init => _marker = value; }

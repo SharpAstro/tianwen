@@ -83,7 +83,7 @@ namespace TianWen.UI.Abstractions
 
         // Every colour from the palette (CLAUDE.md, "Colour Theme"), so Night spends no blue: space is the content background halfway
         // to black, the Earth the palette's Info while its map loads, a comet that halfway to the body text.
-        private static RGBAColor32 OrreryBackground => GuiTheme.Mix(new RGBAColor32(0, 0, 0, 0xFF), GuiTheme.Palette.ContentBg, 0.5f);
+        private static RGBAColor32 OrreryBackground => GuiTheme.Mix(RGBAColor32.Black, GuiTheme.Palette.ContentBg, 0.5f);
         private static RGBAColor32 EarthColour => GuiTheme.Palette.Info;
         private static RGBAColor32 CometColour => GuiTheme.Mix(GuiTheme.Palette.Info, GuiTheme.Palette.BodyText, 0.5f);
 
@@ -320,7 +320,7 @@ namespace TianWen.UI.Abstractions
             var view = camera.EquatorialView(out var axis);
             var focal = camera.FocalPx;
             var diagonalDeg = 2 * Math.Atan(Math.Sqrt((rect.Width * rect.Width) + (rect.Height * rect.Height)) / 2 / focal) * 180 / Math.PI;
-            var night = GuiTheme.State == UiThemeState.Night ? GuiTheme.Palette.Accent : (RGBAColor32?)null;
+            var night = Colors.Tint;
             var backdrop = new SkyOrreryBackdrop(view, focal, axis, diagonalDeg, OrreryCamera.FieldOfViewDeg,
                 OrreryMilkyWayAlpha, OrreryBackdropBrightness, night);
             var (lat, lon) = (plannerState.SiteLatitude, plannerState.SiteLongitude);
@@ -939,7 +939,7 @@ namespace TianWen.UI.Abstractions
             {
                 map = texture;
             }
-            var night = GuiTheme.State == UiThemeState.Night ? GuiTheme.Palette.Accent : (RGBAColor32?)null;
+            var night = Colors.Tint;
             if (TracesPlanetBodies)
             {
                 if (!DrawPlanetBody(view, sx, sy, radius, map, PlanetTextures.Version, OrreryFlat(view.Body), night))

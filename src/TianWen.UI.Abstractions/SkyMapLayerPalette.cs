@@ -24,15 +24,9 @@ namespace TianWen.UI.Abstractions
     /// devices with no keyboard, not reachable at all.</para>
     /// </summary>
     /// <remarks>
-    /// The colours are this map's own dark literals rather than <see cref="GuiTheme"/>'s palette,
-    /// matching the search and info panels beside it: a star chart is dark in every theme, and chrome
-    /// drawn over it has to stay legible against the sky rather than against the app.
-    /// <para>
-    /// The title ink is warm and the count carries the map's own selection yellow. Grey-on-starfield is
-    /// the one combination this map has none of -- its labels are warm (planets) or tinted
-    /// (constellations) -- so a neutral title reads as haze, and collapsed the count is the panel's
-    /// entire state readout.
-    /// </para>
+    /// The colours are the map's (<see cref="SkyMapColors.LayerPanel"/>), matching the search and info
+    /// panels beside it: a star chart is dark in every theme, and chrome drawn over it has to stay
+    /// legible against the sky rather than against the app.
     /// </remarks>
     public static class SkyMapLayerPalette
     {
@@ -41,19 +35,6 @@ namespace TianWen.UI.Abstractions
 
         /// <summary>The action id the grip binds.</summary>
         public const string GripAction = "SkyMapLayerPaletteGrip";
-
-        private static readonly PaletteColors Colors = new(
-            PanelBg: new(0x14, 0x14, 0x1C, 0x9C),
-            GripBg: new(0x2A, 0x2A, 0x36, 0xB4),
-            TitleInk: new(0xE8, 0xDC, 0xB4, 0xFF),
-            CountInk: new(0xFF, 0xEE, 0x60, 0xFF),
-            RowOnBg: new(0x37, 0x48, 0x5C, 0xDC),
-            RowOffBg: new(0x20, 0x20, 0x2A, 0xA0),
-            RowHoverBg: new(0x44, 0x56, 0x6A, 0xE6),
-            KeyChipBg: new(0x2C, 0x2C, 0x36, 0xC8),
-            OnInk: new(0xE8, 0xE8, 0xF0, 0xFF),
-            OffInk: new(0x9A, 0x9A, 0xA6, 0xFF),
-            DisabledInk: new(0x74, 0x74, 0x80, 0xFF)); // 3.8:1 on a row that is off, over the map
 
         /// <summary>The action a layer's row carries, keyed by its key label so a test can name a row
         /// without depending on its index.</summary>
@@ -127,7 +108,7 @@ namespace TianWen.UI.Abstractions
                 state.LayerPalette,
                 "LAYERS",
                 ItemsFor(state, includeKeyHints).AsSpan(),
-                in Colors,
+                SkyMapColors.Current.LayerPanel,
                 fontSize,
                 GripAction,
                 action =>

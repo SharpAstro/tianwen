@@ -8,6 +8,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging.Abstractions;
 using SharpAstro.Png;
+using SharpAstro.Raster;
 using Shouldly;
 using TianWen.Lib.Astrometry.Catalogs;
 using Xunit;
@@ -114,6 +115,20 @@ public sealed class ObjectPictureStoreTests : IDisposable
 
         (await store.GetAsync(Image("Missing.jpg"), 500, TestContext.Current.CancellationToken)).ShouldBeNull();
         _cache.GetFiles().ShouldBeEmpty();
+    }
+
+    /// <summary>In one hue a picture is its own light: white is the hue itself, blue is next to nothing, and what lets the ground through goes on doing so.</summary>
+    [Fact]
+    public void InOneHueAPictureIsItsOwnLight()
+    {
+        byte[] pixels = [255, 255, 255, 255, 0, 0, 255, 255, 0, 255, 0, 128, 0, 0, 0, 255];
+        var picture = new ObjectPicture(4, 1, [.. pixels]);
+
+        var night = picture.InHue(new RGBAColor32(0xff, 0x6a, 0x00, 0xff));
+
+        night.Rgba.ShouldBe([255, 106, 0, 255, 18, 8, 0, 255, 182, 76, 0, 128, 0, 0, 0, 255]);
+        (night.Width, night.Height).ShouldBe((4, 1));
+        picture.Rgba.ShouldBe(pixels, "the picture it was made from keeps its colours");
     }
 
     [Fact]

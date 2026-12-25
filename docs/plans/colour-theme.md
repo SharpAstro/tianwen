@@ -535,7 +535,8 @@ tests stating the intent, so a later reader finds the reasoning instead of the n
 300 literals to 98, and the 98 are the point: each is either a **categorical series** (schedule
 target N, camera N, weather class, sky-map object class) where a role lookup would collapse
 distinct things onto one colour, or the **two-trace exemption**. Every one carries a comment
-saying which, so a future sweep does not "finish the job" by breaking them.
+saying which, so a future sweep does not "finish the job" by breaking them. (Each of the four has colours for
+the night by now: "The atlas at night" and "The planner's curves at night".)
 
 **A tint has to stay derived, or the sweep just relocates the problem.** Replacing
 `#1a1a24` with a hand-picked "slightly lighter than the panel" is the same frozen literal in a new
@@ -607,8 +608,9 @@ stands as everything chosen does (`GuiTheme.Chosen`), where it was blue; the swa
 their hues, moved until each is seen on its button. A panel over the picture is 95 % opaque where it was 85 %: with that much of a
 black or a white picture showing through, its headings were 4.0:1 in Light and its dimmed words 3.5:1 in Dark.
 
-`ARunningSessionSpendsNoBlueAtNight` reads the pixels of a session's whole view in Night, which `NightSpendsNoBlue` (the palette
-alone) could not: a cooling chart on a ground of its own had kept its blue-black there, and was a black slab in Light.
+`NoScreenSpendsBlueAtNight` reads the pixels of every screen the sweep draws, which `NightSpendsNoBlue` (the palette alone) could
+not: a cooling chart on a ground of its own had kept its blue-black there, and was a black slab in Light. It began with a running
+session's view, and has read all of them since 2026-12-25 but the guider's, whose graph keeps its two hues.
 
 ## What is chosen at night, and what has the focus (2026-12-23)
 
@@ -661,8 +663,83 @@ units or a field's border and nowhere a fill. By day the focus stays the accent,
   green), and the words beside them name each. At night the played part is the accent, and the dim ink for a wavelet band that is off. The
   white balance's red, green and blue stay, as the guide graph's do: there the hue is what the dial is.
 
-The sky atlas keeps its own colours at night, as decided below ("The sky map keeps its own colours entirely"). Only its info panel, which
-follows Night's palette, takes part: "View in Planner" and "Pin" stand there as the standard buttons beside them do, round corners too.
+The sky atlas had only its info panel take part in this: "View in Planner" and "Pin" stand there as the standard buttons beside them do,
+round corners too. The rest of it followed two days later ("The atlas at night").
+
+## The atlas at night (2026-12-25)
+
+The atlas kept its own colours at night, by the decision of 2026-08-08. That looked at the sky's background, which is near black once the
+Sun is down. What stood on it was another matter: blue figures and a blue grid, pale names, white marks, grey panels, the grey glow of the
+Milky Way and, with an object open, its photo. The owner asked for drafts to decide by, and four were drawn by the real tab, for one in the
+morning in Melbourne in December: a wide view to the south-east, down to the ground, and a view of Orion with an object's panel open. Each
+draft goes a step further than the one before. The light is the rod index of `tools/theme-mocks.py` over the whole picture:
+
+| Draft | What it puts in the night's colours | Wide view | Orion, a panel open |
+|---|---|---|---|
+| Before | The object panel only | 100 % | 100 % |
+| 1 | The strip and every panel | 83 % | 90 % |
+| 2 | And the lines, the names and the marks | 49 % | 71 % |
+| **3** | **And what glows: the Milky Way, the sky, the ground, an object's photo** | **29 %** | **26 %** |
+| 4 | And the stars and the planets | 18 % | 17 % |
+
+**The owner chose the third.** The stars are what a chart is looked at for, red Betelgeuse and blue Rigel among them, and they are points.
+The photo alone was a fifth of the Orion view's light.
+
+- **Every colour the atlas draws with is in one table, `SkyMapColors`, with a column for the day and one for Night.** The day's is what the
+  atlas always had, in Light too, since a star chart is dark in every theme. The night's is made of the palette's roles. A colour is a
+  `required` member, so a new one states both columns or does not compile; `SkyMapColorsTests` reads that the night's column has no blue
+  and that every word is at least 3.4:1 on every sky of the night, and refuses a colour written in a file of the atlas.
+- **A colour is asked for where it is drawn, never kept.** A marker keeps which KIND of object it is, so F12 reaches the ones that were
+  gathered by day and gathers nothing again. The instance buffer of the markers has the column in its key.
+- **What glows is its own light in one hue**, Night's accent (`SkyMapColors.Tint`). The shaders get it in the view's block (`SkyMapUbo`), and
+  what is drawn on the CPU asks `OneHue`. They give it to the stars only where the block says so (`tintsStars`), which is the solar system's
+  backdrop, where the stars are scenery.
+  An object's photo is recoloured as it is loaded (`ObjectPicture.InHue`), so F12 loads it again out of the store's file.
+- **The sky is black while the Sun is below -18 degrees**, and lighter by a step for each twilight, up to a tenth of the text's hue by day:
+  as light as leaves the dimmest name at 3.4:1.
+- **A name keeps its whole alpha at night where the view is wide.** Past 120 degrees the markers that are not pinned fade, down to 0.55, and
+  by day their names with them. At night the dim ink would be 2.1:1 there, so only the markers fade (`SkyMapColors.NameAlpha`).
+- **The mount's reticle, the line of a slew and the scheduled targets are in the table too** (amber, green, grey). By day they are the dark
+  theme's roles, in Light too, whose own amber and grey are made for a white page (about 3.3:1 on this sky).
+- **Night has room for five hues of object.** A planetary nebula shares the red with the other nebulae that shine. The second line of a name
+  is the dim ink, whole: by day it is the first line's colour fainter, which at night would be 2.9:1.
+- **The FITS viewer's grid, objects and hover over a photo are the atlas's**, so they follow it. The photo there is the user's own and is
+  never recoloured, and a saved annotated picture has the day's marks whatever the theme is.
+- By day, what was stated twice has one colour now: a pinned target's halo and a pinned star's cross in the desktop's atlas have the
+  atlas's own orange (they had the theme's accent, in Light an orange made for a white page), and so has a pinned target's name in the
+  browser. In Light the mount's reticle and its words, the slew line and its ETA and the scheduled targets take the dark theme's amber,
+  green and grey, as above.
+- **The mount's coordinate line is whole at night** (by day it is 80 % of the name above it). The grey of an idle mount would be 2.6:1 at
+  80 %, so it asks `SkyMapColors.NameAlpha` as a name at a wide view does.
+
+What the shaders draw is held by `SkyMapNightGpuTests`: the glow without blue, the stars byte for byte the day's, and no blue on the whole
+tab from the first frame after F12.
+
+## The planner's curves at night (2026-12-25)
+
+The altitude chart draws each target in one of six colours, blue, purple, teal, gold, orange and dark teal, and kept them at night, since a
+target has no role for the palette to look up. The owner asked to look first for colours that work, and to fall back on something else, a line
+pattern say, only where there are none. There are. The search ran over the colours without blue that are 3:1 on each twilight zone of the
+chart and cost about the light of the focus's amber at the most, for the six whose closest two are furthest apart (CIEDE2000):
+
+| Six colours | Closest two | Light, a curve | On the chart |
+|---|---|---|---|
+| The day's | 16 | 0.296 | |
+| From red to amber only | 15 | 0.094 | Three of the six run together |
+| With two that lean to green, as far apart as can be | 21 | 0.116 | Three equally light |
+| **The same hues, no two equally light** | **21** | **0.125** | |
+
+- **`AltitudeChartRenderer.NightTargetColors` is the last of them**: amber, red, olive, orange, dim yellow, brown. Green is spent here because
+  it is what buys the difference. How light a curve is differs from every other's by 3.6 steps of L* or more, since hue is what a
+  dark-adapted eye loses first. The first three are 35 apart, and most nights have no more.
+- **The selected curve is told by its width at night**, 4 units where the others have 2, in its own colour. By day it is a step brighter as
+  well; at night that step is another target's colour.
+- **A category that something else tells apart needs no set of its own**: `GuiTheme.InHueAtNight` gives its own light in the night's hue.
+  The weather band's fills take it (#2856), where the glyph on each says which weather it is.
+- `AltitudeChartNightTests` holds the measures, and reads the pixels of a chart with nine targets, every weather and the Moon for blue.
+
+The cameras' traces on the Live Session tab were done before this: the accent and the dim ink, where the column says which camera it is. The
+guide graph's two keep the day's, as decided below.
 
 ## Decisions taken
 
@@ -675,19 +752,11 @@ follows Night's palette, takes part: "View in Planner" and "Pin" stand there as 
   resolved palette, so a rig sitting on System stays on System.
 - **The guide graph's RA and Dec keep their hues in Night** (user, 2026-08-08). See the Night
   section for why this is the one place the encode-in-form rule is not worth applying.
-- **The sky map keeps its own colours entirely, star colours included** (user, 2026-08-08), and the
-  reason is worth stating because it looks wrong until you check *when*. Its background is
-  `SkyMapState.SkyBackgroundColorForSunAltitude`, a ramp keyed on **solar altitude rather than on
-  the theme**. A screenshot at 17:00 shows a full-screen blue-grey star chart, which reads as the
-  worst remaining Night gap; but F12 is used at the mount, where the sun is below -18° and the same
-  function already returns `#020308`, near-black with 8 units of blue. Nobody dark-adapted ever sees
-  the blue state. This also spares a shader change: star colour is computed in GLSL (`bvToRgb` in
-  `skymap_star.vert`, mirrored by `SkyMapProjection.StarColor`), so recolouring stars would mean a
-  uniform, a re-bake of the SPIR-V and a CPU/GPU mirror update, for a state that is not observed.
-  **Before judging any Night surface, check whether its colour is a function of something other
-  than the theme, and reproduce that state** (`TIANWEN_NOW` anchors the clock to a real night).
-  De-magicking those constants in place is welcome; re-deriving them from the palette is a
-  behaviour change and is not.
+- **The sky atlas is in the night's colours but for its stars and the planets' dots** (the owner, 2026-12-25, from four drafts: "The atlas
+  at night"; replaces the decision of 2026-08-08 that it keeps its own entirely). That one judged by the background, a ramp keyed on the
+  Sun's altitude, which is near black whenever F12 is used, and left out what stands on it. What it said about judging still holds:
+  **before judging any Night surface, check whether its colour is a function of something other than the theme, and reproduce that
+  state** (`TIANWEN_NOW` anchors the clock to a real night).
 - **The tab emoji are recoloured in Night's hue, through the palette's colour glyph tint** (2026-12-19; replaces the 2026-08-08
   decision that they stay full-colour). That one was taken only because a colour glyph could not be recoloured then (the owner,
   2026-12-19); its alternatives, a monochrome fallback or shapes drawn by hand, traded a legible icon for a compliant one, and the

@@ -188,7 +188,8 @@ internal static class SessionTestHelper
             // once: the guide camera's drift, the main camera's hidden polar misalignment, the pier side.
             await sp.GetRequiredService<IDeviceHub>().ConnectAsync(mountDevice, cancellationToken);
         }
-        var mount = new Mount(mountDevice, sp);
+        // One that is not in the hub is made here, and has the run's clock too.
+        var mount = new Mount(mountDevice, runClock is null ? sp : new ClockPerDevice(sp, () => runClock));
         var guider = new Guider(guiderDevice, sp);
         var guiderCam = new Camera(guiderCamDevice, sp);
 

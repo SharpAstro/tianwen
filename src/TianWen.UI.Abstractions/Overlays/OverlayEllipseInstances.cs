@@ -1,8 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Numerics;
-using DIR.Lib;
-using SharpAstro.Raster;
 using TianWen.Lib.Astrometry.SOFA;
 
 namespace TianWen.UI.Abstractions.Overlays;
@@ -54,9 +52,7 @@ public static class OverlayEllipseInstances
     /// markers only.</param>
     /// <param name="clipBelowHorizon">Whether the ground is drawn, so an object below the horizon gets no instance.</param>
     /// <param name="site">Site context for that horizon test.</param>
-    /// <param name="pinnedMarkerColor">Colour of a pinned target's own marker, alpha ignored.</param>
-    /// <param name="pinnedHaloColor">Colour of the halo behind it, alpha included -- the caller has
-    /// already folded <paramref name="fovAlpha"/> into it.</param>
+    /// <param name="colors">The colours written into the stream, so what keeps the stream has them in its key.</param>
     /// <param name="mirrored">Whether the view reflects the sky's handedness
     /// (<see cref="SkyMapState.MirrorView"/>). The shaders derive east as a fixed quarter turn of
     /// the north direction they project, which encodes ONE handedness, so a mirrored view drew every
@@ -73,8 +69,7 @@ public static class OverlayEllipseInstances
         float fovAlpha,
         bool clipBelowHorizon,
         SiteContext site,
-        RGBAColor32 pinnedMarkerColor,
-        RGBAColor32 pinnedHaloColor,
+        SkyMapColors colors,
         bool mirrored)
     {
         instances.Clear();
@@ -85,6 +80,7 @@ public static class OverlayEllipseInstances
 
         var pxToArcmin = 1f / arcminToPx;
         var haloFloorPx = OverlayEngine.PinnedHaloMinSemiMajorPx * dpiScale;
+        var pinnedHaloColor = colors.PinnedHaloAt(fovAlpha);
         var haloR = pinnedHaloColor.RedF;
         var haloG = pinnedHaloColor.GreenF;
         var haloB = pinnedHaloColor.BlueF;
@@ -136,17 +132,8 @@ public static class OverlayEllipseInstances
                 }
             }
 
-            float r, g, b;
-            if (cand.IsPinned)
-            {
-                r = pinnedMarkerColor.RedF;
-                g = pinnedMarkerColor.GreenF;
-                b = pinnedMarkerColor.BlueF;
-            }
-            else
-            {
-                (r, g, b) = cand.Color;
-            }
+            var color = cand.IsPinned ? colors.PinnedMarker : colors.Of(cand.ObjectType);
+            var (r, g, b) = (color.RedF, color.GreenF, color.BlueF);
 
             switch (cand.Marker)
             {
