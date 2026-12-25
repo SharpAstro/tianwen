@@ -460,6 +460,43 @@ public class SkywatcherParkTests(ITestOutputHelper output)
         rig.Board.RaMotion.Running.ShouldBeTrue();
     }
 
+    /// <summary>
+    /// An abort stopped a mount on its way home, and it was sent on: it read as one whose slew was over. Given while the slew was being sent, the rest of it went out
+    /// after the stop.
+    /// </summary>
+    [Theory(Timeout = 30_000)]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AnAbortEndsAGoingHomeThatHasBegun(bool asItIsSent)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var rig = await AwayFromHomeAsync(tracksOn: false, ct);
+        rig.Clock.ExternalTimePump = true;
+        Task? aborted = null;
+        rig.Board.CommandReceived = command =>
+        {
+            if (asItIsSent && aborted is null && command.StartsWith(":G1", StringComparison.Ordinal))
+            {
+                aborted = rig.Driver.AbortSlewAsync(ct).AsTask();
+            }
+        };
+
+        var home = rig.Driver.FindHomeAsync(ct).AsTask();
+        await rig.Clock.WaitForFirstWaiterAsync(home, ct);
+        if (!asItIsSent)
+        {
+            rig.Board.RaMotion.Running.ShouldBeTrue("premise: it is on its way");
+            aborted = rig.Driver.AbortSlewAsync(ct).AsTask();
+        }
+        var abort = aborted.ShouldNotBeNull("premise: it was sent home");
+        await rig.Clock.PumpUntilCompletedAsync(Task.WhenAll(abort, home.ContinueWith(static _ => { }, TaskScheduler.Default)), TimeSpan.FromMinutes(5), cancellationToken: ct);
+        await abort;
+
+        (await Should.ThrowAsync<InvalidOperationException>(home)).Message.ShouldEndWith("Going home was aborted");
+        rig.Board.RaMotion.Running.ShouldBeFalse();
+        rig.OffHomeArcsec.ShouldBeGreaterThan(3600, "it stands where it was stopped");
+    }
+
     /// <summary>An abort between a poll's look and the start of its slew: the start went out after the stop.</summary>
     [Fact(Timeout = 30_000)]
     public async Task AnAbortAsAPollSendsTheMountOnStopsIt()

@@ -74,7 +74,7 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
     {
         if (Volatile.Read(ref _aborts) != aborts)
         {
-            throw new InvalidOperationException($"{Name}: {move} was aborted before it began");
+            throw new InvalidOperationException($"{Name}: {move} was aborted");
         }
     }
 
@@ -1749,12 +1749,26 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
         ThrowIfAbortedSince(aborts, "Going home");
         for (var slews = 0; !await StandsAtHomeAsync(cancellationToken); slews++)
         {
-            if (slews == MaxSlewsHome)
+            // Held until both gotos are out, as a park's is: an abort meanwhile waits for them and stops them again.
+            var held = await TakeGotoGateAsync(cancellationToken);
+            try
             {
-                throw new InvalidOperationException(
-                    $"{Name} did not reach home: its encoders read {_posRa} and {_posDec} steps from it after {MaxSlewsHome} slews");
+                // Each time: a mount that an abort stopped on its way reads as one whose slew is over, and was sent on.
+                ThrowIfAbortedSince(aborts, "Going home");
+                if (slews == MaxSlewsHome)
+                {
+                    throw new InvalidOperationException(
+                        $"{Name} did not reach home: its encoders read {_posRa} and {_posDec} steps from it after {MaxSlewsHome} slews");
+                }
+                await SlewHomeAsync(mustBeTaken: false, cancellationToken);
             }
-            await SlewHomeAsync(mustBeTaken: false, cancellationToken);
+            finally
+            {
+                if (held)
+                {
+                    Interlocked.Exchange(ref _gotoRefineInFlight, 0);
+                }
+            }
             if (!await SlewHomeEndsWithinAsync(HomeSlewTimeout, cancellationToken))
             {
                 throw new TimeoutException($"{Name} was still slewing home after {HomeSlewTimeout.TotalMinutes:0} minutes");

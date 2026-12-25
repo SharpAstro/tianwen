@@ -310,7 +310,9 @@ holds the gate itself, so it resumes tracking without that wait.
 
 **A stop is not overtaken by a waiting move.** While the move waits it has sent nothing, so a stop or an abort given then would go out first and the move after it.
 The driver counts the stops given, and a waiting move looks at its count once it has the gate: a jog is dropped by its own axis' rate 0 or an abort, tracking on by
-tracking off or an abort, and a goto, flip, park or going home by an abort, which they report by throwing.
+tracking off or an abort, and a goto, flip, park or going home by an abort, which they report by throwing. Going home looks
+before each of its slews, since a mount that an abort stopped on its way reads as one whose slew is over, and holds the gate
+while it sends one.
 
 *Until 12.0 it said "parked" as both gotos set out, up to a minute early.* A run let go of the mount on that word, and its
 driver had last seen it on its way. The next evening it read home, which is how a board looks that lost its power, so the run
