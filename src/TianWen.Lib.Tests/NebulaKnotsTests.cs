@@ -91,18 +91,21 @@ public class NebulaKnotsTests(ITestOutputHelper output)
         Taken(knots).ShouldBe(0);
     }
 
-    [Fact(Timeout = 300_000)]
-    public async Task AStepInAStacksFrameCountIsNoRowOfStars()
+    [Theory(Timeout = 300_000)]
+    [InlineData(18.0, 57)]
+    [InlineData(5.0, 36)]
+    public async Task AStepInAStacksFrameCountIsNoRowOfStars(double high, int before)
     {
-        // The rows from here on hold fewer frames and are 18 noises darker, as at the lower edge of the Orion photo of 2022-12-03. The finder weighs a source
-        // against the sky of a block, and beside the step that is far too dark for the bright side: every peak of the noise there was a star.
+        // The rows from here on hold fewer frames and are darker, by 18 noises as at the lower edge of the Orion photo of 2022-12-03 or by few as on the luminance photo of
+        // Vela of that night. The finder weighs a source against the sky of a block, and beside the step that is far too dark for the bright side: every peak of the
+        // noise there was a star. Beside the high step those have not half of their height of their own, and beside the low one they do not stand over their row (FrameEdges).
         const int Step = 960;
         (double X, double Y)[] beside = [(300.3, Step - 5.2), (620.6, Step + 5.4)];
         var even = MakeField(1, extra: [.. beside.Select(static at => new Injected(at.X, at.Y, 40 * Sigma, false))], clear: beside);
         var (light, planes, truth) = (even.Image.GetChannelSpan(0).ToArray(), new float[Size, Size], even.Truth[0].AsSpan().ToArray());
         for (var i = 0; i < light.Length; i++)
         {
-            var down = i / Size >= Step && light[i] > 0 ? (float)(18 * Sigma) : 0f;
+            var down = i / Size >= Step && light[i] > 0 ? (float)(high * Sigma) : 0f;
             planes[i / Size, i % Size] = light[i] - down;
             truth[i] -= down;
         }
@@ -114,7 +117,7 @@ public class NebulaKnotsTests(ITestOutputHelper output)
         var taken = along.Except(drawn).Count(static s => s.Outcome == StarFitOutcome.Subtracted);
         output.WriteLine($"{along.Length} sources along the step, {drawn.Length} of them drawn stars; of the others {taken} were taken out");
         (along.Length - drawn.Length).ShouldBeGreaterThan(20, "with no peak of the noise found there this shows nothing");
-        taken.ShouldBeLessThan(10, "57 of them were before");
+        taken.ShouldBeLessThan(10, $"{before} of them were before");
         foreach (var (x, y) in beside)
         {
             output.WriteLine($"star at {x}, {y}: " + string.Join("; ", plate.Stars.Where(s => Math.Abs(s.X - x) < 5 && Math.Abs(s.Y - y) < 5).Select(static s => $"({s.X:F1}, {s.Y:F1}) {s.Outcome} {s.Model} w={s.WidthScale:F2} z={s.Significance:F1}")));

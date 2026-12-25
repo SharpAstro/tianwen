@@ -242,10 +242,11 @@ public sealed unsafe class VkSkyMapTab(VkRenderer renderer) : SkyMapTab<VulkanCo
 
     // What the marker instance stream in hand was built for. The view's CENTRE is not in it: the vertex shader projects
     // each unit vector itself, so a pan moves none of its inputs and reuses the stream, as the browser build does
-    // (WebSkyMapTab.OverlayInstanceKey). It was rebuilt for every candidate on every frame.
+    // (WebSkyMapTab.OverlayInstanceKey). It was rebuilt for every candidate on every frame. The colours are in it because
+    // they are in the stream: Night's markers are another stream than the day's.
     private readonly record struct OverlayInstanceKey(
         int CandidateVersion, int CandidateCount, float ArcminToPx, float DpiScale, float FovAlpha,
-        bool ClipBelowHorizon, double LstBucket, bool Mirrored, RGBAColor32 Halo);
+        bool ClipBelowHorizon, double LstBucket, bool Mirrored, SkyMapColors Colors);
 
     private OverlayInstanceKey _overlayInstanceKey;
     private bool _hasOverlayInstanceKey;
@@ -318,7 +319,7 @@ public sealed unsafe class VkSkyMapTab(VkRenderer renderer) : SkyMapTab<VulkanCo
         // A backdrop view (the orrery's, SkyMapState.Backdrop) is drawn over the orrery's own space and has no sky colour.
         if (State.Backdrop is null)
         {
-            var bg = SkyMapState.SkyBackgroundColorForSunAltitude(sunAltDeg);
+            var bg = Colors.Sky.At(sunAltDeg);
             Renderer.FillRectangle(
                 new RectInt(
                     new PointInt((int)(contentRect.X + mapW), (int)(contentRect.Y + mapH)),
@@ -712,7 +713,6 @@ public sealed unsafe class VkSkyMapTab(VkRenderer renderer) : SkyMapTab<VulkanCo
         // falls towards a 0.55 floor. Only affects non-pinned items; pinned
         // planner targets stay full brightness regardless of zoom.
         var fovAlpha = MathF.Max(MathF.Min(120f / (float)fov, 1f), 0.55f);
-        var pinnedHaloColor = TianWen.UI.Abstractions.GuiTheme.Palette.Accent.WithAlpha((byte)(0x50 * fovAlpha));
 
         // Build the per-frame ellipse / circle instance buffer directly from the cached
         // candidate list. The vertex shader stereographic-projects each unit vector and
@@ -722,14 +722,13 @@ public sealed unsafe class VkSkyMapTab(VkRenderer renderer) : SkyMapTab<VulkanCo
         //
         // The geometry lives in OverlayEllipseInstances so the browser's WebGL pipeline fills its
         // buffer from the same rules; it used to be written out here and nowhere else, which made
-        // the port a transcription. The halo COLOUR stays a caller argument because the two
-        // surfaces genuinely differ: the desktop tints it with the active theme's accent, while the
-        // browser has no theme switcher and uses the engine's fixed landmark colour.
+        // the port a transcription.
+        var colors = Colors;
         var ppr = SkyMapProjection.PixelsPerRadian(contentRect.Height, fov);
         var arcminToPx = (float)(ppr * Math.PI / (180.0 * 60.0));
         var instanceKey = new OverlayInstanceKey(
             _overlayCandidateVersion, _overlayCandidates.Count, arcminToPx, dpiScale, fovAlpha,
-            clipBelowHorizon, lstBucket, State.MirrorView, pinnedHaloColor);
+            clipBelowHorizon, lstBucket, State.MirrorView, colors);
         if (!_hasOverlayInstanceKey || instanceKey != _overlayInstanceKey)
         {
             _overlayInstanceKey = instanceKey;
@@ -738,7 +737,7 @@ public sealed unsafe class VkSkyMapTab(VkRenderer renderer) : SkyMapTab<VulkanCo
             OverlayEllipseInstances.Build(
                 _overlayCandidates, _overlayEllipseInstances,
                 arcminToPx, dpiScale, fovAlpha, clipBelowHorizon, site,
-                OverlayEngine.PinnedMarkerColor, pinnedHaloColor, State.MirrorView);
+                colors, State.MirrorView);
         }
 
         // Crosses (stars): per-item CPU path. Uses _overlayItems (only candidates that
@@ -747,15 +746,12 @@ public sealed unsafe class VkSkyMapTab(VkRenderer renderer) : SkyMapTab<VulkanCo
         {
             if (item.Marker.Kind != OverlayMarkerKind.Cross) continue;
 
-            var (r, g, b) = item.Color;
             // Every item here is above the ground: those under it were taken out where the items were placed
             // (RemoveUnderTheGround), so the horizon test MarkerAlpha would make again (three trigonometric calls an item,
             // every frame) answers yes. What is left of it is the fade.
             var alpha = item.IsPinned ? 1f : fovAlpha;
 
-            var crossColor = item.IsPinned
-                ? TianWen.UI.Abstractions.GuiTheme.Palette.Accent.WithAlpha((byte)(alpha * 255))
-                : RGBAColor32.FromFloat(r, g, b, alpha);
+            var crossColor = colors.Of(item.ObjectType, item.IsPinned, alpha);
             var (horizontal, vertical) = VkOverlayShapes.CrossArms(dpiScale, item.ScreenX, item.ScreenY, item.Marker.ArmPx);
             _crossArms.Add((horizontal, crossColor));
             _crossArms.Add((vertical, crossColor));
@@ -809,18 +805,16 @@ public sealed unsafe class VkSkyMapTab(VkRenderer renderer) : SkyMapTab<VulkanCo
         {
             var item = placed.Item;
             var (lx, ly) = (placed.X, placed.Y);
-            var (r, g, b) = item.IsPinned ? (1f, 0.44f, 0.19f) : item.Color;
             // Above the ground, as every placed item is (see the crosses above).
-            var labelAlpha = item.IsPinned ? 1f : fovAlpha;
+            var labelAlpha = item.IsPinned ? 1f : colors.NameAlpha(fovAlpha);
             // The box as placed: the widest line with the picture mark the placement reserved after the first.
             var maxLineW = placed.Width;
             for (var li = 0; li < item.LabelLines.Count; li++)
             {
-                var lineAlpha = (li == 0 ? 1.0f : 0.7f) * labelAlpha;
                 // A host's selection wears the host's colour here, so the host draws no second name.
                 var color = State.HostSelection is { } hostSel && hostSel.Index == item.Index
-                    ? new RGBAColor32(hostSel.Color.Red, hostSel.Color.Green, hostSel.Color.Blue, (byte)(lineAlpha * 255f))
-                    : RGBAColor32.FromFloat(r, g, b, lineAlpha);
+                    ? hostSel.Color with { Alpha = (byte)((li == 0 ? 1.0f : SkyMapColors.FurtherLinesFade) * labelAlpha * 255f) }
+                    : colors.NameOf(item.ObjectType, item.IsPinned, li, labelAlpha);
                 var line = item.LabelLines[li];
                 Renderer.DrawText(line.AsSpan(), fontPath, labelSize, color,
                     new RectInt(
@@ -1034,11 +1028,9 @@ public sealed unsafe class VkSkyMapTab(VkRenderer renderer) : SkyMapTab<VulkanCo
         }
 
         // Colour by state: slewing = amber (user attention), tracking = green, idle = grey.
-        var color = mountOverlay.IsSlewing
-            ? TianWen.UI.Abstractions.GuiTheme.Palette.Warn   // amber: the active observation
-            : mountOverlay.IsTracking
-                ? TianWen.UI.Abstractions.GuiTheme.Palette.Success // scheduled and reachable
-                : TianWen.UI.Abstractions.GuiTheme.Palette.DimText; // not scheduled
+        var color = mountOverlay.IsSlewing ? Colors.SlewingOrActive
+            : mountOverlay.IsTracking ? Colors.TrackingOrScheduled
+            : Colors.MountIdle;
 
         // Sensor FOV rectangle is now drawn by the GPU LinePipeline (see BuildFovLines
         // in RenderSkyMap). No CPU drawing needed here.
@@ -1060,7 +1052,7 @@ public sealed unsafe class VkSkyMapTab(VkRenderer renderer) : SkyMapTab<VulkanCo
         DrawReticleLabel(nameText, fontSize, color,
             screenX, screenY + 20f * dpiScale, lineH);
         DrawReticleLabel(coordsText, fontSize * 0.9f,
-            new RGBAColor32(color.Red, color.Green, color.Blue, (byte)(color.Alpha * 0.8f)),
+            new RGBAColor32(color.Red, color.Green, color.Blue, (byte)(color.Alpha * Colors.NameAlpha(0.8f))),
             screenX, screenY + 20f * dpiScale + lineH, lineH);
 
         // Clickable region over the reticle: opens the mount info panel (with its
@@ -1123,7 +1115,7 @@ public sealed unsafe class VkSkyMapTab(VkRenderer renderer) : SkyMapTab<VulkanCo
         }
 
         // Amber matches the slewing reticle / active scheduled target.
-        var amber = TianWen.UI.Abstractions.GuiTheme.Palette.Warn;
+        var amber = Colors.SlewingOrActive;
         var fontSize = baseFontSize * dpiScale;
         var lineH = fontSize * 1.2f;
 
@@ -1222,9 +1214,7 @@ public sealed unsafe class VkSkyMapTab(VkRenderer renderer) : SkyMapTab<VulkanCo
                 continue;
             }
             const byte alpha = 0xE0;
-            var color = isActive
-                ? TianWen.UI.Abstractions.GuiTheme.Palette.Warn.WithAlpha(alpha)  // active observation
-                : TianWen.UI.Abstractions.GuiTheme.Palette.Success.WithAlpha(alpha); // scheduled
+            var color = (isActive ? Colors.SlewingOrActive : Colors.TrackingOrScheduled).WithAlpha(alpha);
 
             VkOverlayShapes.DrawReticle(renderer, dpiScale,
                 sx, sy, radius: 9f, armLength: 14f, gap: 4f,
@@ -1355,12 +1345,6 @@ public sealed unsafe class VkSkyMapTab(VkRenderer renderer) : SkyMapTab<VulkanCo
         return [(sx - blockW * 0.5f, top, blockW, lineH * 2f)];
     }
 
-    // Color palette for fixed-frame markers
-    private static readonly RGBAColor32 _poleColor    = new(0x80, 0xC8, 0xFF, 0xE0); // pale cyan  - celestial poles
-    private static readonly RGBAColor32 _zenithColor  = new(0xFF, 0xD0, 0x80, 0xE0); // warm amber - local zenith
-    private static readonly RGBAColor32 _cardinalColor = new(0xFF, 0xFF, 0xFF, 0xE0); // white     - ordinary cardinals
-    private static readonly RGBAColor32 _cardinalNorthColor = new(0xFF, 0xB0, 0xB0, 0xE0); // soft red - north orientation marker
-
     /// <summary>
     /// Draws clickable reticles for NCP, SCP, and Zenith (each posts a slew signal on
     /// click) plus non-clickable N/S/E/W horizon labels for orientation. Zenith and the
@@ -1379,13 +1363,13 @@ public sealed unsafe class VkSkyMapTab(VkRenderer renderer) : SkyMapTab<VulkanCo
         // North Celestial Pole (Dec=+90). Use Dec slightly off 90 for slew to dodge
         // mount drivers that reject exactly-polar targets; RA is arbitrary at the pole.
         DrawFixedMarker(contentRect, dpiScale, fontSize, lineH, ppr, cx, cy,
-            ux: 0.0, uy: 0.0, uz: 1.0, label: "NCP", color: _poleColor,
+            ux: 0.0, uy: 0.0, uz: 1.0, label: "NCP", color: Colors.CelestialPole,
             slewName: "North Celestial Pole", slewRA: 0.0, slewDec: 89.999, hitTag: "NCP",
             fixedPoint: SkyFixedPoint.NorthCelestialPole);
 
         // South Celestial Pole (Dec=-90).
         DrawFixedMarker(contentRect, dpiScale, fontSize, lineH, ppr, cx, cy,
-            ux: 0.0, uy: 0.0, uz: -1.0, label: "SCP", color: _poleColor,
+            ux: 0.0, uy: 0.0, uz: -1.0, label: "SCP", color: Colors.CelestialPole,
             slewName: "South Celestial Pole", slewRA: 0.0, slewDec: -89.999, hitTag: "SCP",
             fixedPoint: SkyFixedPoint.SouthCelestialPole);
 
@@ -1403,20 +1387,20 @@ public sealed unsafe class VkSkyMapTab(VkRenderer renderer) : SkyMapTab<VulkanCo
         var zz = site.SinLat;
         // Zenith RA=LST, Dec=latitude (Alt=90 degenerate case collapses to these).
         DrawFixedMarker(contentRect, dpiScale, fontSize, lineH, ppr, cx, cy,
-            ux: zx, uy: zy, uz: zz, label: "Zenith", color: _zenithColor,
+            ux: zx, uy: zy, uz: zz, label: "Zenith", color: Colors.Zenith,
             slewName: "Zenith", slewRA: site.LST, slewDec: double.RadiansToDegrees(Math.Asin(site.SinLat)),
             hitTag: "Zenith", fixedPoint: SkyFixedPoint.Zenith);
 
         // N/S/E/W horizon labels - orientation only, no slew handler. Skip the reticle
         // circle, just drop a letter at the projected horizon point.
         DrawHorizonCardinalLabel(contentRect, fontSize * 1.1f, ppr, cx, cy, site,
-            azDeg: 0.0, label: "N", color: _cardinalNorthColor);
+            azDeg: 0.0, label: "N", color: Colors.North);
         DrawHorizonCardinalLabel(contentRect, fontSize * 1.1f, ppr, cx, cy, site,
-            azDeg: 90.0, label: "E", color: _cardinalColor);
+            azDeg: 90.0, label: "E", color: Colors.Cardinal);
         DrawHorizonCardinalLabel(contentRect, fontSize * 1.1f, ppr, cx, cy, site,
-            azDeg: 180.0, label: "S", color: _cardinalColor);
+            azDeg: 180.0, label: "S", color: Colors.Cardinal);
         DrawHorizonCardinalLabel(contentRect, fontSize * 1.1f, ppr, cx, cy, site,
-            azDeg: 270.0, label: "W", color: _cardinalColor);
+            azDeg: 270.0, label: "W", color: Colors.Cardinal);
     }
 
     /// <summary>

@@ -8,12 +8,30 @@ using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
 using SharpAstro.Jpeg;
 using SharpAstro.Png;
+using SharpAstro.Raster;
 using TianWen.Lib.Devices;
+using TianWen.Lib.Imaging;
 
 namespace TianWen.Lib.Astrometry.Catalogs;
 
 /// <summary>A decoded object picture: 8-bit RGBA, row-major, top row first.</summary>
-public sealed record ObjectPicture(int Width, int Height, byte[] Rgba);
+public sealed record ObjectPicture(int Width, int Height, byte[] Rgba)
+{
+    /// <summary>
+    /// The picture as its own light in one hue, for a screen that spends no other (<see cref="OneHue"/>), its alpha as it was. Another picture: this one keeps its
+    /// colours.
+    /// </summary>
+    public ObjectPicture InHue(RGBAColor32 hue)
+    {
+        var tinted = new byte[Rgba.Length];
+        for (var i = 0; i + 3 < tinted.Length; i += 4)
+        {
+            var pixel = new RGBAColor32(Rgba[i], Rgba[i + 1], Rgba[i + 2], Rgba[i + 3]).InHue(hue);
+            (tinted[i], tinted[i + 1], tinted[i + 2], tinted[i + 3]) = (pixel.Red, pixel.Green, pixel.Blue, pixel.Alpha);
+        }
+        return this with { Rgba = tinted };
+    }
+}
 
 /// <summary>
 /// Fetches an article's picture at a standard width, from a disk cache or Wikimedia, and decodes it. A desktop

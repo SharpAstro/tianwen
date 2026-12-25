@@ -125,8 +125,8 @@ public partial class SkyMapTab<TSurface>
     private ImmutableArray<Layout.Node> BuildTimeControls(string timeText, RGBAColor32 timeColor, float fontSize,
         RGBAColor32? fillColour = null, RGBAColor32? inkColour = null, int stepsPerSide = 3, bool? showNow = null)
     {
-        var fill = fillColour ?? InfoPanelBg;
-        var ink = inkColour ?? InfoText;
+        var fill = fillColour ?? Colors.StripBg;
+        var ink = inkColour ?? Colors.StripText;
         var padX = 6f;
         // The strip's own fill is dark in every theme, so by day its buttons are the dark theme's: Light's write near-black on it.
         var theme = fillColour is null && GuiTheme.State is not UiThemeState.Night ? GuiTheme.DarkTheme : GuiTheme.Theme;
@@ -247,7 +247,7 @@ public partial class SkyMapTab<TSurface>
     /// </summary>
     private void RenderDropUp<T>(DropdownMenuState<T> menu, RectF32 viewport, float fontSize, RGBAColor32? fillColour = null, RGBAColor32? inkColour = null)
     {
-        var fill = fillColour ?? InfoPanelBg;
+        var fill = fillColour ?? Colors.StripBg;
         if (!menu.IsOpen)
         {
             return;
@@ -257,7 +257,7 @@ public partial class SkyMapTab<TSurface>
         RenderLayout(
             Layout.Builder.Dropdown(anchor, GuiTheme.Themed(menu),
                 fontSize: fontSize,
-                textColor: inkColour ?? InfoText,
+                textColor: inkColour ?? Colors.StripText,
                 background: fill with { Alpha = 0xFF },
                 highlight: GuiTheme.Hover(fill),
                 maxHeight: MathF.Max(fontSize, menu.AnchorY - viewport.Y),

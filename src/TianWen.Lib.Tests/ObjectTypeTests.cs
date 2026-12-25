@@ -11,7 +11,7 @@ public class ObjectTypeTests
     [InlineData(ObjectType.RefNeb, "Reflection Nebula")]
     [InlineData(ObjectType.GalNeb, "Galactic Nebula")]
     [InlineData(ObjectType.GlobCluster, "Globular Cluster")]
-    [InlineData(ObjectType.EmObj, "Emmission Object")]
+    [InlineData(ObjectType.EmObj, "Emission Object")]
     [InlineData(ObjectType.GroupG, "Group of Galaxies")]
     [InlineData(ObjectType.HIIReg, "HII Region")]
     [InlineData(ObjectType.Association, "Association")]

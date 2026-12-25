@@ -374,8 +374,10 @@ for real ones. It reads:
 - **held-out nights** that are trained on. One the reference was trained on too is said and not failed: eta Carinae 2025-01-14, a forced test
   night, is in the shipped model's data;
 - **the light to take** per tile, **the share of tiles a giant fills**, and **the glow asked away round the answers' bright cores**: at most 1.2
-  times the reference's each. Under 0.8 times its light, or with no bright star to take at all, stars are missing from the inputs and the model would
-  learn to leave them;
+  times the reference's each;
+- **the stars without the giants**: the light of the tiles that ask for 0.05 at most, 0.8 to 1.4 times the reference's. Under it, or with no
+  bright star to take at all, stars are missing from the inputs and the model would learn to leave them. Fewer giants than the reference has are said
+  and do not fail (#2953, below);
 - **holes and spots in the answers** under bright removed stars;
 - **blank star catalogue planes**;
 - **grain that repeats every second pixel** (`PixelPatternGrain`), in the tiles and in the stacks: a drawn-star tile carries noise of its own,
@@ -395,6 +397,25 @@ for real ones. It reads:
 | R25 without `--burnt-core-star` | 1.23 | 1.38 | 1.41 | not trained | fails |
 | R18, the first with `--burnt-core-star` | 1.22 | 1.63 | 1.76 | failed its guards | fails |
 | R25 | 1.48 | 1.95 | 2.44 | ate Orion and the Helix | fails |
+
+**The giants are counted by themselves (2026-12-26, #2953).** Until then the light had to be at least 0.8 times the reference's in all, and that says
+nothing of the stars where a round leaves the giants out: 30 % of the shipped model's light lies in the 6 % of its tiles that one fills. Since R25 a draw
+that asks for more than 0.05 is replaced by another of the same place, because more of that light ate nebulae, and giants are taken out by measurement
+before the model (`GiantStarRemoval`). Such data was refused with "stars are missing", though all of them were there. Every cell and every draw of the
+caches still on disk, times the shipped model's:
+
+| data | light in all | tiles a giant fills | stars without the giants | its model | until now | now |
+|---|---|---|---|---|---|---|
+| R17's, R19's, R21's and R23's drawn halves | 0.98 to 1.01 | 0.95 to 1.01 | 0.99 to 1.01 | | passes | passes |
+| R25 | 1.49 | 1.95 | 1.23 | ate Orion and the Helix | fails | fails |
+| R25 with its giants replaced | 1.11 | 0.78 | 1.30 | nearly clean, one seed | passes | passes |
+| seven later sets with their giants replaced | 0.86 to 0.99 | 0.13 to 0.36 | 1.10 to 1.26 | | passes | passes |
+| R27b | 0.77 | 0.05 | 1.02 | leaves 32.7 % of the faint stars on bright nebula, the shipped one 48.4 % | fails | passes |
+| R28 | 0.76 | 0.05 | 1.01 | not trained yet | fails | passes |
+
+The stars without the giants have an upper bound of their own, 1.4 times: the bound over all tiles would let them ask 1.6 times the shipped model's
+where the giants are left out (1.2 x 0.0203 / 0.0152). The highest reading of a set that trained well is 1.30 (R25 with its giants replaced); no set is
+known that failed on this number alone, so 1.4 is a judgement.
 
 **Every cell is read, never a sample.** A few tiles carry these numbers: 220 of the reference's 757 cached cells read its glow as 0.0054 where all of
 them read 0.0085 (the prototype's own code). An export takes 8 to 15 s once its files are in memory and up to two minutes from a cold disk.
@@ -2148,12 +2169,10 @@ not is given up for the time being and asked once more when its neighbours are o
 Within 70 px of that photo's edge 2,652 sources without a catalogued star had been taken out, and 114 are now. Where the catalogue goes deep enough #2933 would keep them as well;
 this rule holds for a photo without a plate solution too.
 
-**The rows are gone on part of the photos that #2936 names, not on all, and #2936 is open.** They go where the step lies some pixels
-inside the photo and not in its very last rows. Few frames reach those rows, so they are brighter and up to ten times noisier than
-the block of the photo that a source is weighed against. That needs a rule of its own. Finds under 12 noises in the strip of 8 px
-along the step, and in a strip elsewhere (no count yet for the thirteenth photo named, the Lagoon's stack flip=b, 479 before):
+**On part of the photos that #2936 names that is enough.** The rows go where the step lies some pixels inside the photo, and not in its very last rows, which the next section is
+about. Finds under 12 noises in the strip of 8 px along the step, and in a strip elsewhere:
 
-| photo | before | now | a strip elsewhere |
+| photo | before | with this rule | a strip elsewhere |
 | --- | --- | --- | --- |
 | Orion, colour, 2022-12-03 | 893 | 11 | 14 |
 | Helix, luminance, 2024-08-12 | 607 | 17 | 2 |
@@ -2167,6 +2186,68 @@ along the step, and in a strip elsewhere (no count yet for the thirteenth photo 
 | Rosette, 2021-12-31 | 535 | 544 | 43 |
 | Helix, 2025-08-09, the first of two stacks | 112 | 109 | 2 |
 | Helix, 2025-08-09, the second | 109 | 106 | 2 |
+| Lagoon, 2025-05-25, the second half of the night | 479 | 157 | 39 |
+
+#### Where a part of the frames ends, a source has to stand over its own row (2026-12-25, #2936)
+
+In a photo's very last rows the false stars stayed: 410 of 410 on the luminance of Orion of 2022-12-03. Few frames of a stack reach those rows. So they are brighter than the
+photo beside them and up to ten times as noisy, and the finder weighs a source against the sky and the noise of a block of the photo. Half of its height of its own such a peak
+has all the same: there are only a few such rows, and the middle one of its eight sides lies past them. Further in, beside a step of a few noises, a part of the peaks passed that
+rule too: 109 in 8 px on the luminance of Vela, where 8 px elsewhere hold 30.
+
+**Along the row the sky and the noise are the same everywhere** (`FrameEdges`). A source up to 20 noises high that is no catalogued star has to stand over its own row by four of
+that row's own noises (over its column, where the end or the step lies to a side). Both are read under the finder's filter, 40 px to either side or more. It is asked in two places:
+
+- **Within 10 px of where the photo or its data ends.** Judged by Gaia at three places along the edges of the Lagoon and of Omega Centauri, 153 of 160 false finds do not stand so
+  high, and 12 of the 16 faint stars there that our catalogue lacks. Farther in, without a step, it would be the stars that go: from 30 px on 54 of 140, and one of 13 false finds.
+- **On the upper side of a step**, within 10 px of it and 140 px of the photo's ends. A step is told by how sharp it is: the level of the rows falls by 1.2 noises of a pixel or more from
+  one row to the next but one, and by three times more than over the two rows before those and the two after. Beside those of Vela's
+  luminance 175 of 228 false finds go by it, and 44 of 148 stars. These stand less than four noises over their column, and elsewhere the finder asks for five, so it does not find
+  such a star there either. From 200 to 500 px farther in none of 1,635 finds changed its fate. Near the edges of two stacks of the Lagoon, 12 to 150 px inside, 69 of 89 false finds
+  go, and 8 of 217 stars that the catalogue lacks. So near the ends of five other photos (M83's field, Ophiuchus, the Pleiades, the Small Magellanic Cloud, the Helix) Gaia's fields
+  hold 185 such stars, and none of them goes.
+
+**Why near the ends only.** A nebula seldom ends that sharply along a row of the sensor, and in a bright one it happens. Looked for all over the photo, the rule would leave 211 of the
+3,363 stars standing that the catalogue lacks in the Tarantula and the Lagoon, one in 16, and none on four other photos. A bright nebula that reaches a photo's end still pays that
+there. A first form of the rule asked for a level that goes on evenly to the one side for 8 px. It passed over a plateau of 10 px between two steps and a ridge of three rows before
+one, both on the colour photo of Vela.
+
+Catalogued stars are not asked, for 620 of the 2,162 under 12 noises in the last 10 px of 13 photos do not stand so high over their row.
+
+| photo | where | finds in 8 px, before | now | in 8 px elsewhere |
+| --- | --- | --- | --- | --- |
+| Rosette, 2021-12-31 | right end | 544 | 0 | 42 |
+| Centaurus A, luminance, 2022-03-12 | upper end | 474 | 65, 60 of them catalogued stars | 141 |
+| Orion, luminance, 2022-12-03 | upper end | 410 | 8 | 15 |
+| Omega Centauri, 2026-02-20 | upper end | 330 | 24 | 82 |
+| Horsehead, 2025-10-28 | upper end | 179 | 23 | 26 |
+| Lagoon, 2025-05-25, second half of the night | step at x 3848 | 157 | 30 | 37 |
+| Pleiades, 2025-10-28 | lower end | 115 | 8 | 16 |
+| Helix, 2025-08-09, the whole night | upper end | 106 | 5 | 2 |
+| Helix, 2025-08-09, its first half | upper end | 109 | 4 | 2 |
+| Helix, 2025-08-09, its second half | left end | 46 | 1 | 1 |
+| Helix, luminance, 2024-08-12 | right end | 41 | 0 | 2 |
+| the same | step at x 3240 | 17 | 2 | 2 |
+| Vela, luminance, 2022-12-03 | right end | 106 | 1 | 30 |
+| the same | step at x 3064 | 109 | 25 | 30 |
+| Vela, colour, 2022-12-03 | step at y 3037 | 94 | 30, 27 of them catalogued stars | 40 |
+| the same | step at x 3010 | 103 | 65, 53 of them catalogued stars | 42 |
+
+On the 21 photos that were made again no strip of 8 px along an end or a step holds a row of them any more; where one has two or three times as many finds without a catalogued star as
+the others there is no step, and they lie in clumps round bright stars. Of the 70,210 sources on the Ophiuchus photo two changed their fate, of the 58,003 on the one of M83 nine.
+
+#### A star is not put back, and loses no more light than it has (2026-12-25, #2945)
+
+The builder was read as a whole, with the rules of the last days together, and run on pieces of six photos. Two of what that found is fixed here; what can wait is in #2945.
+
+- **A refit does not put a star of the catalogue back.** The refinement gives each star its light back, fits it again with its neighbours out, and takes it by the new fit. Where that
+  failed the fit before it went back, but not where it called the star a knot of nebula or narrower than a star: so stars that the catalogue has there stood whole in the plate again
+  (`IsStarCalledStructure`). On the luminance of M33 of 2021-12-29 three go by it, of 21, 24 and 30 noises, on a piece of Vela's colour photo of 2022-12-03 one of 24.
+- **No star loses more light than it has.** A star that lights a nebula is taken by the light that the photo's others have for its height (#2915), and where most of those stand on
+  nebula, that light is partly nebula. On a piece of the Orion photo of 2025-10-15 it took a disc of 103 px in radius out of the nebula: up to 105 noises in red where the photo has 277.
+  On the whole photo, with more stars to compare with, there was none; a photo with a narrow field has no more stars than that piece.
+  Now it is held to the star's own light ring by ring, and past the end of that to the last it has (`HeldToTheOthers`). The disc is gone, M43 keeps 5 to 7 noises more round its star, the
+  glow of NGC 2023 changes by 0.7 noises at most, and IC 435 by nothing.
 
 #### The spikes that only some of a photo's stars have (2026-12-25, #2939)
 

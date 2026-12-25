@@ -120,7 +120,7 @@ public class StarMarkOverlayTests
     private static bool HasTicks(ViewerE2E e2e, float imageX, float imageY, float radius, float dpi)
     {
         var (x, y) = ScreenOf(e2e, imageX, imageY);
-        return PixelAt(e2e, x - radius - (4f * dpi), y) == StarMarkLegend.CatalogueColor;
+        return PixelAt(e2e, x - radius - (4f * dpi), y) == SkyMapColors.Current.CatalogueStar;
     }
 
     [Theory]
@@ -487,7 +487,7 @@ public class StarMarkPaletteTests
             foreach (var palette in Enum.GetValues<UiThemeState>())
             {
                 GuiTheme.Apply(palette, desktopIsDark: true);
-                foreach (var color in new[] { StarMarkLegend.FoundColor, StarMarkLegend.CatalogueColor })
+                foreach (var color in new[] { SkyMapColors.Current.FoundStar, SkyMapColors.Current.CatalogueStar })
                 {
                     Contrast(color, new RGBAColor32(0x10, 0x10, 0x10, 0xFF)).ShouldBeGreaterThan(3.0, $"{palette}");
                     if (palette is UiThemeState.Night)

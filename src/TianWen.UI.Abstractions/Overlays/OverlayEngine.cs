@@ -5,7 +5,6 @@ using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Numerics;
 using DIR.Lib;
-using SharpAstro.Raster;
 using TianWen.Lib;
 using TianWen.Lib.Astrometry;
 using TianWen.Lib.Astrometry.Catalogs;
@@ -87,19 +86,6 @@ public static class OverlayEngine
     /// info panel agree on which name to show.
     /// </summary>
     public static int GetNamePriority(string name) => CelestialObject.NamePriority(name);
-
-    /// <summary>
-    /// Returns overlay color (R, G, B) based on object type.
-    /// </summary>
-    public static (float R, float G, float B) GetOverlayColor(ObjectType ot) => ot switch
-    {
-        ObjectType.Galaxy or ObjectType.PairG or ObjectType.GroupG => (0.0f, 0.8f, 0.8f),       // cyan
-        ObjectType.OpenCluster or ObjectType.GlobCluster or ObjectType.Association => (1.0f, 0.8f, 0.0f), // yellow
-        ObjectType.PlanetaryNeb => (0.6f, 0.3f, 1.0f),  // purple
-        ObjectType.DarkNeb => (0.6f, 0.6f, 0.6f),       // gray
-        _ when ot.IsStar => (1.0f, 1.0f, 1.0f),       // white (stars)
-        _ => (1.0f, 0.4f, 0.25f),                        // orange (emission, HII, reflection, SNR, etc.)
-    };
 
     /// <summary>
     /// Builds label lines for an overlay object based on zoom level.
@@ -392,26 +378,6 @@ public static class OverlayEngine
     public const float HoverSpotMaxRadiusPx = 36f;
 
     /// <summary>
-    /// The hover spot's colour: the map's own selection yellow at a low alpha, so the wash reads as
-    /// the same family as the selection reticle that a click turns it into, and is distinguishable
-    /// from the orange pinned halo it can sit under.
-    /// </summary>
-    /// <remarks>
-    /// <para>A WASH rather than a ring, deliberately. A ring is what selection already is, and a
-    /// second ring a few pixels out reads as a second object; a fill is a different visual channel,
-    /// so the two separate without needing a hue difference to carry the distinction.</para>
-    /// <para>The RGB is the sky map's own selection yellow, the same triple
-    /// <c>SkyMapTab.Search</c>'s <c>SelectionMarker</c> uses, so the thing a click would take and the
-    /// thing it took are one colour at two alphas. A star-chart literal rather than a
-    /// <see cref="GuiTheme"/> entry for the reason the whole map's chrome is: it is drawn over the
-    /// sky and has to stay legible against that rather than against the app's background. An earlier
-    /// draft of this remark claimed the fill "survives Night mode, where blue is zero" -- it carries
-    /// blue 0x60, so that was simply wrong, and the wash is no more Night-proof than the selection
-    /// reticle it matches.</para>
-    /// </remarks>
-    public static readonly RGBAColor32 HoverSpotColor = new(0xFF, 0xEE, 0x60, 0x30);
-
-    /// <summary>
     /// A SELECTION marker's sizing, shared by the sky atlas's crosshair ellipse
     /// (<c>SkyMapTab.TryDrawShapeMarker</c>) and the FITS viewer's selection ring
     /// (<c>ImageRendererBase.TryDrawSelectionShape</c>), for the same reason the halo geometry above
@@ -440,23 +406,6 @@ public static class OverlayEngine
     /// pair's combined weight is what the pair was trying to be.
     /// </summary>
     public const float SelectionStrokePx = 3f;
-
-    /// <summary>
-    /// The halo's colour, here for the same reason the geometry is: it is drawn by the object overlay
-    /// for a pinned catalog target AND by the comet layer for a pinned comet (which cannot go through
-    /// the overlay at all, since comets are not in the object DB), and a pinned target that changes
-    /// colour depending on which layer happens to draw it is not a landmark. Callers scale
-    /// <see cref="RGBAColor32.Alpha"/> for the wide-FOV fade rather than restating the RGB.
-    /// </summary>
-    public static readonly RGBAColor32 PinnedHaloColor = new(0xFF, 0x60, 0x20, 0x50);
-
-    /// <summary>
-    /// A pinned target's own marker colour (the ring inside <see cref="PinnedHaloColor"/>). Alpha is
-    /// a placeholder: every caller substitutes the horizon / wide-FOV fade it resolved. Here for the
-    /// same reason the halo colour is -- it was written out as three literals on the CPU path and
-    /// again as three float divisions on the GPU one.
-    /// </summary>
-    public static readonly RGBAColor32 PinnedMarkerColor = new(0xFF, 0x70, 0x30, 0xFF);
 
     /// <summary>
     /// The alpha an overlay marker or label draws at: 0 under the ground (below the horizon while the
@@ -963,8 +912,6 @@ public static class OverlayEngine
 
         foreach (var (idx, obj, cx, cy, inFrame) in candidates)
         {
-            var color = GetOverlayColor(obj.ObjectType);
-
             OverlayMarker marker;
             var hasShape = db.TryGetShape(idx, out var shape)
                 && !Half.IsNaN(shape.MajorAxis) && !Half.IsNaN(shape.MinorAxis);
@@ -1013,7 +960,7 @@ public static class OverlayEngine
                 ScreenY = cy,
                 RA = obj.RA,
                 Dec = obj.Dec,
-                Color = color,
+                ObjectType = obj.ObjectType,
                 Marker = marker,
                 LabelLines = lines,
                 LabelPriority = ComputeLabelPriority(obj, idx, db),
@@ -1673,7 +1620,6 @@ public static class OverlayEngine
                 break;
         }
 
-        var color = GetOverlayColor(obj.ObjectType);
         var lines = BuildOverlayLabel(obj, catIdx, db, labelZoom);
 
         // Pinned items get a large priority boost so their labels are never
@@ -1689,7 +1635,6 @@ public static class OverlayEngine
             RA = obj.RA,
             Dec = obj.Dec,
             UnitVec = new Vector3((float)ux, (float)uy, (float)uz),
-            Color = color,
             Marker = marker,
             LabelLines = lines,
             IsPinned = false,
@@ -1873,7 +1818,7 @@ public static class OverlayEngine
                 ScreenY = screenY,
                 RA = cand.RA,
                 Dec = cand.Dec,
-                Color = cand.Color,
+                ObjectType = cand.ObjectType,
                 Marker = marker,
                 LabelLines = cand.LabelLines,
                 IsPinned = cand.IsPinned,

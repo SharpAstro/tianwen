@@ -358,7 +358,7 @@ namespace TianWen.UI.Abstractions
         // list's hover band, the resize handle, the slider's track. They are the
         // palette's too, read per paint: as fixed greys and blues they were dark
         // blocks on Light's strip, with file names at 1.6:1, and spent blue at Night.
-        // Only what is drawn on the PICTURE is a colour of its own (the grid's green).
+        // Only what is drawn on the PICTURE has colours of its own (MapColors).
         // -----------------------------------------------------------------------
 
         /// <summary>A toolbar button that can be pressed: a step off the strip it stands on.</summary>
@@ -370,7 +370,11 @@ namespace TianWen.UI.Abstractions
         /// <summary>A button that does nothing for this frame: half way back to the strip.</summary>
         private static RGBAColor32 ToolbarButtonDisabledBg => GuiTheme.Mix(ViewerTheme.ToolbarBg, ToolbarButtonBg, 0.5f);
 
-        private static readonly RGBAColor32 GridLabelColor = RGBAColor32.FromFloat(0f, 0.85f, 0f, 1f);
+        /// <summary>
+        /// The colours of what is drawn on the photo as on the sky atlas: the grid's labels, the objects' markers and names, the wash under the
+        /// pointer and the star marks. The theme's in a window; a renderer whose picture is looked at elsewhere states its own.
+        /// </summary>
+        protected virtual SkyMapColors MapColors => SkyMapColors.Current;
 
         /// <summary>
         /// The idle fill of a choice: the palette's panel colour moved a step toward its ink, so a segment reads as a button on the

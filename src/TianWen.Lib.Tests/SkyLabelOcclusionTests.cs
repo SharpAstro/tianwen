@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using DIR.Lib;
 using Shouldly;
+using TianWen.Lib.Astrometry.Catalogs;
 using TianWen.UI.Abstractions;
 using TianWen.UI.Abstractions.Overlays;
 using Xunit;
@@ -28,6 +29,7 @@ namespace TianWen.Lib.Tests
             LabelLines = [name],
             ScreenX = x,
             ScreenY = y,
+            ObjectType = ObjectType.HIIReg,
             Marker = new OverlayMarker { Kind = OverlayMarkerKind.Circle, SemiMajorPx = 3f },
         };
 

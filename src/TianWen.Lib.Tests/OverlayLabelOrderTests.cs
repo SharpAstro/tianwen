@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Shouldly;
+using TianWen.Lib.Astrometry.Catalogs;
 using TianWen.UI.Abstractions.Overlays;
 using Xunit;
 
@@ -26,6 +27,7 @@ namespace TianWen.Lib.Tests
         {
             ScreenX = 100f,
             ScreenY = 100f,
+            ObjectType = ObjectType.Galaxy,
             Marker = OverlayMarker.Circle(4f),
             LabelLines = ["L" + key],
             LabelPriority = priority,

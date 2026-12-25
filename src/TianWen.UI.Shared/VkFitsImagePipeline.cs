@@ -956,12 +956,14 @@ public sealed unsafe class VkFitsImagePipeline : IDisposable
         // <b>Not a parameter, deliberately.</b> An EQ grid is the same grid whether this shader draws
         // it per-pixel from the frame's own WCS or the sky map draws it spherically behind the frame,
         // and the two used to be separate literals that looked nothing alike at the handover. Writing
-        // SkyMapGpuGeometry.GridLineColor here unconditionally means there is ONE definition and no
-        // caller can forget to pass it.
-        WriteFloat(p, 416, SkyMapGpuGeometry.GridLineColor.Red / 255f);
-        WriteFloat(p, 420, SkyMapGpuGeometry.GridLineColor.Green / 255f);
-        WriteFloat(p, 424, SkyMapGpuGeometry.GridLineColor.Blue / 255f);
-        WriteFloat(p, 428, SkyMapGpuGeometry.GridLineColor.Alpha / 255f);
+        // SkyMapColors.GridLine here unconditionally means there is ONE definition and no
+        // caller can forget to pass it. It moves with the theme, and so does the comparison below that a
+        // cached picture is kept by.
+        var gridLine = SkyMapColors.Current.GridLine;
+        WriteFloat(p, 416, gridLine.RedF);
+        WriteFloat(p, 420, gridLine.GreenF);
+        WriteFloat(p, 424, gridLine.BlueF);
+        WriteFloat(p, 428, gridLine.AlphaF);
 
         // finishParams (vec4 at offset 432) -- the masked finish's contrast and saturation (StretchUniforms.FinishContrast /
         // FinishSaturation), applied after the soft clip; its mask's background is curvesMidpoint at offset 16.

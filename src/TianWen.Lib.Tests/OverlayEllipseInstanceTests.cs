@@ -5,6 +5,7 @@ using DIR.Lib;
 using Shouldly;
 using TianWen.Lib.Astrometry.Catalogs;
 using TianWen.Lib.Astrometry.SOFA;
+using TianWen.UI.Abstractions;
 using TianWen.UI.Abstractions.Overlays;
 using Xunit;
 
@@ -36,7 +37,6 @@ namespace TianWen.Lib.Tests
                 RA = ra,
                 Dec = dec,
                 UnitVec = Vector3.Normalize(new Vector3(0.3f, 0.5f, 0.81f)),
-                Color = (0.5f, 0.6f, 0.7f),
                 Marker = marker,
                 LabelLines = ["x"],
                 IsPinned = pinned,
@@ -53,7 +53,7 @@ namespace TianWen.Lib.Tests
             OverlayEllipseInstances.Build(
                 candidates, instances, ArcminToPx, dpiScale: 1f, fovAlpha,
                 clipBelowHorizon, site,
-                OverlayEngine.PinnedMarkerColor, OverlayEngine.PinnedHaloColor, mirrored: false);
+                SkyMapColors.Day, mirrored: false);
             return instances;
         }
 
@@ -153,7 +153,7 @@ namespace TianWen.Lib.Tests
             OverlayEllipseInstances.Build(
                 [Candidate(new OverlayCandidateMarker.Circle(radiusPx))], instances,
                 arcminToPx, dpiScale: 1f, fovAlpha: 1f, clipBelowHorizon: false, site: default,
-                OverlayEngine.PinnedMarkerColor, OverlayEngine.PinnedHaloColor, mirrored: false);
+                SkyMapColors.Day, mirrored: false);
 
             var c = At(instances, 0);
             (c.MajArcmin * arcminToPx).ShouldBe(radiusPx, 1e-3f);
@@ -211,7 +211,7 @@ namespace TianWen.Lib.Tests
             {
                 OverlayEllipseInstances.Build(
                     candidates, instances, ArcminToPx, 1f, 1f, false, default,
-                    OverlayEngine.PinnedMarkerColor, OverlayEngine.PinnedHaloColor, mirrored: false);
+                    SkyMapColors.Day, mirrored: false);
             }
 
             instances.Count.ShouldBe(OverlayEllipseInstances.FloatsPerInstance);

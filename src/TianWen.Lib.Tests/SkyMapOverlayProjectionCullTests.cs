@@ -168,8 +168,8 @@ public sealed class OverlayGatherReuseTests
         for (var i = 0; i < fresh.Count; i++)
         {
             var (a, b) = (kept[i], fresh[i]);
-            (a.CatalogIndex, a.RA, a.Dec, a.UnitVec, a.Color, a.Marker, a.IsPinned, a.LabelPriority, a.LabelSlotHint, a.HasPicture)
-                .ShouldBe((b.CatalogIndex, b.RA, b.Dec, b.UnitVec, b.Color, b.Marker, b.IsPinned, b.LabelPriority, b.LabelSlotHint, b.HasPicture));
+            (a.CatalogIndex, a.RA, a.Dec, a.UnitVec, a.ObjectType, a.Marker, a.IsPinned, a.LabelPriority, a.LabelSlotHint, a.HasPicture)
+                .ShouldBe((b.CatalogIndex, b.RA, b.Dec, b.UnitVec, b.ObjectType, b.Marker, b.IsPinned, b.LabelPriority, b.LabelSlotHint, b.HasPicture));
             a.LabelLines.ShouldBe(b.LabelLines);
             a.ScreenSizeFilterArcmin.ShouldBe(b.ScreenSizeFilterArcmin);
         }

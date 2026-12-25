@@ -73,8 +73,8 @@ public class SkyMapTimeScrubTests
         dayAlt.ShouldBeGreaterThan(5.0);    // daylight band
         nightAlt.ShouldBeLessThan(-18.0);   // full-night band
 
-        var dayColor = SkyMapState.SkyBackgroundColorForSunAltitude(dayAlt);
-        var nightColor = SkyMapState.SkyBackgroundColorForSunAltitude(nightAlt);
+        var dayColor = SkyMapColors.Day.Sky.At(dayAlt);
+        var nightColor = SkyMapColors.Day.Sky.At(nightAlt);
 
         dayColor.ShouldBe(new RGBAColor32(0x28, 0x34, 0x50, 0xFF));   // daylight dusty blue
         nightColor.ShouldBe(new RGBAColor32(0x02, 0x03, 0x08, 0xFF)); // night

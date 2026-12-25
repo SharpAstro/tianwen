@@ -53,18 +53,6 @@ namespace TianWen.UI.Abstractions
         private const double MinGridFade = 0.05;
 
         /// <summary>
-        /// RA/Dec grid line colour at full fade. <b>The ONE definition of it, everywhere.</b>
-        /// </summary>
-        /// <remarks>
-        /// Both GPU backends and the FITS viewer's own per-pixel grid (written into <c>image.frag</c>'s
-        /// UBO by <c>VkFitsImagePipeline</c>) read it from here. An EQ grid is the same grid however it
-        /// is drawn, and the viewer's hands over to this one when the view outgrows a tangent plane -- so
-        /// two literals meant the reader watched the grid change colour mid-zoom, which is what the
-        /// handover must NOT look like.
-        /// </remarks>
-        public static readonly RGBAColor32 GridLineColor = new RGBAColor32(0x30, 0x60, 0xA0, 0xB0);
-
-        /// <summary>
         /// Whether grid scale <paramref name="scaleIndex"/> takes part at a field of view of
         /// <paramref name="fovDeg"/>, and at what alpha fade (1 = full). The single selection rule
         /// for every renderer: the Vulkan pipeline and the WebGL pipeline had their own, and they
@@ -98,10 +86,12 @@ namespace TianWen.UI.Abstractions
             return fade >= MinGridFade;
         }
 
-        /// <summary>The grid line colour at the fade <see cref="TryGetGridFade"/> reported.</summary>
-        public static RGBAColor32 GridColorAt(double fade) => new RGBAColor32(
-            GridLineColor.Red, GridLineColor.Green, GridLineColor.Blue,
-            (byte)Math.Clamp(GridLineColor.Alpha * fade, 0.0, 255.0));
+        /// <summary>The grid's colour (<see cref="SkyMapColors.GridLine"/>) at the fade <see cref="TryGetGridFade"/> reported.</summary>
+        public static RGBAColor32 GridColorAt(double fade)
+        {
+            var line = SkyMapColors.Current.GridLine;
+            return line with { Alpha = (byte)Math.Clamp(line.Alpha * fade, 0.0, 255.0) };
+        }
 
         /// <summary>
         /// The bright-star seed: 5 floats per star (unit x/y/z, vMag, B-V) for the ~1000

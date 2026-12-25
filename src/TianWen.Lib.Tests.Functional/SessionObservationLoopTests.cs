@@ -43,13 +43,14 @@ public class SessionObservationLoopTests(ITestOutputHelper output)
         DateTimeOffset? now = null,
         MountLimitConfiguration? mountLimits = null,
         bool coupleCameraToMount = true,
+        bool withRunClock = false,
         CancellationToken cancellationToken = default)
     {
         var config = configuration ?? SessionTestHelper.DefaultConfiguration;
 
         var ctx = await SessionTestHelper.CreateSessionAsync(
             output, config, observations, now: now ?? WinterNightStart, focalLength: 480, mountPort: mountPort,
-            mountLimits: mountLimits, coupleCameraToMount: coupleCameraToMount, cancellationToken: cancellationToken);
+            mountLimits: mountLimits, coupleCameraToMount: coupleCameraToMount, withRunClock: withRunClock, cancellationToken: cancellationToken);
 
         ctx.Camera.TrueBestFocus = TrueBestFocusPosition;
         ctx.Camera.FocusPosition = TrueBestFocusPosition;
@@ -78,11 +79,12 @@ public class SessionObservationLoopTests(ITestOutputHelper output)
         CancellationToken cancellationToken)
         => RunObservationLoopWithTimePumpAsync(ctx, onIteration: null, cancellationToken);
 
-    /// <summary>The same, with <paramref name="onIteration"/> run between two advances of the clock.</summary>
+    /// <summary>The same, with <paramref name="onIteration"/> run between two advances of the clock, which stands still while <paramref name="clockHeld"/> says so.</summary>
     private static async Task RunObservationLoopWithTimePumpAsync(
         SessionTestContext ctx,
         Func<int, ValueTask>? onIteration,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        Func<bool>? clockHeld = null)
     {
         // Enable external time pump mode: the obs loop's SleepAsync will wait for
         // time to advance rather than advancing it, preventing concurrent Advance races.
@@ -93,7 +95,7 @@ public class SessionObservationLoopTests(ITestOutputHelper output)
         // Pump time in small increments: the obs loop yields on SleepAsync until
         // we advance past its target time, ensuring deterministic sequencing.
         await ctx.TimeProvider.PumpUntilCompletedAsync(loopTask, TimeSpan.FromHours(24), onIteration,
-            progress: () => ctx.Session.ImagingLoopTicks, cancellationToken: cancellationToken);
+            progress: () => ctx.Session.ImagingLoopTicks, clockHeld: clockHeld, cancellationToken: cancellationToken);
 
         loopTask.IsCompleted.ShouldBeTrue("observation loop should have completed within timeout");
         await loopTask;
@@ -1333,12 +1335,15 @@ public class SessionObservationLoopTests(ITestOutputHelper output)
         await using var ctx = await CreateWinterSessionAsync(
             [FiveMinutesOf("Past it", 4.9, -5.0, TimeSpan.Zero), FiveMinutesOf("Before it", 8.5, 20.0, TimeSpan.FromMinutes(5))], mountPort: "SkyWatcher",
             mountLimits: new MountLimitConfiguration(Enabled: true, MeridianWarnMinutes: -60, MeridianActionExtraMinutes: 0),
-            coupleCameraToMount: false, cancellationToken: ct);
+            coupleCameraToMount: false, withRunClock: true, cancellationToken: ct);
         await ctx.Mount.SetSiteLatitudeAsync(48.2, ct);
         await ctx.Mount.SetSiteLongitudeAsync(16.3, ct);
         var frames = CaptureFrames(ctx);
 
-        await RunObservationLoopWithTimePumpAsync(ctx, onIteration: null, ct);
+        await RunObservationLoopWithTimePumpAsync(ctx, onIteration: null, ct,
+            // The run looks at the limit four times a second of the clock, which waits for each look. On a busy machine the goto went on past the limit to its
+            // own end, at 87.3 degrees, between two of them (once on CI, 2026-12-25).
+            clockHeld: () => ctx.RunClock is { Asleep: 0 });
 
         ctx.Session.MountLimitVerdict.Kind.ShouldBe(MountLimitKind.Meridian, ctx.Session.MountLimitVerdict.Describe());
         ctx.Session.CurrentObservationIndex.ShouldBe(0);
