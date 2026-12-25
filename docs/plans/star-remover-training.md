@@ -2215,6 +2215,19 @@ Catalogued stars are not asked, for 620 of the 2,162 under 12 noises in the last
 On the 21 photos that were made again no strip of 8 px along an end or a step holds a row of them any more; where one has two or three times as many finds without a catalogued star as
 the others there is no step, and they lie in clumps round bright stars. Of the 70,210 sources on the Ophiuchus photo two changed their fate, of the 58,003 on the one of M83 nine.
 
+#### A star is not put back, and loses no more light than it has (2026-12-25, #2945)
+
+The builder was read as a whole, with the rules of the last days together, and run on pieces of six photos. Two of what that found is fixed here; what can wait is in #2945.
+
+- **A refit does not put a star of the catalogue back.** The refinement gives each star its light back, fits it again with its neighbours out, and takes it by the new fit. Where that
+  failed the fit before it went back, but not where it called the star a knot of nebula or narrower than a star: so stars that the catalogue has there stood whole in the plate again
+  (`IsStarCalledStructure`). On the luminance of M33 of 2021-12-29 three go by it, of 21, 24 and 30 noises, on a piece of Vela's colour photo of 2022-12-03 one of 24.
+- **No star loses more light than it has.** A star that lights a nebula is taken by the light that the photo's others have for its height (#2915), and where most of those stand on
+  nebula, that light is partly nebula. On a piece of the Orion photo of 2025-10-15 it took a disc of 103 px in radius out of the nebula: up to 105 noises in red where the photo has 277.
+  On the whole photo, with more stars to compare with, there was none; a photo with a narrow field has no more stars than that piece.
+  Now it is held to the star's own light ring by ring, and past the end of that to the last it has (`HeldToTheOthers`). The disc is gone, M43 keeps 5 to 7 noises more round its star, the
+  glow of NGC 2023 changes by 0.7 noises at most, and IC 435 by nothing.
+
 ### R1: the injector
 
 Designed 2026-10-03, before any code, from R0's plates and the exporter as it stands

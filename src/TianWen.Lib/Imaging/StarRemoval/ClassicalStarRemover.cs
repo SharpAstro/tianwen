@@ -191,6 +191,67 @@ public static class ClassicalStarRemover
                 (tx + 1) * TileSize + MaxSubtractRadius, (ty + 1) * TileSize + MaxSubtractRadius));
 
     /// <summary>
+    /// What of a bright star's own light is the star's, by what the photo's others have for its height. Its own is what is the same all round it, and so
+    /// is a nebula that it lights. A star that stands far over the others near its top lights one: it has the others' light in the place of its own, and
+    /// from the ring named on what is left is its nebula. Never more than its own: where most of a photo's bright stars stand on nebula, the others' light is
+    /// partly that, and took a disc of 103 px in radius out of the Orion Nebula, by up to 105 noises of 277 (2026-12-25).
+    /// </summary>
+    internal static (float[][] Light, int NebulaFromPx) HeldToTheOthers(float[][] own, double[] heights, double topRadius, double sigma, float[][] starlight)
+    {
+        var channels = own.Length;
+        // Its burnt top and the ring beside it stay as they were measured: they are filled anyway, and the others' tops are as wide as they are high.
+        var top = (int)Math.Ceiling(topRadius) + 3;
+        var held = Math.Max(LitFromPx, top + 1);
+        // How far its light in a ring stands over so many times the others', all colours together.
+        double Over(int b, double times)
+        {
+            var sum = 0.0;
+            for (var c = 0; c < channels; c++)
+            {
+                sum += (b < own[c].Length ? own[c][b] : 0f) - (times * heights[c] * starlight[c][b]);
+            }
+            return sum / channels;
+        }
+        var over = 0.0;
+        for (var b = held; b < Math.Max(LitToPx, held + LeastRings); b++)
+        {
+            over = Math.Max(over, Over(b, LitTimes));
+        }
+        if (over <= LitSigma * sigma)
+        {
+            return (own, 0);
+        }
+        // One star's light is off the others' by up to a half. Nearer in, what is left is as much that as the nebula: a white ring stood in the middle
+        // of NGC 2023. So its place is filled out to where that is an eighth of the nebula at most, or a noise.
+        var from = top + 1;
+        while (from < LitToPx && Over(from, 1.0 + NebulaOutshines) < 0 && Over(from, 0.0) - Over(from, 1.0) > 2.0 * sigma)
+        {
+            from++;
+        }
+        var reach = MaxSubtractRadius;
+        while (reach > held && Enumerable.Range(0, channels).All(c => heights[c] * starlight[c][reach - 1] < 0.1 * sigma))
+        {
+            reach--;
+        }
+        var light = new float[channels][];
+        for (var c = 0; c < channels; c++)
+        {
+            light[c] = new float[reach];
+            for (var b = 0; b < reach; b++)
+            {
+                var others = (float)(heights[c] * starlight[c][b]);
+                // Its own ends where it is lost in the noise, and from there it has no more than it had last.
+                light[c][b] = own[c].Length == 0 ? others : b <= top && b < own[c].Length ? own[c][b] : Math.Min(others, Math.Max(own[c][Math.Min(b, own[c].Length - 1)], 0f));
+            }
+        }
+        return (light, from);
+    }
+
+    /// <summary>A refit calls a star that the catalogue has there a knot of nebula, or narrower than a star. The fit before it had taken the star, and stands.</summary>
+    internal static bool IsStarCalledStructure(in CatalogueFinding said, StarFitOutcome refit)
+        => said.Word is CatalogueWord.Star && refit is StarFitOutcome.Knot or StarFitOutcome.TooNarrow;
+
+    /// <summary>
     /// Whether a fit centred at (<paramref name="x"/>, <paramref name="y"/>) has left the star it was started on at
     /// (<paramref name="starX"/>, <paramref name="starY"/>): further on either axis than <see cref="MaxRecentre"/> and
     /// than the star's own <paramref name="drift"/> allowance (a saturated star's is its plateau's radius, which can be
@@ -962,10 +1023,12 @@ public static class ClassicalStarRemover
                         var before = fitList[i];
                         AddModel(before, +1);
                         var refit = FitAndSubtract(all[i], before, crowded[i], said[i], ground);
-                        if (refit.Outcome == StarFitOutcome.NoFit)
+                        if (refit.Outcome == StarFitOutcome.NoFit || IsStarCalledStructure(said[i], refit.Outcome))
                         {
                             // A refit that failed is no evidence against the fit it was to improve: that one goes back
                             // (the Orion master's 700-sigma star at the frame's edge was left whole by its refinement).
+                            // Nor is one that calls a star of the catalogue structure: three on M33's luminance, of 21 to 30
+                            // noises, stood whole again after it (2026-12-25).
                             AddModel(before, -1);
                             refit = before;
                         }
@@ -2539,57 +2602,6 @@ public static class ClassicalStarRemover
                 }
             }
             return heights;
-        }
-
-        // What of a bright star's own light is the star's, by what the photo's others have for its height. Its own is what is the same all round it, and so
-        // is a nebula that it lights. A star that stands far over the others near its top lights one: it has the others' light in the place of its own, and
-        // from the ring named on what is left is its nebula.
-        private (float[][] Light, int NebulaFromPx) HeldToTheOthers(float[][] own, double[] heights, double topRadius, double sigma, float[][] starlight)
-        {
-            // Its burnt top and the ring beside it stay as they were measured: they are filled anyway, and the others' tops are as wide as they are high.
-            var top = (int)Math.Ceiling(topRadius) + 3;
-            var held = Math.Max(LitFromPx, top + 1);
-            // How far its light in a ring stands over so many times the others', all colours together.
-            double Over(int b, double times)
-            {
-                var sum = 0.0;
-                for (var c = 0; c < _channels; c++)
-                {
-                    sum += (b < own[c].Length ? own[c][b] : 0f) - (times * heights[c] * starlight[c][b]);
-                }
-                return sum / _channels;
-            }
-            var over = 0.0;
-            for (var b = held; b < Math.Max(LitToPx, held + LeastRings); b++)
-            {
-                over = Math.Max(over, Over(b, LitTimes));
-            }
-            if (over <= LitSigma * sigma)
-            {
-                return (own, 0);
-            }
-            // One star's light is off the others' by up to a half. Nearer in, what is left is as much that as the nebula: a white ring stood in the middle
-            // of NGC 2023. So its place is filled out to where that is an eighth of the nebula at most, or a noise.
-            var from = top + 1;
-            while (from < LitToPx && Over(from, 1.0 + NebulaOutshines) < 0 && Over(from, 0.0) - Over(from, 1.0) > 2.0 * sigma)
-            {
-                from++;
-            }
-            var reach = MaxSubtractRadius;
-            while (reach > held && Enumerable.Range(0, _channels).All(c => heights[c] * starlight[c][reach - 1] < 0.1 * sigma))
-            {
-                reach--;
-            }
-            var light = new float[_channels][];
-            for (var c = 0; c < _channels; c++)
-            {
-                light[c] = new float[reach];
-                for (var b = 0; b < reach; b++)
-                {
-                    light[c][b] = b <= top && b < own[c].Length ? own[c][b] : (float)(heights[c] * starlight[c][b]);
-                }
-            }
-            return (light, from);
         }
 
         // The sky's slope across a star in each colour: a plane through the medians of 64 patches of a ring round it, from where its light ends. A symmetric

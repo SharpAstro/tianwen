@@ -520,6 +520,42 @@ public class ClassicalStarRemoverTests(UnequalSkiesFixture unequal, ITestOutputH
         }
     }
 
+    /// <summary>
+    /// Where most of a photo's bright stars stand on nebula, the light that they have for their height is partly nebula. On a piece of the Orion photo of
+    /// 2025-10-15 it took a disc of 103 px in radius out of the nebula, by up to 105 noises of 277. No star has more light than is there. Here the others' light
+    /// is a tenth of a star's height out to 24 px in the second colour, and the star lights a nebula in the first one.
+    /// </summary>
+    [Fact]
+    public void NoStarHasMoreLightTakenThanItHas()
+    {
+        const int Rings = ClassicalStarRemover.MaxSubtractRadius;
+        static float Wing(int b) => (float)Math.Pow(1.0 + (b * b / 16.0), -2.5);
+        float[][] others = [[.. Enumerable.Range(0, Rings).Select(Wing)], [.. Enumerable.Range(0, Rings).Select(static b => Wing(b) + (b < 24 ? 0.1f : 0f))]];
+        double[] heights = [1000.0, 1000.0];
+        // Its own light in the second colour is lost in the noise from 18 px out, and dips under the sky at 14.
+        float[][] own = [[.. Enumerable.Range(0, Rings).Select(static b => (1000 * Wing(b)) + (b < 30 ? 400f : 0f))], [.. Enumerable.Range(0, 18).Select(static b => b == 14 ? -1f : 1000 * Wing(b))]];
+
+        var (light, nebulaFrom) = ClassicalStarRemover.HeldToTheOthers(own, heights, topRadius: 5.0, sigma: 1.0, others);
+
+        nebulaFrom.ShouldBeGreaterThan(0, "it lights a nebula, so it goes by the others' light");
+        for (var b = 9; b < light[1].Length; b++)
+        {
+            light[0][b].ShouldBe(1000 * Wing(b), 0.01f, $"its nebula stays, {b} px out");
+            light[1][b].ShouldBeInRange(0f, Math.Max(own[1][Math.Min(b, 17)], 0f), $"{b} px out, where the others have {1000 * others[1][b]:F1}");
+        }
+    }
+
+    /// <summary>What a refit may not do to a star that was taken: put it back as a knot, or as narrower than a star, where the catalogue has it.</summary>
+    [Theory]
+    [InlineData(CatalogueWord.Star, StarFitOutcome.Knot, true)]
+    [InlineData(CatalogueWord.Star, StarFitOutcome.TooNarrow, true)]
+    [InlineData(CatalogueWord.Star, StarFitOutcome.Subtracted, false)]
+    [InlineData(CatalogueWord.Star, StarFitOutcome.Merged, false)]
+    [InlineData(CatalogueWord.NoStar, StarFitOutcome.Knot, false)]
+    [InlineData(CatalogueWord.Silent, StarFitOutcome.TooNarrow, false)]
+    public void AStarOfTheCatalogueIsNotPutBackAsStructure(CatalogueWord word, StarFitOutcome refit, bool stays)
+        => ClassicalStarRemover.IsStarCalledStructure(new CatalogueFinding(word), refit).ShouldBe(stays);
+
     private void TellStarsNear(StarlessPlate plate, double x, double y, double within)
     {
         foreach (var s in plate.Stars.Where(s => Math.Abs(s.X - x) < within && Math.Abs(s.Y - y) < within))
