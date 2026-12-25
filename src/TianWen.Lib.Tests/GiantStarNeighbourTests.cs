@@ -259,7 +259,7 @@ public class GiantStarNeighbourTests(ITestOutputHelper output)
         var reader = new GiantRays(new GiantWindow(Side, Giant.X, Giant.Y));
         var open = reader.Seen(hidden);
 
-        var (rays, _, _) = reader.Read(reader.Unroll(relative), open, open, reader.Unroll(OnAWindow(i => OtherStars.Believed((float)Left(i)))), static r => 3000 * Math.Pow(12 / r, 2.4), noise: 1);
+        var (rays, _, _, _) = reader.Read(reader.Unroll(relative), open, open, reader.Unroll(OnAWindow(i => OtherStars.Believed((float)Left(i)))), static r => 3000 * Math.Pow(12 / r, 2.4), noise: 1);
 
         var (inside, beside) = (0.0, 0.0);
         for (var i = 0; i < rays.Length; i++)

@@ -50,10 +50,11 @@ package older than 4.4 (3.x or 4.1 to 4.3) gets a version conflict and must move
 **Giant stars come out** (#2892): Antares, Alnitak and the other stars whose glare fills a hundred pixels were left standing by
 Tianwen's own star remover, a pale stump with a coloured rim. They are now taken out by measurement before the remover runs: their
 round light, rays, reflection and spider spikes are read off the photo itself, and only the burnt middle, 8 to 28 pixels, is
-filled in. A bright star beside a giant keeps its own light, with no hard line round it (#2913). It is on for `image remove-stars`,
+filled in. A bright star beside a giant keeps its own light, with no hard line round it (#2913), and what the telescope draws beside
+all the giants of a photo, a dot or a faint patch of light, goes with them (#2919). It is on for `image remove-stars`,
 `sharpen`, `combine` and the apps' Enhance where our remover serves (RC-Astro's gets the photo as before);
 `image remove-stars --no-giant-step` leaves it out and `image remove-giants` is the step alone. Each giant costs 10 to 40 seconds of
-processor time, shared by all cores, and a photo without one is untouched. A giant that lights a nebula of its own (Merope, Maia)
+processor time, shared by all cores (twice that where the giants show something of the telescope's together), and a photo without one is untouched. A giant that lights a nebula of its own (Merope, Maia)
 comes out as well and its nebula stays (#2897), for about 65 seconds: the photo's other giants, at least two, say how much of the
 light is the star's. A giant in bright, uneven nebula, one on a photo cut closer than 230 pixels about it, an equal pair and a
 cluster are still left to the remover.

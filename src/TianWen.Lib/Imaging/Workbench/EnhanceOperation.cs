@@ -129,10 +129,11 @@ public sealed class EnhanceOperation(SharpenPipeline pipeline, ILogger<EnhanceOp
     /// balance is in its pixels already. Version 9 (2026-12-23): a giant star is taken out by measurement before TianWen's own star
     /// remover sees the photo (<see cref="StarRemoval.GiantStarRemoval"/>); the same settings give other pixels on a photo with one.
     /// Version 10 (2026-12-23, #2897): so is a giant with a nebula of its own, and the nebula stays. Version 11 (2026-12-24, #2913): beside a
-    /// bright neighbour of a giant no hard edge stays and no small star loses a part of itself.</remarks>
+    /// bright neighbour of a giant no hard edge stays and no small star loses a part of itself. Version 12 (2026-12-25, #2919): what a telescope
+    /// draws at the same place beside all giants of a photo goes with them.</remarks>
     public override OperationDescription Description { get; } = new(
         Id,
-        Version: 11,
+        Version: 12,
         Title: "Enhance",
         Verb: "image sharpen",
         OperationOutputKind.Stored,
