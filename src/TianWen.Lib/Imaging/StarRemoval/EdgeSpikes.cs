@@ -17,7 +17,8 @@ namespace TianWen.Lib.Imaging.StarRemoval;
 /// <para>
 /// One star alone tells little of a spike, for there are neighbours and nebulae beside it. What an edge does to its light tells it from both: the line goes to both
 /// sides of the star and along the sensor's own sides, is as wide as a star, and has a quarter of the light at twice the distance. Of the 1,448 bright stars on the
-/// 17 photos of the camera with that guider 15 have such a line, all of them up and down, and 14 of those stand in the lowest 272 px, where 96 of the stars do.
+/// 17 photos of the camera with that guider 28 are read as having one: 27 up and down, 21 of them in the lowest 272 px and five within 320 px of the upper edge,
+/// and one false one along the row of a star beside the Trapezium.
 /// </para>
 /// <para>
 /// A sensor whose pixels have small lenses in rows and columns gives every bright star a faint cross of the same kind. On four photos of a QSI camera 58 of 136 have
@@ -35,6 +36,23 @@ internal sealed class EdgeSpikes
     // Whether there is one is told from here on and up to here: further out next to nothing of its light is left over the noise.
     private const int TellFromPx = 9;
     private const int TellToPx = 41;
+
+    // Just past the burnt top the round light is steep and its edge ragged, and what is left of taking it off there is several noises either way: the first rows of
+    // both of the Rosette photo's stars with a line were 5 to 13 noises low, which hid it. So a star that says nothing from TellFromPx is asked once more from here.
+    private const int PastTopPx = 13;
+
+    // From there on the range is short enough for a filament, as bright far out as near, to pass for the form. So then the light has to fall as well, on one
+    // side of the star at least: from FarFromPx out it stands at most at this share of what it does before NearToPx. An edge's line has about a quarter there.
+    // Nebula can rise along one half of a line, as on the Horsehead photo, but a filament falls on neither.
+    private const int NearToPx = 21, FarFromPx = 28;
+    private const double MostFar = 2.0 / 3.0;
+
+    // A line that only the second look finds, having said nothing from as near, also has to stand over what is left of it and over what is right of it, each by
+    // itself, up and down the star: at least LeastSides of those four by so many times the noise. Where nebula rises across the star its middle stands over the
+    // middle of both sides, but over one side only. All four are not asked, for a neighbour can lie on one side. The least of the lines that this look adds on the
+    // photos had 0.7 noises on its third side. The first look's are not asked: the short lines of a QSI camera's photos hold next to nothing that far out.
+    private const double LeastOverSide = 0.3;
+    private const int LeastSides = 3;
 
     // The light just beside it, px from its middle, which is what it is read against.
     private const int BesideFromPx = 4;
@@ -76,7 +94,10 @@ internal sealed class EdgeSpikes
 
     private readonly ImmutableArray<Line> _lines;
 
-    private EdgeSpikes(ImmutableArray<Line> lines) => _lines = lines;
+    // Where the middle of the star's round light lies from the middle that it was given, px.
+    private readonly double _offX, _offY;
+
+    private EdgeSpikes(ImmutableArray<Line> lines, double offX, double offY) => (_lines, _offX, _offY) = (lines, offX, offY);
 
     // One line through the star: along a column of pixels or along a row, by how much it leaves it a pixel, its light across it for a middle of one, and the light of
     // its middle by colour, side (up or left first) and piece.
@@ -92,6 +113,7 @@ internal sealed class EdgeSpikes
     public double At(int channel, double dx, double dy)
     {
         var most = 0.0;
+        (dx, dy) = (dx - _offX, dy - _offY);
         foreach (var line in _lines)
         {
             var (along, beside) = line.IsUpright ? (dy, dx - (line.Slope * dy)) : (dx, dy - (line.Slope * dx));
@@ -123,7 +145,11 @@ internal sealed class EdgeSpikes
         for (var c = 0; c < channels; c++)
         {
             Cut(planes[c], width, height, absent, x0, y0, Side, light.Slice(c * Side * Side, Side * Side));
-            LevelRings(light.Slice(c * Side * Side, Side * Side), Side, star.X - x0, star.Y - y0, scratch);
+        }
+        var (cx, cy) = MiddleOfItsLight(light[..(channels * Side * Side)], Side, star.X - x0, star.Y - y0, star.Noise);
+        for (var c = 0; c < channels; c++)
+        {
+            LevelRings(light.Slice(c * Side * Side, Side * Side), Side, cx, cy, scratch);
         }
         var all = light.Slice(channels * Side * Side, Side * Side);
         for (var i = 0; i < all.Length; i++)
@@ -144,32 +170,43 @@ internal sealed class EdgeSpikes
             {
                 continue;
             }
-            var about = new About(Side, star.X - x0, star.Y - y0, isUpright);
-            if (Find(all, about, star.Noise) is not { } slope)
+            var about = new About(Side, cx, cy, isUpright);
+            // Told from as near as TellFromPx, and where that says nothing once more from past the burnt top's ragged edge.
+            var (slope, fromPx) = (Find(all, about, star.Noise, TellFromPx), TellFromPx);
+            if (slope is null)
+            {
+                (slope, fromPx) = (Find(all, about, star.Noise, PastTopPx), PastTopPx);
+                slope = slope is { } found && (Falls(all, about, found, -1) || Falls(all, about, found, +1))
+                    && SidesItStandsOver(all, about, found, star.Noise) >= LeastSides ? found : null;
+            }
+            if (slope is not { } tilt)
             {
                 continue;
             }
-            var across = AcrossIt(all, about, slope);
+            var across = AcrossIt(all, about, tilt);
             if ((across[(int)(3 / AcrossStep)] + across[(int)(3.5 / AcrossStep)] + across[(int)(4 / AcrossStep)]) / 3.0 > MostWide)
             {
                 continue;
             }
-            var (starsUp, starsDown) = (RowsOfStars(all, about, slope, -1, star.Noise), RowsOfStars(all, about, slope, +1, star.Noise));
+            var (starsUp, starsDown) = (RowsOfStars(all, about, tilt, -1, star.Noise, fromPx), RowsOfStars(all, about, tilt, +1, star.Noise, fromPx));
             var along = new float[channels][][];
-            var pieces = 0;
+            var (upPieces, downPieces) = (0, 0);
             for (var c = 0; c < channels; c++)
             {
                 var own = light.Slice(c * Side * Side, Side * Side);
-                along[c] = [AlongIt(own, about, slope, -1, across, starsUp, out var up), AlongIt(own, about, slope, +1, across, starsDown, out var down)];
-                pieces = Math.Max(pieces, Math.Max(up, down));
+                along[c] = [SideOfIt(own, about, tilt, -1, across, starsUp, out var up), SideOfIt(own, about, tilt, +1, across, starsDown, out var down)];
+                (upPieces, downPieces) = (Math.Max(upPieces, up), Math.Max(downPieces, down));
             }
-            if (pieces > 0)
+            var pieces = Math.Max(upPieces, downPieces);
+            // An edge's line goes to both sides: without light on one of them there is none to take.
+            if (upPieces > 0 && downPieces > 0)
             {
-                lines.Add(new Line(isUpright, slope, across, along, pieces));
+                lines.Add(new Line(isUpright, tilt, across, along, pieces));
                 reach = Math.Max(reach, (int)Math.Ceiling(EndOf(pieces - 1)));
             }
         }
-        return lines.Count == 0 ? null : new EdgeSpikes(lines.ToImmutable()) { ReachPx = reach };
+        var (offX, offY) = (cx - (star.X - x0), cy - (star.Y - y0));
+        return lines.Count == 0 ? null : new EdgeSpikes(lines.ToImmutable(), offX, offY) { ReachPx = reach + (int)Math.Ceiling(Math.Max(Math.Abs(offX), Math.Abs(offY))) };
     }
 
     // Where a star stands in its patch, and which way is along.
@@ -199,6 +236,74 @@ internal sealed class EdgeSpikes
                 into[(y * side) + x] = px < 0 || py < 0 || px >= width || py >= height || (absent is { } without && without[py, px]) ? float.NaN : plane[(py * width) + px];
             }
         }
+    }
+
+    // Where the middle of the star's round light lies, in its patch: what is left after that light is taken off about a middle a quarter of a pixel wrong is higher
+    // on one side of the star than on the other, and that halved how clear the line of a star of the Rosette photo of 2025-12-17 was. A burnt-out star's middle is
+    // often off by so much. So the middle is moved until as little as can be is left of the slope of the round light. What is far brighter than that slope explains
+    // (a neighbour) has no say.
+    private static (double X, double Y) MiddleOfItsLight(ReadOnlySpan<float> colours, int side, double x, double y, double noise)
+    {
+        const int Times = 4, NearestPx = 6, FarthestPx = 40;
+        const double Farthest = 1.5;
+        var channels = colours.Length / (side * side);
+        using var work = ScratchMemory.Rent<float>(3 * side * side);
+        var mean = work.Memory.Span[..(side * side)];
+        var level = work.Memory.Span.Slice(side * side, side * side);
+        var byRing = work.Memory.Span.Slice(2 * side * side, side * side);
+        for (var i = 0; i < mean.Length; i++)
+        {
+            var sum = 0f;
+            for (var c = 0; c < channels; c++)
+            {
+                sum += colours[(c * side * side) + i];
+            }
+            mean[i] = sum / channels;
+        }
+        var (atX, atY) = (x, y);
+        for (var time = 0; time < Times; time++)
+        {
+            mean.CopyTo(level);
+            LevelRings(level, side, atX, atY, byRing);
+            // What was taken off: the round light.
+            for (var i = 0; i < level.Length; i++)
+            {
+                level[i] = mean[i] - level[i];
+            }
+            var (xx, xy, yy, xr, yr) = (0.0, 0.0, 0.0, 0.0, 0.0);
+            for (var py = 1; py < side - 1; py++)
+            {
+                for (var px = 1; px < side - 1; px++)
+                {
+                    var far = Math.Sqrt(((px - atX) * (px - atX)) + ((py - atY) * (py - atY)));
+                    if (far < NearestPx || far > FarthestPx)
+                    {
+                        continue;
+                    }
+                    var i = (py * side) + px;
+                    var (gx, gy) = ((level[i + 1] - level[i - 1]) / 2.0, (level[i + side] - level[i - side]) / 2.0);
+                    var left = (double)mean[i] - level[i];
+                    if (!double.IsFinite(gx) || !double.IsFinite(gy) || !double.IsFinite(left)
+                        || Math.Abs(left) > (Farthest * Math.Sqrt((gx * gx) + (gy * gy))) + (3.0 * noise))
+                    {
+                        continue;
+                    }
+                    (xx, xy, yy, xr, yr) = (xx + (gx * gx), xy + (gx * gy), yy + (gy * gy), xr + (gx * left), yr + (gy * left));
+                }
+            }
+            var det = (xx * yy) - (xy * xy);
+            if (!(det > 1e-6 * xx * yy))
+            {
+                break;
+            }
+            // The light of a star a step to one side of the middle taken is that about the middle, less that step times its slope.
+            (atX, atY) = (atX - (((yy * xr) - (xy * yr)) / det), atY - (((xx * yr) - (xy * xr)) / det));
+            if (!(Math.Abs(atX - x) <= Farthest && Math.Abs(atY - y) <= Farthest))
+            {
+                return (x, y);
+            }
+        }
+        return (atX, atY);
     }
 
     // Takes from every pixel the middle of all that are as far from the star: its own round light, and the sky. Twice, for in a ring a pixel wide the light of a star
@@ -276,17 +381,80 @@ internal sealed class EdgeSpikes
         return n < beside.Length / 2 ? float.NaN : StatisticsHelper.MedianFast(beside[..n]);
     }
 
+    // Whether the light on one side of the star falls on its way out, by the middle of its rows near and far.
+    private static bool Falls(ReadOnlySpan<float> light, in About about, double slope, int sign)
+    {
+        Span<float> near = stackalloc float[NearToPx - PastTopPx];
+        Span<float> far = stackalloc float[TellToPx - FarFromPx];
+        var (n, f) = (0, 0);
+        for (var r = PastTopPx; r < TellToPx; r++)
+        {
+            if (LightAt(light, about, slope, sign, r) is { } here)
+            {
+                if (r < NearToPx)
+                {
+                    near[n++] = (float)here;
+                }
+                else if (r >= FarFromPx)
+                {
+                    far[f++] = (float)here;
+                }
+            }
+        }
+        return n > 0 && f > 0 && StatisticsHelper.MedianFast(far[..f]) <= MostFar * StatisticsHelper.MedianFast(near[..n]);
+    }
+
+    // Over how many of its sides, left and right of each half, the line stands by more than so many times the noise.
+    private static int SidesItStandsOver(ReadOnlySpan<float> light, in About about, double slope, double noise)
+    {
+        Span<float> over = stackalloc float[TellToPx - PastTopPx];
+        Span<float> beside = stackalloc float[BesideToPx - BesideFromPx + 1];
+        var sides = 0;
+        foreach (var sign in (ReadOnlySpan<int>)[-1, +1])
+        {
+            foreach (var side in (ReadOnlySpan<int>)[-1, +1])
+            {
+                var n = 0;
+                for (var r = PastTopPx; r < TellToPx; r++)
+                {
+                    var row = about.RowAt(sign, r);
+                    var middle = (int)Math.Round(about.LineAt(row, slope));
+                    if (!about.Has(row, middle - 1) || !about.Has(row, middle + 1))
+                    {
+                        continue;
+                    }
+                    var m = 0;
+                    for (var t = BesideFromPx; t <= BesideToPx; t++)
+                    {
+                        var at = middle + (side * t);
+                        if (about.Has(row, at) && float.IsFinite(light[about.Index(row, at)]))
+                        {
+                            beside[m++] = light[about.Index(row, at)];
+                        }
+                    }
+                    var on = (light[about.Index(row, middle - 1)] + light[about.Index(row, middle)] + light[about.Index(row, middle + 1)]) / 3f;
+                    if (m > beside.Length / 2 && float.IsFinite(on))
+                    {
+                        over[n++] = on - StatisticsHelper.MedianFast(beside[..m]);
+                    }
+                }
+                sides += n >= LeastRows / 2 && StatisticsHelper.MedianFast(over[..n]) > LeastOverSide * noise ? 1 : 0;
+            }
+        }
+        return sides;
+    }
+
     // How far the line leaves the sensor's side a pixel, where there is one: of the directions in which the less clear one of its two sides is about as clear as in any,
     // the one with the most light. By its light alone it leant over to a small star close beside it.
-    private static double? Find(ReadOnlySpan<float> light, in About about, double noise)
+    private static double? Find(ReadOnlySpan<float> light, in About about, double noise, int fromPx)
     {
         const int Most = (int)(MostTilt / TiltStep), Rays = (int)(RaysTilt / TiltStep);
         Span<(double Up, double Down, double Times)> at = stackalloc (double, double, double)[(2 * Most) + 1];
         var clearest = 0.0;
         for (var k = -Most; k <= Most; k++)
         {
-            var (up, upTimes, _) = HalfOf(light, about, SlopeOf(k), -1, noise);
-            var (down, downTimes, _) = HalfOf(light, about, SlopeOf(k), +1, noise);
+            var (up, upTimes, _) = HalfOf(light, about, SlopeOf(k), -1, noise, fromPx);
+            var (down, downTimes, _) = HalfOf(light, about, SlopeOf(k), +1, noise, fromPx);
             at[k + Most] = (up, down, Math.Min(upTimes, downTimes));
             clearest = Math.Max(clearest, at[k + Most].Times);
         }
@@ -308,7 +476,7 @@ internal sealed class EdgeSpikes
         {
             foreach (var tilt in (ReadOnlySpan<double>)[SlopeOf(k), SlopeOf(-k)])
             {
-                holds &= HalfOf(light, about, tilt, -1, noise).Height <= LeastBetter * bestUp || HalfOf(light, about, tilt, +1, noise).Height <= LeastBetter * bestDown;
+                holds &= HalfOf(light, about, tilt, -1, noise, fromPx).Height <= LeastBetter * bestUp || HalfOf(light, about, tilt, +1, noise, fromPx).Height <= LeastBetter * bestDown;
             }
         }
         return holds ? slope : null;
@@ -317,12 +485,12 @@ internal sealed class EdgeSpikes
     }
 
     // How high one side of it stands 10 px from the star, by the form that an edge gives it, how many times over what that form leaves, and that.
-    private static (double Height, double Times, double Left) HalfOf(ReadOnlySpan<float> light, in About about, double slope, int sign, double noise)
+    private static (double Height, double Times, double Left) HalfOf(ReadOnlySpan<float> light, in About about, double slope, int sign, double noise, int fromPx)
     {
         Span<double> read = stackalloc double[TellToPx - TellFromPx];
         Span<double> form = stackalloc double[TellToPx - TellFromPx];
         var n = 0;
-        for (var r = TellFromPx; r < TellToPx; r++)
+        for (var r = fromPx; r < TellToPx; r++)
         {
             if (LightAt(light, about, slope, sign, r) is { } here)
             {
@@ -364,9 +532,9 @@ internal sealed class EdgeSpikes
     }
 
     // Whether a small star stands on the line, by how far that is from this one, px.
-    private static bool[] RowsOfStars(ReadOnlySpan<float> light, in About about, double slope, int sign, double noise)
+    private static bool[] RowsOfStars(ReadOnlySpan<float> light, in About about, double slope, int sign, double noise, int fromPx)
     {
-        var (height, _, left) = HalfOf(light, about, slope, sign, noise);
+        var (height, _, left) = HalfOf(light, about, slope, sign, noise, fromPx);
         var rows = new bool[MostPx];
         for (var r = BumpFromPx; r < MostPx; r++)
         {
@@ -496,9 +664,26 @@ internal sealed class EdgeSpikes
 
     private static int PieceCount { get; } = (int)Math.Ceiling(Math.Log((double)MostPx / FromPx) / Math.Log(PieceRatio));
 
+    // One side of it, read from FromPx; where that ends in the ragged rows past the burnt top, once more from past them, and the longer of the two.
+    private static float[] SideOfIt(ReadOnlySpan<float> light, in About about, double slope, int sign, float[] across, bool[] stars, out int pieces)
+    {
+        var near = AlongIt(light, about, slope, sign, across, stars, FromPx, out pieces);
+        if (pieces > 0 && EndOf(pieces - 1) > PastTopPx)
+        {
+            return near;
+        }
+        var past = AlongIt(light, about, slope, sign, across, stars, PastTopPx, out var further);
+        if (further <= pieces)
+        {
+            return near;
+        }
+        pieces = further;
+        return past;
+    }
+
     // One colour's light of its middle on one side of the star, piece by piece: of each the middle of its rows, and falling all the way out, as an edge's does. A
     // small star on it is no part of it. How many pieces stand over their own noise comes with it, and past them it has none.
-    private static float[] AlongIt(ReadOnlySpan<float> light, in About about, double slope, int sign, float[] across, bool[] stars, out int pieces)
+    private static float[] AlongIt(ReadOnlySpan<float> light, in About about, double slope, int sign, float[] across, bool[] stars, int firstRow, out int pieces)
     {
         var along = new float[PieceCount];
         var weights = new float[PieceCount];
@@ -511,7 +696,7 @@ internal sealed class EdgeSpikes
             var middle = MiddleOf(piece);
             for (var r = (int)Math.Ceiling(StartOf(piece)); r < EndOf(piece); r++)
             {
-                if (stars[r])
+                if (stars[r] || r < firstRow)
                 {
                     continue;
                 }
@@ -550,6 +735,18 @@ internal sealed class EdgeSpikes
                 off[i] = Math.Abs(rows[i] - along[piece]);
             }
             noise[piece] = 1.4826f * StatisticsHelper.MedianFast(off[..n]) / MathF.Sqrt(n);
+        }
+        // Nearer in than what was read there is as much as at the first piece read, and no more.
+        var read = 0;
+        while (read < PieceCount && weights[read] == 0)
+        {
+            read++;
+        }
+        if (EndOf(0) <= firstRow && read < PieceCount)
+        {
+            along.AsSpan(0, read).Fill(along[read]);
+            weights.AsSpan(0, read).Fill(1e-3f);
+            noise.AsSpan(0, read).Fill(noise[read]);
         }
         Falling(along, weights);
         pieces = 0;

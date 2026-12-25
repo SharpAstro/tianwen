@@ -2179,10 +2179,18 @@ star's.
 height 12 to 24 px out; three more down there have one at most, two by the upper edge about one, and the others next to nothing. It goes to both sides of the
 star, half a degree off the sensor's own side at most, is as wide as a star, and has a quarter of the light at twice the distance.
 
-**Each star is asked for its own** (`EdgeSpikes`), along the sensor's two directions. One star says little of a spike, for there are neighbours and nebulae
+**Each star is asked for its own** (`EdgeSpikes`), along the sensor's two directions. The round light is taken off about its own middle, found first: a middle
+a quarter of a pixel wrong leaves one side of the line brighter than the other, and a burnt-out star's is often off by as much, which had a star of the Rosette
+photo answer by half a pixel. A star that says nothing from 9 px out is asked once more from 13: just past a burnt top the rows stand several noises low. There
+the range is short enough for a filament to pass for the form, so the light then has to fall as well, on one side of the star at least. And a line found only
+there has to stand over its left and its right side each by itself, in three of those four (up and down, left and right), which nebula that rises across a
+star does not. A side
+whose light ends in the ragged rows is read once more from 13. One star says little of a spike, for there are neighbours and nebulae
 beside it, so all of that is asked for: both sides, each 6 times over what is left of the light beside that form, the one at most 3 times as high as the
-other, no wider than a star, and at most a degree off. Of the 1,448 bright stars on this camera's 17 photos it finds 15 with such a line, all of them up and
-down, and 14 of those stand in the lowest 272 px, where 96 of the stars do. The last stands by the upper edge. A small star that stands on the line is no word
+other, no wider than a star, and at most a degree off. Of the 1,448 bright stars on this camera's 17 photos it finds 28 with such a line. 27 of them are up and
+down (one of those left and right too): 21 stand in the lowest 272 px, five within 320 px of the upper edge, and one 307 px above the lower one. The 28th
+is false and stays: along the row of a star beside the Trapezium (Orion, 2025-10-15, at 1591, 861) it takes 25 px of the nebula's own light, 3 to 10
+noises where the nebula has thousands. A small star that stands on the line is no word
 against it: a star of the Sculptor photo has one 38 px out, and was refused for it at first, though its line is as clear as the others'. Such a bump of up to 8
 rows, 14 px out or further, is left out of the reading, the rest has to say on its own that there is a line, and the line goes on beneath the small star. The rays that the iris of a camera lens gives
 to all of a photo's stars point anywhere, and one that runs a few degrees off the sensor's side looks the same close to the star. So the star is refused where
@@ -2193,7 +2201,8 @@ each colour as it was read and falling all the way out, so that a small star on 
 it alone. On the Sculptor photo they did, and all the others lost a line that they never had, up to one and a half noises deep. Now the stars vote. A star has
 it where both of its sides hold at least half of that middle, and it counts for as much as it can tell: fully where that light is four times its own scatter
 over all directions, and less with the square of it where it is not. Two in three must have it. On the photos whose stars do share a cross 97 (Omega
-Centauri), 86 (the Running Chicken) and 84 (LDN 1622, by the lenses of the sensor's pixels) in 100 of that weight have it, and on the Sculptor photo 48.
+Centauri) and 86 (the Running Chicken) in 100 of that weight have it, and on LDN 1622, by the lenses of the sensor's pixels, 69 to 88 by colour and direction (its
+four stored masters, without a plate solution, so Ha and Red stand only a few points above what is asked). On the Sculptor photo 48 have it.
 
 **Along a side that a shared spike runs along no star is asked for one of its own.** The shared one is out by then, and what is left there is by how much this
 star's is unlike the others'. Beside the cross of the spider on the photo of Omega Centauri nine of 81 stars were given a line in a trial. It changed what was

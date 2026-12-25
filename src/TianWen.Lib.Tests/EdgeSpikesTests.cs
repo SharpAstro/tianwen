@@ -84,6 +84,61 @@ public class EdgeSpikesTests(ITestOutputHelper output)
         (EdgeSpikes.Read(planes, Side, Side, absent: null, star, shared: [one, other]) is not null).ShouldBe(isAsked);
     }
 
+    /// <summary>A burnt-out star's middle is often told half a pixel off, and what is left of its round light then hid the line of a star of the Rosette photo.</summary>
+    [Theory]
+    [InlineData(0.5, -0.5)]
+    [InlineData(-0.6, 0.4)]
+    [InlineData(0.0, 0.7)]
+    public void ALineIsReadWithItsLightWhereTheStarsMiddleIsToldOff(double offX, double offY)
+    {
+        var (planes, star) = Photo(static (dx, dy) => Bent(dy, dx, 8.0));
+
+        var spikes = EdgeSpikes.Read(planes, Side, Side, absent: null, star with { X = X + offX, Y = Y + offY }, shared: []).ShouldNotBeNull();
+
+        foreach (var along in new[] { -30.0, -18.0, -11.0, 11.0, 18.0, 30.0 })
+        {
+            var read = spikes.At(0, -offX, along - offY);
+            output.WriteLine($"{along} px: {read:F1} noises, drawn with {Bent(along, 0.0, 8.0):F1}");
+            read.ShouldBe(Bent(along, 0.0, 8.0), Math.Max(1.5, 0.12 * Bent(along, 0.0, 8.0)));
+        }
+    }
+
+    /// <summary>Just past a burnt top the first rows can stand several noises low, as both of the Rosette photo's stars with a line have them.</summary>
+    [Fact]
+    public void ALineIsReadWhereItsFirstRowsStandLow()
+    {
+        var (planes, star) = Photo(static (dx, dy) => Bent(dy, dx, 20.0) - (dy > 8.0 && dy < 12.5 && Math.Abs(dx) < 1.5 ? 14.0 : 0.0));
+
+        var spikes = EdgeSpikes.Read(planes, Side, Side, absent: null, star, shared: []).ShouldNotBeNull();
+
+        foreach (var along in new[] { -20.0, 20.0 })
+        {
+            output.WriteLine($"{along} px: {spikes.At(0, 0.0, along):F1} noises, drawn with {Bent(along, 0.0, 20.0):F1}");
+            spikes.At(0, 0.0, along).ShouldBe(Bent(along, 0.0, 20.0), 1.5);
+        }
+    }
+
+    /// <summary>Nebula that rises across the star stands over one side of its column and not over the other, as beside the Trapezium on a photo of Orion.</summary>
+    [Fact]
+    public void GroundThatRisesAcrossTheStarIsNoLine()
+    {
+        // Its first rows stand low on one half, so that it is not refused from 9 px and the second look is asked.
+        var (planes, star) = Photo(static (dx, dy) => dx > -2.0 ? Bent(dy, 0.0, 30.0) - (dy > 8.0 && dy < 12.5 ? 20.0 : 0.0) : 0.0);
+
+        EdgeSpikes.Read(planes, Side, Side, absent: null, star, shared: []).ShouldBeNull();
+    }
+
+    /// <summary>A star of the Horsehead photo has nebula that rises along the upper half of its line.</summary>
+    [Fact]
+    public void ALineWithNebulaRisingFurtherOutAlongOneHalfIsKept()
+    {
+        var (planes, star) = Photo(static (dx, dy) => Bent(dy, dx, 20.0) + (8.0 * Math.Clamp((-dy - 20.0) / 10.0, 0.0, 1.0) * Math.Exp(-dx * dx / 2.4)));
+
+        var spikes = EdgeSpikes.Read(planes, Side, Side, absent: null, star, shared: []).ShouldNotBeNull();
+
+        spikes.At(0, 0.0, 14.0).ShouldBe(Bent(14.0, 0.0, 20.0), 1.5);
+    }
+
     /// <summary>A ray that is not along the sensor's side has more light on both sides of the star, a line with a neighbour close beside it on one.</summary>
     [Fact]
     public void ANeighbourCloseBesideItHidesNoLine()

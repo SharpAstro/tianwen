@@ -29,8 +29,8 @@ internal readonly record struct BrightStar(double X, double Y, double[] Heights,
 /// <para>
 /// The highest stars count for the most, so a few of them can say it alone. On a photo of the Sculptor galaxy four by its lower edge did, where an off-axis guider's
 /// prism stands: they have a line up and down, one of them five times as much of it as the next, and the others lost what they never had. So the stars are asked one
-/// by one whether they share it, and each counts for as much as it can tell. There half of them did, and on photos whose stars do share one more than four in five.
-/// What only some have is each one's own (<see cref="EdgeSpikes"/>).
+/// by one whether they share it, and each counts for as much as it can tell. There half of them did, and on photos whose stars do share one more than two in three,
+/// from 69 to 88 in 100 by colour on a photo of LDN 1622. What only some have is each one's own (<see cref="EdgeSpikes"/>).
 /// </para>
 /// </remarks>
 internal sealed class SharedSpikes
