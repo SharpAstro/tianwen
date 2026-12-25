@@ -199,6 +199,27 @@ public class SessionFlatsTests(ITestOutputHelper output)
         ctx.Session.Phase.ShouldBe(SessionPhase.Failed);
     }
 
+    /// <summary>Cancelled while it asks whether the panel is on, a run is one that was cancelled, and not one that found nobody at the switch.</summary>
+    [Fact(Timeout = 60_000)]
+    public async Task RunFlatsOnlyAsync_CancelledAtTheQuestion_IsCancelled()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var ctx = await SessionTestHelper.CreateSessionAsync(
+            output, configuration: SessionTestHelper.DefaultConfiguration with
+            {
+                FlatSource = FlatIlluminationSource.Calibrator,
+                SetpointCCDTemperature = new SetpointTemp(20, SetpointTempKind.Normal),
+                WarmCamerasOnSessionEnd = false,
+            }, withManualCover: true, cancellationToken: ct);
+        using var cancelled = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        ctx.Session.PromptRequested += (_, _) => cancelled.Cancel();
+
+        await ctx.Session.RunFlatsOnlyAsync(TwilightPeriod.Dusk, cancelled.Token);
+
+        ctx.Session.Phase.ShouldBe(SessionPhase.Aborted);
+        ctx.Session.FailureReason.ShouldBeNull();
+    }
+
     [Fact(Timeout = 30_000)]
     public async Task TakeFlatsAsync_NoCalibrator_SkipsWithoutWritingFlats()
     {
