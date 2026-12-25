@@ -340,9 +340,13 @@ it is waited for ([below](#a-connection-that-is-gone)); one that is only silent 
 - **A park command that fails is no refusal yet** (`SendToParkAsync`). It is lost with its reply or with the connection, which some drivers find out only then,
   and OnStep's waits for the park, so it fails over a reply that is lost on the way. So the mount is asked whether it is parked, or moves, and is waited for. One
   that says that it stands and is not parked is told once more, and so is one that a new connection stopped on its way. One that refuses twice is left standing,
-  as the log says. A SkyWatcher's park throws at the first command of its gotos that the board does not take, or it would
-  read as parked with its axes standing; it counts its gotos from where the axes stand as it is given again.
-- **"Not parked" counts once the mount itself has answered since it was told.** A SkyWatcher's driver says it from memory and an LX200's always, so a mount that
+  as the log says. A SkyWatcher's park throws at the first command of its gotos that the board does not take, and counts its
+  gotos from where the axes stand as it is given again.
+- **Parked is a mount that says so and no longer slews.** ASCOM has a driver say the first before the second, and there are drivers that say it as the mount sets
+  out, as TianWen's own for the SkyWatcher did until 12.0: a run that lets go on that word lets go of a mount on its way. A run asks for both in `SendToParkAsync`;
+  everybody else parks through `MountPark.ParkAsync` (the node's job, the end of a polar alignment), which gives up a mount that has stood for ten seconds without
+  saying that it is parked, since somebody stopped it, or it never says so (an LX200).
+- **"Not parked" counts once the mount itself has answered since it was told.** A SkyWatcher's driver says it from memory where its park was cut short, and an LX200's always, so a mount that
   gave no answer read as one that refused, or was on its way, and nobody was told. Whether it moves, every driver of a mount that slews asks the mount. One that
   gives no answer is given up after `MaxDeviceSilence`: counted in looks alone that took hours, where each look ran into its driver's timeout.
 - **So is it on the way there, and before the first target.** The slew to where the run focuses and the one to where the guider calibrates

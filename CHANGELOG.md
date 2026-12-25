@@ -380,6 +380,16 @@ does not help the target is pointed and centred anew. A camera that failed as th
 there. Such a refusal ended flats asked for by hand with "Unexpected error", and a run went on without its flats. Flats asked for by hand while the mount is
 parked and a run may not unpark it say so now; they blamed a device that would not connect.
 
+**Flats started by hand say what is missing.** Where the twilight was over, the mount cannot slew, or no panel was switched on, they took nothing and
+ended as "Flats complete". Such a run has failed now, and says why and what to do: "It is too late for evening sky flats. They are taken until the Sun is 14°
+below the horizon, and it is 20° below the horizon now." Where only some filters got theirs, the others are named, and `tianwen flats` answers with exit code 2.
+
+**A SkyWatcher is parked when it is there.** TianWen said "parked" as the mount set out, up to a minute early, which is too early for a roof that closes on that
+word. A run let go of the mount then, and the next evening it was asked about as a mount that had lost its power, or the run ended at that question with nobody
+there. A mount that tracks on by itself after a slew turned away from its park position all day. It says so once it stands there now, as ASCOM asks, and slews
+until then. A polar alignment that ends with a park keeps the mount until it is parked, and a park that somebody stops is told as stopped after ten seconds, where
+it was waited for five minutes.
+
 **PHD2 guides with the profile chosen in the Equipment tab.** It guided with whichever one stood in PHD2, since TianWen compared the chosen name with itself.
 A chosen profile that PHD2 does not have ends the start of a run, which says so. A profile with `#`, `?` or `%` in its name has to be chosen once more: its
 name was cut or changed in the guider's address.
