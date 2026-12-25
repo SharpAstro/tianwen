@@ -72,6 +72,11 @@ public class WireframeSweepTests
 
     public static TheoryData<string> Tabs => [.. Scenarios.Keys];
 
+    // The guide graph's two traces keep their colours in every theme, by the owner's choice (docs/plans/colour-theme.md), and the guider's tab names them.
+    public static TheoryData<string> TabsWithoutTheGuideGraph => [.. Scenarios.Keys.Where(static tab => tab != GuiderScene)];
+
+    private const string GuiderScene = "guider";
+
     // Draws a frame and hands back what drew it.
     private delegate Task<IPixelWidget> Draw(WireframeRenderer renderer, RectF32 content, float scale);
 
@@ -81,7 +86,7 @@ public class WireframeSweepTests
 
     private static readonly Dictionary<string, Draw> Scenarios = new Dictionary<string, Draw>(StringComparer.Ordinal)
     {
-        ["guider"] = (renderer, content, scale) =>
+        [GuiderScene] = (renderer, content, scale) =>
         {
             var tab = new GuiderTab<RgbaImage>(renderer) { DpiScale = scale, FontPath = AppFace.Text };
             tab.Render(RunningSession(), content, new FakeTimeProviderWrapper(Now));
@@ -1055,23 +1060,13 @@ public class WireframeSweepTests
     }
 
     /// <summary>
-    /// What stands on the screen all night spends no blue in the night theme: <c>GuiThemeTests</c> asks that of the palette, and a tab can still paint a colour
-    /// of its own. (The guide graph's traces keep theirs in every theme, by the owner's choice; none is drawn here.)
+    /// No screen spends blue in the night theme: <c>GuiThemeTests</c> asks that of the palette, and a tab can still paint a colour of its own, as the atlas and
+    /// the planner's chart did. What this surface does not draw is asked elsewhere: the atlas's stars and Milky Way are the GPU's (<c>SkyMapNightGpuTests</c>), and
+    /// the glyphs that take a face of their own are <c>AltitudeChartNightTests</c>' and <c>NightGlyphTintCaptureTests</c>'.
     /// </summary>
     [Theory]
-    [InlineData("live session, observing")]
-    [InlineData("live session, focused")]
-    // The atlas too: all of it but its stars, which this surface does not draw, and its planets' dots, none of which is in these views (SkyMapColors).
-    [InlineData("sky map")]
-    [InlineData("sky map, search open")]
-    [InlineData("sky map, layer palette")]
-    [InlineData("sky map, selected object")]
-    [InlineData("sky map, the Sun's goto asks")]
-    // And the planner, its chart with it (the chart's glyphs, which take a face of their own, are AltitudeChartNightTests').
-    [InlineData("planner")]
-    [InlineData(PlannerNightScene)]
-    [InlineData("planner, suggestions open")]
-    public async Task WhatStandsOnTheScreenAllNightSpendsNoBlue(string tab)
+    [MemberData(nameof(TabsWithoutTheGuideGraph))]
+    public async Task NoScreenSpendsBlueAtNight(string tab)
     {
         try
         {

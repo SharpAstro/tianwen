@@ -10,6 +10,7 @@ using SharpAstro.Jpeg;
 using SharpAstro.Png;
 using SharpAstro.Raster;
 using TianWen.Lib.Devices;
+using TianWen.Lib.Imaging;
 
 namespace TianWen.Lib.Astrometry.Catalogs;
 
@@ -17,19 +18,16 @@ namespace TianWen.Lib.Astrometry.Catalogs;
 public sealed record ObjectPicture(int Width, int Height, byte[] Rgba)
 {
     /// <summary>
-    /// The picture as its own light in one hue, for a screen that spends no other: each pixel's luminance (the Rec. 709 weights the GPU shaders tint with) in
-    /// <paramref name="hue"/>, its alpha as it was. Another picture: this one keeps its colours.
+    /// The picture as its own light in one hue, for a screen that spends no other (<see cref="OneHue"/>), its alpha as it was. Another picture: this one keeps its
+    /// colours.
     /// </summary>
     public ObjectPicture InHue(RGBAColor32 hue)
     {
         var tinted = new byte[Rgba.Length];
         for (var i = 0; i + 3 < tinted.Length; i += 4)
         {
-            var light = ((0.2126f * Rgba[i]) + (0.7152f * Rgba[i + 1]) + (0.0722f * Rgba[i + 2])) / 255f;
-            tinted[i] = (byte)((light * hue.Red) + 0.5f);
-            tinted[i + 1] = (byte)((light * hue.Green) + 0.5f);
-            tinted[i + 2] = (byte)((light * hue.Blue) + 0.5f);
-            tinted[i + 3] = Rgba[i + 3];
+            var pixel = new RGBAColor32(Rgba[i], Rgba[i + 1], Rgba[i + 2], Rgba[i + 3]).InHue(hue);
+            (tinted[i], tinted[i + 1], tinted[i + 2], tinted[i + 3]) = (pixel.Red, pixel.Green, pixel.Blue, pixel.Alpha);
         }
         return this with { Rgba = tinted };
     }

@@ -608,9 +608,9 @@ stands as everything chosen does (`GuiTheme.Chosen`), where it was blue; the swa
 their hues, moved until each is seen on its button. A panel over the picture is 95 % opaque where it was 85 %: with that much of a
 black or a white picture showing through, its headings were 4.0:1 in Light and its dimmed words 3.5:1 in Dark.
 
-`WhatStandsOnTheScreenAllNightSpendsNoBlue` reads the pixels of a session's whole view in Night, and of the atlas's, which
-`NightSpendsNoBlue` (the palette alone) could not: a cooling chart on a ground of its own had kept its blue-black there, and was a
-black slab in Light.
+`NoScreenSpendsBlueAtNight` reads the pixels of every screen the sweep draws, which `NightSpendsNoBlue` (the palette alone) could
+not: a cooling chart on a ground of its own had kept its blue-black there, and was a black slab in Light. It began with a running
+session's view, and has read all of them since 2026-12-25 but the guider's, whose graph keeps its two hues.
 
 ## What is chosen at night, and what has the focus (2026-12-23)
 
@@ -691,8 +691,9 @@ The photo alone was a fifth of the Orion view's light.
   and that every word is at least 3.4:1 on every sky of the night, and refuses a colour written in a file of the atlas.
 - **A colour is asked for where it is drawn, never kept.** A marker keeps which KIND of object it is, so F12 reaches the ones that were
   gathered by day and gathers nothing again. The instance buffer of the markers has the column in its key.
-- **What glows is its own light in one hue**, Night's accent (`SkyMapColors.Tint`). The shaders get it in the view's block (`SkyMapUbo`).
-  They give it to the stars only where the block says so (`tintsStars`), which is the solar system's backdrop, where the stars are scenery.
+- **What glows is its own light in one hue**, Night's accent (`SkyMapColors.Tint`). The shaders get it in the view's block (`SkyMapUbo`), and
+  what is drawn on the CPU asks `OneHue`. They give it to the stars only where the block says so (`tintsStars`), which is the solar system's
+  backdrop, where the stars are scenery.
   An object's photo is recoloured as it is loaded (`ObjectPicture.InHue`), so F12 loads it again out of the store's file.
 - **The sky is black while the Sun is below -18 degrees**, and lighter by a step for each twilight, up to a tenth of the text's hue by day:
   as light as leaves the dimmest name at 3.4:1.
@@ -728,8 +729,7 @@ chart and cost about the light of the focus's amber at the most, for the six who
   well; at night that step is another target's colour.
 - **A category that something else tells apart needs no set of its own**: `GuiTheme.InHueAtNight` gives its own light in the night's hue.
   The weather band's fills take it (#2856), where the glyph on each says which weather it is.
-- `AltitudeChartNightTests` holds the measures, and reads the pixels of a chart with nine targets, every weather and the Moon for blue. The
-  screen sweep reads the planner's.
+- `AltitudeChartNightTests` holds the measures, and reads the pixels of a chart with nine targets, every weather and the Moon for blue.
 
 The cameras' traces on the Live Session tab were done before this: the accent and the dim ink, where the column says which camera it is. The
 guide graph's two keep the day's, as decided below.

@@ -4,6 +4,7 @@ using DIR.Lib;
 using SharpAstro.Raster;
 using TianWen.Lib.Astrometry;
 using TianWen.Lib.Astrometry.Catalogs;
+using TianWen.Lib.Imaging;
 using TianWen.Lib.Imaging.Planetary;
 
 namespace TianWen.UI.Abstractions;
@@ -135,8 +136,7 @@ public static class PlanetDiscSprite
             var (r, g, b) = (linear[i * 4] / a, linear[(i * 4) + 1] / a, linear[(i * 4) + 2] / a);
             if (nightTint is { } tint)
             {
-                var luminance = (0.2126f * r) + (0.7152f * g) + (0.0722f * b);
-                (r, g, b) = (luminance * tint.Red / 255f, luminance * tint.Green / 255f, luminance * tint.Blue / 255f);
+                (r, g, b) = OneHue.Of(r, g, b, tint);
             }
             rgba[i * 4] = ToByte(r);
             rgba[(i * 4) + 1] = ToByte(g);

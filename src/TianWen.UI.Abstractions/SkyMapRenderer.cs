@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using SharpAstro.Raster;
 using TianWen.Lib.Astrometry.Catalogs;
+using TianWen.Lib.Imaging;
 
 namespace TianWen.UI.Abstractions
 {
@@ -79,9 +80,9 @@ namespace TianWen.UI.Abstractions
             var (r, g, b) = SkyMapProjection.StarColor(bv);
             if (tint is { } ink)
             {
-                // Night: the star's luminance in the tint, the GPU shaders' Rec. 709 weights.
-                var luma = ((0.2126f * r) + (0.7152f * g) + (0.0722f * b)) / 255f;
-                (r, g, b) = ((byte)(luma * ink.Red), (byte)(luma * ink.Green), (byte)(luma * ink.Blue));
+                // Night: the star's luminance in the tint, as the GPU's shaders draw it.
+                var seen = new RGBAColor32(r, g, b).InHue(ink);
+                (r, g, b) = (seen.Red, seen.Green, seen.Blue);
             }
             var iRadius = Math.Max(1, (int)(radius + 0.5f));
 

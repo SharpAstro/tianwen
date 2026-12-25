@@ -2,6 +2,7 @@ using System;
 using DIR.Lib;
 using SharpAstro.Fonts.Rendering;
 using SharpAstro.Raster;
+using TianWen.Lib.Imaging;
 
 namespace TianWen.UI.Abstractions
 {
@@ -567,17 +568,7 @@ namespace TianWen.UI.Abstractions
         /// (<see cref="UiPalette.Accent"/>), as the Milky Way and an object's photo are drawn (<see cref="SkyMapColors.Tint"/>). Categories of one light look alike
         /// then, so something else has to say which is which.
         /// </summary>
-        public static RGBAColor32 InHueAtNight(RGBAColor32 color)
-        {
-            if (State is not UiThemeState.Night)
-            {
-                return color;
-            }
-
-            var light = (0.2126f * color.RedF) + (0.7152f * color.GreenF) + (0.0722f * color.BlueF);
-            var hue = Palette.Accent;
-            return RGBAColor32.FromFloat(light * hue.RedF, light * hue.GreenF, light * hue.BlueF, color.AlphaF);
-        }
+        public static RGBAColor32 InHueAtNight(RGBAColor32 color) => State is UiThemeState.Night ? color.InHue(Palette.Accent) : color;
 
         /// <summary>Ink legible on <see cref="SkyBand"/>, which is dark whatever the theme.</summary>
         /// <remarks>
