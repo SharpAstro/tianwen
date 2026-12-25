@@ -2172,37 +2172,48 @@ about. Finds under 12 noises in the strip of 8 px along the step, and in a strip
 In a photo's very last rows the false stars stayed: 410 of 410 on the luminance of Orion of 2022-12-03. Few frames of a stack reach those rows. So they are brighter than the
 photo beside them and up to ten times as noisy, and the finder weighs a source against the sky and the noise of a block of the photo. Half of its height of its own such a peak
 has all the same: there are only a few such rows, and the middle one of its eight sides lies past them. Further in, beside a step of a few noises, a part of the peaks passed that
-rule too: 108 in 8 px on the luminance of Vela, where 8 px elsewhere hold 30.
+rule too: 109 in 8 px on the luminance of Vela, where 8 px elsewhere hold 30.
 
 **Along the row the sky and the noise are the same everywhere** (`FrameEdges`). A source up to 20 noises high that is no catalogued star has to stand over its own row by four of
 that row's own noises (over its column, where the end or the step lies to a side). Both are read under the finder's filter, 40 px to either side or more. It is asked in two places:
 
 - **Within 10 px of where the photo or its data ends.** Judged by Gaia at three places along the edges of the Lagoon and of Omega Centauri, 153 of 160 false finds do not stand so
   high, and 12 of the 16 faint stars there that our catalogue lacks. Farther in, without a step, it would be the stars that go: from 30 px on 54 of 140, and one of 13 false finds.
-- **On the upper side of a step**, up to 140 px from the photo's ends: to the one side the row's level goes on, to within half a pixel's noise from 3 to 8 px away, and to the other it
-  is lower by 1.2 of them or more, 11 to 14 px away. Beside the one of Vela's luminance 160 of 203 false finds go by it, and 34 of 119 stars. Those stand less than four noises over
-  their column, and elsewhere the finder asks for five, so it does not find such a star there either. From 200 to 500 px farther in none of 1,634 finds changed its fate. On nine
-  photos without such a step it would take one of 22,639 stars that the catalogue lacks.
+- **On the upper side of a step**, within 10 px of it and 140 px of the photo's ends. A step is told by how sharp it is: the level of the rows falls by 1.2 noises of a pixel or more from
+  one row to the next but one, and by three times more than over the two rows before those and the two after. Beside those of Vela's
+  luminance 175 of 228 false finds go by it, and 44 of 148 stars. These stand less than four noises over their column, and elsewhere the finder asks for five, so it does not find
+  such a star there either. From 200 to 500 px farther in none of 1,635 finds changed its fate. Near the edges of two stacks of the Lagoon, 12 to 150 px inside, 69 of 89 false finds
+  go, and 8 of 217 stars that the catalogue lacks. So near the ends of five other photos (M83's field, Ophiuchus, the Pleiades, the Small Magellanic Cloud, the Helix) Gaia's fields
+  hold 185 such stars, and none of them goes.
+
+**Why near the ends only.** A nebula seldom ends that sharply along a row of the sensor, and in a bright one it happens. Looked for all over the photo, the rule would leave 211 of the
+3,363 stars standing that the catalogue lacks in the Tarantula and the Lagoon, one in 16, and none on four other photos. A bright nebula that reaches a photo's end still pays that
+there. A first form of the rule asked for a level that goes on evenly to the one side for 8 px. It passed over a plateau of 10 px between two steps and a ridge of three rows before
+one, both on the colour photo of Vela.
 
 Catalogued stars are not asked, for 620 of the 2,162 under 12 noises in the last 10 px of 13 photos do not stand so high over their row.
 
-| photo | finds in the 8 px at the end, before | now | in 8 px elsewhere |
-|---|---|---|---|
-| Rosette, 2021-12-31 | 544 | 0 | 43 |
-| Centaurus A, luminance, 2022-03-12 | 474 | 65 | 142 |
-| Orion, luminance, 2022-12-03 | 410 | 8 | 15 |
-| Omega Centauri, 2026-02-20 | 330 | 24 | 81 |
-| Horsehead, 2025-10-28 | 179 | 23 | 26 |
-| Lagoon, 2025-05-25, second half of the night | 157 | 31 | 39 |
-| Pleiades, 2025-10-28 | 115 | 8 | 17 |
-| Helix, 2025-08-09, the night and its first half | 106 and 109 | 5 and 4 | 2 |
-| Vela, luminance, 2022-12-03 | 106 | 1 | 30 |
-| Helix, luminance, 2024-08-12 | 41 | 0 | 2 |
+| photo | where | finds in 8 px, before | now | in 8 px elsewhere |
+| --- | --- | --- | --- | --- |
+| Rosette, 2021-12-31 | right end | 544 | 0 | 42 |
+| Centaurus A, luminance, 2022-03-12 | upper end | 474 | 65, 60 of them catalogued stars | 141 |
+| Orion, luminance, 2022-12-03 | upper end | 410 | 8 | 15 |
+| Omega Centauri, 2026-02-20 | upper end | 330 | 24 | 82 |
+| Horsehead, 2025-10-28 | upper end | 179 | 23 | 26 |
+| Lagoon, 2025-05-25, second half of the night | step at x 3848 | 157 | 30 | 37 |
+| Pleiades, 2025-10-28 | lower end | 115 | 8 | 16 |
+| Helix, 2025-08-09, the whole night | upper end | 106 | 5 | 2 |
+| Helix, 2025-08-09, its first half | upper end | 109 | 4 | 2 |
+| Helix, 2025-08-09, its second half | left end | 46 | 1 | 1 |
+| Helix, luminance, 2024-08-12 | right end | 41 | 0 | 2 |
+| the same | step at x 3240 | 17 | 2 | 2 |
+| Vela, luminance, 2022-12-03 | right end | 106 | 1 | 30 |
+| the same | step at x 3064 | 109 | 25 | 30 |
+| Vela, colour, 2022-12-03 | step at y 3037 | 94 | 30, 27 of them catalogued stars | 40 |
+| the same | step at x 3010 | 103 | 65, 53 of them catalogued stars | 42 |
 
-Of the stars that the catalogue has there none goes for it, but for a few that the search finds at just 5 noises one time and not the other.
-
-**What stays:** further in, a step that is lower than those of the first rule. The luminance photo of Vela has 108 finds at one, 60 px from its end, where 8 px elsewhere hold 30, and the
-Helix by luminance 17, where they hold 2.
+On the 21 photos that were made again no strip of 8 px along an end or a step holds a row of them any more; where one has two or three times as many finds without a catalogued star as
+the others there is no step, and they lie in clumps round bright stars. Of the 70,210 sources on the Ophiuchus photo two changed their fate, of the 58,003 on the one of M83 nine.
 
 ### R1: the injector
 

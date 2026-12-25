@@ -370,8 +370,8 @@ public static class ClassicalStarRemover
 
     // There a small source that it has no star for has to stand over its own row of the photo, by this many of that row's noises (FrameEdges). At three places
     // along the edges of the Lagoon and of Omega Centauri 153 of the 160 finds that Gaia has no star for do not, and 12 of the 16 it has one for. From 30 px
-    // on it would be the stars that go: 54 of 140, and one of the 13 others. There it is asked beside a step in the frame count only. Beside the one of Vela's
-    // luminance photo 160 of 203 false finds fall by it, and 34 of 119 stars, which would not have been found elsewhere either: there the finder asks for five.
+    // on it would be the stars that go: 54 of 140, and one of the 13 others. There it is asked beside a step in the frame count only. Beside those of Vela's
+    // luminance photo 175 of 228 false finds fall by it, and 44 of 148 stars, which would not have been found elsewhere either: there the finder asks for five.
     private const double LeastOverItsRow = 4.0;
 
     // How many times as bright a star is as what it leaves behind of itself, at least.

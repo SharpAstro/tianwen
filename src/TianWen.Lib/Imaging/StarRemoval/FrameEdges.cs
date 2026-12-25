@@ -23,10 +23,11 @@ internal static class FrameEdges
     // With fewer pixels than this the row says nothing.
     private const int LeastPixels = 20;
 
-    // A step is looked for so near the photo's end. On the one side of the source its row's level goes on, to within so many noises of a pixel, and on the other it is
-    // lower by so many. A slope, as a nebula's, is no step: where it falls that much on the one side, it rises on the other.
-    private const int StepWithinPx = 140, LevelFromPx = 3, LevelToPx = 8, LowerFromPx = 11, LowerToPx = 14;
-    private const double MostUneven = 0.5, LeastStep = 1.2;
+    // A step: the level of the rows falls by so many noises of a pixel from one row to the next but one, and by so many times more than over the two rows before those and
+    // the two after. A nebula seldom ends that sharply along a row of the sensor: looked for all over the photo it would have cost one in 16 of the stars that the
+    // catalogue lacks in the Tarantula and the Lagoon, and none on four other photos. So it is asked near the photo's ends only, where it cost none of 185 on five.
+    private const int StepWithinPx = 140;
+    private const double LeastStep = 1.2, LeastSharpness = 3.0;
 
     /// <summary>
     /// How many noises of its own row the pixel at (<paramref name="x"/>, <paramref name="y"/>) stands over that row, or over its column where the photo's end or the
@@ -97,35 +98,34 @@ internal static class FrameEdges
             return spread > 0 ? (SmoothedAt(line.X, line.Y) - middle) / (StatisticsHelper.MAD_TO_SD * spread) : double.NaN;
         }
 
-        // Whether the line lies on the upper side of a step that runs along it.
+        // Whether the line lies on the upper side of a step that runs along it, within ReachPx.
         public bool IsAboveAStep(Line line, int half)
         {
-            Span<double> own = [LevelOf(line.Beside(-1), half), LevelOf(line, half), LevelOf(line.Beside(1), half)];
-            var level = StatisticsHelper.MedianFast(own);
-            var noise = NoiseOf(line, half);
-            if (!(noise > 0) || !double.IsFinite(level))
+            var least = LeastStep * NoiseOf(line, half);
+            if (!(least > 0))
             {
                 return false;
             }
+            // The levels of the lines from so many on the one side to so many on the other; a step that far away is looked at to two lines past its foot.
+            const int Beside = ReachPx + 4;
+            Span<double> levels = stackalloc double[(2 * Beside) + 1];
+            for (var across = -Beside; across <= Beside; across++)
+            {
+                levels[across + Beside] = LevelOf(line.Beside(across), half);
+            }
             foreach (var side in (ReadOnlySpan<int>)[-1, 1])
             {
-                if (Math.Abs(MeanLevel(line, half, side * LevelFromPx, side * LevelToPx) - level) <= MostUneven * noise
-                    && level - MeanLevel(line, half, -side * LowerFromPx, -side * LowerToPx) >= LeastStep * noise)
+                for (var away = 0; away <= ReachPx; away++)
                 {
-                    return true;
+                    var (before, top, foot, after) = (levels[Beside + (side * (away - 2))], levels[Beside + (side * away)], levels[Beside + (side * (away + 2))],
+                        levels[Beside + (side * (away + 4))]);
+                    if (top - foot >= Math.Max(least, LeastSharpness * Math.Max(Math.Abs(before - top), Math.Abs(foot - after))) && levels[Beside] - foot >= least)
+                    {
+                        return true;
+                    }
                 }
             }
             return false;
-        }
-
-        private double MeanLevel(Line line, int half, int from, int to)
-        {
-            var (sum, step) = (0.0, Math.Sign(to));
-            for (var across = from; across != to + step; across += step)
-            {
-                sum += LevelOf(line.Beside(across), half);
-            }
-            return sum / (Math.Abs(to - from) + 1);
         }
 
         // The middle of a line's pixels; NaN where it has too few.

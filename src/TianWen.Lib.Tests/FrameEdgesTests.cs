@@ -67,21 +67,32 @@ public class FrameEdgesTests(ITestOutputHelper output)
     [InlineData("where the data ends", 100, 14, true)]
     [InlineData("on the upper side of a step", 160, 60, true)]
     [InlineData("on the lower side of a step", 176, 60, false)]
+    [InlineData("on a ridge before a step", 163, 60, true)]
+    [InlineData("between two steps", 160, 60, true)]
     [InlineData("on a slope", 160, 60, false)]
+    [InlineData("on a steep slope", 160, 60, false)]
     public void ASourceIsWeighedAgainstItsRowOnlyWhereAPartOfTheFramesEnds(string where, int x, int y, bool isWeighed)
     {
-        // 200 by 120 pixels; the first ten rows hold no data, and there is a hole of 5 by 5 pixels within ten of (60, 40). A step is as high as the noise is four
-        // times, and lies at column 165; a slope falls by as much from 12 px before that to 12 px behind it.
+        // 200 by 120 pixels; the first ten rows hold no data, and there is a hole of 5 by 5 pixels within ten of (60, 40). A step is four noises high and lies at
+        // column 165; a slope falls by as much over 24 px, and a steep one, as in a bright nebula, by nearly three over every two.
         const int Width = 200, Height = 120;
+        float GroundOf(int column) => where switch
+        {
+            "on the upper side of a step" or "on the lower side of a step" => column >= 165 ? -1.2f : 0f,
+            "on a ridge before a step" => column >= 165 ? -1.2f : column >= 162 ? 0.8f : 0f,
+            "between two steps" => column >= 165 ? -1.2f : column >= 156 ? 0f : 1.2f,
+            "on a slope" => -1.2f * Math.Clamp((column - 153) / 24f, 0f, 1f),
+            "on a steep slope" => -0.4f * column,
+            _ => 0f,
+        };
         var (light, absent, rng) = (new float[Width * Height], new BitMatrix(Height, Width), new Random(3));
         for (var i = 0; i < light.Length; i++)
         {
             var (row, column) = Math.DivRem(i, Width);
-            light[i] = 100f + (float)rng.NextDouble() - (where.EndsWith("a step", StringComparison.Ordinal) && column >= 165 ? 1.2f
-                : where == "on a slope" ? 1.2f * Math.Clamp((column - 153) / 24f, 0f, 1f) : 0f);
+            light[i] = 200f + (float)rng.NextDouble() + GroundOf(column);
             absent[row, column] = row < 10 || (Math.Abs(row - 40) < 3 && Math.Abs(column - 66) < 3);
         }
-        light[(y * Width) + x] = 130f;
+        light[(y * Width) + x] += 30f;
 
         var noises = FrameEdges.NoisesOverItsRow(light, Width, Height, absent, x, y, fwhm: 2.4);
         output.WriteLine($"{where}: {noises:F1}");
