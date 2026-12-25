@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Immutable;
+using System.Linq;
 using TianWen.Lib.Stat;
 
 namespace TianWen.Lib.Imaging.StarRemoval;
@@ -20,7 +21,9 @@ namespace TianWen.Lib.Imaging.StarRemoval;
 /// </para>
 /// <para>
 /// A sensor whose pixels have small lenses in rows and columns gives every bright star a faint cross of the same kind. On four photos of a QSI camera 57 of 199 have
-/// it up and down and 45 left and right, and none in any of the slanted directions. Where a photo's stars share it <see cref="SharedSpikes"/> has it already.
+/// it up and down and 45 left and right, and none in any of the slanted directions. Where a photo's stars share it <see cref="SharedSpikes"/> has it already, and no
+/// star is asked for another along it: beside the cross of a spider on a photo of Omega Centauri nine of 81 stars were given one, and it changed no more than a
+/// noise of what was left there, as often for the worse.
 /// </para>
 /// </remarks>
 internal sealed class EdgeSpikes
@@ -100,7 +103,9 @@ internal sealed class EdgeSpikes
     /// <param name="planes">The photo's colours, row by row.</param>
     /// <param name="absent">The pixels without data.</param>
     /// <param name="star">The star, bright enough to have light of its own <see cref="FromPx"/> px from its middle.</param>
-    public static EdgeSpikes? Read(float[][] planes, int width, int height, BitMatrix? absent, in BrightStar star)
+    /// <param name="shared">Where the spikes point that all of the photo's stars have, degrees (<see cref="SharedSpikes.Degrees"/>). Those are out already, and
+    /// along a side of the sensor that one of them runs along no line is asked for: what is left there is by how much this star's spike is unlike the others'.</param>
+    public static EdgeSpikes? Read(float[][] planes, int width, int height, BitMatrix? absent, in BrightStar star, ImmutableArray<double> shared)
     {
         const int Half = MostPx + BesideToPx + 6;
         const int Side = (2 * Half) + 1;
@@ -130,6 +135,10 @@ internal sealed class EdgeSpikes
         var reach = 0;
         foreach (var isUpright in (ReadOnlySpan<bool>)[true, false])
         {
+            if (shared.Any(degrees => Math.Abs(Math.IEEERemainder(degrees - (isUpright ? 90 : 0), 180)) <= RaysTilt))
+            {
+                continue;
+            }
             var about = new About(Side, star.X - x0, star.Y - y0, isUpright);
             if (Find(all, about, star.Noise) is not { } slope)
             {

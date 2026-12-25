@@ -55,7 +55,7 @@ public class EdgeSpikesTests(ITestOutputHelper output)
         }
         var (planes, star) = Photo(Drawn, channels: 2);
 
-        var spikes = EdgeSpikes.Read(planes, Side, Side, absent: null, star).ShouldNotBeNull();
+        var spikes = EdgeSpikes.Read(planes, Side, Side, absent: null, star, shared: []).ShouldNotBeNull();
 
         spikes.Count.ShouldBe(1);
         foreach (var along in new[] { -30.0, -18.0, -11.0, 11.0, 18.0, 30.0 })
@@ -72,13 +72,25 @@ public class EdgeSpikesTests(ITestOutputHelper output)
         }
     }
 
+    /// <summary>What all of a photo's stars have is out before one of them is asked, and what is left along it is by how much this star's is unlike the others'.</summary>
+    [Theory]
+    [InlineData(87.0, 177.0, false)]
+    [InlineData(177.0, 177.0, true)]
+    [InlineData(45.0, 135.0, true)]
+    public void AlongASideThatASharedSpikeRunsAlongNoneIsAskedFor(double one, double other, bool isAsked)
+    {
+        var (planes, star) = Photo(static (dx, dy) => Bent(dy, dx, 25.0));
+
+        (EdgeSpikes.Read(planes, Side, Side, absent: null, star, shared: [one, other]) is not null).ShouldBe(isAsked);
+    }
+
     /// <summary>A ray that is not along the sensor's side has more light on both sides of the star, a line with a neighbour close beside it on one.</summary>
     [Fact]
     public void ANeighbourCloseBesideItHidesNoLine()
     {
         var (planes, star) = Photo(static (dx, dy) => Bent(dy, dx, 20.0) + (150.0 * Math.Exp(-(((dx - 3.0) * (dx - 3.0)) + ((dy - 24.0) * (dy - 24.0))) / 2.4)));
 
-        var spikes = EdgeSpikes.Read(planes, Side, Side, absent: null, star).ShouldNotBeNull();
+        var spikes = EdgeSpikes.Read(planes, Side, Side, absent: null, star, shared: []).ShouldNotBeNull();
 
         output.WriteLine($"14 px over the star {spikes.At(0, 0.0, -14.0):F1} noises, under it {spikes.At(0, 0.0, 14.0):F1}, drawn with {Bent(14.0, 0.0, 20.0):F1}; at the neighbour {spikes.At(0, 3.0, 24.0):F1}");
         spikes.At(0, 0.0, -14.0).ShouldBe(Bent(14.0, 0.0, 20.0), 1.5);
@@ -113,6 +125,6 @@ public class EdgeSpikesTests(ITestOutputHelper output)
             _ => 0.0,
         });
 
-        EdgeSpikes.Read(planes, Side, Side, absent: null, star).ShouldBeNull();
+        EdgeSpikes.Read(planes, Side, Side, absent: null, star, shared: []).ShouldBeNull();
     }
 }

@@ -2453,7 +2453,8 @@ public static class ClassicalStarRemover
         private void TakeSpikesOut()
         {
             var places = new BitMatrix(_height, _width);
-            if (SharedSpikes.Read(_work, _width, _height, _absent, _brightest, ct, logger) is { } shared)
+            var shared = SharedSpikes.Read(_work, _width, _height, _absent, _brightest, ct, logger);
+            if (shared is not null)
             {
                 foreach (var star in _brightest)
                 {
@@ -2465,7 +2466,7 @@ public static class ClassicalStarRemover
                     _brightest.Length, string.Join(", ", shared.Degrees.Select(static d => d.ToString("F0", CultureInfo.InvariantCulture))), shared.ReachPx);
             }
             var own = new EdgeSpikes?[_brightest.Length];
-            ParallelFor.Run(own.Length, i => own[i] = EdgeSpikes.Read(_work, _width, _height, _absent, _brightest[i]));
+            ParallelFor.Run(own.Length, i => own[i] = EdgeSpikes.Read(_work, _width, _height, _absent, _brightest[i], shared?.Degrees ?? []));
             ct.ThrowIfCancellationRequested();
             var those = new List<string>();
             for (var i = 0; i < own.Length; i++)

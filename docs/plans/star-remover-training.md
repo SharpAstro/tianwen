@@ -2160,6 +2160,10 @@ it alone. On the Sculptor photo they did, and all the others lost a line that th
 it where both of its sides hold at least half of that middle, and it counts for as much as it can tell: fully where that light is four times its own scatter
 over all directions, and less with the square of it where it is not. Two in three must have it. SHARES_BY_PHOTO
 
+**Along a side that a shared spike runs along no star is asked for one of its own.** The shared one is out by then, and what is left there is by how much this star's is
+unlike the others'. Beside the cross of the spider on the photo of Omega Centauri nine of 81 stars were given a line in a trial. It changed what was left there by a
+noise or so, as often for the worse.
+
 ### R1: the injector
 
 Designed 2026-10-03, before any code, from R0's plates and the exporter as it stands
