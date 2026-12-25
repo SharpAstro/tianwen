@@ -10,10 +10,10 @@ using static TianWen.Lib.Tests.ClassicalStarRemoverTests;
 namespace TianWen.Lib.Tests;
 
 /// <summary>
-/// A stack's last rows, where few frames reach: brighter and several times as noisy as the photo beside them, and every peak of their noise was a star to the
-/// builder of the truth plates (<see cref="LastRows"/>, #2936).
+/// Where a part of a stack's frames ends: its last rows, brighter and several times as noisy as the photo beside them. Every peak of the noise there was a star to the
+/// builder of the truth plates (<see cref="FrameEdges"/>, #2936). A step in the sky further in is <see cref="NebulaKnotsTests.AStepInAStacksFrameCountIsNoRowOfStars"/>'s.
 /// </summary>
-public class LastRowsTests(ITestOutputHelper output)
+public class FrameEdgesTests(ITestOutputHelper output)
 {
     // The drawn photo's data ends this far within it, and so many of its rows before that hold few frames.
     private const int End = Size - Ring, Rows = 4;
@@ -56,7 +56,7 @@ public class LastRowsTests(ITestOutputHelper output)
         }
     }
 
-    /// <summary>One bright pixel of a photo of plain noise, and how many noises of its row it stands over that row: only where the photo ends near it.</summary>
+    /// <summary>One bright pixel of a photo of plain noise, and how many noises of its row it stands over that row: only where a part of the frames ends near it.</summary>
     [Theory]
     [InlineData("in the open", 100, 60, false)]
     [InlineData("in the last row", 100, 119, true)]
@@ -65,20 +65,25 @@ public class LastRowsTests(ITestOutputHelper output)
     [InlineData("in the first column", 0, 60, true)]
     [InlineData("beside a hole", 60, 40, false)]
     [InlineData("where the data ends", 100, 14, true)]
-    public void ASourceIsWeighedAgainstItsRowOnlyWhereThePhotoEnds(string where, int x, int y, bool isWeighed)
+    [InlineData("on the upper side of a step", 160, 60, true)]
+    [InlineData("on the lower side of a step", 176, 60, false)]
+    [InlineData("on a slope", 160, 60, false)]
+    public void ASourceIsWeighedAgainstItsRowOnlyWhereAPartOfTheFramesEnds(string where, int x, int y, bool isWeighed)
     {
-        // 200 by 120 pixels; the first ten rows hold no data, and there is a hole of 5 by 5 pixels within ten of (60, 40).
+        // 200 by 120 pixels; the first ten rows hold no data, and there is a hole of 5 by 5 pixels within ten of (60, 40). A step is as high as the noise is four
+        // times, and lies at column 165; a slope falls by as much from 12 px before that to 12 px behind it.
         const int Width = 200, Height = 120;
         var (light, absent, rng) = (new float[Width * Height], new BitMatrix(Height, Width), new Random(3));
         for (var i = 0; i < light.Length; i++)
         {
-            light[i] = 100f + (float)rng.NextDouble();
             var (row, column) = Math.DivRem(i, Width);
+            light[i] = 100f + (float)rng.NextDouble() - (where.EndsWith("a step", StringComparison.Ordinal) && column >= 165 ? 1.2f
+                : where == "on a slope" ? 1.2f * Math.Clamp((column - 153) / 24f, 0f, 1f) : 0f);
             absent[row, column] = row < 10 || (Math.Abs(row - 40) < 3 && Math.Abs(column - 66) < 3);
         }
         light[(y * Width) + x] = 130f;
 
-        var noises = LastRows.NoisesOverItsRow(light, Width, Height, absent, x, y, fwhm: 2.4);
+        var noises = FrameEdges.NoisesOverItsRow(light, Width, Height, absent, x, y, fwhm: 2.4);
         output.WriteLine($"{where}: {noises:F1}");
         if (isWeighed)
         {

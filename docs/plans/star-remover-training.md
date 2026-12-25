@@ -2167,17 +2167,24 @@ about. Finds under 12 noises in the strip of 8 px along the step, and in a strip
 | Helix, 2025-08-09, the second | 109 | 106 | 2 |
 | Lagoon, 2025-05-25, the second half of the night | 479 | 157 | 39 |
 
-#### In a photo's last rows a source has to stand over its own row (2026-12-25, #2936)
+#### Where a part of the frames ends, a source has to stand over its own row (2026-12-25, #2936)
 
 In a photo's very last rows the false stars stayed: 410 of 410 on the luminance of Orion of 2022-12-03. Few frames of a stack reach those rows. So they are brighter than the
 photo beside them and up to ten times as noisy, and the finder weighs a source against the sky and the noise of a block of the photo. Half of its height of its own such a peak
-has all the same: there are only a few such rows, and the middle one of its eight sides lies past them.
+has all the same: there are only a few such rows, and the middle one of its eight sides lies past them. Further in, beside a step of a few noises, a part of the peaks passed that
+rule too: 108 in 8 px on the luminance of Vela, where 8 px elsewhere hold 30.
 
-**Along the row the noise is the same everywhere** (`LastRows`). Within 10 px of where the photo or its data ends, a source up to 20 noises high that is no catalogued star has to
-stand over its own row by four of that row's own noises (over its column, where the end lies to a side). Both are read under the finder's filter, 40 px to either side or more. Judged by
-Gaia at three places along the edges of the Lagoon and of Omega Centauri, 153 of 160 false finds do not, and 12 of the 16 faint stars there that our catalogue lacks. Farther in it would be
-the stars that go: from 30 px on 54 of 140, and one of 13 false finds. Catalogued stars are not asked, for 620 of the 2,162 under 12 noises in the last 10 px of 13 photos do not
-stand so high over their row.
+**Along the row the sky and the noise are the same everywhere** (`FrameEdges`). A source up to 20 noises high that is no catalogued star has to stand over its own row by four of
+that row's own noises (over its column, where the end or the step lies to a side). Both are read under the finder's filter, 40 px to either side or more. It is asked in two places:
+
+- **Within 10 px of where the photo or its data ends.** Judged by Gaia at three places along the edges of the Lagoon and of Omega Centauri, 153 of 160 false finds do not stand so
+  high, and 12 of the 16 faint stars there that our catalogue lacks. Farther in, without a step, it would be the stars that go: from 30 px on 54 of 140, and one of 13 false finds.
+- **On the upper side of a step**, up to 140 px from the photo's ends: to the one side the row's level goes on, to within half a pixel's noise from 3 to 8 px away, and to the other it
+  is lower by 1.2 of them or more, 11 to 14 px away. Beside the one of Vela's luminance 160 of 203 false finds go by it, and 34 of 119 stars. Those stand less than four noises over
+  their column, and elsewhere the finder asks for five, so it does not find such a star there either. From 200 to 500 px farther in none of 1,634 finds changed its fate. On nine
+  photos without such a step it would take one of 22,639 stars that the catalogue lacks.
+
+Catalogued stars are not asked, for 620 of the 2,162 under 12 noises in the last 10 px of 13 photos do not stand so high over their row.
 
 | photo | finds in the 8 px at the end, before | now | in 8 px elsewhere |
 |---|---|---|---|

@@ -366,11 +366,12 @@ public static class ClassicalStarRemover
 
     // Where that the catalogue has no star proves nothing: this many of a giant's radii (its plateau and rim) from its centre, and this
     // near where the photo ends.
-    private const double GiantFlankRadii = 4.0, EndReachPx = LastRows.ReachPx;
+    private const double GiantFlankRadii = 4.0, EndReachPx = FrameEdges.ReachPx;
 
-    // There a small source that it has no star for has to stand over its own row of the photo, by this many of that row's noises (LastRows). At three places
+    // There a small source that it has no star for has to stand over its own row of the photo, by this many of that row's noises (FrameEdges). At three places
     // along the edges of the Lagoon and of Omega Centauri 153 of the 160 finds that Gaia has no star for do not, and 12 of the 16 it has one for. From 30 px
-    // on it would be the stars that go: 54 of 140, and one of the 13 others.
+    // on it would be the stars that go: 54 of 140, and one of the 13 others. There it is asked beside a step in the frame count only. Beside the one of Vela's
+    // luminance photo 160 of 203 false finds fall by it, and 34 of 119 stars, which would not have been found elsewhere either: there the finder asks for five.
     private const double LeastOverItsRow = 4.0;
 
     // How many times as bright a star is as what it leaves behind of itself, at least.
@@ -2837,15 +2838,16 @@ public static class ClassicalStarRemover
         // What the catalogue says of a source, without its "no star" where that proves nothing: there the source is judged by its form.
         // On a giant's flank, its lumps and the roots of its spikes are sources of their own. The witness knows a star's flank as far as a common
         // star's reaches, and Lambda Centauri's plateau alone is wider: what lay 12 to 25 px from its centre stayed as nebulae, and with it a
-        // part of its glow and a spike. And near where the photo ends, a star may have its centre past the end, or its image is cut. There its row says
-        // whether the source is anything at all, on a photo without a catalogue as well. It is read before the fits, which touch only their own tile's ground.
+        // part of its glow and a spike. And near where the photo ends, a star may have its centre past the end, or its image is cut. There, and beside
+        // a step in the frame count, its row says whether the source is anything at all, on a photo without a catalogue as well. It is read before the fits, which
+        // touch only their own tile's ground.
         private CatalogueFinding WhereItCounts(PointSource s, CatalogueFinding finding, List<(double X, double Y, double Radius, int SeedX, int SeedY)> giants)
         {
             if (finding.Word is CatalogueWord.Star)
             {
                 return finding;
             }
-            if (s.Significance <= MostNoisesAsked && LastRows.NoisesOverItsRow(_lum, _width, _height, _absent, s.PeakX, s.PeakY, lumPsf.Fwhm) < LeastOverItsRow)
+            if (s.Significance <= MostNoisesAsked && FrameEdges.NoisesOverItsRow(_lum, _width, _height, _absent, s.PeakX, s.PeakY, lumPsf.Fwhm) < LeastOverItsRow)
             {
                 finding = finding with { IsNoiseOfItsRow = true };
             }
