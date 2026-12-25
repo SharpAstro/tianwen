@@ -369,6 +369,7 @@ internal sealed class FakeMountDriver(FakeDevice fakeDevice, IServiceProvider se
 
     public async ValueTask SetTrackingAsync(bool tracking, CancellationToken cancellationToken)
     {
+        ThrowIfUnplugged();
         if (tracking) _atHome = false;
         using var @lock = await _sem.AcquireLockAsync(cancellationToken);
         if (tracking && RefusesTracking)
@@ -411,9 +412,11 @@ internal sealed class FakeMountDriver(FakeDevice fakeDevice, IServiceProvider se
     /// <summary>Test seam: how many more times the connected mount says it is not parked once told to park, as one on its way there does.</summary>
     internal int ParkTakesPolls { get; set; }
 
+    private bool IsOnItsWayToPark => _isParked && Connected && ParkTakesPolls > 0;
+
     public ValueTask<bool> AtParkAsync(CancellationToken cancellationToken)
     {
-        if (_isParked && Connected && ParkTakesPolls > 0)
+        if (IsOnItsWayToPark)
         {
             ParkTakesPolls--;
             return Answer(false);
@@ -421,11 +424,23 @@ internal sealed class FakeMountDriver(FakeDevice fakeDevice, IServiceProvider se
         return Answer(_isParked);
     }
 
+    /// <summary>Test seam: what a park command fails with, where it does; the mount is not parked then.</summary>
+    internal Func<Exception>? ParkFault { get; set; }
+
+    /// <summary>Test seam: what happens once the mount took a park command and is there.</summary>
+    internal Action? Parked { get; set; }
+
     public ValueTask ParkAsync(CancellationToken cancellationToken)
     {
+        ThrowIfUnplugged();
+        if (ParkFault is { } fault)
+        {
+            return ValueTask.FromException(fault());
+        }
         _isTracking = false;
         _isParked = true;
         _atHome = true;
+        Parked?.Invoke();
         return ValueTask.CompletedTask;
     }
 
@@ -645,12 +660,19 @@ internal sealed class FakeMountDriver(FakeDevice fakeDevice, IServiceProvider se
     // --- Slewing ---
 
     public ValueTask<bool> IsSlewingAsync(CancellationToken cancellationToken)
-        => Answer(_isSlewing || Volatile.Read(ref _axisTimer) is not null);
+        => Answer(_isSlewing || Volatile.Read(ref _axisTimer) is not null || IsOnItsWayToPark);
 
     public ValueTask AbortSlewAsync(CancellationToken cancellationToken)
     {
+        ThrowIfUnplugged();
         _isSlewing = false;
         Interlocked.Exchange(ref _slewTimer, null)?.Dispose();
+        if (IsOnItsWayToPark)
+        {
+            // A park that is cut short is no park.
+            _isParked = false;
+            ParkTakesPolls = 0;
+        }
         // An abort stops axis motion too, as ASCOM's does.
         (_primaryAxisRate, _secondaryAxisRate) = (0, 0);
         Interlocked.Exchange(ref _axisTimer, null)?.Dispose();
@@ -664,6 +686,7 @@ internal sealed class FakeMountDriver(FakeDevice fakeDevice, IServiceProvider se
         {
             throw new InvalidOperationException("Mount is not connected");
         }
+        ThrowIfUnplugged();
 
         if (SlewFault is { } fault)
         {
@@ -773,6 +796,7 @@ internal sealed class FakeMountDriver(FakeDevice fakeDevice, IServiceProvider se
 
     public async ValueTask SyncRaDecAsync(double ra, double dec, CancellationToken cancellationToken)
     {
+        ThrowIfUnplugged();
         _atHome = false;
         using var @lock = await _sem.AcquireLockAsync(cancellationToken);
         _ra = ra;

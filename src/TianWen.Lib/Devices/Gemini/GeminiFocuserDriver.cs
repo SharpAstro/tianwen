@@ -60,13 +60,17 @@ internal sealed class GeminiFocuserDriver(GeminiFocuserDevice device, IServicePr
     // used to return was taken as a value, so a move-wait read "not moving" and stopped polling while the
     // focuser travelled on (#781).
     public async ValueTask<int> GetPositionAsync(CancellationToken cancellationToken = default)
-        => _conn is not { IsOpen: true } conn
+        => ConnectionToAsk() is not { } conn
             ? int.MinValue
             : await GeminiFocuserProtocol.GetPositionAsync(conn, cancellationToken).ConfigureAwait(false) ?? throw NoValidReply(":00#");
 
     public async ValueTask<bool> GetIsMovingAsync(CancellationToken cancellationToken = default)
-        => _conn is { IsOpen: true } conn
+        => ConnectionToAsk() is { } conn
             && (await GeminiFocuserProtocol.GetIsMovingAsync(conn, cancellationToken).ConfigureAwait(false) ?? throw NoValidReply(":01#"));
+
+    // The open connection, or null while the focuser is not connected. Connected without one, it is gone, a fault like any other missing reply.
+    private ISerialConnection? ConnectionToAsk()
+        => _conn is { IsOpen: true } conn ? conn : _connected ? throw new IOException($"The connection to {device.DisplayName} is gone") : null;
 
     private IOException NoValidReply(string command) => new($"{device.DisplayName}: no valid reply to {command}");
 
@@ -94,7 +98,7 @@ internal sealed class GeminiFocuserDriver(GeminiFocuserDevice device, IServicePr
 
     public async Task BeginMoveAsync(int position, CancellationToken cancellationToken = default)
     {
-        if (_conn is not { IsOpen: true } conn)
+        if (ConnectionToAsk() is not { } conn)
         {
             throw new InvalidOperationException($"{device.DisplayName} is not connected");
         }
@@ -109,7 +113,7 @@ internal sealed class GeminiFocuserDriver(GeminiFocuserDevice device, IServicePr
 
     public async Task BeginHaltAsync(CancellationToken cancellationToken = default)
     {
-        if (_conn is { IsOpen: true } conn)
+        if (ConnectionToAsk() is { } conn)
         {
             await GeminiFocuserProtocol.HaltAsync(conn, cancellationToken).ConfigureAwait(false);
         }
@@ -125,6 +129,9 @@ internal sealed class GeminiFocuserDriver(GeminiFocuserDevice device, IServicePr
 
     public bool Connected => _connected;
 
+    /// <inheritdoc/>
+    public bool ConnectionLost => _connected && _conn is not { CanExchange: true };
+
     public DeviceType DriverType => DeviceType.Focuser;
 
     public IExternal External { get; } = serviceProvider.GetRequiredService<IExternal>();
@@ -139,25 +146,30 @@ internal sealed class GeminiFocuserDriver(GeminiFocuserDevice device, IServicePr
         // re-enumerated port) keeps reporting IsOpen until an actual read/write fails. Re-verify with the
         // cheap :02# handshake so a reconnect (e.g. ResilientCall's fault callback) rebuilds the connection
         // instead of no-opping against a dead handle. TryClose evicts it from IExternal's per-address cache.
-        if (_conn is { IsOpen: true } existing)
+        // One that is known to be gone is not asked first.
+        if (_conn is { } existing)
         {
-            string? identity = null;
-            try
+            if (existing.CanExchange)
             {
-                identity = await GeminiFocuserProtocol.IdentifyAsync(existing, cancellationToken).ConfigureAwait(false);
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException)
-            {
-                Logger.LogWarning(ex, "Gemini Focuser {DeviceId}: liveness handshake threw on a nominally open connection.", device.DeviceId);
+                string? identity = null;
+                try
+                {
+                    identity = await GeminiFocuserProtocol.IdentifyAsync(existing, cancellationToken).ConfigureAwait(false);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    Logger.LogWarning(ex, "Gemini Focuser {DeviceId}: liveness handshake threw on a nominally open connection.", device.DeviceId);
+                }
+
+                if (identity == GeminiFocuserProtocol.PresentReply)
+                {
+                    _connected = true;
+                    return;
+                }
+
+                Logger.LogWarning("Gemini Focuser {DeviceId}: open connection did not answer the handshake; rebuilding the connection.", device.DeviceId);
             }
 
-            if (identity == GeminiFocuserProtocol.PresentReply)
-            {
-                _connected = true;
-                return;
-            }
-
-            Logger.LogWarning("Gemini Focuser {DeviceId}: open connection did not answer the handshake; rebuilding the connection.", device.DeviceId);
             await existing.TryCloseAsync().ConfigureAwait(false);
             _conn = null;
         }

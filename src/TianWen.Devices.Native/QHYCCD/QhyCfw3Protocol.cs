@@ -34,6 +34,9 @@ internal sealed class QhyCfw3Connection(ISerialConnection serial)
 
     public ValueTask<bool> TryCloseAsync() => serial.TryCloseAsync();
 
+    /// <summary>As <see cref="ISerialConnection.CanExchange"/>, of the port underneath.</summary>
+    public bool CanExchange => serial.CanExchange;
+
     /// <summary>
     /// Asks for the firmware's date (yyyyMMdd), up to <paramref name="asks"/> times, 2 s apart where nothing comes. Null where nobody answers like a
     /// QHYCFW3 of September 2014 or later; an older one knows no questions.

@@ -382,6 +382,21 @@ public class OnStepMountTests(ITestOutputHelper outputHelper)
         (await mount.IsTrackingAsync(ct)).ShouldBe(false); // parking stops tracking
     }
 
+    // From far away that takes minutes on a mount that slews slowly. After one of them the park read as failed, with the mount on its way.
+    [Fact(Timeout = 60_000)]
+    public async Task GivenOnStepFarFromItsParkWhenParkingItIsWaitedForMinutes()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var fakeExternal = new FakeExternal(outputHelper, new FakeTimeProviderWrapper());
+        await using var mount = new FakeOnStepMountDriver(MakeDevice(48.2, 16.3), fakeExternal.BuildServiceProvider());
+        await mount.ConnectAsync(ct);
+        mount.SerialDevice.ShouldNotBeNull().ParkDuration = TimeSpan.FromMinutes(3);
+
+        await mount.ParkAsync(ct);
+
+        (await mount.AtParkAsync(ct)).ShouldBeTrue();
+    }
+
     [Theory(Timeout = 60_000)]
     [InlineData(48.2, 16.3)]
     public async Task GivenParkedOnStepMountWhenUnparkingItPollsGuStatusUntilNotParked(double siteLat, double siteLong)

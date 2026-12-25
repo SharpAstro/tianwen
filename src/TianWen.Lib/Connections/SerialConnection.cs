@@ -35,7 +35,7 @@ internal sealed class SerialConnection : ISerialConnection
 
     private readonly ISerialPort _port;
     private readonly ILogger _logger;
-    private readonly SemaphoreSlim _semaphore = new SemaphoreSlim(1, 1);
+    private readonly ExchangeLock _lock = new();
 
     internal SerialConnection(ISerialPort port, Encoding encoding, ILogger logger)
     {
@@ -65,6 +65,25 @@ internal sealed class SerialConnection : ISerialConnection
 
     public bool IsOpen => _port.IsOpen;
 
+    // Closed here, so that whatever the port says from then on is the close's doing.
+    private volatile bool _closed;
+
+    // Set by the I/O that shows it and cleared by a reply: a device that answers is there.
+    private volatile bool _gone;
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// Told by an I/O that fails, since nothing else says it at once. A port whose device was unplugged may say itself that it is not open any more, and
+    /// one whose device is back under the same name fails like any dead handle: the library reads its name as listed and has no word for it.
+    /// </remarks>
+    public bool IsLost => !_closed && (_gone || _port.HasAbandonedIo || !_port.IsOpen);
+
+    /// <summary>
+    /// Notes what a failed I/O says of the port: every fault of the library's but a device that did not answer in time and a reply that was refused
+    /// means that nothing goes through it any more.
+    /// </summary>
+    private void NoteFault(Exception ex) => _gone |= ex is SerialException and not (SerialTimeoutException or SerialFramingException);
+
     /// <inheritdoc />
     public TimeSpan ReplyTimeout { get; set; } = ISerialConnection.DefaultReplyTimeout;
 
@@ -88,23 +107,26 @@ internal sealed class SerialConnection : ISerialConnection
     /// <inheritdoc />
     public bool HasAnswered => _hasAnswered;
 
-    public ValueTask<ResourceLock> WaitAsync(CancellationToken cancellationToken) => _semaphore.AcquireLockAsync(cancellationToken);
+    public ValueTask<ResourceLock> WaitAsync(CancellationToken cancellationToken) => _lock.WaitAsync(DisplayName, cancellationToken);
 
     public async ValueTask<bool> TryWriteAsync(ReadOnlyMemory<byte> data, CancellationToken cancellationToken)
     {
+        // A port that is gone is said once: until it is opened again, every poll of its driver ends up here.
+        var saidAlready = IsLost;
         try
         {
             await _port.WriteAsync(data, cancellationToken).ConfigureAwait(false);
         }
         catch (SerialIoAbandonedException)
         {
-            _logger.LogWarning("{Port} never completed the write of {Message}; the port is marked as not completing I/O.",
+            _logger.Log(saidAlready ? LogLevel.Debug : LogLevel.Warning, "{Port} never completed the write of {Message}; the port is marked as not completing I/O.",
                 DisplayName, Render(data.Span));
             return false;
         }
         catch (Exception ex) when (ex is SerialException or ObjectDisposedException or OperationCanceledException)
         {
-            _logger.LogError(ex, "Error while sending message {Message} to serial device on serial port {Port}", Render(data.Span), DisplayName);
+            _logger.Log(saidAlready ? LogLevel.Debug : LogLevel.Error, ex, "Error while sending message {Message} to serial device on serial port {Port}", Render(data.Span), DisplayName);
+            NoteFault(ex);
             return false;
         }
 
@@ -125,6 +147,7 @@ internal sealed class SerialConnection : ISerialConnection
         {
             var bytesRead = await _port.ReadTerminatedAsync(message, terminators, ReplyTimeout, cancellationToken).ConfigureAwait(false);
             _hasAnswered = true;
+            _gone = false;
             // The terminator is consumed, not stored; shown as a marker so e.g. LX200 "On-Step#" reads as the wire did.
             LogTraffic("<--", Render(message.Span[..bytesRead]) + "<term>");
             return bytesRead;
@@ -140,6 +163,7 @@ internal sealed class SerialConnection : ISerialConnection
         {
             // Try* contract: failures are the return value. A cancelled read is the caller's own budget (a probe
             // timeout, a driver's deadline); a removed device, a closed port or a driver fault is the rest.
+            NoteFault(ex);
             LogReadFailure(ex);
             _logger.LogDebug(ex, "TryReadTerminatedRawAsync failed on {Port}", DisplayName);
             return -1;
@@ -160,11 +184,13 @@ internal sealed class SerialConnection : ISerialConnection
         {
             await _port.ReadExactlyAsync(message, ReplyTimeout, cancellationToken).ConfigureAwait(false);
             _hasAnswered = true;
+            _gone = false;
             LogTraffic("<--", $"{Render(message.Span)} ({message.Length})");
             return true;
         }
         catch (Exception ex) when (ex is SerialException or ObjectDisposedException or OperationCanceledException)
         {
+            NoteFault(ex);
             LogReadFailure(ex);
             _logger.LogDebug(ex, "TryReadExactlyRawAsync failed on {Port}", DisplayName);
             return false;
@@ -190,6 +216,7 @@ internal sealed class SerialConnection : ISerialConnection
         catch (Exception ex) when (ex is SerialException or ObjectDisposedException)
         {
             // A port closed or removed between probes: the next probe fails cleanly on its own write.
+            NoteFault(ex);
             _logger.LogDebug(ex, "DiscardInBuffer failed on {Port}", DisplayName);
         }
     }
@@ -200,10 +227,11 @@ internal sealed class SerialConnection : ISerialConnection
     /// </summary>
     public async ValueTask<bool> TryCloseAsync()
     {
+        _closed = true;
         var closed = await _port.CloseAsync().ConfigureAwait(false);
-        // As the old transport did: a waiter on the exchange lock of a closed connection fails at once rather than
-        // waiting on a port that will not answer again.
-        _semaphore.Dispose();
+        // A waiter on the exchange lock of a closed connection fails at once rather than waiting on a port that will
+        // not answer again.
+        _lock.Close();
         if (!closed)
         {
             _logger.LogWarning("{Port} did not close in time (pending I/O the driver never completed); abandoning the handle.", DisplayName);

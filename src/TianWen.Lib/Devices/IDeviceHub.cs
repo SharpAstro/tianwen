@@ -27,7 +27,8 @@ public interface IDeviceHub : IAsyncDisposable
     /// <summary>
     /// Returns the hub's connected driver for <paramref name="device"/>, connecting one first when there is none.
     /// <para>
-    /// A driver the hub holds that went DOWN (a serial glitch mid-night, a run's <c>Finalise</c> disconnecting it) is
+    /// A driver the hub holds that went DOWN (a serial glitch mid-night, a run's <c>Finalise</c> disconnecting it), or whose
+    /// connection is gone (<see cref="IDeviceDriver.ConnectionLost"/>, but not under a run, which opens it itself), is
     /// RECONNECTED, the same instance, while the device's URI is unchanged: a run still holds that instance, and a new
     /// one would be a second driver on the device (#806). Only a changed URI under the same key builds a new driver,
     /// releasing the old one, and never while a run leases the device: the run keeps its instance. That case exists only

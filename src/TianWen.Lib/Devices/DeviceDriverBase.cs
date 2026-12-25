@@ -1,6 +1,7 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using System;
+using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -95,51 +96,117 @@ internal abstract class DeviceDriverBase<TDevice, TDeviceInfo>(TDevice device, I
 
     public bool Connected => Volatile.Read(ref _connectionState) == CONNECTED;
 
+    // Set by a call whose failure shows it (NoteConnectionLost), and by a reopen that has not succeeded. Cleared once the device is open again.
+    private bool _connectionLost;
+
+    /// <inheritdoc/>
+    public bool ConnectionLost => Connected && (Volatile.Read(ref _connectionLost) || TransportIsLost);
+
+    /// <summary>Whether the connection itself says that it is gone, for a driver that holds one that can (<see cref="Connections.ISerialConnection.IsLost"/>).</summary>
+    protected virtual bool TransportIsLost => false;
+
+    /// <summary>
+    /// For a driver whose SDK or server says it in the answer to a call: the device was removed, or does not know this connection any more. The next
+    /// connect opens it again. Never for a call that got no answer, which says nothing about the connection.
+    /// </summary>
+    /// <param name="reason">What the SDK or the server said.</param>
+    protected void NoteConnectionLost(string reason)
+    {
+        if (Connected && !Interlocked.Exchange(ref _connectionLost, true))
+        {
+            Logger.LogWarning("{DeviceId} ({DisplayName}): its connection is gone, {Reason}", _device.DeviceId, _device.DisplayName, reason);
+        }
+    }
+
+    /// <summary>
+    /// For a driver about to answer for its device, from memory or with a neutral value: fails instead while the connection is gone, since a run would
+    /// take the answer for the device's own.
+    /// </summary>
+    /// <exception cref="IOException">The connection is gone.</exception>
+    protected void ThrowIfConnectionLost()
+    {
+        if (ConnectionLost)
+        {
+            throw ConnectionGone();
+        }
+    }
+
+    /// <summary>What <see cref="ThrowIfConnectionLost"/> throws, for a call that answers with a task that failed.</summary>
+    protected IOException ConnectionGone() => new($"The connection to {_device.DisplayName} is gone");
+
+    /// <summary>
+    /// True while a connect opens a device again whose connection was lost, for an initialisation that has to tell the two apart: what a first connect
+    /// sets up from nothing may be what the user of the driver has set since.
+    /// </summary>
+    protected bool IsReopening { get; private set; }
+
     /// <summary>
     /// Opens the transport and initialises the device. A connect that fails, whether the transport would not open or the
     /// initialisation refused or threw, closes what it opened and throws, leaving the driver not connected, so the next
     /// connect runs the whole of it again rather than reading as a success (#806).
     /// </summary>
+    /// <remarks>
+    /// A connected driver whose connection is lost is opened again the same way, and stays <see cref="Connected"/> all the while, also when that fails: it goes on
+    /// failing what it is asked, and the next connect tries again. Not connected, it would answer with neutral values instead, which a run
+    /// takes for the device's.
+    /// </remarks>
     public async ValueTask ConnectAsync(CancellationToken cancellationToken = default)
     {
         await _transition.WaitAsync(cancellationToken);
         try
         {
-            if (Volatile.Read(ref _connectionState) == CONNECTED)
+            var reopening = Volatile.Read(ref _connectionState) == CONNECTED;
+            if (reopening && !ConnectionLost)
             {
                 return;
             }
 
-            // A disconnect that failed left its transport open: closed first, or this would open a second one.
+            // Lost until it is open again, whatever a connection that is closed by then says of itself.
+            Volatile.Write(ref _connectionLost, reopening);
+            IsReopening = reopening;
+            var stateOnFailure = reopening ? CONNECTED : CONNECTION_FAILURE;
+
+            // A disconnect that failed left its transport open: closed first, or this would open a second one. So is a lost connection: an SDK hands out
+            // one handle per device and an open port is handed out again, so opened beside the dead one, the device would be reached through that.
             if (Volatile.Read(ref _connectionId) is var stale and not CONNECTION_ID_UNKNOWN)
             {
                 await ReleaseFailedConnectionAsync(stale);
             }
 
-            Volatile.Write(ref _connectionState, CONNECTING);
+            if (!reopening)
+            {
+                Volatile.Write(ref _connectionState, CONNECTING);
+            }
+
             bool connectSuccess;
             int connectionId;
             try
             {
                 TDeviceInfo connectedInfo;
                 (connectSuccess, connectionId, connectedInfo) = await DoConnectDeviceAsync(cancellationToken);
-                PublishDeviceInfo(connectedInfo);
+                if (connectSuccess || !reopening)
+                {
+                    PublishDeviceInfo(connectedInfo);
+                }
+                // else: the closed connection stays published. With none at all, the driver would answer as one that was never connected.
             }
             catch
             {
-                Volatile.Write(ref _connectionState, CONNECTION_FAILURE);
+                Volatile.Write(ref _connectionState, stateOnFailure);
                 throw;
             }
 
             if (!connectSuccess)
             {
-                Volatile.Write(ref _connectionState, CONNECTION_FAILURE);
+                Volatile.Write(ref _connectionState, stateOnFailure);
                 throw ConnectFailure();
             }
 
             // CONNECTED while it initialises, since an initialisation talks to the device through the driver's own
             // members, and they may ask whether it is connected; the connection id is the one it was opened with.
             Volatile.Write(ref _connectionId, connectionId);
+            Volatile.Write(ref _connectionLost, false);
+            OnDeviceInfoPublished();
             Volatile.Write(ref _connectionState, CONNECTED);
 
             Exception? initFailure = null;
@@ -159,7 +226,8 @@ internal abstract class DeviceDriverBase<TDevice, TDeviceInfo>(TDevice device, I
                 // A device that would not initialise is not connected, and the transport it was reached through goes
                 // back: left open, a retry found the driver CONNECTED and skipped init, and its disconnect was handed
                 // no connection id to close.
-                Volatile.Write(ref _connectionState, CONNECTION_FAILURE);
+                Volatile.Write(ref _connectionLost, reopening);
+                Volatile.Write(ref _connectionState, stateOnFailure);
                 await ReleaseFailedConnectionAsync(connectionId);
 
                 // The driver's own reason in the message, not only the inner exception: a job's Error and the GUI show
@@ -171,6 +239,7 @@ internal abstract class DeviceDriverBase<TDevice, TDeviceInfo>(TDevice device, I
         }
         finally
         {
+            IsReopening = false;
             _transition.Release();
         }
     }
@@ -193,6 +262,19 @@ internal abstract class DeviceDriverBase<TDevice, TDeviceInfo>(TDevice device, I
             var state = Volatile.Read(ref _connectionState);
             if (state != CONNECTED && (state != CONNECTION_FAILURE || Volatile.Read(ref _connectionId) == CONNECTION_ID_UNKNOWN))
             {
+                Volatile.Write(ref _connectionState, DISCONNECTED);
+                return;
+            }
+
+            // A lost connection has no device behind it to disconnect. What is left of it is given back as far as it goes, or it could never be let go of.
+            if (ConnectionLost)
+            {
+                Volatile.Write(ref _connectionState, DISCONNECTING);
+                if (Volatile.Read(ref _connectionId) is var lost and not CONNECTION_ID_UNKNOWN)
+                {
+                    await ReleaseFailedConnectionAsync(lost);
+                }
+
                 Volatile.Write(ref _connectionState, DISCONNECTED);
                 return;
             }
@@ -231,12 +313,12 @@ internal abstract class DeviceDriverBase<TDevice, TDeviceInfo>(TDevice device, I
             // Not the caller's token: a connect cancelled during its initialisation must still close what it opened.
             if (!await DoDisconnectDeviceAsync(connectionId, CancellationToken.None))
             {
-                Logger.LogWarning("Could not close {DeviceId} ({DisplayName}) after a failed connect or disconnect", _device.DeviceId, _device.DisplayName);
+                Logger.LogWarning("Could not close {DeviceId} ({DisplayName}) after a failed connect or disconnect, or a lost connection", _device.DeviceId, _device.DisplayName);
             }
         }
         catch (Exception ex)
         {
-            Logger.LogWarning(ex, "Could not close {DeviceId} ({DisplayName}) after a failed connect or disconnect: {ErrorMessage}", _device.DeviceId, _device.DisplayName, ex.Message);
+            Logger.LogWarning(ex, "Could not close {DeviceId} ({DisplayName}) after a failed connect or disconnect, or a lost connection: {ErrorMessage}", _device.DeviceId, _device.DisplayName, ex.Message);
         }
         finally
         {
@@ -245,7 +327,16 @@ internal abstract class DeviceDriverBase<TDevice, TDeviceInfo>(TDevice device, I
     }
 
     /// <summary>
-    /// Called after a connect is successful, but before the events are issued. Only called once
+    /// Called once an opened device's info is published (<see cref="PublishDeviceInfo"/>) and before it is initialised, for a driver that keeps calls out
+    /// until then: other callers go on asking a device that is opened again, and must not reach the connection before it.
+    /// </summary>
+    protected virtual void OnDeviceInfoPublished()
+    {
+    }
+
+    /// <summary>
+    /// Called after a connect is successful, but before the events are issued. Called once per open: again when a lost connection is opened again
+    /// (<see cref="IsReopening"/>).
     /// </summary>
     /// <param name="cancellationToken"></param>
     /// <returns></returns>

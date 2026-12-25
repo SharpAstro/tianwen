@@ -46,7 +46,7 @@ internal sealed class FakeOnStepSerialDevice : FakeMeadeLX200SerialDevice
     /// Fake time it takes the mount to "complete" parking. Short enough that the
     /// driver's 250 ms poll loop catches one or two <c>I</c> ticks before <c>P</c>.
     /// </summary>
-    private static readonly TimeSpan ParkDuration = TimeSpan.FromMilliseconds(300);
+    internal TimeSpan ParkDuration { get; set; } = TimeSpan.FromMilliseconds(300);
 
     /// <summary>The sky directions a move-axis is running in (<c>e</c>, <c>w</c>, <c>n</c>, <c>s</c>), from <c>:Mx#</c> and <c>:Qx#</c>.</summary>
     internal System.Collections.Immutable.ImmutableHashSet<char> Moving { get; private set; } = [];
@@ -120,6 +120,11 @@ internal sealed class FakeOnStepSerialDevice : FakeMeadeLX200SerialDevice
 
             // Firmware 4.24 refuses a park and a goto while a guide pulse runs (validateGoto in its Goto.ino); OnStepX ends the pulse first.
             case ":hP#" when IsPulseGuiding:
+                _responseBuffer.Append('0');
+                return true;
+
+            // And a park while it moves, be it on a goto or on its way to the park already (park() in its Park.ino). OnStepX takes the second one.
+            case ":hP#" when _isSlewing || CurrentParkState is ParkState.Parking:
                 _responseBuffer.Append('0');
                 return true;
 
@@ -291,8 +296,8 @@ internal sealed class FakeOnStepSerialDevice : FakeMeadeLX200SerialDevice
             _responseBuffer.Append('n');
         }
 
-        // Goto: 'N' = no goto in progress, omit while slewing.
-        if (!_isSlewing)
+        // Goto: 'N' = no goto in progress, omit while slewing. The way to the park is one.
+        if (!_isSlewing && CurrentParkState is not ParkState.Parking)
         {
             _responseBuffer.Append('N');
         }
@@ -327,8 +332,6 @@ internal sealed class FakeOnStepSerialDevice : FakeMeadeLX200SerialDevice
 
     private void BeginPark()
     {
-        // Stop any in-flight slew immediately (real OnStep does this too)
-        _isSlewing = false;
         _atHome = false;
         SetParkState(ParkState.Parking);
 

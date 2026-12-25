@@ -130,9 +130,14 @@ internal abstract partial class SgpMountDriverBase<TDevice>(TDevice device, ISer
     /// <summary>
     /// Always true while connected: the SkyGuider Pro has no tracking-off (a stop resumes tracking), so this asks the mount
     /// nothing. It used to read the status and answer false whenever the reply did not parse, which was every read during a
-    /// move (the mount answers <c>:HRAS02...</c> while moving) and every stale reply (bench, 2026-11-05).
+    /// move (the mount answers <c>:HRAS02...</c> while moving) and every stale reply (bench, 2026-11-05). Of one whose connection is gone nobody
+    /// knows it, and it is this that a run takes for the mount's sign of life.
     /// </summary>
-    public ValueTask<bool> IsTrackingAsync(CancellationToken cancellationToken) => ValueTask.FromResult(Connected);
+    public ValueTask<bool> IsTrackingAsync(CancellationToken cancellationToken)
+    {
+        ThrowIfConnectionLost();
+        return ValueTask.FromResult(Connected);
+    }
 
     public async ValueTask SetTrackingAsync(bool tracking, CancellationToken cancellationToken)
     {
@@ -235,6 +240,7 @@ internal abstract partial class SgpMountDriverBase<TDevice>(TDevice device, ISer
         // record the axis as moving (#1483).
         if (_deviceInfo.SerialDevice is not { IsOpen: true } port)
         {
+            ThrowIfConnectionLost();
             throw new InvalidOperationException("Serial port is not connected");
         }
 
@@ -549,8 +555,12 @@ internal abstract partial class SgpMountDriverBase<TDevice>(TDevice device, ISer
             }
             _isMoving = status.IsMoving;
             _isNorthernHemisphere = status.IsNorthern;
-            _dec = _isNorthernHemisphere ? 90.0 : -90.0;
-            _targetDec = _dec;
+            // Where it points is the driver's own record, which the mount cannot tell: opened again after its connection was lost, it points where it did.
+            if (!IsReopening)
+            {
+                _dec = _isNorthernHemisphere ? 90.0 : -90.0;
+                _targetDec = _dec;
+            }
 
             _trackingSpeed = status.TrackingRate switch
             {
@@ -592,26 +602,10 @@ internal abstract partial class SgpMountDriverBase<TDevice>(TDevice device, ISer
     }
 
     protected override async Task<bool> DoDisconnectDeviceAsync(int connectionId, CancellationToken cancellationToken)
-    {
-        if (connectionId == CONNECTION_ID_EXCLUSIVE)
-        {
-            if (_deviceInfo.SerialDevice is { IsOpen: true } port)
-            {
-                // Taken so no exchange is under way when the port closes, and NOT given back (#1483's item 8, which
-                // read this as a leak): the real connection disposes its semaphore as it closes
-                // (SerialConnection.TryCloseAsync), so a release after the close throws ObjectDisposedException. The
-                // LX200 and SkyWatcher bases close the same way. What is wrong is the transport's: a caller already
-                // waiting for the port when it closes is never woken (#2322).
-                await port.WaitAsync(cancellationToken);
-                return await port.TryCloseAsync();
-            }
-            else if (_deviceInfo.SerialDevice is { })
-            {
-                return true;
-            }
-        }
-        return false;
-    }
+        => connectionId == CONNECTION_ID_EXCLUSIVE && _deviceInfo.SerialDevice is { } port && await port.CloseAfterExchangeAsync(cancellationToken);
+
+    /// <inheritdoc/>
+    protected override bool TransportIsLost => _deviceInfo.SerialDevice is not { CanExchange: true };
 
     #endregion
 
@@ -622,6 +616,7 @@ internal abstract partial class SgpMountDriverBase<TDevice>(TDevice device, ISer
     {
         if (_deviceInfo.SerialDevice is not { IsOpen: true } port)
         {
+            ThrowIfConnectionLost();
             return null;
         }
 
@@ -633,6 +628,7 @@ internal abstract partial class SgpMountDriverBase<TDevice>(TDevice device, ISer
     {
         if (_deviceInfo.SerialDevice is not { IsOpen: true } port)
         {
+            ThrowIfConnectionLost();
             throw new InvalidOperationException("Serial port is not connected");
         }
 
@@ -650,6 +646,10 @@ internal abstract partial class SgpMountDriverBase<TDevice>(TDevice device, ISer
             Logger.LogInformation("SGP answered {Command} with an earlier command's reply; sending each query twice from now on", command);
         }
 
+        if (reply is null)
+        {
+            ThrowIfConnectionLost();
+        }
         return reply;
     }
 

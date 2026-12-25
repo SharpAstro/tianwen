@@ -63,6 +63,9 @@ internal sealed class QfocConnection(ISerialConnection serial)
 
     public ValueTask<bool> TryCloseAsync() => serial.TryCloseAsync();
 
+    /// <summary>As <see cref="ISerialConnection.CanExchange"/>, of the port underneath.</summary>
+    public bool CanExchange => serial.CanExchange;
+
     /// <summary>
     /// Asks who is there, up to <paramref name="asks"/> times: the firmware's date (yyyyMMdd) and the board (1xx is the standard focuser, 2xx the
     /// high precision one), as the controller words them. Null where nobody answers like a QFOC.

@@ -33,7 +33,7 @@ internal sealed class TcpSerialConnection : ISerialConnection
     private readonly IPEndPoint _remoteEndPoint;
     private readonly ITimeProvider _timeProvider;
     private readonly ILogger _logger;
-    private readonly SemaphoreSlim _semaphore = new(1, 1);
+    private readonly ExchangeLock _lock = new();
 
     // Read buffer for terminator search. Sized for typical LX200 responses
     // (longest seen ~30 bytes for :GU# status word). Grows on demand.
@@ -110,6 +110,13 @@ internal sealed class TcpSerialConnection : ISerialConnection
 
     public bool IsOpen { get; private set; }
 
+    // Closed here, so that a read or write the close ended does not count as a link that dropped.
+    private volatile bool _closed;
+
+    /// <inheritdoc />
+    /// <remarks>A link that dropped, or that the far end closed. A far end that went away without a word is told by neither until something is sent.</remarks>
+    public bool IsLost => !_closed && !IsOpen;
+
     /// <inheritdoc />
     public TimeSpan ReplyTimeout { get; set; } = ISerialConnection.DefaultReplyTimeout;
 
@@ -125,7 +132,9 @@ internal sealed class TcpSerialConnection : ISerialConnection
 
     private bool Close()
     {
+        _closed = true;
         IsOpen = false;
+        _lock.Close();
         try
         {
             _stream.Dispose();
@@ -197,7 +206,7 @@ internal sealed class TcpSerialConnection : ISerialConnection
         return ValueTask.CompletedTask;
     }
 
-    public ValueTask<ResourceLock> WaitAsync(CancellationToken cancellationToken) => _semaphore.AcquireLockAsync(cancellationToken);
+    public ValueTask<ResourceLock> WaitAsync(CancellationToken cancellationToken) => _lock.WaitAsync($"The connection to {_remoteEndPoint}", cancellationToken);
 
     public async ValueTask<bool> TryWriteAsync(ReadOnlyMemory<byte> data, CancellationToken cancellationToken)
     {

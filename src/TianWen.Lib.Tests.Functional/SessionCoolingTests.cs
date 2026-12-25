@@ -108,6 +108,27 @@ public class SessionCoolingTests(ITestOutputHelper output)
         finalTemp.ShouldBeGreaterThan(cooledTemp, "temperature should have risen from cooled state");
     }
 
+    /// <summary>
+    /// A camera that stands with its cooler off is cooled again before a run's exposure, at once and by no ramp. That ends with the warm-up: a picture taken after it
+    /// would chill the sensor that was just warmed.
+    /// </summary>
+    [Fact(Timeout = 60_000)]
+    public async Task AnExposureAfterTheWarmUpDoesNotCoolTheCameraAgain()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var ctx = await SessionTestHelper.CreateSessionAsync(output, cancellationToken: ct);
+        (await ctx.Session.CoolCamerasForImagingAsync(ct)).ShouldBeTrue();
+        await ctx.Camera.SetCoolerOnAsync(false, ct);
+        await ctx.Session.PlateSolveAndSyncAsync(0, TimeSpan.FromSeconds(1), ct);
+        (await ctx.Camera.GetCoolerOnAsync(ct)).ShouldBeTrue("premise: before the warm-up it is cooled again");
+
+        await ctx.Session.CoolCamerasToAmbientAsync(Rate);
+        await ctx.Camera.SetCoolerOnAsync(false, ct);
+        await ctx.Session.PlateSolveAndSyncAsync(0, TimeSpan.FromSeconds(1), ct);
+
+        (await ctx.Camera.GetCoolerOnAsync(ct)).ShouldBeFalse();
+    }
+
     [Fact(Timeout = 60_000)]
     public async Task GivenNoHeatSinkWhenWarmUpThenTheSettledReadingBeforeCoolingIsTheTarget()
     {

@@ -76,7 +76,10 @@ internal class DeviceHub(IServiceProvider serviceProvider, ILogger<DeviceHub> lo
         try
         {
             _connected.TryGetValue(key, out var existing);
-            if (existing.Driver is { Connected: true } held)
+
+            // One whose connection is gone is connected again as one that went down is, but not under a run: the run opens it itself, and looks at what
+            // became of the device before it goes on with it (Session.OpenAgainAsync).
+            if (existing.Driver is { Connected: true } held && (!held.ConnectionLost || _leases.ContainsKey(key)))
             {
                 return held;
             }
@@ -99,6 +102,12 @@ internal class DeviceHub(IServiceProvider serviceProvider, ILogger<DeviceHub> lo
 
                 try
                 {
+                    // What a lost connection still holds (a port's name, an SDK's one handle of the device) would be in the way of the new one.
+                    if (existing.Driver is { Connected: true } lost)
+                    {
+                        await lost.DisconnectAsync(cancellationToken);
+                    }
+
                     await created.ConnectAsync(cancellationToken);
                 }
                 catch
@@ -139,10 +148,15 @@ internal class DeviceHub(IServiceProvider serviceProvider, ILogger<DeviceHub> lo
             _connected.TryGetValue(key, out var existing);
             if (existing.Driver is { Connected: true } held)
             {
+                // The caller is the run that takes the device over, so a lost connection is opened here, or is the reason that it cannot begin.
+                if (held.ConnectionLost)
+                {
+                    await held.ConnectAsync(cancellationToken);
+                }
                 return held;
             }
 
-            if (!driver.Connected)
+            if (!driver.Connected || driver.ConnectionLost)
             {
                 await driver.ConnectAsync(cancellationToken);
             }

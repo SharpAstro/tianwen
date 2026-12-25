@@ -116,4 +116,69 @@ public class DeviceDriverConnectionTests(ITestOutputHelper output)
         driver.Connected.ShouldBeFalse();
         driver.ClosedIds.ShouldBe([ScriptedDeviceDriver.OpenedId]);
     }
+
+    /// <summary>
+    /// A connect of a connected driver returned at once, whatever had become of the device. What is left of the lost connection is closed first: an SDK hands out one
+    /// handle per device, and an open port is handed out again, so opened beside it the device would be reached through the dead one.
+    /// </summary>
+    [Fact]
+    public async Task ALostConnectionIsClosedAndOpenedAgain()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var driver = Build();
+        await driver.ConnectAsync(ct);
+        await driver.ConnectAsync(ct);
+        driver.Opens.ShouldBe(1, "premise: one that is there is left alone");
+
+        driver.Lose();
+        (driver.Connected, driver.ConnectionLost).ShouldBe((true, true));
+        await driver.ConnectAsync(ct);
+
+        (driver.Connected, driver.ConnectionLost).ShouldBe((true, false));
+        (driver.Opens, driver.Inits).ShouldBe((2, 2));
+        driver.ClosedIds.ShouldBe([ScriptedDeviceDriver.OpenedId]);
+        driver.Reopenings.ShouldBe([false, true]);
+    }
+
+    /// <summary>
+    /// Not connected, a driver answers that nothing moves and nothing is parked, which a run takes for the device's word, and leaves the device out. So one that
+    /// did not open again is still one that lost its connection.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ADeviceThatDoesNotOpenAgainIsStillLostAndNotDisconnected(bool opensAndRefusesItsInitialisation)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var driver = Build();
+        driver.OpenAnswers = [true, opensAndRefusesItsInitialisation, true];
+        driver.InitAnswers = opensAndRefusesItsInitialisation ? [static () => true, static () => false, static () => true] : [static () => true];
+        await driver.ConnectAsync(ct);
+        driver.Lose();
+
+        await Should.ThrowAsync<InvalidOperationException>(driver.ConnectAsync(ct).AsTask());
+
+        (driver.Connected, driver.ConnectionLost).ShouldBe((true, true));
+        driver.ClosedIds.Length.ShouldBe(opensAndRefusesItsInitialisation ? 2 : 1, "what was opened is closed");
+
+        await driver.ConnectAsync(ct);
+        (driver.Connected, driver.ConnectionLost).ShouldBe((true, false));
+    }
+
+    /// <summary>There is no device left to disconnect, and one that cannot be let go of could never be connected again.</summary>
+    [Fact]
+    public async Task ALostConnectionIsLetGoOfWhetherItClosesOrNot()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var driver = Build();
+        await driver.ConnectAsync(ct);
+        driver.Lose();
+        driver.Closes = false;
+
+        await Should.NotThrowAsync(driver.DisconnectAsync(ct).AsTask());
+
+        (driver.Connected, driver.ConnectionLost).ShouldBe((false, false));
+        driver.Lose();
+        driver.ConnectionLost.ShouldBeFalse("nothing is lost by a driver that is not connected");
+    }
 }

@@ -25,17 +25,17 @@ internal partial record Session
         => _logger.CatchAsync(asyncFunc, cancellationToken, @default);
 
     /// <summary>
-    /// Session-scoped <see cref="ResilientCall.InvokeAsync"/> that auto-wires
-    /// <see cref="OnDriverReconnect"/> as the reconnect callback. Hot-path callers
+    /// Session-scoped <see cref="ResilientCall.InvokeAsync"/> that has a device opened
+    /// again whose connection is gone (<see cref="OpenAgainAsync"/>). Hot-path callers
     /// should use this overload rather than <see cref="ResilientCall"/> directly
-    /// so every transparent reconnect is counted against escalation.
+    /// so every loss is counted against escalation.
     /// </summary>
     internal ValueTask<T> ResilientInvokeAsync<T>(
         IDeviceDriver driver,
         Func<CancellationToken, ValueTask<T>> op,
         ResilientCallOptions options,
         CancellationToken cancellationToken)
-        => ResilientCall.InvokeAsync(driver, op, options, cancellationToken, onReconnect: OnDriverReconnect);
+        => ResilientCall.InvokeAsync(driver, op, options, cancellationToken, OpenAgainAsync);
 
     /// <summary>Void <see cref="ValueTask"/> variant. See <see cref="ResilientInvokeAsync{T}"/>.</summary>
     internal ValueTask ResilientInvokeAsync(
@@ -43,7 +43,7 @@ internal partial record Session
         Func<CancellationToken, ValueTask> op,
         ResilientCallOptions options,
         CancellationToken cancellationToken)
-        => ResilientCall.InvokeAsync(driver, op, options, cancellationToken, onReconnect: OnDriverReconnect);
+        => ResilientCall.InvokeAsync(driver, op, options, cancellationToken, OpenAgainAsync);
 
     /// <summary><see cref="Task{T}"/> variant for drivers that expose Task-returning methods.</summary>
     internal ValueTask<T> ResilientInvokeAsync<T>(
@@ -51,7 +51,7 @@ internal partial record Session
         Func<CancellationToken, Task<T>> op,
         ResilientCallOptions options,
         CancellationToken cancellationToken)
-        => ResilientCall.InvokeAsync(driver, op, options, cancellationToken, onReconnect: OnDriverReconnect);
+        => ResilientCall.InvokeAsync(driver, op, options, cancellationToken, OpenAgainAsync);
 
     /// <summary>Void <see cref="Task"/> variant.</summary>
     internal ValueTask ResilientInvokeAsync(
@@ -59,11 +59,11 @@ internal partial record Session
         Func<CancellationToken, Task> op,
         ResilientCallOptions options,
         CancellationToken cancellationToken)
-        => ResilientCall.InvokeAsync(driver, op, options, cancellationToken, onReconnect: OnDriverReconnect);
+        => ResilientCall.InvokeAsync(driver, op, options, cancellationToken, OpenAgainAsync);
 
     /// <summary>
-    /// Increments the per-driver fault counter. Wired into <see cref="ResilientCall.InvokeAsync"/>
-    /// as the <c>onReconnect</c> callback so every transparent reconnect is visible to the
+    /// Increments the per-driver fault counter: once for a connection that is lost (<see cref="OpenAgainAsync"/>),
+    /// and once where a connected device does not answer several polls in a row, so that both are visible to the
     /// session's escalation policy.
     /// </summary>
     internal void OnDriverReconnect(IDeviceDriver driver)
@@ -217,17 +217,16 @@ internal partial record Session
     }
 
     /// <summary>
-    /// Telemetry-poll read that tolerates transient faults AND triggers a proactive
-    /// reconnect after <see cref="PROACTIVE_RECONNECT_THRESHOLD"/> consecutive
-    /// failures. Returns <paramref name="fallback"/> on failure (the poll is always
-    /// best-effort).
+    /// Telemetry-poll read that tolerates transient faults, AND opens the device again
+    /// whose connection is gone (<see cref="OpenAgainAsync"/>). Returns
+    /// <paramref name="fallback"/> on failure (the poll is always best-effort).
     /// <para>
-    /// Why proactive: plain <c>CatchAsync</c> swallows failures forever, so a dropped
-    /// USB cable silently freezes the telemetry strip until the next exposure. By
-    /// counting consecutive failures here and firing <c>ConnectAsync</c> at the
-    /// threshold, by the time the imaging loop issues the next exposure the reconnect
-    /// is already in flight, and <see cref="ResilientCall"/>'s own pre-reconnect
-    /// check sees a connected driver instead of racing a dead handle.
+    /// Why here too: plain <c>CatchAsync</c> swallows failures forever, so a dropped
+    /// USB cable silently freezes the telemetry strip until the next exposure. This way
+    /// the device is there again by the time the imaging loop issues the next exposure.
+    /// One that is connected and does not answer <see cref="PROACTIVE_RECONNECT_THRESHOLD"/>
+    /// polls in a row is told to connect as well: some drivers look at their connection then
+    /// (Gemini's), and the others do nothing.
     /// </para>
     /// </summary>
     internal async ValueTask<T> PollDriverReadAsync<T>(
@@ -245,6 +244,12 @@ internal partial record Session
     {
         try
         {
+            // Not one that is not connected: its driver answers that nothing moves and nothing is parked, which is no failure of the poll.
+            if (driver.Connected)
+            {
+                await OpenAgainAsync(driver, cancellationToken);
+            }
+
             var result = await op(cancellationToken);
             // Of a device that gives no sign of life this is the driver's own answer, and no end of the failures: every round of polls would begin them
             // anew, and count another fault, so that a mount silent for half a minute ended the night.
@@ -301,8 +306,9 @@ internal partial record Session
 
         // Only fire on the exact threshold crossing, not every subsequent failure.
         // The counter stays above threshold until one poll succeeds, so a failed
-        // reconnect won't cause a storm of retries on every poll tick.
-        if (failures == PROACTIVE_RECONNECT_THRESHOLD)
+        // reconnect won't cause a storm of retries on every poll tick. A device whose
+        // connection is gone is opened by the polls themselves (OpenAgainAsync).
+        if (failures == PROACTIVE_RECONNECT_THRESHOLD && !driver.ConnectionLost && !_gone.ContainsKey(driver))
         {
             _logger.LogWarning(
                 "Telemetry poll for {Device} failed {Count} consecutive times; triggering proactive reconnect.",

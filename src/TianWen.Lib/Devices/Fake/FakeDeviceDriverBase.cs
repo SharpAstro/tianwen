@@ -85,6 +85,41 @@ internal abstract class FakeDeviceDriverBase(FakeDevice fakeDevice, IServiceProv
 
     private bool _isGone;
 
+    // Unplugged, and not opened again since.
+    private bool _isUnplugged;
+    private bool _connectionLost;
+
+    /// <inheritdoc/>
+    public bool ConnectionLost => Connected && Volatile.Read(ref _connectionLost);
+
+    /// <summary>
+    /// Test seam: the device is unplugged under its driver, as by a slew that pulls at the cable. The driver stays connected, fails what it is asked and says that
+    /// the connection is gone, and no connect opens the device until it is plugged in again (<see cref="PlugIn"/>).
+    /// </summary>
+    internal void Unplug()
+    {
+        Volatile.Write(ref _isUnplugged, true);
+        Volatile.Write(ref _connectionLost, true);
+    }
+
+    /// <summary>Test seam: the device is there again, for the next connect to open.</summary>
+    internal void PlugIn() => Volatile.Write(ref _isUnplugged, false);
+
+    /// <summary>Test seam: what became of the device while it was away, done as it is opened again: it forgot a setting, or counts from somewhere else.</summary>
+    internal Func<CancellationToken, ValueTask>? OpenedAgain { get; set; }
+
+    /// <summary>Test seam: how often somebody tried to open the device again, and how often it did open.</summary>
+    internal (int Tried, int Opened) Openings { get; private set; }
+
+    /// <summary>Of a command, which an unplugged device does not take.</summary>
+    protected void ThrowIfUnplugged()
+    {
+        if (ConnectionLost)
+        {
+            throw new IOException($"The connection to {Name} is gone (test seam)");
+        }
+    }
+
     /// <summary>What a status read answers, or the fault of one that goes unanswered.</summary>
     protected ValueTask<T> Answer<T>(T value, [CallerMemberName] string read = "")
         => GoesUnanswered(read) ? ValueTask.FromException<T>(Unanswered(read)) : ValueTask.FromResult(value);
@@ -101,7 +136,7 @@ internal abstract class FakeDeviceDriverBase(FakeDevice fakeDevice, IServiceProv
     private bool GoesUnanswered(string read)
     {
         ReadAsked?.Invoke(read);
-        if (AnswersNothing)
+        if (AnswersNothing || ConnectionLost)
         {
             return true;
         }
@@ -132,16 +167,32 @@ internal abstract class FakeDeviceDriverBase(FakeDevice fakeDevice, IServiceProv
         GC.SuppressFinalize(this);
     }
 
-    public ValueTask ConnectAsync(CancellationToken cancellationToken = default)
+    public async ValueTask ConnectAsync(CancellationToken cancellationToken = default)
     {
         if (IsGone)
         {
-            return ValueTask.FromException(NotThere());
+            throw NotThere();
+        }
+
+        if (ConnectionLost)
+        {
+            var isBack = !Volatile.Read(ref _isUnplugged);
+            Openings = (Openings.Tried + 1, Openings.Opened + (isBack ? 1 : 0));
+            if (!isBack)
+            {
+                throw new IOException($"{Name} is not plugged in (test seam)");
+            }
+
+            Volatile.Write(ref _connectionLost, false);
+            OnOpenedAgain();
+            if (OpenedAgain is { } forgets)
+            {
+                await forgets(cancellationToken).ConfigureAwait(false);
+            }
+            return;
         }
 
         SetConnect(true);
-
-        return ValueTask.CompletedTask;
     }
 
     public ValueTask DisconnectAsync(CancellationToken cancellationToken = default)
@@ -163,6 +214,9 @@ internal abstract class FakeDeviceDriverBase(FakeDevice fakeDevice, IServiceProv
 
     /// <summary>Called after the device transitions to connected. Override to initialize state.</summary>
     protected virtual void OnConnected() { }
+
+    /// <summary>Called as a device is opened again whose connection was lost. Override to end what it had under way.</summary>
+    protected virtual void OnOpenedAgain() { }
 
     /// <summary>
     /// The asynchronous half of disposal, the twin of <see cref="DeviceDriverBase{TDevice, TDeviceInfo}"/>'s:
