@@ -69,8 +69,10 @@ public class NebulaKnotsTests(ITestOutputHelper output)
     /// What glows in a globular cluster is starlight, and what stands in it are its stars, run into one another: the catalogue lacks two in three of them in the
     /// core of Omega Centauri. The same small sources stay on a nebula.
     /// </summary>
-    [Fact(Timeout = 300_000)]
-    public async Task InAGlobularClusterTheyAreStars()
+    [Theory(Timeout = 300_000)]
+    [InlineData(true)]
+    [InlineData(false)] // dataset starless-plates --no-giant-step
+    public async Task InAGlobularClusterTheyAreStars(bool giantStep)
     {
         (double X, double Y) cluster = (300, 300), nebula = (700, 700);
         (double X, double Y)[] Six((double X, double Y) about) => [.. Enumerable.Range(0, 6).Select(k => (about.X + (40 * Math.Cos(k * Math.PI / 3)), about.Y + (40 * Math.Sin(k * Math.PI / 3))))];
@@ -78,7 +80,10 @@ public class NebulaKnotsTests(ITestOutputHelper output)
         var field = MakeField(1, flats: [(cluster.X, cluster.Y, 60 * Sigma, 100), (nebula.X, nebula.Y, 60 * Sigma, 100)],
             blobs: [.. stars.Concat(knots).Select(static k => (k.X, k.Y, 24 * Sigma, 1.0))], clear: [cluster, nebula, .. stars, .. knots]);
         var scene = CatalogueScene.Unsolved with { Solved = true, PixelScaleArcsec = 4.0, Globulars = [new GalaxyNuclei.Ellipse("a cluster", cluster.X, cluster.Y, 100, 100, 0.0, true)] };
-        var plate = await ClassicalStarRemover.BuildAfterGiantsAsync(field.Image, scene, ClassicalStarRemoverCatalogueTests.CatalogueOf(field), cancellationToken: TestContext.Current.CancellationToken);
+        var (catalogue, ct) = (ClassicalStarRemoverCatalogueTests.CatalogueOf(field), TestContext.Current.CancellationToken);
+        var plate = giantStep
+            ? await ClassicalStarRemover.BuildAfterGiantsAsync(field.Image, scene, catalogue, cancellationToken: ct)
+            : await ClassicalStarRemover.BuildWithoutGiantStepAsync(field.Image, scene, catalogue, options: null, cancellationToken: ct);
 
         int Taken((double X, double Y)[] of) => of.Count(at => plate.Stars.Any(s => s.Outcome == StarFitOutcome.Subtracted && Math.Abs(s.X - at.X) < 1.5 && Math.Abs(s.Y - at.Y) < 1.5));
         output.WriteLine($"taken out: {Taken(stars)} of {stars.Length} in the cluster, {Taken(knots)} of {knots.Length} on the nebula");
