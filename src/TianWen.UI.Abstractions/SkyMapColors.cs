@@ -147,7 +147,7 @@ public sealed record SkyMapColors
     /// </summary>
     public required bool NamesFadeWithTheirMarkers { get; init; }
 
-    /// <summary>The alpha of an object's name, from the fade a wide view gives its marker.</summary>
+    /// <summary>The alpha of a name on the sky, from the fade the day gives it: a wide view's on its marker, or that of the coordinate line under a mount's name.</summary>
     public float NameAlpha(float markerAlpha) => NamesFadeWithTheirMarkers ? markerAlpha : 1f;
 
     /// <summary>What is left of a name's colour in the lines after its first, where <see cref="FurtherLines"/> states none.</summary>

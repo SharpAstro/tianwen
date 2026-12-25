@@ -705,9 +705,12 @@ The photo alone was a fifth of the Orion view's light.
   is the dim ink, whole: by day it is the first line's colour fainter, which at night would be 2.9:1.
 - **The FITS viewer's grid, objects and hover over a photo are the atlas's**, so they follow it. The photo there is the user's own and is
   never recoloured, and a saved annotated picture has the day's marks whatever the theme is.
-- By day two colours moved, each because it was stated twice: a pinned target's halo and a pinned star's cross in the desktop's atlas have
-  the atlas's own orange (they had the theme's accent, in Light an orange made for a white page), and so has a pinned target's name in the
-  browser.
+- By day, what was stated twice has one colour now: a pinned target's halo and a pinned star's cross in the desktop's atlas have the
+  atlas's own orange (they had the theme's accent, in Light an orange made for a white page), and so has a pinned target's name in the
+  browser. In Light the mount's reticle and its words, the slew line and its ETA and the scheduled targets take the dark theme's amber,
+  green and grey, as above.
+- **The mount's coordinate line is whole at night** (by day it is 80 % of the name above it). The grey of an idle mount would be 2.6:1 at
+  80 %, so it asks `SkyMapColors.NameAlpha` as a name at a wide view does.
 
 What the shaders draw is held by `SkyMapNightGpuTests`: the glow without blue, the stars byte for byte the day's, and no blue on the whole
 tab from the first frame after F12.

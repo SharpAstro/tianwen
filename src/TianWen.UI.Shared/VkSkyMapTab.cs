@@ -1052,7 +1052,7 @@ public sealed unsafe class VkSkyMapTab(VkRenderer renderer) : SkyMapTab<VulkanCo
         DrawReticleLabel(nameText, fontSize, color,
             screenX, screenY + 20f * dpiScale, lineH);
         DrawReticleLabel(coordsText, fontSize * 0.9f,
-            new RGBAColor32(color.Red, color.Green, color.Blue, (byte)(color.Alpha * 0.8f)),
+            new RGBAColor32(color.Red, color.Green, color.Blue, (byte)(color.Alpha * Colors.NameAlpha(0.8f))),
             screenX, screenY + 20f * dpiScale + lineH, lineH);
 
         // Clickable region over the reticle: opens the mount info panel (with its

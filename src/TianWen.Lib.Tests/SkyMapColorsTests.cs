@@ -82,6 +82,20 @@ public class SkyMapColorsTests
         SkyMapColors.Day.NameAlpha(0.55f).ShouldBe(0.55f, "by day a name fades with its marker");
     }
 
+    /// <summary>The coordinate line under the mount's name is drawn at 80 % by day (<c>VkSkyMapTab</c>), which an idle mount's grey has no room for at night.</summary>
+    [Fact]
+    public void TheMountsCoordinatesAreReadAtNight()
+    {
+        var night = SkyMapColors.Night;
+        RGBAColor32[] inks = [night.SlewingOrActive, night.TrackingOrScheduled, night.MountIdle];
+
+        var lines = from ink in inks
+                    from sun in SunAltitudes
+                    select ContrastOver(night.Sky.At(sun), ink.WithAlpha((byte)(ink.Alpha * night.NameAlpha(0.8f))));
+
+        lines.Where(static contrast => contrast < ReadAtNight).ShouldBeEmpty();
+    }
+
     [Fact]
     public void EveryWordOnAPanelIsReadThereAtNight()
     {
