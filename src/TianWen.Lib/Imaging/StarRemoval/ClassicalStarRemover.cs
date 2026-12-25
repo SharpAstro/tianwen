@@ -346,9 +346,9 @@ public static class ClassicalStarRemover
     // What share of its height over the finder's sky a source has to have of its own, over what is just round it, to be taken for a star that the catalogue lacks.
     private const double LeastOwnShare = 0.5;
 
-    // Up to how high a source is, in the finder's noises, that it is asked whether it is a star at all where the catalogue has no light (LeaveTheKnots). Of 830 on
-    // seven photos that are 5 to 20 high where the catalogue would have a star Gaia has one for one, and for two of the nine that are higher: a star of BP - RP 4
-    // to 6 has a hundredth to a tenth of its light in the catalogue's blue. As high as that a source's own form tells a galaxy from a star.
+    // Up to how high a source is, in the finder's noises, that it is asked whether it is a star at all where the catalogue has no light (LeaveTheKnots). Of 777 on
+    // seven photos that are 5 to 20 high where the catalogue would have a star Gaia has one for none, and for one of the eight that are higher: a star of BP - RP
+    // 4 to 6 has a hundredth to a tenth of its light in the catalogue's blue. As high as that a source's own form tells a galaxy from a star.
     private const double MostNoisesAsked = 20.0;
 
     // The height of a star that no form was fitted to is read in so many rings past its top, and a wide one is held against the others in so many at least.

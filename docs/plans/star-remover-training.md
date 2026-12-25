@@ -2074,8 +2074,8 @@ of 42 stars that they are none, 37 of them in M4, and the two together of none o
 
 **Only sources up to 20 noises are asked** (`MostNoisesAsked`), whatever ground they stand on. The database goes by blue light, and has a hundredth to a tenth
 of the light that the photo has of a very red star: one of Ophiuchus, of magnitude 11.9 and of 16.3 in blue, is in it at the very place and counted as next to
-nothing. Without the limit six such stars stood in the trial plates of five photos, the highest at 609 noises, where one of 830 sources of 5 to 20 noises was
-a star. That a catalogued star is at the very place does not tell them from galaxies: 4 in 10 of the small ones of M83's field have one, their core. As high
+nothing. Without the limit six such stars stood in the trial plates of five photos, the highest at 609 noises; of the 777 sources of 5 to 20 noises that the
+two depths are sure of on seven photos none is a star. That a catalogued star is at the very place does not tell them from galaxies: 4 in 10 of the small ones of M83's field have one, their core. As high
 as that a source's own form does. What it costs are a few compact galaxies, and planetary nebulae of the Large Magellanic Cloud (SMP 63, 75, 78 and 92), which
 look like stars.
 
