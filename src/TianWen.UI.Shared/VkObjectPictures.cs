@@ -3,6 +3,7 @@ using System.Threading.Tasks;
 using DIR.Lib;
 using Microsoft.Extensions.Logging;
 using SdlVulkan.Renderer;
+using SharpAstro.Raster;
 using TianWen.Lib.Astrometry.Catalogs;
 using TianWen.UI.Abstractions;
 using Vortice.Vulkan;
@@ -21,24 +22,39 @@ namespace TianWen.UI.Shared;
 /// render pass, which blocks for as long as the GPU is busy, some drivers reject outright, and on a stuck
 /// GPU leaked a texture per attempt. A texture evicted in the frame that drew it is safe, because
 /// <see cref="VkTexture.Dispose"/> defers destruction until every frame that could reference it has retired.
+/// <para>
+/// <b>At night a photo is its own light in the night's hue</b> (<see cref="SkyMapColors.Tint"/>), like the Milky Way beside it: in its own colours one open photo
+/// was a fifth of all the light the atlas gave the eye. It is recoloured as it is loaded, so a change of theme lets go of what is in hand and loads it again,
+/// out of the store's file and not off the network. The user's own pictures are never recoloured, and are not drawn here (<see cref="VkRasterPictures"/>).
+/// </para>
 /// </remarks>
 public sealed class VkObjectPictures : IDisposable
 {
     private readonly ObjectPictureCache<ObjectPicture, VkTexture> _cache;
     private readonly Action _requestRedraw;
 
+    // The hue of the pictures in hand and under way, null for their own colours.
+    private RGBAColor32? _tint;
+
     public VkObjectPictures(VulkanContext context, Action requestRedraw, ILogger? logger)
     {
         _requestRedraw = requestRedraw;
         _cache = new ObjectPictureCache<ObjectPicture, VkTexture>(
             load: (image, pixels) => Store is { } store
-                ? Task.Run(() => store.GetAsync(image, pixels))
+                ? LoadAsync(store, image, pixels, _tint)
                 : Task.FromResult<ObjectPicture?>(null),
             adopt: picture => Upload(context, picture),
             release: texture => texture.Dispose(),
             requestRedraw: requestRedraw,
             logger: logger);
     }
+
+    private static Task<ObjectPicture?> LoadAsync(IObjectPictureStore store, ObjectArticleImage image, int pixels, RGBAColor32? tint)
+        => Task.Run(async () =>
+        {
+            var picture = await store.GetAsync(image, pixels);
+            return tint is { } hue ? picture?.InHue(hue) : picture;
+        });
 
     /// <summary>Where pictures come from; null draws nothing, which is the host with no network service.</summary>
     public IObjectPictureStore? Store { get; set; }
@@ -52,6 +68,12 @@ public sealed class VkObjectPictures : IDisposable
         if (Store is null || rect.Width < 1f || rect.Height < 1f)
         {
             return;
+        }
+
+        if (SkyMapColors.Current.Tint is var tint && tint != _tint)
+        {
+            _tint = tint;
+            _cache.Clear();
         }
 
         if (_cache.TryGet(in image, (int)MathF.Ceiling(rect.Width), out var texture))

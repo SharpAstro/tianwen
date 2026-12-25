@@ -312,6 +312,9 @@ namespace TianWen.UI.Abstractions
             /// </summary>
             public float CurvesMidpoint { get; set; } = 0.25f;
 
+            /// <summary>The day's, whatever the window's theme: a file saved at the mount is looked at on a desk, or by somebody else.</summary>
+            protected override SkyMapColors MapColors => SkyMapColors.Day;
+
             /// <summary>A star split, its stars screened over the render at the rendition's strength, or null for none.</summary>
             public StarSplit? Stars { get; init; }
 

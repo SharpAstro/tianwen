@@ -24,7 +24,8 @@ public readonly record struct OverlayCandidate
     public required CatalogIndex CatalogIndex { get; init; }
 
     /// <summary>Catalog object type. Lets the GUI gate overlay visibility by layer --
-    /// e.g. dark nebulae follow the [D] toggle while everything else follows [O].</summary>
+    /// e.g. dark nebulae follow the [D] toggle while everything else follows [O] -- and says the
+    /// marker's colour where it is drawn (<see cref="SkyMapColors.Of(ObjectType)"/>).</summary>
     public required ObjectType ObjectType { get; init; }
 
     /// <summary>Right ascension in hours (J2000).</summary>
@@ -36,8 +37,6 @@ public readonly record struct OverlayCandidate
     /// <summary>J2000 unit sphere position, cached so the GPU instance buffer can
     /// feed the vertex shader directly without recomputing sin/cos per frame.</summary>
     public required Vector3 UnitVec { get; init; }
-
-    public required (float R, float G, float B) Color { get; init; }
 
     /// <summary>Marker shape in view-independent form -- screen PA / pixel sizes
     /// are derived at projection time from <see cref="OverlayEngine.GetArcminToPixels"/>.</summary>

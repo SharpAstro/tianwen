@@ -8,12 +8,32 @@ using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
 using SharpAstro.Jpeg;
 using SharpAstro.Png;
+using SharpAstro.Raster;
 using TianWen.Lib.Devices;
 
 namespace TianWen.Lib.Astrometry.Catalogs;
 
 /// <summary>A decoded object picture: 8-bit RGBA, row-major, top row first.</summary>
-public sealed record ObjectPicture(int Width, int Height, byte[] Rgba);
+public sealed record ObjectPicture(int Width, int Height, byte[] Rgba)
+{
+    /// <summary>
+    /// The picture as its own light in one hue, for a screen that spends no other: each pixel's luminance (the Rec. 709 weights the GPU shaders tint with) in
+    /// <paramref name="hue"/>, its alpha as it was. Another picture: this one keeps its colours.
+    /// </summary>
+    public ObjectPicture InHue(RGBAColor32 hue)
+    {
+        var tinted = new byte[Rgba.Length];
+        for (var i = 0; i + 3 < tinted.Length; i += 4)
+        {
+            var light = ((0.2126f * Rgba[i]) + (0.7152f * Rgba[i + 1]) + (0.0722f * Rgba[i + 2])) / 255f;
+            tinted[i] = (byte)((light * hue.Red) + 0.5f);
+            tinted[i + 1] = (byte)((light * hue.Green) + 0.5f);
+            tinted[i + 2] = (byte)((light * hue.Blue) + 0.5f);
+            tinted[i + 3] = Rgba[i + 3];
+        }
+        return this with { Rgba = tinted };
+    }
+}
 
 /// <summary>
 /// Fetches an article's picture at a standard width, from a disk cache or Wikimedia, and decodes it. A desktop

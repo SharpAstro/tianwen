@@ -25,9 +25,9 @@ namespace TianWen.Lib.Tests;
 [Collection("Astrometry")]
 public sealed class SkyMapPinnedHaloTests
 {
-    // The two colours the pinned overlay draws with (SkyMapTab.ObjectOverlay): halo then marker.
-    private static readonly (byte R, byte G, byte B) HaloRgb = (0xFF, 0x60, 0x20);
-    private static readonly (byte R, byte G, byte B) MarkerRgb = (0xFF, 0x70, 0x30);
+    // The two colours the pinned overlay draws with (SkyMapColors), whatever their alpha: halo then marker.
+    internal static bool IsHalo(RGBAColor32 color, SkyMapColors colors) => color with { Alpha = 0xFF } == colors.PinnedHalo with { Alpha = 0xFF };
+    internal static bool IsMarker(RGBAColor32 color, SkyMapColors colors) => color with { Alpha = 0xFF } == colors.PinnedMarker with { Alpha = 0xFF };
 
     /// <summary>
     /// Records every traced polyline's colour and its extreme radii about its own centroid, and
@@ -35,7 +35,7 @@ public sealed class SkyMapPinnedHaloTests
     /// PA 45, so it cannot see elongation, while the longest and shortest sampled radius recover
     /// the semi-axes at any position angle.
     /// </summary>
-    private sealed class RingCapturingRenderer(uint w, uint h) : RgbaImageRenderer(w, h)
+    internal sealed class RingCapturingRenderer(uint w, uint h) : RgbaImageRenderer(w, h)
     {
         public List<(RGBAColor32 Color, float SemiMajor, float SemiMinor)> Rings { get; } = [];
 
@@ -65,7 +65,7 @@ public sealed class SkyMapPinnedHaloTests
         }
     }
 
-    private sealed class HaloTestSkyMapTab(RingCapturingRenderer renderer) : SkyMapTab<RgbaImage>(renderer)
+    internal sealed class HaloTestSkyMapTab(RingCapturingRenderer renderer) : SkyMapTab<RgbaImage>(renderer)
     {
         protected override void RenderSkyMap(
             ICelestialObjectDB db, RectF32 contentRect,
@@ -84,8 +84,8 @@ public sealed class SkyMapPinnedHaloTests
                 site, clipBelowHorizon, plannerState, showAllOverlays);
     }
 
-    [Fact]
-    public async Task PinnedExtendedObject_HaloIsTheMarkerEllipseScaledUniformly()
+    /// <summary>The atlas looking at one pinned galaxy with both object layers off, so that nothing else traces a ring. The action draws one frame, after forgetting the last one's rings.</summary>
+    internal static async Task<(HaloTestSkyMapTab Tab, Action Render)> LookAtThePinnedNeedleAsync(RingCapturingRenderer renderer)
     {
         var db = await SharedCatalogDB.InitAsync(TestContext.Current.CancellationToken);
 
@@ -95,8 +95,6 @@ public sealed class SkyMapPinnedHaloTests
         CatalogUtils.TryGetCleanedUpCatalogName("NGC4565", out var needle).ShouldBeTrue();
         db.TryLookupByIndex(needle, out var obj).ShouldBeTrue("the test object must be in the catalog");
 
-        const int w = 800, h = 800;
-        using var renderer = new RingCapturingRenderer(w, h);
         var tab = new HaloTestSkyMapTab(renderer) { FontPath = AppFace.Text };
 
         var state = new PlannerState
@@ -110,7 +108,7 @@ public sealed class SkyMapPinnedHaloTests
             Proposals = [new ProposedObservation(new Target(obj.RA, obj.Dec, "NGC 4565", needle))],
         };
         var time = new FakeTimeProviderWrapper(state.PlanningDate.Value);
-        var content = new RectF32(0, 0, w, h);
+        var content = new RectF32(0, 0, renderer.Width, renderer.Height);
 
         // Both catalog layers OFF, so the pinned target is the ONLY thing the overlay draws (a pin
         // bypasses both gates). Without this the field's other galaxies trace rings too.
@@ -123,12 +121,23 @@ public sealed class SkyMapPinnedHaloTests
         tab.State.CenterRA = obj.RA;
         tab.State.CenterDec = obj.Dec;
         tab.State.FieldOfViewDeg = 1.0;
-        renderer.Rings.Clear();
-        tab.Render(state, content, time);
+        return (tab, () =>
+        {
+            renderer.Rings.Clear();
+            tab.Render(state, content, time);
+        });
+    }
 
-        var halo = renderer.Rings.Where(r => (r.Color.Red, r.Color.Green, r.Color.Blue) == HaloRgb)
+    [Fact]
+    public async Task PinnedExtendedObject_HaloIsTheMarkerEllipseScaledUniformly()
+    {
+        using var renderer = new RingCapturingRenderer(800, 800);
+        var (_, render) = await LookAtThePinnedNeedleAsync(renderer);
+        render();
+
+        var halo = renderer.Rings.Where(static r => IsHalo(r.Color, SkyMapColors.Day))
             .ShouldHaveSingleItem("the pinned halo should be traced as an ellipse (it used to be a DrawCircle)");
-        var marker = renderer.Rings.Where(r => (r.Color.Red, r.Color.Green, r.Color.Blue) == MarkerRgb)
+        var marker = renderer.Rings.Where(static r => IsMarker(r.Color, SkyMapColors.Day))
             .ShouldHaveSingleItem("the pinned marker itself should trace one ellipse");
 
         // Sanity first: the marker really is an elongated ellipse on screen, so the ratio check

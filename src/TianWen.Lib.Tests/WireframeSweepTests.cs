@@ -1061,7 +1061,13 @@ public class WireframeSweepTests
     [Theory]
     [InlineData("live session, observing")]
     [InlineData("live session, focused")]
-    public async Task ARunningSessionSpendsNoBlueAtNight(string tab)
+    // The atlas too: all of it but its stars, which this surface does not draw, and its planets' dots, none of which is in these views (SkyMapColors).
+    [InlineData("sky map")]
+    [InlineData("sky map, search open")]
+    [InlineData("sky map, layer palette")]
+    [InlineData("sky map, selected object")]
+    [InlineData("sky map, the Sun's goto asks")]
+    public async Task WhatStandsOnTheScreenAllNightSpendsNoBlue(string tab)
     {
         try
         {

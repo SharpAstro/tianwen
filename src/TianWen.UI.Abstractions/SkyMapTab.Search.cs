@@ -17,71 +17,11 @@ namespace TianWen.UI.Abstractions
     /// </summary>
     public partial class SkyMapTab<TSurface>
     {
-        // ── Modal colours ──
-        private static readonly RGBAColor32 SearchBackdrop   = new(0x00, 0x00, 0x00, 0x80);
-        private static readonly RGBAColor32 SearchPanelBg    = new(0x22, 0x22, 0x28, 0xF0);
-        private static readonly RGBAColor32 SearchPanelBorder = new(0x50, 0x50, 0x60, 0xFF);
-        private static readonly RGBAColor32 SearchHeaderBg   = new(0x30, 0x30, 0x38, 0xFF);
-        private static readonly RGBAColor32 SearchRowHover   = new(0xC0, 0x90, 0x30, 0xD0);
-        private static readonly RGBAColor32 SearchText       = new(0xDD, 0xDD, 0xDD, 0xFF);
-        private static readonly RGBAColor32 SearchDimText    = new(0x8C, 0x8C, 0x94, 0xFF); // 4.7:1 on SearchPanelBg
-        private static readonly RGBAColor32 SelectionMarker  = new(0xFF, 0xEE, 0x60, 0xFF);
-        private static readonly RGBAColor32 PinButtonBg      = new(0x3A, 0x5A, 0x3A, 0xFF);
-        private static readonly RGBAColor32 UnpinButtonBg    = new(0x5A, 0x3A, 0x3A, 0xFF);
-        private static readonly RGBAColor32 ViewButtonBg     = new(0x3A, 0x4A, 0x5A, 0xFF);
-        private static readonly RGBAColor32 GotoDisabledBg   = new(0x38, 0x38, 0x3C, 0xFF);
-
         /// <summary>
         /// The id the result rows declare, and the one the <see cref="ListCursor"/> is opened on -- stated
         /// once so the row a click reaches and the row the keyboard lights cannot be two different lists.
         /// </summary>
         private const string SearchResultListId = "SearchResult";
-
-        /// <summary>
-        /// The atlas's own chrome for the shared object panel.
-        /// </summary>
-        /// <remarks>
-        /// Hand-picked literals from before there was a palette, kept verbatim so hoisting the panel's
-        /// layout into <see cref="ObjectInfoPanel"/> changed nothing a user can see. The viewer passes
-        /// theme-derived colours to the same panel, which is why the colours are a parameter rather
-        /// than something the shared class decides: re-tinting a shipped panel is not part of sharing
-        /// its layout, and doing it silently would have been.
-        /// <para>
-        /// Under Night the literals give way to the palette (#1656, found by the orrery's Night test: the panel spent 64,400
-        /// pixels of blue): read text in BodyText, the buttons the named fills, as Night asks of everything (CLAUDE.md, "Colour
-        /// Theme"). Light and Dark keep the shipped colours.
-        /// </para>
-        /// </remarks>
-        private static ObjectInfoPanel.PanelPalette InfoPanelPalette
-            => GuiTheme.State == UiThemeState.Night
-                ? new ObjectInfoPanel.PanelPalette(
-                    Background: GuiTheme.Palette.PanelBg,
-                    Border: GuiTheme.Palette.Separator,
-                    Text: GuiTheme.Palette.BodyText,
-                    DimText: GuiTheme.Palette.BodyText,
-                    ButtonText: GuiTheme.Palette.BodyText,
-                    DisabledBg: GuiTheme.NeutralButtonBg,
-                    // Buttons to press, not choices: they stand as Orrery and Centre beside them, which are the engine's. By day Pin has the green of a
-                    // pinned row in the planner; the night has no green, and what stood for it was a wash of the accent, which carries no words.
-                    ViewBg: GuiTheme.Palette.ControlFill,
-                    PinBg: GuiTheme.Palette.ControlFill,
-                    UnpinBg: GuiTheme.DangerButtonBg,
-                    Link: GuiTheme.Palette.Accent,
-                    ButtonEdge: GuiTheme.Palette.ControlEdge)
-                : new ObjectInfoPanel.PanelPalette(
-                Background: InfoPanelBg,
-                Border: SearchPanelBorder,
-                Text: SearchText,
-                DimText: SearchDimText,
-                ButtonText: SearchText,
-                DisabledBg: GotoDisabledBg,
-                ViewBg: ViewButtonBg,
-                PinBg: PinButtonBg,
-                UnpinBg: UnpinButtonBg,
-                // The one colour here from the theme: a link colour is new, so there is no shipped literal
-                // to keep, and the accent is what follows the palette into Night. The dark theme's by day: this panel
-                // is dark in Light too, whose own accent is made for a white page (3.3:1 here).
-                Link: GuiTheme.DarkTheme.Palette.Accent);
 
         /// <summary>Dismisses the info panel. The <c>Close</c> action handed to the shared panel.</summary>
         private void CloseInfoPanel()
@@ -229,7 +169,7 @@ namespace TianWen.UI.Abstractions
             // leaf (fill and hit are the same arranged rect) instead of a FillRect +
             // RegisterClickable pair whose rects could silently drift apart.
             RenderLayout(
-                Layout.Builder.Spacer().Stretch().Bg(SearchBackdrop)
+                Layout.Builder.Spacer().Stretch().Bg(Colors.SearchBackdrop)
                     .Clickable(new HitResult.ButtonHit("SearchBackdrop"), _ => PostSignal(new CloseSkyMapSearchSignal())),
                 contentRect, scale: Scale);
 
@@ -249,10 +189,10 @@ namespace TianWen.UI.Abstractions
 
             // Title bar: centred label + a right-pinned close X (draw==hit leaf), full panel width.
             var titleBar = Layout.Builder.HStack(
-                    Layout.Builder.Text("Search window", 14f, SearchText, TextAlign.Center, TextAlign.Center).WStar().HStar(),
-                    Layout.Builder.Text("X", 14f, SearchText, TextAlign.Center, TextAlign.Center).WFixed(headerHDesign).HStar()
+                    Layout.Builder.Text("Search window", 14f, Colors.SearchText, TextAlign.Center, TextAlign.Center).WStar().HStar(),
+                    Layout.Builder.Text("X", 14f, Colors.SearchText, TextAlign.Center, TextAlign.Center).WFixed(headerHDesign).HStar()
                         .Clickable(new HitResult.ButtonHit("SearchClose"), _ => PostSignal(new CloseSkyMapSearchSignal())))
-                .RowH(headerHDesign).Bg(SearchHeaderBg);
+                .RowH(headerHDesign).Bg(Colors.SearchHeaderBg);
 
             // Results area design height (panel minus title + body padding + input + gap), for the row cap.
             var resultsDesignH = panelHDesign - headerHDesign - bodyPad * 2f - inputHDesign - inputGap;
@@ -280,8 +220,8 @@ namespace TianWen.UI.Abstractions
                 .Stretch().Pad(bodyPad);
 
             // Panel (bg) inside a 1px border frame (an outer Box.Bg + Pad(1)); the whole card is ONE tree.
-            var panel = Layout.Builder.VStack(titleBar, body).Bg(SearchPanelBg);
-            var framed = Layout.Builder.VStack(panel.Stretch()).Bg(SearchPanelBorder).Pad(1f);
+            var panel = Layout.Builder.VStack(titleBar, body).Bg(Colors.SearchBg);
+            var framed = Layout.Builder.VStack(panel.Stretch()).Bg(Colors.SearchBorder).Pad(1f);
 
             RenderLayout(framed, new RectF32(px - 1, py - 1, pw + 2, ph + 2), scale: Scale);
 
@@ -302,11 +242,10 @@ namespace TianWen.UI.Abstractions
         {
             if (results.IsDefaultOrEmpty)
             {
-                return Layout.Builder.Text("Type to search catalog...", 14f, SearchDimText, TextAlign.Center, TextAlign.Center).Stretch();
+                return Layout.Builder.Text("Type to search catalog...", 14f, Colors.SearchDimText, TextAlign.Center, TextAlign.Center).Stretch();
             }
 
             var count = Math.Min(results.Length, visibleRows);
-            var selectedTextColor = new RGBAColor32(0x00, 0x00, 0x00, 0xFF);
             var rows = new List<Layout.Node>(count);
 
             for (var i = 0; i < count; i++)
@@ -318,11 +257,11 @@ namespace TianWen.UI.Abstractions
                 var rowChildren = new List<Layout.Node>
                 {
                     Layout.Builder.Spacer().ColW(12f),
-                    Layout.Builder.Text(entry.Display, 14f, isSelected ? selectedTextColor : SearchText).Stretch(),
+                    Layout.Builder.Text(entry.Display, 14f, isSelected ? Colors.SearchChosenText : Colors.SearchText).Stretch(),
                 };
                 if (!float.IsNaN(entry.VMag))
                 {
-                    rowChildren.Add(Layout.Builder.Text($"{entry.VMag:F1}m", 14f * 0.9f, isSelected ? selectedTextColor : SearchDimText, TextAlign.Far).WFixed(52f).HStar());
+                    rowChildren.Add(Layout.Builder.Text($"{entry.VMag:F1}m", 14f * 0.9f, isSelected ? Colors.SearchChosenText : Colors.SearchDimText, TextAlign.Far).WFixed(52f).HStar());
                 }
                 rowChildren.Add(Layout.Builder.Spacer().ColW(10f));
 
@@ -335,7 +274,7 @@ namespace TianWen.UI.Abstractions
                     // Unconditional: FocusBackground paints only while the cursor is on this row, and an
                     // unselected row has no Background of its own, so this is the same picture the
                     // `if (isSelected) .Bg(...)` drew -- stated on the row instead of beside it.
-                    .BgFocus(SearchRowHover);
+                    .BgFocus(Colors.SearchChosenBg);
                 rows.Add(rowNode);
             }
 
@@ -379,7 +318,7 @@ namespace TianWen.UI.Abstractions
             // The same host hook that fills the panel's thumbnail fills this, at a rect big enough that a wider
             // standard thumbnail is asked for.
             var (scrim, body, bodyRect) = ObjectInfoPanel.PlaceLargePicture(
-                contentRect, in picture, InfoPanelPalette, DpiScale, CollapsePicture);
+                contentRect, in picture, SkyMapColors.ObjectPanel, DpiScale, CollapsePicture);
             RenderLayout(scrim, contentRect);
             RenderLayout(body, bodyRect,
                 scale: Scale,
@@ -430,7 +369,7 @@ namespace TianWen.UI.Abstractions
             // ObjectInfoPanel's, shared with the FITS viewer; where it SITS is still this method's.
             // The atlas passes its own hand-picked chrome colours rather than the theme's, so sharing
             // the layout re-tints nothing.
-            var palette = InfoPanelPalette;
+            var palette = SkyMapColors.ObjectPanel;
             var options = new ObjectInfoPanel.PanelDisplayOptions(
                 ShowAltAz: true,
                 ShowRiseSet: true,
@@ -522,11 +461,11 @@ namespace TianWen.UI.Abstractions
             {
                 if (!TryDrawShapeMarker(info, pixelsPerRadian, sx, sy))
                 {
-                    DrawCircle(sx, sy, 14f * dpiScale, SelectionMarker, 1.5f);
-                    DrawLine(sx - 18f * dpiScale, sy, sx - 8f * dpiScale, sy, SelectionMarker);
-                    DrawLine(sx + 8f * dpiScale, sy, sx + 18f * dpiScale, sy, SelectionMarker);
-                    DrawLine(sx, sy - 18f * dpiScale, sx, sy - 8f * dpiScale, SelectionMarker);
-                    DrawLine(sx, sy + 8f * dpiScale, sx, sy + 18f * dpiScale, SelectionMarker);
+                    DrawCircle(sx, sy, 14f * dpiScale, Colors.Selection, 1.5f);
+                    DrawLine(sx - 18f * dpiScale, sy, sx - 8f * dpiScale, sy, Colors.Selection);
+                    DrawLine(sx + 8f * dpiScale, sy, sx + 18f * dpiScale, sy, Colors.Selection);
+                    DrawLine(sx, sy - 18f * dpiScale, sx, sy - 8f * dpiScale, Colors.Selection);
+                    DrawLine(sx, sy + 8f * dpiScale, sx, sy + 18f * dpiScale, Colors.Selection);
                 }
             }
 
@@ -678,7 +617,7 @@ namespace TianWen.UI.Abstractions
         {
             var dpiScale = DpiScale;
             var scale = Scale;
-            var palette = InfoPanelPalette;
+            var palette = SkyMapColors.ObjectPanel;
             var parts = _objectPanelParts;
             Array.Fill(parts, default);
             // The BOX comes from the same method the content does. It used to be two literals sitting
@@ -770,8 +709,6 @@ namespace TianWen.UI.Abstractions
         // cached RA/Dec samples. Projection is per-frame (the view pans/zooms/scrubs); the samples come
         // from the day-keyed cache so no ephemeris runs here. Segments that fail to project or that span an
         // implausibly long screen distance (projection wrap / behind-camera) are skipped.
-        private static readonly RGBAColor32 PathEventColor = new(0xFF, 0xE0, 0x60, 0xFF);
-
         private void DrawSelectedObjectPath(
             in SkyMapInfoPanelData info, PlannerState plannerState, DateTimeOffset viewingTime,
             double pixelsPerRadian, float cx, float cy, RectF32 contentRect)
@@ -789,8 +726,8 @@ namespace TianWen.UI.Abstractions
                 return;
             }
 
-            var baseColor = idx.ToCatalog() == Catalog.Comet ? CometColor : SkyMapRenderer.GetPlanetColor(idx);
-            var pathColor = new RGBAColor32(baseColor.Red, baseColor.Green, baseColor.Blue, 0xA0);
+            var baseColor = Colors.BodyPath ?? (idx.ToCatalog() == Catalog.Comet ? Colors.Comet : SkyMapRenderer.GetPlanetColor(idx));
+            var pathColor = baseColor with { Alpha = 0xA0 };
             var maxSegSq = contentRect.Width * contentRect.Width + contentRect.Height * contentRect.Height;
 
             var prevValid = false;
@@ -832,10 +769,10 @@ namespace TianWen.UI.Abstractions
                 {
                     continue;
                 }
-                DrawCircle(ex, ey, 4f * dpiScale, PathEventColor, 1.5f);
+                DrawCircle(ex, ey, 4f * dpiScale, Colors.PathEvent, 1.5f);
                 DrawText(ev.Label.AsSpan(), fontPath,
                     ex + 6f * dpiScale, ey - eventFont, 60f, eventFont * 1.2f,
-                    eventFont, PathEventColor, TextAlign.Near, TextAlign.Center);
+                    eventFont, Colors.PathEvent, TextAlign.Near, TextAlign.Center);
             }
         }
 
@@ -862,12 +799,12 @@ namespace TianWen.UI.Abstractions
             // 36-segment DrawLine walk that existed while the renderer's ellipse was axis-aligned
             // only. At SelectionStrokePx it covers the overlay's own 1.5 px outline of the same
             // object underneath, which is drawn from the same inputs.
-            Renderer.DrawEllipse((centerX, centerY), u, v, SelectionMarker, Overlays.OverlayEngine.SelectionStrokePx);
+            Renderer.DrawEllipse((centerX, centerY), u, v, Colors.Selection, Overlays.OverlayEngine.SelectionStrokePx);
 
             // Tiny centre cross so users can still see the centroid for large shapes.
             var tick = 4f * DpiScale;
-            DrawLine(centerX - tick, centerY, centerX + tick, centerY, SelectionMarker);
-            DrawLine(centerX, centerY - tick, centerX, centerY + tick, SelectionMarker);
+            DrawLine(centerX - tick, centerY, centerX + tick, centerY, Colors.Selection);
+            DrawLine(centerX, centerY - tick, centerX, centerY + tick, Colors.Selection);
             return true;
         }
 
@@ -975,14 +912,6 @@ namespace TianWen.UI.Abstractions
             return true;
         }
 
-        private static readonly RGBAColor32 SparklineAxis = new(0x50, 0x50, 0x58, 0xFF);
-        private static readonly RGBAColor32 SparklineLine = new(0x88, 0xEE, 0xCC, 0xFF);
-        private static readonly RGBAColor32 SparklineNow  = new(0xFF, 0xEE, 0x60, 0xFF);
-
-        // The sparkline's colours under Night come from the palette, as the panel's do (InfoPanelPalette).
-        private static bool Night => GuiTheme.State == UiThemeState.Night;
-        private static RGBAColor32 SparklineLabelColour => Night ? GuiTheme.Palette.BodyText : SearchDimText;
-
         /// <summary>
         /// Draw a small vmag sparkline: magnitude vs time with the axis INVERTED (brighter/lower magnitude
         /// at the top), auto-scaled to the finite-sample range, with a left gutter carrying the bright/faint
@@ -1013,7 +942,7 @@ namespace TianWen.UI.Abstractions
                 // Flat / degenerate curve (e.g. a distant comet whose brightness barely moves): a bare
                 // label reads clearer than a flat line pinned to an arbitrary edge.
                 DrawText("vmag ~flat".AsSpan(), fontPath, x, y, w, h,
-                    fontSize * 0.8f, SparklineLabelColour, TextAlign.Near, TextAlign.Center);
+                    fontSize * 0.8f, Colors.ChartLabel, TextAlign.Near, TextAlign.Center);
                 return;
             }
 
@@ -1023,16 +952,16 @@ namespace TianWen.UI.Abstractions
             var range = max - min;
 
             // Axis frame (left + bottom).
-            var axis = Night ? GuiTheme.Palette.Separator : SparklineAxis;
+            var axis = Colors.ChartAxis;
             DrawLine(plotX, y, plotX, y + h, axis);
             DrawLine(plotX, y + h, plotX + plotW, y + h, axis);
 
             // Bright (min mag) at top, faint (max mag) at bottom.
             var labelFont = fontSize * 0.7f;
             DrawText($"{min:F1}".AsSpan(), fontPath, x, y - labelFont * 0.2f, gutter - 3f, labelFont * 1.4f,
-                labelFont, SparklineLabelColour, TextAlign.Far, TextAlign.Near);
+                labelFont, Colors.ChartLabel, TextAlign.Far, TextAlign.Near);
             DrawText($"{max:F1}".AsSpan(), fontPath, x, y + h - labelFont * 1.2f, gutter - 3f, labelFont * 1.4f,
-                labelFont, SparklineLabelColour, TextAlign.Far, TextAlign.Near);
+                labelFont, Colors.ChartLabel, TextAlign.Far, TextAlign.Near);
 
             var n = mags.Length;
             var prevX = 0f;
@@ -1049,7 +978,7 @@ namespace TianWen.UI.Abstractions
                 var fy = y + h * ((mags[i] - min) / range); // min -> top, max -> bottom
                 if (prevValid)
                 {
-                    DrawLine(prevX, prevY, fx, fy, Night ? GuiTheme.Palette.Accent : SparklineLine);
+                    DrawLine(prevX, prevY, fx, fy, Colors.ChartLine);
                 }
                 prevX = fx;
                 prevY = fy;
@@ -1062,7 +991,7 @@ namespace TianWen.UI.Abstractions
             {
                 var nx = plotX + plotW * (n == 1 ? 0.5f : mid / (float)(n - 1));
                 var ny = y + h * ((mags[mid] - min) / range);
-                var now = Night ? GuiTheme.Palette.BodyText : SparklineNow;
+                var now = Colors.ChartNow;
                 DrawLine(nx, y, nx, y + h, now with { Alpha = 0x40 });
                 FillCircle(nx, ny, 2.5f, now);
             }

@@ -4,6 +4,7 @@ using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
 using SdlVulkan.Renderer;
+using SharpAstro.Raster;
 using TianWen.Lib.Astrometry;
 using TianWen.Lib.Astrometry.Catalogs;
 using TianWen.UI.Abstractions;
@@ -37,9 +38,10 @@ public sealed unsafe class VkSkyMapPipeline : IDisposable
     // float sinLST           offset 100 ( 4 bytes)
     // float cosLST           offset 104 ( 4 bytes)
     // int   horizonClip      offset 108 ( 4 bytes)  1 = clip below horizon
-    // vec3  tint             offset 112 (12 bytes)  a backdrop view's Night colour, zero = none
+    // vec3  tint             offset 112 (12 bytes)  Night's one hue for what glows, zero = none
     // float brightness       offset 124 ( 4 bytes)  1 = the map's own
     // int   gnomonic         offset 128 ( 4 bytes)  1 = a backdrop view's perspective
+    // int   tintsStars       offset 132 ( 4 bytes)  1 = the tint is the stars' too, a backdrop view's
     //                        total: 144 bytes (std140 rounds to 16); the ONE size is SkyMapUbo's, which writes the block
     private const int UboSize = SkyMapUbo.Size;
 
@@ -602,6 +604,7 @@ public sealed unsafe class VkSkyMapPipeline : IDisposable
         // ── Lines: grid, meridian, boundaries, constellation figures, horizon ──
         if (drawLines)
         {
+            var colors = SkyMapColors.Current;
             _ctx.BeginGpuSection("skymap.lines");
             api.vkCmdBindPipeline(cmd, VkPipelineBindPoint.Graphics, _linePipeline);
 
@@ -614,46 +617,46 @@ public sealed unsafe class VkSkyMapPipeline : IDisposable
             // Alt/Az grid
             if (state.ShowAltAzGrid && altAzGrid.VertexCount > 0)
             {
-                PushLineColor(cmd, 0x80, 0xA0, 0x30, 0x80, SkyMapGpuGeometry.BelowHorizon.Hidden); // olive/yellow-green, semi-transparent
+                PushLineColor(cmd, colors.AltAzLine, SkyMapGpuGeometry.BelowHorizon.Hidden);
                 DrawLineBuffer(cmd, altAzGrid.Buffer, altAzGrid.ByteOffset, altAzGrid.VertexCount);
             }
 
             // Meridian
             if (meridian.VertexCount > 0)
             {
-                PushLineColor(cmd, 0x30, 0xDD, 0x30, 0xA0, SkyMapGpuGeometry.BelowHorizon.Hidden); // green
+                PushLineColor(cmd, colors.Meridian, SkyMapGpuGeometry.BelowHorizon.Hidden);
                 DrawLineBuffer(cmd, meridian.Buffer, meridian.ByteOffset, meridian.VertexCount);
             }
 
-            // Ecliptic -- Sun's annual path on the celestial sphere. Always drawn in
+            // Ecliptic -- Sun's annual path on the celestial sphere. By day in
             // warm yellow so it reads as "Sun-related" against the cool blue grid and
             // constellation figures. Built once at startup as a great circle inclined
             // by the J2000 obliquity (~23.44 deg) -- planets stay within ~7 deg of it,
             // so it doubles as a "where to look for ecliptic objects" guide.
             if (_eclipticVertexCount > 0)
             {
-                PushLineColor(cmd, 0xE0, 0xC0, 0x40, 0xB0, SkyMapGpuGeometry.BelowHorizon.Hidden); // warm yellow
+                PushLineColor(cmd, colors.Ecliptic, SkyMapGpuGeometry.BelowHorizon.Hidden);
                 DrawLineBuffer(cmd, _eclipticBuffer, 0, _eclipticVertexCount);
             }
 
             // Constellation boundaries
             if (state.ShowConstellationBoundaries && _boundaryVertexCount > 0)
             {
-                PushLineColor(cmd, 0xAA, 0x44, 0x44, 0x80, SkyMapGpuGeometry.BelowHorizon.Faint); // red, semi-transparent
+                PushLineColor(cmd, colors.ConstellationBoundary, SkyMapGpuGeometry.BelowHorizon.Faint);
                 DrawLineBuffer(cmd, _boundaryBuffer, 0, _boundaryVertexCount);
             }
 
             // Constellation figures
             if (state.ShowConstellationFigures && _figureVertexCount > 0)
             {
-                PushLineColor(cmd, 0x40, 0x80, 0xDD, 0x90, SkyMapGpuGeometry.BelowHorizon.Faint); // blue stick figures
+                PushLineColor(cmd, colors.ConstellationFigure, SkyMapGpuGeometry.BelowHorizon.Faint);
                 DrawLineBuffer(cmd, _figureBuffer, 0, _figureVertexCount);
             }
 
             // Horizon
             if (state.ShowHorizon && horizon.VertexCount > 0)
             {
-                PushLineColor(cmd, 0x80, 0x40, 0x20, 0xFF, SkyMapGpuGeometry.BelowHorizon.Whole); // brown
+                PushLineColor(cmd, colors.Horizon, SkyMapGpuGeometry.BelowHorizon.Whole);
                 DrawLineBuffer(cmd, horizon.Buffer, horizon.ByteOffset, horizon.VertexCount);
             }
 
@@ -661,7 +664,7 @@ public sealed unsafe class VkSkyMapPipeline : IDisposable
             // below stars so the reticle and star dots remain visible)
             if (fovOutlines.VertexCount > 0)
             {
-                PushLineColor(cmd, 0xDD, 0x33, 0x33, 0xDD, SkyMapGpuGeometry.BelowHorizon.Whole); // Stellarium-style red
+                PushLineColor(cmd, colors.SensorFrame, SkyMapGpuGeometry.BelowHorizon.Whole);
                 DrawLineBuffer(cmd, fovOutlines.Buffer, fovOutlines.ByteOffset, fovOutlines.VertexCount);
             }
 
@@ -761,8 +764,7 @@ public sealed unsafe class VkSkyMapPipeline : IDisposable
                 continue;
             }
 
-            var color = SkyMapGpuGeometry.GridColorAt(fade);
-            PushLineColor(cmd, color.Red, color.Green, color.Blue, color.Alpha, SkyMapGpuGeometry.BelowHorizon.Hidden);
+            PushLineColor(cmd, SkyMapGpuGeometry.GridColorAt(fade), SkyMapGpuGeometry.BelowHorizon.Hidden);
 
             var (buffer, _, vertexCount) = _gridBuffers[i];
             if (vertexCount > 0)
@@ -775,13 +777,13 @@ public sealed unsafe class VkSkyMapPipeline : IDisposable
     // ────────────────────────────────────────────────── Draw helpers
 
     // A line layer's colour and what of it the ground leaves visible below the horizon (SkyMapGpuGeometry.BelowHorizon).
-    private void PushLineColor(VkCommandBuffer cmd, byte r, byte g, byte b, byte a, float belowHorizon)
+    private void PushLineColor(VkCommandBuffer cmd, RGBAColor32 color, float belowHorizon)
     {
         var pc = stackalloc float[5];
-        pc[0] = r / 255f;
-        pc[1] = g / 255f;
-        pc[2] = b / 255f;
-        pc[3] = a / 255f;
+        pc[0] = color.RedF;
+        pc[1] = color.GreenF;
+        pc[2] = color.BlueF;
+        pc[3] = color.AlphaF;
         pc[4] = belowHorizon;
         _ctx.DeviceApi.vkCmdPushConstants(cmd, _pipelineLayout,
             VkShaderStageFlags.Vertex | VkShaderStageFlags.Fragment, 0, 20, pc);

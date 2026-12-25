@@ -281,7 +281,7 @@ namespace TianWen.Lib.Tests
             _ => 1,
         };
 
-        private static async Task<PngImage> ExportAnnotatedAsync(AstroImageDocument document, ViewerState state)
+        internal static async Task<PngImage> ExportAnnotatedAsync(AstroImageDocument document, ViewerState state)
         {
             var path = Path.Combine(Path.GetTempPath(), $"annotated-{Guid.NewGuid():N}.png");
             try
@@ -332,7 +332,7 @@ namespace TianWen.Lib.Tests
             }
         }
 
-        private static ViewerState NewState() => new ViewerState
+        internal static ViewerState NewState() => new ViewerState
         {
             StretchMode = StretchMode.None,
             ShowGrid = false,
@@ -365,7 +365,7 @@ namespace TianWen.Lib.Tests
                 DebayerAlgorithm.None);
         }
 
-        private static async Task<AstroImageDocument> NewDocumentAsync()
+        internal static async Task<AstroImageDocument> NewDocumentAsync()
         {
             var plane = new float[ImageH, ImageW];
             for (var y = 0; y < ImageH; y++)
@@ -384,6 +384,41 @@ namespace TianWen.Lib.Tests
                         0f, 0f, -1, FocuserPositions.None, Filter.None, 1, 1, float.NaN, SensorType.Monochrome, 0, 0,
                         RowOrder.TopDown, float.NaN, float.NaN)),
                 DebayerAlgorithm.None);
+        }
+    }
+
+    /// <summary>What the theme does to a saved file: nothing. Apart from <see cref="AnnotatedRasterExportTests"/>, because it switches the theme of the whole process.</summary>
+    [Collection(ThemeCollection.Name)]
+    public sealed class AnnotatedRasterExportThemeTests
+    {
+        /// <summary>
+        /// A picture saved at the mount, with the window in Night, is the one the same press saves on a desk: a file is looked at anywhere. The marks in the window
+        /// do take the night's colours, and the file is drawn by the same code.
+        /// </summary>
+        [Fact]
+        public async Task AFileSavedAtNightHasTheMarksOfTheDay()
+        {
+            var document = await AnnotatedRasterExportTests.NewDocumentAsync();
+            document.RecordStars(new StarList(
+            [
+                new ImagedStar(HFD: 8f, StarFWHM: 8f, SNR: 100f, Flux: 1000f, XCentroid: 48f, YCentroid: 32f, Ellipticity: 0f),
+            ]));
+            var state = AnnotatedRasterExportTests.NewState();
+            var bare = await AnnotatedRasterExportTests.ExportAnnotatedAsync(document, state);
+            state.ShowStarOverlay = true;
+
+            var byDay = await AnnotatedRasterExportTests.ExportAnnotatedAsync(document, state);
+            byDay.Pixels.AsSpan().SequenceEqual(bare.Pixels).ShouldBeFalse("the star's ring is in the file, or nothing below is being compared");
+            try
+            {
+                GuiTheme.Apply(UiThemeState.Night, desktopIsDark: true);
+                var atNight = await AnnotatedRasterExportTests.ExportAnnotatedAsync(document, state);
+                atNight.Pixels.AsSpan().SequenceEqual(byDay.Pixels).ShouldBeTrue("the file has the window's night colours in it");
+            }
+            finally
+            {
+                GuiTheme.Apply(UiThemeState.Dark, desktopIsDark: true);
+            }
         }
     }
 }
