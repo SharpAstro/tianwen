@@ -14,7 +14,6 @@ namespace TianWen.Lib.Tests;
 /// the photo's other giants have (<see cref="SharedGlow"/>) and how the nebula goes from place to place (<see cref="NebulaTexture"/>).
 /// Everything is drawn, in units of the sky's noise, so what comes back can be held against what was put in.
 /// </summary>
-[Collection("Imaging")]
 public class NebulaUnderGlareTests(ITestOutputHelper output)
 {
     private const int Side = (2 * GiantStarMeasurement.InnerHalf) + 1;

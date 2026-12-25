@@ -29,7 +29,6 @@ namespace TianWen.Lib.Tests;
 /// writes is the step's result to the byte. So what a project made can be made again from a terminal, and a bug
 /// report can carry the lines.
 /// </summary>
-[Collection("Imaging")]
 public sealed class WorkbenchVerbParityTests(ITestOutputHelper output) : IDisposable
 {
     private readonly TempFolders _folders = new();

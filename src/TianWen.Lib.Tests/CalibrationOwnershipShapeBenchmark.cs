@@ -41,7 +41,6 @@ namespace TianWen.Lib.Tests
     /// dotnet test TianWen.Lib.Tests -c Release --filter FullyQualifiedName~NoMastersCalibrationShapes
     /// </code></para>
     /// </remarks>
-    [Collection("Imaging")]
     public class CalibrationOwnershipShapeBenchmark(ITestOutputHelper output)
     {
         private readonly record struct Shape(

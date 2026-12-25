@@ -14,7 +14,6 @@ namespace TianWen.Lib.Tests;
 /// the format-agnostic reader so a PoleMaster PNG solves too; the dispatch had to keep what the old call read, and did
 /// not for <c>x.fits.gz</c> (reported on PR #2036).
 /// </remarks>
-[Collection("Imaging")]
 public class FitsPathDispatchTests : IDisposable
 {
     private const int W = 24;

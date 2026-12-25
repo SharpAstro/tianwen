@@ -23,7 +23,6 @@ namespace TianWen.Lib.Tests;
 /// 57 ADU gradient where the real sky signal is 948 ADU -- six percent, shaped exactly like inverse
 /// vignetting, so it reads as light pollution.</para>
 /// </summary>
-[Collection("Imaging")]
 public class BiasPedestalFallbackTests(ITestOutputHelper output)
 {
     /// <summary>

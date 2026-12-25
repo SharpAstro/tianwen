@@ -12,7 +12,6 @@ namespace TianWen.Lib.Tests;
 /// endpoints / monotonicity behave under upsample + downsample, and metadata
 /// rides through.
 /// </summary>
-[Collection("Imaging")]
 public class ImageBilinearResizeTests
 {
     private const float Eps = 1e-5f;

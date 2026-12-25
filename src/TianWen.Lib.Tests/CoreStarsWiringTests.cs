@@ -24,7 +24,6 @@ namespace TianWen.Lib.Tests;
 /// recipe, and through the two verbs that read them for a plate-solved master. <see cref="CoreStarsTests"/> holds what is
 /// done with them; these hold that they arrive.
 /// </summary>
-[Collection("Imaging")]
 public sealed class CoreStarsWiringTests(ITestOutputHelper output) : IDisposable
 {
     private readonly TempFolders _folders = new();

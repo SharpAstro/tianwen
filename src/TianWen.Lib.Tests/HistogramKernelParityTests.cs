@@ -25,7 +25,6 @@ namespace TianWen.Lib.Tests;
 /// passed every check here that looked at the mean alone. <see cref="TheRunningSumIsTakenInWalkOrder"/> builds
 /// the tie on purpose.</para>
 /// </remarks>
-[Collection("Imaging")]
 public class HistogramKernelParityTests
 {
     public static TheoryData<string> Kinds() => ["mono-unit", "mono-adu", "mono-adu-integer", "colour-unit", "mosaic-00", "mosaic-11", "mosaic-10"];

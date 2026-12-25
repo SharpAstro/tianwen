@@ -110,6 +110,7 @@ Full rules: `docs/architecture/testing.md`, `docs/architecture/session-test-harn
   written by hand (`FakeCelestialObjectDB`), never a substitute, which keeps every call (#2895).
 - **A zero-allocation bound is asserted on the least of several readings** (`AllocationReadings.Least`), never on one.
 - **Any test that drives a `Session` is `[Collection("Session")]`** (it calls `SessionTestHelper.CreateSessionAsync`).
+- **A test class joins a collection only where its definition says what it guards** (`EveryTestCollectionSaysWhatItGuardsTests`, #2950): a collection runs its classes one after another.
 - **No wall-clock timeout inside a test**: `[Fact(Timeout = ...)]` plus `TestContext.Current.CancellationToken`. A
   `Timeout` on a synchronous test does nothing. Never set `parallelAlgorithm: aggressive`.
 - A fake-clock `SleepAsync` throws on a cancelled token; a guider's `StopCaptureAsync` returns only once its loop exited, so on a pumped clock the stop is pumped.
@@ -512,7 +513,7 @@ Full rules: `docs/architecture/widgets-and-controls.md`, `docs/architecture/view
 - **A word on anything but the panel or the page names what it stands on** (`GuiTheme.InkOn`, `ReadableInk`; `EveryWordIsReadOnWhatItStandsOn`), and on a
   control its lit fill too (`ReadableInkWhenLit`, a mark `SeenOn`; `WhatStandsOnAControlIsReadWhenItIsLit`).
 - **Theme** (`GuiTheme`): a cache of palette colours keys on `GuiTheme.PaletteGeneration`; Night has zero blue and is
-  judged at night; the accent is the colour of an action (`GoButtonBg`); what is chosen is one value, drawn whole (`GuiTheme.Chosen`, its edge by `WithEdgeOf`), never its fill alone; a list's scroll bar is `GuiTheme.Themed(scroll)` (`EveryScrollBarIsThemedTests`); a TUI row asks `TuiRowPalette`. A colour glyph's night colours are the palette's `ColorGlyphTint`, handed over by `Renderer.UsePalette` where a frame picks its palette; never set a renderer's tint (`GlyphTintSourceTests`).
+  judged at night; the accent is the colour of an action (`GoButtonBg`); what is chosen is one value, drawn whole (`GuiTheme.Chosen`, its edge by `WithEdgeOf`), never its fill alone; a list's scroll bar is `GuiTheme.Themed(scroll)` (`EveryScrollBarIsThemedTests`); a TUI row asks `TuiRowPalette`. A colour glyph's night colours are the palette's `ColorGlyphTint`, handed over by `Renderer.UsePalette` where a frame picks its palette; never set a renderer's tint (`GlyphTintSourceTests`). The atlas's colours are one table with a day's and a night's column, `SkyMapColors`, asked for where they are drawn (`SkyMapColorsTests`).
 - **Desktop shell:** the single-instance gate is `InstanceGate`; activation is `sdlWindow.Activate()`; an app's
   identity is `DesktopAppIdentity`, claimed before its first window (one id for Windows and SDL); `DesktopAlerts` is the one place an alert is decided; a thumbnail
   provider reads nothing in `Initialize`; every file in a macOS bundle's `Contents/MacOS` is signed.

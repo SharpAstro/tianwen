@@ -22,7 +22,6 @@ namespace TianWen.Lib.Tests;
 /// star lands on its true centre. So a systematic difference is a grid mismatch, not a colour
 /// effect.</para>
 /// </remarks>
-[Collection("Imaging")]
 public class BayerCentroidShiftProbe(ITestOutputHelper output)
 {
     private const string BayerFixture = "RGGB_frame_bx0_by0_top_down";

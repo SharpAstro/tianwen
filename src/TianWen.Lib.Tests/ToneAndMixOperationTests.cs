@@ -14,7 +14,6 @@ namespace TianWen.Lib.Tests;
 /// #2282 and #2283: saturation, highlight compression, a darker sky, and two images mixed, as steps that read a file and write one on
 /// its scale with its plate solution.
 /// </summary>
-[Collection("Imaging")]
 public sealed class ToneAndMixOperationTests : IDisposable
 {
     private const int Size = 64;

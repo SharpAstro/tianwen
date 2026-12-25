@@ -18,7 +18,6 @@ namespace TianWen.Lib.Tests
     /// on by hand, so those frames carry no FILTER card at all. Everything here drives real files on
     /// disk, because the cascade IS filesystem behaviour and a stubbed one would pin nothing.
     /// </summary>
-    [Collection("Imaging")]
     public class FrameMetaSidecarTests : IDisposable
     {
         private readonly TempFolders _folders = new TempFolders();

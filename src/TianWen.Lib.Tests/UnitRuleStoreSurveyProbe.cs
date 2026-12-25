@@ -18,7 +18,6 @@ namespace TianWen.Lib.Tests;
 /// session; a row where the two differ is flagged.
 /// <para>Set <c>TIANWEN_UNITRULE_BAKE</c> and <c>TIANWEN_UNITRULE_OUT</c> (a CSV path).</para>
 /// </summary>
-[Collection("Imaging")]
 public sealed class UnitRuleStoreSurveyProbe(ITestOutputHelper output)
 {
     [Fact]

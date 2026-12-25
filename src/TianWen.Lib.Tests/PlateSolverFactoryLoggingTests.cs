@@ -26,7 +26,6 @@ namespace TianWen.Lib.Tests;
 /// reliably -- on the frame that motivated this, ASTAP now succeeds where the catalog solver does
 /// not, so the all-failed path never runs.</para>
 /// </remarks>
-[Collection("Imaging")]
 public class PlateSolverFactoryLoggingTests
 {
     private sealed class StubSolver(string name, float priority, Exception? throws) : IPlateSolver

@@ -649,7 +649,8 @@ backdrop draw (`SkyMapTab.DrawOrreryBackdrop`, the first thing the frame draws a
   orbits and labels stay readable (the stars add at most 86 of 255 to a channel under a label); the Milky Way (NASA SVS
   Deep Star Maps 2020, the atlas's own texture) has its own opacity, 0.6, not the Sun's altitude at the site, since the
   view is not from the ground. It used to take both factors, 0.35 x 0.2 = 0.07, which the owner saw on the built GUI as a
-  backdrop "super dim". Under Night the tint draws each as its luminance in the palette's accent, so no blue. In the
+  backdrop "super dim". Under Night the tint draws each as its luminance in the palette's accent, so no blue; on the map itself
+  only what glows takes it and the stars keep theirs (`tintsStars` in the block; `colour-theme.md`, "The atlas at night"). In the
   GUI the stars still read as none at all: the Vulkan star pipeline added `skymap_star.frag`'s already premultiplied colour
   SrcAlpha/One, so every desktop star landed at its alpha squared (a magnitude 6 star 10 of 255 behind the orrery); it adds
   One/One now, as the browser's does (`HalvingTheBackdropsBrightnessHalvesAStarsLevel`). The Sun's altitude plays no part:

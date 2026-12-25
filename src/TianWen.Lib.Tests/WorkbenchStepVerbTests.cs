@@ -78,7 +78,6 @@ internal sealed class ThrowingOperation : Operation<AddSettings>
 /// <c>tianwen workbench step</c> (the worker's verb) run in-process through its parser, on fake operations and a temp folder: the
 /// lines it writes, the files it writes, its exit code. No process is started.
 /// </summary>
-[Collection("Imaging")]
 public sealed class WorkbenchStepVerbTests : IDisposable
 {
     private readonly TempFolders _folders = new();

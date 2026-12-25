@@ -17,7 +17,6 @@ namespace TianWen.Lib.Tests;
 /// the plate's own grain; a pit at a star it took is filled; the same faint source inside a catalogued galaxy is left as the
 /// plate has it; every other pixel is the plate's.
 /// </summary>
-[Collection("Imaging")]
 public sealed class PlateSpotRepairTests
 {
     private const int Size = 160;

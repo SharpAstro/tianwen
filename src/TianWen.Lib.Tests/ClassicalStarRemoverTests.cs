@@ -40,8 +40,6 @@ public sealed class UnequalSkiesFixture : IAsyncLifetime
 /// compared with the field before the stars were added, noise included, so what is measured is the subtraction's own
 /// error and nothing else.
 /// </summary>
-// Not in the "Imaging" collection, which runs its classes one at a time for no reason but grouping: this class is
-// among its longest and shares no state with the rest, so it runs beside them (#2054).
 public class ClassicalStarRemoverTests(UnequalSkiesFixture unequal, ITestOutputHelper output) : IClassFixture<UnequalSkiesFixture>
 {
     internal const int Size = 1024;
@@ -520,6 +518,78 @@ public class ClassicalStarRemoverTests(UnequalSkiesFixture unequal, ITestOutputH
         }
     }
 
+    /// <summary>
+    /// Where most of a photo's bright stars stand on nebula, the light that they have for their height is partly nebula. On a piece of the Orion photo of
+    /// 2025-10-15 it took a disc of 103 px in radius out of the nebula, by up to 105 noises of 277. No star has more light than is there. Here the others' light
+    /// is a tenth of a star's height out to 24 px in the second colour, and the star lights a nebula in the first one.
+    /// </summary>
+    [Fact]
+    public void NoStarHasMoreLightTakenThanItHas()
+    {
+        const int Rings = ClassicalStarRemover.MaxSubtractRadius;
+        static float Wing(int b) => (float)Math.Pow(1.0 + (b * b / 16.0), -2.5);
+        float[][] others = [[.. Enumerable.Range(0, Rings).Select(Wing)], [.. Enumerable.Range(0, Rings).Select(static b => Wing(b) + (b < 24 ? 0.1f : 0f))]];
+        double[] heights = [1000.0, 1000.0];
+        // Its own light in the second colour is lost in the noise from 18 px out, and dips under the sky at 14.
+        float[][] own = [[.. Enumerable.Range(0, Rings).Select(static b => (1000 * Wing(b)) + (b < 30 ? 400f : 0f))], [.. Enumerable.Range(0, 18).Select(static b => b == 14 ? -1f : 1000 * Wing(b))]];
+
+        var (light, nebulaFrom) = ClassicalStarRemover.HeldToTheOthers(own, heights, topRadius: 5.0, sigma: 1.0, others);
+
+        nebulaFrom.ShouldBeGreaterThan(0, "it lights a nebula, so it goes by the others' light");
+        for (var b = 9; b < light[1].Length; b++)
+        {
+            light[0][b].ShouldBe(1000 * Wing(b), 0.01f, $"its nebula stays, {b} px out");
+            light[1][b].ShouldBeInRange(0f, Math.Max(own[1][Math.Min(b, 17)], 0f), $"{b} px out, where the others have {1000 * others[1][b]:F1}");
+        }
+    }
+
+    /// <summary>What a refit may not do to a star that was taken: put it back as a knot, or as narrower than a star, where the catalogue has it.</summary>
+    [Theory]
+    [InlineData(CatalogueWord.Star, StarFitOutcome.Knot, true)]
+    [InlineData(CatalogueWord.Star, StarFitOutcome.TooNarrow, true)]
+    [InlineData(CatalogueWord.Star, StarFitOutcome.Subtracted, false)]
+    [InlineData(CatalogueWord.Star, StarFitOutcome.Merged, false)]
+    [InlineData(CatalogueWord.NoStar, StarFitOutcome.Knot, false)]
+    [InlineData(CatalogueWord.Silent, StarFitOutcome.TooNarrow, false)]
+    public void AStarOfTheCatalogueIsNotPutBackAsStructure(CatalogueWord word, StarFitOutcome refit, bool stays)
+        => ClassicalStarRemover.IsStarCalledStructure(new CatalogueFinding(word), refit).ShouldBe(stays);
+
+    /// <summary>
+    /// The same through a build. 121 knots of two to four stars, all of them in the catalogue: one source of one of them is taken by its first fit, and with its
+    /// neighbours out its refit calls it narrower than a star. That was found by looking through 24 such skies; a change of the fit can move it, and then this
+    /// shows nothing until another is found.
+    /// </summary>
+    [Fact(Timeout = 300_000)]
+    public async Task ARefitThatCallsAStarOfTheCatalogueTooNarrowLeavesItTakenOut()
+    {
+        const int Seed = 18;
+        var rng = new Random(Seed);
+        var extra = new List<Injected>();
+        for (var gy = 0; gy < 11; gy++)
+        {
+            for (var gx = 0; gx < 11; gx++)
+            {
+                double x = 60 + (gx * 90) + rng.NextDouble(), y = 60 + (gy * 90) + rng.NextDouble();
+                var peak = Sigma * Math.Exp(Math.Log(12) + (rng.NextDouble() * Math.Log(20)));
+                var count = 2 + rng.Next(3);
+                for (var k = 0; k < count; k++)
+                {
+                    var (r, angle) = (k == 0 ? 0.0 : 1.0 + (5.0 * rng.NextDouble()), rng.NextDouble() * 2 * Math.PI);
+                    extra.Add(new Injected(x + (r * Math.Cos(angle)), y + (r * Math.Sin(angle)), k == 0 ? peak : peak * (0.1 + (0.9 * rng.NextDouble())), false));
+                }
+            }
+        }
+        var field = MakeField(1, Seed, extra: [.. extra]);
+        var plate = await ClassicalStarRemover.BuildAsync(field.Image, ClassicalStarRemoverCatalogueTests.CatalogueOf(field), options: null,
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        // Where its first fit had it, which is what stands when the refit is refused.
+        var there = plate.Stars.Where(static s => Math.Abs(s.X - 64.3) < 1.5 && Math.Abs(s.Y - 866.7) < 1.5).ToArray();
+        output.WriteLine(string.Join("; ", there.Select(static s => $"({s.X:F2}, {s.Y:F2}) {s.Outcome} z={s.Significance:F1} {s.Catalogue}")));
+        there.ShouldContain(static s => Math.Abs(s.X - 64.82) < 0.1 && Math.Abs(s.Y - 867.30) < 0.1 && s.Outcome == StarFitOutcome.Subtracted && s.Catalogue == CatalogueWord.Star);
+        there.ShouldNotContain(static s => s.Outcome == StarFitOutcome.TooNarrow);
+    }
+
     private void TellStarsNear(StarlessPlate plate, double x, double y, double within)
     {
         foreach (var s in plate.Stars.Where(s => Math.Abs(s.X - x) < within && Math.Abs(s.Y - y) < within))
@@ -662,6 +732,50 @@ public class ClassicalStarRemoverTests(UnequalSkiesFixture unequal, ITestOutputH
                 // Under a filled place there is other noise than there was, 0.4 noises of it in the middle over 30 pixels.
                 left.ShouldAllBe(static v => Math.Abs(v) < 2.2);
                 Math.Abs(left.Average()).ShouldBeLessThan(1.2);
+            }
+        }
+    }
+
+    /// <summary>
+    /// A star that stands beside an off-axis guider's prism has a line of light up and down that the photo's others have not (<see cref="EdgeSpikes"/>, #2939).
+    /// It goes with its star, and a filament of a nebula that runs through another star the same way stays.
+    /// </summary>
+    [Fact(Timeout = 300_000)]
+    public async Task ASpikeThatOnlyOneStarHasGoesWithItAndAFilamentUnderAnotherStays()
+    {
+        const double Deep = 5.0;
+        var bright = BrightBurntOut(Deep);
+        var (beside, on) = (bright[0], bright[1]);
+        var even = MakeField(1, extra: bright, clear: [.. bright.Select(static s => (s.X, s.Y))], clip: Deep, glow: static (dx, dy) => 0.1 * Aureole(dx, dy));
+        var (light, truth, plane) = (even.Image.GetChannelSpan(0).ToArray(), even.Truth[0].AsSpan().ToArray(), new float[Size, Size]);
+        for (var y = 0; y < Size; y++)
+        {
+            for (var x = 0; x < Size; x++)
+            {
+                var i = (y * Size) + x;
+                var (dx, dy) = (x - beside.X, y - beside.Y);
+                var line = Math.Abs(dy) < 90.0 ? 40.0 * Sigma * 100.0 / Math.Max(dy * dy, 9.0) * Math.Exp(-dx * dx / 2.4) : 0.0;
+                var filament = 8.0 * Sigma * Math.Exp(-(x - on.X) * (x - on.X) / 18.0) * Math.Exp(-Math.Pow((y - on.Y) / 60.0, 4));
+                truth[i] += (float)filament;
+                plane[y, x] = light[i] > 0f ? (float)Math.Min(light[i] + line + filament, Math.Max(light[i], Deep)) : light[i];
+            }
+        }
+        var field = even with { Image = new Image([plane], even.Image.BitDepth, even.Image.MaxValue, 0f, 0f, even.Image.ImageMeta), Truth = [truth] };
+        var plate = await ClassicalStarRemover.BuildAsync(field.Image, cancellationToken: TestContext.Current.CancellationToken);
+
+        output.WriteLine($"along the filament filled at {string.Join(" ", Enumerable.Range(-60, 121).Where(r => plate.Inpainted[(int)on.Y + r, (int)on.X]))} px");
+        foreach (var (star, what) in new[] { (beside, "its spike"), (on, "the filament") })
+        {
+            foreach (var (from, to) in new[] { (10, 20), (20, 30), (30, 40), (45, 57) })
+            {
+                var left = new[] { 90.0, 270.0 }.Select(degrees => AlongError(plate, field, star.X, star.Y, degrees, from, to)).ToArray();
+                output.WriteLine($"{what}, {star.Peak / Sigma:F0} noises, {from} to {to} px: {string.Join(" ", left.Select(static v => v.ToString("+0.00;-0.00")))} noises off");
+                // Nearer in, the other star's place is filled, and no filament is drawn across a filled place.
+                if (star == beside || from >= 30)
+                {
+                    left.ShouldAllBe(static v => Math.Abs(v) < 2.2);
+                    Math.Abs(left.Average()).ShouldBeLessThan(1.2);
+                }
             }
         }
     }

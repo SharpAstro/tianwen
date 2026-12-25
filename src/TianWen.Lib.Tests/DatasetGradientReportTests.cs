@@ -20,7 +20,6 @@ namespace TianWen.Lib.Tests
     /// basis the fit now reports, the sky-geometry helpers the covariates ride on, the per-master
     /// measurement on a synthetic master with a canvas ring, the store, and the Markdown.
     /// </summary>
-    [Collection("Imaging")]
     public class DatasetGradientReportTests(ITestOutputHelper output) : IDisposable
     {
         private readonly string _dir = Path.Combine(Path.GetTempPath(), "gradreport-" + Guid.NewGuid().ToString("N")[..8]);

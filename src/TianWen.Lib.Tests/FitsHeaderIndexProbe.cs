@@ -15,7 +15,6 @@ namespace TianWen.Lib.Tests;
 /// index, and every frame must come back identical. Reports how many headers replayed (were stored) and
 /// what each scan cost, since a header that does not replay is read from its file every time.
 /// </summary>
-[Collection("Imaging")]
 public sealed class FitsHeaderIndexProbe(ITestOutputHelper output)
 {
     [Fact]

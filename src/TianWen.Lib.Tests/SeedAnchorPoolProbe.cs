@@ -30,7 +30,6 @@ namespace TianWen.Lib.Tests
     /// <para>Gated: <c>TIANWEN_SEED_POOL_FITS</c> must name a FITS that already carries a CD matrix,
     /// which is what supplies the truth.</para>
     /// </remarks>
-    [Collection("Imaging")]
     public class SeedAnchorPoolProbe(ITestOutputHelper output)
     {
         [Fact]

@@ -9,7 +9,6 @@ namespace TianWen.Lib.Tests;
 /// <see cref="Image.OnUnitScaleOf"/> draws a step's result from [0, 1] by its SOURCE's divisor, not by the result's own peak
 /// (which a step moves): what <c>image flatten --output-format</c> writes its picture copy by (#2202).
 /// </summary>
-[Collection("Imaging")]
 public sealed class ImageOnUnitScaleOfTests
 {
     [Fact]

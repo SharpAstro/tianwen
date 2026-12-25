@@ -84,7 +84,7 @@ public class SkyMapGridScaleTests
         var full = SkyMapGpuGeometry.GridColorAt(1.0);
         var half = SkyMapGpuGeometry.GridColorAt(0.5);
 
-        full.ShouldBe(SkyMapGpuGeometry.GridLineColor);
+        full.ShouldBe(SkyMapColors.Current.GridLine);
         (half.Red, half.Green, half.Blue).ShouldBe((full.Red, full.Green, full.Blue));
         Math.Abs(half.Alpha - full.Alpha / 2).ShouldBeLessThanOrEqualTo(1);
     }

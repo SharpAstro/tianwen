@@ -18,11 +18,11 @@ public class SharedSpikesTests(ITestOutputHelper output)
     private static double Spike(double along, double across) => along <= 0 ? 0.0 : 6e-4 * Math.Exp(-along / 14.0) * Math.Exp(-across * across / 4.5);
 
     // Nine stars on noise and on the edge of a bright nebula that runs through the photo, with small stars beside them; only the light that is not the same all
-    // round a star is drawn, which is all that is read.
-    private static (float[][] Planes, BrightStar[] Stars) Photo(double[] degrees, double noise = 1.0, int channels = 1)
+    // round a star is drawn, which is all that is read. Each star has a share of the spikes, all of them the whole of it where nothing is said.
+    private static (float[][] Planes, BrightStar[] Stars) Photo(double[] degrees, double noise = 1.0, int channels = 1, double[]? shares = null)
     {
         var rng = new Random(5);
-        var stars = StarHeights.Select((h, i) => (X: 100.3 + (200.0 * (i % 3)), Y: 99.6 + (200.0 * (i / 3)), Height: h)).ToArray();
+        var stars = StarHeights.Select((h, i) => (X: 100.3 + (200.0 * (i % 3)), Y: 99.6 + (200.0 * (i / 3)), Height: h, Share: shares?[i] ?? 1.0)).ToArray();
         var small = Enumerable.Range(0, 200).Select(_ => (X: rng.NextDouble() * Size, Y: rng.NextDouble() * Size, Height: 5.0 + (rng.NextDouble() * 200.0))).ToArray();
         var planes = new float[channels][];
         for (var c = 0; c < channels; c++)
@@ -39,7 +39,7 @@ public class SharedSpikesTests(ITestOutputHelper output)
                         {
                             var (sin, cos) = Math.SinCos(double.DegreesToRadians(d));
                             var (dx, dy) = (x - star.X, y - star.Y);
-                            value += (c + 1.0) * star.Height * Spike((dx * cos) + (dy * sin), (dy * cos) - (dx * sin));
+                            value += (c + 1.0) * star.Height * star.Share * Spike((dx * cos) + (dy * sin), (dy * cos) - (dx * sin));
                         }
                     }
                     foreach (var s in small)
@@ -94,6 +94,19 @@ public class SharedSpikesTests(ITestOutputHelper output)
         var (planes, stars) = Photo([]);
 
         SharedSpikes.Read(planes, Size, Size, absent: null, stars, TestContext.Current.CancellationToken).ShouldBeNull();
+    }
+
+    /// <summary>Beside an off-axis guider's prism a few stars have a line of light that the photo's others have not, and may be the highest of all.</summary>
+    [Theory]
+    [InlineData(false, new[] { 1.0, 0.6, 3.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0 })]
+    [InlineData(true, new[] { 0.6, 1.1, 0.8, 1.0, 0.7, 1.2, 0.8, 1.0, 0.9 })]
+    public void WhatOnlyAFewOfTheHighestStarsHaveIsNotShared(bool isShared, double[] shares)
+    {
+        var (planes, stars) = Photo([90.0, 270.0], shares: shares);
+
+        var spikes = SharedSpikes.Read(planes, Size, Size, absent: null, stars, TestContext.Current.CancellationToken);
+
+        (spikes is not null).ShouldBe(isShared);
     }
 
     [Fact]

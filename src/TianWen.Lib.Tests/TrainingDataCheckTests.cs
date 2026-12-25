@@ -47,6 +47,9 @@ public sealed class TrainingDataCheckTests : IDisposable
         /// <summary>No star is drawn at all: the input is the answer.</summary>
         public bool Starless { get; init; }
 
+        /// <summary>How much brighter the five stars are drawn.</summary>
+        public float Brighter { get; init; } = 1f;
+
         /// <summary>The share of draws whose catalogue planes are blank, in tenths.</summary>
         public int Blank { get; init; }
     }
@@ -90,7 +93,7 @@ public sealed class TrainingDataCheckTests : IDisposable
                     var input = answer.Select(static p => (float[])[.. p]).ToArray();
                     foreach (var (x, y) in draw.Starless ? [] : stars)
                     {
-                        Add(input, x, y, static (r, _) => 0.6f * MathF.Exp(-(r * r) / (2 * 2f * 2f)));
+                        Add(input, x, y, (r, _) => draw.Brighter * 0.6f * MathF.Exp(-(r * r) / (2 * 2f * 2f)));
                     }
                     Add(input, 70, 70, (r, _) => draw.Glow * MathF.Exp(-(r * r) / (2 * 30f * 30f)));
                     if (made % 10 < draw.Giants)
@@ -165,11 +168,11 @@ public sealed class TrainingDataCheckTests : IDisposable
     [Theory(Timeout = 60_000)]
     [InlineData("pit", "holes in the answers")]
     [InlineData("bump", "spots in the answers")]
-    [InlineData("glow", "glow round bright cores", "light to take")]
+    [InlineData("glow", "glow round bright cores", "light to take", "stars without the giants")]
     [InlineData("giants", "light to take", "giants", "glow round bright cores")]
     [InlineData("grid", "grain")]
     [InlineData("stripes", "stripes")]
-    [InlineData("starless", "light to take", "holes in the answers", "spots in the answers")]
+    [InlineData("starless", "stars without the giants", "holes in the answers", "spots in the answers")]
     [InlineData("blank", "star catalogue")]
     public async Task AFaultIsStoppedAndNamed(string fault, params string[] wrong)
     {
@@ -185,6 +188,49 @@ public sealed class TrainingDataCheckTests : IDisposable
             _ => new Draw { Blank = 3 },
         };
         (await WrongAsync(Export("spoilt", spoilt), Export("good", new Draw()))).ShouldBe(wrong, ignoreOrder: true);
+    }
+
+    /// <summary>A round that leaves the giants out on purpose has lost no star (#2953): the check said "stars are missing" of data whose other
+    /// stars were all there, because a few tiles that a giant fills hold a third of the reference's light.</summary>
+    [Fact(Timeout = 60_000)]
+    public async Task GiantsLeftOutOnPurposeAreSaidAndDoNotStopTheTraining()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var data = await TrainingDataCheck.MeasureAsync(Export("capped", new Draw()), ct);
+        var reference = await TrainingDataCheck.MeasureAsync(Export("giants", new Draw { Giants = 1 }), ct);
+        (data.Light / reference.Light).ShouldBeLessThan(TrainingDataCheck.LeastLight, "premise: in all, the light is far less");
+
+        var findings = TrainingDataCheck.Judge(data, reference, TrainingDataCheck.Around.Nothing);
+
+        findings.Where(static f => f.Fails).ShouldBeEmpty();
+        findings.Single(static f => f.What == "giants").Words.ShouldContain("Far fewer");
+    }
+
+    /// <summary>The other way round: giants as in the reference, and every other star gone. In all the light is nearly the same.</summary>
+    [Fact(Timeout = 60_000)]
+    public async Task StarsMissingBesideTheGiantsAreFound()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var data = await TrainingDataCheck.MeasureAsync(Export("starless", new Draw { Giants = 1, Starless = true }), ct);
+        var reference = await TrainingDataCheck.MeasureAsync(Export("giants", new Draw { Giants = 1 }), ct);
+        (data.Light / reference.Light).ShouldBeInRange(TrainingDataCheck.LeastLight, TrainingDataCheck.Limit, "premise: in all, the light is as good as the same");
+
+        TrainingDataCheck.Judge(data, reference, TrainingDataCheck.Around.Nothing).Single(static f => f.What == "stars without the giants").Fails.ShouldBeTrue();
+    }
+
+    /// <summary>With the giants left out, the bound over all draws lets the other stars ask far more than the reference's; their own bound does
+    /// not.</summary>
+    [Fact(Timeout = 60_000)]
+    public async Task TooMuchLightBesideLeftOutGiantsIsFound()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var data = await TrainingDataCheck.MeasureAsync(Export("bright", new Draw { Brighter = 1.6f }), ct);
+        var reference = await TrainingDataCheck.MeasureAsync(Export("giants", new Draw { Giants = 1 }), ct);
+        (data.Light / reference.Light).ShouldBeLessThan(TrainingDataCheck.Limit, "premise: in all, there is not too much light");
+
+        var findings = TrainingDataCheck.Judge(data, reference, TrainingDataCheck.Around.Nothing);
+
+        findings.Where(static f => f.Fails).ShouldHaveSingleItem().What.ShouldBe("stars without the giants");
     }
 
     /// <summary>A tile no model can learn from: #2276's square of zeros, its NaN, an empty slot (R2a), a star far past full scale

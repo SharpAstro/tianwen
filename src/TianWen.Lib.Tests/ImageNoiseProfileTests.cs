@@ -12,7 +12,6 @@ namespace TianWen.Lib.Tests;
 /// injected Gaussian σ within tolerance, handles mono / RGB, and produces
 /// the expected per-channel ordering when channels have different noise.
 /// </summary>
-[Collection("Imaging")]
 public class ImageNoiseProfileTests
 {
     // 5% relative tolerance is comfortable for the MAD->σ bias at N = 256x256

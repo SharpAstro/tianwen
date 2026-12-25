@@ -20,7 +20,6 @@ namespace TianWen.Lib.Tests;
 /// the one known refusal.
 /// <para>Set <c>TIANWEN_SATEDGE_BAKE</c>, <c>TIANWEN_SATEDGE_PLATES</c> and <c>TIANWEN_SATEDGE_OUT</c> (a CSV path).</para>
 /// </summary>
-[Collection("Imaging")]
 public sealed class PlateLinearityProbe(ITestOutputHelper output)
 {
     [Fact]

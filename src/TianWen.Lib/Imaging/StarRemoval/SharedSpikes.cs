@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
 using System.Threading;
+using Microsoft.Extensions.Logging;
 using TianWen.Lib.Stat;
 
 namespace TianWen.Lib.Imaging.StarRemoval;
@@ -24,6 +25,12 @@ internal readonly record struct BrightStar(double X, double Y, double[] Heights,
 /// A spike is the light bent at a vane, so every colour has its own dark places along it, the further out the redder it is: there blue 31 px from a star,
 /// green 34 and red 42, and each comes back past that. So each colour's light is taken as it was read. Held to fall all the way out, it dug green and blue out of
 /// those places, and red spots stood there.
+/// </para>
+/// <para>
+/// The highest stars count for the most, so a few of them can say it alone. On a photo of the Sculptor galaxy four by its lower edge did, where an off-axis guider's
+/// prism stands: they have a line up and down, one of them five times as much of it as the next, and the others lost what they never had. So the stars are asked one
+/// by one whether they share it, and each counts for as much as it can tell. There half of them did, and on photos whose stars do share one more than two in three,
+/// from 69 to 88 in 100 by colour on a photo of LDN 1622. What only some have is each one's own (<see cref="EdgeSpikes"/>).
 /// </para>
 /// </remarks>
 internal sealed class SharedSpikes
@@ -47,6 +54,11 @@ internal sealed class SharedSpikes
 
     // A spike stands so many times over the scatter of all directions, and so does the one opposite, which an edge gives with it.
     private const double LeastTimes = 4.0;
+
+    // At least this share of the stars has it, or this share of it. A star tells for sure where it is so many times over its own scatter.
+    private const double LeastSharing = 2.0 / 3.0;
+    private const double LeastShare = 0.5;
+    private const double ShowsTimes = 4.0;
 
     // Two of them are at least so many degrees apart.
     private const int ApartDegrees = 7;
@@ -114,7 +126,8 @@ internal sealed class SharedSpikes
     /// <param name="planes">The photo's colours, row by row.</param>
     /// <param name="absent">The pixels without data.</param>
     /// <param name="stars">Its bright stars.</param>
-    public static SharedSpikes? Read(float[][] planes, int width, int height, BitMatrix? absent, IReadOnlyCollection<BrightStar> stars, CancellationToken ct)
+    /// <param name="logger">Is told what only some of the stars have.</param>
+    public static SharedSpikes? Read(float[][] planes, int width, int height, BitMatrix? absent, IReadOnlyCollection<BrightStar> stars, CancellationToken ct, ILogger? logger = null)
     {
         var bright = stars.Where(static s => s.Noise > 0 && s.Height > 0).OrderByDescending(static s => s.Height / s.Noise).Take(MostStars).ToArray();
         if (bright.Length < LeastStars)
@@ -177,7 +190,12 @@ internal sealed class SharedSpikes
             tell[d] = (float)sum;
         }
         var (level, scatter) = MiddleAndScatter(tell);
-        var degrees = DirectionsOf(tell, level, scatter);
+        var degrees = DirectionsOf(tell, level, scatter, (direction, light) =>
+        {
+            var share = ShareThatHasIt(memory.Span, bright.Length, channels, direction, light);
+            logger?.LogInformation("SharedSpikes: the bright stars have a spike at {Degrees} degrees together, and {Share:P0} of them each for itself.", direction, share);
+            return share >= LeastSharing;
+        });
         if (degrees.IsEmpty)
         {
             return null;
@@ -251,20 +269,69 @@ internal sealed class SharedSpikes
         return ((1f - ty) * (((1f - tx) * plane[i]) + (tx * plane[i + 1]))) + (ty * (((1f - tx) * plane[i + width]) + (tx * plane[i + width + 1])));
     }
 
+    // Over the directions that have data: a star by the photo's edge has none in some.
     private static (double Middle, double Scatter) MiddleAndScatter(ReadOnlySpan<float> values)
     {
         Span<float> copy = stackalloc float[Directions];
-        values.CopyTo(copy);
-        var middle = StatisticsHelper.NthSmallest(copy, copy.Length / 2);
-        for (var i = 0; i < copy.Length; i++)
+        var n = 0;
+        foreach (var value in values)
         {
-            copy[i] = Math.Abs(values[i] - middle);
+            if (float.IsFinite(value))
+            {
+                copy[n++] = value;
+            }
         }
-        return (middle, 1.4826 * StatisticsHelper.NthSmallest(copy, copy.Length / 2));
+        if (n == 0)
+        {
+            return (double.NaN, double.NaN);
+        }
+        var middle = StatisticsHelper.NthSmallest(copy[..n], n / 2);
+        n = 0;
+        foreach (var value in values)
+        {
+            if (float.IsFinite(value))
+            {
+                copy[n++] = Math.Abs(value - middle);
+            }
+        }
+        return (middle, 1.4826 * StatisticsHelper.NthSmallest(copy[..n], n / 2));
     }
 
-    // The directions in which there is a spike and one opposite, each at the middle of its light.
-    private static ImmutableArray<double> DirectionsOf(float[] tell, double level, double scatter)
+    // Which share of the stars has the light, or half of it at least, that the middle over all of them has in a direction and the one opposite. Each counts for as
+    // much as it can tell: fully where that light is ShowsTimes its own scatter over all directions, and less with the square of that where it is not.
+    private static double ShareThatHasIt(ReadOnlySpan<float> read, int stars, int channels, int direction, double light)
+    {
+        const int Cells = Steps * Directions;
+        Span<float> own = stackalloc float[Directions];
+        var (have, all) = (0.0, 0.0);
+        for (var i = 0; i < stars; i++)
+        {
+            own.Clear();
+            for (var c = 0; c < channels; c++)
+            {
+                for (var step = TellFrom; step < TellTo; step++)
+                {
+                    var ring = read.Slice((((i * channels) + c) * Cells) + (step * Directions), Directions);
+                    for (var d = 0; d < Directions; d++)
+                    {
+                        own[d] += ring[Turned(d, -1)] + ring[d] + ring[Turned(d, 1)];
+                    }
+                }
+            }
+            var (middle, scatter) = MiddleAndScatter(own);
+            var least = Math.Min(own[direction], own[Turned(direction, Directions / 2)]) - middle;
+            if (double.IsFinite(least) && scatter > 0)
+            {
+                var weight = Math.Pow(Math.Min(1.0, light / (ShowsTimes * scatter)), 2);
+                all += weight;
+                have += least >= LeastShare * light ? weight : 0.0;
+            }
+        }
+        return all > 0 ? have / all : 0.0;
+    }
+
+    // The directions in which there is a spike and one opposite that the stars share, each at the middle of its light.
+    private static ImmutableArray<double> DirectionsOf(float[] tell, double level, double scatter, Func<int, double, bool> areShared)
     {
         const int Half = Directions / 2;
         if (!(scatter > 0))
@@ -284,7 +351,7 @@ internal sealed class SharedSpikes
             {
                 isHighest = both[d] >= both[(d + k) % Half] && both[d] > both[(d - k + Half) % Half];
             }
-            if (isHighest)
+            if (isHighest && areShared(d, both[d] * scatter))
             {
                 found.Add(MiddleOf(tell, d, level));
                 found.Add(MiddleOf(tell, d + Half, level));

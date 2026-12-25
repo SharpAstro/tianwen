@@ -14,7 +14,6 @@ namespace TianWen.Lib.Tests;
 /// measured halo table an <see cref="OuterHalo"/> draws, the measurement, the clip rule, and how <see cref="InjectionPopulation.Plan"/>
 /// draws a measured star.
 /// </summary>
-[Collection("Imaging")]
 public class MeasuredSaturatedStarTests
 {
     private static readonly ImmutableArray<float> Ramp = [0f, 0f, 0.02f, 0.01f, 0.004f, 0.001f];

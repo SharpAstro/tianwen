@@ -16,7 +16,6 @@ namespace TianWen.Lib.Tests;
 /// <c>BOTTOM-UP</c> or is missing, so a photo marked so came back upside down and nothing noticed: the plate is handed over as
 /// <c>TOP-DOWN</c> always, the result carries the photo's own order, and an answer that is upside down all the same is refused.
 /// </summary>
-[Collection("Imaging")]
 public class RcAstroRowOrderTests(ITestOutputHelper output)
 {
     private const int Width = 96;

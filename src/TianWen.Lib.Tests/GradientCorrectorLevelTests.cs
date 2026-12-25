@@ -36,7 +36,6 @@ namespace TianWen.Lib.Tests;
 /// why the existing smoke tests never caught it.
 /// </para>
 /// </summary>
-[Collection("Imaging")]
 public class GradientCorrectorLevelTests
 {
     private const int Size = 96;

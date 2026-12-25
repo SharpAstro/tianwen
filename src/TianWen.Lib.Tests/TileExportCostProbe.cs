@@ -15,7 +15,6 @@ namespace TianWen.Lib.Tests;
 /// (eight per cell over some 300 cells), so a second here is minutes a session. Run in Release, gated:
 /// <c>TIANWEN_EXPORT_COST_PROBE=1</c>.
 /// </summary>
-[Collection("Imaging")]
 public class TileExportCostProbe(ITestOutputHelper output)
 {
     [Fact]

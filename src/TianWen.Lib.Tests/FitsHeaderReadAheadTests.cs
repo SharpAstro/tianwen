@@ -13,7 +13,6 @@ namespace TianWen.Lib.Tests;
 /// and that must not cost a header that is LARGER than the read-ahead anything: it is read whole,
 /// one more fill at a time, including the cards past the first fill.
 /// </summary>
-[Collection("Imaging")]
 public class FitsHeaderReadAheadTests : IDisposable
 {
     private readonly string _dir = Path.Combine(Path.GetTempPath(), "fitshdr-" + Guid.NewGuid().ToString("N")[..8]);

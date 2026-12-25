@@ -130,7 +130,6 @@ internal sealed class FakeCalibrateOperation : FindingOperation<AddSettings>
 /// A project made from a capture folder (#2547): the Lib routine and the verb that call it, the names of the masters a kept
 /// stack step gives, and "process this master", which adds the enhance's chain of single steps starting from one.
 /// </summary>
-[Collection("Imaging")]
 public sealed class WorkbenchNewProjectTests : IDisposable
 {
     private readonly TempFolders _folders = new();

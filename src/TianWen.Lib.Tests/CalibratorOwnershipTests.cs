@@ -22,7 +22,6 @@ namespace TianWen.Lib.Tests
     /// counter is also the thing that actually matters: it is the camera's or the pool's array coming
     /// back, not a bookkeeping entry.</para>
     /// </remarks>
-    [Collection("Imaging")]
     public class CalibratorOwnershipTests
     {
         private const int Size = 4;

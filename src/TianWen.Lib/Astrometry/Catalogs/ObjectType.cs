@@ -219,7 +219,7 @@ public static class ObjectTypeEx
             ObjectType.GroupG => "Group of Galaxies",
             ObjectType.GrGCandidate => "Group of Galaxies Candidate",
             ObjectType.GlobCluster => "Globular Cluster",
-            ObjectType.EmObj => "Emmission Object",
+            ObjectType.EmObj => "Emission Object",
             ObjectType.EmLineStar => "Emission Line Star",
             ObjectType.RefNeb => "Reflection Nebula",
             ObjectType.DarkNeb => "Dark Nebula",

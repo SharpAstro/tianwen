@@ -9,7 +9,6 @@ using Xunit;
 
 namespace TianWen.Lib.Tests;
 
-[Collection("Imaging")]
 public class NormalizerTests
 {
     // 5x3 = 15 floats, not a Vector<float>.Count multiple (4/8/16), so the

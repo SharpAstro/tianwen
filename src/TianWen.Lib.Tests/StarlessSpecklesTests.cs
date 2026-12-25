@@ -12,7 +12,6 @@ namespace TianWen.Lib.Tests;
 /// where a core's mean, which the hole test reads, is left at the sky; a clean plate reads near its null; a site too near
 /// the edge is not read.
 /// </summary>
-[Collection("Imaging")]
 public class StarlessSpecklesTests(ITestOutputHelper output)
 {
     private const int Size = 400;

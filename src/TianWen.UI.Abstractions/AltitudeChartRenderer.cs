@@ -20,10 +20,10 @@ namespace TianWen.UI.Abstractions;
 public static class AltitudeChartRenderer
 {
     // Categorical, not semantic: index N of the schedule, with no severity or state to express. A
-    // role lookup would collapse them onto one another, so these stay local and fixed -- the same
-    // call as the guide graph's RA/Dec pair, for the same reason (user, 2026-08-08).
+    // role lookup would collapse them onto one another, so these stay local, a set for the day and
+    // one for the night.
     // Kept in step with ObservationScheduleVisualizationTests.
-    private static readonly RGBAColor32[] TargetColors =
+    internal static ImmutableArray<RGBAColor32> DayTargetColors { get; } =
     [
         new RGBAColor32( 69, 123, 157, 255),  // Steel blue
         new RGBAColor32(200, 100, 200, 255),  // Magenta/purple
@@ -32,6 +32,26 @@ public static class AltitudeChartRenderer
         new RGBAColor32(244, 162,  97, 255),  // Orange
         new RGBAColor32( 38,  70,  83, 255),  // Dark teal
     ];
+
+    /// <summary>
+    /// The targets' colours at night: no blue, each at least 3:1 on every twilight zone of the chart, and told apart better than the day's are (the closest two
+    /// are 21 steps of CIEDE2000 apart, the day's 16). That takes the two that lean to green: six between red and amber alone come no further than 15, and on the
+    /// chart three of them run together. No two are equally light either, since hue is what a dark-adapted eye loses first. The first three are the furthest
+    /// apart, most nights having no more. Searched for, not picked by eye; <c>AltitudeChartNightTests</c> holds the measures.
+    /// </summary>
+    internal static ImmutableArray<RGBAColor32> NightTargetColors { get; } =
+    [
+        new RGBAColor32(0xff, 0xb0, 0x00, 0xff),  // Amber
+        new RGBAColor32(0xd8, 0x00, 0x00, 0xff),  // Red
+        new RGBAColor32(0x68, 0x7c, 0x00, 0xff),  // Olive
+        new RGBAColor32(0xff, 0x6c, 0x00, 0xff),  // Orange
+        new RGBAColor32(0xb0, 0xb4, 0x00, 0xff),  // Dim yellow
+        new RGBAColor32(0xa8, 0x74, 0x00, 0xff),  // Brown
+    ];
+
+    private static bool IsNight => GuiTheme.State is UiThemeState.Night;
+
+    private static ImmutableArray<RGBAColor32> TargetColors => IsNight ? NightTargetColors : DayTargetColors;
 
     // This plot DEPICTS the sky rather than framing it, so it takes GuiTheme's sky ramp (dark in every
     // state, hue from the theme) rather than the panel roles. Shared with SessionTimelineRenderer's
@@ -78,7 +98,8 @@ public static class AltitudeChartRenderer
     private static RGBAColor32 ConflictColor      => GuiTheme.Palette.Warn;
 
     // Weather band colours. Categorical (clear / cloud / rain / snow / storm / fog), so they stay
-    // local for the same reason the target colours do.
+    // local for the same reason the target colours do. At night each is its own light in the night's
+    // one hue (GuiTheme.InHueAtNight), and the glyph on it says which weather it is.
     private static readonly RGBAColor32 WeatherClearBg      = new RGBAColor32( 20,  50,  40, 180);
     private static readonly RGBAColor32 WeatherPartlyBg     = new RGBAColor32( 60,  60,  30, 180);
     private static readonly RGBAColor32 WeatherOvercastBg   = new RGBAColor32( 50,  50,  55, 180);
@@ -1001,7 +1022,8 @@ public static class AltitudeChartRenderer
             }
 
             // Determine condition (priority order: rain > fog > overcast > partly > clear)
-            var (layers, bgColor) = ClassifyWeather(entry, state);
+            var (layers, dayColor) = ClassifyWeather(entry, state);
+            var bgColor = GuiTheme.InHueAtNight(dayColor);
 
             // Draw background rectangle
             var (bgX, bgW) = HourSlot(x, slotW, plotX, plotW);
@@ -1455,11 +1477,14 @@ public static class AltitudeChartRenderer
     // Altitude curves
     // -----------------------------------------------------------------------
 
-    /// <summary>The colour of the <paramref name="index"/>th target's curve and of its name beside it, the selected one's a step brighter.</summary>
+    /// <summary>
+    /// The colour of the <paramref name="index"/>th target's curve and of its name beside it. By day the selected one's is a step brighter. At night that step is the
+    /// next curve's colour, so the selected one is told by its width alone (<see cref="CurveWidth"/>).
+    /// </summary>
     private static RGBAColor32 CurveColor(int index, bool isHighlight)
     {
         var color = TargetColors[index % TargetColors.Length];
-        return isHighlight
+        return isHighlight && !IsNight
             ? new RGBAColor32(
                 (byte)Math.Min(255, color.Red   + 40),
                 (byte)Math.Min(255, color.Green + 40),
@@ -1467,6 +1492,14 @@ public static class AltitudeChartRenderer
                 255)
             : color;
     }
+
+    /// <summary>How wide a curve is drawn: the selected one wider, and at night, where nothing else tells it, twice as wide as the others.</summary>
+    private static int CurveWidth(bool isHighlight) => (isHighlight, IsNight) switch
+    {
+        (true, true) => 4,
+        (true, false) => 3,
+        _ => 2,
+    };
 
     private static void DrawAltitudeCurves<TSurface>(
         Renderer<TSurface> renderer,
@@ -1499,7 +1532,7 @@ public static class AltitudeChartRenderer
 
             // highlightIndex is in allTargets space (-1 = none); i is never negative.
             var isHighlight = highlightIndex == i;
-            DrawSolidCurve(renderer, smoothed, CurveColor(i, isHighlight), lineWidth: isHighlight ? 3 : 2);
+            DrawSolidCurve(renderer, smoothed, CurveColor(i, isHighlight), CurveWidth(isHighlight));
         }
     }
 

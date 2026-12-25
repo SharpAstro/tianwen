@@ -19,7 +19,6 @@ namespace TianWen.Lib.Tests;
 /// + master-merge logic. Identity transforms make the warp a pure copy, so
 /// the master is exactly the per-pixel combine of the inputs.
 /// </summary>
-[Collection("Imaging")]
 public class TilePipelinedStrategyTests
 {
     [Fact]

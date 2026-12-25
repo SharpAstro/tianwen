@@ -20,7 +20,6 @@ namespace TianWen.Lib.Tests;
 /// raster costs only memory, but retaining a STALE one uploads a confidently wrong picture -- so what
 /// needs pinning is that every path which rewrites pixels drops it.
 /// </remarks>
-[Collection("Imaging")]
 public class SourceRasterRetentionTests
 {
     private const int Width = 96;

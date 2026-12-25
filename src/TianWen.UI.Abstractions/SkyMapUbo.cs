@@ -21,9 +21,10 @@ namespace TianWen.UI.Abstractions
     /// float sinLST           offset 100
     /// float cosLST           offset 104
     /// int   horizonClip      offset 108
-    /// vec3  tint             offset 112  (zero = none; a backdrop's Night colour)
+    /// vec3  tint             offset 112  (zero = none; Night's one hue for what glows, SkyMapColors.Tint)
     /// float brightness       offset 124  (1 = the map's own)
     /// int   gnomonic         offset 128  (0 = stereographic, the map's; 1 = a backdrop's perspective)
+    /// int   tintsStars       offset 132  (0 = the stars keep their colours, the map's; 1 = tinted too, a backdrop's)
     /// </code>
     /// While <see cref="SkyMapState.Backdrop"/> is set (the orrery's backdrop, <see cref="SkyOrreryBackdrop"/>) the block carries THAT
     /// view: its matrix, focal length, tint and brightness, the gnomonic projection, no horizon clip, and the map's own
@@ -94,13 +95,16 @@ namespace TianWen.UI.Abstractions
             WriteF(dst, 104, (float)fCosLST);
             var horizonClip = backdrop is null && state.ShowHorizon && site.IsValid ? 1 : 0;
             MemoryMarshal.Write(dst[108..], in horizonClip);
-            var tint = backdrop?.Tint;
+            var tint = backdrop is { } behind ? behind.Tint : SkyMapColors.Current.Tint;
             WriteF(dst, 112, tint is { } t ? t.Red / 255f : 0f);
             WriteF(dst, 116, tint is { } g ? g.Green / 255f : 0f);
             WriteF(dst, 120, tint is { } b ? b.Blue / 255f : 0f);
             WriteF(dst, 124, backdrop?.Brightness ?? 1f);
             var gnomonic = backdrop is null ? 0 : 1;
             MemoryMarshal.Write(dst[128..], in gnomonic);
+            // On the map a star's colour is what it is looked at for; behind the solar system the stars are scenery, in the scene's one hue with everything else.
+            var tintsStars = backdrop is null ? 0 : 1;
+            MemoryMarshal.Write(dst[132..], in tintsStars);
         }
 
         private static void WriteF(Span<byte> dst, int offset, float value)

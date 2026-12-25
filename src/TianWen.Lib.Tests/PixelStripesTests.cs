@@ -6,7 +6,6 @@ using Xunit;
 namespace TianWen.Lib.Tests;
 
 /// <summary>A drawn photo's stripes from pixel row to pixel row are found, sized and named, and nothing else in a photo is taken for them (#2815).</summary>
-[Collection("Imaging")]
 public class PixelStripesTests(ITestOutputHelper output)
 {
     private const int Width = 1024, Height = 768;

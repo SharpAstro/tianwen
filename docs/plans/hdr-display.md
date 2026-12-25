@@ -235,7 +235,7 @@ rather than gaining work. The CHANGE cost is where it lives, across three layers
    `DISPLAYCONFIG_DEVICE_INFO_GET_SDR_WHITE_LEVEL`), read by the host and handed to the renderer.
 2. **The chrome.** Every white in the UI is 1.0 and has to go through the scale: DIR.Lib text and
    layout, both sky-map GPU backends, the histogram, the overlays. One value, many consumers, each of
-   which has to be found; `SkyMapGpuGeometry.GridLineColor` shows the shape of the work.
+   which has to be found; `SkyMapColors` shows the shape of the work.
 3. **`image.frag` and its CPU mirror.** The smallest part. An HDR branch emits linear light above 1.0
    where the SDR stretch clipped, and ONLY there, which is `RenderHdrLinearRgb`'s gate reused: the
    faint field stays identical to SDR by construction, and the panel gets the core's real gradient.

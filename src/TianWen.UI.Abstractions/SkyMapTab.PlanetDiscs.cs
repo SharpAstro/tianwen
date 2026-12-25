@@ -133,7 +133,7 @@ namespace TianWen.UI.Abstractions
                 return;
             }
             var radius = PlanetDiscSprite.PanelRadiusPx(aspect.Planet, slot.Width, slot.Height);
-            var night = GuiTheme.State == UiThemeState.Night ? GuiTheme.Palette.Accent : (RGBAColor32?)null;
+            var night = Colors.Tint;
             var pole = PlanetDiscSprite.PoleScreenAngle(aspect.PolePositionAngle, screenNorthDeg: -90, mirrored: false);
             if (PanelSprites.Get(aspect, 2 * radius, pole, false, map, credit, SkyMapRenderer.GetPlanetColor(aspect.Planet), night,
                     GuiTheme.PaletteGeneration, PlanetTextures.Version) is { } sprite)
@@ -159,7 +159,7 @@ namespace TianWen.UI.Abstractions
             {
                 return false;
             }
-            var night = GuiTheme.State == UiThemeState.Night ? GuiTheme.Palette.Accent : (RGBAColor32?)null;
+            var night = Colors.Tint;
             var pole = PlanetDiscSprite.PoleScreenAngle(aspect.PolePositionAngle, north, mirrored);
             if (PlanetSprites.Get(aspect, diameterPx, pole, mirrored, map, credit, SkyMapRenderer.GetPlanetColor(aspect.Planet), night,
                     GuiTheme.PaletteGeneration, PlanetTextures.Version) is not { } sprite)

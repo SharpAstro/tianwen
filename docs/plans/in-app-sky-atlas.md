@@ -394,7 +394,7 @@ judgement, not a measurement**: the gnomonic-stereographic separation is about 0
 distance out at 10 degrees and 7 percent at 30, so 20 is where a whole-pane grid stops being worth
 its error. One constant if it proves wrong in use. What the reader sees at the handover is a change
 of DENSITY, which is honest -- they are grids of different things -- while the COLOUR is now one
-definition (`SkyMapGpuGeometry.GridLineColor`, read by both GPU backends and
+definition (`SkyMapColors.GridLine`, read by both GPU backends and
 `image.frag`) and no longer changes with it.
 
 **The first version of that gate read a FIELD OF VIEW, and that is the whole bug.** It asked the map
@@ -458,7 +458,7 @@ that opens a browser owes the reader that word.
 **Four more from a second sitting at the same frame, of which three were only visible from the
 arranged geometry rather than from any screenshot:**
 
-- **The EQ grid has ONE colour because it now has one definition.** `SkyMapGpuGeometry.GridLineColor`
+- **The EQ grid has ONE colour because it now has one definition.** `SkyMapColors.GridLine`
   was already canonical -- both GPU backends read it, the CPU renderer held a duplicate literal of the
   same numbers -- and `image.frag` was the outlier with a cyan of its own, so the 20 degree handover
   changed colour as well as density. The shader reads it from the UBO now, written there

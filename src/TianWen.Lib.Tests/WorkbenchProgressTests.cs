@@ -58,7 +58,6 @@ internal sealed class FractionOperation : Operation<AddSettings>
 /// ends, a step taken from the store only ends, as kept, an operation's fractions arrive between its start and its
 /// end, and a refusal ends the step as refused with its message.
 /// </summary>
-[Collection("Imaging")]
 public sealed class WorkbenchProgressTests(ITestOutputHelper output) : IDisposable
 {
     private readonly TempFolders _folders = new();

@@ -25,7 +25,6 @@ namespace TianWen.Lib.Tests;
 /// count; the log keeps every line with its level, so the level can change after a run ended. All against fakes: no pipeline, no
 /// clock, no waiting.
 /// </summary>
-[Collection("Imaging")]
 public sealed class WorkbenchStepProgressTests : IDisposable
 {
     private readonly TempFolders _folders = new();

@@ -27,7 +27,6 @@ namespace TianWen.Lib.Tests;
 /// <para>Set <c>TIANWEN_SATEDGE_BAKE</c> (the bake root), <c>TIANWEN_SATEDGE_PLATES</c> (a starless-plates store),
 /// <c>TIANWEN_SATEDGE_OUT</c> and <c>TIANWEN_SATEDGE_SESSIONS</c> (semicolon-separated session ids or prefixes of them).</para>
 /// </summary>
-[Collection("Imaging")]
 public sealed class SaturatedEdgeProbe(ITestOutputHelper output)
 {
     private const int Half = InjectionMeasure.SaturatedWindowPx;

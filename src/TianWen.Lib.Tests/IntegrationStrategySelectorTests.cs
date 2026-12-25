@@ -8,7 +8,6 @@ using Xunit;
 
 namespace TianWen.Lib.Tests;
 
-[Collection("Imaging")]
 public class IntegrationStrategySelectorTests
 {
     // Hand-crafted probes that target each branch of the picker. Bytes/RAM

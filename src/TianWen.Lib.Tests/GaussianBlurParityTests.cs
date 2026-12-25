@@ -12,7 +12,6 @@ namespace TianWen.Lib.Tests;
 /// estimator against the half pairs"), so it is checked here against the plain loop itself, kept verbatim below,
 /// on the serial path and the parallel one, on frames narrower than the kernel, and with NaN-free and extreme data.
 /// </summary>
-[Collection("Imaging")]
 public class GaussianBlurParityTests
 {
     [Theory]
