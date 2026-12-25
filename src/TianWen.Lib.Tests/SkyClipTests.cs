@@ -7,7 +7,6 @@ using Xunit;
 namespace TianWen.Lib.Tests;
 
 /// <summary>Which frames of a stack have no part in a block of the picture, because their sky stands too far off the others' there (#2815).</summary>
-[Collection("Imaging")]
 public class SkyClipTests
 {
     private const int Count = 10;

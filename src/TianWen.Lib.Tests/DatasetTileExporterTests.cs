@@ -22,7 +22,6 @@ namespace TianWen.Lib.Tests
     /// asserts the output contract: fp16 CHW blobs in [0, 1], a JSONL manifest with one row per
     /// tile, the master + N2N-sub structure per cell, and byte-for-byte determinism across runs.
     /// </summary>
-    [Collection("Imaging")]
     public class DatasetTileExporterTests(ITestOutputHelper output) : IDisposable
     {
         private const int TileSize = 64;   // small so many cells fit the synthetic 384px canvas

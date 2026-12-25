@@ -12,7 +12,6 @@ namespace TianWen.Lib.Tests;
 
 /// <summary><see cref="NarrowbandCombination"/>: masters through a star remover on one scale, and a line added to a
 /// broadband channel.</summary>
-[Collection("Imaging")]
 public class NarrowbandCombinationTests
 {
     /// <summary>A remover that halves its input and remembers what it was handed.</summary>

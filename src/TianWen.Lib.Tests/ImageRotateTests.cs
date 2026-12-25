@@ -17,7 +17,6 @@ namespace TianWen.Lib.Tests;
 /// #2280: an image turned and flipped (<see cref="Image.RotatedAsync"/>, <see cref="Image.Reoriented"/>), and the plate solution that goes
 /// with it (<see cref="WCS.ReorientedBy"/>).
 /// </summary>
-[Collection("Imaging")]
 public sealed class ImageRotateTests
 {
     private const double Scale = 4e-4;

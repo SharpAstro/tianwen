@@ -23,7 +23,6 @@ namespace TianWen.Lib.Tests;
 /// run uniformly 40 % dimmer is Cloud against the stored model with no clear frame in it, while a clear run and a run with no WCS keep
 /// their verdicts exactly.
 /// </summary>
-[Collection("Imaging")]
 public class PhotometricTransparencyTests(ITestOutputHelper output) : IDisposable
 {
     private const int Size = 256;

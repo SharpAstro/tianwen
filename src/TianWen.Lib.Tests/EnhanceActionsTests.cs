@@ -16,7 +16,6 @@ namespace TianWen.Lib.Tests;
 /// request-build (factory selection) + adopt-into-document + status-line wiring is exercised
 /// without any ONNX / RC-Astro dependency.
 /// </summary>
-[Collection("Imaging")]
 public class EnhanceActionsTests
 {
     /// <summary>Returns a fresh copy of the input for every role. A copy (not the input instance)

@@ -40,8 +40,6 @@ public sealed class UnequalSkiesFixture : IAsyncLifetime
 /// compared with the field before the stars were added, noise included, so what is measured is the subtraction's own
 /// error and nothing else.
 /// </summary>
-// Not in the "Imaging" collection, which runs its classes one at a time for no reason but grouping: this class is
-// among its longest and shares no state with the rest, so it runs beside them (#2054).
 public class ClassicalStarRemoverTests(UnequalSkiesFixture unequal, ITestOutputHelper output) : IClassFixture<UnequalSkiesFixture>
 {
     internal const int Size = 1024;

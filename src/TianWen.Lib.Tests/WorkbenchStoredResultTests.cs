@@ -19,7 +19,6 @@ namespace TianWen.Lib.Tests;
 /// served only while it and the maps beside it are whole, an export takes the maps with it, a step's own command line never writes into the
 /// store, and what a run that was ended left there is taken away.
 /// </summary>
-[Collection("Imaging")]
 public sealed class WorkbenchStoredResultTests : IDisposable
 {
     private readonly TempFolders _folders = new();

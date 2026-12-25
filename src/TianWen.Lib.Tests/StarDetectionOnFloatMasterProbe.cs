@@ -20,7 +20,6 @@ namespace TianWen.Lib.Tests;
 /// been found at all. A detector that is merely mis-thresholded shows one; a detector reading the
 /// wrong scale shows both.</para>
 /// </remarks>
-[Collection("Imaging")]
 public class StarDetectionOnFloatMasterProbe(ITestOutputHelper output)
 {
     private const string PathVar = "TIANWEN_STAR_PROBE_FITS";

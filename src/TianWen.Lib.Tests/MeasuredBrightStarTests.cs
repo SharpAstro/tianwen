@@ -15,7 +15,6 @@ namespace TianWen.Lib.Tests;
 /// #2192): matched on its core so its flank comes out as its own, with the rest of its light as its halo table; which pool stars
 /// it takes, and how <see cref="InjectionPopulation.Plan"/> draws one.
 /// </summary>
-[Collection("Imaging")]
 public class MeasuredBrightStarTests
 {
     private const double Sky = 0.01;

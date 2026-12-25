@@ -19,7 +19,6 @@ namespace TianWen.Lib.Tests;
 /// given that correction again. The case in hand is iTelescope's pre-calibrated lights (MaxIm DL,
 /// <c>CALSTAT='BDF'</c>), which a matching dark or flat in the archive would otherwise calibrate twice.
 /// </summary>
-[Collection("Imaging")]
 public sealed class PreCalibrationTests : IDisposable
 {
     private readonly TempFolders _folders = new TempFolders();

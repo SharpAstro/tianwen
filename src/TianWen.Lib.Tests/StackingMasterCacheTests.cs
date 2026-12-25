@@ -20,7 +20,6 @@ namespace TianWen.Lib.Tests;
 /// re-run over an existing <c>masters/</c> folder served the one-degree master and logged the new
 /// run's frame count beside it.
 /// </summary>
-[Collection("Imaging")]
 public sealed class StackingMasterCacheTests(ITestOutputHelper output) : IDisposable
 {
     private readonly string _dir = Path.Combine(Path.GetTempPath(), "stackmastercache-" + Guid.NewGuid().ToString("N")[..8]);

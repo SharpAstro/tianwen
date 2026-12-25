@@ -18,7 +18,6 @@ namespace TianWen.Lib.Tests;
 /// step, its fraction and its lines in one immutable state, and an end that is always reported so the screen asks the runner afresh.
 /// A step waits at a gate the test holds, so no test waits on a clock.
 /// </summary>
-[Collection("Imaging")]
 public sealed class WorkbenchJobTests : IDisposable
 {
     private readonly TempFolders _folders = new();

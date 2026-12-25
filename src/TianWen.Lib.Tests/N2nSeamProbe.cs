@@ -36,7 +36,6 @@ namespace TianWen.Lib.Tests;
 /// when the stride changes is image structure; one that follows the stride is a seam. Nothing
 /// cheaper separates them.</para>
 /// </remarks>
-[Collection("Imaging")]
 public class N2nSeamProbe(ITestOutputHelper output)
 {
     private const string PathVar = "TIANWEN_N2N_SEAM_FITS";

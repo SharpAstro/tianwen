@@ -21,7 +21,6 @@ namespace TianWen.Lib.Tests
     /// <para>Run against a frame that SOLVES as the control -- a difference only means something if
     /// the working case looks different. Gated: <c>TIANWEN_ANCHOR_PROBE_FITS</c>.</para>
     /// </remarks>
-    [Collection("Imaging")]
     public class SolverAnchorQualityProbe(ITestOutputHelper output)
     {
         [Fact]

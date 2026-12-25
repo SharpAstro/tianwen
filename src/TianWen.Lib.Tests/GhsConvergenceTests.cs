@@ -13,7 +13,6 @@ namespace TianWen.Lib.Tests;
 /// target respected, and that the log-slope R^2 metric is computed without
 /// throwing.
 /// </summary>
-[Collection("Imaging")]
 public class GhsConvergenceTests
 {
     /// <summary>

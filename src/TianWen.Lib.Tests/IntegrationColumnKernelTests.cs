@@ -15,7 +15,6 @@ namespace TianWen.Lib.Tests;
 /// standard-error planes bit for bit. Each case prints the SHA-256 of every plane so a refactor can be compared with the
 /// digests of the code before it.
 /// </summary>
-[Collection("Imaging")]
 public class IntegrationColumnKernelTests(ITestOutputHelper output)
 {
     // 70 rows: one full strip of 64 and a partial one of 6. 40 columns, 11 frames: not a multiple of Vector<float>.Count.

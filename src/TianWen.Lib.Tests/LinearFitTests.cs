@@ -8,7 +8,6 @@ namespace TianWen.Lib.Tests;
 
 /// <summary><see cref="LeastAbsoluteDeviation"/>, <see cref="LinearFit"/> (PixInsight's, before mono channels are
 /// combined) and the block noise the synthetic luminance is weighted by.</summary>
-[Collection("Imaging")]
 public class LinearFitTests(ITestOutputHelper output)
 {
     private const int Size = 256;

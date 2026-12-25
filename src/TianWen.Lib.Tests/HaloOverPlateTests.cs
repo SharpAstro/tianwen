@@ -14,7 +14,6 @@ namespace TianWen.Lib.Tests;
 /// <see cref="InjectionPopulation.HaloOverPlate"/>, --halo-over-plate): a measurement of the master less the plate never sees
 /// it, so it is read off the plate and drawn as the session's median per amplitude.
 /// </summary>
-[Collection("Imaging")]
 public class HaloOverPlateTests
 {
     private const int Size = 161;

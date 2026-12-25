@@ -14,7 +14,6 @@ namespace TianWen.Lib.Tests
     /// which a foreign file's filter is ever seen, and a regression there is invisible on our own
     /// output (which always writes both) while silently unfiltering the entire outside world.
     /// </summary>
-    [Collection("Imaging")]
     public class FilterHeaderFallbackTests : IDisposable
     {
         private readonly TempFolders _folders = new TempFolders();

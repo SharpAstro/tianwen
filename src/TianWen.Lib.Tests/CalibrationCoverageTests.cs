@@ -21,7 +21,6 @@ namespace TianWen.Lib.Tests;
 /// against a cold one weeks old, a dark of half the exposure, lights at two temperatures, no dark at all) and assert the inspection names the
 /// masters the stack's own log names.
 /// </summary>
-[Collection("Imaging")]
 public sealed class CalibrationCoverageTests(ITestOutputHelper output) : IDisposable
 {
     private readonly TempFolders _folders = new();

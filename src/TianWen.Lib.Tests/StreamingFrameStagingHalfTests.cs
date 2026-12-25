@@ -23,7 +23,6 @@ namespace TianWen.Lib.Tests
     /// gate green throughout, because a stored zero compares equal to a re-derived zero. The gate can
     /// catch drift, never emptiness, which is why the conversion itself has to be safe.</para>
     /// </summary>
-    [Collection("Imaging")]
     public class StreamingFrameStagingHalfTests : IDisposable
     {
         private readonly string _dir = Path.Combine(Path.GetTempPath(), "stg-" + Guid.NewGuid().ToString("N")[..8]);

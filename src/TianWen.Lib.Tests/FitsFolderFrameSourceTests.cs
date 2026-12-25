@@ -13,7 +13,6 @@ using TianWen.Lib.Devices;
 
 namespace TianWen.Lib.Tests;
 
-[Collection("Imaging")]
 public class FitsFolderFrameSourceTests : IDisposable
 {
     private readonly TempFolders _folders = new TempFolders();

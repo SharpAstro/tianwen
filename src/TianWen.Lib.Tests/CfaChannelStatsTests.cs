@@ -11,7 +11,6 @@ namespace TianWen.Lib.Tests;
 /// every pattern, that green is both phases in one histogram, and that the stretch solver therefore
 /// sees three colours rather than one blend broadcast three ways.
 /// </summary>
-[Collection("Imaging")]
 public class CfaChannelStatsTests
 {
     private const float RedValue = 10f, BlueValue = 40f;

@@ -17,7 +17,6 @@ namespace TianWen.Lib.Tests;
 /// steps up to it will run and which are kept and none after it will run, and a run makes that step's result, from the
 /// store where the keys are there, and runs nothing after it.
 /// </summary>
-[Collection("Imaging")]
 public sealed class WorkbenchRunToStepTests(ITestOutputHelper output) : IDisposable
 {
     private readonly TempFolders _folders = new();

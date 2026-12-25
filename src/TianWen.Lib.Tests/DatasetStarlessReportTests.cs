@@ -18,7 +18,6 @@ namespace TianWen.Lib.Tests;
 /// honoured between masters, the next run skips what the store holds, and a stop file left from an earlier stop does not
 /// end a fresh run before it starts.
 /// </summary>
-[Collection("Imaging")]
 public class DatasetStarlessReportTests(ITestOutputHelper output) : IDisposable
 {
     private const int Size = 192;

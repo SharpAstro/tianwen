@@ -14,7 +14,6 @@ namespace TianWen.Lib.Tests;
 /// <c>TIANWEN_SOURCES_FITS</c> environment variable and print what they find and what they cost. Skips
 /// without it, so a bare <c>dotnet test</c> stays green.
 /// </summary>
-[Collection("Imaging")]
 public class SourceSegmentationProbe(ITestOutputHelper output)
 {
     [Fact]

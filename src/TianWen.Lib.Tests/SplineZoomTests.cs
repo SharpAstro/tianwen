@@ -28,7 +28,6 @@ namespace TianWen.Lib.Tests;
 /// that would draw a black edge on a deconvolved image. Every other case is the same in both modes, to the bit, which
 /// the fixture's generator asserts.
 /// </remarks>
-[Collection("Imaging")]
 public class SplineZoomTests(ITestOutputHelper output)
 {
     private const string FixtureName = "spline-zoom-fixture.json.gz";

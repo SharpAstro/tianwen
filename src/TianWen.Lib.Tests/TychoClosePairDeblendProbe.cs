@@ -34,7 +34,6 @@ namespace TianWen.Lib.Tests
     /// <para>Gated: set <c>TIANWEN_TYCHO_PAIRS=1</c>. It plate-solves and walks the whole catalogue, so
     /// it is far too slow for the push path.</para>
     /// </remarks>
-    [Collection("Imaging")]
     public class TychoClosePairDeblendProbe(ITestOutputHelper output)
     {
         /// <summary>

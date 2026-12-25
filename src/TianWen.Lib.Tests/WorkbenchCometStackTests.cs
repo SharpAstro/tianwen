@@ -36,7 +36,6 @@ namespace TianWen.Lib.Tests;
 /// the ephemeris), and each group gives the comet master and the star layer beside it, the files
 /// <c>tianwen stack --comet-track</c> writes.
 /// </summary>
-[Collection("Imaging")]
 public sealed class WorkbenchCometStackTests(ITestOutputHelper output) : IDisposable
 {
     // The field SolveHintCacheTests renders and solves, seen from a site that is night at the frames' time.

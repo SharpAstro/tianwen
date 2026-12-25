@@ -24,7 +24,6 @@ namespace TianWen.Lib.Tests;
 /// via <see cref="RgbBayerSyntheticFixture"/> -- the only variable between
 /// the two tests is the integration strategy.</para>
 /// </summary>
-[Collection("Imaging")]
 public class StackingPipelineRgbBayerSyntheticTest(ITestOutputHelper output)
 {
     [Fact]

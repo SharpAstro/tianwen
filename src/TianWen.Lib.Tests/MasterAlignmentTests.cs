@@ -16,7 +16,6 @@ namespace TianWen.Lib.Tests;
 /// <see cref="MasterAlignment"/> and <see cref="ContinuumSubtractor"/>: masters of one target on one grid, and a line
 /// master's continuum taken out against a broadband one (#874).
 /// </summary>
-[Collection("Imaging")]
 public class MasterAlignmentTests(ITestOutputHelper output)
 {
     private const int Size = 512;

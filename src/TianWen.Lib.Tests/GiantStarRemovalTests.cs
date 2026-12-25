@@ -69,8 +69,6 @@ public sealed class LitGiantFixture
 /// and taken out, and everything that is not its light stays. The scenes are drawn, so the photo without the giant is known pixel
 /// by pixel; how the step does on real photos is in docs/plans/star-remover-training.md, "Giant stars by measurement".
 /// </summary>
-// Not in the "Imaging" collection, which runs its classes one at a time for no reason but grouping: this class is its longest, and the
-// one switch it shares with another class (ScratchMemory.StartsAsNaN) changes no answer that is right (#2054, #2900).
 public class GiantStarRemovalTests(GiantStarRemovalFixture measured, LitGiantFixture litGiant, ITestOutputHelper output)
     : IClassFixture<GiantStarRemovalFixture>, IClassFixture<LitGiantFixture>
 {

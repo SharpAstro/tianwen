@@ -22,7 +22,6 @@ namespace TianWen.Lib.Tests;
 /// layer's -- which is the entire reason a triple gets passed in, since two layers that will be
 /// combined have to agree on colour.</para>
 /// </summary>
-[Collection("Imaging")]
 public class InheritedWhiteBalanceStampTests(ITestOutputHelper output)
 {
     private static readonly ColourCalibration Donor = new(1.52208054f, 1.0f, 1.77573335f, ColourCalibrationSource.Spcc);

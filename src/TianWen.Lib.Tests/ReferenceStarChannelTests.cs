@@ -19,7 +19,6 @@ namespace TianWen.Lib.Tests;
 /// nothing else; the plate solver, the viewer's star overlay, the CLI, the stacker and the session all
 /// still detected in red. It lives on <see cref="Image"/> now so there is one owner.</para>
 /// </remarks>
-[Collection("Imaging")]
 public class ReferenceStarChannelTests(ITestOutputHelper output)
 {
     private const int Size = 200;

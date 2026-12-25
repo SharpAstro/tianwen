@@ -6,7 +6,6 @@ using Xunit;
 
 namespace TianWen.Lib.Tests;
 
-[Collection("Imaging")]
 public class ImageArithmeticTests
 {
     // 5x3 buffers produce 15 floats: deliberately NOT a multiple of

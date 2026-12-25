@@ -19,7 +19,6 @@ namespace TianWen.Lib.Tests;
 /// as happily with the cancellation deleted. Measured over the 96 frozen Vela frames, the losing
 /// parity spends 259.5M hypotheses against the winner's 8.1M: 97% of the seed's whole cost.</para>
 /// </summary>
-[Collection("Imaging")]
 public class PlateSolveParityRaceTests(ITestOutputHelper output)
 {
     /// <summary>The flip E2E's own field, at the ROI where a synthetic frame carries enough Tycho-2 stars.</summary>
