@@ -14,6 +14,7 @@ using TianWen.Lib.Astrometry.Catalogs;
 using TianWen.Lib.Astrometry.SOFA;
 using TianWen.Lib.Imaging;
 using TianWen.Lib.Imaging.Enhancement;
+using TianWen.Lib.Imaging.Grading;
 using TianWen.Lib.Devices;
 using TianWen.Lib.Devices.Fake;
 using TianWen.Lib.Devices.Weather;
@@ -72,11 +73,6 @@ public class WireframeSweepTests
 
     public static TheoryData<string> Tabs => [.. Scenarios.Keys];
 
-    // The guide graph's two traces keep their colours in every theme, by the owner's choice (docs/plans/colour-theme.md), and the guider's tab names them.
-    public static TheoryData<string> TabsWithoutTheGuideGraph => [.. Scenarios.Keys.Where(static tab => tab != GuiderScene)];
-
-    private const string GuiderScene = "guider";
-
     // Draws a frame and hands back what drew it.
     private delegate Task<IPixelWidget> Draw(WireframeRenderer renderer, RectF32 content, float scale);
 
@@ -86,7 +82,7 @@ public class WireframeSweepTests
 
     private static readonly Dictionary<string, Draw> Scenarios = new Dictionary<string, Draw>(StringComparer.Ordinal)
     {
-        [GuiderScene] = (renderer, content, scale) =>
+        ["guider"] = (renderer, content, scale) =>
         {
             var tab = new GuiderTab<RgbaImage>(renderer) { DpiScale = scale, FontPath = AppFace.Text };
             tab.Render(RunningSession(), content, new FakeTimeProviderWrapper(Now));
@@ -384,6 +380,7 @@ public class WireframeSweepTests
         ["viewer, white balance popover with its calibration on"] = (ViewerScenario("white balance popover, calibrated"), ["ToggleColorCalibration"]),
         ["viewer, enhance popover of a planet"] = (ViewerScenario("enhance popover of a planet, sharpened"), ["WaveletToggle"]),
         ["viewer, background popover of a stretched picture"] = (ViewerScenario("background popover, stretched"), []),
+        ["viewer, files with marks"] = (ViewerScenario("files with marks"), []),
     };
 
     // The long-named rig with its mount connected and the section open that says what the mount does.
@@ -1060,26 +1057,34 @@ public class WireframeSweepTests
     }
 
     /// <summary>
-    /// No screen spends blue in the night theme: <c>GuiThemeTests</c> asks that of the palette, and a tab can still paint a colour of its own, as the atlas and
-    /// the planner's chart did. What this surface does not draw is asked elsewhere: the atlas's stars and Milky Way are the GPU's (<c>SkyMapNightGpuTests</c>), and
-    /// the glyphs that take a face of their own are <c>AltitudeChartNightTests</c>' and <c>NightGlyphTintCaptureTests</c>'.
+    /// No screen spends blue in the night theme: <c>GuiThemeTests</c> asks that of the palette, and a screen can still paint a colour of its own, as the atlas, the
+    /// planner's chart and the viewer did. Two things do by the owner's choice (docs/plans/colour-theme.md) and are left out: the three dials of the white balance, where
+    /// the hue is what the dial is, and the guide graph's two traces, which the guider's tab writes their two numbers in. What this surface does not draw is asked
+    /// elsewhere: the atlas's stars and Milky Way are the GPU's (<c>SkyMapNightGpuTests</c>), so are the histogram and what lies over a picture
+    /// (<c>ViewerNightGpuTests</c>), and the glyphs that take a face of their own are <c>AltitudeChartNightTests</c>' and <c>NightGlyphTintCaptureTests</c>'.
     /// </summary>
-    [Theory]
-    [MemberData(nameof(TabsWithoutTheGuideGraph))]
+    [Theory(Timeout = 120_000)]
+    [MemberData(nameof(Frames))]
     public async Task NoScreenSpendsBlueAtNight(string tab)
     {
         try
         {
             GuiTheme.Apply(UiThemeState.Night, true);
-            using var renderer = new WireframeRenderer(1280, 900, paint: true);
+            using var renderer = new InkedRenderer(1280, 900);
             renderer.Begin();
-            await Scenarios[tab](renderer, new RectF32(0, 0, 1280, 900), 1f);
+            var widget = await DrawOf(tab)(renderer, ContentOf(tab, 1280, 900), 1f);
+            RectF32[] byChoice = widget is SweepViewer viewer
+                ? [.. viewer.GetRegisteredRegions().Where(region => region.Result is HitResult.SliderStateHit { State: var dial }
+                    && Enumerable.Range(0, 3).Any(channel => ReferenceEquals(dial, viewer.WhiteBalanceSliderState(channel))))
+                    // A pixel more either side: the track is painted from the pixel its left edge lies in.
+                    .Select(static region => new RectF32(region.X - 1f, region.Y, region.Width + 2f, region.Height))]
+                : [.. renderer.Words().Where(static word => word.Ink == GuideGraphRenderer.RaColor || word.Ink == GuideGraphRenderer.DecColor).Select(static word => word.Text.Visible)];
 
             var pixels = renderer.Surface.Pixels;
             var blue = new Dictionary<string, (int Count, int X, int Y)>();
             for (var at = 0; at < pixels.Length; at += 4)
             {
-                if (pixels[at + 2] > 0)
+                if (pixels[at + 2] > 0 && !byChoice.Any(place => place.Contains(at / 4 % 1280 + 0.5f, at / 4 / 1280 + 0.5f)))
                 {
                     var color = $"#{pixels[at]:x2}{pixels[at + 1]:x2}{pixels[at + 2]:x2}";
                     var first = blue.GetValueOrDefault(color, (0, at / 4 % 1280, at / 4 / 1280));
@@ -1423,6 +1428,14 @@ public class WireframeSweepTests
                 viewerState.MasterPlanet = CatalogIndex.Jupiter;
                 viewerState.WaveletSharpenEnabled = state.EndsWith("sharpened", StringComparison.Ordinal);
                 viewerState.EnhancePopover.Open();
+                break;
+            // Every mark a name earns in the list and the Grade section's buttons, baked: this viewer has no emoji face.
+            case "files with marks":
+                viewerState.CurrentFolder = Path.GetDirectoryName(Path.GetFullPath(document.FilePath));
+                viewerState.ImageFileNames.Clear();
+                viewerState.ImageFileNames.AddRange(["BAD_light_0001.fits", "BAD_CLOUD_light_0002.fits", "BAD_STREAKY_light_0003.fits", "BAD_DEFOCUSED_light_0004.fits",
+                    "BAD_OBSTRUCTION_light_0005.fits", "MAYBE_CLOUD_light_0006.fits"]);
+                viewerState.RecordFrameGrade(document.FilePath, new LightGrade(LightGradeKey.Of(document.UnstretchedImage), new Lib.Imaging.Stacking.FrameMetrics(2f, 2.2f, 0.1f, 100), 4f));
                 break;
             case "white balance popover": viewerState.WhiteBalancePopover.Open(); break;
             // Without a stretch its reduce cannot run: the switch is locked and the dial under it dimmed.

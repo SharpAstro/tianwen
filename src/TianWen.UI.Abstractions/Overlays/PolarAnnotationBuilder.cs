@@ -15,47 +15,19 @@ namespace TianWen.UI.Abstractions.Overlays
     ///
     /// Composition for the polar-alignment side panel:
     /// <list type="bullet">
-    /// <item>True-pole cross (white) labelled "NCP/SCP (True)".</item>
-    /// <item>Refracted-pole cross (green) labelled "NCP/SCP (Refracted)"; the
+    /// <item>True-pole cross (white by day) labelled "NCP/SCP (True)".</item>
+    /// <item>Refracted-pole cross (green by day) labelled "NCP/SCP (Refracted)"; the
     /// refraction-corrected target the rotation axis should hit.</item>
     /// <item>Current rotation-axis crosshair (red, plain Cross glyph at 32px) --
     /// "center of rotation": where the camera sweeps around as the RA encoder
     /// turns. The user nudges polar knobs to walk this onto the refracted pole.</item>
-    /// <item>5'/15'/30' rings (faint green) around the refracted pole.</item>
+    /// <item>5'/15'/30' rings (faint green by day) around the refracted pole.</item>
     /// </list>
     /// </summary>
     public static class PolarAnnotationBuilder
     {
-        // White / green palette mirrors the SharpCap polar-alignment overlay so
-        // returning users get a familiar look.
-        private static readonly RGBAColor32 TruePoleColor = new(0xff, 0xff, 0xff, 0xff);
-        private static readonly RGBAColor32 RefractedPoleColor = new(0x44, 0xff, 0x88, 0xff);
-        private static readonly RGBAColor32 RingColor = new(0x44, 0xcc, 0x66, 0x88);
-        // Brighter, more opaque ring for the J2000 preview overlay -- it's the
-        // only ring on screen during rotation, so it must read clearly against
-        // the dimmed grid (the regular RingColor is tuned for the busier
-        // 5'/15'/30' triple stack of the post-Phase-A overlay).
-        private static readonly RGBAColor32 PreviewRingColor = new(0x88, 0xff, 0xaa, 0xee);
-
-        // Center-of-rotation crosshair: bright red at full opacity. Always red,
-        // not ramped by error magnitude -- the *colour* shouldn't carry the
-        // alignment-progress signal, the *distance* between this crosshair and
-        // the refracted-pole cross does. Red was chosen to read clearly against
-        // the green WCS grid + ring overlay without colour-blind ambiguity.
-        private static readonly RGBAColor32 CenterOfRotationColor = new(0xff, 0x44, 0x44, 0xff);
-
-        // Bright yellow for the SharpCap-style correction-direction arrow and
-        // its target reticle: distinct from the red center-of-rotation
-        // crosshair (so the user reads "yellow = action you should take" vs
-        // "red = where the axis is right now") and from the green pole/ring
-        // palette.
-        private static readonly RGBAColor32 CorrectionArrowColor = new(0xff, 0xff, 0x55, 0xff);
-
-        // Faint cyan for the meridian + prime-vertical reference lines through
-        // the apparent pole. Subordinate to the green ring palette (lower
-        // alpha) so they read as "background reticle" not as primary error
-        // indicators -- they communicate orientation, not magnitude.
-        private static readonly RGBAColor32 MeridianColor = new(0x66, 0xcc, 0xff, 0x99);
+        // The colours are the table's (SkyMapColors), a day's and a night's. The live view builds the annotation anew in every frame, so a change of theme is in the next one.
+        private static SkyMapColors Colors => SkyMapColors.Current;
 
         /// <summary>
         /// Minimal "preview" annotation shown during polar-align mode before the
@@ -77,7 +49,7 @@ namespace TianWen.UI.Abstractions.Overlays
                     RaHours: 0.0,
                     DecDeg: poleDec,
                     Glyph: SkyMarkerGlyph.Cross,
-                    Color: TruePoleColor,
+                    Color: Colors.PolarTruePole,
                     Label: $"{poleLabel} (J2000)",
                     SizePx: 32f));
 
@@ -94,7 +66,7 @@ namespace TianWen.UI.Abstractions.Overlays
                     CenterRaHours: 0.0,
                     CenterDecDeg: poleDec,
                     RadiusArcmin: r,
-                    Color: PreviewRingColor,
+                    Color: Colors.PolarPreviewRing,
                     Label: $"{r:F0}'"));
             }
 
@@ -116,21 +88,21 @@ namespace TianWen.UI.Abstractions.Overlays
                 RaHours: overlay.TruePoleRaHours,
                 DecDeg: overlay.TruePoleDecDeg,
                 Glyph: SkyMarkerGlyph.Cross,
-                Color: TruePoleColor,
+                Color: Colors.PolarTruePole,
                 Label: $"{poleLabel} (True)",
                 SizePx: 12f));
             markersBuilder.Add(new SkyMarker(
                 RaHours: overlay.RefractedPoleRaHours,
                 DecDeg: overlay.RefractedPoleDecDeg,
                 Glyph: SkyMarkerGlyph.Cross,
-                Color: RefractedPoleColor,
+                Color: Colors.PolarRefractedPole,
                 Label: $"{poleLabel} (Refracted)",
                 SizePx: 12f));
             markersBuilder.Add(new SkyMarker(
                 RaHours: overlay.AxisRaHours,
                 DecDeg: overlay.AxisDecDeg,
                 Glyph: SkyMarkerGlyph.Cross,
-                Color: CenterOfRotationColor,
+                Color: Colors.PolarAxis,
                 Label: "Center of rotation",
                 SizePx: 32f));
             if (overlay.CorrectionArrow is { } arrow)
@@ -139,7 +111,7 @@ namespace TianWen.UI.Abstractions.Overlays
                     RaHours: arrow.EndRaHours,
                     DecDeg: arrow.EndDecDeg,
                     Glyph: SkyMarkerGlyph.Circle,
-                    Color: CorrectionArrowColor,
+                    Color: Colors.PolarCorrection,
                     Label: null,
                     SizePx: 16f));
             }
@@ -159,7 +131,7 @@ namespace TianWen.UI.Abstractions.Overlays
                     CenterRaHours: overlay.RefractedPoleRaHours,
                     CenterDecDeg: overlay.RefractedPoleDecDeg,
                     RadiusArcmin: radius,
-                    Color: RingColor,
+                    Color: Colors.PolarRing,
                     Label: $"{radius:F0}'"));
             }
 
@@ -190,7 +162,7 @@ namespace TianWen.UI.Abstractions.Overlays
                     StartDecDeg: overlay.RefractedPoleDecDeg,
                     EndRaHours: meridianRa,
                     EndDecDeg: endDec,
-                    Color: MeridianColor,
+                    Color: Colors.PolarMeridian,
                     Label: "Alt",
                     ThicknessPx: 1f,
                     HeadSizePx: 0f));
@@ -200,7 +172,7 @@ namespace TianWen.UI.Abstractions.Overlays
                     StartDecDeg: overlay.RefractedPoleDecDeg,
                     EndRaHours: primeVerticalRa,
                     EndDecDeg: endDec,
-                    Color: MeridianColor,
+                    Color: Colors.PolarMeridian,
                     Label: "Az",
                     ThicknessPx: 1f,
                     HeadSizePx: 0f));
@@ -216,7 +188,7 @@ namespace TianWen.UI.Abstractions.Overlays
                     StartDecDeg: a.StartDecDeg,
                     EndRaHours: a.EndRaHours,
                     EndDecDeg: a.EndDecDeg,
-                    Color: CorrectionArrowColor,
+                    Color: Colors.PolarCorrection,
                     Label: null,
                     ThicknessPx: 2f,
                     HeadSizePx: 12f));

@@ -610,7 +610,8 @@ black or a white picture showing through, its headings were 4.0:1 in Light and i
 
 `NoScreenSpendsBlueAtNight` reads the pixels of every screen the sweep draws, which `NightSpendsNoBlue` (the palette alone) could
 not: a cooling chart on a ground of its own had kept its blue-black there, and was a black slab in Light. It began with a running
-session's view, and has read all of them since 2026-12-25 but the guider's, whose graph keeps its two hues.
+session's view, and has read all of them since 2026-12-25. Two things in them may have blue, by what is decided here: the three dials of
+the white balance, and the two numbers written in the colours of the guide graph's traces.
 
 ## What is chosen at night, and what has the focus (2026-12-23)
 
@@ -740,6 +741,41 @@ chart and cost about the light of the focus's amber at the most, for the six who
 
 The cameras' traces on the Live Session tab were done before this: the accent and the dim ink, where the column says which camera it is. The
 guide graph's two keep the day's, as decided below.
+
+## The viewer at night (2026-12-25)
+
+The picture is the user's own and keeps its colours ("The image is left alone", above). Round it and over it the FITS viewer, and the
+camera's picture on the Live Session tab with it, still had the day's: a grey ground, the red, green and blue of the channels, and the marks
+of a polar alignment. The light of the whole window at night, by the rod index as for the atlas:
+
+| The window | What is left | Where the most of it was |
+|---|---|---|
+| No picture open | 17 % | The grey ground, 81 % |
+| A bright photo in a small window (860 x 640) | 53 % | The histogram, half: where the three curves overlap they made a light grey |
+| The same photo in a large one (1600 x 900) | 86 % | The photo itself, 81 % |
+| A polar alignment (1600 x 900) | 7 % | The grid, which covered the picture (`polar-alignment.md`, "The grid at a pole") |
+
+- **What lies round a picture is black** (`ViewerTheme.Ground`). A host states the day's colour, `CanvasBackground`, and whatever paints the
+  ground asks `CanvasGround`: the pane, the cached layer, which is drawn again when it changes, and a host that clears its window to it, asked
+  before every frame, since the theme can change under a window. The histogram's box is as black, so it has an edge at night, round the box
+  and not on it: its first column is the picture's blacks.
+- **A picture's channels are red, olive and brown** (`ViewerTheme.ChannelMarks` on the toolbar, `HistogramCurves`; #2858). They were searched
+  for as the planner's curves were. The closest two are 27 steps of CIEDE2000 apart, for a fifth of the light of the day's three; in the
+  night's one hue red and blue would be two steps apart. That brown is blue is said by the order they stand in. Each is seen on a button at
+  rest and lit as it is: a mark that is not is moved toward the orange of the ink there (`GuiTheme.SeenOn`), which took a darker red and
+  olive to two oranges. Where curves overlap the histogram draws the stronger of each primary, never the sum, or the overlap would be a
+  yellow brighter than anything on the screen.
+- **The white balance's dials stay red, green and blue**, as said above, and so do the guide graph's traces, the star profile's and the
+  guider's marks on its frame.
+- **The marks of a polar alignment are in `SkyMapColors`**, a day's and a night's column as for the atlas: the refracted pole and its rings
+  olive, the axis red, the correction amber. `PolarAnnotationBuilder` states no colour of its own.
+- **The baked marks need nothing** (#2857 asked): each is drawn in a role of the palette, and the sweep's frame with a mark of every kind and
+  no emoji face has no blue.
+- By day one word changed: "Quality:" in Light, whose green was 4.49:1 on the strip with black behind it (`ViewerTheme.ReadableOnPanel`).
+
+`ViewerNightTests` holds what the colours were chosen for. `ViewerNightGpuTests` reads the viewer as the GPU draws it, with a histogram, a
+grid, the stars found and a polar alignment, which the sweep's surface does not draw. It found that a tick on a button had a line of white
+under it, by day too: `SharpAstro.SdlVulkan` guessed from each pixel whether a glyph has colours of its own (fixed in its 9.4).
 
 ## Decisions taken
 

@@ -1773,7 +1773,7 @@ namespace TianWen.UI.Abstractions
             // 9.2), which is not necessarily this one. The host loads the previous image and scissors to the
             // damage box, so before 9.2 a pixel nobody drew kept what it had, and a dragged A/B divider left
             // its bar behind everywhere the picture does not reach (P24); the fill stays for the stated colour.
-            FillRect(area.X, area.Y, area.Width, area.Height, CanvasBackground);
+            FillRect(area.X, area.Y, area.Width, area.Height, CanvasGround);
 
             // The sky the frame was taken from, drawn into the same ground the letterbox uses and
             // under everything below -- the photograph is composited on top of it at its solved place.

@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using DIR.Lib;
@@ -8,6 +9,7 @@ using TianWen.Lib.Astrometry;
 using TianWen.Lib.Devices;
 using TianWen.Lib.Imaging;
 using TianWen.UI.Abstractions;
+using TianWen.UI.Abstractions.Overlays;
 using Xunit;
 
 namespace TianWen.Lib.Tests
@@ -103,8 +105,8 @@ namespace TianWen.Lib.Tests
                     RowOrder.TopDown, float.NaN, float.NaN));
         }
 
-        private static Task<AstroImageDocument> DocumentAsync(CancellationToken ct)
-            => AstroImageDocument.AdoptImageAsync(SyntheticFrame(), DebayerAlgorithm.None, Solved(),
+        private static Task<AstroImageDocument> DocumentAsync(CancellationToken ct, WCS? solution = null)
+            => AstroImageDocument.AdoptImageAsync(SyntheticFrame(), DebayerAlgorithm.None, solution ?? Solved(),
                 filePath: "synthetic.fits", cancellationToken: ct);
 
         private static async Task AttachSkyAsync(GridViewer viewer, RgbaImageRenderer renderer,
@@ -155,6 +157,44 @@ namespace TianWen.Lib.Tests
             viewer.Render(document, state);
 
             viewer.PreparedGridWcs.ShouldNotBeNull("the quad grid is the only grid here");
+        }
+
+        /// <summary>
+        /// With a pole just inside the picture its lower edge is crossed by a meridian every few pixels, and the hours ran into each other there. And no degrees are written
+        /// over the name of a mark, here one that covers most of the upper edge's.
+        /// </summary>
+        [Fact]
+        public async Task NoLabelOfTheGridLiesOverAnotherOrOverAName()
+        {
+            const double scaleDeg = 9.0 / 3600.0;
+            var ct = TestContext.Current.CancellationToken;
+            using var renderer = new RgbaImageRenderer(WindowW, WindowH);
+            var viewer = new GridViewer(renderer);
+            var document = await DocumentAsync(ct, new WCS(9.0, -89.72)
+            {
+                CRPix1 = ImageW / 2.0, CRPix2 = ImageH / 2.0, CD1_1 = -scaleDeg, CD1_2 = 0.0, CD2_1 = 0.0, CD2_2 = -scaleDeg,
+            });
+            var state = NewState(sky: false, zoom: 1f);
+
+            viewer.Render(document, state);
+            var alone = viewer.GridLabelPlacements.ToArray();
+            alone.Length.ShouldBeGreaterThan(5, "there is a grid to read");
+            foreach (var (a, i) in alone.Select(static (a, i) => (a, i)))
+            {
+                foreach (var b in alone[(i + 1)..])
+                {
+                    WcsAnnotationLayer.LiesOver(a.Box, b.Box).ShouldBeFalse($"{a.Text} at {a.Box} and {b.Text} at {b.Box}");
+                }
+            }
+
+            var first = alone.First(static l => !l.IsDec);
+            var (x, y) = ((first.LineX - viewer.Placement.OffsetX) - 0.5, (first.LineY - viewer.Placement.OffsetY) + 9.5);
+            var at = document.Findings.Wcs.ShouldNotBeNull().PixelToSky(x, y).ShouldNotBeNull();
+            viewer.Annotation = new WcsAnnotation([new SkyMarker(at.RA, at.Dec, SkyMarkerGlyph.Dot, new RGBAColor32(255, 0, 0, 255), "The name of a mark", SizePx: 2f)], [], []);
+            viewer.Render(document, state);
+
+            viewer.GridLabelPlacements.Count.ShouldBeLessThan(alone.Length);
+            viewer.GridLabelPlacements.ShouldNotContain(l => l.Text == first.Text && l.LineX == first.LineX && l.LineY == first.LineY);
         }
 
         /// <summary>

@@ -865,6 +865,8 @@ host clears its window to (`SdlWindowView.BackgroundColor`: `0x1a1a1a` in tianwe
 GUI, each now a single literal used for both). A palette colour would have been the obvious choice and
 the wrong one: the two would drift, and the letterbox would then change colour with the repaint PATH,
 which is far worse than the residue. `VkGuiRenderer` fans the value out to the three viewers it hosts.
+(That is the day's colour. Since 2026-12-25 the pane is painted in `CanvasGround`, which is black at night, and the GUI, whose theme can
+change, clears its window to it, asked before every frame: `colour-theme.md`, "The viewer at night".)
 
 **The declared damage already covers it, which is what makes this different from P15.**
 `ImageRendererBase` calls `Split.SetTrack(_layout.ImageArea)`, the PANE rather than the drawn picture,

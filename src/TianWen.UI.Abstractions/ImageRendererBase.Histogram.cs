@@ -95,6 +95,12 @@ namespace TianWen.UI.Abstractions
 
             RenderHistogramQuad(stretch, histogramDisplay, state,
                 histLeft, histTop, histLeft + histW, histTop + histH, Width, Height);
+            if (ViewerTheme.HistogramEdge is { } edge)
+            {
+                // Round the box, not on it: its first and its last column are a picture's blacks and whites.
+                var width = Scale.ToSurface(1f);
+                RenderLayout(Layout.Builder.Spacer().Stretch().Border(edge, 1f), new RectF32(histLeft - width, histTop - width, histW + (2f * width), histH + (2f * width)));
+            }
 
             // The LOG button is a DECLARED node, not four hand-laid rects. The engine measures it,
             // places it, paints it, resolves its hover and binds its click from the one arranged rect,

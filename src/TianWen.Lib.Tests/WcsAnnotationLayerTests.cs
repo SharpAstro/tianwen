@@ -189,6 +189,46 @@ namespace TianWen.Lib.Tests
             placement.Value.IsOnScreen.ShouldBeTrue();
         }
 
+        private static readonly RectF32 Pane = new(0, 0, 400, 300);
+
+        /// <summary>A ring's label stands at its right, and where the name of a mark is written there, at the next free side of the ring.</summary>
+        [Fact]
+        public void ARingsLabelGivesWayToTheNameOfAMark()
+        {
+            var ring = new RingPlacement(100, 200, 30, IsOnScreen: true);
+            var atItsRight = WcsAnnotationLayer.PlaceRingLabel(ring, 20, 12, 4, Pane, []);
+            atItsRight.ShouldBe(new RectF32(134, 194, 20, 12));
+
+            var poleName = new RectF32(116, 193, 120, 14);
+            var belowRight = WcsAnnotationLayer.PlaceRingLabel(ring, 20, 12, 4, Pane, [poleName]);
+            belowRight.Y.ShouldBeGreaterThan(poleName.Y + poleName.Height);
+            belowRight.X.ShouldBeInRange(100, 134);
+
+            // A ring wide enough to have its right past the name keeps its label there.
+            WcsAnnotationLayer.PlaceRingLabel(ring with { RadiusScreenPx = 150 }, 20, 12, 4, Pane, [poleName]).ShouldBe(new RectF32(254, 194, 20, 12));
+
+            // With everything round it taken it is written where it always was.
+            WcsAnnotationLayer.PlaceRingLabel(ring, 20, 12, 4, Pane, [Pane]).ShouldBe(atItsRight);
+        }
+
+        /// <summary>A name was cut off by the pane's edge beside a mark that had room on its other side, and the names of two marks close together lay over each other.</summary>
+        [Fact]
+        public void AMarksNameIsWholeInThePaneAndOverNoOther()
+        {
+            var inTheMiddle = WcsAnnotationLayer.PlaceMarkerLabel(new MarkerPlacement(100, 100, IsOnScreen: true), 12, 120, 14, 4, Pane, []);
+            inTheMiddle.ShouldBe(new RectF32(116, 93, 120, 14));
+
+            var byTheEdge = WcsAnnotationLayer.PlaceMarkerLabel(new MarkerPlacement(350, 100, IsOnScreen: true), 12, 120, 14, 4, Pane, []);
+            byTheEdge.ShouldBe(new RectF32(214, 93, 120, 14), "at its left");
+
+            var justBelow = WcsAnnotationLayer.PlaceMarkerLabel(new MarkerPlacement(100, 108, IsOnScreen: true), 12, 120, 14, 4, Pane, [inTheMiddle]);
+            justBelow.Y.ShouldBeGreaterThanOrEqualTo(inTheMiddle.Y + inTheMiddle.Height, "neither side of it has room, so it is below");
+            justBelow.X.ShouldBe(40);
+
+            // One far outside the pane is named beside itself, unseen, as it is.
+            WcsAnnotationLayer.PlaceMarkerLabel(new MarkerPlacement(-900, 100, IsOnScreen: false), 12, 120, 14, 4, Pane, []).X.ShouldBe(-884);
+        }
+
         [Fact]
         public void GivenRingAtZoomTwoWhenProjectThenRadiusDoubles()
         {

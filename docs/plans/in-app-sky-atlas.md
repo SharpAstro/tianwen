@@ -419,7 +419,8 @@ the distortion at the edge (a few px at the test's declinations with about 20 px
 part of the owner's roughly constant 57 px was the label TEXT, not the transform**: `FormatDecLabel` and `FormatRALabel`
 floored the minutes of a value like -29.9 deg (0.9 x 60 = 53.99999) and printed `-29d53'` on the line that is `-29d54'`, one
 whole arcminute (50 px at 132 % on the test's field) from the line it names; both now round the total seconds to the label's
-precision before splitting into units. The map draws no Dec labels
+precision before splitting into units (they are `EquatorialGridSpacing.DecLabel` and `RaLabel` since 2026-12-25, where the lines and
+the labels get their one spacing: `polar-alignment.md`, "The grid at a pole"). The map draws no Dec labels
 of its own while the pane-wide grid holds (`SuppressOwnGrid`), so there was never a second grid, only the labels disagreeing
 with the lines they name. `RenderGridLabels` now goes through `ImageRendererBase.GridWcs`, the one statement of what the
 shader draws; a backend that gives its grid the distortion owes the labels the same solution. Past the tangent handover the

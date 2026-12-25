@@ -337,7 +337,7 @@ namespace TianWen.UI.Abstractions
         public static RGBAColor32 ReadableInkWhenLit(RGBAColor32 fill, RGBAColor32 lit, RGBAColor32 ink) => ReadableOnBoth(fill, lit, ink);
 
         // The ink moved toward the one of the two fills' best inks that does better on the worse of them, to the first tenth that is read on both.
-        private static RGBAColor32 ReadableOnBoth(RGBAColor32 fill, RGBAColor32 lit, RGBAColor32 ink) => MovedUntilRead(fill, lit, ink, WordContrast);
+        internal static RGBAColor32 ReadableOnBoth(RGBAColor32 fill, RGBAColor32 lit, RGBAColor32 ink) => MovedUntilRead(fill, lit, ink, WordContrast);
 
         /// <summary>The least contrast of a mark, and of a word that takes no press, with what it stands on (WCAG's 3:1 for what is not body text).</summary>
         public const double MarkContrast = 3.0;
