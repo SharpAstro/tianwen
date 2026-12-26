@@ -43,7 +43,7 @@ public class ControlRequestOnThisComputerTests(ITestOutputHelper output)
 
         view.ControlRequest.ShouldBeNull();
         access.Poll(laptop.Ticket.Id, laptop.Ticket.Secret).State.ShouldBe(ControlRequestState.Granted);
-        h.Local.Reply.ShouldNotBeNull().SecondCode.ShouldBe(TianWen.Hosting.Api.MachineNames.Spaced(laptop.SecondCode), "shown here, to be typed on the asking window");
+        h.Local.Reply.ShouldNotBeNull().SecondCode.ShouldBe(TianWen.Hosting.Api.PairingCode.Spaced(laptop.SecondCode), "shown here, to be typed on the asking window");
     }
 
     [Fact(Timeout = 60_000)]

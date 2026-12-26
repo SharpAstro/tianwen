@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using TianWen.Hosting.Api;
 using TianWen.Hosting.Dto;
 
 namespace TianWen.UI.Abstractions;
@@ -49,7 +50,7 @@ public sealed record RigSharing(bool MayCommand, ControlAsk Ask, NodeAccessDto? 
             return Ask switch
             {
                 { State: ControlAskState.Asking, Code: { } code, RigName: var rig } =>
-                    $"Type {code} on {rig}: in its window, or with 'tianwen node allow {code.Replace(" ", "")}' there",
+                    $"Type {code} on {rig}: in its window, or with 'tianwen node allow {PairingCode.Bare(code)}' there",
                 { State: ControlAskState.Asking } => "Asking its owner for control",
                 { State: ControlAskState.AwaitingSecondCode, TriesLeft: { } left and < LAN.Lib.LanCodeEntry.DefaultTries } =>
                     $"That is not the code on the rig's screen: {left} {(left == 1 ? "try" : "tries")} left",

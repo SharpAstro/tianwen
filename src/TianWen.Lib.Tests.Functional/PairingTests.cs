@@ -348,7 +348,7 @@ public sealed class PairingTests(ITestOutputHelper outputHelper) : IDisposable
             var waiting = (await Owner(node).GetAccessAsync(token)).Value?.Pending;
             return (waiting, waiting?.Label ?? "none waiting");
         }, ct);
-        return (pending.Id, code.Replace(" ", ""));
+        return (pending.Id, TianWen.Hosting.Api.PairingCode.Bare(code));
     }
 
     private static Task UntilTheWindowWantsTheSecondAsync(NodeConnection rig, CancellationToken ct) =>

@@ -129,8 +129,8 @@ internal class NodeSubCommand(IConsoleHost consoleHost)
     /// </summary>
     internal static string? CodeIn(IReadOnlyList<string> typed)
     {
-        var joined = string.Concat(typed).Replace(" ", "").Replace("-", "");
-        return joined.Length == 6 && joined.All(char.IsAsciiDigit) ? joined : null;
+        var joined = PairingCode.Bare(string.Concat(typed));
+        return PairingCode.IsWhole(joined) ? joined : null;
     }
 
     private async Task<int> AllowAsync(string[] typed, bool always, CancellationToken cancellationToken)
@@ -223,7 +223,7 @@ internal class NodeSubCommand(IConsoleHost consoleHost)
         }
         if (reply.SecondCode is { } second)
         {
-            consoleHost.WriteScrollable($"That code is right. Now type {MachineNames.Spaced(second)} on {Describe(pending)}.");
+            consoleHost.WriteScrollable($"That code is right. Now type {PairingCode.Spaced(second)} on {Describe(pending)}.");
             return 0;
         }
         consoleHost.WriteError(reply.TriesLeft > 0

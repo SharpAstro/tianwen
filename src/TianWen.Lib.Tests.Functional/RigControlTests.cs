@@ -51,7 +51,7 @@ public sealed class RigControlTests(ITestOutputHelper outputHelper) : IDisposabl
             pending.Label.ShouldBe("laptop");
             var code = await NodeWait.UntilAsync("the window to show its code", _ => ValueTask.FromResult((rig.Ask.Code, rig.Ask.State.ToString())), ct);
 
-            var reply = (await owner.AnswerControlRequestAsync(pending.Id, code.Replace(" ", ""), ct)).Value.ShouldNotBeNull();
+            var reply = (await owner.AnswerControlRequestAsync(pending.Id, TianWen.Hosting.Api.PairingCode.Bare(code), ct)).Value.ShouldNotBeNull();
             await NodeWait.UntilAsync("the window to ask for the rig's code", _ => ValueTask.FromResult(
                 (rig.Ask.State == ControlAskState.AwaitingSecondCode, rig.Ask.State.ToString())), ct);
             rig.TypeSecondCode(reply.SecondCode.ShouldNotBeNull()).ShouldBeTrue();

@@ -717,7 +717,7 @@ public abstract class NodeConnection : IAsyncDisposable
 
             var started = _timeProvider.GetTimestamp();
             var wait = new SecondCodeWait(candidate.Reply);
-            SetAsk(new ControlAsk(ControlAskState.Asking, null, MachineNames.Spaced(candidate.Code), RigName: rig));
+            SetAsk(new ControlAsk(ControlAskState.Asking, null, PairingCode.Spaced(candidate.Code), RigName: rig));
             var lastAnswered = started;
             while (true)
             {

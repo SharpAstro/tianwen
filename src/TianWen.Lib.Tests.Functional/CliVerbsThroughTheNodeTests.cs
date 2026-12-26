@@ -464,7 +464,7 @@ public class CliVerbsThroughTheNodeTests(ITestOutputHelper output)
         access.Poll(second.Ticket.Id, second.Ticket.Secret).State.ShouldBe(ControlRequestState.Declined);
     }
 
-    private static string Spaced(string code) => TianWen.Hosting.Api.MachineNames.Spaced(code);
+    private static string Spaced(string code) => TianWen.Hosting.Api.PairingCode.Spaced(code);
 
     [Fact(Timeout = 60_000)]
     public async Task AnApplicationTheRigRefusedIsAllowedAndRevokedFromATerminal()

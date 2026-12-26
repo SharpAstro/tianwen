@@ -140,7 +140,7 @@ namespace TianWen.UI.Abstractions
                 }
                 else
                 {
-                    node.Reply = new ControlReply(requestId, asker, reply.SecondCode is { } second ? MachineNames.Spaced(second) : null,
+                    node.Reply = new ControlReply(requestId, asker, reply.SecondCode is { } second ? PairingCode.Spaced(second) : null,
                         reply.GrantId, reply.TriesLeft);
                     Notify(NotificationSeverity.Info, code is null ? "Declined"
                         : reply.SecondCode is not null ? $"That code is right: now type the code this rig shows on {asker}"

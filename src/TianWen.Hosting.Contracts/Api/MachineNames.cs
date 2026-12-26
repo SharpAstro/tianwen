@@ -14,8 +14,6 @@ public static class MachineNames
 
     private const int LongestName = 63;
 
-    private const int CodeDigits = 6;
-
     /// <summary>
     /// <paramref name="name"/> when it has the form of a computer's name: letters, digits, '-', '_' and '.', 63 at most,
     /// with fewer than six digits. Otherwise null.
@@ -23,10 +21,7 @@ public static class MachineNames
     public static string? Shown(string? name) =>
         name is { Length: > 0 and <= LongestName }
         && name.All(static c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '.')
-        && name.Count(char.IsAsciiDigit) < CodeDigits
+        && name.Count(char.IsAsciiDigit) < PairingCode.Digits
             ? name
             : null;
-
-    /// <summary>A code of six digits as both screens show it, <c>123 456</c>.</summary>
-    public static string Spaced(string code) => code.Length == CodeDigits ? $"{code[..3]} {code[3..]}" : code;
 }
