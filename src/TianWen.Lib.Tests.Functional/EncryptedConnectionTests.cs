@@ -259,7 +259,6 @@ public sealed class EncryptedConnectionTests(ITestOutputHelper outputHelper) : I
             builder.Logging.ClearProviders();
             var external = new FakeExternal(test.OutputHelper, test._folders.Create("twec_"));
             builder.Services.AddSingleton<IExternal>(external);
-            builder.Services.AddSingleton<ITimeProvider>(SystemTimeProvider.Instance);
             builder.Services.AddSingleton<SharpAstro.AppShell.ICredentialStore>(new SharpAstro.AppShell.FileCredentialStore(
                 Path.Combine(external.AppDataFolder.FullName, "Secrets")));
             builder.Services.AddDeviceKeys();
