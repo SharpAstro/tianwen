@@ -780,6 +780,11 @@ but keeps the whole raster. Those sections are 1-based and inclusive, the same t
 `FitsSection` is the ONE place the convention is converted. Design, phasing and the measurements:
 `docs/plans/sensor-active-area.md`.
 
+**A stack's master states a third section, `ImageMeta.StackSection` (`STACKSEC`): the rectangle every frame reaches** (#2952). It is a
+card of its own because a master inherits its frames' `DATASEC`, which is the sensor's. A crop, a turn and a resize move it, and a warp and a
+picture made of several stacks drop it. The master's crop goes by it: `docs/architecture/stacking-render-pipeline.md`, "What every frame
+reaches is stated in the master".
+
 ## Moved from CLAUDE.md, 2026-11-15
 
 The text `CLAUDE.md` carried until 2026-11-15, where this document did not already hold it; `CLAUDE.md` keeps one line

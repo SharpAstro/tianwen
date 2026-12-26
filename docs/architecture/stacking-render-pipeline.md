@@ -239,6 +239,23 @@ In the short sets that is more than the clip alone left them, because a line fit
 frames reach, at the photo's edge, keeps them. In a drizzle it holds for the second pass, whose photosites it masks, and a cell left empty by it takes
 what the first pass summed. A trail as wide as a block is left out the same way, and a narrower one is the clip's, as before.
 
+**What every frame reaches is stated in the master (`STACKSEC`, `ImageMeta.StackSection`, #2952).** A frame that is left out of a part of the picture
+is missing in the coverage plane there, and the plane was where the auto-crop and a model's stretch (`WellCoveredStretch`) read the rim: every frame on
+a count plane, 95 percent of full weight on a drizzle's. So such a part was taken for rim wherever it touches the border, and cut away. The Lagoon's flip
+side of 2025-05-25 (15 frames, one or two left out of half the picture in red and green) kept 11 percent of itself where its old stack kept 93, and eta
+Carinae 2025-01-14 (115 frames) 74 where it had kept 96; twelve other nights stacked again kept what they had within 3 percent. No bound on the plane tells
+the two apart: at 85 percent both nights are whole, but older stacks, whose frames are not levelled, would show the steps at their rims again. The
+registration knows the rectangle, so `tianwen stack` and the dataset's store write it into the master, and the crop is that rectangle less the holes the
+plane shows in it, the rule `_autocrop` is written by. Without the card everything is read as before.
+
+The rectangle is one INSIDE the region the frames share (`CanvasGeometry`'s `ReachedRect`, about the largest such one), not
+the box around it (`StatsRect`, which statistics and tiles still go by). The two are about the same while the frames are only
+dithered. `ReachedRect` is clipped in double, taking a crossing of an upright or level edge from the edge itself, so that an ulp costs it
+no row, and without a tolerance: the warp samples
+nothing outside a frame, so a pixel a few thousandths short of one is empty. With a frame turned against the others the box is
+about the whole reference frame: of 10 frames of 3000x2000 with 3 turned by 10 degrees it held 479,097 pixels that not all 10
+reach.
+
 **In a drizzle a reading must not follow the dither**, since the rows do. So a photosite at a block's edge counts by its share of the block, and the block's
 sky is a robust PLANE: about one level, a nebula's slope would widen what counts as sky and let the stars in, each as the dither samples it.
 On a steep flank a levelled drizzle is nearer to the sky than a plain one, whose cells take their samples from one side of their middle
@@ -304,7 +321,7 @@ the per-colour one).
 ```mermaid
 flowchart TD
     In([WriteMasterAsync]) --> Fix[Scale into 0..1 by the observed peak<br/>new planes, one scalar for all channels]
-    Fix --> Crop[Pre-compute autocrop<br/>footprint-intersection AABB]
+    Fix --> Crop[Pre-compute autocrop<br/>largest rectangle inside the footprint intersection]
     Crop --> Solve[Plate-solve<br/>prefer autocrop input, NaN-ring-free]
     Solve --> FL[Backfill focal length<br/>from solved pixel scale]
     FL --> WriteFull[Write master_slug.fits<br/>WCS embedded]

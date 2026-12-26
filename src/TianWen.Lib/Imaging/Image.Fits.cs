@@ -559,6 +559,9 @@ public partial class Image
         var biasSection = FitsSection.TryParse(hdu.Header.GetStringValue("BIASSEC"), out var parsedBias)
             ? parsedBias
             : null as PixelRect?;
+        var stackSection = FitsSection.TryParse(hdu.Header.GetStringValue("STACKSEC"), out var parsedStack)
+            ? parsedStack
+            : null as PixelRect?;
         // A number with no stated source defaults to SOFTWARE, which is the WEAKER claim: a software
         // count cannot report a dropped frame, so a consumer told "software" concludes "cannot tell"
         // where "hardware" would let it conclude "none were dropped". Defaulting the other way would
@@ -725,6 +728,7 @@ public partial class Image
             BiasSection = biasSection,
             // Where a master (and every step after it) sits on its stack's reference frame (#2568).
             Alignment = Stacking.AlignmentProvenance.FromHeader(hdu.Header),
+            StackSection = stackSection,
             ReadoutMode = readoutMode,
             FrameSequence = frameSequence,
             FrameCounterSource = frameCounterSource,
@@ -1146,6 +1150,10 @@ public partial class Image
         if (imageMeta.BiasSection is { } biasSection)
         {
             AddHeaderValueIfHasValue("BIASSEC", FitsSection.Format(biasSection), "shielded strip, 1-based inclusive");
+        }
+        if (imageMeta.StackSection is { } stackSection)
+        {
+            AddHeaderValueIfHasValue("STACKSEC", FitsSection.Format(stackSection), "reached by every frame, 1-based inclusive");
         }
         // Written only when a driver actually counted, so an absent card means "nobody was counting"
         // rather than "frame 0". The SOURCE travels with the number because a GAP in the sequence is

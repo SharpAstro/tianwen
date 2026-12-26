@@ -424,6 +424,20 @@ public record struct ImageMeta(
     public Stacking.AlignmentProvenance? Alignment { get; init; } = null;
 
     /// <summary>
+    /// The rectangle of a stack's canvas that every one of its frames reaches, as the <c>STACKSEC</c> card states it: 0-based with an
+    /// exclusive width here, an IRAF section string in the file (<see cref="FitsSection"/>). Null for a single frame, for a picture
+    /// composed of several stacks, and for a master written before the card.
+    /// </summary>
+    /// <remarks>
+    /// The crop of a master goes by it (<see cref="Image.CoverageCropRectangle"/>), because a coverage plane cannot say it: the plane counts the
+    /// frames that were USED at a pixel, and a stack leaves a frame out of a whole part of the picture where its sky stands off the others'
+    /// (<c>SkyClip</c>, #2815). That part is no edge of the picture, and read as one it cost a master nine tenths of itself (#2952). A step that
+    /// moves the pixels moves the rectangle. Not in the image JSON, for the reason <see cref="Alignment"/> is not.
+    /// </remarks>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public PixelRect? StackSection { get; init; } = null;
+
+    /// <summary>
     /// The usable shielded strip, as the IRAF <c>BIASSEC</c> card declares it, 0-based with an
     /// exclusive width. Null when the file declares none.
     /// </summary>

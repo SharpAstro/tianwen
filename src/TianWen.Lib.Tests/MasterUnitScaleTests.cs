@@ -153,6 +153,10 @@ public class MasterUnitScaleTests : IDisposable
         var dir = _folders.Create("MasterUnitScaleTests_");
         var (full, crop, input) = await WriteAsync(SyntheticMaster(StarR, StarG, StarB), dir.FullName);
 
+        // The master states the area every frame reaches, and its autocrop states it on its own grid (#2952).
+        full.ImageMeta.StackSection.ShouldBe(new PixelRect(4, 4, Size - 8, Size - 8));
+        crop.ImageMeta.StackSection.ShouldBe(new PixelRect(0, 0, Size - 8, Size - 8));
+
         FinitePeak(full).ShouldBe(1f, 1e-5f, "the brightest finite pixel of the written master is exactly 1");
         full.MaxValue.ShouldBe(FinitePeak(full), 1e-5f, "and its label is that peak, not a claim over bigger data");
         full.ImageMeta.SensorFullScaleAdu.ShouldBeNull("no SATURATE card claims a raw-ADU saturation level");

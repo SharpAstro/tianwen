@@ -168,7 +168,7 @@ public static class SyntheticLuminance
         }
         var refImage = planes[reference];
         return new Image([luminance], BitDepth.Float32, refImage.MaxValue, refImage.MinValue, refImage.Pedestal,
-            refImage.ImageMeta with { Filter = Filter.Luminance });
+            refImage.ImageMeta with { Filter = Filter.Luminance, StackSection = null });
     }
 }
 
@@ -241,7 +241,8 @@ public static class LuminanceDetail
                     : float.NaN;
             }
         }
-        return new Image([plane], BitDepth.Float32, channel.MaxValue, channel.MinValue, channel.Pedestal, channel.ImageMeta);
+        return new Image([plane], BitDepth.Float32, channel.MaxValue, channel.MinValue, channel.Pedestal,
+            channel.ImageMeta with { StackSection = null }); // the luminance may be of other stacks, with another area
     }
 }
 

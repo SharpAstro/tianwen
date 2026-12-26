@@ -83,8 +83,8 @@ public sealed record MasterAutoCropRule(CoverageTrimPolicy Policy, double Margin
 
     /// <summary>
     /// What the coverage plane takes off. Null, which is every rule but <see cref="ForStack"/>: all that not every frame
-    /// reached (<see cref="Image.CoverageCropRectangle"/>). Given: holes alone, for a caller that states the outline every
-    /// frame reached and so needs no rim from the plane.
+    /// reached (<see cref="Image.CoverageCropRectangle"/>, which goes by the outline the master states where it states one).
+    /// Given: holes alone, for a caller that states the outline itself and so needs no rim from the plane.
     /// </summary>
     /// <remarks>
     /// The two differ where the plane is a few percent short beside the rim. Measured on the SV605CC Tarantula of

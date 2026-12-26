@@ -143,6 +143,7 @@ public sealed class ImageRotateTests
         {
             PixelSizeX = 3f, PixelSizeY = 5f, BinX = 1, BinY = 2, DeclaredPixelScale = 1.5f,
             DataSection = new PixelRect(3, 0, 13, 8),
+            StackSection = new PixelRect(2, 1, 13, 6),
             BiasSection = new PixelRect(0, 0, 2, 8),
             LimbEdge = 2.5,
             Alignment = new AlignmentProvenance("Sidereal", CanvasOriginX: 4, CanvasOriginY: 6, ReferenceFrame: "ref.fits", DriftPxPerHour: new Vector2(4f, 6f)),
@@ -153,6 +154,7 @@ public sealed class ImageRotateTests
         (turned.PixelSizeX, turned.PixelSizeY, turned.BinX, turned.BinY).ShouldBe((5f, 3f, 2, 1));
         turned.DeclaredPixelScale.ShouldBe(1.5f);
         turned.DataSection.ShouldBe(new PixelRect(0, 3, 8, 13));
+        turned.StackSection.ShouldBe(new PixelRect(1, 2, 6, 13));
         turned.BiasSection.ShouldBe(new PixelRect(0, 0, 8, 2), "the left edge is at the top now");
         turned.LimbEdge.ShouldBe(2.5);
         var alignment = turned.Alignment.ShouldNotBeNull();
