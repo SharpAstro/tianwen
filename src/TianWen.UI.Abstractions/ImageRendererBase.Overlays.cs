@@ -20,15 +20,19 @@ namespace TianWen.UI.Abstractions
         // -----------------------------------------------------------------------
 
         /// <summary>
-        /// Grid spacing options in arcseconds, from fine to coarse.
-        /// The renderer picks the smallest spacing that gives at least ~3 grid lines.
+        /// How far apart the grid's lines stand in the view as it is now (<see cref="EquatorialGridSpacing.For"/>), by the declination in the middle of what is seen of the
+        /// frame. A backend draws the lines by it and <see cref="RenderGridLabels"/> writes their labels. Both read the declination in <see cref="GridWcs"/>, whatever solution
+        /// they hand in, so that on a distorted frame near a step's boundary the lines and the labels cannot take different steps.
         /// </summary>
-        private static readonly double[] GridSpacingsArcsec =
-        [
-            1, 2, 5, 10, 15, 30,                           // sub-arcminute
-            60, 120, 300, 600, 900, 1800,                   // arcminutes
-            3600, 7200, 18000, 36000, 90000, 180000,        // degrees
-        ];
+        protected EquatorialGridSpacing GridSpacing(ViewerState state, in WCS wcs)
+        {
+            var layout = CurrentViewportLayout(state);
+            var pane = _layout.ImageArea;
+            var (x, y) = WcsAnnotationLayer.ScreenToImage(pane.X + (pane.Width * 0.5f), pane.Y + (pane.Height * 0.5f), layout);
+            var linear = GridWcs(wcs);
+            var viewArcsec = MathF.Min(pane.Width, pane.Height) / layout.Zoom * linear.PixelScaleArcsec;
+            return EquatorialGridSpacing.For(viewArcsec, linear.PixelToSky(x, y)?.Dec ?? linear.CenterDec);
+        }
 
         /// <summary>
         /// The frame coordinate under a screen point of the last render, through the layout every overlay draws with: for a host
@@ -91,9 +95,11 @@ namespace TianWen.UI.Abstractions
                 return;
             }
 
+            // No label is written over another, nor over a name of the annotation, which says more than the degrees do and is written later.
+            var written = AnnotationNames(state, solution).Written;
+
             // All geometry from the single layout pass (arranged image-pane rect + image placement).
             var area = _layout.ImageArea;
-            var scale = _placement.Scale;
             var layout = CurrentViewportLayout(state);
 
             // The visible part of the sensor in the frame's own pixel coordinates: the pane's edges
@@ -164,21 +170,9 @@ namespace TianWen.UI.Abstractions
             }
 
             // Compute grid spacing in sky units
-            var pixelScaleArcsec = wcs.PixelScaleArcsec;
-            var viewImagePixels = MathF.Min(area.Width, area.Height) / scale;
-            var viewArcsec = viewImagePixels * pixelScaleArcsec;
-            var spacingArcsec = GridSpacingsArcsec[^1];
-            foreach (var candidate in GridSpacingsArcsec)
-            {
-                if (candidate >= viewArcsec / 8.0)
-                {
-                    spacingArcsec = candidate;
-                    break;
-                }
-            }
-
-            var spacingDecDeg = spacingArcsec / 3600.0;
-            var spacingRAhours = spacingArcsec / 3600.0 / 15.0;
+            var spacing = GridSpacing(state, wcs);
+            var spacingDecDeg = spacing.DecDegrees;
+            var spacingRAhours = spacing.RaHours;
 
             var labelSize = FontSize * 0.85f;
             var labelPad = 3f;
@@ -255,8 +249,8 @@ namespace TianWen.UI.Abstractions
 
                                 var normalizedRA = gridRA % 24.0;
                                 if (normalizedRA < 0) normalizedRA += 24.0;
-                                var raLabel = FormatRALabel(normalizedRA, spacingArcsec);
-                                PlaceEdgeLabel(raLabel, false, lx, ly, labelSize, labelPad, isHoriz, isFirstEdge);
+                                var raLabel = spacing.RaLabel(normalizedRA);
+                                PlaceEdgeLabel(raLabel, false, lx, ly, labelSize, labelPad, isHoriz, isFirstEdge, written);
                             }
                         }
 
@@ -281,8 +275,8 @@ namespace TianWen.UI.Abstractions
                                     continue;
                                 }
 
-                                var decLabel = FormatDecLabel(gridDec, spacingArcsec);
-                                PlaceEdgeLabel(decLabel, true, lx, ly, labelSize, labelPad, isHoriz, isFirstEdge);
+                                var decLabel = spacing.DecLabel(gridDec);
+                                PlaceEdgeLabel(decLabel, true, lx, ly, labelSize, labelPad, isHoriz, isFirstEdge, written);
                             }
                         }
                     }
@@ -302,72 +296,43 @@ namespace TianWen.UI.Abstractions
         /// </summary>
         internal static WCS GridWcs(in WCS wcs) => wcs with { SipOrder = 0 };
 
-        /// <summary>One grid label as placed: its text, which axis it names, the screen point where its grid line leaves the picture, and where it is drawn.</summary>
-        internal readonly record struct GridLabelPlacement(string Text, bool IsDec, float LineX, float LineY, float LabelX, float LabelY);
+        /// <summary>One grid label as placed: its text, which axis it names, the screen point where its grid line leaves the picture, and the box it is drawn in.</summary>
+        internal readonly record struct GridLabelPlacement(string Text, bool IsDec, float LineX, float LineY, RectF32 Box);
 
         /// <summary>The labels of the last <see cref="RenderGridLabels"/>, so a test reads where they sit rather than reading pixels.</summary>
         internal List<GridLabelPlacement> GridLabelPlacements { get; } = [];
 
         private void PlaceEdgeLabel(string label, bool isDec, float lx, float ly, float labelSize, float labelPad,
-            bool isHoriz, bool isFirstEdge)
+            bool isHoriz, bool isFirstEdge, List<RectF32> written)
         {
             var lineOffset = labelPad + 2f;
+            var width = MeasureText(label, labelSize);
             float labelX, labelY;
             if (isHoriz)
             {
-                labelX = isFirstEdge ? lx + lineOffset : lx - MeasureText(label, labelSize) - lineOffset;
+                labelX = isFirstEdge ? lx + lineOffset : lx - width - lineOffset;
                 labelY = isFirstEdge ? ly + labelPad : ly - labelSize - labelPad;
             }
             else
             {
-                labelX = isFirstEdge ? lx + labelPad : lx - MeasureText(label, labelSize) - labelPad;
+                labelX = isFirstEdge ? lx + labelPad : lx - width - labelPad;
                 labelY = isFirstEdge ? ly + lineOffset : ly - labelSize - lineOffset;
             }
 
-            GridLabelPlacements.Add(new GridLabelPlacement(label, isDec, lx, ly, labelX, labelY));
+            // One that would run into another is left out: an edge that passes close by a pole is crossed by a meridian every few pixels. And a line that leaves the picture
+            // right at a sample of the edge is found from both sides of it, which wrote its label twice, in bold.
+            var box = new RectF32(labelX, labelY, width, labelSize);
+            foreach (var other in written)
+            {
+                if (WcsAnnotationLayer.LiesOver(box, other, gap: 2 * labelPad))
+                {
+                    return;
+                }
+            }
+
+            written.Add(box);
+            GridLabelPlacements.Add(new GridLabelPlacement(label, isDec, lx, ly, box));
             DrawText(label, labelX, labelY, labelSize, MapColors.PhotoGridLabel);
-        }
-
-        private static string FormatRALabel(double raHours, double spacingArcsec)
-        {
-            // Rounded to the label's own precision BEFORE it is split into units: flooring the minutes of 0.9 h read
-            // 53.99999 and printed 53 (#1994).
-            // Wrapped after rounding, so 23h59m59.96s reads 0h and never 24h.
-            var totalSec = Math.Round(raHours * 3600.0, spacingArcsec >= 60 ? 0 : 1) % (24.0 * 3600.0);
-            var h = (int)Math.Floor(totalSec / 3600.0);
-            var mi = (int)Math.Floor((totalSec - (h * 3600.0)) / 60.0);
-            var s = totalSec - (h * 3600.0) - (mi * 60.0);
-
-            if (spacingArcsec >= 3600)
-            {
-                return $"{h}h";
-            }
-            if (spacingArcsec >= 60)
-            {
-                return $"{h}h{mi:D2}m";
-            }
-            return $"{h}h{mi:D2}m{s:00.0}s";
-        }
-
-        private static string FormatDecLabel(double decDeg, double spacingArcsec)
-        {
-            var sign = decDeg >= 0 ? "+" : "-";
-            // Rounded to the label's own precision BEFORE it is split (#1994): flooring the minutes of -29.9 deg read
-            // 53.99999 and the label said -29d53' on the line that is -29d54', a whole arcminute (50 px) off.
-            var totalSec = Math.Round(Math.Abs(decDeg) * 3600.0, spacingArcsec >= 60 ? 0 : 1);
-            var d = (int)Math.Floor(totalSec / 3600.0);
-            var mi = (int)Math.Floor((totalSec - (d * 3600.0)) / 60.0);
-            var s = totalSec - (d * 3600.0) - (mi * 60.0);
-
-            if (spacingArcsec >= 3600)
-            {
-                return $"{sign}{d}\u00b0";
-            }
-            if (spacingArcsec >= 60)
-            {
-                return $"{sign}{d}\u00b0{mi:D2}'";
-            }
-            return $"{sign}{d}\u00b0{mi:D2}'{s:00.0}\"";
         }
 
         // -----------------------------------------------------------------------
@@ -572,6 +537,70 @@ namespace TianWen.UI.Abstractions
         }
 
         /// <summary>
+        /// Where the names of the <see cref="Annotation"/> are written, a box for each of its markers, of its rings and of its lines (an empty one where it has none), and all
+        /// that there are in one list: none over another, and none past the pane's edge while another side of it has room. The markers' are placed first, since they say which
+        /// pole it is, then the rings', which say how wide it is, and last those at the end of a line.
+        /// </summary>
+        internal (ImmutableArray<RectF32> Markers, ImmutableArray<RectF32> Rings, ImmutableArray<RectF32> Arrows, List<RectF32> Written) AnnotationNames(ViewerState state, WCS wcs)
+        {
+            var written = new List<RectF32>();
+            if (Annotation.IsEmpty)
+            {
+                return ([], [], [], written);
+            }
+
+            var layout = CurrentViewportLayout(state);
+            var pane = _layout.ImageArea;
+            var markers = ImmutableArray.CreateBuilder<RectF32>();
+            foreach (var marker in Annotation.Markers.IsDefault ? [] : Annotation.Markers)
+            {
+                markers.Add(marker.Label is { Length: > 0 } label && WcsAnnotationLayer.ProjectMarker(marker, wcs, layout) is { } placement
+                    ? Written(WcsAnnotationLayer.PlaceMarkerLabel(placement, marker.SizePx, WidthOf(label), AnnotationNameSize, AnnotationNamePad, pane, written))
+                    : default);
+            }
+
+            var rings = ImmutableArray.CreateBuilder<RectF32>();
+            foreach (var ring in Annotation.Rings.IsDefault ? [] : Annotation.Rings)
+            {
+                rings.Add(ring.Label is { Length: > 0 } label && WcsAnnotationLayer.ProjectRing(ring, wcs, layout) is { RadiusScreenPx: >= 1f } placement
+                    ? Written(WcsAnnotationLayer.PlaceRingLabel(placement, WidthOf(label), AnnotationNameSize, AnnotationNamePad, pane, written))
+                    : default);
+            }
+
+            var arrows = ImmutableArray.CreateBuilder<RectF32>();
+            foreach (var arrow in Annotation.Arrows.IsDefault ? [] : Annotation.Arrows)
+            {
+                // Beside the line's end, as a marker of no size is named. One that projects to a point is not drawn, so it has no name either.
+                arrows.Add(arrow.Label is { Length: > 0 } label && WcsAnnotationLayer.ProjectArrow(arrow, wcs, layout) is { } placement && !IsPoint(placement)
+                    ? Written(WcsAnnotationLayer.PlaceMarkerLabel(new MarkerPlacement(placement.EndScreenX, placement.EndScreenY, placement.IsEndOnScreen), 0f,
+                        WidthOf(label), AnnotationNameSize, AnnotationNamePad, pane, written))
+                    : default);
+            }
+
+            return (markers.ToImmutable(), rings.ToImmutable(), arrows.ToImmutable(), written);
+
+            float WidthOf(string label) => MeasureText(label, AnnotationNameSize);
+
+            RectF32 Written(RectF32 box)
+            {
+                written.Add(box);
+                return box;
+            }
+        }
+
+        /// <summary>A line whose two ends project to about the same pixel carries no direction, so neither it nor its name is drawn.</summary>
+        private static bool IsPoint(in ArrowPlacement arrow)
+        {
+            var dx = arrow.EndScreenX - arrow.StartScreenX;
+            var dy = arrow.EndScreenY - arrow.StartScreenY;
+            return (dx * dx) + (dy * dy) < 1f;
+        }
+
+        private float AnnotationNameSize => FontSize * 0.85f;
+
+        private const float AnnotationNamePad = 4f;
+
+        /// <summary>
         /// Render the caller-supplied <see cref="WcsAnnotation"/> through the active
         /// WCS using the renderer's existing primitives. Generic; knows nothing
         /// about polar alignment, plate-solve verification, etc.; just iterates the
@@ -585,14 +614,15 @@ namespace TianWen.UI.Abstractions
 
             var layout = CurrentViewportLayout(state);
 
-            var labelSize = FontSize * 0.85f;
-            var labelPad = 4f;
+            var labelSize = AnnotationNameSize;
+            var (markerNames, ringNames, arrowNames, _) = AnnotationNames(state, wcs);
 
             // Rings drawn first so marker glyphs draw on top of them.
             if (!Annotation.Rings.IsDefaultOrEmpty)
             {
-                foreach (var ring in Annotation.Rings)
+                for (var i = 0; i < ringNames.Length; i++)
                 {
+                    var ring = Annotation.Rings[i];
                     if (WcsAnnotationLayer.ProjectRing(ring, wcs, layout) is not { } placement) continue;
                     if (placement.RadiusScreenPx < 1f) continue;
                     DrawEllipseOverlay(placement.ScreenX, placement.ScreenY,
@@ -600,19 +630,16 @@ namespace TianWen.UI.Abstractions
                         ring.Color, thickness: 1.5f);
                     if (!string.IsNullOrEmpty(ring.Label))
                     {
-                        DrawText(ring.Label,
-                            placement.ScreenX + placement.RadiusScreenPx + labelPad,
-                            placement.ScreenY - labelSize * 0.5f,
-                            labelSize,
-                            ring.Color);
+                        DrawText(ring.Label, ringNames[i].X, ringNames[i].Y, labelSize, ring.Color);
                     }
                 }
             }
 
             if (!Annotation.Markers.IsDefaultOrEmpty)
             {
-                foreach (var marker in Annotation.Markers)
+                for (var i = 0; i < markerNames.Length; i++)
                 {
+                    var marker = Annotation.Markers[i];
                     if (WcsAnnotationLayer.ProjectMarker(marker, wcs, layout) is not { } placement) continue;
 
                     switch (marker.Glyph)
@@ -637,27 +664,22 @@ namespace TianWen.UI.Abstractions
 
                     if (!string.IsNullOrEmpty(marker.Label))
                     {
-                        DrawText(marker.Label,
-                            placement.ScreenX + marker.SizePx + labelPad,
-                            placement.ScreenY - labelSize * 0.5f,
-                            labelSize,
-                            marker.Color);
+                        DrawText(marker.Label, markerNames[i].X, markerNames[i].Y, labelSize, marker.Color);
                     }
                 }
             }
 
             if (!Annotation.Arrows.IsDefaultOrEmpty)
             {
-                foreach (var arrow in Annotation.Arrows)
+                for (var i = 0; i < arrowNames.Length; i++)
                 {
+                    var arrow = Annotation.Arrows[i];
                     if (WcsAnnotationLayer.ProjectArrow(arrow, wcs, layout) is not { } placement) continue;
 
                     var dx = placement.EndScreenX - placement.StartScreenX;
                     var dy = placement.EndScreenY - placement.StartScreenY;
                     var len = MathF.Sqrt(dx * dx + dy * dy);
-                    // Skip degenerate arrows (start and end project to ~same
-                    // pixel) -- a single dot would carry no direction info.
-                    if (len < 1f) continue;
+                    if (IsPoint(placement)) continue;
 
                     DrawLineOverlay(placement.StartScreenX, placement.StartScreenY,
                         placement.EndScreenX, placement.EndScreenY,
@@ -689,11 +711,7 @@ namespace TianWen.UI.Abstractions
 
                     if (!string.IsNullOrEmpty(arrow.Label))
                     {
-                        DrawText(arrow.Label,
-                            placement.EndScreenX + labelPad,
-                            placement.EndScreenY - labelSize * 0.5f,
-                            labelSize,
-                            arrow.Color);
+                        DrawText(arrow.Label, arrowNames[i].X, arrowNames[i].Y, labelSize, arrow.Color);
                     }
                 }
             }

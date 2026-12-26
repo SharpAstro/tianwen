@@ -52,6 +52,7 @@ public class AltitudeChartPlotTests
     [InlineData(420, 700, 1f)]
     [InlineData(1920, 1200, 1.5f)]
     [InlineData(1140, 780, 1.5f)]
+    [InlineData(1920, 1900, 1f)]
     public void EveryWordOfThePlotHasAPlaceOfItsOwn(int width, int height, float scale)
     {
         var state = PlannerNight.Build();
@@ -68,10 +69,14 @@ public class AltitudeChartPlotTests
         words.Texts.ShouldContain(t => t.Text == selected);
         words.Fills.Count.ShouldBe(words.Texts.Count, "a ground for each word");
         var (_, _, plotX, plotY, plotW, plotH) = AltitudeChartRenderer.GetChartPlotLayout(state, 0, 0, width, height, scale);
-        List<RectInt> taken = [chart.Texts.Single(t => t.Text == state.MoonPhaseEmoji).Box];
+        // The Moon's phase is as large as its letters are, which on a tall chart is more than the box it is centred in used to be.
+        var (_, box, letters) = chart.Texts.Single(t => t.Text == state.MoonPhaseEmoji);
+        var (midX, midY, half) = ((box.UpperLeft.X + box.LowerRight.X) / 2, (box.UpperLeft.Y + box.LowerRight.Y) / 2, (int)MathF.Ceiling(letters / 2f));
+        var moon = new RectInt(new PointInt(midX + half, midY + half), new PointInt(midX - half, midY - half));
+        List<RectInt> taken = [moon];
         var shade = chart.Fills.FindIndex(static f => f.Color == new RGBAColor32(0, 0, 0, 100));
         shade.ShouldBeGreaterThan(-1);
-        foreach (var ((place, _), (text, _)) in words.Fills.Zip(words.Texts))
+        foreach (var ((place, _), (text, _, _)) in words.Fills.Zip(words.Texts))
         {
             place.UpperLeft.X.ShouldBeGreaterThanOrEqualTo(plotX, text);
             place.UpperLeft.Y.ShouldBeGreaterThanOrEqualTo(plotY, text);
@@ -113,12 +118,12 @@ public class AltitudeChartPlotTests
 
         public List<(RectInt Rect, RGBAColor32 Color)> Fills { get; } = [];
 
-        public List<(string Text, RectInt Box)> Texts { get; } = [];
+        public List<(string Text, RectInt Box, float Size)> Texts { get; } = [];
 
         public override void FillRectangle(in RectInt rect, RGBAColor32 fillColor) => Fills.Add((rect, fillColor));
 
         public override void DrawText(ReadOnlySpan<char> text, string fontFamily, float fontSize, RGBAColor32 fontColor, in RectInt layout,
-            TextAlign horizAlignment = TextAlign.Center, TextAlign vertAlignment = TextAlign.Near) => Texts.Add((text.ToString(), layout));
+            TextAlign horizAlignment = TextAlign.Center, TextAlign vertAlignment = TextAlign.Near) => Texts.Add((text.ToString(), layout, fontSize));
 
         public override void FillRectangles(ReadOnlySpan<(RectInt Rect, RGBAColor32 Color)> rectangles)
         {

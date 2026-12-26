@@ -8,8 +8,11 @@ using System.Threading.Tasks;
 using DIR.Lib;
 using SharpAstro.Raster;
 using Shouldly;
+using TianWen.Lib.Astrometry;
 using TianWen.Lib.Astrometry.Catalogs;
+using TianWen.Lib.Sequencing.PolarAlignment;
 using TianWen.UI.Abstractions;
+using TianWen.UI.Abstractions.Overlays;
 using Xunit;
 
 namespace TianWen.Lib.Tests;
@@ -58,6 +61,9 @@ public class SkyMapColorsTests
             // Written under the mount's reticle, a slew's target and a scheduled target.
             (nameof(night.SlewingOrActive), night.SlewingOrActive), (nameof(night.TrackingOrScheduled), night.TrackingOrScheduled),
             (nameof(night.MountIdle), night.MountIdle),
+            // Written beside a cross, a ring or a line of a polar alignment.
+            (nameof(night.PolarTruePole), night.PolarTruePole), (nameof(night.PolarRefractedPole), night.PolarRefractedPole), (nameof(night.PolarRing), night.PolarRing),
+            (nameof(night.PolarPreviewRing), night.PolarPreviewRing), (nameof(night.PolarAxis), night.PolarAxis), (nameof(night.PolarMeridian), night.PolarMeridian),
         ];
 
         words.Where(static w => w.Ink is null).ShouldBeEmpty("each of these has a colour of its own at night");
@@ -179,6 +185,22 @@ public class SkyMapColorsTests
         SunAltitudes.Skip(1).Select(static sun => SkyMapColors.Night.Sky.At(sun).RelativeLuminance).ShouldBeInOrder();
     }
 
+    /// <summary>
+    /// The crosses and the arrow of a polar alignment stand close together once it is nearly done, and what each is has to be seen in the dark: where the axis is, where
+    /// it has to go, and which way to turn. The names beside two of them are small.
+    /// </summary>
+    [Fact]
+    public void AtNightTheMarksOfAPolarAlignmentAreToldApart()
+    {
+        var night = SkyMapColors.Night;
+        RGBAColor32[] marks = [night.PolarTruePole, night.PolarRefractedPole, night.PolarAxis, night.PolarCorrection];
+        marks.SelectMany((a, i) => marks.Skip(i + 1).Select(b => ColorDistance.Between(a, b))).Min().ShouldBeGreaterThan(13);
+        foreach (var mark in marks.Where(mark => mark != night.PolarRefractedPole))
+        {
+            ColorDistance.Between(mark, night.PolarRefractedPole).ShouldBeGreaterThan(20, $"{mark} beside where the axis has to go");
+        }
+    }
+
     // A colour written out in numbers: new RGBAColor32(0x30, 0x60, 0xA0, 0xB0), new(48, 96, 160), RGBAColor32.FromFloat(0.2f, 0.4f, 0.6f, 1f).
     private static readonly Regex WrittenColor = new(
         @"\bnew(\s+RGBAColor32)?\s*\(\s*(0x[0-9A-Fa-f]+|\d+)\s*,\s*(0x[0-9A-Fa-f]+|\d+)\s*,\s*(0x[0-9A-Fa-f]+|\d+)\b|\bFromFloat\(\s*[\d.]+f?\s*,\s*[\d.]+f?\s*,\s*[\d.]+f?\b",
@@ -190,11 +212,11 @@ public class SkyMapColorsTests
     internal static string[] FindWrittenColors(string path, string code)
         => [.. WrittenColor.Matches(code).Where(static m => m.Value != AsItIs).Select(m => $"{path}:{code.AsSpan(0, m.Index).Count('\n') + 1}")];
 
-    // What the atlas is drawn by: the shared tab and its geometry, what the FITS viewer shares of it, and the two hosts that draw it on a GPU. The bodies' own
-    // colours (SkyMapRenderer) are a planet's, and the polar alignment's are drawn over a camera's frame.
+    // What the atlas is drawn by: the shared tab and its geometry, what the FITS viewer shares of it and lays over a picture, and the two hosts that draw it on a GPU.
+    // The bodies' own colours (SkyMapRenderer) are a planet's.
     private static bool IsOfTheAtlas(string path)
         => (path.StartsWith("TianWen.UI.Abstractions/SkyMap", StringComparison.Ordinal) && path is not ("TianWen.UI.Abstractions/SkyMapColors.cs" or "TianWen.UI.Abstractions/SkyMapRenderer.cs"))
-            || (path.StartsWith("TianWen.UI.Abstractions/Overlays/", StringComparison.Ordinal) && path is not "TianWen.UI.Abstractions/Overlays/PolarAnnotationBuilder.cs")
+            || path.StartsWith("TianWen.UI.Abstractions/Overlays/", StringComparison.Ordinal)
             || path is "TianWen.UI.Abstractions/ImageRendererBase.Overlays.cs" or "TianWen.UI.Abstractions/ImageRendererBase.StarMarks.cs"
                 or "TianWen.UI.Shared/VkSkyMapTab.cs" or "TianWen.UI.Shared/VkSkyMapPipeline.cs" or "TianWen.UI.Web/SkyMap/WebSkyMapTab.cs" or "TianWen.UI.Web/SkyMap/WebGlSkyMapPipeline.cs";
 
@@ -263,6 +285,21 @@ public class SkyMapColorsThemeTests
             SkyMapColorsTests.BlueIn(SkyMapColors.ObjectPanel).Where(static c => c.Blue != 0).ShouldBeEmpty();
             SkyMapColorsTests.BlueIn(SkyMapColors.ChosenFrame).Length.ShouldBeGreaterThan(2);
             SkyMapColorsTests.BlueIn(SkyMapColors.ChosenFrame).Where(static c => c.Blue != 0).ShouldBeEmpty();
+        });
+
+    /// <summary>A polar alignment is done in the dark: what is drawn over the camera's picture is in the night's colours from the first frame after F12.</summary>
+    [Fact]
+    public void APolarAlignmentIsDrawnInTheNightsColours()
+        => InTheTheme(UiThemeState.Night, static () =>
+        {
+            var overlay = new PolarOverlay(TruePoleRaHours: 0, TruePoleDecDeg: -90, RefractedPoleRaHours: 0, RefractedPoleDecDeg: -89.95, AxisRaHours: 6, AxisDecDeg: -89,
+                RingRadiiArcmin: [5f, 30f], AzErrorArcmin: 2, AltErrorArcmin: 3, Hemisphere: Hemisphere.South, CorrectionArrow: new PolarCorrectionArrow(1, -89, 2, -89.5), LSTHours: 4);
+            foreach (var annotation in new[] { PolarAnnotationBuilder.Build(overlay), PolarAnnotationBuilder.BuildJ2000PolePreview(centerDecDeg: -88) })
+            {
+                RGBAColor32[] colors = [.. annotation.Markers.Select(static m => m.Color), .. annotation.Rings.Select(static r => r.Color), .. annotation.Arrows.Select(static a => a.Color)];
+                colors.Length.ShouldBeGreaterThan(1);
+                colors.ShouldAllBe(static c => c.Blue == 0);
+            }
         });
 
     private static (Vector3 Tint, int TintsStars) BlockOf(SkyMapState state)

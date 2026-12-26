@@ -285,8 +285,8 @@ move the marker into the bullseye.
 **Overlay elements** (drawn on the live FITS surface in render order):
 1. **Concentric error rings** at 5', 15', 30' (configurable; mirrors
    SharpCap exactly), centred on the refracted pole's pixel position,
-   labelled "5'", "15'", "30'" along the right side. Faint green stroke,
-   2 px line width.
+   labelled "5'", "15'", "30'" at the right side, or at the next free one
+   where a pole's name stands there. Faint green stroke, 2 px line width.
 2. **True pole cross** (`+`, white, 12 px) labelled "NCP (True)" /
    "SCP (True)" depending on hemisphere. Computed from `P_true` (J2000
    pole as a unit vector) projected through `WCS_live`.
@@ -309,6 +309,34 @@ move the marker into the bullseye.
    pointing toward the refracted pole, plus per-axis text "Alt: ↑ 1'48"",
    "Az: ← 4'12"" so the user knows which knob to turn even when the
    marker is off-frame. See "Correction buttons / direction hints" below.
+
+The colours are the day's. At night each mark has one of its own without
+blue (`SkyMapColors`; `colour-theme.md`, "The viewer at night").
+
+#### The grid at a pole (2026-12-25)
+
+A polar alignment turns the RA/Dec grid on, and until 2026-12-25 that grid
+covered the picture it is there for. Its meridians stood as far apart in
+right ascension as on the equator, which on the sky is cos(dec) of it: with
+a pole in a view of 1.5 degrees there were 1,440 of them, a pixel or two
+apart. They were one sheet of blue over 98 % of the picture, and their
+labels two solid bars of green. It is 7 % now, the rings and marks included.
+
+- **One spacing for the lines and their labels: `EquatorialGridSpacing.For`**,
+  from the view's size and the declination in its middle. The meridians take
+  the larger step that leaves them an eighth of the view apart on the sky.
+  With a pole in the view they are measured half a view away from it. The
+  steps in right ascension are whole parts of the 24 hours (15 s, 1 min, 1 h),
+  so the grid closes at 0h, and a label is written to the unit of its own
+  step. Both labels went by the step in declination before: near a pole each
+  hour was "10h00m", and in a picture 10 arcminutes high lines 8 seconds of
+  time apart all read "5h35m".
+- **No name lies over another, and none is cut by the pane's edge while
+  another side of its mark has room** (`WcsAnnotationLayer.PlaceMarkerLabel`,
+  `PlaceRingLabel`). The poles' names are placed first, then the rings', then
+  "Alt" and "Az" at the ends of the meridian lines, and a label of the grid
+  that would run into one of them, or into another of the grid's, is left
+  out.
 
 **Generic WCS annotation primitive, not a polar-specific shader mode**.
 The shader extension we add for polar alignment is a *general-purpose

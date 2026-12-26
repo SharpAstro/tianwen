@@ -311,6 +311,42 @@ public sealed record SkyMapColors
     /// <summary>The ticks about a star of the catalogue.</summary>
     public required RGBAColor32 CatalogueStar { get; init; }
 
+    // ── A polar alignment, over the camera's picture ──
+    // By day white, green, yellow and red as SharpCap's overlay has them, so returning users get a familiar look. An alignment is done in the dark, at the mount: at
+    // night green stays the greenest there is without blue, yellow is amber and red stays red, so what each says is the same.
+
+    /// <summary>The cross on the true pole, a reference beside the refracted one.</summary>
+    public required RGBAColor32 PolarTruePole { get; init; }
+
+    /// <summary>The cross on the refracted pole, which is where the axis has to go.</summary>
+    public required RGBAColor32 PolarRefractedPole { get; init; }
+
+    /// <summary>The rings round the refracted pole, with their arcminutes: quieter than its cross.</summary>
+    public required RGBAColor32 PolarRing { get; init; }
+
+    /// <summary>
+    /// The one ring while the axis is still being found. Brighter and more opaque: it is the only ring on screen during the rotation and has to read against the
+    /// dimmed grid, where <see cref="PolarRing"/> is made for the busier stack of four.
+    /// </summary>
+    public required RGBAColor32 PolarPreviewRing { get; init; }
+
+    /// <summary>
+    /// The cross on the centre of rotation, where the axis points now. Always red, whatever the error: how far it still has to go is said by its distance from the
+    /// refracted pole, not by a colour. Red, which reads against the green of the grid and the rings without colour-blind ambiguity.
+    /// </summary>
+    public required RGBAColor32 PolarAxis { get; init; }
+
+    /// <summary>
+    /// The arrow that says which way to turn the knobs, and the circle it ends in: "yellow is what you should do", beside "red is where the axis is" and the green of
+    /// the pole and the rings.
+    /// </summary>
+    public required RGBAColor32 PolarCorrection { get; init; }
+
+    /// <summary>
+    /// The meridian and the prime vertical through the pole, along which the two knobs move the axis. Quieter than the rings: they say which way, not how far.
+    /// </summary>
+    public required RGBAColor32 PolarMeridian { get; init; }
+
     /// <summary>The atlas's own colours, in every theme but Night, and those of a file whatever the theme is.</summary>
     public static SkyMapColors Day { get; } = new SkyMapColors
     {
@@ -401,6 +437,14 @@ public sealed record SkyMapColors
         PhotoGridLabel = new RGBAColor32(0x00, 0xD9, 0x00, 0xFF),        // green
         FoundStar = new RGBAColor32(0xFF, 0x5A, 0x4D, 0xFF),
         CatalogueStar = new RGBAColor32(0x3D, 0xE0, 0x7A, 0xFF),
+
+        PolarTruePole = new RGBAColor32(0xFF, 0xFF, 0xFF, 0xFF),         // white
+        PolarRefractedPole = new RGBAColor32(0x44, 0xFF, 0x88, 0xFF),    // green
+        PolarRing = new RGBAColor32(0x44, 0xCC, 0x66, 0x88),
+        PolarPreviewRing = new RGBAColor32(0x88, 0xFF, 0xAA, 0xEE),
+        PolarAxis = new RGBAColor32(0xFF, 0x44, 0x44, 0xFF),             // red
+        PolarCorrection = new RGBAColor32(0xFF, 0xFF, 0x55, 0xFF),       // yellow
+        PolarMeridian = new RGBAColor32(0x66, 0xCC, 0xFF, 0x99),         // faint cyan
     };
 
     /// <summary>The atlas at night, out of <see cref="GuiTheme.NightPalette"/>'s roles: no blue anywhere, and the hue a thing has by day told by its place in the warm band.</summary>
@@ -502,6 +546,15 @@ public sealed record SkyMapColors
             // Two warm colours apart in hue as far as the band goes: the shapes, a ring and ticks, say which is which.
             FoundStar = new RGBAColor32(0xFF, 0x48, 0x00, 0xFF),
             CatalogueStar = new RGBAColor32(0xC8, 0xA0, 0x00, 0xFF),
+
+            PolarTruePole = night.DimText,
+            PolarRefractedPole = new RGBAColor32(0x90, 0xAC, 0x00, 0xFF),
+            // Whole, where the day's lets the picture through: its arcminutes are words, and half of this olive is not read.
+            PolarRing = new RGBAColor32(0x68, 0x7C, 0x00, 0xFF),
+            PolarPreviewRing = new RGBAColor32(0x90, 0xAC, 0x00, 0xEE),
+            PolarAxis = night.Error,
+            PolarCorrection = night.Focus,
+            PolarMeridian = night.DimText,
         };
     }
 }

@@ -149,6 +149,72 @@ public class SessionSkyFlatsTests(ITestOutputHelper output)
         ctx.Session.FailureReason.ShouldNotBeNull().ShouldContain("Unpark Mount is off");
     }
 
+    /// <summary>
+    /// Flats started by hand that took none said "Flats complete": the twilight was over, or not there yet, or the camera gave nothing. The person found out at the next stack.
+    /// </summary>
+    /// <param name="period">The twilight that was asked for.</param>
+    /// <param name="sunEdgeDeg">Where the Sun ends it. The fake night's Sun stands about 17 degrees below the horizon.</param>
+    /// <param name="why">What the person is told.</param>
+    [Theory(Timeout = 60_000)]
+    [InlineData(TwilightPeriod.Dusk, -14.0, "No flats were taken. It is too late for evening sky flats. They are taken until the Sun is 14\u00b0 below the horizon, and it is ")]
+    [InlineData(TwilightPeriod.Dawn, -40.0, "No flats were taken. It is too late for morning sky flats. They are taken until the Sun is 40\u00b0 below the horizon, and it is ")]
+    [InlineData(TwilightPeriod.Dusk, -90.0, "No flats were taken. The sky was too dark already for Luminance, Red, Green, Blue. Start them earlier.")]
+    [InlineData(TwilightPeriod.Dawn, 90.0, "No flats were taken. The sky was still too dark after 10 minutes for Luminance, Red, Green, Blue. Start them later.")]
+    public async Task RunFlatsOnlyAsync_WhenTheTwilightGaveNone_EndsFailedAndSaysWhy(TwilightPeriod period, double sunEdgeDeg, string why)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var ctx = await SessionTestHelper.CreateSessionAsync(
+            output, configuration: SkyFlatConfig with
+            {
+                // Nothing the fake sky gives in 0.3 s comes near half the sensor's range.
+                FlatAduTolerance = 0.01,
+                FlatSkySunAltitudeBrightDeg = sunEdgeDeg,
+                FlatSkySunAltitudeDarkDeg = sunEdgeDeg,
+                WarmCamerasOnSessionEnd = false,
+                SetpointCCDTemperature = new SetpointTemp(20, SetpointTempKind.Normal),
+            }, withFilterWheel: true, cancellationToken: ct);
+
+        await ctx.Session.RunFlatsOnlyAsync(period, ct);
+
+        ctx.Session.FailureReason.ShouldNotBeNull().ShouldStartWith(why);
+        ctx.Session.Phase.ShouldBe(SessionPhase.Failed);
+    }
+
+    /// <summary>Some filters got theirs, and the others are named: neither "complete" alone nor a failure.</summary>
+    [Fact(Timeout = 60_000)]
+    public async Task RunFlatsOnlyAsync_WhenSomeFiltersGotNone_IsCompleteAndNamesThem()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var ctx = await SessionTestHelper.CreateSessionAsync(
+            output, configuration: SkyFlatConfig with { WarmCamerasOnSessionEnd = false, SetpointCCDTemperature = new SetpointTemp(20, SetpointTempKind.Normal) },
+            withFilterWheel: true, cancellationToken: ct);
+        ctx.External.MaxFitsWrites = 100;
+        var camera = ctx.Camera;
+        // The camera's picture is lost from the third filter on.
+        var exposures = 0;
+        camera.ExposureStarted = _ => camera.WithholdsPicture = ++exposures > 2 * SkyFlatConfig.FlatsPerFilter;
+
+        await ctx.Session.RunFlatsOnlyAsync(TwilightPeriod.Dusk, ct);
+
+        ctx.Session.FailureReason.ShouldBe("4 flats were taken. The camera gave no image for Green, Blue.");
+        ctx.Session.Phase.ShouldBe(SessionPhase.Complete);
+    }
+
+    [Fact(Timeout = 60_000)]
+    public async Task RunFlatsOnlyAsync_WhenEveryFilterGotItsFlats_IsCompleteAndSaysNothingElse()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var ctx = await SessionTestHelper.CreateSessionAsync(
+            output, configuration: SkyFlatConfig with { WarmCamerasOnSessionEnd = false, SetpointCCDTemperature = new SetpointTemp(20, SetpointTempKind.Normal) },
+            withFilterWheel: true, cancellationToken: ct);
+        ctx.External.MaxFitsWrites = 100;
+
+        await ctx.Session.RunFlatsOnlyAsync(TwilightPeriod.Dusk, ct);
+
+        ctx.Session.FailureReason.ShouldBeNull();
+        ctx.Session.Phase.ShouldBe(SessionPhase.Complete);
+    }
+
     [Fact(Timeout = 30_000)]
     public async Task TakeSkyFlatsAsync_WindowAlreadyPast_SkipsWithoutWritingFlats()
     {

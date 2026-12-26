@@ -1,4 +1,7 @@
 using System;
+using System.Collections.Generic;
+using System.Collections.Immutable;
+using DIR.Lib;
 using TianWen.Lib.Astrometry;
 
 namespace TianWen.UI.Abstractions.Overlays
@@ -61,6 +64,76 @@ namespace TianWen.UI.Abstractions.Overlays
                 RadiusScreenPx: (float)radiusScreenPx,
                 IsOnScreen: IsOnImage(imgPx.X, imgPx.Y, layout));
         }
+
+        /// <summary>The box a marker's name is written in: beside it at its right, else at its left, below or above it (<see cref="Place"/>).</summary>
+        public static RectF32 PlaceMarkerLabel(in MarkerPlacement marker, float sizePx, float width, float height, float pad, RectF32 pane, IReadOnlyList<RectF32> taken)
+            => Place(marker.ScreenX, marker.ScreenY, sizePx + pad, MarkerLabelSides, width, height, pane, taken);
+
+        /// <summary>
+        /// The box a ring's label is written in: at its right, else at the next of seven more places round it (<see cref="Place"/>). A ring is centred on a pole that has a
+        /// mark of its own, whose name begins where the small rings' labels stand: "SCP (Refracted)" was written over the 5' and the 15'.
+        /// </summary>
+        public static RectF32 PlaceRingLabel(in RingPlacement ring, float width, float height, float pad, RectF32 pane, IReadOnlyList<RectF32> taken)
+            => Place(ring.ScreenX, ring.ScreenY, ring.RadiusScreenPx + pad, RingLabelSides, width, height, pane, taken);
+
+        /// <summary>
+        /// The first of <paramref name="sides"/> where a label is whole in the pane and over none of the <paramref name="taken"/>. Where there is none it is one that is free,
+        /// and where that is none either, the first: what is named may be far outside the pane itself.
+        /// </summary>
+        private static RectF32 Place(float x, float y, float reach, ImmutableArray<(float Right, float Down)> sides, float width, float height, RectF32 pane, IReadOnlyList<RectF32> taken)
+        {
+            RectF32? free = null;
+            foreach (var side in sides)
+            {
+                var box = At(side);
+                if (LiesOverOne(box))
+                {
+                    continue;
+                }
+
+                if (box.X >= pane.X && box.Y >= pane.Y && box.X + box.Width <= pane.X + pane.Width && box.Y + box.Height <= pane.Y + pane.Height)
+                {
+                    return box;
+                }
+
+                free ??= box;
+            }
+
+            return free ?? At(sides[0]);
+
+            bool LiesOverOne(RectF32 box)
+            {
+                foreach (var other in taken)
+                {
+                    if (LiesOver(box, other))
+                    {
+                        return true;
+                    }
+                }
+
+                return false;
+            }
+
+            RectF32 At((float Right, float Down) side) => new(
+                x + (side.Right * reach) - (width * (1 - Math.Sign(side.Right)) / 2),
+                y + (side.Down * reach) - (height * (1 - Math.Sign(side.Down)) / 2),
+                width, height);
+        }
+
+        /// <summary>Whether one box lies over the other, or beside it and nearer than <paramref name="gap"/>.</summary>
+        internal static bool LiesOver(RectF32 a, RectF32 b, float gap = 0)
+            => a.X < b.X + b.Width + gap && b.X < a.X + a.Width + gap && a.Y < b.Y + b.Height && b.Y < a.Y + a.Height;
+
+        /// <summary>The sides of a marker its name may stand at, as directions on the screen (right, down), the first choice first.</summary>
+        private static readonly ImmutableArray<(float Right, float Down)> MarkerLabelSides = [(1, 0), (-1, 0), (0, 1), (0, -1)];
+
+        /// <summary>The same for a ring, whose label may stand at its diagonals too.</summary>
+        private static readonly ImmutableArray<(float Right, float Down)> RingLabelSides =
+        [
+            (1, 0), (Diagonal, Diagonal), (Diagonal, -Diagonal), (0, 1), (0, -1), (-Diagonal, Diagonal), (-Diagonal, -Diagonal), (-1, 0),
+        ];
+
+        private const float Diagonal = 0.70710678f;
 
         /// <summary>
         /// Project a sky-to-sky arrow through the WCS to two screen-space

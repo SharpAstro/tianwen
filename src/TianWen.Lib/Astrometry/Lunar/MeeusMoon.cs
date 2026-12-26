@@ -192,6 +192,9 @@ internal static class MeeusMoon
         return (illumination, waxing);
     }
 
+    /// <summary>Whether the lit limb is the right one as seen: the waxing one is on the right in the north and on the left in the south.</summary>
+    internal static bool IsLitOnRight(bool waxing, bool southernHemisphere) => southernHemisphere ? !waxing : waxing;
+
     /// <summary>
     /// Returns the Unicode moon phase emoji for the given illumination and hemisphere.
     /// Southern hemisphere sees the illumination mirrored on the X axis; a waxing crescent
@@ -201,7 +204,7 @@ internal static class MeeusMoon
     internal static string GetPhaseEmoji(double illumination, bool waxing, bool southernHemisphere)
     {
         // Southern hemisphere: same phase name, flipped visual → pick the mirrored glyph
-        var litOnRight = southernHemisphere ? !waxing : waxing;
+        var litOnRight = IsLitOnRight(waxing, southernHemisphere);
 
         return illumination switch
         {

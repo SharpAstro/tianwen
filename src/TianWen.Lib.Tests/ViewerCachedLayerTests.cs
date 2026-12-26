@@ -169,6 +169,25 @@ namespace TianWen.Lib.Tests
             viewer.CachedLayerStats.Renders.ShouldBe(2);
         }
 
+        /// <summary>
+        /// The layer is cleared to the ground round the picture, and that turns black at night: a theme that changes under a picture that does not would go on showing
+        /// the day's grey, for as long as the picture is neither moved nor stretched.
+        /// </summary>
+        [Fact]
+        public void AnotherGroundRoundThePictureInvalidatesTheLayer()
+        {
+            var viewer = NewViewer();
+            var state = NewState();
+            Frame(viewer, state);
+            Frame(viewer, state);
+            viewer.CachedLayerStats.Renders.ShouldBe(1, "nothing changed");
+
+            viewer.CanvasBackground = new RGBAColor32(0x00, 0x00, 0x00, 0xff);
+            Frame(viewer, state);
+
+            viewer.CachedLayerStats.Renders.ShouldBe(2);
+        }
+
         [Fact]
         public void WithoutTheOptInTheImageIsDrawnDirectlyAsBefore()
         {

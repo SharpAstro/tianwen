@@ -323,7 +323,7 @@ it is waited for ([below](#a-connection-that-is-gone)); one that is only silent 
   because a loop that comes by only every few minutes would otherwise give a device up over two lost replies.
 - **Before a target the mount is waited for as long** (`EnsureMountTracksAsync`). A mount that is gone stops the guiding within seconds, since its
   pulses fail, and that brings the run back to where it asks whether the mount tracks. One that does answer, and does not take the tracking, ends the
-  observing at once, in its own words.
+  observing at once, in its own words. The five minutes there count from the first ask that failed, as for a guider (#2958).
 - **A night that ended this way is told as one.** The flats are still taken, and then the run ends as failed with the device for its reason
   (`_observingEndedBy`), where it read as complete. So does one whose driver used up its reconnects, and one whose mount lost its position, be it only during
   the flats (`FailIfPositionLost`): the mount is not parked then, and somebody has to know.
@@ -340,9 +340,15 @@ it is waited for ([below](#a-connection-that-is-gone)); one that is only silent 
 - **A park command that fails is no refusal yet** (`SendToParkAsync`). It is lost with its reply or with the connection, which some drivers find out only then,
   and OnStep's waits for the park, so it fails over a reply that is lost on the way. So the mount is asked whether it is parked, or moves, and is waited for. One
   that says that it stands and is not parked is told once more, and so is one that a new connection stopped on its way. One that refuses twice is left standing,
-  as the log says. A SkyWatcher's park throws at the first command of its gotos that the board does not take, or it would
-  read as parked with its axes standing; it counts its gotos from where the axes stand as it is given again.
-- **"Not parked" counts once the mount itself has answered since it was told.** A SkyWatcher's driver says it from memory and an LX200's always, so a mount that
+  as the log says. A SkyWatcher's park throws at the first command of its gotos that the board does not take, and counts its
+  gotos from where the axes stand as it is given again.
+- **Parked is a mount that says so and no longer slews.** ASCOM has a driver say the first before the second, and there are drivers that say it as the mount sets
+  out, as TianWen's own for the SkyWatcher did until 12.0: a run that lets go on that word lets go of a mount on its way. A run asks for both in `SendToParkAsync`;
+  everybody else parks through `MountPark.ParkAsync` (the node's job, the end of a polar alignment), which gives up a mount that has stood for ten seconds without
+  saying that it is parked, since somebody stopped it, or it never says so (an LX200). A run says the same after the same ten seconds, but only of a mount whose
+  driver can say "parked" (`CanSayItIsParked`, false for the LX200 command set), and asks such a mount every time whether it moves: a SkyWatcher's driver gives a
+  park up after its third slew. An LX200 is left as it was, since a parked one may answer nothing any more.
+- **"Not parked" counts once the mount itself has answered since it was told.** A SkyWatcher's driver says it from memory where its park was cut short, and an LX200's always, so a mount that
   gave no answer read as one that refused, or was on its way, and nobody was told. Whether it moves, every driver of a mount that slews asks the mount. One that
   gives no answer is given up after `MaxDeviceSilence`: counted in looks alone that took hours, where each look ran into its driver's timeout.
 - **So is it on the way there, and before the first target.** The slew to where the run focuses and the one to where the guider calibrates
@@ -436,7 +442,7 @@ right. **So a run gives the guider no command but through `Session.Guiding.cs`:*
 
 | Who asks | A guider that does not answer |
 |---|---|
-| Before the slew to a target, and before the guider calibrates (`EnsureGuidingStoppedAsync`) | Is connected again as soon as it is there, and waited for up to five minutes (`MaxDeviceSilence`), with the mount's limits kept meanwhile. Then the run ends: "The guider is gone and did not come back", or "The guider did not stop, so the mount could not be moved", with what it said |
+| Before the slew to a target, and before the guider calibrates (`EnsureGuidingStoppedAsync`) | Is connected again as soon as it is there, and waited for up to five minutes (`MaxDeviceSilence`), counted from the first ask that failed (#2958), with the mount's limits kept meanwhile. Then the run ends: "The guider is gone and did not come back", or "The guider did not stop, so the mount could not be moved", with what it said |
 | A start (`StartGuidingAsync`) | Connects it first. On a target one that was lost as it started repeats the target, three times at most, where a start that failed for another reason passes on to the next: that says something of the target, a lost guider does not. At the calibration the same three times, and then the run ends with what the guider said went wrong, or with what to check. The mount's limits are kept all the while |
 | A stop for a refocus or a meridian flip (`StopGuidingAsync`) | Is noted and nothing waits: the focus is put right and the mount goes over all the same |
 | A dither, the pause for cloud and its end (`TryGuiderAsync`) | Is noted. The imaging loop's next pass asks whether it guides and starts it, as after any loss of the star |

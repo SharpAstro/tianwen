@@ -82,8 +82,8 @@ namespace TianWen.UI.Abstractions
         protected RectF32 ImageAreaRect => _layout.ImageArea;
 
         /// <summary>
-        /// What the image pane shows where the picture does not reach: the letterbox around a fitted
-        /// image, and the whole pane before one is loaded.
+        /// What the image pane shows by day where the picture does not reach: the letterbox around a fitted
+        /// image, and the whole pane before one is loaded. What it is painted in is <see cref="CanvasGround"/>.
         /// </summary>
         /// <remarks>
         /// Stated by the HOST rather than taken from the palette, because it has to agree with the colour
@@ -94,6 +94,11 @@ namespace TianWen.UI.Abstractions
         /// </remarks>
         public RGBAColor32 CanvasBackground { get; set; } = new RGBAColor32(0x1a, 0x1a, 0x1a, 0xff);
 
+        /// <summary>
+        /// <see cref="CanvasBackground"/> in the theme in force (<see cref="ViewerTheme.Ground"/>): what the pane and the cached layer are painted in, and what a host whose
+        /// theme can change clears its window to, asked before every frame.
+        /// </summary>
+        public RGBAColor32 CanvasGround => ViewerTheme.Ground(CanvasBackground);
 
         /// <summary>The arranged file-list rect. Test seam: the file-list width the user actually sees is
         /// what the Split GRANTED, which is not the same as the width that was requested.</summary>

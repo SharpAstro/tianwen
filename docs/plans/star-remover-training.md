@@ -1852,7 +1852,8 @@ the star catalogue (#2903).
 | all | 117 | 44, 8 | 42, 8 | 17, 3 |
 
 Of the 17 that are left 13 are giants with a nebula of their own, which is uneven itself. The other four, Atlas on both nights, Pleione and one
-star near the edge, have two faint lobes of the telescope's own light (#2919). IC 349, the small nebula beside Merope, keeps all of the light the
+star near the edge, had two faint lobes of the telescope's own light, most of which goes since (#2919, "What the telescope draws beside every giant"
+in "Giant stars by measurement"). IC 349, the small nebula beside Merope, keeps all of the light the
 step leaves it, on both nights; without the step the builder took it out on both, since the burnt-out giant silenced the catalogue. No more
 small stars stay than without the step: at most .2 % of the lone stars that the catalogue confirms, in any brightness.
 
@@ -1865,8 +1866,8 @@ time a giant: on four cores half a minute to two minutes on most photos, seven t
 - Two giants 33 px apart on the Pleiades photos (3424, 1508 and 3404, 1534 on 2022-01-04) keep a faint blotch beside them, 4 to 12 noises high.
 - Where a burnt-out star stood that is no giant by the rules, the plate could be too dark or too bright in one colour. That is mended since (#2915, "The
   brightest burnt-out stars by their own light" below).
-- Beside the brightest giants of the two deep Pleiades nights two faint lobes stay, opposite each other, 45 to 105 px out and up to 4 noises high. They
-  look like wisps of nebula, and are the telescope's own light (#2919).
+- Beside the brightest giants of the two deep Pleiades nights two faint lobes stayed, opposite each other, 45 to 105 px out and up to 4 noises high. They
+  look like wisps of nebula, and are the telescope's own light. The giant step takes most of it since (#2919).
 - Close to a giant the grain is a little too smooth: 40 to 70 px from one the detail 3 to 6 px wide has 28 to 61 % of the photo's own
   height, the finest 94 to 100 %.
 
@@ -19255,7 +19256,7 @@ faint star. So it is measured, not learnt.
    - The slow part (at most five turns round the star) stays inside what the ring itself shows within 30 degrees, or a single
      bright thing on one side would swing through the whole ring.
    - From 90 px out the slow part is taken only where it is LESS than the round glow. More light all over one side may be a
-     nebula's, so it stays; less never is, because a nebula only adds light. There the star's own light is weaker (something
+     nebula's, so it stays, unless all of the photo's giants have it there (#2919, below); less never is, because a nebula only adds light. There the star's own light is weaker (something
      in the telescope's way), and all of the round glow taken off left dark places: 5 to 9 noises deep on two sides of Atlas
      on the deep Pleiades photos, now 1 to 2.4, and 4.5 beside Antares in 2023, now 1.3 to 2. Making up for the lows alone
      lifts the middle of a ring that is as uneven up as down, and the ground fitted to it rose a little at each of the five
@@ -19428,6 +19429,35 @@ How far a star's glow reaches goes by how its light falls from 12 to 24 px, and 
 Taygeta, 59 px from it, seemed to keep a quarter of its light, where the photo's other stars keep 2 to 4 %. The place hidden for it took up
 40 % of Taygeta's rings from 45 to 150 px, and black pieces and white streaks stood there. Such a star is held to fall off as the giant
 does (`GiantCandidate.InTheLightOf`).
+
+**What the telescope draws beside every giant** (`TelescopeLight`, #2919, 2026-12-25). On the two deep nights of the Pleiades two things stayed that
+no star list and no other photo has: a blue-green dot 16 px right of and 17 px below eight of the giants, and beside the brightest ones two faint
+patches of light, opposite each other, 45 to 105 px out. Of one giant nobody can say whether a spot beside it is a star, or more light on one side
+a nebula. Of several together one can: what stands at the same place beside them, as about the same share of their light, is the telescope's.
+So the giants of a photo are taken out one by one as before, and where they show such a thing together all of them are taken out once more, with
+what is known now. That is asked from four giants on, and it doubles the time where something is found. Where nothing is, the plate is the same to
+the bit: on 19 other photos, 17 of them with 4 to 11 giants, no pixel changed.
+
+- **The dots** (`SharedSpots`). A spot that passed for a small star is the telescope's where four giants or more have one within 1.5 px of that place
+  with the same share of the giant's light, give or take 2.5 times, and four times as many as would by chance, counted from the spots about as far from
+  their giants as that place. A knot of the same thin spike up to 1.5 times further out or nearer counts too: beside four giants it stood further out. A spot with more light than that is a star and stays. On the two nights ten spots go,
+  6 to 24 noises high. Nine have no star in Gaia's list; the tenth is a star of magnitude 17 that stands exactly on the place. All the other 141 stars of
+  that list beside the giants, up to 45 px out, stand as high as before.
+- **The patches** (`GiantSides`). How much more than the round glow each side of a giant holds, as a share of it, is read for every giant without a
+  nebula of its own, by direction and distance. What the others hold there, at least seven of them, is the telescope's: their middle, where a strong one
+  and a near one say more, since the pattern turns a little over the photo, and less of it the less they agree. That much is taken however far out.
+  What a side holds past that is treated as before: less of it is taken from 45 px on and nothing from 90 on. In eighths of the ring 45 to 105 px
+  out, green, on the two nights: to the upper left of Atlas 6.1 and 4.6 noises are now 1.8 and 2.0, and 3.7 and 2.4 are 1.1 and 0.5; beside Pleione
+  up to 1.5 are now at most 0.7. A second telescope says that this is the right side to judge by: the photo through the 270 mm refractor has no nebula
+  there (to about a noise), and 2 to 3 noises of it to the lower right of Atlas, where 4.2 and 2.9 are now 1.9 and 1.5. The ground in the place of Atlas
+  is read off that ring, so it comes out a noise lower, as near to level as before: 0 to 1.1 over the sky then, 0.2 to 1.0 under it now.
+
+**What holds against a nebula.** A wisp 5 noises high was put beside each of the eight brightest giants in eight directions, in the readings: as much of
+it stays as without the rule (53 and 55 in 100 on the two nights, the worst tenth 30 and 36 against 33 and 38; the rest goes inside 90 px, as before).
+
+**What was tried and left out.** Each giant has the pattern a little stronger or weaker than the others. With a strength of its own, fitted to its sides,
+the patch beside Atlas came out smaller and the one beside Alcyone larger, no better over the eight brightest on two nights. With a constant fitted as
+well the patches were a tenth smaller and 4 to 7 in 100 more of the wisps went. The others' middle is taken as it is.
 
 **What it does to the photos.** The step and then our remover, against our remover alone. The number is how rough the plate is
 within 30 px of the star, against the same plate 110 px away, both blurred by 2 px: 1 is a plate with nothing to see at the star.

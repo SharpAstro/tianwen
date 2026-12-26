@@ -22,7 +22,7 @@ namespace TianWen.Lib.Tests;
 /// Where tianwen draws colour emoji, Night recolours them in the night hue (#2848, SharpAstro/.github#35): the palette states a
 /// <c>ColorGlyphTint</c> (ContentBg up to Accent) and the frame hands it to the renderer through <c>UsePalette</c>. Painted on the
 /// CPU surface at two widths and two display scales, for the window's chrome (every tab icon, each Live Session icon, the status
-/// bar), the planner's altitude chart (weather band and moon phase) and the viewer's file list (grade marks):
+/// bar), the planner's altitude chart (weather band; its moon phase is an emoji by day alone) and the viewer's file list (grade marks):
 /// <list type="bullet">
 /// <item>Night AFTER: every pixel the emoji change holds no blue and lies on the ContentBg to Accent ramp.</item>
 /// <item>Night BEFORE (the same palette with no tint, today's look): the same cells DO hold blue, so the test is seen to catch the fault.</item>
@@ -120,6 +120,8 @@ public sealed class NightGlyphTintCaptureTests
             WeatherForecast = forecast,
             MoonAltitudeProfile = moon,
             MoonPhaseEmoji = "\U0001F314",
+            MoonIllumination = 0.8,
+            MoonWaxing = true,
         };
     }
 

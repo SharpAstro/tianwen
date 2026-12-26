@@ -5,6 +5,7 @@ using System.Globalization;
 using System.Linq;
 using DIR.Lib;
 using SharpAstro.Raster;
+using TianWen.Lib.Astrometry.Lunar;
 using TianWen.Lib.Astrometry.MeteorShowers;
 using TianWen.Lib.Devices;
 using TianWen.Lib.Astrometry.SOFA;
@@ -616,7 +617,7 @@ public sealed class NightCalendarPopover<TSurface>(Renderer<TSurface> renderer) 
         }
 
         var palette = GuiTheme.Palette;
-        DrawMoonPhase(rect, summary.MoonIllumination, litOnRight: _southern ? !summary.MoonWaxing : summary.MoonWaxing,
+        MoonPhaseDisc.Draw(Renderer, rect, summary.MoonIllumination, MeeusMoon.IsLitOnRight(summary.MoonWaxing, _southern),
             lit: palette.BodyText, dark: GuiTheme.Mix(palette.PanelBg, palette.BodyText, 0.18f));
     }
 
@@ -671,48 +672,6 @@ public sealed class NightCalendarPopover<TSurface>(Renderer<TSurface> renderer) 
             var x0 = rect.X + (float)(rect.Width * (NightPins.SampleStep * i).TotalSeconds / span);
             var w = (float)(rect.Width * pins.SliceAt(i).TotalSeconds / span);
             FillRect(x0, rect.Y, w, rect.Height, pins.Timeline[i] is PinCoverage.Cloudy ? cloudy : palette.Accent);
-        }
-    }
-
-    /// <summary>
-    /// The Moon as the sky shows it: a dark disc, its lit half clipped to one side, and a terminator ellipse
-    /// |1 - 2k| of the diameter wide, which carves the crescent out of the lit half (k under a half) or carries the
-    /// gibbous into the dark one (k over it). The lit area is k of the disc, exactly, for every k.
-    /// </summary>
-    /// <param name="litOnRight">Which limb is lit AS SEEN: the waxing limb is on the right in the north and on the
-    /// left in the south, the rule <c>MeeusMoon.GetPhaseEmoji</c> states for the glyphs.</param>
-    internal void DrawMoonPhase(RectF32 rect, double illumination, bool litOnRight, RGBAColor32 lit, RGBAColor32 dark)
-    {
-        var d = MathF.Min(rect.Width, rect.Height);
-        if (d <= 0f)
-        {
-            return;
-        }
-
-        var x = rect.X + ((rect.Width - d) / 2f);
-        var y = rect.Y + ((rect.Height - d) / 2f);
-        var half = d / 2f;
-        var cx = x + half;
-        var k = (float)Math.Clamp(illumination, 0.0, 1.0);
-        var litX = litOnRight ? cx : x;
-        var darkX = litOnRight ? x : cx;
-        var terminatorW = MathF.Abs(1f - (2f * k)) * d;
-
-        FillEllipse(x, y, d, d, dark);
-
-        PushClip(litX, y, half, d);
-        FillEllipse(x, y, d, d, lit);
-        if (k < 0.5f)
-        {
-            FillEllipse(cx - (terminatorW / 2f), y, terminatorW, d, dark);
-        }
-        PopClip();
-
-        if (k > 0.5f)
-        {
-            PushClip(darkX, y, half, d);
-            FillEllipse(cx - (terminatorW / 2f), y, terminatorW, d, lit);
-            PopClip();
         }
     }
 }

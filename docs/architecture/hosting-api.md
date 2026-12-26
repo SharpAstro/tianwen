@@ -685,7 +685,7 @@ Pinned by `CameraOperationTests` (a real node), `CameraFrameTests` and `DeviceHu
 ### Moving a focuser, a filter wheel or a mount
 
 P2 part 4 (#929). A move is a JOB that ends when the device has SETTLED (the focuser has stopped, the wheel reads
-the position, the mount has landed or reports itself parked), and cancelling it halts the device on its way out.
+the position, the mount has landed or stands parked, `MountPark`), and cancelling it halts the device on its way out.
 
 - **Focuser**: `POST /api/v1/devices/focuser/move` (`FocuserMoveRequestDto`: a `Position`, or `Steps` from where it
   is, one of the two, inside the focuser's travel, `MinStep..MaxStep`, whose floor is 0 unless the focuser declares a

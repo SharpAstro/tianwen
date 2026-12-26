@@ -242,6 +242,9 @@ internal abstract class MeadeLX200ProtocolMountDriverBase<TDevice>(TDevice devic
 
     public virtual ValueTask<bool> AtParkAsync(CancellationToken cancellationToken) => ValueTask.FromResult(false);
 
+    /// <inheritdoc/>
+    public virtual bool CanSayItIsParked => false;
+
     public ValueTask<bool> IsPulseGuidingAsync(CancellationToken cancellationToken)
     {
         var endTicks = Volatile.Read(ref _pulseGuideEndTicks);

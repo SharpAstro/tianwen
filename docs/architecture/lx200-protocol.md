@@ -274,7 +274,9 @@ lunar; `OnStepMountTests` pins the same slew and site for OnStep. `MeadeLX200Rep
 - **Solar goes out as `:TQ#`, sidereal**, and reads back as sidereal.
 - **`AtParkAsync` is always `false`** while `CanPark` is `true`, so `Session.Finalise` polls it 1000 times at
   100 ms after `:hP#` before calling the park incomplete. It asks `:D#` too until that has been answered once, or a mount
-  that had long been silent would read as one on its way (`driver-resilience.md`).
+  that had long been silent would read as one on its way (`driver-resilience.md`). The node's park job gives it up ten seconds
+  after it has stopped (`MountPark`), and says to check where it stands. A run says nothing of that: the driver answers
+  `CanSayItIsParked` false (OnStep's, which reads the park state, true).
 - **A late reply answers the next command.** Bytes past a terminator are kept for the next read since the move to
   Serial.Lib (the old transport's `ReadAtLeastAsync` dropped them, so a multi-line reply arriving in one chunk, the
   `:SC` block, could leave `SetUTCDateAsync`'s discard reads waiting for the caller's token). But nothing discards a

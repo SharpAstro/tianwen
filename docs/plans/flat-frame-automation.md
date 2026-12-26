@@ -97,6 +97,13 @@ flows through the ordinary calibrator path with no session branching.
   try/catch/finally shape (and abort/exception -> `Aborted`/`Failed`) as `RunAsync`, but **none** of the
   wait-for-dark / focus / guider-calibration / observation-loop stages. Sky flats that the mount prevents (it is parked and
   may not be unparked, or it lost its position) end it `Failed` with that for its reason; it read "Flats complete".
+  - **"Complete" is every filter of every telescope with flats** (12.0). What is missing is collected where it is given up
+    (`MissingFlats`: the cause, what it was for, what a person can do), since the run goes on with the next filter or telescope.
+    A run that took none is `Failed`: "No flats were taken. It is too late for evening sky flats. They are taken until the Sun
+    is 14° below the horizon, and it is 20° below the horizon now." One that took some stays `Complete`, with the
+    rest in `FailureReason` ("30 flats were taken. The sky was too dark already for Ha, OIII. Start them earlier."), which the
+    notes show as a warning and `tianwen flats` answers with exit code 2. A filter that has some of its frames is not missing.
+    A night that takes flats does not ask: they are no reason to fail it, and the log has them.
   - **`ConnectForFlatsAsync`** connects only the flat-relevant device subset: each OTA's camera / focuser
     / filter wheel / cover (via the shared `ConnectTelescopeAsync`, extracted from `InitialisationAsync`),
     **plus the mount only for sky-flats** (slew + tracking) and **never the guider**. Configured site
@@ -191,18 +198,20 @@ since flats don't flow through `TotalFramesWritten`).
 - `SkyFlatExposureSolverTests` (10) -- in-tolerance capture with a re-centred next exposure, recoverable
   adjust, and the direction-aware wait/stop classification (dawn too-dim -> Wait, dawn too-bright -> Stop,
   dusk too-bright -> Wait, dusk too-dim -> Stop), clamp + near-zero guard.
-- `SessionFlatsTests` (4) -- calibrator orchestration: 4 filters x N flats written into `Flat` frame-type
+- `SessionFlatsTests` -- calibrator orchestration: 4 filters x N flats written into `Flat` frame-type
   folders, calibrator off + cover closed afterwards; the no-calibrator skip writes nothing; a
   **`ManualCoverDevice`** assigned to the OTA writes flats through the **same** calibrator path (proving no
   branching); and the **on-demand `RunFlatsOnlyAsync`** happy path connects -> cools -> captures ->
-  finalises to `SessionPhase.Complete` with the expected frame count.
+  finalises to `SessionPhase.Complete` with the expected frame count. One that takes none (no panel, a panel that does not
+  connect, that nobody switched on or that stays dark) is `Failed` and says why.
 - `ManualCoverDriverTests` (4) -- the manual panel as a degenerate `ICoverDriver`: cover `NotPresent` +
   no-op flap, calibrator `Ready`-on-demand then `Off`, `MaxBrightness` 255, and the keyed-factory
   round-trip through `IDeviceHub.TryGetDeviceFromUri`.
 - `FakeCoverCalibratorDiscoveryTests` (4) -- the fake cover/calibrator is discoverable and models both a
   flip-flat and a flap-less driver panel (`hasCover=false` -> `NotPresent`, calibrator still cycles).
-- `SessionSkyFlatsTests` (3) -- sky-flat orchestration: dawn + dusk each write 4 filters x N flats into
-  `Flat` folders with tracking off; and the window-already-past gate skips without writing. Shares
+- `SessionSkyFlatsTests` -- sky-flat orchestration: dawn + dusk each write 4 filters x N flats into
+  `Flat` folders with tracking off; the window-already-past gate skips without writing; and a run by hand that took none, or
+  not for every filter, says so. Shares
   `[Collection("Flats")]` with `SessionFlatsTests` so the shared-output-folder tests run sequentially.
 
 ## The session-to-UI user-prompt channel (moved out of CLAUDE.md, 2026-08-20)
