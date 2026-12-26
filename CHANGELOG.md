@@ -34,10 +34,10 @@ other commit hash from before 2026-04-22 no longer resolves anywhere.
 ## 12.0
 
 **A window and a rig pair by two typed codes** (#2981). Instead of a token sent with each request over plain HTTP, the
-window shows a code of six digits that is typed on the rig (`tianwen node allow <code>`; the fields on the screens come
-next), the rig then shows a second one that is typed on the window, and from then on everything between them is encrypted
+window shows a code of six digits that is typed on the rig (on its screen, in its terminal, or `tianwen node allow
+<code>`), the rig then shows a second one that is typed on the window, and from then on everything between them is encrypted
 and each proves its key. **Every window pairs once again**: a grant from before ends at the node's first start, and a kept
-token is dropped. The node's wire is version 5, so a window and a rig need the same release to pair; seeing goes on.
+token is dropped. The node's wire is version 5, so **both computers need the update** to pair; seeing goes on.
 A paired rig is taken only by its key: over plain HTTP a window only watches, a rig is chosen by its binding and never
 by a name, one whose key cannot be read is said so and sent nothing until it is paired again, and no request to a rig
 follows a redirect or asks a proxy. Every grant and every application allowed says which grant made it, and a revoke

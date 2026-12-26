@@ -447,8 +447,9 @@ Native v1 (`/api/v1/`) is the session plane; ninaAPI v2 (`/v2/api/`) is a shim; 
   0 or a non-finite double; a serialised property with a default is `set`, never `init`.
 - Polling is authoritative, the WebSocket a hint; every broadcast event is one the mirror handles; every request has a
   time budget, filtered on the ORIGINAL token. A member added to `LiveSessionState` goes into `MirrorParityTests`.
-- Control of a rig is its connection's (`RigKeys`: the rig's key by node id; paired by two typed codes, no token). A run's notes are worded once
-  (`SessionNotes`); whether a rig answers is one rule, `ISessionTelemetry.Contact`.
+- **Control of a rig is a key its window holds** (`RigKeys`, by node id; paired by two typed codes), never a token; a window that holds a rig's key never goes on over plain HTTP, and one that paired but cannot read it opens nothing.
+- **A rig is chosen by its binding, never by a name**, and commanded only over the connection to its key; this computer's own node is the one behind its socket or one it paired with, and `tianwen node` talks to the socket only.
+- A run's notes are worded once (`SessionNotes`); whether a rig answers is one rule, `ISessionTelemetry.Contact`.
 
 ### Images and files
 

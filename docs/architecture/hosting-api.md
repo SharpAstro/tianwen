@@ -380,6 +380,12 @@ browser on the rig's machine can reach `localhost:1888`, and a bodiless POST (`/
 client that reaches a node under another account (a service) on loopback (`LocalNodeLauncher`'s `AnotherAccount`) asks
 for control like a laptop, and is answered by `tianwen node allow` run as that account, over its socket.
 
+**This computer's own node is the one behind its socket, or one this window has paired with.** A node under another
+account is watched like any rig until paired (`NodeConnection.CarriesSecrets`: what is typed as a secret goes only over the
+socket or an encrypted connection). The pairing keeps that node's id (`RigKeys.PairedLocalNode`), and from then on only
+that node is this computer's: another one answering on the port is said to be another, and a paired one whose key cannot be
+read is sent nothing.
+
 **Who counts on the event socket**: whether a client may command is asked at every count (the socket, or the key its
 upgrade proved while that key still holds a grant: `EventHub.AddClient`'s `mayCommand`), so a grant revoked while its
 socket is open stops counting at once. A prompt waits only for a client present AND able to command
