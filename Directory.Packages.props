@@ -23,8 +23,10 @@
     <PackageVersion Include="SharpAstro.Usb" Version="1.0.*" />
 
     <!-- 3.3 takes an announce only with a port from 1 to 65535 and without control characters, and goes on listening
-         whatever a listener throws. tianwen-server announces its LAN port, so 3.0 to 3.3 see each other. -->
-    <PackageVersion Include="SharpAstro.LAN" Version="3.3.*" />
+         whatever a listener throws. 3.4 adds pairing and encrypted sessions (LanDeviceKeys, grants to a key,
+         LanSessionStream under HTTP and WebSockets). tianwen-server announces its LAN port, so 3.0 to 3.4 see each
+         other. -->
+    <PackageVersion Include="SharpAstro.LAN" Version="3.4.*" />
     <!-- The per-user node's socket location, lock and Kestrel hosting, lifted out of TianWen.Hosting (SharpAstro/Node.Lib). -->
     <PackageVersion Include="SharpAstro.Node" Version="2.2.*" />
     <PackageVersion Include="SharpAstro.Node.Hosting" Version="2.2.*" />
