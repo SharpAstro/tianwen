@@ -970,26 +970,31 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
             ? await DestinationSideOfPierAsync(ra, dec, cancellationToken)
             : IsThroughThePole(decHalfSteps) ? PointingState.ThroughThePole : PointingState.Normal;
 
-        // Set encoder positions. "Motor must be full stopped", says Sky-Watcher's command set of :E: a board refuses that of a tracking mount (!2), and only the log
-        // would say that the sync was lost. GSServer's SyncToTargetRaDec stops both axes for it too.
         var (raSteps, decSteps) = SkyToSteps(ra, dec, pointingState);
         var (raRead, decRead) = (_posRa, _posDec);
         try
         {
-            await StopAxisAndWaitAsync('1', cancellationToken);
-            await StopAxisAndWaitAsync('2', cancellationToken);
-            // A board that lost its power moves nothing before its axes are initialised, and the next look at it would find the position lost again.
-            if (Volatile.Read(ref _positionLoss) is not null
-                && (!await InitialiseAxisAsync('1', cancellationToken) || !await InitialiseAxisAsync('2', cancellationToken)))
+            // A sync says where the mount is, which is what a lost position wanted. A board that lost power takes it only as a restore
+            // does, with its axes initialised and the encoders read back: left uninitialised, the next look would find it lost again.
+            if (Volatile.Read(ref _positionLoss) is not null)
             {
-                throw new InvalidOperationException($"{Name} did not take the sync: its axes are not initialised");
+                await WriteLostPositionAsync(raSteps, decSteps, cancellationToken);
+                Interlocked.Exchange(ref _positionLoss, null);
+                Logger.LogWarning("{Mount}: position restored by a sync to RA {Ra:F4}h Dec {Dec:F3}", Name, ra, dec);
             }
-            // An axis that ran went on until it stood, and where it points went with it. However long that took, it is as many steps further.
-            await ReadPositionsAsync(cancellationToken);
-            raSteps += _posRa - raRead;
-            decSteps += _posDec - decRead;
-            await SendCommandVerifiedAsync('E', '1', SkywatcherProtocol.EncodePosition(raSteps), cancellationToken);
-            await SendCommandVerifiedAsync('E', '2', SkywatcherProtocol.EncodePosition(decSteps), cancellationToken);
+            else
+            {
+                // Set encoder positions. "Motor must be full stopped", says Sky-Watcher's command set of :E: a board refuses that of a tracking mount (!2), and
+                // only the log would say that the sync was lost. GSServer's SyncToTargetRaDec stops both axes for it too.
+                await StopAxisAndWaitAsync('1', cancellationToken);
+                await StopAxisAndWaitAsync('2', cancellationToken);
+                // An axis that ran went on until it stood, and where it points went with it. However long that took, it is as many steps further.
+                await ReadPositionsAsync(cancellationToken);
+                raSteps += _posRa - raRead;
+                decSteps += _posDec - decRead;
+                await SendCommandVerifiedAsync('E', '1', SkywatcherProtocol.EncodePosition(raSteps), cancellationToken);
+                await SendCommandVerifiedAsync('E', '2', SkywatcherProtocol.EncodePosition(decSteps), cancellationToken);
+            }
         }
         finally
         {
@@ -1001,12 +1006,6 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
         }
         _posRa = raSteps;
         _posDec = decSteps;
-
-        // A sync says where the mount is, which is what a lost position wanted.
-        if (Interlocked.Exchange(ref _positionLoss, null) is not null)
-        {
-            Logger.LogWarning("{Mount}: position restored by a sync to RA {Ra:F4}h Dec {Dec:F3}", Name, ra, dec);
-        }
         await RememberPositionAsync(moving: false, force: true, cancellationToken);
     }
 
@@ -2047,19 +2046,32 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
             throw new InvalidOperationException($"{Name} has not lost its position");
         }
 
-        await StopAxisAndWaitAsync('1', cancellationToken);
-        await StopAxisAndWaitAsync('2', cancellationToken);
-        // A board that lost power while connected was never initialised again (only a connect does that): as a connect does.
-        if (!await InitialiseAxisAsync('1', cancellationToken) || !await InitialiseAxisAsync('2', cancellationToken))
-        {
-            throw new InvalidOperationException($"{Name} did not take the position: its axes are not initialised");
-        }
         var (raSteps, decSteps) = how switch
         {
             MountPositionRestore.LastKnown => (loss.LastKnown.RaSteps, loss.LastKnown.DecSteps),
             MountPositionRestore.AtHome => (0, 0),
             _ => throw new ArgumentOutOfRangeException(nameof(how), how, null),
         };
+        await WriteLostPositionAsync(raSteps, decSteps, cancellationToken);
+
+        Interlocked.Exchange(ref _positionLoss, null);
+        Logger.LogWarning("{Mount}: position restored ({How}): {Ra} and {Dec} steps from home", Name, how, raSteps, decSteps);
+        await RememberPositionAsync(moving: false, force: true, cancellationToken);
+    }
+
+    /// <summary>
+    /// Writes a position into a board that lost its own: both axes stopped and initialised, the steps written and read back.
+    /// Throws where the board did not take them or is still not initialised, so the position stays lost and the caller hears it.
+    /// </summary>
+    private async ValueTask WriteLostPositionAsync(int raSteps, int decSteps, CancellationToken cancellationToken)
+    {
+        await StopAxisAndWaitAsync('1', cancellationToken);
+        await StopAxisAndWaitAsync('2', cancellationToken);
+        // A board that lost power while connected was never initialised again (only a connect does that): as a connect does.
+        if (!await InitialiseAxisAsync('1', cancellationToken) || !await InitialiseAxisAsync('2', cancellationToken))
+        {
+            throw new InvalidOperationException($"{Name} did not initialise its axes, so it cannot take a position");
+        }
         await SendCommandVerifiedAsync('E', '1', SkywatcherProtocol.EncodePosition(raSteps), cancellationToken);
         await SendCommandVerifiedAsync('E', '2', SkywatcherProtocol.EncodePosition(decSteps), cancellationToken);
         await ReadPositionsAsync(cancellationToken);
@@ -2068,10 +2080,6 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
             throw new InvalidOperationException(
                 $"{Name} did not take the position: its encoders read {_posRa} and {_posDec} steps where {raSteps} and {decSteps} were written");
         }
-
-        Interlocked.Exchange(ref _positionLoss, null);
-        Logger.LogWarning("{Mount}: position restored ({How}): {Ra} and {Dec} steps from home", Name, how, raSteps, decSteps);
-        await RememberPositionAsync(moving: false, force: true, cancellationToken);
     }
 
     #endregion
