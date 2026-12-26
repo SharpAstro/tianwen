@@ -178,7 +178,7 @@ public class GuiAppState
     /// Where this client keeps the control each node granted it (P6b of docs/plans/hardware-in-the-server.md, #1021), in
     /// the credential store by the node's id. Set once, by <see cref="AppSignalHandler"/>, before any node is connected.
     /// </summary>
-    public NodeGrants? NodeGrants { get; set; }
+    public RigKeys? RigKeys { get; set; }
 
     private GuiTab _activeTab = GuiTab.Home;
     private bool _restoringPlace;

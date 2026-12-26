@@ -6,6 +6,7 @@ using System.Linq;
 using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
+using TianWen.Hosting.Api;
 using TianWen.Hosting.Dto;
 using TianWen.Lib.Devices;
 using TianWen.RemoteClient;
@@ -32,9 +33,9 @@ namespace TianWen.UI.Abstractions
         private int _firstContactClaimed;
 
         private RemoteRigConnection(RemoteRigBinding binding, ViewContext context, Uri address, NodeTransport transport,
-            NodeGrants? grants, ITimeProvider timeProvider, ILogger logger, CancellationToken cancellationToken)
+            RigKeys? keys, ITimeProvider timeProvider, ILogger logger, CancellationToken cancellationToken)
             // A rig's question waits where the rig is shown: its prompts are not brought to the front.
-            : base(context, transport, promptsApp: null, grants, timeProvider, logger, cancellationToken)
+            : base(context, transport, promptsApp: null, keys, timeProvider, logger, cancellationToken)
         {
             Binding = binding;
             Address = address;
@@ -47,6 +48,8 @@ namespace TianWen.UI.Abstractions
         public Uri Address { get; }
 
         private protected override string Name => $"rig '{Binding.Alias}'";
+
+        private protected override string PairingName => MachineNames.Shown(Binding.Alias) ?? $"the rig at {Address.Host}";
 
         /// <summary>The binding's own choice of profile, else the one the rig runs (P5b part 8).</summary>
         private protected override Guid? ProfileToPlanWith(Guid? running) => Binding.RemoteProfileId ?? running;
@@ -61,13 +64,13 @@ namespace TianWen.UI.Abstractions
         /// Resolves <paramref name="binding"/> to an address and starts mirroring it, returning null when
         /// the rig is neither discoverable nor has a usable address hint (i.e. it is offline).
         /// </summary>
-        /// <param name="grants">Where this client keeps the control it was granted on the rig (P6b): a kept grant is
-        /// presented from the first request on, and one the rig grants later is kept there. Null keeps none.</param>
+        /// <param name="keys">The rigs this client paired with (#2981): one whose key is held is reached encrypted to that key
+        /// from the first request on. Null keeps none.</param>
         public static RemoteRigConnection? TryConnect(
             RemoteRigBinding binding,
             ViewContexts contexts,
             IPeerTable? peers,
-            NodeGrants? grants,
+            RigKeys? keys,
             ITimeProvider timeProvider,
             ILogger logger,
             CancellationToken cancellationToken)
@@ -82,7 +85,7 @@ namespace TianWen.UI.Abstractions
             // A rig that is switched off does not refuse the connection (that fails instantly), it black-holes the packets,
             // so NodeTransport's explicit backstop, not the 100 s default, is what notices it has gone.
             var connection = new RemoteRigConnection(binding, contexts.GetOrAddRemote(binding.NodeId, binding.Alias), address,
-                NodeTransport.OverTcp(address, grants?.For(binding.NodeId)), grants, timeProvider, logger, cancellationToken);
+                keys?.TransportFor(binding.NodeId, address) ?? NodeTransport.OverTcp(address), keys, timeProvider, logger, cancellationToken);
             logger.LogInformation("Mirroring rig '{Alias}' at {Address}", binding.Alias, address);
             return connection;
         }

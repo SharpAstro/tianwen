@@ -6,19 +6,42 @@ namespace TianWen.Hosting.Dto;
 // sees, and commands only once the rig's machine has granted it control; another application (Alpaca, ninaAPI), which
 // cannot ask, is allowed by its address or its host name.
 
-/// <summary><c>POST /api/v1/node/control/requests</c>: a client over TCP asks the rig's machine for control.</summary>
+/// <summary>
+/// <c>POST /api/v1/node/control/requests</c>: a window over TCP asks the rig's machine to pair (#2981). The rig takes
+/// <see cref="Label"/> only in the form of a computer's name (<see cref="Api.MachineNames.Shown"/>).
+/// </summary>
 public sealed class ControlRequestDto
 {
-    /// <summary>Who is asking, for a person to read: a machine and an application ("Laptop, TianWen").</summary>
+    /// <summary>Who is asking: the name of its computer.</summary>
     public string Label { get; set; } = "";
+
+    /// <summary>The wire the asker speaks (<see cref="Api.NodeWire.Version"/>); 0 for one that does not say, which is older.</summary>
+    public int WireVersion { get; set; }
 }
 
-/// <summary>The request made: its id, and the secret its asker polls with, which nobody else is told.</summary>
+/// <summary>The request made: its id, the secret its asker polls with, which nobody else is told, and the rig's first message of the pairing.</summary>
 public sealed class ControlRequestTicketDto
 {
     public required string Id { get; init; }
 
     public required string Secret { get; init; }
+
+    /// <summary>The answerer's commitment (LAN.Lib): what holds it to the key it reveals next.</summary>
+    public byte[] Commitment { get; set; } = [];
+}
+
+/// <summary><c>POST /api/v1/node/control/requests/{id}/key</c>: the asker's key, with the secret of its ticket.</summary>
+public sealed class ControlKeyDto
+{
+    public string Secret { get; set; } = "";
+
+    public byte[] Key { get; set; } = [];
+}
+
+/// <summary>The rig's answer to the asker's key: what it committed to.</summary>
+public sealed class ControlRevealDto
+{
+    public byte[] Reveal { get; set; } = [];
 }
 
 /// <summary>
@@ -36,38 +59,53 @@ public enum ControlRequestState
     /// <summary>Nothing is known under that id, or not with that secret.</summary>
     Unknown = 0,
 
-    /// <summary>Waiting for the rig's machine to answer.</summary>
+    /// <summary>Waiting for the first code to be typed on the rig.</summary>
     Pending = 1,
 
-    /// <summary>Allowed: the answer carries the token, this once.</summary>
+    /// <summary>The first code was right: the rig has granted the asker's key control, and shows the second code.</summary>
     Granted = 2,
 
+    /// <summary>Declined, or the code was typed wrong there three times.</summary>
     Declined = 3,
 
-    /// <summary>It ended unanswered: its asker stopped polling.</summary>
+    /// <summary>It ended unanswered: its asker stopped polling, or nobody typed the code in time.</summary>
     Withdrawn = 4,
 }
 
-/// <summary>A request's state, and once it is granted, the token, handed to its asker on the first poll after.</summary>
+/// <summary>A request's state. It carries no code and no secret.</summary>
 public sealed class ControlRequestOutcomeDto
 {
     public ControlRequestState State { get; init; }
-
-    /// <summary>The bearer token, on the one answer that hands it over; null on every other.</summary>
-    public string? Token { get; init; }
 }
 
-/// <summary><c>POST /api/v1/node/control/requests/{id}/answer</c>, from the rig's machine or a client granted control.</summary>
+/// <summary>
+/// <c>POST /api/v1/node/control/requests/{id}/answer</c>, from the rig's machine or a client granted control: the code
+/// that the asking window shows, or, with no <see cref="Code"/>, a decline.
+/// </summary>
 public sealed class ControlAnswerDto
 {
-    public bool Allow { get; set; }
+    public string? Code { get; set; }
 }
 
-/// <summary>A request waiting for its answer.</summary>
+/// <summary>
+/// What came of an answer: with the right code, the second code to be typed on the asking window and the grant that was
+/// made; with a wrong one, how many tries are left (0: the request is over); with a decline, neither.
+/// </summary>
+public sealed class ControlAnswerReplyDto
+{
+    public string? SecondCode { get; set; }
+
+    public string? GrantId { get; set; }
+
+    public int TriesLeft { get; set; }
+}
+
+/// <summary>A request waiting for its first code. It is shown only once its asker has shown its key.</summary>
 public sealed class PendingControlRequestDto
 {
     public required string Id { get; init; }
 
+    /// <summary>The asker's computer name, or <see cref="Api.MachineNames.Unnamed"/>.</summary>
     public required string Label { get; init; }
 
     /// <summary>Where the request came from.</summary>
@@ -84,6 +122,9 @@ public sealed class GrantDto
     public required string Label { get; init; }
 
     public DateTimeOffset GrantedAt { get; init; }
+
+    /// <summary>When its key first came over an encrypted connection since the node started; null while it has not.</summary>
+    public DateTimeOffset? ConnectedAt { get; init; }
 }
 
 /// <summary>Which protocol another application commands the rig through. Numeric on the wire.</summary>

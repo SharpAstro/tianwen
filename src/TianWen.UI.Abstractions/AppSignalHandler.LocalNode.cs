@@ -50,7 +50,7 @@ namespace TianWen.UI.Abstractions
             _localNodeOptions = options;
             _localNodeIncludeFake = includeFake;
             var (connection, message) = await LocalNodeConnection.FindOrStartAsync(
-                _contexts, _appState, options, _appState.NodeGrants, _timeProvider, _logger, cancellationToken).ConfigureAwait(false);
+                _contexts, _appState, options, _appState.RigKeys, _timeProvider, _logger, cancellationToken).ConfigureAwait(false);
             if (connection is null)
             {
                 _appState.LocalNodeProblem = message;
@@ -141,7 +141,7 @@ namespace TianWen.UI.Abstractions
             }
 
             var (connection, message) = await LocalNodeConnection.FindOrStartAsync(
-                _contexts, _appState, options, _appState.NodeGrants, _timeProvider, _logger, cancellationToken).ConfigureAwait(false);
+                _contexts, _appState, options, _appState.RigKeys, _timeProvider, _logger, cancellationToken).ConfigureAwait(false);
             if (connection is null)
             {
                 Volatile.Write(ref _localNodeLostRetryTicks, _timeProvider.GetTimestamp());

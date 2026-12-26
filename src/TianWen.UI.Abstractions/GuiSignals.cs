@@ -108,11 +108,14 @@ public readonly record struct AskForControlSignal(Guid? BindingId = null);
 /// <summary>Stop asking for control; the node lets the request lapse.</summary>
 public readonly record struct CancelControlAskSignal(Guid? BindingId = null);
 
-/// <summary>
-/// Answer a request for control of a node this client manages: this computer's (no binding), or a rig it was granted
-/// control of, since who may command a rig is for its machine and the clients it granted control.
-/// </summary>
-public readonly record struct AnswerControlRequestSignal(string RequestId, bool Allow, Guid? BindingId = null);
+/// <summary>The person here typed the code the asking window shows, for request <paramref name="RequestId"/> of this computer's node or a rig's.</summary>
+public readonly record struct TypeControlCodeSignal(string RequestId, string Code, Guid? BindingId = null);
+
+/// <summary>Declines the request for control <paramref name="RequestId"/>.</summary>
+public readonly record struct DeclineControlRequestSignal(string RequestId, Guid? BindingId = null);
+
+/// <summary>The second code, typed here from the rig's screen, for this client's own pairing with a rig.</summary>
+public readonly record struct TypeSecondCodeSignal(string Code, Guid? BindingId = null);
 
 /// <summary>
 /// Put the request for control drawn over this computer's view away, to answer later (Escape): it waits in the Home card's

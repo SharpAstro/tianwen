@@ -19,23 +19,58 @@ using TianWen.Lib.Devices;
 
 namespace TianWen.Hosting;
 
-/// <summary>What the node keeps of a request for control while it waits: who asked, from where, and the hash of the secret its asker polls with.</summary>
-internal sealed record ControlAsker(string Label, string? Address, string SecretHash);
+/// <summary>
+/// What the node keeps of a request for control while it waits: who asked, from where, the hash of the secret its asker
+/// polls with, and the pairing's answering half.
+/// </summary>
+internal sealed class ControlAsker(string label, string? address, string secretHash, LanPairingAnswerer answerer)
+{
+    public string Label => label;
+
+    public string? Address => address;
+
+    public string SecretHash => secretHash;
+
+    public LanPairingAnswerer Answerer => answerer;
+
+    /// <summary>Set once the asker has shown its key, which is when the request is shown as waiting.</summary>
+    public volatile ShownKey? Shown;
+
+    // Claimed by the one answer that types the right code, so the grant is made once.
+    private int _granting;
+
+    public bool TryClaimGrant() => Interlocked.CompareExchange(ref _granting, 1, 0) == 0;
+
+    public void ReleaseGrant() => Volatile.Write(ref _granting, 0);
+}
+
+/// <summary>
+/// The asker's key and the two codes of it. ONE <see cref="LanCodeEntry"/> for as long as the request waits, with its
+/// three tries. Not a record: what it holds is not to be printed by accident.
+/// </summary>
+internal sealed class ShownKey(LanPairingCandidate candidate)
+{
+    public LanPeerKey Peer => candidate.Peer;
+
+    public string SecondCode => candidate.Reply;
+
+    public LanCodeEntry Entry { get; } = new LanCodeEntry(candidate.Code);
+}
 
 /// <summary>
 /// Who may command this node (P6b of docs/plans/hardware-in-the-server.md, decision 13, #1021). Over TCP a client sees,
-/// and commands only with a grant the rig's machine gave it, to the key an encrypted connection proved (#2981) or to a
-/// token; another application, which cannot ask, only from an address
+/// and commands only with a grant the rig's machine gave it, to the key an encrypted connection proved (#2981); another application, which cannot ask, only from an address
 /// allowed until the node restarts or a host name always allowed. A client of this machine, over the node's socket, may
 /// always command it. <see cref="NodeAccessGate"/> asks this before every command.
 /// </summary>
 /// <remarks>
-/// <para><b>A TianWen client asks, and the rig's machine answers</b>, by LAN.Lib's rules (<see cref="LanInvites{T}"/>):
-/// one request waits at a time, it lives only while its asker polls, and an answer names the request it answers. The
-/// grant is minted when the asker next polls after an Allow, never at the Allow itself, so an asker that has gone by then
-/// leaves no grant behind for nobody.</para>
-/// <para><b>A grant is remembered until revoked</b> (<see cref="LanGrants"/>, <see cref="GrantsFileName"/>): its token is
-/// kept only as its hash, or its key is the public half, so a copy of the file grants nothing.</para>
+/// <para><b>A TianWen window asks and pairs</b> (#2981, LAN.Lib's pairing): one request waits at a time
+/// (<see cref="LanInvites{T}"/>), it lives only while its asker polls, and for five minutes at most. The asker shows its
+/// key, and both ends work out two codes of six digits. The person at the rig types the asker's first code here; only
+/// when it is right is the grant made for the asker's key, and only that answer carries the second code, for the person
+/// to type on the asking window. Three wrong codes end the request.</para>
+/// <para><b>A grant is remembered until revoked</b> (<see cref="LanGrants"/>, <see cref="GrantsFileName"/>): it is to a
+/// public key, so a copy of the file grants nothing.</para>
 /// <para><b>Another application's refused command is its request.</b> One record per address, a retry updating it, with
 /// its forward-confirmed host name (<see cref="LanHostNames"/>) looked up once, after the refusal, so the refusal itself
 /// never waits on a resolver.</para>
@@ -63,17 +98,24 @@ internal sealed class NodeAccess
     // The secret of each request made, by its id, kept past its answer so its asker can still collect the outcome.
     private readonly ConcurrentDictionary<string, ControlAsker> _tickets = new ConcurrentDictionary<string, ControlAsker>();
 
-    // Requests whose grant has been handed to their asker: a second poll must not mint a second grant.
-    private readonly ConcurrentDictionary<string, byte> _handedOver = new ConcurrentDictionary<string, byte>();
+    // When each grant's key first came over an encrypted connection since the node started.
+    private readonly ConcurrentDictionary<string, DateTimeOffset> _connectedAt = new ConcurrentDictionary<string, DateTimeOffset>();
+
+    private readonly LanDeviceKeys _keys;
+
+    // One for as long as the node runs: somebody between two machines has to be kept from trying codes until two match.
+    private readonly LanPairingLimit _codesGiven;
 
     public NodeAccess(IExternal external, NodeSettingsStore settings, EventHub events, ITimeProvider timeProvider,
-        IHostNameResolver hostNameResolver, ILogger<NodeAccess> logger)
+        IHostNameResolver hostNameResolver, LanDeviceKeys keys, ILogger<NodeAccess> logger)
     {
+        _keys = keys;
+        _codesGiven = new LanPairingLimit(timeProvider.System);
         _settings = settings;
         _events = events;
         _timeProvider = timeProvider;
         _logger = logger;
-        _grants = new LanGrants(new GrantFile(external), timeProvider.System);
+        _grants = new LanGrants(new GrantFile(external, logger), timeProvider.System);
         _requests = new LanInvites<ControlAsker>(timeProvider.System, NodeWire.ControlRequestLapse);
         _hostNames = new LanHostNames(hostNameResolver, timeProvider.System);
         _loaded = new Lazy<Task>(() => _grants.LoadAsync(CancellationToken.None).AsTask());
@@ -83,38 +125,34 @@ internal sealed class NodeAccess
     public static IPAddress? AddressOf(HttpContext context) =>
         context.Connection.RemoteIpAddress is { } address ? (address.IsIPv4MappedToIPv6 ? address.MapToIPv4() : address) : null;
 
-    /// <summary>The bearer token a request presented, if any.</summary>
-    public static string? BearerOf(HttpContext context)
-    {
-        var header = context.Request.Headers.Authorization.ToString();
-        const string scheme = "Bearer ";
-        return header.StartsWith(scheme, StringComparison.OrdinalIgnoreCase) && header.Length > scheme.Length
-            ? header[scheme.Length..].Trim()
-            : null;
-    }
+    /// <summary>Reads the grants, which ends any that is not to a key (<see cref="GrantFile"/>). Every use loads them first.</summary>
+    public Task LoadAsync(CancellationToken cancellationToken) => _loaded.Value.WaitAsync(cancellationToken);
 
     /// <summary>The key the request's connection proved, or null for a plain one.</summary>
     private static LanPeerKey? KeyOf(HttpContext context) => context.Features.Get<EncryptedPeer>()?.Key;
 
     /// <summary>
-    /// The grant of the request, or null: the one of the key its encrypted connection proved, else the one of the token it
-    /// presented. Null too for a key or a token the node does not hold (never given, or revoked), which is then as a caller
-    /// over plain HTTP with nothing. Asked on every request, so a revoke counts from the next one on.
+    /// The grant of the key the request's encrypted connection proved, or null: a plain connection, or a key the node does
+    /// not hold (never granted, or revoked), which is then as a caller over plain HTTP. Asked on every request, so a
+    /// revoke counts from the next one on. The first time a key comes in since the node started is pushed, which is how
+    /// the rig's screen learns that the other side has the second code.
     /// </summary>
     public async ValueTask<LanGrant?> GrantOfAsync(HttpContext context, CancellationToken cancellationToken)
     {
-        var key = KeyOf(context);
-        var token = BearerOf(context);
-        if (key is null && token is null)
+        if (KeyOf(context) is not { } key)
         {
             return null;
         }
-        await _loaded.Value.WaitAsync(cancellationToken).ConfigureAwait(false);
-        if (key is not null && _grants.TryFind(key, out var keyed))
+        await LoadAsync(cancellationToken).ConfigureAwait(false);
+        if (!_grants.TryFind(key, out var grant))
         {
-            return keyed;
+            return null;
         }
-        return token is not null && _grants.TryVerify(token, out var carried) ? carried : null;
+        if (_connectedAt.TryAdd(grant.Id, _timeProvider.GetUtcNow()))
+        {
+            PushAccessChanged();
+        }
+        return grant;
     }
 
     /// <summary>
@@ -134,134 +172,212 @@ internal sealed class NodeAccess
         {
             return static () => true;
         }
-        var grant = await GrantOfAsync(context, cancellationToken).ConfigureAwait(false);
+        if (await GrantOfAsync(context, cancellationToken).ConfigureAwait(false) is null && KeyOf(context) is null)
+        {
+            return static () => false;
+        }
         // A key is asked about at every look, never the grant's id: pairing again replaces the grant of a key.
         var key = KeyOf(context);
-        var id = grant is { PeerKey: null } ? grant.Id : null;
-        if (key is not null)
-        {
-            // The grants are loaded by the lookup above, which a key always makes.
-            return () => _grants.TryFind(key, out _) || (id is not null && _grants.All.Any(held => held.Id == id));
-        }
-        return id is null ? static () => false : () => _grants.All.Any(held => held.Id == id);
+        return () => key is not null && _grants.TryFind(key, out _);
     }
 
     // -----------------------------------------------------------------------------------------------------------------
-    // A TianWen client asks for control
+    // A TianWen window asks for control, and pairs
     // -----------------------------------------------------------------------------------------------------------------
 
+    /// <summary>Why a step of a pairing is refused: one HTTP status for each reason, and this node's words for its own log and terminal.</summary>
+    public readonly record struct Refusal(int Status, string Words);
+
+    private static readonly Refusal NotWaiting = new Refusal(StatusCodes.Status410Gone, "That ask is not waiting any more: ask again");
+
     /// <summary>
-    /// Offers a request for control from <paramref name="label"/> at <paramref name="address"/>: its ticket, or null when
-    /// another request is waiting (a person answers one at a time).
+    /// Offers a request for control from the computer <paramref name="label"/> at <paramref name="address"/>: its ticket
+    /// with the pairing's first message, or why not. It is not shown as waiting until the asker has shown its key.
     /// </summary>
-    public ControlRequestTicketDto? Request(string label, IPAddress? address)
+    public async Task<(ControlRequestTicketDto? Ticket, Refusal Refused)> RequestAsync(string label, int wireVersion, IPAddress? address,
+        CancellationToken cancellationToken)
     {
+        if (wireVersion < NodeWire.Version)
+        {
+            return (null, new Refusal(StatusCodes.Status426UpgradeRequired,
+                "TianWen on your computer needs the update: it asks for control in a way this rig no longer takes"));
+        }
+
+        LanDeviceKey own;
+        try
+        {
+            own = await _keys.ReadOrMakeAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (LanDeviceKeyException ex)
+        {
+            _logger.LogWarning(ex, "A request for control was refused: this rig's key cannot be used");
+            return (null, new Refusal(StatusCodes.Status500InternalServerError, $"This rig cannot be paired with now. {ex.Message}"));
+        }
+
+        EndLapsed();
         // Forget the tickets whose outcomes are no longer kept, so an asker that never came back leaves nothing behind.
         foreach (var known in _tickets.Keys)
         {
             if (_requests.OutcomeOf(known) is LanInviteOutcome.Unknown)
             {
                 _tickets.TryRemove(known, out _);
-                _handedOver.TryRemove(known, out _);
             }
         }
 
         var secret = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32));
-        var asker = new ControlAsker(string.IsNullOrWhiteSpace(label) ? "A client" : label.Trim(), address?.ToString(), HashOf(secret));
+        var asker = new ControlAsker(MachineNames.Shown(label) ?? MachineNames.Unnamed, address?.ToString(), HashOf(secret),
+            new LanPairingAnswerer(own, _codesGiven));
         if (!_requests.TryOffer(asker.Label, asker, out var invite))
         {
-            return null;
+            return (null, new Refusal(StatusCodes.Status409Conflict, "The rig's owner is answering another request for control: ask again in a moment"));
         }
         _tickets[invite.Id] = asker;
         _logger.LogInformation("{Label} ({Address}) asks to control this node: request {Id}", asker.Label, asker.Address ?? "?", invite.Id);
-        PushAccessChanged();
-        return new ControlRequestTicketDto { Id = invite.Id, Secret = secret };
+        return (new ControlRequestTicketDto { Id = invite.Id, Secret = secret, Commitment = asker.Answerer.Commitment }, default);
     }
 
-    /// <summary>
-    /// Where request <paramref name="id"/> stands, for its asker, whose poll keeps it alive: once it is allowed, the first
-    /// poll after mints the grant and hands over its token, and every later one says only that it was granted.
-    /// </summary>
-    public async Task<ControlRequestOutcomeDto> PollAsync(string id, string secret, CancellationToken cancellationToken)
+    /// <summary>The asker's key for request <paramref name="id"/>: the rig's comes back, and the request is now waiting for its code.</summary>
+    public (ControlRevealDto? Reveal, Refusal Refused) ShowKey(string id, string secret, byte[] key)
     {
-        if (!_tickets.TryGetValue(id, out var asker)
-            || !CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(asker.SecretHash), Encoding.ASCII.GetBytes(HashOf(secret))))
+        EndLapsed();
+        if (TicketOf(id, secret) is not { } asker || !_requests.Seen(id))
+        {
+            return (null, NotWaiting);
+        }
+        if (!asker.Answerer.TryReveal(key, out var candidate, out var reveal, out var why))
+        {
+            // The ask stands all the same: whoever sees it go by can send a key for it too, and must not end it by that.
+            return why == LanRefusal.TooOften
+                ? (null, new Refusal(StatusCodes.Status429TooManyRequests, "This rig has given out as many pairing codes as it may for now: try again in a minute"))
+                : (null, new Refusal(StatusCodes.Status400BadRequest, $"That is no key this rig can pair with ({why})"));
+        }
+        asker.Shown = new ShownKey(candidate);
+        PushAccessChanged();
+        return (new ControlRevealDto { Reveal = reveal }, default);
+    }
+
+    /// <summary>Where request <paramref name="id"/> stands, for its asker, whose poll keeps it alive.</summary>
+    public ControlRequestOutcomeDto Poll(string id, string secret)
+    {
+        EndLapsed();
+        if (TicketOf(id, secret) is null)
         {
             return new ControlRequestOutcomeDto { State = ControlRequestState.Unknown };
         }
 
         var waiting = _requests.Seen(id);
-        switch (_requests.OutcomeOf(id))
+        var state = _requests.OutcomeOf(id) switch
         {
-            case LanInviteOutcome.Pending when waiting:
-                return new ControlRequestOutcomeDto { State = ControlRequestState.Pending };
-            case LanInviteOutcome.Declined:
-                return new ControlRequestOutcomeDto { State = ControlRequestState.Declined };
-            case LanInviteOutcome.Accepted:
-                if (!_handedOver.TryAdd(id, 0))
-                {
-                    return new ControlRequestOutcomeDto { State = ControlRequestState.Granted };
-                }
-                try
-                {
-                    await _loaded.Value.WaitAsync(cancellationToken).ConfigureAwait(false);
-                    var issued = await _grants.GrantAsync(asker.Label, cancellationToken).ConfigureAwait(false);
-                    _logger.LogInformation("{Label} ({Address}) was granted control of this node (grant {Grant})", asker.Label, asker.Address ?? "?", issued.Grant.Id);
-                    PushAccessChanged();
-                    return new ControlRequestOutcomeDto { State = ControlRequestState.Granted, Token = issued.Token };
-                }
-                catch
-                {
-                    // Not handed over after all: the asker's next poll tries again.
-                    _handedOver.TryRemove(id, out _);
-                    throw;
-                }
-            case LanInviteOutcome.Withdrawn:
-                return new ControlRequestOutcomeDto { State = ControlRequestState.Withdrawn };
-            default:
-                // Forgotten (its outcome kept past its time, or it lapsed unanswered): so is its ticket.
-                _tickets.TryRemove(id, out _);
-                _handedOver.TryRemove(id, out _);
-                return new ControlRequestOutcomeDto { State = ControlRequestState.Unknown };
-        }
+            LanInviteOutcome.Pending when waiting => ControlRequestState.Pending,
+            LanInviteOutcome.Declined => ControlRequestState.Declined,
+            LanInviteOutcome.Accepted => ControlRequestState.Granted,
+            LanInviteOutcome.Withdrawn => ControlRequestState.Withdrawn,
+            // Forgotten (its outcome kept past its time, or it lapsed unanswered).
+            _ => ControlRequestState.Unknown,
+        };
+        return new ControlRequestOutcomeDto { State = state };
     }
 
-    /// <summary>Answers request <paramref name="id"/>: true when it was the one waiting.</summary>
-    public bool Answer(string id, bool allow)
+    /// <summary>
+    /// The person at the rig typed <paramref name="code"/>, the asker's screen's, for request <paramref name="id"/>, or
+    /// declined it (null). Null when no request waits under that id. With the right code the grant is made then and there for
+    /// the asker's key, and only this answer carries the second code.
+    /// </summary>
+    public async Task<ControlAnswerReplyDto?> AnswerAsync(string id, string? code, CancellationToken cancellationToken)
     {
-        if (_requests.Answer(id, allow) is not { } answered)
+        EndLapsed();
+        if (_requests.Pending is not { } pending || pending.Id != id)
         {
-            return false;
+            return null;
         }
-        _logger.LogInformation("The request {Id} from {Label} to control this node was {Answer}", id, answered.Label, allow ? "allowed" : "declined");
+        var asker = pending.Payload;
+
+        if (code is null)
+        {
+            if (_requests.Answer(id, false) is null)
+            {
+                return null;
+            }
+            _logger.LogInformation("The request {Id} from {Label} to control this node was declined", id, asker.Label);
+            PushAccessChanged();
+            return new ControlAnswerReplyDto();
+        }
+
+        if (asker.Shown is not { } shown)
+        {
+            return null;
+        }
+        if (!shown.Entry.TryEnter(code, out var left))
+        {
+            if (left == 0 && _requests.Answer(id, false) is not null)
+            {
+                _logger.LogWarning("The request {Id} from {Label} to control this node ended: the code was typed wrong three times", id, asker.Label);
+                PushAccessChanged();
+            }
+            return new ControlAnswerReplyDto { TriesLeft = left };
+        }
+
+        if (!asker.TryClaimGrant())
+        {
+            return null;
+        }
+        LanGrant grant;
+        try
+        {
+            await LoadAsync(cancellationToken).ConfigureAwait(false);
+            grant = await _grants.GrantAsync(asker.Label, shown.Peer, cancellationToken).ConfigureAwait(false);
+        }
+        catch
+        {
+            // Not granted after all: the code can be typed again.
+            asker.ReleaseGrant();
+            throw;
+        }
+        if (_requests.Answer(id, true) is null)
+        {
+            // It lapsed while the grant was written: nothing is left behind.
+            await _grants.RevokeAsync(grant.Id, cancellationToken).ConfigureAwait(false);
+            return null;
+        }
+        _logger.LogInformation("{Label} ({Address}) was granted control of this node (grant {Grant})", asker.Label, asker.Address ?? "?", grant.Id);
         PushAccessChanged();
-        return true;
+        return new ControlAnswerReplyDto { SecondCode = shown.SecondCode, GrantId = grant.Id };
     }
 
-    /// <summary>Revokes grant <paramref name="id"/>: true when there was one. Its token or key is refused from the next request on.</summary>
+    /// <summary>A request that has waited as long as a pairing may is over, whoever is still polling it.</summary>
+    private void EndLapsed()
+    {
+        if (_requests.Pending is { } pending && _timeProvider.GetUtcNow() - pending.OfferedAt >= NodeWire.PairingLifetime && _requests.Withdraw(pending.Id))
+        {
+            _logger.LogInformation("The request {Id} from {Label} to control this node ended: nobody typed its code in time", pending.Id, pending.Label);
+            PushAccessChanged();
+        }
+    }
+
+    private ControlAsker? TicketOf(string id, string secret) =>
+        _tickets.TryGetValue(id, out var asker)
+        && CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(asker.SecretHash), Encoding.ASCII.GetBytes(HashOf(secret)))
+            ? asker
+            : null;
+
+    /// <summary>Revokes grant <paramref name="id"/>: true when there was one. Its key is refused from the next request on.</summary>
     public async Task<bool> RevokeAsync(string id, CancellationToken cancellationToken)
     {
-        await _loaded.Value.WaitAsync(cancellationToken).ConfigureAwait(false);
+        await LoadAsync(cancellationToken).ConfigureAwait(false);
         if (!await _grants.RevokeAsync(id, cancellationToken).ConfigureAwait(false))
         {
             return false;
         }
+        _connectedAt.TryRemove(id, out _);
         _logger.LogInformation("Grant {Id} was revoked", id);
         PushAccessChanged();
         return true;
     }
 
-    /// <summary>A grant made without asking, for a host that composes its own client (a test's).</summary>
-    internal async Task<LanGrantIssued> GrantAsync(string label, CancellationToken cancellationToken)
-    {
-        await _loaded.Value.WaitAsync(cancellationToken).ConfigureAwait(false);
-        return await _grants.GrantAsync(label, cancellationToken).ConfigureAwait(false);
-    }
-
     /// <summary>A grant to a key made without pairing, for a host that composes its own client (a test's).</summary>
     internal async Task<LanGrant> GrantAsync(string label, LanPeerKey peer, CancellationToken cancellationToken)
     {
-        await _loaded.Value.WaitAsync(cancellationToken).ConfigureAwait(false);
+        await LoadAsync(cancellationToken).ConfigureAwait(false);
         return await _grants.GrantAsync(label, peer, cancellationToken).ConfigureAwait(false);
     }
 
@@ -422,8 +538,9 @@ internal sealed class NodeAccess
     /// <summary>Everything about who may command the node, for the Sharing panel.</summary>
     public async Task<NodeAccessDto> DescribeAsync(NodeListening listening, CancellationToken cancellationToken)
     {
-        await _loaded.Value.WaitAsync(cancellationToken).ConfigureAwait(false);
-        var pending = _requests.Pending;
+        await LoadAsync(cancellationToken).ConfigureAwait(false);
+        EndLapsed();
+        var pending = _requests.Pending is { Payload.Shown: not null } waiting ? waiting : null;
         var allowed = new List<AllowedAppDto>();
         foreach (var (address, _) in _appsAllowed)
         {
@@ -437,7 +554,11 @@ internal sealed class NodeAccess
             {
                 Id = pending.Id, Label = pending.Label, Address = pending.Payload.Address, At = pending.OfferedAt,
             },
-            Grants = [.. _grants.All.Select(grant => new GrantDto { Id = grant.Id, Label = grant.Label, GrantedAt = grant.GrantedAt })],
+            Grants = [.. _grants.All.Select(grant => new GrantDto
+            {
+                Id = grant.Id, Label = grant.Label, GrantedAt = grant.GrantedAt,
+                ConnectedAt = _connectedAt.TryGetValue(grant.Id, out var connected) ? connected : null,
+            })],
             AppsAllowed = [.. allowed.OrderBy(app => app.Address, StringComparer.Ordinal)],
             HostsAlwaysAllowed = [.. _settings.Current.AlwaysAllowedHosts ?? []],
             Refused = [.. _refused.Values.OrderByDescending(refused => refused.LastAt)],
@@ -449,12 +570,25 @@ internal sealed class NodeAccess
     private static string HashOf(string secret) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(secret)));
 
     /// <summary>The grants, kept in the data root through the atomic writer, since every file there has more than one process on it.</summary>
-    private sealed class GrantFile(IExternal external) : ILanGrantStore
+    private sealed class GrantFile(IExternal external, ILogger logger) : ILanGrantStore
     {
         private string PathOf => Path.Combine(external.AppDataFolder.FullName, GrantsFileName);
 
-        public async ValueTask<IReadOnlyList<LanGrant>> LoadAsync(CancellationToken cancellationToken) =>
-            await external.TryReadJsonAsync(PathOf, NodeAccessJsonContext.Default.LanGrantArray, ct: cancellationToken).ConfigureAwait(false) ?? [];
+        /// <summary>
+        /// The grants, without those that are not to a key: a grant to a bearer token, from before pairing (#2981), ends at
+        /// the first start with this, said once in the log, and the file is written without it.
+        /// </summary>
+        public async ValueTask<IReadOnlyList<LanGrant>> LoadAsync(CancellationToken cancellationToken)
+        {
+            var grants = await external.TryReadJsonAsync(PathOf, NodeAccessJsonContext.Default.LanGrantArray, ct: cancellationToken).ConfigureAwait(false) ?? [];
+            LanGrant[] keyed = [.. grants.Where(static grant => grant.PeerKey is not null)];
+            if (keyed.Length != grants.Length)
+            {
+                logger.LogWarning("Ended {Count} grant(s) to a token from before pairing: each window pairs with this rig once again", grants.Length - keyed.Length);
+                await SaveAsync(keyed, cancellationToken).ConfigureAwait(false);
+            }
+            return keyed;
+        }
 
         public async ValueTask SaveAsync(IReadOnlyList<LanGrant> grants, CancellationToken cancellationToken) =>
             await external.AtomicWriteJsonAsync(PathOf, grants.ToArray(), NodeAccessJsonContext.Default.LanGrantArray, cancellationToken).ConfigureAwait(false);

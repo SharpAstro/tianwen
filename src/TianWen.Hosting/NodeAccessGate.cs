@@ -51,8 +51,8 @@ internal static class NodeAccessConventions
 
 /// <summary>
 /// The one place a command over TCP is let through or refused (P6b of docs/plans/hardware-in-the-server.md, decision
-/// 13, #1021). Seeing is free; a command needs a client of this machine (the node's socket), a grant the node holds (to
-/// the connection's key or to a token), or,
+/// 13, #1021). Seeing is free; a command needs a client of this machine (the node's socket), a grant the node holds to
+/// the key of the request's encrypted connection (#2981), or,
 /// for another application, an address or a host name the rig's owner allowed. A middleware, not a check in each route,
 /// so a route added later is gated without remembering to be: a native route that is not a read, an Alpaca PUT and a
 /// ninaAPI route that does not say it reads are commands by what they are.
@@ -93,15 +93,18 @@ internal static class NodeAccessGate
             && await access.AppMayCommandAsync(address, cancellationToken).ConfigureAwait(false);
     }
 
+    /// <summary>The scheme a 401 names: a command needs a connection from a key this rig was paired with (#2981).</summary>
+    internal const string PairingScheme = "TianWen-Pairing realm=\"tianwen\"";
+
     private static async Task RefuseAsync(HttpContext context)
     {
         var access = context.RequestServices.GetRequiredService<NodeAccess>();
         var protocol = ProtocolOf(context);
         if (protocol is NodeProtocol.Native)
         {
-            context.Response.Headers.WWWAuthenticate = "Bearer realm=\"tianwen\"";
+            context.Response.Headers.WWWAuthenticate = PairingScheme;
             await EnvelopeResults.Json(
-                ResponseEnvelope<string>.Fail("Commanding this rig needs control: ask its owner for it", StatusCodes.Status401Unauthorized),
+                ResponseEnvelope<string>.Fail("Commanding this rig needs control: ask its owner for it, and pair", StatusCodes.Status401Unauthorized),
                 HostingJsonContext.Default.ResponseEnvelopeString).ExecuteAsync(context).ConfigureAwait(false);
             return;
         }

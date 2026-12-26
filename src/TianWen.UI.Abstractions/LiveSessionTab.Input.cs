@@ -63,13 +63,9 @@ namespace TianWen.UI.Abstractions
                     return true;
 
                 // A request for control of this computer's rig, under the quit's question: Enter declines (the default,
-                // so an Enter meant for something else hands the rig to nobody), A allows, Escape answers it later.
+                // so an Enter meant for something else hands the rig to nobody), Escape answers it later.
                 case InputEvent.KeyDown(InputKey.Enter, _) when state.QuitDialog is null && state.ControlRequest is { } request:
-                    PostSignal(new AnswerControlRequestSignal(request.Id, Allow: false));
-                    return true;
-
-                case InputEvent.KeyDown(ControlRequestQuestion.AllowKey, _) when state.QuitDialog is null && state.ControlRequest is { } request:
-                    PostSignal(new AnswerControlRequestSignal(request.Id, Allow: true));
+                    PostSignal(new DeclineControlRequestSignal(request.Id));
                     return true;
 
                 case InputEvent.KeyDown(InputKey.Escape, _) when state.QuitDialog is null && state.ControlRequest is not null:

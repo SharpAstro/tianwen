@@ -1,4 +1,5 @@
 using System.Net;
+using System.Text.Json.Serialization.Metadata;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Builder;
@@ -18,31 +19,37 @@ internal static class AccessEndpoints
 {
     public static void MapAccessApi(this IEndpointRouteBuilder routes)
     {
-        routes.MapPost("/api/v1/node/control/requests", (ControlRequestDto request, HttpContext context, NodeAccess access) =>
+        routes.MapPost("/api/v1/node/control/requests", async (ControlRequestDto request, HttpContext context, NodeAccess access, CancellationToken ct) =>
         {
             if (NodeEndpoints.CameOverTheSocket(context))
             {
-                return EnvelopeResults.Json(
-                    ResponseEnvelope<ControlRequestTicketDto>.Fail("A client on this machine may command the node without a grant", 400),
+                return Refused<ControlRequestTicketDto>(new NodeAccess.Refusal(400, "A client on this machine may command the node without a grant"),
                     HostingJsonContext.Default.ResponseEnvelopeControlRequestTicketDto);
             }
-            return access.Request(request.Label, NodeAccess.AddressOf(context)) is { } ticket
+            var (ticket, refused) = await access.RequestAsync(request.Label, request.WireVersion, NodeAccess.AddressOf(context), ct);
+            return ticket is not null
                 ? EnvelopeResults.Json(ResponseEnvelope<ControlRequestTicketDto>.Accepted(ticket), HostingJsonContext.Default.ResponseEnvelopeControlRequestTicketDto)
-                : EnvelopeResults.Json(
-                    ResponseEnvelope<ControlRequestTicketDto>.Fail("The rig's owner is answering another request for control: ask again in a moment", 409),
-                    HostingJsonContext.Default.ResponseEnvelopeControlRequestTicketDto);
+                : Refused(refused, HostingJsonContext.Default.ResponseEnvelopeControlRequestTicketDto);
         }).OpenToAsk();
 
-        routes.MapPost("/api/v1/node/control/requests/{id}/poll", async (string id, ControlRequestPollDto poll, NodeAccess access, CancellationToken ct) =>
+        routes.MapPost("/api/v1/node/control/requests/{id}/key", (string id, ControlKeyDto key, NodeAccess access) =>
+        {
+            var (reveal, refused) = access.ShowKey(id, key.Secret, key.Key);
+            return reveal is not null
+                ? EnvelopeResults.Json(ResponseEnvelope<ControlRevealDto>.Ok(reveal), HostingJsonContext.Default.ResponseEnvelopeControlRevealDto)
+                : Refused(refused, HostingJsonContext.Default.ResponseEnvelopeControlRevealDto);
+        }).OpenToAsk();
+
+        routes.MapPost("/api/v1/node/control/requests/{id}/poll", (string id, ControlRequestPollDto poll, NodeAccess access) =>
             EnvelopeResults.Json(
-                ResponseEnvelope<ControlRequestOutcomeDto>.Ok(await access.PollAsync(id, poll.Secret, ct)),
+                ResponseEnvelope<ControlRequestOutcomeDto>.Ok(access.Poll(id, poll.Secret)),
                 HostingJsonContext.Default.ResponseEnvelopeControlRequestOutcomeDto)).OpenToAsk();
 
-        routes.MapPost("/api/v1/node/control/requests/{id}/answer", (string id, ControlAnswerDto answer, NodeAccess access) =>
-            access.Answer(id, answer.Allow)
-                ? EnvelopeResults.Json(ResponseEnvelope<string>.Ok(answer.Allow ? "Allowed" : "Declined"), HostingJsonContext.Default.ResponseEnvelopeString)
-                : EnvelopeResults.Json(ResponseEnvelope<string>.NotFound("No request for control waits under that id: it was answered, or its asker has gone"),
-                    HostingJsonContext.Default.ResponseEnvelopeString));
+        routes.MapPost("/api/v1/node/control/requests/{id}/answer", async (string id, ControlAnswerDto answer, NodeAccess access, CancellationToken ct) =>
+            await access.AnswerAsync(id, answer.Code, ct) is { } reply
+                ? EnvelopeResults.Json(ResponseEnvelope<ControlAnswerReplyDto>.Ok(reply), HostingJsonContext.Default.ResponseEnvelopeControlAnswerReplyDto)
+                : Refused(new NodeAccess.Refusal(404, "No request for control waits under that id: it was answered, or its asker has gone"),
+                    HostingJsonContext.Default.ResponseEnvelopeControlAnswerReplyDto));
 
         // A read, so the gate lets it through: who may command the rig is for those who may manage it, so it asks itself.
         routes.MapGet("/api/v1/node/access", async (HttpContext context, NodeAccess access, NodeListening listening, CancellationToken ct) =>
@@ -84,4 +91,7 @@ internal static class AccessEndpoints
                 ? EnvelopeResults.Json(ResponseEnvelope<string>.Ok("Ignored"), HostingJsonContext.Default.ResponseEnvelopeString)
                 : EnvelopeResults.Json(ResponseEnvelope<string>.NotFound("Nothing from that address was refused"), HostingJsonContext.Default.ResponseEnvelopeString));
     }
+
+    private static IResult Refused<T>(NodeAccess.Refusal refused, JsonTypeInfo<ResponseEnvelope<T>> typeInfo) =>
+        EnvelopeResults.Json(ResponseEnvelope<T>.Fail(refused.Words, refused.Status), typeInfo);
 }

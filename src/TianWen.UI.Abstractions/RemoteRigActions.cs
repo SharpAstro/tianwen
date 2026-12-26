@@ -86,6 +86,24 @@ namespace TianWen.UI.Abstractions
                     $"Watching {binding.Alias} at {connection.Address}. {saveWarning}");
         }
 
+        /// <summary>
+        /// Connects a rig anew after a pairing (#2981): the old connection is let go first, and the new one takes over its
+        /// view context, so the rig stays the view on show, and talks encrypted to the key just kept.
+        /// </summary>
+        public static async Task ReconnectAsync(RemoteRigConnection connection, RemoteRigRegistry rigs, ViewContexts contexts,
+            GuiAppState appState, ITimeProvider timeProvider, ILogger logger, CancellationToken cancellationToken)
+        {
+            if (rigs.Detach(connection.Binding.BindingId) is not { } old)
+            {
+                return;
+            }
+            await old.DisposeAsync().ConfigureAwait(false);
+            if (RemoteRigConnection.TryConnect(connection.Binding, contexts, appState.PeerTable, appState.RigKeys, timeProvider, logger, cancellationToken) is { } paired)
+            {
+                rigs.Attach(paired);
+            }
+        }
+
         /// <summary>How a connect-all sweep went, for the log and the notification feed.</summary>
         /// <param name="Connected">Rigs that gained a mirror on this sweep.</param>
         /// <param name="Offline">Rigs with no reachable address, whose bindings were kept anyway.</param>
@@ -263,7 +281,7 @@ namespace TianWen.UI.Abstractions
             CancellationToken cancellationToken)
         {
             var connection = RemoteRigConnection.TryConnect(
-                binding, contexts, appState.PeerTable, appState.NodeGrants, timeProvider, logger, cancellationToken);
+                binding, contexts, appState.PeerTable, appState.RigKeys, timeProvider, logger, cancellationToken);
 
             if (connection is not null)
             {

@@ -315,17 +315,17 @@ namespace TianWen.UI.Abstractions
 
         /// <summary>
         /// A request for control of this computer's rig (P6b, <see cref="ControlRequestQuestion"/>): a centred card over
-        /// everything but the quit's question, Decline the default on the right, Allow a standard button on the left, so
-        /// handing the rig to another computer is never the default. Enter declines, A allows and Escape answers later (handled in <c>.Input</c>).
+        /// everything but the quit's question, Decline the default on the right. Enter declines and Escape answers later
+        /// (handled in <c>.Input</c>).
         /// </summary>
         private void RenderControlRequest(RectF32 contentRect, PendingControlRequestDto request)
         {
             RenderQuestionCard(contentRect, "ControlRequestBackdrop", ControlRequestQuestion.Title,
                 ControlRequestQuestion.Message(request), QuestionCard.Keys(ControlRequestQuestion.KeyHint),
-                QuestionButton("Allow", Layout.ButtonKind.Standard, "ControlRequestAllow",
-                    () => PostSignal(new AnswerControlRequestSignal(request.Id, Allow: true))),
+                QuestionButton("Later", Layout.ButtonKind.Standard, "ControlRequestLater",
+                    () => PostSignal(new DismissControlRequestSignal())),
                 QuestionButton("Decline", Layout.ButtonKind.Standard, "ControlRequestDecline",
-                    () => PostSignal(new AnswerControlRequestSignal(request.Id, Allow: false))));
+                    () => PostSignal(new DeclineControlRequestSignal(request.Id))));
         }
 
         /// <summary>One question over everything (a session's prompt, a request for control, the quit's), on a <see cref="QuestionCard"/> with its two answers.</summary>

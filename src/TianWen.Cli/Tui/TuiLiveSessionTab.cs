@@ -942,25 +942,18 @@ internal sealed class TuiLiveSessionTab(
             }
         }
 
-        // A request for control of this computer's rig (P6b), under the quit's question and before the tab's own keys (A
-        // is not one of them, and Enter captures in preview): Enter declines, A allows, Escape answers it later.
+        // A request for control of this computer's rig (P6b), under the quit's question and before the tab's own keys
+        // (Enter captures in preview): Enter declines, Escape answers it later. The code is typed with 'tianwen node allow'.
         if (LiveState.ControlRequest is { } request)
         {
-            object? signal = evt switch
+            switch (evt)
             {
-                InputEvent.KeyDown(InputKey.Enter, _) => new AnswerControlRequestSignal(request.Id, Allow: false),
-                InputEvent.KeyDown(ControlRequestQuestion.AllowKey, _) => new AnswerControlRequestSignal(request.Id, Allow: true),
-                InputEvent.KeyDown(InputKey.Escape, _) => new DismissControlRequestSignal(),
-                _ => null,
-            };
-            switch (signal)
-            {
-                case AnswerControlRequestSignal answer:
-                    bus.Post(answer);
+                case InputEvent.KeyDown(InputKey.Enter, _):
+                    bus.Post(new DeclineControlRequestSignal(request.Id));
                     NeedsRedraw = true;
                     return;
-                case DismissControlRequestSignal dismiss:
-                    bus.Post(dismiss);
+                case InputEvent.KeyDown(InputKey.Escape, _):
+                    bus.Post(new DismissControlRequestSignal());
                     NeedsRedraw = true;
                     return;
             }

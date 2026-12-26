@@ -27,20 +27,19 @@ namespace TianWen.RemoteClient
         private readonly LanDeviceKey? _own;
         private readonly LanPeerKey? _rig;
 
-        private NodeTransport(Uri baseAddress, string? socketPath, NodeGrant grant, LanDeviceKey? own = null, LanPeerKey? rig = null)
+        private NodeTransport(Uri baseAddress, string? socketPath, LanDeviceKey? own = null, LanPeerKey? rig = null)
         {
             BaseAddress = baseAddress;
             SocketPath = socketPath;
-            Grant = grant;
             _own = own;
             _rig = rig;
         }
 
         /// <summary>
-        /// A node on the network, at <paramref name="address"/> (its HTTP root), presenting <paramref name="grant"/> on every
-        /// request and socket once it holds a token: over TCP a node refuses a command without one (P6b, #1021).
+        /// A node on the network, at <paramref name="address"/> (its HTTP root), over plain HTTP: this client sees it and
+        /// commands nothing, since a command needs an encrypted connection from a key the node granted (#2981).
         /// </summary>
-        public static NodeTransport OverTcp(Uri address, NodeGrant? grant = null) => new NodeTransport(address, socketPath: null, grant ?? new NodeGrant());
+        public static NodeTransport OverTcp(Uri address) => new NodeTransport(address, socketPath: null);
 
         /// <summary>
         /// A rig whose key this client holds (#2981), at <paramref name="address"/>: every connection is encrypted to that
@@ -49,16 +48,41 @@ namespace TianWen.RemoteClient
         /// throws). <paramref name="own"/> is the caller's, and outlives the transport.
         /// </summary>
         public static NodeTransport OverTcp(Uri address, LanDeviceKey own, LanPeerKey rig) =>
-            new NodeTransport(address, socketPath: null, new NodeGrant(), own, rig);
+            new NodeTransport(address, socketPath: null, own, rig);
 
         /// <summary>The node listening on <paramref name="socketPath"/>, this machine's own, which needs no grant.</summary>
-        public static NodeTransport OverSocket(string socketPath) => new NodeTransport(NodeSocket.BaseAddress, socketPath, new NodeGrant());
+        public static NodeTransport OverSocket(string socketPath) => new NodeTransport(NodeSocket.BaseAddress, socketPath);
+
+        /// <summary>Whether every connection to the node is encrypted to a key this client holds for it.</summary>
+        public bool IsEncrypted => _rig is not null;
 
         /// <summary>
-        /// The control this client holds on the node. Over TCP it goes with every request and socket; over the socket it is
-        /// never needed, since a client of this machine may command it anyway.
+        /// The client a pairing talks to this node through (<see cref="PairingClient"/>), the caller's to dispose: no
+        /// redirect, no proxy, and no more of an answer than <see cref="PairingClient.MostOfAnAnswer"/>. It goes encrypted
+        /// when this transport does, except with <paramref name="overPlain"/>: only for a rig that answered with another
+        /// key, and only because a person asked to pair with it again.
         /// </summary>
-        public NodeGrant Grant { get; }
+        public PairingClient CreatePairingClient(ITimeProvider timeProvider, bool overPlain = false)
+        {
+            if (SocketPath is not null)
+            {
+                throw new InvalidOperationException("A client on this machine needs no pairing");
+            }
+            SocketsHttpHandler? handler = _rig is not null && !overPlain
+                ? CreateEncryptedHandler(DecompressionMethods.None)
+                : new SocketsHttpHandler { UseProxy = false, ConnectTimeout = ConnectLimit };
+            try
+            {
+                handler.AllowAutoRedirect = false;
+                var client = new PairingClient(handler, BaseAddress, timeProvider);
+                handler = null;
+                return client;
+            }
+            finally
+            {
+                handler?.Dispose();
+            }
+        }
 
         /// <summary>The root every request is made against. For a socket, only its host reaches the node.</summary>
         public Uri BaseAddress { get; }
@@ -72,47 +96,13 @@ namespace TianWen.RemoteClient
         /// </summary>
         public HttpClient CreateHttpClient()
         {
-            if (SocketPath is null && _rig is not null)
-            {
-                // Handed to the grant's handler, and that to the client, which disposes both. Nulled once handed on.
-                SocketsHttpHandler? encrypted = CreateEncryptedHandler(DecompressionMethods.Brotli | DecompressionMethods.GZip);
-                NodeGrant.Handler? grantedOver = null;
-                try
-                {
-                    grantedOver = new NodeGrant.Handler(Grant, encrypted);
-                    encrypted = null;
-                    var overEncrypted = new HttpClient(grantedOver) { BaseAddress = BaseAddress, Timeout = NodeTimeouts.ClientBackstop };
-                    grantedOver = null;
-                    return overEncrypted;
-                }
-                finally
-                {
-                    grantedOver?.Dispose();
-                    encrypted?.Dispose();
-                }
-            }
-
-            if (SocketPath is null)
-            {
+            // Handed to the client, which disposes it. Nulled once it is, the form CA2000 can follow.
+            SocketsHttpHandler? handler = SocketPath is { } path ? NodeSocket.CreateHandler(path)
                 // Over TCP a client takes a linear frame compressed (P4 part 3 of docs/plans/hardware-in-the-server.md):
                 // on WiFi or 100 Mbit that roughly halves a frame's transfer. The socket never asks, since there a copy is
                 // cheaper than any codec, and the node never compresses a frame there anyway.
-                // The grant is read as each request goes, so one granted after this client was made applies at once.
-                NodeGrant.Handler? granted = new NodeGrant.Handler(Grant, DecompressionMethods.Brotli | DecompressionMethods.GZip);
-                try
-                {
-                    var overTcp = new HttpClient(granted) { BaseAddress = BaseAddress, Timeout = NodeTimeouts.ClientBackstop };
-                    granted = null;
-                    return overTcp;
-                }
-                finally
-                {
-                    granted?.Dispose();
-                }
-            }
-
-            // Handed to the client, which disposes it. Nulled once it is, the form CA2000 can follow.
-            SocketsHttpHandler? handler = NodeSocket.CreateHandler(SocketPath);
+                : _rig is not null ? CreateEncryptedHandler(DecompressionMethods.Brotli | DecompressionMethods.GZip)
+                : new SocketsHttpHandler { AutomaticDecompression = DecompressionMethods.Brotli | DecompressionMethods.GZip };
             try
             {
                 var client = new HttpClient(handler) { BaseAddress = BaseAddress, Timeout = NodeTimeouts.ClientBackstop };
@@ -168,14 +158,14 @@ namespace TianWen.RemoteClient
             SocketsHttpHandler? handler = CreateOwnHandler();
             if (handler is null)
             {
-                return new TianWenEventStream(BaseAddress, timeProvider, logger, grant: Grant);
+                return new TianWenEventStream(BaseAddress, timeProvider, logger);
             }
             HttpMessageInvoker? invoker = null;
             try
             {
                 invoker = new HttpMessageInvoker(handler);
                 handler = null;
-                var stream = new TianWenEventStream(BaseAddress, timeProvider, logger, invoker: invoker, grant: SocketPath is null ? Grant : null);
+                var stream = new TianWenEventStream(BaseAddress, timeProvider, logger, invoker: invoker);
                 invoker = null;
                 return stream;
             }
@@ -217,10 +207,6 @@ namespace TianWen.RemoteClient
                     handler = null;
                 }
                 socket = new ClientWebSocket();
-                if (SocketPath is null)
-                {
-                    Grant.Present(socket.Options);
-                }
                 await socket.ConnectAsync(endpoint, invoker, cancellationToken).ConfigureAwait(false);
                 var stream = new NodeFrameStream(socket, invoker, timeProvider);
                 socket = null;

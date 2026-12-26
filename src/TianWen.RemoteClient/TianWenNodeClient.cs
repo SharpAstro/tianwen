@@ -285,26 +285,13 @@ namespace TianWen.RemoteClient
         // ---------------------------------------------------------------------------------
 
         /// <summary>
-        /// <c>POST /node/control/requests</c>: asks the rig's machine for control, as <paramref name="label"/>. A 202 carries
-        /// the request's id and the secret to poll it with (<see cref="PollControlRequestAsync"/>); a 409 says another request
-        /// is being answered.
+        /// <c>POST /node/control/requests/{id}/answer</c>, from the rig's machine or a client granted control: the code the
+        /// asking window shows, or null to decline. With the right code the answer carries the second code, to be typed on
+        /// that window, and with a wrong one the tries left. Asking itself is <see cref="PairingClient"/>'s.
         /// </summary>
-        public Task<NodeResult<ControlRequestTicketDto>> RequestControlAsync(string label, CancellationToken cancellationToken) =>
-            SendJsonAsync(HttpMethod.Post, "api/v1/node/control/requests", new ControlRequestDto { Label = label },
-                HostingJsonContext.Default.ControlRequestDto, HostingJsonContext.Default.ResponseEnvelopeControlRequestTicketDto, _timeouts.Control, cancellationToken);
-
-        /// <summary>
-        /// <c>POST /node/control/requests/{id}/poll</c>: where the request stands, which also keeps it alive; poll it every
-        /// <see cref="NodeWire.ControlRequestPollInterval"/>. Once granted, the first answer after carries the token.
-        /// </summary>
-        public Task<NodeResult<ControlRequestOutcomeDto>> PollControlRequestAsync(ControlRequestTicketDto ticket, CancellationToken cancellationToken) =>
-            SendJsonAsync(HttpMethod.Post, $"api/v1/node/control/requests/{Uri.EscapeDataString(ticket.Id)}/poll", new ControlRequestPollDto { Secret = ticket.Secret },
-                HostingJsonContext.Default.ControlRequestPollDto, HostingJsonContext.Default.ResponseEnvelopeControlRequestOutcomeDto, _timeouts.Control, cancellationToken);
-
-        /// <summary><c>POST /node/control/requests/{id}/answer</c>: allows or declines a request, from the rig's machine or a client granted control.</summary>
-        public Task<NodeResult<string>> AnswerControlRequestAsync(string id, bool allow, CancellationToken cancellationToken) =>
-            SendJsonAsync(HttpMethod.Post, $"api/v1/node/control/requests/{Uri.EscapeDataString(id)}/answer", new ControlAnswerDto { Allow = allow },
-                HostingJsonContext.Default.ControlAnswerDto, HostingJsonContext.Default.ResponseEnvelopeString, _timeouts.Control, cancellationToken);
+        public Task<NodeResult<ControlAnswerReplyDto>> AnswerControlRequestAsync(string id, string? code, CancellationToken cancellationToken) =>
+            SendJsonAsync(HttpMethod.Post, $"api/v1/node/control/requests/{Uri.EscapeDataString(id)}/answer", new ControlAnswerDto { Code = code },
+                HostingJsonContext.Default.ControlAnswerDto, HostingJsonContext.Default.ResponseEnvelopeControlAnswerReplyDto, _timeouts.Control, cancellationToken);
 
         /// <summary><c>GET /node/access</c>: who may command the node and who was refused, for the Sharing panel.</summary>
         public Task<NodeResult<NodeAccessDto>> GetAccessAsync(CancellationToken cancellationToken) =>

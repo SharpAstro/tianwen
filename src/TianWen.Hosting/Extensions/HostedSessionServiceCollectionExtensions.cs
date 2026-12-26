@@ -88,6 +88,8 @@ public static class HostedSessionServiceCollectionExtensions
         // registers its own first.
         services.TryAddSingleton<LAN.Lib.IHostNameResolver, LAN.Lib.DnsHostNameResolver>();
         services.AddSingleton<NodeAccess>();
+        // Ends a grant from before pairing at the node's start (#2981), not at whoever happens to ask first.
+        services.AddHostedService<NodeAccessStart>();
         // The crash journal (P1 of docs/plans/hardware-in-the-server.md): kept only by a node that says where, which
         // tianwen-server does beside its socket. Registered FIRST of the hosted services so it stops LAST, after the
         // run and the hub's cameras have come down, and writes what is left of them.

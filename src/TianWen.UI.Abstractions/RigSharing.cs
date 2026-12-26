@@ -8,10 +8,11 @@ namespace TianWen.UI.Abstractions;
 /// whether this client may (its own node always; a rig once it granted this client control), where this client's own
 /// request for control stands, and, when this client may manage the rig, who else may: the Sharing panel's read.
 /// </summary>
-public sealed record RigSharing(bool MayCommand, ControlAsk Ask, NodeAccessDto? Access)
+public sealed record RigSharing(bool MayCommand, ControlAsk Ask, NodeAccessDto? Access, bool AnotherKey = false)
 {
     /// <summary>A node, as its connection knows it now.</summary>
-    public static RigSharing Of(NodeConnection node) => new RigSharing(node.MayCommand, node.Ask, node.Access);
+    public static RigSharing Of(NodeConnection node) => new RigSharing(node.MayCommand, node.Ask, node.Access,
+        node.Mirror.Contact.Refusal == TianWen.Lib.Sequencing.NodeContactRefusal.AnotherKey);
 
     /// <summary>
     /// The machine's share setting against what the node does now, in ONE wording for the Sharing panel and
@@ -28,7 +29,17 @@ public sealed record RigSharing(bool MayCommand, ControlAsk Ask, NodeAccessDto? 
     };
 
     /// <summary>Whether this client is asking for control now, so the card offers to stop in place of asking.</summary>
-    public bool IsAsking => Ask.State is ControlAskState.Asking;
+    public bool IsAsking => Ask.IsOpen;
+
+    /// <summary>
+    /// What the card's button says, or null for none: a rig this client only watches is asked for control; one that answers
+    /// with another key than it was paired with is paired again only because a person says so.
+    /// </summary>
+    public string? Offer(bool isOnline) =>
+        IsAsking ? "Stop asking"
+        : AnotherKey ? "Pair again"
+        : !MayCommand && isOnline ? "Ask to control"
+        : null;
 
     /// <summary>The card's one line: who may command the rig, or, for a rig this client only watches, where its request stands.</summary>
     public string Describe(bool isLocal)
@@ -37,9 +48,15 @@ public sealed record RigSharing(bool MayCommand, ControlAsk Ask, NodeAccessDto? 
         {
             return Ask switch
             {
+                { State: ControlAskState.Asking, Code: { } code, RigName: var rig } =>
+                    $"Type {code} on {rig}: in its window, or with 'tianwen node allow {code.Replace(" ", "")}' there",
                 { State: ControlAskState.Asking } => "Asking its owner for control",
+                { State: ControlAskState.AwaitingSecondCode, TriesLeft: { } left and < LAN.Lib.LanCodeEntry.DefaultTries } =>
+                    $"That is not the code on the rig's screen: {left} {(left == 1 ? "try" : "tries")} left",
+                { State: ControlAskState.AwaitingSecondCode } => "The code was right there: now type the code the rig shows",
                 { State: ControlAskState.Declined } => "Watching: its owner declined control",
                 { State: ControlAskState.Failed, Message: { } why } => $"Watching: {why}",
+                _ when AnotherKey => "Not paired with the key it answers with now",
                 _ => "Watching: this computer may not command it",
             };
         }

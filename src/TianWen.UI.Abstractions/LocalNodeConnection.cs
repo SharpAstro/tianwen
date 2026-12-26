@@ -18,12 +18,16 @@ namespace TianWen.UI.Abstractions;
 public sealed class LocalNodeConnection : NodeConnection
 {
     private readonly GuiAppState _app;
+    private readonly RigKeys? _keys;
+    private readonly ITimeProvider _timeProvider;
 
     private LocalNodeConnection(ViewContext local, NodeTransport transport, NodeInfoDto node, LocalNodeOutcome outcome, string? modeNote,
-        GuiAppState app, NodeGrants? grants, ITimeProvider timeProvider, ILogger logger, CancellationToken cancellationToken)
-        : base(local, transport, promptsApp: app, grants, timeProvider, logger, cancellationToken)
+        GuiAppState app, RigKeys? keys, ITimeProvider timeProvider, ILogger logger, CancellationToken cancellationToken)
+        : base(local, transport, promptsApp: app, keys, timeProvider, logger, cancellationToken)
     {
         _app = app;
+        _keys = keys;
+        _timeProvider = timeProvider;
         Node = node;
         Outcome = outcome;
         ModeNote = modeNote;
@@ -46,6 +50,21 @@ public sealed class LocalNodeConnection : NodeConnection
 
     private protected override string Name => "this computer's node";
 
+    private protected override string PairingName => "this computer's node";
+
+    /// <summary>
+    /// The node, under another account on loopback, connected to anew once this client paired with it: this connection is
+    /// let go first, since the new one takes over the local view, and the node is found again by its node id, encrypted to
+    /// the key kept for it.
+    /// </summary>
+    public async Task<LocalNodeConnection> ReconnectPairedAsync(ViewContexts contexts, CancellationToken cancellationToken)
+    {
+        var address = Transport.BaseAddress;
+        await DisposeAsync().ConfigureAwait(false);
+        var transport = _keys?.TransportFor(Node.NodeId, address) ?? NodeTransport.OverTcp(address);
+        return new LocalNodeConnection(contexts.Local, transport, Node, Outcome, ModeNote, _app, _keys, _timeProvider, Logger, cancellationToken);
+    }
+
     private protected override void OnProfileRead(Profile profile) => _app.ActiveProfile = profile;
 
     private protected override Profile? ProfileOnView => _app.ActiveProfile;
@@ -56,10 +75,10 @@ public sealed class LocalNodeConnection : NodeConnection
     /// the launcher's reason, in words a user can act on, when there is no node to reach (a broken install, a node that
     /// did not come up).
     /// </summary>
-    /// <param name="grants">Where this client keeps the control it was granted on a node it reaches over TCP: a node
-    /// under another account, on loopback, which is the LAN to it (P6b). Null keeps none.</param>
+    /// <param name="keys">The keys of the nodes this client paired with, for one it reaches over TCP: a node under another
+    /// account, on loopback, which is the LAN to it (P6b). Null keeps none.</param>
     public static async Task<(LocalNodeConnection? Connection, string Message)> FindOrStartAsync(
-        ViewContexts contexts, GuiAppState app, LocalNodeOptions options, NodeGrants? grants, ITimeProvider timeProvider,
+        ViewContexts contexts, GuiAppState app, LocalNodeOptions options, RigKeys? keys, ITimeProvider timeProvider,
         ILogger logger, CancellationToken cancellationToken)
     {
         var found = await new LocalNodeLauncher(options, timeProvider, logger).FindOrStartAsync(cancellationToken).ConfigureAwait(false);
@@ -70,12 +89,12 @@ public sealed class LocalNodeConnection : NodeConnection
         }
 
         contexts.Local.NodeId = node.NodeId;
-        if (transport.SocketPath is null && grants?.TokenOf(node.NodeId) is { } token)
+        if (transport.SocketPath is null && keys is not null)
         {
-            transport.Grant.Token = token;
+            transport = keys.TransportFor(node.NodeId, transport.BaseAddress);
         }
         logger.LogInformation("This computer's node {NodeId} ({Outcome}): {Message}", node.NodeId, found.Outcome, found.Message);
-        return (new LocalNodeConnection(contexts.Local, transport, node, found.Outcome, found.ModeNote, app, grants, timeProvider, logger, cancellationToken),
+        return (new LocalNodeConnection(contexts.Local, transport, node, found.Outcome, found.ModeNote, app, keys, timeProvider, logger, cancellationToken),
             found.Message);
     }
 }

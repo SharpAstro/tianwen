@@ -381,10 +381,8 @@ namespace TianWen.UI.Abstractions
             if (access.Pending is { } pending && Room())
             {
                 Entry($"{ControlRequestQuestion.Who(pending)} asks to control this rig",
-                    SharingButton("Allow", $"Sharing:{shown.Title}:AllowRequest", style,
-                        () => bus.Post(new AnswerControlRequestSignal(pending.Id, Allow: true, binding)), warn: true),
                     SharingButton("Decline", $"Sharing:{shown.Title}:DeclineRequest", style,
-                        () => bus.Post(new AnswerControlRequestSignal(pending.Id, Allow: false, binding))));
+                        () => bus.Post(new DeclineControlRequestSignal(pending.Id, binding))));
             }
             foreach (var grant in access.Grants)
             {
@@ -1093,13 +1091,13 @@ namespace TianWen.UI.Abstractions
             if (card.Sharing is { } sharing)
             {
                 var line = Layout.Builder.Text(sharing.Describe(card.IsLocal), BaseFontSize * 0.85f, words.DimText).WStar().HStar();
-                Row(bus is not null && !sharing.MayCommand && card.IsOnline
-                    ? Layout.Builder.HStack(line, SharingButton(sharing.IsAsking ? "Stop asking" : "Ask to control",
-                            $"HomeAsk:{card.Title}", style, sharing.IsAsking
-                                ? () => bus.Post(new CancelControlAskSignal(card.BindingId))
-                                : () => bus.Post(new AskForControlSignal(card.BindingId))))
+                var offer = bus is not null ? sharing.Offer(card.IsOnline) : null;
+                Row(bus is not null && offer is not null
+                    ? Layout.Builder.HStack(line, SharingButton(offer, $"HomeAsk:{card.Title}", style, sharing.IsAsking
+                            ? () => bus.Post(new CancelControlAskSignal(card.BindingId))
+                            : () => bus.Post(new AskForControlSignal(card.BindingId))))
                         .WithGap(6f)
-                    : line, bus is not null && !sharing.MayCommand && card.IsOnline ? MathF.Max(DetailRowHeight, GuiTheme.Metrics.ButtonHeight) : DetailRowHeight);
+                    : line, offer is not null ? MathF.Max(DetailRowHeight, GuiTheme.Metrics.ButtonHeight) : DetailRowHeight);
             }
 
             if (card.Prompt is { } prompt)

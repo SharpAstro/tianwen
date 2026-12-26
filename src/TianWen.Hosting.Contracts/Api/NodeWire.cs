@@ -16,12 +16,13 @@ namespace TianWen.Hosting.Api;
 public static class NodeWire
 {
     /// <summary>
-    /// 4: a focus position the node has none of is null, never -1 (#1764), so a client of wire 3, whose focus position is a
+    /// 5: a window and a rig pair by two typed codes and talk encrypted (#2981): the ask carries the asker's key and there
+    /// is no bearer token, so neither side can ask the other for control across this line. 4: a focus position the node has none of is null, never -1 (#1764), so a client of wire 3, whose focus position is a
     /// required number, cannot read a camera or focuser without one. 3: over TCP a command needs a grant (P6b, decision 13,
     /// #1021), so a client of wire 2 sees a rig and every command it sends is refused. 2: the native state plane sends an unknown number as null, never 0 (P5b part 2), so a client
     /// of wire 1, whose fields are required numbers, cannot read it.
     /// </summary>
-    public const int Version = 4;
+    public const int Version = 5;
 
     /// <summary>The TCP port a node listens on for the LAN: a node run by hand, or one whose rig is shared.</summary>
     public const int LanPort = 1888;
@@ -78,6 +79,9 @@ public static class NodeWire
 
     /// <summary>How long a request for control waits without a poll before it is withdrawn: its asker has gone.</summary>
     public static readonly System.TimeSpan ControlRequestLapse = System.TimeSpan.FromSeconds(15);
+
+    /// <summary>How long a pairing waits for its codes, on both sides, before it is over.</summary>
+    public static readonly System.TimeSpan PairingLifetime = System.TimeSpan.FromMinutes(5);
 
     /// <summary>
     /// How long a mount's axis keeps moving after the last <c>POST /api/v1/devices/mount/move-axis</c> that asked for it:

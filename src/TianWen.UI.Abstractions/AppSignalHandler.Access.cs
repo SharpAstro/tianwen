@@ -2,6 +2,7 @@ using System;
 using System.Threading;
 using System.Threading.Tasks;
 using DIR.Lib;
+using TianWen.Hosting.Api;
 using TianWen.Hosting.Dto;
 using TianWen.Lib.Sequencing;
 using TianWen.RemoteClient;
@@ -13,10 +14,10 @@ namespace TianWen.UI.Abstractions
     public partial class AppSignalHandler
     {
         /// <summary>
-        /// What a request for control from this computer is labelled on the rig's machine: the computer, which is who a
-        /// person answering it knows.
+        /// What a request for control from this computer is labelled on the rig's machine: the computer's name, which is who
+        /// a person answering it knows. The rig takes it only in the form a computer's name has.
         /// </summary>
-        internal static string ControlRequestLabel => $"{Environment.MachineName}, TianWen";
+        internal static string ControlRequestLabel => Environment.MachineName;
 
         /// <summary>Wires asking for control and managing who may command a node.</summary>
         private void SubscribeAccess(SignalBus bus)
@@ -24,19 +25,27 @@ namespace TianWen.UI.Abstractions
             bus.Subscribe<AskForControlSignal>(sig =>
             {
                 if (NodeOrSay(sig.BindingId) is not { } node) return;
-                if (node.MayCommand)
+                if (node.MayCommand && node.Mirror.Contact.Refusal != NodeContactRefusal.AnotherKey)
                 {
                     Notify(NotificationSeverity.Info, $"This computer already controls {NameOf(node)}");
                     return;
                 }
-                Notify(NotificationSeverity.Info,
-                    $"Asking {NameOf(node)} for control: its owner answers on the rig, or with 'tianwen node allow' there");
+                if (node.Ask.IsOpen)
+                {
+                    return;
+                }
+                // The codes are never put into a note: the view of the rig shows them, and a note may be written to the log.
+                Notify(NotificationSeverity.Info, $"Asking {NameOf(node)} for control: type the code this computer shows on the rig");
                 RunTracked("AskForControl", "Asking for control failed", async ct =>
                 {
-                    await node.AskForControlAsync(ControlRequestLabel, ct).ConfigureAwait(false);
+                    if (await node.AskForControlAsync(ControlRequestLabel, ct).ConfigureAwait(false))
+                    {
+                        Notify(NotificationSeverity.Info, $"This computer is paired with {NameOf(node)}");
+                        await ConnectAnewAsync(node, ct).ConfigureAwait(false);
+                        return;
+                    }
                     var (severity, said) = node.Ask switch
                     {
-                        { State: ControlAskState.None } when node.MayCommand => (NotificationSeverity.Info, $"This computer controls {NameOf(node)} now"),
                         { State: ControlAskState.Declined } => (NotificationSeverity.Warning, $"{NameOf(node)} declined control"),
                         { State: ControlAskState.Failed, Message: var why } => (NotificationSeverity.Warning, $"{NameOf(node)} did not grant control: {why}"),
                         _ => (NotificationSeverity.Info, $"Stopped asking {NameOf(node)} for control"),
@@ -45,25 +54,21 @@ namespace TianWen.UI.Abstractions
                 }, onFinally: () => _appState.NeedsRedraw = true);
             });
 
+            bus.Subscribe<TypeSecondCodeSignal>(sig =>
+            {
+                if (NodeOrSay(sig.BindingId) is not { } node) return;
+                if (!node.TypeSecondCode(sig.Code))
+                {
+                    Notify(NotificationSeverity.Warning, $"{NameOf(node)} has not shown a code to type here yet");
+                }
+                _appState.NeedsRedraw = true;
+            });
+
             bus.Subscribe<CancelControlAskSignal>(sig => ConnectionOf(sig.BindingId)?.CancelAsk());
 
-            bus.Subscribe<AnswerControlRequestSignal>(sig =>
-            {
-                if (ManagedNodeOrSay(sig.BindingId) is not { } node) return;
-                if (sig.BindingId is null)
-                {
-                    // Answered here, so the question drawn over this computer's view is done with.
-                    LocalLiveSession.ControlRequest = null;
-                }
-                RunTracked("AnswerControlRequest", "Answering the request for control failed", async ct =>
-                {
-                    var answered = await node.Client.AnswerControlRequestAsync(sig.RequestId, sig.Allow, ct).ConfigureAwait(false);
-                    Notify(answered.IsSuccess ? NotificationSeverity.Info : NotificationSeverity.Warning, answered.IsSuccess
-                        ? sig.Allow ? "Allowed: it controls the rig once its window collects the grant" : "Declined"
-                        : answered.Error ?? "The request was not answered");
-                    await node.RefreshAccessNowAsync(ct).ConfigureAwait(false);
-                }, onFinally: () => _appState.NeedsRedraw = true);
-            });
+            bus.Subscribe<TypeControlCodeSignal>(sig => AnswerControl(sig.BindingId, sig.RequestId, sig.Code));
+
+            bus.Subscribe<DeclineControlRequestSignal>(sig => AnswerControl(sig.BindingId, sig.RequestId, code: null));
 
             // Answered later, from the Sharing panel: the question goes, and does not come back for this request.
             bus.Subscribe<DismissControlRequestSignal>(_ => LocalLiveSession.ControlRequest = null);
@@ -96,6 +101,58 @@ namespace TianWen.UI.Abstractions
                     await node.RefreshAccessNowAsync(ct).ConfigureAwait(false);
                 }, onFinally: () => _appState.NeedsRedraw = true);
             });
+        }
+
+        /// <summary>
+        /// Connects to <paramref name="node"/> anew, over an encrypted connection to the key just kept (#2981): the old
+        /// connection is disposed first, the new one takes the same view.
+        /// </summary>
+        private async Task ConnectAnewAsync(NodeConnection node, CancellationToken cancellationToken)
+        {
+            if (node is RemoteRigConnection rig)
+            {
+                await RemoteRigActions.ReconnectAsync(rig, _rigs, _contexts, _appState, _timeProvider, _logger, cancellationToken).ConfigureAwait(false);
+                return;
+            }
+            if (node is LocalNodeConnection local && ReferenceEquals(_appState.LocalNode, local))
+            {
+                _appState.LocalNode = await local.ReconnectPairedAsync(_contexts, cancellationToken).ConfigureAwait(false);
+                _appState.NeedsRedraw = true;
+            }
+        }
+
+        /// <summary>The person here typed the code that the asking window shows (<paramref name="code"/>), or declined (null).</summary>
+        private void AnswerControl(Guid? bindingId, string requestId, string? code)
+        {
+            if (ManagedNodeOrSay(bindingId) is not { } node) return;
+            var asker = node.Access?.Pending is { } pending && pending.Id == requestId ? pending.Label : MachineNames.Unnamed;
+            if (code is null && bindingId is null)
+            {
+                // Declined here, so the question drawn over this computer's view is done with.
+                LocalLiveSession.ControlRequest = null;
+            }
+            RunTracked("AnswerControlRequest", "Answering the request for control failed", async ct =>
+            {
+                var answered = await node.Client.AnswerControlRequestAsync(requestId, code, ct).ConfigureAwait(false);
+                if (answered is not { IsSuccess: true, Value: { } reply })
+                {
+                    Notify(NotificationSeverity.Warning, answered.Error ?? "The request was not answered");
+                }
+                else
+                {
+                    node.Reply = new ControlReply(requestId, asker, reply.SecondCode is { } second ? MachineNames.Spaced(second) : null,
+                        reply.GrantId, reply.TriesLeft);
+                    Notify(NotificationSeverity.Info, code is null ? "Declined"
+                        : reply.SecondCode is not null ? $"That code is right: now type the code this rig shows on {asker}"
+                        : reply.TriesLeft > 0 ? $"That is not the code {asker} shows: {reply.TriesLeft} {(reply.TriesLeft == 1 ? "try" : "tries")} left"
+                        : "That was the third wrong code, so the request is over");
+                    if (reply.SecondCode is not null && bindingId is null)
+                    {
+                        LocalLiveSession.ControlRequest = null;
+                    }
+                }
+                await node.RefreshAccessNowAsync(ct).ConfigureAwait(false);
+            }, onFinally: () => _appState.NeedsRedraw = true);
         }
 
         /// <summary>One act of managing who may command a node, answered by the node, then read again.</summary>
