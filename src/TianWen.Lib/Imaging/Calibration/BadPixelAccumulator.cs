@@ -51,9 +51,9 @@ namespace TianWen.Lib.Imaging.Calibration
         /// <summary>
         /// Fraction of accumulated frames a pixel must be an outlier in to be flagged. 0.8 leaves
         /// slack for the frames where a dithered star happens to sit on the pixel, a cloud flattens
-        /// the scene, or clipping hides the defect, while staying far above what dithered stars can
-        /// reach: with the translation spread <see cref="BuildMask"/> demands, a star's core covers
-        /// any one sensor pixel in well under half the frames.
+        /// the scene, or clipping hides the defect. A star stands on one sensor pixel in no more frames
+        /// than show the sky in one place, which <see cref="BuildMask"/> holds to <see cref="MostInOnePlace"/>,
+        /// below this bar but not far below it. The weak vote's bar is lower (<see cref="MinWeakOutlierFraction"/>).
         /// </summary>
         public const float MinOutlierFraction = 0.8f;
 
@@ -89,8 +89,10 @@ namespace TianWen.Lib.Imaging.Calibration
         /// <para><b>Why a second vote and not a mean.</b> A star crossing a pixel in a third of the frames moves
         /// a mean by a third of its core, so a mean flags stars; a vote counts it as a third of the frames
         /// whatever its brightness. At 1.5 sigma pure noise votes in about 7 % of frames and a pixel 2 sigma warm
-        /// in about 69 %; <see cref="MinWeakOutlierFraction"/> sits between them with room on both sides, and
-        /// above the third of the frames a dithered star can occupy (see <see cref="MostInOnePlace"/>).</para>
+        /// in about 69 %; <see cref="MinWeakOutlierFraction"/> sits between them with room on both sides. It does
+        /// not keep every star out: a map is built with up to <see cref="MostInOnePlace"/> of the frames in one
+        /// place, and between the two fractions only the guard that a defect stands alone (<see cref="Beside"/>)
+        /// keeps a star out of the map.</para>
         ///
         /// <para><b>Why the LOCAL residual's spread.</b> The strong vote scales by the MAD of the frame's values,
         /// which a nebula or a gradient inflates several-fold (deliberately: it errs safe). A weak vote on that

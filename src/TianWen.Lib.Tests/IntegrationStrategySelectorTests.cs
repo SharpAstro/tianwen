@@ -150,6 +150,17 @@ public class IntegrationStrategySelectorTests
         IntegrationStrategySelector.Pick(probe with { InOnePlace = 0.75f }, preferred: IntegrationStrategyKind.BayerDrizzle).Chosen.Kind.ShouldBe(IntegrationStrategyKind.BayerDrizzle);
     }
 
+    /// <summary>A workbench step, and a run with <c>--nominal-host</c>, asks this computer about the strategy a second time; a drizzle asked for by name runs there too.</summary>
+    [Theory]
+    [InlineData(IntegrationStrategyKind.BayerDrizzle)]
+    [InlineData(IntegrationStrategyKind.TilePipelinedDrizzle)]
+    public void ADrizzleStatedForFramesInOnePlaceRunsOnTheNominalHostPath(IntegrationStrategyKind kind)
+    {
+        var probe = BigGroup(ramBytes: 16L * 1024 * 1024 * 1024, sensor: SensorType.RGGB) with { InOnePlace = 1f };
+
+        IntegrationStrategySelector.PickForHost(probe, nominalHost: true, frames: probe.FrameCount, preferred: kind).Chosen.Kind.ShouldBe(kind);
+    }
+
     [Fact]
     public void BigGroup_Monochrome_GatesOutBayerDrizzleBySensorType()
     {

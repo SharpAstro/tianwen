@@ -280,9 +280,10 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
                           "when its tiles are still on disk AND the session ledger (stats/sessions.jsonl) says it " +
                           "was built from the same inputs and recipe -- every light's path, size and mtime, the " +
                           "calibration library, the output-shaping options, a recipe version that is still kept -- and its " +
-                          "retained master carries the plane the recipe now writes. So a session of recipe 5 or 6 is " +
-                          "kept under recipe 7 and not stacked again for the row stripe or the green row fix; " +
-                          "--rebuild-session makes it again. A session whose fingerprint moved is re-done from nothing (tiles, manifest " +
+                          "retained master carries the plane the recipe now writes. So a session of recipes 5 to 7 is " +
+                          "kept under recipe 8 and not stacked again for the row stripe, the green row fix or the known-defect repair; " +
+                          "--rebuild-session makes it again. One with no dark of its own whose camera has another dark is made again, " +
+                          "for that dark now counts in its calibration. A session whose fingerprint moved is re-done from nothing (tiles, manifest " +
                           "rows, master and sidecars replaced), and so is a kept session of an older recipe that " +
                           "would have to be registered again; one the ledger has never seen is kept only " +
                           "where its PSF record lists exactly today's lights. Use the SAME roots and gates as " +

@@ -59,7 +59,8 @@ public static class DatasetSessionLedger
     /// a camera that reads them at two levels are brought to one as a light is calibrated, with or without masters, so such a camera's master
     /// and tiles have no fine rows in green; sessions of recipes 5 and 6 are kept. 8 (2026-12-27, #453): a stack that demosaics repairs the
     /// sensor's known defects in every frame first, and a warm dark masks its hottest photosites instead of none, so such a master has no
-    /// coloured dots; sessions of recipes 5 to 7 are kept.
+    /// coloured dots; sessions of recipes 5 to 7 are kept, save one that has no dark of its own while its camera has another: that dark now says which
+    /// photosites are hot, so it is in the session's <see cref="CalibrationDigest"/> and a resume reads its inputs as changed and makes it again, tiles and all.
     /// </summary>
     public const int RecipeVersion = 8;
 

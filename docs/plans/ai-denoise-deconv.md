@@ -128,13 +128,15 @@ adopts it; the 2026-09-19 store's records predate that column, so its first resu
 it, and that is the price of never skipping a session whose inputs may have moved. And a MISSING
 retained master is not staleness (the tiles are right) but is work left undone, so the resume takes
 the re-register-and-retain path for it automatically, tiles untouched, the same path `--force-psf`
-uses (a session of an older recipe is made again whole instead, below). The calibration library is hashed whole rather than resolved per session, so a new dark
-invalidates every session: conservative, rare, and what makes the decision cost one stat per light.
+uses (a session of an older recipe is made again whole instead, below). The calibration is digested as each session chooses it
+(`DatasetSessionLedger.CalibrationDigest`), so only a session whose choice moved is made again.
 `DatasetSessionLedger.RecipeVersion` is bumped by hand when a bake's outputs change for identical
 inputs, the `SimbadMergeSnapshot.AlgorithmVersion` precedent; a new option that changes what a
 session produces is added to `RecipeKey`, or a resume keeps the old outputs. A bump need not cost
 every store a bake: a session of `OldestKeptRecipe` or later is left as it is, the build says which
-recipe made it, and `--rebuild-session` makes it again by name (recipe 6, #2815, keeps recipe 5's; recipe 7, #2922, keeps both).
+recipe made it, and `--rebuild-session` makes it again by name (recipe 6, #2815, keeps recipe 5's; recipe 7, #2922, keeps both;
+recipe 8, #453, keeps all three, except a session with no dark of its own whose camera has another: that dark is now part of its
+calibration digest, so a resume makes it again).
 Raise `OldestKeptRecipe` with a change that every store has to take.
 A kept session stays whole: one a resume would register again (its retained master missing, or a PSF
 record to measure from the lights) is made again, tiles and all, never given a newer stack beside them.
