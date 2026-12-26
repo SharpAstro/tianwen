@@ -21,10 +21,9 @@ on that regression.
 
 ## Why it lives outside `TianWen.slnx`
 
-Exactly like `TianWen.UI.Web` itself: this project needs a browser and a running dev server, so it
-must **not** be picked up by the solution-wide `dotnet test` that CI runs on every push. It also opts
-out of the repo's Central Package Management (carries its Playwright/xUnit versions inline). Run it
-explicitly.
+Unlike `TianWen.UI.Web` itself, which is in the solution: this project needs a browser and a running
+dev server, so it must **not** be picked up by a solution-wide `dotnet test`. Its package versions
+are central, in `Directory.Packages.props`, like every project's. Run it explicitly.
 
 ## Running
 
