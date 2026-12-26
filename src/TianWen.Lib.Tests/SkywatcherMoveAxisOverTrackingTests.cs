@@ -4,6 +4,7 @@ using System;
 using System.Collections.Specialized;
 using System.Globalization;
 using System.Linq;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using TianWen.DAL;
@@ -246,6 +247,28 @@ public class SkywatcherMoveAxisOverTrackingTests(ITestOutputHelper output)
         await driver.MoveAxisAsync(TelescopeAxis.Primary, 0, ct);
 
         serial.RaMotion.Running.ShouldBeFalse();
+    }
+
+    /// <summary>A handset may have a parked mount track. A button that is pressed then only changes the rate of RA, and ends the park all the same.</summary>
+    [Fact(Timeout = 30_000)]
+    public async Task AMoveOverTheTrackingOfAHandsetEndsAPark()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var (driver, serial) = await ConnectAsync(48.2, tracking: true, ct);
+        string[] tracking = [.. serial.CommandLogSnapshot.TakeLast(3)];
+        tracking.ShouldAllBe(static command => command[1] == 'G' || command[1] == 'I' || command[1] == 'J', "premise: how it is set tracking");
+        await driver.ParkAsync(ct);
+        (await driver.AtParkAsync(ct)).ShouldBeTrue("premise: it stands at home");
+        foreach (var command in tracking)
+        {
+            await serial.TryWriteAsync(Encoding.ASCII.GetBytes(command + "\r"), ct);
+            (await serial.TryReadTerminatedAsync("\r"u8.ToArray(), ct)).ShouldBe("=", command);
+        }
+        (await driver.IsTrackingAsync(ct)).ShouldBeTrue("premise: its handset has it track");
+
+        await driver.MoveAxisAsync(TelescopeAxis.Primary, 2 * Sidereal, ct);
+
+        (await driver.AtParkAsync(ct)).ShouldBeFalse();
     }
 
     /// <summary>Tracking that is turned on while the button is held is not the button's to end, nor a sync's.</summary>

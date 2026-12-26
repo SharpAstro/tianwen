@@ -66,6 +66,7 @@ public sealed class SkywatcherOrderTests(ITestOutputHelper output) : IDisposable
         ["going home"] = static (rig, ct) => rig.Mount.FindHomeAsync(ct),
         ["a sync"] = static (rig, ct) => rig.Mount.SyncRaDecAsync(3, 41, ct),
         ["a poll"] = PollAsync,
+        ["unparking"] = static (rig, ct) => rig.Mount.UnparkAsync(ct),
     };
 
     /// <summary>A goto whose axes have come to their ends, which nobody has looked at yet: the next look corrects it, and the last one has the mount track again.</summary>
@@ -114,28 +115,33 @@ public sealed class SkywatcherOrderTests(ITestOutputHelper output) : IDisposable
         ["at the end of its corrections"] = (true, GotoThatIsCorrected(2, TimeSpan.FromMinutes(1))),
         ["on its way to its park"] = (true, static (rig, ct) => rig.Mount.ParkAsync(ct)),
         ["short of its park"] = (true, ParkThatFellShortAsync),
+        ["parked"] = (true, static async (rig, ct) =>
+        {
+            await rig.Mount.ParkAsync(ct);
+            await ArriveAsync(rig, ct);
+        }),
     };
+
+    private static async Task ArriveAsync(Rig rig, CancellationToken cancellationToken)
+    {
+        for (var second = 0; await rig.Mount.IsSlewingAsync(cancellationToken); second++)
+        {
+            second.ShouldBeLessThan(600, "it slews for ever");
+            rig.Clock.Advance(TimeSpan.FromSeconds(1));
+        }
+    }
 
     /// <summary>What a mount comes to: how its axes turn once it does not slew any more, before and after both buttons are let go of, and whether it says that it is parked.</summary>
     private static async Task<string> OutcomeAsync(Rig rig, CancellationToken cancellationToken)
     {
         rig.Link.Watch();
-        await WaitForItAsync();
+        await ArriveAsync(rig, cancellationToken);
         var held = await TurnsAsync();
         // Whoever holds a button lets go of it some time.
         await rig.Mount.MoveAxisAsync(TelescopeAxis.Primary, 0, cancellationToken);
         await rig.Mount.MoveAxisAsync(TelescopeAxis.Seconary, 0, cancellationToken);
-        await WaitForItAsync();
+        await ArriveAsync(rig, cancellationToken);
         return $"{held}, then {await TurnsAsync()}{(await rig.Mount.AtParkAsync(cancellationToken) ? ", parked" : "")}";
-
-        async Task WaitForItAsync()
-        {
-            for (var second = 0; await rig.Mount.IsSlewingAsync(cancellationToken); second++)
-            {
-                second.ShouldBeLessThan(600, "it slews for ever");
-                rig.Clock.Advance(TimeSpan.FromSeconds(1));
-            }
-        }
 
         async Task<string> TurnsAsync()
         {
@@ -229,6 +235,8 @@ public sealed class SkywatcherOrderTests(ITestOutputHelper output) : IDisposable
     [InlineData("stands", "a fast jog in RA", "RA let go of", "RA stands, Dec stands, then RA stands, Dec stands")]
     [InlineData("stands", "tracking on", "a fast jog in RA", "RA 2.0 deg/s, Dec stands, then RA 1x, Dec stands")]
     [InlineData("stands", "tracking on", "RA let go of", "RA 1x, Dec stands, then RA 1x, Dec stands")]
+    [InlineData("parked", "going home", "Dec let go of", "RA stands, Dec stands, then RA stands, Dec stands, parked")]
+    [InlineData("tracks", "a park", "unparking", "RA stands, Dec stands, then RA stands, Dec stands")]
     [InlineData("tracks", "a sync", "a fast jog in RA", "RA 2.0 deg/s, Dec stands, then RA 1x, Dec stands")]
     [InlineData("tracks", "a sync", "a park", "RA stands, Dec stands, then RA stands, Dec stands, parked")]
     [InlineData("tracks", "a goto", "an abort", "RA stands, Dec stands, then RA stands, Dec stands")]
@@ -286,11 +294,11 @@ public sealed class SkywatcherOrderTests(ITestOutputHelper output) : IDisposable
         var alone = await MountAsync(mount, ct);
         await Orders[older](alone, ct);
         var expected = await OutcomeAsync(alone, ct);
-        foreach (var newer in (string[])["a fast jog in RA", "a jog back in RA", "a jog in Dec", "tracking on", "a goto", "a flip", "a park", "going home", "a sync"])
+        foreach (var newer in Starts)
         {
-            if ((older is "a park" || mount is "on its way to its park" or "short of its park") && newer is "a fast jog in RA" or "a jog back in RA" or "a jog in Dec" or "tracking on")
+            if ((older is "a park" || mount is "on its way to its park" or "short of its park") && EndAParkAtOnce.Contains(newer))
             {
-                continue; // which end a park at once, whatever becomes of them
+                continue;
             }
             var (hasWaited, placesItWaitedAt) = (false, 0);
             await AtEachPlaceAsync(mount, Orders[older], isLost, async (rig, ct) =>
@@ -317,6 +325,100 @@ public sealed class SkywatcherOrderTests(ITestOutputHelper output) : IDisposable
             placesItWaitedAt.ShouldBeGreaterThan(0, $"premise: {newer} waits for its turn");
         }
     }
+
+    /// <summary>Nor does one that is given up on while it asks the board what it goes by: it ends what is older with its first command.</summary>
+    [Theory(Timeout = 60_000)]
+    [InlineData("tracks")]
+    [InlineData("RA held")]
+    [InlineData("RA held over tracking")]
+    [InlineData("Dec held")]
+    [InlineData("tracking just turned off")]
+    [InlineData("at the end of a goto")]
+    [InlineData("on its way to its park")]
+    [InlineData("parked")]
+    public async Task AStartThatIsGivenUpOnAtItsQuestionsLeavesNoTrace(string mount)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var expected = await OutcomeAsync(await MountAsync(mount, ct), ct);
+        var wrongs = new List<string>();
+        foreach (var start in Starts)
+        {
+            if (mount is "on its way to its park" && EndAParkAtOnce.Contains(start))
+            {
+                continue;
+            }
+            for (var place = 0; ; place++)
+            {
+                var rig = await MountAsync(mount, ct);
+                await GiveUpAtAsync(rig, place, LinkFault.None, Orders[start], ct);
+                var sent = rig.Link.Sent.ToArray();
+                if (sent.Length <= place || !sent.All(IsQuestion))
+                {
+                    place.ShouldBeGreaterThan(0, $"premise: {start} asks something first, and not: {string.Join(' ', sent)}");
+                    break; // it had begun by then, or it asked no more and had nothing to do
+                }
+                if (await OutcomeAsync(rig, ct) is var outcome && outcome != expected)
+                {
+                    wrongs.Add($"{start}, given up on behind {string.Join(' ', sent)}: {outcome}, and not: {expected}");
+                }
+            }
+        }
+
+        wrongs.ShouldBeEmpty();
+    }
+
+    /// <summary>A poll is nobody's order. One that is given up on, wherever it is, leaves the rest to the next.</summary>
+    [Theory(Timeout = 60_000)]
+    [InlineData("at the end of a goto")]
+    [InlineData("at its target")]
+    [InlineData("at the end of its corrections")]
+    [InlineData("on its way to its park")]
+    [InlineData("short of its park")]
+    public async Task APollThatIsGivenUpOnLeavesTheRestToTheNext(string mount)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var expected = await OutcomeAsync(await MountAsync(mount, ct), ct);
+        var wrongs = new List<string>();
+        for (var place = 0; ; place++)
+        {
+            var rig = await MountAsync(mount, ct);
+            await GiveUpAtAsync(rig, place, LinkFault.None, PollAsync, ct);
+            if (rig.Link.Sent.Count <= place)
+            {
+                break; // it was all out before that place
+            }
+            var at = rig.Link.Sent[place];
+            if (await OutcomeAsync(rig, ct) is var outcome && outcome != expected)
+            {
+                wrongs.Add($"behind {at}, the {place + 1}. exchange: {outcome}, and not: {expected}");
+            }
+        }
+
+        wrongs.ShouldBeEmpty();
+    }
+
+    /// <summary>A goto may be corrected twice, however often the one before it was.</summary>
+    [Fact(Timeout = 30_000)]
+    public async Task EachGotoHasCorrectionsOfItsOwn()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var rig = await MountAsync("tracks", ct);
+        foreach (var goTo in (string[])["the first goto", "the second goto"])
+        {
+            await GotoThatIsThereAsync(rig, ct);
+            foreach (var isCorrected in (bool[])[true, true, false])
+            {
+                (await rig.Mount.IsSlewingAsync(ct)).ShouldBe(isCorrected, goTo);
+                rig.Clock.Advance(TimeSpan.FromMinutes(1));
+            }
+        }
+    }
+
+    /// <summary>What sets an axis going, or needs both to stand.</summary>
+    private static readonly string[] Starts = ["a fast jog in RA", "a jog back in RA", "a jog in Dec", "tracking on", "a goto", "a flip", "a park", "going home", "a sync"];
+
+    /// <summary>Whoever gives one of these takes the mount in hand, and ends a park on its way with that, whatever becomes of the order.</summary>
+    private static readonly string[] EndAParkAtOnce = ["a fast jog in RA", "a jog back in RA", "a jog in Dec", "tracking on"];
 
     private static bool IsQuestion(string sent) => sent[1] is 'f' or 'g' or 'i' or 'j';
 

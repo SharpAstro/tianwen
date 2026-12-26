@@ -254,7 +254,8 @@ reports slewing while an axis is running in goto mode and no guide pulse is in f
   poller in that window found the goto armed and the axes idle and started a pass beside it (an AZ-GTi, 2026-11-02:
   the second `:G1` answered `!2`, then 20 s of unanswered `:H`/`:M`). `SkywatcherGotoStartRaceTests` holds the window
   open on the fake.
-- **Arrival.** The target is disarmed and tracking is started, as GSS does after a goto, best-effort. **Assumed, not
+- **Arrival.** The target is disarmed and tracking is started, as GSS does after a goto, best-effort. Both are done though
+  the caller of that poll gives up on it, since no other poll comes back to it. **Assumed, not
   verified:** the board may also resume sidereal tracking on its own; the fake does (bench #638), and the setter then only
   re-times `:I1`.
 
@@ -289,8 +290,8 @@ stop is `:K`. The held-button speeds come from `MountJog.SiderealMultiples`, whi
 too, so the node's exact rate check cannot disagree on a double.
 
 **The board says the same of tracking and of either move** (`:f1`: running at a constant speed), so the driver remembers which move it began (`RaMove`). Its stop ends it,
-and so do tracking turned on or off while the button is held, an abort, a goto, also where it arrives only then, a flip, a park and going home. A sync stops both axes, a move with them, and starts
-tracking again only where the mount tracked.
+and so do tracking turned on or off while the button is held, an abort, a goto, also where it arrives only then, a flip, a park, going home and the loss of the mount's power. A sync stops both axes,
+a move with them, and starts tracking again only where the mount tracked. A lost connection ends no move, as the axis turns on without one; a connect that finds RA standing forgets it.
 
 **A rate 0 with no RA move to end leaves tracking alone.** The node sends one to both axes whichever button is let go of (`DeviceOperations.StopAxesAsync`), so RA gets it after
 every move in Dec; it is also the second of two, or that of a button whose move a goto took the place of. An RA axis that turns at sidereal (`:f1`, `:i1`) is not
@@ -370,7 +371,7 @@ the primary angle folded into (-180, 180] and negated in the south, the secondar
 What a mount is told takes several commands, up to a dozen exchanges and the time an axis takes to stand. Meanwhile somebody else lets go of a button, turns tracking
 off, aborts, or presses the next button, and a safety limit parks.
 
-**The mount ends up as if each order had been given once the one before it was out.** Three rules see to that:
+**The mount ends up as if each order had been given once the one before it was out.** Four rules see to that:
 
 - **A stop waits for nobody** (`StopAsync`): an abort, tracking turned off, a button let go of. All of it goes out, also where its caller has given up on it.
 - **A start takes its turn** (`QueueStart`, `WaitForTurnAsync`): a move, tracking turned on, a goto, a flip, a park, going home, the poll that sends one of these on, and a
@@ -378,9 +379,10 @@ off, aborts, or presses the next button, and a safety limit parks.
   another, which the board would refuse or take for its own. It waits for the stops as well: one that is lost is sent again, and would end what had started meanwhile. That
   takes a few seconds at most; after ten a start goes out beside the others. A guide pulse waits too, and nobody for it. Of the moves of one axis that wait, the newest goes
   first: the axis does not go through every speed of a button whose speed changes quickly.
-- **A start ends what is older only in its turn**, right before its first command. Until then the board may not answer what it asks first, or its caller give up on it, and what
-  it had ended would have nothing in its place. One thing does end at once: a park on its way, and going home, by a move and by tracking turned on. Whoever taps a button has
-  taken the mount in hand, and the release, which ends the move before it has its turn, ends no park.
+- **A start ends what is older with its first command**, not before (`Order.BeginsWith`), and writes down with it what it leaves for later. Until then the board may not
+  answer what it asks first, or its caller give up on it, and what it had ended would have nothing in its place: a goto whose client was gone by then stopped the mount, and a
+  parked mount was not parked any more. One thing does end at once: a park on its way, and going home, by a move and by tracking turned on. Whoever taps a button has taken the
+  mount in hand, and the release, which ends the move before it has its turn, ends no park.
 - **An order looks before each of its commands whether something newer has ended it** (`Order`), with the port in its hand. Orders are numbered, and what stops an axis writes
   its number down before its own first command. So nothing goes out behind it, a start that was lost and is due to be sent again included.
 
@@ -389,9 +391,9 @@ off, aborts, or presses the next button, and a safety limit parks.
 | an abort | everything that starts an axis, a guide pulse included |
 | tracking turned off | tracking being started (also at the end of a goto or a sync), a move in RA, a guide pulse in RA on a mount that does not track |
 | the stop of a move | that move, and a guide pulse in Dec, or in RA on a mount that does not track |
-| a goto, a flip, a park, going home (`TakeBothAxes`), in its turn | what was left to go on with: the corrections of a goto, a park, going home, what RA goes back to after a move, and such pulses |
-| tracking turned on | at once a park on its way and going home; in its turn what RA goes back to after a move, and a guide pulse in RA on a mount that did not track, whose end would stop RA (that also at the end of a goto) |
-| a move of an axis | at once a park on its way and going home; in its turn the move of that axis before it, and such a pulse in it |
+| a goto, a flip, a park, going home (`TakeBothAxes`) | what was left to go on with: the corrections of a goto, a park, going home, what RA goes back to after a move, and such pulses |
+| tracking turned on | at once a park on its way and going home; with its first command what RA goes back to after a move, and a guide pulse in RA on a mount that did not track, whose end would stop RA (that also at the end of a goto) |
+| a move of an axis | at once a park on its way and going home; with its first command the move of that axis before it, and such a pulse in it |
 
 A goto, flip, park or going home that was ended throws `InvalidOperationException` ("... was aborted"), since its caller would wait for it and take the mount to be there.
 A move, tracking on and a pulse return. A guide pulse that comes while a button is held in the same axis, or in RA on a mount that tracks, is not kept apart from the move: the
@@ -403,9 +405,9 @@ to after a move. One that was ended does not write these down any more (`NoteDow
 *Until 12.0 only a move that waited for a poll looked whether it had been stopped, and only once.* The rest of a jog went out behind the release of its button, and the axis
 ran on with nobody holding one. Tracking turned on and off again was on, and a sync that was aborted had the mount track after the abort. An abort waited up to ten
 seconds for a slew that was being sent, and stopped it a second time. A mount that was going home took the axis back from under the finger.
-`SkywatcherOrderTests` gives each of 15 orders before each exchange of an older one, and compares the mount with one that was given the two one after the other. The older
+`SkywatcherOrderTests` gives each of 16 orders before each exchange of an older one, and compares the mount with one that was given the two one after the other. The older
 ones are those of `OlderOrders`, some with a command of theirs lost; a poll, going home and a guide pulse as the older one have tests of their own, against what can end them.
-And it has the caller of a start give up on it while it waits: the mount is as if only the older order had been given.
+And it has the caller of a start give up on it while it waits, and at each of the questions that the start asks first: the mount is as if that had never been given.
 
 ## Park / home
 
