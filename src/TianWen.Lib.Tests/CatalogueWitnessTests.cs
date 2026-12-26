@@ -35,11 +35,14 @@ public class CatalogueWitnessTests
     private static CatalogueFinding Ask(double x, double y, double light, params FrameStar[] here) => AskWhereStarsBurnOutAt(double.PositiveInfinity, x, y, light, here);
 
     private static CatalogueFinding AskWhereStarsBurnOutAt(double burntPeak, double x, double y, double light, params FrameStar[] here)
+        => AskOn([], burntPeak, x, y, light, here);
+
+    private static CatalogueFinding AskOn(GalaxyNuclei.Ellipse[] galaxies, double burntPeak, double x, double y, double light, params FrameStar[] here)
     {
         var (found, stars) = Sky();
         var asked = Source((float)x, (float)y, light);
         FrameStar[] all = [.. stars, .. here];
-        var witness = CatalogueWitness.Read(all, [.. found], static s => s.Significance, Fwhm, burntPeak).ShouldNotBeNull();
+        var witness = CatalogueWitness.Read(all, [.. found], static s => s.Significance, Fwhm, burntPeak, galaxies: galaxies).ShouldNotBeNull();
         return witness.Judge([.. found, asked], static s => s.Significance)[^1];
     }
 
@@ -82,6 +85,20 @@ public class CatalogueWitnessTests
         Ask(310, 310, 1200, crowd).IsWithoutLight.ShouldBeTrue();
         Ask(310, 310, 1200, crowd).IsSurelyNoStar.ShouldBeFalse();
         Ask(310, 310, 9000, crowd).IsSurelyNoStar.ShouldBeTrue("those are all far fainter too");
+    }
+
+    /// <summary>M83's clouds of gas and star clusters are as narrow as a star, and of ninety that the catalogue has no star for one is a star.</summary>
+    [Fact]
+    public void OnAGalaxyWhatTheCatalogueHasNoStarForIsSurelyNone()
+    {
+        GalaxyNuclei.Ellipse here = new("M83", 300, 305, 40, 20, 0.0, true), elsewhere = here with { X = 200 };
+        CatalogueFinding On(GalaxyNuclei.Ellipse galaxy, params FrameStar[] stars) => AskOn([galaxy], double.PositiveInfinity, 310, 310, 300, stars);
+
+        On(elsewhere).IsSurelyNoStar.ShouldBeFalse("the middle one of the catalogue's stars is not a magnitude fainter, and it lies beside the galaxy");
+        On(here).IsSurelyNoStar.ShouldBeTrue();
+        On(here, Star(310, 310, 45)).IsSurelyNoStar.ShouldBeFalse("a reddened star has so much of its light there");
+        On(here, Star(310, 310, 280)).Word.ShouldBe(CatalogueWord.Star, "a star before the galaxy");
+        AskOn([here], double.PositiveInfinity, 310, 310, 30).IsSurelyNoStar.ShouldBeFalse("fainter than the catalogue goes");
     }
 
     [Fact]

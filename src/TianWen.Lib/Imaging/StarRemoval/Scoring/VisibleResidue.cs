@@ -47,7 +47,8 @@ public enum SourceKind
     /// <summary>The listed stars at its place bring its light. It has to go.</summary>
     Star = 1,
 
-    /// <summary>The list has every star as bright there, and next to none of its light: a galaxy, a knot of nebula, a cluster. It has to stay.</summary>
+    /// <summary>The list has every star as bright there, or the source lies on a galaxy, and it has next to none of its light: a galaxy, a knot of nebula, a cluster. It has
+    /// to stay.</summary>
     NoStar = 2,
 }
 
@@ -157,10 +158,11 @@ public sealed class VisibleResidue
     /// </summary>
     /// <param name="photo">The stacked photo, mono or three colours. It is read in place, so it must stay as it is while this is asked.</param>
     /// <param name="listed">The star list's stars at their places on it (<see cref="CatalogFrameStars"/>).</param>
+    /// <param name="objects">What the deep sky catalogue has on it: what the list has no star for on a galaxy is a part of the galaxy. Null where nobody read it.</param>
     /// <param name="logger">Told the brightness scale.</param>
     /// <param name="cancellationToken">Ends the read.</param>
     public static async Task<(VisibleResidue? Residue, string? Why)> OpenAsync(
-        Image photo, IReadOnlyList<FrameStar> listed, ILogger? logger = null, CancellationToken cancellationToken = default)
+        Image photo, IReadOnlyList<FrameStar> listed, CatalogueScene? objects = null, ILogger? logger = null, CancellationToken cancellationToken = default)
     {
         if (photo.ChannelCount == 2)
         {
@@ -168,11 +170,12 @@ public sealed class VisibleResidue
         }
         var fwhm = MasterAlignment.MedianFwhm(await MasterAlignment.FindStarsAsync(photo, cancellationToken));
         return fwhm > 0
-            ? await Task.Run(() => Judge(photo, listed, fwhm, logger, cancellationToken), cancellationToken)
+            ? await Task.Run(() => Judge(photo, listed, objects?.FarGalaxies ?? [], fwhm, logger, cancellationToken), cancellationToken)
             : (null, "no star is found on the photo, so nothing says how wide its stars are");
     }
 
-    private static (VisibleResidue? Residue, string? Why) Judge(Image photo, IReadOnlyList<FrameStar> listed, double fwhm, ILogger? logger, CancellationToken cancellationToken)
+    private static (VisibleResidue? Residue, string? Why) Judge(
+        Image photo, IReadOnlyList<FrameStar> listed, IReadOnlyList<GalaxyNuclei.Ellipse> galaxies, double fwhm, ILogger? logger, CancellationToken cancellationToken)
     {
         var (width, height) = (photo.Width, photo.Height);
         var lum = GalaxyNuclei.Luminance(photo);
@@ -187,7 +190,7 @@ public sealed class VisibleResidue
         var ceiling = CeilingShare * Rank(lum, absent, width, 0.99995);
         var middle = Rank(ground.GetSpan(), absent, width, 0.5);
         var bright = Rank(ground.GetSpan(), absent, width, 0.9);
-        if (CatalogueWitness.Read(listed, found, Light, fwhm, ceiling - middle, logger) is not { } witness)
+        if (CatalogueWitness.Read(listed, found, Light, fwhm, ceiling - middle, logger, galaxies) is not { } witness)
         {
             return (null, "too few of its lone stars have a listed one, so it has no brightness scale to ask the list by");
         }

@@ -410,7 +410,8 @@ public static class ClassicalStarRemover
     // Up to how high a source is, in the finder's noises, that it is asked whether it is a star at all where the catalogue has no light (LeaveTheKnots). Of 777 on
     // seven photos that are 5 to 20 high where the catalogue would have a star Gaia has one for none, and for one of the eight that are higher: a star of BP - RP
     // 4 to 6 has a hundredth to a tenth of its light in the catalogue's blue. As high as that a source's own form tells a galaxy from a star.
-    private const double MostNoisesAsked = 20.0;
+    // On a galaxy the knots are higher and narrow too (24 noises on M83), and next to none of them is a star.
+    private const double MostNoisesAsked = 20.0, MostNoisesAskedInAGalaxy = 60.0;
 
     // The height of a star that no form was fitted to is read in so many rings past its top, and a wide one is held against the others in so many at least.
     private const int HeightRings = 5;
@@ -526,7 +527,7 @@ public static class ClassicalStarRemover
         Image image, CatalogueScene? scene, IReadOnlyList<FrameStar>? stars, StarlessPlateOptions? options, ILogger? logger = null,
         CancellationToken cancellationToken = default)
         => EachColourWhereItLiesAsync(image, options, logger, laid => BuildAsync(laid, options, logger, tileThreads: -1, recorder: null, fillDugCores: true,
-            retestDugCores: false, TileOrder.Forward, cancellationToken, stars, globulars: scene?.Globulars), cancellationToken);
+            retestDugCores: false, TileOrder.Forward, cancellationToken, stars, globulars: scene?.Globulars, galaxies: scene?.FarGalaxies), cancellationToken);
 
     /// <summary>
     /// The plate of a photo whose giant stars are taken out by measurement first (<see cref="GiantStarRemoval"/>), and everything else by this
@@ -625,7 +626,7 @@ public static class ClassicalStarRemover
     internal static async Task<StarlessPlate> BuildAsync(
         Image image, StarlessPlateOptions? options, ILogger? logger, int tileThreads, TileAccessRecorder? recorder,
         bool fillDugCores, bool retestDugCores, TileOrder tileOrder, CancellationToken cancellationToken, IReadOnlyList<FrameStar>? stars = null,
-        GiantsTaken? giants = null, IReadOnlyList<GalaxyNuclei.Ellipse>? globulars = null)
+        GiantsTaken? giants = null, IReadOnlyList<GalaxyNuclei.Ellipse>? globulars = null, IReadOnlyList<GalaxyNuclei.Ellipse>? galaxies = null)
     {
         ArgumentNullException.ThrowIfNull(image);
         options ??= StarlessPlateOptions.Default;
@@ -648,6 +649,7 @@ public static class ClassicalStarRemover
         builder.RetestDugCores = retestDugCores;
         builder.CatalogueStars = stars;
         builder.Globulars = globulars ?? [];
+        builder.Galaxies = galaxies ?? [];
         return await Task.Run(() => builder.Run(sw), cancellationToken);
     }
 
@@ -789,6 +791,9 @@ public static class ClassicalStarRemover
         /// <summary>The catalogued globular clusters on the photo; empty where none is known.</summary>
         public IReadOnlyList<GalaxyNuclei.Ellipse> Globulars { get; set; } = [];
 
+        // The galaxies on the photo, on which what the catalogue has no star for is a part of the galaxy (CatalogueScene.FarGalaxies).
+        public IReadOnlyList<GalaxyNuclei.Ellipse> Galaxies { get; set; } = [];
+
         /// <summary>The giants that are out of the photo already, and the photo with them; null where there was none.</summary>
         public GiantsTaken? Taken { get; init; }
 
@@ -900,7 +905,7 @@ public static class ClassicalStarRemover
             var tops = TopsOf(found);
             _burntHeight = BurntHeight(found, tops);
             // What the star catalogue says of each source, in the order of the sources; nothing without one.
-            var witness = CatalogueStars?.Where(s => !Giants.Any(g => g.Filled(s.X, s.Y))).ToArray() is { Length: > 0 } catalogued ? CatalogueWitness.Read(catalogued, found, Light, lumPsf.Fwhm, _burntHeight > 0 ? BurntOutLevel.LevelFraction * _burntHeight : double.PositiveInfinity, logger) : null;
+            var witness = CatalogueStars?.Where(s => !Giants.Any(g => g.Filled(s.X, s.Y))).ToArray() is { Length: > 0 } catalogued ? CatalogueWitness.Read(catalogued, found, Light, lumPsf.Fwhm, _burntHeight > 0 ? BurntOutLevel.LevelFraction * _burntHeight : double.PositiveInfinity, logger, Galaxies) : null;
             CatalogueFinding[] Ask(PointSource[] asked) => witness?.Judge(Array.ConvertAll(asked, AtItsMiddle), Light) ?? new CatalogueFinding[asked.Length];
             var said = Ask(found).ToList();
             // On a photo of few burnt-out stars the flat tops that height was read off are nebulae and soft stars. It still is no higher than
@@ -1325,7 +1330,7 @@ public static class ClassicalStarRemover
             return RadialCorrection.Build(pooled, reach, field.Alpha, stars);
         }
 
-        // What the catalogue has no star for stays where it would have one (CatalogueFinding.IsSurelyNoStar), and where it does not go deep enough to say so, if it
+        // What the catalogue has no star for stays where it would have one, or on a galaxy (CatalogueFinding.IsSurelyNoStar), and where it does not go deep enough to say so, if it
         // is rather a knot of the nebula it lies on (NebulaKnots, #2933). All of them go back in first and are asked before any goes out again: a ridge had been
         // taken out as a row of stars, and each of them passes for one once the others are out. What a brighter star left of itself is not asked, nor where the
         // catalogue has a tenth of the light: R136, the cluster in the Tarantula's middle, stands ten times as high as the nebula round it, and the catalogue has
@@ -1337,7 +1342,7 @@ public static class ClassicalStarRemover
             var on = new Dictionary<int, double>();
             for (var i = 0; i < fits.Count; i++)
             {
-                if (!said[i].IsWithoutLight || sources[i].Significance > MostNoisesAsked || fits[i] is not { Saturated: false, Profile: null, Outcome: StarFitOutcome.Subtracted or StarFitOutcome.NoFit }
+                if (!said[i].IsWithoutLight || sources[i].Significance > (said[i].IsInGalaxy ? MostNoisesAskedInAGalaxy : MostNoisesAsked) || fits[i] is not { Saturated: false, Profile: null, Outcome: StarFitOutcome.Subtracted or StarFitOutcome.NoFit }
                     || (i >= secondFrom && IsLeftOfAStar(fits[i], fits)) || Globulars.Any(g => GalaxyNuclei.Inside(g, sources[i].X, sources[i].Y)))
                 {
                     continue;

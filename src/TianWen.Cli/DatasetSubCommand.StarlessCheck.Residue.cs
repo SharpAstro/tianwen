@@ -65,7 +65,8 @@ internal sealed partial class DatasetSubCommand
         {
             listed = GalaxyNuclei.WithoutNuclei(listed, objectDb, solution, photo.Width, photo.Height);
         }
-        var (residue, why) = await VisibleResidue.OpenAsync(photo, listed, logger, cancellationToken);
+        var objects = objectDb is null ? null : await CatalogueScene.FromSolutionAsync(wcs, photo.Width, photo.Height, objectDb, cancellationToken);
+        var (residue, why) = await VisibleResidue.OpenAsync(photo, listed, objects, logger, cancellationToken);
         if (residue is null)
         {
             consoleHost.WriteError($"{photoPath}: {why}.");
