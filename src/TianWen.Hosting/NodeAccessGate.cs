@@ -89,6 +89,7 @@ internal static class NodeAccessGate
             return true;
         }
         return ProtocolOf(context) is not NodeProtocol.Native
+            && !NodeHostRule.ComesFromAPageOutside(context)
             && NodeAccess.AddressOf(context) is { } address
             && await access.AppMayCommandAsync(address, cancellationToken).ConfigureAwait(false);
     }
@@ -109,14 +110,18 @@ internal static class NodeAccessGate
             return;
         }
 
-        var address = NodeAccess.AddressOf(context);
+        // A page outside the network is no application asking: nothing is recorded for its browser's address.
+        var fromOutside = NodeHostRule.ComesFromAPageOutside(context);
+        var address = fromOutside ? null : NodeAccess.AddressOf(context);
         var appProtocol = protocol is NodeProtocol.Alpaca ? AppProtocol.Alpaca : AppProtocol.NinaV2;
         if (address is not null)
         {
             access.RecordRefusal(address, appProtocol, UserAgentOf(context), await AlpacaClientIdOfAsync(context).ConfigureAwait(false),
                 $"{context.Request.Method} {context.Request.Path}");
         }
-        var message = $"This rig has not allowed {address?.ToString() ?? "this client"} to command it: its owner can allow it in the rig's Sharing panel";
+        var message = fromOutside
+            ? "This rig takes no command from a page outside its network"
+            : $"This rig has not allowed {address?.ToString() ?? "this client"} to command it: its owner can allow it in the rig's Sharing panel";
         var refusal = appProtocol is AppProtocol.Alpaca
             ? AlpacaEndpoints.Fault(AlpacaError.InvalidOperation, message, context)
             : NinaEquipmentEndpoints.NinaFail(message, StatusCodes.Status403Forbidden);

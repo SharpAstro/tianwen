@@ -303,9 +303,16 @@ A route mapped outside the three groups would escape the gate, which `NodeAccess
 owes `.ReadsOnly()`**, and a native route a client without control must be able to use owes `.OpenToAsk()`, which only
 asking, showing the key and polling carry.
 
-**The TCP port answers only its own names** (`NodeHostRule`, before the gate and every route, on all three surfaces). A
-request whose `Host` is not an IP address, `localhost`, or this computer's name (alone or as the first label of a longer
-one) is a 421; the port in it is not looked at, and one without a `Host` is a 400. The socket is not asked.
+**The TCP port answers only its own names** (`NodeHostRule`, before the gate and every route, on all three surfaces and
+the event sockets). A request whose `Host` is not an IP address, `localhost`, or this computer's name is a 421. The name
+stands alone or is the first label of a longer one whose rest is a DNS suffix of this computer (its domain name and each
+interface's suffix, read as they are needed and kept ten seconds) or `local`, `localdomain`, `lan`, `home`, `home.arpa`
+or `internal`. The port is not looked at, and a request without a `Host` is a 400. **A request with an `Origin` is let
+through only when that origin is of the network**: its host is the request's own `Host`, `localhost`, a loopback or
+private address (10/8, 172.16/12, 192.168/16, 169.254/16, 100.64/10, fc00::/7, fe80::/10), a name of one label, or a name
+under one of those suffixes; any other, `null` included, is a 403. **A command on Alpaca or ninaAPI is not an allowed
+application's** when its `Referer` fails that rule or it says `Sec-Fetch-Site: cross-site`: it is refused, and nothing is
+recorded for the address. A request with none of these headers is judged by its `Host` alone. The socket is not asked.
 
 **A command passes** when it came over the socket (`NodeEndpoints.CameOverTheSocket`), came over an encrypted
 connection whose key holds a grant, or, on the Alpaca and ninaAPI surfaces only, comes from an address allowed until the

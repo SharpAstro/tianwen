@@ -438,7 +438,7 @@ Native v1 (`/api/v1/`) is the session plane; ninaAPI v2 (`/v2/api/`) is a shim; 
 - A device is read through `DeviceHubReadingExtensions`; the node never reads a device a run holds.
 - The node writes and reads a profile through `NodeProfiles` (a stale revision is a 412).
 - **Over TCP, seeing is free and a command needs control** (`NodeAccessGate`); a new route goes in its surface's group. A `Host` that is no address, `localhost` or this computer's name is a 421
-  (`NodeHostRule`); a revoke ends what the grant made (`NodeGrantOrigins`).
+  and a browser `Origin` outside the node's network a 403 (`NodeHostRule`); a revoke ends what the grant made (`NodeGrantOrigins`).
 - The node keeps the computer awake while it holds hardware (`NodeKeepsAwake`, a power request object).
 - **Local-only is one decision per process, `LocalOnlyMode`**; a new network bind asks it (`LocalOnlyModeSourceTests`).
 - **Remote rigs:** selecting a rig changes what you look at, never what this node owns. One `LiveSessionState` per view

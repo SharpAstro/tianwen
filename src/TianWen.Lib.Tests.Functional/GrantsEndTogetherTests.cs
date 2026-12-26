@@ -16,7 +16,9 @@ using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Net.Sockets;
+using System.Net.WebSockets;
 using System.Text;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using TianWen.Cli;
@@ -258,6 +260,92 @@ public class GrantsEndTogetherTests(ITestOutputHelper outputHelper) : IAsyncLife
         request.Headers.Host = host;
         using var response = await http.SendAsync(request, ct);
         return response.StatusCode;
+    }
+
+    [Theory]
+    [InlineData("rig", true)]
+    [InlineData("RIG.", true)]
+    [InlineData("rig.local", true)]
+    [InlineData("rig.home.arpa", true)]
+    [InlineData("rig.corp.example", true)]
+    [InlineData("rig.other.example", false)]
+    [InlineData("rig.example", false)]
+    [InlineData("rigx", false)]
+    [InlineData("evil.rig", false)]
+    [InlineData("localhost", true)]
+    [InlineData("[fe80::1]", true)]
+    [InlineData("1234", false)]
+    public void ALongerNameIsThisComputersOnlyUnderItsSuffixes(string host, bool taken) =>
+        NodeHostRule.IsOfThisComputer(host, ["rig"], ["corp.example"]).ShouldBe(taken);
+
+    [Theory]
+    [InlineData("http://192.168.1.9:1888", true)]
+    [InlineData("http://10.0.0.1", true)]
+    [InlineData("http://172.31.0.1", true)]
+    [InlineData("http://172.32.0.1", false)]
+    [InlineData("http://169.254.3.3", true)]
+    [InlineData("http://100.100.1.1", true)]
+    [InlineData("http://100.128.1.1", false)]
+    [InlineData("http://127.0.0.2:3000", true)]
+    [InlineData("http://[fd00::5]", true)]
+    [InlineData("http://[fe80::5]", true)]
+    [InlineData("http://[2001:db8::5]", false)]
+    [InlineData("http://8.8.8.8", false)]
+    [InlineData("http://localhost:8080", true)]
+    [InlineData("http://shed-pc", true)]
+    [InlineData("http://shed-pc.lan", true)]
+    [InlineData("https://shed.corp.example", true)]
+    [InlineData("https://named.example.net:9", true)]
+    [InlineData("https://evil.example", false)]
+    [InlineData("null", false)]
+    [InlineData("", false)]
+    public void AnOriginIsOfTheNetworkOrNot(string origin, bool taken) =>
+        NodeHostRule.IsOfTheNetwork(origin, "named.example.net", ["corp.example"]).ShouldBe(taken);
+
+    [Theory(Timeout = 60_000)]
+    [InlineData("api/v1/events")]
+    [InlineData("v2/socket")]
+    public async Task AnEventSocketOpensForAnOriginOfTheNetworkAlone(string path)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var address = new UriBuilder(_harness.Transport.BaseAddress) { Scheme = "ws", Path = path }.Uri;
+
+        using var outside = new ClientWebSocket();
+        outside.Options.SetRequestHeader("Origin", "https://evil.example");
+        outside.Options.CollectHttpResponseDetails = true;
+        await Should.ThrowAsync<WebSocketException>(() => outside.ConnectAsync(address, ct));
+        outside.HttpStatusCode.ShouldBe(HttpStatusCode.Forbidden);
+
+        using var inside = new ClientWebSocket();
+        inside.Options.SetRequestHeader("Origin", "http://192.168.1.9:3000");
+        await inside.ConnectAsync(address, ct);
+        inside.State.ShouldBe(WebSocketState.Open);
+    }
+
+    [Fact(Timeout = 60_000)]
+    public async Task ANinaCommandFromAPageOutsideIsNotAnAllowedApplications()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await Access.AllowAppAsync(IPAddress.Loopback, always: false, by: null, ct);
+        using var http = new HttpClient { BaseAddress = _harness.Transport.BaseAddress };
+
+        async Task<int> ParkAsync(string? header, string value)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, "v2/api/equipment/mount/park");
+            if (header is not null)
+            {
+                request.Headers.TryAddWithoutValidation(header, value).ShouldBeTrue();
+            }
+            using var response = await http.SendAsync(request, ct);
+            using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct));
+            return body.RootElement.GetProperty("StatusCode").GetInt32();
+        }
+
+        (await ParkAsync(null, "")).ShouldNotBe(403);
+        (await ParkAsync("Referer", "http://192.168.1.9/panel")).ShouldNotBe(403);
+        (await ParkAsync("Referer", "https://evil.example/page")).ShouldBe(403);
+        (await ParkAsync("Sec-Fetch-Site", "cross-site")).ShouldBe(403);
+        (await ReadAsync(ct)).Refused.ShouldBeEmpty("no application asked");
     }
 
     [Fact(Timeout = 60_000)]

@@ -43,7 +43,8 @@ by a name, one whose key cannot be read is said so and sent nothing until it is 
 follows a redirect or asks a proxy. Every grant and every application allowed says which grant made it, and a revoke
 ends the grant with all it made and names each. The node's TCP port answers only a `Host` that is an address, `localhost`
 or the computer's name (anything else is a 421), so an app that reaches a rig by another DNS name now has to use one of
-these. `tianwen node` talks to this computer's own node on its socket only.
+these. A browser page asks the node only from an origin of its own network (another is a 403), and a page outside it
+commands nothing as an allowed application. `tianwen node` talks to this computer's own node on its socket only.
 
 **The window listens for rigs and announces nothing** (SharpAstro.LAN 3.3). It had announced itself with port 0, which 3.3 takes for no announce, and
 nothing looked for it. `tianwen-server` announces its port as before, so a window or a server from before sees the other. Off Windows the file of a
