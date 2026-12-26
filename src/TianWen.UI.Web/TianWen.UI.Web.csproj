@@ -6,8 +6,9 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <OverrideHtmlAssetPlaceholders>true</OverrideHtmlAssetPlaceholders>
     <!-- The in-browser app is a consumer of TianWen.Lib / TianWen.UI.Abstractions, not a shipped
-         package and not part of the desktop test/release chain, and it lives OUTSIDE TianWen.slnx.
-         It is nonetheless under Central Package Management like every other project here: it used to
+         package and not part of the desktop release chain. It is IN TianWen.slnx, so a solution build
+         compiles it; only TianWen.UI.Web.E2E stays outside.
+         It is under Central Package Management like every other project here: it used to
          opt out, so that the Blazor deps could carry their own versions without touching
          Directory.Packages.props, and the cost of that convenience was WebGl.Renderer. Pinned inline,
          it was invisible to a sweep of the props file, so it drifted two minors behind and became the
