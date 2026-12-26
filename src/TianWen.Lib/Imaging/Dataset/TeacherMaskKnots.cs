@@ -57,6 +57,11 @@ public static class TeacherMaskKnots
         {
             throw new InvalidDataException($"{outPath}: the mask it starts from is not written over");
         }
+        if (Path.GetFullPath(outPath).StartsWith(Path.TrimEndingDirectorySeparator(Path.GetFullPath(cacheFolder)) + Path.DirectorySeparatorChar,
+                StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidDataException($"{outPath}: inside the cache folder; the cache is never written to");
+        }
 
         var knots = new Dictionary<string, List<(double X, double Y, double Radius)>>(StringComparer.Ordinal);
         foreach (var session in cache.Keys.Select(static key => key.Session).Distinct(StringComparer.Ordinal))

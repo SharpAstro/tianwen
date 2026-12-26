@@ -33,7 +33,8 @@ namespace TianWen.Lib.Imaging.StarRemoval;
 /// plate's structure, to its own width, and no neighbour's spot fills part of it: one that did left a bright side beside a
 /// filled one (Cen A 2023-04-02, 2026-12-20). A knot that the star catalogue has no star for (<see cref="IsNoStar"/>) stays whether the
 /// finder sees it or not, as far as its light reaches: a small galaxy or a knot of nebula, which the builder kept because it is no star
-/// (#2933).</para>
+/// (#2933). Past its own width it gives way to a neighbouring subtracted star's core (<see cref="CoreRadiusFwhm"/> round its centre):
+/// what the builder dug or left there is filled, where the source's reach alone would have kept that hole or leftover in the truth.</para>
 /// <para><b>The fill.</b> Each spot pixel takes the plate's own light round it: a normalised convolution over the pixels
 /// that are neither spots nor a source's core (a first pass finds the kept sources, <see cref="GrainSourceSigma"/>, so a
 /// kept knot on a spot's edge does not glow into the fill), at <see cref="EstimateSigmaPx"/>, where at least
@@ -55,6 +56,10 @@ public static class PlateSpotRepair
 {
     /// <summary>A spot's radius, in PSF widths (FWHM): about all of a faint star's light.</summary>
     public const double SpotRadiusFwhm = 2.0;
+
+    /// <summary>A subtracted star's core, in PSF widths round its centre: filled even where a source that is no star reaches over it
+    /// with its light, though never inside that source's own width.</summary>
+    public const double CoreRadiusFwhm = 1.0;
 
     /// <summary>How much wider a saturated star's spot is than a plain one's, at least.</summary>
     public const double SaturatedRadiusScale = 2.5;
@@ -286,6 +291,7 @@ public static class PlateSpotRepair
 
         var seen = new bool[knots.Count];
         var spot = new bool[n];
+        var cores = new bool[n];
         var radius = SpotRadiusFwhm * fwhm;
         var (flagged, flaggedProtected) = (0, 0);
         foreach (var star in builderStars)
@@ -304,6 +310,7 @@ public static class PlateSpotRepair
             }
             flagged++;
             Disc(spot, clean, w, h, star.X, star.Y, ReachPx(star, fwhm));
+            Disc(cores, clean, w, h, star.X, star.Y, CoreRadiusFwhm * fwhm);
         }
         var (leftovers, leftoversProtected, noStars) = (0, 0, 0);
         foreach (var (x, y, _) in PlateSources.Find(GalaxyNuclei.Luminance(plate), w, h, absent, fwhm, sourceSigma))
@@ -334,7 +341,7 @@ public static class PlateSpotRepair
             Disc(spot, clean, w, h, x, y, reach);
         }
 
-        Protect(spot, w, h, galaxies, [.. knots.Where((knot, k) => knot.IsNoStar || !seen[k]).Select(static knot => (knot.X, knot.Y, knot.Kept))]);
+        Protect(spot, cores, w, h, galaxies, [.. knots.Where((knot, k) => knot.IsNoStar || !seen[k]).Select(static knot => (knot.X, knot.Y, knot.Radius, knot.Kept))]);
 
         // The clean, non-spot pixels. A first estimate of each channel's light near each pixel over them finds the sources they
         // still hold (a kept knot, a small galaxy's core, a star under the finder's line): a pixel whose fine detail passes
@@ -495,8 +502,10 @@ public static class PlateSpotRepair
     public static IReadOnlyList<GalaxyNuclei.Ellipse> Protecting(IReadOnlyList<GalaxyNuclei.Ellipse> galaxies, int w, int h)
         => [.. galaxies.Where(galaxy => Math.PI * galaxy.SemiMajorPx * galaxy.SemiMinorPx <= MaxProtectingFrameShare * w * h)];
 
-    // No pixel of a catalogued galaxy, and none within the radius of a knot the finder did not see, is a spot.
-    private static void Protect(bool[] spot, int w, int h, IReadOnlyList<GalaxyNuclei.Ellipse> galaxies, List<(double X, double Y, double Radius)> knots)
+    // No pixel of a catalogued galaxy, and none within what a protected knot keeps, is a spot; past the knot's own width a
+    // subtracted star's core (cores) stays one.
+    private static void Protect(bool[] spot, bool[] cores, int w, int h, IReadOnlyList<GalaxyNuclei.Ellipse> galaxies,
+        List<(double X, double Y, double Own, double Kept)> knots)
     {
         foreach (var galaxy in galaxies)
         {
@@ -512,13 +521,14 @@ public static class PlateSpotRepair
                 }
             }
         }
-        foreach (var (kx, ky, r) in knots)
+        foreach (var (kx, ky, own, r) in knots)
         {
             for (var y = Math.Max(0, (int)Math.Floor(ky - r)); y <= Math.Min(h - 1, (int)Math.Ceiling(ky + r)); y++)
             {
                 for (var x = Math.Max(0, (int)Math.Floor(kx - r)); x <= Math.Min(w - 1, (int)Math.Ceiling(kx + r)); x++)
                 {
-                    if (((x - kx) * (x - kx)) + ((y - ky) * (y - ky)) <= r * r)
+                    var d2 = ((x - kx) * (x - kx)) + ((y - ky) * (y - ky));
+                    if (d2 <= r * r && (d2 <= own * own || !cores[(y * w) + x]))
                     {
                         spot[(y * w) + x] = false;
                     }

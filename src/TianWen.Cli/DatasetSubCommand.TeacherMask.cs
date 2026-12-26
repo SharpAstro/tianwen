@@ -116,7 +116,7 @@ internal sealed partial class DatasetSubCommand
             AllowMultipleArgumentsPerToken = true,
             Required = true,
         };
-        var outOpt = new Option<string>("--out", "-o") { Description = "The mask to write; OUT.json beside it.", Required = true };
+        var outOpt = new Option<string>("--out", "-o") { Description = "The mask to write, outside the cache folder and not --keep; OUT.json beside it.", Required = true };
         var command = new Command("teacher-mask-knots",
             "Leave out of a teacher mask what the truth plates keep because the star catalogue has no star there, small galaxies and knots of nebula: "
             + "the older models whose pictures are the pairs' answers took them for stars.")

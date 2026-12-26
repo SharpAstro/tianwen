@@ -132,6 +132,10 @@ public class TeacherMaskKnotsTests : IDisposable
         (cache, keep) = await CacheAsync(folder);
         (await Should.ThrowAsync<InvalidDataException>(() => TeacherMaskKnots.LeaveOutAsync(cache, keep, [plates], keep, ct)))
             .Message.ShouldContain("not written over");
+        var meta = await File.ReadAllBytesAsync(Path.Combine(cache, "meta.json"), ct);
+        (await Should.ThrowAsync<InvalidDataException>(() => TeacherMaskKnots.LeaveOutAsync(cache, keep, [plates], Path.Combine(cache, "meta.json"), ct)))
+            .Message.ShouldContain("never written to");
+        (await File.ReadAllBytesAsync(Path.Combine(cache, "meta.json"), ct)).ShouldBe(meta, "the cache is only read");
         await File.WriteAllBytesAsync(keep, new byte[T * T], ct);
         (await Should.ThrowAsync<InvalidDataException>(() => TeacherMaskKnots.LeaveOutAsync(cache, keep, [plates], outPath, ct)))
             .Message.ShouldContain("bytes");

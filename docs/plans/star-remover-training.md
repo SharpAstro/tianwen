@@ -16796,6 +16796,11 @@ mask has no word for them, for it knows the catalogued galaxies alone, and those
 repair keeps them (`PlateSpotRepair.KeptRadiusPx`), read from the star tables of the new plates. The table must be of the very stack that the pairs were
 cut from. A photo with no table, or with one from before the star catalogue was asked, is refused, for its pairs would go on teaching it unseen.
 
+Past its own width such a source gives way to a neighbouring subtracted star's core (`CoreRadiusFwhm`, one PSF width round the star's centre), in the
+repair: its reach is at least two of its widths and had covered the centres of neighbouring stars, leaving the builder's hole or leftover in the training
+answer (on the round's plates, 47 of 12,174 stars of 30 sigma or more on the Rim Nebula 2025-05-02 and 29 of 8,243 on the LMC 2023-09-15 had their centres
+left unfilled, the worst leftover 12.8 sigma).
+
 **How a spot is filled**, each rule from a fault the screen or a 1:1 look found, and each cause measured, two of them on
 the real plate through the repair itself:
 - The level is carried in from the spot's edge (`FillInward`: a layered start, then the harmonic surface). The light near

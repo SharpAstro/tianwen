@@ -205,17 +205,33 @@ public sealed class PlateSpotRepairTests
         }
         outcome.NoStars.ShouldBe(1);
         var kept = (int)Math.Floor(PlateSpotRepair.ReachPx(knot, Fwhm));
-        kept.ShouldBeGreaterThan((int)Math.Ceiling(PlateSpotRepair.KnotRadiusPx(knot, Fwhm)), "its light reaches further than its own width");
+        var own = PlateSpotRepair.KnotRadiusPx(knot, Fwhm);
+        kept.ShouldBeGreaterThan((int)Math.Ceiling(own), "its light reaches further than its own width");
+        var core = PlateSpotRepair.CoreRadiusFwhm * Fwhm;
+        var yielded = 0;
         for (var y = MissedY - kept; y <= MissedY + kept; y++)
         {
             for (var x = MissedX - kept; x <= MissedX + kept; x++)
             {
-                if (((x - MissedX) * (x - MissedX)) + ((y - MissedY) * (y - MissedY)) <= kept * kept)
+                var d2 = ((x - MissedX) * (x - MissedX)) + ((y - MissedY) * (y - MissedY));
+                if (d2 > kept * kept)
+                {
+                    continue;
+                }
+                var inCore = ((x - MissedX - beside) * (x - MissedX - beside)) + ((y - MissedY) * (y - MissedY)) <= core * core;
+                if (inCore && d2 > own * own)
+                {
+                    // The neighbour's own core wins past the source's width: a hole or leftover there is not kept.
+                    outcome.Filled[(y * Size) + x].ShouldBeTrue($"({x}, {y}) is the subtracted star's core");
+                    yielded++;
+                }
+                else
                 {
                     repaired[y, x].ShouldBe(plate[y, x], $"the plate is kept as it is at ({x}, {y}), the star beside it or not");
                 }
             }
         }
+        yielded.ShouldBeGreaterThan(0, "the neighbour's core reaches into the kept disc, past the source's own width");
         outcome.Filled[(MissedY * Size) + MissedX + beside + (int)Math.Ceiling(1.5 * Fwhm)].ShouldBeTrue("the star beside it is filled beyond");
     }
 
