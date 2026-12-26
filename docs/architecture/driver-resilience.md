@@ -29,7 +29,7 @@ flowchart TD
     Slew -->|SlewNotPossible| Spare{Spare target?}
     Spare -->|yes| Slew
     Spare -->|no| Advance[AdvanceObservation]
-    Slew -->|Slewing| WaitSlew[WaitForSlewCompleteAsync<br/>IdempotentRead]
+    Slew -->|Slewing| WaitSlew[WaitWhileSlewingAsync<br/>IdempotentRead]
     WaitSlew --> Center[CenterOnTarget: plate-solve + sync + reslew]
     Center --> Scout[RunObstructionScoutAsync ✦<br/>scout + nudge + clear-time]
     Scout -->|Proceed| Guide[StartGuidingLoop<br/>NonIdempotent]
