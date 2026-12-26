@@ -84,6 +84,18 @@ internal static class RgbBayerSyntheticFixture
     /// a night.
     /// </summary>
     public static void WriteSyntheticLights(string lightsDir, int count, int flipFrom)
+        => WriteSyntheticLights(lightsDir, count, flipFrom, turnFrom: int.MaxValue, turnDegrees: 0);
+
+    /// <summary>
+    /// The same lights, with every frame from <paramref name="turnFrom"/> onward showing the sky turned by
+    /// <paramref name="turnDegrees"/> about the frame's centre: the slow field rotation of a mount that is a
+    /// little off the pole, or a camera re-seated between frames. As with the flip, the mono star field is turned
+    /// before the mosaic is laid over it, so the CFA phase stays.
+    /// </summary>
+    public static void WriteSyntheticLightsTurned(string lightsDir, int count, int turnFrom, double turnDegrees)
+        => WriteSyntheticLights(lightsDir, count, flipFrom: int.MaxValue, turnFrom, turnDegrees);
+
+    private static void WriteSyntheticLights(string lightsDir, int count, int flipFrom, int turnFrom, double turnDegrees)
     {
         for (var i = 0; i < count; i++)
         {
@@ -118,6 +130,10 @@ internal static class RgbBayerSyntheticFixture
             if (i >= flipFrom)
             {
                 mono = Rotate180(mono);
+            }
+            if (i >= turnFrom)
+            {
+                mono = Rotate(mono, turnDegrees);
             }
             var bayered = BuildBayerMosaic(mono, DarkLevel);
 
@@ -245,14 +261,6 @@ internal static class RgbBayerSyntheticFixture
         }
     }
 
-    /// <summary>
-    /// Overlays an RGGB colour signature on a mono star field + dark
-    /// pedestal, returning the raw Bayer plane the camera would have
-    /// produced. Star flux carries through; the per-Bayer-position
-    /// multiplier (R=1.0, G=0.7, B=0.4) gives the debayer (or drizzle)
-    /// something non-uniform to interpolate / project so all three master
-    /// channels end up with distinct signal levels.
-    /// </summary>
     /// <summary>The frame's own content turned half a turn, which is what a meridian flip does to
     /// the sky while leaving the sensor where it is.</summary>
     public static float[,] Rotate180(float[,] src)
@@ -270,6 +278,41 @@ internal static class RgbBayerSyntheticFixture
         return dst;
     }
 
+    /// <summary>The frame's content turned by <paramref name="degrees"/> about its centre, bilinearly; a
+    /// position from outside takes the nearest edge pixel, so the frame keeps its sky to the corners.</summary>
+    private static float[,] Rotate(float[,] src, double degrees)
+    {
+        var h = src.GetLength(0);
+        var w = src.GetLength(1);
+        var (sin, cos) = Math.SinCos(degrees * Math.PI / 180.0);
+        var cx = (w - 1) / 2.0;
+        var cy = (h - 1) / 2.0;
+        var dst = new float[h, w];
+        for (var y = 0; y < h; y++)
+        {
+            for (var x = 0; x < w; x++)
+            {
+                var sx = Math.Clamp(cx + cos * (x - cx) + sin * (y - cy), 0, w - 1);
+                var sy = Math.Clamp(cy - sin * (x - cx) + cos * (y - cy), 0, h - 1);
+                var x0 = Math.Min((int)sx, w - 2);
+                var y0 = Math.Min((int)sy, h - 2);
+                var fx = (float)(sx - x0);
+                var fy = (float)(sy - y0);
+                dst[y, x] = (src[y0, x0] * (1 - fx) + src[y0, x0 + 1] * fx) * (1 - fy)
+                    + (src[y0 + 1, x0] * (1 - fx) + src[y0 + 1, x0 + 1] * fx) * fy;
+            }
+        }
+        return dst;
+    }
+
+    /// <summary>
+    /// Overlays an RGGB colour signature on a mono star field + dark
+    /// pedestal, returning the raw Bayer plane the camera would have
+    /// produced. Star flux carries through; the per-Bayer-position
+    /// multiplier (R=1.0, G=0.7, B=0.4) gives the debayer (or drizzle)
+    /// something non-uniform to interpolate / project so all three master
+    /// channels end up with distinct signal levels.
+    /// </summary>
     public static float[,] BuildBayerMosaic(float[,] mono, float darkPedestal)
     {
         var h = mono.GetLength(0);

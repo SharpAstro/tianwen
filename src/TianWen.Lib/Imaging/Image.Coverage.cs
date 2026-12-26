@@ -877,7 +877,7 @@ public partial class Image
     /// plain. Measured on M42 RGB 2022-12-03 (ASI533MC Pro, 31 frames): one frame re-pointed 425 px after
     /// a gap left a strip along two edges covered by 30 of the 31 (0.968, inside 0.95), the crop kept it,
     /// and the enhanced master showed the seam. Every frame reaching a region is also the rule the
-    /// dataset's tiles are already cut by (the all-frames <c>StatsRect</c>) and the one the stack's own
+    /// dataset's tiles are already cut by (the all-frames <c>ReachedRect</c>) and the one the stack's own
     /// <c>_autocrop</c> starts from (the registration intersection). A master written before the card is cropped
     /// from its plane alone, which can differ from its <c>_autocrop</c> by a few pixels
     /// (<c>docs/plans/stacking-workbench.md</c>, "Crop and auto-crop", #2291).</para>
