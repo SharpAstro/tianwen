@@ -299,7 +299,7 @@ internal static class NinaEquipmentEndpoints
 
             if (mode == NinaTrackingStopped)
             {
-                await mount.SetTrackingAsync(false, ct);
+                await mount.SetTrackingAsync(false, CancellationToken.None); // though the client is gone by then
                 return NinaOk("Tracking stopped");
             }
 

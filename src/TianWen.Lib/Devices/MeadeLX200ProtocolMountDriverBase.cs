@@ -122,8 +122,8 @@ internal abstract class MeadeLX200ProtocolMountDriverBase<TDevice>(TDevice devic
     protected int NextOrder() => Interlocked.Increment(ref _ordersGiven);
 
     /// <summary>
-    /// The mount is this slew's, whose command goes out now, or a park's or an abort's, which go out in any case and so take it before they ask for the port. False where something
-    /// newer has it.
+    /// The mount is this slew's, whose command goes out now, or a park's or an abort's, which end what is older at once and so take it before they ask for the port. False where
+    /// something newer has it.
     /// </summary>
     protected bool TryTakeMount(int order)
     {
@@ -135,10 +135,22 @@ internal abstract class MeadeLX200ProtocolMountDriverBase<TDevice>(TDevice devic
     }
 
     /// <summary>Whether the mount was told to abort since.</summary>
-    protected bool WasAborted(int order) => Volatile.Read(ref _newestAbort) > order;
+    private bool WasAborted(int order) => Volatile.Read(ref _newestAbort) > order;
+
+    /// <summary>
+    /// Throws where the mount was told to abort since: for a park before its command goes out, as the abort is out by then and ends nothing that comes behind it, and for whoever
+    /// waits for a slew.
+    /// </summary>
+    protected void ThrowIfAborted(int order, string what)
+    {
+        if (WasAborted(order))
+        {
+            throw Aborted(what);
+        }
+    }
 
     /// <summary>What whoever waits for a slew is told once that is over.</summary>
-    protected InvalidOperationException Aborted(string what) => new($"{_device.DisplayName}: {what} was aborted");
+    private InvalidOperationException Aborted(string what) => new($"{_device.DisplayName}: {what} was aborted");
 
     /// <summary>The axis is this move's, or that of its end, which goes out in any case. False where something newer has it, or the mount.</summary>
     private bool TryTakeAxis(TelescopeAxis axis, int order)
@@ -895,12 +907,17 @@ internal abstract class MeadeLX200ProtocolMountDriverBase<TDevice>(TDevice devic
     private readonly ReadOnlyMemory<byte> ParkCommand = "hP"u8.ToArray();
     public virtual async ValueTask ParkAsync(CancellationToken cancellationToken = default)
     {
-        TryTakeMount(NextOrder()); // a goto that is still being sent does not go out behind it
-        await SendWithoutResponseAsync(ParkCommand, cancellationToken);
+        var order = NextOrder();
+        TryTakeMount(order); // a goto that is still being sent does not go out behind it
+        var port = OpenPort;
+        using var @lock = await port.WaitAsync(cancellationToken);
+        ThrowIfAborted(order, "the park");
+        await SendAsync(port, ParkCommand, cancellationToken);
     }
 
     public async ValueTask StartPulseGuideAsync(GuideDirection direction, TimeSpan duration, CancellationToken cancellationToken = default)
     {
+        var order = NextOrder();
         if (duration <= TimeSpan.Zero)
         {
             throw new ArgumentException("Timespan must be greater than 0", nameof(duration));
@@ -936,7 +953,12 @@ internal abstract class MeadeLX200ProtocolMountDriverBase<TDevice>(TDevice devic
                 current = Volatile.Read(ref _pulseGuideEndTicks);
             } while (endTicks > current && Interlocked.CompareExchange(ref _pulseGuideEndTicks, endTicks, current) != current);
 
-            await SendWithoutResponseAsync(buffer, cancellationToken);
+            var port = OpenPort;
+            using var @lock = await port.WaitAsync(cancellationToken);
+            if (!WasAborted(order)) // and says nothing: a guider counts a pulse that failed
+            {
+                await SendAsync(port, buffer, cancellationToken);
+            }
         }
         else
         {
@@ -1233,11 +1255,13 @@ internal abstract class MeadeLX200ProtocolMountDriverBase<TDevice>(TDevice devic
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining | MethodImplOptions.AggressiveOptimization)]
-    protected async ValueTask<string?> SendAndReceiveExactlyAsync(ReadOnlyMemory<byte> command, int count, CancellationToken cancellationToken)
+    protected async ValueTask<string?> SendAndReceiveExactlyAsync(ReadOnlyMemory<byte> command, int count, CancellationToken cancellationToken, Action? throwIfUnwanted = null)
     {
         if (_deviceInfo.SerialDevice is { IsOpen: true } port)
         {
             using var @lock = await port.WaitAsync(cancellationToken);
+
+            throwIfUnwanted?.Invoke(); // with the port in its hand, so that nothing comes in between
 
             await SendAsync(port, command, cancellationToken);
 

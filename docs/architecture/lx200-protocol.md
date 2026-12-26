@@ -158,8 +158,9 @@ behind a `:GU#`. Somebody else can abort, park, or let go of the button between 
 
 - **Whatever ends something waits for nobody**: an abort, the end of a move, a park. Orders are numbered as they are given (`NextOrder`). These three write
   theirs down before they ask for the port (`TryTakeMount`, `TryTakeAxis`), and what sets the mount going looks for a newer one with the port in its hand. So
-  nothing goes out behind what ended it. A goto, or a way home, that was ended throws `InvalidOperationException` ("... was aborted"), since its caller would
-  wait for it. A move returns.
+  nothing goes out behind what ended it. A park is both: it ends a goto as it is given, and looks for an abort before its own `:hP#`. A goto, a park, or a way
+  home, that was ended throws `InvalidOperationException` ("... was aborted"), since its caller would wait for it. A move returns, and so does a guide pulse
+  that was aborted before it was out.
 - **Whatever begins with questions takes turns** (`TakeTurnAsync`): a goto, a sync, the way home, tracking on and off. Both a goto and a sync set the one
   target (`:Sr`, `:Sd`) that `:MS#` and `:CM#` go by, so a sync in the middle of a goto sent the mount to where the sync said that it was. A second goto looked
   before the first one slewed, so the mount got both. And tracking that was turned off was turned on again by an older order that was still at its questions.

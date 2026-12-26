@@ -351,7 +351,7 @@ internal class OnStepMountDriver<TDevice>(TDevice device, IServiceProvider servi
         var order = NextOrder();
         TryTakeMount(order); // a goto that is still being sent does not go out behind it
         // OnStep :hP# returns "1" = accepted, "0" = refused.
-        var ack = await SendAndReceiveExactlyAsync(ParkCommand, 1, cancellationToken);
+        var ack = await SendAndReceiveExactlyAsync(ParkCommand, 1, cancellationToken, throwIfUnwanted: () => ThrowIfAborted(order, "the park"));
         if (ack is not "1")
         {
             throw new InvalidOperationException($"OnStep refused park request, response={ack ?? "<null>"}");
@@ -413,9 +413,9 @@ internal class OnStepMountDriver<TDevice>(TDevice device, IServiceProvider servi
                 return;
             }
 
-            if (park is { } order && WasAborted(order))
+            if (park is { } order)
             {
-                throw Aborted("the park");
+                ThrowIfAborted(order, "the park");
             }
 
             if (TimeProvider.GetTimestamp() > timeoutTicks)
@@ -468,10 +468,7 @@ internal class OnStepMountDriver<TDevice>(TDevice device, IServiceProvider servi
                 Logger.LogInformation("{Device} is at home", _device.DisplayName);
                 return;
             }
-            if (WasAborted(order))
-            {
-                throw Aborted("going home");
-            }
+            ThrowIfAborted(order, "going home");
             if (status.IsParkFailed)
             {
                 throw new InvalidOperationException($"{_device.DisplayName} reported a failure going home (':GU#' {status.RawFlags})");

@@ -47,6 +47,8 @@ public sealed class OnStepOrderTests(ITestOutputHelper output) : IDisposable
 
     private static ValueTask GoHomeAsync(IMountDriver mount, CancellationToken cancellationToken) => mount.FindHomeAsync(cancellationToken);
 
+    private static ValueTask ParkAsync(IMountDriver mount, CancellationToken cancellationToken) => mount.ParkAsync(cancellationToken);
+
     /// <summary>Two orders, the command of the older one that must not go out once the newer one is given, if there is one, and what the mount does then.</summary>
     private static readonly Dictionary<string, (Order Older, Order Newer, string Unwanted, string Outcome)> Pairs = new()
     {
@@ -56,7 +58,7 @@ public sealed class OnStepOrderTests(ITestOutputHelper output) : IDisposable
         ["a move west, and one north"] = (Move(TelescopeAxis.Primary, 8), Move(TelescopeAxis.Seconary, 8), "", "nw"),
         ["a move west, aborted"] = (Move(TelescopeAxis.Primary, 8), AbortAsync, ":Mw#", ""),
         ["a goto, aborted"] = (GotoAsync, AbortAsync, ":MS#", ""),
-        ["a goto, and a park"] = (GotoAsync, static (mount, ct) => mount.ParkAsync(ct), ":MS#", "parked"),
+        ["a goto, and a park"] = (GotoAsync, ParkAsync, ":MS#", "parked"),
         ["going home, aborted"] = (GoHomeAsync, AbortAsync, ":hC#", ""),
         ["tracking on, then off"] = (Track(true), Track(false), "", ""),
         ["tracking off, then on"] = (Track(false), Track(true), "", "tracks"),
@@ -75,17 +77,27 @@ public sealed class OnStepOrderTests(ITestOutputHelper output) : IDisposable
             unwanted.ShouldNotBeOneOf([.. board.Commands.Skip(sentByThen)]);
             $"{string.Concat(board.Moving.Order())}{(await mount.IsSlewingAsync(ct) ? "slews" : "")}{(await mount.IsTrackingAsync(ct) ? "tracks" : "")}{(await mount.AtParkAsync(ct) ? "parked" : "")}"
                 .ShouldBe(outcome);
-            (failure is null or InvalidOperationException).ShouldBeTrue($"{failure}"); // as a goto and going home say to whoever waits for them
+            (failure is null or InvalidOperationException).ShouldBeTrue($"{failure}"); // as a goto, a park and going home say to whoever waits for them
         }, ct);
     }
 
     /// <summary>As an OnStep's, but it is one command without an answer. Everything else is the same driver.</summary>
     [Fact(Timeout = 30_000)]
     public Task NoGotoGoesOutBehindTheParkOfAnLX200()
-        => AtEachPlaceAsync(ConnectLX200Async, GotoAsync, static (mount, ct) => mount.ParkAsync(ct), static (_, board, _, _) =>
+        => AtEachPlaceAsync(ConnectLX200Async, GotoAsync, ParkAsync, static (_, board, _, _) =>
         {
             board.Commands.ShouldContain(":hP#", "premise");
             board.Commands.ShouldNotContain(":MS#");
+            return Task.CompletedTask;
+        }, TestContext.Current.CancellationToken);
+
+    [Fact(Timeout = 30_000)]
+    public Task NoParkOfAnLX200GoesOutBehindAnAbort()
+        => AtEachPlaceAsync(ConnectLX200Async, ParkAsync, AbortAsync, static (_, board, _, failure) =>
+        {
+            board.Commands[^1].ShouldBe(":Q#");
+            board.Commands.ShouldNotContain(":hP#");
+            failure.ShouldBeOfType<InvalidOperationException>().Message.ShouldEndWith("the park was aborted");
             return Task.CompletedTask;
         }, TestContext.Current.CancellationToken);
 
@@ -178,7 +190,7 @@ public sealed class OnStepOrderTests(ITestOutputHelper output) : IDisposable
         var (mount, board, connection) = await ConnectAsync(ct);
         await Move(TelescopeAxis.Primary, 8)(mount, ct);
         Exception? refusal = null;
-        connection.DoBeforeExchange(0, async () => refusal = await Record.ExceptionAsync(async () => await mount.ParkAsync(ct)));
+        connection.DoBeforeExchange(0, async () => refusal = await Record.ExceptionAsync(async () => await ParkAsync(mount, ct)));
 
         await Move(TelescopeAxis.Primary, 0)(mount, ct);
 
@@ -186,21 +198,44 @@ public sealed class OnStepOrderTests(ITestOutputHelper output) : IDisposable
         board.Moving.ShouldBeEmpty();
     }
 
-    /// <summary>An OnStep whose park was aborted is not parked, and says no more than that. It was waited for until the timeout, four minutes.</summary>
-    [Fact(Timeout = 30_000)]
-    public async Task AParkThatIsAbortedSaysSoAtOnce()
+    /// <summary>
+    /// An OnStep whose park was aborted is not parked, and says no more than that. It was waited for until the timeout, four minutes. And one that was aborted before its command was
+    /// out parked all the same, though whoever waited for it was told that it was aborted.
+    /// </summary>
+    [Theory(Timeout = 30_000)]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AParkThatIsAbortedSaysSoAtOnce(bool isOnItsWay)
     {
         var ct = TestContext.Current.CancellationToken;
         var (mount, board, connection) = await ConnectAsync(ct);
-        connection.DoBeforeExchange(1, () => mount.AbortSlewAsync(ct).AsTask()); // behind its command
+        connection.DoBeforeExchange(isOnItsWay ? 1 : 0, () => mount.AbortSlewAsync(ct).AsTask());
         var clock = connection.Clock;
         var since = clock.GetUtcNow();
 
-        (await Should.ThrowAsync<InvalidOperationException>(async () => await mount.ParkAsync(ct))).Message.ShouldEndWith("the park was aborted");
+        (await Should.ThrowAsync<InvalidOperationException>(async () => await ParkAsync(mount, ct))).Message.ShouldEndWith("the park was aborted");
 
-        board.Commands.ShouldContain(":hP#", "premise");
+        board.Commands.Contains(":hP#").ShouldBe(isOnItsWay);
         (clock.GetUtcNow() - since).ShouldBeLessThan(TimeSpan.FromSeconds(1));
+        clock.Advance(TimeSpan.FromMinutes(5));
         (await mount.AtParkAsync(ct)).ShouldBeFalse();
+    }
+
+    /// <summary>A pulse asks first whether the mount tracks. One that is aborted before that or behind it says nothing, since a guider counts a pulse that failed.</summary>
+    [Theory(Timeout = 30_000)]
+    [InlineData(0)]
+    [InlineData(1)]
+    public async Task NoPulseGoesOutBehindAnAbort(int exchangesBefore)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var (mount, board, connection) = await ConnectAsync(ct);
+        await mount.SetTrackingAsync(true, ct);
+        var before = board.Commands.Length;
+        connection.DoBeforeExchange(exchangesBefore, () => mount.AbortSlewAsync(ct).AsTask());
+
+        await mount.StartPulseGuideAsync(GuideDirection.West, TimeSpan.FromMilliseconds(500), ct);
+
+        board.Commands.Skip(before).Order(StringComparer.Ordinal).ShouldBe([":GU#", ":Q#"]);
     }
 
     private Task<(IMountDriver Mount, FakeOnStepSerialDevice Board, InterruptedConnection Connection)> ConnectAsync(CancellationToken cancellationToken) => ConnectAsync(
