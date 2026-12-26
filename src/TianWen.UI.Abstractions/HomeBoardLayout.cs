@@ -951,7 +951,11 @@ namespace TianWen.UI.Abstractions
             for (var i = 0; i < cards.Length; i++)
             {
                 built[i] = CardBody(cards[i], style, now, detail, onSelect, onOpen, bus);
-                tallest = Math.Max(tallest, built[i].Height);
+                // An asking card is as tall as the engine measures it, and sizes no other card.
+                if (!IsAsking(cards[i]))
+                {
+                    tallest = Math.Max(tallest, built[i].Height);
+                }
             }
 
             var gridRows = (cards.Length + columns - 1) / Math.Max(1, columns);
@@ -964,7 +968,7 @@ namespace TianWen.UI.Abstractions
             var cardNodes = new Layout.Node[cards.Length];
             for (var i = 0; i < cards.Length; i++)
             {
-                // An asking card wraps its sentences, so its height is the engine's: never less than the others.
+                // An asking card wraps its sentences, so its height is the engine's, not the shared one.
                 cardNodes[i] = IsAsking(cards[i]) ? built[i].Node : built[i].Node.RowH(tallest);
             }
 
@@ -1215,9 +1219,8 @@ namespace TianWen.UI.Abstractions
                 .Pad(CardPadding)
                 .Bg(fill)
                 .Radius(CardRadius);
-            // What the fit is judged by: the sentences at four and three lines, which the narrowest card needs.
-            var height = TitleRowHeight + DetailRowHeight * 7f + buttons + RowGap * 3f + CardPadding * 2f;
-            return (node, MathF.Max(CardHeight, height));
+            // No height of its own: an asking board is always the card grid, which measures it.
+            return (node, CardHeight);
         }
 
         /// <summary>

@@ -28,7 +28,7 @@ namespace TianWen.UI.Abstractions
                 if (NodeOrSay(sig.BindingId) is not { } node) return;
                 if (node.MayCommand && node.Mirror.Contact.Refusal != NodeContactRefusal.AnotherKey)
                 {
-                    Notify(NotificationSeverity.Info, $"This computer already controls {NameOf(node)}");
+                    Notify(NotificationSeverity.Info, $"This computer already controls {node.PairingName}");
                     return;
                 }
                 if (node.Ask.IsOpen)
@@ -57,15 +57,15 @@ namespace TianWen.UI.Abstractions
                     }
                     if (paired)
                     {
-                        Notify(NotificationSeverity.Info, $"This computer is paired with {NameOf(node)}");
+                        Notify(NotificationSeverity.Info, $"This computer is paired with {node.PairingName}");
                         await ConnectAnewAsync(node, ct).ConfigureAwait(false);
                         return;
                     }
                     var (severity, said) = node.Ask switch
                     {
-                        { State: ControlAskState.Declined } => (NotificationSeverity.Warning, $"{NameOf(node)} declined control"),
-                        { State: ControlAskState.Failed, Message: var why } => (NotificationSeverity.Warning, $"{NameOf(node)} did not grant control: {why}"),
-                        _ => (NotificationSeverity.Info, $"Stopped asking {NameOf(node)} for control"),
+                        { State: ControlAskState.Declined } => (NotificationSeverity.Warning, $"{node.PairingName} declined control"),
+                        { State: ControlAskState.Failed, Message: var why } => (NotificationSeverity.Warning, $"{node.PairingName} did not grant control: {why}"),
+                        _ => (NotificationSeverity.Info, $"Stopped asking {node.PairingName} for control"),
                     };
                     Notify(severity, said);
                 }, onFinally: () => _appState.NeedsRedraw = true);
@@ -76,7 +76,7 @@ namespace TianWen.UI.Abstractions
                 if (NodeOrSay(sig.BindingId) is not { } node) return;
                 if (!node.TypeSecondCode(sig.Code))
                 {
-                    Notify(NotificationSeverity.Warning, $"{NameOf(node)} has not shown a code to type here yet");
+                    Notify(NotificationSeverity.Warning, $"{node.PairingName} has not shown a code to type here yet");
                 }
                 _appState.NeedsRedraw = true;
             });
