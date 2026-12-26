@@ -345,29 +345,64 @@ public sealed class SkywatcherOrderTests(ITestOutputHelper output) : IDisposable
     }
 
     /// <summary>
-    /// RA turns at a guide pulse's rate while that lasts, and not at that of tracking, but it is no move that a release has to end. The end of the pulse only sets the rate again,
-    /// so RA stood still from there on. Nor is the board asked anything then: a pulse is timed.
+    /// A guide pulse on a mount that does not track starts RA, and gives way to whatever is given to RA after it. It says nothing then: a guider counts a pulse that failed. And
+    /// a button that is let go of ends it, since nobody else would where that ended the pulse's own stop.
     /// </summary>
-    [Fact(Timeout = 60_000)]
-    public async Task AButtonThatIsLetGoOfDuringAPulseSaysNothingToRa()
+    [Theory(Timeout = 60_000)]
+    [InlineData("a goto")]
+    [InlineData("a park")]
+    [InlineData("RA let go of")]
+    public async Task AGuidePulseOnAMountThatStandsGivesWay(string newer)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var oneAfterTheOther = await MountAsync("stands", ct);
+        await PulseAsync(oneAfterTheOther, ct);
+        await Orders[newer](oneAfterTheOther, ct);
+        var expected = await OutcomeAsync(oneAfterTheOther, ct);
+
+        await AtEachPlaceAsync("stands", PulseAsync, isLost: null, Orders[newer],
+            async rig => await OutcomeAsync(rig, ct) is var outcome && outcome != expected ? $"{outcome}, and not: {expected}" : null, ct);
+    }
+
+    /// <summary>
+    /// RA turns at a guide pulse's rate while that lasts, and not at that of tracking, but it is no move that a release has to end. The end of the pulse only sets the rate again,
+    /// so RA stood still from there on. Nor is the board asked anything then: a pulse is timed, and one that sets out between two questions has the second answered with its rate.
+    /// </summary>
+    [Theory(Timeout = 60_000)]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AButtonThatIsLetGoOfDuringAPulseSaysNothingToRa(bool isAsItSetsOut)
     {
         var ct = TestContext.Current.CancellationToken;
         var pulse = TimeSpan.FromMilliseconds(500);
         var rig = await MountAsync("tracks", ct);
         rig.Clock.ExternalTimePump = true; // the pulse lasts until the test says so
+        string[]? said = null;
+        if (isAsItSetsOut)
+        {
+            rig.Link.DoBeforeTheNext(LetGoAsync); // before its first question to the board
+        }
         await rig.Mount.StartPulseGuideAsync(GuideDirection.East, pulse, ct);
         rig.IsTrackingAtSidereal.ShouldBeFalse("premise");
+        if (!isAsItSetsOut)
+        {
+            await LetGoAsync();
+        }
 
-        rig.Link.Watch();
-        await rig.Mount.MoveAxisAsync(TelescopeAxis.Primary, 0, ct);
-
-        rig.Link.Sent.ShouldBeEmpty();
+        said.ShouldNotBeNull().ShouldBeEmpty();
         rig.Clock.Advance(pulse);
         while (await rig.Mount.IsPulseGuidingAsync(ct))
         {
             await Task.Delay(1, ct);
         }
         rig.IsTrackingAtSidereal.ShouldBeTrue();
+
+        async Task LetGoAsync()
+        {
+            var before = rig.Link.Sent.Count;
+            await rig.Mount.MoveAxisAsync(TelescopeAxis.Primary, 0, ct);
+            said = [.. rig.Link.Sent.Skip(before)];
+        }
     }
 
     /// <summary>A guide pulse hides whether the axes slew. A park that a poll went on with then was stopped half way, and slewed again.</summary>
