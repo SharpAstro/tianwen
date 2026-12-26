@@ -2417,7 +2417,7 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
     /// <summary>
     /// Has the next reply answer the next command again. Nothing in a reply names the command it answers, so a late one was taken for the answer to the next, and every reply
     /// after it was one behind: where RA stands was read as where Dec does. The board is asked for its high-speed ratio, the one thing it answers with two digits, and what
-    /// comes before that is thrown away. GSServer waits for the line to fall quiet, which one that is slower than its wait does not.
+    /// comes before that is thrown away. No time has to be guessed for it, as for GSServer's wait until nothing has come for 100 ms.
     /// </summary>
     /// <remarks>Not cancelled half way, or the next one would take the answer to this one for its own. It takes no longer than an answer does, or <see cref="BoardReplyTimeout"/>.</remarks>
     /// <param name="owedTo">What the replies that are owed answer. Those to the ratio itself, which a connect asks for, are told from the three digits of an axis' status.</param>
