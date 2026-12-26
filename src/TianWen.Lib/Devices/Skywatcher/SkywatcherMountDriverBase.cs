@@ -80,7 +80,12 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
 
         public long Number { get; }
 
-        public CancellationToken CancellationToken { get; init; }
+        /// <summary>That of its caller, or nobody's once one has begun that <see cref="BeginsWith"/> is seen through.</summary>
+        public CancellationToken CancellationToken
+        {
+            get => Beginning is { IsSeenThrough: true, IsYetToCome: false } ? CancellationToken.None : field;
+            init;
+        }
 
         public bool IsEnded => _newestEnd is { } newestEnd && newestEnd() > Number;
 
@@ -93,7 +98,8 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
         /// The same order, which writes this down as its first command goes out, and not before: what it ends, and what it leaves for later. Until then the board may not answer
         /// what it is asked first, or the caller give up on it, and what was ended would have nothing in its place.
         /// </summary>
-        public Order BeginsWith(Action note) => this with { Beginning = new Beginning(note) };
+        /// <param name="isSeenThrough">Whether nobody gives up on it from then on.</param>
+        public Order BeginsWith(Action note, bool isSeenThrough = false) => this with { Beginning = new Beginning(note) { IsSeenThrough = isSeenThrough } };
 
         /// <summary>Whether a command of it has gone out. True for one that has nothing to write down.</summary>
         public bool HasBegun => Beginning is not { IsYetToCome: true };
@@ -140,6 +146,8 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
     private sealed class Beginning(Action note)
     {
         public bool IsYetToCome { get; private set; } = true;
+
+        public bool IsSeenThrough { get; init; }
 
         public void Come()
         {
@@ -294,6 +302,8 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
 
     private long NewestTrackingEnd => Math.Max(NewestGotoEnd, Volatile.Read(ref _newestTrackingOff));
 
+    private long NewestRaMoveEnd => Math.Max(NewestTrackingEnd, Volatile.Read(ref _newestRaMove));
+
     private long NextNumber() => Interlocked.Increment(ref _ordersGiven);
 
     /// <summary>
@@ -309,15 +319,18 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
         => new(NextNumber(), $"{Name}: Going home was aborted", () => Math.Max(NewestGotoEnd, Volatile.Read(ref _newestParkEnd)), cancellationToken);
 
     /// <summary>RA being set to track, which ends with an abort, tracking turned off, or a goto or park that takes the axis.</summary>
-    private Order TrackingOrder(CancellationToken cancellationToken)
-        => new(NextNumber(), $"{Name}: tracking was ended before it had started", () => NewestTrackingEnd, cancellationToken);
+    private Order TrackingOrder(CancellationToken cancellationToken) => TrackingOrder(NextNumber(), cancellationToken);
+
+    /// <param name="number">That of the order which this is a part of. It ends nothing that came after that, such as a button that is pressed as a goto ends.</param>
+    private Order TrackingOrder(long number, CancellationToken cancellationToken)
+        => new(number, $"{Name}: tracking was ended before it had started", () => NewestTrackingEnd, cancellationToken);
 
     /// <summary>
     /// A move of one axis (a held button), its stop, or a guide pulse. It is ended by the next move of that axis or its stop (<see cref="TakeAxis"/>), by an abort, by a goto or
     /// park that takes the axis, and in RA by tracking turned on or off. A pulse ends none of them, and leaves the axis to whatever has it by the time that the pulse is over.
     /// </summary>
     private Order MoveOrder(TelescopeAxis axis, CancellationToken cancellationToken) => axis is TelescopeAxis.Primary
-        ? new(NextNumber(), $"{Name}: a move in RA was ended", () => Math.Max(NewestTrackingEnd, Volatile.Read(ref _newestRaMove)), cancellationToken)
+        ? new(NextNumber(), $"{Name}: a move in RA was ended", () => NewestRaMoveEnd, cancellationToken)
         : new(NextNumber(), $"{Name}: a move in Dec was ended", () => Math.Max(NewestGotoEnd, Volatile.Read(ref _newestDecMove)), cancellationToken);
 
     /// <summary>
@@ -451,9 +464,9 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
     // RA pulses issued while the mount was NOT tracking run the axis in constant-speed mode for the pulse's
     // duration -- the same status signature as sidereal tracking. IsTrackingAsync masks those, or a
     // stopped mount reads as tracking for as long as a guider keeps correcting it (a session that has just
-    // been stopped by a limit still has its guider running until Finalise). Counter, like
-    // _pulseGuideInFlight, raised before the first write and lowered after the stop.
-    private int _raPulseOnStoppedAxis;
+    // been stopped by a limit still has its guider running until Finalise). Their numbers, each from
+    // before its first write until after its stop. Under _orders.
+    private readonly List<long> _raPulsesOnStoppedAxis = [];
     // What sees to RA itself (SeesToRa), from before its first question to the board: a guide pulse on a mount that tracks, until the rate is restored, tracking being turned on,
     // a sync, and the poll that ends a goto. RA turns at another rate meanwhile, or stands, which a stop with no move to end must not take for a move (see RaOnlyTracksAsync).
     private int _raIsSeenTo;
@@ -804,10 +817,19 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
     {
         // Query RA axis status. A pulse on a stopped mount runs the axis in the same constant-speed mode as
         // tracking; it is not tracking, and reporting it as such made a limit-stopped mount read as
-        // tracking again the moment the guider corrected it (see _raPulseOnStoppedAxis).
+        // tracking again the moment the guider corrected it (see _raPulsesOnStoppedAxis).
         var status = await QueryAxisStatusAsync('1', cancellationToken);
         await NoticePowerLossAsync(status.IsInitDone, cancellationToken);
-        return status.IsRunning && status.IsTracking && Volatile.Read(ref _raPulseOnStoppedAxis) == 0;
+        return status.IsRunning && status.IsTracking && !IsTurnedByAPulse();
+
+        // Only as long as nothing newer has RA. Tracking turned on meanwhile was denied until the time of the pulse was up, and a sync, or a button that was let go of, had RA stand.
+        bool IsTurnedByAPulse()
+        {
+            lock (_orders)
+            {
+                return _raPulsesOnStoppedAxis.Exists(number => number >= NewestRaMoveEnd);
+            }
+        }
     }
 
     public async ValueTask SetTrackingAsync(bool tracking, CancellationToken cancellationToken)
@@ -1147,7 +1169,7 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
         // Read before the goto is written off: where the board does not answer, the next poll comes back here, or the tracking below would never be
         // resumed. Nor is it where the goto was aborted since this poll began. What comes behind that is done though the caller of this poll gives up on it, since no other poll
         // would do it: an app that was gone by then left the mount standing at its target.
-        var tracking = TrackingOrder(CancellationToken.None);
+        var tracking = TrackingOrder(order.Number, CancellationToken.None);
         await ReadPositionsAsync(cancellationToken);
         NoteDown(order, () =>
         {
@@ -1228,25 +1250,31 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
         catch when (order.HasBegun)
         {
             // Whoever asked is told that it failed, and may send it again or something else, so nothing of it goes on. Left armed, the next poll would send it after
-            // all; and one axis at its target with the other where it was is a place nobody asked for. An abort or another goto that came meanwhile has the mount now.
-            bool isStillOurs;
-            lock (_orders)
-            {
-                isStillOurs = !order.IsEnded;
-                if (isStillOurs)
-                {
-                    _gotoTargetRa = double.NaN;
-                }
-            }
-            if (isStillOurs)
-            {
-                await StopFailedGotoAsync('1');
-                await StopFailedGotoAsync('2');
-            }
+            // all; and one axis at its target with the other where it was is a place nobody asked for.
+            await StopFailedGotoAsync(order);
             throw;
         }
+    }
 
-        async ValueTask StopFailedGotoAsync(char axis)
+    /// <summary>Stops a goto that failed, or whose end did, and writes it off. An abort or another goto that came meanwhile has the mount now.</summary>
+    private async ValueTask StopFailedGotoAsync(Order order)
+    {
+        bool isStillOurs;
+        lock (_orders)
+        {
+            isStillOurs = !order.IsEnded;
+            if (isStillOurs)
+            {
+                _gotoTargetRa = double.NaN;
+            }
+        }
+        if (isStillOurs)
+        {
+            await StopAxisAsync('1');
+            await StopAxisAsync('2');
+        }
+
+        async ValueTask StopAxisAsync(char axis)
         {
             try
             {
@@ -1549,6 +1577,10 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
         await EnsurePositionKnownAsync("Moving the mount", cancellationToken);
         EndParkAtOnce(order);
         await WaitForTurnAsync(turn, cancellationToken);
+        if (!double.IsNaN(_gotoTargetRa))
+        {
+            await EndGotoForAMoveAsync(order);
+        }
 
         // One that is still coming to a stop says that it tracks, though its tracking was turned off.
         if (axis is TelescopeAxis.Primary
@@ -1591,6 +1623,43 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
             }
             await StartAtRateAsync(axisChar, func, forward, t1, start);
         });
+    }
+
+    /// <summary>
+    /// Ends a goto for a button that is pressed meanwhile: both axes stop, and the mount tracks from where it is, as it does at the end of any goto. GSServer's MoveAxis does the
+    /// same. The next poll would send the goto on otherwise, and take the axis back from under the finger.
+    /// </summary>
+    /// <remarks>
+    /// Once it has begun it is done to the end, whoever gives up on the move, and it is done where the button was let go of by then: the mount would be left without the goto and
+    /// without the tracking that comes after it. It has the number of the move, which it must not end.
+    /// </remarks>
+    private async ValueTask EndGotoForAMoveAsync(Order move)
+    {
+        using var seesToRa = new SeesToRa(this);
+        var tracking = TrackingOrder(move.Number, CancellationToken.None);
+        var stop = new Order(move.Number, $"{Name}: a slew was ended by something else", () => NewestGotoEnd, move.CancellationToken).BeginsWith(() =>
+        {
+            _gotoTargetRa = double.NaN;
+            TakeRaToTrack(tracking);
+        }, isSeenThrough: true);
+        try
+        {
+            await StopAxisAndWaitAsync('1', stop);
+            await StopAxisAndWaitAsync('2', stop);
+        }
+        catch when (stop.HasBegun)
+        {
+            await StopFailedGotoAsync(stop); // the axis that was not told yet as well, or it goes on to its target
+            throw;
+        }
+        try
+        {
+            await TrackAtSiderealAsync(tracking);
+        }
+        catch (OrderEndedException)
+        {
+            // Turned off meanwhile, which a move in Dec outlasts. One in RA was ended as well.
+        }
     }
 
     /// <summary>
@@ -1910,7 +1979,10 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
                 // combined rate for the duration, then stop it again.
                 var south = IsSouthernHemisphere;
                 seesToRa?.Dispose(); // whatever ends this pulse from here on stops RA itself
-                Interlocked.Increment(ref _raPulseOnStoppedAxis); // before the first write: IsTrackingAsync must never see this motion as tracking
+                lock (_orders)
+                {
+                    _raPulsesOnStoppedAxis.Add(order.Number); // before the first write: IsTrackingAsync must never see this motion as tracking
+                }
                 try
                 {
                     var since = await StartAtRateAsync('1', SkywatcherMotionFunc.LowSpeedSlew, forward: !south, t1Pulse, order);
@@ -1928,7 +2000,10 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
                 }
                 finally
                 {
-                    Interlocked.Decrement(ref _raPulseOnStoppedAxis);
+                    lock (_orders)
+                    {
+                        _raPulsesOnStoppedAxis.Remove(order.Number);
+                    }
                 }
             }
 

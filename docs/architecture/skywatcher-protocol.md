@@ -274,7 +274,7 @@ when it was asked, and moved on by what the axes turned until they stood, so it 
 already running constant-speed in the tracking direction gets `:I1` alone (a `:G` would be refused `!2`);
 otherwise stop-wait if running, `:G1` (func 1, forward in the north, reverse in the south), `:I1`, `:J1`.
 `SetTrackingAsync(false)` sends `:K1`, verified, without waiting for the axis to stand. Only sidereal is native. `IsTrackingAsync` is `:f1`
-running and constant-speed, masked while an RA pulse runs on a stopped axis (`_raPulseOnStoppedAxis`).
+running and constant-speed, masked while an RA pulse runs on a stopped axis (`_raPulsesOnStoppedAxis`), until something newer has RA.
 **The `:I1`-alone path is taken only in the LOW-speed func** (`:f1` nibble 0 bit 2, `AxisStatus.IsHighSpeed`): a
 high-speed run reads the same `:I` at the high-speed ratio, so a sidereal period there tracked 16x too fast while
 every status said tracking (found 2026-10-20, a held button at the fast slew).
@@ -411,7 +411,13 @@ off, aborts, or presses the next button, and a safety limit parks.
 | a goto, a flip, a park, going home (`TakeBothAxes`) | what was left to go on with: the corrections of a goto, a park, going home, what RA goes back to after a move, and such pulses |
 | a sync | with its first command what RA goes back to after a move, and guide pulses in either axis |
 | tracking turned on | at once a park on its way and going home; with its first command what RA goes back to after a move, and a guide pulse in RA on a mount that did not track, whose end would stop RA (that also at the end of a goto) |
-| a move of an axis | at once a park on its way and going home; with its first command the move of that axis before it, and such a pulse in it |
+| a move of an axis | at once a park on its way and going home; in its turn a goto (below); with its first command the move of that axis before it, and such a pulse in it |
+
+**A button ends a goto that is under way**, as it does with GSServer: both axes stop, and the mount tracks from where it is (`EndGotoForAMoveAsync`), also where the button was only
+tapped. From its first command on that is seen through, whoever gives up on it. Where the board does not answer by then, both axes are told to stop and the press fails, as a goto
+does that fails. *Until 12.0 the next correction took the axis back from under the finger, and the mount ended up at the target all the same.* The node refuses a button while a
+goto of its own is under way, so this is for Alpaca and the ninaAPI. An OnStep takes no direction while it is on its way, and says nothing of that (`startGuideAxis1`, firmware
+4.24).
 
 A goto, flip, park or going home that was ended throws `InvalidOperationException` ("... was aborted"), since its caller would wait for it and take the mount to be there.
 A move, tracking on and a pulse return. A guide pulse that comes while a button is held in the same axis, or in RA on a mount that tracks, is not kept apart from the move: the

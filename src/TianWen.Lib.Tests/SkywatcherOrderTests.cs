@@ -197,6 +197,9 @@ public sealed partial class SkywatcherOrderTests(ITestOutputHelper output) : IDi
         { "tracking just turned off", "a fast jog in RA", null },
         { "tracking just turned off", "tracking on", null },
         { "tracking just turned off", "a sync", null },
+        { "at the end of a goto", "a fast jog in RA", null },
+        { "at the end of a goto", "a jog in Dec", null },
+        { "at the end of a goto", "a jog in Dec", 'K' },
         { "at the end of its corrections", "tracking off", 'K' },
         { "on its way to its park", "a jog in Dec", null },
         { "on its way to its park", "tracking on", null },
@@ -240,6 +243,9 @@ public sealed partial class SkywatcherOrderTests(ITestOutputHelper output) : IDi
     [InlineData("stands", "a fast jog in RA", "RA let go of", "RA stands, Dec stands, then RA stands, Dec stands")]
     [InlineData("stands", "tracking on", "a fast jog in RA", "RA 2.0 deg/s, Dec stands, then RA 1x, Dec stands")]
     [InlineData("stands", "tracking on", "RA let go of", "RA 1x, Dec stands, then RA 1x, Dec stands")]
+    [InlineData("tracks", "a goto", "a fast jog in RA", "RA 2.0 deg/s, Dec stands, then RA 1x, Dec stands")]
+    [InlineData("tracks", "a goto", "a jog in Dec", "RA 1x, Dec 2.0 deg/s, then RA 1x, Dec stands")]
+    [InlineData("at the end of a goto", "a jog in Dec", "tracking off", "RA stands, Dec 2.0 deg/s, then RA stands, Dec stands")]
     [InlineData("parked", "going home", "Dec let go of", "RA stands, Dec stands, then RA stands, Dec stands, parked")]
     [InlineData("tracks", "a park", "unparking", "RA stands, Dec stands, then RA stands, Dec stands")]
     [InlineData("tracks", "a sync", "a fast jog in RA", "RA 2.0 deg/s, Dec stands, then RA 1x, Dec stands")]
@@ -250,7 +256,8 @@ public sealed partial class SkywatcherOrderTests(ITestOutputHelper output) : IDi
     [InlineData("at the end of a goto", "a park", "a poll", "RA stands, Dec stands, then RA stands, Dec stands, parked")]
     [InlineData("on its way to its park", "a jog in Dec", "Dec let go of", "RA stands, Dec stands, then RA stands, Dec stands")]
     [InlineData("tracks", "going home", "a fast jog in RA", "RA 2.0 deg/s, Dec stands, then RA stands, Dec stands")]
-    [InlineData("at the end of its corrections", "a fast jog in RA", "a poll", "RA 1x, Dec stands, then RA 1x, Dec stands")]
+    [InlineData("at the end of its corrections", "a fast jog in RA", "a poll", "RA 2.0 deg/s, Dec stands, then RA 1x, Dec stands")]
+    [InlineData("at the end of its corrections", "a poll", "a fast jog in RA", "RA 2.0 deg/s, Dec stands, then RA 1x, Dec stands")]
     public async Task TwoOrdersOneAfterTheOther(string mount, string first, string second, string outcome)
     {
         var ct = TestContext.Current.CancellationToken;
@@ -357,12 +364,16 @@ public sealed partial class SkywatcherOrderTests(ITestOutputHelper output) : IDi
                 var rig = await MountAsync(mount, ct);
                 await GiveUpAtAsync(rig, place, LinkFault.None, Orders[start], ct);
                 var sent = rig.Link.Sent.ToArray();
-                if (sent.Length <= place || !sent.All(IsQuestion))
+                if (sent.Length <= place || !sent[..(place + 1)].All(IsQuestion))
                 {
                     place.ShouldBeGreaterThan(0, $"premise: {start} asks something first, and not: {string.Join(' ', sent)}");
                     break; // it had begun by then, or it asked no more and had nothing to do
                 }
-                if (await OutcomeAsync(rig, ct) is var outcome && outcome != expected)
+                if (Array.Find(sent, static sent => !IsQuestion(sent)) is { } command)
+                {
+                    wrongs.Add($"{start}, given up on behind {string.Join(' ', sent[..(place + 1)])}, sends {command}");
+                }
+                else if (await OutcomeAsync(rig, ct) is var outcome && outcome != expected)
                 {
                     wrongs.Add($"{start}, given up on behind {string.Join(' ', sent)}: {outcome}, and not: {expected}");
                 }
@@ -515,6 +526,86 @@ public sealed partial class SkywatcherOrderTests(ITestOutputHelper output) : IDi
             given = rig.Link.Sent.Count;
             await press;
         }, rig => Task.FromResult(rig.Link.Sent.Skip(given).Any(static sent => sent[1] == 'J') ? "it goes home all the same" : null), ct);
+    }
+
+    /// <summary>A goto as well, and the mount tracks from where the button is let go of. It went on to its target, and took the axis back from under the finger.</summary>
+    [Theory(Timeout = 60_000)]
+    [InlineData(TelescopeAxis.Primary)]
+    [InlineData(TelescopeAxis.Seconary)]
+    public async Task ATapEndsAGoto(TelescopeAxis axis)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var target = await MountAsync("tracks", ct);
+        await GotoAsync(target, ct);
+        await OutcomeAsync(target, ct);
+
+        await AtEachPlaceAsync("tracks", async (rig, ct) =>
+        {
+            await GotoAsync(rig, ct);
+            rig.Clock.Advance(TimeSpan.FromSeconds(1));
+            await PollAsync(rig, ct);
+        }, isLost: null, async (rig, ct) =>
+        {
+            var press = rig.Mount.MoveAxisAsync(axis, Fast, ct).AsTask();
+            await rig.Mount.MoveAxisAsync(axis, 0, ct);
+            await press;
+        }, async rig =>
+        {
+            var outcome = await OutcomeAsync(rig, ct);
+            var (ra, dec) = (rig.Board.Steps.Ra - target.Board.Steps.Ra, rig.Board.Steps.Dec - target.Board.Steps.Dec);
+            return outcome != "RA 1x, Dec stands, then RA 1x, Dec stands" ? outcome : Math.Abs(dec) < 100_000 ? $"it slewed on: {ra} and {dec} steps from its target" : null;
+        }, ct);
+    }
+
+    /// <summary>
+    /// A guide pulse on a mount that does not track had the driver deny that it tracks until the time of the pulse was up, also where tracking was turned on meanwhile. A sync had RA
+    /// stand after that, and so had a button that was let go of.
+    /// </summary>
+    [Theory(Timeout = 60_000)]
+    [InlineData("a sync", "RA 1x, Dec stands, then RA 1x, Dec stands")]
+    [InlineData("a fast jog in RA", "RA 2.0 deg/s, Dec stands, then RA 1x, Dec stands")]
+    public async Task TrackingTurnedOnIsNotDeniedForAPulseThatBeganBefore(string order, string outcome)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var rig = await MountAsync("stands", ct);
+        var isPulseOver = new TaskCompletionSource();
+        rig.Waits.HoldTheNextWait(isPulseOver.Task);
+        await rig.Mount.StartPulseGuideAsync(GuideDirection.West, TimeSpan.FromSeconds(5), ct);
+        (await rig.Mount.IsTrackingAsync(ct)).ShouldBeFalse("premise: it is the pulse that turns RA");
+
+        await rig.Mount.SetTrackingAsync(true, ct);
+        (await rig.Mount.IsTrackingAsync(ct)).ShouldBeTrue();
+        await Orders[order](rig, ct);
+        isPulseOver.SetResult();
+        while (await rig.Mount.IsPulseGuidingAsync(ct))
+        {
+            await Task.Delay(1, ct);
+        }
+
+        (await OutcomeAsync(rig, ct)).ShouldBe(outcome);
+    }
+
+    /// <summary>A guide pulse that began as RA stood stops it at its end. A button that ends the goto has the mount track all the same.</summary>
+    [Theory(Timeout = 60_000)]
+    [InlineData(TelescopeAxis.Primary, "RA 2.0 deg/s, Dec stands, then RA 1x, Dec stands")]
+    [InlineData(TelescopeAxis.Seconary, "RA 1x, Dec 2.0 deg/s, then RA 1x, Dec stands")]
+    public async Task AButtonEndsAGotoDuringAGuidePulse(TelescopeAxis axis, string outcome)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var rig = await MountAsync("at the end of a goto", ct);
+        var isPulseOver = new TaskCompletionSource();
+        rig.Waits.HoldTheNextWait(isPulseOver.Task);
+        await rig.Mount.StartPulseGuideAsync(GuideDirection.West, TimeSpan.FromSeconds(5), ct);
+        (await rig.Mount.IsPulseGuidingAsync(ct)).ShouldBeTrue("premise");
+
+        await rig.Mount.MoveAxisAsync(axis, Fast, ct);
+        isPulseOver.SetResult();
+        while (await rig.Mount.IsPulseGuidingAsync(ct))
+        {
+            await Task.Delay(1, ct);
+        }
+
+        (await OutcomeAsync(rig, ct)).ShouldBe(outcome);
     }
 
     /// <summary>A park given to a mount that is going home. That looks once more where the axes are, and leaves alone what is newer.</summary>
@@ -1057,6 +1148,8 @@ public sealed partial class SkywatcherOrderTests(ITestOutputHelper output) : IDi
     [InlineData("tracks", "a jog in Dec", false)]
     [InlineData("stands", "tracking on", false)]
     [InlineData("tracks", "a sync", false)]
+    [InlineData("at the end of a goto", "a fast jog in RA", false)]
+    [InlineData("at the end of a goto", "a jog in Dec", false)]
     [InlineData("RA held", "RA let go of", true)]
     [InlineData("RA held over tracking", "RA let go of", true)]
     [InlineData("Dec held", "Dec let go of", true)]
@@ -1210,6 +1303,23 @@ public sealed partial class SkywatcherOrderTests(ITestOutputHelper output) : IDi
         await stuck;
 
         (await OutcomeAsync(rig, ct)).ShouldEndWith(", parked");
+    }
+
+    [Fact(Timeout = 30_000)]
+    public async Task AMoveThatWasStuckEndsNoNewerGoto()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var rig = await MountAsync("tracks", ct);
+        var isFree = new TaskCompletionSource();
+        rig.Link.DoBeforeTheNext(() => isFree.Task);
+        var stuck = MoveDec(Fast)(rig, ct).AsTask();
+        await GotoAsync(rig, ct);
+
+        isFree.SetResult();
+        await stuck;
+
+        await ArriveAsync(rig, ct);
+        (await rig.Mount.GetDeclinationAsync(ct)).ShouldBe(10, 0.1);
     }
 
     /// <summary>Gives <paramref name="newer"/> before each exchange of <paramref name="older"/> in turn, and looks at the mount once both are over.</summary>

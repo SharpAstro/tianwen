@@ -128,6 +128,29 @@ public sealed class SkywatcherLostCommandTests(ITestOutputHelper output) : IDisp
         await rig.ShouldStandAsync("after a jog that failed", ct);
     }
 
+    /// <summary>A button ends a goto, and the board does not answer any more once the first axis was told to stop. The caller hears that the move failed, so neither axis goes on.</summary>
+    [Theory(Timeout = 30_000)]
+    [InlineData(TelescopeAxis.Primary)]
+    [InlineData(TelescopeAxis.Seconary)]
+    public async Task AGotoOfWhichNobodyKnowsWhetherItEndedIsStopped(TelescopeAxis axis)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var rig = await ConnectAsync(isTracking: true, ct);
+        await Asks["a goto"](rig, ct);
+        rig.Clock.Advance(TimeSpan.FromSeconds(2));
+        (await rig.Link.IsRunningAsync('1', ct) && await rig.Link.IsRunningAsync('2', ct)).ShouldBeTrue("premise: it is under way");
+        var isTold = false;
+        rig.Link.WatchCommands(sent => (isTold |= sent is ":K1") && sent[1] is 'f' ? LinkFault.ReplyLost : LinkFault.None);
+
+        await Should.ThrowAsync<IOException>(async () => await rig.Mount.MoveAxisAsync(axis, JogDegPerSec, ct));
+
+        rig.Link.Sent.Where(static sent => sent[1] is not 'f').ShouldBe([":K1", ":K1", ":K2"], "RA is told at once, and both are told again where nobody answers");
+        rig.Link.Watch();
+        await rig.ShouldStandAsync("after a jog that failed", ct);
+        (await rig.Mount.IsSlewingAsync(ct)).ShouldBeFalse("and the next poll does not send it on");
+        await rig.ShouldStandAsync("after that poll", ct);
+    }
+
     [Fact(Timeout = 30_000)]
     public async Task TrackingThatNeverStartsIsThrownAndRaStands()
     {
