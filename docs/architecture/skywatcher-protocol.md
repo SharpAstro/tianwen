@@ -371,7 +371,7 @@ the primary angle folded into (-180, 180] and negated in the south, the secondar
 What a mount is told takes several commands, up to a dozen exchanges and the time an axis takes to stand. Meanwhile somebody else lets go of a button, turns tracking
 off, aborts, or presses the next button, and a safety limit parks.
 
-**The mount ends up as if each order had been given once the one before it was out.** Four rules see to that:
+**The mount ends up as if each order had been given once the one before it was out.** Five rules see to that:
 
 - **A stop waits for nobody** (`StopAsync`): an abort, tracking turned off, a button let go of. All of it goes out, also where its caller has given up on it.
 - **A start takes its turn** (`QueueStart`, `WaitForTurnAsync`): a move, tracking turned on, a goto, a flip, a park, going home, the poll that sends one of these on, and a
@@ -385,6 +385,11 @@ off, aborts, or presses the next button, and a safety limit parks.
   mount in hand, and the release, which ends the move before it has its turn, ends no park.
 - **An order looks before each of its commands whether something newer has ended it** (`Order`), with the port in its hand. Orders are numbered, and what stops an axis writes
   its number down before its own first command. So nothing goes out behind it, a start that was lost and is due to be sent again included.
+- **What a start goes by has to hold until its first command.** Between its turn and that it asks the board how the axes turn, and what takes no turn goes on meanwhile: the
+  release of a button, or a guide pulse that was past its wait as the start queued. Where one of them sent the axis something behind the look, the start looks again
+  (`StartByLookAsync`, `AxisStatus.AsOf`): tracking turned on only set a new rate then, on an axis that had just been told to stop. And its first command ends what is left of
+  such a release too, though that is the newer of the two (`TakeRaMove`, `RaReleaseOrder`): what RA goes back to is up to the start from there on. The release went on to start RA
+  beside a sync, a goto or a park that had just stopped it, and the board refused these.
 
 | Given | Ends what is older of |
 |-------|-----------------------|
@@ -392,6 +397,7 @@ off, aborts, or presses the next button, and a safety limit parks.
 | tracking turned off | tracking being started (also at the end of a goto or a sync), a move in RA, a guide pulse in RA on a mount that does not track |
 | the stop of a move | that move, and a guide pulse in Dec, or in RA on a mount that does not track |
 | a goto, a flip, a park, going home (`TakeBothAxes`) | what was left to go on with: the corrections of a goto, a park, going home, what RA goes back to after a move, and such pulses |
+| a sync | with its first command what RA goes back to after a move, and guide pulses in either axis |
 | tracking turned on | at once a park on its way and going home; with its first command what RA goes back to after a move, and a guide pulse in RA on a mount that did not track, whose end would stop RA (that also at the end of a goto) |
 | a move of an axis | at once a park on its way and going home; with its first command the move of that axis before it, and such a pulse in it |
 
@@ -408,6 +414,8 @@ seconds for a slew that was being sent, and stopped it a second time. A mount th
 `SkywatcherOrderTests` gives each of 16 orders before each exchange of an older one, and compares the mount with one that was given the two one after the other. The older
 ones are those of `OlderOrders`, some with a command of theirs lost; a poll, going home and a guide pulse as the older one have tests of their own, against what can end them.
 And it has the caller of a start give up on it while it waits, and at each of the questions that the start asks first: the mount is as if that had never been given.
+In all of these the two go on in one way from where the newer one is given. `WhoeverHasThePortNextTheyEndUpAsOneAfterTheOther` has them take turns at the port instead, in every way
+that has up to three, for the pairs that this matters to.
 
 ## Park / home
 

@@ -23,7 +23,7 @@ namespace TianWen.Lib.Tests;
 /// waits, the older one goes on (<see cref="HeldClock"/>), so no thread's luck decides anything. An axis takes two looks to come to a stop.
 /// </remarks>
 [Collection("Skywatcher")]
-public sealed class SkywatcherOrderTests(ITestOutputHelper output) : IDisposable
+public sealed partial class SkywatcherOrderTests(ITestOutputHelper output) : IDisposable
 {
     private const double Sidereal = Rig.SiderealDegPerSec;
 
@@ -107,6 +107,7 @@ public sealed class SkywatcherOrderTests(ITestOutputHelper output) : IDisposable
         [PulsesByGoto] = (false, null),
         ["tracks"] = (true, null),
         ["RA held"] = (false, MoveRa(Fast)),
+        ["RA held slowly"] = (false, MoveRa(Sidereal)), // which a board does not tell from tracking
         ["RA held over tracking"] = (true, MoveRa(Fast)),
         ["Dec held"] = (true, MoveDec(Fast)),
         ["tracking just turned off"] = (true, Tracking(false)),
@@ -153,11 +154,12 @@ public sealed class SkywatcherOrderTests(ITestOutputHelper output) : IDisposable
         static string Times(double degPerSec) => Math.Abs(degPerSec) > 1 ? $"{degPerSec:F1} deg/s" : Math.Round(degPerSec / Sidereal, 1) is var times and not 0 ? $"{times}x" : "stands";
     }
 
-    private async Task<Rig> MountAsync(string mount, CancellationToken cancellationToken)
+    /// <param name="looksUntilItStands">See <see cref="LossySkywatcherLink.LooksUntilItStands"/>.</param>
+    private async Task<Rig> MountAsync(string mount, CancellationToken cancellationToken, int looksUntilItStands = 2)
     {
         var (isTracking, before) = Mounts[mount];
         var rig = await Rig.ConnectAsync(output, _folder ??= _temp.Create("orders"), isTracking, cancellationToken, mount is PulsesByGoto ? "&decPulseGoto=true" : "");
-        rig.Link.LooksUntilItStands = 2;
+        rig.Link.LooksUntilItStands = looksUntilItStands;
         if (before is not null)
         {
             await before(rig, cancellationToken);
@@ -184,6 +186,7 @@ public sealed class SkywatcherOrderTests(ITestOutputHelper output) : IDisposable
         { "stands", "tracking on", 'J' },
         { "RA held", "RA let go of", 'K' },
         { "RA held", "a sync", null },
+        { "RA held slowly", "tracking on", null },
         { "RA held over tracking", "RA let go of", null },
         { "RA held over tracking", "RA let go of", 'J' },
         { "RA held over tracking", "a goto", null },
