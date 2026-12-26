@@ -372,7 +372,7 @@ off, aborts, or presses the next button, and a safety limit parks.
 
 **The mount ends up as if each order had been given once the one before it was out.** Three rules see to that:
 
-- **A stop waits for nobody**: an abort, tracking turned off, a button let go of.
+- **A stop waits for nobody** (`StopAsync`): an abort, tracking turned off, a button let go of. All of it goes out, also where its caller has given up on it.
 - **A start takes its turn** (`QueueStart`, `WaitForTurnAsync`): a move, tracking turned on, a goto, a flip, a park, going home, the poll that sends one of these on, and a
   sync, which needs both axes to stand. It queues before its first question to the board, and waits until the starts before it are out. So none meets the commands of
   another, which the board would refuse or take for its own. It waits for the stops as well: one that is lost is sent again, and would end what had started meanwhile. That

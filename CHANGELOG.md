@@ -426,7 +426,8 @@ it was held.
 **The last word counts for a SkyWatcher.** What it is told takes several commands, and a stop that came while they were going out was overtaken by the rest of them. After a
 quick tap on a button, given by an app over Alpaca or N.I.N.A.'s API, the mount ran on with nobody holding it. It tracked on though tracking had been turned off again at once, or
 though a sync had been aborted. Now it ends up as if it had been told one thing after the other, however quickly they follow. A direction button also ends going home, as it
-ends a park, and tracking that is turned on while a guide pulse runs stays on.
+ends a park, and tracking that is turned on while a guide pulse runs stays on. A stop is carried out to its end, too: where the app that asked for it was gone by then, RA could
+stand and Dec slew on.
 
 **This has run against a simulated mount only**, so a report from a real one is welcome.
 

@@ -174,7 +174,10 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
         }
     }
 
-    /// <summary>Sends what ends a motion. It waits for nobody; what starts one after it waits for it (<see cref="WaitForTurnAsync"/>).</summary>
+    /// <summary>
+    /// Sends what ends a motion. It waits for nobody; what starts one after it waits for it (<see cref="WaitForTurnAsync"/>). Nor does it take the token of its caller, who may
+    /// give up on it, as a client does that is gone: half an abort leaves Dec slewing, and half of the end of a move the axis turning, or RA standing on a mount that tracked.
+    /// </summary>
     private async ValueTask StopAsync(Func<ValueTask> stop)
     {
         lock (_orders)
@@ -656,7 +659,7 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
             await StopAsync(() =>
             {
                 EndOrders(ref _newestTrackingOff);
-                return SendStopAsync('K', '1', cancellationToken); // decelerate stop RA
+                return SendStopAsync('K', '1', CancellationToken.None); // decelerate stop RA
             });
             return;
         }
@@ -1169,11 +1172,11 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
         // The second axis is told whatever became of the first.
         try
         {
-            await SendStopAsync('L', '1', cancellationToken);
+            await SendStopAsync('L', '1', CancellationToken.None);
         }
         finally
         {
-            await SendStopAsync('L', '2', cancellationToken);
+            await SendStopAsync('L', '2', CancellationToken.None);
         }
         _isSlewingRa = false;
         _isSlewingDec = false;
@@ -1265,8 +1268,9 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
             await ReadPositionsAsync(cancellationToken);
             raSteps += _posRa - raRead;
             decSteps += _posDec - decRead;
-            await SendCommandVerifiedAsync('E', '1', SkywatcherProtocol.EncodePosition(raSteps), cancellationToken);
-            await SendCommandVerifiedAsync('E', '2', SkywatcherProtocol.EncodePosition(decSteps), cancellationToken);
+            // Both, though the caller gives up on it by now: RA of the new place with Dec of the old one is where nobody said that the mount is.
+            await SendCommandVerifiedAsync('E', '1', SkywatcherProtocol.EncodePosition(raSteps), CancellationToken.None);
+            await SendCommandVerifiedAsync('E', '2', SkywatcherProtocol.EncodePosition(decSteps), CancellationToken.None);
         }
         _posRa = raSteps;
         _posDec = decSteps;
@@ -1300,9 +1304,7 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
         }
     }
 
-    /// <summary>
-    /// The end of a move (rate 0). It is carried out though its caller gives up on it: half of one leaves the axis turning, or RA standing on a mount that tracked.
-    /// </summary>
+    /// <summary>The end of a move (rate 0).</summary>
     private async ValueTask StopMoveAsync(TelescopeAxis axis)
     {
         var order = MoveOrder(axis, CancellationToken.None);

@@ -392,8 +392,8 @@ public sealed class SkywatcherOrderTests(ITestOutputHelper output) : IDisposable
     }
 
     /// <summary>
-    /// Whoever asks for something may give up on it at any point: before a command, or while its answer is awaited. A start leaves the mount as it was then. The end of a move is
-    /// carried out all the same.
+    /// Whoever asks for something may give up on it at any point: before a command, or while its answer is awaited. A start leaves the mount as it was then. A stop is carried out
+    /// all the same: a client that was gone in the middle of an abort left Dec slewing.
     /// </summary>
     [Theory(Timeout = 60_000)]
     [InlineData("stands", "a fast jog in RA", false)]
@@ -406,6 +406,9 @@ public sealed class SkywatcherOrderTests(ITestOutputHelper output) : IDisposable
     [InlineData("RA held", "RA let go of", true)]
     [InlineData("RA held over tracking", "RA let go of", true)]
     [InlineData("Dec held", "Dec let go of", true)]
+    [InlineData("RA held", "an abort", true)]
+    [InlineData("Dec held", "an abort", true)]
+    [InlineData("tracks", "tracking off", true)]
     public async Task ACallerMayGiveUpAtAnyPoint(string mount, string order, bool isCarriedOut)
     {
         var ct = TestContext.Current.CancellationToken;
@@ -416,28 +419,24 @@ public sealed class SkywatcherOrderTests(ITestOutputHelper output) : IDisposable
         }
         var expected = await OutcomeAsync(untouched, ct);
         var wrongs = new List<string>();
-        foreach (var isAnswerAwaited in (bool[])[false, true])
+        foreach (var fault in AsItIsGivenUpOn)
         {
             for (var place = 0; ; place++)
             {
                 var rig = await MountAsync(mount, ct);
-                var failure = await GiveUpAtAsync(rig, place, isAnswerAwaited, Orders[order], ct);
-                if (failure is null && !isCarriedOut)
+                var failure = await GiveUpAtAsync(rig, place, fault, Orders[order], ct);
+                if (rig.Link.Sent.Count <= place || (failure is null && !isCarriedOut))
                 {
                     break; // it was all out before that place
                 }
 
                 if (failure is not (null or OperationCanceledException))
                 {
-                    wrongs.Add($"exchange {place}: {failure}");
+                    wrongs.Add($"exchange {place}, {fault}: {failure}");
                 }
                 else if (await OutcomeAsync(rig, ct) is var outcome && outcome != expected)
                 {
-                    wrongs.Add($"exchange {place}: {outcome}, and not: {expected}");
-                }
-                if (isCarriedOut && place == 10)
-                {
-                    break; // the end of a move does not say that its caller has given up, and takes no more than that
+                    wrongs.Add($"exchange {place}, {fault}: {outcome}, and not: {expected}");
                 }
             }
         }
@@ -445,8 +444,11 @@ public sealed class SkywatcherOrderTests(ITestOutputHelper output) : IDisposable
         wrongs.ShouldBeEmpty();
     }
 
-    /// <summary>Has the caller of an order give up on it behind one of its exchanges, or as the answer to that is awaited, which the board has taken.</summary>
-    private static async Task<Exception?> GiveUpAtAsync(Rig rig, int place, bool isAnswerAwaited, Order order, CancellationToken cancellationToken)
+    /// <summary>What becomes of the exchange at which somebody gives up: it is over by then, or the answer is awaited that does not come.</summary>
+    private static readonly LinkFault[] AsItIsGivenUpOn = [LinkFault.None, LinkFault.ReplyLost, LinkFault.CommandLost];
+
+    /// <summary>Has the caller of an order give up on it at one of its exchanges (<see cref="AsItIsGivenUpOn"/>).</summary>
+    private static async Task<Exception?> GiveUpAtAsync(Rig rig, int place, LinkFault fault, Order order, CancellationToken cancellationToken)
     {
         using var caller = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         rig.Link.Watch(exchange =>
@@ -455,17 +457,44 @@ public sealed class SkywatcherOrderTests(ITestOutputHelper output) : IDisposable
             {
                 return LinkFault.None;
             }
-            if (!isAnswerAwaited)
+            if (fault is LinkFault.None)
             {
                 rig.Link.DoBeforeTheNext(caller.CancelAsync);
-                return LinkFault.None;
             }
-            caller.Cancel();
-            return LinkFault.ReplyLost;
+            else
+            {
+                caller.Cancel();
+            }
+            return fault;
         });
         var failure = await Record.ExceptionAsync(async () => await order(rig, caller.Token));
         rig.Link.DoBeforeTheNext(static () => Task.CompletedTask); // it may have been the last one
         return failure;
+    }
+
+    /// <summary>A sync that is given up on is written whole or not at all.</summary>
+    [Fact(Timeout = 60_000)]
+    public async Task ASyncThatIsGivenUpOnIsNotHalfDone()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var givenUpOnAt = new HashSet<string>();
+        foreach (var fault in AsItIsGivenUpOn)
+        {
+            for (var place = 0; ; place++)
+            {
+                var rig = await MountAsync("stands", ct);
+                var (ra, dec) = rig.Board.Steps;
+                await GiveUpAtAsync(rig, place, fault, Orders["a sync"], ct);
+                if (rig.Link.Sent.Count <= place)
+                {
+                    break; // it was all out before that place
+                }
+
+                (rig.Board.Steps.Dec != dec).ShouldBe(rig.Board.Steps.Ra != ra, $"Dec is written where RA is, given up on at exchange {place}, {fault}");
+                givenUpOnAt.Add(rig.Link.Sent[place][..3]);
+            }
+        }
+        givenUpOnAt.IsSupersetOf([":E1", ":E2"]).ShouldBeTrue("premise");
     }
 
     /// <summary>A move over tracking that did not come about is no move. A button that is let go of after somebody stopped RA at the handset does not have it track again.</summary>
@@ -477,7 +506,7 @@ public sealed class SkywatcherOrderTests(ITestOutputHelper output) : IDisposable
         for (; ; place++)
         {
             var rig = await MountAsync("tracks", ct);
-            if (await GiveUpAtAsync(rig, place, isAnswerAwaited: false, MoveRa(Sidereal), ct) is not OperationCanceledException)
+            if (await GiveUpAtAsync(rig, place, LinkFault.None, MoveRa(Sidereal), ct) is not OperationCanceledException)
             {
                 break; // it was all out before that place
             }
