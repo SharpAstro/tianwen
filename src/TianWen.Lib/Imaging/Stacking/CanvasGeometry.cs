@@ -64,8 +64,9 @@ internal static class CanvasGeometry
     /// the warped source rectangle. Also computes the convex intersection
     /// of all warped quads and returns its AABB as <c>StatsRect</c> -- the
     /// box of the region where every frame contributes, useful for stretch statistics. That box is that region
-    /// only where no frame is turned against the others: <c>ReachedRect</c> is the largest rectangle that lies
-    /// INSIDE it, the one to state as reached by every frame and to crop to (#2952).
+    /// only where no frame is turned against the others and no edge of it is rounded outward: <c>ReachedRect</c> is a
+    /// rectangle that lies INSIDE it, about the largest one, the one to state as reached by every frame and to crop
+    /// to (#2952).
     /// </summary>
     /// <param name="transforms">Per-frame reference-space affine matrices.
     /// Must already be left-multiplied or composed with <paramref name="canvasShift"/>
@@ -85,15 +86,28 @@ internal static class CanvasGeometry
             int canvasW, int canvasH,
             int footprintMargin = 0)
     {
-        var intersectionPoly = new List<Vector2>
+        var intersectionPoly = new List<(float X, float Y)>
         {
-            new(0f,       0f),
-            new(canvasW,  0f),
-            new(canvasW,  canvasH),
-            new(0f,       canvasH),
+            (0f,      0f),
+            (canvasW, 0f),
+            (canvasW, canvasH),
+            (0f,      canvasH),
+        };
+        // The same region clipped in double, for the rectangle inside it, and exactly on upright and level edges: a vertex of
+        // an edge that lies on a whole pixel must not come out an ulp off it, since rounding inward from there costs a whole
+        // row or column (#2952). No tolerance does instead: the warp samples nothing outside a frame, so a gap of a hundredth
+        // of a pixel is an empty column.
+        var reachedPoly = new List<(double X, double Y)>
+        {
+            (0d,      0d),
+            (canvasW, 0d),
+            (canvasW, canvasH),
+            (0d,      canvasH),
         };
         // Heap-allocate quad buffer once outside the loop (CA2014).
         var quad = new Vector2[4];
+        var clipFloat = new (float X, float Y)[4];
+        var clipDouble = new (double X, double Y)[4];
         var footprints = new List<PixelRect>(transforms.Count);
         for (var f = 0; f < transforms.Count; f++)
         {
@@ -118,8 +132,18 @@ internal static class CanvasGeometry
             footprints.Add(new PixelRect(ffX, ffY, Math.Max(0, ffR - ffX), Math.Max(0, ffB - ffY)));
 
             EnsureCwInCanvas(quad);
-            intersectionPoly = ClipConvex(intersectionPoly, quad);
-            if (intersectionPoly.Count == 0) break;
+            for (var i = 0; i < 4; i++)
+            {
+                clipFloat[i] = (quad[i].X, quad[i].Y);
+                clipDouble[i] = (quad[i].X, quad[i].Y);
+            }
+            intersectionPoly = ClipConvex<float>(intersectionPoly, clipFloat);
+            reachedPoly = ClipConvex<double>(reachedPoly, clipDouble, exactOnStraightEdges: true);
+            if (intersectionPoly.Count == 0)
+            {
+                reachedPoly.Clear();
+                break;
+            }
         }
         // If clipping bailed early, pad the remaining footprints with the
         // full canvas rect so the caller still gets one PixelRect per frame.
@@ -127,8 +151,6 @@ internal static class CanvasGeometry
         {
             footprints.Add(new PixelRect(0, 0, canvasW, canvasH));
         }
-
-        SnapToWholePixels(intersectionPoly);
 
         PixelRect statsRect;
         if (intersectionPoly.Count == 0)
@@ -152,76 +174,59 @@ internal static class CanvasGeometry
             var rh = (int)MathF.Floor(yMax) - ry;
             statsRect = new PixelRect(rx, ry, Math.Max(0, rw), Math.Max(0, rh));
         }
-        return (footprints, statsRect, LargestRectangleInside(intersectionPoly));
-    }
-
-    /// <summary>How near a whole pixel a clipped vertex counts as on it.</summary>
-    private const float WholePixelTolerance = 0.01f;
-
-    /// <summary>
-    /// Puts a coordinate within <see cref="WholePixelTolerance"/> of a whole pixel on it. The clip leaves a vertex of an
-    /// edge that lies on one off it by an ulp, and rounding inward from there costs both rectangles a whole row or column
-    /// (#2952); an edge that was upright or level is so again.
-    /// </summary>
-    private static void SnapToWholePixels(List<Vector2> polygon)
-    {
-        for (var i = 0; i < polygon.Count; i++)
-        {
-            polygon[i] = new Vector2(Snap(polygon[i].X), Snap(polygon[i].Y));
-        }
-
-        static float Snap(float value)
-            => MathF.Abs(value - MathF.Round(value)) <= WholePixelTolerance ? MathF.Round(value) : value;
+        return (footprints, statsRect, LargestRectangleInside(reachedPoly));
     }
 
     /// <summary>
-    /// The largest axis-aligned rectangle of whole pixels inside a convex polygon; empty where it holds none.
+    /// About the largest axis-aligned rectangle of whole pixels inside a convex polygon; empty where it holds none.
     /// </summary>
     /// <remarks>
     /// A convex polygon's lower edge is a convex function of x and its upper edge a concave one, so a rectangle from
     /// column <c>x0</c> to <c>x1</c> lies inside it exactly when it does at those two columns. For a left edge the area
-    /// then rises to one peak and falls as the right edge moves out, so the right edge is found by bisection.
+    /// then rises to one peak and falls as the right edge moves out, so the right edge is found by bisection. The peak is
+    /// that of the area before its rows are rounded to whole ones, so where an edge is tilted a rectangle a few pixels
+    /// larger can exist; the one returned always lies inside.
     /// </remarks>
-    private static PixelRect LargestRectangleInside(List<Vector2> polygon)
+    private static PixelRect LargestRectangleInside(List<(double X, double Y)> polygon)
     {
         if (polygon.Count < 3)
         {
             return PixelRect.Empty;
         }
 
-        float xMin = float.PositiveInfinity, xMax = float.NegativeInfinity;
+        double xMin = double.PositiveInfinity, xMax = double.NegativeInfinity;
         foreach (var v in polygon)
         {
-            xMin = MathF.Min(xMin, v.X);
-            xMax = MathF.Max(xMax, v.X);
+            xMin = Math.Min(xMin, v.X);
+            xMax = Math.Max(xMax, v.X);
         }
 
-        var first = (int)MathF.Ceiling(xMin);
-        var columns = (int)MathF.Floor(xMax) - first + 1;
+        var first = (int)Math.Ceiling(xMin);
+        var columns = (int)Math.Floor(xMax) - first + 1;
         if (columns < 2)
         {
             return PixelRect.Empty;
         }
 
         // The polygon's lowest and highest y at every whole column.
-        var low = new float[columns];
-        var high = new float[columns];
-        low.AsSpan().Fill(float.PositiveInfinity);
-        high.AsSpan().Fill(float.NegativeInfinity);
+        var low = new double[columns];
+        var high = new double[columns];
+        low.AsSpan().Fill(double.PositiveInfinity);
+        high.AsSpan().Fill(double.NegativeInfinity);
         for (var e = 0; e < polygon.Count; e++)
         {
             var a = polygon[e];
             var b = polygon[(e + 1) % polygon.Count];
-            var from = Math.Max(0, (int)MathF.Ceiling(MathF.Min(a.X, b.X)) - first);
-            var to = Math.Min(columns - 1, (int)MathF.Floor(MathF.Max(a.X, b.X)) - first);
+            var from = Math.Max(0, (int)Math.Ceiling(Math.Min(a.X, b.X)) - first);
+            var to = Math.Min(columns - 1, (int)Math.Floor(Math.Max(a.X, b.X)) - first);
             for (var i = from; i <= to; i++)
             {
                 // An upright edge spans its two ends at its one column.
                 var (y0, y1) = a.X == b.X
-                    ? (MathF.Min(a.Y, b.Y), MathF.Max(a.Y, b.Y))
+                    ? (Math.Min(a.Y, b.Y), Math.Max(a.Y, b.Y))
                     : EdgeAt(a, b, first + i);
-                low[i] = MathF.Min(low[i], y0);
-                high[i] = MathF.Max(high[i], y1);
+                low[i] = Math.Min(low[i], y0);
+                high[i] = Math.Max(high[i], y1);
             }
         }
 
@@ -243,8 +248,8 @@ internal static class CanvasGeometry
                 }
             }
 
-            var top = (int)MathF.Ceiling(MathF.Max(low[left], low[lo]));
-            var height = (int)MathF.Floor(MathF.Min(high[left], high[lo])) - top;
+            var top = (int)Math.Ceiling(Math.Max(low[left], low[lo]));
+            var height = (int)Math.Floor(Math.Min(high[left], high[lo])) - top;
             var area = (long)(lo - left) * height;
             if (height > 0 && area > bestArea)
             {
@@ -257,9 +262,9 @@ internal static class CanvasGeometry
 
         // Not rounded to whole rows: rounding would leave steps for the bisection to stop on.
         double Area(int left, int right)
-            => (double)(right - left) * (MathF.Min(high[left], high[right]) - MathF.Max(low[left], low[right]));
+            => (double)(right - left) * (Math.Min(high[left], high[right]) - Math.Max(low[left], low[right]));
 
-        static (float, float) EdgeAt(Vector2 a, Vector2 b, float x)
+        static (double, double) EdgeAt((double X, double Y) a, (double X, double Y) b, double x)
         {
             var y = a.Y + ((b.Y - a.Y) * ((x - a.X) / (b.X - a.X)));
             return (y, y);
@@ -291,11 +296,14 @@ internal static class CanvasGeometry
     /// <summary>Sutherland-Hodgman polygon clip: clip <paramref name="subject"/>
     /// against the convex <paramref name="clip"/> polygon, both wound CW
     /// in canvas (y-down) axes. Returns the empty list when subject is
-    /// fully outside clip.</summary>
-    private static List<Vector2> ClipConvex(List<Vector2> subject, ReadOnlySpan<Vector2> clip)
+    /// fully outside clip. <typeparamref name="T"/> is the precision the clip is done in;
+    /// <paramref name="exactOnStraightEdges"/> is <see cref="IntersectSegment"/>'s.</summary>
+    private static List<(T X, T Y)> ClipConvex<T>(List<(T X, T Y)> subject, ReadOnlySpan<(T X, T Y)> clip,
+        bool exactOnStraightEdges = false)
+        where T : IFloatingPointIeee754<T>
     {
-        var output = new List<Vector2>(subject);
-        var input = new List<Vector2>(subject.Count + 2);
+        var output = new List<(T X, T Y)>(subject);
+        var input = new List<(T X, T Y)>(subject.Count + 2);
         for (var i = 0; i < clip.Length; i++)
         {
             if (output.Count == 0) return output;
@@ -312,23 +320,28 @@ internal static class CanvasGeometry
                 var prev = input[(j - 1 + input.Count) % input.Count];
                 var currSide = edgeDx * (curr.Y - a.Y) - edgeDy * (curr.X - a.X);
                 var prevSide = edgeDx * (prev.Y - a.Y) - edgeDy * (prev.X - a.X);
-                var currIn = currSide >= 0;
-                var prevIn = prevSide >= 0;
+                var currIn = currSide >= T.Zero;
+                var prevIn = prevSide >= T.Zero;
                 if (currIn)
                 {
-                    if (!prevIn) output.Add(IntersectSegment(prev, curr, a, b));
+                    if (!prevIn) output.Add(IntersectSegment(prev, curr, a, b, exactOnStraightEdges));
                     output.Add(curr);
                 }
                 else if (prevIn)
                 {
-                    output.Add(IntersectSegment(prev, curr, a, b));
+                    output.Add(IntersectSegment(prev, curr, a, b, exactOnStraightEdges));
                 }
             }
         }
         return output;
     }
 
-    private static Vector2 IntersectSegment(Vector2 p1, Vector2 p2, Vector2 a, Vector2 b)
+    /// <summary>Where the segment <paramref name="p1"/>-<paramref name="p2"/> crosses the line <paramref name="a"/>-<paramref name="b"/>.
+    /// With <paramref name="exactOnStraightEdges"/>, a crossing of an upright or level line takes that coordinate from the line:
+    /// computed, it is an ulp off it in either precision, and rounding inward from there costs a row or column (#2952).</summary>
+    private static (T X, T Y) IntersectSegment<T>((T X, T Y) p1, (T X, T Y) p2, (T X, T Y) a, (T X, T Y) b,
+        bool exactOnStraightEdges)
+        where T : IFloatingPointIeee754<T>
     {
         var dx = p2.X - p1.X;
         var dy = p2.Y - p1.Y;
@@ -336,7 +349,9 @@ internal static class CanvasGeometry
         var ey = b.Y - a.Y;
         var denom = dx * ey - dy * ex;
         var t = ((a.X - p1.X) * ey - (a.Y - p1.Y) * ex) / denom;
-        return new Vector2(p1.X + t * dx, p1.Y + t * dy);
+        return (
+            exactOnStraightEdges && ex == T.Zero ? a.X : p1.X + t * dx,
+            exactOnStraightEdges && ey == T.Zero ? a.Y : p1.Y + t * dy);
     }
 
     /// <summary>

@@ -37,7 +37,9 @@ namespace TianWen.AI.Imaging;
 ///
 /// <para><b>NaN safety.</b> Warped subs carry NaN outside their source footprint; cells are sampled
 /// only inside the session's all-frames intersection (<see cref="SessionRegistrar.RegisteredSession.StatsRect"/>),
-/// so every exported tile is fully covered by every sub and the master; no NaN reaches a tile.
+/// so where the subs are only shifted every exported tile is covered by every sub and the master. That rectangle is the box
+/// around what the subs share, so where one is turned it holds corners not every sub reaches, and a NaN there is written
+/// as 0.
 /// The MTF pre-stretch is itself NaN-robust, so the whole-frame stretch balance is unpoisoned.</para>
 ///
 /// <para><b>Determinism.</b> Cell selection (structure-biased) and per-cell sub choice are seeded
@@ -388,8 +390,8 @@ public static class DatasetTileExporter
         Directory.CreateDirectory(tilesDir);
 
         // Candidate cell origins tile the all-frames intersection at half-tile stride (structure
-        // bias then thins them to cellsPerSession). Half-tile stride keeps tiles fully inside the
-        // NaN-free StatsRect while giving the sampler more candidates than it needs.
+        // bias then thins them to cellsPerSession). Half-tile stride keeps tiles fully inside
+        // StatsRect while giving the sampler more candidates than it needs.
         var rect = session.StatsRect;
         var stride = Math.Max(1, tileSize / 2);
         var candidates = new List<PixelPoint>();

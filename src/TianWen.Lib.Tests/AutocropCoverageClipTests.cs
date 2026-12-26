@@ -242,7 +242,7 @@ public class AutocropCoverageClipTests
             }
             var (canvasShift, _, _, width, height) = CanvasGeometry.ComputeUnionCanvas(transforms, Side, Side);
 
-            var (_, box, reached) = CanvasGeometry.ComputeFootprintsAndStatsRect(
+            var (_, _, reached) = CanvasGeometry.ComputeFootprintsAndStatsRect(
                 transforms, canvasShift, Side, Side, width, height);
 
             float left = 0, top = 0, right = width, bottom = height;
@@ -259,8 +259,27 @@ public class AutocropCoverageClipTests
             var expected = new PixelRect(x, y, (int)MathF.Floor(right + 0.01f) - x, (int)MathF.Floor(bottom + 0.01f) - y);
 
             reached.ShouldBe(expected, $"stack {stack}");
-            box.ShouldBe(expected, $"stack {stack}");
         }
+    }
+
+    /// <summary>
+    /// The warp samples a frame only inside it, so a frame that starts a few thousandths of a pixel past a whole one
+    /// leaves that whole column and row empty, and one that ends so much short of it leaves the last (#2952).
+    /// </summary>
+    [Theory]
+    [InlineData(5.0063f, 6, 994)]
+    [InlineData(5.0004f, 6, 994)]
+    [InlineData(-5.0063f, 0, 994)]
+    [InlineData(5f, 5, 995)]
+    public void ASmallPartOfAPixelThatAFrameDoesNotReachIsNotStated(float shift, int start, int length)
+    {
+        const int Side = 1000;
+        Matrix3x2[] transforms = [Matrix3x2.Identity, Matrix3x2.CreateTranslation(shift, shift)];
+
+        var (_, _, reached) = CanvasGeometry.ComputeFootprintsAndStatsRect(
+            transforms, Matrix3x2.Identity, Side, Side, Side, Side);
+
+        reached.ShouldBe(new PixelRect(start, start, length, length));
     }
 
     private static Image Plane(System.Func<int, int, float> valueAt)
