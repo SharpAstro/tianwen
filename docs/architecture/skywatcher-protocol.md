@@ -30,19 +30,24 @@ and hands it back while it is open.
 | Handshake | none; DTR and RTS are not asserted |
 | Encoding | ASCII |
 | Write timeout | 2000 ms, at the port and at the task (`SerialConnection.WriteTimeout`, held by Serial.Lib) |
-| Read timeout | `ReplyTimeout` (`ISerialConnection.DefaultReplyTimeout`, 5 s): every read passes it to Serial.Lib, so a silent board fails the read instead of holding it and the port lock. The port's own `ReadTimeout` stays infinite and bounds nothing |
+| Read timeout | `ReplyTimeout`, which the driver sets to 2 s on either transport (`BoardReplyTimeout`; the default of a connection is 5 s): every read passes it to Serial.Lib, so a silent board fails the read instead of holding it and the port lock. Three attempts at a command last about as long as one did under the default. The port's own `ReadTimeout` stays infinite and bounds nothing |
 
 **WiFi.** When `port` parses as an IP address (`IPAddress.TryParse`), the same method returns a
 `SkywatcherUdpConnection` to UDP port 11880 (`SkywatcherProtocol.WIFI_PORT`) and ignores `baud`. It
 sends one datagram per command and takes one datagram per reply, cut at the first `\r`; the socket is
-`Connect`ed to the mount, so only its datagrams are received. `ReceiveTimeout` is set to 2000 ms, but
-.NET documents `Socket.ReceiveTimeout` as governing synchronous `Receive` only, and every read here is
-`ReceiveAsync(CancellationToken)`: a lost datagram is bounded by the caller's token, as on serial
-(inferred from the API, not measured). A `SocketException` or a cancellation both read as "no reply".
+`Connect`ed to the mount, so only its datagrams are received. A read ends at `ReplyTimeout`, as on serial, so
+a lost datagram reads as "no reply". So do a `SocketException` and a cancellation.
 
 **On both transports the read helpers return `null` for no reply, a timeout, a dead port and the caller's
 own cancellation alike** (`SerialConnection.TryReadTerminatedRawAsync`, the UDP `catch` blocks). The
 driver cannot tell them apart, which is fact 1 of #810.
+
+**A reply that comes too late is thrown away** (`DropLateReplyAsync`). Nothing in a reply names the command it answers, so
+one that came after its read had given up was taken for the answer to the next command, and every reply after it was one
+behind. Each exchange therefore empties the input before it writes, as GSServer and INDI do. Where the reply before it is
+still owed, since its read ran out or was cancelled, it first gives that one 100 ms to come: a cancelled guide pulse sends
+its restore right behind the exchange that the cancel cut short. A reply later than that is still taken for the wrong
+command's.
 
 ## Framing
 
@@ -54,9 +59,11 @@ driver cannot tell them apart, which is fact 1 of #810.
   `TryParseResponse` accepts only a leading `=` and returns the rest as data.
 - **Error codes:** the driver classifies an exchange three ways only (`SkywatcherAck`): accepted (`=`),
   refused (anything else), or no answer (`null`, a timeout, which is a different fact from a refusal).
-  Comments name `!0` (unknown command) and `!2` (motor not stopped). `!2` is the one the design turns on:
-  the code assumes, after GSS, that firmware refuses `:G` on a running axis (the fake does), so every path
-  that sends `:G` first stops the axis and waits. No code is parsed beyond the first character.
+  Sky-Watcher's [motor controller command set](https://inter-static.skywatcher.com/downloads/skywatcher_motor_controller_command_set.pdf)
+  lists the codes: 0 unknown command, 1 command length, 2 motor not stopped, 3 invalid character, 4 not initialised,
+  5 driver sleeping, 7 PEC training running, 8 no valid PEC data. `!2` is the one the design turns on: "Motor must be full
+  stopped" stands beside `:G`, `:E` and `:S` there, so every path that sends `:G` or `:E` first stops the axis and waits (the
+  fake refuses both on a running axis). No code is parsed beyond the first character.
 - **Numbers:** a 24-bit value is six uppercase hex digits in **little-endian byte order**
   (`EncodeUInt24` / `DecodeUInt24`: 0x800000 is `000080`). Positions are offset by 0x800000
   (`POSITION_OFFSET`), so home is step 0 and `DecodePosition` spans -0x800000 to 0x7FFFFF. Exceptions:
@@ -80,10 +87,10 @@ driver cannot tell them apart, which is fact 1 of #810.
 | `:a` | 1, 2 | none | counts per revolution; RA forced to 78848 on 80GT/114GT (`OverrideGearRatio`) | `InitDeviceAsync` |
 | `:b` | 1 | none | timer frequency, used for both axes | `InitDeviceAsync` |
 | `:s` | 1, 2 | none | steps per worm revolution | `InitDeviceAsync`, `GetWormPeriodStepsAsync` |
-| `:g` | 1 | none | high-speed ratio, one hex byte; 16 when unparseable | `InitDeviceAsync` |
+| `:g` | 1 | none | high-speed ratio, one hex byte (16, 32 or 64); 16 on a board that refuses the question | `InitDeviceAsync` |
 | `:j` | 1, 2 | none | position, 24-bit minus 0x800000 | every position read, the slew pass |
 | `:f` | 1, 2 | none | three nibbles: n0 bit 0 constant-speed (not goto), bit 1 reverse, bit 2 high speed; n1 bit 0 running; n2 bit 0 init done. Tracking = running and constant-speed | `QueryAxisStatusAsync` |
-| `:E` | 1, 2 | position + 0x800000 | `=` | `SyncRaDecAsync` |
+| `:E` | 1, 2 | position + 0x800000 | `=`; `!2` on a running axis | `SyncRaDecAsync`, `RestorePositionAsync` |
 | `:F` | 1, 2 | none | `=` | `InitDeviceAsync` (initialise an axis whose `:f` init bit is clear) |
 | `:P` | 1, 2 | one digit, the `SkywatcherGuideRate` index | `=` | `InitDeviceAsync`, the guide-rate setters (ST-4 port rate) |
 | `:G` | 1, 2 | `<func><dir>` | `=`; `!2` on a running axis | every motion |
@@ -96,25 +103,59 @@ driver cannot tell them apart, which is fact 1 of #810.
 | `:O` | 1 | `1` / `0` | `=` | `CameraSnapAsync` (snap port on / off) |
 
 The driver never sends `:S` (absolute goto target), `:d`, `:D`, `:W` or the advanced `:X` set. Reads go
-through `SendAndReceiveAsync`, actions through `SendCommandAsync` (best-effort: a refusal or silence is
-logged and the call returns) or `SendCommandVerifiedAsync` (below). A park's gotos are the exception: each
-command is sent once, and one the board does not acknowledge is thrown ("Park / home").
+through `SendAndReceiveAsync`, actions through `SendCommandVerifiedAsync` (below).
+
+## A command that is lost
+
+**Verified** means `SendCommandVerifiedAsync`: up to three attempts, each accepted only on `=`, then
+`SkywatcherDriverException`, which names the command and what it means for the mount. Every action goes out that way, as in
+GSServer and INDI: a caller is never told that a mount stopped, moves or knows its position where the board did not say so.
+Sending one twice is harmless, since each sets something or stops an axis. The rest of the rule:
+
+- **A start that is not acknowledged is stopped** (`StartAtRateAsync`: `:G`, `:I`, `:J`): it may have been taken, and the
+  caller hears that the move failed. The mode and the rate are acknowledged before the `:J`, so an axis never runs at those
+  of its last move. A jog over tracking that fails goes back to tracking.
+- **The start of a goto is not repeated blindly** (`StartGotoAsync`: `:G`, `:H`, `:M`, `:J`). A board is back in its
+  constant-speed mode once a goto has ended (the command set, note 4), so a second `:J` behind one whose reply was lost could
+  find a short goto done and run the axis on for good. It is sent again only while the axis stands where it stood.
+- **A goto that is not taken** is thrown by a park, which some ask for who do not look again. Elsewhere it is logged, and the
+  poll that finds the mount short of its target sends the goto again. **One that throws leaves nothing behind**: its target is
+  disarmed, or the next poll would send it after all, and both axes are stopped.
+- **A stop that is waited for** (`StopAxisAndWaitAsync`) sends its `:K` best-effort: it looks at the axis, and sends `:K` again
+  every fifth look. One that times out is only logged, and the `:G` or `:E` behind it is then refused and thrown.
+- **A stop that the board refuses** is no fault where the axis stands (`SendStopAsync`). An abort tells both axes, whatever
+  became of the first.
+- **A refusal is only logged** for `:P`, the ST-4 port's speed, by which no pulse of the driver goes, and for `:F`, after which
+  the init bit is read.
+- **A question** (`:f`, `:j`) is asked once and throws an `IOException` where it is not answered; the layers above ask again.
+  A connect, and the start of tracking after a goto, which nobody waits for, ask up to three times.
+
+`ResilientCall.IsTransient` does not accept `SkywatcherDriverException` (it derives from `Exception`), so the resilience layer
+never sends a command a fourth time. `SkywatcherLinkFaultTests` loses each exchange of every operation in turn,
+`SkywatcherLostCommandTests` loses one command for good.
+
+*Until 2026-12-26 only what ends a guide pulse was verified* (finding 3 of [`gss-parity-audit.md`](../plans/gss-parity-audit.md)).
+Everything else was sent once and a loss only logged, being held to fail forward. A safety limit whose `:K1` was lost took a
+turning mount for one that stood; a jog whose `:G` was lost ran at a sixteenth of its rate; and a sync of a tracking mount
+was refused by the board, every time, and taken for done.
 
 ## Connect / init sequence
 
 `InitDeviceAsync`, after the transport opens:
 
-1. `:e1`. **A gate:** no parseable reply, and the connect fails. So does a `:f` with no valid reply at steps 2
-   and 3, which throws since #1956.
+0. **It is all or nothing**: a question that is not answered starts it over, up to three times, and then the connect fails
+   and says which. What a mount can be driven without does not fail it: `:q`, `:s` (the worm period, 0 then), and a
+   refused `:g` (16), `:P` or `:F`. A lost `:a` or `:b` used to leave a mount connected that would neither slew nor track.
+1. `:e1`.
 2. `:q1010000`, `:a1`, `:a2`, `:b1`, `:s1`, `:s2`, `:g1`, then `:f1` / `:f2`: an axis still running a GOTO is stopped
    and waited for (`StopAxisAndWaitAsync`) before `:j1`, `:j2`, so a reconnect never reads positions off a moving mount
    or has its next `:G` refused `!2`. The goto is not gone on with: its target is forgotten, and whoever sent it sends it
    again. A connect moves no mount, since it can be the next evening. A tracking or constant-speed axis keeps running (#1955; GSServer's
-   `AxesStopValidate` stops both). Each other unanswered read leaves its
-   field at the default (CPR 0, timer 0, ratio 16, worm 0, position 0) and **the connect still succeeds**.
+   `AxesStopValidate` stops both).
 3. `:f1`, `:f2` again, read BEFORE any `:F` sets the init bits, against the last known position written down for this
    mount: a board that reads home (an axis not initialised, or both encoders at exactly 0) where the mount last knew itself
-   away from home lost its power, and the connect succeeds POSITION LOST (#1954, [Position lost](#position-lost)).
+   away from home lost its power, and the connect succeeds POSITION LOST (#1954, [Position lost](#position-lost)). What an
+   attempt that was then cut short found stands, since its `:F` has wiped the trace.
 4. Per axis, `:f`, and `:F1` / `:F2` only where the init bit is clear (GSServer's `InitializeAxes`); an axis the
    handset, the app or an earlier connect initialised is left alone. Then `:P1` and `:P2` with the default rate,
    0.5x sidereal (index 2). The firmware, model and `:q` capabilities are logged once (#1953).
@@ -140,7 +181,8 @@ neither axis initialised, wherever the mount stands, and an unpowered mount does
   ask whether the board is still initialised: one that lost power while connected answers no, and is lost from the
   position last written down, which a write would otherwise overwrite with the home it reads. A jump to exactly 0, 0
   asks at once, past the pacing.
-- **Detected:** at connect (step 3 of the sequence), at every write (above), and before every move: a goto, Home, park,
+- **Detected:** at connect (step 3 of the sequence), at every write (above), by every poll that asks whether the mount slews
+  or tracks (each `:f` carries the init bit, `NoticePowerLossAsync`), and before every move: a goto, Home, park,
   a flip, a held move and tracking each send `:f1` `:f2` first. Not lost: nothing written down, a position written down at
   home, or one in another CPR (another mount).
 - **While lost** (`IMountDriver.PositionLoss`, worded once by `MountPositionLoss.Describe`): a goto, Home, park, a flip,
@@ -169,7 +211,7 @@ per goto** (`_gotoPointingState`) and arms the refinement (`_gotoTargetRa` / `_g
 first pass. One pass is `SlewToRaDecCoreAsync`:
 
 1. `StopAxisAndWaitAsync` on both axes: `:K`, then `:f` every 25 ms, `:K` again every fifth poll, giving up
-   after 3.5 s with a warning and returning as if stopped.
+   after 3.5 s with a warning and returning as if stopped (the `:G` that follows is refused then).
 2. `:j1` and `:j2`, so the delta is never taken from a stale cache (a zero delta skips the axis).
 3. `SkyToSteps` for the chosen solution, and `_slewCommandedAtTicks` stamped **before the first write**.
 4. Per axis (RA, then Dec), `SlewAxisToAsync`: beyond 640 sidereal-seconds of steps a high-speed goto
@@ -189,18 +231,22 @@ reports slewing while an axis is running in goto mode and no guide pulse is in f
   poller in that window found the goto armed and the axes idle and started a pass beside it (an AZ-GTi, 2026-11-02:
   the second `:G1` answered `!2`, then 20 s of unanswered `:H`/`:M`). `SkywatcherGotoStartRaceTests` holds the window
   open on the fake.
-- **Arrival.** The target is disarmed and `SetTrackingAsync(true)` runs, best-effort, as GSS does after a
-  goto. **Assumed, not verified:** the board may also resume sidereal tracking on its own; the fake does
+- **Arrival.** The target is disarmed and tracking is started (`ResumeTrackingAfterGotoAsync`), as GSS does after a
+  goto, up to three times where the board does not answer, and best-effort after that. **Assumed, not verified:** the board may also resume sidereal tracking on its own; the fake does
   (bench #638), and the setter then only re-times `:I1`.
 
 `AbortSlewAsync` disarms the refinement first, then sends `:L1` and `:L2`.
+
+**A sync stops both axes first** (`SyncRaDecAsync`), since `:E` is refused on a running one, and has the mount track again
+where it did, also after one that failed. The steps are worked out from the encoders as they were read when it was asked, and
+moved on by what the axes turned until they stood, so it is right however long the stop takes.
 
 ## How tracking and pulse guiding work
 
 **Tracking is the RA axis run as a low-speed slew at sidereal** (`SetTrackingAsync(true)`): `:f1`; an axis
 already running constant-speed in the tracking direction gets `:I1` alone (a `:G` would be refused `!2`);
 otherwise stop-wait if running, `:G1` (func 1, forward in the north, reverse in the south), `:I1`, `:J1`.
-`SetTrackingAsync(false)` sends `:K1` without waiting. Only sidereal is native. `IsTrackingAsync` is `:f1`
+`SetTrackingAsync(false)` sends `:K1`, verified, without waiting for the axis to stand. Only sidereal is native. `IsTrackingAsync` is `:f1`
 running and constant-speed, masked while an RA pulse runs on a stopped axis (`_raPulseOnStoppedAxis`).
 **The `:I1`-alone path is taken only in the LOW-speed func** (`:f1` nibble 0 bit 2, `AxisStatus.IsHighSpeed`): a
 high-speed run reads the same `:I` at the high-speed ratio, so a sidereal period there tracked 16x too fast while
@@ -213,7 +259,7 @@ rate the tracking way below GSServer's `LowSpeedMargin` (128x, `OverTrackingLowS
 already running low-speed that way gets `:I1` alone, as an RA pulse does; East at exactly 1x creeps at a thousandth
 of sidereal, as an East pulse at 1x does: the mount stands still against the ground, so the field drifts at sidereal,
 which IS the East move at 1x. One that reverses the axis (East faster than sidereal) or passes the margin
-stop-waits and `:G1` `:I1` `:J1`. Rate 0 restores sidereal: `:I1` VERIFIED on a low-speed axis the tracking way,
+stop-waits and `:G1` `:I1` `:J1`. Rate 0 restores sidereal: `:I1` on a low-speed axis the tracking way,
 else `SetTrackingAsync(true)`. `_raMoveOverTracking` carries the state across the move's calls and is cleared by the
 stop, by tracking turned off, by a slew and by an abort. A mount NOT tracking moves at the rate as given, and its
 stop is `:K`, as before. The held-button speeds come from `MountJog.SiderealMultiples`, which the axis rates take
@@ -245,20 +291,17 @@ clock").
 
 | Pulse | Start | Hold, then end |
 |-------|-------|----------------|
-| RA, mount tracking (a fresh `:f1`) | `:I1` at (1 + f) x sidereal West, (1 - f) x sidereal East; East at 1.0x commands sidereal / 1000 (`EastPulseHaltsTheAxis`) | **verified** `:I1` back to sidereal |
-| RA, mount stopped | `:G1`, `:I1` at the combined rate, `:J1` | **verified** `:K1` |
-| Dec | stop-wait if running, `:G2` func 1 (North forward, South reverse), `:I2` at f x sidereal, `:J2` | **verified** `:K2` |
-| Dec, `decPulseGoto=true` | steps = duration x rate (zero skips), stop-wait, `:G2` func 2, `:H2`, `:M2 000000`, `:J2` | `:f2` polled every 25 ms until stopped, 3.5 s cap |
+| RA, mount tracking (a fresh `:f1`) | `:I1` at (1 + f) x sidereal West, (1 - f) x sidereal East; East at 1.0x commands sidereal / 1000 (`EastPulseHaltsTheAxis`) | `:I1` back to sidereal |
+| RA, mount stopped | `:G1`, `:I1` at the combined rate, `:J1` | `:K1` |
+| Dec | stop-wait if running, `:G2` func 1 (North forward, South reverse), `:I2` at f x sidereal, `:J2` | `:K2` |
+| Dec, `decPulseGoto=true` | steps = duration x rate (zero skips), stop-wait, `:j2`, `:G2` func 2, `:H2`, `:M2 000000`, `:J2` | `:f2` polled every 25 ms until stopped, 3.5 s cap |
 
-**Verified** means `SendCommandVerifiedAsync`: up to three attempts, each accepted only on `=`, then
-`SkywatcherDriverException`. These three are the commands that fail BACKWARD, leaving an axis at a rate
-the driver believes it cancelled ([`gss-parity-audit.md`](../plans/gss-parity-audit.md) finding 3); a
-pulse's other commands fail forward and stay best-effort. (A park's gotos throw too, "Park / home".) The three run in a
-`finally` under `CancellationToken.None`, so a cancelled pulse still restores. A fault after "commanded" has no caller,
+All of them are verified ("A command that is lost", above). What ends a pulse runs in a
+`finally` under `CancellationToken.None`, so a cancelled pulse still restores, and so does one whose own rate was not
+acknowledged. A fault after "commanded" has no caller,
 so it is parked in `_pendingPulseFault` and re-thrown by the next `StartPulseGuideAsync` **and by `IsPulseGuidingAsync`**,
-inside the guide frame that caused it; a cancellation is logged, never parked. `ResilientCall.IsTransient`
-does not accept `SkywatcherDriverException` (it derives from `Exception`), so the resilience layer never
-retries it; it reaches the session as a `GuidingErrorEvent` from `BuiltInGuiderDriver`.
+inside the guide frame that caused it; a cancellation is logged, never parked. It reaches the session as a
+`GuidingErrorEvent` from `BuiltInGuiderDriver`.
 
 ## Pier side and axis angle
 
@@ -285,8 +328,8 @@ the primary angle folded into (-180, 180] and negated in the south, the secondar
 `ParkAsync` disarms the refinement and takes the gate a goto's first pass holds, so no poll ends anything beside it. It
 stop-waits both axes, reads both positions (`:j1`, `:j2`), so a park given again counts from where the axes got to, and
 sends each to step 0 with `SlewAxisToAsync`. It throws `SkywatcherDriverException` at the first of `:G`, `:H`, `:M` or `:J`
-that the board does not acknowledge, sends nothing after it and leaves the mount not parked: the command is not sent again
-there, since a `:J` whose reply was lost may be running. A mount that stands there already is parked at once.
+that the board does not take ("A command that is lost", above), sends nothing after it and leaves the mount not parked.
+A mount that stands there already is parked at once.
 
 **It returns with both gotos under way, and the mount is parked once it stands there.** Until then it slews and is not
 parked, as ASCOM has it. Nothing on the wire says that a goto has ended, so a poll finds that, as it does for a goto to the
@@ -331,15 +374,18 @@ gone every one of them throws an `IOException`, and a connect opens the mount ag
 |--------|------|---------------------------|
 | `IsSlewingAsync` | `:f1`, `:f2`; may send a refinement pass and the tracking start | throws `IOException` (#1956): `QueryAxisStatusAsync` faults a connected axis whose `:f` gives no valid reply, as GSServer's `SlewFault` does. It used to answer "stopped, not tracking", which ended a slew-wait mid-slew |
 | `IsTrackingAsync` | `:f1` | throws `IOException`, as above. It used to answer `false`, and an RA pulse then took the stopped-axis branch and its verified `:K1` stopped tracking |
-| `SetTrackingAsync(true)` | `:f1`, then `:I1`, or `:G1` `:I1` `:J1` | a lost `:f1` throws `IOException`; silently does nothing while CPR or the timer frequency is 0 |
-| `SetTrackingAsync(false)`, `AbortSlewAsync`, `SyncRaDecAsync`, `CameraSnapAsync`, guide-rate setters | `:K1`; `:L1` `:L2`; `:E1` `:E2`; `:O1`; `:P1` (`:P2` for Dec) | best-effort: logged, returns; a sync updates the cache as though it took |
+| `SetTrackingAsync(true)` | `:f1`, then `:I1`, or `:G1` `:I1` `:J1` | a lost `:f1` throws `IOException`; a command not taken `SkywatcherDriverException`, and RA stands |
+| `SetTrackingAsync(false)`, `AbortSlewAsync` | `:K1`; `:L1` `:L2` | `SkywatcherDriverException`: the axis may still run |
+| `SyncRaDecAsync` | `:f1`, `:j1` `:j2`, stop-waits, `:j1` `:j2`, `:E1` `:E2`, then as `SetTrackingAsync(true)` where it tracked | throws: `IOException` for a question, `SkywatcherDriverException` for an `:E`; it tracks on. It used to send `:E` alone, to a running axis, and update the cache as though it took |
+| `CameraSnapAsync` | `:O1` `1`, then `0`, also when cancelled | `SkywatcherDriverException` |
+| guide-rate setters | `:P1` (`:P2` for Dec) | `SkywatcherDriverException`; a refusal is logged |
 | `GetRightAscensionAsync`, `GetDeclinationAsync`, `GetTargetRightAscensionAsync`, `GetTargetDeclinationAsync`, `GetHourAngleAsync` | `:j1` / `:j2` (the target getters read the current position) | throws `IOException` (`ReadStepsAsync`, since 12.0). They answered with the steps of the last good read, converted at the current LST, so a stale RA drifted, and a goto was counted from them. A non-hex `=` reply throws `FormatException`, not transient |
 | `GetAxisPositionAsync` | `:j` | throws `IOException`, as above. `null` is "no encoder data", for a mount that is not connected |
 | `GetAxisAngleAsync` | `:j` | throws `IOException`, as above; `null` stays the answer of an alt-az mount, one with CPR 0 and one that lost its position. It was `null` here too, so the limit fell back to the hour angle |
 | `GetSideOfPierAsync` | `:j2` | throws `IOException`, as above. It read `PointingState.Normal`, a definite and MEASURED answer that the flip decision and the verified-pointing latch trust |
 | `SetSideOfPierAsync` | `:j2`, `:j1`, `:j2`, one goto pass | throws `IOException`, as above |
-| `BeginSlewRaDecAsync`, `ParkAsync`, `MoveAxisAsync` | stop-waits, `:j`, `:G` `:H` `:M` `:J`; `MoveAxisAsync` `:G` `:I` `:J` (rate 0: `:K`; an RA move on a tracking mount `:I1` alone or the same, its rate 0 a verified `:I1`, above) | a lost `:f` or `:j` throws `IOException`; a refused `:G` is only logged, except by `ParkAsync`, which throws `SkywatcherDriverException` at a `:G`, `:H`, `:M` or `:J` that is not acknowledged |
-| `StartPulseGuideAsync` | as tabled above | start commands best-effort; restore and stop verified, then `SkywatcherDriverException`; a lost `:f1` throws `IOException` |
+| `BeginSlewRaDecAsync`, `ParkAsync`, `MoveAxisAsync` | stop-waits, `:j`, `:G` `:H` `:M` `:J`; `MoveAxisAsync` `:G` `:I` `:J` (rate 0: `:K`; an RA move on a tracking mount `:I1` alone or the same, its rate 0 a verified `:I1`, above) | a lost `:f` or `:j` throws `IOException`, and the goto is over; a command not taken throws `SkywatcherDriverException`, except in `BeginSlewRaDecAsync`, which logs it: the next poll sends the goto again |
+| `StartPulseGuideAsync` | as tabled above | a command not taken throws `SkywatcherDriverException`; a lost `:f1` throws `IOException` |
 | `IsPulseGuidingAsync` | none | the in-flight counter; re-throws a parked fault |
 | `AtParkAsync` | of a mount on its way to its park what `IsSlewingAsync` sends, the rest of the way included; of a parked one `:j1`, `:j2`; else none | on its way or parked: throws `IOException` for no answer; else the driver's own state |
 | `DestinationSideOfPierAsync`, `GetSiderealTimeAsync`, `GetWormPeriodStepsAsync`, guide-rate getters, site, time, `AtHomeAsync` | none | host clock and cached values; `GetWormPeriodStepsAsync` is 0 when `:s` went unanswered at connect |
@@ -376,7 +422,7 @@ URI with `port=SkyWatcher` (`SessionTestHelper` `mountPort: "SkyWatcher"`). The 
 - integrates motion on a 50 ms timer and again at the head of every command, so a sub-tick pulse still
   moves; gotos run at 3 deg/s; an RA goto that arrives **resumes sidereal tracking** in the direction of
   the `:G` hemisphere bit (the assumption in bench #638), a Dec goto stops;
-- refuses `:G` on a running axis with `!2`, so every test enforces stop-then-`:G`;
+- refuses `:G` and `:E` on a running axis with `!2`, so every test enforces stop-then-`:G` and stop-then-`:E`;
 - delays "running" after `:J` by `slewStartLatencyMs` (the grace test);
 - takes `InjectCommandFault(cmd, axis, occurrences, response, skipFirstMatches)`: the next matching
   commands answer `response`, or nothing when it is `null`, and do not reach the state machine. With
@@ -403,17 +449,16 @@ for which that does not hold yet are named in its `KnownGaps`, and closing one m
 
 ## Known issues
 
-- **Nothing pairs a reply with its command**, and nothing drains the input before a command: a reply that
-  arrives after its read gave up is taken as the next command's answer.
-- **A half-initialised connect succeeds.** Only `:e1` and `:f` gate it; a lost `:a` or `:b` leaves CPR or the timer
-  at 0, after which slews throw `InvalidOperationException` and `SetTrackingAsync(true)` does nothing.
+- **Nothing pairs a reply with its command.** One that comes more than 100 ms after its read gave up is taken as the next
+  command's answer.
 - **A lost stop is only logged.** `:L1` / `:L2` of an abort, and the `:K` that ends tracking or a jog, go out once
   (`SendCommandAsync`), so where one does not arrive the axis runs on and the caller takes it for stopped; a pulse's `:K` is
   verified. The same holds for `:E` of a sync and for the commands that start an axis. All are in `SkywatcherLinkFaultTests.KnownGaps`.
 - **A power cut during a guide pulse can be seen up to a minute late** on a board that turns an axis it has not initialised, as the
   fake does: both encoders then no longer read exactly home, which is what makes a poll ask. A move is refused at once all the same.
 - **Two stop-waits time out silently**: `StopAxisAndWaitAsync` and the Dec micro-goto wait log after 3.5 s
-  and return as though stopped (left deliberately, finding 3 of the audit).
+  and return as though stopped (left deliberately, finding 3 of the audit). Behind the first a board refuses what comes
+  next, and that is thrown.
 - **`CanSetSideOfPier` is false although `SetSideOfPierAsync` is implemented**, so a caller that honours
   the capability never uses it (#636).
 - **Home** (`FindHomeAsync`, equatorial only) is the power-on position, step 0: a Synta board has no home sensor. It stops

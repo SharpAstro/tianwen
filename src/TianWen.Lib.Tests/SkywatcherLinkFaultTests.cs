@@ -362,7 +362,7 @@ public sealed class SkywatcherLinkFaultTests(ITestOutputHelper output) : IDispos
         {
             // Else the board itself resumes tracking after a goto, and hides that nobody told it to.
             StopsAtTheEndOfAGoto = true
-        });
+        }, clock);
         var device = new LossySkywatcherDevice(new Uri("Mount://SkywatcherDevice/link-fault?port=test&latitude=48.2&longitude=16.3#Link fault"), link);
         var rig = new Rig(new Mount(device, sp).Driver, link, clock);
         if (!operation.Connects)

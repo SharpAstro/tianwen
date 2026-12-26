@@ -138,10 +138,10 @@ public class SkywatcherAxisStatusTests(ITestOutputHelper output)
     }
 
     /// <summary>
-    /// A park whose goto the board does not take read as parked, and whoever asked was never told: the mount stood where it was. It is given again, from wherever
-    /// the first one got the axes to.
+    /// A park whose goto the board does not take, however often it is sent, read as parked, and whoever asked was never told: the mount stood where it was. It is given
+    /// again, from wherever the first one got the axes to.
     /// </summary>
-    /// <param name="command">The command of the goto whose reply is lost.</param>
+    /// <param name="command">The command of the goto that is not answered.</param>
     /// <param name="axis">The axis it is for. With the second one, the first is on its way by then.</param>
     [Theory(Timeout = 60_000)]
     [InlineData('G', '1')]
@@ -157,7 +157,7 @@ public class SkywatcherAxisStatusTests(ITestOutputHelper output)
         var lst = await driver.GetSiderealTimeAsync(ct);
         await driver.BeginSlewRaDecAsync(CoordinateUtils.ConditionRA(lst + 3.0), -30.0, ct);
         (await driver.WaitForSlewCompleteAsync(ct)).ShouldBeTrue();
-        board.InjectCommandFault(command, axis, occurrences: 1, response: null);
+        board.InjectCommandFault(command, axis, occurrences: 3, response: null);
 
         await Should.ThrowAsync<SkywatcherDriverException>(async () => await driver.ParkAsync(ct));
 

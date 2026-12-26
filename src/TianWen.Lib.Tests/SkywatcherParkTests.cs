@@ -290,7 +290,7 @@ public class SkywatcherParkTests(ITestOutputHelper output)
 
         (await rig.Driver.AtParkAsync(ct)).ShouldBeFalse();
         rig.OffHomeArcsec.ShouldBeGreaterThan(3600, "premise: RA was stopped on its way, and would not start again");
-        rig.Board.CommandLogSnapshot[before..].Count(static command => command.StartsWith(":J1", StringComparison.Ordinal)).ShouldBe(3, "it was sent three times");
+        rig.Board.CommandLogSnapshot[before..].Count(static command => command.StartsWith(":H1", StringComparison.Ordinal)).ShouldBe(3, "it was slewed three times");
 
         rig.Board.InjectCommandFault('J', '1', occurrences: 0, response: null);
         await rig.Driver.ParkAsync(ct);

@@ -289,7 +289,8 @@ Full rules: `docs/architecture/session-invariants.md`, `docs/architecture/driver
   connect moves nothing: a goto that was under way is forgotten, and whoever sent it sends it again.
 - **A run ends through `Session.EndIn`, after its finaliser**: one that leaves its mount for a person to look after did not complete, and says so beside its own reason.
 - **A run commands its guider only through `Session.Guiding.cs`**: one that is gone is waited for before a slew, and is never the end of the night by itself.
-- **A command that fails backward needs verified retry** (`SendCommandVerifiedAsync`); do not widen it to every command.
+- **A command is done when the device says so.** The SkyWatcher driver sends each up to three times, then throws (`SendCommandVerifiedAsync`): a hiccup is
+  made good, a loss is heard of. The start of a goto is never repeated blindly (`docs/architecture/skywatcher-protocol.md`, "A command that is lost").
 - Canon: every announced object goes through one queue; mirror lockup is per exposure.
 - Backlash is inferred from each autofocus (`BacklashEstimator`). Polar alignment is one routine, `PolarAlignmentRun`,
   ended by cancellation (`docs/plans/polar-alignment.md`).

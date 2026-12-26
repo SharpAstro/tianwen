@@ -558,6 +558,13 @@ internal class FakeSkywatcherSerialDevice : ISerialConnection
 
                 case 'E': // Set position (sync)
                 {
+                    // "Motor must be full stopped", as for :G (Sky-Watcher's motor controller command set). Taken on a running axis, a sync of a
+                    // tracking mount worked here and was refused by a real one.
+                    if (axis == '1' ? _raRunning : _decRunning)
+                    {
+                        _responseBuffer.Append("!2\r");
+                        break;
+                    }
                     if (payload.Length >= 6)
                     {
                         var pos = SkywatcherProtocol.DecodePosition(payload.AsSpan(0, 6));
@@ -779,6 +786,16 @@ internal class FakeSkywatcherSerialDevice : ISerialConnection
             }
         }
         return ValueTask.FromResult(true);
+    }
+
+    /// <inheritdoc/>
+    public void DiscardInBuffer()
+    {
+        lock (_lockObj)
+        {
+            _responseBuffer.Clear();
+            _responsePointer = 0;
+        }
     }
 
     public ValueTask<string?> TryReadTerminatedAsync(ReadOnlyMemory<byte> terminators, CancellationToken cancellationToken)
