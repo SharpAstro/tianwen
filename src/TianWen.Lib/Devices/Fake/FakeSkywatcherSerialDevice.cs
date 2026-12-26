@@ -687,6 +687,16 @@ internal class FakeSkywatcherSerialDevice : ISerialConnection
                     break;
                 }
 
+                case 'i': // What :I last set
+                {
+                    _responseBuffer.Append('=');
+                    _responseBuffer.Append(SkywatcherProtocol.EncodeUInt24(axis == '1'
+                        ? SkywatcherProtocol.ComputeT1Preset(DEFAULT_TMR_FREQ, DEFAULT_CPR, _raSlewDegPerSec, _raHighSpeed, DEFAULT_HIGH_SPEED_RATIO)
+                        : SkywatcherProtocol.ComputeT1Preset(DEFAULT_TMR_FREQ, DEFAULT_CPR, _decSlewDegPerSec, _decHighSpeed, DEFAULT_HIGH_SPEED_RATIO)));
+                    _responseBuffer.Append('\r');
+                    break;
+                }
+
                 case 'I': // Step period (T1 preset / speed)
                 {
                     // T1 = tmrFreq * 360 / speed / cpr  (* highSpeedRatio if high-speed)

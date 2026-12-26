@@ -27,7 +27,7 @@ public enum LinkFault
     /// <summary>The board does as it is told, and its answer never gets back.</summary>
     ReplyLost,
 
-    /// <summary>The board does as it is told, and its answer comes when nobody waits for it any more: ahead of the next one, unless it is thrown away.</summary>
+    /// <summary>The board does as it is told, and its answer comes when the first try has given up on it: ahead of the next one, unless it is thrown away.</summary>
     ReplyLate,
 
     /// <summary>The board was switched off and on just before the command, which it then answers from home, its axes not initialised.</summary>
@@ -42,18 +42,24 @@ public enum LinkFault
 /// </summary>
 internal sealed class LossySkywatcherLink(FakeSkywatcherSerialDevice board, ITimeProvider clock) : ISerialConnection
 {
-    /// <summary>How long after its read has run out a <see cref="LinkFault.ReplyLate"/> is there.</summary>
-    private static readonly TimeSpan LateBy = TimeSpan.FromMilliseconds(50);
+    /// <summary>How much longer than the others a <see cref="LinkFault.ReplyLate"/> is on its way.</summary>
+    private static readonly TimeSpan LateBy = SkywatcherMountDriverBase<LossySkywatcherDevice>.FirstTryReplyTimeout + TimeSpan.FromMilliseconds(200);
 
     private readonly List<string> _sent = [];
-    // What the board has answered and nobody has read, in the order it comes.
+    // What the board has answered and nobody has read, in the order it comes: a late one holds up those behind it.
     private readonly Queue<(string Reply, DateTimeOffset ThereAt)> _input = new();
+    private DateTimeOffset _lastThereAt;
     private Func<int, string, LinkFault>? _faultAt;
     private Func<Task>? _between;
-    private bool _isNextReadInVain;
     private bool _wasOpened;
 
     public FakeSkywatcherSerialDevice Board => board;
+
+    /// <summary>How long an answer is on its way.</summary>
+    public TimeSpan Latency { get; set; }
+
+    /// <summary>What comes ahead of the next answer, in half its time, and is none.</summary>
+    public string? NoiseAhead { get; set; }
 
     /// <summary>The commands sent since the last <see cref="Watch"/>, without their terminator.</summary>
     public IReadOnlyList<string> Sent => _sent;
@@ -127,7 +133,6 @@ internal sealed class LossySkywatcherLink(FakeSkywatcherSerialDevice board, ITim
         var command = Encoding.GetString(data.Span).TrimEnd('\r');
         var fault = _faultAt?.Invoke(_sent.Count, command) ?? LinkFault.None;
         _sent.Add(command);
-        _isNextReadInVain = fault is LinkFault.CommandLost or LinkFault.ReplyLost or LinkFault.ReplyLate;
         if (fault is LinkFault.CommandLost)
         {
             return true; // a sender does not hear that nobody got it
@@ -143,17 +148,37 @@ internal sealed class LossySkywatcherLink(FakeSkywatcherSerialDevice board, ITim
         }
         if (await board.TryReadTerminatedAsync("\r"u8.ToArray(), cancellationToken) is { } reply && fault is not LinkFault.ReplyLost)
         {
-            _input.Enqueue((reply, clock.GetUtcNow() + (fault is LinkFault.ReplyLate ? LateBy : TimeSpan.Zero)));
+            if (NoiseAhead is { } noise)
+            {
+                NoiseAhead = null;
+                _input.Enqueue((noise, clock.GetUtcNow() + Latency / 2));
+            }
+            var thereAt = clock.GetUtcNow() + Latency + (fault is LinkFault.ReplyLate ? LateBy : TimeSpan.Zero);
+            _lastThereAt = thereAt > _lastThereAt ? thereAt : _lastThereAt;
+            _input.Enqueue((reply, _lastThereAt));
         }
         return true;
     }
 
-    /// <summary>The first answer there is, or, since a read waits a while, the one that is still on its way. Which command it answers it does not say.</summary>
-    public ValueTask<string?> TryReadTerminatedAsync(ReadOnlyMemory<byte> terminators, CancellationToken cancellationToken)
+    /// <summary>
+    /// The next answer once it is there, or null where none comes within <see cref="ReplyTimeout"/>, or before the wait is cancelled. Which command it answers it does not say.
+    /// The axes turn on meanwhile.
+    /// </summary>
+    public async ValueTask<string?> TryReadTerminatedAsync(ReadOnlyMemory<byte> terminators, CancellationToken cancellationToken)
     {
-        var isInVain = _isNextReadInVain;
-        _isNextReadInVain = false;
-        return ValueTask.FromResult(!isInVain && _input.TryDequeue(out var first) ? first.Reply : null);
+        var until = _input.TryPeek(out var first) ? first.ThereAt - clock.GetUtcNow() : TimeSpan.MaxValue;
+        if (until > TimeSpan.Zero)
+        {
+            try
+            {
+                await clock.SleepAsync(until < ReplyTimeout ? until : ReplyTimeout, cancellationToken);
+            }
+            catch (OperationCanceledException)
+            {
+                return null;
+            }
+        }
+        return until <= ReplyTimeout ? _input.Dequeue().Reply : null;
     }
 
     public void DiscardInBuffer()

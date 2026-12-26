@@ -184,6 +184,10 @@ internal static class SkywatcherProtocol
     /// T1_Preset = [N ×] TMR_Freq × 360 / SpeedDegPerSec / CPR
     /// When highSpeed is true, multiply by highSpeedRatio (N).
     /// </summary>
+    /// <remarks>
+    /// No longer than the 24 bits it is sent in, which is as slow as a board turns. A longer one lost its upper bits on the way and turned the axis at any rate: the
+    /// thousandth of sidereal that is to hold RA still, 0.13 of it on an EQ8-R.
+    /// </remarks>
     internal static uint ComputeT1Preset(uint tmrFreq, uint cpr, double speedDegPerSec, bool highSpeed, uint highSpeedRatio)
     {
         var preset = (double)tmrFreq * 360.0 / speedDegPerSec / cpr;
@@ -191,7 +195,7 @@ internal static class SkywatcherProtocol
         {
             preset *= highSpeedRatio;
         }
-        return (uint)Math.Round(preset);
+        return (uint)Math.Min(Math.Round(preset), 0xFFFFFF);
     }
 
     /// <summary>

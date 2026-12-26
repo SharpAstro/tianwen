@@ -305,7 +305,7 @@ public class SkywatcherParkTests(ITestOutputHelper output)
         var rig = await AwayFromHomeAsync(tracksOn: false, ct);
         await rig.Driver.ParkAsync(ct);
         rig.Clock.Advance(TimeSpan.FromMinutes(1));
-        rig.Board.InjectCommandFault('f', '2', occurrences: 1, response: null);
+        rig.Board.InjectCommandFault('f', '2', occurrences: 3, response: null);
 
         await Should.ThrowAsync<IOException>(async () => await rig.Driver.AtParkAsync(ct));
 

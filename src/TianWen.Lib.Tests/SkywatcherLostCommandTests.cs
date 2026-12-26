@@ -9,6 +9,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using TianWen.DAL;
 using TianWen.Lib.Astrometry;
+using TianWen.Lib.Connections;
 using TianWen.Lib.Devices;
 using TianWen.Lib.Devices.Fake;
 using TianWen.Lib.Devices.Skywatcher;
@@ -26,6 +27,9 @@ public sealed class SkywatcherLostCommandTests(ITestOutputHelper output) : IDisp
 {
     private const double SiderealDegPerSec = 360.0 / 86164.0905;
     private const double JogDegPerSec = 2.0;
+
+    /// <summary>How often the driver tries an exchange before it gives up on it.</summary>
+    private const int Tries = 3;
 
     private readonly TempFolders _temp = new();
 
@@ -84,6 +88,7 @@ public sealed class SkywatcherLostCommandTests(ITestOutputHelper output) : IDisp
         ["a jog"] = static (rig, ct) => JogAsync(rig, -JogDegPerSec, ct),
         ["an abort"] = static (rig, ct) => rig.Mount.AbortSlewAsync(ct),
         ["a sync"] = static async (rig, ct) => await rig.Mount.SyncRaDecAsync(await rig.Mount.GetRightAscensionAsync(ct), 41, ct),
+        ["a goto"] = static async (rig, ct) => await rig.Mount.BeginSlewRaDecAsync(CoordinateUtils.ConditionRA(await rig.Mount.GetSiderealTimeAsync(ct) - 1), 10, ct),
         ["the guide rate"] = static (rig, ct) => rig.Mount.SetGuideRateDeclinationAsync(0.5 * SiderealDegPerSec, ct),
         ["the shutter"] = static (rig, ct) => rig.Mount.CameraSnapAsync(new CameraSnapSettings(TimeSpan.FromSeconds(1), TimeSpan.Zero, 1), ct),
     };
@@ -99,6 +104,10 @@ public sealed class SkywatcherLostCommandTests(ITestOutputHelper output) : IDisp
     [InlineData("an abort", ":L2")]
     [InlineData("a sync", ":E1")]
     [InlineData("a sync", ":E2")]
+    [InlineData("a goto", ":G1")]
+    [InlineData("a goto", ":H1")]
+    [InlineData("a goto", ":M2")]
+    [InlineData("a goto", ":J2")]
     [InlineData("the guide rate", ":P1")]
     [InlineData("the guide rate", ":P2")]
     [InlineData("the shutter", ":O1")]
@@ -113,7 +122,7 @@ public sealed class SkywatcherLostCommandTests(ITestOutputHelper output) : IDisp
 
         ex.Data["Command"].ShouldBe(command);
         ex.Message.ShouldContain("no answer");
-        rig.Link.Sent.Count(sent => sent.StartsWith(command, StringComparison.Ordinal)).ShouldBeGreaterThanOrEqualTo(3, "it was sent again before it was given up on");
+        rig.Link.Sent.Count(sent => sent.StartsWith(command, StringComparison.Ordinal)).ShouldBeGreaterThanOrEqualTo(Tries, "it was sent again before it was given up on");
     }
 
     [Fact(Timeout = 30_000)]
@@ -142,7 +151,7 @@ public sealed class SkywatcherLostCommandTests(ITestOutputHelper output) : IDisp
         // The goto looks whether RA stands, is told that it still runs, and waits before it looks again, on a clock that only this test advances.
         rig.Clock.ExternalTimePump = true;
         rig.Board.InjectCommandFault('f', '1', occurrences: 1, response: "=011\r", skipFirstMatches: 1);
-        var stopsLost = 3;
+        var stopsLost = Tries;
         rig.Link.WatchCommands(sent => sent is ":L1" && stopsLost-- > 0 ? LinkFault.CommandLost : LinkFault.None);
         var slew = rig.Mount.BeginSlewRaDecAsync(ra, 10, ct).AsTask();
         slew.IsCompleted.ShouldBeFalse("premise: it is held before its first command");
@@ -156,17 +165,28 @@ public sealed class SkywatcherLostCommandTests(ITestOutputHelper output) : IDisp
         await rig.ShouldStandAsync("after the abort", ct);
     }
 
-    /// <summary>What nobody acknowledged may have been taken: the caller hears that the move failed, so the axis must not run.</summary>
+    /// <summary>A line that loses everything from the first command that <paramref name="isFirst"/> says, until the driver tells an axis to stop.</summary>
+    private static Func<string, LinkFault> LostUntilAStop(Func<string, bool> isFirst, LinkFault fault = LinkFault.ReplyLost)
+    {
+        var isLost = false;
+        return sent =>
+        {
+            isLost = (isFirst(sent) || isLost) && sent[1] is not ('K' or 'L');
+            return isLost ? fault : LinkFault.None;
+        };
+    }
+
+    /// <summary>A start that nobody acknowledges is looked at. Where that is not answered either, the caller hears that the move failed, so the axis must not run.</summary>
     [Theory(Timeout = 30_000)]
     [InlineData(TelescopeAxis.Primary)]
     [InlineData(TelescopeAxis.Seconary)]
-    public async Task AMoveWhoseStartIsNeverAcknowledgedIsStopped(TelescopeAxis axis)
+    public async Task AMoveOfWhichNobodyKnowsWhetherItStartedIsStopped(TelescopeAxis axis)
     {
         var ct = TestContext.Current.CancellationToken;
         var rig = await ConnectAsync(isTracking: false, ct);
-        rig.Link.WatchCommands(static sent => sent.StartsWith(":J", StringComparison.Ordinal) ? LinkFault.ReplyLost : LinkFault.None);
+        rig.Link.WatchCommands(LostUntilAStop(static sent => sent.StartsWith(":J", StringComparison.Ordinal)));
 
-        await Should.ThrowAsync<SkywatcherDriverException>(async () => await rig.Mount.MoveAxisAsync(axis, JogDegPerSec, ct));
+        await Should.ThrowAsync<IOException>(async () => await rig.Mount.MoveAxisAsync(axis, JogDegPerSec, ct));
 
         await rig.ShouldStandAsync("after a jog that failed", ct);
     }
@@ -176,22 +196,23 @@ public sealed class SkywatcherLostCommandTests(ITestOutputHelper output) : IDisp
     {
         var ct = TestContext.Current.CancellationToken;
         var rig = await ConnectAsync(isTracking: false, ct);
-        rig.Link.WatchCommands(static sent => sent is ":J1" ? LinkFault.ReplyLost : LinkFault.None);
+        rig.Link.WatchCommands(static sent => sent is ":J1" ? LinkFault.CommandLost : LinkFault.None);
 
         await Should.ThrowAsync<SkywatcherDriverException>(async () => await rig.Mount.SetTrackingAsync(true, ct));
+        rig.Link.Sent.Count(static sent => sent is ":J1").ShouldBe(Tries);
 
         await rig.ShouldStandAsync("where tracking could not be started", ct);
     }
 
     /// <summary>A move over tracking that needs high speed stops RA first. Where it then does not come about, tracking is not left off.</summary>
     /// <param name="command">The one that is not answered.</param>
-    /// <param name="times">How often: a command is given up on after three, a question after one.</param>
     [Theory(Timeout = 30_000)]
-    [InlineData(":J1", 3)]
-    [InlineData(":I1", 3)]
-    [InlineData(":f1", 1)]
-    public async Task AJogOverTrackingThatFailsGoesBackToTracking(string command, int times)
+    [InlineData(":J1")]
+    [InlineData(":I1")]
+    [InlineData(":f1")]
+    public async Task AJogOverTrackingThatFailsGoesBackToTracking(string command)
     {
+        var times = Tries;
         var ct = TestContext.Current.CancellationToken;
         var rig = await ConnectAsync(isTracking: true, ct);
         var isStopped = false;
@@ -216,29 +237,28 @@ public sealed class SkywatcherLostCommandTests(ITestOutputHelper output) : IDisp
     public async Task AGotoThatThrewIsOver()
     {
         var ct = TestContext.Current.CancellationToken;
-        var (whole, _) = await GotoAsync(lost: null);
-        whole.ShouldBeGreaterThan(10, "premise");
+        var (commands, _) = await GotoAsync(lost: null);
+        commands.Length.ShouldBeGreaterThan(10, "premise");
 
-        var failed = 0;
-        for (var lost = 0; lost < whole; lost++)
+        for (var lost = 0; lost < commands.Length; lost++)
         {
             var (_, isFailed) = await GotoAsync(lost);
-            failed += isFailed ? 1 : 0;
+            isFailed.ShouldBe(commands[lost][1] is not 'K', $"a line that is dead from {commands[lost]} on, until a stop, fails a goto");
         }
-        failed.ShouldBeGreaterThan(0, "premise: a question that is not answered fails a goto");
 
-        async Task<(int Exchanges, bool IsFailed)> GotoAsync(int? lost)
+        async Task<(string[] Commands, bool IsFailed)> GotoAsync(int? lost)
         {
             var rig = await ConnectAsync(isTracking: false, ct);
             var ra = CoordinateUtils.ConditionRA(await rig.Mount.GetSiderealTimeAsync(ct) - 1);
-            // An answer that is lost after a start that was taken: the axis is on its way.
-            rig.Link.Watch(exchange => exchange == lost ? LinkFault.ReplyLost : LinkFault.None);
+            // The command itself may have been taken: then the axis is on its way.
+            var exchange = 0;
+            rig.Link.WatchCommands(LostUntilAStop(_ => exchange++ == lost));
             Exception? heard = null;
             try
             {
                 await rig.Mount.BeginSlewRaDecAsync(ra, 10, ct);
             }
-            catch (IOException ex)
+            catch (Exception ex) when (ex is IOException or SkywatcherDriverException)
             {
                 heard = ex;
             }
@@ -246,7 +266,7 @@ public sealed class SkywatcherLostCommandTests(ITestOutputHelper output) : IDisp
             rig.Link.Watch();
             if (heard is null)
             {
-                return (sent.Length, false);
+                return (sent, false);
             }
 
             var when = $"after a goto that failed at exchange {lost}, {sent[lost ?? 0]}";
@@ -258,13 +278,13 @@ public sealed class SkywatcherLostCommandTests(ITestOutputHelper output) : IDisp
                 rig.Clock.Advance(TimeSpan.FromSeconds(3));
             }
             rig.Board.Steps.ShouldBe(stoodAt, when);
-            return (sent.Length, true);
+            return (sent, true);
         }
     }
 
     /// <summary>
-    /// Two losses in a row fail a goto that has RA on its way already: Dec's start, and the question whether it was taken. RA at its target with Dec where it was is a place
-    /// nobody asked for.
+    /// A goto fails with RA on its way already where Dec's start is lost, and the question whether it was taken, too. RA at its target with Dec where it was is a place nobody
+    /// asked for.
     /// </summary>
     [Fact(Timeout = 30_000)]
     public async Task AGotoThatFailsWithRaOnItsWayStopsIt()
@@ -273,21 +293,82 @@ public sealed class SkywatcherLostCommandTests(ITestOutputHelper output) : IDisp
         var rig = await ConnectAsync(isTracking: false, ct);
         var ra = CoordinateUtils.ConditionRA(await rig.Mount.GetSiderealTimeAsync(ct) - 1);
         var isRaOnItsWay = false;
-        var lost = 2;
-        rig.Link.WatchCommands(sent =>
-        {
-            if (sent is ":J2")
-            {
-                isRaOnItsWay = rig.Board.RaMotion.Running;
-            }
-            return isRaOnItsWay && lost-- > 0 ? LinkFault.CommandLost : LinkFault.None;
-        });
+        rig.Link.WatchCommands(LostUntilAStop(sent => sent is ":J2" && (isRaOnItsWay = rig.Board.RaMotion.Running), LinkFault.CommandLost));
 
         await Should.ThrowAsync<IOException>(async () => await rig.Mount.BeginSlewRaDecAsync(ra, 10, ct));
 
         isRaOnItsWay.ShouldBeTrue("premise");
         await rig.ShouldStandAsync("after a goto that failed", ct);
         (await rig.Mount.IsSlewingAsync(ct)).ShouldBeFalse();
+    }
+
+    /// <summary>
+    /// The reply to a poll that was cancelled is still on its way, and has to be told from the next, which takes an exchange of its own. No axis runs on for that. Nor is that reply
+    /// taken for the answer to a stop, which may have been lost.
+    /// </summary>
+    /// <param name="cancelledAt">The exchange of the poll that is cancelled as it waits: the first try of its question, the second, and the one that sorts out the replies.</param>
+    /// <param name="faultOfTheStop">What happens to the first stop.</param>
+    [Theory(Timeout = 30_000)]
+    [InlineData(1, LinkFault.None)]
+    [InlineData(1, LinkFault.CommandLost)]
+    [InlineData(2, LinkFault.CommandLost)]
+    [InlineData(3, LinkFault.CommandLost)]
+    public async Task AStopDoesNotWaitForAReplyThatIsOwedNorTakeItForItsOwn(int cancelledAt, LinkFault faultOfTheStop)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var rig = await ConnectAsync(isTracking: true, ct);
+        await rig.Mount.BeginSlewRaDecAsync(CoordinateUtils.ConditionRA(await rig.Mount.GetSiderealTimeAsync(ct) - 1), 10, ct);
+        using var poll = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        rig.Link.WatchCommands(_ =>
+        {
+            if (rig.Link.Sent.Count == cancelledAt - 1)
+            {
+                poll.Cancel();
+            }
+            return LinkFault.ReplyLate;
+        });
+        await Should.ThrowAsync<OperationCanceledException>(async () => await rig.Mount.IsSlewingAsync(poll.Token));
+        rig.Link.Sent.Take(3).ShouldBe(new[] { ":f1", ":f1", ":g1" }.Take(cancelledAt), "premise: cancelled as it waited");
+        var stops = 0;
+        rig.Link.WatchCommands(sent => sent is ":L1" && stops++ == 0 ? faultOfTheStop : LinkFault.None);
+
+        await rig.Mount.AbortSlewAsync(ct);
+
+        rig.Link.Sent[0].ShouldBe(":L1");
+        await rig.ShouldStandAsync("after an abort", ct);
+    }
+
+    /// <summary>A line that is dead has no reply to be waited for: the second axis is told to stop, and the caller that neither may have, no later than when each was told once.</summary>
+    [Fact(Timeout = 30_000)]
+    public async Task AnAbortOverADeadLineIsGivenUpOnInTime()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var rig = await ConnectAsync(isTracking: true, ct);
+        rig.Link.WatchCommands(static _ => LinkFault.CommandLost);
+        var asked = rig.Clock.GetUtcNow();
+
+        await Should.ThrowAsync<SkywatcherDriverException>(async () => await rig.Mount.AbortSlewAsync(ct));
+
+        (rig.Clock.GetUtcNow() - asked).ShouldBeLessThanOrEqualTo(2 * ISerialConnection.DefaultReplyTimeout);
+        rig.Link.Sent.Count(static sent => sent is ":L2").ShouldBe(Tries);
+    }
+
+    /// <summary>
+    /// What comes first is the rest of a reply that was cut short, or what a command before it was answered. A question is answered with data, so it is asked again, and the second
+    /// answer to it is not taken for where Dec stands.
+    /// </summary>
+    [Theory(Timeout = 30_000)]
+    [InlineData("02F")]
+    [InlineData("=")]
+    public async Task AQuestionIsAskedAgainWhereWhatComesIsNoAnswer(string noise)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var rig = await ConnectAsync(isTracking: false, ct);
+        rig.Link.Latency = TimeSpan.FromMilliseconds(100);
+        rig.Link.NoiseAhead = noise;
+
+        (await rig.Mount.GetAxisPositionAsync(TelescopeAxis.Primary, ct)).ShouldBe(rig.Board.Steps.Ra);
+        (await rig.Mount.GetAxisPositionAsync(TelescopeAxis.Seconary, ct)).ShouldBe(rig.Board.Steps.Dec);
     }
 
     /// <summary>
@@ -413,14 +494,14 @@ public sealed class SkywatcherLostCommandTests(ITestOutputHelper output) : IDisp
     }
 
     /// <param name="command">The one that is not answered once RA has been told to stop.</param>
-    /// <param name="times">How often: a command is given up on after three, a question after one.</param>
     [Theory(Timeout = 30_000)]
-    [InlineData(":E1", 3)]
-    [InlineData(":E2", 3)]
-    [InlineData(":f1", 1)]
-    [InlineData(":j1", 1)]
-    public async Task ASyncThatFailsLeavesTheMountTracking(string command, int times)
+    [InlineData(":E1")]
+    [InlineData(":E2")]
+    [InlineData(":f1")]
+    [InlineData(":j1")]
+    public async Task ASyncThatFailsLeavesTheMountTracking(string command)
     {
+        var times = Tries;
         var ct = TestContext.Current.CancellationToken;
         var rig = await ConnectAsync(isTracking: true, ct);
         var isStopped = false;

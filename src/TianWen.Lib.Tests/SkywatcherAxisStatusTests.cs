@@ -68,7 +68,7 @@ public class SkywatcherAxisStatusTests(ITestOutputHelper output)
         await driver.BeginSlewRaDecAsync(CoordinateUtils.ConditionRA(lst + 1.0), -60.0, ct);
         (await driver.IsSlewingAsync(ct)).ShouldBeTrue();
 
-        board.InjectCommandFault('f', '1', occurrences: 1, response: null);
+        board.InjectCommandFault('f', '1', occurrences: 3, response: null);
 
         await Should.ThrowAsync<IOException>(async () => await driver.IsSlewingAsync(ct));
         (await driver.IsSlewingAsync(ct)).ShouldBeTrue("the slew goes on, and the next answered read says so");
@@ -88,14 +88,15 @@ public class SkywatcherAxisStatusTests(ITestOutputHelper output)
         (await driver.IsTrackingAsync(ct)).ShouldBeTrue();
     }
 
+    /// <param name="times">How often: a question that is not answered is asked three times, and one that is refused once.</param>
     [Theory(Timeout = 30_000)]
-    [InlineData(null)]
-    [InlineData("!0\r")]
-    public async Task AMountThatDoesNotSayWhereItStandsThrowsInsteadOfReadingWhereItWas(string? reply)
+    [InlineData(null, 3)]
+    [InlineData("!0\r", 1)]
+    public async Task AMountThatDoesNotSayWhereItStandsThrowsInsteadOfReadingWhereItWas(string? reply, int times)
     {
         var ct = TestContext.Current.CancellationToken;
         var (driver, board) = await ConnectAsync(ct);
-        board.InjectCommandFault('j', '1', occurrences: 1, response: reply);
+        board.InjectCommandFault('j', '1', occurrences: times, response: reply);
 
         await Should.ThrowAsync<IOException>(async () => await driver.GetRightAscensionAsync(ct));
 
@@ -104,7 +105,7 @@ public class SkywatcherAxisStatusTests(ITestOutputHelper output)
 
     /// <summary>
     /// The driver asks where the axes stand all through a goto, and a last time at its end, before it has the mount track. With that last reply lost the goto was over
-    /// all the same, and a board that does not track by itself stood still from then on. So each of the replies is lost once here.
+    /// all the same, and a board that does not track by itself stood still from then on. So each of the replies is lost once here, and for good.
     /// </summary>
     [Fact(Timeout = 60_000)]
     public async Task AGotoEndsWithTheMountTrackingWhicheverReplyIsLost()
@@ -127,7 +128,7 @@ public class SkywatcherAxisStatusTests(ITestOutputHelper output)
             var before = board.CommandLogSnapshot.Length;
             if (lost is { } nth)
             {
-                board.InjectCommandFault('j', '1', occurrences: 1, response: null, skipFirstMatches: nth);
+                board.InjectCommandFault('j', '1', occurrences: 3, response: null, skipFirstMatches: nth);
             }
 
             (await driver.WaitForSlewCompleteAsync(ct)).ShouldBeTrue();

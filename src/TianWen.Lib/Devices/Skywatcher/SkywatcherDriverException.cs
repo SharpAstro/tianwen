@@ -9,8 +9,8 @@ namespace TianWen.Lib.Devices.Skywatcher;
 /// <para>Raised by <c>SendCommandVerifiedAsync</c>, by which every command goes out but the <c>:K</c> of a stop that is
 /// waited for: the wait looks whether the axis stands, and sends it again. A refusal that harms nothing is logged and not
 /// thrown on: of <c>:P</c>, the ST-4 port's speed, of <c>:F</c>, after which the init bit is read, and of a stop where the
-/// axis stands. A goto that is not taken is thrown by a park, which some ask for who do not look again. Elsewhere it is
-/// logged, since the poll that finds the mount short of its target sends the goto again.
+/// axis stands. A goto is thrown where its first pass is not taken, and a park, which some ask for who do not look again.
+/// A later pass is logged: the poll that finds the mount short of its target sends the goto again.
 /// The park of a safety limit (<c>MountLimitAction</c>) is asked once and only logs the failure: with no run the mount
 /// then stands where it is, and in a run the limit ends it, whose finaliser parks.</para>
 ///
