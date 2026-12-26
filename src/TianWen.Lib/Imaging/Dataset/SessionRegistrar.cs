@@ -102,15 +102,14 @@ public static class SessionRegistrar
     /// enough matched frames for the per-Bayer-position coverage to fill R/B, and the flux +
     /// weight planes inside the RAM budget. Its <c>Rationale</c> is logged when it refuses, so a
     /// session that silently fell back can be explained after the fact.</item>
-    /// <item><b>A matched dark master must exist.</b> Drizzle's clip (<see cref="DrizzleClip"/>)
-    /// rejects a sample that disagrees with the rest of its cell, which takes out a satellite
-    /// trail but not a hot photosite that tracking lands in the same cell every frame
-    /// (<see cref="IntegrationJob.BadPixelMask"/> exists for exactly this reason), whereas the
-    /// AHD path's sigma-clip washes hot pixels out across the whole session. Dark subtraction
-    /// removes a hot pixel's offset, so a calibrated session is fine; an UNCALIBRATED one relies
-    /// entirely on that rejection, and drizzling it would write uncorrected hot pixels into the
-    /// master. Falling back is strictly better than building a mask, because the mask would only
-    /// be reconstructing information the dark already carries.</item>
+    /// <item><b>A matched dark master must exist.</b> The bad-pixel mask
+    /// (<see cref="IntegrationJob.BadPixelMask"/>) is read by both paths: a drizzle leaves a flagged
+    /// photosite out of its deposit, and the AHD path repairs it in every sub before the demosaic
+    /// (#453). It holds only what was flagged, though. Dark subtraction also removes the offset of a
+    /// warm photosite below the mask's threshold; without it, drizzle's clip
+    /// (<see cref="DrizzleClip"/>) does not take out one that tracking lands in the same cell every
+    /// frame. So a session with no dark to subtract is not drizzled, even where its hot photosites
+    /// are read off another dark of its camera.</item>
     /// </list>
     /// </summary>
     internal static bool TryDrizzle(IntegrationProbe probe, Calibrator? calibrator, ILogger? logger, string sessionId,
@@ -119,8 +118,8 @@ public static class SessionRegistrar
         if (calibrator?.Dark is null)
         {
             logger?.LogInformation(
-                "  [{Session}] not drizzling: no matched dark master, so sigma-clip rejection is " +
-                "the only thing removing hot pixels and drizzle has none", sessionId);
+                "  [{Session}] not drizzling: no matched dark master to subtract, so a warm photosite " +
+                "below the mask's threshold would stay in a drizzle", sessionId);
             return false;
         }
 
@@ -481,7 +480,8 @@ public static class SessionRegistrar
     /// map (built whenever the registered transforms prove the session dithered/drifted enough to
     /// separate stars from defects; the two producers flag nearly disjoint real populations, see
     /// <see cref="BadPixelAccumulator.UnionInto"/>) AND the STARTING CEILING for the sigma above
-    /// the dark's own background at which a pixel is masked out of drizzle deposition, matching
+    /// the dark's own background at which a pixel is masked (a drizzle leaves it out, a demosaicing
+    /// stack repairs it), matching
     /// <c>StackingOptions.HotPixelSigma</c>. Zero disables both. It is a ceiling rather than the
     /// threshold because sigma is not portable between darks: it multiplies a quantized MAD, so the
     /// same number recovered 32.95% of a sensor's consensus defect set on one master dark and

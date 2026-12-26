@@ -187,9 +187,10 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
                           "same sensor at different gains. Pass 0 to disable masking entirely, which " +
                           "is how to run the mask-on vs mask-off control: comparing a bake against an " +
                           "EARLIER bake cannot attribute a change to the mask, because every other " +
-                          "commit in between moved too. Only BayerDrizzle sessions can show a " +
-                          "difference at all (a rejection-integrated master already sigma-clips hot " +
-                          "pixels). Default 8.",
+                          "commit in between moved too. Every session can show a difference: a " +
+                          "BayerDrizzle leaves the flagged pixels out of its deposit, and a " +
+                          "rejection-integrated master has them repaired in each sub before the " +
+                          "demosaic. Default 8.",
             DefaultValueFactory = _ => 8f,
         };
         var warpInterpolationOpt = new Option<WarpInterpolation>("--warp-interpolation")

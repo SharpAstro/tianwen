@@ -2272,10 +2272,10 @@ public sealed partial class StackingPipeline(
                 Intermediates: intermediates,
                 RawBayerFrames: isStreamingDrizzle ? RawBayerFramesProducer : null,
                 DrizzleOptions: isDrizzle ? (options.DrizzleOptions ?? new DrizzleOptions()) : null,
-                // Handed over whoever integrates, as the dataset path already does. Only the
-                // drizzle strategies read it (a staged path's sigma-clip washes outliers out across
-                // N frames), so this changes nothing about what is integrated -- but the mask is
-                // now also PROVENANCE, written beside the master, and gating provenance on which
+                // Handed over whoever integrates, as the dataset path already does. A drizzle leaves
+                // its photosites out of the deposit and TilePipelined repairs them before its
+                // demosaic; the other strategies' frames were repaired by their producer (#453). The
+                // mask is also PROVENANCE, written beside the master, and gating provenance on which
                 // strategy happened to run is how a fact about the sensor goes missing.
                 BadPixelMask: badPixelMask,
                 Logger: logger);
