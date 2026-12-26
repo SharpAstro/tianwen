@@ -248,7 +248,7 @@ internal sealed class HeldClock(FakeTimeProviderWrapper clock) : ITimeProvider
     {
         if (Interlocked.Exchange(ref _nextWaitLastsUntil, null) is { } over)
         {
-            await over;
+            await over.WaitAsync(cancellationToken);
         }
         await clock.SleepAsync(duration, cancellationToken);
     }
