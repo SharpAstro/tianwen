@@ -2512,8 +2512,8 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
     /// goes the distance of its last goto.
     /// </summary>
     /// <remarks>
-    /// The start is sent again only while the axis stands where it stood. A board is back in its constant-speed mode once a goto has ended (Sky-Watcher's command set,
-    /// note 4), so a second <c>:J</c> behind one whose reply was lost could find a short goto done, and would run the axis on with nothing to stop it.
+    /// The start is sent again only while the axis stands where it stood. "The motor controller returns to 'Speed Mode' when the motor stops automatically", says
+    /// Sky-Watcher's command set, so a second <c>:J</c> behind one whose reply was lost could find a short goto done, and would run the axis on with nothing to stop it.
     /// </remarks>
     private async ValueTask StartGotoAsync(char axis, SkywatcherMotionFunc func, bool forward, uint steps, uint breakSteps, int from, CancellationToken cancellationToken)
     {

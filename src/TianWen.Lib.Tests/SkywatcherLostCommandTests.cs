@@ -291,8 +291,8 @@ public sealed class SkywatcherLostCommandTests(ITestOutputHelper output) : IDisp
     }
 
     /// <summary>
-    /// A board is back at a constant speed once a goto has ended (Sky-Watcher's command set, note 4). A start that is sent again behind one whose answer was lost can find a
-    /// short goto done, and then runs the axis on with nothing to stop it. So it is sent again only to an axis that stands where it stood.
+    /// "The motor controller returns to 'Speed Mode' when the motor stops automatically", says Sky-Watcher's command set. A start that is sent again behind one whose answer was
+    /// lost can find a short goto done, and then runs the axis on with nothing to stop it. So it is sent again only to an axis that stands where it stood.
     /// </summary>
     [Theory(Timeout = 30_000)]
     [InlineData(LinkFault.None, 1)]

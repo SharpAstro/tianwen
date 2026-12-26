@@ -46,8 +46,8 @@ driver cannot tell them apart, which is fact 1 of #810.
 one that came after its read had given up was taken for the answer to the next command, and every reply after it was one
 behind. Each exchange therefore empties the input before it writes, as GSServer and INDI do. Where the reply before it is
 still owed, since its read ran out or was cancelled, it first gives that one 100 ms to come: a cancelled guide pulse sends
-its restore right behind the exchange that the cancel cut short. A reply later than that is still taken for the wrong
-command's.
+its restore right behind the exchange that the cancel cut short. One that comes later than that is still taken for the
+answer to the next command.
 
 ## Framing
 
@@ -115,9 +115,9 @@ Sending one twice is harmless, since each sets something or stops an axis. The r
 - **A start that is not acknowledged is stopped** (`StartAtRateAsync`: `:G`, `:I`, `:J`): it may have been taken, and the
   caller hears that the move failed. The mode and the rate are acknowledged before the `:J`, so an axis never runs at those
   of its last move. A jog over tracking that fails goes back to tracking.
-- **The start of a goto is not repeated blindly** (`StartGotoAsync`: `:G`, `:H`, `:M`, `:J`). A board is back in its
-  constant-speed mode once a goto has ended (the command set, note 4), so a second `:J` behind one whose reply was lost could
-  find a short goto done and run the axis on for good. It is sent again only while the axis stands where it stood.
+- **The start of a goto is not repeated blindly** (`StartGotoAsync`: `:G`, `:H`, `:M`, `:J`). "The motor controller returns to
+  'Speed Mode' when the motor stops automatically", says the command set, so a second `:J` behind one whose reply was lost
+  could find a short goto done and run the axis on for good. It is sent again only while the axis stands where it stood.
 - **A goto that is not taken** is thrown by a park, which some ask for who do not look again. Elsewhere it is logged, and the
   poll that finds the mount short of its target sends the goto again. **One that throws leaves nothing behind**: its target is
   disarmed, or the next poll would send it after all, and both axes are stopped.
@@ -141,11 +141,11 @@ was refused by the board, every time, and taken for done.
 
 ## Connect / init sequence
 
-`InitDeviceAsync`, after the transport opens:
+`InitDeviceAsync`, after the transport opens. **It is all or nothing**: a question that is not answered starts it over, up
+to three times, and then the connect fails and says which. What a mount can be driven without does not fail it: `:q`, `:s`
+(the worm period, 0 then), and a refused `:g` (16), `:P` or `:F`. A lost `:a` or `:b` used to leave a mount connected that
+would neither slew nor track.
 
-0. **It is all or nothing**: a question that is not answered starts it over, up to three times, and then the connect fails
-   and says which. What a mount can be driven without does not fail it: `:q`, `:s` (the worm period, 0 then), and a
-   refused `:g` (16), `:P` or `:F`. A lost `:a` or `:b` used to leave a mount connected that would neither slew nor track.
 1. `:e1`.
 2. `:q1010000`, `:a1`, `:a2`, `:b1`, `:s1`, `:s2`, `:g1`, then `:f1` / `:f2`: an axis still running a GOTO is stopped
    and waited for (`StopAxisAndWaitAsync`) before `:j1`, `:j2`, so a reconnect never reads positions off a moving mount
