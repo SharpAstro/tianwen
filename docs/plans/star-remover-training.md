@@ -1176,8 +1176,8 @@ Three things follow.
   NGC 2127 are gone with the shipped model and whole with r27b (#2986).
 - **Few stars are left, and by neither model on the same kind of place.** Without those objects, and without what the rings round it show to be the photo's own light (21 and 29, the
   test of #2975), 145 and 147 finds are left. M33 in blue has 98 and 59 of them, the galaxy's own bright knots and stars. On the other eleven photos it is 47 and 88, where 37 would be there by
-  chance. The shipped model is about clean there. r27b leaves burnt-out stars: 13 of the 173 on M83's photo, as grey discs with rays, and three on the photo of the Eagle, a bright pair among
-  them. Its 13 finds on NGC 1365's photo are no such thing, looked at one by one: they lie beside galaxies that it keeps and the shipped model erases, on NGC 1365's own arm and at the photo's
+  chance. Burnt-out stars are 7 of the shipped model's (four beside Orion's nebula, three on the photo of the Eagle) and 16 of r27b's: 13 of the 173 on M83's photo, as grey discs with rays,
+  and three on the Eagle's, a bright pair among them. r27b's 13 finds on NGC 1365's photo are no such thing, looked at one by one: they lie beside galaxies that it keeps and the shipped model erases, on NGC 1365's own arm and at the photo's
   edge, and one is a star's leftover. A place beside a galaxy still reads as a hole in the galaxy's glow.
 - **Much is lost that is no star.** Of 2,215 such sources (small galaxies, knots of nebula, clusters) the shipped model takes more than four fifths of the light of
   1,944 and r27b of 1,905. Nothing had counted them before. Of the brightest r27b keeps more: the galaxies NGC 1404, NGC 1381 and NGC 1374 beside NGC 1365 stay whole with it, and the shipped model leaves
