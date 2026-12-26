@@ -1,6 +1,7 @@
 using Shouldly;
 using System;
 using System.Collections.Specialized;
+using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 using TianWen.DAL;
@@ -61,10 +62,7 @@ public class CancelledSlewWaitTests(ITestOutputHelper output)
         (await mount.IsSlewingAsync(ct)).ShouldBeFalse("nobody wants it there any more");
     }
 
-    /// <summary>
-    /// The stop goes out where replies are lost: all three of the read that asks whether it still slews, and one of the stop's own, which an LX200 asks that
-    /// before it sends.
-    /// </summary>
+    /// <summary>The stop goes out where replies are lost, all three of the read that asks whether it still slews, and again where the first one fails.</summary>
     [Fact(Timeout = 30_000)]
     public async Task ACancelledWaitStopsAMountThatLosesReplies()
     {
@@ -76,21 +74,38 @@ public class CancelledSlewWaitTests(ITestOutputHelper output)
             { "longitude", "16.3" },
             { "port", "LX200" },
         });
-        var mount = new Mount(device, new FakeExternal(output, clock).BuildServiceProvider()).Driver;
+        var lossy = new LosesTheFirstStop(device, new FakeExternal(output, clock).BuildServiceProvider());
+        IMountDriver mount = lossy;
         await mount.ConnectAsync(ct);
-        var port = ((FakeMeadeLX200ProtocolMountDriver)mount).SerialDevice.ShouldNotBeNull();
+        var port = lossy.SerialDevice.ShouldNotBeNull();
         await mount.BeginSlewRaDecAsync(CoordinateUtils.ConditionRA(await mount.GetSiderealTimeAsync(ct) - 2), 10, ct);
         (await mount.IsSlewingAsync(ct)).ShouldBeTrue("premise: it is on its way");
 
         using var cancel = CancellationTokenSource.CreateLinkedTokenSource(ct);
         var arrived = await mount.WaitForSlewCompleteAsync(async _ =>
         {
-            port.RepliesToLose = 4;
+            port.RepliesToLose = 3;
             await cancel.CancelAsync();
         }, cancel.Token);
 
         arrived.ShouldBeFalse("the mount did not get there");
         port.RepliesToLose.ShouldBe(0, "premise: the replies were lost");
+        lossy.IsStopLost.ShouldBeTrue("premise: so was a stop");
         (await mount.IsSlewingAsync(ct)).ShouldBeFalse("nobody wants it there any more");
+    }
+
+    private sealed class LosesTheFirstStop(FakeDevice device, IServiceProvider services) : FakeMeadeLX200ProtocolMountDriver(device, services), IMountDriver
+    {
+        internal bool IsStopLost { get; private set; }
+
+        async ValueTask IMountDriver.AbortSlewAsync(CancellationToken cancellationToken)
+        {
+            if (!IsStopLost)
+            {
+                IsStopLost = true;
+                throw new IOException("The stop did not go out (test seam)");
+            }
+            await AbortSlewAsync(cancellationToken);
+        }
     }
 }
