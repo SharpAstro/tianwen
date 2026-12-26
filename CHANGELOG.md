@@ -33,6 +33,10 @@ other commit hash from before 2026-04-22 no longer resolves anywhere.
 
 ## 12.0
 
+**The window listens for rigs and announces nothing** (SharpAstro.LAN 3.3). It had announced itself with port 0, which 3.3 takes for no announce, and
+nothing looked for it. `tianwen-server` announces its port as before, so a window or a server from before sees the other. Off Windows the file of a
+stored secret is the owner's alone from the moment it is made (SharpAstro.AppShell 1.9.541).
+
 **`SharpAstro.TianWen` no longer references DIR.Lib** (#2826 part 1). Its two drawings, the plate-solve
 annotation's marks and the focus V-curve chart, now draw on `SharpAstro.Raster`'s `RgbaImage`, so a consumer that took
 DIR.Lib only through TianWen.Lib stops restoring it. The pixels moved with Raster 4.4's ellipses, which follow the

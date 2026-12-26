@@ -51,9 +51,9 @@ services
     .AddSingleton<GuideLoopController>()
     .AddSingleton(sp => new GuiAppState { PeerTable = sp.GetService<IPeerTable>() });
 
-// LAN peer discovery (docs/plans/remote-profile.md): symmetric beacon so the Equipment tab's
-// no-profile screen can list tianwen-server rigs on the LAN. ServicePort 0: the GUI serves no
-// inbound channel of its own, it only discovers. Not in a local-only process: the transport binds
+// LAN peer discovery (docs/plans/remote-profile.md): what the Equipment tab's no-profile screen
+// lists the tianwen-server rigs on the LAN from. The GUI listens and announces nothing, as it
+// serves nothing that anybody could connect to. Not in a local-only process: the transport binds
 // the discovery port on every interface whatever it is told to do, so there is no transport at all,
 // the peer table is null, and a rig bound by address is still reached by its last address.
 if (localOnly.MayBindTheNetwork)
@@ -61,14 +61,14 @@ if (localOnly.MayBindTheNetwork)
     services.AddLanDiscovery(o =>
     {
         o.ServiceName = "tianwen-gui";
-        o.ServicePort = 0;
+        o.Announce = false;
     });
 }
 
 var sp = services.BuildServiceProvider();
 var appState = sp.GetRequiredService<GuiAppState>();
 
-// Begin beaconing + peer tracking now. AddLanDiscovery only registers the DI graph -- the GUI runs
+// Begin peer tracking now. AddLanDiscovery only registers the DI graph -- the GUI runs
 // a bare ServiceCollection, not a generic Host, so nothing calls LanDiscoveryHostedService for us;
 // resolve the concrete LanDiscovery and drive its lifecycle directly (mirrors what the hosted
 // service would do). Changed hints a redraw so a rig that appears/disappears while the no-profile
