@@ -397,7 +397,9 @@ namespace TianWen.AI.Imaging
         /// refused), so the reading is taken over a wider field, as inference takes it over the whole image;
         /// the observed side is the window convolved with the draw's kernel and noised at the draw's level.
         /// Default 1024.</param>
-        /// <param name="Force">Re-export a session already present in the degradation store.</param>
+        /// <param name="Force">Re-export a session already present in the degradation store. Refused before any work where
+        /// the folder's rows for a session it would export again lie at cells the bake no longer has (it was baked again,
+        /// #2980), since the export appends rows and removes none.</param>
         /// <param name="SessionFilters">Case-insensitive substrings of the session id; when non-empty only
         /// sessions matching at least one are exported. The way an arm names its pool without exporting
         /// the whole bake (the 51-session E2 export ran two and a half hours, and the widened arm of
@@ -1028,7 +1030,6 @@ namespace TianWen.AI.Imaging
             {
                 throw new InvalidOperationException($"{options.OutDir}: {catalogueFolderRefusal}");
             }
-            var alreadyDone = options.Force ? [] : exported;
             var extraCells = options.ExtraCellsPath is { } extraPath
                 ? DatasetCellList.Read(extraPath)
                 : new Dictionary<string, HashSet<(int X, int Y)>>(StringComparer.Ordinal);
@@ -1046,6 +1047,26 @@ namespace TianWen.AI.Imaging
             // Said after the cap, so the count is what runs; and before any work: a StarsContext reads the plates and the PSF store.
             SessionFilter.Announce("degrade", sessions, cellsBySession.Count, options.SessionFilters, logger, options.Say, matched, options.MaxSessions);
             var stars = options.Mode == DegradationMode.Stars ? await StarsContext.OpenAsync(options, logger, cancellationToken) : null;
+            // A session's rows at cells the bake no longer has were cut from an earlier bake of it, on another tile grid
+            // (#2980). A forced export appends and removes none, so it is refused before any work: the folder would list
+            // the old cells beside the new.
+            bool CutFromAnEarlierBake(string id)
+                => exported.TryGetValue(id, out var there) && !there.IsSubsetOf(cellsBySession[id].Select(static c => (c.X, c.Y)));
+
+            (LogLevel Level, string Why)? Unexportable(string id)
+                => !RetainedMasterStore.Exists(options.BakeRoot, id) ? (LogLevel.Warning, "no retained master, skipped")
+                    : stars is not null && !stars.HasPlate(id) ? (LogLevel.Warning, "no starless plate, skipped")
+                    : options.ListedCellsOnly && extraCells.GetValueOrDefault(id) is not { Count: > 0 } ? (LogLevel.Information, "no listed cell, skipped (listed cells only)")
+                    : null;
+
+            if (options.Force && !options.MeasureZeroPoint
+                && sessions.Where(id => Unexportable(id) is null && CutFromAnEarlierBake(id)).ToList() is { Count: > 0 } earlier)
+            {
+                throw new InvalidOperationException(
+                    $"{options.OutDir}: the folder holds rows of {string.Join(", ", earlier)} at cells the bake no longer has, cut from an earlier bake; "
+                    + "an export appends rows and removes none, so export into an empty folder");
+            }
+
             if (options.RealPairs)
             {
                 // The masks are the export's own (RealPairMask): the record keeps plate-masks from writing another rule's
@@ -1063,30 +1084,22 @@ namespace TianWen.AI.Imaging
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 index++;
-                if (alreadyDone.Contains(sessionId))
+                if (!options.Force && exported.ContainsKey(sessionId))
                 {
-                    if (options.PhotoTiles)
+                    if (CutFromAnEarlierBake(sessionId))
+                    {
+                        logger?.LogWarning("[degrade] {Index}/{Total} {Session}: already exported, skipped, but its tiles were cut from an earlier bake of it; export it into an empty folder", index, sessions.Count, sessionId);
+                    }
+                    else if (options.PhotoTiles)
                     {
                         logger?.LogInformation("[degrade] {Index}/{Total} {Session}: already exported, skipped; --photo-tiles writes no photo for it (use --force to re-export)", index, sessions.Count, sessionId);
                     }
                     skipped++;
                     continue;
                 }
-                if (!RetainedMasterStore.Exists(options.BakeRoot, sessionId))
+                if (Unexportable(sessionId) is { } unexportable)
                 {
-                    logger?.LogWarning("[degrade] {Index}/{Total} {Session}: no retained master, skipped", index, sessions.Count, sessionId);
-                    skipped++;
-                    continue;
-                }
-                if (stars is not null && !stars.HasPlate(sessionId))
-                {
-                    logger?.LogWarning("[degrade] {Index}/{Total} {Session}: no starless plate, skipped", index, sessions.Count, sessionId);
-                    skipped++;
-                    continue;
-                }
-                if (options.ListedCellsOnly && extraCells.GetValueOrDefault(sessionId) is not { Count: > 0 })
-                {
-                    logger?.LogInformation("[degrade] {Index}/{Total} {Session}: no listed cell, skipped (listed cells only)", index, sessions.Count, sessionId);
+                    logger?.Log(unexportable.Level, "[degrade] {Index}/{Total} {Session}: {Why}", index, sessions.Count, sessionId, unexportable.Why);
                     skipped++;
                     continue;
                 }
@@ -1393,6 +1406,8 @@ namespace TianWen.AI.Imaging
         private static (Image? Coverage, PixelRect? Area, IReadOnlyList<CellSpec> Cells, HashSet<(int X, int Y)>? Extra) WellCoveredCells(
             Options options, string sessionId, Image master, IReadOnlyList<CellSpec> cells, HashSet<(int X, int Y)>? extraCells, ILogger? logger)
         {
+            // Before the area's filter, which would drop a cell the bake never had without a word (#2980).
+            RequireBakeCells(sessionId, cells, extraCells, static c => (c.X, c.Y));
             if (!options.StretchWellCovered)
             {
                 return (null, null, cells, extraCells);
@@ -1420,6 +1435,27 @@ namespace TianWen.AI.Imaging
         }
 
         /// <summary>
+        /// Refuses a listed cell that is not one of <paramref name="cells"/>, the session's cells of the bake: a cell list
+        /// belongs to the bake it was made from, and one written for another tile grid names cells that are not there (#2980).
+        /// Every export mode and the noise check ask it before they filter or sample.
+        /// </summary>
+        private static void RequireBakeCells<T>(string sessionId, IReadOnlyList<T> cells, HashSet<(int X, int Y)>? listed, Func<T, (int X, int Y)> position)
+        {
+            if (listed is not { Count: > 0 })
+            {
+                return;
+            }
+            var have = cells.Select(position).ToHashSet();
+            foreach (var cell in listed)
+            {
+                if (!have.Contains(cell))
+                {
+                    throw new InvalidOperationException($"{sessionId}: listed cell x{cell.X} y{cell.Y} is not a cell of the bake");
+                }
+            }
+        }
+
+        /// <summary>
         /// The cells a session exports: its seeded sample and then its listed cells, in canonical row-major order. One rule
         /// for every mode. The sample is drawn from <paramref name="sampleFrom"/> where given (the cells a rule left pickable,
         /// such as <see cref="Options.RepairedMaxFill"/>'s), and a listed cell is any of <paramref name="cells"/>, so a rule
@@ -1439,17 +1475,14 @@ namespace TianWen.AI.Imaging
             // cell alone), is the one an export without the list makes.
             if (extraCells is { Count: > 0 })
             {
+                RequireBakeCells(sessionId, cells, extraCells, position);
                 var byPosition = cells.ToDictionary(position);
                 var have = selected.Select(position).ToHashSet();
                 foreach (var listed in extraCells)
                 {
-                    if (!byPosition.TryGetValue(listed, out var extra))
-                    {
-                        throw new InvalidOperationException($"{sessionId}: listed cell x{listed.X} y{listed.Y} is not a cell of the bake");
-                    }
                     if (have.Add(listed))
                     {
-                        selected.Add(extra);
+                        selected.Add(byPosition[listed]);
                     }
                 }
                 selected.Sort((a, b) =>
@@ -1634,6 +1667,7 @@ namespace TianWen.AI.Imaging
                 }
                 var cells = cellsBySession[sessionId];
                 var chosen = SampleCells(cells, cellsPerSession, seed, sessionId, static c => (c.X, c.Y));
+                RequireBakeCells(sessionId, cells, extra.GetValueOrDefault(sessionId), static c => (c.X, c.Y));
                 if (extra.TryGetValue(sessionId, out var listed))
                 {
                     var have = chosen.Select(static c => (c.X, c.Y)).ToHashSet();
@@ -2747,10 +2781,11 @@ namespace TianWen.AI.Imaging
             return null;
         }
 
-        private static async Task<HashSet<string>> ReadExportedSessionsAsync(
+        /// <summary>The sessions the folder holds rows of, with the cells each was cut at.</summary>
+        private static async Task<Dictionary<string, HashSet<(int X, int Y)>>> ReadExportedSessionsAsync(
             string degradationManifest, HashSet<double?> blackPoints, HashSet<double?> quantiles, CancellationToken cancellationToken)
         {
-            var done = new HashSet<string>(StringComparer.Ordinal);
+            var done = new Dictionary<string, HashSet<(int X, int Y)>>(StringComparer.Ordinal);
             if (!File.Exists(degradationManifest))
             {
                 return done;
@@ -2766,7 +2801,11 @@ namespace TianWen.AI.Imaging
                 var row = JsonSerializer.Deserialize(line, DatasetDegradationJsonContext.Default.DegradationRow);
                 if (row is not null)
                 {
-                    done.Add(row.SessionId);
+                    if (!done.TryGetValue(row.SessionId, out var cells))
+                    {
+                        done[row.SessionId] = cells = [];
+                    }
+                    cells.Add((row.CellX, row.CellY));
                     blackPoints.Add(row.StretchBlackPointSigma);
                     quantiles.Add(row.StretchBlackPointQuantile);
                 }

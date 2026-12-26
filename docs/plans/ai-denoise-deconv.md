@@ -140,6 +140,14 @@ keeps all three). Recipe 8 lays the tile grid out in `ReachedRect`, the rectangl
 Raise `OldestKeptRecipe` with a change that every store has to take.
 A kept session stays whole: one a resume would register again (its retained master missing, or a PSF
 record to measure from the lights) is made again, tiles and all, never given a newer stack beside them.
+
+**One recipe's tiles never stand beside another's** (#2980). A session whose tiles are written starts from nothing: once it has
+registered, its retained master and tile folder (the night's and its flip sides') are removed, whether or not the manifest lists
+it. A cell list belongs to the bake it was made from, so every degradation export and the noise check refuse a listed cell the
+bake does not have, before the well-covered filter could drop it without a word. A forced export into a folder whose rows for a
+session lie at cells the bake no longer has is refused before any work, since an export appends rows and removes none; without
+`--force` the session is skipped and the log says its tiles were cut from an earlier bake.
+
 Goal: train our own CNN denoiser (`IDenoiseEnhancer`) and non-stellar deconvolver
 (`INonStellarDeconvolver`) on the user's own image archive, shipped as versioned ONNX models through
 the existing `TianWen.AI` / `TianWen.AI.Imaging` stack; a third backend tier alongside RC-Astro
