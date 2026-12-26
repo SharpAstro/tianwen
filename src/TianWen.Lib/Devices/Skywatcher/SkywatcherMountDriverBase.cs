@@ -122,6 +122,9 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
     // been stopped by a limit still has its guider running until Finalise). Counter, like
     // _pulseGuideInFlight, raised before the first write and lowered after the stop.
     private int _raPulseOnStoppedAxis;
+    // RA pulses on a mount that tracks, raised before the first write and lowered once the rate is restored. RA turns at the pulse's rate meanwhile, which a stop with no
+    // move to end must not take for a move (see RaOnlyTracksAsync).
+    private int _raPulseOverTracking;
 
     /// <summary>
     /// What an RA move-axis (a held button) runs on top of. The board says the same of an axis moved at a constant speed as of one that tracks, so the driver has to remember it.
@@ -557,7 +560,7 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
     public async ValueTask<long?> GetAxisPositionAsync(TelescopeAxis axis, CancellationToken cancellationToken)
         => await ReadStepsAsync(axis == TelescopeAxis.Primary ? '1' : '2', cancellationToken);
 
-    /// <summary>The step period that an axis is told to turn at (<c>:i</c>), or null where the board does not say. Asked only where a <c>:I</c> was not acknowledged.</summary>
+    /// <summary>The step period that an axis is told to turn at (<c>:i</c>), or null where the board does not say.</summary>
     private async ValueTask<uint?> ReadStepPeriodAsync(char axis, CancellationToken cancellationToken)
         => SkywatcherProtocol.TryParseResponse(await SendAndReceiveAsync('i', axis, null, cancellationToken), out var data) && data.Length >= 6
             ? SkywatcherProtocol.DecodeUInt24(data.AsSpan(0, 6))
@@ -1050,7 +1053,7 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
 
         if (rate == 0.0)
         {
-            if (axis is TelescopeAxis.Primary && _raMove is RaMove.None && await TurnsAtSiderealAsync(cancellationToken))
+            if (axis is TelescopeAxis.Primary && _raMove is RaMove.None && await RaOnlyTracksAsync(cancellationToken))
             {
                 return; // the second of two releases, or that of a button whose move a goto took the place of: a stop would end the tracking
             }
@@ -1091,10 +1094,14 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
 
     /// <summary>
     /// Whether RA turns just as tracking turns it, going by the rate too: a board says of any constant speed that it tracks, so of a move that a driver before this one began as
-    /// well. False where the board does not say, so that whoever asks for a stop has it sent.
+    /// well. A guide pulse changes that rate for a moment and restores it. False where the board does not say, so that whoever asks for a stop has it sent.
     /// </summary>
-    private async ValueTask<bool> TurnsAtSiderealAsync(CancellationToken cancellationToken)
+    private async ValueTask<bool> RaOnlyTracksAsync(CancellationToken cancellationToken)
     {
+        if (Volatile.Read(ref _raPulseOverTracking) > 0)
+        {
+            return true;
+        }
         try
         {
             var status = await QueryAxisStatusAsync('1', cancellationToken);
@@ -1343,6 +1350,7 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
                 // (:I) live, then restore it. No stop/start; a K+G+I+J round trip adds
                 // decel/accel transients comparable to a short pulse's length, and real
                 // firmware rejects :G while the motor is running (error !2).
+                Interlocked.Increment(ref _raPulseOverTracking);
                 try
                 {
                     // In the try, since one that is given up on may have been taken all the same.
@@ -1357,7 +1365,14 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
                     // VERIFIED, not merely sent: this is the one command in a pulse whose failure
                     // is both invisible and permanent, so an unacknowledged restore is a fault the
                     // session must see rather than a log line nobody reads until the morning.
-                    await SendCommandVerifiedAsync('I', '1', SkywatcherProtocol.EncodeUInt24(t1Sidereal), CancellationToken.None);
+                    try
+                    {
+                        await SendCommandVerifiedAsync('I', '1', SkywatcherProtocol.EncodeUInt24(t1Sidereal), CancellationToken.None);
+                    }
+                    finally
+                    {
+                        Interlocked.Decrement(ref _raPulseOverTracking);
+                    }
                 }
             }
             else

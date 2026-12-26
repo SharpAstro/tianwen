@@ -107,6 +107,36 @@ public class SkywatcherPulseRestoreTests(ITestOutputHelper output)
     private static int CountRaStepPeriodCommands(FakeSkywatcherSerialDevice serial)
         => serial.CommandLogSnapshot.Count(c => c.StartsWith(":I1", StringComparison.Ordinal));
 
+    /// <summary>
+    /// The stop of both axes that ends every move of a button can come while a pulse runs in RA: a guider outside knows of no button. RA turns at the pulse's rate then, not at
+    /// sidereal, and was stopped for that. The end of the pulse only sets the rate again, so it stood still from there on.
+    /// </summary>
+    [Theory(Timeout = 30_000)]
+    [InlineData(GuideDirection.West)]
+    [InlineData(GuideDirection.East)]
+    public async Task AButtonInDecThatIsLetGoOfDuringAPulseInRaLeavesTheMountTracking(GuideDirection direction)
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var (driver, serial, clock) = await ConnectTrackingMountAsync(cancellationToken);
+        var tracking = serial.RaMotion;
+        await driver.MoveAxisAsync(TelescopeAxis.Seconary, MountJog.RateDegPerSec(8), cancellationToken);
+        clock.ExternalTimePump = true;
+        await driver.StartPulseGuideAsync(direction, PulseDuration, cancellationToken);
+        serial.RaMotion.ShouldNotBe(tracking, "premise: the pulse is on");
+
+        await driver.MoveAxisAsync(TelescopeAxis.Primary, 0, cancellationToken);
+        await driver.MoveAxisAsync(TelescopeAxis.Seconary, 0, cancellationToken);
+
+        clock.Advance(PulseDuration);
+        (await DrainForFaultAsync(driver, cancellationToken)).ShouldBeNull();
+        serial.RaMotion.ShouldBe(tracking);
+
+        // The next one finds no pulse and asks the board again.
+        await driver.MoveAxisAsync(TelescopeAxis.Primary, 0, cancellationToken);
+        serial.RaMotion.ShouldBe(tracking);
+        serial.CommandLogSnapshot[^1].ShouldBe(":i1");
+    }
+
     #region The starter does not hold the duration
 
     /// <remarks>

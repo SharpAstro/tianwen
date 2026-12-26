@@ -104,7 +104,7 @@ wrong one.
 | `:g` | 1 | none | high-speed ratio, one hex byte (16, 32 or 64); 16 on a board that refuses the question | `InitDeviceAsync`, `GetInStepAsync` |
 | `:j` | 1, 2 | none | position, 24-bit minus 0x800000 | every position read, the slew pass |
 | `:f` | 1, 2 | none | three nibbles: n0 bit 0 constant-speed (not goto), bit 1 reverse, bit 2 high speed; n1 bit 0 running; n2 bit 0 init done. Tracking = running and constant-speed | `QueryAxisStatusAsync` |
-| `:i` | 1 | none | step period, as `:I` set it. In the command set and in GSServer ("last slew speed"); no real board was asked | a guide pulse whose `:I1` was not acknowledged |
+| `:i` | 1 | none | step period, as `:I` set it. In the command set and in GSServer ("last slew speed"); no real board was asked | a guide pulse whose `:I1` was not acknowledged; a rate 0 with no RA move to end |
 | `:E` | 1, 2 | position + 0x800000 | `=`; `!2` on a running axis | `SyncRaDecAsync`, `RestorePositionAsync` |
 | `:F` | 1, 2 | none | `=` | `InitDeviceAsync` (initialise an axis whose `:f` init bit is clear) |
 | `:P` | 1, 2 | one digit, the `SkywatcherGuideRate` index | `=` | `InitDeviceAsync`, the guide-rate setters (ST-4 port rate) |
@@ -294,7 +294,7 @@ going home. A sync stops both axes, a move with them, and starts tracking again 
 
 **A rate 0 with no RA move to end leaves tracking alone.** The node sends one to both axes whichever button is let go of (`DeviceOperations.StopAxesAsync`), so RA gets it after
 every move in Dec; it is also the second of two, or that of a button whose move a goto took the place of. An RA axis that turns at sidereal (`:f1`, `:i1`) is not
-told. Any other is sent `:K1`, and so is one of which the board does not say how it turns.
+told, nor one that a guide pulse has at its own rate for a moment. Any other is sent `:K1`, and so is one of which the board does not say how it turns.
 
 *Until 12.0 such a rate 0 was a `:K1`, so every release of a button in Dec ended the tracking.* And only a move on a tracking mount was remembered, which a park did
 not end: a button that was held as a safety limit parked the mount, and let go of after that, set it tracking again, out of the park. On a mount that did not track,
