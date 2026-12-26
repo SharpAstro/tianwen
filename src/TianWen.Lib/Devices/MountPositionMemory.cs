@@ -64,7 +64,8 @@ internal partial class MountPositionJsonContext : JsonSerializerContext;
 
 /// <summary>
 /// Keeps each mount's <see cref="MountLastKnownPosition"/> on disk, one file per mount under <c>Mounts/</c> in the app data
-/// folder, keyed by <see cref="DeviceBase.DeviceId"/>, so it outlives the driver, a node restart and a crash.
+/// folder, keyed by <see cref="DeviceBase.DeviceId"/>, so it outlives the driver, a node restart and a crash. The id is what
+/// the device's URI says, so it goes into the name as a file name only (<see cref="IExternal.GetSafeFileName"/>).
 /// </summary>
 public static class MountPositionMemory
 {
@@ -73,7 +74,7 @@ public static class MountPositionMemory
     private static readonly MountPositionJsonContext IndentedContext = new(new JsonSerializerOptions { WriteIndented = true });
 
     private static string PathFor(IExternal external, string mountDeviceId)
-        => Path.Combine(external.CreateSubDirectoryInAppDataFolder(SubDirectory).FullName, mountDeviceId + ".last-position.json");
+        => Path.Combine(external.CreateSubDirectoryInAppDataFolder(SubDirectory).FullName, external.GetSafeFileName(mountDeviceId + ".last-position.json"));
 
     public static Task RememberAsync(IExternal external, string mountDeviceId, MountLastKnownPosition position, CancellationToken cancellationToken)
         => external.AtomicWriteJsonAsync(PathFor(external, mountDeviceId), position, IndentedContext.MountLastKnownPosition, cancellationToken);

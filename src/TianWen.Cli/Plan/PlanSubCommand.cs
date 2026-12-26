@@ -54,7 +54,7 @@ internal class PlanSubCommand(
         await PlannerActions.ComputeTonightsBestAsync(
             plannerState, objectDb, transform,
             plannerState.MinHeightAboveHorizon, ct,
-            onProgress: msg => System.Console.Error.Write($"\r{msg.PadRight(60)}"),
+            onProgress: msg => System.Console.Error.Write($"\r{TerminalWords.Of(msg).PadRight(60)}"),
             comets: comets);
 
         await RunInlineAsync(transform, ct);

@@ -4,6 +4,7 @@ using Shouldly;
 using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
+using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Text;
@@ -1333,5 +1334,105 @@ public class RemoteSessionMirrorTests
 
         mirror.IsNodeReachable.ShouldBeFalse();
         mirror.LastContactUtc.ShouldBe(seenAt, "the sighting is when it last answered, not when we last asked");
+    }
+
+    // -------------------------------------------------------------------------------------------
+    // What a mirror keeps of a node has a length, whatever the node goes on sending
+    // -------------------------------------------------------------------------------------------
+
+    [Fact]
+    public async Task ALongNoteIsCutAndIsOneNoteHoweverOftenItIsRead()
+    {
+        var (mirror, _) = BuildMirror(_ => new HttpResponseMessage(HttpStatusCode.NotFound));
+        await using var _mirror = mirror;
+        NotificationDto Note() => new NotificationDto
+        {
+            Severity = "Info",
+            Message = new string('n', 100_000),
+            TimestampUtc = new DateTimeOffset(2026, 7, 26, 20, 0, 0, TimeSpan.Zero),
+        };
+
+        mirror.MergeNotes([Note()]).ShouldBeTrue();
+        mirror.MergeNotes([Note()]).ShouldBeFalse("the same note, read again");
+
+        mirror.Notes.ShouldHaveSingleItem().Message.Length.ShouldBe(RemoteSessionMirror.MaxNoteLength);
+    }
+
+    [Fact]
+    public void AHistoryIsContinuedUpToALength()
+    {
+        var session = Guid.NewGuid();
+        var sample = new CoolingSample(new DateTimeOffset(2026, 7, 26, 20, 0, 0, TimeSpan.Zero), 0, 20, -10, 50);
+        SessionStateDto After(int held) => SessionStateDto.FromSession(HoldingCooling(held + 1), sessionId: session,
+            cursor: new SessionStateCursor(session, ExposureLog: 0, FocusHistory: 0, CoolingSamples: held, PhaseTimeline: 0, GuideSteps: 0));
+        ISessionTelemetry HoldingCooling(int count)
+        {
+            var telemetry = Observing(Substitute.For<ISessionTelemetry>());
+            telemetry.CoolingSamples.Returns([.. Enumerable.Repeat(sample, count)]);
+            return telemetry;
+        }
+        RemoteSessionMirror.Histories Held(int count) => RemoteSessionMirror.Histories.None with
+        {
+            SessionId = session,
+            CoolingSamples = [.. Enumerable.Repeat(sample, count)],
+        };
+
+        var continued = RemoteSessionMirror.Histories.Continue(Held(3), After(3));
+        continued.CoolingSamples.Length.ShouldBe(4);
+        continued.SessionId.ShouldBe(session);
+
+        // One entry more than a history is continued to: the part sent is kept, and the next poll asks for everything.
+        const int most = RemoteSessionMirror.Histories.MostEntries;
+        var beyond = RemoteSessionMirror.Histories.Continue(Held(most), After(most));
+        beyond.CoolingSamples.Length.ShouldBe(1);
+        beyond.Cursor.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task ANodesFrameTokensAreKeptForSoManySources()
+    {
+        // Another name each time, as no rig has telescopes.
+        var polls = 0;
+        var (mirror, _) = BuildMirror(_ => Json(ResponseEnvelope<SessionStateDto>.Ok(RunningState(
+            frames: [.. Enumerable.Range(1000 * polls++, 1000).Select(static i => new FrameAvailableDto { Source = $"ota/{i}", Number = 1 })]))));
+        await using var _mirror = mirror;
+
+        await mirror.PollOnceAsync(TestContext.Current.CancellationToken);
+        await mirror.PollOnceAsync(TestContext.Current.CancellationToken);
+
+        mirror.SourcesKnown.ShouldBe(RemoteSessionMirror.MostSources);
+    }
+
+    /// <summary>
+    /// The frames of a node's telescopes together are held up to a length: the first two here, whose samples are that many, and
+    /// none of the third, which is asked for once there is room.
+    /// </summary>
+    [Fact]
+    public async Task TheFramesOfANodesTelescopesAreHeldUpToALength()
+    {
+        var asked = new List<string>();
+        var frame = FrameWireBytes.Saying(static _ => { });
+        HttpResponseMessage Answer(HttpRequestMessage request)
+        {
+            var path = request.RequestUri.ShouldNotBeNull().AbsolutePath;
+            if (!path.Contains("/frames/"))
+            {
+                return Json(ResponseEnvelope<SessionStateDto>.Ok(RunningState(otaCount: 3)));
+            }
+            asked.Add(path);
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(frame) };
+        }
+        var http = new HttpClient(new ScriptedHandler(Answer)) { BaseAddress = new Uri("http://rig.local:1888/") };
+        var clock = new FakeTimeProviderWrapper(new DateTimeOffset(2026, 7, 26, 20, 0, 0, TimeSpan.Zero));
+        await using var mirror = new RemoteSessionMirror(new TianWenNodeClient(http), new TianWenEventStream(http.BaseAddress, clock, NullLogger.Instance), clock, NullLogger.Instance)
+        {
+            Previews = new PreviewOptions(IncludeOtas: true, IncludeGuider: false),
+            MostPreviewSamples = 2 * 8 * 8,
+        };
+
+        await mirror.PollOnceAsync(TestContext.Current.CancellationToken);
+
+        asked.ShouldBe(["/api/v1/frames/ota/0/latest", "/api/v1/frames/ota/1/latest"]);
+        mirror.LastCapturedImages.Select(static image => image is not null).ShouldBe([true, true, false]);
     }
 }

@@ -1,6 +1,7 @@
 using SharpAstro.AppShell;
 using System;
 using System.Diagnostics.CodeAnalysis;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
@@ -39,12 +40,52 @@ internal sealed partial class DeviceOperations(IDeviceHub hub, NodeJobs jobs, IH
     }
 
     /// <summary>Connects the device the URI names, built from the URI by the source its host names.</summary>
-    public ResponseEnvelope<JobDto> Connect(string deviceUri)
+    public ResponseEnvelope<JobDto> Connect(string deviceUri) =>
+        TryParse(deviceUri, out var uri, out var refused) ? Connect(uri) : refused.Value.As<JobDto>();
+
+    /// <summary>
+    /// Connects the device the URI names, for a client on another machine: one this node has, reached as this node has it. The
+    /// active profile's comes first, then what the sources list, then the other profiles'. Whatever else the URI says of the device
+    /// (its port, its host, its settings) is not read: over the network a client names a device and describes none.
+    /// </summary>
+    public async Task<ResponseEnvelope<JobDto>> ConnectOwnAsync(string deviceUri, CancellationToken cancellationToken)
     {
         if (!TryParse(deviceUri, out var uri, out var refused))
         {
             return refused.Value.As<JobDto>();
         }
+
+        return await FindOwnAsync(uri, cancellationToken) is { } own
+            ? Connect(own)
+            : ResponseEnvelope<JobDto>.NotFound($"This node has no device {uri}: it is in none of its profiles and none of its sources lists it");
+    }
+
+    private async Task<Uri?> FindOwnAsync(Uri named, CancellationToken cancellationToken)
+    {
+        bool IsIt(Uri own) => DeviceBase.SameDevice(own, named);
+
+        if (hosted.ActiveProfileId is { } active && await profiles.ReadAsync(active, cancellationToken) is { Profile.Data: { } data }
+            && data.AssignedDeviceUris.FirstOrDefault(IsIt) is { } assigned)
+        {
+            return assigned;
+        }
+        if (discovery is null)
+        {
+            return null;
+        }
+
+        var listed = discovery.RegisteredDeviceTypes
+            .Where(static type => type is not DeviceType.Profile)
+            .SelectMany(discovery.RegisteredDevices)
+            .Select(static device => device.DeviceUri);
+        var stored = discovery.RegisteredDevices(DeviceType.Profile)
+            .OfType<Profile>()
+            .SelectMany(static profile => profile.Data?.AssignedDeviceUris ?? []);
+        return listed.Concat(stored).FirstOrDefault(IsIt);
+    }
+
+    private ResponseEnvelope<JobDto> Connect(Uri uri)
+    {
         if (!hub.TryGetDeviceFromUri(uri, out var device))
         {
             return ResponseEnvelope<JobDto>.NotFound($"No device source on this node knows {uri}");
