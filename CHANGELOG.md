@@ -40,7 +40,10 @@ and each proves its key. **Every window pairs once again**: a grant from before 
 token is dropped. The node's wire is version 5, so a window and a rig need the same release to pair; seeing goes on.
 A paired rig is taken only by its key: over plain HTTP a window only watches, a rig is chosen by its binding and never
 by a name, one whose key cannot be read is said so and sent nothing until it is paired again, and no request to a rig
-follows a redirect or asks a proxy.
+follows a redirect or asks a proxy. Every grant and every application allowed says which grant made it, and a revoke
+ends the grant with all it made and names each. The node's TCP port answers only a `Host` that is an address, `localhost`
+or the computer's name (anything else is a 421), so an app that reaches a rig by another DNS name now has to use one of
+these. `tianwen node` talks to this computer's own node on its socket only.
 
 **The window listens for rigs and announces nothing** (SharpAstro.LAN 3.3). It had announced itself with port 0, which 3.3 takes for no announce, and
 nothing looked for it. `tianwen-server` announces its port as before, so a window or a server from before sees the other. Off Windows the file of a

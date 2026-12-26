@@ -303,6 +303,10 @@ A route mapped outside the three groups would escape the gate, which `NodeAccess
 owes `.ReadsOnly()`**, and a native route a client without control must be able to use owes `.OpenToAsk()`, which only
 asking, showing the key and polling carry.
 
+**The TCP port answers only its own names** (`NodeHostRule`, before the gate and every route, on all three surfaces). A
+request whose `Host` is not an IP address, `localhost`, or this computer's name (alone or as the first label of a longer
+one) is a 421; the port in it is not looked at, and one without a `Host` is a 400. The socket is not asked.
+
 **A command passes** when it came over the socket (`NodeEndpoints.CameOverTheSocket`), came over an encrypted
 connection whose key holds a grant, or, on the Alpaca and ninaAPI surfaces only, comes from an address allowed until the
 node restarts or from a host name always allowed. No token is taken: an `Authorization` header counts for nothing.
@@ -348,13 +352,23 @@ From it, **Allow** lets the address command until the node restarts; **Always al
 **Ignore** drops the record, and the next refusal records it again. The node does not answer Alpaca's UDP discovery,
 so an app finds a rig by its address.
 
+**Who allowed what is kept** (`node-grant-origins.json`, beside the grants, through the atomic writer). Each grant and
+each application allowed says which grant made it; what was allowed at the rig itself (the socket) has none. The Sharing
+panel and `tianwen node grants` say "allowed by <label>". **A revoke ends the grant and all it made, and what those
+made**, and the reply names each. A key paired again keeps what it made, and one paired again by itself or by a grant it
+made stays as made by whoever made it first. What the rig allowed stays the rig's when a grant allows it again, and what a
+grant says of one that is gone goes with it. A name is the asker's own word, not part of what the codes prove, so a grant
+whose label another has is listed with the address it was asked from. **Always allow** keeps an address until the restart
+and a host name for good; taking either away takes both, and says so.
+
 **Managing it is for the socket or a grant**: `GET /api/v1/node/access` (everything the Sharing panel shows, a 401 to
 anyone else although it is a GET), revoking a grant, allowing or revoking an app or a host, and `PUT /api/v1/node/share`,
 which only the socket could set before. `ACCESS-CHANGED` is pushed on every change as a hint with no content, so a
 watcher learns nothing from it, and the read is authoritative. `GET /api/v1/node` answers whether the caller may
 command (`CallerMayCommand`). **A terminal does the same over the socket** (`tianwen node requests`, `grants`, `allow
 <code>`, `allow <address> [--always]`, `decline`, `revoke <grant id, label, address or host>`, `ignore <address>`, `share on|off`), which
-is how a headless rig's owner answers a laptop over SSH. **Loopback TCP is the LAN too**, deliberately: a web page in a
+is how a headless rig's owner answers a laptop over SSH. The `tianwen node` verbs talk to the node on its socket and to no
+other: where only a node under another account answers on TCP, they say so and that they are to be run under that account. **Loopback TCP is the LAN too**, deliberately: a web page in a
 browser on the rig's machine can reach `localhost:1888`, and a bodiless POST (`/session/abort`) needs no preflight. So a
 client that reaches a node under another account (a service) on loopback (`LocalNodeLauncher`'s `AnotherAccount`) asks
 for control like a laptop, and is answered by `tianwen node allow` run as that account, over its socket.

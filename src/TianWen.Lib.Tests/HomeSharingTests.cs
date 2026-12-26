@@ -428,4 +428,35 @@ public class HomeSharingTests
         var path = Path.Combine(SharedTestData.CreateTempTestOutputDir(), "home_sharing.png");
         File.WriteAllBytes(path, PngWriter.Encode(renderer.Surface.Pixels, (int)renderer.Width, (int)renderer.Height));
     }
+
+    // Every row that says who allowed it, at a narrow and a wide window: a row too narrow cuts its sentence and hovers it
+    // whole. The capture is kept to PILOT_TEST_CAPTURE when set, to be looked at.
+    [Theory]
+    [InlineData(800, 800)]
+    [InlineData(1600, 1000)]
+    public void EachRowSaysWhoAllowedItAndHoversItsWholeSentence(int width, int height)
+    {
+        using var renderer = new RgbaImageRenderer((uint)width, (uint)height);
+        const string maker = "OBSERVATORY-LAPTOP (192.168.100.179)";
+        var access = new NodeAccessDto
+        {
+            Shared = true,
+            Listening = true,
+            Grants =
+            [
+                new GrantDto { Id = "grant-1", Label = "OBSERVATORY-LAPTOP", Address = "192.168.100.179", GrantedAt = Now },
+                new GrantDto { Id = "grant-2", Label = "OBSERVATORY-LAPTOP", Address = "192.168.100.180", AllowedBy = maker, GrantedAt = Now },
+            ],
+            AppsAllowed = [new AllowedAppDto { Address = "192.168.1.30", Host = "nina-on-the-shed-computer.lan", AllowedBy = maker }],
+            HostsAlwaysAllowed = [new AllowedHostDto { Host = "sequence-generator-on-the-pier.lan", AllowedBy = maker }],
+        };
+
+        var (tab, _, _) = Render(renderer, [Card("This computer", local: true, viewed: true, new RigSharing(true, ControlAsk.None, access))]);
+        Keep(renderer, $"home-sharing-allowed-by-{width}");
+
+        var hovers = tab.GetRegisteredRegions().Select(r => r.Tooltip).OfType<string>().ToArray();
+        hovers.ShouldContain($"OBSERVATORY-LAPTOP (192.168.100.180) may command this rig, allowed by {maker}");
+        hovers.ShouldContain($"Applications on sequence-generator-on-the-pier.lan may always command it, allowed by {maker}");
+        hovers.ShouldContain($"Applications at 192.168.1.30 (nina-on-the-shed-computer.lan) may command it until its node restarts, allowed by {maker}");
+    }
 }
