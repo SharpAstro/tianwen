@@ -527,7 +527,7 @@ public static class ClassicalStarRemover
         Image image, CatalogueScene? scene, IReadOnlyList<FrameStar>? stars, StarlessPlateOptions? options, ILogger? logger = null,
         CancellationToken cancellationToken = default)
         => EachColourWhereItLiesAsync(image, options, logger, laid => BuildAsync(laid, options, logger, tileThreads: -1, recorder: null, fillDugCores: true,
-            retestDugCores: false, TileOrder.Forward, cancellationToken, stars, globulars: scene?.Globulars, galaxies: scene?.FarGalaxies), cancellationToken);
+            retestDugCores: false, TileOrder.Forward, cancellationToken, stars, scene: scene), cancellationToken);
 
     /// <summary>
     /// The plate of a photo whose giant stars are taken out by measurement first (<see cref="GiantStarRemoval"/>), and everything else by this
@@ -542,7 +542,7 @@ public static class ClassicalStarRemover
         Image image, CatalogueScene? scene, IReadOnlyList<FrameStar>? stars, StarlessPlateOptions? options = null, ILogger? logger = null,
         CancellationToken cancellationToken = default)
         => EachColourWhereItLiesAsync(image, options, logger, laid => AfterGiantsAsync(laid, scene, logger, (without, giants) => BuildAsync(without, options, logger,
-            tileThreads: -1, recorder: null, fillDugCores: true, retestDugCores: false, TileOrder.Forward, cancellationToken, stars, giants, scene?.Globulars), cancellationToken), cancellationToken);
+            tileThreads: -1, recorder: null, fillDugCores: true, retestDugCores: false, TileOrder.Forward, cancellationToken, stars, giants, scene), cancellationToken), cancellationToken);
 
     /// <summary>
     /// The profile <see cref="BuildAfterGiantsAsync"/> subtracts the stars of <paramref name="image"/> with, measured without building the plate.
@@ -626,7 +626,7 @@ public static class ClassicalStarRemover
     internal static async Task<StarlessPlate> BuildAsync(
         Image image, StarlessPlateOptions? options, ILogger? logger, int tileThreads, TileAccessRecorder? recorder,
         bool fillDugCores, bool retestDugCores, TileOrder tileOrder, CancellationToken cancellationToken, IReadOnlyList<FrameStar>? stars = null,
-        GiantsTaken? giants = null, IReadOnlyList<GalaxyNuclei.Ellipse>? globulars = null, IReadOnlyList<GalaxyNuclei.Ellipse>? galaxies = null)
+        GiantsTaken? giants = null, CatalogueScene? scene = null)
     {
         ArgumentNullException.ThrowIfNull(image);
         options ??= StarlessPlateOptions.Default;
@@ -648,8 +648,8 @@ public static class ClassicalStarRemover
         builder.FillDugCores = fillDugCores;
         builder.RetestDugCores = retestDugCores;
         builder.CatalogueStars = stars;
-        builder.Globulars = globulars ?? [];
-        builder.Galaxies = galaxies ?? [];
+        builder.Globulars = scene?.Globulars ?? [];
+        builder.Galaxies = scene?.FarGalaxies ?? [];
         return await Task.Run(() => builder.Run(sw), cancellationToken);
     }
 

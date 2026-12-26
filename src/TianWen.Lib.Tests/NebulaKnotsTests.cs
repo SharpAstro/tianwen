@@ -96,17 +96,20 @@ public class NebulaKnotsTests(ITestOutputHelper output)
     /// goes there as anywhere, and so does what is far brighter than such a cloud: a very red star that the catalogue has by its blue light.
     /// </summary>
     [Theory(Timeout = 300_000)]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task OnAGalaxyTheyStayWithoutADeeperCatalogue(bool isAGalaxy)
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    public async Task OnAGalaxyTheyStayWithoutADeeperCatalogue(bool isAGalaxy, bool giantsFirst)
     {
         (double X, double Y) disc = (500, 500), listed = (540, 470), red = (450, 560);
         (double X, double Y, double Peak)[] knots = [.. Enumerable.Range(0, 6).Select(k => (disc.X + (60 * Math.Cos(k * Math.PI / 3)), disc.Y + (60 * Math.Sin(k * Math.PI / 3)), (14 + (4 * k)) * Sigma))];
         var field = MakeField(1, flats: [(disc.X, disc.Y, 12 * Sigma, 120)], blobs: [.. knots.Select(static k => (k.X, k.Y, k.Peak, 1.0))],
             extra: [new(listed.X, listed.Y, 60 * Sigma, false), new(red.X, red.Y, 150 * Sigma, false)], clear: [disc, listed, red, .. knots.Select(static k => (k.X, k.Y))]);
         var scene = CatalogueScene.Unsolved with { Solved = true, PixelScaleArcsec = 4.0, Galaxies = isAGalaxy ? [new GalaxyNuclei.Ellipse("a galaxy", disc.X, disc.Y, 110, 90, 0.0, true)] : [] };
-        var plate = await ClassicalStarRemover.BuildWithoutGiantStepAsync(field.Image, scene, ClassicalStarRemoverCatalogueTests.CatalogueOf(field, lacks: [red]), options: null,
-            cancellationToken: TestContext.Current.CancellationToken);
+        var (stars, ct) = (ClassicalStarRemoverCatalogueTests.CatalogueOf(field, lacks: [red]), TestContext.Current.CancellationToken);
+        // The training's plates come through the giant step, a score of the model alone does not.
+        var plate = giantsFirst ? await ClassicalStarRemover.BuildAfterGiantsAsync(field.Image, scene, stars, cancellationToken: ct)
+            : await ClassicalStarRemover.BuildWithoutGiantStepAsync(field.Image, scene, stars, options: null, cancellationToken: ct);
 
         bool IsTaken(double x, double y) => plate.Stars.Any(s => s.Outcome == StarFitOutcome.Subtracted && Math.Abs(s.X - x) < 1.5 && Math.Abs(s.Y - y) < 1.5);
         output.WriteLine($"{knots.Count(k => IsTaken(k.X, k.Y))} of {knots.Length} knots were taken out");
