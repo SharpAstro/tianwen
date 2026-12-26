@@ -403,6 +403,23 @@ parked and a run may not unpark it say so now; they blamed a device that would n
 ended as "Flats complete". Such a run has failed now, and says why and what to do: "It is too late for evening sky flats. They are taken until the Sun is 14°
 below the horizon, and it is 20° below the horizon now." Where only some filters got theirs, the others are named, and `tianwen flats` answers with exit code 2.
 
+**A SkyWatcher that misses a command is told again.** On a loose cable or a weak Wi-Fi a command gets lost now and then. TianWen wrote that in its log and went on
+as though the mount had heard it: one that was told to stop, at its limit too, went on turning, a move at 8x ran at half the speed of the stars, and a mount
+that had not said how many steps it turns came up connected and then neither slewed nor tracked. A command is given up to three times now, and if the mount
+takes none of them you are told that it did not. With it:
+- a sync of a mount that tracks stops it for a moment first. Sky-Watcher's own document says that a mount takes a sync only while it stands, and TianWen
+  counted it as done without looking;
+- a slew that the mount did not take is said to have failed, and is over. TianWen took it for finished, with the mount where it had been, or sent it after all the
+  next time it asked where the mount is;
+- a guide pulse is as long as it was asked for, also where the answer to its start gets lost;
+- an eastward guide pulse at a guide rate of 1.0x holds RA all but still, as it is meant to. Where a mount's clock is fast for its gearing, RA turned on at some
+  other speed;
+- an answer that comes late, over a slow line, is no longer taken for the answer to the next question;
+- a mount that lost its power is noticed the next time it is asked, where it could take a minute after a guide pulse;
+- a camera on the mount's shutter port has its shutter closed when the exposure is cancelled.
+
+**This has run against a simulated mount only**, so a report from a real one is welcome.
+
 **A SkyWatcher is parked when it is there.** TianWen said "parked" as the mount set out, up to a minute early, which is too early for a roof that closes on that
 word. A run let go of the mount then, and the next evening it was asked about as a mount that had lost its power, or the run ended at that question with nobody
 there. A mount that tracks on by itself after a slew turned away from its park position all day. It says so once it stands there now, as ASCOM asks, and slews

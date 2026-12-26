@@ -278,20 +278,45 @@ public class SkywatcherPulseRestoreTests(ITestOutputHelper output)
         CountRaStepPeriodCommands(serial).ShouldBe(beforeRestore + 1);
     }
 
-    #region What stays best-effort
+    #region The start of a pulse
 
-    [Fact]
-    public async Task AnOrdinaryCommandStillFailsForward()
+    [Theory(Timeout = 30_000)]
+    [InlineData(GuideDirection.West, 'I', '1', FirmwareRefusal)]
+    [InlineData(GuideDirection.West, 'I', '1', NoAnswer)]
+    [InlineData(GuideDirection.North, 'G', '2', FirmwareRefusal)]
+    [InlineData(GuideDirection.North, 'I', '2', NoAnswer)]
+    [InlineData(GuideDirection.North, 'J', '2', FirmwareRefusal)]
+    public async Task APulseThatStartsOnARetryIsNotAFault(GuideDirection direction, char command, char axis, string? response)
     {
         var cancellationToken = TestContext.Current.CancellationToken;
         var (driver, serial, _) = await ConnectTrackingMountAsync(cancellationToken);
 
-        // The pulse's OWN :I1 (as opposed to the restore) costs one guide correction if the board
-        // refuses it, and the next frame re-issues one. That stays a log line on purpose: making
-        // every command fatal would turn a recoverable hiccup into a stopped guider.
-        serial.InjectCommandFault('I', '1', occurrences: 1, response: FirmwareRefusal);
+        // The pulse's OWN commands (as opposed to the restore) cost one guide correction if the board
+        // does not take them, and the next frame makes another one. A hiccup is not worth a stopped
+        // guider, so it is made good and stays a log line.
+        serial.InjectCommandFault(command, axis, occurrences: 1, response: response);
 
-        await driver.StartPulseGuideAsync(GuideDirection.West, PulseDuration, cancellationToken);
+        await driver.StartPulseGuideAsync(direction, PulseDuration, cancellationToken);
+        (await DrainForFaultAsync(driver, cancellationToken)).ShouldBeNull();
+    }
+
+    /// <summary>
+    /// A board that takes none of three is no hiccup. The rate is restored all the same: what the driver takes for refused may have been taken, its answer lost.
+    /// </summary>
+    [Fact(Timeout = 30_000)]
+    public async Task APulseThatNeverStartsIsAFaultAndItsRateIsRestored()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var (driver, serial, _) = await ConnectTrackingMountAsync(cancellationToken);
+        var before = CountRaStepPeriodCommands(serial);
+        serial.InjectCommandFault('I', '1', occurrences: 3, response: NoAnswer);
+
+        var ex = await Should.ThrowAsync<SkywatcherDriverException>(
+            async () => await driver.StartPulseGuideAsync(GuideDirection.West, PulseDuration, cancellationToken));
+
+        ex.Data["Command"].ShouldBe(":I1");
+        (CountRaStepPeriodCommands(serial) - before).ShouldBe(4, "three times the pulse's rate, and then the sidereal one");
+        (await driver.IsPulseGuidingAsync(cancellationToken)).ShouldBeFalse();
     }
 
     [Fact]

@@ -197,6 +197,10 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
     // cleared by RestorePositionAsync or a sync. While set, a move is refused and the axis angle is not given out.
     private MountPositionLoss? _positionLoss;
 
+    // A connect has looked for a loss and has not finished since. The next one may find the axes initialised by it, which is what showed the loss, so what it
+    // found stands.
+    private bool _isLossFromUnfinishedConnect;
+
     // The last known position as last written to disk (MountPositionMemory), and when, to pace the writes.
     private MountLastKnownPosition? _remembered;
     private long _rememberedAtTicks;
@@ -227,6 +231,20 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
         if (Volatile.Read(ref _positionLoss) is { } loss)
         {
             throw new InvalidOperationException(loss.Refuse(Name, operation));
+        }
+    }
+
+    /// <summary>
+    /// Declares a power loss that a status reply shows (<see cref="LostPowerWhileConnectedAsync"/>). Every <c>:f</c> says whether the axis is still initialised, so the next
+    /// look at the mount finds it, whatever the encoders read by then: a guide pulse that goes on behind the cut can turn an axis a few steps off the home it reads.
+    /// Not while a first connect is still asking for the steps per turn: it looks for itself, before it initialises the axes.
+    /// The axes are asked once more, since a restore may have ended since that reply.
+    /// </summary>
+    private async ValueTask NoticePowerLossAsync(bool isInitialised, CancellationToken cancellationToken)
+    {
+        if (!isInitialised && _cprRa != 0 && _cprDec != 0 && Volatile.Read(ref _positionLoss) is null && !await AxesInitialisedAsync(cancellationToken))
+        {
+            await LostPowerWhileConnectedAsync(cancellationToken);
         }
     }
 
@@ -406,6 +424,7 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
         // tracking; it is not tracking, and reporting it as such made a limit-stopped mount read as
         // tracking again the moment the guider corrected it (see _raPulseOnStoppedAxis).
         var status = await QueryAxisStatusAsync('1', cancellationToken);
+        await NoticePowerLossAsync(status.IsInitDone, cancellationToken);
         return status.IsRunning && status.IsTracking && Volatile.Read(ref _raPulseOnStoppedAxis) == 0;
     }
 
@@ -426,7 +445,7 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
         {
             Interlocked.Increment(ref _trackingOffs);
             Volatile.Write(ref _raMoveOverTracking, 0);
-            await SendCommandAsync('K', '1', null, cancellationToken); // decelerate stop RA
+            await SendStopAsync('K', '1', cancellationToken); // decelerate stop RA
         }
     }
 
@@ -463,7 +482,7 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
             // LOW-speed func: a high-speed run reads the same :I at the high-speed
             // ratio, so a sidereal period there tracks 16x too fast while every status
             // says tracking (found holding a button at the fast slew, 2026-10-20).
-            await SendCommandAsync('I', '1', SkywatcherProtocol.EncodeUInt24(t1), cancellationToken);
+            await SendCommandVerifiedAsync('I', '1', SkywatcherProtocol.EncodeUInt24(t1), cancellationToken);
         }
         else
         {
@@ -471,9 +490,7 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
             {
                 await StopAxisAndWaitAsync('1', cancellationToken);
             }
-            await SendCommandAsync('G', '1', SkywatcherProtocol.EncodeMotionMode(SkywatcherMotionFunc.LowSpeedSlew, forward: !south, south), cancellationToken);
-            await SendCommandAsync('I', '1', SkywatcherProtocol.EncodeUInt24(t1), cancellationToken);
-            await SendCommandAsync('J', '1', null, cancellationToken);
+            await StartAtRateAsync('1', SkywatcherMotionFunc.LowSpeedSlew, forward: !south, t1, cancellationToken);
         }
     }
 
@@ -524,6 +541,12 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
     /// </summary>
     public async ValueTask<long?> GetAxisPositionAsync(TelescopeAxis axis, CancellationToken cancellationToken)
         => await ReadStepsAsync(axis == TelescopeAxis.Primary ? '1' : '2', cancellationToken);
+
+    /// <summary>The step period that an axis is told to turn at (<c>:i</c>), or null where the board does not say. Asked only where a <c>:I</c> was not acknowledged.</summary>
+    private async ValueTask<uint?> ReadStepPeriodAsync(char axis, CancellationToken cancellationToken)
+        => SkywatcherProtocol.TryParseResponse(await SendAndReceiveAsync('i', axis, null, cancellationToken), out var data) && data.Length >= 6
+            ? SkywatcherProtocol.DecodeUInt24(data.AsSpan(0, 6))
+            : null;
 
     /// <summary>
     /// Where an axis stands, in steps from home; null where the mount is not connected. A connected board that does not say it is a transient fault and
@@ -587,6 +610,8 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
         var pulseInFlight = Volatile.Read(ref _pulseGuideInFlight) > 0;
         var statusRa = await QueryAxisStatusAsync('1', cancellationToken);
         var statusDec = await QueryAxisStatusAsync('2', cancellationToken);
+        var isInitialised = statusRa.IsInitDone && statusDec.IsInitDone;
+        await NoticePowerLossAsync(isInitialised, cancellationToken);
         _isSlewingRa = statusRa.IsRunning && !statusRa.IsTracking && !pulseInFlight;
         _isSlewingDec = statusDec.IsRunning && !statusDec.IsTracking && !pulseInFlight;
         var result = _isSlewingRa || _isSlewingDec;
@@ -600,13 +625,14 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
         }
 
         // A board that lost power with a goto pending answers with its axes not initialised. The refinement below would send that
-        // goto again, counted from the home the board reads now, which a park would take for its end.
-        var isUnderWay = !double.IsNaN(_gotoTargetRa) || _park is ParkProgress.OnItsWay;
-        if (isUnderWay && !(statusRa.IsInitDone && statusDec.IsInitDone))
+        // goto again, counted from the home the board reads now, which a park would take for its end. A mount that is not connected
+        // says nothing of its axes, and goes on with nothing either.
+        if (!isInitialised)
         {
-            await LostPowerWhileConnectedAsync(cancellationToken);
             return false;
         }
+
+        var isUnderWay = !double.IsNaN(_gotoTargetRa) || _park is ParkProgress.OnItsWay;
 
         // GSS audit finding 2, for slews: the progress flag must be observable when the starter returns.
         // The status query IS the flag here, and a real controller can answer "not running" for a moment
@@ -661,7 +687,7 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
                         Logger.LogInformation(
                             "Iterative goto refinement {Attempt}/{Max}: residual {Err:F1}\" -> re-slewing to RA={Ra:F4}h Dec={Dec:F4}",
                             _gotoRefineAttempts, MaxGotoRefineAttempts, errArcsec, _gotoTargetRa, _gotoTargetDec);
-                        await SlewToRaDecCoreAsync(_gotoTargetRa, _gotoTargetDec, _gotoPointingState, cancellationToken);
+                        await SlewToRaDecCoreAsync(_gotoTargetRa, _gotoTargetDec, _gotoPointingState, mustBeTaken: false, cancellationToken);
                         return true;
                     }
                 }
@@ -745,13 +771,38 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
         var held = Interlocked.CompareExchange(ref _gotoRefineInFlight, 1, 0) == 0;
         try
         {
-            await SlewToRaDecCoreAsync(ra, dec, pointingState, cancellationToken);
+            await SlewToRaDecCoreAsync(ra, dec, pointingState, mustBeTaken: true, cancellationToken);
+        }
+        catch
+        {
+            // Whoever asked is told that it failed, and may send it again or something else, so nothing of it goes on. Left armed, the next poll would send it after
+            // all; and one axis at its target with the other where it was is a place nobody asked for. An abort or another goto that came meanwhile has the mount now.
+            if (_gotoTargetRa == ra)
+            {
+                _gotoTargetRa = double.NaN;
+                await StopFailedGotoAsync('1');
+                await StopFailedGotoAsync('2');
+            }
+            throw;
         }
         finally
         {
             if (held)
             {
                 Interlocked.Exchange(ref _gotoRefineInFlight, 0);
+            }
+        }
+
+        async ValueTask StopFailedGotoAsync(char axis)
+        {
+            try
+            {
+                await SendStopAsync('K', axis, CancellationToken.None);
+            }
+            catch (Exception ex)
+            {
+                // The goto's own failure is what is thrown. An axis that had set off ends at its target.
+                Logger.LogWarning(ex, "{Mount}: a goto failed, and its axis {Axis} may still be on its way", Name, axis);
             }
         }
     }
@@ -762,7 +813,7 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
     /// <see cref="BeginSlewRaDecAsync"/> (which arms the refinement state) and the
     /// refinement passes in <see cref="IsSlewingAsync"/> (which must not re-arm it).
     /// </summary>
-    private async ValueTask SlewToRaDecCoreAsync(double ra, double dec, PointingState pointingState, CancellationToken cancellationToken)
+    private async ValueTask SlewToRaDecCoreAsync(double ra, double dec, PointingState pointingState, bool mustBeTaken, CancellationToken cancellationToken)
     {
         // Stop both axes and wait for FullStop: :K only STARTS a deceleration, and
         // real firmware rejects the goto's :G with !2 until the motor has stopped.
@@ -792,14 +843,15 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
         Volatile.Write(ref _slewCommandedAtTicks, TimeProvider.GetTimestamp());
 
         // Slew RA axis
-        await SlewAxisToAsync('1', _posRa, targetRaSteps, cancellationToken);
+        await SlewAxisToAsync('1', _posRa, targetRaSteps, mustBeTaken, cancellationToken);
         // Slew Dec axis
-        await SlewAxisToAsync('2', _posDec, targetDecSteps, cancellationToken);
+        await SlewAxisToAsync('2', _posDec, targetDecSteps, mustBeTaken, cancellationToken);
     }
 
-    /// <param name="mustBeTaken">Throws at the first command of the sequence that the board does not take, so nothing after it is sent. Whoever sends a goto or the
-    /// mount home waits for it, and needs no word for it; a park is sent by some who do not look again (a safety limit).</param>
-    private async ValueTask SlewAxisToAsync(char axis, int currentSteps, int targetSteps, CancellationToken cancellationToken, bool mustBeTaken = false)
+    /// <param name="mustBeTaken">Throws where the board does not take the goto. Whoever sent the mount home, or waits for a goto that is under way, needs no word for it: what
+    /// finds the mount short of its target sends it again. The first pass of a goto throws, since the polls gave up on it after three and reported a mount that had never moved as
+    /// arrived; a run waits for one that does not answer, and sends the goto again. A park is sent by some who do not look again (a safety limit).</param>
+    private async ValueTask SlewAxisToAsync(char axis, int currentSteps, int targetSteps, bool mustBeTaken, CancellationToken cancellationToken)
     {
         var delta = targetSteps - currentSteps;
         if (delta == 0)
@@ -820,22 +872,13 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
         var func = absDelta > lowSpeedMarginSteps ? SkywatcherMotionFunc.HighSpeedGoto : SkywatcherMotionFunc.LowSpeedGoto;
         var breakSteps = func == SkywatcherMotionFunc.HighSpeedGoto ? 3500u : 0u;
 
-        await SendAsync('G', SkywatcherProtocol.EncodeMotionMode(func, forward, IsSouthernHemisphere));
-        await SendAsync('H', SkywatcherProtocol.EncodeUInt24((uint)absDelta)); // step count
-        await SendAsync('M', SkywatcherProtocol.EncodeUInt24(breakSteps)); // break-point increment
-        await SendAsync('J', null); // start
-
-        async ValueTask SendAsync(char cmd, string? data)
+        try
         {
-            if (!mustBeTaken)
-            {
-                await SendCommandAsync(cmd, axis, data, cancellationToken);
-            }
-            else if (await SendCommandRawAsync(cmd, axis, data, cancellationToken) is { Accepted: false } ack)
-            {
-                // Not sent again here: a :J whose reply was lost may be running by now. The caller may give the whole park again, from a stop; a safety limit's does not.
-                throw new SkywatcherDriverException(cmd, axis, ack.Response);
-            }
+            await StartGotoAsync(axis, func, forward, (uint)absDelta, breakSteps, currentSteps, cancellationToken);
+        }
+        catch (SkywatcherDriverException ex) when (!mustBeTaken)
+        {
+            Logger.LogWarning(ex, "SlewAxis {Axis}: the board did not take the goto", axis);
         }
     }
 
@@ -849,7 +892,15 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
         Volatile.Write(ref _raMoveOverTracking, 0);
         // Read before the stop: a pass that holds the gate now may be out and have let go of it by the time the stop is answered.
         var wasSending = Volatile.Read(ref _gotoRefineInFlight) != 0;
-        await StopBothAtOnceAsync();
+        try
+        {
+            await StopBothAtOnceAsync();
+        }
+        catch (Exception ex) when (wasSending && !cancellationToken.IsCancellationRequested)
+        {
+            // Both are told again below, and whether they stop then is what counts.
+            Logger.LogWarning(ex, "{Mount}: the first stop of an abort was not taken", Name);
+        }
 
         // A poll, or a goto's first pass, that was sending its slew as this was asked sends the rest of it after the stop: wait for it to be out, and stop again.
         if (wasSending)
@@ -873,14 +924,26 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
 
         async ValueTask StopBothAtOnceAsync()
         {
-            await SendCommandAsync('L', '1', null, cancellationToken);
-            await SendCommandAsync('L', '2', null, cancellationToken);
+            // The second axis is told whatever became of the first.
+            try
+            {
+                await SendStopAsync('L', '1', cancellationToken);
+            }
+            finally
+            {
+                await SendStopAsync('L', '2', cancellationToken);
+            }
         }
     }
 
     public virtual async ValueTask SyncRaDecAsync(double ra, double dec, CancellationToken cancellationToken)
     {
         EnsureEquatorialAlignment("Sync to RA/Dec");
+
+        // Asked before anything is worked out, since this is what finds that the mount has lost its power. The encoders read home then, whichever half it is in.
+        var stops = TrackingStops;
+        var wasTracking = await IsTrackingAsync(cancellationToken);
+        await ReadPositionsAsync(cancellationToken);
 
         // A sync says where the mount already IS, so it stays in the half the Dec encoder is in: the
         // straight solution for a mount that has flipped (or sits at home), the through-the-pole one
@@ -896,24 +959,43 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
         var pointingState = IsNearZero(decHalfSteps, _cprDec)
             ? await DestinationSideOfPierAsync(ra, dec, cancellationToken)
             : IsThroughThePole(decHalfSteps) ? PointingState.ThroughThePole : PointingState.Normal;
-        var (raSteps, decSteps) = SkyToSteps(ra, dec, pointingState);
 
-        // A sync says where the mount is, which is what a lost position wanted. A board that lost power takes it only as a restore
-        // does, with its axes initialised and the encoders read back: left uninitialised, the write below would declare the loss again.
-        if (Volatile.Read(ref _positionLoss) is not null)
+        var (raSteps, decSteps) = SkyToSteps(ra, dec, pointingState);
+        var (raRead, decRead) = (_posRa, _posDec);
+        try
         {
-            await WriteLostPositionAsync(raSteps, decSteps, cancellationToken);
-            Interlocked.Exchange(ref _positionLoss, null);
-            Logger.LogWarning("{Mount}: position restored by a sync to RA {Ra:F4}h Dec {Dec:F3}", Name, ra, dec);
+            // A sync says where the mount is, which is what a lost position wanted. A board that lost power takes it only as a restore
+            // does, with its axes initialised and the encoders read back: left uninitialised, the next look would find it lost again.
+            if (Volatile.Read(ref _positionLoss) is not null)
+            {
+                await WriteLostPositionAsync(raSteps, decSteps, cancellationToken);
+                Interlocked.Exchange(ref _positionLoss, null);
+                Logger.LogWarning("{Mount}: position restored by a sync to RA {Ra:F4}h Dec {Dec:F3}", Name, ra, dec);
+            }
+            else
+            {
+                // Set encoder positions. "Motor must be full stopped", says Sky-Watcher's command set of :E: a board refuses that of a tracking mount (!2), and
+                // only the log would say that the sync was lost. GSServer's SyncToTargetRaDec stops both axes for it too.
+                await StopAxisAndWaitAsync('1', cancellationToken);
+                await StopAxisAndWaitAsync('2', cancellationToken);
+                // An axis that ran went on until it stood, and where it points went with it. However long that took, it is as many steps further.
+                await ReadPositionsAsync(cancellationToken);
+                raSteps += _posRa - raRead;
+                decSteps += _posDec - decRead;
+                await SendCommandVerifiedAsync('E', '1', SkywatcherProtocol.EncodePosition(raSteps), cancellationToken);
+                await SendCommandVerifiedAsync('E', '2', SkywatcherProtocol.EncodePosition(decSteps), cancellationToken);
+            }
         }
-        else
+        finally
         {
-            // Set encoder positions
-            await SendCommandAsync('E', '1', SkywatcherProtocol.EncodePosition(raSteps), cancellationToken);
-            await SendCommandAsync('E', '2', SkywatcherProtocol.EncodePosition(decSteps), cancellationToken);
-            _posRa = raSteps;
-            _posDec = decSteps;
+            // Whatever became of the sync, a mount that tracked goes on tracking, unless it was told to stop meanwhile.
+            if (wasTracking && TrackingStops == stops)
+            {
+                await TrackAtSiderealAsync(CancellationToken.None);
+            }
         }
+        _posRa = raSteps;
+        _posDec = decSteps;
         await RememberPositionAsync(moving: false, force: true, cancellationToken);
     }
 
@@ -953,7 +1035,7 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
 
         if (rate == 0.0)
         {
-            await SendCommandAsync('K', axisChar, null, cancellationToken);
+            await SendStopAsync('K', axisChar, cancellationToken);
             return;
         }
 
@@ -975,11 +1057,9 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
         // High-speed slew func must pair with the highSpeed T1 preset below (the
         // firmware interprets the :I period at 1/highSpeedRatio scale in that mode).
         var func = highSpeed ? SkywatcherMotionFunc.HighSpeedSlew : SkywatcherMotionFunc.LowSpeedSlew;
-        await SendCommandAsync('G', axisChar, SkywatcherProtocol.EncodeMotionMode(func, forward, IsSouthernHemisphere), cancellationToken);
         var cpr = axisChar == '1' ? _cprRa : _cprDec;
         var t1 = SkywatcherProtocol.ComputeT1Preset(_tmrFreq, cpr, absRate, highSpeed, _highSpeedRatio);
-        await SendCommandAsync('I', axisChar, SkywatcherProtocol.EncodeUInt24(t1), cancellationToken);
-        await SendCommandAsync('J', axisChar, null, cancellationToken);
+        await StartAtRateAsync(axisChar, func, forward, t1, cancellationToken);
     }
 
     /// <summary>
@@ -1025,25 +1105,32 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
         var speed = Math.Abs(along);
         var highSpeed = speed > siderealDegPerSec * OverTrackingLowSpeedMarginSidereal;
 
-        var now = await QueryAxisStatusAsync('1', cancellationToken);
-        if (!highSpeed && now.IsRunning && now.IsTracking && now.IsForward == forward && !now.IsHighSpeed)
+        try
         {
-            // East at exactly sidereal cancels tracking; the boards cannot encode a zero step period, so the axis creeps at a
-            // thousandth of sidereal and looks stopped with no stop/start transient, as an East pulse at 1x does.
-            var t1Live = SkywatcherProtocol.ComputeT1Preset(_tmrFreq, _cprRa, Math.Max(speed, siderealDegPerSec * 1e-3), false, _highSpeedRatio);
-            await SendCommandAsync('I', '1', SkywatcherProtocol.EncodeUInt24(t1Live), cancellationToken);
-            return;
-        }
+            var now = await QueryAxisStatusAsync('1', cancellationToken);
+            if (!highSpeed && now.IsRunning && now.IsTracking && now.IsForward == forward && !now.IsHighSpeed)
+            {
+                // East at exactly sidereal cancels tracking; the boards cannot encode a zero step period, so the axis creeps at a
+                // thousandth of sidereal and looks stopped with no stop/start transient, as an East pulse at 1x does.
+                var t1Live = SkywatcherProtocol.ComputeT1Preset(_tmrFreq, _cprRa, Math.Max(speed, siderealDegPerSec * 1e-3), false, _highSpeedRatio);
+                await SendCommandVerifiedAsync('I', '1', SkywatcherProtocol.EncodeUInt24(t1Live), cancellationToken);
+                return;
+            }
 
-        if (now.IsRunning)
-        {
-            await StopAxisAndWaitAsync('1', cancellationToken);
+            if (now.IsRunning)
+            {
+                await StopAxisAndWaitAsync('1', cancellationToken);
+            }
+            var func = highSpeed ? SkywatcherMotionFunc.HighSpeedSlew : SkywatcherMotionFunc.LowSpeedSlew;
+            var t1 = SkywatcherProtocol.ComputeT1Preset(_tmrFreq, _cprRa, Math.Max(speed, siderealDegPerSec * 1e-3), highSpeed, _highSpeedRatio);
+            await StartAtRateAsync('1', func, forward, t1, cancellationToken);
         }
-        var func = highSpeed ? SkywatcherMotionFunc.HighSpeedSlew : SkywatcherMotionFunc.LowSpeedSlew;
-        await SendCommandAsync('G', '1', SkywatcherProtocol.EncodeMotionMode(func, forward, south), cancellationToken);
-        var t1 = SkywatcherProtocol.ComputeT1Preset(_tmrFreq, _cprRa, Math.Max(speed, siderealDegPerSec * 1e-3), highSpeed, _highSpeedRatio);
-        await SendCommandAsync('I', '1', SkywatcherProtocol.EncodeUInt24(t1), cancellationToken);
-        await SendCommandAsync('J', '1', null, cancellationToken);
+        catch
+        {
+            // The move did not come about, and RA stands for it, or runs at a rate nobody knows: a mount that tracked goes back to that. At rate 0 this is not reached.
+            await MoveRaOverTrackingAsync(0.0, CancellationToken.None);
+            throw;
+        }
     }
 
     #endregion
@@ -1194,8 +1281,8 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
             // as defence against negatives and would keep silently "working" if the bound were lifted.
             var guideSpeed = siderealDegPerSec *
                 (direction is GuideDirection.East && guideRate.EastPulseHaltsTheAxis ? 1e-3 : rateFactor);
-            var t1Pulse = SkywatcherProtocol.EncodeUInt24(
-                SkywatcherProtocol.ComputeT1Preset(_tmrFreq, _cprRa, guideSpeed, false, _highSpeedRatio));
+            var t1Pulse = SkywatcherProtocol.ComputeT1Preset(_tmrFreq, _cprRa, guideSpeed, false, _highSpeedRatio);
+            var t1Sidereal = SkywatcherProtocol.ComputeT1Preset(_tmrFreq, _cprRa, siderealDegPerSec, false, _highSpeedRatio);
 
             // Decide the RA branch from the LIVE tracking status (a fresh axis-status query), not a
             // cached flag. A real SkyWatcher (and the fake) resumes sidereal tracking when a goto
@@ -1210,11 +1297,12 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
                 // (:I) live, then restore it. No stop/start; a K+G+I+J round trip adds
                 // decel/accel transients comparable to a short pulse's length, and real
                 // firmware rejects :G while the motor is running (error !2).
-                await SendCommandAsync('I', '1', t1Pulse, cancellationToken);
                 try
                 {
+                    // In the try, since one that is given up on may have been taken all the same.
+                    var since = await SendUntilTakenAsync('I', '1', SkywatcherProtocol.EncodeUInt24(t1Pulse), RunsAtThePulsesRateAsync, cancellationToken);
                     // The timer first, the caller second (PulseHold, #2330).
-                    await PulseHold.RunAsync(TimeProvider, duration, commanded, cancellationToken);
+                    await PulseHold.RunAsync(TimeProvider, LeftOf(duration, since), commanded, cancellationToken);
                 }
                 finally
                 {
@@ -1223,7 +1311,6 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
                     // VERIFIED, not merely sent: this is the one command in a pulse whose failure
                     // is both invisible and permanent, so an unacknowledged restore is a fault the
                     // session must see rather than a log line nobody reads until the morning.
-                    var t1Sidereal = SkywatcherProtocol.ComputeT1Preset(_tmrFreq, _cprRa, siderealDegPerSec, false, _highSpeedRatio);
                     await SendCommandVerifiedAsync('I', '1', SkywatcherProtocol.EncodeUInt24(t1Sidereal), CancellationToken.None);
                 }
             }
@@ -1235,19 +1322,17 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
                 Interlocked.Increment(ref _raPulseOnStoppedAxis); // before the first write: IsTrackingAsync must never see this motion as tracking
                 try
                 {
-                    await SendCommandAsync('G', '1', SkywatcherProtocol.EncodeMotionMode(SkywatcherMotionFunc.LowSpeedSlew, forward: !south, south), cancellationToken);
-                    await SendCommandAsync('I', '1', t1Pulse, cancellationToken);
-                    await SendCommandAsync('J', '1', null, cancellationToken);
+                    var since = await StartAtRateAsync('1', SkywatcherMotionFunc.LowSpeedSlew, forward: !south, t1Pulse, cancellationToken);
                     try
                     {
-                        await PulseHold.RunAsync(TimeProvider, duration, commanded, cancellationToken);
+                        await PulseHold.RunAsync(TimeProvider, LeftOf(duration, since), commanded, cancellationToken);
                     }
                     finally
                     {
                         // Same reasoning as the :I1 restore above: this :K1 is the only thing that ends
                         // the motion the pulse started, and the axis is NOT tracking, so a lost stop is
                         // an axis running at the combined rate with nothing scheduled to halt it.
-                        await SendCommandVerifiedAsync('K', '1', null, CancellationToken.None);
+                        await SendStopAsync('K', '1', CancellationToken.None);
                     }
                 }
                 finally
@@ -1255,6 +1340,10 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
                     Interlocked.Decrement(ref _raPulseOnStoppedAxis);
                 }
             }
+
+            // A board that does not say is taken to do so: a correction that was not made is made after the next frame, and one that goes on too long costs that frame.
+            async ValueTask<bool> RunsAtThePulsesRateAsync(CancellationToken ct)
+                => await ReadStepPeriodAsync('1', ct) is not { } t1 || Math.Abs((long)t1 - t1Pulse) < Math.Abs((long)t1 - t1Sidereal);
         }
         else
         {
@@ -1274,21 +1363,18 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
             }
 
             // Real firmware rejects :G while the axis is still decelerating from the previous
-            // pulse's :K2 (error !2, silently discarded by SendCommandAsync); the pulse is then
-            // lost. Mirror the decPulseGoTo / slew paths: ensure a full stop before :G2. Cheap
-            // when already stopped (one status round-trip).
+            // pulse's :K2 (error !2). Mirror the decPulseGoTo / slew paths: ensure a full stop
+            // before :G2. Cheap when already stopped (one status round-trip).
             if ((await QueryAxisStatusAsync('2', cancellationToken)).IsRunning)
             {
                 await StopAxisAndWaitAsync('2', cancellationToken);
             }
 
-            await SendCommandAsync('G', '2', SkywatcherProtocol.EncodeMotionMode(SkywatcherMotionFunc.LowSpeedSlew, forward, IsSouthernHemisphere), cancellationToken);
             var t1 = SkywatcherProtocol.ComputeT1Preset(_tmrFreq, _cprDec, guideSpeed, false, _highSpeedRatio);
-            await SendCommandAsync('I', '2', SkywatcherProtocol.EncodeUInt24(t1), cancellationToken);
-            await SendCommandAsync('J', '2', null, cancellationToken);
+            var since = await StartAtRateAsync('2', SkywatcherMotionFunc.LowSpeedSlew, forward, t1, cancellationToken);
             try
             {
-                await PulseHold.RunAsync(TimeProvider, duration, commanded, cancellationToken);
+                await PulseHold.RunAsync(TimeProvider, LeftOf(duration, since), commanded, cancellationToken);
             }
             finally
             {
@@ -1296,9 +1382,16 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
                 // so a '=' here proves the board accepted the stop, not that the axis has halted --
                 // strictly weaker than the FullStop poll the goto paths use, and strictly stronger
                 // than not looking at the answer at all, which is what this used to do.
-                await SendCommandVerifiedAsync('K', '2', null, CancellationToken.None);
+                await SendStopAsync('K', '2', CancellationToken.None);
             }
         }
+    }
+
+    /// <summary>What is left of a pulse whose axis moves since <paramref name="since"/>: one whose start was taken and not acknowledged has run for as long as nobody knew.</summary>
+    private TimeSpan LeftOf(TimeSpan duration, long since)
+    {
+        var left = duration - TimeProvider.GetElapsedTime(since);
+        return left > TimeSpan.Zero ? left : TimeSpan.Zero;
     }
 
     /// <summary>
@@ -1325,10 +1418,9 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
         }
 
         steps = _firmwareInfo.MountModel.AdjustGotoSteps(steps);
-        await SendCommandAsync('G', '2', SkywatcherProtocol.EncodeMotionMode(SkywatcherMotionFunc.LowSpeedGoto, forward, IsSouthernHemisphere), cancellationToken);
-        await SendCommandAsync('H', '2', SkywatcherProtocol.EncodeUInt24((uint)steps), cancellationToken);
-        await SendCommandAsync('M', '2', SkywatcherProtocol.EncodeUInt24(0), cancellationToken);
-        await SendCommandAsync('J', '2', null, cancellationToken);
+        // Where it stands now, by which a start whose reply is lost shows whether it was taken: a pulse this short is over by then.
+        var from = await ReadStepsAsync('2', cancellationToken) ?? throw new InvalidOperationException($"{Name} is not connected");
+        await StartGotoAsync('2', SkywatcherMotionFunc.LowSpeedGoto, forward, (uint)steps, breakSteps: 0, from, cancellationToken);
         commanded.TrySetResult();
 
         var pollInterval = TimeSpan.FromMilliseconds(25);
@@ -1388,8 +1480,22 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
                 "{MountName}: guide rate {Requested:F3}x sidereal is not encodable; using {Applied:F3}x.",
                 Name, fraction, _guideRate.Fraction);
         }
-        // Send :P to set the ST-4 autoguide port speed on the mount hardware
-        await SendCommandAsync('P', '1', _guideRate.WireIndex, cancellationToken);
+        await SetAutoguidePortSpeedAsync('1', cancellationToken);
+    }
+
+    /// <summary>
+    /// Sends <c>:P</c>, the speed of the mount's ST-4 autoguide port. No pulse of this driver goes by it, so a board that does not know the command does without.
+    /// </summary>
+    private async ValueTask SetAutoguidePortSpeedAsync(char axis, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await SendCommandVerifiedAsync('P', axis, _guideRate.WireIndex, cancellationToken);
+        }
+        catch (SkywatcherDriverException ex) when (ex.IsRefusal)
+        {
+            Logger.LogWarning(ex, "{MountName}: the ST-4 port of axis {Axis} keeps its speed", Name, axis);
+        }
     }
 
     public ValueTask<double> GetGuideRateDeclinationAsync(CancellationToken cancellationToken)
@@ -1400,7 +1506,7 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
         await SetGuideRateRightAscensionAsync(value, cancellationToken);
         // RA setter already snapped the rate and sent :P to axis 1;
         // also send to axis 2 for the Dec ST-4 port
-        await SendCommandAsync('P', '2', _guideRate.WireIndex, cancellationToken);
+        await SetAutoguidePortSpeedAsync('2', cancellationToken);
     }
 
     #endregion
@@ -1807,8 +1913,8 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
     {
         // The progress flag goes up before the first write, as a goto's does.
         Volatile.Write(ref _slewCommandedAtTicks, TimeProvider.GetTimestamp());
-        await SlewAxisToAsync('1', _posRa, 0, cancellationToken, mustBeTaken);
-        await SlewAxisToAsync('2', _posDec, 0, cancellationToken, mustBeTaken);
+        await SlewAxisToAsync('1', _posRa, 0, mustBeTaken, cancellationToken);
+        await SlewAxisToAsync('2', _posDec, 0, mustBeTaken, cancellationToken);
     }
 
     /// <summary>
@@ -1963,14 +2069,12 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
         await StopAxisAndWaitAsync('1', cancellationToken);
         await StopAxisAndWaitAsync('2', cancellationToken);
         // A board that lost power while connected was never initialised again (only a connect does that): as a connect does.
-        await InitialiseAxisAsync('1', cancellationToken);
-        await InitialiseAxisAsync('2', cancellationToken);
-        if (!await AxesInitialisedAsync(cancellationToken))
+        if (!await InitialiseAxisAsync('1', cancellationToken) || !await InitialiseAxisAsync('2', cancellationToken))
         {
             throw new InvalidOperationException($"{Name} did not initialise its axes, so it cannot take a position");
         }
-        await SendCommandAsync('E', '1', SkywatcherProtocol.EncodePosition(raSteps), cancellationToken);
-        await SendCommandAsync('E', '2', SkywatcherProtocol.EncodePosition(decSteps), cancellationToken);
+        await SendCommandVerifiedAsync('E', '1', SkywatcherProtocol.EncodePosition(raSteps), cancellationToken);
+        await SendCommandVerifiedAsync('E', '2', SkywatcherProtocol.EncodePosition(decSteps), cancellationToken);
         await ReadPositionsAsync(cancellationToken);
         if (_posRa != raSteps || _posDec != decSteps)
         {
@@ -1985,16 +2089,21 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
 
     public async ValueTask CameraSnapAsync(CameraSnapSettings settings, CancellationToken cancellationToken)
     {
-        // Aux port on
-        await SendCommandAsync('O', '1', "1", cancellationToken);
-        _snapActive = true;
+        try
+        {
+            // Aux port on
+            await SendCommandVerifiedAsync('O', '1', "1", cancellationToken);
+            _snapActive = true;
 
-        // Wait for shutter duration
-        await TimeProvider.SleepAsync(settings.ShutterTime, cancellationToken);
-
-        // Aux port off
-        await SendCommandAsync('O', '1', "0", cancellationToken);
-        _snapActive = false;
+            // Wait for shutter duration
+            await TimeProvider.SleepAsync(settings.ShutterTime, cancellationToken);
+        }
+        finally
+        {
+            // Aux port off, whatever ended the exposure, a cancel included: nothing else closes the shutter.
+            await SendCommandVerifiedAsync('O', '1', "0", CancellationToken.None);
+            _snapActive = false;
+        }
     }
 
     public ValueTask<CameraSnapSettings?> GetCameraSnapSettingsAsync(CancellationToken cancellationToken)
@@ -2036,6 +2145,7 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
 
         if (serialDevice is not null)
         {
+            _repliesOwed = 0;
             return (true, CONNECTION_ID_EXCLUSIVE, new SkywatcherDeviceInfo(serialDevice));
         }
         else
@@ -2044,23 +2154,58 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
         }
     }
 
+    /// <summary>
+    /// What the board says of itself, as the hex digits of its reply, or null where it answers that it does not know the question. No valid answer is an
+    /// <see cref="IOException"/>, never a default (docs/architecture/driver-resilience.md).
+    /// </summary>
+    private async ValueTask<string?> AskAtConnectAsync(char cmd, char axis, int digits, CancellationToken cancellationToken)
+    {
+        var reply = await SendAndReceiveAsync(cmd, axis, null, cancellationToken);
+        if (SkywatcherProtocol.TryParseResponse(reply, out var data) && data.Length >= digits)
+        {
+            return data;
+        }
+        return reply is ['!', ..] ? null : throw new IOException($"Skywatcher :{cmd}{axis} got no valid reply ({reply ?? "none"})");
+    }
+
+    /// <summary>A number without which the mount cannot be driven.</summary>
+    private async ValueTask<uint> AskForNumberAsync(char cmd, char axis, string what, CancellationToken cancellationToken)
+        => await AskAtConnectAsync(cmd, axis, digits: 6, cancellationToken) is { } data && SkywatcherProtocol.DecodeUInt24(data.AsSpan(0, 6)) is var number and not 0
+            ? number
+            : throw new InvalidOperationException($"{Name} does not say its {what} (:{cmd}{axis})");
+
+    /// <summary>The steps of a worm turn, for periodic error correction, or 0 where the board does not say them: the mount is driven without, so that fails no connect.</summary>
+    private async ValueTask<uint> AskForWormPeriodAsync(char axis, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await AskAtConnectAsync('s', axis, digits: 6, cancellationToken) is { } data ? SkywatcherProtocol.DecodeUInt24(data.AsSpan(0, 6)) : 0;
+        }
+        catch (IOException ex) when (!TransportIsLost)
+        {
+            Logger.LogWarning(ex, "{Mount} does not say how many steps its worm turns take on axis {Axis}, so its periodic error cannot be learned", Name, axis);
+            return 0;
+        }
+    }
+
+    /// <remarks>
+    /// A connect is all or nothing (#806). It asks the board some twenty questions, and a lost <c>:a1</c> or <c>:b1</c> used to leave a mount connected that would neither
+    /// slew nor track.
+    /// </remarks>
     protected override async ValueTask<bool> InitDeviceAsync(CancellationToken cancellationToken)
     {
         try
         {
             // Query firmware from RA axis
-            var fwResponse = await SendAndReceiveAsync('e', '1', null, cancellationToken);
-            if (!SkywatcherProtocol.TryParseResponse(fwResponse, out var fwData) ||
-                !SkywatcherProtocol.TryParseFirmwareResponse(fwData, out _firmwareInfo))
+            if (await AskAtConnectAsync('e', '1', digits: 6, cancellationToken) is not { } fwData || !SkywatcherProtocol.TryParseFirmwareResponse(fwData, out _firmwareInfo))
             {
-                Logger.LogError("Failed to parse firmware response: {Response}", fwResponse);
-                return false;
+                throw new InvalidOperationException($"{Name} does not say its firmware (:e1)");
             }
 
             _supportsAdvancedCommands = SkywatcherProtocol.SupportsAdvancedCommands(
                 _firmwareInfo.IntVersion, _firmwareInfo.MountModel);
 
-            // Query capabilities
+            // Query capabilities. Only logged, so nothing hangs on the answer.
             var capResponse = await SendAndReceiveAsync('q', '1', "010000", cancellationToken);
             if (SkywatcherProtocol.TryParseResponse(capResponse, out var capData) && capData.Length >= 6)
             {
@@ -2071,48 +2216,22 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
                 _firmwareInfo.MountModel, _firmwareInfo.VersionString, _supportsAdvancedCommands, _capabilities, capResponse ?? "<none>");
 
             // Query counts per revolution
-            var cprRaResponse = await SendAndReceiveAsync('a', '1', null, cancellationToken);
-            if (SkywatcherProtocol.TryParseResponse(cprRaResponse, out var cprRaData) && cprRaData.Length >= 6)
-            {
-                _cprRa = SkywatcherProtocol.DecodeUInt24(cprRaData.AsSpan(0, 6));
-                _cprRa = SkywatcherProtocol.OverrideGearRatio(_cprRa, _firmwareInfo.MountModel);
-            }
-
-            var cprDecResponse = await SendAndReceiveAsync('a', '2', null, cancellationToken);
-            if (SkywatcherProtocol.TryParseResponse(cprDecResponse, out var cprDecData) && cprDecData.Length >= 6)
-            {
-                _cprDec = SkywatcherProtocol.DecodeUInt24(cprDecData.AsSpan(0, 6));
-            }
+            _cprRa = SkywatcherProtocol.OverrideGearRatio(await AskForNumberAsync('a', '1', "steps per turn in RA", cancellationToken), _firmwareInfo.MountModel);
+            _cprDec = await AskForNumberAsync('a', '2', "steps per turn in Dec", cancellationToken);
 
             // Query timer frequency
-            var freqResponse = await SendAndReceiveAsync('b', '1', null, cancellationToken);
-            if (SkywatcherProtocol.TryParseResponse(freqResponse, out var freqData) && freqData.Length >= 6)
-            {
-                _tmrFreq = SkywatcherProtocol.DecodeUInt24(freqData.AsSpan(0, 6));
-            }
+            _tmrFreq = await AskForNumberAsync('b', '1', "timer frequency", cancellationToken);
 
             // Query steps per worm revolution (PE period) via :s command
-            var wormRaResponse = await SendAndReceiveAsync('s', '1', null, cancellationToken);
-            if (SkywatcherProtocol.TryParseResponse(wormRaResponse, out var wormRaData) && wormRaData.Length >= 6)
-            {
-                _wormPeriodRa = SkywatcherProtocol.DecodeUInt24(wormRaData.AsSpan(0, 6));
-            }
+            _wormPeriodRa = await AskForWormPeriodAsync('1', cancellationToken);
+            _wormPeriodDec = await AskForWormPeriodAsync('2', cancellationToken);
 
-            var wormDecResponse = await SendAndReceiveAsync('s', '2', null, cancellationToken);
-            if (SkywatcherProtocol.TryParseResponse(wormDecResponse, out var wormDecData) && wormDecData.Length >= 6)
-            {
-                _wormPeriodDec = SkywatcherProtocol.DecodeUInt24(wormDecData.AsSpan(0, 6));
-            }
-
-            // Query high-speed ratio
-            var ratioResponse = await SendAndReceiveAsync('g', '1', null, cancellationToken);
-            if (SkywatcherProtocol.TryParseResponse(ratioResponse, out var ratioData) && ratioData.Length >= 2)
-            {
-                if (byte.TryParse(ratioData.AsSpan(0, 2), System.Globalization.NumberStyles.HexNumber,
+            // Query high-speed ratio. 16, 32 or 64: taken for 16 where it is not, a fast move runs at two or four times its rate.
+            if (await AskAtConnectAsync('g', '1', digits: 2, cancellationToken) is { } ratioData
+                && byte.TryParse(ratioData.AsSpan(0, 2), System.Globalization.NumberStyles.HexNumber,
                     System.Globalization.CultureInfo.InvariantCulture, out var ratio))
-                {
-                    _highSpeedRatio = ratio;
-                }
+            {
+                _highSpeedRatio = ratio;
             }
 
             // A connect moves no mount: the goto that was under way when the connection went is not gone on with, and whoever sent it
@@ -2138,7 +2257,9 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
                 && (await QueryAxisStatusAsync('2', cancellationToken)).IsInitDone;
             var lastKnown = await RecallLastKnownPositionAsync(cancellationToken);
             _remembered = null;
-            Volatile.Write(ref _positionLoss, DetectPositionLoss(lastKnown, axesInitialised, _posRa, _posDec, _cprRa, _cprDec));
+            Volatile.Write(ref _positionLoss, DetectPositionLoss(lastKnown, axesInitialised, _posRa, _posDec, _cprRa, _cprDec)
+                ?? (_isLossFromUnfinishedConnect ? Volatile.Read(ref _positionLoss) : null));
+            _isLossFromUnfinishedConnect = true;
             if (_positionLoss is { } loss)
             {
                 _park = ParkProgress.NotParked;
@@ -2152,20 +2273,22 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
             await InitialiseAxisAsync('2', cancellationToken);
 
             // Set ST-4 autoguide port speed to match our guide rate
-            await SendCommandAsync('P', '1', _guideRate.WireIndex, cancellationToken);
-            await SendCommandAsync('P', '2', _guideRate.WireIndex, cancellationToken);
+            await SetAutoguidePortSpeedAsync('1', cancellationToken);
+            await SetAutoguidePortSpeedAsync('2', cancellationToken);
 
             // Read site coordinates from URI
             await GetSiteLatitudeAsync(cancellationToken);
             await GetSiteLongitudeAsync(cancellationToken);
 
             await RememberPositionAsync(moving: false, force: true, cancellationToken);
+            _isLossFromUnfinishedConnect = false;
             return true;
         }
         catch (Exception ex)
         {
+            // Thrown on, so that whoever connects is told why.
             Logger.LogError(ex, "Failed to initialize Skywatcher mount");
-            return false;
+            throw;
         }
     }
 
@@ -2201,22 +2324,31 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
 
     private async ValueTask<string?> SendAndReceiveAsync(char cmd, char axis, string? data, CancellationToken cancellationToken)
     {
-        string? reply = null;
-        if (_deviceInfo.SerialDevice is { IsOpen: true } port)
+        for (var attempt = 1; _deviceInfo.SerialDevice is { IsOpen: true } port; attempt++)
         {
-            using var @lock = await port.WaitAsync(cancellationToken);
-            var command = SkywatcherProtocol.BuildCommand(cmd, axis, data);
-            if (await port.TryWriteAsync(command, cancellationToken))
+            using (await port.WaitAsync(cancellationToken))
             {
-                reply = await port.TryReadTerminatedAsync(CrTerminator, cancellationToken);
+                var (_, reply) = await ExchangeAsync(port, cmd, axis, data, attempt, cancellationToken);
+                if (reply is "=")
+                {
+                    _repliesOwed++; // what a command before it was answered: a question is answered with data, and that is still to come
+                }
+                else if (reply is not null)
+                {
+                    return reply;
+                }
             }
+
+            ThrowIfConnectionLost();
+            if (attempt == ExchangeAttempts)
+            {
+                return null;
+            }
+            Logger.LogWarning("Skywatcher question :{Cmd}{Axis} was not answered on attempt {Attempt} of {Attempts}", cmd, axis, attempt, ExchangeAttempts);
         }
 
-        if (reply is null)
-        {
-            ThrowIfConnectionLost();
-        }
-        return reply;
+        ThrowIfConnectionLost();
+        return null;
     }
 
     /// <summary>
@@ -2231,15 +2363,116 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
     }
 
     /// <summary>
-    /// Attempts a safety-critical command gets before the driver gives up on it. Three, with no
+    /// Attempts an exchange gets before the driver gives up on it, a question that is not answered as well as a
+    /// command that is not taken. Three, with no
     /// artificial delay between them: the two failure modes are a firmware refusal (instant, and a
     /// re-send is the whole remedy) and a read timeout (which has already spent the port's timeout
     /// waiting). This runs inside a pulse's <c>finally</c>, on the guide hot path, so the budget is
     /// deliberately small -- but any of it beats leaving an axis running.
     /// </summary>
-    private const int VerifiedCommandAttempts = 3;
+    private const int ExchangeAttempts = 3;
 
-    private async ValueTask<SkywatcherAck> SendCommandRawAsync(char cmd, char axis, string? data, CancellationToken cancellationToken)
+    /// <summary>
+    /// How long the board has for its reply to the first try. It answers as soon as it has processed a command, some 20 ms over a cable and more over WiFi or through a
+    /// forwarder. Short, since an axis runs on until a lost stop is noticed: 1.7 degrees at the fastest, and a guide pulse 4 arcsec at half of sidereal. INDI waits 200 ms,
+    /// ten times, and GSServer 1 s, eleven times.
+    /// </summary>
+    internal static readonly TimeSpan FirstTryReplyTimeout = TimeSpan.FromMilliseconds(500);
+
+    /// <summary>
+    /// How long it has at each try after the first: a line that is slow and not lossy, or a forwarder that waits a second for the mount, needs more. All three tries take no
+    /// longer than one did under <see cref="ISerialConnection.DefaultReplyTimeout"/>, so a stop on a dead line is given up on no later than before.
+    /// </summary>
+    internal static readonly TimeSpan BoardReplyTimeout = TimeSpan.FromSeconds(2);
+
+    // The command that went out last, and how many replies may still come: to one that was given up on, or whose wait was cancelled. Read and written under the port's lock.
+    private (char Cmd, char Axis, string? Data) _lastSent;
+    private int _repliesOwed;
+
+    /// <summary>
+    /// One exchange, under the port's lock: writes a command, and reads its reply, or null where none comes in its time.
+    /// </summary>
+    /// <remarks>
+    /// Where the reply to another command is still owed, that is sorted out first (<see cref="GetInStepAsync"/>). The same command once more waits for nothing: an axis may
+    /// run until it is taken, and the reply to the try before is as good as its own.
+    /// </remarks>
+    /// <returns>Whether it could be written, and the reply.</returns>
+    private async ValueTask<(bool IsWritten, string? Reply)> ExchangeAsync(
+        ISerialConnection port, char cmd, char axis, string? data, int attempt, CancellationToken cancellationToken)
+    {
+        var command = (cmd, axis, data);
+        if (_repliesOwed > 0 && command != _lastSent)
+        {
+            var owedTo = _lastSent.Cmd;
+            if (cmd is 'K' or 'L')
+            {
+                // No axis runs on for the sake of the replies: a stop goes out at once. Whether what comes then is the answer to it nobody can tell, so it goes out again below.
+                await WriteAndReadAsync(port, command, FirstTryReplyTimeout, cancellationToken);
+            }
+            await GetInStepAsync(port, owedTo);
+        }
+        return await WriteAndReadAsync(port, command, attempt == 1 ? FirstTryReplyTimeout : BoardReplyTimeout, cancellationToken);
+    }
+
+    /// <summary>
+    /// Has the next reply answer the next command again. Nothing in a reply names the command it answers, so a late one was taken for the answer to the next, and every reply
+    /// after it was one behind: where RA stands was read as where Dec does. The board is asked for its high-speed ratio, the one thing it answers with two digits, and what
+    /// comes before that is thrown away. No time has to be guessed for it, as for GSServer's wait until nothing has come for 100 ms.
+    /// </summary>
+    /// <remarks>Not cancelled half way, or the next one would take the answer to this one for its own. It takes no longer than an answer does, or <see cref="BoardReplyTimeout"/>.</remarks>
+    /// <param name="owedTo">What the replies that are owed answer. Those to the ratio itself, which a connect asks for, are told from the three digits of an axis' status.</param>
+    private async ValueTask GetInStepAsync(ISerialConnection port, char owedTo)
+    {
+        var (question, length) = owedTo is 'g' ? ('f', "=000".Length) : ('g', "=00".Length);
+        var (_, reply) = await WriteAndReadAsync(port, (question, '1', null), BoardReplyTimeout, CancellationToken.None);
+        while (reply is not null && !(reply.StartsWith('=') && reply.Length == length) && _repliesOwed > 0)
+        {
+            reply = await ReadReplyAsync(port, CancellationToken.None);
+        }
+        _repliesOwed = 0;
+    }
+
+    private async ValueTask<(bool IsWritten, string? Reply)> WriteAndReadAsync(
+        ISerialConnection port, (char Cmd, char Axis, string? Data) command, TimeSpan patience, CancellationToken cancellationToken)
+    {
+        port.DiscardInBuffer();
+        port.ReplyTimeout = patience;
+        _lastSent = command;
+        _repliesOwed++;
+        return await port.TryWriteAsync(SkywatcherProtocol.BuildCommand(command.Cmd, command.Axis, command.Data), cancellationToken)
+            ? (true, await ReadReplyAsync(port, cancellationToken))
+            : (false, null);
+    }
+
+    /// <summary>The most that one read passes over, so that a line that never falls quiet does not hold it.</summary>
+    private const int MaxNoise = 8;
+
+    /// <summary>
+    /// The next reply, or null where none comes in its time. One begins with <c>=</c> or <c>!</c>. Anything else is noise, or the rest of one that was cut short, and is passed over.
+    /// </summary>
+    private async ValueTask<string?> ReadReplyAsync(ISerialConnection port, CancellationToken cancellationToken)
+    {
+        for (var passedOver = 0; passedOver < MaxNoise; passedOver++)
+        {
+            var reply = await port.TryReadTerminatedAsync(CrTerminator, cancellationToken);
+            if (reply is ['=' or '!', ..])
+            {
+                _repliesOwed--;
+                return reply;
+            }
+            if (reply is null)
+            {
+                if (port.ReplyTimeout >= BoardReplyTimeout && !cancellationToken.IsCancellationRequested)
+                {
+                    _repliesOwed = 0; // what has not come by now does not come
+                }
+                return null;
+            }
+        }
+        return null;
+    }
+
+    private async ValueTask<SkywatcherAck> SendCommandRawAsync(char cmd, char axis, string? data, int attempt, CancellationToken cancellationToken)
     {
         if (_deviceInfo.SerialDevice is not { IsOpen: true } port)
         {
@@ -2248,26 +2481,25 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
         }
 
         using var @lock = await port.WaitAsync(cancellationToken);
-        var command = SkywatcherProtocol.BuildCommand(cmd, axis, data);
-        if (!await port.TryWriteAsync(command, cancellationToken))
+        var (isWritten, reply) = await ExchangeAsync(port, cmd, axis, data, attempt, cancellationToken);
+        if (!isWritten)
         {
             ThrowIfConnectionLost();
             throw new InvalidOperationException($"Failed to write command :{cmd}{axis}");
         }
-        return new SkywatcherAck(await port.TryReadTerminatedAsync(CrTerminator, cancellationToken));
+        return new SkywatcherAck(reply);
     }
 
     /// <summary>
-    /// Best-effort send: log a refusal and carry on. Correct for every command whose failure costs
-    /// one guide correction or one move, which the next frame re-issues. NOT correct for a command
-    /// that stops an axis or restores its rate -- see <see cref="SendCommandVerifiedAsync"/>.
+    /// Sends a command once, and only logs one that the board did not take. For the one place that looks for itself whether it did, and sends it again
+    /// (<see cref="StopAxisAndWaitAsync"/>). Everything else is <see cref="SendCommandVerifiedAsync"/>.
     /// </summary>
-    private async ValueTask SendCommandAsync(char cmd, char axis, string? data, CancellationToken cancellationToken)
+    private async ValueTask SendCommandOnceAsync(char cmd, char axis, string? data, CancellationToken cancellationToken)
     {
         // A response beginning with '!' is a firmware error. These were once discarded silently,
         // which hid dropped commands: a rejected :G no-ops the whole G/H/M/J goto/pulse sequence
         // with no exception. Surface them so the gap is diagnosable.
-        var ack = await SendCommandRawAsync(cmd, axis, data, cancellationToken);
+        var ack = await SendCommandRawAsync(cmd, axis, data, attempt: 1, cancellationToken);
         if (!ack.Accepted)
         {
             Logger.LogWarning("Skywatcher command :{Cmd}{Axis} was not acknowledged, response {Ack}",
@@ -2277,41 +2509,130 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
 
     /// <summary>
     /// Send a command and VERIFY the board took it, retrying up to
-    /// <see cref="VerifiedCommandAttempts"/> times and throwing
+    /// <see cref="ExchangeAttempts"/> times and throwing
     /// <see cref="SkywatcherDriverException"/> when it never does.
     /// </summary>
     /// <remarks>
-    /// <para>For the commands that put an axis back into a safe state, where a failure leaves the
-    /// mount running at a rate the driver believes it has already cancelled. Sending such a command
-    /// is not the same as it having taken effect, and the difference is invisible: an unrestored
-    /// <c>:I1</c> tracks at up to 2x sidereal all night and shows up only as trailed subframes.
-    /// See <see cref="SkywatcherDriverException"/> for why this set and not the others.</para>
+    /// <para>Sending a command is not the same as it having taken effect, and the difference is
+    /// invisible: an unrestored <c>:I1</c> tracks at up to 2x sidereal all night and shows up only as
+    /// trailed subframes, a lost <c>:K1</c> leaves a mount turning that its safety limit takes for
+    /// stopped, and a lost <c>:G1</c> has a jog run at a sixteenth of its rate. So every command goes
+    /// out this way, as in GSServer and INDI; the few that do not say why
+    /// (<see cref="SkywatcherDriverException"/>).</para>
     ///
-    /// <para>Verifying is a genuinely NEW guarantee, not a preserved one. Before this the restore
-    /// path had exactly one covered failure -- a write that returned false -- while a firmware
-    /// refusal only reached the log and a read timeout reached nothing at all.</para>
+    /// <para>Sending one twice is harmless, its reply lost or not: each sets something, or stops an
+    /// axis. The start of a GOTO is the exception, see <see cref="StartGotoAsync"/>.</para>
     /// </remarks>
     private async ValueTask SendCommandVerifiedAsync(char cmd, char axis, string? data, CancellationToken cancellationToken)
     {
         var ack = default(SkywatcherAck);
-        for (var attempt = 1; attempt <= VerifiedCommandAttempts; attempt++)
+        for (var attempt = 1; attempt <= ExchangeAttempts; attempt++)
         {
-            ack = await SendCommandRawAsync(cmd, axis, data, cancellationToken);
+            ack = await SendCommandRawAsync(cmd, axis, data, attempt, cancellationToken);
             if (ack.Accepted)
             {
                 if (attempt > 1)
                 {
                     Logger.LogWarning("Skywatcher command :{Cmd}{Axis} took effect on attempt {Attempt} of {Attempts}",
-                        cmd, axis, attempt, VerifiedCommandAttempts);
+                        cmd, axis, attempt, ExchangeAttempts);
                 }
                 return;
             }
 
             Logger.LogWarning("Skywatcher command :{Cmd}{Axis} was not acknowledged (response {Ack}) on attempt {Attempt} of {Attempts}",
-                cmd, axis, ack.Response ?? "<none>", attempt, VerifiedCommandAttempts);
+                cmd, axis, ack.Response ?? "<none>", attempt, ExchangeAttempts);
         }
 
-        throw new SkywatcherDriverException(cmd, axis, ack.Response, VerifiedCommandAttempts);
+        throw new SkywatcherDriverException(cmd, axis, ack.Response, ExchangeAttempts);
+    }
+
+    /// <summary>
+    /// Stops an axis (<c>:K</c> or <c>:L</c>), and throws where it may go on. One that the board refuses to stop is looked at: it may refuse that of an axis it has
+    /// not initialised, after a power cut, and such an axis stands.
+    /// </summary>
+    private async ValueTask SendStopAsync(char cmd, char axis, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await SendCommandVerifiedAsync(cmd, axis, null, cancellationToken);
+        }
+        catch (SkywatcherDriverException ex) when (ex.IsRefusal)
+        {
+            if ((await QueryAxisStatusAsync(axis, cancellationToken)).IsRunning)
+            {
+                throw;
+            }
+            Logger.LogInformation("Skywatcher axis {Axis} refused :{Cmd} and stands", axis, cmd);
+        }
+    }
+
+    /// <summary>
+    /// Sends a command that has an axis move. Where the board does not say that it took it, <paramref name="isTaken"/> looks whether it did, and only one that it did not take
+    /// is sent again: whoever times the motion has to know since when it runs, and the start of a goto must not be repeated blindly (<see cref="StartGotoAsync"/>).
+    /// </summary>
+    /// <returns>Since when the axis moves so (<see cref="ITimeProvider.GetTimestamp"/>).</returns>
+    private async ValueTask<long> SendUntilTakenAsync(
+        char cmd, char axis, string? data, Func<CancellationToken, ValueTask<bool>> isTaken, CancellationToken cancellationToken)
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            var sent = TimeProvider.GetTimestamp();
+            var ack = await SendCommandRawAsync(cmd, axis, data, attempt, cancellationToken);
+            if (ack.Accepted)
+            {
+                return TimeProvider.GetTimestamp();
+            }
+
+            // A refusal says itself that it was not.
+            var isUnderWay = ack.Response is null && await isTaken(cancellationToken);
+            Logger.LogWarning("Skywatcher command :{Cmd}{Axis} was not acknowledged (response {Ack}) on attempt {Attempt} of {Attempts}, and was {Outcome}",
+                cmd, axis, ack.Response ?? "<none>", attempt, ExchangeAttempts, isUnderWay ? "taken all the same" : "not taken");
+            if (isUnderWay)
+            {
+                return sent;
+            }
+            if (attempt == ExchangeAttempts)
+            {
+                throw new SkywatcherDriverException(cmd, axis, ack.Response, attempt);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Starts an axis that stands, at a constant rate. Its mode and its step period are acknowledged before it starts, so it never runs at those of its last
+    /// move. Where nobody can say whether it started, the axis is stopped before this throws: whoever asked takes it for standing.
+    /// </summary>
+    /// <returns>Since when it runs (<see cref="ITimeProvider.GetTimestamp"/>).</returns>
+    private async ValueTask<long> StartAtRateAsync(char axis, SkywatcherMotionFunc func, bool forward, uint t1, CancellationToken cancellationToken)
+    {
+        await SendCommandVerifiedAsync('G', axis, SkywatcherProtocol.EncodeMotionMode(func, forward, IsSouthernHemisphere), cancellationToken);
+        await SendCommandVerifiedAsync('I', axis, SkywatcherProtocol.EncodeUInt24(t1), cancellationToken);
+        try
+        {
+            return await SendUntilTakenAsync('J', axis, null, async ct => (await QueryAxisStatusAsync(axis, ct)).IsRunning, cancellationToken);
+        }
+        catch
+        {
+            await SendStopAsync('K', axis, CancellationToken.None);
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// Sends an axis that stands at <paramref name="from"/> on by <paramref name="steps"/>. Its mode and its distance are acknowledged before it starts, so it never
+    /// goes the distance of its last goto.
+    /// </summary>
+    /// <remarks>
+    /// The start is sent again only where the axis stands where it stood. "The motor controller returns to 'Speed Mode' when the motor stops automatically", says
+    /// Sky-Watcher's command set, so a second <c>:J</c> behind one whose reply was lost could find a short goto done, and would run the axis on with nothing to stop it.
+    /// </remarks>
+    private async ValueTask StartGotoAsync(char axis, SkywatcherMotionFunc func, bool forward, uint steps, uint breakSteps, int from, CancellationToken cancellationToken)
+    {
+        await SendCommandVerifiedAsync('G', axis, SkywatcherProtocol.EncodeMotionMode(func, forward, IsSouthernHemisphere), cancellationToken);
+        await SendCommandVerifiedAsync('H', axis, SkywatcherProtocol.EncodeUInt24(steps), cancellationToken); // step count
+        await SendCommandVerifiedAsync('M', axis, SkywatcherProtocol.EncodeUInt24(breakSteps), cancellationToken); // break-point increment
+        await SendUntilTakenAsync('J', axis, null,
+            async ct => (await QueryAxisStatusAsync(axis, ct)).IsRunning || await ReadStepsAsync(axis, ct) != from, cancellationToken);
     }
 
     private record struct AxisStatus(bool IsRunning, bool IsTracking, bool IsForward, bool IsInitDone, bool IsHighSpeed = false);
@@ -2324,7 +2645,7 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
     /// </summary>
     private async ValueTask StopAxisAndWaitAsync(char axisChar, CancellationToken cancellationToken)
     {
-        await SendCommandAsync('K', axisChar, null, cancellationToken);
+        await SendCommandOnceAsync('K', axisChar, null, cancellationToken);
 
         var pollInterval = TimeSpan.FromMilliseconds(25);
         var timeout = TimeSpan.FromSeconds(3.5);
@@ -2339,7 +2660,7 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
             }
             if (++polls % 5 == 0)
             {
-                await SendCommandAsync('K', axisChar, null, cancellationToken);
+                await SendCommandOnceAsync('K', axisChar, null, cancellationToken);
             }
             await TimeProvider.SleepAsync(pollInterval, cancellationToken);
             waited += pollInterval;
@@ -2364,15 +2685,23 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
     /// Sends <c>:F</c> to one axis when its <c>:f</c> init bit is clear, and says what it found and did. An axis that is
     /// already initialised (the handset, the app or an earlier connect did it) is left alone.
     /// </summary>
-    private async ValueTask InitialiseAxisAsync(char axis, CancellationToken cancellationToken)
+    /// <returns>Whether the axis is initialised now, by its own word.</returns>
+    private async ValueTask<bool> InitialiseAxisAsync(char axis, CancellationToken cancellationToken)
     {
         if ((await QueryAxisStatusAsync(axis, cancellationToken)).IsInitDone)
         {
             Logger.LogInformation("Skywatcher axis {Axis} is already initialised", axis);
-            return;
+            return true;
         }
 
-        await SendCommandAsync('F', axis, null, cancellationToken);
+        try
+        {
+            await SendCommandVerifiedAsync('F', axis, null, cancellationToken);
+        }
+        catch (SkywatcherDriverException ex) when (ex.IsRefusal)
+        {
+            Logger.LogWarning(ex, "Skywatcher axis {Axis} refused to be initialised", axis);
+        }
         var initialised = (await QueryAxisStatusAsync(axis, cancellationToken)).IsInitDone;
         if (initialised)
         {
@@ -2382,6 +2711,7 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
         {
             Logger.LogWarning("Skywatcher axis {Axis} still reports not initialised after :F{Axis}", axis, axis);
         }
+        return initialised;
     }
 
     private async ValueTask<AxisStatus> QueryAxisStatusAsync(char axis, CancellationToken cancellationToken)

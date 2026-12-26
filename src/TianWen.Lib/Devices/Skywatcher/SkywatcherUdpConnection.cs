@@ -57,6 +57,33 @@ internal sealed class SkywatcherUdpConnection : ISerialConnection
 
     public ValueTask<ResourceLock> WaitAsync(CancellationToken cancellationToken) => _lock.WaitAsync($"The connection to {_remoteEndPoint}", cancellationToken);
 
+    /// <summary>Test seam: 0 where nothing has come that nobody has read, otherwise its bytes (of all of it on Windows, of the next datagram on Linux).</summary>
+    internal int Available => _client.Available;
+
+    /// <summary>The most datagrams one drain throws away, so that a sender that never stops does not hold it.</summary>
+    private const int MaxDrained = 64;
+
+    /// <inheritdoc/>
+    /// <remarks>A datagram that came too late for its read stays in the socket's queue, and the next read would take it for its own.</remarks>
+    public void DiscardInBuffer()
+    {
+        if (!IsOpen) return;
+        try
+        {
+            var from = new IPEndPoint(IPAddress.Any, 0);
+            for (var drained = 0; drained < MaxDrained && _client.Available > 0; drained++)
+            {
+                var late = _client.Receive(ref from);
+                _logger.LogDebug("UDP: dropped a late reply of {Length} bytes from {EndPoint}", late.Length, _remoteEndPoint);
+            }
+        }
+        catch (Exception ex) when (ex is SocketException or ObjectDisposedException)
+        {
+            // What an earlier send ran into (a port that nobody listened on) is told to the next receive. The exchange that follows finds out for itself.
+            _logger.LogDebug(ex, "UDP: could not drop late replies from {EndPoint}", _remoteEndPoint);
+        }
+    }
+
     public async ValueTask<bool> TryWriteAsync(ReadOnlyMemory<byte> data, CancellationToken cancellationToken)
     {
         if (!IsOpen) return false;

@@ -169,6 +169,11 @@ public class SkywatcherProtocolTests
         highSpeed.ShouldBe(360u * 16);
     }
 
+    /// <summary>The thousandth of sidereal that is to hold RA still, of a timer ten times as fast as the EQ6's: 143 million ticks a step, of which 24 bits were sent.</summary>
+    [Fact]
+    public void ComputeT1Preset_SlowerThanABoardTurns_IsTheLongestThatCanBeSent()
+        => SkywatcherProtocol.ComputeT1Preset(15_000_000, 9_024_000, 15.0417 / 3600.0 * 1e-3, false, 16).ShouldBe(0xFFFFFFu);
+
     #endregion
 
     #region Firmware Parsing
