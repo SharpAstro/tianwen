@@ -4,6 +4,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.Metadata;
 using Microsoft.AspNetCore.Routing;
 using TianWen.Hosting.Dto;
 
@@ -30,7 +31,7 @@ internal static class AccessEndpoints
             return ticket is not null
                 ? EnvelopeResults.Json(ResponseEnvelope<ControlRequestTicketDto>.Accepted(ticket), HostingJsonContext.Default.ResponseEnvelopeControlRequestTicketDto)
                 : Refused(refused, HostingJsonContext.Default.ResponseEnvelopeControlRequestTicketDto);
-        }).OpenToAsk();
+        }).OpenToAsk().ReadsLittle();
 
         routes.MapPost("/api/v1/node/control/requests/{id}/key", (string id, ControlKeyDto key, NodeAccess access) =>
         {
@@ -38,12 +39,12 @@ internal static class AccessEndpoints
             return reveal is not null
                 ? EnvelopeResults.Json(ResponseEnvelope<ControlRevealDto>.Ok(reveal), HostingJsonContext.Default.ResponseEnvelopeControlRevealDto)
                 : Refused(refused, HostingJsonContext.Default.ResponseEnvelopeControlRevealDto);
-        }).OpenToAsk();
+        }).OpenToAsk().ReadsLittle();
 
         routes.MapPost("/api/v1/node/control/requests/{id}/poll", (string id, ControlRequestPollDto poll, NodeAccess access) =>
             EnvelopeResults.Json(
                 ResponseEnvelope<ControlRequestOutcomeDto>.Ok(access.Poll(id, poll.Secret)),
-                HostingJsonContext.Default.ResponseEnvelopeControlRequestOutcomeDto)).OpenToAsk();
+                HostingJsonContext.Default.ResponseEnvelopeControlRequestOutcomeDto)).OpenToAsk().ReadsLittle();
 
         routes.MapPost("/api/v1/node/control/requests/{id}/answer", async (string id, ControlAnswerDto answer, NodeAccess access, CancellationToken ct) =>
             await access.AnswerAsync(id, answer.Code, ct) is { } reply
@@ -90,6 +91,17 @@ internal static class AccessEndpoints
             IPAddress.TryParse(address, out var parsed) && access.IgnoreRefusal(parsed)
                 ? EnvelopeResults.Json(ResponseEnvelope<string>.Ok("Ignored"), HostingJsonContext.Default.ResponseEnvelopeString)
                 : EnvelopeResults.Json(ResponseEnvelope<string>.NotFound("Nothing from that address was refused"), HostingJsonContext.Default.ResponseEnvelopeString));
+    }
+
+    /// <summary>A route anybody may ask of reads <see cref="NodeWire.ControlRequestBodyLimit"/> of a request at most.</summary>
+    private static TBuilder ReadsLittle<TBuilder>(this TBuilder builder) where TBuilder : IEndpointConventionBuilder =>
+        builder.WithMetadata(LittleBody.Instance);
+
+    private sealed class LittleBody : IRequestSizeLimitMetadata
+    {
+        public static readonly LittleBody Instance = new LittleBody();
+
+        public long? MaxRequestBodySize => NodeWire.ControlRequestBodyLimit;
     }
 
     private static IResult Refused<T>(NodeAccess.Refusal refused, JsonTypeInfo<ResponseEnvelope<T>> typeInfo) =>

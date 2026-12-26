@@ -84,6 +84,15 @@ public static class NodeWire
     public static readonly System.TimeSpan PairingLifetime = System.TimeSpan.FromMinutes(5);
 
     /// <summary>
+    /// How long an ask holds the rig's one place while its key has not come (#2981): until then nobody at the rig can see
+    /// it, so however often it is polled it gives the place up.
+    /// </summary>
+    public static readonly System.TimeSpan ControlKeyWait = System.TimeSpan.FromSeconds(10);
+
+    /// <summary>The longest request body the routes read that anybody may ask of, in bytes (#2981); a longer one is a 413.</summary>
+    public const long ControlRequestBodyLimit = 4 * 1024;
+
+    /// <summary>
     /// How long a mount's axis keeps moving after the last <c>POST /api/v1/devices/mount/move-axis</c> that asked for it:
     /// a client holding a move repeats the request well inside this (every half second is right), and one that stops
     /// asking, or dies, stops the axis within it. A move-axis used to run until something stopped it, so a client that

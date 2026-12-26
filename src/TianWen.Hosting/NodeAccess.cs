@@ -347,6 +347,13 @@ internal sealed class NodeAccess
     /// <summary>A request that has waited as long as a pairing may is over, whoever is still polling it.</summary>
     private void EndLapsed()
     {
+        // An ask whose key has not come is one nobody at the rig can see, so it does not keep the one place.
+        if (_requests.Pending is { Payload.Shown: null } silent && _timeProvider.GetUtcNow() - silent.OfferedAt >= NodeWire.ControlKeyWait
+            && _requests.Withdraw(silent.Id))
+        {
+            _logger.LogInformation("The request {Id} from {Label} to control this node ended: its key never came", silent.Id, silent.Label);
+        }
+
         if (_requests.Pending is { } pending && _timeProvider.GetUtcNow() - pending.OfferedAt >= NodeWire.PairingLifetime && _requests.Withdraw(pending.Id))
         {
             _logger.LogInformation("The request {Id} from {Label} to control this node ended: nobody typed its code in time", pending.Id, pending.Label);
@@ -410,6 +417,10 @@ internal sealed class NodeAccess
     /// </summary>
     public void RecordRefusal(IPAddress address, AppProtocol protocol, string? userAgent, string? clientId, string what)
     {
+        // What another application calls itself and asks is its own to choose: kept short and in one line.
+        userAgent = Kept(userAgent);
+        clientId = Kept(clientId);
+        what = what.IndexOf(' ') is var space and >= 0 ? $"{what[..space]} {Kept(what[(space + 1)..])}" : Kept(what) ?? "";
         var now = _timeProvider.GetUtcNow();
         var first = false;
         _refused.AddOrUpdate(address,
@@ -431,9 +442,28 @@ internal sealed class NodeAccess
         {
             return;
         }
+        // An address costs a sender nothing, so only the newest are kept.
+        while (_refused.Count > RefusedKept && _refused.MinBy(static entry => entry.Value.LastAt) is var (oldest, _))
+        {
+            _refused.TryRemove(oldest, out _);
+        }
         _logger.LogInformation("{Protocol} client at {Address} ({UserAgent}) was refused {What}: this rig has not allowed it", protocol, address, userAgent ?? "?", what);
         PushAccessChanged();
         _ = NameRefusedAsync(address);
+    }
+
+    /// <summary>The refused applications kept, one per address, and the longest of each thing one says of itself.</summary>
+    private const int RefusedKept = 256;
+    private const int RefusedTextKept = 64;
+
+    private static string? Kept(string? said)
+    {
+        if (said is null)
+        {
+            return null;
+        }
+        var kept = string.Concat(said.Where(static c => !char.IsControl(c)).Take(RefusedTextKept));
+        return kept.Length > 0 ? kept : null;
     }
 
     private async Task NameRefusedAsync(IPAddress address)

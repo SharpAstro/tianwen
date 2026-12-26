@@ -161,6 +161,43 @@ public sealed class PairingTests(ITestOutputHelper outputHelper) : IDisposable
     }
 
     [Fact(Timeout = 60_000)]
+    public async Task AnAskWhoseKeyDoesNotComeGivesItsPlaceUpHoweverOftenItIsPolled()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var clock = new FakeTimeProviderWrapper(DateTimeOffset.UtcNow);
+        await using var node = await NodeHarness.StartAsync(outputHelper, ct, services => services.Replace(ServiceDescriptor.Singleton(
+            sp => new NodeAccess(sp.GetRequiredService<IExternal>(), sp.GetRequiredService<NodeSettingsStore>(), sp.GetRequiredService<EventHub>(),
+                clock, sp.GetRequiredService<IHostNameResolver>(), sp.GetRequiredService<LanDeviceKeys>(), sp.GetRequiredService<ILogger<NodeAccess>>()))));
+        var access = Access(node);
+        var (silent, refused) = await access.RequestAsync("silent", NodeWire.Version, IPAddress.Parse("192.168.1.20"), ct);
+        var ticket = silent.ShouldNotBeNull(refused.Words);
+
+        clock.Advance(NodeWire.ControlKeyWait - TimeSpan.FromSeconds(1));
+        access.Poll(ticket.Id, ticket.Secret).State.ShouldBe(ControlRequestState.Pending);
+        (await access.RequestAsync("other", NodeWire.Version, IPAddress.Parse("192.168.1.21"), ct)).Ticket.ShouldBeNull("its place is still held");
+
+        clock.Advance(TimeSpan.FromSeconds(1));
+        access.Poll(ticket.Id, ticket.Secret).State.ShouldBe(ControlRequestState.Withdrawn);
+        (await access.RequestAsync("other", NodeWire.Version, IPAddress.Parse("192.168.1.21"), ct)).Ticket.ShouldNotBeNull();
+    }
+
+    [Fact(Timeout = 60_000)]
+    public async Task TheRoutesOpenToAllReadFourKilobytesOfARequestAtMost()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var node = await NodeHarness.StartAsync(outputHelper, ct);
+        using var stranger = NodeTransport.OverTcp(node.Transport.BaseAddress).CreateHttpClient();
+        var tooLong = "{\"label\":\"" + new string('a', (int)NodeWire.ControlRequestBodyLimit) + "\",\"secret\":\"s\",\"wireVersion\":1}";
+
+        foreach (var route in new[] { "api/v1/node/control/requests", "api/v1/node/control/requests/x/key", "api/v1/node/control/requests/x/poll" })
+        {
+            using var content = new StringContent(tooLong, Encoding.UTF8, "application/json");
+            using var answer = await stranger.PostAsync(route, content, ct);
+            answer.StatusCode.ShouldBe(HttpStatusCode.RequestEntityTooLarge, route);
+        }
+    }
+
+    [Fact(Timeout = 60_000)]
     public async Task TheWindowEndsItsAskingAfterFiveMinutesToo()
     {
         var ct = TestContext.Current.CancellationToken;

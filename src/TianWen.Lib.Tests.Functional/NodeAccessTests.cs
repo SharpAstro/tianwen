@@ -121,6 +121,28 @@ public class NodeAccessTests(ITestOutputHelper outputHelper) : IAsyncLifetime
     }
 
     [Fact(Timeout = 60_000)]
+    public async Task TheListOfRefusedApplicationsKeepsTheNewestAddressesAndShortLinesOfEach()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var said = "Touch\r\nN\tStars " + new string('a', 200);
+        for (var i = 0; i < 300; i++)
+        {
+            Access.RecordRefusal(new IPAddress(new byte[] { 10, 0, (byte)(i / 256), (byte)(i % 256) }), AppProtocol.NinaV2, said, said,
+                "GET /v2/api/" + new string('p', 200));
+        }
+
+        var refused = (await Owner.GetAccessAsync(ct)).Value.ShouldNotBeNull().Refused;
+        refused.Length.ShouldBe(256);
+        refused.ShouldContain(entry => entry.Address == "10.0.1.43", "the newest is kept");
+        refused.ShouldNotContain(entry => entry.Address == "10.0.0.0", "the oldest went");
+        var one = refused[0];
+        one.UserAgent.ShouldNotBeNull().Length.ShouldBe(64);
+        one.UserAgent.ShouldStartWith("TouchNStars ");
+        one.ClientId.ShouldNotBeNull().Length.ShouldBe(64);
+        one.What.Length.ShouldBe("GET ".Length + 64);
+    }
+
+    [Fact(Timeout = 60_000)]
     public async Task ADeclinedRequestGrantsNothing()
     {
         var ct = TestContext.Current.CancellationToken;
