@@ -263,6 +263,34 @@ public sealed class SkywatcherLostCommandTests(ITestOutputHelper output) : IDisp
     }
 
     /// <summary>
+    /// Two losses in a row fail a goto that has RA on its way already: Dec's start, and the question whether it was taken. RA at its target with Dec where it was is a place
+    /// nobody asked for.
+    /// </summary>
+    [Fact(Timeout = 30_000)]
+    public async Task AGotoThatFailsWithRaOnItsWayStopsIt()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var rig = await ConnectAsync(isTracking: false, ct);
+        var ra = CoordinateUtils.ConditionRA(await rig.Mount.GetSiderealTimeAsync(ct) - 1);
+        var isRaOnItsWay = false;
+        var lost = 2;
+        rig.Link.WatchCommands(sent =>
+        {
+            if (sent is ":J2")
+            {
+                isRaOnItsWay = rig.Board.RaMotion.Running;
+            }
+            return isRaOnItsWay && lost-- > 0 ? LinkFault.CommandLost : LinkFault.None;
+        });
+
+        await Should.ThrowAsync<IOException>(async () => await rig.Mount.BeginSlewRaDecAsync(ra, 10, ct));
+
+        isRaOnItsWay.ShouldBeTrue("premise");
+        await rig.ShouldStandAsync("after a goto that failed", ct);
+        (await rig.Mount.IsSlewingAsync(ct)).ShouldBeFalse();
+    }
+
+    /// <summary>
     /// A board is back at a constant speed once a goto has ended (Sky-Watcher's command set, note 4). A start that is sent again behind one whose answer was lost can find a
     /// short goto done, and then runs the axis on with nothing to stop it. So it is sent again only to an axis that stands where it stood.
     /// </summary>
@@ -463,17 +491,20 @@ public sealed class SkywatcherLostCommandTests(ITestOutputHelper output) : IDisp
         rig.Mount.Connected.ShouldBeTrue("the next one runs the whole of it again");
     }
 
-    /// <summary>A board that says that it does not know its steps per turn, or its timer's frequency, will not know them the next time either.</summary>
+    /// <summary>A board that says that it does not know its steps per turn, or its timer's frequency, will not know them the next time either. Nor is nought one of them.</summary>
     [Theory(Timeout = 30_000)]
-    [InlineData('e', '1')]
-    [InlineData('a', '1')]
-    [InlineData('a', '2')]
-    [InlineData('b', '1')]
-    public async Task AConnectIsRefusedByABoardThatDoesNotSayHowItTurns(char command, char axis)
+    [InlineData('e', '1', "!0\r")]
+    [InlineData('a', '1', "!0\r")]
+    [InlineData('a', '1', "=000000\r")]
+    [InlineData('a', '2', "!0\r")]
+    [InlineData('a', '2', "=000000\r")]
+    [InlineData('b', '1', "!0\r")]
+    [InlineData('b', '1', "=000000\r")]
+    public async Task AConnectIsRefusedByABoardThatDoesNotSayHowItTurns(char command, char axis, string response)
     {
         var ct = TestContext.Current.CancellationToken;
         var rig = NewRig();
-        rig.Board.InjectCommandFault(command, axis, occurrences: int.MaxValue, response: "!0\r");
+        rig.Board.InjectCommandFault(command, axis, occurrences: int.MaxValue, response);
 
         var ex = await Should.ThrowAsync<InvalidOperationException>(async () => await rig.Mount.ConnectAsync(ct));
 
