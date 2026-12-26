@@ -62,14 +62,21 @@ namespace TianWen.UI.Abstractions
                     PostSignal(new AnswerQuitSignal(quit.Other));
                     return true;
 
-                // A request for control of this computer's rig, under the quit's question: Enter declines (the default,
-                // so an Enter meant for something else hands the rig to nobody), Escape answers it later.
-                case InputEvent.KeyDown(InputKey.Enter, _) when state.QuitDialog is null && state.ControlRequest is { } request:
-                    PostSignal(new DeclineControlRequestSignal(request.Id));
+                // A request for control of this computer's rig, under the quit's question. Its field takes Enter and Escape
+                // while it has the keyboard; here an Enter that came past it does nothing, so no key declines by accident and
+                // none answers the run's question underneath, and Escape answers later, or closes the second code.
+                case InputEvent.KeyDown(InputKey.Enter, _) when state.QuitDialog is null && state.ControlRequest is not null:
                     return true;
 
-                case InputEvent.KeyDown(InputKey.Escape, _) when state.QuitDialog is null && state.ControlRequest is not null:
-                    PostSignal(new DismissControlRequestSignal());
+                case InputEvent.KeyDown(InputKey.Escape, _) when state.QuitDialog is null && state.ControlRequest is { } request:
+                    if (state.ControlReply is { SecondCode: not null } reply && reply.RequestId == request.Id)
+                    {
+                        PostSignal(new CloseSecondCodeSignal());
+                    }
+                    else
+                    {
+                        PostSignal(new DismissControlRequestSignal());
+                    }
                     return true;
 
                 // A session prompt is modal-ish: Enter = Continue, Escape = Cancel. Handled first so it

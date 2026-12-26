@@ -73,6 +73,20 @@ namespace TianWen.UI.Abstractions
             // Answered later, from the Sharing panel: the question goes, and does not come back for this request.
             bus.Subscribe<DismissControlRequestSignal>(_ => LocalLiveSession.ControlRequest = null);
 
+            bus.Subscribe<CloseSecondCodeSignal>(sig =>
+            {
+                if (ConnectionOf(sig.BindingId) is { } node)
+                {
+                    node.Reply = null;
+                }
+                if (sig.BindingId is null)
+                {
+                    LocalLiveSession.ControlRequest = null;
+                    LocalLiveSession.ControlReply = null;
+                }
+                _appState.NeedsRedraw = true;
+            });
+
             bus.Subscribe<RevokeGrantSignal>(sig => Manage(sig.BindingId, "RevokeGrant", "Revoked: it sees, and asks to command",
                 (client, ct) => client.RevokeGrantAsync(sig.GrantId, ct)));
 
@@ -146,10 +160,6 @@ namespace TianWen.UI.Abstractions
                         : reply.SecondCode is not null ? $"That code is right: now type the code this rig shows on {asker}"
                         : reply.TriesLeft > 0 ? $"That is not the code {asker} shows: {reply.TriesLeft} {(reply.TriesLeft == 1 ? "try" : "tries")} left"
                         : "That was the third wrong code, so the request is over");
-                    if (reply.SecondCode is not null && bindingId is null)
-                    {
-                        LocalLiveSession.ControlRequest = null;
-                    }
                 }
                 await node.RefreshAccessNowAsync(ct).ConfigureAwait(false);
             }, onFinally: () => _appState.NeedsRedraw = true);
@@ -221,7 +231,7 @@ namespace TianWen.UI.Abstractions
                 {
                     RefreshAccessOf(local, LocalNodeName);
                 }
-                AskAboutControlRequest(local.Access?.Pending);
+                AskAboutControlRequest(local);
             }
             foreach (var (_, connection) in _rigs.Connections)
             {
@@ -249,9 +259,24 @@ namespace TianWen.UI.Abstractions
         /// Puts a request for control of this computer's rig to whoever is at it, over everything, as the quit question is
         /// (P6b): a NEW request brings this computer's Live Session view to the front with the question on it; one answered,
         /// lapsed or declined elsewhere takes the question away. Dismissed, it stays in the Sharing panel until it lapses.
+        /// Answered with the right code, it stays with the second one (#2981) until that is closed, or the window that asked
+        /// has connected.
         /// </summary>
-        private void AskAboutControlRequest(PendingControlRequestDto? pending)
+        private void AskAboutControlRequest(LocalNodeConnection local)
         {
+            var reply = local.Reply;
+            var question = LocalLiveSession.ControlRequest;
+            LocalLiveSession.ControlReply = reply?.RequestId == question?.Id ? reply : null;
+            if (question is not null && LocalLiveSession.ControlReply is { SecondCode: not null } answered)
+            {
+                if (answered.HasConnected(local.Access))
+                {
+                    LocalLiveSession.ControlRequest = null;
+                    LocalLiveSession.ControlReply = null;
+                }
+                return;
+            }
+            var pending = local.Access?.Pending;
             if (pending is null)
             {
                 _askedAboutRequestId = null;

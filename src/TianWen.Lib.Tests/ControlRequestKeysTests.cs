@@ -1,4 +1,4 @@
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 using Console.Lib;
 using DIR.Lib;
 using SharpAstro.Raster;
@@ -14,8 +14,8 @@ namespace TianWen.Lib.Tests;
 
 /// <summary>
 /// A request for control of this computer's rig, answered from either tab (P6b of docs/plans/hardware-in-the-server.md,
-/// #1021): Enter declines, so an Enter meant for something else hands the rig to nobody; no key allows, since that takes the code of
-/// the asking window (#2981); Escape answers it later.
+/// #1021): no key declines and none allows by accident, since allowing takes the code of the asking window (#2981), typed into the
+/// card's field (<see cref="PairingCodeFieldTests"/>); Escape answers it later.
 /// It comes before the tab's own keys and after the quit's question.
 /// </summary>
 [Collection("UI")]
@@ -55,10 +55,7 @@ public class ControlRequestKeysTests
         tab.HandleInput(Key(InputKey.Escape)).ShouldBeTrue();
         bus.ProcessPending(new BackgroundTaskTracker());
 
-        signals.ShouldBe([
-            new DeclineControlRequestSignal("request-1"),
-            new DismissControlRequestSignal(),
-        ]);
+        signals.ShouldBe([new DismissControlRequestSignal()], "Enter declined nobody");
     }
 
     [Fact]
@@ -74,7 +71,7 @@ public class ControlRequestKeysTests
         tab.HandleInput(Key(InputKey.Enter)).ShouldBeTrue();
         bus.ProcessPending(new BackgroundTaskTracker());
 
-        signals.ShouldBe([new AnswerQuitSignal(QuitAction.WarmUpAndDisconnect)], "Enter answered the quit, and declined nobody");
+        signals.ShouldBe([new AnswerQuitSignal(QuitAction.WarmUpAndDisconnect)], "Enter answered the quit, and reached no request");
     }
 
     [Fact]
@@ -92,12 +89,13 @@ public class ControlRequestKeysTests
 
         tab.HandleInput(Key(InputKey.A));
         tab.HandleInput(Key(InputKey.Enter));
+        tab.HandleInput(Key(InputKey.D));
         tab.HandleInput(Key(InputKey.Escape));
         bus.ProcessPending(new BackgroundTaskTracker());
 
         signals.ShouldBe([
             new DeclineControlRequestSignal("request-1"),
             new DismissControlRequestSignal(),
-        ], "Enter declined rather than capturing a frame");
+        ], "Enter on no code did nothing, rather than capturing a frame");
     }
 }

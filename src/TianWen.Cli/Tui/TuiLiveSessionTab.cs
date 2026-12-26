@@ -10,6 +10,7 @@ using Console.Lib;
 using DIR.Lib;
 using TianWen.Lib.Astrometry;
 using TianWen.Cli.View;
+using TianWen.Hosting.Dto;
 using TianWen.Lib.Devices;
 using TianWen.Lib.Imaging;
 using TianWen.Lib.Sequencing;
@@ -810,7 +811,7 @@ internal sealed class TuiLiveSessionTab(
         }
         else if (LiveState.ControlRequest is { } request)
         {
-            hint = " " + ControlRequestQuestion.OneLine(request);
+            hint = " " + ControlRequestQuestion.OneLine(request, LiveState.ControlReply, LiveState.ControlCode.Input.Text);
         }
         else if (LiveState.ShowAbortConfirm)
         {
@@ -923,6 +924,47 @@ internal sealed class TuiLiveSessionTab(
         return false;
     }
 
+    private bool HandleControlRequestKey(InputEvent evt, PendingControlRequestDto request)
+    {
+        if (evt is not InputEvent.KeyDown(var key, var modifiers))
+        {
+            return false;
+        }
+        if (LiveState.ControlReply is { SecondCode: not null } reply && reply.RequestId == request.Id)
+        {
+            if (key == InputKey.Escape)
+            {
+                bus.Post(new CloseSecondCodeSignal());
+            }
+            return key is InputKey.Escape or InputKey.Enter;
+        }
+
+        var field = LiveState.ControlCode;
+        field.Send = code => bus.Post(new TypeControlCodeSignal(request.Id, code));
+        switch (key)
+        {
+            case InputKey.Enter:
+                field.Enter();
+                return true;
+            case InputKey.Escape:
+                bus.Post(new DismissControlRequestSignal());
+                return true;
+            case InputKey.Backspace:
+                field.Backspace();
+                return true;
+            case InputKey.D when modifiers == InputModifier.None:
+                bus.Post(new DeclineControlRequestSignal(request.Id));
+                return true;
+            default:
+                if (modifiers is InputModifier.None && key.ToChar(modifiers) is { } ch && (char.IsAsciiDigit(ch) || ch == ' '))
+                {
+                    field.Type(ch);
+                    return true;
+                }
+                return false;
+        }
+    }
+
     protected override void HandleTabInput(InputEvent evt){
         // The quit's question is the app's and above everything, before any mode's shortcuts (Enter captures and S saves
         // in preview): Enter takes the default, its letter the other, Escape stays.
@@ -943,20 +985,12 @@ internal sealed class TuiLiveSessionTab(
         }
 
         // A request for control of this computer's rig (P6b), under the quit's question and before the tab's own keys
-        // (Enter captures in preview): Enter declines, Escape answers it later. The code is typed with 'tianwen node allow'.
-        if (LiveState.ControlRequest is { } request)
+        // (Enter captures in preview). The asking window's code is typed on the status line, Enter sends it, D declines and
+        // Escape answers later; once it was right, the line shows the second code until Escape closes it (#2981).
+        if (LiveState.ControlRequest is { } request && HandleControlRequestKey(evt, request))
         {
-            switch (evt)
-            {
-                case InputEvent.KeyDown(InputKey.Enter, _):
-                    bus.Post(new DeclineControlRequestSignal(request.Id));
-                    NeedsRedraw = true;
-                    return;
-                case InputEvent.KeyDown(InputKey.Escape, _):
-                    bus.Post(new DismissControlRequestSignal());
-                    NeedsRedraw = true;
-                    return;
-            }
+            NeedsRedraw = true;
+            return;
         }
 
         // Polar-align mode: Esc cancels the routine instead of falling through to

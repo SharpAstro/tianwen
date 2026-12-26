@@ -62,7 +62,7 @@ public class QuestionCardTests
                 (sentences, answers) = ([quit.Title, quit.Message, .. quit.KeyHint.Split("   ")], ["QuitOther", "QuitDefault"]);
                 break;
             case "a request for control":
-                var request = new PendingControlRequestDto { Id = "1", Label = "SEB-SURFACE in the living room", Address = "192.168.100.179" };
+                var request = new PendingControlRequestDto { Id = "1", Label = "SEB-SURFACE-in-the-living-room", Address = "192.168.100.179" };
                 state = new LiveSessionState { ControlRequest = request };
                 (sentences, answers) = ([ControlRequestQuestion.Title, ControlRequestQuestion.Message(request), .. ControlRequestQuestion.KeyHint.Split("   ")],
                     ["ControlRequestLater", "ControlRequestDecline"]);

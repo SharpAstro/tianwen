@@ -1,3 +1,6 @@
+using System.Linq;
+using TianWen.Hosting.Dto;
+
 namespace TianWen.UI.Abstractions;
 
 /// <summary>Where this client's own pairing with a node stands (#2981).</summary>
@@ -36,4 +39,12 @@ public sealed record ControlAsk(ControlAskState State, string? Message, string? 
 /// What this client's answer to a request for control of a node came to: the second code to be typed on the asking window
 /// (this side's own, so it may be shown here), or the tries left after a wrong one.
 /// </summary>
-public sealed record ControlReply(string RequestId, string Asker, string? SecondCode, string? GrantId, int TriesLeft);
+public sealed record ControlReply(string RequestId, string Asker, string? SecondCode, string? GrantId, int TriesLeft)
+{
+    /// <summary>
+    /// Whether the window that was granted has since come over an encrypted connection, which the node's grant says: the
+    /// second code has been typed there, so the screen that shows it is done with it.
+    /// </summary>
+    public bool HasConnected(NodeAccessDto? access) =>
+        GrantId is { } granted && access is { } read && read.Grants.Any(grant => grant.Id == granted && grant.ConnectedAt is not null);
+}

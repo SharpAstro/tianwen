@@ -229,6 +229,7 @@ namespace TianWen.UI.Abstractions
             State = state;
             BeginFrame();
             _children.Clear();
+            FocusTheCode(state);
 
             var fontPath = FontPath;
             var dpiScale = DpiScale;
@@ -282,7 +283,7 @@ namespace TianWen.UI.Abstractions
                 }
                 if (state.ControlRequest is { } planetaryRequest)
                 {
-                    RenderControlRequest(contentRect, planetaryRequest);
+                    RenderControlRequest(contentRect, state, planetaryRequest);
                 }
                 if (state.QuitDialog is { } planetaryQuit)
                 {
@@ -485,7 +486,7 @@ namespace TianWen.UI.Abstractions
             // A request for control of this computer's rig is the app's too (P6b): over a run's prompt, under the quit's.
             if (state.ControlRequest is { } controlRequest)
             {
-                RenderControlRequest(contentRect, controlRequest);
+                RenderControlRequest(contentRect, state, controlRequest);
             }
 
             // The quit's question is the app's, not the run's: over everything, a prompt included.

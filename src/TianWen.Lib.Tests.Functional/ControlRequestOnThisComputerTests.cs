@@ -1,5 +1,6 @@
 using System.Net;
 using System.Threading.Tasks;
+using DIR.Lib;
 using Microsoft.Extensions.DependencyInjection;
 using Shouldly;
 using TianWen.Hosting;
@@ -38,12 +39,23 @@ public class ControlRequestOnThisComputerTests(ITestOutputHelper output)
         h.AppState.ActiveTab.ShouldBe(GuiTab.LiveSession, "the question is brought to the front");
         h.Contexts.Active.ShouldBeSameAs(h.Contexts.Local);
 
-        h.Post(new TypeControlCodeSignal(view.ControlRequest.Id, laptop.Code));
+        // Typed into the card's field and sent with its Enter, as a person does: the field's own keys, no tab.
+        var code = view.ControlCode;
+        code.Send = typed => h.Post(new TypeControlCodeSignal(view.ControlRequest.ShouldNotBeNull().Id, typed));
+        TextInputInteraction.HandleText(code.Input, TianWen.Hosting.Api.PairingCode.Spaced(laptop.Code));
+        code.Input.OnKeyOverride.ShouldNotBeNull()(TextInputKey.Enter).ShouldBeTrue();
         await h.UntilSettledAsync(ct);
+        h.Handler.PollPreviewTelemetry();
 
-        view.ControlRequest.ShouldBeNull();
+        view.ControlRequest.ShouldNotBeNull("the second code is shown where the question stood");
+        view.ControlReply.ShouldNotBeNull().SecondCode.ShouldBe(TianWen.Hosting.Api.PairingCode.Spaced(laptop.SecondCode));
         access.Poll(laptop.Ticket.Id, laptop.Ticket.Secret).State.ShouldBe(ControlRequestState.Granted);
         h.Local.Reply.ShouldNotBeNull().SecondCode.ShouldBe(TianWen.Hosting.Api.PairingCode.Spaced(laptop.SecondCode), "shown here, to be typed on the asking window");
+
+        h.Post(new CloseSecondCodeSignal());
+        h.Handler.PollPreviewTelemetry();
+        view.ControlRequest.ShouldBeNull("closed, it is put away");
+        h.Local.Reply.ShouldBeNull("and the Home card shows it no more");
     }
 
     [Fact(Timeout = 60_000)]

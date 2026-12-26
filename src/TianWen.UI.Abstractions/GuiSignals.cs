@@ -123,6 +123,9 @@ public readonly record struct TypeSecondCodeSignal(string Code, Guid? BindingId 
 /// </summary>
 public readonly record struct DismissControlRequestSignal;
 
+/// <summary>Puts the second code of a pairing away (#2981), on this computer's view and on the rig's Home card.</summary>
+public readonly record struct CloseSecondCodeSignal(Guid? BindingId = null);
+
 /// <summary>Revoke a grant: its holder is refused from its next command on, and sees.</summary>
 public readonly record struct RevokeGrantSignal(string GrantId, Guid? BindingId = null);
 
