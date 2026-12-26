@@ -25,7 +25,7 @@ public class OnePlaceSetsTheMountGoingTests
 
     private static readonly (string Home, Regex Call)[] Rules =
     [
-        (TheOnePlace, new(@"\.\s*(BeginSlew\w*|WaitForSlewCompleteAsync|EnsureTrackingAsync|FindHomeAsync|SetSideOfPierAsync)\b", RegexOptions.NonBacktracking)),
+        (TheOnePlace, new(@"\.\s*(BeginSlew\w*|WaitForSlewCompleteAsync|WaitWhileSlewingAsync|EnsureTrackingAsync|FindHomeAsync|SetSideOfPierAsync)\b", RegexOptions.NonBacktracking)),
         (TheOnePlace, new(@"\.\s*SetTrackingAsync\s*\(\s*(tracking\s*:\s*)?[^f\s]", RegexOptions.NonBacktracking)),
         ("Session.SlewLess.cs", new(@"\.\s*MoveAxisAsync\b", RegexOptions.NonBacktracking)),
     ];
@@ -66,6 +66,7 @@ public class OnePlaceSetsTheMountGoingTests
     [InlineData("Session.Imaging.cs", "ct => mount.Driver.BeginSlewToTargetAsync(target, 10, ct)", true)]
     [InlineData("Session.Focus.cs", "await CatchAsync(mount.Driver.FindHomeAsync, ct)", true)]
     [InlineData("Session.Imaging.cs", "ct => mount.Driver.WaitForSlewCompleteAsync(PollDeviceStatesAsync, ct)", true)]
+    [InlineData("Session.Imaging.cs", "ct => mount.Driver.WaitWhileSlewingAsync(PollDeviceStatesAsync, ct)", true)]
     [InlineData("Session.Lifecycle.cs", "mount.EnsureTrackingAsync(cancellationToken: ct)", true)]
     [InlineData("Session.Lifecycle.cs", "mount.SetTrackingAsync(true, ct)", true)]
     [InlineData("Session.Lifecycle.cs", "mount.SetTrackingAsync(wasTracking, ct)", true)]

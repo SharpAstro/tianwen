@@ -20,4 +20,42 @@ public static class DeviceDriverReadExtensions
         public ValueTask<T> ReadStatusAsync<T>(Func<CancellationToken, ValueTask<T>> read, CancellationToken cancellationToken)
             => ResilientCall.InvokeAsync(driver, read, ResilientCallOptions.IdempotentRead, cancellationToken);
     }
+
+    extension(IMountDriver mount)
+    {
+        /// <summary>
+        /// Waits until the mount says that it has stopped slewing: true then, false when it is not connected or is still slewing after
+        /// <see cref="IDeviceDriver.MAX_FAILSAFE"/> seconds. A cancel is thrown, also over a driver that does not look at its token, and the mount is sent
+        /// nothing: what becomes of the slew is the caller's to say. <see cref="IMountDriver.WaitForSlewCompleteAsync(CancellationToken)"/> stops it.
+        /// </summary>
+        /// <param name="onPoll">Called between two reads of a mount that still slews.</param>
+        /// <param name="cancellationToken">Ends the wait.</param>
+        internal async ValueTask<bool> WaitWhileSlewingAsync(Func<CancellationToken, ValueTask>? onPoll, CancellationToken cancellationToken)
+        {
+            var period = TimeSpan.FromMilliseconds(251);
+            var maxSlewTime = TimeSpan.FromSeconds(IDeviceDriver.MAX_FAILSAFE);
+
+            if (!mount.Connected)
+            {
+                return false;
+            }
+
+            // Measured on this computer's clock: a mount whose own clock does not answer can still say whether it slews.
+            var started = mount.TimeProvider.GetTimestamp();
+            while (await mount.ReadStatusAsync(mount.IsSlewingAsync, cancellationToken)
+                && mount.TimeProvider.GetElapsedTime(started) < maxSlewTime
+            )
+            {
+                if (onPoll is not null)
+                {
+                    await onPoll(cancellationToken);
+                }
+                await mount.TimeProvider.SleepAsync(period, cancellationToken);
+            }
+
+            var stands = !await mount.ReadStatusAsync(mount.IsSlewingAsync, cancellationToken);
+            cancellationToken.ThrowIfCancellationRequested();
+            return stands;
+        }
+    }
 }

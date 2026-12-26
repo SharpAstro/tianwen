@@ -94,7 +94,7 @@ stateDiagram-v2
 
 | Preset | Attempts | Backoff | Use case |
 |--------|---------:|---------|----------|
-| `IdempotentRead` | 3 | 250 ms × 3.0 | A run's status and position reads, `WaitForSlewCompleteAsync`; and those of everybody else, through `driver.ReadStatusAsync(driver.XAsync, ct)`: a job of the node, a preview, the limit watcher, a device helper |
+| `IdempotentRead` | 3 | 250 ms × 3.0 | A run's status and position reads, its wait for a slew; and those of everybody else, through `driver.ReadStatusAsync(driver.XAsync, ct)`: a job of the node, a preview, the limit watcher, a device helper |
 | `PolledRead` | 1 | none | One ask of a loop that asks again within the second whatever the answer: a picture that is waited for (`TryGetImageAsync`) |
 | `NonIdempotentAction` | 1 | none | Slew issue, exposure start, dither, guider start (retry would double-issue) |
 | `AbsoluteMove` | 2 | 500 ms × 1.0 | Focuser / filter-wheel moves: target is an absolute coordinate, retry lands on the same position |
@@ -223,7 +223,7 @@ A caller must not take it for the state it is waiting for, nor for one that stop
 
 | Who asks | A read that failed on every try |
 |---|---|
-| A slew's wait (`WaitForSlewCompleteAsync`) | Fails the wait; it is never the end of the slew. A wait that is cancelled aborts the slew |
+| A slew's wait (`WaitForSlewCompleteAsync`) | Fails the wait; it is never the end of the slew. A `WaitForSlewCompleteAsync` that is cancelled aborts the slew; a run's own wait (`WaitWhileSlewingAsync`) sends nothing, and the run's end stops the goto or lets a limit's park run on |
 | A goto or home, "is it parked?" (`MountGoto.IsParkedAsync`) | Refuses, and says that the mount does not say. A mount that can neither park nor unpark is not asked |
 | The start of a run, "is it parked?" | Ends the run with those words; a mount that can neither park nor unpark counts as not parked |
 | The run's clock (`GetMountUtcNowAsync`) | Goes on by this computer's clock and the last difference to the mount's, said once |

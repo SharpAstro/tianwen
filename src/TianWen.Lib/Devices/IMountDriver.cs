@@ -769,39 +769,18 @@ public interface IMountDriver : IDeviceDriver
     /// <summary>
     /// Waits until the mount says that it has stopped slewing: true then, false when it is not connected, is still slewing
     /// after <see cref="IDeviceDriver.MAX_FAILSAFE"/> seconds, or was cancelled, which aborts the slew. One lost reply is asked
-    /// again, never taken for the end of the slew; a mount that does not answer any more throws.
+    /// again, never taken for the end of the slew; a mount that does not answer any more throws. A run waits by
+    /// <c>WaitWhileSlewingAsync</c> instead, which stops nothing: its end stops the mount, or lets be a park a safety limit sent.
     /// </summary>
     public async ValueTask<bool> WaitForSlewCompleteAsync(Func<CancellationToken, ValueTask>? onPoll, CancellationToken cancellationToken)
     {
-        var period = TimeSpan.FromMilliseconds(251);
-        var maxSlewTime = TimeSpan.FromSeconds(MAX_FAILSAFE);
-
-        if (!Connected)
-        {
-            return false;
-        }
-
-        // Measured on this computer's clock: a mount whose own clock does not answer can still say whether it slews.
-        var started = TimeProvider.GetTimestamp();
         try
         {
-            while (await this.ReadStatusAsync(IsSlewingAsync, cancellationToken)
-                && TimeProvider.GetElapsedTime(started) < maxSlewTime
-            )
-            {
-                if (onPoll is not null)
-                {
-                    await onPoll(cancellationToken);
-                }
-                await TimeProvider.SleepAsync(period, cancellationToken);
-            }
-
-            return !await this.ReadStatusAsync(IsSlewingAsync, cancellationToken);
+            return await this.WaitWhileSlewingAsync(onPoll, cancellationToken);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
-            // Not with the token that ended the wait: whatever is given that one throws before it does anything, and the mount slewed on to where nobody
-            // wanted it any more.
+            // Not with the token that ended the wait: a driver that looks at it refuses with it, and the mount slewed on to where nobody wanted it any more.
             var mayStillSlew = true;
             try
             {
