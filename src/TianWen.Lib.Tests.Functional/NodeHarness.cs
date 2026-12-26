@@ -98,7 +98,7 @@ internal sealed class NodeHarness : IAsyncDisposable
         NodeLock? held = null;
         if (socketPath is null)
         {
-            builder.WebHost.UseUrls("http://127.0.0.1:0");
+            builder.WebHost.ListenOnLoopbackAsANode();
         }
         else if (NodeLock.TryAcquire(socketPath, out held, out var refusal))
         {
@@ -156,7 +156,7 @@ internal sealed class NodeHarness : IAsyncDisposable
         // Over TCP a node refuses a command without a grant (P6b, #1021): the test's client holds one.
         var transport = held is not null
             ? NodeTransport.OverSocket(held.SocketPath)
-            : NodeTransport.OverTcp(new Uri(app.Urls.First()), await NodeAccessForTests.TrustTheTestAsync(app, cancellationToken));
+            : await NodeAccessForTests.TrustTheTestAsync(app, cancellationToken);
         var harness = new NodeHarness(app, transport, factory, external, held, folders);
         // How long the node took to come up and answer its first request, so a slow CI start shows in the output.
         var hostedMs = startClock.ElapsedMilliseconds;
