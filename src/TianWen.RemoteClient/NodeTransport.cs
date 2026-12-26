@@ -1,9 +1,11 @@
 using System;
 using System.Net;
 using System.Net.Http;
+using System.Net.Sockets;
 using System.Net.WebSockets;
 using System.Threading;
 using System.Threading.Tasks;
+using LAN.Lib;
 using Microsoft.Extensions.Logging;
 using TianWen.Hosting.Api;
 using TianWen.Lib.Devices;
@@ -18,11 +20,20 @@ namespace TianWen.RemoteClient
     /// </summary>
     public sealed class NodeTransport
     {
-        private NodeTransport(Uri baseAddress, string? socketPath, NodeGrant grant)
+        // How long a TCP connection to a rig may take, before the encrypted start's own limit (LanSessionStream.StartLimit).
+        private static readonly TimeSpan ConnectLimit = TimeSpan.FromSeconds(10);
+
+        // This machine's key and the rig's: both or neither. With them every connection to the node is encrypted.
+        private readonly LanDeviceKey? _own;
+        private readonly LanPeerKey? _rig;
+
+        private NodeTransport(Uri baseAddress, string? socketPath, NodeGrant grant, LanDeviceKey? own = null, LanPeerKey? rig = null)
         {
             BaseAddress = baseAddress;
             SocketPath = socketPath;
             Grant = grant;
+            _own = own;
+            _rig = rig;
         }
 
         /// <summary>
@@ -30,6 +41,15 @@ namespace TianWen.RemoteClient
         /// request and socket once it holds a token: over TCP a node refuses a command without one (P6b, #1021).
         /// </summary>
         public static NodeTransport OverTcp(Uri address, NodeGrant? grant = null) => new NodeTransport(address, socketPath: null, grant ?? new NodeGrant());
+
+        /// <summary>
+        /// A rig whose key this client holds (#2981), at <paramref name="address"/>: every connection is encrypted to that
+        /// key, proving <paramref name="own"/>, and there is no other way to it. A machine at that address that does not
+        /// prove the key gets no request (<see cref="LanConnectRefusedException"/>, found in what a failed request or socket
+        /// throws). <paramref name="own"/> is the caller's, and outlives the transport.
+        /// </summary>
+        public static NodeTransport OverTcp(Uri address, LanDeviceKey own, LanPeerKey rig) =>
+            new NodeTransport(address, socketPath: null, new NodeGrant(), own, rig);
 
         /// <summary>The node listening on <paramref name="socketPath"/>, this machine's own, which needs no grant.</summary>
         public static NodeTransport OverSocket(string socketPath) => new NodeTransport(NodeSocket.BaseAddress, socketPath, new NodeGrant());
@@ -52,6 +72,26 @@ namespace TianWen.RemoteClient
         /// </summary>
         public HttpClient CreateHttpClient()
         {
+            if (SocketPath is null && _rig is not null)
+            {
+                // Handed to the grant's handler, and that to the client, which disposes both. Nulled once handed on.
+                SocketsHttpHandler? encrypted = CreateEncryptedHandler(DecompressionMethods.Brotli | DecompressionMethods.GZip);
+                NodeGrant.Handler? grantedOver = null;
+                try
+                {
+                    grantedOver = new NodeGrant.Handler(Grant, encrypted);
+                    encrypted = null;
+                    var overEncrypted = new HttpClient(grantedOver) { BaseAddress = BaseAddress, Timeout = NodeTimeouts.ClientBackstop };
+                    grantedOver = null;
+                    return overEncrypted;
+                }
+                finally
+                {
+                    grantedOver?.Dispose();
+                    encrypted?.Dispose();
+                }
+            }
+
             if (SocketPath is null)
             {
                 // Over TCP a client takes a linear frame compressed (P4 part 3 of docs/plans/hardware-in-the-server.md):
@@ -85,22 +125,57 @@ namespace TianWen.RemoteClient
             }
         }
 
+        /// <summary>The handler that carries this transport's connections, where they are not plain TCP; the caller's to dispose.</summary>
+        private SocketsHttpHandler? CreateOwnHandler() =>
+            SocketPath is { } path ? NodeSocket.CreateHandler(path)
+            : _rig is not null ? CreateEncryptedHandler(DecompressionMethods.None)
+            : null;
+
+        /// <summary>
+        /// A handler whose every connection is encrypted to the rig's key: none goes out before the rig has proved it, and no
+        /// proxy is asked, since it would be connected to in the rig's place. The caller's to dispose.
+        /// </summary>
+        private SocketsHttpHandler CreateEncryptedHandler(DecompressionMethods decompression)
+        {
+            var own = _own ?? throw new InvalidOperationException("No key of this machine to prove");
+            var rig = _rig ?? throw new InvalidOperationException("No key of the rig to ask for");
+            return new SocketsHttpHandler
+            {
+                UseProxy = false,
+                AutomaticDecompression = decompression,
+                ConnectTimeout = ConnectLimit + LanSessionStream.StartLimit + TimeSpan.FromSeconds(1),
+                ConnectCallback = async (context, cancellationToken) =>
+                {
+                    var socket = new Socket(SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
+                    try
+                    {
+                        await socket.ConnectAsync(context.DnsEndPoint, cancellationToken).ConfigureAwait(false);
+                        return await LanSessionStream.AskAsync(new NetworkStream(socket, ownsSocket: true), own, rig, cancellationToken).ConfigureAwait(false);
+                    }
+                    catch
+                    {
+                        socket.Dispose();
+                        throw;
+                    }
+                },
+            };
+        }
+
         /// <summary>The node's event stream over the same transport, the caller's to dispose.</summary>
         public TianWenEventStream CreateEventStream(ITimeProvider timeProvider, ILogger logger)
         {
-            if (SocketPath is null)
+            // The handler is handed to the invoker, and the invoker to the stream, which disposes it with itself.
+            SocketsHttpHandler? handler = CreateOwnHandler();
+            if (handler is null)
             {
                 return new TianWenEventStream(BaseAddress, timeProvider, logger, grant: Grant);
             }
-
-            // The handler is handed to the invoker, and the invoker to the stream, which disposes it with itself.
-            SocketsHttpHandler? handler = NodeSocket.CreateHandler(SocketPath);
             HttpMessageInvoker? invoker = null;
             try
             {
                 invoker = new HttpMessageInvoker(handler);
                 handler = null;
-                var stream = new TianWenEventStream(BaseAddress, timeProvider, logger, invoker: invoker);
+                var stream = new TianWenEventStream(BaseAddress, timeProvider, logger, invoker: invoker, grant: SocketPath is null ? Grant : null);
                 invoker = null;
                 return stream;
             }
@@ -131,7 +206,7 @@ namespace TianWen.RemoteClient
                 sharedMemory && SocketPath is not null ? $"{FrameStreamWire.CarrierQuery}={FrameStreamWire.SharedMemory}" : null);
             // The handler is handed to the invoker, which disposes it, and the invoker and the socket to the stream: each nulled
             // once handed on, the form CA2000 can follow.
-            SocketsHttpHandler? handler = SocketPath is null ? null : NodeSocket.CreateHandler(SocketPath);
+            SocketsHttpHandler? handler = CreateOwnHandler();
             HttpMessageInvoker? invoker = null;
             ClientWebSocket? socket = null;
             try

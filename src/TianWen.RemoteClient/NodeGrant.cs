@@ -58,6 +58,13 @@ public sealed class NodeGrant
             InnerHandler = new SocketsHttpHandler { AutomaticDecompression = decompression };
         }
 
+        /// <summary>The same over <paramref name="inner"/>, which this disposes with itself.</summary>
+        public Handler(NodeGrant grant, HttpMessageHandler inner)
+        {
+            _grant = grant;
+            InnerHandler = inner;
+        }
+
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             if (_grant.Token is { } token)

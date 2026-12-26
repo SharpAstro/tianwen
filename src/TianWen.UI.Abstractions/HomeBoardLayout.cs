@@ -821,7 +821,8 @@ namespace TianWen.UI.Abstractions
             cells.Add(Layout.Builder.Box(DotSize, DotSize, dot).WFixed(DotSize).HFixed(DotSize));
             cells.Add(TableCell(card.Title, style.BodyText, 2f));
             cells.Add(TableCell(card.Subtitle ?? "", style.DimText, 1.5f, 90f));
-            cells.Add(TableCell(card.Status, style.BodyText, 2f));
+            // Why a rig is not talked to is a sentence (#2981): the column cuts it, so the whole of it is the hover.
+            cells.Add(TableCell(card.Status, style.BodyText, 2f).WithTooltip(card.Status));
             cells.Add(TableCell(card.Progress?.Describe() ?? "", style.DimText, 1.5f, 110f));
             cells.Add(TableCell(card.Cooling is { } cooling ? cooling.Describe() : "", style.DimText, 1.5f, 110f));
             cells.Add(tail.Item1);
@@ -1012,7 +1013,8 @@ namespace TianWen.UI.Abstractions
             Row(Layout.Builder.Text(card.Subtitle ?? "profile unknown", BaseFontSize * 0.85f, words.DimText),
                 DetailRowHeight);
 
-            Row(Layout.Builder.Text(card.Status, BaseFontSize * 0.9f, words.BodyText), StatusRowHeight);
+            // One line; the whole of it is the hover, as why a rig is not talked to is longer than a card (#2981).
+            Row(Layout.Builder.Text(card.Status, BaseFontSize * 0.9f, words.BodyText).WithTooltip(card.Status), StatusRowHeight);
 
             // A limit is the other thing that ends a night while you sleep -- and unlike a flip it may already
             // have, which is why it sits directly under the status and is not gated on the rig running.

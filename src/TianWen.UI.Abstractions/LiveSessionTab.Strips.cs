@@ -179,7 +179,7 @@ namespace TianWen.UI.Abstractions
                 if (RemoteRigActions.DescribeContact(state.Contact, binding: null, timeProvider.GetUtcNow()) is { } quiet)
                 {
                     var quietX = pillX + pillW + pad;
-                    RenderLayout(Layout.Builder.Text(quiet, BaseFontSize, GuiTheme.Palette.Warn, TextAlign.Near, TextAlign.Center),
+                    RenderLayout(Layout.Builder.Text(quiet, BaseFontSize, GuiTheme.Palette.Warn, TextAlign.Near, TextAlign.Center).WithTooltip(quiet),
                         new RectF32(quietX, rect.Y, MathF.Max(0f, rect.X + rect.Width - pad - quietX), rect.Height));
                 }
 
@@ -210,11 +210,13 @@ namespace TianWen.UI.Abstractions
             }
             progressParts += $"  Exp: {LiveSessionActions.FormatDuration(state.TotalExposureTime)}";
 
+            var activity = Layout.Builder.Text(activityText, BaseFontSize, quietText is null ? BodyText : GuiTheme.Palette.Warn,
+                TextAlign.Near, TextAlign.Center);
             var runTree = Layout.Builder.HStack(
                     Layout.Builder.Text(label, BaseFontSize * 0.9f, GuiTheme.InkOn(pillColor), TextAlign.Center, TextAlign.Center)
                         .WFixed(140f).HStar().Bg(pillColor),
-                    Layout.Builder.Text(activityText, BaseFontSize, quietText is null ? BodyText : GuiTheme.Palette.Warn,
-                        TextAlign.Near, TextAlign.Center).WStar(),
+                    // A quiet rig's sentence may be longer than the strip has room for, so it is the hover too.
+                    (quietText is null ? activity : activity.WithTooltip(quietText)).WStar(),
                     Layout.Builder.Text(progressParts, BaseFontSize, DimText, TextAlign.Far, TextAlign.Center).WStar())
                 .WithGap(BasePadding).Pad(BasePadding);
             RenderLayout(runTree, rect);

@@ -6,6 +6,7 @@ using System.Collections.Immutable;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using LAN.Lib;
 using Microsoft.Extensions.Logging;
 using TianWen.Hosting.Api;
 using TianWen.Hosting.Dto;
@@ -317,10 +318,14 @@ namespace TianWen.RemoteClient
         /// then as the latest poll found it. One rule for every view of a rig: its Home card, its Live Session and its
         /// Guider tab.
         /// </summary>
-        public NodeContact Contact => new NodeContact((NodeContactState)Volatile.Read(ref _contactState), LastContactUtc);
+        public NodeContact Contact => new NodeContact((NodeContactState)Volatile.Read(ref _contactState), LastContactUtc,
+            (NodeContactRefusal)Volatile.Read(ref _refusal));
 
         // The contact state, written by the poll loop and read by the render thread.
         private int _contactState = (int)NodeContactState.Connecting;
+
+        // Why the latest poll was refused its encrypted connection, when it was: written and read as the state is.
+        private int _refusal = (int)NodeContactRefusal.None;
 
         /// <summary>
         /// The node's notes, oldest first as its ring keeps them (P5b part 6): the ring as it stood when it was fetched, then
@@ -697,6 +702,15 @@ namespace TianWen.RemoteClient
             var result = await _client.GetSessionStateAsync(Volatile.Read(ref _histories).Cursor, cancellationToken).ConfigureAwait(false);
             var answeredAt = _timeProvider.GetUtcNow();
             var contactBefore = (NodeContactState)Volatile.Read(ref _contactState);
+            var refusal = result.Refusal switch
+            {
+                LanConnectRefusal.AnotherKey => NodeContactRefusal.AnotherKey,
+                LanConnectRefusal.NotEncrypted => NodeContactRefusal.NotEncrypted,
+                // No answer is a machine that is not there, or not yet: said as any other.
+                _ => NodeContactRefusal.None,
+            };
+            // Written before the state, so a view that sees the state finds the reason already there.
+            var refusalBefore = (NodeContactRefusal)Interlocked.Exchange(ref _refusal, (int)refusal);
 
             if (result is { IsSuccess: true, Value: { } state })
             {
@@ -757,7 +771,7 @@ namespace TianWen.RemoteClient
             IsNodeReachable = false;
             LastError = result.Error;
             Volatile.Write(ref _contactState, (int)NodeContactState.NotAnswering);
-            if (contactBefore is not NodeContactState.NotAnswering)
+            if (contactBefore is not NodeContactState.NotAnswering || refusalBefore != refusal)
             {
                 RaiseChanged();
             }

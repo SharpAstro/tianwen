@@ -11,6 +11,7 @@ using System.Net.Http.Json;
 using System.Text.Json.Serialization.Metadata;
 using System.Threading;
 using System.Threading.Tasks;
+using LAN.Lib;
 using TianWen.DAL;
 using TianWen.Hosting.Api;
 using TianWen.Hosting.Dto;
@@ -31,6 +32,12 @@ namespace TianWen.RemoteClient
     /// </summary>
     public readonly record struct NodeResult<T>(T? Value, string? Error, int StatusCode)
     {
+        /// <summary>
+        /// Why the encrypted connection to a rig whose key this client holds did not come about (#2981), when that is why the
+        /// request failed; null for every other failure.
+        /// </summary>
+        public LanConnectRefusal? Refusal { get; init; }
+
         /// <summary>True when the server returned a payload.</summary>
         public bool IsSuccess => Error is null;
 
@@ -1257,9 +1264,11 @@ namespace TianWen.RemoteClient
                 // Unreachable host, DNS failure, or the request outrunning its budget. All mean "no
                 // answer", and the UI surfaces this text verbatim, so name the timeout rather than
                 // passing on OperationCanceledException's contentless message.
+                // HTTP wraps what ended the connection, a rig that did not prove its key included.
+                var refused = LanConnectRefusedException.In(ex);
                 return NodeResult<T>.Fail(
-                    ex is OperationCanceledException ? TimedOut(budget) : ex.Message,
-                    (int)HttpStatusCode.ServiceUnavailable);
+                    ex is OperationCanceledException ? TimedOut(budget) : refused?.Message ?? ex.Message,
+                    (int)HttpStatusCode.ServiceUnavailable) with { Refusal = refused?.Why };
             }
 
             using (response)
