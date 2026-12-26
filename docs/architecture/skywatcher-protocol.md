@@ -152,7 +152,8 @@ neither axis initialised, wherever the mount stands, and an unpowered mount does
   where needed (a board that lost power while connected was never initialised again), writes the last known steps
   with `:E1` / `:E2` and reads them back; `AtHome` keeps the home the encoders read; a sync to a plate solve
   (`SyncRaDecAsync`) restores it too, in the Dec half the mount LAST KNEW, never the counterweight-down guess from the
-  home it reads. Node route: `POST /api/v1/devices/mount/restore-position` (`MountRestorePositionRequestDto`).
+  home it reads, and writes it as a restore does (stop, `:F`, `:E`, read back): a sync sent no `:F`, so on a board that
+  lost power while connected the write-down after it declared the loss again. Node route: `POST /api/v1/devices/mount/restore-position` (`MountRestorePositionRequestDto`).
 - **In a run** (`Session.PositionLoss.cs`): the poll finds it and asks once ("Sync from last known position" / "End the
   run", physical presence); a yes restores and points the current target again, nobody to ask is the unattended
   answer, and a decline ends the run with the loss as `FailureReason`. A lost mount is never read as a limit stop.
@@ -332,7 +333,7 @@ gone every one of them throws an `IOException`, and a connect opens the mount ag
 | `IsSlewingAsync` | `:f1`, `:f2`; may send a refinement pass and the tracking start | throws `IOException` (#1956): `QueryAxisStatusAsync` faults a connected axis whose `:f` gives no valid reply, as GSServer's `SlewFault` does. It used to answer "stopped, not tracking", which ended a slew-wait mid-slew |
 | `IsTrackingAsync` | `:f1` | throws `IOException`, as above. It used to answer `false`, and an RA pulse then took the stopped-axis branch and its verified `:K1` stopped tracking |
 | `SetTrackingAsync(true)` | `:f1`, then `:I1`, or `:G1` `:I1` `:J1` | a lost `:f1` throws `IOException`; silently does nothing while CPR or the timer frequency is 0 |
-| `SetTrackingAsync(false)`, `AbortSlewAsync`, `SyncRaDecAsync`, `CameraSnapAsync`, guide-rate setters | `:K1`; `:L1` `:L2`; `:E1` `:E2`; `:O1`; `:P1` (`:P2` for Dec) | best-effort: logged, returns; a sync updates the cache as though it took |
+| `SetTrackingAsync(false)`, `AbortSlewAsync`, `SyncRaDecAsync`, `CameraSnapAsync`, guide-rate setters | `:K1`; `:L1` `:L2`; `:E1` `:E2`; `:O1`; `:P1` (`:P2` for Dec) | best-effort: logged, returns; a sync updates the cache as though it took. A sync of a mount that lost its position reads back what it wrote and throws where it did not take |
 | `GetRightAscensionAsync`, `GetDeclinationAsync`, `GetTargetRightAscensionAsync`, `GetTargetDeclinationAsync`, `GetHourAngleAsync` | `:j1` / `:j2` (the target getters read the current position) | throws `IOException` (`ReadStepsAsync`, since 12.0). They answered with the steps of the last good read, converted at the current LST, so a stale RA drifted, and a goto was counted from them. A non-hex `=` reply throws `FormatException`, not transient |
 | `GetAxisPositionAsync` | `:j` | throws `IOException`, as above. `null` is "no encoder data", for a mount that is not connected |
 | `GetAxisAngleAsync` | `:j` | throws `IOException`, as above; `null` stays the answer of an alt-az mount, one with CPR 0 and one that lost its position. It was `null` here too, so the limit fell back to the hour angle |
@@ -397,9 +398,13 @@ Tests: `SkywatcherProtocolTests`, `SkywatcherAxisStatusTests`, `SkywatcherParkTe
 `SessionPositionLossTests`, `NodeMountPositionLossTests`), `SkywatcherGssOracleTests`, `SkywatcherPulseRestoreTests`,
 `SkywatcherGuideRateTests`, `SkywatcherSerialProbeTests`, `FakeSkywatcherMountDriverTests`.
 
-`SkywatcherLinkFaultTests` runs each operation with the link failing at every exchange in turn (`LossySkywatcherLink`: the
-command lost, only its reply lost, or the power cut before it). A lost exchange must be made good or thrown; the commands
-for which that does not hold yet are named in its `KnownGaps`, and closing one means deleting it there.
+`SkywatcherLinkFaultTests` runs the operations that change what the mount does or knows with the link failing at every
+exchange in turn (`LossySkywatcherLink`: the command lost, only its reply lost, or the power cut before it). A lost
+exchange must be made good or thrown; the commands for which that does not hold yet are named in its `KnownGaps`, and
+closing one means deleting it there. A guide pulse is also judged by how far its axis travelled. Without a row of their
+own: the status reads, `UnparkAsync` (sends nothing), disconnect, `SetTrackingSpeedAsync` (tracking on), the RA guide
+rate setter (the Dec one sends its `:P1` and then `:P2`), a restore to `AtHome` (the commands of `LastKnown`), and pulses
+East and South (those of West and North with the other direction).
 
 ## Known issues
 
@@ -409,7 +414,9 @@ for which that does not hold yet are named in its `KnownGaps`, and closing one m
   at 0, after which slews throw `InvalidOperationException` and `SetTrackingAsync(true)` does nothing.
 - **A lost stop is only logged.** `:L1` / `:L2` of an abort, and the `:K` that ends tracking or a jog, go out once
   (`SendCommandAsync`), so where one does not arrive the axis runs on and the caller takes it for stopped; a pulse's `:K` is
-  verified. The same holds for `:E` of a sync and for the commands that start an axis. All are in `SkywatcherLinkFaultTests.KnownGaps`.
+  verified. The same holds for `:E` of a sync, for the commands that start an axis (tracking, a jog, the RA half of a
+  meridian flip, a guide pulse, which then returns as if it had moved the mount), for the guide rate's `:P` and for the
+  camera snap's `:O1`. All are in `SkywatcherLinkFaultTests.KnownGaps`.
 - **A power cut during a guide pulse can be seen up to a minute late** on a board that turns an axis it has not initialised, as the
   fake does: both encoders then no longer read exactly home, which is what makes a poll ask. A move is refused at once all the same.
 - **Two stop-waits time out silently**: `StopAxisAndWaitAsync` and the Dec micro-goto wait log after 3.5 s
