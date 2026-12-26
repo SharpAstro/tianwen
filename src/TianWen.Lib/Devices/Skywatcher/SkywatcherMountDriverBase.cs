@@ -2329,13 +2329,13 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
             using (await port.WaitAsync(cancellationToken))
             {
                 var (_, reply) = await ExchangeAsync(port, cmd, axis, data, attempt, cancellationToken);
-                if (reply is ['=', _, ..] or ['!', ..])
+                if (reply is "=")
+                {
+                    _repliesOwed++; // what a command before it was answered: a question is answered with data, and that is still to come
+                }
+                else if (reply is not null)
                 {
                     return reply;
-                }
-                if (reply is not null)
-                {
-                    _repliesOwed++; // noise, or the rest of a reply that was cut short: a question is answered with data, and that is still to come
                 }
             }
 
@@ -2444,18 +2444,32 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
             : (false, null);
     }
 
+    /// <summary>The most that one read passes over, so that a line that never falls quiet does not hold it.</summary>
+    private const int MaxNoise = 8;
+
+    /// <summary>
+    /// The next reply, or null where none comes in its time. One begins with <c>=</c> or <c>!</c>. Anything else is noise, or the rest of one that was cut short, and is passed over.
+    /// </summary>
     private async ValueTask<string?> ReadReplyAsync(ISerialConnection port, CancellationToken cancellationToken)
     {
-        var reply = await port.TryReadTerminatedAsync(CrTerminator, cancellationToken);
-        if (reply is not null)
+        for (var passedOver = 0; passedOver < MaxNoise; passedOver++)
         {
-            _repliesOwed--;
+            var reply = await port.TryReadTerminatedAsync(CrTerminator, cancellationToken);
+            if (reply is ['=' or '!', ..])
+            {
+                _repliesOwed--;
+                return reply;
+            }
+            if (reply is null)
+            {
+                if (port.ReplyTimeout >= BoardReplyTimeout && !cancellationToken.IsCancellationRequested)
+                {
+                    _repliesOwed = 0; // what has not come by now does not come
+                }
+                return null;
+            }
         }
-        else if (port.ReplyTimeout >= BoardReplyTimeout && !cancellationToken.IsCancellationRequested)
-        {
-            _repliesOwed = 0; // what has not come by now does not come
-        }
-        return reply;
+        return null;
     }
 
     private async ValueTask<SkywatcherAck> SendCommandRawAsync(char cmd, char axis, string? data, int attempt, CancellationToken cancellationToken)
@@ -2569,7 +2583,8 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
                 return TimeProvider.GetTimestamp();
             }
 
-            var isUnderWay = await isTaken(cancellationToken);
+            // A refusal says itself that it was not.
+            var isUnderWay = ack.Response is null && await isTaken(cancellationToken);
             Logger.LogWarning("Skywatcher command :{Cmd}{Axis} was not acknowledged (response {Ack}) on attempt {Attempt} of {Attempts}, and was {Outcome}",
                 cmd, axis, ack.Response ?? "<none>", attempt, ExchangeAttempts, isUnderWay ? "taken all the same" : "not taken");
             if (isUnderWay)

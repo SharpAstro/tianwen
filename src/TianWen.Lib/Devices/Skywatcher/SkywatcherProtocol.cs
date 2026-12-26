@@ -186,7 +186,7 @@ internal static class SkywatcherProtocol
     /// </summary>
     /// <remarks>
     /// No longer than the 24 bits it is sent in, which is as slow as a board turns. A longer one lost its upper bits on the way and turned the axis at any rate: the
-    /// thousandth of sidereal that is to hold RA still, 0.13 of it on an EQ8-R.
+    /// thousandth of sidereal that is to hold RA still, on a board whose timer is fast for its steps per turn.
     /// </remarks>
     internal static uint ComputeT1Preset(uint tmrFreq, uint cpr, double speedDegPerSec, bool highSpeed, uint highSpeedRatio)
     {

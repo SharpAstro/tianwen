@@ -405,7 +405,12 @@ that had not said how many steps it turns came up connected and then neither sle
 takes none of them you are told that it did not. With it:
 - a sync of a mount that tracks stops it for a moment first. Sky-Watcher's own document says that a mount takes a sync only while it stands, and TianWen
   counted it as done without looking;
-- a slew that failed is over. The mount used to set out after all the next time it was asked where it is;
+- a slew that the mount did not take is said to have failed, and is over. TianWen took it for finished, with the mount where it had been, or sent it after all the
+  next time it asked where the mount is;
+- a guide pulse is as long as it was asked for, also where the answer to its start gets lost;
+- an eastward guide pulse at a guide rate of 1.0x holds RA all but still, as it is meant to. Where a mount's clock is fast for its gearing, RA turned on at some
+  other speed;
+- an answer that comes late, over a slow line, is no longer taken for the answer to the next question;
 - a mount that lost its power is noticed the next time it is asked, where it could take a minute after a guide pulse;
 - a camera on the mount's shutter port has its shutter closed when the exposure is cancelled.
 

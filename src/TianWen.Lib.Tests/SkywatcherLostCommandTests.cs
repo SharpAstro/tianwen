@@ -354,13 +354,14 @@ public sealed class SkywatcherLostCommandTests(ITestOutputHelper output) : IDisp
     }
 
     /// <summary>
-    /// What comes first is the rest of a reply that was cut short, or what a command before it was answered. A question is answered with data, so it is asked again, and the second
-    /// answer to it is not taken for where Dec stands.
+    /// What comes first is the rest of a reply that was cut short, which is passed over, or what a command before it was answered. A question is answered with data, so it is
+    /// asked again then, and the second answer to it is not taken for where Dec stands.
     /// </summary>
     [Theory(Timeout = 30_000)]
     [InlineData("02F")]
+    [InlineData("")]
     [InlineData("=")]
-    public async Task AQuestionIsAskedAgainWhereWhatComesIsNoAnswer(string noise)
+    public async Task WhatIsNoAnswerToAQuestionIsNotTakenForOne(string noise)
     {
         var ct = TestContext.Current.CancellationToken;
         var rig = await ConnectAsync(isTracking: false, ct);
@@ -369,6 +370,121 @@ public sealed class SkywatcherLostCommandTests(ITestOutputHelper output) : IDisp
 
         (await rig.Mount.GetAxisPositionAsync(TelescopeAxis.Primary, ct)).ShouldBe(rig.Board.Steps.Ra);
         (await rig.Mount.GetAxisPositionAsync(TelescopeAxis.Seconary, ct)).ShouldBe(rig.Board.Steps.Dec);
+    }
+
+    /// <summary>
+    /// A board that does not know the question for its rate is taken to have the pulse's where the answer to that was lost: sent again, the pulse of one that had it would be twice
+    /// as long. A correction that was not made is made after the next frame.
+    /// </summary>
+    [Theory(Timeout = 30_000)]
+    [InlineData(LinkFault.ReplyLost)]
+    [InlineData(LinkFault.CommandLost)]
+    public async Task APulseIsNotStartedAgainOnABoardThatDoesNotSayItsRate(LinkFault fault)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var rig = await ConnectAsync(isTracking: true, ct);
+        rig.Board.InjectCommandFault('i', '1', occurrences: int.MaxValue, response: "!0\r");
+        var rates = 0;
+        rig.Link.WatchCommands(sent => sent.StartsWith(":I1", StringComparison.Ordinal) && rates++ == 0 ? fault : LinkFault.None);
+
+        await rig.Mount.StartPulseGuideAsync(GuideDirection.West, TimeSpan.FromSeconds(1), ct);
+        while (await rig.Mount.IsPulseGuidingAsync(ct))
+        {
+            await Task.Delay(1, ct);
+        }
+
+        rates.ShouldBe(2, "the pulse's, and the sidereal one");
+        rig.IsTrackingAtSidereal.ShouldBeTrue();
+    }
+
+    /// <summary>A refusal says itself that the rate was not taken. A board that does not know the question would be taken to have it.</summary>
+    [Fact(Timeout = 30_000)]
+    public async Task NothingIsAskedAboutARateThatWasRefused()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var rig = await ConnectAsync(isTracking: true, ct);
+        rig.Link.Watch();
+        rig.Board.InjectCommandFault('I', '1', occurrences: Tries, response: "!3\r");
+
+        await Should.ThrowAsync<SkywatcherDriverException>(async () => await rig.Mount.StartPulseGuideAsync(GuideDirection.West, TimeSpan.FromSeconds(1), ct));
+
+        rig.Link.Sent.ShouldNotContain(":i1");
+        rig.IsTrackingAtSidereal.ShouldBeTrue();
+    }
+
+    /// <summary>It came after its question had been given up on, and nobody was asking anything. It is still there when the next question goes out.</summary>
+    [Fact(Timeout = 30_000)]
+    public async Task AReplyThatCameWhenNobodyWaitedIsThrownAway()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var rig = await ConnectAsync(isTracking: false, ct);
+        rig.Link.Latency = TimeSpan.FromSeconds(10);
+        await Should.ThrowAsync<IOException>(async () => await rig.Mount.GetAxisPositionAsync(TelescopeAxis.Primary, ct));
+        rig.Clock.Advance(rig.Link.Latency);
+        rig.Link.Latency = TimeSpan.Zero;
+
+        (await rig.Mount.GetAxisPositionAsync(TelescopeAxis.Seconary, ct)).ShouldBe(rig.Board.Steps.Dec);
+    }
+
+    /// <summary>
+    /// The target moves on with the sky while a goto is under way, so it is sent again from where it ended. Where the board does not take that, the poll that asked is not told of a
+    /// goto that failed: the next one sends it again.
+    /// </summary>
+    [Fact(Timeout = 30_000)]
+    public async Task ACorrectionOfAGotoThatIsNotTakenIsSentByTheNextPoll()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var rig = await ConnectAsync(isTracking: false, ct);
+        var ra = CoordinateUtils.ConditionRA(await rig.Mount.GetSiderealTimeAsync(ct) - 1);
+        await rig.Mount.BeginSlewRaDecAsync(ra, 10, ct);
+        var lost = 0;
+        rig.Link.WatchCommands(sent => sent.StartsWith(":G1", StringComparison.Ordinal) && lost++ < Tries ? LinkFault.CommandLost : LinkFault.None);
+
+        (await rig.Mount.WaitForSlewCompleteAsync(ct)).ShouldBeTrue();
+
+        lost.ShouldBeGreaterThan(Tries, "premise: the correction was lost, and sent again");
+        // The first pass takes ten seconds and ends 150 arcsec behind the sky. This board stands from the end of a pass until the poll that finds it there.
+        (await rig.Mount.GetRightAscensionAsync(ct)).ShouldBe(ra, 60 / 3600.0 / 15);
+    }
+
+    /// <summary>Taken for a refusal, noise had the command sent again, and answered twice.</summary>
+    [Fact(Timeout = 30_000)]
+    public async Task NoiseIsNoRefusal()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var rig = await ConnectAsync(isTracking: false, ct);
+        rig.Link.Watch();
+        rig.Link.Latency = TimeSpan.FromMilliseconds(100);
+        rig.Link.NoiseAhead = "02F";
+
+        await rig.Mount.SetGuideRateDeclinationAsync(0.5 * SiderealDegPerSec, ct);
+
+        rig.Link.NoiseAhead.ShouldBeNull("premise");
+        rig.Link.Sent.ShouldBeUnique();
+    }
+
+    /// <summary>A pulse that is over by the time the driver knows that its start was taken is ended then, not held for less than nothing.</summary>
+    [Theory(Timeout = 30_000)]
+    [InlineData(GuideDirection.West, ":I1")]
+    [InlineData(GuideDirection.North, ":J2")]
+    public async Task APulseThatIsOverBeforeItsStartIsKnownEndsThen(GuideDirection direction, string start)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var rig = await ConnectAsync(isTracking: true, ct);
+        var isLost = false;
+        rig.Link.WatchCommands(sent => !isLost && (isLost = sent.StartsWith(start, StringComparison.Ordinal)) ? LinkFault.ReplyLost : LinkFault.None);
+        var asked = rig.Clock.GetUtcNow();
+
+        await rig.Mount.StartPulseGuideAsync(direction, TimeSpan.FromMilliseconds(100), ct);
+        while (await rig.Mount.IsPulseGuidingAsync(ct))
+        {
+            await Task.Delay(1, ct);
+        }
+
+        isLost.ShouldBeTrue("premise");
+        (rig.Clock.GetUtcNow() - asked).ShouldBeLessThan(TimeSpan.FromSeconds(1));
+        rig.IsTrackingAtSidereal.ShouldBeTrue();
+        (await rig.Link.IsRunningAsync('2', ct)).ShouldBeFalse();
     }
 
     /// <summary>
