@@ -149,10 +149,36 @@ public sealed class SkywatcherPositionLossTests(ITestOutputHelper output) : IDis
         rig.Board.PowerCycle();
         await rig.Driver.ConnectAsync(ct);
 
+        await ShouldKeepItsHalfInASyncAsync(rig, target.Dec, before, ct);
+    }
+
+    /// <summary>
+    /// The sync itself is the first to find the power gone. A read of the position does not, and leaves the driver with the home that the board reads now.
+    /// </summary>
+    [Theory(Timeout = 30_000)]
+    [InlineData(Melbourne, 145.1775)]
+    [InlineData(Vienna, 16.3)]
+    public async Task ASyncThatFindsThePowerGoneKeepsThePierSideTheMountLastKnew(double latitude, double longitude)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var rig = await ConnectAsync(latitude, longitude, ct);
+        var target = await GotoEastAsync(rig, ct);
+        await rig.Driver.SetTrackingAsync(false, ct);
+        await rig.Driver.GetDeclinationAsync(ct);
+        var before = rig.Board.Steps;
+        rig.Board.PowerCycle();
+        await rig.Driver.GetDeclinationAsync(ct);
+        rig.Driver.PositionLoss.ShouldBeNull("premise: nobody has found it yet");
+
+        await ShouldKeepItsHalfInASyncAsync(rig, target.Dec, before, ct);
+    }
+
+    private static async Task ShouldKeepItsHalfInASyncAsync(Rig rig, double dec, (int Ra, int Dec) before, CancellationToken ct)
+    {
         // The solve finds the mount half an hour WEST of the meridian, through the pole: an unflipped rig that tracked past the
         // meridian. There the counterweight-down guess is the other half, so only the half the mount last knew is right.
         var lst = await rig.Driver.GetSiderealTimeAsync(ct);
-        await rig.Driver.SyncRaDecAsync(CoordinateUtils.ConditionRA(lst - 0.5), target.Dec, ct);
+        await rig.Driver.SyncRaDecAsync(CoordinateUtils.ConditionRA(lst - 0.5), dec, ct);
 
         rig.Driver.PositionLoss.ShouldBeNull("a sync says where the mount is");
         (rig.Board.Steps.Dec / 9024000.0 * 360.0).ShouldBe(before.Dec / 9024000.0 * 360.0, 0.01,

@@ -557,6 +557,35 @@ public sealed class SkywatcherLostCommandTests(ITestOutputHelper output) : IDisp
         rig.Mount.PositionLoss.ShouldBeNull("it was restored since");
     }
 
+    /// <summary>A poll asks one axis after the other. What the first said can be from before a restore that has ended by the time the second has answered.</summary>
+    [Fact(Timeout = 30_000)]
+    public async Task APollThatARestoreOvertakesFindsNoLoss()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var rig = await ConnectAsync(isTracking: false, ct);
+        rig.Board.PowerCycle();
+        await rig.Mount.IsSlewingAsync(ct);
+        rig.Mount.PositionLoss.ShouldNotBeNull("premise: a poll found it");
+        var isRestored = false;
+        rig.Link.Watch(exchange =>
+        {
+            if (exchange is 0)
+            {
+                rig.Link.DoBeforeTheNext(async () =>
+                {
+                    await rig.Mount.RestorePositionAsync(MountPositionRestore.LastKnown, ct);
+                    isRestored = true;
+                });
+            }
+            return LinkFault.None;
+        });
+
+        await rig.Mount.IsSlewingAsync(ct);
+
+        isRestored.ShouldBeTrue("premise");
+        rig.Mount.PositionLoss.ShouldBeNull("it was restored since");
+    }
+
     /// <summary>The power goes while nobody is connected, and the board comes back reading one step off its home.</summary>
     private static async Task LosePowerAStepOffHomeAsync(Rig rig, CancellationToken cancellationToken)
     {

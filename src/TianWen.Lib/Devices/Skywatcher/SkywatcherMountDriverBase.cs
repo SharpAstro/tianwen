@@ -238,10 +238,11 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
     /// Declares a power loss that a status reply shows (<see cref="LostPowerWhileConnectedAsync"/>). Every <c>:f</c> says whether the axis is still initialised, so the next
     /// look at the mount finds it, whatever the encoders read by then: a guide pulse that goes on behind the cut can turn an axis a few steps off the home it reads.
     /// Not while a first connect is still asking for the steps per turn: it looks for itself, before it initialises the axes.
+    /// The axes are asked once more, since a restore may have ended since that reply.
     /// </summary>
     private async ValueTask NoticePowerLossAsync(bool isInitialised, CancellationToken cancellationToken)
     {
-        if (!isInitialised && _cprRa != 0 && _cprDec != 0 && Volatile.Read(ref _positionLoss) is null)
+        if (!isInitialised && _cprRa != 0 && _cprDec != 0 && Volatile.Read(ref _positionLoss) is null && !await AxesInitialisedAsync(cancellationToken))
         {
             await LostPowerWhileConnectedAsync(cancellationToken);
         }
@@ -949,6 +950,11 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
     {
         EnsureEquatorialAlignment("Sync to RA/Dec");
 
+        // Asked before anything is worked out, since this is what finds that the mount has lost its power. The encoders read home then, whichever half it is in.
+        var stops = TrackingStops;
+        var wasTracking = await IsTrackingAsync(cancellationToken);
+        await ReadPositionsAsync(cancellationToken);
+
         // A sync says where the mount already IS, so it stays in the half the Dec encoder is in: the
         // straight solution for a mount that has flipped (or sits at home), the through-the-pole one
         // for a mount that has not. Choosing by the target's hour angle here would teleport the model
@@ -966,15 +972,18 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
 
         // Set encoder positions. "Motor must be full stopped", says Sky-Watcher's command set of :E: a board refuses that of a tracking mount (!2), and only the log
         // would say that the sync was lost. GSServer's SyncToTargetRaDec stops both axes for it too.
-        var stops = TrackingStops;
-        var wasTracking = await IsTrackingAsync(cancellationToken);
-        await ReadPositionsAsync(cancellationToken);
         var (raSteps, decSteps) = SkyToSteps(ra, dec, pointingState);
         var (raRead, decRead) = (_posRa, _posDec);
         try
         {
             await StopAxisAndWaitAsync('1', cancellationToken);
             await StopAxisAndWaitAsync('2', cancellationToken);
+            // A board that lost its power moves nothing before its axes are initialised, and the next look at it would find the position lost again.
+            if (Volatile.Read(ref _positionLoss) is not null
+                && (!await InitialiseAxisAsync('1', cancellationToken) || !await InitialiseAxisAsync('2', cancellationToken)))
+            {
+                throw new InvalidOperationException($"{Name} did not take the sync: its axes are not initialised");
+            }
             // An axis that ran went on until it stood, and where it points went with it. However long that took, it is as many steps further.
             await ReadPositionsAsync(cancellationToken);
             raSteps += _posRa - raRead;
