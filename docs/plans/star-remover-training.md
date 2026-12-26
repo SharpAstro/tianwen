@@ -1171,7 +1171,7 @@ Two things follow.
 - **Few stars are left.** The shipped model leaves 3 in 1,000 to be seen and r27b seed 1 2.5, where places without a source read so 1.5 times in
   1,000. Neither is the better one everywhere: r27b leaves fewer on seven of the photos and more on five, among them the nebulae of the Tarantula, the
   Small Magellanic Cloud and the Lobster. On M83 it left 13 of the 173 burnt-out stars and the shipped model none.
-- **Much is lost that is no star.** Of 2,219 such sources, nearly all small galaxies and knots of nebula, the shipped model takes more than four fifths of the light of
+- **Much is lost that is no star.** Of 2,219 such sources (small galaxies, knots of nebula, clusters) the shipped model takes more than four fifths of the light of
   1,947 and r27b of 1,908. Nothing had counted them before.
 
 What to do about each has an issue: they are set aside before the model runs (#2972), and what is still seen on bright nebula is filled from its
