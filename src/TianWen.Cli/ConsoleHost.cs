@@ -56,6 +56,15 @@ internal sealed class ConsoleHost(
         }
     }
 
+    public void WriteMarkdown(string markdown)
+    {
+        var to = output ?? System.Console.Out;
+        foreach (var line in MarkdownRenderer.RenderLines(markdown, Terminal.Size.Width, Terminal.ColorMode))
+        {
+            to.WriteLine(line);
+        }
+    }
+
     public string? ReadLine() => System.Console.ReadLine();
 
     public void WriteError(string message)

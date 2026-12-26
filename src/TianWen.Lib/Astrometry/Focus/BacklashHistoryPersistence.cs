@@ -42,14 +42,10 @@ public static class BacklashHistoryPersistence
     /// Returns the JSON file path for a given focuser's backlash history, keyed by <see cref="DeviceBase.DeviceId"/>. That
     /// ID does NOT survive a COM-port change for a focuser with no hardware identity (<c>GeminiFocuser_COM3</c>,
     /// <c>QFOC_COM4</c>), so a profile that follows one to its new port carries the history with it
-    /// (<see cref="FollowMovedFocusersAsync"/>, #1744). The id is what the device's URI says, so it goes into the name as a
-    /// file name only (<see cref="IExternal.GetSafeFileName"/>).
+    /// (<see cref="FollowMovedFocusersAsync"/>, #1744).
     /// </summary>
     private static string PathFor(IExternal external, string focuserDeviceId)
-    {
-        var dir = external.ProfileFolder.CreateSubdirectory(SubDirectory);
-        return Path.Combine(dir.FullName, external.GetSafeFileName(focuserDeviceId + ".json"));
-    }
+        => DeviceFile.PathFor(external, external.ProfileFolder.CreateSubdirectory(SubDirectory), focuserDeviceId, ".json");
 
     public static Task SaveAsync(
         IExternal external,

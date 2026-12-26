@@ -1056,9 +1056,9 @@ unchanged, with the network behind the mirror.
   second step. Until this, nothing asked a rig for frames and a remote rig's panes stayed empty.
 - **What a node sends has a length here** (`NodeAnswer`): 64 MB of one answer, counted as it comes out of its compression,
   and a failure's words as one line of 1000 characters at most, as they go into the log, a note and the terminal. A mirror
-  keeps so much of a node and no more: its notes and their length, the entries of a history, the sources of frame tokens,
-  and its telescopes' frames together up to the largest frame there is. Only a stream over the socket opens the shared
-  memory a node names. Pinned by `StrangeAnswersTests`, `NodeAnswerTests` and `RemoteSessionMirrorTests`.
+  keeps so much of a node and no more: its notes and their length, the entries of a history, the sources of frame tokens;
+  and it asks for no further telescope's frame once the others' hold as much as the largest frame there is. Only a stream
+  over the socket opens the shared memory a node names. Pinned by `StrangeAnswersTests`, `NodeAnswerTests` and `RemoteSessionMirrorTests`.
 - **A saved sub is its FITS file, on this machine only.** `SavedFramePathOnThisMachine` hands the node's
   `LastFramePath` only to a mirror that reaches its node over the local socket (`IsOnThisMachine`, set from the
   transport), to read with `Image.TryReadFitsFile`; over TCP the path names a file on another machine, which a file of

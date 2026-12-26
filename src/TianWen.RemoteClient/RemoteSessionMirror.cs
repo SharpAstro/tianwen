@@ -962,7 +962,7 @@ namespace TianWen.RemoteClient
                 }
                 if (SamplesOf(images ?? held, except: i) >= MostPreviewSamples)
                 {
-                    break;
+                    continue;
                 }
                 if (await FetchFrameAsync(source, heldNumber, token, cancellationToken).ConfigureAwait(false) is not { } frame)
                 {
@@ -1045,8 +1045,8 @@ namespace TianWen.RemoteClient
         }
 
         /// <summary>
-        /// The most samples the frames of the telescopes hold together, as many as the largest frame there is: the node says how
-        /// many telescopes it has. One beyond that shows no frame. A test sets it lower.
+        /// Once the frames of the other telescopes hold this many samples together, as many as the largest frame there is, none
+        /// is asked for a further one: the node says how many telescopes it has. A test sets it lower.
         /// </summary>
         internal long MostPreviewSamples { get; init; } = FrameWire.MostSamples;
 

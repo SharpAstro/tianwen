@@ -38,7 +38,12 @@ public interface IConsoleHost
 
     ITimeProvider TimeProvider { get; }
 
+    /// <summary>Prints text, and text only: a control character in it is printed as a blank (<see cref="TerminalWords"/>).</summary>
     void WriteScrollable(string content, bool newLine = true);
+
+    /// <summary>Prints a Markdown document in the terminal's colours and width. What is in the document is words too: every
+    /// escape sequence in its lines is the renderer's.</summary>
+    void WriteMarkdown(string markdown);
 
     string? ReadLine();
 
