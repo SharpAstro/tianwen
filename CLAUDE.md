@@ -308,7 +308,7 @@ the planetary stacker.
   (`PixelRejection.MarkAbsent`).
 - **A bad-pixel mask judges a photosite against its same-colour neighbours** (`BadPixelDetection`); no known defect is a
   star (`FrameRegistration.DetectAsync(knownBad:)`), and a stack that demosaics repairs it in every frame first (`WarpToCanvasAsync(knownBad:)`, #453).
-  The flat recipe is in `InputSetFingerprint`.
+  A night that no dark fits reads its hot photosites off another dark of its camera, never subtracted (`BestDefectDark`). The flat recipe is in `InputSetFingerprint`.
 - **A cached master is taken only where it states its frames, what is in them and a flat's pedestal** (`MasterFrameBuilder.IsBuiltFrom`), never by
   its file name; two cameras never share one (`MasterGroupKey.Camera`).
 - **A frame's kind is its own word, else its folder's name's, and the scan says which** (`FolderFrameKind`, `ScanFramesAsync`); no reader of the

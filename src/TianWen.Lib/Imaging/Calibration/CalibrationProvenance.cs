@@ -23,13 +23,16 @@ namespace TianWen.Lib.Imaging.Calibration;
 /// corrections their own software had already applied, so none of those was applied again), null when
 /// they carried none. A session calibrated before it reached the archive is calibrated, and this is the
 /// record that says so where the master slugs are empty.</param>
+/// <param name="DefectDark">Slug of the dark that only said which photosites are hot, because none could be subtracted
+/// (<see cref="Dataset.CalibrationResolver.BestDefectDark"/>); null when a dark was applied, or the camera has none.</param>
 public sealed record CalibrationProvenance(
     string? Dark = null,
     string? Flat = null,
     string? Bias = null,
     string? DarkBias = null,
-    string? PreCalibrated = null)
+    string? PreCalibrated = null,
+    string? DefectDark = null)
 {
     /// <summary>True when nothing was recorded, so an empty record need not be stored.</summary>
-    public bool IsEmpty => Dark is null && Flat is null && Bias is null && DarkBias is null && PreCalibrated is null;
+    public bool IsEmpty => Dark is null && Flat is null && Bias is null && DarkBias is null && PreCalibrated is null && DefectDark is null;
 }

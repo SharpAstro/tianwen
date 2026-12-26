@@ -74,7 +74,8 @@ internal sealed record LightGroupPlan(
 /// <param name="Dark">The dark's index, or -1.</param>
 /// <param name="Flat">The flat's index, or -1.</param>
 /// <param name="Bias">The bias's index, or -1: taken only with no dark, to carry the pedestal.</param>
-internal readonly record struct GroupCalibrationChoice(CalibrationApplied PreCalibrated, bool MixedCalStat, int Dark, int Flat, int Bias)
+/// <param name="DefectDark">With no dark: the index of the one that says which photosites are hot, or -1. It is never subtracted (#453).</param>
+internal readonly record struct GroupCalibrationChoice(CalibrationApplied PreCalibrated, bool MixedCalStat, int Dark, int Flat, int Bias, int DefectDark = -1)
 {
     /// <summary>The lights arrive with their bias or dark already out, so no bias stands in for the pedestal.</summary>
     public bool PedestalAlreadyOut => (PreCalibrated & (CalibrationApplied.Bias | CalibrationApplied.Dark)) != CalibrationApplied.None;
@@ -256,6 +257,21 @@ internal static class StackCalibration
         return best;
     }
 
+    // The dark that says which photosites are hot where none can be subtracted, by the dataset's own rule (CalibrationResolver.DefectDarkPenalty); -1 for none.
+    private static int DefectDarkOf<T>(IReadOnlyList<T> darks, Func<T, MasterGroupKey> keyOf, Func<T, DateTimeOffset> dateOf, MasterGroupKey lightKey, DateTimeOffset lightDate)
+    {
+        var (best, least) = (-1, double.PositiveInfinity);
+        for (var i = 0; i < darks.Count; i++)
+        {
+            if (CalibrationResolver.DefectDarkPenalty(keyOf(darks[i]), dateOf(darks[i]), lightKey, lightDate) is { } penalty
+                && (penalty < least || (penalty == least && string.CompareOrdinal(keyOf(darks[i]).Slug(), keyOf(darks[best]).Slug()) < 0)))
+            {
+                (best, least) = (i, penalty);
+            }
+        }
+        return best;
+    }
+
     /// <summary>
     /// What <see cref="Match{T}"/> prices a candidate at (lower is better), or null when a gate refuses it: the dimensions and
     /// the camera always; for a dark the exposure band and the gain; for a bias the gain.
@@ -330,7 +346,7 @@ internal static class StackCalibration
         var flat = preCalibrated.HasFlag(CalibrationApplied.Flat)
             ? -1
             : Match(flats, keyOf, dateOf, calKey, StackingPipeline.MasterMatchKind.Flat, groupDate);
-        var choice = new GroupCalibrationChoice(preCalibrated, mixed, dark, flat, -1);
+        var choice = new GroupCalibrationChoice(preCalibrated, mixed, dark, flat, -1, dark < 0 ? DefectDarkOf(darks, keyOf, dateOf, calKey, groupDate) : -1);
         return dark < 0 && !choice.PedestalAlreadyOut
             ? choice with { Bias = Match(biases, keyOf, dateOf, calKey, StackingPipeline.MasterMatchKind.Bias, groupDate, requireGainMatch) }
             : choice;

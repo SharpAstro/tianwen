@@ -1120,6 +1120,21 @@ per rule and points here.
   dark's own noise, and past 1 % (`DefaultMaxMaskedFraction`) a map masked nothing. Now the threshold is raised to where 1 % is
   left. Of the dataset's 138 stacks eleven, of nine nights, had a dark and a map of 0 to 29 photosites, all of cameras without a
   cooler; a cooled camera's map holds some 20,000.
+- **A night that no dark can be subtracted from takes its map of hot photosites from another dark of its camera, whatever that one's exposure, gain and
+  temperature** (`CalibrationResolver.BestDefectDark`, `GroupCalibrationChoice.DefectDark`; #453, 2026-12-27). It is never subtracted, and such a night is not
+  drizzled for it. The Seagull of 2022-02-05 (240 s at -10 C, no dark that fits, two pointings 6 px apart, too near each other for the lights' own map) had no map at
+  all: of the 498 coloured dots of its stack 321 lay on photosites that the camera's other darks hold, 56 would by chance. Any of them would do: each of the camera's 23 darks, of 2022 to 2026,
+  held at least 299 of the 321, but for two of under a second. Those with one to six times the lights' heat held 309 to 320, so the one nearest to twice their heat is taken, exposure and
+  temperature together, a year between them counting as a fifth of a doubling. A dark whose camera is not named is not taken, nor another camera's. Which one it was stands in the
+  provenance (`CalibrationProvenance.DefectDark`), and it is a part of the session's digest.
+- **A masked photosite that a star lies on keeps its own value, as far as the photosites beside it bear it out** (`keepStars`, `OnAStar`; #453,
+  2026-12-27). Its own colour's median comes from two photosites off, where a small star has no light, so it takes the star's top off in that one
+  colour. Under a sky that moves that is another star in every frame; on the Rosette above it was the same one eleven times, and 324 of its 7,584 stars lost
+  a fifth or more of one colour, 140 of them over 60 %. So the eight photosites beside a masked one, of the other colours on a mosaic, are asked: where their middle one stands
+  over its own surroundings by more than one noise (read by blocks of 64 px, for beside a star the nearest ones are its wing), a star is there. The photosite's own value then stays
+  up to seven times that height, and is taken for three times where it is higher, which only a photosite does. Measured on good photosites of that night with a hot
+  one's rest put on them: half of the star tops of 30 to 100 noises come back within 1 % and 8 % of their height, nine in ten between 17 % too dark and 18 % too bright; the
+  plain median loses all of it. Plain sky keeps the plain median, for a bounded value runs dark there, and so does what star detection reads.
 - **A light's `CALSTAT` is a read guard** (#466, `PreCalibration`, `ImageMeta.PreCalibrated`): a correction its own
   software already applied (B, D, F) is never applied again, in the bake (`CalibrationResolver.Choose`) or `stack`;
   the provenance records the letters (`CalibrationProvenance.PreCalibrated`), so such a session reads calibrated.

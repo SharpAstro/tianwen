@@ -158,7 +158,8 @@ internal static class RgbBayerSyntheticFixture
     }
 
     /// <param name="onSensor">What the sensor adds of its own to every dark; null for nothing.</param>
-    public static void WriteSyntheticDarks(string darksDir, Action<float[,]>? onSensor = null)
+    /// <param name="seconds">How long each is exposed; as long as the lights by default.</param>
+    public static void WriteSyntheticDarks(string darksDir, Action<float[,]>? onSensor = null, double seconds = 1.0)
     {
         // 2 noise-only frames at the same exposure / temperature / sensor
         // signature as the lights so MasterFrameBuilder produces a single
@@ -180,7 +181,7 @@ internal static class RgbBayerSyntheticFixture
             {
                 Instrument = "SynthBayer",
                 ExposureStartTime = new DateTimeOffset(2026, 5, 17, 0, 0, i, TimeSpan.Zero),
-                ExposureDuration = TimeSpan.FromSeconds(1),
+                ExposureDuration = TimeSpan.FromSeconds(seconds),
                 FrameType = FrameType.Dark,
                 PixelSizeX = 3.76f,
                 PixelSizeY = 3.76f,

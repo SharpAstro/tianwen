@@ -104,7 +104,7 @@ public static class DatasetSessionLedger
 
     /// <summary>
     /// A digest of the calibration a session CHOSE (<see cref="CalibrationResolver.Choose"/>): for each
-    /// role (dark, flat, flat pedestal, dark bias) the group it resolved to and every frame in it, by
+    /// role (dark, flat, flat pedestal, dark bias, defect dark) the group it resolved to and every frame in it, by
     /// path, size and mtime. So a session is stale when what calibrates it changed, and only then.
     /// </summary>
     /// <remarks>
@@ -123,6 +123,11 @@ public static class DatasetSessionLedger
         AppendGroup(hash, "flat", choice.Flat);
         AppendGroup(hash, "flat-pedestal", choice.FlatPedestal);
         AppendGroup(hash, "dark-bias", choice.DarkBias);
+        // Only where there is one, so a session with a dark of its own keeps the digest it had before #453.
+        if (choice.DefectDark is { } defects)
+        {
+            AppendGroup(hash, "defect-dark", defects);
+        }
         return ContentDigest.Format(hash.GetCurrentHash());
 
         static void AppendGroup(XxHash128 hash, string role, CalibrationResolver.CalGroup? group)

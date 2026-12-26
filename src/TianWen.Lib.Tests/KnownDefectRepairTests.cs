@@ -72,6 +72,42 @@ public sealed class KnownDefectRepairTests(ITestOutputHelper output) : IDisposab
         DotsOf(night, plain).ShouldBe(0);
     }
 
+    /// <summary>
+    /// The Seagull of 2022-02-05: no dark at its exposure and temperature, and two pointings too near each other for the lights to tell a hot photosite from a star. Of its 498
+    /// coloured dots 321 lay on photosites that the camera's other darks hold, which nobody asked.
+    /// </summary>
+    [Fact(Timeout = 120_000)]
+    public async Task ANightThatNoDarkFitsHasItsHotPhotositesFromAnotherDark()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var plain = PlainPlaces((await RegisterAsync([], Still, 8, withDark: false, 8f, ct)).Master);
+
+        var unmasked = await RegisterAsync(plain, Still, 8, withDark: false, 8f, ct);
+        var night = await RegisterAsync(plain, Still, 8, withDark: false, 8f, ct, withAnotherDark: true);
+
+        output.WriteLine($"{plain.Length} hot photosites; dots with no dark: {DotsOf(unmasked, plain)}, with another's map: {DotsOf(night, plain)}");
+        DotsOf(unmasked, plain).ShouldBe(plain.Length, "the lights alone cannot tell, or this night shows nothing");
+        DotsOf(night, plain).ShouldBe(0);
+        // Nothing was subtracted: the sky stands where it stood.
+        Sky(night.Master).ShouldBe(Sky(unmasked.Master), 1f);
+
+        static float Sky(Image stack) => StatisticsHelper.MedianFast([.. stack.GetChannelSpan(1).ToArray().Where(float.IsFinite)]);
+    }
+
+    /// <summary>The same in the stacker a person runs: darks four times as long as the lights are not subtracted, and say which photosites are hot.</summary>
+    [Fact(Timeout = 120_000)]
+    public async Task AStackThatNoDarkFitsHasItsHotPhotositesFromTheDarksThatAreThere()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var plain = PlainPlaces(await StackAsync([], IntegrationStrategyKind.InRamAllFrames, 8f, ct, darkSeconds: 4.0));
+
+        var unmasked = await StackAsync(plain, IntegrationStrategyKind.InRamAllFrames, 0f, ct, darkSeconds: 4.0);
+        var night = await StackAsync(plain, IntegrationStrategyKind.InRamAllFrames, 8f, ct, darkSeconds: 4.0);
+
+        plain.Count(p => IsDot(unmasked, p, reach: 2)).ShouldBe(plain.Length);
+        plain.Count(p => IsDot(night, p, reach: 2)).ShouldBe(0);
+    }
+
     /// <summary>The stacker a person runs, by a strategy that takes warped frames and by the one that demosaics its own.</summary>
     [Theory(Timeout = 120_000)]
     [InlineData(IntegrationStrategyKind.InRamAllFrames)]
@@ -256,29 +292,30 @@ public sealed class KnownDefectRepairTests(ITestOutputHelper output) : IDisposab
     };
 
     private async Task<SessionRegistrar.RegisteredSession> RegisterAsync(
-        ImmutableArray<(int X, int Y)> hot, Func<int, (double, double)> offsetOf, int count, bool withDark, float hotPixelSigma, CancellationToken ct)
+        ImmutableArray<(int X, int Y)> hot, Func<int, (double, double)> offsetOf, int count, bool withDark, float hotPixelSigma, CancellationToken ct, bool withAnotherDark = false)
     {
         var root = _folders.Create("defects").FullName;
         var (lights, darks) = (Directory.CreateDirectory(Path.Combine(root, "LIGHT")).FullName, Directory.CreateDirectory(Path.Combine(root, "DARK")).FullName);
         RgbBayerSyntheticFixture.WriteSyntheticLights(lights, count, int.MaxValue, offsetOf, Hot(hot, withDark ? DarkCurrent * Warmer : DarkCurrent * (Warmer - 1f)));
-        Calibrator? calibrator = null;
-        if (withDark)
+        Image? dark = null;
+        if (withDark || withAnotherDark)
         {
             RgbBayerSyntheticFixture.WriteSyntheticDarks(darks, Hot(hot, DarkCurrent));
-            calibrator = new Calibrator(Dark: await MasterFrameBuilder.BuildDarkMasterAsync(DatasetSyntheticFixtures.ReadFrames(darks, "dark_*.fits"), ct));
+            dark = await MasterFrameBuilder.BuildDarkMasterAsync(DatasetSyntheticFixtures.ReadFrames(darks, "dark_*.fits"), ct);
         }
+        var calibrator = withDark ? new Calibrator(Dark: dark) : null;
         var session = new ImagingSession(lights, "synth/defects", "SynthBayer", "SynthRgb", "", [.. DatasetSyntheticFixtures.ReadFrames(lights, "light_*.fits")]);
-        var registered = await SessionRegistrar.RegisterAsync(session, calibrator, Path.Combine(root, "scratch"), minSubs: 4, hotPixelSigma: hotPixelSigma,
+        var registered = await SessionRegistrar.RegisterAsync(session, calibrator, Path.Combine(root, "scratch"), minSubs: 4, hotPixelSigma: hotPixelSigma, defectDark: withDark ? null : dark,
             logger: new XunitLogger(output), cancellationToken: ct);
         return registered.ShouldNotBeNull();
     }
 
-    private async Task<Image> StackAsync(ImmutableArray<(int X, int Y)> hot, IntegrationStrategyKind strategy, float hotPixelSigma, CancellationToken ct)
+    private async Task<Image> StackAsync(ImmutableArray<(int X, int Y)> hot, IntegrationStrategyKind strategy, float hotPixelSigma, CancellationToken ct, double darkSeconds = 1.0)
     {
         using var workspace = new TempStackingWorkspace();
         var darks = Directory.CreateDirectory(Path.Combine(workspace.RootDir, "DARK")).FullName;
         RgbBayerSyntheticFixture.WriteSyntheticLights(workspace.LightsDir, 8, int.MaxValue, Still, Hot(hot, DarkCurrent * Warmer));
-        RgbBayerSyntheticFixture.WriteSyntheticDarks(darks, Hot(hot, DarkCurrent));
+        RgbBayerSyntheticFixture.WriteSyntheticDarks(darks, Hot(hot, DarkCurrent), darkSeconds);
         var options = new StackingOptions(DataRoot: workspace.RootDir, OutputDir: workspace.OutputDir, ForcedStrategy: strategy, HotPixelSigma: hotPixelSigma);
         await foreach (var result in new StackingPipeline(options, new XunitLogger(output), catalogDb: null).RunAsync(ct))
         {

@@ -692,6 +692,13 @@ public sealed partial class StackingPipeline(
         var pedestalAlreadyOut = choice.PedestalAlreadyOut;
         var (bias, biasKey) = Picked(biasMasters, choice.Bias);
         logger.LogInformation("  dark master: {Dark}", darkKey is null ? "NONE" : darkKey.Slug());
+        // A group that no dark can be subtracted from still has its camera's hot photosites, and another dark of that camera says which they are (#453).
+        var (defectDark, defectDarkKey) = Picked(darkMasters, choice.DefectDark);
+        if (defectDarkKey is not null)
+        {
+            logger.LogInformation("  no dark to subtract; which photosites are hot is read off {Dark}", defectDarkKey.Slug());
+        }
+        var hotDark = dark ?? defectDark;
         logger.LogInformation("  flat master: {Flat}", flatKey is null ? "NONE" : flatKey.Slug());
         if (dark is null && !pedestalAlreadyOut)
         {
@@ -715,7 +722,7 @@ public sealed partial class StackingPipeline(
         // The FLAT's defects join it (BadPixelDetection.BuildMaskFromMasters, the one call the dataset registrar
         // makes too): a photosite far off its own colour's neighbours in the flat is something that was on the
         // sensor while the flats were taken, and dividing by it writes its inverse into every light.
-        var badPixelMask = BadPixelDetection.BuildMaskFromMasters(dark, flat, options.HotPixelSigma, logger);
+        var badPixelMask = BadPixelDetection.BuildMaskFromMasters(hotDark, flat, options.HotPixelSigma, logger);
         if (badPixelMask is not null)
         {
             logger.LogInformation("  calibration bad-pixel mask (dark + flat): {Count} px flagged at sigma={Sigma:F1}",
@@ -1915,7 +1922,7 @@ public sealed partial class StackingPipeline(
         if (nightsMask is { } registrationMask)
         {
             if (badPixelMask is { Length: > 0 } darkMask
-                && (dark ?? flat) is { } master && master.Width == referenceRaw.Width && master.Height == referenceRaw.Height)
+                && (hotDark ?? flat) is { } master && master.Width == referenceRaw.Width && master.Height == referenceRaw.Height)
             {
                 var (shared, regOnly, darkOnly) = BadPixelAccumulator.Overlap(
                     registrationMask[0], darkMask[0], referenceRaw.Width, referenceRaw.Height);
