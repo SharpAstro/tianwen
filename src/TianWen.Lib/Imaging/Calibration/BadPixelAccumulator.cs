@@ -759,19 +759,17 @@ namespace TianWen.Lib.Imaging.Calibration
         private static float SpreadOf(ReadOnlySpan<float> residuals)
         {
             var sample = residuals.ToArray();
-            Array.Sort(sample);
-            var median = sample[sample.Length / 2];
+            var median = StatisticsHelper.NthSmallest(sample, sample.Length / 2);
             for (var i = 0; i < sample.Length; i++)
             {
                 sample[i] = MathF.Abs(sample[i] - median);
             }
-            Array.Sort(sample);
-            if (sample[sample.Length / 2] is > 0f and var mad)
+            if (StatisticsHelper.NthSmallest(sample, sample.Length / 2) is > 0f and var mad)
             {
                 return mad;
             }
-            var firstNonZero = Array.FindIndex(sample, static v => v > 0f);
-            return firstNonZero < 0 ? 0f : sample[firstNonZero + ((sample.Length - firstNonZero) / 2)];
+            var above = Array.FindAll(sample, static v => v > 0f);
+            return above.Length == 0 ? 0f : StatisticsHelper.NthSmallest(above, above.Length / 2);
         }
 
         /// <summary>A subplane's weak bar on dark sky, and how it grows with the light round a photosite (<see cref="SubplaneStridedGrain"/>).</summary>
