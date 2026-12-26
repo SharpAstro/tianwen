@@ -83,7 +83,9 @@ internal static class RgbBayerSyntheticFixture
     /// instead would re-phase the CFA, which a flip does not do, and would exercise a bug rather than
     /// a night.
     /// </summary>
-    public static void WriteSyntheticLights(string lightsDir, int count, int flipFrom)
+    /// <param name="offsetOf">Where the sky lies in a frame, by its number; null dithers as above.</param>
+    /// <param name="onSensor">What the sensor adds of its own to every raw frame, whatever the sky does; null for nothing.</param>
+    public static void WriteSyntheticLights(string lightsDir, int count, int flipFrom, Func<int, (double DX, double DY)>? offsetOf = null, Action<float[,]>? onSensor = null)
     {
         for (var i = 0; i < count; i++)
         {
@@ -91,6 +93,10 @@ internal static class RgbBayerSyntheticFixture
             var (dx, dy) = DitherOffsets[i % DitherOffsets.Length];
             dx += lap * 0.31;
             dy -= lap * 0.23;
+            if (offsetOf is not null)
+            {
+                (dx, dy) = offsetOf(i);
+            }
             var hotCount = HotPixelFrames.Contains(i) ? 1 : 0;
             // SyntheticStarFieldRenderer renders mono Gaussian stars; we
             // hand the buffer to BuildBayerMosaic to overlay an RGGB colour
@@ -120,6 +126,7 @@ internal static class RgbBayerSyntheticFixture
                 mono = Rotate180(mono);
             }
             var bayered = BuildBayerMosaic(mono, DarkLevel);
+            onSensor?.Invoke(bayered);
 
             var meta = new ImageMeta
             {
@@ -150,7 +157,8 @@ internal static class RgbBayerSyntheticFixture
         }
     }
 
-    public static void WriteSyntheticDarks(string darksDir)
+    /// <param name="onSensor">What the sensor adds of its own to every dark; null for nothing.</param>
+    public static void WriteSyntheticDarks(string darksDir, Action<float[,]>? onSensor = null)
     {
         // 2 noise-only frames at the same exposure / temperature / sensor
         // signature as the lights so MasterFrameBuilder produces a single
@@ -166,6 +174,7 @@ internal static class RgbBayerSyntheticFixture
                     pixels[y, x] = DarkLevel + (float)(rng.NextDouble() * 4.0); // 80..84 ADU
                 }
             }
+            onSensor?.Invoke(pixels);
 
             var meta = new ImageMeta
             {

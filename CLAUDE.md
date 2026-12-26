@@ -307,7 +307,8 @@ the planetary stacker.
 - **Never take a whole-frame statistic over a CFA mosaic.** A NaN in a rejection column disables rejection
   (`PixelRejection.MarkAbsent`).
 - **A bad-pixel mask judges a photosite against its same-colour neighbours** (`BadPixelDetection`); no known defect is a
-  star (`FrameRegistration.DetectAsync(knownBad:)`). The flat recipe is in `InputSetFingerprint`.
+  star (`FrameRegistration.DetectAsync(knownBad:)`), and a stack that demosaics repairs it in every frame first (`WarpToCanvasAsync(knownBad:)`, #453).
+  The flat recipe is in `InputSetFingerprint`.
 - **A cached master is taken only where it states its frames, what is in them and a flat's pedestal** (`MasterFrameBuilder.IsBuiltFrom`), never by
   its file name; two cameras never share one (`MasterGroupKey.Camera`).
 - **A frame's kind is its own word, else its folder's name's, and the scan says which** (`FolderFrameKind`, `ScanFramesAsync`); no reader of the

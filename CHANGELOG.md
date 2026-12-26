@@ -70,6 +70,12 @@ tree or a thick cloud before part of its sky has no part in the stack there, so 
 how far each stack's rows, columns and checkerboard stand apart and warns of a striped one, and `dataset check-training` fails data cut from one. A
 store's sessions stay as they are; `--rebuild-session` stacks one again.
 
+**No coloured dots from hot pixels in a stack of few photos** (#453). The stacker knows a camera's defective pixels, from the dark and from the photos
+themselves, and until now used that only for Bayer drizzle. A stack of under 60 photos relied on outliers being thrown out, which cannot work when the
+sky hardly moves from photo to photo: a hot pixel then lies on the same stars every time, and stays as a red, green or blue dot. Each photo now has
+its known defects repaired from the pixels beside them before its colours are worked out. A camera without a cooler was worse off: so many of its pixels are
+warm that its map came out empty, for Bayer drizzle too. It now holds the hottest hundredth.
+
 **No fine rows in green from a camera whose two greens differ** (#2922). A colour camera has two green pixels in every cell, and some sensors read one of them a
 little brighter; on the ASI462MC they are a fifth of the noise apart. The demosaic drew that into the photo as faint rows, which stacking brought
 out. Each photo now has its two greens brought to one level first, where they are that far apart. Of the seven colour cameras tried only this one

@@ -768,10 +768,62 @@ public static class SessionRegistrar
         }
         Directory.CreateDirectory(sessionScratch);
 
+        // Hot-pixel mask, the thing this path was missing. StackingPipeline has built one since it
+        // hit this exact failure ("visible hot-pixel clusters survived into the master", its own
+        // comment at the equivalent site); the dataset path relied instead on TryDrizzle's
+        // matched-dark requirement and so wrote them into 45 of 64 drizzled masters. Measured on
+        // 2025-12-28 HIP 34710: nineteen clusters across R/G/B, every substantial one a ~36x25 px
+        // footprint whose shape is congruent with every other to 1.2-3.2 px after centring, which
+        // is the session's whole dither excursion. That congruence is the proof they are single
+        // fixed sensor defects: nothing position-dependent can paint the same shape everywhere,
+        // and the union canvas grew by exactly (+37, +27) for the same reason.
+        //
+        // Built before the warp pass, and for every session: a drizzle leaves these photosites out of its deposit, and a
+        // stack that demosaics repairs them in each frame first (FrameRegistration.WarpToCanvasAsync, #453). Only the drizzle
+        // read the mask until then, on the ground that a clip across the frames takes an outlier out. It cannot where the
+        // sky hardly moves from frame to frame: the same photosite lands on the same stars every time.
+        // The masters' mask, built before the measure pass (the dark's hot photosites and the flat's defects).
+        var badPixelMask = calibrationMask;
+        if (badPixelMask is not null && (calibrator?.Dark ?? calibrator?.Flat) is { } masterShape)
+        {
+            // The sigma passed in is a STARTING CEILING, not the threshold that ends up being used
+            // (BadPixelDetection walks it down to the defect budget), so this line reports the
+            // resulting count and the fraction it represents. The per-channel line from the
+            // detector itself carries the sigma and threshold actually chosen.
+            var flagged = BadPixelDetection.CountMaskedPixels(badPixelMask);
+            logger?.LogInformation("  [{Session}] calibration bad-pixel mask (dark + flat): {Count} px ({Pct:F3}% of frame), from sigma<={Sigma:F1}",
+                session.Id,
+                flagged,
+                flagged * 100.0 / (masterShape.Width * (double)masterShape.Height * masterShape.ChannelCount),
+                hotPixelSigma);
+        }
+        // The session-derived map (task #22) joins the dark-derived one as a UNION when it can be
+        // built (enough measured frames, the registered transforms prove real dither/drift,
+        // flagged fraction sane): the two flag nearly DISJOINT real populations (see
+        // BadPixelAccumulator.UnionInto) -- the dark map the stable dark-current defects, the
+        // session map the pixels actively misbehaving at the lights' own exposure, gain and
+        // temperature, which is the population the dark A/B proved is missed (35 of 52 residual
+        // clusters stood at dark-derived sigma 8, six byte-identical to the unmasked run).
+        // BuildMask refuses with a logged reason otherwise, and the dark mask above stands alone.
+        if (badPixelAccumulator?.BuildMask(transforms, logger, session.Id) is { } registrationMask)
+        {
+            if (badPixelMask is { Length: > 0 } darkMask
+                && (calibrator?.Dark ?? calibrator?.Flat) is { } dm && dm.Width == refW && dm.Height == refH)
+            {
+                var (shared, regOnly, darkOnly) = BadPixelAccumulator.Overlap(
+                    registrationMask[0], darkMask[0], refW, refH);
+                logger?.LogInformation(
+                    "  [{Session}] bad-pixel masks: {Shared} px shared, {RegOnly} registration-only, {DarkOnly} dark-only; masking their union",
+                    session.Id, shared, regOnly, darkOnly);
+                BadPixelAccumulator.UnionInto(registrationMask[0], darkMask[0], refW, refH);
+            }
+            badPixelMask = registrationMask;
+        }
+
         // Built before the pass that decides whether anything is written, because it is what closes
         // the two routes to a warped sub: read the scratch FITS, or warp the source again with the
         // very arguments this pass is about to use.
-        var warpedSubs = new WarpedSubSource(calibrator, debayerAlgorithm, warpInterpolation, canvasW, canvasH);
+        var warpedSubs = new WarpedSubSource(calibrator, debayerAlgorithm, warpInterpolation, canvasW, canvasH, badPixelMask);
 
         var warpStart = StageTimings.Start();
         var subs = ImmutableArray.CreateBuilder<RegisteredSub>(matched.Count);
@@ -857,7 +909,7 @@ public static class SessionRegistrar
             // colours exactly where the lens put them. Passing the stacker's offsets would change what every training master
             // looks like, which is for the dataset's owner to decide, not a side effect of the stacker's option.
             var (warped, shifted) = await FrameRegistration.WarpToCanvasAsync(
-                calibrated, transform, canvasShift, debayerAlgorithm, canvasW, canvasH, warpInterpolation, ChannelShifts.None, cancellationToken);
+                calibrated, transform, canvasShift, debayerAlgorithm, canvasW, canvasH, warpInterpolation, ChannelShifts.None, badPixelMask, cancellationToken);
             var warpedPath = Path.Combine(sessionScratch, $"warped_{i:D4}.fits");
             warped.WriteToFitsFile(warpedPath);
             subs.Add(new RegisteredSub(f.Frame, warpedPath, shifted, f.Metrics));
@@ -891,58 +943,6 @@ public static class SessionRegistrar
         // useDrizzle was settled in the warp pass above, off the first raw load's SensorType and the
         // same probe this line used to build; it has to be known before a sub is warped because it
         // decides whether a warped sub is written at all.
-
-        // Hot-pixel mask, the thing this path was missing. StackingPipeline has built one since it
-        // hit this exact failure ("visible hot-pixel clusters survived into the master", its own
-        // comment at the equivalent site); the dataset path relied instead on TryDrizzle's
-        // matched-dark requirement and so wrote them into 45 of 64 drizzled masters. Measured on
-        // 2025-12-28 HIP 34710: nineteen clusters across R/G/B, every substantial one a ~36x25 px
-        // footprint whose shape is congruent with every other to 1.2-3.2 px after centring, which
-        // is the session's whole dither excursion. That congruence is the proof they are single
-        // fixed sensor defects: nothing position-dependent can paint the same shape everywhere,
-        // and the union canvas grew by exactly (+37, +27) for the same reason.
-        //
-        // Built unconditionally, like StackingPipeline's, rather than gated on useDrizzle: only
-        // the drizzle strategies read IntegrationJob.BadPixelMask (the staged path's sigma-clip
-        // handles outliers across N frames), so an unused mask costs tens of ms, while a mask
-        // gated on a strategy decision is precisely the bug the stacking side already had.
-        // The masters' mask, built before the measure pass (the dark's hot photosites and the flat's defects).
-        var badPixelMask = calibrationMask;
-        if (badPixelMask is not null && (calibrator?.Dark ?? calibrator?.Flat) is { } masterShape)
-        {
-            // The sigma passed in is a STARTING CEILING, not the threshold that ends up being used
-            // (BadPixelDetection walks it down to the defect budget), so this line reports the
-            // resulting count and the fraction it represents. The per-channel line from the
-            // detector itself carries the sigma and threshold actually chosen.
-            var flagged = BadPixelDetection.CountMaskedPixels(badPixelMask);
-            logger?.LogInformation("  [{Session}] calibration bad-pixel mask (dark + flat): {Count} px ({Pct:F3}% of frame), from sigma<={Sigma:F1}",
-                session.Id,
-                flagged,
-                flagged * 100.0 / (masterShape.Width * (double)masterShape.Height * masterShape.ChannelCount),
-                hotPixelSigma);
-        }
-        // The session-derived map (task #22) joins the dark-derived one as a UNION when it can be
-        // built (enough measured frames, the registered transforms prove real dither/drift,
-        // flagged fraction sane): the two flag nearly DISJOINT real populations (see
-        // BadPixelAccumulator.UnionInto) -- the dark map the stable dark-current defects, the
-        // session map the pixels actively misbehaving at the lights' own exposure, gain and
-        // temperature, which is the population the dark A/B proved is missed (35 of 52 residual
-        // clusters stood at dark-derived sigma 8, six byte-identical to the unmasked run).
-        // BuildMask refuses with a logged reason otherwise, and the dark mask above stands alone.
-        if (badPixelAccumulator?.BuildMask(transforms, logger, session.Id) is { } registrationMask)
-        {
-            if (badPixelMask is { Length: > 0 } darkMask
-                && (calibrator?.Dark ?? calibrator?.Flat) is { } dm && dm.Width == refW && dm.Height == refH)
-            {
-                var (shared, regOnly, darkOnly) = BadPixelAccumulator.Overlap(
-                    registrationMask[0], darkMask[0], refW, refH);
-                logger?.LogInformation(
-                    "  [{Session}] bad-pixel masks: {Shared} px shared, {RegOnly} registration-only, {DarkOnly} dark-only; masking their union",
-                    session.Id, shared, regOnly, darkOnly);
-                BadPixelAccumulator.UnionInto(registrationMask[0], darkMask[0], refW, refH);
-            }
-            badPixelMask = registrationMask;
-        }
 
         // One sky for the master AND both halves: the session's MEDIAN per CFA colour, over the same
         // calibrated raw frames the drizzle producer will hand over. Unnormalised drizzle weights the

@@ -41,12 +41,15 @@ namespace TianWen.Lib.Imaging.Dataset;
 /// <param name="warpInterpolation">The resampling kernel the warp pass placed subs with.</param>
 /// <param name="canvasWidth">Union-canvas width, shared by every sub and the master.</param>
 /// <param name="canvasHeight">Union-canvas height.</param>
+/// <param name="knownBad">The session's defective photosites, repaired before the demosaic as the warp pass
+/// repaired them; <c>null</c> where none is known.</param>
 public sealed class WarpedSubSource(
     Calibrator? calibrator,
     DebayerAlgorithm debayerAlgorithm,
     WarpInterpolation warpInterpolation,
     int canvasWidth,
-    int canvasHeight)
+    int canvasHeight,
+    BitMatrix[]? knownBad)
 {
     /// <summary>Whether <paramref name="sub"/> comes off the disk rather than being warped again.
     /// Reported by the tiler so a run's log says which kind of session it was tiling.</summary>
@@ -76,7 +79,8 @@ public sealed class WarpedSubSource(
         // Calibrator.Apply CONSUMES the light, the one deliberate exception to naming an ownership
         // transfer (CalibratorOwnershipTests), so `raw` must not be touched after this line.
         var calibrated = (calibrator ?? Calibrator.NoMasters).Apply(raw);
-        var debayered = await calibrated.DebayerAsync(debayerAlgorithm, cancellationToken: cancellationToken);
+        var repaired = knownBad is null ? calibrated : BadPixelDetection.WithMaskedFromNeighbours(calibrated, knownBad, keepStars: true);
+        var debayered = await repaired.DebayerAsync(debayerAlgorithm, cancellationToken: cancellationToken);
         return await debayered.WarpToReferenceGridAsync(
             sub.TransformToCanvas, canvasWidth, canvasHeight, warpInterpolation, cancellationToken);
     }

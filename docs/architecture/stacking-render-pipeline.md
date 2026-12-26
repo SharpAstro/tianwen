@@ -1108,6 +1108,18 @@ per rule and points here.
   star** (`BadPixelDetection.BuildMaskFromMasters`, ONE call for the stacker and the dataset registrar;
   `FrameRegistration.DetectAsync(knownBad:)`): a defect sits where it sits in every sub AND the reference, so as a "star"
   it registers a sub at the identity. Condensation in the SV605CC flats of 2026-10-17 did that to 52 of 154 subs.
+- **A stack that demosaics repairs the sensor's known defects in every frame first, and a warm dark masks its hottest
+  photosites, not none** (#453, 2026-12-27). A photosite of the map takes its own colour's median beside it
+  (`BadPixelDetection.WithMaskedFromNeighbours`) before the demosaic, in the one step both pipelines share
+  (`FrameRegistration.WarpToCanvasAsync(knownBad:)`), in the strip-wise strategy's own decode and in the sub that the tiler
+  warps again (`WarpedSubSource`); a drizzle leaves it out of its deposit, as before. Until then only the drizzle read the map,
+  on the ground that a clip across the frames takes an outlier out. It cannot where the sky hardly moves between them, for no
+  frame disagrees: the comet 12P of 2024-06-23 (21 subs, 16 of them at one pointing) kept some 430 coloured dots, the Rosette of
+  2021-12-31 (11 subs that never moved) 1,963, of which 1,948 are photosites with over 1,600 ADU of dark current, the hottest
+  hundredth. That second map was empty besides: the camera has no cooler, 13.7 % of its photosites stood over eight sigma of the
+  dark's own noise, and past 1 % (`DefaultMaxMaskedFraction`) a map masked nothing. Now the threshold is raised to where 1 % is
+  left. Of the dataset's 138 stacks eleven, of nine nights, had a dark and a map of 0 to 29 photosites, all of cameras without a
+  cooler; a cooled camera's map holds some 20,000.
 - **A light's `CALSTAT` is a read guard** (#466, `PreCalibration`, `ImageMeta.PreCalibrated`): a correction its own
   software already applied (B, D, F) is never applied again, in the bake (`CalibrationResolver.Choose`) or `stack`;
   the provenance records the letters (`CalibrationProvenance.PreCalibrated`), so such a session reads calibrated.
