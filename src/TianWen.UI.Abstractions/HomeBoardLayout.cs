@@ -1192,8 +1192,9 @@ namespace TianWen.UI.Abstractions
 
             var rows = new List<Layout.Node>
             {
-                // Not the card's title, which is what the rig calls itself.
-                Layout.Builder.Text(sharing.Ask.RigName ?? "the rig", BaseFontSize * 1.05f, body).WStar().RowH(TitleRowHeight),
+                // Not the card's title, which is what the rig calls itself. It wraps: a name with its address is wider
+                // than a narrow card.
+                FormRowLayout.Paragraph(sharing.Ask.RigName ?? "the rig", BaseFontSize * 1.05f, body),
                 FormRowLayout.Paragraph(sharing.AskInstruction(), font, body),
             };
             var actions = new List<Layout.Node>(2);

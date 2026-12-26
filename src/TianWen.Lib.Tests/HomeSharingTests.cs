@@ -239,7 +239,7 @@ public class HomeSharingTests
     {
         using var renderer = new TextCapturingRenderer(1600, 1000);
         // The rig calls itself a sentence, so the pairing names it by its address (NodeConnection.PairingName).
-        var rig = Card("Come to the pier", local: false, viewed: true, Asking(new PairingCodeField(), "the rig at 192.168.1.23"), Observatory) with
+        var rig = Card("Come to the pier 771204", local: false, viewed: true, Asking(new PairingCodeField(), "the rig at 192.168.1.23"), Observatory) with
         {
             Subtitle = "Profile 771204",
             Phase = SessionPhase.Observing,
@@ -255,7 +255,8 @@ public class HomeSharingTests
         // A paragraph wraps between its words, so the first code is drawn as two of them.
         renderer.Texts.ShouldContain(t => t.Text == "482", "the card itself is drawn");
         renderer.Texts.ShouldContain(t => t.Text == "915");
-        renderer.Texts.ShouldContain(t => t.Text == "the rig at 192.168.1.23", "the card is titled as the pairing names the rig");
+        renderer.Texts.Count(t => t.Text.Contains("192.168.1.23"))
+            .ShouldBeGreaterThanOrEqualTo(2, "the card is titled as the pairing names the rig, above the sentence that names it too");
         renderer.Texts.ShouldNotContain(t => t.Text.Contains("pier"));
         renderer.Texts.ShouldNotContain(t => t.Text.Contains("771204"));
     }
