@@ -964,8 +964,8 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
             ? await DestinationSideOfPierAsync(ra, dec, cancellationToken)
             : IsThroughThePole(decHalfSteps) ? PointingState.ThroughThePole : PointingState.Normal;
 
-        // Set encoder positions. "Motor must be full stopped", says Sky-Watcher's command set of :E, so that of a tracking mount was refused (!2), and only the log
-        // said that the sync was lost. GSServer's SyncToTargetRaDec stops both axes for it too.
+        // Set encoder positions. "Motor must be full stopped", says Sky-Watcher's command set of :E: a board refuses that of a tracking mount (!2), and only the log
+        // would say that the sync was lost. GSServer's SyncToTargetRaDec stops both axes for it too.
         var stops = TrackingStops;
         var wasTracking = await IsTrackingAsync(cancellationToken);
         await ReadPositionsAsync(cancellationToken);

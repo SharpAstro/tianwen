@@ -136,8 +136,8 @@ never sends a command a fourth time. `SkywatcherLinkFaultTests` loses each excha
 
 *Until 2026-12-26 only what ends a guide pulse was verified* (finding 3 of [`gss-parity-audit.md`](../plans/gss-parity-audit.md)).
 Everything else was sent once and a loss only logged, being held to fail forward. A safety limit whose `:K1` was lost took a
-turning mount for one that stood; a jog whose `:G` was lost ran at a sixteenth of its rate; and a sync of a tracking mount
-was refused by the board, every time, and taken for done.
+turning mount for one that stood; a jog whose `:G` was lost ran at a sixteenth of its rate; and a sync of a tracking mount,
+which a board is to refuse, was taken for done.
 
 ## Connect / init sequence
 
@@ -237,9 +237,10 @@ reports slewing while an axis is running in goto mode and no guide pulse is in f
 
 `AbortSlewAsync` disarms the refinement first, then sends `:L1` and `:L2`.
 
-**A sync stops both axes first** (`SyncRaDecAsync`), since `:E` is refused on a running one, and has the mount track again
-where it did, also after one that failed. The steps are worked out from the encoders as they were read when it was asked, and
-moved on by what the axes turned until they stood, so it is right however long the stop takes.
+**A sync stops both axes first** (`SyncRaDecAsync`), as GSServer's does, since "motor must be full stopped" for `:E`, and has
+the mount track again where it did, also after one that failed. The steps are worked out from the encoders as they were read
+when it was asked, and moved on by what the axes turned until they stood, so it is right however long the stop takes.
+**From the command set, not measured:** that a real board refuses the `:E` of a running axis (bench #642).
 
 ## How tracking and pulse guiding work
 

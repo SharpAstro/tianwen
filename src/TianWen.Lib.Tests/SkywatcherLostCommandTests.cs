@@ -358,8 +358,8 @@ public sealed class SkywatcherLostCommandTests(ITestOutputHelper output) : IDisp
     }
 
     /// <summary>
-    /// "Motor must be full stopped", says Sky-Watcher of <c>:E</c>. The driver wrote a sync to the tracking axis, a real board answered <c>!2</c>, and only the log said that
-    /// the mount had kept its old position.
+    /// "Motor must be full stopped", says Sky-Watcher of <c>:E</c>. The driver wrote a sync to the tracking axis, which a board answers with <c>!2</c>, and only the log said
+    /// that the mount had kept its old position.
     /// </summary>
     [Fact(Timeout = 30_000)]
     public async Task ASyncOfATrackingMountIsTakenAndItTracksOn()

@@ -559,7 +559,7 @@ internal class FakeSkywatcherSerialDevice : ISerialConnection
                 case 'E': // Set position (sync)
                 {
                     // "Motor must be full stopped", as for :G (Sky-Watcher's motor controller command set). Taken on a running axis, a sync of a
-                    // tracking mount worked here and was refused by a real one.
+                    // tracking mount works here where a real board is to refuse it.
                     if (axis == '1' ? _raRunning : _decRunning)
                     {
                         _responseBuffer.Append("!2\r");
