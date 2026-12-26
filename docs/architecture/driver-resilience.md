@@ -223,7 +223,7 @@ A caller must not take it for the state it is waiting for, nor for one that stop
 
 | Who asks | A read that failed on every try |
 |---|---|
-| A slew's wait (`WaitForSlewCompleteAsync`) | Fails the wait; it is never the end of the slew |
+| A slew's wait (`WaitForSlewCompleteAsync`) | Fails the wait; it is never the end of the slew. A wait that is cancelled aborts the slew |
 | A goto or home, "is it parked?" (`MountGoto.IsParkedAsync`) | Refuses, and says that the mount does not say. A mount that can neither park nor unpark is not asked |
 | The start of a run, "is it parked?" | Ends the run with those words; a mount that can neither park nor unpark counts as not parked |
 | The run's clock (`GetMountUtcNowAsync`) | Goes on by this computer's clock and the last difference to the mount's, said once |
