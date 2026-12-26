@@ -1,9 +1,11 @@
 using TianWen.Lib.Sequencing;
 using System;
+using System.Linq;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using DIR.Lib;
 using SharpAstro.Raster;
+using TianWen.Hosting.Api;
 using TianWen.Hosting.Dto;
 
 namespace TianWen.UI.Abstractions
@@ -279,6 +281,13 @@ namespace TianWen.UI.Abstractions
             SignalBus? bus = null,
             ListCursor? viewCursor = null)
         {
+            // A pairing's codes are on the cards alone, so while one is being asked for the board shows its cards.
+            var asking = !cards.IsDefaultOrEmpty && cards.Any(static card => IsAsking(card));
+            if (asking)
+            {
+                view = HomeBoardView.Cards;
+            }
+
             var cardArea = width - BodyPadding * 2f;
             var columns = ColumnsFor(cardArea, cards.Length);
             var sharing = SharingPanel(cards, style, bus, out var sharingHeight);
@@ -322,6 +331,8 @@ namespace TianWen.UI.Abstractions
         /// <summary>A Sharing row holds buttons, so it is at least a button tall.</summary>
         private static float SharingRowHeight => MathF.Max(20f, GuiTheme.Metrics.ButtonHeight);
         private const float SharingRowGap = 3f;
+        private const float SecondCodeRowHeight = 44f;
+        private const float CodeFieldWidth = 120f;
 
         /// <summary>At most this many entries (requests, grants, apps, hosts, refusals) in the panel; the rest are counted.</summary>
         private const int SharingEntriesShown = 10;
@@ -356,6 +367,10 @@ namespace TianWen.UI.Abstractions
             var binding = shown.BindingId;
             var font = BaseFontSize * 0.9f;
             var rows = new List<Layout.Node>();
+            var tall = 0f;
+            var second = shown.Sharing.ShownSecondCode;
+            // While a pairing is open the codes stand alone: a refused application's own words are kept off the panel.
+            var pairing = access.Pending is not null || second is not null;
             void Entry(string text, params Layout.Node[] actions) =>
                 rows.Add(Layout.Builder.HStack([Layout.Builder.Text(text, font, style.BodyText).WStar().HStar(), .. actions])
                     .WithGap(6f).RowH(SharingRowHeight));
@@ -378,17 +393,38 @@ namespace TianWen.UI.Abstractions
                 return false;
             }
 
-            if (access.Pending is { } pending && Room())
+            if (second is not null)
             {
-                Entry($"{ControlRequestQuestion.Who(pending)} asks to control this rig",
-                    SharingButton("Decline", $"Sharing:{shown.Title}:DeclineRequest", style,
-                        () => bus.Post(new DeclineControlRequestSignal(pending.Id, binding))));
+                Entry("That code was right. Type this in the window that asks:",
+                    SharingButton("Close", $"Sharing:{shown.Title}:CloseSecondCode", style,
+                        () => bus.Post(new CloseSecondCodeSignal(binding))));
+                rows.Add(Layout.Builder.Text(second, BaseFontSize * 2.4f, style.BodyText, TextAlign.Center).WStar().RowH(SecondCodeRowHeight));
+                tall += SecondCodeRowHeight - SharingRowHeight;
+                entries++;
+            }
+            else if (access.Pending is { } pending && Room())
+            {
+                var reply = shown.Sharing.Reply;
+                var tries = ControlRequestQuestion.TriesLeft(reply?.RequestId == pending.Id ? reply : null);
+                rows.Add(Layout.Builder.Text($"{ControlRequestQuestion.Who(pending)} asks to control this rig", font, style.BodyText)
+                    .RowH(SharingRowHeight));
+                if (shown.Sharing.RequestCode is { } field)
+                {
+                    field.Send = code => bus.Post(new TypeControlCodeSignal(pending.Id, code, binding));
+                    field.Cancel = null;
+                    rows.Add(Layout.Builder.HStack(
+                            Layout.Builder.TextInput(field.Input, font).WFixed(CodeFieldWidth).HStar(),
+                            SharingButton("Decline", $"Sharing:{shown.Title}:DeclineRequest", style,
+                                () => bus.Post(new DeclineControlRequestSignal(pending.Id, binding))),
+                            Layout.Builder.Text(tries ?? "Type the code its screen shows", font, style.DimText).WStar().HStar())
+                        .WithGap(6f).RowH(SharingRowHeight));
+                }
             }
             foreach (var grant in access.Grants)
             {
                 if (Room())
                 {
-                    Entry($"{grant.Label} may command this rig",
+                    Entry($"{MachineNames.Shown(grant.Label) ?? MachineNames.Unnamed} may command this rig",
                         SharingButton("Revoke", $"Sharing:{shown.Title}:Revoke:{grant.Id}", style,
                             () => bus.Post(new RevokeGrantSignal(grant.Id, binding))));
                 }
@@ -431,7 +467,9 @@ namespace TianWen.UI.Abstractions
                 }
                 actions.Add(SharingButton("Ignore", $"Sharing:{shown.Title}:Ignore:{refused.Address}", style,
                     () => bus.Post(new IgnoreRefusedAppSignal(refused.Address, binding))));
-                Entry($"{who} at {AddressAndHost(refused.Address, refused.Host)} was refused {refused.What}, {times}", [.. actions]);
+                Entry(pairing
+                        ? $"{AddressAndHost(refused.Address, refused.Host)} was refused as {(refused.Protocol is AppProtocol.Alpaca ? "an Alpaca" : "a ninaAPI")} application, {times}"
+                        : $"{who} at {AddressAndHost(refused.Address, refused.Host)} was refused {refused.What}, {times}", [.. actions]);
             }
             if (more > 0)
             {
@@ -447,7 +485,7 @@ namespace TianWen.UI.Abstractions
             }
 
             // Inset by the board's own margin, so the panel lines up with the cards above it.
-            height = rows.Count * SharingRowHeight + (rows.Count - 1) * SharingRowGap + CardPadding * 2f + BodyPadding * 2f;
+            height = rows.Count * SharingRowHeight + tall + (rows.Count - 1) * SharingRowGap + CardPadding * 2f + BodyPadding * 2f;
             var panel = Layout.Builder.VStack([.. rows])
                 .WithGap(SharingRowGap)
                 .Pad(CardPadding)
@@ -924,7 +962,8 @@ namespace TianWen.UI.Abstractions
             var cardNodes = new Layout.Node[cards.Length];
             for (var i = 0; i < cards.Length; i++)
             {
-                cardNodes[i] = built[i].Node.RowH(tallest);
+                // An asking card wraps its sentences, so its height is the engine's: never less than the others.
+                cardNodes[i] = IsAsking(cards[i]) ? built[i].Node : built[i].Node.RowH(tallest);
             }
 
             return Layout.Builder.VStack(
@@ -962,7 +1001,7 @@ namespace TianWen.UI.Abstractions
             Func<RigCard, Action<InputModifier>?>? onOpen = null)
         {
             var (node, height) = CardBody(card, style, now, detail, onSelect, onOpen);
-            return node.RowH(height);
+            return IsAsking(card) ? node : node.RowH(height);
         }
 
         /// <summary>
@@ -979,6 +1018,11 @@ namespace TianWen.UI.Abstractions
             Func<RigCard, Action<InputModifier>?>? onOpen = null,
             SignalBus? bus = null)
         {
+            if (IsAsking(card))
+            {
+                return AskingCardBody(card, style, bus);
+            }
+
             var dot = !card.IsOnline ? style.OfflineDot : card.IsRunning ? style.RunningDot : style.OnlineDot;
             var cardFill = card.IsViewed ? style.ViewedCardBg : style.CardBg;
             var selectHandler = onSelect?.Invoke(card);
@@ -1122,6 +1166,55 @@ namespace TianWen.UI.Abstractions
             node = WithOpenOnDoubleClick(node, card, onOpen);
 
             return (node, Math.Max(CardHeight, contentHeight + gaps + CardPadding * 2f));
+        }
+
+        private static bool IsAsking(RigCard card) => card.Sharing is { IsAsking: true };
+
+        /// <summary>
+        /// A card while this client asks its rig for control (#2981): its name, the first code with where it is typed, the
+        /// field of the second code with Cancel, and where the pairing stands. Nothing else of the rig is on it: what the
+        /// rig says over the network is not to stand beside a code. It takes no press, and the field stays where it is
+        /// while the sentences under it change.
+        /// </summary>
+        private static (Layout.Node Node, float Height) AskingCardBody(RigCard card, HomeBoardStyle style, SignalBus? bus)
+        {
+            var sharing = card.Sharing ?? throw new InvalidOperationException("Only a card with sharing asks.");
+            var fill = style.CardBg;
+            var body = GuiTheme.ReadableInk(fill, style.BodyText);
+            var font = BaseFontSize * 0.85f;
+            var buttons = MathF.Max(DetailRowHeight, GuiTheme.Metrics.ButtonHeight);
+
+            var rows = new List<Layout.Node>
+            {
+                Layout.Builder.Text(card.Title, BaseFontSize * 1.05f, body).WStar().RowH(TitleRowHeight),
+                FormRowLayout.Paragraph(sharing.AskInstruction(), font, body),
+            };
+            var actions = new List<Layout.Node>(2);
+            if (sharing.SecondCode is { } field)
+            {
+                // Sent only once the rig has shown its code; typed before that, the digits stay in the field.
+                field.Send = bus is not null && sharing.Ask.State is ControlAskState.AwaitingSecondCode
+                    ? code => bus.Post(new TypeSecondCodeSignal(code, card.BindingId))
+                    : null;
+                field.Cancel = null;
+                actions.Add(Layout.Builder.TextInput(field.Input, font, focusOnOpen: true).WStar().HStar());
+            }
+            if (bus is not null)
+            {
+                actions.Add(SharingButton("Cancel", $"HomeAsk:{card.Title}", style,
+                    () => bus.Post(new CancelControlAskSignal(card.BindingId))));
+            }
+            rows.Add(Layout.Builder.HStack([.. actions]).WithGap(6f).RowH(buttons));
+            rows.Add(FormRowLayout.Paragraph(sharing.AskStatus(), font, body));
+
+            var node = Layout.Builder.VStack([.. rows])
+                .WithGap(RowGap)
+                .Pad(CardPadding)
+                .Bg(fill)
+                .Radius(CardRadius);
+            // What the fit is judged by: the sentences at four and three lines, which the narrowest card needs.
+            var height = TitleRowHeight + DetailRowHeight * 7f + buttons + RowGap * 3f + CardPadding * 2f;
+            return (node, MathF.Max(CardHeight, height));
         }
 
         /// <summary>

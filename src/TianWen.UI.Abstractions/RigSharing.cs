@@ -9,11 +9,18 @@ namespace TianWen.UI.Abstractions;
 /// whether this client may (its own node always; a rig once it granted this client control), where this client's own
 /// request for control stands, and, when this client may manage the rig, who else may: the Sharing panel's read.
 /// </summary>
-public sealed record RigSharing(bool MayCommand, ControlAsk Ask, NodeAccessDto? Access, bool AnotherKey = false)
+public sealed record RigSharing(bool MayCommand, ControlAsk Ask, NodeAccessDto? Access, bool AnotherKey = false,
+    ControlReply? Reply = null, PairingCodeField? RequestCode = null, PairingCodeField? SecondCode = null)
 {
     /// <summary>A node, as its connection knows it now.</summary>
     public static RigSharing Of(NodeConnection node) => new RigSharing(node.MayCommand, node.Ask, node.Access,
-        node.Mirror.Contact.Refusal == TianWen.Lib.Sequencing.NodeContactRefusal.AnotherKey);
+        node.Mirror.Contact.Refusal == TianWen.Lib.Sequencing.NodeContactRefusal.AnotherKey, node.Reply, node.RequestCode, node.SecondCode);
+
+    /// <summary>
+    /// The second code this rig shows for a window whose code was typed right here, or null once that window has connected
+    /// or the code was put away (#2981).
+    /// </summary>
+    public string? ShownSecondCode => Reply is { SecondCode: { } code } reply && !reply.HasConnected(Access) ? code : null;
 
     /// <summary>
     /// The machine's share setting against what the node does now, in ONE wording for the Sharing panel and
@@ -42,6 +49,20 @@ public sealed record RigSharing(bool MayCommand, ControlAsk Ask, NodeAccessDto? 
         : !MayCommand && isOnline ? "Ask to control"
         : null;
 
+    /// <summary>What a card that is asking says to do, with the first code, or that it asks.</summary>
+    public string AskInstruction() => Ask is { Code: { } code, RigName: var rig }
+        ? $"Type {code} on {rig}: in its window, or with 'tianwen node allow {PairingCode.Bare(code)}' there"
+        : "Asking its owner for control";
+
+    /// <summary>Where an open pairing stands, under the field of the second code.</summary>
+    public string AskStatus() => Ask switch
+    {
+        { State: ControlAskState.AwaitingSecondCode, TriesLeft: { } left and < LAN.Lib.LanCodeEntry.DefaultTries } =>
+            $"That is not the code on the rig's screen: {left} {(left == 1 ? "try" : "tries")} left",
+        { State: ControlAskState.AwaitingSecondCode } => "The code was right there: now type the code the rig shows",
+        _ => "Waiting for the code to be typed on the rig",
+    };
+
     /// <summary>The card's one line: who may command the rig, or, for a rig this client only watches, where its request stands.</summary>
     public string Describe(bool isLocal)
     {
@@ -49,15 +70,10 @@ public sealed record RigSharing(bool MayCommand, ControlAsk Ask, NodeAccessDto? 
         {
             return Ask switch
             {
-                { State: ControlAskState.Asking, Code: { } code, RigName: var rig } =>
-                    $"Type {code} on {rig}: in its window, or with 'tianwen node allow {PairingCode.Bare(code)}' there",
-                { State: ControlAskState.Asking } => "Asking its owner for control",
-                { State: ControlAskState.AwaitingSecondCode, TriesLeft: { } left and < LAN.Lib.LanCodeEntry.DefaultTries } =>
-                    $"That is not the code on the rig's screen: {left} {(left == 1 ? "try" : "tries")} left",
-                { State: ControlAskState.AwaitingSecondCode } => "The code was right there: now type the code the rig shows",
+                { IsOpen: true } => AskStatus(),
                 { State: ControlAskState.Declined } => "Watching: its owner declined control",
                 { State: ControlAskState.Failed, Message: { } why } => $"Watching: {why}",
-                _ when AnotherKey => "Not paired with the key it answers with now",
+                _ when AnotherKey => "",
                 _ => "Watching: this computer may not command it",
             };
         }
@@ -74,7 +90,7 @@ public sealed record RigSharing(bool MayCommand, ControlAsk Ask, NodeAccessDto? 
             }
             if (access.Pending is { } pending)
             {
-                parts.Add($"{pending.Label} asks for control");
+                parts.Add($"{MachineNames.Shown(pending.Label) ?? MachineNames.Unnamed} asks for control");
             }
             if (access.Refused.Length > 0)
             {

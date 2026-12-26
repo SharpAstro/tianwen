@@ -90,6 +90,26 @@ internal abstract class TuiTabBase : ITuiTab
         return CellLayout.HitTest(Arranged, (int)pixelX / cell.Width, (int)pixelY / cell.Height) is not null;
     }
 
+    /// <summary>The text field drawn under a mouse-pixel point, or null: a field takes no click of its own in the tree.</summary>
+    protected TextInputState? TextInputAt(float pixelX, float pixelY)
+    {
+        if (_terminal is not { CellSize: { Width: > 0, Height: > 0 } cell } || Arranged.IsDefaultOrEmpty)
+        {
+            return null;
+        }
+        var (column, row) = ((int)pixelX / cell.Width, (int)pixelY / cell.Height);
+        foreach (var node in Arranged)
+        {
+            var at = node.Bounds;
+            if (node.Node is Layout.Node.Leaf { Content: Layout.Content.TextInput field }
+                && column >= at.X && column < at.X + at.Width && row >= at.Y && row < at.Y + at.Height)
+            {
+                return field.State;
+            }
+        }
+        return null;
+    }
+
     public void Attach(IVirtualTerminal terminal, int topRows = 1, int bottomRows = 1)
     {
         _terminal = terminal;

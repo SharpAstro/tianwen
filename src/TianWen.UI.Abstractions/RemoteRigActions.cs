@@ -374,7 +374,7 @@ namespace TianWen.UI.Abstractions
 
             // Same labelling the picker used, so the string the user clicked maps back to the right peer
             // even when two rigs share a name (LanPeer.ResolveLabels disambiguates by machine, then PID).
-            var labels = LanPeer.ResolveLabels(candidates);
+            var labels = RigNames.Labels(candidates);
             var index = Array.FindIndex(labels, l => string.Equals(l, displayName, StringComparison.OrdinalIgnoreCase));
             if (index < 0)
             {

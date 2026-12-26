@@ -49,7 +49,7 @@ namespace TianWen.UI.Abstractions
 
         private protected override string Name => $"rig '{Binding.Alias}'";
 
-        private protected override string PairingName => MachineNames.Shown(Binding.Alias) ?? $"the rig at {Address.Host}";
+        internal override string PairingName => MachineNames.Shown(Binding.Alias) ?? $"the rig at {Address.Host}";
 
         /// <summary>The binding's own choice of profile, else the one the rig runs (P5b part 8).</summary>
         private protected override Guid? ProfileToPlanWith(Guid? running) => Binding.RemoteProfileId ?? running;

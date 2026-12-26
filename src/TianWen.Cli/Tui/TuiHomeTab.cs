@@ -1,4 +1,4 @@
-using Console.Lib;
+﻿using Console.Lib;
 using DIR.Lib;
 using TianWen.Lib.Devices;
 using TianWen.UI.Abstractions;
@@ -47,6 +47,10 @@ internal sealed class TuiHomeTab(
         // Pure projection over live state -- see the class remarks for why this is not read from appState.
         appState.HomeCards = HomeBoard.BuildCards(contexts, rigs, appState, timeProvider.GetUtcNow());
     }
+
+    // The keyboard of the board's code fields (#2981), which a click on one takes.
+    private readonly TextInputFocus _fields = new TextInputFocus();
+    private readonly BackgroundTaskTracker _tasks = new BackgroundTaskTracker();
 
     // The keyboard's place in the board's view selector.
     private readonly ListCursor _viewCursor = new();
@@ -109,6 +113,34 @@ internal sealed class TuiHomeTab(
         NeedsRedraw = true;
     };
 
-    // No input override: every card is a Clickable node in the tree, and TuiTabBase dispatches tree hits
-    // before delegating -- so the whole screen works with no per-tab wiring.
+    // Every card is a Clickable node in the tree, which TuiTabBase dispatches before this, so what is left to wire is the
+    // code fields: a click gives one the keyboard, and its keys go to it (a terminal's key brings its character).
+    protected override void HandleTabInput(InputEvent evt)
+    {
+        switch (evt)
+        {
+            case InputEvent.MouseUp(var x, var y, MouseButton.Left) when TextInputAt(x, y) is { } clicked:
+                _fields.Focus(clicked);
+                NeedsRedraw = true;
+                break;
+            case InputEvent.KeyDown(var key, var modifiers) when _fields.Current is { } field:
+                // A field that is off the board by now holds no keyboard.
+                if (!CellLayout.TextInputs(Arranged).Contains(field))
+                {
+                    _fields.Blur();
+                    break;
+                }
+                if (key.ToTextInputKey(modifiers) is null && key.ToChar(modifiers) is { } ch)
+                {
+                    TextInputInteraction.HandleText(field, ch.ToString());
+                }
+                else
+                {
+                    TextInputInteraction.HandleKey(key, modifiers,
+                        new TextInputInteraction.KeyContext(_tasks, _fields, () => NeedsRedraw = true));
+                }
+                NeedsRedraw = true;
+                break;
+        }
+    }
 }

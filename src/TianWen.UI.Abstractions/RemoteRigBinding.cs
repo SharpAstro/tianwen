@@ -127,7 +127,10 @@ namespace TianWen.UI.Abstractions
 
                 if (binding is not null)
                 {
-                    loaded.Add(binding);
+                    // The alias is a name that came over the network once: shown only as such a name may be (#2981).
+                    loaded.Add(RigNames.Shown(binding.Alias) is null
+                        ? binding with { Alias = Uri.TryCreate(binding.LastAddress, UriKind.Absolute, out var at) ? at.Host : "a rig" }
+                        : binding);
                 }
             }
 

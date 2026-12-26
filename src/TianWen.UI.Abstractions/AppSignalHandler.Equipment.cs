@@ -471,6 +471,14 @@ namespace TianWen.UI.Abstractions
                 // running underneath with its hardware untouched. ProfileSwitchGate must never apply.
                 // The tab switches here, on the UI thread, not after the bind: the tab renders the rig
                 // as soon as its mirror has anything, and a continuation must not write UI state.
+                // A rig being asked for control is seen as its asking card alone, until the pairing has ended (#2981).
+                if (_rigs.Connections.Values.Any(rig => rig.Ask.IsOpen
+                        && string.Equals(rig.Binding.Alias, sig.DisplayName, StringComparison.OrdinalIgnoreCase)))
+                {
+                    appState.ActiveTab = GuiTab.Home;
+                    appState.NeedsRedraw = true;
+                    return;
+                }
                 if (sig.OpenTab is { } openTab)
                 {
                     appState.ActiveTab = openTab;

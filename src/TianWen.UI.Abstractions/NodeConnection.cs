@@ -622,7 +622,7 @@ public abstract class NodeConnection : IAsyncDisposable
     /// The computer's name the pairing says of the other side, in the form a computer's name has, with where it is when
     /// it has none (<see cref="MachineNames.Shown"/>): until both codes are right this client shows nothing else of it.
     /// </summary>
-    private protected virtual string PairingName => $"the node at {Transport.BaseAddress.Host}";
+    internal virtual string PairingName => $"the node at {Transport.BaseAddress.Host}";
 
     /// <summary>
     /// Asks the node's machine for control and pairs with it, by two codes of six digits (#2981): this client shows the
@@ -753,7 +753,9 @@ public abstract class NodeConnection : IAsyncDisposable
             }
 
             Volatile.Write(ref _secondCode, wait);
-            SetAsk(new ControlAsk(ControlAskState.AwaitingSecondCode, null, RigName: rig, TriesLeft: LanCodeEntry.DefaultTries));
+            // The first code stays with the ask, so the card that shows it does not change its height while the second is typed.
+            SetAsk(new ControlAsk(ControlAskState.AwaitingSecondCode, null, PairingCode.Spaced(candidate.Code), RigName: rig,
+                TriesLeft: LanCodeEntry.DefaultTries));
             var left = NodeWire.PairingLifetime - _timeProvider.GetElapsedTime(started);
             if (left > TimeSpan.Zero)
             {
@@ -823,6 +825,12 @@ public abstract class NodeConnection : IAsyncDisposable
 
     /// <summary>Stops asking for control; the node lets the request lapse.</summary>
     public void CancelAsk() => Volatile.Read(ref _asking)?.Cancel();
+
+    /// <summary>Where the code of a window that asks for control of this node is typed, on the node's Home card (#2981).</summary>
+    public PairingCodeField RequestCode { get; } = new PairingCodeField();
+
+    /// <summary>Where the code this node shows is typed while this client asks it for control (#2981).</summary>
+    public PairingCodeField SecondCode { get; } = new PairingCodeField();
 
     /// <summary>What this client's last answer to a request for control of this node came to, until it is put away.</summary>
     public ControlReply? Reply

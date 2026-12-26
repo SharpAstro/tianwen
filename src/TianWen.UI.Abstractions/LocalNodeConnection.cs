@@ -50,7 +50,7 @@ public sealed class LocalNodeConnection : NodeConnection
 
     private protected override string Name => "this computer's node";
 
-    private protected override string PairingName => "this computer's node";
+    internal override string PairingName => "this computer's node";
 
     /// <summary>
     /// The node, under another account on loopback, connected to anew once this client paired with it: this connection is

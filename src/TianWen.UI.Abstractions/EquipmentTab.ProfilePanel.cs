@@ -116,7 +116,7 @@ namespace TianWen.UI.Abstractions
         {
             var profiles = State.AllProfiles;
             var rigs = RemoteRigActions.RigPeers(appState);
-            var rigLabels = LanPeer.ResolveLabels(rigs);
+            var rigLabels = RigNames.Labels(rigs);
             var bound = State.BoundRigs;
 
             // Each row carries its own action, so there is no second list indexed by position: adding a

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using DIR.Lib;
@@ -34,8 +35,15 @@ namespace TianWen.UI.Abstractions
                 {
                     return;
                 }
+                node.SecondCode.Clear();
+                // While it is asked, a rig is seen as its asking card and nothing else (#2981), so its view is left.
+                if (node is RemoteRigConnection asked && ReferenceEquals(_contexts.Active, asked.Context))
+                {
+                    _contexts.Activate(_contexts.Local);
+                    _appState.ActiveTab = GuiTab.Home;
+                }
                 // The codes are never put into a note: the view of the rig shows them, and a note may be written to the log.
-                Notify(NotificationSeverity.Info, $"Asking {NameOf(node)} for control: type the code this computer shows on the rig");
+                Notify(NotificationSeverity.Info, $"Asking {node.PairingName} for control: type the code this computer shows on the rig");
                 RunTracked("AskForControl", "Asking for control failed", async ct =>
                 {
                     if (await node.AskForControlAsync(ControlRequestLabel, ct).ConfigureAwait(false))
@@ -231,6 +239,7 @@ namespace TianWen.UI.Abstractions
                 {
                     RefreshAccessOf(local, LocalNodeName);
                 }
+                ForgetTypedCodes(local);
                 AskAboutControlRequest(local);
             }
             foreach (var (_, connection) in _rigs.Connections)
@@ -239,6 +248,20 @@ namespace TianWen.UI.Abstractions
                 {
                     RefreshAccessOf(connection, connection.Binding.Alias);
                 }
+                ForgetTypedCodes(connection);
+            }
+        }
+
+        // Digits typed on a Home card for one request are no start of the next one's code.
+        private readonly Dictionary<NodeConnection, string?> _requestCodeFor = new Dictionary<NodeConnection, string?>(ReferenceEqualityComparer.Instance);
+
+        private void ForgetTypedCodes(NodeConnection node)
+        {
+            var pending = node.Access?.Pending?.Id;
+            if (!_requestCodeFor.TryGetValue(node, out var typedFor) || typedFor != pending)
+            {
+                _requestCodeFor[node] = pending;
+                node.RequestCode.Clear();
             }
         }
 

@@ -7,7 +7,7 @@ namespace TianWen.UI.Abstractions;
 /// <summary>
 /// The field a code of a pairing is typed into (#2981), on every screen that takes one: digits and the space between their
 /// halves go in, six digits at most, and Enter sends a whole code and leaves the field empty. An Enter on anything less
-/// does nothing. Escape is the field's cancel, and what that means is the screen's.
+/// does nothing, and neither does one while nothing takes the code (<see cref="Send"/>), which stays typed. Escape is the field's cancel, and what that means is the screen's.
 /// </summary>
 public sealed class PairingCodeField
 {
@@ -46,11 +46,11 @@ public sealed class PairingCodeField
     // Consumed whether or not it sends: an Enter on half a code must reach nothing else either.
     private bool SendWhole()
     {
-        if (PairingCode.IsWhole(Input.Text))
+        if (PairingCode.IsWhole(Input.Text) && Send is { } send)
         {
             var code = PairingCode.Bare(Input.Text);
             Input.Clear();
-            Send?.Invoke(code);
+            send(code);
         }
         return true;
     }
