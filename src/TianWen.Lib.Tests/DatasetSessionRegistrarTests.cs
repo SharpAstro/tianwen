@@ -493,15 +493,16 @@ namespace TianWen.Lib.Tests
             var ct = TestContext.Current.CancellationToken;
             var lightsDir = Path.Combine(_dir, "LIGHT");
             Directory.CreateDirectory(lightsDir);
-            // The drizzle's gate is a frame count and a night that moved, so the session has to clear both to BE a drizzled one.
-            RgbBayerSyntheticFixture.WriteSyntheticLights(lightsDir, DrizzleStrategy.AutoSelectMinFrameCount, int.MaxValue, RgbBayerSyntheticFixture.Moved);
+            // The drizzle's gate is a frame count and a night that moved, so the session has to clear both to BE a drizzled one. Some frames to spare: the quality gate may drop one.
+            const int Enough = 12;
+            RgbBayerSyntheticFixture.WriteSyntheticLights(lightsDir, Enough + 4, int.MaxValue, RgbBayerSyntheticFixture.Moved);
             var calibrator = await BuildDarkCalibratorAsync(ct);
             var session = new ImagingSession(
                 lightsDir, "synth/rggb-deep", "SynthBayer", "SynthRgb", "", [.. ReadFrames(lightsDir, "light_*.fits")]);
             var scratch = Path.Combine(_dir, "scratch");
 
             var registered = await SessionRegistrar.RegisterAsync(
-                session, calibrator, scratch, minSubs: 4, logger: new XunitLogger(output), cancellationToken: ct);
+                session, calibrator, scratch, minSubs: 4, drizzleMinFrames: Enough, logger: new XunitLogger(output), cancellationToken: ct);
 
             registered.ShouldNotBeNull();
             registered.MasterStrategy.ShouldBe(IntegrationStrategyKind.BayerDrizzle);

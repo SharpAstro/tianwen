@@ -62,12 +62,12 @@ public sealed class KnownDefectRepairTests(ITestOutputHelper output) : IDisposab
     [Fact(Timeout = 120_000)]
     public async Task ANightThatNeverMovedIsNotDrizzledAndHasNoHoles()
     {
-        const int Enough = 10;
+        const int Enough = 10;   // and some to spare: the quality gate may drop a frame
         var ct = TestContext.Current.CancellationToken;
         var plain = PlainPlaces((await RegisterAsync([], Still, 8, withDark: true, 8f, ct)).Master);
 
-        var still = await RegisterAsync(plain, Still, Enough, withDark: true, 8f, ct, drizzleMinFrames: Enough);
-        var moved = await RegisterAsync(plain, RgbBayerSyntheticFixture.Moved, Enough, withDark: true, 8f, ct, drizzleMinFrames: Enough);
+        var still = await RegisterAsync(plain, Still, Enough + 4, withDark: true, 8f, ct, drizzleMinFrames: Enough);
+        var moved = await RegisterAsync(plain, RgbBayerSyntheticFixture.Moved, Enough + 4, withDark: true, 8f, ct, drizzleMinFrames: Enough);
 
         moved.MasterStrategy.ShouldBe(IntegrationStrategyKind.BayerDrizzle, "or the frames are not enough, and this night shows nothing");
         still.MasterStrategy.ShouldBe(IntegrationStrategyKind.Float16Staged);

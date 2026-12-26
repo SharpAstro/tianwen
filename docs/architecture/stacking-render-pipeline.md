@@ -1138,8 +1138,8 @@ per rule and points here.
   left. Of the dataset's 138 stacks eleven, of nine nights, had a dark and a map of 0 to 29 photosites, all of cameras without a
   cooler; a cooled camera's map holds some 20,000.
 - **Both votes of the lights' map measure a photosite by the grain of the ground it lies on, and count it only where it stands alone** (`SubplaneGrain`, `GrainBlock`,
-  `Beside`; 2026-12-27). By the dark sky's grain alone a bright nebula is full of outliers that have nothing wrong with them: the maps of three nights of Orion held 29 to 123 of a
-  thousand photosites on its core and under 1 on dark sky. So both bars grow with the light round the photosite, as a photon count's grain does, one slope a lattice, read off the frame itself, and then by what is left of the
+  `Beside`; 2026-12-27). By the dark sky's grain alone a bright nebula is full of outliers that have nothing wrong with them: the maps of two nights of Orion and one of the Large Magellanic Cloud held
+  29, 123 and 41 of a thousand photosites on the brightest 500th of the frame and under 1 on dark sky. So both bars grow with the light round the photosite, as a photon count's grain does, one slope a lattice, read off the frame itself, and then by what is left of the
   grain round it. And the edge of a burnt-out star passed the strong vote, which had no guard, wherever the night moved by less than such a star is wide: 1,027 photosites of the
   Large Magellanic Cloud of 2021-12-29, 99.6 % of them on stars. An outlier now votes only where its eight immediate neighbours are off by no more than noise is, or than a tenth of what it is itself.
   Judged by the night's own dark, which the lights' map never reads: that night's map held 8,424 photosites with 4,942 known to the dark and holds 4,290 with 4,236; Orion's of 2022-12-03
