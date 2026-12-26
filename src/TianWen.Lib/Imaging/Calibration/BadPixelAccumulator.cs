@@ -22,11 +22,15 @@ namespace TianWen.Lib.Imaging.Calibration
     /// no dark at any settings describes them. The lights themselves do.</para>
     ///
     /// <para><b>The separation mechanism, which registration hands over for free:</b> a STAR is
-    /// fixed in sky space, so under dither (or drift) it lands on a DIFFERENT sensor pixel each
+    /// fixed in sky space, so under dither (or drift) it lands on other sensor pixels from frame to
     /// frame; a DEFECT is fixed in sensor space, so it is an outlier at the SAME sensor pixel in
     /// nearly all of them. Count per-frame local outliers per sensor pixel and threshold on the
-    /// fraction of frames (<see cref="MinOutlierFraction"/>): a star contaminates a given pixel in
-    /// only the minority of frames where it lands there, a defect in essentially all.</para>
+    /// fraction of frames. A night need not move much for that: a map is built with up to
+    /// <see cref="MostInOnePlace"/> of the frames showing the sky in one place, so a star can sit on
+    /// one photosite in most of them. What keeps it out then is that the strong vote's bar
+    /// (<see cref="MinOutlierFraction"/>) is above that share, and that the weak vote, whose bar
+    /// (<see cref="MinWeakOutlierFraction"/>) can be below it, is cast only for a pixel that stands
+    /// alone in its frame (<see cref="Beside"/>).</para>
     ///
     /// <para><b>The per-frame outlier test</b> compares each pixel against the median of its 8
     /// same-CFA-subplane neighbours (offset <c>step</c> = 2 on an RGGB mosaic, 1 on mono -- a
