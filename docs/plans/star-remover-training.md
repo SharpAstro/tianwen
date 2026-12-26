@@ -1130,9 +1130,11 @@ plate-solved photo:
    whatever stretch shows it.
 3. A spot is the mean of a disc less the curved ground of the ring round it, at 1, 2.5 and 5 star widths: once for the brightness and
    once for how far the colours lie from it.
-4. It is seen from 4.5 spreads of the same reading at the places without a source within 45 px, and from 12 percent off its
-   surroundings. So a nebula full of structure needs a stronger spot. How often places without a source pass the same test is printed
-   beside every count: a count at that share says nothing.
+4. It is seen from 4.5 spreads of the same reading at the places without a source within 45 px (some 127 of them, one to every 50 square
+   pixels), and from 12 percent off its surroundings. So a nebula full of structure needs a stronger spot. It also has to stand out from the ring's
+   plain mean, the same way and by half as much: the curve through a ring on the flanks of a small bright cloud runs on upward, and the cloud's flat top read
+   as a hole in it (Sharpless 2-297 on a photo of the Seagull Nebula). How often places without a source pass the same test is printed
+   beside every count, from every fourth of them: a count at that share says nothing.
 5. It asks about every listed star, and about every unsettled source that lost half its light: in a crowded field the list ends early
    (#2964), and what is left of a star the list lacks is a leftover all the same.
 6. The other side: how many of the sources that are no stars keep four fifths of their light, and how many lost more than four fifths.
@@ -1142,37 +1144,37 @@ of 2026-05-11). The truth is the same model's picture without them:
 
 | model | seen | of them by their colour | off the true ground where seen | where not seen |
 |---|---|---|---|---|
-| R22 half seed 0 (shipped) | 7 of 60 | 7 | 28 % | 9 % |
-| r27b seed 0 | 14 of 60 | 13 | 13 % | 9 % |
+| R22 half seed 0 (shipped) | 4 of 60 | 4 | 26 % | 9 % |
+| r27b seed 0 | 11 of 60 | 9 | 12 % | 8 % |
 
-So what the check names is wrong by more than what it passes, and by brightness alone it would have missed 20 of the 21.
+So what the check names is wrong by more than what it passes, and by brightness alone it would have missed 8 of the 15.
 
 **The twelve photos no model was trained on**, the whole program with the shipped model and with r27b seed 1. "Still seen" is of the listed
 stars; "by chance" is how many of as many places without a source read so.
 
 | photo | listed stars | still seen, shipped | still seen, 21 December | by chance | sources that are no stars | kept / lost, shipped | kept / lost, 21 December |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| Comet C/2025 R3 beside Orion's nebula, 2026-05-11 | 5,625 | 12 | 4 | 6 | 82 | 12 / 66 | 12 / 66 |
-| Eagle and Omega, 2026-05-14 | 51,268 | 102 | 48 | 72 | 17 | 7 / 8 | 8 / 8 |
-| Helix, 2026-07-17 | 14,808 | 27 | 19 | 15 | 249 | 8 / 238 | 12 / 233 |
-| Helix, 2026-08-31 | 13,998 | 35 | 11 | 20 | 316 | 9 / 293 | 11 / 300 |
-| Helix, 2026-09-10 | 15,589 | 58 | 17 | 22 | 400 | 5 / 395 | 7 / 388 |
-| Leo Triplet, luminance, 2022-03-26 | 5,941 | 15 | 22 | 16 | 222 | 19 / 189 | 18 / 190 |
-| Lobster and Cat's Paw, 2026-07-06 | 45,179 | 24 | 43 | 95 | 21 | 10 / 5 | 15 / 4 |
-| M33, blue, 2021-12-29 | 1,586 | 113 | 68 | 1 | 57 | 5 / 49 | 4 / 51 |
-| M83, 2025-03-07 | 8,669 | 6 | 26 | 10 | 78 | 5 / 61 | 8 / 46 |
-| NGC 1365, 2026-10-17 | 11,966 | 72 | 35 | 17 | 620 | 18 / 580 | 37 / 570 |
-| SMC, 3 nm, 2026-08-01 | 11,265 | 68 | 80 | 11 | 81 | 31 / 39 | 35 / 34 |
-| Tarantula, 3 nm, 2025-11-01 | 14,962 | 69 | 122 | 16 | 76 | 32 / 24 | 42 / 18 |
-| **all** | 200,856 | 601 | 495 | 301 | 2219 | 161 / 1947 | 209 / 1908 |
+| Comet C/2025 R3 beside Orion's nebula, 2026-05-11 | 5,625 | 7 | 2 | 2 | 82 | 12 / 66 | 12 / 66 |
+| Eagle and Omega, 2026-05-14 | 51,268 | 14 | 22 | 8 | 17 | 7 / 8 | 8 / 8 |
+| Helix, 2026-07-17 | 14,808 | 4 | 4 | 1 | 249 | 8 / 238 | 12 / 233 |
+| Helix, 2026-08-31 | 13,998 | 1 | 4 | 1 | 316 | 9 / 293 | 11 / 300 |
+| Helix, 2026-09-10 | 15,589 | 1 | 3 | 2 | 400 | 5 / 395 | 7 / 388 |
+| Leo Triplet, luminance, 2022-03-26 | 5,941 | 5 | 10 | 4 | 221 | 19 / 188 | 18 / 189 |
+| Lobster and Cat's Paw, 2026-07-06 | 45,179 | 10 | 15 | 11 | 21 | 10 / 5 | 15 / 4 |
+| M33, blue, 2021-12-29 | 1,587 | 106 | 68 | 0 | 56 | 5 / 48 | 4 / 50 |
+| M83, 2025-03-07 | 8,669 | 4 | 21 | 1 | 78 | 5 / 61 | 8 / 46 |
+| NGC 1365, 2026-10-17 | 11,967 | 3 | 15 | 2 | 618 | 17 / 579 | 36 / 569 |
+| SMC, 3 nm, 2026-08-01 | 11,265 | 50 | 68 | 2 | 81 | 31 / 39 | 35 / 34 |
+| Tarantula, 3 nm, 2025-11-01 | 14,962 | 49 | 100 | 2 | 76 | 32 / 24 | 42 / 18 |
+| **all** | 200,858 | 254 | 332 | 37 | 2,215 | 160 / 1,944 | 208 / 1,905 |
 
 Two things follow.
 
-- **Few stars are left.** The shipped model leaves 3 in 1,000 to be seen and r27b seed 1 2.5, where places without a source read so 1.5 times in
-  1,000. Neither is the better one everywhere: r27b leaves fewer on seven of the photos and more on five, among them the nebulae of the Tarantula, the
-  Small Magellanic Cloud and the Lobster. On M83 it left 13 of the 173 burnt-out stars and the shipped model none.
-- **Much is lost that is no star.** Of 2,219 such sources (small galaxies, knots of nebula, clusters) the shipped model takes more than four fifths of the light of
-  1,947 and r27b of 1,908. Nothing had counted them before.
+- **Few stars are left, and most of them on nebulae and in a galaxy.** The shipped model leaves 1.3 in 1,000 to be seen and r27b seed 1 1.7, where places without a source
+  read so 0.2 times in 1,000. The shipped one leaves fewer on nine of the photos and more on two. Of its 254, 205 are on M33 in blue, the
+  Small Magellanic Cloud and the Tarantula. On M83 r27b left 13 of the 173 burnt-out stars and the shipped model none.
+- **Much is lost that is no star.** Of 2,215 such sources (small galaxies, knots of nebula, clusters) the shipped model takes more than four fifths of the light of
+  1,944 and r27b of 1,905. Nothing had counted them before.
 
 What to do about each has an issue: they are set aside before the model runs (#2972), and what is still seen on bright nebula is filled from its
 surroundings (#2973). On a galaxy the check itself still calls too little "no star": the knots of M83 that are as narrow as a star (#2974).
