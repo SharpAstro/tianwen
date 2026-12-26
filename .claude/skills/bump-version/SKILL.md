@@ -1,6 +1,6 @@
 ---
 name: bump-version
-description: Bump TianWen's version by editing the single VersionMajorMinor property in src/Directory.Build.props (everything else - the published apps' VersionPrefix, TianWen.Lib's AssemblyVersion, and CI's VERSION_PREFIX - derives from it). Use when the user asks to bump, update, or increment TianWen's version.
+description: Bump TianWen's version by editing the single VersionMajorMinor property in src/Directory.Build.props (everything else - the published apps' VersionPrefix, every assembly's AssemblyVersion, and CI's VERSION_PREFIX - derives from it). Use when the user asks to bump, update, or increment TianWen's version.
 ---
 
 Usage: `/bump-version <major.minor>` (e.g. `/bump-version 6.2`) or pass the version as an argument.
@@ -17,7 +17,7 @@ Everything derives from it and **must not be hand-edited**:
 | derived | where | how |
 |---|---|---|
 | `VersionPrefix` (all projects) | `src/Directory.Build.props` | `$(VersionMajorMinor).0`, guarded on empty so CI's `-p:Version` wins |
-| `AssemblyVersion` | `src/TianWen.Lib/TianWen.Lib.csproj` | `$(VersionMajorMinor).0.0` |
+| `AssemblyVersion` for every project | `src/Directory.Build.props` | `$(VersionMajorMinor).0.0` |
 | `VERSION_PREFIX` | `.github/workflows/dotnet.yml` | the `version` job reads the property back with `dotnet msbuild -getProperty:VersionMajorMinor` and exposes it as a job output |
 
 **This replaced a seven-location hand-edit** (converted 2026-08-09), which is what this skill used to
@@ -36,7 +36,7 @@ patch segment is CI's** (`github.run_number`) and is never written by hand.
    ```bash
    dotnet msbuild src/Directory.Build.props -getProperty:VersionMajorMinor -nologo
    ```
-   Then confirm it propagated (expect `X.Y.0` for each, and `X.Y.0.0` for Lib's AssemblyVersion):
+   Then confirm it propagated (expect `X.Y.0` for each, and `X.Y.0.0` for every AssemblyVersion):
    ```bash
    cd src && for p in TianWen.Lib TianWen.Cli TianWen.Server TianWen.UI.Gui TianWen.UI.FitsViewer TianWen.AI.MCP; do
      echo "$p $(dotnet msbuild $p/$p.csproj -getProperty:VersionPrefix -nologo)"

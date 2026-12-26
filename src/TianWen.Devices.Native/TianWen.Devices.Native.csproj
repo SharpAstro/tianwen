@@ -32,8 +32,6 @@
     <OutputType>Library</OutputType>
     <TargetFramework>net10.0</TargetFramework>
     <GeneratePackageOnBuild>true</GeneratePackageOnBuild>
-    <!-- Derived; the version itself lives in src/Directory.Build.props (VersionMajorMinor). -->
-    <AssemblyVersion>$(VersionMajorMinor).0.0</AssemblyVersion>
     <!-- The package id carries the org prefix (SharpAstro/.github#20). Up to 10.1 it was published as
          TianWen.Devices.Native, deprecated on nuget.org in favour of this id. -->
     <PackageID>SharpAstro.TianWen.Devices.Native</PackageID>
