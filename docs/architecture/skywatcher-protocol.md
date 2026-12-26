@@ -397,12 +397,21 @@ Tests: `SkywatcherProtocolTests`, `SkywatcherAxisStatusTests`, `SkywatcherParkTe
 `SessionPositionLossTests`, `NodeMountPositionLossTests`), `SkywatcherGssOracleTests`, `SkywatcherPulseRestoreTests`,
 `SkywatcherGuideRateTests`, `SkywatcherSerialProbeTests`, `FakeSkywatcherMountDriverTests`.
 
+`SkywatcherLinkFaultTests` runs each operation with the link failing at every exchange in turn (`LossySkywatcherLink`: the
+command lost, only its reply lost, or the power cut before it). A lost exchange must be made good or thrown; the commands
+for which that does not hold yet are named in its `KnownGaps`, and closing one means deleting it there.
+
 ## Known issues
 
 - **Nothing pairs a reply with its command**, and nothing drains the input before a command: a reply that
   arrives after its read gave up is taken as the next command's answer.
 - **A half-initialised connect succeeds.** Only `:e1` and `:f` gate it; a lost `:a` or `:b` leaves CPR or the timer
   at 0, after which slews throw `InvalidOperationException` and `SetTrackingAsync(true)` does nothing.
+- **A lost stop is only logged.** `:L1` / `:L2` of an abort, and the `:K` that ends tracking or a jog, go out once
+  (`SendCommandAsync`), so where one does not arrive the axis runs on and the caller takes it for stopped; a pulse's `:K` is
+  verified. The same holds for `:E` of a sync and for the commands that start an axis. All are in `SkywatcherLinkFaultTests.KnownGaps`.
+- **A power cut during a guide pulse can be seen up to a minute late** on a board that turns an axis it has not initialised, as the
+  fake does: both encoders then no longer read exactly home, which is what makes a poll ask. A move is refused at once all the same.
 - **Two stop-waits time out silently**: `StopAxisAndWaitAsync` and the Dec micro-goto wait log after 3.5 s
   and return as though stopped (left deliberately, finding 3 of the audit).
 - **`CanSetSideOfPier` is false although `SetSideOfPierAsync` is implemented**, so a caller that honours

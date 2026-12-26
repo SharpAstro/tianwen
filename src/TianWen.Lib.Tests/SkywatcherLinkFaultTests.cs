@@ -1,0 +1,444 @@
+using Microsoft.Extensions.Logging.Abstractions;
+using Shouldly;
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+using TianWen.DAL;
+using TianWen.Lib.Astrometry;
+using TianWen.Lib.Devices;
+using TianWen.Lib.Devices.Fake;
+using TianWen.Lib.Devices.Skywatcher;
+using TianWen.Lib.Sequencing;
+using Xunit;
+
+namespace TianWen.Lib.Tests;
+
+/// <summary>
+/// Everything a Skywatcher mount is asked for, with the link failing at each exchange in turn: the command lost, its reply lost, or the
+/// board's power cut just before it. The other Skywatcher tests aim a fault at one command somebody thought of; these find the commands by
+/// watching a run without faults, so a command added to a sequence is tested from that day on.
+/// </summary>
+/// <remarks>
+/// <para><b>What must hold when an exchange is lost:</b> the call did what it was asked all the same, or it threw and does it when asked again. What
+/// it must never do is return as if all were well over a mount that does something else: whoever retries (<c>ResilientCall</c>)
+/// retries on an exception.</para>
+/// <para><b><see cref="KnownGaps"/></b> names each command for which that does not hold today. A test fails on one that is not named, and on a named one that
+/// holds: whoever closes a gap deletes its entry.</para>
+/// </remarks>
+public sealed class SkywatcherLinkFaultTests(ITestOutputHelper output) : IDisposable
+{
+    private const double SiderealDegPerSec = 360.0 / 86164.0905;
+    private const double JogDegPerSec = 2.0;
+
+    /// <summary>What the simulated board, an EQ6, answers to :a.</summary>
+    private const double StepsPerTurn = 9_024_000;
+
+    /// <summary>By operation and fault, the commands whose loss nobody hears of though the mount does not do what it was asked.</summary>
+    private static readonly Dictionary<(string Operation, LinkFault Fault), string[]> KnownGaps = new()
+    {
+        // An axis runs on, and the caller takes it for stopped.
+        [("abort of a goto", LinkFault.CommandLost)] = [":L1", ":L2"],
+        [("tracking off", LinkFault.CommandLost)] = [":K1"],
+        [("end of a jog in RA", LinkFault.CommandLost)] = [":K1"],
+        [("end of a jog in Dec", LinkFault.CommandLost)] = [":K2"],
+
+        // It connects without the steps of a turn, or without the timer's frequency, and then does not track (skywatcher-protocol.md, "Known issues").
+        [("connect", LinkFault.CommandLost)] = [":a1", ":b1"],
+        [("connect", LinkFault.ReplyLost)] = [":a1", ":b1"],
+
+        // The model stays where it was on one axis, and the driver takes the sync for done.
+        [("sync", LinkFault.CommandLost)] = [":E1", ":E2"],
+
+        // An axis does not start, or starts at the speed of its last move.
+        [("tracking on", LinkFault.CommandLost)] = [":I1", ":J1"],
+        [("jog in Dec", LinkFault.CommandLost)] = [":G2", ":I2", ":J2"],
+
+        // Best effort by design, for a board that resumes tracking by itself. One that does not stands still; a run looks before it exposes (EnsureMountTracksAsync).
+        [("tracking after a goto", LinkFault.CommandLost)] = [":f1", ":f2", ":I1", ":J1"],
+        [("tracking after a goto", LinkFault.ReplyLost)] = [":f1", ":f2"],
+
+        // It returns where it should throw, but the mount goes on saying that its position is lost.
+        [("restore of a lost position", LinkFault.CommandLost)] = [":F1", ":F2"],
+    };
+
+    /// <summary>
+    /// The operations after which a power cut is seen late: not at the next poll but as the position is next written down, or at the next move, whichever is
+    /// first. The pulse goes on after the cut and turns the axis a few steps, and the poll asks the board of its power only where both encoders read home exactly.
+    /// </summary>
+    private static readonly string[] SeenLate = ["guide pulse in RA", "guide pulse in Dec"];
+
+    private readonly TempFolders _temp = new();
+
+    public void Dispose() => _temp.Dispose();
+
+    private sealed record Rig(IMountDriver Mount, LossySkywatcherLink Link, FakeTimeProviderWrapper Clock)
+    {
+        /// <summary>Where the operation under test wants the mount to be.</summary>
+        public (double Ra, double Dec) Target { get; set; }
+    }
+
+    /// <param name="Before">Brings a connected mount to where the operation starts, over a link that loses nothing.</param>
+    /// <param name="Ask">The operation, waited for as its callers do.</param>
+    /// <param name="Wrong">What is not as it was asked, or null. It looks at the board, or at what the driver says of it.</param>
+    /// <param name="Connects">The operation is the connect itself.</param>
+    private sealed record Operation(
+        Func<Rig, CancellationToken, Task> Before,
+        Func<Rig, CancellationToken, Task> Ask,
+        Func<Rig, CancellationToken, Task<string?>> Wrong,
+        bool Connects = false);
+
+    private static readonly Dictionary<string, Operation> Operations = new()
+    {
+        ["connect"] = new(
+            (_, _) => Task.CompletedTask,
+            (rig, ct) => rig.Mount.ConnectAsync(ct).AsTask(),
+            async (rig, ct) =>
+            {
+                if (!rig.Mount.Connected)
+                {
+                    return null; // it says so
+                }
+                await rig.Mount.SetTrackingAsync(true, ct);
+                return NotTracking(rig) is { } wrong ? $"it is connected, and told to track {wrong}" : null;
+            },
+            Connects: true),
+        ["tracking on"] = new(
+            AwayFromHomeAsync,
+            (rig, ct) => rig.Mount.SetTrackingAsync(true, ct).AsTask(),
+            (rig, _) => Task.FromResult(NotTracking(rig))),
+        ["tracking off"] = new(
+            TrackingAsync,
+            (rig, ct) => rig.Mount.SetTrackingAsync(false, ct).AsTask(),
+            (rig, ct) => StillRunningAsync(rig, "1", ct)),
+        ["goto"] = new(AwayFromHomeAsync, GotoAsync, NotAtTargetAsync),
+        ["tracking after a goto"] = new(AwayFromHomeAsync, GotoAsync, (rig, _) => Task.FromResult(NotTracking(rig))),
+        ["abort of a goto"] = new(
+            async (rig, ct) =>
+            {
+                await AwayFromHomeAsync(rig, ct);
+                await BeginGotoAsync(rig, degreesAway: 20, ct);
+                rig.Clock.Advance(TimeSpan.FromSeconds(1));
+                (await rig.Mount.IsSlewingAsync(ct)).ShouldBeTrue("premise: the goto is under way");
+            },
+            (rig, ct) => rig.Mount.AbortSlewAsync(ct).AsTask(),
+            (rig, ct) => StillRunningAsync(rig, "12", ct)),
+        ["sync"] = new(
+            AwayFromHomeAsync,
+            async (rig, ct) =>
+            {
+                rig.Target = (CoordinateUtils.ConditionRA(await RaAtHourAngleAsync(rig, StartHourAngle, ct) + 0.1), StartDec + 1);
+                await rig.Mount.SyncRaDecAsync(rig.Target.Ra, rig.Target.Dec, ct);
+            },
+            NotAtTargetAsync),
+        ["jog in Dec"] = new(
+            AwayFromHomeAsync,
+            (rig, ct) => rig.Mount.MoveAxisAsync(TelescopeAxis.Seconary, JogDegPerSec, ct).AsTask(),
+            async (rig, ct) =>
+            {
+                var from = rig.Link.Board.Steps.Dec;
+                rig.Clock.Advance(TimeSpan.FromSeconds(1));
+                await rig.Link.IsRunningAsync('2', ct); // the board moves its axes up to now as it is asked
+                var degPerSec = (rig.Link.Board.Steps.Dec - from) * 360.0 / StepsPerTurn;
+                return Math.Abs(degPerSec - JogDegPerSec) > 0.05 * JogDegPerSec ? $"Dec moves at {degPerSec:F3} deg/s and not at {JogDegPerSec}" : null;
+            }),
+        ["end of a jog in Dec"] = new(
+            async (rig, ct) =>
+            {
+                await AwayFromHomeAsync(rig, ct);
+                await rig.Mount.MoveAxisAsync(TelescopeAxis.Seconary, JogDegPerSec, ct);
+            },
+            (rig, ct) => rig.Mount.MoveAxisAsync(TelescopeAxis.Seconary, 0, ct).AsTask(),
+            (rig, ct) => StillRunningAsync(rig, "2", ct)),
+        ["end of a jog in RA"] = new(
+            async (rig, ct) =>
+            {
+                await AwayFromHomeAsync(rig, ct);
+                await rig.Mount.MoveAxisAsync(TelescopeAxis.Primary, JogDegPerSec, ct);
+            },
+            (rig, ct) => rig.Mount.MoveAxisAsync(TelescopeAxis.Primary, 0, ct).AsTask(),
+            (rig, ct) => StillRunningAsync(rig, "1", ct)),
+        ["end of a jog in RA over tracking"] = new(
+            async (rig, ct) =>
+            {
+                await TrackingAsync(rig, ct);
+                await rig.Mount.MoveAxisAsync(TelescopeAxis.Primary, 8 * SiderealDegPerSec, ct);
+            },
+            (rig, ct) => rig.Mount.MoveAxisAsync(TelescopeAxis.Primary, 0, ct).AsTask(),
+            (rig, _) => Task.FromResult(NotTracking(rig))),
+        ["guide pulse in RA"] = new(
+            TrackingAsync,
+            (rig, ct) => PulseAsync(rig, GuideDirection.West, ct),
+            (rig, _) => Task.FromResult(NotTracking(rig))),
+        ["guide pulse in Dec"] = new(
+            TrackingAsync,
+            (rig, ct) => PulseAsync(rig, GuideDirection.North, ct),
+            async (rig, ct) => await StillRunningAsync(rig, "2", ct) ?? NotTracking(rig)),
+        ["park"] = new(
+            AwayFromHomeAsync,
+            async (rig, ct) =>
+            {
+                await rig.Mount.ParkAsync(ct);
+                await rig.Mount.WaitForSlewCompleteAsync(ct);
+            },
+            async (rig, ct) => await rig.Mount.AtParkAsync(ct) ? NotAtHome(rig) : "it does not say that it is parked"),
+        ["home"] = new(
+            AwayFromHomeAsync,
+            (rig, ct) => rig.Mount.FindHomeAsync(ct).AsTask(),
+            (rig, _) => Task.FromResult(NotAtHome(rig))),
+        ["sync of a mount that lost its position"] = new(
+            PositionLostAsync,
+            (rig, ct) => rig.Mount.SyncRaDecAsync(rig.Target.Ra, rig.Target.Dec, ct).AsTask(),
+            async (rig, ct) => rig.Mount.PositionLoss is null ? await NotAtTargetAsync(rig, ct) : null),
+        ["restore of a lost position"] = new(
+            PositionLostAsync,
+            (rig, ct) => rig.Mount.RestorePositionAsync(MountPositionRestore.LastKnown, ct).AsTask(),
+            async (rig, ct) => rig.Mount.PositionLoss is null ? await NotAtTargetAsync(rig, ct) : "it still says that it lost its position"),
+    };
+
+    public static TheoryData<string, LinkFault> EveryOperationAndLoss
+    {
+        get
+        {
+            var data = new TheoryData<string, LinkFault>();
+            foreach (var name in Operations.Keys)
+            {
+                data.Add(name, LinkFault.CommandLost);
+                data.Add(name, LinkFault.ReplyLost);
+            }
+            return data;
+        }
+    }
+
+    /// <summary>The operations of a mount that knows where it is, away from home: the ones a power cut takes something from.</summary>
+    public static TheoryData<string> EveryOperationWithAPositionToLose
+        => [.. Operations.Where(operation => operation.Value is { Connects: false } && operation.Value.Before != PositionLostAsync)
+            .DistinctBy(operation => operation.Value.Ask) // the goto is asked in two ways whether it did what it should
+            .Select(operation => operation.Key)];
+
+    [Theory(Timeout = 30_000)]
+    [MemberData(nameof(EveryOperationAndLoss))]
+    public async Task ALostExchangeIsMadeGoodOrHeardOf(string name, LinkFault fault)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var operation = Operations[name];
+        var commands = await CommandsOfAsync(operation, ct);
+
+        var silent = new List<string>();
+        for (var at = 0; at < commands.Length; at++)
+        {
+            var rig = await ReadyAsync(operation, ct);
+            var lost = at;
+            rig.Link.Watch(exchange => exchange == lost ? fault : LinkFault.None);
+            Exception? heard = null;
+            try
+            {
+                await operation.Ask(rig, ct);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                heard = ex;
+            }
+
+            rig.Link.Watch();
+            if (heard is not null)
+            {
+                await operation.Ask(rig, ct); // the link is whole again: what was refused is done now
+            }
+            if (await operation.Wrong(rig, ct) is { } wrong)
+            {
+                heard.ShouldBeNull($"{name}: exchange {at}, {commands[at]}, was lost and heard of, and asked again {wrong}");
+                output.WriteLine($"exchange {at}, {commands[at]}: {wrong}");
+                silent.Add(commands[at][..3]);
+            }
+        }
+
+        string[] expected = KnownGaps.TryGetValue((name, fault), out var known) ? known : [];
+        silent.Distinct().ShouldBe(expected, ignoreOrder: true, customMessage:
+            $"{name}, {fault}: the commands whose loss nobody hears of. One too many is a new gap; one too few is closed, so delete it from {nameof(KnownGaps)}");
+    }
+
+    /// <summary>
+    /// Wherever in an operation the power goes, the next look at the mount says that its position is lost: it is not parked, not at its target, and it refuses to move
+    /// until the position is restored (#1954). A mount that stood at home as its power went has lost nothing.
+    /// </summary>
+    /// <remarks>
+    /// Whether an axis runs afterwards is not asked. The simulated board takes the rest of a goto though its axes are not initialised, and what a
+    /// real one answers there has not been looked at.
+    /// </remarks>
+    [Theory(Timeout = 30_000)]
+    [MemberData(nameof(EveryOperationWithAPositionToLose))]
+    public async Task APowerCutInTheMiddleIsSeenAtTheNextPoll(string name)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var operation = Operations[name];
+        var commands = await CommandsOfAsync(operation, ct);
+
+        var cutsAwayFromHome = 0;
+        var seenLate = false;
+        for (var at = 0; at < commands.Length; at++)
+        {
+            var rig = await ReadyAsync(operation, ct);
+            var cut = at;
+            rig.Link.Watch(exchange => exchange == cut ? LinkFault.PowerCut : LinkFault.None);
+            try
+            {
+                await operation.Ask(rig, ct);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                output.WriteLine($"cut before exchange {at}, {commands[at]}: {ex.Message}");
+            }
+            var stoodAt = rig.Link.CutAt ?? throw new InvalidOperationException($"{name}: exchange {at} was never reached, so nothing was cut");
+            rig.Link.Watch();
+
+            await PollAsync(rig, ct);
+            if (stoodAt is (0, 0))
+            {
+                continue;
+            }
+            cutsAwayFromHome++;
+            var where = $"{name}: power cut before exchange {at}, {commands[at]}, at {stoodAt}";
+            if (rig.Mount.PositionLoss is null)
+            {
+                SeenLate.ShouldContain(name, $"{where}: the next poll says nothing of it");
+                seenLate = true;
+                rig.Clock.Advance(SkywatcherMountDriverBase<LossySkywatcherDevice>.RememberStillInterval);
+                await PollAsync(rig, ct);
+            }
+            rig.Mount.PositionLoss.ShouldNotBeNull(where);
+            (await rig.Mount.AtParkAsync(ct)).ShouldBeFalse(where);
+            await Should.ThrowAsync<InvalidOperationException>(async () => await rig.Mount.BeginSlewRaDecAsync(rig.Target.Ra, rig.Target.Dec, ct), where);
+        }
+        seenLate.ShouldBe(SeenLate.Contains(name), $"{name}: one that is seen at once now is deleted from {nameof(SeenLate)}");
+        cutsAwayFromHome.ShouldBeGreaterThan(0, "premise: there was a position to lose");
+    }
+
+    /// <summary>The commands the operation sends over a link that loses nothing; that it does what it is asked there is the premise of every fault.</summary>
+    private async Task<string[]> CommandsOfAsync(Operation operation, CancellationToken cancellationToken)
+    {
+        var rig = await ReadyAsync(operation, cancellationToken);
+        rig.Link.Watch();
+        await operation.Ask(rig, cancellationToken);
+        string[] commands = [.. rig.Link.Sent];
+        (await operation.Wrong(rig, cancellationToken)).ShouldBeNull("premise: over a link that loses nothing it does what it is asked");
+        output.WriteLine($"{commands.Length} exchanges: {string.Join(' ', commands)}");
+        commands.ShouldNotBeEmpty();
+        return commands;
+    }
+
+    private async Task<Rig> ReadyAsync(Operation operation, CancellationToken cancellationToken)
+    {
+        var clock = new FakeTimeProviderWrapper(new DateTimeOffset(2026, 11, 1, 20, 0, 0, TimeSpan.Zero));
+        var sp = new FakeExternal(output, clock, _temp.Create("link-fault")).BuildServiceProvider();
+        var link = new LossySkywatcherLink(new FakeSkywatcherSerialDevice(NullLogger.Instance, Encoding.ASCII, clock, isOpen: true)
+        {
+            // Else the board itself resumes tracking after a goto, and hides that nobody told it to.
+            StopsAtTheEndOfAGoto = true
+        });
+        var device = new LossySkywatcherDevice(new Uri("Mount://SkywatcherDevice/link-fault?port=test&latitude=48.2&longitude=16.3#Link fault"), link);
+        var rig = new Rig(new Mount(device, sp).Driver, link, clock);
+        if (!operation.Connects)
+        {
+            await rig.Mount.ConnectAsync(cancellationToken);
+            rig.Mount.Connected.ShouldBeTrue("premise: a link that loses nothing connects");
+        }
+        await operation.Before(rig, cancellationToken);
+        return rig;
+    }
+
+    // A few degrees from home on both axes, so that a park and a homing are short and every exchange of theirs can be tried.
+    private const double StartHourAngle = 5.8;
+    private const double StartDec = 86;
+
+    private static async Task<double> RaAtHourAngleAsync(Rig rig, double hourAngle, CancellationToken cancellationToken)
+        => CoordinateUtils.ConditionRA(await rig.Mount.GetSiderealTimeAsync(cancellationToken) - hourAngle);
+
+    private static async Task AwayFromHomeAsync(Rig rig, CancellationToken cancellationToken)
+    {
+        rig.Target = (await RaAtHourAngleAsync(rig, StartHourAngle, cancellationToken), StartDec);
+        await rig.Mount.SyncRaDecAsync(rig.Target.Ra, rig.Target.Dec, cancellationToken);
+        var (ra, dec) = rig.Link.Board.Steps;
+        (ra != 0 && dec != 0).ShouldBeTrue($"premise: both axes stand away from home, not at {ra} and {dec}");
+    }
+
+    private static async Task TrackingAsync(Rig rig, CancellationToken cancellationToken)
+    {
+        await AwayFromHomeAsync(rig, cancellationToken);
+        await rig.Mount.SetTrackingAsync(true, cancellationToken);
+        NotTracking(rig).ShouldBeNull("premise: it tracks");
+    }
+
+    private static async Task PositionLostAsync(Rig rig, CancellationToken cancellationToken)
+    {
+        await AwayFromHomeAsync(rig, cancellationToken);
+        rig.Link.Board.PowerCycle();
+        await rig.Mount.GetRightAscensionAsync(cancellationToken);
+        await rig.Mount.GetDeclinationAsync(cancellationToken);
+        rig.Mount.PositionLoss.ShouldNotBeNull("premise: the position is lost");
+    }
+
+    private static async Task BeginGotoAsync(Rig rig, double degreesAway, CancellationToken cancellationToken)
+    {
+        rig.Target = (await RaAtHourAngleAsync(rig, StartHourAngle - degreesAway / 15, cancellationToken), StartDec - degreesAway);
+        await rig.Mount.BeginSlewRaDecAsync(rig.Target.Ra, rig.Target.Dec, cancellationToken);
+    }
+
+    private static async Task GotoAsync(Rig rig, CancellationToken cancellationToken)
+    {
+        await BeginGotoAsync(rig, degreesAway: 2, cancellationToken);
+        (await rig.Mount.WaitForSlewCompleteAsync(cancellationToken)).ShouldBeTrue("the goto ends");
+    }
+
+    /// <summary>What every status loop reads.</summary>
+    private static async Task PollAsync(Rig rig, CancellationToken cancellationToken)
+    {
+        await rig.Mount.IsSlewingAsync(cancellationToken);
+        await rig.Mount.GetRightAscensionAsync(cancellationToken);
+        await rig.Mount.GetDeclinationAsync(cancellationToken);
+    }
+
+    private static async Task PulseAsync(Rig rig, GuideDirection direction, CancellationToken cancellationToken)
+    {
+        await rig.Mount.StartPulseGuideAsync(direction, TimeSpan.FromMilliseconds(250), cancellationToken);
+        while (await rig.Mount.IsPulseGuidingAsync(cancellationToken))
+        {
+            await Task.Delay(1, cancellationToken);
+        }
+    }
+
+    private static string? NotTracking(Rig rig)
+    {
+        var (running, forward, highSpeed, degPerSec) = rig.Link.Board.RaMotion;
+        return !running ? "RA does not run"
+            : !forward || highSpeed || Math.Abs(degPerSec - SiderealDegPerSec) > 0.01 * SiderealDegPerSec
+                ? $"RA runs {(forward ? "forward" : "backward")} at {degPerSec / SiderealDegPerSec:F2}x sidereal"
+                : null;
+    }
+
+    private static async Task<string?> StillRunningAsync(Rig rig, string axes, CancellationToken cancellationToken)
+    {
+        foreach (var axis in axes)
+        {
+            if (await rig.Link.IsRunningAsync(axis, cancellationToken))
+            {
+                return $"axis {axis} still runs";
+            }
+        }
+        return null;
+    }
+
+    private static async Task<string?> NotAtTargetAsync(Rig rig, CancellationToken cancellationToken)
+    {
+        var ra = await rig.Mount.GetRightAscensionAsync(cancellationToken);
+        var dec = await rig.Mount.GetDeclinationAsync(cancellationToken);
+        var raOff = Math.Abs(CoordinateUtils.ConditionHA(ra - rig.Target.Ra)) * 15 * Math.Cos(rig.Target.Dec * Math.PI / 180);
+        return raOff > 0.02 || Math.Abs(dec - rig.Target.Dec) > 0.02
+            ? $"the mount reads {ra:F3} h {dec:F2} and not {rig.Target.Ra:F3} h {rig.Target.Dec:F2}"
+            : null;
+    }
+
+    private static string? NotAtHome(Rig rig) => rig.Link.Board.Steps is (0, 0) ? null : $"the encoders read {rig.Link.Board.Steps} and not home";
+}
