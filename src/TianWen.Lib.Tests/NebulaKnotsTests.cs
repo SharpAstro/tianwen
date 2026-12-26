@@ -92,7 +92,7 @@ public class NebulaKnotsTests(ITestOutputHelper output)
     }
 
     /// <summary>
-    /// On a galaxy they are its clouds of gas and star clusters, as narrow as a star, and the catalogue need not go a magnitude deeper to say so. What it has a star for
+    /// On a galaxy they are its clouds of gas and star clusters, as narrow as a star, and the catalogue need only reach as deep to say so, not a magnitude deeper. What it has a star for
     /// goes there as anywhere, and so does what is far brighter than such a cloud: a very red star that the catalogue has by its blue light.
     /// </summary>
     [Theory(Timeout = 300_000)]
@@ -102,7 +102,7 @@ public class NebulaKnotsTests(ITestOutputHelper output)
     public async Task OnAGalaxyTheyStayWithoutADeeperCatalogue(bool isAGalaxy, bool giantsFirst)
     {
         (double X, double Y) disc = (500, 500), listed = (540, 470), red = (450, 560);
-        (double X, double Y, double Peak)[] knots = [.. Enumerable.Range(0, 6).Select(k => (disc.X + (60 * Math.Cos(k * Math.PI / 3)), disc.Y + (60 * Math.Sin(k * Math.PI / 3)), (14 + (4 * k)) * Sigma))];
+        (double X, double Y, double Peak)[] knots = [.. Enumerable.Range(0, 6).Select(k => (disc.X + (60 * Math.Cos(k * Math.PI / 3)), disc.Y + (60 * Math.Sin(k * Math.PI / 3)), (24 + (3 * k)) * Sigma))];
         var field = MakeField(1, flats: [(disc.X, disc.Y, 12 * Sigma, 120)], blobs: [.. knots.Select(static k => (k.X, k.Y, k.Peak, 1.0))],
             extra: [new(listed.X, listed.Y, 60 * Sigma, false), new(red.X, red.Y, 150 * Sigma, false)], clear: [disc, listed, red, .. knots.Select(static k => (k.X, k.Y))]);
         var scene = CatalogueScene.Unsolved with { Solved = true, PixelScaleArcsec = 4.0, Galaxies = isAGalaxy ? [new GalaxyNuclei.Ellipse("a galaxy", disc.X, disc.Y, 110, 90, 0.0, true)] : [] };
