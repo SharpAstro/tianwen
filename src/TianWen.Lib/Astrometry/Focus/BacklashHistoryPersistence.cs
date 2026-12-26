@@ -44,11 +44,8 @@ public static class BacklashHistoryPersistence
     /// <c>QFOC_COM4</c>), so a profile that follows one to its new port carries the history with it
     /// (<see cref="FollowMovedFocusersAsync"/>, #1744).
     /// </summary>
-    private static string PathFor(DirectoryInfo profileFolder, string focuserDeviceId)
-    {
-        var dir = profileFolder.CreateSubdirectory(SubDirectory);
-        return Path.Combine(dir.FullName, focuserDeviceId + ".json");
-    }
+    private static string PathFor(IExternal external, string focuserDeviceId)
+        => DeviceFile.PathFor(external, external.ProfileFolder.CreateSubdirectory(SubDirectory), focuserDeviceId, ".json");
 
     public static Task SaveAsync(
         IExternal external,
@@ -56,7 +53,7 @@ public static class BacklashHistoryPersistence
         BacklashEstimateRecord record,
         CancellationToken cancellationToken)
         => external.AtomicWriteJsonAsync(
-            PathFor(external.ProfileFolder, focuserDeviceId),
+            PathFor(external, focuserDeviceId),
             record,
             IndentedContext.BacklashEstimateRecord,
             cancellationToken);
@@ -66,7 +63,7 @@ public static class BacklashHistoryPersistence
         string focuserDeviceId,
         CancellationToken cancellationToken)
     {
-        var path = PathFor(external.ProfileFolder, focuserDeviceId);
+        var path = PathFor(external, focuserDeviceId);
         try
         {
             await using var stream = await SharedFile.TryOpenReadAsync(path, cancellationToken);
@@ -104,7 +101,7 @@ public static class BacklashHistoryPersistence
             }
 
             await SaveAsync(external, toId, record, cancellationToken);
-            File.Delete(PathFor(external.ProfileFolder, fromId));
+            File.Delete(PathFor(external, fromId));
             moved++;
         }
 

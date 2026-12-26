@@ -20,7 +20,8 @@ internal static class ImageEndpoints
         // POST /api/v1/image/enhance -- kick a single-flight enhance of a FITS already on the
         // server's disk. Returns immediately; follow progress via the ENHANCE-PROGRESS /
         // ENHANCE-COMPLETED WebSocket events or GET /api/v1/image/enhance/status.
-        group.MapPost("/enhance", (EnhanceRequestDto request, HostedImageEnhancer enhancer, IHostApplicationLifetime lifetime) =>
+        // Only over the socket: the request names the files by their paths, and those are this machine's own.
+        group.MapPost("/enhance", (EnhanceRequestDto request, HttpContext context, HostedImageEnhancer enhancer, IHostApplicationLifetime lifetime) =>
         {
             if (string.IsNullOrWhiteSpace(request.InputPath))
             {
@@ -48,6 +49,13 @@ internal static class ImageEndpoints
             {
                 return EnvelopeResults.Json(
                     ResponseEnvelope<string>.Fail("AI enhance is not available on this server (no enhancement pipeline registered)", 503),
+                    HostingJsonContext.Default.ResponseEnvelopeString);
+            }
+
+            if (!NodeEndpoints.CameOverTheSocket(context))
+            {
+                return EnvelopeResults.Json(
+                    ResponseEnvelope<string>.Fail("Only a client on this machine's node socket may name a file to enhance", 403),
                     HostingJsonContext.Default.ResponseEnvelopeString);
             }
 

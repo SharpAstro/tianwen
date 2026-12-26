@@ -45,6 +45,7 @@ internal sealed class ConsoleHost(
     public void WriteScrollable(string content, bool newLine = true)
     {
         var to = output ?? System.Console.Out;
+        content = TerminalWords.Of(content);
         if (newLine)
         {
             to.WriteLine(content);
@@ -55,13 +56,22 @@ internal sealed class ConsoleHost(
         }
     }
 
+    public void WriteMarkdown(string markdown)
+    {
+        var to = output ?? System.Console.Out;
+        foreach (var line in MarkdownRenderer.RenderLines(markdown, Terminal.Size.Width, Terminal.ColorMode))
+        {
+            to.WriteLine(line);
+        }
+    }
+
     public string? ReadLine() => System.Console.ReadLine();
 
     public void WriteError(string message)
     {
         // Red only on a terminal that takes it: a captured writer, a redirected stderr or NO_COLOR gets the message as it is.
         var mode = error is null ? StreamColor.For(StandardStream.Error) : ColorMode.None;
-        (error ?? System.Console.Error).WriteLine(StreamColor.Paint(message, SgrColor.BrightRed, mode));
+        (error ?? System.Console.Error).WriteLine(StreamColor.Paint(TerminalWords.Of(message), SgrColor.BrightRed, mode));
     }
 
     public async Task<TianWenNodeClient?> NodeAsync(CancellationToken cancellationToken)

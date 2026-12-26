@@ -640,7 +640,10 @@ that switches over at the cut (P6) meets the same answers; each route takes the 
 settings ride on the query, and a URI's left part cannot be a path segment).
 
 - **`POST /api/v1/devices/connect`** (`DeviceRequestDto`): the node builds the device from its URI through the source
-  its host names (`IDeviceHub.TryGetDeviceFromUri`; 404 when none does) and connects it as a job.
+  its host names (`IDeviceHub.TryGetDeviceFromUri`; 404 when none does) and connects it as a job. **Over TCP the URI only
+  names the device** (`DeviceOperations.ConnectOwnAsync`): what is connected is the one the node has, as its active profile has
+  it, else as its sources list it, else as another of its profiles does, and 404 when it has none. How a device is reached
+  (its port, its host, its settings) is said on the node's own machine, like the rest of a profile.
 - **`GET /api/v1/devices/disconnect-safety?deviceUri=`** (`DisconnectCheckDto`): the read BEFORE a disconnect is
   offered, a camera's cooler and whether it is at work (`GetDisconnectSafetyAsync`) and the run holding the device.
 - **`POST /api/v1/devices/disconnect`** (`DisconnectRequestDto`): refused with a 409 naming the run while one holds
@@ -999,7 +1002,9 @@ save) needs it LINEAR, in floats, which the preview JPEG is not: it is stretched
   (`ChannelBuffer`'s `onRelease`), and the next frame of the same shape is read into them, so a client showing frame
   after frame allocates no plane after the first; a 26 MP float plane is 104 MB, large-object-heap garbage otherwise. It
   reads through a pooled 1 MB band, never a frame-sized buffer. It keeps released planes BY SHAPE, so one reader can
-  serve several sources.
+  serve several sources, and lets them go once more wait than the largest frame holds.
+- **A header is held to what a frame can be** (`FrameWire.ReadHeader`), since the reader allocates by it: 268 megapixels a
+  plane, twice that a frame, 1 MB of header. Anything else is an `InvalidDataException` before a plane is made.
 
 Pinned by `FrameWireTests`, including a frame from the fake camera itself coming back bit for bit with its metadata.
 
@@ -1049,6 +1054,11 @@ unchanged, with the network behind the mirror.
   screen for its OTA and guide frames and every other rig for none, since N bound rigs each pulling full frames is the
   load the opt-in exists to prevent (the Home board's rule). Set per poll, so a rig connected while on screen needs no
   second step. Until this, nothing asked a rig for frames and a remote rig's panes stayed empty.
+- **What a node sends has a length here** (`NodeAnswer`): 64 MB of one answer, counted as it comes out of its compression,
+  and a failure's words as one line of 1000 characters at most, as they go into the log, a note and the terminal. A mirror
+  keeps so much of a node and no more: its notes and their length, the entries of a history, the sources of frame tokens;
+  and it asks for no further telescope's frame once the others' hold as much as the largest frame there is. Only a stream
+  over the socket opens the shared memory a node names. Pinned by `StrangeAnswersTests`, `NodeAnswerTests` and `RemoteSessionMirrorTests`.
 - **A saved sub is its FITS file, on this machine only.** `SavedFramePathOnThisMachine` hands the node's
   `LastFramePath` only to a mirror that reaches its node over the local socket (`IsOnThisMachine`, set from the
   transport), to read with `Image.TryReadFitsFile`; over TCP the path names a file on another machine, which a file of
@@ -1104,7 +1114,7 @@ out-of-order and could clobber the terminal status).
 
 - `POST /api/v1/image/enhance` -- path-in/path-out via `EnhanceRequestDto`, mirroring `image sharpen`
   rather than uploading pixels. Returns `Enhance started` / `409 already running` / `404` /
-  parse-error.
+  parse-error. **Only over the socket** (403 over TCP), since the paths are the node's machine's.
 - `GET /api/v1/image/enhance/status` -- returns the concrete `EnhanceStatusDto`.
 - `ENHANCE-PROGRESS` + `ENHANCE-COMPLETED` push through `EventBroadcaster` -> `EventHub` on the same
   `WebSocketEventDto` + `Dictionary<string,object?>` path as the session events.
