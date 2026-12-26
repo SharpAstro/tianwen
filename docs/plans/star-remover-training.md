@@ -1168,13 +1168,20 @@ stars; "by chance" is how many of as many places without a source read so.
 | Tarantula, 3 nm, 2025-11-01 | 14,962 | 49 | 100 | 2 | 76 | 32 / 24 | 42 / 18 |
 | **all** | 200,858 | 254 | 332 | 37 | 2,215 | 160 / 1,944 | 208 / 1,905 |
 
-Two things follow.
+Three things follow.
 
-- **Few stars are left, and most of them on nebulae and in a galaxy.** The shipped model leaves 1.3 in 1,000 to be seen and r27b seed 1 1.7, where places without a source
-  read so 0.2 times in 1,000. The shipped one leaves fewer on nine of the photos and more on two. Of its 254, 205 are on M33 in blue, the
-  Small Magellanic Cloud and the Tarantula. On M83 r27b left 13 of the 173 burnt-out stars and the shipped model none.
+- **Four in ten of these finds are objects of the Magellanic Clouds, not stars left.** The Clouds are full of small star clusters and little nebulae with a star in the middle. The star list has
+  the stars in them, so the check asks about each and sees the light of the whole. Against the published list of these objects (Bica and others 2008), which cover 4 percent of those
+  two photos, 90 of the shipped model's 99 finds there lie in one and 156 of r27b's 168. So the model that keeps a cluster looked worse than the one that erases it: NGC 2100 and
+  NGC 2127 are gone with the shipped model and whole with r27b (#2986).
+- **Few stars are left, and by neither model on the same kind of place.** Without those objects, and without what the rings round it show to be the photo's own light (21 and 29, the
+  test of #2975), 145 and 147 finds are left. M33 in blue has 98 and 59 of them, the galaxy's own bright knots and stars. On the other eleven photos it is 47 and 88, where 37 would be there by
+  chance. The shipped model is about clean there. r27b leaves burnt-out stars: 13 of the 173 on M83's photo, as grey discs with rays, and three on the photo of the Eagle, a bright pair among
+  them. Its 13 finds on NGC 1365's photo are no such thing, looked at one by one: they lie beside galaxies that it keeps and the shipped model erases, on NGC 1365's own arm and at the photo's
+  edge, and one is a star's leftover. A place beside a galaxy still reads as a hole in the galaxy's glow.
 - **Much is lost that is no star.** Of 2,215 such sources (small galaxies, knots of nebula, clusters) the shipped model takes more than four fifths of the light of
-  1,944 and r27b of 1,905. Nothing had counted them before.
+  1,944 and r27b of 1,905. Nothing had counted them before. Of the brightest r27b keeps more: the galaxies NGC 1404, NGC 1381 and NGC 1374 beside NGC 1365 stay whole with it, and the shipped model leaves
+  a faint green ghost of the first two.
 
 What to do about each has an issue: they are set aside before the model runs (#2972), and what is still seen on bright nebula is filled from its
 surroundings (#2973). On a galaxy the check itself still calls too little "no star": the knots of M83 that are as narrow as a star (#2974).
