@@ -341,7 +341,10 @@ command that ends a pulse is lost, the axis runs on until that is noticed, 500 m
 does not answer `:i1` is taken to have the pulse's rate: a correction that was not made is made after the next frame, and one
 made twice costs that frame. What ends a pulse runs in a
 `finally` under `CancellationToken.None`, so a cancelled pulse still restores, and so does one whose own rate was not
-acknowledged. A fault after "commanded" has no caller,
+acknowledged. **It stops what it started though something newer has ended it**, unless the board goes by somebody else's command
+for that axis by then (`EndOfWhatItStarted`, `_goesBy`). What ends a pulse in Dec does so with a command for RA, and may fail
+before it comes to Dec, or be given up on. *Until 12.0 Dec turned on at the rate of the pulse then*, and so did RA where the
+board had not heard that command. A fault after "commanded" has no caller,
 so it is parked in `_pendingPulseFault` and re-thrown by the next `StartPulseGuideAsync` **and by `IsPulseGuidingAsync`**,
 inside the guide frame that caused it; a cancellation is logged, never parked. It reaches the session as a
 `GuidingErrorEvent` from `BuiltInGuiderDriver`.

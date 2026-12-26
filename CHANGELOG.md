@@ -440,7 +440,7 @@ though a sync had been aborted. Now it ends up as if it had been told one thing 
 ends a park, and a guide pulse no longer ends what is given while it runs, such as tracking or a button in Dec. A stop is carried out to its end, too: where the app that asked
 for it was gone by then, RA could stand and Dec slew on. What an app asks for and gives up on before the mount was told any of it leaves the mount as it was. And after a slew the
 mount tracks, also where the app that watched it is gone at that very moment: it could stand still at its target. Nor does a sync fail any more, or leave the mount standing, where
-a guide pulse sets out at the same moment.
+a guide pulse sets out at the same moment. And an axis stops at the end of a guide pulse, also where a slew or a park that was asked for meanwhile failed. It could go on turning.
 
 **This has run against a simulated mount only**, so a report from a real one is welcome.
 

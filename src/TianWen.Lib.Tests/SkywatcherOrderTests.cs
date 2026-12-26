@@ -590,6 +590,158 @@ public sealed partial class SkywatcherOrderTests(ITestOutputHelper output) : IDi
     }
 
     /// <summary>
+    /// What is newer than a guide pulse ends it with its first command, which is for RA. Where that failed behind it, or its caller gave up on it, nobody stopped Dec, which turned
+    /// on at the rate of the pulse. So did RA, where the board had not heard that command.
+    /// </summary>
+    [Theory(Timeout = 60_000)]
+    [InlineData("stands", GuideDirection.North, "a goto")]
+    [InlineData("stands", GuideDirection.North, "a flip")]
+    [InlineData("stands", GuideDirection.North, "a park")]
+    [InlineData("stands", GuideDirection.North, "going home")]
+    [InlineData("stands", GuideDirection.North, "a sync")]
+    [InlineData("stands", GuideDirection.North, "an abort")]
+    [InlineData("tracks", GuideDirection.North, "a sync")]
+    [InlineData("tracks", GuideDirection.North, "a park")]
+    [InlineData("stands", GuideDirection.West, "a park")]
+    [InlineData("stands", GuideDirection.West, "a sync")]
+    [InlineData("stands", GuideDirection.West, "tracking on")]
+    [InlineData("stands", GuideDirection.West, "tracking off")]
+    [InlineData("stands", GuideDirection.West, "RA let go of")]
+    public async Task AGuidePulseStopsItsAxisThoughWhatEndedItFailed(string mount, GuideDirection direction, string newer)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var wrongs = new List<string>();
+        foreach (var isBoardDeaf in (bool[])[false, true])
+        {
+            for (var place = 0; ; place++)
+            {
+                var rig = await MountAsync(mount, ct);
+                var isPulseOver = new TaskCompletionSource();
+                rig.Waits.HoldTheNextWait(isPulseOver.Task);
+                await rig.Mount.StartPulseGuideAsync(direction, TimeSpan.FromSeconds(2), ct);
+
+                using var caller = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                var isReached = false;
+                var isOver = false;
+                rig.Link.Watch(exchange =>
+                {
+                    if (exchange < place || isOver)
+                    {
+                        return LinkFault.None;
+                    }
+                    isReached = true;
+                    if (!isBoardDeaf)
+                    {
+                        caller.Cancel();
+                    }
+                    return isBoardDeaf ? LinkFault.CommandLost : LinkFault.None;
+                });
+                var failure = await Record.ExceptionAsync(async () => await Orders[newer](rig, caller.Token));
+                isOver = true;
+                if (!isReached)
+                {
+                    break; // it was all out before that place
+                }
+
+                isPulseOver.SetResult();
+                while (await rig.Mount.IsPulseGuidingAsync(ct))
+                {
+                    await Task.Delay(1, ct);
+                }
+                await ArriveAsync(rig, ct);
+                var (ra, dec) = await rig.DegPerSecAsync(ct);
+                if ((Math.Abs(ra) > 0.1 * Sidereal && Math.Abs(ra - Sidereal) > 0.1 * Sidereal) || Math.Abs(dec) > 0.1 * Sidereal)
+                {
+                    wrongs.Add($"exchange {place}{(isBoardDeaf ? ", deaf from there on" : "")} ({failure?.GetType().Name ?? "no failure"}): RA turns at {ra / Sidereal:F1}x, Dec at {dec / Sidereal:F1}x");
+                }
+            }
+        }
+
+        wrongs.ShouldBeEmpty();
+    }
+
+    /// <summary>Nor does it matter to a start of which nobody knows whether it was taken: here a sync ends the pulse, and is given up on before it comes to Dec.</summary>
+    [Fact(Timeout = 60_000)]
+    public async Task AGuidePulseOfWhichNobodyKnowsWhetherItStartedIsStoppedThoughItWasEnded()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var rig = await MountAsync("stands", ct);
+        using var caller = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var looks = -1;
+        rig.Link.WatchCommands(sent =>
+        {
+            if (sent.StartsWith(":J2", StringComparison.Ordinal))
+            {
+                looks = 0;
+                rig.Link.DoBeforeTheNext(() => Record.ExceptionAsync(async () => await Orders["a sync"](rig, caller.Token)).AsTask());
+                return LinkFault.ReplyLost;
+            }
+            if (sent.StartsWith(":K1", StringComparison.Ordinal))
+            {
+                caller.Cancel();
+            }
+            return sent.StartsWith(":f2", StringComparison.Ordinal) && looks is >= 0 and < 3 && looks++ < 3 ? LinkFault.CommandLost : LinkFault.None;
+        });
+
+        await Record.ExceptionAsync(async () => await rig.Mount.StartPulseGuideAsync(GuideDirection.North, TimeSpan.FromSeconds(2), ct));
+
+        caller.IsCancellationRequested.ShouldBeTrue("premise: the sync got as far as RA");
+        looks.ShouldBe(3, "premise: the board does not say whether Dec turns");
+        await rig.ShouldStandAsync("once the pulse has failed", ct);
+    }
+
+    /// <summary>A button that is let go of before its axis has started leaves nothing to stop but for the release, which waits for no more than what was on its way.</summary>
+    [Fact(Timeout = 60_000)]
+    public async Task AButtonThatIsLetGoOfBeforeItsAxisStartsIsStoppedOnce()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var rig = await MountAsync("stands", ct);
+        var isPressOver = new TaskCompletionSource();
+        Task? release = null;
+        rig.Link.WatchCommands(sent =>
+        {
+            if (sent.StartsWith(":I2", StringComparison.Ordinal))
+            {
+                rig.Link.DoBeforeTheNext(() =>
+                {
+                    rig.Link.BeforeEach = () => isPressOver.Task; // the release has been given, and the press has the port next
+                    release = Orders["Dec let go of"](rig, ct).AsTask();
+                    rig.Link.BeforeEach = null;
+                    return Task.CompletedTask;
+                });
+            }
+            return LinkFault.None;
+        });
+
+        await Orders["a jog in Dec"](rig, ct);
+        isPressOver.SetResult();
+        await release.ShouldNotBeNull();
+
+        rig.Link.Sent.Count(static sent => sent.StartsWith(":K2", StringComparison.Ordinal)).ShouldBe(1);
+        rig.Link.Sent.ShouldNotContain(static sent => sent.StartsWith(":J2", StringComparison.Ordinal));
+    }
+
+    /// <summary>The speed of the autoguide port says nothing of how the axis turns, so the pulse that turns it still has to stop it.</summary>
+    [Fact(Timeout = 60_000)]
+    public async Task AGuideRateThatIsSetDuringAPulseLeavesTheEndOfItAlone()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var rig = await MountAsync("stands", ct);
+        var isPulseOver = new TaskCompletionSource();
+        rig.Waits.HoldTheNextWait(isPulseOver.Task);
+        await rig.Mount.StartPulseGuideAsync(GuideDirection.West, TimeSpan.FromSeconds(2), ct);
+
+        await rig.Mount.SetGuideRateRightAscensionAsync(0.75 * Sidereal, ct);
+        isPulseOver.SetResult();
+        while (await rig.Mount.IsPulseGuidingAsync(ct))
+        {
+            await Task.Delay(1, ct);
+        }
+
+        await rig.ShouldStandAsync("once the pulse is over", ct);
+    }
+
+    /// <summary>
     /// RA turns at a guide pulse's rate while that lasts, and not at that of tracking, but it is no move that a release has to end. The end of the pulse only sets the rate again,
     /// so RA stood still from there on. Nor is the board asked anything then: a pulse is timed, and one that sets out between two questions has the second answered with its rate.
     /// </summary>
