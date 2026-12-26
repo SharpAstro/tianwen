@@ -249,7 +249,8 @@ registration knows the rectangle, so `tianwen stack` and the dataset's store wri
 plane shows in it, the rule `_autocrop` is written by. Without the card everything is read as before.
 
 The rectangle is the largest one INSIDE the region the frames share (`CanvasGeometry`'s `ReachedRect`), not the box around it (`StatsRect`, which
-statistics and tiles still go by). The two are the same while the frames are only dithered. With a frame turned against the others the box is about the
+statistics and tiles still go by). The two are the same while the frames are only dithered (a clipped vertex within a hundredth of a pixel of a whole one counts
+as on it, so that rounding costs neither a row). With a frame turned against the others the box is about the
 whole reference frame: of 10 frames of 3000x2000 with 3 turned by 10 degrees it held 479,097 pixels that not all 10 reach.
 
 **In a drizzle a reading must not follow the dither**, since the rows do. So a photosite at a block's edge counts by its share of the block, and the block's
@@ -317,7 +318,7 @@ the per-colour one).
 ```mermaid
 flowchart TD
     In([WriteMasterAsync]) --> Fix[Scale into 0..1 by the observed peak<br/>new planes, one scalar for all channels]
-    Fix --> Crop[Pre-compute autocrop<br/>footprint-intersection AABB]
+    Fix --> Crop[Pre-compute autocrop<br/>largest rectangle inside the footprint intersection]
     Crop --> Solve[Plate-solve<br/>prefer autocrop input, NaN-ring-free]
     Solve --> FL[Backfill focal length<br/>from solved pixel scale]
     FL --> WriteFull[Write master_slug.fits<br/>WCS embedded]

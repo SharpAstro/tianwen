@@ -128,6 +128,8 @@ internal static class CanvasGeometry
             footprints.Add(new PixelRect(0, 0, canvasW, canvasH));
         }
 
+        SnapToWholePixels(intersectionPoly);
+
         PixelRect statsRect;
         if (intersectionPoly.Count == 0)
         {
@@ -151,6 +153,25 @@ internal static class CanvasGeometry
             statsRect = new PixelRect(rx, ry, Math.Max(0, rw), Math.Max(0, rh));
         }
         return (footprints, statsRect, LargestRectangleInside(intersectionPoly));
+    }
+
+    /// <summary>How near a whole pixel a clipped vertex counts as on it.</summary>
+    private const float WholePixelTolerance = 0.01f;
+
+    /// <summary>
+    /// Puts a coordinate within <see cref="WholePixelTolerance"/> of a whole pixel on it. The clip leaves a vertex of an
+    /// edge that lies on one off it by an ulp, and rounding inward from there costs both rectangles a whole row or column
+    /// (#2952); an edge that was upright or level is so again.
+    /// </summary>
+    private static void SnapToWholePixels(List<Vector2> polygon)
+    {
+        for (var i = 0; i < polygon.Count; i++)
+        {
+            polygon[i] = new Vector2(Snap(polygon[i].X), Snap(polygon[i].Y));
+        }
+
+        static float Snap(float value)
+            => MathF.Abs(value - MathF.Round(value)) <= WholePixelTolerance ? MathF.Round(value) : value;
     }
 
     /// <summary>

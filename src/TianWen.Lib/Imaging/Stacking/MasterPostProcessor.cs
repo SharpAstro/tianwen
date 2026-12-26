@@ -288,7 +288,7 @@ internal sealed class MasterPostProcessor(ILogger logger, ICelestialObjectDB? ca
             logger.LogWarning("  [enhance] requested but SharpenPipeline not registered; skipping");
         }
 
-        // 3) Autocrop FITS: same master cropped to the intersection AABB,
+        // 3) Autocrop FITS: same master cropped to the area every frame reaches (autocropRect),
         //    WCS CRPIX shifted by the crop offset so plate-solve coords
         //    still map to the same sky position.
         if (croppedResult is not null)

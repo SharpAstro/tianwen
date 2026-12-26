@@ -1,6 +1,7 @@
 using System;
 using System.Threading.Tasks;
 using Shouldly;
+using TianWen.Lib.Geometry;
 using TianWen.Lib.Imaging;
 using Xunit;
 
@@ -80,7 +81,8 @@ public class SyntheticLuminanceTests(ITestOutputHelper output)
         var noisy = Flat(level: 100, noise: 5, seed: 3);
         var quiet = Flat(level: 50, noise: 1, seed: 4);
 
-        var detailed = LuminanceDetail.Apply(noisy, quiet, scale: 0.5, colourSigma: 1.5f);
+        var detailed = LuminanceDetail.Apply(noisy.WithStackSection(new PixelRect(4, 4, Size - 8, Size - 8)), quiet, scale: 0.5, colourSigma: 1.5f);
+        detailed.ImageMeta.StackSection.ShouldBeNull("the channel's area is not the luminance's (#2952)");
 
         var before = SyntheticLuminance.Noise(noisy);
         var after = SyntheticLuminance.Noise(detailed);

@@ -241,7 +241,8 @@ public static class LuminanceDetail
                     : float.NaN;
             }
         }
-        return new Image([plane], BitDepth.Float32, channel.MaxValue, channel.MinValue, channel.Pedestal, channel.ImageMeta);
+        return new Image([plane], BitDepth.Float32, channel.MaxValue, channel.MinValue, channel.Pedestal,
+            channel.ImageMeta with { StackSection = null }); // the luminance may be of other stacks, with another area
     }
 }
 

@@ -222,6 +222,47 @@ public class AutocropCoverageClipTests
         }
     }
 
+    /// <summary>
+    /// With frames only shifted, what every sub reaches is known from the shifts alone. The clip leaves a vertex of an edge
+    /// that lies on a whole pixel off it by an ulp, which cost a column or a row of it in a few stacks of a thousand (#2952).
+    /// </summary>
+    [Fact]
+    public void AShiftedStackLosesNoRowOrColumnToRounding()
+    {
+        const int Side = 3008;
+        var random = new System.Random(2952);
+        float Shift() => random.Next(-300, 301) / 10f;
+
+        for (var stack = 0; stack < 3000; stack++)
+        {
+            var transforms = new Matrix3x2[5];
+            for (var f = 0; f < transforms.Length; f++)
+            {
+                transforms[f] = Matrix3x2.CreateTranslation(Shift(), Shift());
+            }
+            var (canvasShift, _, _, width, height) = CanvasGeometry.ComputeUnionCanvas(transforms, Side, Side);
+
+            var (_, box, reached) = CanvasGeometry.ComputeFootprintsAndStatsRect(
+                transforms, canvasShift, Side, Side, width, height);
+
+            float left = 0, top = 0, right = width, bottom = height;
+            foreach (var transform in transforms)
+            {
+                var placed = transform * canvasShift;
+                left = MathF.Max(left, placed.M31);
+                top = MathF.Max(top, placed.M32);
+                right = MathF.Min(right, placed.M31 + Side);
+                bottom = MathF.Min(bottom, placed.M32 + Side);
+            }
+            var x = (int)MathF.Ceiling(left - 0.01f);
+            var y = (int)MathF.Ceiling(top - 0.01f);
+            var expected = new PixelRect(x, y, (int)MathF.Floor(right + 0.01f) - x, (int)MathF.Floor(bottom + 0.01f) - y);
+
+            reached.ShouldBe(expected, $"stack {stack}");
+            box.ShouldBe(expected, $"stack {stack}");
+        }
+    }
+
     private static Image Plane(System.Func<int, int, float> valueAt)
     {
         var plane = new float[Size, Size];
