@@ -1942,7 +1942,7 @@ public sealed partial class StackingPipeline(
         string? layerSkipReason = null;
         async Task<(string MasterPath, MasterWriteResult Post, int MaskedPixels,
                     IntegrationResult Integration, Matrix3x2 CanvasShift,
-                    PixelRect StatsRect, IntegrationStrategyKind Strategy)?> IntegrateLayerAsync(
+                    PixelRect ReachedRect, IntegrationStrategyKind Strategy)?> IntegrateLayerAsync(
             IReadOnlyList<Matrix3x2> layerTransforms,
             CometMask? layerMask,
             CometModel? layerModel,
@@ -1972,7 +1972,7 @@ public sealed partial class StackingPipeline(
                 footprintMargin = Math.Max(footprintMargin,
                     Math.Max(ColourShiftsOf(matched[fi].Light.Path).HaloPx, DemosaicedColourShiftsOf(matched[fi].Light.Path).HaloPx));
             }
-            var (frameFootprints, statsRect) = CanvasGeometry.ComputeFootprintsAndStatsRect(
+            var (frameFootprints, statsRect, reachedRect) = CanvasGeometry.ComputeFootprintsAndStatsRect(
                 layerTransforms, canvasShift, referenceRaw.Width, referenceRaw.Height, outWidth, outHeight, footprintMargin);
 
             // One preparation for BOTH producers: load, calibrate for this layer, and take the body
@@ -2354,7 +2354,7 @@ public sealed partial class StackingPipeline(
             var postProcessor = new MasterPostProcessor(logger, options.SolveMaster ? catalogDb : null, options.Enhance ? sharpenPipeline : null, enhanceProgress);
             var postStart = StageTimings.Start();
             var postResult = await postProcessor.WriteMasterAsync(
-                intResult, masterPath, searchHint, refImageDim, referenceRaw.ImageMeta, statsRect, selection.Chosen.Kind,
+                intResult, masterPath, searchHint, refImageDim, referenceRaw.ImageMeta, reachedRect, selection.Chosen.Kind,
                 enhance: options.Enhance, enhanceBlend: options.EnhanceBlend, splitPlates: options.SplitPlates,
                 enhanceOptions: options.EnhanceOptions ?? Enhancement.EnhanceOptions.Default,
                 outputs: options.RenderOutputs, previewBoost: options.PreviewBoost,
@@ -2385,7 +2385,7 @@ public sealed partial class StackingPipeline(
                     modelScaleCount, matched.Count,
                     string.Join("/", Array.ConvertAll(sums, s => (s / modelScaleCount).ToString("F1", System.Globalization.CultureInfo.InvariantCulture))));
             }
-            return (masterPath, postResult, maskedFramePixels, intResult, canvasShift, statsRect, selection.Chosen.Kind);
+            return (masterPath, postResult, maskedFramePixels, intResult, canvasShift, reachedRect, selection.Chosen.Kind);
         }
 
         // The finished image of a comet run: the star layer plus the body, added back once. Written
@@ -2399,7 +2399,7 @@ public sealed partial class StackingPipeline(
         // the day an assumed 1.0 adds a comet 34x too faint and nobody notices.
         async Task<string?> WriteCompositeAsync(
             IntegrationResult starLayer, Image cometMaster, CometModel bodyModel, Vector2 bodyOnStarCanvas,
-            PixelRect layerStatsRect, IntegrationStrategyKind layerStrategy, AlignmentProvenance cometAlignment,
+            PixelRect layerReachedRect, IntegrationStrategyKind layerStrategy, AlignmentProvenance cometAlignment,
             CancellationToken token)
         {
             var compositeStart = StageTimings.Start();
@@ -2438,7 +2438,7 @@ public sealed partial class StackingPipeline(
             var postProcessor = new MasterPostProcessor(logger, options.SolveMaster ? catalogDb : null, options.Enhance ? sharpenPipeline : null, enhanceProgress);
             await postProcessor.WriteMasterAsync(
                 starLayer with { Master = composite }, path, searchHint, referenceRaw.GetImageDim(), referenceRaw.ImageMeta,
-                layerStatsRect, layerStrategy,
+                layerReachedRect, layerStrategy,
                 enhance: options.Enhance, enhanceBlend: options.EnhanceBlend, splitPlates: options.SplitPlates,
                 enhanceOptions: options.EnhanceOptions ?? Enhancement.EnhanceOptions.Default,
                 outputs: options.RenderOutputs, previewBoost: options.PreviewBoost,
@@ -2660,7 +2660,7 @@ public sealed partial class StackingPipeline(
                         compositePath = await WriteCompositeAsync(
                             star.Integration, primary.Integration.Master, bodyModel,
                             Vector2.Transform(cometOnGrid, star.CanvasShift),
-                            star.StatsRect, star.Strategy, primaryAlignment, ct);
+                            star.ReachedRect, star.Strategy, primaryAlignment, ct);
                     }
                 }
             }

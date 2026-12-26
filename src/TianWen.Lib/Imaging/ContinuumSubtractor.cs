@@ -195,7 +195,7 @@ public static class ContinuumSubtractor
             }
             planes[c] = plane;
         }
-        return new Image(planes, BitDepth.Float32, line.MaxValue, line.MinValue, line.Pedestal, line.ImageMeta);
+        return new Image(planes, BitDepth.Float32, line.MaxValue, line.MinValue, line.Pedestal, line.ImageMeta with { StackSection = null }); // two stacks, two areas
     }
 
     private static void RequireOneGrid(Image line, Image continuum)
