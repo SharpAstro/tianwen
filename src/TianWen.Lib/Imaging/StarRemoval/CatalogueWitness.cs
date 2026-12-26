@@ -49,7 +49,7 @@ internal readonly record struct CatalogueFinding(
 
     /// <summary>The catalogue has next to no light there and has every star as bright as that, or the source lies on a galaxy, whose clouds of gas and star
     /// clusters are many and as narrow as a star: it is none, whatever it looks like. Of the narrow sources on M83's disc on the photo of 2025-03-07 that the catalogue has
-    /// no star for, about ninety, Gaia sees one move, and 154 of the 158 stars that move there are in the catalogue (#@ISSUE@).</summary>
+    /// no star for, about ninety, Gaia sees one move, and 154 of the 158 stars that move there are in the catalogue (#2974).</summary>
     public bool IsSurelyNoStar => IsWithoutLight && (HasAllAsBright || IsInGalaxy);
 
     /// <summary>The source is the catalogue's own: no star was taken out there for anything the search found.</summary>

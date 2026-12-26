@@ -66,7 +66,7 @@ public sealed record CatalogueScene(
 
     /// <summary>
     /// The galaxies on the frame that are not the Magellanic Clouds, whose stars show one by one: what the star list has no star for on one of these is a part of the
-    /// galaxy, a cloud of gas or a star cluster (<see cref="CatalogueWitness"/>, #@ISSUE@).
+    /// galaxy, a cloud of gas or a star cluster (<see cref="CatalogueWitness"/>, #2974).
     /// </summary>
     public IReadOnlyList<GalaxyNuclei.Ellipse> FarGalaxies => [.. Galaxies.Where(g => g.Shaped && g.SemiMajorPx * PixelScaleArcsec < NearGalaxyArcsec)];
 
