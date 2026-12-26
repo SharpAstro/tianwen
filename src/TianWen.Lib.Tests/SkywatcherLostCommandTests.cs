@@ -359,14 +359,20 @@ public sealed class SkywatcherLostCommandTests(ITestOutputHelper output) : IDisp
 
     /// <summary>
     /// "Motor must be full stopped", says Sky-Watcher of <c>:E</c>. The driver wrote a sync to the tracking axis, which a board answers with <c>!2</c>, and only the log said
-    /// that the mount had kept its old position.
+    /// that the mount had kept its old position. The same goes for Dec where somebody holds a button.
     /// </summary>
-    [Fact(Timeout = 30_000)]
-    public async Task ASyncOfATrackingMountIsTakenAndItTracksOn()
+    [Theory(Timeout = 30_000)]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ASyncOfATrackingMountIsTakenAndItTracksOn(bool isDecMoving)
     {
         var ct = TestContext.Current.CancellationToken;
         var rig = await ConnectAsync(isTracking: true, ct);
         var target = CoordinateUtils.ConditionRA(await rig.Mount.GetRightAscensionAsync(ct) + 0.2);
+        if (isDecMoving)
+        {
+            await JogAsync(rig, JogDegPerSec, ct);
+        }
         rig.Link.Watch();
 
         await rig.Mount.SyncRaDecAsync(target, 41, ct);
