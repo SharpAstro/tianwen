@@ -49,9 +49,9 @@ $siblings = @"
     <Project Path="../Fonts.Lib/src/SharpAstro.Fonts/SharpAstro.Fonts.csproj" />
     <Project Path="../Console.Lib/src/Console.Lib/Console.Lib.csproj" />
     <Project Path="../SdlVulkan.Renderer/src/SdlVulkan.Renderer/SdlVulkan.Renderer.csproj" />
-    <!-- The WebGL2 backend for the same DIR.Lib Renderer. Its only consumer,
-         TianWen.UI.Web, is not in this solution, but the project is here so a
-         sibling-wide refactor can see and rebuild it. -->
+    <!-- The WebGL2 backend for the same DIR.Lib Renderer. Its only consumer is
+         TianWen.UI.Web; the project is here so a sibling-wide refactor can see and
+         rebuild it. -->
     <Project Path="../WebGl.Renderer/src/WebGl.Renderer/WebGl.Renderer.csproj" />
     <!-- SharpAstro.* codec projects from the Codecs repo. The stb_image port
          (StbImageSharp.csproj) is intentionally omitted: nothing in the

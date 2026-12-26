@@ -51,9 +51,9 @@ services
     .AddSingleton<GuideLoopController>()
     .AddSingleton(sp => new GuiAppState { PeerTable = sp.GetService<IPeerTable>() });
 
-// LAN peer discovery (docs/plans/remote-profile.md): symmetric beacon so the Equipment tab's
-// no-profile screen can list tianwen-server rigs on the LAN. ServicePort 0: the GUI serves no
-// inbound channel of its own, it only discovers. Not in a local-only process: the transport binds
+// LAN peer discovery (docs/plans/remote-profile.md): what the Equipment tab's no-profile screen
+// lists the tianwen-server rigs on the LAN from. The GUI listens and announces nothing, as it
+// serves nothing that anybody could connect to. Not in a local-only process: the transport binds
 // the discovery port on every interface whatever it is told to do, so there is no transport at all,
 // the peer table is null, and a rig bound by address is still reached by its last address.
 if (localOnly.MayBindTheNetwork)
@@ -61,14 +61,14 @@ if (localOnly.MayBindTheNetwork)
     services.AddLanDiscovery(o =>
     {
         o.ServiceName = "tianwen-gui";
-        o.ServicePort = 0;
+        o.Announce = false;
     });
 }
 
 var sp = services.BuildServiceProvider();
 var appState = sp.GetRequiredService<GuiAppState>();
 
-// Begin beaconing + peer tracking now. AddLanDiscovery only registers the DI graph -- the GUI runs
+// Begin peer tracking now. AddLanDiscovery only registers the DI graph -- the GUI runs
 // a bare ServiceCollection, not a generic Host, so nothing calls LanDiscoveryHostedService for us;
 // resolve the concrete LanDiscovery and drive its lifecycle directly (mirrors what the hosted
 // service would do). Changed hints a redraw so a rig that appears/disappears while the no-profile
@@ -86,14 +86,15 @@ SdlVulkanLog.Logger = sp.GetRequiredService<ILoggerFactory>().CreateLogger("SdlV
 var lanDiscovery = sp.GetService<LanDiscovery>();
 if (lanDiscovery is not null)
 {
-    // A transport that could not bind the discovery port runs ANNOUNCE-ONLY: this node still beacons but
-    // will never see a peer, so the Equipment tab's rig list stays empty and looks like a network with
-    // nothing on it. Exactly one warning, which is what LanDiscoveryHostedService does for the server --
-    // the GUI drives the lifecycle by hand, so it owes the same line. Known at construction (the bind is
-    // in UdpLanTransport's ctor), so reading it before StartAsync is deliberate rather than early.
+    // The window only listens, as it serves nothing to connect to. A transport that could not bind the
+    // discovery port hears nobody, so the Equipment tab finds no rig, which looks like a network with nothing
+    // on it (a rig bound earlier is still listed, as offline). Exactly one warning, which is what
+    // LanDiscoveryHostedService does for the server -- the GUI drives the lifecycle by hand, so it owes the
+    // same line. Known at construction (the bind is in UdpLanTransport's ctor), so reading it before
+    // StartAsync is deliberate rather than early.
     if (lanDiscovery.Degradation is { } lanDegradation)
     {
-        logger.LogWarning("{Degradation}", lanDegradation);
+        logger.LogWarning("No rig on the LAN will be discovered. This window only listens, and could not: {Degradation}", lanDegradation);
     }
 
     lanDiscovery.Changed += () => appState.NeedsRedraw = true;
@@ -101,7 +102,7 @@ if (lanDiscovery is not null)
 }
 else
 {
-    logger.LogInformation("Local-only ({EnvVar}): no LAN discovery, so no LAN rig is listed; this window and its node bind nothing but loopback",
+    logger.LogInformation("Local-only ({EnvVar}): no LAN discovery, so no LAN rig is discovered; this window and its node bind nothing but loopback",
         LocalOnlyMode.EnvironmentVariable);
 }
 

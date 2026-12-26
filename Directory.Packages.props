@@ -22,13 +22,16 @@
     <PackageVersion Include="SharpAstro.Serial" Version="2.0.*" />
     <PackageVersion Include="SharpAstro.Usb" Version="1.0.*" />
 
-    <PackageVersion Include="SharpAstro.LAN" Version="3.0.*" />
+    <!-- 3.3 takes an announce only with a port from 1 to 65535 and without control characters, and goes on listening
+         whatever a listener throws. tianwen-server announces its LAN port, so 3.0 to 3.3 see each other. -->
+    <PackageVersion Include="SharpAstro.LAN" Version="3.3.*" />
     <!-- The per-user node's socket location, lock and Kestrel hosting, lifted out of TianWen.Hosting (SharpAstro/Node.Lib). -->
     <PackageVersion Include="SharpAstro.Node" Version="2.2.*" />
     <PackageVersion Include="SharpAstro.Node.Hosting" Version="2.2.*" />
-    <!-- 1.9.511, SharpAstro.Console 7.3's floor: below it, TianWen.Cli (which takes SharpAstro.Console) and TianWen.Server
-         restore two AppShell builds, and ExeBeside.targets refuses the pair. -->
-    <PackageVersion Include="SharpAstro.AppShell" Version="1.9.511" />
+    <!-- 1.9.541 makes the file of a secret, and the folder it makes for it, the owner's alone in the call that creates them, off
+         Windows (SharpAstro/AppShell#20). It was 1.9.511, SharpAstro.Console 7.3's floor: below that, TianWen.Cli (which takes
+         SharpAstro.Console) and TianWen.Server restore two AppShell builds, and ExeBeside.targets refuses the pair. -->
+    <PackageVersion Include="SharpAstro.AppShell" Version="1.9.541" />
     <PackageVersion Include="GeoTimeZone" Version="6.1.0" />
 
     <PackageVersion Include="Microsoft.Extensions.DependencyInjection" Version="10.0.12" />

@@ -1172,11 +1172,11 @@ The local node is a node like any rig, found on the socket rather than by LAN di
 stable id, which is what `RemoteRigBinding` already persists against.
 
 What that takes, from the review:
-- **The Local context has no node id today** (`NodeId` is null), the GUI announces itself as
-  `tianwen-gui` with no stable id, and the rig picker lists every `tianwen-server` peer. So a shared
-  local node would be offered as a remote rig and, if picked, become a second context, a second mirror
-  and a second card. The Local context takes the node's id from `GET /api/v1/node`, and the peer table
-  and the picker leave that id out.
+- **The Local context takes the node's id**, or a shared local node would be offered as a remote rig and, if
+  picked, become a second context, a second mirror and a second card. `LocalNodeConnection` sets it from the node it
+  found (`GET /api/v1/node`), and the rig picker (`RemoteRigActions.RigPeers`) and Connect All leave that node out.
+  (The review also found the GUI announcing itself as `tianwen-gui` with no stable id; it no longer does, the window
+  only listens.)
 - **The Home card for Local reads node state**: its device count from the node (today the GUI's own
   hub) and its last note from the node's feed. It goes offline when the node dies; today a mirror keeps
   its last snapshot and the card goes on claiming "online".

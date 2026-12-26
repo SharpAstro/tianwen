@@ -47,8 +47,8 @@
     Override: dotnet build -p:UseLocalSiblings=false
 
     All-or-nothing on purpose: a missing checkout of ANY listed sibling flips the whole
-    set back to packages. WebGl.Renderer is listed even though its only consumer
-    (TianWen.UI.Web) sits outside TianWen.slnx, because the alternative is worse. While it
+    set back to packages. WebGl.Renderer is listed even though its only consumer is
+    TianWen.UI.Web, because the alternative is worse. While it
     was absent from this list, a box holding every other sibling resolved this property to
     true and then pointed a ProjectReference at a path that was not there, so the web
     project simply failed to build. Listed, the switch and that ProjectReference agree by
