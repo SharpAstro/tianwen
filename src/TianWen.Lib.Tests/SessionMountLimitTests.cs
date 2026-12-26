@@ -482,6 +482,72 @@ public class SessionMountLimitTests(ITestOutputHelper output)
         Math.Abs(await PrimaryAxisAsync(ctx, ct)).ShouldBeInRange(92.5, 98, "where the limit ended the goto");
     }
 
+    /// <summary>
+    /// A run that is stopped while the flip waits for a goto under way sends no goto of its own. An ASCOM driver sends one whatever its token says, which the fake
+    /// mount is told to do here, so the wait has to throw.
+    /// </summary>
+    [Fact(Timeout = 60_000)]
+    public async Task ARunStoppedWhileTheFlipWaitsForASlewSendsNoGoto()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var ctx = await TrackingRigAsync(output, null, 1.0, ct);
+        var lst = await ctx.Mount.GetSiderealTimeAsync(ct);
+        await ctx.Mount.BeginSlewRaDecAsync(CoordinateUtils.ConditionRA(lst - 4.0), 45.0, ct);
+        (await ctx.Mount.IsSlewingAsync(ct)).ShouldBeTrue("premise: a goto is under way");
+        var fake = ctx.Mount.ShouldBeOfType<FakeMountDriver>();
+        fake.IgnoresTheToken = true;
+        var sentBefore = fake.LastCommandedHourAngle;
+
+        using var cancel = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        ctx.TimeProvider.ExternalTimePump = true;
+        var flip = ctx.Session.PerformMeridianFlipAsync(AcrossTheMeridian(ctx, lst), alreadyFlipped: false, cancel.Token).AsTask();
+        await ctx.TimeProvider.WaitForFirstWaiterAsync(flip, ct);
+        flip.IsCompleted.ShouldBeFalse("premise: it waits");
+        ctx.TimeProvider.ExternalTimePump = false;
+        await cancel.CancelAsync();
+
+        var stopped = await Record.ExceptionAsync(() => flip);
+        fake.LastCommandedHourAngle.ShouldBe(sentBefore, "no goto goes out for a stopped run");
+        stopped.ShouldBeAssignableTo<OperationCanceledException>();
+    }
+
+    /// <summary>A limit that parks the mount during a goto the run waits for: a Stop then does not end the park, which the end of the run lets be too.</summary>
+    [Fact(Timeout = 60_000)]
+    public async Task ARunStoppedDuringALimitsParkLetsTheParkRunOn()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var ctx = await SkyWatcherRigAsync(StopTrackingPastTheMeridian with { MeridianResponse = MountLimitResponse.Park }, hourAngleHours: 1.0, ct);
+        await ctx.Session.PollDeviceStatesAsync(ct);
+        // As in AFlipWhoseWaitForAGotoTheLimitEndedSendsNoGotoOfItsOwn: a goto to an hour past the limit, which the wait is the first to look at.
+        await ctx.Mount.SetSideOfPierAsync(PointingState.ThroughThePole, ct);
+        var lst = await ctx.Mount.GetSiderealTimeAsync(ct);
+
+        using var cancel = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        ctx.TimeProvider.ExternalTimePump = true;
+        var flip = ctx.Session.PerformMeridianFlipAsync(AcrossTheMeridian(ctx, lst), alreadyFlipped: false, cancel.Token).AsTask();
+        await ctx.TimeProvider.WaitForFirstWaiterAsync(flip, ct);
+        await ctx.TimeProvider.PumpUntilAsync(
+            () => ctx.Session.MountLimitVerdict.Kind is MountLimitKind.Meridian, TimeSpan.FromMinutes(1), cancellationToken: ct, ends: flip);
+        // And some seconds on, so that the limit's park has gone out whole.
+        var seen = ctx.TimeProvider.GetUtcNow();
+        await ctx.TimeProvider.PumpUntilAsync(
+            () => ctx.TimeProvider.GetUtcNow() >= seen + TimeSpan.FromSeconds(3), TimeSpan.FromSeconds(10), cancellationToken: ct, ends: flip);
+        flip.IsCompleted.ShouldBeFalse("premise: it waits for the park");
+        ctx.TimeProvider.ExternalTimePump = false;
+        await cancel.CancelAsync();
+
+        var stopped = await Record.ExceptionAsync(() => flip);
+        (await ctx.Mount.IsSlewingAsync(ct)).ShouldBeTrue("the park is still under way");
+        await PollUntilItStandsAsync(ctx, ct);
+        (await PrimaryAxisAsync(ctx, ct)).ShouldBe(0, 0.1, "parked at home");
+        stopped.ShouldBeAssignableTo<OperationCanceledException>();
+    }
+
+    private static ScheduledObservation AcrossTheMeridian(SessionTestContext ctx, double lst)
+        => new ScheduledObservation(
+            new Target(CoordinateUtils.ConditionRA(lst - 0.05), -15.0, "Past the meridian", null), ctx.TimeProvider.GetUtcNow(), TimeSpan.FromHours(1),
+            AcrossMeridian: true, FilterPlan: FilterPlanBuilder.BuildSingleFilterPlan(TimeSpan.FromSeconds(30)), Gain: null, Offset: null);
+
     /// <summary>A run that waits for a silent mount looks at the limits, so one can act there. The mount is not to be set to track again after it.</summary>
     [Fact(Timeout = 60_000)]
     public async Task AMountItsLimitStoppedIsNotSetToTrackAgain()

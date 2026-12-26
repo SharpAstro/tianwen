@@ -28,6 +28,13 @@ public class SkywatcherParkTests(ITestOutputHelper output)
         /// <summary>How far from home the further axis stands, in arcseconds.</summary>
         public double OffHomeArcsec => Math.Max(Math.Abs(Board.Steps.Ra), Math.Abs(Board.Steps.Dec)) / 9_024_000.0 * 1_296_000.0;
 
+        /// <summary>
+        /// For a pump's <c>clockHeld</c>: true while any of <paramref name="work"/> is at it, so the clock runs only while all of it sleeps on the clock or is over. Talking to the
+        /// board takes none of the clock's time, but a busy machine may hold the thread up that does. The clock ran on meanwhile, and an abort that waits ten seconds for a
+        /// slew to be sent gave up on it within a tenth of one.
+        /// </summary>
+        public Func<bool> AnyAtWork(params Task[] work) => () => Clock.WaiterCount < work.Count(static task => !task.IsCompleted);
+
         /// <summary>Lets the mount go on until it no longer slews, looking as often as a poll of the node or of a run does.</summary>
         public async Task UntilItStandsAsync(TimeSpan poll, CancellationToken ct)
         {
@@ -476,7 +483,7 @@ public class SkywatcherParkTests(ITestOutputHelper output)
         var moved = move == nameof(IMountDriver.SetTrackingAsync)
             ? rig.Driver.SetTrackingAsync(true, ct).AsTask()
             : rig.Driver.MoveAxisAsync(TelescopeAxis.Primary, 1.0, ct).AsTask();
-        await rig.Clock.PumpUntilCompletedAsync(Task.WhenAll(poll, moved), TimeSpan.FromMinutes(1), cancellationToken: ct);
+        await rig.Clock.PumpUntilCompletedAsync(Task.WhenAll(poll, moved), TimeSpan.FromMinutes(1), clockHeld: rig.AnyAtWork(poll, moved), cancellationToken: ct);
         await moved;
 
         rig.Board.RaMotion.Running.ShouldBeTrue("the poll stopped what took the park's place");
@@ -521,7 +528,8 @@ public class SkywatcherParkTests(ITestOutputHelper output)
             _ => rig.Driver.AbortSlewAsync(ct).AsTask(),
         };
         // The move's own end is looked at below: a goto, park or going home says that it was aborted.
-        await rig.Clock.PumpUntilCompletedAsync(Task.WhenAll(poll, stopped, moved.ContinueWith(static _ => { }, TaskScheduler.Default)), TimeSpan.FromMinutes(1), cancellationToken: ct);
+        await rig.Clock.PumpUntilCompletedAsync(Task.WhenAll(poll, stopped, moved.ContinueWith(static _ => { }, TaskScheduler.Default)), TimeSpan.FromMinutes(1),
+            clockHeld: rig.AnyAtWork(poll, stopped, moved), cancellationToken: ct);
         await stopped;
         if (move is nameof(IMountDriver.MoveAxisAsync) or nameof(IMountDriver.SetTrackingAsync))
         {
@@ -550,7 +558,7 @@ public class SkywatcherParkTests(ITestOutputHelper output)
 
         var moved = rig.Driver.MoveAxisAsync(TelescopeAxis.Primary, 1.0, ct).AsTask();
         await rig.Driver.MoveAxisAsync(TelescopeAxis.Seconary, 0.0, ct);
-        await rig.Clock.PumpUntilCompletedAsync(Task.WhenAll(poll, moved), TimeSpan.FromMinutes(1), cancellationToken: ct);
+        await rig.Clock.PumpUntilCompletedAsync(Task.WhenAll(poll, moved), TimeSpan.FromMinutes(1), clockHeld: rig.AnyAtWork(poll, moved), cancellationToken: ct);
         await moved;
 
         rig.Board.RaMotion.Running.ShouldBeTrue();
@@ -585,7 +593,8 @@ public class SkywatcherParkTests(ITestOutputHelper output)
             aborted = rig.Driver.AbortSlewAsync(ct).AsTask();
         }
         var abort = aborted.ShouldNotBeNull("premise: it was sent home");
-        await rig.Clock.PumpUntilCompletedAsync(Task.WhenAll(abort, home.ContinueWith(static _ => { }, TaskScheduler.Default)), TimeSpan.FromMinutes(5), cancellationToken: ct);
+        await rig.Clock.PumpUntilCompletedAsync(Task.WhenAll(abort, home.ContinueWith(static _ => { }, TaskScheduler.Default)), TimeSpan.FromMinutes(5),
+            clockHeld: rig.AnyAtWork(abort, home), cancellationToken: ct);
         await abort;
 
         (await Should.ThrowAsync<InvalidOperationException>(home)).Message.ShouldEndWith("Going home was aborted");
@@ -614,7 +623,7 @@ public class SkywatcherParkTests(ITestOutputHelper output)
 
         var poll = rig.Driver.IsSlewingAsync(ct).AsTask();
         var abort = aborted.ShouldNotBeNull("premise: the poll sent the mount on");
-        await rig.Clock.PumpUntilCompletedAsync(Task.WhenAll(poll, abort), TimeSpan.FromMinutes(1), cancellationToken: ct);
+        await rig.Clock.PumpUntilCompletedAsync(Task.WhenAll(poll, abort), TimeSpan.FromMinutes(1), clockHeld: rig.AnyAtWork(poll, abort), cancellationToken: ct);
         await abort;
 
         rig.Board.RaMotion.Running.ShouldBeFalse();

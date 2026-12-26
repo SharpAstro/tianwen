@@ -165,15 +165,18 @@ public class FitsPixelScaleTests
         var withSections = Path.Combine(testDir, "sections.fits");
         var data = new PixelRect(24, 0, 4176, 2795);
         var bias = new PixelRect(0, 0, 24, 2795);
+        var reached = new PixelRect(31, 12, 4100, 2700);
         ImageWith(Meta(focalLength: 203, declaredPixelScale: float.NaN) with
         {
             DataSection = data,
             BiasSection = bias,
+            StackSection = reached,
         }).WriteToFitsFile(withSections);
 
         Image.TryReadFitsHeader(withSections, out var read).ShouldBeTrue();
         read.Meta.DataSection.ShouldBe(data);
         read.Meta.BiasSection.ShouldBe(bias);
+        read.Meta.StackSection.ShouldBe(reached);
 
         // Absent is the common case and must stay null rather than becoming the whole raster: the
         // cards are what tell a cropped frame from an uncropped one, so a default would erase the
@@ -184,6 +187,7 @@ public class FitsPixelScaleTests
         Image.TryReadFitsHeader(without, out var plain).ShouldBeTrue();
         plain.Meta.DataSection.ShouldBeNull();
         plain.Meta.BiasSection.ShouldBeNull();
+        plain.Meta.StackSection.ShouldBeNull();
     }
 
     [Fact]

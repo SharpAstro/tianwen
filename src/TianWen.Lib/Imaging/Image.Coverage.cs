@@ -853,12 +853,22 @@ public partial class Image
         => CoverageCrop(coverage, minFraction, blockSize, byMedian: false);
 
     /// <summary>
-    /// The crop a deep-sky master's own coverage plane states, and the one routine the viewer, the
-    /// dataset's master inventory and the gradient report crop with: on a frame-COUNT plane, the largest
-    /// rectangle EVERY frame reached; on a drizzle WEIGHT plane, <see cref="LargestCoveredRectangle(Image,
-    /// double, int)"/> at its 0.95.
+    /// The crop of a deep-sky master that has its coverage plane, and the one routine the viewer, the
+    /// dataset's master inventory and the gradient report crop with. A master that states the rectangle every
+    /// frame reaches (<see cref="ImageMeta.StackSection"/>) is cropped to it, less the holes the plane shows
+    /// there. Without that card the plane has to say it: on a frame-COUNT plane, the largest rectangle EVERY
+    /// frame reached; on a drizzle WEIGHT plane, <see cref="LargestCoveredRectangle(Image, double, int)"/> at
+    /// its 0.95.
     /// </summary>
     /// <remarks>
+    /// <para><b>What the plane counts is the frames that were USED, and that is not where they reach</b>
+    /// (#2952). A stack leaves a frame out of a whole part of the picture where its sky stands off the others'
+    /// (<c>SkyClip</c>, #2815), and both bounds below read such a part as rim. Measured on the Lagoon's flip side of
+    /// 2025-05-25 (15 frames, one or two left out of half the picture in red and green): 0.93 and 0.87 of full
+    /// weight, and the crop kept 11 % of a picture that all 15 frames reach. The stated rectangle is right
+    /// there, and the holes come off it by the stack's own rule (<see cref="Stacking.CoverageAbsence.InsideTheOutline"/>),
+    /// so the crop is the one <c>tianwen stack</c> writes as <c>_autocrop</c>. A rectangle that does not lie in
+    /// the image is some other program's crop beside an old card, and is not used.</para>
     /// <para><b>On a count plane a region a few frames short is a SEAM, not a little more noise.</b> The
     /// 0.95 of the weight rule is a noise argument, and as noise it holds: a region one frame of 31 short
     /// is 1.6% noisier. But it is also a region missing that frame's LEVEL, and wherever that frame's sky
@@ -868,9 +878,8 @@ public partial class Image
     /// a gap left a strip along two edges covered by 30 of the 31 (0.968, inside 0.95), the crop kept it,
     /// and the enhanced master showed the seam. Every frame reaching a region is also the rule the
     /// dataset's tiles are already cut by (the all-frames <c>StatsRect</c>) and the one the stack's own
-    /// <c>_autocrop</c> starts from (the registration intersection). The stack knows that rectangle exactly and
-    /// takes only holes out of it, at half weight over 8 px blocks (<see cref="Stacking.MasterAutoCropRule.ForStack"/>),
-    /// so the two agree on the every-frame rule and can still differ by a few pixels
+    /// <c>_autocrop</c> starts from (the registration intersection). A master written before the card is cropped
+    /// from its plane alone, which can differ from its <c>_autocrop</c> by a few pixels
     /// (<c>docs/plans/stacking-workbench.md</c>, "Crop and auto-crop", #2291).</para>
     /// <para><b>The test is each block's MEDIAN count, never its mean.</b> A count falls by one at
     /// scattered single pixels all over a fully covered interior, wherever a frame's hot-pixel mask or a
@@ -884,9 +893,20 @@ public partial class Image
     /// by its own rule (<c>PlanetaryMaster</c>) and does not come through here.</para>
     /// </remarks>
     public PixelRect CoverageCropRectangle(Image coverage, int blockSize = 16)
-        => IsFrameCountPlane(coverage)
+    {
+        if (imageMeta.StackSection is { IsEmpty: false } reached && new PixelRect(0, 0, Width, Height).Contains(reached))
+        {
+            var holes = Stacking.CoverageAbsence.InsideTheOutline;
+            if (PixelRect.Intersect(reached, LargestCoveredRectangle(coverage, holes.UnderFraction, holes.BlockPx)) is { IsEmpty: false } kept)
+            {
+                return kept;
+            }
+        }
+
+        return IsFrameCountPlane(coverage)
             ? CoverageCrop(coverage, minFraction: 1.0, blockSize, byMedian: true)
             : LargestCoveredRectangle(coverage, minFraction: 0.95, blockSize);
+    }
 
     /// <summary>
     /// Whether a coverage plane counts FRAMES (whole numbers only, as a non-drizzle integration writes)

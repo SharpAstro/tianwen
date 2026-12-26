@@ -232,7 +232,8 @@ What exists, read from the code on 2026-11-19:
   says "the crop only ever hid pixels that were there the whole time". It is passed to Enhance as a rectangle, so the pipeline
   does see it.
 - **The rectangle solver is `MasterAutoCrop.Scan` in `TianWen.Lib/Imaging/Stacking`** (#2237), beside `MasterCrop`. It takes the
-  master's coverage plane where the sidecar has one (`Image.CoverageCropRectangle`), else the edge walk over the pixels
+  master's coverage plane where the sidecar has one (`Image.CoverageCropRectangle`, which goes by the area the master states where
+  it states one, #2952), else the edge walk over the pixels
   (`CoverageEdgeWalk` from `Image.LargestCoveredRectangle`), under a `MasterAutoCropRule`: the policy for a refused edge
   (`CoverageTrimPolicy.KeepEveryPixel` for a person looking, the producing policy with a declined fraction for a model) and an
   optional margin. It releases the coverage image it reads. The viewer calls it with `MasterAutoCropRule.ForViewing`.
@@ -281,7 +282,8 @@ able to set the rectangle by hand.
   block a few percent short beside the rim is rim to it. On the SV605CC Tarantula that cost 34 good columns, and on the
   three 10P/Tempel 2 masters of 2026-12 it would cost 3 rows, 3 rows and 5 columns. No crop changed: for all three the routine gives
   back the rectangle `stack` had written (`MasterAutoCropProbe`, `TIANWEN_CROP_STACK_ROOT`). So a viewer that crops the
-  full master itself can still come out a few pixels inside the `_autocrop` file beside it.
+  full master itself could still come out a few pixels inside the `_autocrop` file beside it. Since #2952 the master states
+  the outline (`STACKSEC`) and both come out alike; a master written before that keeps the difference.
 - **Guided uses the automatic rectangle** with no handles shown unless asked for, which is the viewer's behaviour and what the
   owner judged enough there.
 - DSN-1 says "cuts where fewer than 90 % of frames overlap". That number is the drawing's. `CoverageCropRectangle` has no such
