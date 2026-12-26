@@ -123,10 +123,21 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
     // _pulseGuideInFlight, raised before the first write and lowered after the stop.
     private int _raPulseOnStoppedAxis;
 
-    // 1 while an RA move-axis runs ON TOP of tracking (a held button on a tracking mount), so its stop resumes tracking rather than
-    // stopping the axis: ASCOM's MoveAxis(0) returns the mount to the tracking it had. Raised before the move's first write, cleared
-    // by the stop, by tracking turned off, and by a slew.
-    private int _raMoveOverTracking;
+    /// <summary>
+    /// What an RA move-axis (a held button) runs on top of. The board says the same of an axis moved at a constant speed as of one that tracks, so the driver has to remember it.
+    /// Set before the move's first write, cleared by its stop, by tracking turned off, by an abort, and by what takes its place: a goto, a flip, a park and going home.
+    /// </summary>
+    private enum RaMove
+    {
+        /// <summary>No button is held, as far as this driver knows.</summary>
+        None,
+        /// <summary>The mount tracks, so the move's stop resumes that rather than stopping the axis: ASCOM's MoveAxis(0) returns the mount to the tracking it had.</summary>
+        OverTracking,
+        /// <summary>The mount did not track as the move began, so nothing starts it on the move's account. Tracking turned on meanwhile makes it <see cref="OverTracking"/>.</summary>
+        WithoutTracking,
+    }
+
+    private volatile RaMove _raMove;
 
     /// <summary>
     /// Most recent RA encoder reading (steps from home), refreshed by
@@ -439,12 +450,16 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
             {
                 return; // turned off again, or aborted, while this waited
             }
+            if (_raMove is RaMove.WithoutTracking)
+            {
+                _raMove = RaMove.OverTracking;
+            }
             await TrackAtSiderealAsync(cancellationToken);
         }
         else
         {
             Interlocked.Increment(ref _trackingOffs);
-            Volatile.Write(ref _raMoveOverTracking, 0);
+            _raMove = RaMove.None;
             await SendStopAsync('K', '1', cancellationToken); // decelerate stop RA
         }
     }
@@ -735,7 +750,7 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
         await EndParkForAMoveAsync(isDoneToo: true, cancellationToken);
         ThrowIfAbortedSince(aborts, "A goto");
         // A slew ends any move riding on tracking: the goto resumes tracking itself.
-        Volatile.Write(ref _raMoveOverTracking, 0);
+        _raMove = RaMove.None;
 
         if (_cprRa == 0 || _cprDec == 0)
         {
@@ -889,7 +904,7 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
         Interlocked.Increment(ref _aborts);
         _gotoTargetRa = double.NaN;
         EndParkOnItsWay();
-        Volatile.Write(ref _raMoveOverTracking, 0);
+        _raMove = RaMove.None;
         // Read before the stop: a pass that holds the gate now may be out and have let go of it by the time the stop is answered.
         var wasSending = Volatile.Read(ref _gotoRefineInFlight) != 0;
         try
@@ -942,7 +957,7 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
 
         // Asked before anything is worked out, since this is what finds that the mount has lost its power. The encoders read home then, whichever half it is in.
         var stops = TrackingStops;
-        var wasTracking = await IsTrackingAsync(cancellationToken);
+        var wasTracking = await IsTrackingAsync(cancellationToken) && _raMove is not RaMove.WithoutTracking;
         await ReadPositionsAsync(cancellationToken);
 
         // A sync says where the mount already IS, so it stays in the half the Dec encoder is in: the
@@ -1027,7 +1042,7 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
             Interlocked.Increment(ref (axis == TelescopeAxis.Primary ? ref _jogStopsRa : ref _jogStopsDec));
         }
 
-        if (axis is TelescopeAxis.Primary && (Volatile.Read(ref _raMoveOverTracking) == 1 || (rate != 0.0 && await IsTrackingAsync(cancellationToken))))
+        if (axis is TelescopeAxis.Primary && (_raMove is RaMove.OverTracking || (rate != 0.0 && _raMove is not RaMove.WithoutTracking && await IsTrackingAsync(cancellationToken))))
         {
             await MoveRaOverTrackingAsync(rate, cancellationToken);
             return;
@@ -1035,7 +1050,15 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
 
         if (rate == 0.0)
         {
+            if (axis is TelescopeAxis.Primary && _raMove is RaMove.None && await TurnsAtSiderealAsync(cancellationToken))
+            {
+                return; // the second of two releases, or that of a button whose move a goto took the place of: a stop would end the tracking
+            }
             await SendStopAsync('K', axisChar, cancellationToken);
+            if (axis is TelescopeAxis.Primary)
+            {
+                _raMove = RaMove.None;
+            }
             return;
         }
 
@@ -1059,7 +1082,30 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
         var func = highSpeed ? SkywatcherMotionFunc.HighSpeedSlew : SkywatcherMotionFunc.LowSpeedSlew;
         var cpr = axisChar == '1' ? _cprRa : _cprDec;
         var t1 = SkywatcherProtocol.ComputeT1Preset(_tmrFreq, cpr, absRate, highSpeed, _highSpeedRatio);
+        if (axis is TelescopeAxis.Primary)
+        {
+            _raMove = RaMove.WithoutTracking;
+        }
         await StartAtRateAsync(axisChar, func, forward, t1, cancellationToken);
+    }
+
+    /// <summary>
+    /// Whether RA turns just as tracking turns it, going by the rate too: a board says of any constant speed that it tracks, so of a move that a driver before this one began as
+    /// well. False where the board does not say, so that whoever asks for a stop has it sent.
+    /// </summary>
+    private async ValueTask<bool> TurnsAtSiderealAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            var status = await QueryAxisStatusAsync('1', cancellationToken);
+            return status.IsRunning && status.IsTracking && !status.IsHighSpeed && status.IsForward == !IsSouthernHemisphere
+                && await ReadStepPeriodAsync('1', cancellationToken) == SkywatcherProtocol.ComputeT1Preset(_tmrFreq, _cprRa, SIDEREAL_RATE / 3600.0, false, _highSpeedRatio);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            Logger.LogWarning(ex, "{Mount}: RA does not say how it turns, so it is stopped", Name);
+            return false;
+        }
     }
 
     /// <summary>
@@ -1094,11 +1140,11 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
             {
                 await SetTrackingAsync(true, CancellationToken.None);
             }
-            Volatile.Write(ref _raMoveOverTracking, 0);
+            _raMove = RaMove.None;
             return;
         }
 
-        Volatile.Write(ref _raMoveOverTracking, 1);
+        _raMove = RaMove.OverTracking;
         // Along the tracking direction: a positive rate is the motor's forward, which is the tracking way in the north only.
         var along = siderealDegPerSec + (south ? -rate : rate);
         var forward = along >= 0 ? trackingForward : !trackingForward;
@@ -1596,6 +1642,7 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
         // choice of solution (see _gotoPointingState).
         await EndParkForAMoveAsync(isDoneToo: true, cancellationToken);
         ThrowIfAbortedSince(aborts, "A meridian flip");
+        _raMove = RaMove.None; // as for a goto, which it is
         var ra = await GetRightAscensionAsync(cancellationToken);
         var dec = await GetDeclinationAsync(cancellationToken);
         _gotoPointingState = pointingState;
@@ -1730,6 +1777,8 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
         try
         {
             ThrowIfAbortedSince(aborts, "A park");
+            // A button that is still held (a safety limit parks the mount all the same) is let go of later, and would return the mount to the tracking that this ends.
+            _raMove = RaMove.None;
             // One that fails does not leave an earlier park's answer standing.
             _slewsToPark = 0;
             _park = ParkProgress.OnItsWay;
@@ -1858,6 +1907,7 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
         _gotoTargetRa = double.NaN;
         await EndParkForAMoveAsync(isDoneToo: false, cancellationToken);
         ThrowIfAbortedSince(aborts, "Going home");
+        _raMove = RaMove.None;
         for (var slews = 0; !await StandsAtHomeAsync(cancellationToken); slews++)
         {
             // Held until both gotos are out, as a park's is: an abort meanwhile waits for them and stops them again.

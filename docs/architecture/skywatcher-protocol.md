@@ -284,10 +284,21 @@ already running low-speed that way gets `:I1` alone, as an RA pulse does; East a
 of sidereal, as an East pulse at 1x does: the mount stands still against the ground, so the field drifts at sidereal,
 which IS the East move at 1x. One that reverses the axis (East faster than sidereal) or passes the margin
 stop-waits and `:G1` `:I1` `:J1`. Rate 0 restores sidereal: `:I1` on a low-speed axis the tracking way,
-else `SetTrackingAsync(true)`. `_raMoveOverTracking` carries the state across the move's calls and is cleared by the
-stop, by tracking turned off, by a slew and by an abort. A mount NOT tracking moves at the rate as given, and its
-stop is `:K`, as before. The held-button speeds come from `MountJog.SiderealMultiples`, which the axis rates take
+else `SetTrackingAsync(true)`. A mount NOT tracking moves at the rate as given, and its
+stop is `:K`. The held-button speeds come from `MountJog.SiderealMultiples`, which the axis rates take
 too, so the node's exact rate check cannot disagree on a double.
+
+**The board says the same of tracking and of either move** (`:f1`: running at a constant speed), so the driver remembers which move it began (`RaMove`). Tracking
+turned on while the button is held makes it a move on a tracking mount. Its stop ends it, and so do tracking turned off, an abort, a goto, a flip, a park and
+going home. A sync stops both axes, a move with them, and starts tracking again only where the mount tracked.
+
+**A rate 0 with no RA move to end leaves tracking alone.** The node sends one to both axes whichever button is let go of (`DeviceOperations.StopAxesAsync`), so RA gets it after
+every move in Dec; it is also the second of two, or that of a button whose move a goto took the place of. An RA axis that turns at sidereal (`:f1`, `:i1`) is not
+told. Any other is sent `:K1`, and so is one of which the board does not say how it turns.
+
+*Until 12.0 such a rate 0 was a `:K1`, so every release of a button in Dec ended the tracking.* And only a move on a tracking mount was remembered, which a park did
+not end: a button that was held as a safety limit parked the mount, and let go of after that, set it tracking again, out of the park. On a mount that did not track,
+a second speed was taken for one on a tracking mount, so the release started tracking.
 
 **A guide pulse is two methods** (the repo [`CLAUDE.md`](../../CLAUDE.md), "A guide pulse is TWO
 methods"). `StartPulseGuideAsync` returns once the board is COMMANDED; the hold runs in the background
@@ -368,7 +379,8 @@ such a board would have left again. After three slews (`MaxSlewsHome`) the mount
 that it is parked before it says that it no longer slews.
 
 **What ends a park:** any other move, one that is done too; an abort, a lost position and a new connection while it is on
-its way (a connect stops a goto it finds running). `UnparkAsync` sends nothing. `AtParkAsync` of a parked mount reads both
+its way (a connect stops a goto it finds running). The release of a button that was held as the park began does not: its `:K1` stops RA half way, and the next poll
+slews what is left. `UnparkAsync` sends nothing. `AtParkAsync` of a parked mount reads both
 encoders, so one that its handset has moved is not parked. `AtHomeAsync` compares the cached steps with 0, and
 `CanSetPark` is false.
 
@@ -411,7 +423,7 @@ gone every one of them throws an `IOException`, and a connect opens the mount ag
 | `GetAxisAngleAsync` | `:j` | throws `IOException`, as above; `null` stays the answer of an alt-az mount, one with CPR 0 and one that lost its position. It was `null` here too, so the limit fell back to the hour angle |
 | `GetSideOfPierAsync` | `:j2` | throws `IOException`, as above. It read `PointingState.Normal`, a definite and MEASURED answer that the flip decision and the verified-pointing latch trust |
 | `SetSideOfPierAsync` | `:j2`, `:j1`, `:j2`, one goto pass | throws `IOException`, as above |
-| `BeginSlewRaDecAsync`, `ParkAsync`, `MoveAxisAsync` | stop-waits, `:j`, `:G` `:H` `:M` `:J`; `MoveAxisAsync` `:G` `:I` `:J` (rate 0: `:K`; an RA move on a tracking mount `:I1` alone or the same, its rate 0 a verified `:I1`, above) | a lost `:f` or `:j` throws `IOException`, a command not taken `SkywatcherDriverException`; the goto is over then, and both axes are stopped |
+| `BeginSlewRaDecAsync`, `ParkAsync`, `MoveAxisAsync` | stop-waits, `:j`, `:G` `:H` `:M` `:J`; `MoveAxisAsync` `:G` `:I` `:J` (rate 0: `:K`, for RA with no move to end after `:f1` `:i1`; an RA move on a tracking mount `:I1` alone or the same, its rate 0 a verified `:I1`, above) | a lost `:f` or `:j` throws `IOException`, a command not taken `SkywatcherDriverException`; the goto is over then, and both axes are stopped |
 | `StartPulseGuideAsync` | as tabled above | a command not taken throws `SkywatcherDriverException`; a lost `:f1` throws `IOException` |
 | `IsPulseGuidingAsync` | none | the in-flight counter; re-throws a parked fault |
 | `AtParkAsync` | of a mount on its way to its park what `IsSlewingAsync` sends, the rest of the way included; of a parked one `:j1`, `:j2`; else none | on its way or parked: throws `IOException` for no answer; else the driver's own state |

@@ -660,6 +660,68 @@ public sealed class SkywatcherLostCommandTests(ITestOutputHelper output) : IDisp
         await rig.ShouldStandAsync("after the sync", ct);
     }
 
+    /// <summary>
+    /// A stop of RA with no button held is not sent to a mount that tracks (SkywatcherParkTests). It is where RA turns in another way, such as for a button that was held as the
+    /// link broke: faster, backwards, or with tracking's step period in the high-speed mode, where that is 16 times as fast.
+    /// </summary>
+    [Theory(Timeout = 30_000)]
+    [InlineData(true, false, 2)]
+    [InlineData(false, false, 1)]
+    [InlineData(true, true, 1)]
+    public async Task AReleaseOfNoButtonStopsRaThatMovesOtherwise(bool forward, bool isHighSpeed, uint faster)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var rig = await ConnectAsync(isTracking: true, ct);
+        var sidereal = SkywatcherProtocol.DecodeUInt24((await AskBoardAsync(rig, ":i1\r", ct)).ShouldNotBeNull().AsSpan(1, 6));
+        var mode = SkywatcherProtocol.EncodeMotionMode(isHighSpeed ? SkywatcherMotionFunc.HighSpeedSlew : SkywatcherMotionFunc.LowSpeedSlew, forward, southernHemisphere: false);
+        foreach (var command in (string[])[":L1", $":G1{mode}", $":I1{SkywatcherProtocol.EncodeUInt24(sidereal / faster)}", ":J1"])
+        {
+            (await AskBoardAsync(rig, $"{command}\r", ct)).ShouldBe("=", command);
+        }
+        rig.Board.RaMotion.Running.ShouldBeTrue("premise");
+
+        await rig.Mount.MoveAxisAsync(TelescopeAxis.Primary, 0, ct);
+
+        await rig.ShouldStandAsync("after the release", ct);
+    }
+
+    /// <summary>Nor is it left out where the board does not say how RA turns.</summary>
+    [Theory(Timeout = 30_000)]
+    [InlineData(":f1")]
+    [InlineData(":i1")]
+    public async Task AReleaseOfNoButtonStopsRaThatDoesNotSayHowItMoves(string unanswered)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var rig = await ConnectAsync(isTracking: true, ct);
+        rig.Link.WatchCommands(sent => sent.StartsWith(unanswered, StringComparison.Ordinal) ? LinkFault.CommandLost : LinkFault.None);
+
+        await rig.Mount.MoveAxisAsync(TelescopeAxis.Primary, 0, ct);
+
+        rig.Link.Watch();
+        await rig.ShouldStandAsync("after the release", ct);
+    }
+
+    /// <summary>A button that was let go of says nothing of who turns RA later. Tracking that the handset started goes on after a sync.</summary>
+    [Fact(Timeout = 30_000)]
+    public async Task ASyncKeepsTrackingThatWasStartedAtTheHandsetAfterAMove()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var rig = await ConnectAsync(isTracking: true, ct);
+        var sidereal = (await AskBoardAsync(rig, ":i1\r", ct)).ShouldNotBeNull()[1..7];
+        await rig.Mount.SetTrackingAsync(false, ct);
+        await rig.Mount.MoveAxisAsync(TelescopeAxis.Primary, 8 * SiderealDegPerSec, ct);
+        await rig.Mount.MoveAxisAsync(TelescopeAxis.Primary, 0, ct);
+        await rig.ShouldStandAsync("premise", ct);
+        foreach (var command in (string[])[$":G1{SkywatcherProtocol.EncodeMotionMode(SkywatcherMotionFunc.LowSpeedSlew, forward: true, southernHemisphere: false)}", $":I1{sidereal}", ":J1"])
+        {
+            (await AskBoardAsync(rig, $"{command}\r", ct)).ShouldBe("=", command);
+        }
+
+        await rig.Mount.SyncRaDecAsync(3, 41, ct);
+
+        rig.IsTrackingAtSidereal.ShouldBeTrue();
+    }
+
     /// <summary>The simulated board keeps the rule that the driver had broken unseen.</summary>
     [Fact(Timeout = 30_000)]
     public async Task ABoardRefusesAPositionForAnAxisThatRuns()

@@ -418,6 +418,11 @@ takes none of them you are told that it did not. With it:
 - a mount that lost its power is noticed the next time it is asked, where it could take a minute after a guide pulse;
 - a camera on the mount's shutter port has its shutter closed when the exposure is cancelled.
 
+**Letting go of a direction button no longer stops a SkyWatcher's tracking.** After north and south it did so every time: both axes are told to stop then, and RA, which only
+tracked, stood still from there on. A SkyWatcher gives the same answer when it tracks as when a button turns it in RA, and TianWen mixed the two up elsewhere as well. A button
+held while a safety limit parked the mount set it tracking again as it was let go of, out of its park. On a mount that did not track, so did one whose speed was changed while
+it was held.
+
 **This has run against a simulated mount only**, so a report from a real one is welcome.
 
 **A SkyWatcher is parked when it is there.** TianWen said "parked" as the mount set out, up to a minute early, which is too early for a roof that closes on that

@@ -211,6 +211,102 @@ public class SkywatcherParkTests(ITestOutputHelper output)
         (await rig.Driver.IsTrackingAsync(ct) || await rig.Driver.IsSlewingAsync(ct)).ShouldBeTrue("what took its place goes on");
     }
 
+    /// <summary>
+    /// A button may be held as the mount is parked (a safety limit parks it whatever is held) and is let go of later. The release returned the mount to the tracking that the
+    /// button had ridden on, which ended the park.
+    /// </summary>
+    /// <param name="move">What took the place of the held one.</param>
+    /// <param name="after">How long after it the button is let go of, in seconds.</param>
+    [Theory(Timeout = 30_000)]
+    [InlineData(nameof(IMountDriver.ParkAsync), 5)]
+    [InlineData(nameof(IMountDriver.ParkAsync), 600)]
+    [InlineData(nameof(IMountDriver.FindHomeAsync), 0)]
+    public async Task AButtonThatIsLetGoOfAfterAParkStartsNoTracking(string move, int after)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var rig = await AwayFromHomeAsync(tracksOn: true, ct);
+        await rig.Driver.SetTrackingAsync(true, ct);
+        await rig.Driver.MoveAxisAsync(TelescopeAxis.Primary, MountJog.RateDegPerSec(8), ct);
+        var isPark = move is nameof(IMountDriver.ParkAsync);
+
+        await (isPark ? rig.Driver.ParkAsync(ct) : rig.Driver.FindHomeAsync(ct));
+        rig.Clock.Advance(TimeSpan.FromSeconds(after));
+        await rig.Driver.MoveAxisAsync(TelescopeAxis.Primary, 0.0, ct);
+        await rig.UntilItStandsAsync(TimeSpan.FromSeconds(1), ct);
+
+        rig.Board.RaMotion.Running.ShouldBeFalse();
+        (await rig.Driver.AtHomeAsync(ct)).ShouldBeTrue();
+        (await rig.Driver.AtParkAsync(ct)).ShouldBe(isPark);
+    }
+
+    /// <summary>
+    /// A stop of RA with no button held has nothing to end: the second of two releases, or the release of a button whose move a goto or a flip took the place of. It ended the
+    /// tracking.
+    /// </summary>
+    [Theory(Timeout = 30_000)]
+    [InlineData(nameof(IMountDriver.SetTrackingAsync))]
+    [InlineData(nameof(IMountDriver.MoveAxisAsync))]
+    [InlineData(nameof(IMountDriver.BeginSlewRaDecAsync))]
+    [InlineData(nameof(IMountDriver.SetSideOfPierAsync))]
+    public async Task AReleaseOfNoButtonLeavesTheMountTracking(string last)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var rig = await AwayFromHomeAsync(tracksOn: false, ct);
+        await rig.Driver.SetTrackingAsync(true, ct);
+        if (last is not nameof(IMountDriver.SetTrackingAsync))
+        {
+            await rig.Driver.MoveAxisAsync(TelescopeAxis.Primary, MountJog.RateDegPerSec(8), ct);
+        }
+        switch (last)
+        {
+            case nameof(IMountDriver.MoveAxisAsync):
+                await rig.Driver.MoveAxisAsync(TelescopeAxis.Primary, 0.0, ct);
+                break;
+            case nameof(IMountDriver.BeginSlewRaDecAsync):
+                await rig.Driver.BeginSlewRaDecAsync(CoordinateUtils.ConditionRA(await rig.Driver.GetSiderealTimeAsync(ct) + 2.0), -60.0, ct);
+                break;
+            case nameof(IMountDriver.SetSideOfPierAsync):
+                await rig.Driver.SetSideOfPierAsync(await rig.Driver.GetSideOfPierAsync(ct) is PointingState.Normal ? PointingState.ThroughThePole : PointingState.Normal, ct);
+                break;
+        }
+        await rig.UntilItStandsAsync(TimeSpan.FromSeconds(1), ct);
+        (await rig.Driver.IsTrackingAsync(ct)).ShouldBeTrue("premise");
+
+        await rig.Driver.MoveAxisAsync(TelescopeAxis.Primary, 0.0, ct);
+
+        rig.Board.RaMotion.Running.ShouldBeTrue();
+        rig.Board.RaMotion.DegPerSec.ShouldBe(MountJog.RateDegPerSec(1), MountJog.RateDegPerSec(1) * 0.01);
+    }
+
+    /// <summary>
+    /// A goto and a flip leave the mount tracking, also one that did not track and had a button held as they began. The sync to a plate solve that comes next keeps it so.
+    /// </summary>
+    [Theory(Timeout = 30_000)]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ASyncAfterAGotoKeepsTrackingWhateverWasHeldBeforeIt(bool isFlip)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var rig = await AwayFromHomeAsync(tracksOn: false, ct);
+        await rig.Driver.SetTrackingAsync(false, ct);
+        await rig.Driver.MoveAxisAsync(TelescopeAxis.Primary, MountJog.RateDegPerSec(8), ct);
+        if (isFlip)
+        {
+            await rig.Driver.SetSideOfPierAsync(await rig.Driver.GetSideOfPierAsync(ct) is PointingState.Normal ? PointingState.ThroughThePole : PointingState.Normal, ct);
+        }
+        else
+        {
+            await rig.Driver.BeginSlewRaDecAsync(CoordinateUtils.ConditionRA(await rig.Driver.GetSiderealTimeAsync(ct) + 2.0), -60.0, ct);
+        }
+        await rig.UntilItStandsAsync(TimeSpan.FromSeconds(1), ct);
+        rig.Board.RaMotion.Running.ShouldBeTrue("premise: it tracks");
+
+        await rig.Driver.SyncRaDecAsync(await rig.Driver.GetRightAscensionAsync(ct), await rig.Driver.GetDeclinationAsync(ct), ct);
+
+        rig.Board.RaMotion.Running.ShouldBeTrue();
+        rig.Board.RaMotion.DegPerSec.ShouldBe(MountJog.RateDegPerSec(1), MountJog.RateDegPerSec(1) * 0.01);
+    }
+
     /// <summary>Going home takes the place of a park on its way as well. Both end in one spot, where the mount is then at home and not parked.</summary>
     [Fact(Timeout = 30_000)]
     public async Task GoingHomeOnTheWayIsNoPark()
