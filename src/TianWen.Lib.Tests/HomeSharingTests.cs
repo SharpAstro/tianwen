@@ -34,7 +34,7 @@ public class HomeSharingTests
         Pending = new PendingControlRequestDto { Id = "request-1", Label = "Tablet", Address = "192.168.1.21" },
         Grants = [new GrantDto { Id = "grant-1", Label = "Laptop, TianWen", GrantedAt = Now }],
         AppsAllowed = [new AllowedAppDto { Address = "192.168.1.30", Host = "nina.lan" }],
-        HostsAlwaysAllowed = ["sgp.lan"],
+        HostsAlwaysAllowed = [new AllowedHostDto { Host = "sgp.lan" }],
         Refused = [new RefusedAppDto { Address = "192.168.1.40", Host = "touch.lan", UserAgent = "TouchNStars/2.1", Protocol = AppProtocol.NinaV2,
             What = "GET /v2/api/equipment/mount/park", FirstAt = Now, LastAt = Now, Attempts = 3 }],
     };

@@ -48,6 +48,26 @@ public sealed class LocalNodeConnection : NodeConnection
     /// </summary>
     public string? ModeNote { get; }
 
+    /// <summary>
+    /// Set when the node reached on loopback is not the one this computer paired with there (#2981), so the app says it:
+    /// it is a rig like any other until paired.
+    /// </summary>
+    public string? AnotherNodeNote { get; private init; }
+
+    /// <summary>
+    /// Whether what is typed as a secret may go to the node: over its socket, or over an encrypted connection to the key
+    /// this window paired with (#2981), never over plain HTTP.
+    /// </summary>
+    public bool CarriesSecrets => Transport.SocketPath is not null || Transport.IsEncrypted;
+
+    private protected override void OnKeyKept()
+    {
+        if (Transport.SocketPath is null)
+        {
+            _keys?.KeepPairedLocalNode(Node.NodeId);
+        }
+    }
+
     private protected override string Name => "this computer's node";
 
     internal override string PairingName => "this computer's node";
@@ -89,12 +109,24 @@ public sealed class LocalNodeConnection : NodeConnection
         }
 
         contexts.Local.NodeId = node.NodeId;
+        string? another = null;
         if (transport.SocketPath is null && keys is not null)
         {
-            transport = keys.TransportFor(node.NodeId, transport.BaseAddress);
+            // Over TCP the node is a rig like any other: what says it is this computer's is a pairing with it (#2981).
+            var paired = keys.PairedLocalNode;
+            if (paired is not null && !string.Equals(paired, node.NodeId, StringComparison.Ordinal))
+            {
+                another = $"The node answering at {transport.BaseAddress} is not the one this computer paired with: it is another";
+                logger.LogWarning("{Note} (node {NodeId}, paired with {Paired})", another, node.NodeId, paired);
+            }
+            transport = string.Equals(paired, node.NodeId, StringComparison.Ordinal) && keys.KeyOf(node.NodeId) is null
+                ? NodeTransport.Withheld(transport.BaseAddress)
+                : keys.TransportFor(node.NodeId, transport.BaseAddress);
         }
         logger.LogInformation("This computer's node {NodeId} ({Outcome}): {Message}", node.NodeId, found.Outcome, found.Message);
-        return (new LocalNodeConnection(contexts.Local, transport, node, found.Outcome, found.ModeNote, app, keys, timeProvider, logger, cancellationToken),
-            found.Message);
+        return (new LocalNodeConnection(contexts.Local, transport, node, found.Outcome, found.ModeNote, app, keys, timeProvider, logger, cancellationToken)
+        {
+            AnotherNodeNote = another,
+        }, found.Message);
     }
 }

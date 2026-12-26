@@ -105,7 +105,8 @@ namespace TianWen.UI.Abstractions
                 _appState.NeedsRedraw = true;
             });
 
-            bus.Subscribe<RevokeGrantSignal>(sig => Manage(sig.BindingId, "RevokeGrant", "Revoked: it sees, and asks to command",
+            // A revoke's note is the node's own words, which name everything that ended with it.
+            bus.Subscribe<RevokeGrantSignal>(sig => Manage(sig.BindingId, "RevokeGrant", done: null,
                 (client, ct) => client.RevokeGrantAsync(sig.GrantId, ct)));
 
             bus.Subscribe<AllowAppSignal>(sig => Manage(sig.BindingId, "AllowApp", sig.Always
@@ -113,10 +114,10 @@ namespace TianWen.UI.Abstractions
                     : $"Applications at {sig.Address} may command the rig until its node restarts",
                 (client, ct) => client.AllowAppAsync(sig.Address, sig.Always, ct)));
 
-            bus.Subscribe<RevokeAppSignal>(sig => Manage(sig.BindingId, "RevokeApp", $"Applications at {sig.Address} may no longer command the rig",
+            bus.Subscribe<RevokeAppSignal>(sig => Manage(sig.BindingId, "RevokeApp", done: null,
                 (client, ct) => client.RevokeAppAsync(sig.Address, ct)));
 
-            bus.Subscribe<RevokeHostSignal>(sig => Manage(sig.BindingId, "RevokeHost", $"Applications on {sig.Host} are no longer always allowed",
+            bus.Subscribe<RevokeHostSignal>(sig => Manage(sig.BindingId, "RevokeHost", done: null,
                 (client, ct) => client.RevokeHostAsync(sig.Host, ct)));
 
             bus.Subscribe<IgnoreRefusedAppSignal>(sig => Manage(sig.BindingId, "IgnoreRefusedApp", $"The refusal of {sig.Address} is forgotten",
@@ -194,15 +195,18 @@ namespace TianWen.UI.Abstractions
             }, onFinally: () => _appState.NeedsRedraw = true);
         }
 
-        /// <summary>One act of managing who may command a node, answered by the node, then read again.</summary>
-        private void Manage(Guid? bindingId, string name, string done, Func<TianWenNodeClient, CancellationToken, Task<NodeResult<string>>> act)
+        /// <summary>
+        /// One act of managing who may command a node, answered by the node, then read again. <paramref name="done"/> is the
+        /// note of its success, or null to say what the node said.
+        /// </summary>
+        private void Manage(Guid? bindingId, string name, string? done, Func<TianWenNodeClient, CancellationToken, Task<NodeResult<string>>> act)
         {
             if (ManagedNodeOrSay(bindingId) is not { } node) return;
             RunTracked(name, "Changing who may command the rig failed", async ct =>
             {
                 var result = await act(node.Client, ct).ConfigureAwait(false);
                 Notify(result.IsSuccess ? NotificationSeverity.Info : NotificationSeverity.Warning,
-                    result.IsSuccess ? done : result.Error ?? "The rig did not do it");
+                    result.IsSuccess ? done ?? result.Value ?? "Done" : result.Error ?? "The rig did not do it");
                 await node.RefreshAccessNowAsync(ct).ConfigureAwait(false);
             }, onFinally: () => _appState.NeedsRedraw = true);
         }

@@ -12,7 +12,7 @@ namespace TianWen.Cli;
 /// Who may command this computer's rig over the LAN (P6b of docs/plans/hardware-in-the-server.md, decision 13, #1021),
 /// from a terminal: how a headless rig's owner, over SSH, answers a laptop that asks for control, and manages the grants
 /// and the other applications the rig's Sharing panel shows. Every verb goes to this computer's node over its socket,
-/// which needs no grant.
+/// which needs no grant, and to no other: a node under another account, on TCP, is managed from that account (#2981).
 /// </summary>
 internal class NodeSubCommand(IConsoleHost consoleHost)
 {
@@ -109,15 +109,15 @@ internal class NodeSubCommand(IConsoleHost consoleHost)
         }
         foreach (var grant in access.Grants)
         {
-            consoleHost.WriteScrollable($"  {grant.Label}: granted control {When(grant.GrantedAt)} (grant {grant.Id})");
+            consoleHost.WriteScrollable($"  {GrantDto.Named(grant.Label, grant.Address)}: granted control {When(grant.GrantedAt)} (grant {grant.Id}){AllowedBy(grant.AllowedBy)}");
         }
         foreach (var app in access.AppsAllowed)
         {
-            consoleHost.WriteScrollable($"  Applications at {AddressAndHost(app.Address, app.Host)}: allowed until the node restarts");
+            consoleHost.WriteScrollable($"  Applications at {AddressAndHost(app.Address, app.Host)}: allowed until the node restarts{AllowedBy(app.AllowedBy)}");
         }
         foreach (var host in access.HostsAlwaysAllowed)
         {
-            consoleHost.WriteScrollable($"  Applications on {host}: always allowed");
+            consoleHost.WriteScrollable($"  Applications on {host.Host}: always allowed{AllowedBy(host.AllowedBy)}");
         }
         return 0;
     }
@@ -146,7 +146,7 @@ internal class NodeSubCommand(IConsoleHost consoleHost)
             consoleHost.WriteError("A code is six digits, and an address one word");
             return 1;
         }
-        if (await consoleHost.NodeAsync(cancellationToken) is not { } node)
+        if (await consoleHost.SocketNodeAsync(cancellationToken) is not { } node)
         {
             return 1;
         }
@@ -184,7 +184,7 @@ internal class NodeSubCommand(IConsoleHost consoleHost)
     }
 
     private async Task<int> DeclineAsync(CancellationToken cancellationToken) =>
-        await consoleHost.NodeAsync(cancellationToken) is { } node ? await AnswerAsync(node, code: null, cancellationToken) : 1;
+        await consoleHost.SocketNodeAsync(cancellationToken) is { } node ? await AnswerAsync(node, code: null, cancellationToken) : 1;
 
     /// <summary>The request waiting, or null with the reason said.</summary>
     private async Task<PendingControlRequestDto?> PendingAsync(TianWenNodeClient node, CancellationToken cancellationToken)
@@ -234,14 +234,14 @@ internal class NodeSubCommand(IConsoleHost consoleHost)
 
     private async Task<int> RevokeAsync(string who, CancellationToken cancellationToken)
     {
-        if (await consoleHost.NodeAsync(cancellationToken) is not { } node)
+        if (await consoleHost.SocketNodeAsync(cancellationToken) is not { } node)
         {
             return 1;
         }
 
         if (IPAddress.TryParse(who, out _))
         {
-            return Said(await node.RevokeAppAsync(who, cancellationToken), $"Applications at {who} may no longer command this rig.");
+            return Said(await node.RevokeAppAsync(who, cancellationToken));
         }
 
         var access = await node.GetAccessAsync(cancellationToken);
@@ -259,17 +259,18 @@ internal class NodeSubCommand(IConsoleHost consoleHost)
         }
         if (grants.Length > 1)
         {
-            consoleHost.WriteError($"{grants.Length} grants are labelled '{who}': revoke one by its id ({string.Join(", ", grants.Select(static grant => grant.Id))})");
+            consoleHost.WriteError($"{grants.Length} grants are labelled '{who}': revoke one by its id ({string.Join(", ", grants.Select(
+                static grant => grant.Address is { } from ? $"{grant.Id} from {from}" : grant.Id))})");
             return 1;
         }
         if (grants is [var only])
         {
-            return Said(await node.RevokeGrantAsync(only.Id, cancellationToken), $"{only.Label} may no longer command this rig.");
+            return Said(await node.RevokeGrantAsync(only.Id, cancellationToken));
         }
 
-        if (read.HostsAlwaysAllowed.FirstOrDefault(host => string.Equals(host, who, StringComparison.OrdinalIgnoreCase)) is { } named)
+        if (read.HostsAlwaysAllowed.FirstOrDefault(host => string.Equals(host.Host, who, StringComparison.OrdinalIgnoreCase)) is { } named)
         {
-            return Said(await node.RevokeHostAsync(named, cancellationToken), $"Applications on {named} are no longer always allowed.");
+            return Said(await node.RevokeHostAsync(named.Host, cancellationToken));
         }
 
         consoleHost.WriteError($"Nothing called '{who}' may command this rig; 'tianwen node grants' lists who may");
@@ -277,13 +278,13 @@ internal class NodeSubCommand(IConsoleHost consoleHost)
     }
 
     private async Task<int> IgnoreAsync(string address, CancellationToken cancellationToken) =>
-        await consoleHost.NodeAsync(cancellationToken) is { } node
+        await consoleHost.SocketNodeAsync(cancellationToken) is { } node
             ? Said(await node.IgnoreRefusedAppAsync(address, cancellationToken), $"The refusal of {address} is forgotten.")
             : 1;
 
     private async Task<int> ShareAsync(bool shared, CancellationToken cancellationToken)
     {
-        if (await consoleHost.NodeAsync(cancellationToken) is not { } node)
+        if (await consoleHost.SocketNodeAsync(cancellationToken) is not { } node)
         {
             return 1;
         }
@@ -300,7 +301,7 @@ internal class NodeSubCommand(IConsoleHost consoleHost)
 
     private async Task<NodeAccessDto?> AccessAsync(CancellationToken cancellationToken)
     {
-        if (await consoleHost.NodeAsync(cancellationToken) is not { } node)
+        if (await consoleHost.SocketNodeAsync(cancellationToken) is not { } node)
         {
             return null;
         }
@@ -313,14 +314,15 @@ internal class NodeSubCommand(IConsoleHost consoleHost)
         return null;
     }
 
-    private int Said(NodeResult<string> result, string done)
+    /// <summary>What the node did, in <paramref name="done"/>'s words, or in its own where none are given.</summary>
+    private int Said(NodeResult<string> result, string? done = null)
     {
         if (!result.IsSuccess)
         {
             consoleHost.WriteError(result.Error ?? "The node did not do it");
             return 1;
         }
-        consoleHost.WriteScrollable(done);
+        consoleHost.WriteScrollable(done ?? result.Value ?? "Done");
         return 0;
     }
 
@@ -335,6 +337,8 @@ internal class NodeSubCommand(IConsoleHost consoleHost)
     }
 
     private static string AddressAndHost(string address, string? host) => host is { } name ? $"{address} ({name})" : address;
+
+    private static string AllowedBy(string? by) => by is null ? "" : $", allowed by {by}";
 
     private static string When(DateTimeOffset at) => at.ToLocalTime().ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
 }

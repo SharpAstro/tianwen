@@ -125,6 +125,18 @@ public sealed class GrantDto
 
     /// <summary>When its key first came over an encrypted connection since the node started; null while it has not.</summary>
     public DateTimeOffset? ConnectedAt { get; init; }
+
+    /// <summary>
+    /// Where the request for it came from, only where another grant has the same label: a name is the asker's own word, so
+    /// the address is what tells the two apart. Null otherwise, and for a grant made without a request.
+    /// </summary>
+    public string? Address { get; init; }
+
+    /// <summary>The name of the grant that made this one, as <see cref="Named"/> gives it; null when the rig itself did.</summary>
+    public string? AllowedBy { get; init; }
+
+    /// <summary>A grant as it is named in a list: its label, with the address it was made from where one is given.</summary>
+    public static string Named(string label, string? address) => address is { } from ? $"{label} ({from})" : label;
 }
 
 /// <summary>Which protocol another application commands the rig through. Numeric on the wire.</summary>
@@ -142,6 +154,18 @@ public sealed class AllowedAppDto
 
     /// <summary>The address's forward-confirmed host name, when it has one: what Always allow would remember.</summary>
     public string? Host { get; init; }
+
+    /// <summary>The grant that allowed it, as <see cref="GrantDto.Named"/> gives it; null when the rig itself did.</summary>
+    public string? AllowedBy { get; init; }
+}
+
+/// <summary>A host name whose applications may always command the node.</summary>
+public sealed class AllowedHostDto
+{
+    public required string Host { get; init; }
+
+    /// <summary>The grant that allowed it, as <see cref="GrantDto.Named"/> gives it; null when the rig itself did.</summary>
+    public string? AllowedBy { get; init; }
 }
 
 /// <summary>
@@ -204,7 +228,7 @@ public sealed class NodeAccessDto
 
     public AllowedAppDto[] AppsAllowed { get; set; } = [];
 
-    public string[] HostsAlwaysAllowed { get; set; } = [];
+    public AllowedHostDto[] HostsAlwaysAllowed { get; set; } = [];
 
     public RefusedAppDto[] Refused { get; set; } = [];
 }

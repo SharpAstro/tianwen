@@ -49,8 +49,8 @@ internal static class NodeAccessForTests
     public static async Task<NodeTransport> TrustTheTestAsync(WebApplication app, CancellationToken cancellationToken)
     {
         var access = app.Services.GetRequiredService<NodeAccess>();
-        await access.AllowAppAsync(IPAddress.Loopback, always: false, cancellationToken);
-        await access.AllowAppAsync(IPAddress.IPv6Loopback, always: false, cancellationToken);
+        await access.AllowAppAsync(IPAddress.Loopback, always: false, by: null, cancellationToken);
+        await access.AllowAppAsync(IPAddress.IPv6Loopback, always: false, by: null, cancellationToken);
         // What a pairing hands each end: the node's own key, made now, and a grant to the client's.
         var rig = await app.Services.GetRequiredService<LanDeviceKeys>().ReadOrMakeAsync(cancellationToken);
         var own = LanDeviceKey.Create();

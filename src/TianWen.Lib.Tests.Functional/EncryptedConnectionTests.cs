@@ -121,7 +121,7 @@ public sealed class EncryptedConnectionTests(ITestOutputHelper outputHelper) : I
         again.Id.ShouldNotBe(granted.Id);
         Hub(node).CommandingClientCount.ShouldBe(1);
 
-        (await Access(node).RevokeAsync(again.Id, ct)).ShouldBeTrue();
+        (await Access(node).RevokeAsync(again.Id, ct)).ShouldNotBeNull();
 
         Hub(node).CommandingClientCount.ShouldBe(0, "its socket's key is no longer granted");
         events.IsConnected.ShouldBeTrue("revoking a grant closes nothing; the laptop goes on seeing");

@@ -396,8 +396,9 @@ namespace TianWen.UI.Abstractions
             var second = shown.Sharing.ShownSecondCode;
             // While a pairing is open the codes stand alone: a refused application's own words are kept off the panel.
             var pairing = access.Pending is not null || second is not null;
+            // A row too narrow for its sentence cuts it, and the whole of it is its hover.
             void Entry(string text, params Layout.Node[] actions) =>
-                rows.Add(Layout.Builder.HStack([Layout.Builder.Text(text, font, style.BodyText).WStar().HStar(), .. actions])
+                rows.Add(Layout.Builder.HStack([Layout.Builder.Text(text, font, style.BodyText).WStar().HStar().WithTooltip(text), .. actions])
                     .WithGap(6f).RowH(SharingRowHeight));
 
             // Beside a code a rig is named as the pairing names it, never by the name it announces.
@@ -451,7 +452,8 @@ namespace TianWen.UI.Abstractions
             {
                 if (Room())
                 {
-                    Entry($"{MachineNames.Shown(grant.Label) ?? MachineNames.Unnamed} may command this rig",
+                    var name = GrantDto.Named(MachineNames.Shown(grant.Label) ?? MachineNames.Unnamed, grant.Address);
+                    Entry($"{name} may command this rig{AllowedBy(grant.AllowedBy)}",
                         SharingButton("Revoke", $"Sharing:{shown.Title}:Revoke:{grant.Id}", style,
                             () => bus.Post(new RevokeGrantSignal(grant.Id, binding))));
                 }
@@ -460,7 +462,7 @@ namespace TianWen.UI.Abstractions
             {
                 if (Room())
                 {
-                    Entry($"Applications at {AddressAndHost(app.Address, app.Host)} may command it until its node restarts",
+                    Entry($"Applications at {AddressAndHost(app.Address, app.Host)} may command it until its node restarts{AllowedBy(app.AllowedBy)}",
                         SharingButton("Revoke", $"Sharing:{shown.Title}:RevokeApp:{app.Address}", style,
                             () => bus.Post(new RevokeAppSignal(app.Address, binding))));
                 }
@@ -469,9 +471,9 @@ namespace TianWen.UI.Abstractions
             {
                 if (Room())
                 {
-                    Entry($"Applications on {host} may always command it",
-                        SharingButton("Forget", $"Sharing:{shown.Title}:RevokeHost:{host}", style,
-                            () => bus.Post(new RevokeHostSignal(host, binding))));
+                    Entry($"Applications on {host.Host} may always command it{AllowedBy(host.AllowedBy)}",
+                        SharingButton("Forget", $"Sharing:{shown.Title}:RevokeHost:{host.Host}", style,
+                            () => bus.Post(new RevokeHostSignal(host.Host, binding))));
                 }
             }
             foreach (var refused in access.Refused)
@@ -524,6 +526,9 @@ namespace TianWen.UI.Abstractions
         }
 
         private static string AddressAndHost(string address, string? host) => host is { } name ? $"{address} ({name})" : address;
+
+        // Who let it in, at the end of its row; nothing for what was allowed on the rig itself.
+        private static string AllowedBy(string? by) => by is null ? "" : $", allowed by {by}";
 
         /// <summary>A Sharing action: the engine's button sized to its word, standard where it lets someone command the rig, subtle otherwise.</summary>
         private static Layout.Node SharingButton(string label, string hit, HomeBoardStyle style, Action post, bool warn = false)

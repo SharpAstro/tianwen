@@ -145,7 +145,7 @@ public sealed class PairingTests(ITestOutputHelper outputHelper) : IDisposable
 
         using var gone = await AskingWindow.AskAsync(access, "gone", IPAddress.Parse("192.168.1.20"), ct);
         clock.Advance(NodeWire.ControlRequestLapse + TimeSpan.FromSeconds(1));
-        (await access.AnswerAsync(gone.Ticket.Id, gone.Code, ct)).ShouldBeNull("its asker has stopped polling");
+        (await access.AnswerAsync(gone.Ticket.Id, gone.Code, by: null, ct)).ShouldBeNull("its asker has stopped polling");
 
         using var kept = await AskingWindow.AskAsync(access, "kept", IPAddress.Parse("192.168.1.21"), ct);
         var step = TimeSpan.FromSeconds(10);
@@ -157,7 +157,7 @@ public sealed class PairingTests(ITestOutputHelper outputHelper) : IDisposable
         clock.Advance(step);
 
         access.Poll(kept.Ticket.Id, kept.Ticket.Secret).State.ShouldBe(ControlRequestState.Withdrawn);
-        (await access.AnswerAsync(kept.Ticket.Id, kept.Code, ct)).ShouldBeNull();
+        (await access.AnswerAsync(kept.Ticket.Id, kept.Code, by: null, ct)).ShouldBeNull();
     }
 
     [Fact(Timeout = 60_000)]

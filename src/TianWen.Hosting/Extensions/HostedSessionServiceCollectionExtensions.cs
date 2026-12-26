@@ -202,6 +202,7 @@ public static class HostedSessionServiceCollectionExtensions
     {
         // Who may command the node over TCP (P6b, decision 13, #1021), the one place a command is let through or refused.
         // It reads which surface a route belongs to from the metadata each group below puts on it.
+        app.Use(NodeHostRule.ApplyAsync);
         app.Use(NodeAccessGate.GateAsync);
 
         // Native TianWen multi-OTA API (v1)

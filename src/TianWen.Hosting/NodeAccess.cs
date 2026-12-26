@@ -71,12 +71,19 @@ internal sealed class ShownKey(LanPairingCandidate candidate)
 /// to type on the asking window. Three wrong codes end the request.</para>
 /// <para><b>A grant is remembered until revoked</b> (<see cref="LanGrants"/>, <see cref="GrantsFileName"/>): it is to a
 /// public key, so a copy of the file grants nothing.</para>
+/// <para><b>A revoke ends what the grant made</b> (#2981). Each grant and each application allowed says which grant made
+/// it, or none for the rig itself (<see cref="NodeGrantOrigins"/>); a revoke ends the grant, what it allowed and what those
+/// allowed, and names each.</para>
 /// <para><b>Another application's refused command is its request.</b> One record per address, a retry updating it, with
 /// its forward-confirmed host name (<see cref="LanHostNames"/>) looked up once, after the refusal, so the refusal itself
 /// never waits on a resolver.</para>
 /// </remarks>
 internal sealed class NodeAccess
 {
+    /// <summary>What a host name allowed or an application allowed until the restart is kept with: the grant that allowed
+    /// it (null: the rig itself), and, for an address, the host name it was always allowed by.</summary>
+    private sealed record AppAllowance(string? By, string? Host);
+
     /// <summary>Where the node keeps its grants, beside its settings in the data root.</summary>
     public const string GrantsFileName = "node-grants.json";
 
@@ -90,7 +97,15 @@ internal sealed class NodeAccess
     private readonly Lazy<Task> _loaded;
 
     // The addresses another application may command from, until the node restarts.
-    private readonly ConcurrentDictionary<IPAddress, byte> _appsAllowed = new ConcurrentDictionary<IPAddress, byte>();
+    private readonly ConcurrentDictionary<IPAddress, AppAllowance> _appsAllowed = new ConcurrentDictionary<IPAddress, AppAllowance>();
+
+    // Who allowed what, replaced whole under _changing and read without it.
+    private NodeGrantOrigins _origins = NodeGrantOrigins.Empty;
+
+    // Every change of who may command the node, one at a time: a grant, an allowance and a revoke each read who allowed
+    // what and write it back, and a revoke must not miss what its grant is allowing at that moment. Never a render thread's.
+    private readonly SemaphoreSlim _changing = new SemaphoreSlim(1, 1);
+    private readonly IExternal _external;
 
     // Another application's refused commands, one record per address.
     private readonly ConcurrentDictionary<IPAddress, RefusedAppDto> _refused = new ConcurrentDictionary<IPAddress, RefusedAppDto>();
@@ -110,6 +125,7 @@ internal sealed class NodeAccess
         IHostNameResolver hostNameResolver, LanDeviceKeys keys, ILogger<NodeAccess> logger)
     {
         _keys = keys;
+        _external = external;
         _codesGiven = new LanPairingLimit(timeProvider.System);
         _settings = settings;
         _events = events;
@@ -118,8 +134,34 @@ internal sealed class NodeAccess
         _grants = new LanGrants(new GrantFile(external, logger), timeProvider.System);
         _requests = new LanInvites<ControlAsker>(timeProvider.System, NodeWire.ControlRequestLapse);
         _hostNames = new LanHostNames(hostNameResolver, timeProvider.System);
-        _loaded = new Lazy<Task>(() => _grants.LoadAsync(CancellationToken.None).AsTask());
+        _loaded = new Lazy<Task>(ReadAsync);
     }
+
+    private async Task ReadAsync()
+    {
+        await _grants.LoadAsync(CancellationToken.None).ConfigureAwait(false);
+        var origins = await NodeGrantOrigins.LoadAsync(_external, CancellationToken.None).ConfigureAwait(false);
+        if (origins.Prune(Held()))
+        {
+            await origins.SaveAsync(_external, CancellationToken.None).ConfigureAwait(false);
+        }
+        Volatile.Write(ref _origins, origins);
+    }
+
+    private HashSet<string> Held() => _grants.All.Select(static grant => grant.Id).ToHashSet(StringComparer.Ordinal);
+
+    private bool Holds(string grantId) => _grants.All.Any(grant => grant.Id == grantId);
+
+    // A grant as the lists and the replies name it: with the address it was asked from where another has its label.
+    private string NameOf(LanGrant grant, NodeGrantOrigins origins) =>
+        GrantDto.Named(grant.Label, AddressToShow(grant, origins));
+
+    private string? AddressToShow(LanGrant grant, NodeGrantOrigins origins) =>
+        _grants.All.Any(other => other.Id != grant.Id && string.Equals(other.Label, grant.Label, StringComparison.OrdinalIgnoreCase))
+        && origins.Grants.TryGetValue(grant.Id, out var origin) ? origin.Address : null;
+
+    private string? MakerName(string? makerId, NodeGrantOrigins origins) =>
+        makerId is not null && _grants.All.FirstOrDefault(grant => grant.Id == makerId) is { } maker ? NameOf(maker, origins) : null;
 
     /// <summary>The address a request came from, an IPv4 address seen through an IPv6 socket as the IPv4 address; null over the node's socket.</summary>
     public static IPAddress? AddressOf(HttpContext context) =>
@@ -283,7 +325,9 @@ internal sealed class NodeAccess
     /// declined it (null). Null when no request waits under that id. With the right code the grant is made then and there for
     /// the asker's key, and only this answer carries the second code.
     /// </summary>
-    public async Task<ControlAnswerReplyDto?> AnswerAsync(string id, string? code, CancellationToken cancellationToken)
+    /// <param name="by">The grant of the client that answers, or null for the rig itself (the node's socket): the grant made
+    /// is kept as made by it (#2981).</param>
+    public async Task<ControlAnswerReplyDto?> AnswerAsync(string id, string? code, string? by, CancellationToken cancellationToken)
     {
         EndLapsed();
         if (_requests.Pending is not { } pending || pending.Id != id)
@@ -321,11 +365,10 @@ internal sealed class NodeAccess
         {
             return null;
         }
-        LanGrant grant;
+        LanGrant? grant;
         try
         {
-            await LoadAsync(cancellationToken).ConfigureAwait(false);
-            grant = await _grants.GrantAsync(asker.Label, shown.Peer, cancellationToken).ConfigureAwait(false);
+            grant = await MakeGrantAsync(asker.Label, shown.Peer, by, asker.Address, cancellationToken).ConfigureAwait(false);
         }
         catch
         {
@@ -333,10 +376,16 @@ internal sealed class NodeAccess
             asker.ReleaseGrant();
             throw;
         }
+        if (grant is null)
+        {
+            // The client that answered lost its own grant while it did: it makes none.
+            asker.ReleaseGrant();
+            return null;
+        }
         if (_requests.Answer(id, true) is null)
         {
             // It lapsed while the grant was written: nothing is left behind.
-            await _grants.RevokeAsync(grant.Id, cancellationToken).ConfigureAwait(false);
+            await RevokeAsync(grant.Id, cancellationToken).ConfigureAwait(false);
             return null;
         }
         _logger.LogInformation("{Label} ({Address}) was granted control of this node (grant {Grant})", asker.Label, asker.Address ?? "?", grant.Id);
@@ -367,26 +416,135 @@ internal sealed class NodeAccess
             ? asker
             : null;
 
-    /// <summary>Revokes grant <paramref name="id"/>: true when there was one. Its key is refused from the next request on.</summary>
-    public async Task<bool> RevokeAsync(string id, CancellationToken cancellationToken)
+    /// <summary>
+    /// Gives <paramref name="peer"/> a grant made by <paramref name="by"/> (null: the rig), or null when <paramref name="by"/>
+    /// holds none any more. A grant the key had is replaced, and what it made goes with the new one. A key paired again by
+    /// its own grant, or by one that grant made, stays as made by whoever made it first.
+    /// </summary>
+    private async Task<LanGrant?> MakeGrantAsync(string label, LanPeerKey peer, string? by, string? address, CancellationToken cancellationToken)
     {
         await LoadAsync(cancellationToken).ConfigureAwait(false);
-        if (!await _grants.RevokeAsync(id, cancellationToken).ConfigureAwait(false))
+        await _changing.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
         {
-            return false;
+            if (by is not null && !Holds(by))
+            {
+                return null;
+            }
+            var origins = _origins.Copy();
+            var replaced = _grants.TryFind(peer, out var old) ? old : null;
+            var maker = by;
+            if (replaced is not null && by is not null && origins.MadeBy(replaced.Id).Contains(by))
+            {
+                maker = origins.MakerOf(replaced.Id);
+            }
+            var grant = await _grants.GrantAsync(label, peer, cancellationToken).ConfigureAwait(false);
+            origins.Grants[grant.Id] = new GrantOrigin(maker, address);
+            if (replaced is not null)
+            {
+                origins.Grants.Remove(replaced.Id);
+                foreach (var (made, origin) in origins.Grants.ToArray())
+                {
+                    if (origin.By == replaced.Id)
+                    {
+                        origins.Grants[made] = origin with { By = grant.Id };
+                    }
+                }
+                foreach (var host in origins.Hosts.Where(host => host.Value == replaced.Id).Select(static host => host.Key).ToArray())
+                {
+                    origins.Hosts[host] = grant.Id;
+                }
+                foreach (var (app, allowance) in _appsAllowed)
+                {
+                    if (allowance.By == replaced.Id)
+                    {
+                        _appsAllowed[app] = allowance with { By = grant.Id };
+                    }
+                }
+                _connectedAt.TryRemove(replaced.Id, out _);
+            }
+            try
+            {
+                await origins.SaveAsync(_external, cancellationToken).ConfigureAwait(false);
+            }
+            catch
+            {
+                // A grant whose maker is not kept would look like the rig's own, so none is left.
+                await _grants.RevokeAsync(grant.Id, CancellationToken.None).ConfigureAwait(false);
+                throw;
+            }
+            Volatile.Write(ref _origins, origins);
+            return grant;
         }
-        _connectedAt.TryRemove(id, out _);
-        _logger.LogInformation("Grant {Id} was revoked", id);
-        PushAccessChanged();
-        return true;
+        finally
+        {
+            _changing.Release();
+        }
     }
 
-    /// <summary>A grant to a key made without pairing, for a host that composes its own client (a test's).</summary>
-    internal async Task<LanGrant> GrantAsync(string label, LanPeerKey peer, CancellationToken cancellationToken)
+    /// <summary>
+    /// Revokes grant <paramref name="id"/> and all it made, and what those made: what was ended, in words that name each,
+    /// or null when there was no such grant. A revoked key is refused from the next request on.
+    /// </summary>
+    public async Task<string?> RevokeAsync(string id, CancellationToken cancellationToken)
     {
         await LoadAsync(cancellationToken).ConfigureAwait(false);
-        return await _grants.GrantAsync(label, peer, cancellationToken).ConfigureAwait(false);
+        await _changing.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            if (_grants.All.FirstOrDefault(grant => grant.Id == id) is not { } root)
+            {
+                return null;
+            }
+            var origins = _origins.Copy();
+            var ended = origins.MadeBy(id);
+            var rootName = NameOf(root, origins);
+            var named = new List<string>(_grants.All.Where(grant => grant.Id != id && ended.Contains(grant.Id)).Select(grant => NameOf(grant, origins)));
+
+            foreach (var (app, allowance) in _appsAllowed)
+            {
+                if (allowance.By is { } appBy && ended.Contains(appBy) && _appsAllowed.TryRemove(app, out _))
+                {
+                    named.Add($"applications at {app}");
+                }
+            }
+            var hosts = origins.Hosts.Where(host => ended.Contains(host.Value)).Select(static host => host.Key).ToArray();
+            if (hosts.Length > 0)
+            {
+                await ForgetHostsAsync(hosts, cancellationToken).ConfigureAwait(false);
+                foreach (var host in hosts)
+                {
+                    origins.Hosts.Remove(host);
+                    named.Add($"applications on {host}");
+                }
+            }
+
+            // What it made goes first and it goes last: a revoke cut short leaves the grant a person can revoke again.
+            foreach (var grantId in ended.OrderBy(grantId => grantId == id))
+            {
+                await _grants.RevokeAsync(grantId, cancellationToken).ConfigureAwait(false);
+                _connectedAt.TryRemove(grantId, out _);
+                origins.Grants.Remove(grantId);
+            }
+            await origins.SaveAsync(_external, cancellationToken).ConfigureAwait(false);
+            Volatile.Write(ref _origins, origins);
+            var words = named.Count == 0
+                ? $"{rootName} may no longer command this rig."
+                : $"{rootName} may no longer command this rig. With it went: {string.Join(", ", named)}.";
+            _logger.LogInformation("Grant {Id} was revoked: {Words}", id, words);
+            PushAccessChanged();
+            return words;
+        }
+        finally
+        {
+            _changing.Release();
+        }
     }
+
+    /// <summary>A grant to a key made without pairing, for a host that composes its own client (a test's), made by the rig.</summary>
+    internal async Task<LanGrant> GrantAsync(string label, LanPeerKey peer, CancellationToken cancellationToken) =>
+        await MakeGrantAsync(label, peer, by: null, address: null, cancellationToken).ConfigureAwait(false)
+        ?? throw new InvalidOperationException("The rig itself can always grant");
 
     // -----------------------------------------------------------------------------------------------------------------
     // Another application
@@ -495,60 +653,163 @@ internal sealed class NodeAccess
 
         /// <summary>Always allow was asked for an address with no forward-confirmed host name to remember.</summary>
         NoConfirmedName,
+
+        /// <summary>The client that asked lost its own grant while it did.</summary>
+        NotGranted,
     }
 
     /// <summary>
     /// Lets another application at <paramref name="address"/> command: until the node restarts, and with
-    /// <paramref name="always"/> by its forward-confirmed host name from then on too.
+    /// <paramref name="always"/> by its forward-confirmed host name from then on too. Kept as allowed by the grant
+    /// <paramref name="by"/>, or by the rig (null); what the rig allowed stays the rig's, and what one grant allowed stays
+    /// that grant's when another allows it again (#2981).
     /// </summary>
-    public async Task<AppAllowOutcome> AllowAppAsync(IPAddress address, bool always, CancellationToken cancellationToken)
+    public async Task<AppAllowOutcome> AllowAppAsync(IPAddress address, bool always, string? by, CancellationToken cancellationToken)
     {
+        string? host = null;
         if (always)
         {
-            if (await _hostNames.ConfirmedNameOfAsync(address, cancellationToken).ConfigureAwait(false) is not { } host)
+            host = await _hostNames.ConfirmedNameOfAsync(address, cancellationToken).ConfigureAwait(false);
+            if (host is null)
             {
                 return AppAllowOutcome.NoConfirmedName;
             }
-            await _settings.UpdateAsync(settings => settings with
-            {
-                AlwaysAllowedHosts = [.. (settings.AlwaysAllowedHosts ?? []).Where(known => !string.Equals(known, host, StringComparison.OrdinalIgnoreCase)), host],
-            }, cancellationToken).ConfigureAwait(false);
-            _logger.LogInformation("Other applications on {Host} are always allowed to command this node", host);
         }
-        _appsAllowed[address] = 0;
+        await LoadAsync(cancellationToken).ConfigureAwait(false);
+        await _changing.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            if (by is not null && !Holds(by))
+            {
+                return AppAllowOutcome.NotGranted;
+            }
+            if (host is not null)
+            {
+                var origins = _origins.Copy();
+                var held = (_settings.Current.AlwaysAllowedHosts ?? []).Contains(host, StringComparer.OrdinalIgnoreCase);
+                if (by is null)
+                {
+                    origins.Hosts.Remove(host);
+                }
+                else if (!held)
+                {
+                    origins.Hosts[host] = by;
+                }
+                await origins.SaveAsync(_external, cancellationToken).ConfigureAwait(false);
+                Volatile.Write(ref _origins, origins);
+                await _settings.UpdateAsync(settings => settings with
+                {
+                    AlwaysAllowedHosts = [.. (settings.AlwaysAllowedHosts ?? []).Where(known => !string.Equals(known, host, StringComparison.OrdinalIgnoreCase)), host],
+                }, cancellationToken).ConfigureAwait(false);
+                _logger.LogInformation("Other applications on {Host} are always allowed to command this node", host);
+            }
+            _appsAllowed.AddOrUpdate(address, new AppAllowance(by, host),
+                (_, known) => new AppAllowance(by is null || known.By is null ? null : known.By, host ?? known.Host));
+        }
+        finally
+        {
+            _changing.Release();
+        }
         _refused.TryRemove(address, out _);
         _logger.LogInformation("Other applications at {Address} may command this node until it restarts", address);
         PushAccessChanged();
         return AppAllowOutcome.Allowed;
     }
 
-    /// <summary>Ends <paramref name="address"/>'s allowance until restart: true when it had one.</summary>
-    public bool RevokeApp(IPAddress address)
+    /// <summary>
+    /// Takes <paramref name="address"/>'s allowance away, and the host name it was always allowed by with it, since that
+    /// would let it in again (#2981): what was ended, in words, or null when nothing let it in.
+    /// </summary>
+    public async Task<string?> RevokeAppAsync(IPAddress address, CancellationToken cancellationToken)
     {
-        if (!_appsAllowed.TryRemove(address, out _))
+        var name = await _hostNames.ConfirmedNameOfAsync(address, cancellationToken).ConfigureAwait(false);
+        await LoadAsync(cancellationToken).ConfigureAwait(false);
+        await _changing.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
         {
-            return false;
+            var allowed = _appsAllowed.TryGetValue(address, out var allowance);
+            var always = _settings.Current.AlwaysAllowedHosts ?? [];
+            string[] hosts = [.. new[] { allowance?.Host, name }.OfType<string>().Where(host => always.Contains(host, StringComparer.OrdinalIgnoreCase))
+                .Distinct(StringComparer.OrdinalIgnoreCase)];
+            if (!allowed && hosts.Length == 0)
+            {
+                return null;
+            }
+            _appsAllowed.TryRemove(address, out _);
+            var words = $"Applications at {address} may no longer command this rig.";
+            if (hosts.Length > 0)
+            {
+                var others = await ForgetHostsAndAddressesAsync(hosts, cancellationToken).ConfigureAwait(false);
+                words += $" Nor are those on {string.Join(", ", hosts)} always allowed any more.";
+                if (others.Count > 0)
+                {
+                    words += $" Nor may those at {string.Join(", ", others)}.";
+                }
+            }
+            PushAccessChanged();
+            return words;
         }
-        PushAccessChanged();
-        return true;
+        finally
+        {
+            _changing.Release();
+        }
     }
 
-    /// <summary>Forgets <paramref name="host"/> as always allowed: true when it was.</summary>
-    public async Task<bool> RevokeHostAsync(string host, CancellationToken cancellationToken)
+    /// <summary>
+    /// Forgets <paramref name="host"/> as always allowed, and the addresses it keeps until the restart (#2981): what was
+    /// ended, in words, or null when it was not allowed.
+    /// </summary>
+    public async Task<string?> RevokeHostAsync(string host, CancellationToken cancellationToken)
     {
-        var removed = false;
-        await _settings.UpdateAsync(settings =>
+        await LoadAsync(cancellationToken).ConfigureAwait(false);
+        await _changing.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
         {
-            var kept = (settings.AlwaysAllowedHosts ?? []).Where(known => !string.Equals(known, host, StringComparison.OrdinalIgnoreCase)).ToArray();
-            removed = kept.Length != (settings.AlwaysAllowedHosts?.Count ?? 0);
-            return removed ? settings with { AlwaysAllowedHosts = kept } : settings;
-        }, cancellationToken).ConfigureAwait(false);
-        if (removed)
-        {
+            if ((_settings.Current.AlwaysAllowedHosts ?? []).FirstOrDefault(known => string.Equals(known, host, StringComparison.OrdinalIgnoreCase)) is not { } held)
+            {
+                return null;
+            }
+            var addresses = await ForgetHostsAndAddressesAsync([held], cancellationToken).ConfigureAwait(false);
             PushAccessChanged();
+            return addresses.Count == 0
+                ? $"Applications on {held} are no longer always allowed."
+                : $"Applications on {held} are no longer always allowed. Nor may those at {string.Join(", ", addresses)}.";
         }
-        return removed;
+        finally
+        {
+            _changing.Release();
+        }
     }
+
+    // Under _changing. Forgets the host names and every address that was allowed by one of them, or resolves to one.
+    private async Task<List<IPAddress>> ForgetHostsAndAddressesAsync(string[] hosts, CancellationToken cancellationToken)
+    {
+        await ForgetHostsAsync(hosts, cancellationToken).ConfigureAwait(false);
+        var origins = _origins.Copy();
+        foreach (var host in hosts)
+        {
+            origins.Hosts.Remove(host);
+        }
+        await origins.SaveAsync(_external, cancellationToken).ConfigureAwait(false);
+        Volatile.Write(ref _origins, origins);
+
+        var gone = new List<IPAddress>();
+        foreach (var (address, allowance) in _appsAllowed)
+        {
+            var name = allowance.Host ?? await _hostNames.ConfirmedNameOfAsync(address, cancellationToken).ConfigureAwait(false);
+            if (name is not null && hosts.Contains(name, StringComparer.OrdinalIgnoreCase) && _appsAllowed.TryRemove(address, out _))
+            {
+                gone.Add(address);
+            }
+        }
+        return gone;
+    }
+
+    private Task ForgetHostsAsync(string[] hosts, CancellationToken cancellationToken) =>
+        _settings.UpdateAsync(settings => settings with
+        {
+            AlwaysAllowedHosts = [.. (settings.AlwaysAllowedHosts ?? []).Where(known => !hosts.Contains(known, StringComparer.OrdinalIgnoreCase))],
+        }, cancellationToken);
 
     /// <summary>Drops the refusal record of <paramref name="address"/> (Ignore): true when there was one. Its next refusal records it again.</summary>
     public bool IgnoreRefusal(IPAddress address)
@@ -571,10 +832,15 @@ internal sealed class NodeAccess
         await LoadAsync(cancellationToken).ConfigureAwait(false);
         EndLapsed();
         var pending = _requests.Pending is { Payload.Shown: not null } waiting ? waiting : null;
+        var origins = Volatile.Read(ref _origins);
         var allowed = new List<AllowedAppDto>();
-        foreach (var (address, _) in _appsAllowed)
+        foreach (var (address, allowance) in _appsAllowed)
         {
-            allowed.Add(new AllowedAppDto { Address = address.ToString(), Host = await _hostNames.ConfirmedNameOfAsync(address, cancellationToken).ConfigureAwait(false) });
+            allowed.Add(new AllowedAppDto
+            {
+                Address = address.ToString(), Host = await _hostNames.ConfirmedNameOfAsync(address, cancellationToken).ConfigureAwait(false),
+                AllowedBy = MakerName(allowance.By, origins),
+            });
         }
         return new NodeAccessDto
         {
@@ -588,9 +854,13 @@ internal sealed class NodeAccess
             {
                 Id = grant.Id, Label = grant.Label, GrantedAt = grant.GrantedAt,
                 ConnectedAt = _connectedAt.TryGetValue(grant.Id, out var connected) ? connected : null,
+                Address = AddressToShow(grant, origins), AllowedBy = MakerName(origins.MakerOf(grant.Id), origins),
             })],
             AppsAllowed = [.. allowed.OrderBy(app => app.Address, StringComparer.Ordinal)],
-            HostsAlwaysAllowed = [.. _settings.Current.AlwaysAllowedHosts ?? []],
+            HostsAlwaysAllowed = [.. (_settings.Current.AlwaysAllowedHosts ?? []).Select(host => new AllowedHostDto
+            {
+                Host = host, AllowedBy = MakerName(origins.Hosts.GetValueOrDefault(host), origins),
+            })],
             Refused = [.. _refused.Values.OrderByDescending(refused => refused.LastAt)],
         };
     }

@@ -23,6 +23,9 @@ public sealed class RigKeys
 {
     private const string LimitFile = "pairing-codes.txt";
 
+    // The node id of the node under another account that this computer paired with, where the store would not take it.
+    private string? _unstoredLocalNode;
+
     // A key the store would not take, kept for as long as this program runs.
     private readonly ConcurrentDictionary<string, LanPeerKey> _unstored = new ConcurrentDictionary<string, LanPeerKey>(StringComparer.Ordinal);
 
@@ -112,6 +115,51 @@ public sealed class RigKeys
             _logger.LogWarning(ex, "Could not keep the key of node {NodeId}: it lasts until this program exits", nodeId);
         }
     }
+
+    /// <summary>
+    /// The node id of the node under another account, reached on loopback, that this computer paired with (#2981), or null:
+    /// one that answers there with another id is another.
+    /// </summary>
+    public string? PairedLocalNode
+    {
+        get
+        {
+            if (_unstoredLocalNode is { } held)
+            {
+                return held;
+            }
+            try
+            {
+                return _store?.Get(LocalNodeName);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Could not read which node on this computer was paired with");
+                return null;
+            }
+        }
+    }
+
+    /// <summary>Keeps <paramref name="nodeId"/> as <see cref="PairedLocalNode"/>.</summary>
+    public void KeepPairedLocalNode(string nodeId)
+    {
+        if (_store is null)
+        {
+            return;
+        }
+        try
+        {
+            _store.Set(LocalNodeName, nodeId);
+            _unstoredLocalNode = null;
+        }
+        catch (Exception ex)
+        {
+            _unstoredLocalNode = nodeId;
+            _logger.LogWarning(ex, "Could not keep which node on this computer was paired with: it lasts until this program exits");
+        }
+    }
+
+    private static string LocalNodeName => ICredentialStore.KeyFor("tianwen-local-node", "id");
 
     /// <summary>
     /// How to reach the node <paramref name="nodeId"/> at <paramref name="address"/>: encrypted to its key when this
