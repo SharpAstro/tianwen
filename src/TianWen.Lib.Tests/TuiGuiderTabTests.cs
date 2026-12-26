@@ -83,6 +83,17 @@ public class TuiGuiderTabTests
         rows[heading + 2][3..5].ShouldBe("▇▄");
     }
 
+    /// <summary>With NO_COLOR a cell has its glyph and no colours, so a bar below zero stands in its row, as high as its error.</summary>
+    [Fact]
+    public void WithoutColoursABarBelowZeroShowsItsHeight()
+    {
+        var rows = Paint([.. new[] { 0.0, 0.5, 1.0, -0.01, -0.5, -1.0 }.Select((e, i) => Sample(i, e, 0))], ColorMode.None).Rows();
+
+        var heading = Array.FindIndex(rows, r => r.StartsWith("RA Error", StringComparison.Ordinal));
+        rows[heading + 1][..6].ShouldBe("▁▄█   ");
+        rows[heading + 2][..6].ShouldBe("   ▁▄█");
+    }
+
     [Fact]
     public void WithoutTwoSamplesThePlaceSaysSo() =>
         Paint([], ColorMode.TrueColor).Rows().ShouldContain(r => r.StartsWith("No guide data yet", StringComparison.Ordinal));

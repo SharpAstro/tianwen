@@ -1,4 +1,5 @@
 ﻿using System.Collections.Generic;
+using System.Collections.Immutable;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using Console.Lib;
@@ -105,28 +106,35 @@ internal sealed class TuiGuiderTab(
                 // ColW (Width=Fixed, Height=Star), not WFixed: in an HStack the cross axis is the height, and
                 // a Fill leaf left on Auto height measures its MinHeight -- zero.
                 : Layout.Builder.HStack(
-                    _bars is { } bars ? Graph(bars.Ra, bars.Dec).ColW(GraphWidth) : Layout.Builder.Fill(key: GraphKey).ColW(GraphWidth),
+                    _bars is { } bars ? Graph(bars.Ra, bars.Dec, terminal.ColorMode is not ColorMode.None).ColW(GraphWidth) : Layout.Builder.Fill(key: GraphKey).ColW(GraphWidth),
                     Layout.Builder.Fill(key: TargetKey).ColW(24),
                     Layout.Builder.Fill(key: StatsKey).Stretch()).Stretch(),
             Layout.Builder.Fill(key: StatusKey).RowH(1));
 
     // The errors of both axes, each with a row of bars above the zero line and one below it. Nodes and not Markdown: a
     // document is words, and a bar that hangs needs the two colours of its cell swapped, since no block glyph hangs.
-    private static Layout.Node Graph(GuideBars ra, GuideBars dec) => Layout.Builder.VStack(
+    // Without colours (NO_COLOR) only the glyph is left, so a bar below zero stands there in its row, as high as its error.
+    private static Layout.Node Graph(GuideBars ra, GuideBars dec, bool coloured) => Layout.Builder.VStack(
         TuiRowPalette.Info.Text($"RA Error ({ra.Range})"),
         Above(ra),
-        Below(ra),
+        Below(ra, coloured),
         TuiRowPalette.Body.Text(""),
         TuiRowPalette.Info.Text($"Dec Error ({dec.Range})"),
         Above(dec),
-        Below(dec),
+        Below(dec, coloured),
         TuiRowPalette.Body.Rest());
 
-    private static Layout.Node Above(GuideBars bars) =>
-        TuiRowPalette.Body.Text(string.Concat(bars.Above.Select(static bar => Eighths[bar])));
+    private static Layout.Node Above(GuideBars bars) => Standing(bars.Above);
 
-    private static Layout.Node Below(GuideBars bars)
+    private static Layout.Node Standing(ImmutableArray<int> bars) =>
+        TuiRowPalette.Body.Text(string.Concat(bars.Select(static bar => Eighths[bar])));
+
+    private static Layout.Node Below(GuideBars bars, bool coloured)
     {
+        if (!coloured)
+        {
+            return Standing(bars.Below);
+        }
         var runs = new List<Layout.Node>();
         for (var from = 0; from < bars.Below.Length;)
         {
