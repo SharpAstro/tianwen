@@ -37,8 +37,10 @@ namespace TianWen.UI.Abstractions
                 }
                 node.SecondCode.Clear();
                 // While it is asked, a rig is seen as its asking card and nothing else (#2981), so its view is left.
+                (ViewContext View, GuiTab Tab)? left = null;
                 if (node is RemoteRigConnection asked && ReferenceEquals(_contexts.Active, asked.Context))
                 {
+                    left = (asked.Context, _appState.ActiveTab);
                     _contexts.Activate(_contexts.Local);
                     _appState.ActiveTab = GuiTab.Home;
                 }
@@ -46,7 +48,14 @@ namespace TianWen.UI.Abstractions
                 Notify(NotificationSeverity.Info, $"Asking {node.PairingName} for control: type the code this computer shows on the rig");
                 RunTracked("AskForControl", "Asking for control failed", async ct =>
                 {
-                    if (await node.AskForControlAsync(ControlRequestLabel, ct).ConfigureAwait(false))
+                    var paired = await node.AskForControlAsync(ControlRequestLabel, ct).ConfigureAwait(false);
+                    // The pairing has ended: the rig's view comes back by itself, unless somebody has gone elsewhere since.
+                    if (left is var (view, tab) && ReferenceEquals(_contexts.Active, _contexts.Local) && _appState.ActiveTab is GuiTab.Home)
+                    {
+                        _contexts.Activate(view);
+                        _appState.ActiveTab = tab;
+                    }
+                    if (paired)
                     {
                         Notify(NotificationSeverity.Info, $"This computer is paired with {NameOf(node)}");
                         await ConnectAnewAsync(node, ct).ConfigureAwait(false);
