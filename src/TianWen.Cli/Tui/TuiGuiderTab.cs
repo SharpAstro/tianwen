@@ -1,4 +1,6 @@
-﻿using System.Diagnostics.CodeAnalysis;
+﻿using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
+using System.Linq;
 using Console.Lib;
 using DIR.Lib;
 using SharpAstro.Raster;
@@ -23,7 +25,12 @@ internal sealed class TuiGuiderTab(
     /// the active context can change between frames.</summary>
     private LiveSessionState LiveState => contexts.Active.LiveSession;
 
-    private const int SparklineWidth = 40;
+    private const int GraphWidth = 44;
+
+    private const int GraphSamples = 40;
+
+    /// <summary>A bar of 0 to 8 eighths of a cell, standing on its floor.</summary>
+    private const string Eighths = " ▁▂▃▄▅▆▇█";
 
     private readonly GuiderTabState _state = new GuiderTabState();
 
@@ -39,7 +46,9 @@ internal sealed class TuiGuiderTab(
     private SixelRgbaImageRenderer? _canvasRenderer;
     private GuiderTab<RgbaImage>? _guiderWidget;
 
-    // Text fallback: markdown panels for non-Sixel terminals
+    // Text fallback for non-Sixel terminals: the error graph is nodes (Graph), and the words around it are markdown panels.
+    // The first of those has the graph's place while there is none.
+    private (GuideBars Ra, GuideBars Dec)? _bars;
     private MarkdownWidget? _graphPanel;
     private MarkdownWidget? _targetPanel;
     private MarkdownWidget? _statsPanel;
@@ -96,10 +105,45 @@ internal sealed class TuiGuiderTab(
                 // ColW (Width=Fixed, Height=Star), not WFixed: in an HStack the cross axis is the height, and
                 // a Fill leaf left on Auto height measures its MinHeight -- zero.
                 : Layout.Builder.HStack(
-                    Layout.Builder.Fill(key: GraphKey).ColW(44),
+                    _bars is { } bars ? Graph(bars.Ra, bars.Dec).ColW(GraphWidth) : Layout.Builder.Fill(key: GraphKey).ColW(GraphWidth),
                     Layout.Builder.Fill(key: TargetKey).ColW(24),
                     Layout.Builder.Fill(key: StatsKey).Stretch()).Stretch(),
             Layout.Builder.Fill(key: StatusKey).RowH(1));
+
+    // The errors of both axes, each with a row of bars above the zero line and one below it. Nodes and not Markdown: a
+    // document is words, and a bar that hangs needs the two colours of its cell swapped, since no block glyph hangs.
+    private static Layout.Node Graph(GuideBars ra, GuideBars dec) => Layout.Builder.VStack(
+        TuiRowPalette.Info.Text($"RA Error ({ra.Range})"),
+        Above(ra),
+        Below(ra),
+        TuiRowPalette.Body.Text(""),
+        TuiRowPalette.Info.Text($"Dec Error ({dec.Range})"),
+        Above(dec),
+        Below(dec),
+        TuiRowPalette.Body.Rest());
+
+    private static Layout.Node Above(GuideBars bars) =>
+        TuiRowPalette.Body.Text(string.Concat(bars.Above.Select(static bar => Eighths[bar])));
+
+    private static Layout.Node Below(GuideBars bars)
+    {
+        var runs = new List<Layout.Node>();
+        for (var from = 0; from < bars.Below.Length;)
+        {
+            var hangs = bars.Below[from] > 0;
+            var to = from + 1;
+            while (to < bars.Below.Length && bars.Below[to] > 0 == hangs)
+            {
+                to++;
+            }
+            var pen = hangs ? TuiRowPalette.Body.Swapped : TuiRowPalette.Body;
+            // What the bar leaves free, standing on the floor of the cell; a bar of the whole cell leaves nothing.
+            runs.Add(pen.Cell(string.Concat(bars.Below[from..to].Select(bar => hangs ? Eighths[8 - bar] : ' ')), to - from));
+            from = to;
+        }
+        runs.Add(TuiRowPalette.Body.Rest());
+        return Layout.Builder.HStack([.. runs]).RowH(1);
+    }
 
     /// <summary>
     /// Draws one hosted widget. The Sixel canvas is the reason <paramref name="geometryChanged"/> exists:
@@ -191,19 +235,11 @@ internal sealed class TuiGuiderTab(
     private void RenderTextContent(GuiderPlaceholder? placeholder,
         MarkdownWidget graphPanel, MarkdownWidget targetPanel, MarkdownWidget statsPanel)
     {
-        // Graph panel (left): sparklines
-        if (placeholder is not null)
+        // Graph (left), or the words in its place
+        _bars = placeholder is null ? GuiderActions.BuildGuideBars(_state.GuideSamples, GraphSamples) : null;
+        if (_bars is null)
         {
-            graphPanel.Markdown($"## Guider\n\n{GuiderActions.PlaceholderText(placeholder.Value)}");
-        }
-        else
-        {
-            var (raSpark, decSpark, raRange, decRange) = GuiderActions.BuildGuideSparklines(_state.GuideSamples, SparklineWidth);
-            graphPanel.Markdown(
-                $"## RA Error ({raRange})\n\n" +
-                $"{raSpark}\n\n" +
-                $"## Dec Error ({decRange})\n\n" +
-                $"{decSpark}");
+            graphPanel.Markdown($"## Guider\n\n{(placeholder is { } why ? GuiderActions.PlaceholderText(why) : "No guide data yet")}");
         }
 
         // Target view (center)
