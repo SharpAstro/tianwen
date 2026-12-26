@@ -680,6 +680,12 @@ public abstract class NodeConnection : IAsyncDisposable
                 return Ended(ControlAskState.Failed, update);
             }
 
+            // An address can go stale and another rig answer there: what would be kept is its key under this rig's binding.
+            if (!string.Equals(info.NodeId, nodeId, StringComparison.Ordinal))
+            {
+                return Ended(ControlAskState.Failed, $"Another node answers where {rig} was, so nothing was paired");
+            }
+
             LanDeviceKey own;
             try
             {

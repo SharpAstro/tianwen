@@ -113,13 +113,14 @@ public sealed class LocalNodeConnection : NodeConnection
         if (transport.SocketPath is null && keys is not null)
         {
             // Over TCP the node is a rig like any other: what says it is this computer's is a pairing with it (#2981).
-            var paired = keys.PairedLocalNode;
+            // Where that cannot be read, this may be the paired node, so nothing goes to it over plain HTTP.
+            var read = keys.TryReadPairedLocalNode(out var paired);
             if (paired is not null && !string.Equals(paired, node.NodeId, StringComparison.Ordinal))
             {
                 another = $"The node answering at {transport.BaseAddress} is not the one this computer paired with: it is another";
                 logger.LogWarning("{Note} (node {NodeId}, paired with {Paired})", another, node.NodeId, paired);
             }
-            transport = string.Equals(paired, node.NodeId, StringComparison.Ordinal) && keys.KeyOf(node.NodeId) is null
+            transport = (!read || string.Equals(paired, node.NodeId, StringComparison.Ordinal)) && keys.KeyOf(node.NodeId) is null
                 ? NodeTransport.Withheld(transport.BaseAddress)
                 : keys.TransportFor(node.NodeId, transport.BaseAddress);
         }

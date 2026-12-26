@@ -124,7 +124,12 @@ public sealed class PairingClient : IDisposable
         catch (Exception ex) when (ex is HttpRequestException or JsonException or System.IO.IOException or NotSupportedException or InvalidOperationException)
         {
             var failure = LanConnectRefusedException.In(ex) is { Why: var why }
-                ? why == LanConnectRefusal.AnotherKey ? PairingFailure.AnotherKey : PairingFailure.NotEncrypted
+                ? why switch
+                {
+                    LanConnectRefusal.AnotherKey => PairingFailure.AnotherKey,
+                    LanConnectRefusal.NoAnswer => PairingFailure.TimedOut,
+                    _ => PairingFailure.NotEncrypted,
+                }
                 : ex is HttpRequestException { HttpRequestError: HttpRequestError.ConnectionError or HttpRequestError.NameResolutionError } ? PairingFailure.Unreachable
                 : PairingFailure.Unreadable;
             return new PairingReply<T>(null, 0, failure);

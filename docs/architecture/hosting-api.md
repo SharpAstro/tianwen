@@ -382,9 +382,9 @@ for control like a laptop, and is answered by `tianwen node allow` run as that a
 
 **This computer's own node is the one behind its socket, or one this window has paired with.** A node under another
 account is watched like any rig until paired (`NodeConnection.CarriesSecrets`: what is typed as a secret goes only over the
-socket or an encrypted connection). The pairing keeps that node's id (`RigKeys.PairedLocalNode`), and from then on only
+socket or an encrypted connection). The pairing keeps that node's id (`RigKeys.TryReadPairedLocalNode`), and from then on only
 that node is this computer's: another one answering on the port is said to be another, and a paired one whose key cannot be
-read is sent nothing.
+read is sent nothing. So is a node found there while the kept id itself cannot be read and no key is held for it.
 
 **Who counts on the event socket**: whether a client may command is asked at every count (the socket, or the key its
 upgrade proved while that key still holds a grant: `EventHub.AddClient`'s `mayCommand`), so a grant revoked while its

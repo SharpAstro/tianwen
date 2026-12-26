@@ -119,30 +119,29 @@ public sealed class RigKeys
     }
 
     /// <summary>
-    /// The node id of the node under another account, reached on loopback, that this computer paired with (#2981), or null:
-    /// one that answers there with another id is another.
+    /// The node id of the node under another account, reached on loopback, that this computer paired with (#2981), or null
+    /// for none: one that answers there with another id is another. False when it cannot be read, which is not "none".
     /// </summary>
-    public string? PairedLocalNode
+    public bool TryReadPairedLocalNode(out string? nodeId)
     {
-        get
+        nodeId = _unstoredLocalNode;
+        if (nodeId is not null)
         {
-            if (_unstoredLocalNode is { } held)
-            {
-                return held;
-            }
-            try
-            {
-                return _store?.Get(LocalNodeName);
-            }
-            catch (Exception ex)
-            {
-                _logger.LogWarning(ex, "Could not read which node on this computer was paired with");
-                return null;
-            }
+            return true;
+        }
+        try
+        {
+            nodeId = _store?.Get(LocalNodeName);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Could not read which node on this computer was paired with");
+            return false;
         }
     }
 
-    /// <summary>Keeps <paramref name="nodeId"/> as <see cref="PairedLocalNode"/>.</summary>
+    /// <summary>Keeps <paramref name="nodeId"/> as what <see cref="TryReadPairedLocalNode"/> reads.</summary>
     public void KeepPairedLocalNode(string nodeId)
     {
         if (_store is null)
