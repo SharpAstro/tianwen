@@ -297,7 +297,7 @@ public class AutocropCoverageClipTests
         var copy = turned;
         if (anUlpOff)
         {
-            copy.M31 = MathF.BitIncrement(copy.M31);
+            copy.M12 = MathF.BitIncrement(copy.M12);
         }
 
         var (_, _, once) = CanvasGeometry.ComputeFootprintsAndStatsRect(
