@@ -115,8 +115,8 @@ public class NebulaKnotsTests(ITestOutputHelper output)
         output.WriteLine($"{knots.Count(k => IsTaken(k.X, k.Y))} of {knots.Length} knots were taken out");
         if (isAGalaxy)
         {
-            knots.ShouldAllBe(k => !IsTaken(k.X, k.Y));
-            knots.ShouldAllBe(k => ErrorRms(plate, field, k.X, k.Y, 3.0) < 0.5);
+            knots.Count(k => IsTaken(k.X, k.Y)).ShouldBe(0);
+            knots.Max(k => ErrorRms(plate, field, k.X, k.Y, 3.0)).ShouldBeLessThan(0.5);
         }
         else
         {
