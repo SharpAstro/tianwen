@@ -2221,6 +2221,36 @@ database would not have. Its colour is not the nebula's, but asked of all of the
 photo 305 still go, where 622 went before: at 159 the star catalogue has a star, since Gaia lists the core of many a small galaxy as one, and 112 lie on the flank of a bright
 star or are fainter than the catalogue goes there.
 
+#### On another galaxy what the list has no star for is the galaxy's, and the list holds some of it too (2026-12-26, #2974)
+
+The owner saw that M83 loses the pink and blue knots of its arms, its clouds of gas and star clusters. On the photo of 2025-03-07, which no model was trained
+on, 67 of them stand out that Gaia lists to magnitude 20 without a parallax or a motion, and 157 stars of ours lie in front of the galaxy. Of the light they have
+on the photo a plate made the training's way kept:
+
+| | knots whole (four fifths and more) | knots gone (under a fifth) | stars of ours gone |
+| --- | --- | --- | --- |
+| as the plates were made | 22 of 67 | 35 | 146 of 157 |
+| with the rule | 45 | 14 | 145 |
+| with the rule, and the galaxy's own sources off the list | 57 | 4 | 146 |
+
+**The rule** (`CatalogueFinding.IsSurelyNoStar`). A source as narrow as a star was kept only where the list goes a magnitude or more deeper than it is bright,
+since elsewhere it may be a star that the list lacks. On a galaxy that worry is wrong: of about 90 such narrow sources on M83's disc Gaia sees one move, and the
+list has 154 of the 158 stars that move there. So on a catalogued galaxy whatever the list has no star for is a part of it, up to 60 noises instead of 20. The
+Magellanic Clouds are not meant (`CatalogueScene.FarGalaxies`): their stars show one by one.
+
+**The list** (`GalaxySourceTable`). ASTAP's databases are made from Gaia, and Gaia lists a galaxy's knots like stars: 13 of the 67 were in it. They come off where
+the list is read (`CatalogFrameStars`), by a table of 18,622 places in 1,472 galaxies that `tools/bake-galaxy-sources` makes from Gaia itself. A knot is told from a
+star by three things: it neither moves nor has a parallax; the light of its two colour spectra, read over 3.5 arc seconds, is more than 1.6 times its light in the
+picture (a star's is 1.2 to 1.3), or its place fits no single point; and it is not beside a star of ours. The last one was found on the photo of 2023-05-15: Gaia
+lists false companions next to bright stars, without a motion and with the star's light in their spectra, and through one of them a star of magnitude 14.8 in front
+of M83 came off the list and stayed on the plate.
+
+**What it costs** is counted in the sky beside each galaxy: 6 in 100 of the places are faint stars of ours, 11 in 100 on Andromeda, which lies in a crowd of them. Where
+over a quarter would be, the galaxy is not in the table, and its list stays as it was (92 of 1,564 that had any).
+
+**Of the training's photos** three show a large galaxy, M83 of 2023-05-15 and Centaurus A of 2022-03-12 and 2023-04-02. They are wide, 4 to 6 arc seconds to the
+pixel, and few knots show there one by one: about a dozen sources each stay by this rule or the one before it. It is the photos that a remover is given which gain.
+
 #### A step in a stack's frame count is no row of stars (2026-12-25, #2936)
 
 Where only a part of a stack's frames overlaps, near its edge, the sky steps down, and the builder took the bright side of that step for a row of faint stars: 893 in the

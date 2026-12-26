@@ -59,6 +59,10 @@ comes out as well and its nebula stays (#2897), for about 65 seconds: the photo'
 light is the star's. A giant in bright, uneven nebula, one on a photo cut closer than 230 pixels about it, an equal pair and a
 cluster are still left to the remover.
 
+**A galaxy's own knots are no stars** (#2974). Star databases made from Gaia list the gas clouds, star clusters and brightest stars of other galaxies
+beside the stars of ours that lie in front. 18,622 of those are left off now where a photo's stars are read from an installed star database,
+so a galaxy's protected core keeps them, and the training's truth plates do too.
+
 **A colour stack has no stripes from one pixel row to the next** (#2815). Where the sky changed over a night in one part of the photo (haze, a
 cloud, a gradient that turns), a stack could have every second row of red and blue pixels at another level than the rows between, in the worst photo
 by nearly three times its grain. Each frame's sky is now levelled place by place before the frames are clipped or drizzled, and a frame with a roof, a
