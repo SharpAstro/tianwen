@@ -312,10 +312,13 @@ internal sealed class GuiNodeHarness : IAsyncDisposable
     /// This client holds no grant on it until the test gives one (<see cref="GrantAsync"/>), or, not <paramref name="paired"/>,
     /// neither a grant nor the rig's key.
     /// </summary>
+    /// <param name="withItsOwnSocket">The rig's node listens on its socket as well, so a window can be composed on the rig
+    /// itself (<see cref="ConnectRigWindowAsync"/>).</param>
+    /// <param name="configure">Registers services last on the rig's node.</param>
     public async Task<(NodeHarness Node, RemoteRigConnection Connection, Profile Profile)> ConnectRigAsync(ITestOutputHelper output,
-        CancellationToken ct, bool paired = true)
+        CancellationToken ct, bool paired = true, bool withItsOwnSocket = false, Action<IServiceCollection>? configure = null)
     {
-        var node = await NodeHarness.StartAsync(output, ct);
+        var node = await NodeHarness.StartAsync(output, ct, configure, onItsSocket: withItsOwnSocket, lanAsWell: withItsOwnSocket);
         _rigs.Add(node);
         var mount = new FakeDevice(DeviceType.Mount, 2);
         var camera = new FakeDevice(DeviceType.Camera, 2);
@@ -339,7 +342,7 @@ internal sealed class GuiNodeHarness : IAsyncDisposable
             BindingId = Guid.NewGuid(),
             NodeId = nodeId,
             Alias = "Observatory",
-            LastAddress = node.Transport.BaseAddress.ToString(),
+            LastAddress = (node.LanAddress ?? node.Transport.BaseAddress).ToString(),
             Paired = paired,
         };
         // As after a pairing: this window holds the rig's key, so its connection is encrypted from the first request on. The
@@ -361,6 +364,35 @@ internal sealed class GuiNodeHarness : IAsyncDisposable
         (await rig.MaybeRefreshProfileAsync(ct)).ShouldBeTrue("the rig's view reads its profile");
         await rig.RefreshAccessNowAsync(ct);
         return (node, rig, profile);
+    }
+
+    /// <summary>
+    /// The window on the rig's own computer: a second GUI client with a data folder of its own, connected to the rig's node
+    /// on its socket as that computer's window connects at start. The node must have been started with one
+    /// (<c>withItsOwnSocket</c>). Gone before the rig's node is.
+    /// </summary>
+    public async Task<GuiClient> ConnectRigWindowAsync(ITestOutputHelper output, NodeHarness node, CancellationToken ct)
+    {
+        var socketPath = node.SocketPath ?? throw new InvalidOperationException("The rig's node has no socket of its own");
+        var window = ComposeClient(output);
+        _rigs.Add(new GuiClientEnd(window));
+        await window.ConnectAsync(socketPath, LocalOnlyMode.Off, includeFake: true, ct);
+        return window;
+    }
+
+    private sealed class GuiClientEnd(GuiClient window) : IAsyncDisposable
+    {
+        public async ValueTask DisposeAsync()
+        {
+            await window.Cts.CancelAsync();
+            await window.Tracker.DrainAsync();
+            if (window.AppState.LocalNode is { } local)
+            {
+                await local.DisposeAsync();
+            }
+            await window.Services.DisposeAsync();
+            window.Cts.Dispose();
+        }
     }
 
     /// <summary>Grants this client control of <paramref name="rig"/>, as a pairing would, and has its view learn it.</summary>

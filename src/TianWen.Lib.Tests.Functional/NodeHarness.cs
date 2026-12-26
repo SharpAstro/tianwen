@@ -59,6 +59,12 @@ internal sealed class NodeHarness : IAsyncDisposable
 
     public HttpClient Client { get; }
 
+    /// <summary>
+    /// The loopback TCP address of a node that listens on its socket AND on TCP, as a rig's node does
+    /// (<c>lanAsWell</c>): where another computer's window reaches it. Null for a node on one of the two only.
+    /// </summary>
+    public Uri? LanAddress { get; private set; }
+
     public IExternal External { get; }
 
     public ControlledSessionFactory Factory { get; }
@@ -70,8 +76,10 @@ internal sealed class NodeHarness : IAsyncDisposable
     /// lock first, as every node must. Null listens on loopback TCP, unless <paramref name="onItsSocket"/>.</param>
     /// <param name="onItsSocket">Listens on a socket in a folder of its own, which the harness deletes when it is
     /// disposed: what a test passes when it needs a socket but not a particular one.</param>
+    /// <param name="lanAsWell">On its socket, listens on loopback TCP as well (<see cref="LanAddress"/>), as a rig's node
+    /// does: its own window by the socket, another computer's over TCP.</param>
     public static async Task<NodeHarness> StartAsync(ITestOutputHelper outputHelper, CancellationToken cancellationToken,
-        Action<IServiceCollection>? configure = null, string? socketPath = null, bool onItsSocket = false)
+        Action<IServiceCollection>? configure = null, string? socketPath = null, bool onItsSocket = false, bool lanAsWell = false)
     {
         var folders = new TempFolders();
         try
@@ -81,7 +89,7 @@ internal sealed class NodeHarness : IAsyncDisposable
                 socketPath ??= Path.Combine(folders.Create("tws").FullName, "node.sock");
             }
 
-            return await StartAsync(outputHelper, configure, socketPath, folders, cancellationToken);
+            return await StartAsync(outputHelper, configure, socketPath, lanAsWell, folders, cancellationToken);
         }
         catch
         {
@@ -91,7 +99,7 @@ internal sealed class NodeHarness : IAsyncDisposable
     }
 
     private static async Task<NodeHarness> StartAsync(ITestOutputHelper outputHelper, Action<IServiceCollection>? configure,
-        string? socketPath, TempFolders folders, CancellationToken cancellationToken)
+        string? socketPath, bool lanAsWell, TempFolders folders, CancellationToken cancellationToken)
     {
         var startClock = System.Diagnostics.Stopwatch.StartNew();
         var builder = WebApplication.CreateBuilder();
@@ -103,6 +111,10 @@ internal sealed class NodeHarness : IAsyncDisposable
         else if (NodeLock.TryAcquire(socketPath, out held, out var refusal))
         {
             builder.WebHost.ConfigureKestrel(kestrel => kestrel.ListenOnNodeSocket(held));
+            if (lanAsWell)
+            {
+                builder.WebHost.ListenOnLoopbackAsANode();
+            }
             builder.Services.AddSingleton(new NodeListening(socketPath, LanPort: null));
             builder.Services.AddNodeSharedMemory(held);
         }
@@ -157,7 +169,12 @@ internal sealed class NodeHarness : IAsyncDisposable
         var transport = held is not null
             ? NodeTransport.OverSocket(held.SocketPath)
             : await NodeAccessForTests.TrustTheTestAsync(app, cancellationToken);
-        var harness = new NodeHarness(app, transport, factory, external, held, folders);
+        var harness = new NodeHarness(app, transport, factory, external, held, folders)
+        {
+            LanAddress = held is not null && lanAsWell
+                ? new Uri(app.Urls.Single(static url => url.StartsWith("http://127.0.0.1:", StringComparison.Ordinal)))
+                : null,
+        };
         // How long the node took to come up and answer its first request, so a slow CI start shows in the output.
         var hostedMs = startClock.ElapsedMilliseconds;
         try
