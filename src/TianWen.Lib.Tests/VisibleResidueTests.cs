@@ -92,7 +92,9 @@ public class VisibleResidueTests(ITestOutputHelper output)
 
     private static double GalaxyLight(int x, int y) => 0.08 * Form(x - Galaxy.X, y - Galaxy.Y, 2.0 * Fwhm);
 
-    private static void Add(float[][,] planes, (double X, double Y) at, params double[] peaks)
+    private static void Add(float[][,] planes, (double X, double Y) at, params double[] peaks) => Add(planes, at, Fwhm, peaks);
+
+    private static void Add(float[][,] planes, (double X, double Y) at, double fwhm, double[] peaks)
     {
         for (var c = 0; c < planes.Length; c++)
         {
@@ -100,21 +102,28 @@ public class VisibleResidueTests(ITestOutputHelper output)
             {
                 for (var x = (int)at.X - 14; x <= (int)at.X + 14; x++)
                 {
-                    planes[c][y, x] += (float)(peaks[c] * Form(x - at.X, y - at.Y));
+                    planes[c][y, x] += (float)(peaks[c] * Form(x - at.X, y - at.Y, fwhm));
                 }
             }
         }
     }
 
-    private static async Task<VisibleResidue> OpenAsync(int channels = 3)
+    // The photo with its stars and the galaxy on it, and the list's stars.
+    private static (float[][,] Photo, FrameStar[] Listed) PhotoWithStars(int channels, double fwhm = Fwhm)
     {
         var stars = StarsOfThePhoto();
         var photo = Picture(channels, seed: 1, static (_, x, y) => GalaxyLight(x, y));
         foreach (var star in stars)
         {
-            Add(photo, (star.X, star.Y), [.. Enumerable.Repeat(star.Peak, channels)]);
+            Add(photo, (star.X, star.Y), fwhm, [.. Enumerable.Repeat(star.Peak, channels)]);
         }
-        var (residue, why) = await VisibleResidue.OpenAsync(ImageOf(photo), Listed(stars), cancellationToken: TestContext.Current.CancellationToken);
+        return (photo, Listed(stars));
+    }
+
+    private static async Task<VisibleResidue> OpenAsync(int channels = 3)
+    {
+        var (photo, stars) = PhotoWithStars(channels);
+        var (residue, why) = await VisibleResidue.OpenAsync(ImageOf(photo), stars, cancellationToken: TestContext.Current.CancellationToken);
         return residue.ShouldNotBeNull(why);
     }
 
@@ -174,6 +183,46 @@ public class VisibleResidueTests(ITestOutputHelper output)
 
         At(residue, reading, First).ShouldNotBeNull().Brightness.ShouldBeGreaterThan(VisibleResidue.LeastContrast);
         At(residue, reading, Second).ShouldNotBeNull().Brightness.ShouldBeLessThan(-VisibleResidue.LeastContrast);
+    }
+
+    /// <summary>
+    /// Sharpless 2-297 on a photo of the Seagull Nebula (2026-12-26): a bright cloud 30 pixels wide round its star. The curve through a ring on its flanks runs on upward, so
+    /// its flat top read as a hole of 33 percent, and a fill from its flanks cut the cloud down to half its light. A hole that is one lies under the ring itself.
+    /// </summary>
+    [Theory]
+    [InlineData(0.0, false)]
+    [InlineData(0.6, true)]
+    public async Task ASmallBrightCloudWithAFlatTopHasNoHoleAndADugOneHas(double dug, bool isSeen)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var star = StarsOfThePhoto().Where(static s => s.X is > 100 and < 300 && s.Y is > 100 and < 300).MaxBy(static s => s.Peak);
+        double Cloud(int x, int y) => 0.016 * Math.Exp(-Math.Pow(Math.Max(0.0, Distance(x, y) - 6.0) / 7.0, 2));
+        double Distance(int x, int y) => Math.Sqrt(Math.Pow(x - star.X, 2) + Math.Pow(y - star.Y, 2));
+        float[][,] With(float[][,] planes, Func<int, int, double> light)
+        {
+            foreach (var plane in planes)
+            {
+                for (var y = (int)star.Y - 50; y <= star.Y + 50; y++)
+                {
+                    for (var x = (int)star.X - 50; x <= star.X + 50; x++)
+                    {
+                        plane[y, x] += (float)light(x, y);
+                    }
+                }
+            }
+            return planes;
+        }
+        var (photo, stars) = PhotoWithStars(3, fwhm: 1.7);
+        var (residue, why) = await VisibleResidue.OpenAsync(ImageOf(With(photo, Cloud)), stars, cancellationToken: ct);
+
+        var starless = With(Starless(), (x, y) => Cloud(x, y) * (1.0 - (dug * Math.Exp(-Math.Pow(Distance(x, y) / 4.0, 4)))));
+        var spot = At(residue.ShouldNotBeNull(why), Read(residue, starless), (star.X, star.Y));
+
+        (spot is not null).ShouldBe(isSeen);
+        if (spot is { } hole)
+        {
+            hole.Brightness.ShouldBeLessThan(-VisibleResidue.LeastContrast);
+        }
     }
 
     [Theory]

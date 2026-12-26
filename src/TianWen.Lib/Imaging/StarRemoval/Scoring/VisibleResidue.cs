@@ -94,7 +94,9 @@ public sealed record ResidueReading(ImmutableArray<double> Left, ImmutableArray<
 /// the same whatever stretch shows it. A spot is the mean of a disc less what the curved ground of the ring round it says there, at
 /// three sizes: the star's own core, 2.5 times and 5 times that. It is seen where its brightness, or the cast of its colours, stands
 /// <see cref="LeastSpreads"/> spreads over the same reading at places without a star within <see cref="NearPx"/>, and
-/// <see cref="LeastContrast"/> off its surroundings. A nebula full of structure has a wide spread there, so its knots are not counted; and
+/// <see cref="LeastContrast"/> off its surroundings. The curve through a ring on the flanks of a small bright cloud runs on upward, so a cloud with a flat top reads as
+/// a hole in it; a spot therefore has to stand out from the ring's plain mean as well, the same way and by <see cref="LeastPlain"/>. A nebula full of structure has a
+/// wide spread there, so its knots are not counted; and
 /// <see cref="ResidueReading.EmptyShare"/> says how often the test speaks up where nothing ever stood. Beside the photo's edge or pixels
 /// without data a place is read only at the sizes whose ring has data all round, and where fewer of its frames reach by its own coarser grain.</para>
 /// <para><b>Every place a source was taken from is asked about, listed or not.</b> A database of so many stars to the square degree ends early in a crowded
@@ -107,6 +109,9 @@ public sealed class VisibleResidue
 
     /// <summary>And from this contrast: 12 percent brighter, or a cast as strong, on bright ground.</summary>
     public const double LeastContrast = 0.12;
+
+    /// <summary>And from this much off the plain mean of the ring round it, the same way.</summary>
+    public const double LeastPlain = 0.5 * LeastContrast;
 
     /// <summary>How near the places without a star lie that a spot is compared with, pixels.</summary>
     public const double NearPx = 45.0;
@@ -271,10 +276,10 @@ public sealed class VisibleResidue
                 }
                 var shows = would > (size == 0 ? LeastOfAStar : LeastOfAWing);
                 var (brightness, spreads, cast) = (spot.Brightness - spread.Middle, (spot.Brightness - spread.Middle) / spread.Brightness, spot.Cast / spread.Cast);
-                var byBrightness = shows && Math.Abs(spreads) > LeastSpreads && Math.Abs(brightness) > LeastContrast;
+                var byBrightness = shows && Math.Abs(spreads) > LeastSpreads && Math.Abs(brightness) > LeastContrast && spot.IsPlainToSee(brightness);
                 byBrightness |= size == 0 && shows && left[i] > HalfLeft && on[i] > Math.Max(3.0 * spread.Brightness, 2.0 * LeastContrast)
-                    && spreads > HalfLeftSpreads && brightness > LeastContrast;
-                var byColour = shows && cast > LeastSpreads && spot.Cast > LeastContrast;
+                    && spreads > HalfLeftSpreads && brightness > LeastContrast && spot.IsPlainToSee(brightness);
+                var byColour = shows && cast > LeastSpreads && spot.Cast > LeastContrast && spot.PlainCast > LeastPlain;
                 if (!byBrightness && !byColour)
                 {
                     return;
@@ -292,8 +297,9 @@ public sealed class VisibleResidue
             {
                 var i = k * ToAnEmptyAsked;
                 var spread = Spread.Near(spots, near, (empty[i].X, empty[i].Y), all).AtGrain(spots[i].Grain);
-                var brightness = Math.Abs(spots[i].Brightness - spread.Middle);
-                if ((brightness > LeastContrast && brightness > LeastSpreads * spread.Brightness) || (spots[i].Cast > LeastContrast && spots[i].Cast > LeastSpreads * spread.Cast))
+                var brightness = spots[i].Brightness - spread.Middle;
+                if ((Math.Abs(brightness) > Math.Max(LeastContrast, LeastSpreads * spread.Brightness) && spots[i].IsPlainToSee(brightness))
+                    || (spots[i].Cast > Math.Max(LeastContrast, LeastSpreads * spread.Cast) && spots[i].PlainCast > LeastPlain))
                 {
                     Interlocked.Increment(ref falsely);
                 }
@@ -410,22 +416,27 @@ public sealed class VisibleResidue
         return steps.Count > 0 ? Math.Max(1.4826 * StatisticsHelper.MedianFast(steps.ToArray()) / Math.Sqrt(2.0), 1e-12) : 1e-12;
     }
 
-    // What a probe says of one place: how much brighter it is than its surroundings, by how much each colour differs from that, and the grain round it.
-    private readonly record struct Spot(double Brightness, double Cast, ResidueHue Hue, double Grain)
+    // What a probe says of one place: how much brighter it is than its surroundings, by how much each colour differs from that, and the grain round it. Plain is its
+    // brightness over the ring's mean, and PlainCast how much of its cast it has against the ring's mean colour.
+    private readonly record struct Spot(double Brightness, double Cast, ResidueHue Hue, double Grain, double Plain, double PlainCast)
     {
-        public static Spot Of(double[] colours, double grain)
+        public bool IsPlainToSee(double brightness) => Math.Sign(brightness) * Plain > LeastPlain;
+
+        public static Spot Of(double[] colours, double[] plain, double grain)
         {
-            var brightness = colours.Average();
+            var (brightness, overTheRing) = (colours.Average(), plain.Average());
             if (colours.Length < 3)
             {
-                return new Spot(brightness, 0.0, ResidueHue.None, grain);
+                return new Spot(brightness, 0.0, ResidueHue.None, grain, overTheRing, 0.0);
             }
             var (r, g, b) = (colours[0] - brightness, colours[1] - brightness, colours[2] - brightness);
+            var cast = Math.Sqrt((r * r) + (g * g) + (b * b));
+            var plainCast = cast > 0.0 ? ((r * (plain[0] - overTheRing)) + (g * (plain[1] - overTheRing)) + (b * (plain[2] - overTheRing))) / cast : 0.0;
             var hue = g < Math.Min(r, b) && Math.Min(r, b) - g > 0.3 * (Math.Max(r, b) - g) ? ResidueHue.Purple
                 : r >= g && r >= b ? ResidueHue.Red
                 : g >= b ? ResidueHue.Green
                 : ResidueHue.Blue;
-            return new Spot(brightness, Math.Sqrt((r * r) + (g * g) + (b * b)), hue, grain);
+            return new Spot(brightness, cast, hue, grain, overTheRing, plainCast);
         }
     }
 
@@ -675,21 +686,22 @@ public sealed class VisibleResidue
         public Spot At(ScaledPicture picture, int x, int y)
         {
             var at = (y * picture.Width) + x;
-            var colours = new double[picture.Colours];
+            var (colours, plain) = (new double[picture.Colours], new double[picture.Colours]);
             for (var c = 0; c < colours.Length; c++)
             {
                 var light = picture.Light(c);
                 var middle = picture.Middle(c);
-                var (sum, ground) = (0.0, 0.0);
+                var (sum, ground, ring) = (0.0, 0.0, 0.0);
                 foreach (var (dx, dy) in _core)
                 {
                     sum += light[at + (dy * picture.Width) + dx];
                 }
                 for (var k = 0; k < _ring.Length; k++)
                 {
-                    ground += _weights[k] * middle[at + (_ring[k].Y * picture.Width) + _ring[k].X];
+                    var value = middle[at + (_ring[k].Y * picture.Width) + _ring[k].X];
+                    (ground, ring) = (ground + (_weights[k] * value), ring + value);
                 }
-                colours[c] = (sum / _core.Length) - ground;
+                (colours[c], plain[c]) = ((sum / _core.Length) - ground, (sum / _core.Length) - (ring / _ring.Length));
             }
             // The grain of the ring: the middle step between its neighbouring pixels, of the colours' mean that the brightness is read on.
             var steps = picture.Steps;
@@ -698,7 +710,7 @@ public sealed class VisibleResidue
             {
                 here[k] = steps[at + (_ring[k].Y * picture.Width) + _ring[k].X];
             }
-            return Spot.Of(colours, StatisticsHelper.MedianFast(here));
+            return Spot.Of(colours, plain, StatisticsHelper.MedianFast(here));
         }
 
         /// <summary>What the ring says the ground at the disc is, per colour.</summary>
