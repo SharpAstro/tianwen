@@ -145,12 +145,17 @@ graph.
 
 It was seven hand-edited places until then. `<VersionMajorMinor>` lives in `src/Directory.Build.props`
 and everything derives: `VersionPrefix` for every project (guarded on empty so CI's `-p:Version` wins),
-`AssemblyVersion` in `TianWen.Lib.csproj` as `$(VersionMajorMinor).0.0`, and CI's `VERSION_PREFIX`.
+`AssemblyVersion` for every project as `$(VersionMajorMinor).0.0`, and CI's `VERSION_PREFIX`.
 `/bump-version` edits the one line. **A version literal in a csproj or the workflow is a regression**;
 delete it and let it derive.
 
-Three things specific to this repo:
+Four things specific to this repo:
 
+- **`AssemblyVersion` leaves the run number out, for every project.** No part of an assembly version may be over
+  65534. Only `TianWen.Lib` and `TianWen.Devices.Native` set one; the others took it from CI's `-p:Version`, whose
+  patch segment is the run number followed by the attempt. Run 6554 made that 65541, and from then on no build of
+  the solution compiled (`CS7034`), on no branch. A repo of the org whose projects set no `AssemblyVersion` meets
+  the same at its own run 6554.
 - **The read-back writes BOTH `$GITHUB_ENV` and a `build` job output**, because `$GITHUB_ENV` is
   **per-job** and five jobs here consume `VERSION_PREFIX` (`build`, `test-unit`, `test-functional`,
   `publish-apps`, `release`). The bare-step form that single-job repos use (Lzip.Lib, the reference

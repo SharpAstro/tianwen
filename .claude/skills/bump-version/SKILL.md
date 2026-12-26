@@ -17,7 +17,7 @@ Everything derives from it and **must not be hand-edited**:
 | derived | where | how |
 |---|---|---|
 | `VersionPrefix` (all projects) | `src/Directory.Build.props` | `$(VersionMajorMinor).0`, guarded on empty so CI's `-p:Version` wins |
-| `AssemblyVersion` | `src/TianWen.Lib/TianWen.Lib.csproj` | `$(VersionMajorMinor).0.0` |
+| `AssemblyVersion` (all projects) | `src/Directory.Build.props` | `$(VersionMajorMinor).0.0`, without the run number, which no longer fits there |
 | `VERSION_PREFIX` | `.github/workflows/dotnet.yml` | the `version` job reads the property back with `dotnet msbuild -getProperty:VersionMajorMinor` and exposes it as a job output |
 
 **This replaced a seven-location hand-edit** (converted 2026-08-09), which is what this skill used to
@@ -36,7 +36,7 @@ patch segment is CI's** (`github.run_number`) and is never written by hand.
    ```bash
    dotnet msbuild src/Directory.Build.props -getProperty:VersionMajorMinor -nologo
    ```
-   Then confirm it propagated (expect `X.Y.0` for each, and `X.Y.0.0` for Lib's AssemblyVersion):
+   Then confirm it propagated (expect `X.Y.0` for each, and `X.Y.0.0` for `-getProperty:AssemblyVersion`):
    ```bash
    cd src && for p in TianWen.Lib TianWen.Cli TianWen.Server TianWen.UI.Gui TianWen.UI.FitsViewer TianWen.AI.MCP; do
      echo "$p $(dotnet msbuild $p/$p.csproj -getProperty:VersionPrefix -nologo)"

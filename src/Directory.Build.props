@@ -28,6 +28,14 @@
       `dotnet build` packed TianWen.Lib at the SDK default 1.0.0 while its AssemblyVersion read 6.1.
     -->
     <VersionPrefix Condition="'$(VersionPrefix)' == ''">$(VersionMajorMinor).0</VersionPrefix>
+    <!--
+      Derived for EVERY project too, and without the patch segment. A project that sets no AssemblyVersion
+      gets it from the Version CI passes, and no part of an assembly version may be over 65534. The patch
+      segment is the run number followed by the attempt, so run 6554 made it 65541, and every project
+      without an AssemblyVersion of its own stopped compiling (CS7034). The package, file and informational
+      versions still say the run.
+    -->
+    <AssemblyVersion>$(VersionMajorMinor).0.0</AssemblyVersion>
   </PropertyGroup>
 
   <PropertyGroup>
