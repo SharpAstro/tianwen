@@ -1,14 +1,10 @@
-using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Shouldly;
 using System;
-using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
-using System.Text.Json;
-using System.Text.Json.Serialization.Metadata;
 using System.Threading;
 using System.Threading.Tasks;
 using TianWen.DAL;
@@ -30,8 +26,7 @@ namespace TianWen.Lib.Tests;
 /// <para><b>What must hold when an exchange is lost:</b> the call did what it was asked all the same, or it threw and does it when asked again. What
 /// it must never do is return as if all were well over a mount that does something else: whoever retries (<c>ResilientCall</c>)
 /// retries on an exception.</para>
-/// <para><b><see cref="KnownGaps"/></b> names each command for which that does not hold today. A test fails on one that is not named, and on a named one that
-/// holds: whoever closes a gap deletes its entry.</para>
+/// <para>Until 2026-12-26 it did not hold for half of these operations: a command was sent once, and that it got lost was only logged.</para>
 /// </remarks>
 public sealed class SkywatcherLinkFaultTests(ITestOutputHelper output) : IDisposable
 {
@@ -41,63 +36,10 @@ public sealed class SkywatcherLinkFaultTests(ITestOutputHelper output) : IDispos
     /// <summary>What the simulated board, an EQ6, answers to :a.</summary>
     private const double StepsPerTurn = 9_024_000;
 
-    /// <summary>By operation and fault, the commands whose loss nobody hears of though the mount does not do what it was asked.</summary>
-    private static readonly Dictionary<(string Operation, LinkFault Fault), string[]> KnownGaps = new()
-    {
-        // An axis runs on, and the caller takes it for stopped.
-        [("abort of a goto", LinkFault.CommandLost)] = [":L1", ":L2"],
-        [("tracking off", LinkFault.CommandLost)] = [":K1"],
-        [("end of a jog in RA", LinkFault.CommandLost)] = [":K1"],
-        [("end of a jog in Dec", LinkFault.CommandLost)] = [":K2"],
-
-        // It connects without the steps of a turn, or without the timer's frequency, and then does not track (skywatcher-protocol.md, "Known issues").
-        [("connect", LinkFault.CommandLost)] = [":a1", ":b1"],
-        [("connect", LinkFault.ReplyLost)] = [":a1", ":b1"],
-
-        // The model stays where it was on one axis, and the driver takes the sync for done.
-        [("sync", LinkFault.CommandLost)] = [":E1", ":E2"],
-
-        // An axis does not start, or starts at the speed of its last move.
-        [("tracking on", LinkFault.CommandLost)] = [":I1", ":J1"],
-        [("jog in Dec", LinkFault.CommandLost)] = [":G2", ":I2", ":J2"],
-
-        // Best effort by design, for a board that resumes tracking by itself. One that does not stands still; a run looks before it exposes (EnsureMountTracksAsync).
-        [("tracking after a goto", LinkFault.CommandLost)] = [":f1", ":f2", ":I1", ":J1"],
-        [("tracking after a goto", LinkFault.ReplyLost)] = [":f1", ":f2"],
-
-        // It returns where it should throw, but the mount goes on saying that its position is lost.
-        [("restore of a lost position", LinkFault.CommandLost)] = [":F1", ":F2"],
-    };
-
-    /// <summary>
-    /// The operations after which a power cut is seen late: not at the next poll but as the position is next written down, or at the next move, whichever is
-    /// first. The pulse goes on after the cut and turns the axis a few steps, and the poll asks the board of its power only where both encoders read home exactly.
-    /// </summary>
-    private static readonly string[] SeenLate = ["guide pulse in RA", "guide pulse in Dec"];
-
     private readonly TempFolders _temp = new();
     private DirectoryInfo? _folder;
 
     public void Dispose() => _temp.Dispose();
-
-    /// <summary>
-    /// Keeps in memory what a mount writes down of its position, several times per operation. On disk that was nearly all the time these tests took: they
-    /// build a mount for each exchange, some 640 in all.
-    /// </summary>
-    private sealed class ExternalInMemory(ITestOutputHelper output, FakeTimeProviderWrapper clock, DirectoryInfo folder) : FakeExternal(output, clock, folder), IExternal
-    {
-        private readonly ConcurrentDictionary<string, byte[]> _files = new();
-
-        async Task IExternal.AtomicWriteAsync(string filePath, Func<Stream, CancellationToken, Task> writeAction, CancellationToken ct)
-        {
-            using var content = new MemoryStream();
-            await writeAction(content, ct);
-            _files[filePath] = content.ToArray();
-        }
-
-        Task<T?> IExternal.TryReadJsonAsync<T>(string filePath, JsonTypeInfo<T> jsonTypeInfo, ILogger? logger, CancellationToken ct) where T : class
-            => Task.FromResult(_files.TryGetValue(filePath, out var content) ? JsonSerializer.Deserialize(content, jsonTypeInfo) : null);
-    }
 
     private sealed record Rig(IMountDriver Mount, LossySkywatcherLink Link, FakeTimeProviderWrapper Clock)
     {
@@ -129,6 +71,20 @@ public sealed class SkywatcherLinkFaultTests(ITestOutputHelper output) : IDispos
                 await rig.Mount.SetTrackingAsync(true, ct);
                 return NotTracking(rig) is { } wrong ? $"it is connected, and told to track {wrong}" : null;
             },
+            Connects: true),
+        ["connect of a mount that lost its power"] = new(
+            async (rig, ct) =>
+            {
+                await rig.Mount.ConnectAsync(ct);
+                await AwayFromHomeAsync(rig, ct);
+                await rig.Mount.DisconnectAsync(ct);
+                rig.Link.Board.PowerCycle();
+                // A step off its home, as somebody who touched the handset leaves it: only its axes, not initialised, show then that the power was gone, and the connect initialises them.
+                await rig.Link.Board.TryWriteAsync(":E2010080\r"u8.ToArray(), ct);
+                (await rig.Link.Board.TryReadTerminatedAsync("\r"u8.ToArray(), ct)).ShouldBe("=");
+            },
+            (rig, ct) => rig.Mount.ConnectAsync(ct).AsTask(),
+            (rig, _) => Task.FromResult(rig.Mount.Connected && rig.Mount.PositionLoss is null ? "it is connected, and does not say that its position is lost" : null),
             Connects: true),
         ["tracking on"] = new(
             AwayFromHomeAsync,
@@ -232,6 +188,7 @@ public sealed class SkywatcherLinkFaultTests(ITestOutputHelper output) : IDispos
             {
                 data.Add(name, LinkFault.CommandLost);
                 data.Add(name, LinkFault.ReplyLost);
+                data.Add(name, LinkFault.ReplyLate);
             }
             return data;
         }
@@ -280,14 +237,13 @@ public sealed class SkywatcherLinkFaultTests(ITestOutputHelper output) : IDispos
             }
         }
 
-        string[] expected = KnownGaps.TryGetValue((name, fault), out var known) ? known : [];
-        silent.Distinct().ShouldBe(expected, ignoreOrder: true, customMessage:
-            $"{name}, {fault}: the commands whose loss nobody hears of. One too many is a new gap; one too few is closed, so delete it from {nameof(KnownGaps)}");
+        silent.Distinct().ShouldBeEmpty($"{name}, {fault}: the commands whose loss nobody hears of");
     }
 
     /// <summary>
     /// Wherever in an operation the power goes, the next look at the mount says that its position is lost: it is not parked, not at its target, and it refuses to move
-    /// until the position is restored (#1954). A mount that stood at home as its power went has lost nothing.
+    /// until the position is restored (#1954). A mount that stood at home as its power went has lost nothing. A sync that comes behind the cut says where the mount is, which is
+    /// all that is wanted: that one is done.
     /// </summary>
     /// <remarks>
     /// Whether an axis runs afterwards is not asked. The simulated board takes the rest of a goto though its axes are not initialised, and what a
@@ -302,7 +258,6 @@ public sealed class SkywatcherLinkFaultTests(ITestOutputHelper output) : IDispos
         var commands = await CommandsOfAsync(operation, ct);
 
         var cutsAwayFromHome = 0;
-        var seenLate = false;
         for (var at = 0; at < commands.Length; at++)
         {
             var rig = await ReadyAsync(operation, ct);
@@ -326,18 +281,16 @@ public sealed class SkywatcherLinkFaultTests(ITestOutputHelper output) : IDispos
             }
             cutsAwayFromHome++;
             var where = $"{name}: power cut before exchange {at}, {commands[at]}, at {stoodAt}";
-            if (rig.Mount.PositionLoss is null)
+            if (name is "sync" && rig.Mount.PositionLoss is null)
             {
-                SeenLate.ShouldContain(name, $"{where}: the next poll says nothing of it");
-                seenLate = true;
-                rig.Clock.Advance(SkywatcherMountDriverBase<LossySkywatcherDevice>.RememberStillInterval);
-                await PollAsync(rig, ct);
+                (await operation.Wrong(rig, ct)).ShouldBeNull(where);
+                await rig.Mount.BeginSlewRaDecAsync(rig.Target.Ra, rig.Target.Dec, ct);
+                continue;
             }
-            rig.Mount.PositionLoss.ShouldNotBeNull(where);
+            rig.Mount.PositionLoss.ShouldNotBeNull($"{where}: the next poll says nothing of it");
             (await rig.Mount.AtParkAsync(ct)).ShouldBeFalse(where);
             await Should.ThrowAsync<InvalidOperationException>(async () => await rig.Mount.BeginSlewRaDecAsync(rig.Target.Ra, rig.Target.Dec, ct), where);
         }
-        seenLate.ShouldBe(SeenLate.Contains(name), $"{name}: one that is seen at once now is deleted from {nameof(SeenLate)}");
         cutsAwayFromHome.ShouldBeGreaterThan(0, "premise: there was a position to lose");
     }
 

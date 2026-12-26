@@ -153,7 +153,7 @@ public sealed class SkywatcherPositionLossTests(ITestOutputHelper output) : IDis
     }
 
     /// <summary>
-    /// The sync itself is the first to find the power gone. A read of the position does not, and leaves the driver with the home that the board reads now.
+    /// The sync itself is the first to find the power gone. A read of one axis does not, and leaves the driver with the home that this one reads now.
     /// </summary>
     [Theory(Timeout = 30_000)]
     [InlineData(Melbourne, 145.1775)]

@@ -232,15 +232,15 @@ reports slewing while an axis is running in goto mode and no guide pulse is in f
   the second `:G1` answered `!2`, then 20 s of unanswered `:H`/`:M`). `SkywatcherGotoStartRaceTests` holds the window
   open on the fake.
 - **Arrival.** The target is disarmed and tracking is started (`ResumeTrackingAfterGotoAsync`), as GSS does after a
-  goto, up to three times where the board does not answer, and best-effort after that. **Assumed, not verified:** the board may also resume sidereal tracking on its own; the fake does
-  (bench #638), and the setter then only re-times `:I1`.
+  goto, up to three times where the board does not answer, and best-effort after that. **Assumed, not verified:** the board
+  may also resume sidereal tracking on its own; the fake does (bench #638), and the setter then only re-times `:I1`.
 
 `AbortSlewAsync` disarms the refinement first, then sends `:L1` and `:L2`.
 
 **A sync stops both axes first** (`SyncRaDecAsync`), as GSServer's does, since "motor must be full stopped" for `:E`, and has
 the mount track again where it did, also after one that failed. The steps are worked out from the encoders as they were read
 when it was asked, and moved on by what the axes turned until they stood, so it is right however long the stop takes.
-**From the command set, not measured:** that a real board refuses the `:E` of a running axis (bench #642).
+**From the command set, not measured:** that a real board refuses the `:E` of a running axis as it does the `:G` (bench #642).
 
 ## How tracking and pulse guiding work
 
@@ -445,18 +445,15 @@ Tests: `SkywatcherProtocolTests`, `SkywatcherAxisStatusTests`, `SkywatcherParkTe
 `SkywatcherGuideRateTests`, `SkywatcherSerialProbeTests`, `FakeSkywatcherMountDriverTests`.
 
 `SkywatcherLinkFaultTests` runs each operation with the link failing at every exchange in turn (`LossySkywatcherLink`: the
-command lost, only its reply lost, or the power cut before it). A lost exchange must be made good or thrown; the commands
-for which that does not hold yet are named in its `KnownGaps`, and closing one means deleting it there.
+command lost, its reply lost or late, or the power cut before it), and asks that it is done all the same or that somebody hears
+of it. It finds the commands by watching a run without faults, so one added to a sequence is tested from that day on.
+`SkywatcherLostCommandTests` loses a command for good, and `SkywatcherUdpTransportTests` has an answer come late over a real
+socket.
 
 ## Known issues
 
 - **Nothing pairs a reply with its command.** One that comes more than 100 ms after its read gave up is taken as the next
   command's answer.
-- **A lost stop is only logged.** `:L1` / `:L2` of an abort, and the `:K` that ends tracking or a jog, go out once
-  (`SendCommandAsync`), so where one does not arrive the axis runs on and the caller takes it for stopped; a pulse's `:K` is
-  verified. The same holds for `:E` of a sync and for the commands that start an axis. All are in `SkywatcherLinkFaultTests.KnownGaps`.
-- **A power cut during a guide pulse can be seen up to a minute late** on a board that turns an axis it has not initialised, as the
-  fake does: both encoders then no longer read exactly home, which is what makes a poll ask. A move is refused at once all the same.
 - **Two stop-waits time out silently**: `StopAxisAndWaitAsync` and the Dec micro-goto wait log after 3.5 s
   and return as though stopped (left deliberately, finding 3 of the audit). Behind the first a board refuses what comes
   next, and that is thrown.
