@@ -887,12 +887,12 @@ Tracked by #886.
 
 Two distinct ports, both plain unencrypted -- no TLS/auth on either (see Security below):
 
-- **UDP 38821** -- `LanProtocol.DiscoveryPort`, the shared LAN.Lib broadcast domain. Every
-  SharpAstro app on the LAN that can be connected to (this feature's `tianwen-server`, and chess) sends
-  *and* receives on it, so it must be open both directions on every node that is discovered. A
-  listen-only one (`Announce = false`, the GUI) sends nothing, and still needs inbound UDP 38821 to
-  receive others' beacons. `UdpLanTransport` sets `ReuseAddress` so multiple local apps can share
-  the port on one host.
+- **UDP 38821** -- `LanProtocol.DiscoveryPort`, the shared LAN.Lib broadcast domain. Which way it has
+  to be open depends on what a node does there. `tianwen-server` only announces (`Listen = false`): it
+  sends to the port and takes nothing it hears, so it needs no inbound UDP 38821 to be found. The GUI
+  only listens (`Announce = false`): it sends nothing, and needs inbound UDP 38821 to receive the rigs'
+  beacons. An app that does both, such as chess, needs both directions. `UdpLanTransport` sets
+  `ReuseAddress` so multiple local apps can share the port on one host.
 
   **It was 52821 until LAN.Lib 2.0, and the move is not cosmetic.** Windows carves Hyper-V / WSL
   exclusion ranges out of the dynamic port range and answers WSAEACCES 10013 for anything inside
@@ -909,10 +909,15 @@ Two distinct ports, both plain unencrypted -- no TLS/auth on either (see Securit
 **Windows Firewall is the practical gotcha on a headless rig.** A first `dotnet run`/interactive
 launch of an app that binds `0.0.0.0` normally trips the "Windows Defender Firewall has blocked
 some features" prompt -- but a mini PC running `tianwen-server` unattended (no one there to click
-Allow) needs both rules added ahead of time, e.g.:
+Allow) needs the TCP rule added ahead of time, e.g.:
 
 ```powershell
 New-NetFirewallRule -DisplayName "TianWen Server (TCP 1888)" -Direction Inbound -Protocol TCP -LocalPort 1888 -Action Allow
+```
+
+The computer that looks for rigs (the GUI's) is the one that needs the discovery rule:
+
+```powershell
 New-NetFirewallRule -DisplayName "LAN.Lib Discovery (UDP 38821)" -Direction Inbound -Protocol UDP -LocalPort 38821 -Action Allow
 ```
 
