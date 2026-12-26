@@ -309,6 +309,53 @@ public class AutocropCoverageClipTests
         twice.ShouldBe(once);
     }
 
+    /// <summary>
+    /// Three turned subs and a copy of the first, exact or one ulp off in one entry (row major, as the constructor takes
+    /// it). Clipping by both copies emptied the statistics area and with it the stated one, or put a vertex of the
+    /// statistics area beyond the canvas (#2952).
+    /// </summary>
+    [Theory]
+    // An exact copy: the statistics area came out empty.
+    [InlineData(new[] { 0.997939825f, -0.0641568825f, 0.0641568825f, 0.997939825f, -1.35004973f, 13.4322224f },
+        new[] { 0.997913361f, -0.0645674691f, 0.0645674691f, 0.997913361f, -10.1112099f, -0.571642399f },
+        new[] { 0.999028563f, 0.0440677479f, -0.0440677479f, 0.999028563f, 7.77416706f, -0.313047886f },
+        0, 0)]
+    // One ulp off: empty.
+    [InlineData(new[] { 0.9972602f, 0.07397343f, -0.07397343f, 0.9972602f, 0.53660834f, -14.756392f },
+        new[] { 0.9997934f, 0.020325f, -0.020325f, 0.9997934f, 13.952647f, 4.5943913f },
+        new[] { 0.9988462f, -0.048024412f, 0.048024412f, 0.9988462f, 10.147962f, -13.92728f },
+        1, -1)]
+    // One ulp off: a row above the canvas.
+    [InlineData(new[] { 0.99832886f, -0.05778863f, 0.05778863f, 0.99832886f, -10.85706f, 6.472493f },
+        new[] { 0.999753f, -0.022223808f, 0.022223808f, 0.999753f, 7.5412893f, -7.785192f },
+        new[] { 0.9993909f, 0.034898214f, -0.034898214f, 0.9993909f, 6.554308f, -5.8351235f },
+        0, 1)]
+    // One ulp off: a vertex at infinity.
+    [InlineData(new[] { 0.9978565f, 0.065440565f, -0.065440565f, 0.9978565f, 4.8152914f, -6.669827f },
+        new[] { 0.9998121f, -0.019382866f, 0.019382866f, 0.9998121f, 1.7812238f, 13.794124f },
+        new[] { 0.9999897f, 0.0045380895f, -0.0045380895f, 0.9999897f, 2.3724787f, -14.075748f },
+        4, 1)]
+    public void ASubHeldTwiceAmongTurnedSubsLeavesBothAreasAsTheyAre(float[] a, float[] b, float[] c, int entry, int ulps)
+    {
+        const int Width = 200, Height = 160;
+        var copy = (float[])[.. a];
+        if (ulps != 0)
+        {
+            copy[entry] = ulps > 0 ? MathF.BitIncrement(copy[entry]) : MathF.BitDecrement(copy[entry]);
+        }
+
+        static Matrix3x2 M(float[] m) => new Matrix3x2(m[0], m[1], m[2], m[3], m[4], m[5]);
+
+        var (_, onceStats, onceReached) = CanvasGeometry.ComputeFootprintsAndStatsRect(
+            [Matrix3x2.Identity, M(a), M(b), M(c)], Matrix3x2.Identity, Width, Height, Width, Height);
+        var (_, twiceStats, twiceReached) = CanvasGeometry.ComputeFootprintsAndStatsRect(
+            [Matrix3x2.Identity, M(a), M(copy), M(b), M(c)], Matrix3x2.Identity, Width, Height, Width, Height);
+
+        onceReached.ShouldNotBe(PixelRect.Empty);
+        twiceReached.ShouldBe(onceReached);
+        twiceStats.ShouldBe(onceStats);
+    }
+
     private static Image Plane(System.Func<int, int, float> valueAt)
     {
         var plane = new float[Size, Size];

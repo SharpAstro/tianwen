@@ -110,8 +110,8 @@ internal static class CanvasGeometry
         var clipDouble = new (double X, double Y)[4];
         var footprints = new List<PixelRect>(transforms.Count);
         // A sub held twice registers to the very same transform. Its copy changes nothing about what every frame reaches,
-        // and clipping by the same quad again crosses edges with their own line.
-        var reachedBy = new HashSet<Matrix3x2>(transforms.Count);
+        // and clipping by the same quad again crosses edges with their own line, so neither clip takes it twice.
+        var clippedBy = new HashSet<Matrix3x2>(transforms.Count);
         for (var f = 0; f < transforms.Count; f++)
         {
             var t = transforms[f] * canvasShift;
@@ -134,28 +134,20 @@ internal static class CanvasGeometry
             var ffB = Math.Min(canvasH, (int)MathF.Ceiling(fyMax) + footprintMargin);
             footprints.Add(new PixelRect(ffX, ffY, Math.Max(0, ffR - ffX), Math.Max(0, ffB - ffY)));
 
+            if (!clippedBy.Add(transforms[f]))
+            {
+                continue;
+            }
+
             EnsureCwInCanvas(quad);
             for (var i = 0; i < 4; i++)
             {
                 clipFloat[i] = (quad[i].X, quad[i].Y);
                 clipDouble[i] = (quad[i].X, quad[i].Y);
             }
+            // Each clip answers for itself: the float one collapsing says nothing about the area inside the double one.
             intersectionPoly = ClipConvex<float>(intersectionPoly, clipFloat);
-            if (reachedBy.Add(transforms[f]))
-            {
-                reachedPoly = ClipConvex<double>(reachedPoly, clipDouble, forReached: true);
-            }
-            if (intersectionPoly.Count == 0)
-            {
-                reachedPoly.Clear();
-                break;
-            }
-        }
-        // If clipping bailed early, pad the remaining footprints with the
-        // full canvas rect so the caller still gets one PixelRect per frame.
-        while (footprints.Count < transforms.Count)
-        {
-            footprints.Add(new PixelRect(0, 0, canvasW, canvasH));
+            reachedPoly = ClipConvex<double>(reachedPoly, clipDouble, onAxisLines: true);
         }
 
         PixelRect statsRect;
@@ -303,9 +295,9 @@ internal static class CanvasGeometry
     /// against the convex <paramref name="clip"/> polygon, both wound CW
     /// in canvas (y-down) axes. Returns the empty list when subject is
     /// fully outside clip. <typeparamref name="T"/> is the precision the clip is done in;
-    /// <paramref name="forReached"/> is <see cref="IntersectSegment"/>'s.</summary>
+    /// <paramref name="onAxisLines"/> is <see cref="IntersectSegment"/>'s.</summary>
     private static List<(T X, T Y)> ClipConvex<T>(List<(T X, T Y)> subject, ReadOnlySpan<(T X, T Y)> clip,
-        bool forReached = false)
+        bool onAxisLines = false)
         where T : IFloatingPointIeee754<T>
     {
         var output = new List<(T X, T Y)>(subject);
@@ -330,12 +322,12 @@ internal static class CanvasGeometry
                 var prevIn = prevSide >= T.Zero;
                 if (currIn)
                 {
-                    if (!prevIn) output.Add(IntersectSegment(prev, curr, a, b, forReached));
+                    if (!prevIn) output.Add(IntersectSegment(prev, curr, a, b, onAxisLines));
                     output.Add(curr);
                 }
                 else if (prevIn)
                 {
-                    output.Add(IntersectSegment(prev, curr, a, b, forReached));
+                    output.Add(IntersectSegment(prev, curr, a, b, onAxisLines));
                 }
             }
         }
@@ -343,12 +335,12 @@ internal static class CanvasGeometry
     }
 
     /// <summary>Where the segment <paramref name="p1"/>-<paramref name="p2"/> crosses the line <paramref name="a"/>-<paramref name="b"/>.
-    /// With <paramref name="forReached"/>, a crossing of an upright or level line takes that coordinate from the line:
+    /// With <paramref name="onAxisLines"/>, a crossing of an upright or level line takes that coordinate from the line:
     /// computed, it is an ulp off it in either precision, and rounding inward from there costs a row or column (#2952).
-    /// The crossing is also held to the segment: of two edges that are nearly parallel the divisor is about 0, and the
-    /// vertex computed from it lies anywhere up to infinity.</summary>
+    /// The crossing is always held to the segment: of two edges that are nearly parallel the divisor is about 0, and the
+    /// vertex computed from it lies anywhere up to infinity, so the area came out beyond the canvas.</summary>
     private static (T X, T Y) IntersectSegment<T>((T X, T Y) p1, (T X, T Y) p2, (T X, T Y) a, (T X, T Y) b,
-        bool forReached)
+        bool onAxisLines)
         where T : IFloatingPointIeee754<T>
     {
         var dx = p2.X - p1.X;
@@ -357,13 +349,10 @@ internal static class CanvasGeometry
         var ey = b.Y - a.Y;
         var denom = dx * ey - dy * ex;
         var t = ((a.X - p1.X) * ey - (a.Y - p1.Y) * ex) / denom;
-        if (forReached)
-        {
-            t = T.IsFinite(t) ? T.Clamp(t, T.Zero, T.One) : T.Zero;
-        }
+        t = T.IsFinite(t) ? T.Clamp(t, T.Zero, T.One) : T.Zero;
         return (
-            forReached && ex == T.Zero ? a.X : p1.X + t * dx,
-            forReached && ey == T.Zero ? a.Y : p1.Y + t * dy);
+            onAxisLines && ex == T.Zero ? a.X : p1.X + t * dx,
+            onAxisLines && ey == T.Zero ? a.Y : p1.Y + t * dy);
     }
 
     /// <summary>
