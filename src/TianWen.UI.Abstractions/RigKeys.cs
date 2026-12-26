@@ -32,17 +32,19 @@ public sealed class RigKeys
     private readonly ICredentialStore? _store;
     private readonly LanDeviceKeys? _own;
     private readonly ILogger _logger;
+    private readonly Lazy<LanPairingLimit> _limit;
 
     public RigKeys(ICredentialStore? store, DirectoryInfo dataFolder, ITimeProvider timeProvider, ILogger logger)
     {
         _store = store;
         _logger = logger;
         _own = store is null ? null : new LanDeviceKeys(dataFolder.FullName, DeviceKeyStore.For(store, dataFolder));
-        Limit = new LanPairingLimit(timeProvider.System, Path.Combine(dataFolder.FullName, LimitFile));
+        // The folder is read at the first pairing: a host that never pairs need not have one.
+        _limit = new Lazy<LanPairingLimit>(() => new LanPairingLimit(timeProvider.System, Path.Combine(dataFolder.FullName, LimitFile)));
     }
 
     /// <summary>How many codes this computer gives out, across the programs that share the data root.</summary>
-    public LanPairingLimit Limit { get; }
+    public LanPairingLimit Limit => _limit.Value;
 
     /// <summary>This computer's key, made now if it has none: for a pairing, the only reason to have one.</summary>
     /// <exception cref="LanDeviceKeyException">There is one and it cannot be read, or a new one cannot be kept.</exception>

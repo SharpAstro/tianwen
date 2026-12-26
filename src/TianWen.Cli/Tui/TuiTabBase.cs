@@ -87,11 +87,13 @@ internal abstract class TuiTabBase : ITuiTab
             return false;
         }
 
-        return CellLayout.HitTest(Arranged, (int)pixelX / cell.Width, (int)pixelY / cell.Height) is not null;
+        // A field's press is not consumed here: it reaches the tab, which gives the field the keyboard.
+        return CellLayout.HitTest(Arranged, (int)pixelX / cell.Width, (int)pixelY / cell.Height)
+            is not (null or HitResult.TextInputHit);
     }
 
     /// <summary>The text field drawn under a mouse-pixel point, or null: a field takes no click of its own in the tree.</summary>
-    protected TextInputState? TextInputAt(float pixelX, float pixelY)
+    protected internal TextInputState? TextInputAt(float pixelX, float pixelY)
     {
         if (_terminal is not { CellSize: { Width: > 0, Height: > 0 } cell } || Arranged.IsDefaultOrEmpty)
         {
@@ -189,6 +191,7 @@ internal abstract class TuiTabBase : ITuiTab
         Content = content;
 
         Arranged = Layout.Engine.Arrange(BuildLayout(), content, MeasureContext);
+        OnArranged();
         CellLayout.Paint(terminal, Arranged, PlaceAndPaint);
 
         // The caret is STICKY terminal state, so the frame that stops drawing a focused field has to say
@@ -212,6 +215,9 @@ internal abstract class TuiTabBase : ITuiTab
 
         RegisterClickableRegions();
     }
+
+    /// <summary>Called between the arrange and the paint, so what the tab changes here is drawn in this frame.</summary>
+    protected virtual void OnArranged() { }
 
     /// <summary>
     /// Re-points a hosted widget's viewport at the rect its <c>Fill</c> leaf was arranged into, then lets

@@ -75,6 +75,29 @@ public class ControlRequestKeysTests
     }
 
     [Fact]
+    public void TheTuiStatusLineTakesTheCodeAndEnterSendsIt()
+    {
+        var bus = new SignalBus();
+        var signals = Signals(bus);
+        var contexts = new ViewContexts();
+        var terminal = Substitute.For<IVirtualTerminal>();
+        terminal.Size.Returns((120, 40));
+        terminal.CellSize.Returns(new TermCell(1, 1));
+        var tab = new TuiLiveSessionTab(new GuiAppState(), contexts, terminal, new FakeTimeProviderWrapper(), bus);
+        tab.Attach(terminal);
+        contexts.Local.LiveSession.ControlRequest = Request;
+
+        foreach (var key in new[] { InputKey.D4, InputKey.D8, InputKey.D2, InputKey.Space, InputKey.D9, InputKey.D1, InputKey.D5 })
+        {
+            tab.HandleInput(Key(key));
+        }
+        tab.HandleInput(Key(InputKey.Enter));
+        bus.ProcessPending(new BackgroundTaskTracker());
+
+        signals.ShouldBe([new TypeControlCodeSignal(Request.Id, "482915")]);
+    }
+
+    [Fact]
     public void TheTuiTabsRequestComesBeforeItsPreviewKeys()
     {
         var bus = new SignalBus();

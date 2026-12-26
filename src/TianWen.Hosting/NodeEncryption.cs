@@ -31,7 +31,7 @@ internal sealed class EncryptedConnections(LanDeviceKeys keys, ILogger<Encrypted
 {
     // A connection's limits run on the machine's clock, as Kestrel's own do, never the host's injected one: a clock that is
     // simulated or stepped (a test's, which jumps ahead) would end every connection before its first byte.
-    private static readonly TimeProvider Time = TimeProvider.System;
+    private static readonly TimeProvider WallClock = TimeProvider.System;
 
     /// <summary>How often a closed connection is worth a line in the log: whoever opens them decides how many there are.</summary>
     private static readonly TimeSpan SayEvery = TimeSpan.FromMinutes(1);
@@ -46,7 +46,7 @@ internal sealed class EncryptedConnections(LanDeviceKeys keys, ILogger<Encrypted
         var closing = connection.Features.Get<IConnectionLifetimeNotificationFeature>()?.ConnectionClosedRequested ?? CancellationToken.None;
         using var ends = CancellationTokenSource.CreateLinkedTokenSource(connection.ConnectionClosed, closing);
         byte first;
-        using (var late = Time.CancelAfter(silent))
+        using (var late = WallClock.CancelAfter(silent))
         using (var waiting = CancellationTokenSource.CreateLinkedTokenSource(ends.Token, late.Token))
         {
             if (await FirstByteAsync(connection.Transport.Input, waiting.Token).ConfigureAwait(false) is not { } read)
@@ -132,9 +132,9 @@ internal sealed class EncryptedConnections(LanDeviceKeys keys, ILogger<Encrypted
 
     private void Say(LogLevel level, string why, Exception? exception)
     {
-        var now = Time.GetTimestamp();
+        var now = WallClock.GetTimestamp();
         var last = Interlocked.Read(ref _saidAt);
-        if ((last == 0 || Time.GetElapsedTime(last, now) >= SayEvery) && Interlocked.CompareExchange(ref _saidAt, now, last) == last)
+        if ((last == 0 || WallClock.GetElapsedTime(last, now) >= SayEvery) && Interlocked.CompareExchange(ref _saidAt, now, last) == last)
         {
             logger.Log(level, exception, "Closed an encrypted connection: {Why} (said once a minute at most)", why);
         }
