@@ -128,6 +128,11 @@ public sealed class SkywatcherLinkFaultTests(ITestOutputHelper output) : IDispos
             AwayFromHomeAsync,
             (rig, ct) => rig.Mount.MoveAxisAsync(TelescopeAxis.Seconary, JogDegPerSec, ct).AsTask(),
             (rig, ct) => NotMovingAtAsync(rig, '2', JogDegPerSec, ct)),
+        // The board starts out forward, so one that did not take the mode shows here alone.
+        ["jog in Dec, backward"] = new(
+            AwayFromHomeAsync,
+            (rig, ct) => rig.Mount.MoveAxisAsync(TelescopeAxis.Seconary, -JogDegPerSec, ct).AsTask(),
+            (rig, ct) => NotMovingAtAsync(rig, '2', -JogDegPerSec, ct)),
         ["jog in RA"] = new(
             AwayFromHomeAsync,
             (rig, ct) => rig.Mount.MoveAxisAsync(TelescopeAxis.Primary, 8 * SiderealDegPerSec, ct).AsTask(),
@@ -137,6 +142,10 @@ public sealed class SkywatcherLinkFaultTests(ITestOutputHelper output) : IDispos
             (rig, ct) => rig.Mount.MoveAxisAsync(TelescopeAxis.Primary, 8 * SiderealDegPerSec, ct).AsTask(),
             // The jog's rate is added to tracking.
             (rig, ct) => NotMovingAtAsync(rig, '1', 9 * SiderealDegPerSec, ct)),
+        ["jog in RA over tracking, backward"] = new(
+            TrackingAsync,
+            (rig, ct) => rig.Mount.MoveAxisAsync(TelescopeAxis.Primary, -8 * SiderealDegPerSec, ct).AsTask(),
+            (rig, ct) => NotMovingAtAsync(rig, '1', -7 * SiderealDegPerSec, ct)),
         ["end of a jog in Dec"] = new(
             async (rig, ct) =>
             {
@@ -165,17 +174,34 @@ public sealed class SkywatcherLinkFaultTests(ITestOutputHelper output) : IDispos
             TrackingAsync,
             (rig, ct) => PulseAsync(rig, GuideDirection.West, ct),
             (rig, _) => Task.FromResult(rig.PulseMissed ?? NotTracking(rig))),
+        ["guide pulse in RA, east"] = new(
+            TrackingAsync,
+            (rig, ct) => PulseAsync(rig, GuideDirection.East, ct),
+            (rig, _) => Task.FromResult(rig.PulseMissed ?? NotTracking(rig))),
         ["guide pulse in Dec"] = new(
             TrackingAsync,
             (rig, ct) => PulseAsync(rig, GuideDirection.North, ct),
+            async (rig, ct) => rig.PulseMissed ?? await StillRunningAsync(rig, "2", ct) ?? NotTracking(rig)),
+        ["guide pulse in Dec, south"] = new(
+            TrackingAsync,
+            (rig, ct) => PulseAsync(rig, GuideDirection.South, ct),
             async (rig, ct) => rig.PulseMissed ?? await StillRunningAsync(rig, "2", ct) ?? NotTracking(rig)),
         ["guide pulse in RA, not tracking"] = new(
             AwayFromHomeAsync,
             (rig, ct) => PulseAsync(rig, GuideDirection.West, ct),
             async (rig, ct) => rig.PulseMissed ?? await StillRunningAsync(rig, "1", ct)),
+        ["guide pulse in RA, not tracking, east"] = new(
+            AwayFromHomeAsync,
+            (rig, ct) => PulseAsync(rig, GuideDirection.East, ct),
+            async (rig, ct) => rig.PulseMissed ?? await StillRunningAsync(rig, "1", ct)),
         ["guide pulse in Dec as a goto"] = new(
             TrackingAsync,
             (rig, ct) => PulseAsync(rig, GuideDirection.North, ct),
+            async (rig, ct) => rig.PulseMissed ?? await StillRunningAsync(rig, "2", ct) ?? NotTracking(rig),
+            Query: "&decPulseGoto=true"),
+        ["guide pulse in Dec as a goto, south"] = new(
+            TrackingAsync,
+            (rig, ct) => PulseAsync(rig, GuideDirection.South, ct),
             async (rig, ct) => rig.PulseMissed ?? await StillRunningAsync(rig, "2", ct) ?? NotTracking(rig),
             Query: "&decPulseGoto=true"),
         ["meridian flip"] = new(
@@ -458,27 +484,24 @@ public sealed class SkywatcherLinkFaultTests(ITestOutputHelper output) : IDispos
         await rig.Link.IsRunningAsync('1', cancellationToken); // the board moves its axes up to now as it is asked
         var to = rig.Link.Board.Steps;
         var travelled = ra ? to.Ra - from.Ra : to.Dec - from.Dec;
-        // Westward and northward run forward here. An RA pulse adds to sidereal: tracking goes on beside it, and on a mount that does not track
-        // the driver runs the axis at the sum for the pulse's length.
-        var expected = guideRate * Pulse.TotalSeconds;
-        if (ra)
+        // An RA pulse adds to sidereal or takes from it: tracking goes on beside it, and on a mount that does not track the driver runs the axis at the sum for the pulse's length.
+        var otherwise = ra && tracking ? SiderealDegPerSec : 0;
+        var rate = direction switch
         {
-            var sidereal = tracking ? ((ITimeProvider)rig.Clock).GetElapsedTime(started) : Pulse;
-            expected = (direction is GuideDirection.West ? expected : -expected) + SiderealDegPerSec * sidereal.TotalSeconds;
-        }
-        else if (direction is GuideDirection.South)
-        {
-            expected = -expected;
-        }
+            GuideDirection.West => SiderealDegPerSec + guideRate,
+            GuideDirection.East => SiderealDegPerSec - guideRate,
+            GuideDirection.North => guideRate,
+            _ => -guideRate
+        };
+        var whole = ((ITimeProvider)rig.Clock).GetElapsedTime(started);
+        var expected = rate * Pulse.TotalSeconds + otherwise * (whole - Pulse).TotalSeconds;
         // Where what ends the pulse got lost, the axis runs on until that is noticed, and it goes out twice.
         var isEndRepeated = rig.Link.Sent is [.., var last, var end] && end == last && !end.StartsWith(":f", StringComparison.Ordinal);
-        var ranOn = isEndRepeated ? SkywatcherMountDriverBase<LossySkywatcherDevice>.FirstTryReplyTimeout : TimeSpan.Zero;
-        var tooFar = direction is GuideDirection.West or GuideDirection.North ? travelled - expected * StepsPerTurn / 360.0 : expected * StepsPerTurn / 360.0 - travelled;
-        rig.PulseMissed = tooFar < -3 || tooFar > 3 + RunsOnAt() * ranOn.TotalSeconds * StepsPerTurn / 360.0
-            ? $"the pulse moved {(ra ? "RA" : "Dec")} {travelled} steps and not {expected * StepsPerTurn / 360.0:F0}"
+        var latest = isEndRepeated ? expected + (rate - otherwise) * SkywatcherMountDriverBase<LossySkywatcherDevice>.FirstTryReplyTimeout.TotalSeconds : expected;
+        var (least, most) = (Math.Min(expected, latest) * StepsPerTurn / 360.0 - 3, Math.Max(expected, latest) * StepsPerTurn / 360.0 + 3);
+        rig.PulseMissed = travelled < least || travelled > most
+            ? $"the pulse moved {(ra ? "RA" : "Dec")} {travelled} steps and not {least:F0} to {most:F0}"
             : null;
-
-        double RunsOnAt() => ra && !tracking ? SiderealDegPerSec + guideRate : guideRate;
     }
 
     private static async Task<string?> NotMovingAtAsync(Rig rig, char axis, double degPerSec, CancellationToken cancellationToken)
@@ -489,7 +512,7 @@ public sealed class SkywatcherLinkFaultTests(ITestOutputHelper output) : IDispos
         rig.Clock.Advance(TimeSpan.FromSeconds(1));
         await rig.Link.IsRunningAsync(axis, cancellationToken);
         var moved = (Steps() - from) * 360.0 / StepsPerTurn;
-        return Math.Abs(moved - degPerSec) > 0.05 * degPerSec ? $"axis {axis} moves at {moved:F4} deg/s and not at {degPerSec:F4}" : null;
+        return Math.Abs(moved - degPerSec) > 0.05 * Math.Abs(degPerSec) ? $"axis {axis} moves at {moved:F4} deg/s and not at {degPerSec:F4}" : null;
     }
 
     private static string? NotTracking(Rig rig)

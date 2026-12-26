@@ -476,9 +476,9 @@ each is done all the same, and with the power cut that somebody hears of it; a g
 travelled. It runs them over a line slower than the first try, too. It finds the
 commands by watching a run without faults, so one added to a sequence is tested from that day on. Without a row of their
 own: the status reads, `UnparkAsync` (sends nothing), disconnect, `SetTrackingSpeedAsync` (tracking on), the RA guide
-rate setter (the Dec one sends its `:P1` and then `:P2`), a restore to `AtHome` (the commands of `LastKnown`), and pulses
-East and South (those of West and North with the other direction). `SkywatcherLostCommandTests` loses a command for good, and
-`SkywatcherUdpTransportTests` has an answer come late over a real socket.
+rate setter (the Dec one sends its `:P1` and then `:P2`), and a restore to `AtHome` (the commands of `LastKnown`).
+`SkywatcherLostCommandTests` loses a command for good, and `SkywatcherUdpTransportTests` has an answer come late over a real
+socket.
 
 ## Known issues
 
