@@ -71,6 +71,12 @@ namespace TianWen.UI.Abstractions
         /// </para>
         /// </summary>
         public DateTimeOffset? LastSeenUtc { get; init; }
+
+        /// <summary>
+        /// Whether this computer is paired with the rig (#2981): set when its key is kept, and gone only when a person removes
+        /// the rig. With it set and no key to be read the window opens no connection to the rig.
+        /// </summary>
+        public bool Paired { get; set; }
     }
 
     /// <summary>

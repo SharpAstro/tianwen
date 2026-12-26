@@ -108,7 +108,7 @@ internal sealed class TuiHomeTab(
         }
         else
         {
-            bus.Post(new SelectRemoteRigSignal(card.Title));
+            bus.Post(new SelectRemoteRigSignal(card.BindingId));
         }
         NeedsRedraw = true;
     };

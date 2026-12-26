@@ -9,12 +9,12 @@ namespace TianWen.UI.Abstractions;
 /// whether this client may (its own node always; a rig once it granted this client control), where this client's own
 /// request for control stands, and, when this client may manage the rig, who else may: the Sharing panel's read.
 /// </summary>
-public sealed record RigSharing(bool MayCommand, ControlAsk Ask, NodeAccessDto? Access, bool AnotherKey = false,
+public sealed record RigSharing(bool MayCommand, ControlAsk Ask, NodeAccessDto? Access, bool PairAgain = false,
     ControlReply? Reply = null, PairingCodeField? RequestCode = null, PairingCodeField? SecondCode = null, string? PairingName = null)
 {
     /// <summary>A node, as its connection knows it now.</summary>
     public static RigSharing Of(NodeConnection node) => new RigSharing(node.MayCommand, node.Ask, node.Access,
-        node.Mirror.Contact.Refusal == TianWen.Lib.Sequencing.NodeContactRefusal.AnotherKey, node.Reply, node.RequestCode, node.SecondCode, node.PairingName);
+        node.Mirror.Contact.Refusal is TianWen.Lib.Sequencing.NodeContactRefusal.AnotherKey or TianWen.Lib.Sequencing.NodeContactRefusal.NoKey, node.Reply, node.RequestCode, node.SecondCode, node.PairingName);
 
     /// <summary>
     /// The second code this rig shows for a window whose code was typed right here, or null once that window has connected
@@ -41,11 +41,11 @@ public sealed record RigSharing(bool MayCommand, ControlAsk Ask, NodeAccessDto? 
 
     /// <summary>
     /// What the card's button says, or null for none: a rig this client only watches is asked for control; one that answers
-    /// with another key than it was paired with is paired again only because a person says so.
+    /// with another key than it was paired with, or whose key cannot be read, is paired again only because a person says so.
     /// </summary>
     public string? Offer(bool isOnline) =>
         IsAsking ? "Stop asking"
-        : AnotherKey ? "Pair again"
+        : PairAgain ? "Pair again"
         : !MayCommand && isOnline ? "Ask to control"
         : null;
 
@@ -73,7 +73,7 @@ public sealed record RigSharing(bool MayCommand, ControlAsk Ask, NodeAccessDto? 
                 { IsOpen: true } => AskStatus(),
                 { State: ControlAskState.Declined } => "Watching: its owner declined control",
                 { State: ControlAskState.Failed, Message: { } why } => $"Watching: {why}",
-                _ when AnotherKey => "",
+                _ when PairAgain => "",
                 _ => "Watching: this computer may not command it",
             };
         }

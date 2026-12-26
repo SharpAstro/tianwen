@@ -281,6 +281,7 @@ namespace TianWen.UI.Abstractions
             SignalBus? bus = null,
             ListCursor? viewCursor = null)
         {
+            cards = NamedForPairing(cards);
             // A pairing's codes are on the cards alone, so while one is being asked for the board shows its cards.
             var asking = !cards.IsDefaultOrEmpty && cards.Any(static card => IsAsking(card));
             if (asking)
@@ -322,6 +323,30 @@ namespace TianWen.UI.Abstractions
                     ? Layout.Builder.VStack(header, body)
                     : Layout.Builder.VStack(header, body, sharing.RowH(sharingHeight)))
                 .Bg(style.ContentBg);
+        }
+
+        /// <summary>
+        /// While a pairing is open, every rig's card stands beside the one with the codes, so each is named as a pairing
+        /// names a rig (#2981): its computer's name, else its address. The names come back once the pairing has ended.
+        /// </summary>
+        private static ImmutableArray<RigCard> NamedForPairing(ImmutableArray<RigCard> cards)
+        {
+            if (cards.IsDefaultOrEmpty || !cards.Any(static card => card.Sharing is { } sharing
+                    && (sharing.IsAsking || sharing.Access?.Pending is not null || sharing.ShownSecondCode is not null)))
+            {
+                return cards;
+            }
+            var taken = new HashSet<string>(StringComparer.CurrentCultureIgnoreCase);
+            return [.. cards.Select(card =>
+            {
+                var name = card.IsLocal ? card.Title : card.PairingTitle ?? card.Sharing?.PairingName ?? card.Title;
+                var title = name;
+                for (var n = 2; !taken.Add(title); n++)
+                {
+                    title = $"{name} #{n}";
+                }
+                return card with { Title = title };
+            })];
         }
 
         // -----------------------------------------------------------------------------------------------------------------

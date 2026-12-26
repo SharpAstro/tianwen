@@ -23,8 +23,8 @@ namespace TianWen.UI.Abstractions
         public readonly record struct SelectOutcome(NotificationSeverity Severity, string Message);
 
         /// <summary>
-        /// Binds (on first use) and connects to the rig announced as <paramref name="displayName"/>, then
-        /// puts it on screen.
+        /// Binds (on first use) and connects to the rig chosen by <paramref name="bindingId"/>, or by the node id of one not
+        /// bound yet, then puts it on screen.
         /// <para>
         /// <b>Binding happens by looking, not by a setup step.</b> Selecting a discovered rig writes a
         /// <see cref="RemoteRigBinding"/> keyed on its stable node id, so the rig survives a rename or a
@@ -40,7 +40,8 @@ namespace TianWen.UI.Abstractions
         /// </para>
         /// </summary>
         public static async Task<SelectOutcome> SelectAsync(
-            string displayName,
+            Guid? bindingId,
+            string? nodeId,
             RemoteRigRegistry rigs,
             ViewContexts contexts,
             GuiAppState appState,
@@ -49,11 +50,10 @@ namespace TianWen.UI.Abstractions
             ILogger logger,
             CancellationToken cancellationToken)
         {
-            var binding = FindBinding(rigs, appState, displayName);
+            var binding = FindBinding(rigs, appState, bindingId, nodeId);
             if (binding is null)
             {
-                return new SelectOutcome(NotificationSeverity.Warning,
-                    $"'{displayName}' is no longer being announced on the network.");
+                return new SelectOutcome(NotificationSeverity.Warning, "That rig is no longer being announced on the network.");
             }
 
             // Already connected: just look at it.
@@ -330,6 +330,7 @@ namespace TianWen.UI.Abstractions
             {
                 NodeContactRefusal.AnotherKey => "Wrong key: this rig does not hold the key it was paired with. If it was set up anew, pair again",
                 NodeContactRefusal.NotEncrypted => "Not encrypted: its server is older than the pairing, or another machine has its address",
+                NodeContactRefusal.NoKey => "Key not readable: this computer is paired with the rig but cannot read its key, so nothing is sent to it. To go on, pair again",
                 _ => $"Not answering{LastSeenTail(contact.LastAnsweredUtc ?? binding?.LastSeenUtc, binding?.LastAddress, now)}",
             },
             _ => null,
@@ -354,45 +355,43 @@ namespace TianWen.UI.Abstractions
         }
 
         /// <summary>
-        /// The binding for a rig announced under <paramref name="displayName"/>: an existing one when the
-        /// node id already has a record, otherwise a fresh binding minted from the announcement.
-        /// <para>
-        /// Matched on <b>node id</b> via the peer table, never on the display name -- two rigs can
-        /// legitimately announce the same name, and a renamed rig must keep its binding.
-        /// </para>
+        /// The binding of the rig chosen: by its binding's id, else by the node id of one that is announced, whose binding
+        /// this computer has or one made from the announcement. Never by a name: two rigs may announce one.
         /// </summary>
-        private static RemoteRigBinding? FindBinding(RemoteRigRegistry rigs, GuiAppState appState, string displayName)
+        private static RemoteRigBinding? FindBinding(RemoteRigRegistry rigs, GuiAppState appState, Guid? bindingId, string? nodeId)
         {
-            var candidates = RigPeers(appState);
-            if (candidates.Count == 0)
+            if (bindingId is { } id)
             {
-                // Not announcing right now -- fall back to a binding whose alias matches, so an offline
-                // rig can still be selected (and reported as offline) rather than vanishing.
-                return rigs.Bindings.FirstOrDefault(b =>
-                    string.Equals(b.Alias, displayName, StringComparison.OrdinalIgnoreCase));
+                return rigs.Bindings.FirstOrDefault(b => b.BindingId == id);
+            }
+            if (nodeId is null)
+            {
+                return null;
+            }
+            if (rigs.Bindings.FirstOrDefault(b => string.Equals(b.NodeId, nodeId, StringComparison.OrdinalIgnoreCase)) is { } known)
+            {
+                return known;
             }
 
-            // Same labelling the picker used, so the string the user clicked maps back to the right peer
-            // even when two rigs share a name (LanPeer.ResolveLabels disambiguates by machine, then PID).
-            var labels = RigNames.Labels(candidates);
-            var index = Array.FindIndex(labels, l => string.Equals(l, displayName, StringComparison.OrdinalIgnoreCase));
+            var candidates = RigPeers(appState);
+            var index = candidates.ToList().FindIndex(p => string.Equals(p.NodeId, nodeId, StringComparison.OrdinalIgnoreCase));
             if (index < 0)
             {
-                return rigs.Bindings.FirstOrDefault(b =>
-                    string.Equals(b.Alias, displayName, StringComparison.OrdinalIgnoreCase));
+                return null;
             }
 
             var peer = candidates[index];
-            return rigs.Bindings.FirstOrDefault(b =>
-                       string.Equals(b.NodeId, peer.NodeId, StringComparison.OrdinalIgnoreCase))
-                ?? new RemoteRigBinding
-                {
-                    BindingId = Guid.NewGuid(),
-                    NodeId = peer.NodeId,
-                    RemoteProfileId = null,
-                    Alias = labels[index],
-                    LastAddress = $"http://{peer.EndPoint.Address}:{peer.EndPoint.Port}/",
-                };
+            return new RemoteRigBinding
+            {
+                BindingId = Guid.NewGuid(),
+                NodeId = peer.NodeId,
+                RemoteProfileId = null,
+                // The title the picker showed, which no other rig has.
+                Alias = RigNames.Titles(rigs.Bindings, candidates).Peers[index],
+                LastAddress = $"http://{peer.EndPoint.Address}:{peer.EndPoint.Port}/",
+                // A rig whose key is still held, after it was removed from the list, is paired as before.
+                Paired = appState.RigKeys?.KeyOf(peer.NodeId) is not null,
+            };
         }
     }
 }

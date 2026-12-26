@@ -451,6 +451,16 @@ namespace TianWen.RemoteClient
         /// <summary>Tells the node this client can see a prompt; from the host's drawing loop (<see cref="TianWenEventStream.Beat"/>).</summary>
         public void Beat() => _events.Beat();
 
+        /// <summary>
+        /// For a rig whose key cannot be read (#2981), in place of <see cref="Start"/>: nothing is polled or attached, and
+        /// <see cref="Contact"/> says why.
+        /// </summary>
+        public void Withhold()
+        {
+            Volatile.Write(ref _refusal, (int)NodeContactRefusal.NoKey);
+            Volatile.Write(ref _contactState, (int)NodeContactState.NotAnswering);
+        }
+
         /// <summary>Starts polling and attaches the event stream. Idempotent.</summary>
         public void Start(CancellationToken cancellationToken)
         {

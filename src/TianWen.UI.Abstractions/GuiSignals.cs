@@ -73,10 +73,12 @@ public readonly record struct SwitchProfileSignal(System.Guid ProfileId);
 /// <c>AppData/RemoteProfiles</c>) and reuses that binding thereafter, so a rig is bound by being
 /// looked at rather than through a separate setup step.
 /// </summary>
-/// <param name="DisplayName">The rig, as discovery names it.</param>
+/// <param name="BindingId">The binding of the rig chosen, or null for one that is not bound yet.</param>
+/// <param name="NodeId">The node id of the rig chosen, where it is not named by its binding. Never a name: two rigs may
+/// announce one (#2981).</param>
 /// <param name="OpenTab">A tab to switch to as well, or null to change only what is looked at. The home
 /// board's double-click passes one; the profile picker does not.</param>
-public readonly record struct SelectRemoteRigSignal(string DisplayName, GuiTab? OpenTab = null);
+public readonly record struct SelectRemoteRigSignal(Guid? BindingId = null, string? NodeId = null, GuiTab? OpenTab = null);
 
 /// <summary>
 /// Return the view to this computer's own context. The inverse of <see cref="SelectRemoteRigSignal"/>;

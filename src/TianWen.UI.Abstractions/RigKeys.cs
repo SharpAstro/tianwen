@@ -2,6 +2,9 @@ using LAN.Lib;
 using Microsoft.Extensions.Logging;
 using SharpAstro.AppShell;
 using System;
+using System.Buffers.Text;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
 using System.IO;
 using TianWen.Hosting.Api;
 using TianWen.Lib.Devices;
@@ -19,6 +22,9 @@ namespace TianWen.UI.Abstractions;
 public sealed class RigKeys
 {
     private const string LimitFile = "pairing-codes.txt";
+
+    // A key the store would not take, kept for as long as this program runs.
+    private readonly ConcurrentDictionary<string, LanPeerKey> _unstored = new ConcurrentDictionary<string, LanPeerKey>(StringComparer.Ordinal);
 
     private readonly ICredentialStore? _store;
     private readonly LanDeviceKeys? _own;
@@ -42,9 +48,16 @@ public sealed class RigKeys
             ? await own.ReadOrMakeAsync(cancellationToken).ConfigureAwait(false)
             : throw new LanDeviceKeyException("This computer has nowhere to keep a key, so it cannot pair");
 
-    /// <summary>The key kept for the node <paramref name="nodeId"/>, or null. A token kept from before pairing is dropped.</summary>
+    /// <summary>
+    /// The key kept for the node <paramref name="nodeId"/>, or null when there is none or it cannot be read. A token kept
+    /// from before pairing is dropped; an entry in another form, which a newer version may have written, stays.
+    /// </summary>
     public LanPeerKey? KeyOf(string nodeId)
     {
+        if (_unstored.TryGetValue(nodeId, out var held))
+        {
+            return held;
+        }
         if (_store is null)
         {
             return null;
@@ -60,8 +73,15 @@ public sealed class RigKeys
             {
                 return key;
             }
-            _store.Set(NameOf(nodeId), null);
-            _logger.LogInformation("Dropped the control kept for node {NodeId} from before pairing: pair with it again", nodeId);
+            if (IsTokenFromBeforePairing(kept))
+            {
+                _store.Set(NameOf(nodeId), null);
+                _logger.LogInformation("Dropped the control kept for node {NodeId} from before pairing: pair with it again", nodeId);
+            }
+            else
+            {
+                _logger.LogWarning("What is kept for node {NodeId} is no key this version reads", nodeId);
+            }
             return null;
         }
         catch (Exception ex)
@@ -70,6 +90,9 @@ public sealed class RigKeys
             return null;
         }
     }
+
+    // LAN.Lib's bearer token, as it was kept before pairing: 32 random bytes in base64url.
+    private static bool IsTokenFromBeforePairing(string kept) => kept.Length == 43 && Base64Url.IsValid(kept);
 
     /// <summary>Keeps the rig's <paramref name="key"/> for the node <paramref name="nodeId"/>. A failure keeps it for this process only, and says so.</summary>
     public void Keep(string nodeId, LanPeerKey key)
@@ -81,9 +104,11 @@ public sealed class RigKeys
         try
         {
             _store.Set(NameOf(nodeId), key.ToString());
+            _unstored.TryRemove(nodeId, out _);
         }
         catch (Exception ex)
         {
+            _unstored[nodeId] = key;
             _logger.LogWarning(ex, "Could not keep the key of node {NodeId}: it lasts until this program exits", nodeId);
         }
     }
@@ -94,7 +119,8 @@ public sealed class RigKeys
     /// held is never reached without it: with this computer's own key not to be read, it is asked with one of this run
     /// only, which no rig has granted.
     /// </summary>
-    public NodeTransport TransportFor(string nodeId, Uri address)
+    /// <param name="others">Where else the rig may be (<see cref="NodeTransport.OverTcp(Uri, LanDeviceKey, LanPeerKey, Func{IEnumerable{Uri}})"/>).</param>
+    public NodeTransport TransportFor(string nodeId, Uri address, Func<IEnumerable<Uri>>? others = null)
     {
         if (KeyOf(nodeId) is not { } rig)
         {
@@ -109,7 +135,7 @@ public sealed class RigKeys
         {
             _logger.LogWarning(ex, "This computer's key cannot be read, so node {NodeId} is only watched", nodeId);
         }
-        return NodeTransport.OverTcp(address, own ?? LanDeviceKey.Create(), rig);
+        return NodeTransport.OverTcp(address, own ?? LanDeviceKey.Create(), rig, others);
     }
 
     // Beside a device's secrets, under a name no device id takes.

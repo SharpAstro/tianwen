@@ -5,6 +5,7 @@ using System.Threading.Tasks;
 using DIR.Lib;
 using TianWen.Hosting.Api;
 using TianWen.Hosting.Dto;
+using TianWen.Lib.Extensions;
 using TianWen.Lib.Sequencing;
 using TianWen.RemoteClient;
 
@@ -142,6 +143,14 @@ namespace TianWen.UI.Abstractions
         {
             if (node is RemoteRigConnection rig)
             {
+                // That the computer is paired with the rig is kept with its binding (#2981).
+                var bound = rig.BindingAsReached();
+                _rigs.Upsert(bound);
+                if (!await _logger.CatchAsync(ct => RemoteRigPersistence.SaveAsync(bound, _external, ct), cancellationToken).ConfigureAwait(false)
+                    && !cancellationToken.IsCancellationRequested)
+                {
+                    Notify(NotificationSeverity.Warning, $"Could not save the binding for {bound.Alias}: see the log");
+                }
                 await RemoteRigActions.ReconnectAsync(rig, _rigs, _contexts, _appState, _timeProvider, _logger, cancellationToken).ConfigureAwait(false);
                 return;
             }
@@ -171,10 +180,13 @@ namespace TianWen.UI.Abstractions
                 }
                 else
                 {
-                    node.Reply = new ControlReply(requestId, asker, reply.SecondCode is { } second ? PairingCode.Spaced(second) : null,
+                    // A second code is taken only as six digits, and only from over the socket or an encrypted connection.
+                    var second = reply.SecondCode is { } given && PairingCode.IsWhole(given)
+                        && (node.Transport.SocketPath is not null || node.Transport.IsEncrypted) ? PairingCode.Bare(given) : null;
+                    node.Reply = new ControlReply(requestId, asker, second is null ? null : PairingCode.Spaced(second),
                         reply.GrantId, reply.TriesLeft);
                     Notify(NotificationSeverity.Info, code is null ? "Declined"
-                        : reply.SecondCode is not null ? $"That code is right: now type the code this rig shows on {asker}"
+                        : second is not null ? $"That code is right: now type the code this rig shows on {asker}"
                         : reply.TriesLeft > 0 ? $"That is not the code {asker} shows: {reply.TriesLeft} {(reply.TriesLeft == 1 ? "try" : "tries")} left"
                         : "That was the third wrong code, so the request is over");
                 }

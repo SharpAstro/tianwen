@@ -473,7 +473,7 @@ namespace TianWen.UI.Abstractions
                 // as soon as its mirror has anything, and a continuation must not write UI state.
                 // A rig being asked for control is seen as its asking card alone, until the pairing has ended (#2981).
                 if (_rigs.Connections.Values.Any(rig => rig.Ask.IsOpen
-                        && string.Equals(rig.Binding.Alias, sig.DisplayName, StringComparison.OrdinalIgnoreCase)))
+                        && (sig.BindingId == rig.Binding.BindingId || string.Equals(rig.Binding.NodeId, sig.NodeId, StringComparison.OrdinalIgnoreCase))))
                 {
                     appState.ActiveTab = GuiTab.Home;
                     appState.NeedsRedraw = true;
@@ -483,10 +483,10 @@ namespace TianWen.UI.Abstractions
                 {
                     appState.ActiveTab = openTab;
                 }
-                RunTracked($"BindRig {sig.DisplayName}", "Could not connect to the rig", async ct =>
+                RunTracked($"BindRig {sig.BindingId?.ToString() ?? sig.NodeId}", "Could not connect to the rig", async ct =>
                 {
                     var outcome = await RemoteRigActions.SelectAsync(
-                        sig.DisplayName, _rigs, _contexts, appState, external, _timeProvider, logger, ct);
+                        sig.BindingId, sig.NodeId, _rigs, _contexts, appState, external, _timeProvider, logger, ct);
 
                     Notify(outcome.Severity, outcome.Message);
                     appState.NeedsRedraw = true;

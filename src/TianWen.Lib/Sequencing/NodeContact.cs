@@ -29,6 +29,9 @@ public enum NodeContactRefusal
 
     /// <summary>What answered does not talk encrypted: a server older than the pairing, or another machine at its address.</summary>
     NotEncrypted,
+
+    /// <summary>This computer is paired with the rig and its key cannot be read, so no connection was opened.</summary>
+    NoKey,
 }
 
 /// <summary>

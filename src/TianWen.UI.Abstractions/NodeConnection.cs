@@ -107,7 +107,14 @@ public abstract class NodeConnection : IAsyncDisposable
         _prompts = LiveSessionPrompts.ShowOn(Mirror, context.LiveSession, promptsApp);
         Mirror.NodeEventNotTheSessions += OnNodeEvent;
 
-        Mirror.Start(cancellationToken);
+        if (transport.IsWithheld)
+        {
+            Mirror.Withhold();
+        }
+        else
+        {
+            Mirror.Start(cancellationToken);
+        }
     }
 
     /// <summary>
@@ -543,12 +550,17 @@ public abstract class NodeConnection : IAsyncDisposable
     // Control (P6b of docs/plans/hardware-in-the-server.md, decision 13, #1021)
     // -----------------------------------------------------------------------------------------------------------------
 
+    /// <summary>What a subclass notes when the rig's key has been kept.</summary>
+    private protected virtual void OnKeyKept()
+    {
+    }
+
     /// <summary>
-    /// Whether this client may command the node: always over its socket; over TCP once the node has said this client's key
-    /// is granted (<see cref="NodeInfoDto.CallerMayCommand"/>), which is read at first contact and after every
+    /// Whether this client may command the node: always over its socket; over TCP only over an encrypted connection, once
+    /// the node has said on it that this client's key is granted (<see cref="NodeInfoDto.CallerMayCommand"/>), which is read at first contact and after every
     /// <c>ACCESS-CHANGED</c> (<see cref="MaybeRefreshAccessAsync"/>). Until then a view of the node sees, and asks.
     /// </summary>
-    public bool MayCommand => Transport.SocketPath is not null || Volatile.Read(ref _mayCommand) == 1;
+    public bool MayCommand => Transport.SocketPath is not null || Transport.IsEncrypted && Volatile.Read(ref _mayCommand) == 1;
 
     /// <summary>
     /// Who may command the node and who was refused, as it was last read, for the Sharing panel: read only while this client
@@ -593,7 +605,8 @@ public abstract class NodeConnection : IAsyncDisposable
                 return false;
             }
 
-            var mayCommand = Transport.SocketPath is not null || info.CallerMayCommand;
+            // Over plain HTTP anything may answer, so what it says of control counts for nothing.
+            var mayCommand = Transport.SocketPath is not null || Transport.IsEncrypted && info.CallerMayCommand;
             var changed = Interlocked.Exchange(ref _mayCommand, mayCommand ? 1 : 0) != (mayCommand ? 1 : 0);
 
             NodeAccessDto? access = null;
@@ -633,7 +646,7 @@ public abstract class NodeConnection : IAsyncDisposable
     /// </summary>
     public async Task<bool> AskForControlAsync(string label, CancellationToken cancellationToken)
     {
-        var anotherKey = Mirror.Contact.Refusal == NodeContactRefusal.AnotherKey;
+        var anotherKey = Mirror.Contact.Refusal is NodeContactRefusal.AnotherKey or NodeContactRefusal.NoKey;
         if (Transport.SocketPath is not null || MayCommand && !anotherKey)
         {
             return false;
@@ -652,7 +665,8 @@ public abstract class NodeConnection : IAsyncDisposable
                 return Ended(ControlAskState.Failed, "This computer has nowhere to keep a key, so it cannot pair");
             }
             SetAsk(new ControlAsk(ControlAskState.Asking, null, RigName: rig));
-            // Over a plain connection only for a rig that answered with another key, because a person asked to pair again;
+            // Over a plain connection only for a rig that answered with another key, or whose key cannot be read, because a
+            // person asked to pair again;
             // the key held stays until the new second code was right.
             using var client = Transport.CreatePairingClient(_timeProvider, overPlain: Transport.IsEncrypted && anotherKey);
 
@@ -775,6 +789,7 @@ public abstract class NodeConnection : IAsyncDisposable
             }
 
             keys.Keep(nodeId, candidate.Peer);
+            OnKeyKept();
             Logger.LogInformation("Paired with {Name}", Name);
             SetAsk(ControlAsk.None);
             return true;

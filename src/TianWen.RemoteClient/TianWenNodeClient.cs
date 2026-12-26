@@ -1261,6 +1261,12 @@ namespace TianWen.RemoteClient
 
             using (response)
             {
+                // A redirect is never followed (NodeTransport), and whatever it says beside it counts for nothing.
+                if ((int)response.StatusCode is >= 300 and < 400)
+                {
+                    return NodeResult<T>.Fail($"{(int)response.StatusCode} redirect, which is not followed", (int)response.StatusCode);
+                }
+
                 ResponseEnvelope<T>? envelope;
                 try
                 {
