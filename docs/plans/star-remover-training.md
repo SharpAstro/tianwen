@@ -16779,6 +16779,28 @@ flagged 37 of its 40 cells; the Small Magellanic Cloud's (NGC 292) is the same c
 can push M31 or M33 over the half too, and their nuclei are then filled; `GalaxyNuclei`'s own cut (past 1,000 px
 semi-major axis) does not depend on the frame.
 
+**What the builder kept because the star catalogue has no star there is not filled (2026-12-25, #2948).** The rule above is from a time when a point
+source on a plate was a star that the builder had missed. Since #2903 and #2933 the builder keeps small galaxies and knots of nebula that look like
+stars, for the star catalogue goes deeper there and has none, and it writes that down with them (`Knot`, `NoStar`). The repair filled them again: on
+the 47 tiles of M83's row 244 of them stand out in the photo, and the finished answers held a median of 1 to 4 % of their light; only those in a
+catalogued galaxy's ellipse were whole. So no drawn tile would have shown the model such an object among stars, whatever the plates kept. Now such a
+source stays as far as its own light reaches (`PlateSpotRepair.IsNoStar`, `ReachPx`), seen by the finder or not, and a star beside it is filled up to
+there: on the same tiles and plate the answers hold a median of 100 to 104 % of the light, 233 of the 244 keep four fifths of it where 31 did, and the bright dots
+that are no such source are two, as before. A knot that the catalogue has a star for, or says nothing of, is filled as before.
+
+**The real-photo pairs said the opposite of the plates there, so their loss leaves such sources out.** Their answers are older models' pictures, and those
+models took small galaxies and knots for stars: on the 48 tiles of M83's field 238 such sources stand out in the photo where the loss counts, and the
+answers held a median of 7 % of the light of those up to 10 noises, 1 % of 10 to 20 and nothing of three in four of the brighter ones. The teacher
+mask has no word for them, for it knows the catalogued galaxies alone, and those from 16 px. `tianwen dataset teacher-mask-knots --cache <cache>
+--keep <teacher mask> --plates <store> --out <new mask>` (`TeacherMaskKnots`) takes the mask a round has and leaves out the same sources, as far as the
+repair keeps them (`PlateSpotRepair.KeptRadiusPx`), read from the star tables of the new plates. The table must be of the very stack that the pairs were
+cut from. A photo with no table, or with one from before the star catalogue was asked, is refused, for its pairs would go on teaching it unseen.
+
+Past its own width such a source gives way to a neighbouring subtracted star's core (`CoreRadiusFwhm`, one PSF width round the star's centre), in the
+repair: its reach is at least two of its widths and had covered the centres of neighbouring stars, leaving the builder's hole or leftover in the training
+answer (on the round's plates, 47 of 12,174 stars of 30 sigma or more on the Rim Nebula 2025-05-02 and 29 of 8,243 on the LMC 2023-09-15 had their centres
+left unfilled, the worst leftover 12.8 sigma).
+
 **How a spot is filled**, each rule from a fault the screen or a 1:1 look found, and each cause measured, two of them on
 the real plate through the repair itself:
 - The level is carried in from the spot's edge (`FillInward`: a layered start, then the harmonic surface). The light near
@@ -18543,6 +18565,14 @@ flagged `Faint` on its injection row. Without the option every draw and every cl
 the export before. Two checks prove it on the capped export. Against a plain export of M42 alone (the one session
 exported without the option), M42's master tiles and its injection rows other than the faint stars match. Over all 8
 sessions, against the uncapped export, every master tile and every degraded tile the cap left untouched matches.
+
+**A star of the table under the faintest one drawn is left out (2026-12-25, #2946).** Since #2903 the truth plates' builder
+takes stars on the star catalogue's word too, so a photo's star table holds some that nobody can see in the photo. On 21
+photos made again, 13.7 % of the 605,747 stars that are not burnt out stand under 5 noises and 5.3 % under 3; on Orion's
+luminance of 2021-11-28 it is 36 and 19 %. The export counted them for its tiles and drew them. Now a star under the
+floor, or under 5 noises where there is no floor, is neither counted nor drawn (`InjectionPopulation.TooFaint`, in the
+export's log). Its place stays known, so no star is drawn onto it. The tables of the rounds so far hold no such star (0 in the
+201 of October and the 19 of December's rounds), so an export from them is what it was.
 
 **The owner's decision (2026-10-23): each tile's faint light is capped, and the floor stays at 3.** Unresolved glow
 belongs in the starless image, so the extension is held per tile, not on the session average. The measure is the light
