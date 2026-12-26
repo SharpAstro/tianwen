@@ -1,9 +1,14 @@
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Shouldly;
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization.Metadata;
 using System.Threading;
 using System.Threading.Tasks;
 using TianWen.DAL;
@@ -71,8 +76,28 @@ public sealed class SkywatcherLinkFaultTests(ITestOutputHelper output) : IDispos
     private static readonly string[] SeenLate = ["guide pulse in RA", "guide pulse in Dec"];
 
     private readonly TempFolders _temp = new();
+    private DirectoryInfo? _folder;
 
     public void Dispose() => _temp.Dispose();
+
+    /// <summary>
+    /// Keeps in memory what a mount writes down of its position, several times per operation. On disk that was nearly all the time these tests took: they
+    /// build a mount for each exchange, some 640 in all.
+    /// </summary>
+    private sealed class ExternalInMemory(ITestOutputHelper output, FakeTimeProviderWrapper clock, DirectoryInfo folder) : FakeExternal(output, clock, folder), IExternal
+    {
+        private readonly ConcurrentDictionary<string, byte[]> _files = new();
+
+        async Task IExternal.AtomicWriteAsync(string filePath, Func<Stream, CancellationToken, Task> writeAction, CancellationToken ct)
+        {
+            using var content = new MemoryStream();
+            await writeAction(content, ct);
+            _files[filePath] = content.ToArray();
+        }
+
+        Task<T?> IExternal.TryReadJsonAsync<T>(string filePath, JsonTypeInfo<T> jsonTypeInfo, ILogger? logger, CancellationToken ct) where T : class
+            => Task.FromResult(_files.TryGetValue(filePath, out var content) ? JsonSerializer.Deserialize(content, jsonTypeInfo) : null);
+    }
 
     private sealed record Rig(IMountDriver Mount, LossySkywatcherLink Link, FakeTimeProviderWrapper Clock)
     {
@@ -332,7 +357,7 @@ public sealed class SkywatcherLinkFaultTests(ITestOutputHelper output) : IDispos
     private async Task<Rig> ReadyAsync(Operation operation, CancellationToken cancellationToken)
     {
         var clock = new FakeTimeProviderWrapper(new DateTimeOffset(2026, 11, 1, 20, 0, 0, TimeSpan.Zero));
-        var sp = new FakeExternal(output, clock, _temp.Create("link-fault")).BuildServiceProvider();
+        var sp = new ExternalInMemory(output, clock, _folder ??= _temp.Create("link-fault")).BuildServiceProvider();
         var link = new LossySkywatcherLink(new FakeSkywatcherSerialDevice(NullLogger.Instance, Encoding.ASCII, clock, isOpen: true)
         {
             // Else the board itself resumes tracking after a goto, and hides that nobody told it to.
