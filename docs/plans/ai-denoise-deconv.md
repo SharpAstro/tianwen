@@ -134,7 +134,9 @@ invalidates every session: conservative, rare, and what makes the decision cost 
 inputs, the `SimbadMergeSnapshot.AlgorithmVersion` precedent; a new option that changes what a
 session produces is added to `RecipeKey`, or a resume keeps the old outputs. A bump need not cost
 every store a bake: a session of `OldestKeptRecipe` or later is left as it is, the build says which
-recipe made it, and `--rebuild-session` makes it again by name (recipe 6, #2815, keeps recipe 5's; recipe 7, #2922, keeps both).
+recipe made it, and `--rebuild-session` makes it again by name (recipe 6, #2815, keeps recipe 5's; recipe 7, #2922, keeps both; recipe 8, #2980,
+keeps all three). Recipe 8 lays the tile grid out in `ReachedRect`, the rectangle every sub reaches, so a session made before it was tiled over
+`StatsRect`, whose corners a turned sub does not reach, and such a pixel was written as 0.
 Raise `OldestKeptRecipe` with a change that every store has to take.
 A kept session stays whole: one a resume would register again (its retained master missing, or a PSF
 record to measure from the lights) is made again, tiles and all, never given a newer stack beside them.
@@ -1247,7 +1249,7 @@ anyway, the synthetic truth is exact). The held-out split stays by session, unch
   pads (zeros, typically), whereas at inference that neighbourhood is real pixels from an adjacent
   chunk. Masking the rim costs 25 % of the tile's pixels per sample and removes the mismatch.
   **The tiles themselves need no change** (the exporter never clips or zero-pads: cells are required
-  to lie wholly inside `StatsRect`, and a star bisected by a tile edge is bisected identically in the
+  to lie wholly inside `ReachedRect`, the rectangle every sub reaches, and a star bisected by a tile edge is bisected identically in the
   master and its subs, so the loss never asks the model to invent the missing half).
 - **Optimisation:** AdamW, cosine schedule, grad-norm clip 1.0, early stop on held-out val, seeded
   end-to-end. Mirrors the Croman talk's recipe and prior in-house ML-pipeline experience.

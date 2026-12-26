@@ -249,8 +249,8 @@ registration knows the rectangle, so `tianwen stack` and the dataset's store wri
 plane shows in it, the rule `_autocrop` is written by. Without the card everything is read as before.
 
 The rectangle is one INSIDE the region the frames share (`CanvasGeometry`'s `ReachedRect`, about the largest such one), not
-the box around it (`StatsRect`, which statistics and tiles still go by). The two are about the same while the frames are only
-dithered. `ReachedRect` is clipped in double, taking a crossing of an upright or level edge from the edge itself, so that an ulp costs it
+the box around it (`StatsRect`, which statistics still go by; the dataset's tiles are laid out in `ReachedRect` too, #2980). The two are about the
+same while the frames are only dithered. `ReachedRect` is clipped in double, taking a crossing of an upright or level edge from the edge itself, so that an ulp costs it
 no row, and without a tolerance: the warp samples
 nothing outside a frame, so a pixel a few thousandths short of one is empty. With a frame turned against the others the box is
 about the whole reference frame: of 10 frames of 3000x2000 with 3 turned by 10 degrees it held 479,097 pixels that not all 10
