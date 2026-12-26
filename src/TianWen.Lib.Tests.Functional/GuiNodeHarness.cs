@@ -125,7 +125,7 @@ internal sealed class GuiNodeHarness : IAsyncDisposable
 
     /// <param name="withFilterWheel">Gives the rig's OTA the fake wheel (L, R, G, B; focus offsets 0, +20, 0, -15), as a mono camera's.</param>
     public static async Task<GuiNodeHarness> StartAsync(ITestOutputHelper output, CancellationToken ct, bool remoteOnScreen = false,
-        bool withFilterWheel = false)
+        bool withFilterWheel = false, IPeerTable? peers = null)
     {
         // First, so the node's own start-up is watched as well: a stall there (8 to 16 s, measured) spends the test's time
         // before its first wait begins, and nothing else in the output would say so (#2023).
@@ -167,7 +167,7 @@ internal sealed class GuiNodeHarness : IAsyncDisposable
                 await hub.ConnectAsync(wheel, ct);
             }
 
-            var gui = ComposeClient(output);
+            var gui = ComposeClient(output, peers);
             var (services, cts, appState, contexts, skyMap, bus, tracker, equipment, planner, session, handler) = gui;
 
             // In the mode of the harness's node (not local-only), whatever the test process's environment says.
@@ -193,7 +193,7 @@ internal sealed class GuiNodeHarness : IAsyncDisposable
     /// The GUI's client half as a window composes it, connected to no node yet: its signal handler and the states it
     /// writes, over an empty sky, no comets and no plate solver. This harness's, and a probe's on a real tianwen-server.
     /// </summary>
-    internal static GuiClient ComposeClient(ITestOutputHelper output)
+    internal static GuiClient ComposeClient(ITestOutputHelper output, IPeerTable? peers = null)
     {
         // An empty sky for the planner: a full recompute walks every visible cell of the catalogue's grid.
         var catalog = Substitute.For<ICelestialObjectDB>();
@@ -217,7 +217,7 @@ internal sealed class GuiNodeHarness : IAsyncDisposable
             .AddSingleton(Substitute.For<IPlateSolverFactory>())
             .BuildServiceProvider();
 
-        var appState = new GuiAppState();
+        var appState = new GuiAppState { PeerTable = peers };
         var contexts = new ViewContexts();
         var skyMap = new SkyMapState();
         var bus = new SignalBus();
@@ -340,6 +340,7 @@ internal sealed class GuiNodeHarness : IAsyncDisposable
             NodeId = nodeId,
             Alias = "Observatory",
             LastAddress = node.Transport.BaseAddress.ToString(),
+            Paired = paired,
         };
         // As after a pairing: this window holds the rig's key, so its connection is encrypted from the first request on. The
         // node grants the window's own key only when the test says so (GrantAsync).

@@ -25,10 +25,16 @@ public class RigKeysTests
     {
         public Dictionary<string, string> Kept { get; } = [];
 
+        public bool Refuses { get; init; }
+
         public string? Get(string key) => Kept.GetValueOrDefault(key);
 
         public void Set(string key, string? value)
         {
+            if (Refuses)
+            {
+                throw new IOException("The store takes nothing");
+            }
             if (value is null)
             {
                 Kept.Remove(key);
@@ -39,6 +45,8 @@ public class RigKeysTests
             }
         }
     }
+
+    private static readonly string Name = ICredentialStore.KeyFor($"tianwen-node-{NodeId}", "grant");
 
     private static RigKeys Keys(ICredentialStore? store) =>
         new RigKeys(store, new DirectoryInfo(Path.Combine("no", "such", "folder")), new FakeTimeProviderWrapper(), NullLogger.Instance);
@@ -59,11 +67,35 @@ public class RigKeysTests
     public void ATokenKeptFromBeforePairingIsDropped()
     {
         var store = new MemoryStore();
-        store.Kept[ICredentialStore.KeyFor($"tianwen-node-{NodeId}", "grant")] = "0f1e2d3c4b5a69788796a5b4c3d2e1f0";
+        // LAN.Lib's bearer token: 32 random bytes in base64url.
+        store.Kept[Name] = "Pz3kV9n0-4bXcQ7_dLmT2sYhJ8aWfR1uGoE5iKtZxAM";
 
         Keys(store).KeyOf(NodeId).ShouldBeNull();
 
         store.Kept.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void AnEntryInAFormThisVersionDoesNotKnowStaysAndIsNoKey()
+    {
+        var store = new MemoryStore();
+        store.Kept[Name] = "ed25519.AAAAC3NzaC1lZDI1NTE5";
+
+        Keys(store).KeyOf(NodeId).ShouldBeNull();
+
+        store.Kept.ShouldContainKeyAndValue(Name, "ed25519.AAAAC3NzaC1lZDI1NTE5");
+    }
+
+    [Fact]
+    public void AKeyTheStoreWouldNotTakeIsHeldWhileTheProgramRuns()
+    {
+        var keys = Keys(new MemoryStore { Refuses = true });
+        using var rig = LanDeviceKey.Create();
+
+        keys.Keep(NodeId, rig.Public);
+
+        keys.KeyOf(NodeId).ShouldBe(rig.Public);
+        keys.TransportFor(NodeId, Address).IsEncrypted.ShouldBeTrue();
     }
 
     [Fact]

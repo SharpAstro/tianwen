@@ -324,6 +324,44 @@ public class HomeSharingTests
         ]).ShouldBe(["East pier", "ROOF-PC", "192.168.1.22", "SHED-PC"]);
     }
 
+    [Fact]
+    public void WhileAPairingIsOpenEveryRigIsNamedAsAPairingNamesOneAndTheNamesComeBack()
+    {
+        var other = Guid.NewGuid();
+        var second = Card("Type the code 771204 at the pier", local: false, viewed: false, new RigSharing(false, ControlAsk.None, null), other)
+            with { PairingTitle = "SHED-PC" };
+        var asking = Card("Observatory", local: false, viewed: true, Asking(new PairingCodeField(), "ROOF-PC"), Observatory) with { PairingTitle = "ROOF-PC" };
+
+        using var renderer = new TextCapturingRenderer(1600, 1000);
+        Draw(renderer, [asking, second]);
+
+        renderer.Texts.ShouldContain(t => t.Text == "ROOF-PC");
+        renderer.Texts.ShouldContain(t => t.Text == "SHED-PC");
+        renderer.Texts.ShouldNotContain(t => t.Text.Contains("771204") || t.Text == "Observatory");
+
+        using var after = new TextCapturingRenderer(1600, 1000);
+        Draw(after, [asking with { Sharing = new RigSharing(false, ControlAsk.None, null) }, second]);
+
+        after.Texts.ShouldContain(t => t.Text == "Observatory");
+        after.Texts.ShouldNotContain(t => t.Text == "SHED-PC");
+    }
+
+    [Fact]
+    public void NoTwoRigsStandUnderOneTitle()
+    {
+        static LanPeer Rig(string node, string machine, string address) =>
+            new LanPeer(node, "tianwen-server", "Observatory", new IPEndPoint(IPAddress.Parse(address), 1888), node, machine, 1,
+                new Dictionary<string, string>(), DateTimeOffset.UnixEpoch);
+        var paired = new RemoteRigBinding { BindingId = Guid.NewGuid(), NodeId = "mine", Alias = "Observatory", Paired = true };
+
+        var (bound, peers) = RigNames.Titles([paired], [Rig("other", "SHED-PC", "192.168.1.30"), Rig("mine", "ROOF-PC", "192.168.1.20")]);
+
+        bound[paired.BindingId].ShouldBe("Observatory", "the rig already bound keeps its title");
+        peers[0].ShouldNotBe("Observatory");
+        peers[0].ShouldContain("SHED-PC");
+        peers[1].ShouldBe("Observatory");
+    }
+
     private static void Draw(TextCapturingRenderer renderer, ImmutableArray<RigCard> cards)
     {
         var tab = new HomeTab<RgbaImage>(renderer) { DpiScale = 1f, FontPath = AppFace.Text, Bus = new SignalBus() };
