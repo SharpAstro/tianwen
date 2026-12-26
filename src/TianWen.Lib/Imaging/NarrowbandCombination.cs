@@ -6,9 +6,11 @@ using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
+using TianWen.Lib.Geometry;
 using TianWen.Lib.Imaging.Enhancement;
 using TianWen.Lib.Imaging.StarRemoval;
 using TianWen.Lib.Stat;
+
 
 namespace TianWen.Lib.Imaging;
 
@@ -696,7 +698,8 @@ public static class NarrowbandCombination
     public static Image AddLine(Image broadband, Image pureLine, double weight)
     {
         var median = FiniteMedian(pureLine.GetChannelSpan(0));
-        return Combine(broadband, pureLine, (a, b) => (float)(a + (weight * (b - median))));
+        var added = Combine(broadband, pureLine, (a, b) => (float)(a + (weight * (b - median))));
+        return added.WithStackSection(PixelRect.Empty); // two stacks, two areas
     }
 
     /// <summary>One colour image from three mono masters on one grid, the red master's metadata, the largest of their

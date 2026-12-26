@@ -774,7 +774,7 @@ public static class DatasetBuildRunner
                             coverage: reg.Coverage,
                             badPixelMask: reg.BadPixelMask,
                             standardError: reg.StandardError,
-                            stackSection: reg.StatsRect))
+                            stackSection: reg.ReachedRect))
                         {
                             mastersRetained++;
                             timings.Record(RetainStage, retainStart, items: 1,
@@ -903,7 +903,7 @@ public static class DatasetBuildRunner
                             coverage: side.Coverage,
                             badPixelMask: side.BadPixelMask,
                             standardError: side.StandardError,
-                            stackSection: side.StatsRect))
+                            stackSection: side.ReachedRect))
                         {
                             mastersRetained++;
                         }

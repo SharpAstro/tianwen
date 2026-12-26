@@ -63,7 +63,9 @@ internal static class CanvasGeometry
     /// For each transform, computes the canvas-space AABB ("footprint") of
     /// the warped source rectangle. Also computes the convex intersection
     /// of all warped quads and returns its AABB as <c>StatsRect</c> -- the
-    /// region where every frame contributes, useful for stretch statistics.
+    /// box of the region where every frame contributes, useful for stretch statistics. That box is that region
+    /// only where no frame is turned against the others: <c>ReachedRect</c> is the largest rectangle that lies
+    /// INSIDE it, the one to state as reached by every frame and to crop to (#2952).
     /// </summary>
     /// <param name="transforms">Per-frame reference-space affine matrices.
     /// Must already be left-multiplied or composed with <paramref name="canvasShift"/>
@@ -75,7 +77,7 @@ internal static class CanvasGeometry
     /// <param name="footprintMargin">Whole pixels every footprint (not the stats rect) is widened by: a colour plane placed on
     /// green by its own shift (<see cref="ChannelShifts"/>, #1993) lands up to that far outside the quad the transform alone
     /// draws, and a footprint-staged strategy writes nothing outside its footprint.</param>
-    public static (List<PixelRect> Footprints, PixelRect StatsRect)
+    public static (List<PixelRect> Footprints, PixelRect StatsRect, PixelRect ReachedRect)
         ComputeFootprintsAndStatsRect(
             IReadOnlyList<Matrix3x2> transforms,
             Matrix3x2 canvasShift,
@@ -148,7 +150,99 @@ internal static class CanvasGeometry
             var rh = (int)MathF.Floor(yMax) - ry;
             statsRect = new PixelRect(rx, ry, Math.Max(0, rw), Math.Max(0, rh));
         }
-        return (footprints, statsRect);
+        return (footprints, statsRect, LargestRectangleInside(intersectionPoly));
+    }
+
+    /// <summary>
+    /// The largest axis-aligned rectangle of whole pixels inside a convex polygon; empty where it holds none.
+    /// </summary>
+    /// <remarks>
+    /// A convex polygon's lower edge is a convex function of x and its upper edge a concave one, so a rectangle from
+    /// column <c>x0</c> to <c>x1</c> lies inside it exactly when it does at those two columns. For a left edge the area
+    /// then rises to one peak and falls as the right edge moves out, so the right edge is found by bisection.
+    /// </remarks>
+    private static PixelRect LargestRectangleInside(List<Vector2> polygon)
+    {
+        if (polygon.Count < 3)
+        {
+            return PixelRect.Empty;
+        }
+
+        float xMin = float.PositiveInfinity, xMax = float.NegativeInfinity;
+        foreach (var v in polygon)
+        {
+            xMin = MathF.Min(xMin, v.X);
+            xMax = MathF.Max(xMax, v.X);
+        }
+
+        var first = (int)MathF.Ceiling(xMin);
+        var columns = (int)MathF.Floor(xMax) - first + 1;
+        if (columns < 2)
+        {
+            return PixelRect.Empty;
+        }
+
+        // The polygon's lowest and highest y at every whole column.
+        var low = new float[columns];
+        var high = new float[columns];
+        low.AsSpan().Fill(float.PositiveInfinity);
+        high.AsSpan().Fill(float.NegativeInfinity);
+        for (var e = 0; e < polygon.Count; e++)
+        {
+            var a = polygon[e];
+            var b = polygon[(e + 1) % polygon.Count];
+            var from = Math.Max(0, (int)MathF.Ceiling(MathF.Min(a.X, b.X)) - first);
+            var to = Math.Min(columns - 1, (int)MathF.Floor(MathF.Max(a.X, b.X)) - first);
+            for (var i = from; i <= to; i++)
+            {
+                // An upright edge spans its two ends at its one column.
+                var (y0, y1) = a.X == b.X
+                    ? (MathF.Min(a.Y, b.Y), MathF.Max(a.Y, b.Y))
+                    : EdgeAt(a, b, first + i);
+                low[i] = MathF.Min(low[i], y0);
+                high[i] = MathF.Max(high[i], y1);
+            }
+        }
+
+        var best = PixelRect.Empty;
+        long bestArea = 0;
+        for (var left = 0; left < columns - 1; left++)
+        {
+            int lo = left + 1, hi = columns - 1;
+            while (lo < hi)
+            {
+                var mid = (lo + hi) / 2;
+                if (Area(left, mid) < Area(left, mid + 1))
+                {
+                    lo = mid + 1;
+                }
+                else
+                {
+                    hi = mid;
+                }
+            }
+
+            var top = (int)MathF.Ceiling(MathF.Max(low[left], low[lo]));
+            var height = (int)MathF.Floor(MathF.Min(high[left], high[lo])) - top;
+            var area = (long)(lo - left) * height;
+            if (height > 0 && area > bestArea)
+            {
+                bestArea = area;
+                best = new PixelRect(first + left, top, lo - left, height);
+            }
+        }
+
+        return best;
+
+        // Not rounded to whole rows: rounding would leave steps for the bisection to stop on.
+        double Area(int left, int right)
+            => (double)(right - left) * (MathF.Min(high[left], high[right]) - MathF.Max(low[left], low[right]));
+
+        static (float, float) EdgeAt(Vector2 a, Vector2 b, float x)
+        {
+            var y = a.Y + ((b.Y - a.Y) * ((x - a.X) / (b.X - a.X)));
+            return (y, y);
+        }
     }
 
     /// <summary>

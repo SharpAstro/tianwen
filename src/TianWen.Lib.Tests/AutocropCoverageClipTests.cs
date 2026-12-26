@@ -1,3 +1,5 @@
+using System;
+using System.Numerics;
 using Shouldly;
 using TianWen.Lib.Geometry;
 using TianWen.Lib.Imaging;
@@ -179,6 +181,45 @@ public class AutocropCoverageClipTests
 
         Stated().Crop(new PixelRect(0, 0, 40, 30)).ImageMeta.StackSection.ShouldBe(new PixelRect(4, 4, 36, 26));
         Stated().Crop(new PixelRect(0, 0, 4, 4)).ImageMeta.StackSection.ShouldBeNull("nothing of the area is left");
+    }
+
+    /// <summary>
+    /// With a sub turned against the others, the box around what every sub reaches holds corners that not all of them do
+    /// (#2952): what is stated and cropped to lies inside it.
+    /// </summary>
+    [Theory]
+    [InlineData(0f)]
+    [InlineData(2f)]
+    [InlineData(10f)]
+    [InlineData(178f)]
+    public void TheReachedAreaLiesInEveryTurnedFrame(float degrees)
+    {
+        const int Width = 3000, Height = 2000;
+        var turned = Matrix3x2.CreateRotation(float.DegreesToRadians(degrees), new Vector2(Width / 2f, Height / 2f));
+        Matrix3x2[] transforms = [Matrix3x2.Identity, Matrix3x2.CreateTranslation(3.4f, -2.6f), turned];
+
+        var (_, box, reached) = CanvasGeometry.ComputeFootprintsAndStatsRect(
+            transforms, Matrix3x2.Identity, Width, Height, Width, Height);
+
+        foreach (var transform in transforms)
+        {
+            Matrix3x2.Invert(transform, out var back).ShouldBeTrue();
+            foreach (var (x, y) in new[] { (reached.X, reached.Y), (reached.Right, reached.Y), (reached.X, reached.Bottom), (reached.Right, reached.Bottom) })
+            {
+                var source = Vector2.Transform(new Vector2(x, y), back);
+                source.X.ShouldBeInRange(-0.01f, Width + 0.01f);
+                source.Y.ShouldBeInRange(-0.01f, Height + 0.01f);
+            }
+        }
+
+        // And it is no smaller than it has to be: the frame shrunk by what the turn takes off a side is such a rectangle too.
+        var taken = (int)(Width / 2f * MathF.Abs(MathF.Sin(float.DegreesToRadians(degrees)))) + 4;
+        ((long)reached.Width * reached.Height).ShouldBeGreaterThanOrEqualTo((long)(Width - (2 * taken)) * (Height - (2 * taken)));
+        ((long)reached.Width * reached.Height).ShouldBeLessThanOrEqualTo((long)box.Width * box.Height);
+        if (degrees == 0f)
+        {
+            reached.ShouldBe(box);
+        }
     }
 
     private static Image Plane(System.Func<int, int, float> valueAt)
