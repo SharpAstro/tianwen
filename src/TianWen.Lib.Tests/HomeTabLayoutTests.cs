@@ -27,6 +27,38 @@ namespace TianWen.Lib.Tests
         /// <summary>
         /// Fixed clock, so a flip countdown is assertable without waiting for one.
         /// </summary>
+        /// <summary>
+        /// #2981: why a rig is not talked to is a sentence, longer than a card, so the whole of it is the status line's
+        /// hover. At the narrowest card and a wide one; TIANWEN_KEEP_TEST_OUTPUT=1 keeps the renders, to be looked at.
+        /// </summary>
+        [Theory]
+        [InlineData(244, 1f)]
+        [InlineData(366, 1.5f)]
+        [InlineData(1600, 1f)]
+        public void ARefusedRigsCardCarriesTheWholeReasonOnItsHover(int width, float dpiScale)
+        {
+            using var renderer = new RgbaImageRenderer((uint)width, (uint)(900 * dpiScale));
+            var reason = RemoteRigActions.DescribeContact(
+                new NodeContact(NodeContactState.NotAnswering, null, NodeContactRefusal.AnotherKey), binding: null, Now)
+                .ShouldNotBeNull();
+            var tab = new HomeTab<RgbaImage>(renderer) { DpiScale = dpiScale, FontPath = AppFace.Text };
+            var cards = ImmutableArray.Create(
+                Card("Backyard observatory, the big refractor") with { Status = reason, IsOnline = false },
+                Card("Roof"));
+
+            tab.Render(new GuiAppState { HomeCards = cards, HomeBoardView = HomeBoardView.Cards },
+                new RectF32(0, 0, renderer.Width, renderer.Height), Now);
+
+            if (Environment.GetEnvironmentVariable("TIANWEN_KEEP_TEST_OUTPUT") == "1")
+            {
+                System.IO.File.WriteAllBytes(
+                    System.IO.Path.Combine(AppContext.BaseDirectory, $"hometab-refused-{width}-{dpiScale:0.0}.png"),
+                    PngWriter.Encode(renderer.Surface.Pixels, renderer.Surface.Width, renderer.Surface.Height));
+            }
+
+            tab.GetRegisteredRegions().Where(r => r.Tooltip == reason).ShouldHaveSingleItem();
+        }
+
         private static readonly DateTimeOffset Now = new DateTimeOffset(2026, 7, 29, 22, 0, 0, TimeSpan.Zero);
 
         internal static RigCard Card(
