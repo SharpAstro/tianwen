@@ -153,8 +153,14 @@ public sealed class InjectionPopulation
     /// <summary>Subtracted sites the population knows.</summary>
     public int Sites => _sites.Length;
 
-    /// <summary>Subtracted sites a cell's count is taken over: every site but the lobes, which come with their stars.</summary>
+    /// <summary>Subtracted sites a cell's count is taken over: every site but the lobes, which come with their stars, and the stars that are
+    /// <see cref="TooFaint"/>.</summary>
     public int CountedSites => _countedSites.Length;
+
+    /// <summary>Unsaturated stars of the table under the faintest one that is drawn: the faint stars' floor, or without one
+    /// <see cref="LuminosityFunction.DetectionSigma"/>. The builder takes them on the star catalogue's word (#2903), down to a fraction of the noise. They are
+    /// neither drawn nor counted, and still are sites.</summary>
+    public int TooFaint { get; private init; }
 
     /// <summary>Unsaturated stars the brightness is drawn from.</summary>
     public int AmplitudePool => _amplitudes.Length;
@@ -343,17 +349,19 @@ public sealed class InjectionPopulation
             }
         }
         bool IsLobe(int k) => parentOf is not null && parentOf[k] >= 0;
+        // The faintest star that is drawn. The table held none under the finder's 5 noises until it held the catalogue's (#2903): up to a third of a photo's
+        // rows are under it since, and nobody can see one drawn there, so no remover can learn to take it.
+        var faintest = faintFloor ?? LuminosityFunction.DetectionSigma;
+        bool IsTooFaint(int k) => !catalogue[k].Saturated && catalogue[k].Significance < faintest;
         ImmutableArray<Lobe> LobesOf(int k) => carried.TryGetValue(k, out var list) ? [.. list] : [];
         var refused = Enumerable.Range(0, catalogue.Length)
             .Count(k => Usable(catalogue[k], channels) && !catalogue[k].Saturated && catalogue[k].ChannelAmplitudes.Max() > 0 && Diverged(catalogue[k], clip));
-        var countedSites = Enumerable.Range(0, catalogue.Length)
-            .Where(k => catalogue[k].Outcome == StarFitOutcome.Subtracted && !IsLobe(k))
-            .Select(k => ((double)catalogue[k].X, (double)catalogue[k].Y))
-            .ToArray();
-        var saturatedSites = Enumerable.Range(0, catalogue.Length)
-            .Count(k => catalogue[k].Outcome == StarFitOutcome.Subtracted && catalogue[k].Saturated && !IsLobe(k));
+        var starRows = Enumerable.Range(0, catalogue.Length).Where(k => catalogue[k].Outcome == StarFitOutcome.Subtracted && !IsLobe(k)).ToArray();
+        var countedRows = starRows.Where(k => !IsTooFaint(k)).ToArray();
+        var countedSites = countedRows.Select(k => ((double)catalogue[k].X, (double)catalogue[k].Y)).ToArray();
+        var saturatedSites = countedRows.Count(k => catalogue[k].Saturated);
         var poolRows = Enumerable.Range(0, catalogue.Length)
-            .Where(k => catalogue[k] is var s && Usable(s, channels) && !s.Saturated && s.ChannelAmplitudes.Max() > 0 && !IsLobe(k) && !Diverged(s, clip))
+            .Where(k => catalogue[k] is var s && Usable(s, channels) && !s.Saturated && s.ChannelAmplitudes.Max() > 0 && !IsLobe(k) && !IsTooFaint(k) && !Diverged(s, clip))
             .ToArray();
         var amplitudes = poolRows
             .Select(k => new PoolStar([.. catalogue[k].ChannelAmplitudes.Select(a => Math.Max(0.0, a) * scale)], [], LobesOf(k), catalogue[k].Significance))
@@ -560,10 +568,7 @@ public sealed class InjectionPopulation
         if (faintFloor is { } floor)
         {
             // Fitted on the counted sites, the stars a cell's count is taken over, so the extra count is in the same units.
-            var counted = Enumerable.Range(0, catalogue.Length)
-                .Where(k => catalogue[k].Outcome == StarFitOutcome.Subtracted && !IsLobe(k))
-                .Select(k => catalogue[k].Significance)
-                .ToArray();
+            var counted = countedRows.Select(k => catalogue[k].Significance).ToArray();
             luminosity = LuminosityFunction.Fit(counted, floor)
                 ?? throw new InvalidOperationException(
                     $"the plate's catalogue holds fewer than {LuminosityFunction.MinFitStars} stars from {LuminosityFunction.FitLowSigma} to {LuminosityFunction.FitHighSigma} sigma to fit a luminosity function to");
@@ -587,7 +592,7 @@ public sealed class InjectionPopulation
         }
 
         return new InjectionPopulation(width, height, channels, absent, psf.ToArray(), sites, countedSites, amplitudes, saturated, fallbackClips,
-            moments.ToArray(), field) { Refused = refused, _shape = shape, _luminosity = luminosity, _faintColours = faintColours, _wingClamp = wingClamp, _outerHalo = outerHalo, HaloOverPlateStars = haloOverPlateStars,
+            moments.ToArray(), field) { Refused = refused, TooFaint = starRows.Length - countedRows.Length, _shape = shape, _luminosity = luminosity, _faintColours = faintColours, _wingClamp = wingClamp, _outerHalo = outerHalo, HaloOverPlateStars = haloOverPlateStars,
             BrightMeasured = brightMeasured, BrightFellBack = brightFellBack, BrightSessionFellBack = brightSessionFellBack,
             _saturatedShare = countedSites.Length > 0 ? saturatedSites / (double)countedSites.Length : 0.0 };
     }

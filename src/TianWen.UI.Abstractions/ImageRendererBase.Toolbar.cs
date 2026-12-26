@@ -1781,14 +1781,9 @@ namespace TianWen.UI.Abstractions
                 return disabled ? GuiTheme.Mix(seen, look.Fill, 0.5f) : seen;
             }
 
-            return new Swatches(Seen(BayerSwatchRed), Seen(BayerSwatchGreen), Seen(BayerSwatchBlue), GuiTheme.Mix(look.Fill, look.Ink, 0.25f));
+            var (red, green, blue) = ViewerTheme.ChannelMarks;
+            return new Swatches(Seen(red), Seen(green), Seen(blue), GuiTheme.Mix(look.Fill, look.Ink, 0.25f));
         }
-
-        // Muted rather than saturated: the swatch sits in a row of text and must read as a label, not
-        // as an alert.
-        private static readonly RGBAColor32 BayerSwatchRed = RGBAColor32.FromFloat(0.78f, 0.28f, 0.28f, 1f);
-        private static readonly RGBAColor32 BayerSwatchGreen = RGBAColor32.FromFloat(0.36f, 0.70f, 0.36f, 1f);
-        private static readonly RGBAColor32 BayerSwatchBlue = RGBAColor32.FromFloat(0.34f, 0.46f, 0.82f, 1f);
 
         /// <summary>
         /// What a button does and the key that does it. Declared beside the label because it is the other

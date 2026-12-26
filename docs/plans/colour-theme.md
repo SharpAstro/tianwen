@@ -610,7 +610,8 @@ black or a white picture showing through, its headings were 4.0:1 in Light and i
 
 `NoScreenSpendsBlueAtNight` reads the pixels of every screen the sweep draws, which `NightSpendsNoBlue` (the palette alone) could
 not: a cooling chart on a ground of its own had kept its blue-black there, and was a black slab in Light. It began with a running
-session's view, and has read all of them since 2026-12-25 but the guider's, whose graph keeps its two hues.
+session's view, and has read all of them since 2026-12-25. Two things in them may have blue, by what is decided here: the three dials of
+the white balance, and the two numbers written in the colours of the guide graph's traces.
 
 ## What is chosen at night, and what has the focus (2026-12-23)
 
@@ -736,10 +737,48 @@ chart and cost about the light of the focus's amber at the most, for the six who
   well; at night that step is another target's colour.
 - **A category that something else tells apart needs no set of its own**: `GuiTheme.InHueAtNight` gives its own light in the night's hue.
   The weather band's fills take it (#2856), where the glyph on each says which weather it is.
+- **The Moon's phase is drawn at night, not an emoji** (`MoonPhaseDisc`, which the night calendar's cells are drawn with). A tinted glyph is as bright
+  as its own brightest pixels, so a new Moon came out as bright as a full one. What is lit has the colour of the Moon's curve, and a line round the disc
+  is what a new Moon is seen by. By day it is the emoji it was.
 - `AltitudeChartNightTests` holds the measures, and reads the pixels of a chart with nine targets, every weather and the Moon for blue.
 
 The cameras' traces on the Live Session tab were done before this: the accent and the dim ink, where the column says which camera it is. The
 guide graph's two keep the day's, as decided below.
+
+## The viewer at night (2026-12-25)
+
+The picture is the user's own and keeps its colours ("The image is left alone", above). Round it and over it the FITS viewer, and the
+camera's picture on the Live Session tab with it, still had the day's: a grey ground, the red, green and blue of the channels, and the marks
+of a polar alignment. The light of the whole window at night, by the rod index as for the atlas:
+
+| The window | What is left | Where the most of it was |
+|---|---|---|
+| No picture open | 17 % | The grey ground, 81 % |
+| A bright photo in a small window (860 x 640) | 53 % | The histogram, half: where the three curves overlap they made a light grey |
+| The same photo in a large one (1600 x 900) | 86 % | The photo itself, 81 % |
+| A polar alignment (1600 x 900) | 7 % | The grid, which covered the picture (`polar-alignment.md`, "The grid at a pole") |
+
+- **What lies round a picture is black** (`ViewerTheme.Ground`). A host states the day's colour, `CanvasBackground`, and whatever paints the
+  ground asks `CanvasGround`: the pane, the cached layer, which is drawn again when it changes, and a host that clears its window to it, asked
+  before every frame, since the theme can change under a window. The histogram's box is as black, so it has an edge at night, round the box
+  and not on it: its first column is the picture's blacks.
+- **A picture's channels are red, olive and brown** (`ViewerTheme.ChannelMarks` on the toolbar, `HistogramCurves`; #2858). They were searched
+  for as the planner's curves were. The closest two are 27 steps of CIEDE2000 apart, for a fifth of the light of the day's three; in the
+  night's one hue red and blue would be two steps apart. That brown is blue is said by the order they stand in. Each is seen on a button at
+  rest and lit as it is: a mark that is not is moved toward the orange of the ink there (`GuiTheme.SeenOn`), which took a darker red and
+  olive to two oranges. Where curves overlap the histogram draws the stronger of each primary, never the sum, or the overlap would be a
+  yellow brighter than anything on the screen.
+- **The white balance's dials stay red, green and blue**, as said above, and so do the guide graph's traces, the star profile's and the
+  guider's marks on its frame.
+- **The marks of a polar alignment are in `SkyMapColors`**, a day's and a night's column as for the atlas: the refracted pole and its rings
+  olive, the axis red, the correction amber. `PolarAnnotationBuilder` states no colour of its own.
+- **The baked marks need nothing** (#2857 asked): each is drawn in a role of the palette, and the sweep's frame with a mark of every kind and
+  no emoji face has no blue.
+- By day one word changed: "Quality:" in Light, whose green was 4.49:1 on the strip with black behind it (`ViewerTheme.ReadableOnPanel`).
+
+`ViewerNightTests` holds what the colours were chosen for. `ViewerNightGpuTests` reads the viewer as the GPU draws it, with a histogram, a
+grid, the stars found and a polar alignment, which the sweep's surface does not draw. It found that a tick on a button had a line of white
+under it, by day too: `SharpAstro.SdlVulkan` guessed from each pixel whether a glyph has colours of its own (fixed in its 9.4).
 
 ## Decisions taken
 
@@ -762,14 +801,22 @@ guide graph's two keep the day's, as decided below.
   2026-12-19); its alternatives, a monochrome fallback or shapes drawn by hand, traded a legible icon for a compliant one, and the
   tint keeps both. `GuiTheme.NightPalette.ColorGlyphTint` is `new GlyphTint(ContentBg, Accent)`: black up to the accent, both
   named by role, so a glyph keeps its shape and its light and dark and takes Night's one hue. Chosen by its rod index
-  (`tools/theme-mocks.py`'s weights) over tianwen's emoji: 8.7 % of what the full-colour emoji cost today. SeparatorStrong to
-  Accent (10.8 %) is the fallback if the darkest outlines are lost at the mount. It is the same Accent tint the orrery backdrop and
+  (`tools/theme-mocks.py`'s weights) over tianwen's emoji: 8.7 % of what the full-colour emoji cost then. SeparatorStrong to
+  Accent (10.8 % then) is the fallback if the darkest outlines are lost at the mount. It is the same Accent tint the orrery backdrop and
   planet bodies are drawn in. Light and Dark state no tint, so their emoji keep their own colours.
   - **The wiring:** the palette states the tint, and the frame calls DIR.Lib's `Renderer.UsePalette` where it picks its palette
     (`VkGuiRenderer.Render` right after `BeginFrame`, before the tab content paints; `VkPlannerTab` on the renderer of its altitude
     chart). No app sets a renderer's tint itself (SharpAstro/.github#33, #35); `GlyphTintSourceTests` holds it. Files written
     to disk (`AnnotatedRasterExport`, `ReportChart`) keep the glyphs' own colours; the web host takes the tint with
     SharpAstro/WebGl.Renderer#28.
+  - **An icon has to be read at night, not only be in its hue** (2026-12-26). The tests asked for the hue, which a glyph that is nearly
+    black has too: of the emoji that the UI draws twelve had less than a quarter of their solid pixels in a colour with 3:1 on a selected
+    row, the tabs of the sky map (1.4:1) and of the session setup among them, and a first repair of the emoji's edges made it worse with
+    every test green. SharpAstro.Fonts 3.4 lifts each glyph until a quarter of those pixels is 0.7 of the way to the accent, 3.1:1 on a
+    selected row and 3.9:1 on black. By that the house of the side bar lost its roof and the target its outer ring, so 3.5 draws all but
+    the darkest 0.15 of a glyph 0.4 of the way or further (1.5:1 on a selected row), but for what is less bright than that beside its
+    brightest part. The icons' light is 10.3 % of the full colours' for both. `EveryEmojiIsSeenAtNightTests` reads the emoji from the
+    sources of the UI and asks for the bright quarter and for the outline on every ground they can rest on.
   - Tracked by #2848.
 
 ## Moved from CLAUDE.md, 2026-11-15

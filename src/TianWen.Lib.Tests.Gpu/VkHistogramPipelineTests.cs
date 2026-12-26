@@ -3,6 +3,7 @@ using SharpAstro.Raster;
 using SdlVulkan.Renderer;
 using Shouldly;
 using System;
+using TianWen.UI.Abstractions;
 using TianWen.UI.Shared;
 using Vortice.Vulkan;
 using Xunit;
@@ -100,14 +101,55 @@ public sealed class VkHistogramPipelineTests(VkHistogramGpuFixture gpuFixture, I
     }
 
     /// <summary>
+    /// The curves have the colours they are given, and where they overlap the stronger of each primary is drawn, never the sum: at night two of the three are olive and
+    /// brown, whose sum is a yellow brighter than anything else on the screen.
+    /// </summary>
+    [Fact]
+    public void Histogram_TheCurvesAreInTheirColoursAndAnOverlapIsNoLighter()
+    {
+        if (!gpuFixture.VulkanAvailable)
+        {
+            Assert.Skip($"Vulkan runtime not available ({gpuFixture.UnavailableReason})");
+            return;
+        }
+
+        var (red, green, blue) = (new float[HistogramBins], new float[HistogramBins], new float[HistogramBins]);
+        (red[100], green[250], blue[400]) = (1f, 1f, 1f);
+        // One column of all three, the shortest in front of the taller ones.
+        (red[300], green[300], blue[300]) = (1f, 0.75f, 0.5f);
+        var curves = new ViewerTheme.ChannelColors(new RGBAColor32(200, 0, 0, 255), new RGBAColor32(100, 120, 0, 255), new RGBAColor32(160, 110, 40, 255));
+        var gpu = RenderHistogramGpu(red, green, blue, curves);
+
+        RGBAColor32 At(int x, float height)
+        {
+            var i = (((int)(Height * (1f - height)) * Width) + x) * 4;
+            return new RGBAColor32(gpu[i], gpu[i + 1], gpu[i + 2], 255);
+        }
+
+        // Seven tenths of the colour on black, which is how opaque a curve is.
+        static void IsAbout(RGBAColor32 seen, int r, int g, int b, string what)
+        {
+            int[] off = [Math.Abs(seen.Red - (r * 7 / 10)), Math.Abs(seen.Green - (g * 7 / 10)), Math.Abs(seen.Blue - (b * 7 / 10))];
+            off.ShouldAllBe(static d => d <= 1, $"{what}: {seen}");
+        }
+
+        IsAbout(At(100, 0.5f), 200, 0, 0, "red alone");
+        IsAbout(At(250, 0.5f), 100, 120, 0, "green alone");
+        IsAbout(At(400, 0.5f), 160, 110, 40, "blue alone");
+        IsAbout(At(300, 0.9f), 200, 0, 0, "over the other two, red alone");
+        IsAbout(At(300, 0.6f), 200, 120, 0, "red and green");
+        IsAbout(At(300, 0.25f), 200, 120, 40, "all three");
+    }
+
+    /// <summary>
     /// Marshals onto the fixture's owning thread. These tests pass today only because xUnit happens to
     /// run the class ctor and its methods on one thread; the device asserts single-owner submission, so
     /// relying on that is a flake waiting for a scheduling change rather than a working arrangement.
     /// </summary>
-    private byte[] RenderHistogramGpu(float[] hist0, float[] hist1, float[] hist2)
-        => gpuFixture.Invoke(() => RenderHistogramGpuCore(hist0, hist1, hist2));
+    private byte[] RenderHistogramGpu(float[] hist0, float[] hist1, float[] hist2, ViewerTheme.ChannelColors? curves = null)
+        => gpuFixture.Invoke(() => RenderHistogramGpuCore(hist0, hist1, hist2, curves ?? ViewerTheme.HistogramCurves));
 
-    private unsafe byte[] RenderHistogramGpuCore(float[] hist0, float[] hist1, float[] hist2)
+    private unsafe byte[] RenderHistogramGpuCore(float[] hist0, float[] hist1, float[] hist2, ViewerTheme.ChannelColors curves)
     {
         // Reuse the class fixture's single Vulkan stack (created once; see VkHistogramGpuFixture).
         var ctx = gpuFixture.Ctx!;
@@ -126,7 +168,7 @@ public sealed class VkHistogramPipelineTests(VkHistogramGpuFixture gpuFixture, I
         renderer.BeginOffscreenFrame(Black).ShouldBeTrue();
         var cmd = renderer.CurrentCommandBuffer;
         // logPeak/linearPeak both = 1 so a bin value of 1.0 maps to a full-height bar.
-        pipeline.UpdateHistogramUBO(cmd, channelCount: 3, logPeak: 1.0f, linearPeak: 1.0f, logScale: false);
+        pipeline.UpdateHistogramUBO(cmd, channelCount: 3, logPeak: 1.0f, linearPeak: 1.0f, logScale: false, curves);
         pipeline.RecordHistogramDraw(cmd, ctx, 0, 0, Width, Height, Width, Height);
         renderer.EndOffscreenFrame();
         return ctx.ReadbackOffscreenRgba();

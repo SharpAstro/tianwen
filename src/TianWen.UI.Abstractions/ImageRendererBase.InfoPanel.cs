@@ -146,7 +146,7 @@ namespace TianWen.UI.Abstractions
                     for (var i = 0; i < readout.Lines.Length; i++)
                     {
                         grade.Add(WrappedText(readout.Lines[i], i == 0 && readout.Shown is { } shown
-                            ? LightGradeColours.Colour(ViewerTheme.Palette, shown)
+                            ? ViewerTheme.ReadableOnPanel(LightGradeColours.Colour(ViewerTheme.Palette, shown))
                             : body));
                     }
                     if (readout.BestName is { } bestName)

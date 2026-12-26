@@ -277,7 +277,21 @@ The FITS viewer's grid, objects and star marks follow at night; the photo under 
 
 **The planner's curves have colours for the night.** They went on in blue, purple and teal. At night they are amber, red, olive, orange, yellow and brown,
 which are easier to tell apart than the day's six and cost under half their light. The selected one is drawn twice as wide as the others. The weather
-band above them has no blue any more either (#2856).
+band above them has no blue any more either (#2856). The Moon at the top of its curve shows its phase at night too: as an emoji in orange, a new Moon had
+looked like a full one. On a very tall chart (a 4K screen at 100 %) no hour or name runs into it any more, by day either.
+
+**A picture has black round it at night.** The FITS viewer and the camera's picture on the Live Session tab had the day's grey there, four fifths of the
+light of a viewer with no picture open. Red, green and blue are red, olive and brown at night, on the toolbar's buttons (#2858) and in the histogram, which
+was the brightest thing beside a dark picture. The marks of a polar alignment have colours for the night too. The picture itself keeps its colours, as the dials of
+the white balance do.
+
+**Every emoji can be read at night.** Twelve of those that the app draws could not, the icons of the sky map and of the session setup among them: but for a
+few bright spots they were nearly black. By day an emoji has no dark line round it any more.
+
+**A polar alignment can be seen under its grid,** by day and at night. The lines of right ascension stood so close at a pole that they covered the camera's
+picture in blue, with a green bar of hours at its top and bottom. They are as far apart now as the lines of declination, at a pole as anywhere, and where they
+are seconds of time apart their hours say the seconds: in a narrow picture lines beside each other had read the same. The names of the poles, the rings and the
+centre of rotation no longer lie over each other or run out of the picture. A tick or a star on a button has no white line at its edge any more.
 
 **At night what is chosen has an orange edge and orange words on a dark ground.** It was a patch of dark orange whose words were hard to read (2.9:1, now
 6.8:1): the chosen one of a few, a button of the viewer that is on, the slot being filled on the Equipment tab, the planner's rating filter. The buttons that

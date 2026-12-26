@@ -1,4 +1,5 @@
 using SdlVulkan.Renderer;
+using SharpAstro.Raster;
 using TianWen.Lib.Imaging;
 using TianWen.UI.Abstractions;
 using Vortice.Vulkan;
@@ -50,9 +51,9 @@ public sealed unsafe class VkFitsImagePipeline : IDisposable
     public const int UboSlotPaneGrid = 2;
 
     /// <summary>
-    /// std140 HistogramUBO: 4 x int/float fields = 16 bytes.
+    /// std140 HistogramUBO: 4 x int/float fields = 16 bytes, then a vec4 for each of the three curves.
     /// </summary>
-    private const int HistogramUboSize = 16;
+    private const int HistogramUboSize = 64;
 
     // ------------------------------------------------------------------ Shader sources
 
@@ -1011,17 +1012,29 @@ public sealed unsafe class VkFitsImagePipeline : IDisposable
         => (uint)slot >= StretchUboSlots || _stretchUboChanged[slot];
 
     /// <summary>
-    /// Writes histogram parameters into the persistently-mapped histogram UBO.
+    /// Writes histogram parameters into the persistently-mapped histogram UBO. A picture of one channel has the colour of its curve in the first of
+    /// <paramref name="curves"/>.
     /// </summary>
     public void UpdateHistogramUBO(
         VkCommandBuffer cmd,
-        int channelCount, float logPeak, float linearPeak, bool logScale)
+        int channelCount, float logPeak, float linearPeak, bool logScale, in ViewerTheme.ChannelColors curves)
     {
         var p = _histogramUboMapped;
         WriteInt(p, 0, channelCount);
         WriteFloat(p, 4, logPeak);
         WriteFloat(p, 8, linearPeak);
         WriteInt(p, 12, logScale ? 1 : 0);
+        WriteCurve(p, 16, curves.Red);
+        WriteCurve(p, 32, curves.Green);
+        WriteCurve(p, 48, curves.Blue);
+
+        void WriteCurve(byte* at, int offset, RGBAColor32 color)
+        {
+            WriteFloat(at, offset, color.RedF);
+            WriteFloat(at, offset + 4, color.GreenF);
+            WriteFloat(at, offset + 8, color.BlueF);
+            WriteFloat(at, offset + 12, 1f);
+        }
     }
 
     /// <summary>

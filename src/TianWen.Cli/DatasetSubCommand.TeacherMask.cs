@@ -103,4 +103,42 @@ internal sealed partial class DatasetSubCommand
         });
         return command;
     }
+
+    /// <summary><c>tianwen dataset teacher-mask-knots</c>: a teacher mask with the small galaxies and knots of nebula left out that the truth plates' builder
+    /// keeps (<see cref="TeacherMaskKnots"/>, #2948).</summary>
+    private Command BuildTeacherMaskKnotsCommand()
+    {
+        var cacheOpt = new Option<string>("--cache") { Description = "The teacher's cache folder, only read.", Required = true };
+        var keepOpt = new Option<string>("--keep") { Description = "The mask to start from (teacher-mask's --out, its .json beside it), only read.", Required = true };
+        var platesOpt = new Option<string[]>("--plates")
+        {
+            Description = "The stores with the truth plates' star tables (dataset starless-plates --out) of the very stacks that the pairs were cut from; the first that has a photo's is taken.",
+            AllowMultipleArgumentsPerToken = true,
+            Required = true,
+        };
+        var outOpt = new Option<string>("--out", "-o") { Description = "The mask to write, outside the cache folder and not --keep; OUT.json beside it.", Required = true };
+        var command = new Command("teacher-mask-knots",
+            "Leave out of a teacher mask what the truth plates keep because the star catalogue has no star there, small galaxies and knots of nebula: "
+            + "the older models whose pictures are the pairs' answers took them for stars.")
+        {
+            Options = { cacheOpt, keepOpt, platesOpt, outOpt },
+        };
+        command.SetAction(async (parseResult, ct) =>
+        {
+            try
+            {
+                var outPath = parseResult.Required(outOpt);
+                var stats = await TeacherMaskKnots.LeaveOutAsync(parseResult.Required(cacheOpt), parseResult.Required(keepOpt), parseResult.Required(platesOpt), outPath, ct);
+                consoleHost.WriteScrollable(string.Create(CultureInfo.InvariantCulture,
+                    $"{stats.Knots} sources that are no stars on {stats.KnotCells} of {stats.Cells} cells, {stats.Px} px out of the loss; written {outPath} and {outPath}.json"));
+                return 0;
+            }
+            catch (Exception ex) when (ex is IOException or InvalidDataException)
+            {
+                consoleHost.WriteError(ex.Message);
+                return 1;
+            }
+        });
+        return command;
+    }
 }

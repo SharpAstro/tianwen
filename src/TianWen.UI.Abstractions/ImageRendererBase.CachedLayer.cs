@@ -1,5 +1,6 @@
 using System;
 using DIR.Lib;
+using SharpAstro.Raster;
 using TianWen.Lib.Astrometry;
 
 namespace TianWen.UI.Abstractions
@@ -62,7 +63,8 @@ namespace TianWen.UI.Abstractions
             int CapacityW, int CapacityH,
             float AnchorOffsetX, float AnchorOffsetY,
             float Zoom, float PaneW, float PaneH,
-            int ImageW, int ImageH, int LayerW, int LayerH);
+            int ImageW, int ImageH, int LayerW, int LayerH,
+            RGBAColor32 Ground);
 
         private CachedLayerSlotState[] _cachedLayerSlots = [];
 
@@ -219,7 +221,8 @@ namespace TianWen.UI.Abstractions
                 AnchorOffsetX: p.OffsetX, AnchorOffsetY: p.OffsetY,
                 Zoom: p.Scale, PaneW: pane.Width, PaneH: pane.Height,
                 ImageW: ImageWidth, ImageH: ImageHeight,
-                LayerW: layerW, LayerH: layerH);
+                LayerW: layerW, LayerH: layerH,
+                Ground: CanvasGround);
             _cachedLayerRenders++;
 
             // What the slot HOLDS is recorded here, before the frame carrying the pass has run. A frame
@@ -367,7 +370,7 @@ namespace TianWen.UI.Abstractions
             // to the pane's own ground and covers the whole pane, so everywhere the picture does not
             // reach -- which is exactly where the sky is worth looking at -- the blit would paint it
             // out. (That clear used to be hard-coded black, which also made the letterbox change
-            // colour with the cache; it is CanvasBackground now, but it still covers the pane, so
+            // colour with the cache; it is CanvasGround now, but it still covers the pane, so
             // this stand-down is unaffected.) The
             // cache is an optimisation for a still image on a plain ground, and a live sky is neither:
             // the planets move, the star buffer streams in, and the palette fades.
@@ -427,7 +430,9 @@ namespace TianWen.UI.Abstractions
                 || slot.LayerW != layerW || slot.LayerH != layerH
                 || slot.ImageW != ImageWidth || slot.ImageH != ImageHeight
                 || slot.Zoom != p.Scale
-                || slot.PaneW != pane.Width || slot.PaneH != pane.Height)
+                || slot.PaneW != pane.Width || slot.PaneH != pane.Height
+                // The layer is cleared to it, and the theme can change under a picture that does not.
+                || slot.Ground != CanvasGround)
             {
                 return false;
             }

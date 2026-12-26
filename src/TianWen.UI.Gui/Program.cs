@@ -530,6 +530,12 @@ var loop = new SdlEventLoop(sdlWindow, renderer)
             redrawChecks++;
         }
 
+        // The window is cleared to what the viewers paint round a picture, which the theme can have changed since the last frame (F12).
+        if (eventLoop is { } clearing)
+        {
+            clearing.BackgroundColor = guiRenderer.CanvasGround;
+        }
+
         // Recompute targets when site/date changes (shared logic in AppSignalHandler)
         signalHandler.CheckRecompute();
         // Skip telemetry / preview polls during shutdown: they're pointless while we're

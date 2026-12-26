@@ -360,6 +360,9 @@ namespace TianWen.UI.Gui
 
         private RGBAColor32 _canvasBackground = new RGBAColor32(0x12, 0x12, 0x18, 0xff);
 
+        /// <summary><see cref="CanvasBackground"/> in the theme in force: what the viewers paint, and what the host clears the window to.</summary>
+        public RGBAColor32 CanvasGround => ViewerTheme.Ground(_canvasBackground);
+
         public void Resize(uint width, uint height)
         {
             _width = width;
