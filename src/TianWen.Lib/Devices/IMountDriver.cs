@@ -8,6 +8,7 @@ using TianWen.Lib.Astrometry;
 using TianWen.Lib.Astrometry.SOFA;
 using static TianWen.Lib.Astrometry.CoordinateUtils;
 using TianWen.Lib.Extensions;
+using TianWen.Lib.Sequencing;
 
 namespace TianWen.Lib.Devices;
 
@@ -801,9 +802,21 @@ public interface IMountDriver : IDeviceDriver
         {
             // Not with the token that ended the wait: whatever is given that one throws before it does anything, and the mount slewed on to where nobody
             // wanted it any more.
-            if (await this.ReadStatusAsync(IsSlewingAsync, CancellationToken.None))
+            var mayStillSlew = true;
+            try
             {
-                await AbortSlewAsync(CancellationToken.None);
+                mayStillSlew = await this.ReadStatusAsync(IsSlewingAsync, CancellationToken.None);
+            }
+            catch (Exception ex)
+            {
+                // A read that failed is an unknown, never "it stands": the stop is sent all the same.
+                Logger.LogWarning(ex, "{Mount} does not say whether it still slews after the wait was cancelled, and is told to stop: {Message}", Name, ex.Message);
+            }
+
+            if (mayStillSlew)
+            {
+                // Asked again like a read, as at a mount's limit (MountLimitAction): a stop may be sent as often as it takes.
+                await ResilientCall.InvokeAsync(this, AbortSlewAsync, ResilientCallOptions.IdempotentRead with { OperationName = "stop" }, CancellationToken.None);
             }
 
             return false;

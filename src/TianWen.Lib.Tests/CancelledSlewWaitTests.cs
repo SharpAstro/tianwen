@@ -60,4 +60,37 @@ public class CancelledSlewWaitTests(ITestOutputHelper output)
         (await wait).ShouldBeFalse("the mount did not get there");
         (await mount.IsSlewingAsync(ct)).ShouldBeFalse("nobody wants it there any more");
     }
+
+    /// <summary>
+    /// The stop goes out where replies are lost: all three of the read that asks whether it still slews, and one of the stop's own, which an LX200 asks that
+    /// before it sends.
+    /// </summary>
+    [Fact(Timeout = 30_000)]
+    public async Task ACancelledWaitStopsAMountThatLosesReplies()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var clock = new FakeTimeProviderWrapper(new DateTimeOffset(2026, 11, 1, 20, 0, 0, TimeSpan.Zero));
+        var device = new FakeDevice(DeviceType.Mount, 1, new NameValueCollection
+        {
+            { "latitude", "48.2" },
+            { "longitude", "16.3" },
+            { "port", "LX200" },
+        });
+        var mount = new Mount(device, new FakeExternal(output, clock).BuildServiceProvider()).Driver;
+        await mount.ConnectAsync(ct);
+        var port = ((FakeMeadeLX200ProtocolMountDriver)mount).SerialDevice.ShouldNotBeNull();
+        await mount.BeginSlewRaDecAsync(CoordinateUtils.ConditionRA(await mount.GetSiderealTimeAsync(ct) - 2), 10, ct);
+        (await mount.IsSlewingAsync(ct)).ShouldBeTrue("premise: it is on its way");
+
+        using var cancel = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var arrived = await mount.WaitForSlewCompleteAsync(async _ =>
+        {
+            port.RepliesToLose = 4;
+            await cancel.CancelAsync();
+        }, cancel.Token);
+
+        arrived.ShouldBeFalse("the mount did not get there");
+        port.RepliesToLose.ShouldBe(0, "premise: the replies were lost");
+        (await mount.IsSlewingAsync(ct)).ShouldBeFalse("nobody wants it there any more");
+    }
 }
