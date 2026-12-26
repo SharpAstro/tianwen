@@ -15,6 +15,7 @@ using TianWen.Lib.Devices.Fake;
 using TianWen.Lib.Devices.Skywatcher;
 using TianWen.Lib.Sequencing;
 using Xunit;
+using Rig = TianWen.Lib.Tests.LossySkywatcherRig;
 
 namespace TianWen.Lib.Tests;
 
@@ -25,58 +26,21 @@ namespace TianWen.Lib.Tests;
 [Collection("Skywatcher")]
 public sealed class SkywatcherLostCommandTests(ITestOutputHelper output) : IDisposable
 {
-    private const double SiderealDegPerSec = 360.0 / 86164.0905;
+    private const double SiderealDegPerSec = Rig.SiderealDegPerSec;
     private const double JogDegPerSec = 2.0;
 
     /// <summary>How often the driver tries an exchange before it gives up on it.</summary>
     private const int Tries = 3;
 
     private readonly TempFolders _temp = new();
+    private DirectoryInfo? _folder;
 
     public void Dispose() => _temp.Dispose();
 
-    private sealed record Rig(LossySkywatcherDevice Device, IServiceProvider Services, FakeTimeProviderWrapper Clock)
-    {
-        public IMountDriver Mount { get; } = new Mount(Device, Services).Driver;
+    private Rig NewRig(string settings = "") => Rig.Create(output, _folder ??= _temp.Create("lost-command"), settings);
 
-        public LossySkywatcherLink Link => Device.Link;
-
-        public FakeSkywatcherSerialDevice Board => Link.Board;
-
-        public bool IsTrackingAtSidereal
-            => Board.RaMotion is (true, true, false, var rate) && Math.Abs(rate - SiderealDegPerSec) < 0.01 * SiderealDegPerSec;
-
-        public async Task ShouldStandAsync(string when, CancellationToken cancellationToken)
-        {
-            (await Link.IsRunningAsync('1', cancellationToken)).ShouldBeFalse($"RA stands {when}");
-            (await Link.IsRunningAsync('2', cancellationToken)).ShouldBeFalse($"Dec stands {when}");
-        }
-    }
-
-    private Rig NewRig(string settings = "")
-    {
-        var clock = new FakeTimeProviderWrapper(new DateTimeOffset(2026, 11, 1, 20, 0, 0, TimeSpan.Zero));
-        var sp = new ExternalInMemory(output, clock, _temp.Create("lost-command")).BuildServiceProvider();
-        var board = new FakeSkywatcherSerialDevice(NullLogger.Instance, Encoding.ASCII, clock, isOpen: true) { StopsAtTheEndOfAGoto = true };
-        var link = new LossySkywatcherLink(board, clock);
-        var device = new LossySkywatcherDevice(new Uri($"Mount://SkywatcherDevice/lost-command?port=test&latitude=48.2&longitude=16.3{settings}#Lost command"), link);
-        return new Rig(device, sp, clock);
-    }
-
-    /// <summary>A connected mount, away from home, that tracks where it is asked to.</summary>
-    private async Task<Rig> ConnectAsync(bool isTracking, CancellationToken cancellationToken, string settings = "")
-    {
-        var rig = NewRig(settings);
-        await rig.Mount.ConnectAsync(cancellationToken);
-        var ra = CoordinateUtils.ConditionRA(await rig.Mount.GetSiderealTimeAsync(cancellationToken) - 3);
-        await rig.Mount.SyncRaDecAsync(ra, 40, cancellationToken);
-        if (isTracking)
-        {
-            await rig.Mount.SetTrackingAsync(true, cancellationToken);
-        }
-        rig.IsTrackingAtSidereal.ShouldBe(isTracking, "premise");
-        return rig;
-    }
+    private Task<Rig> ConnectAsync(bool isTracking, CancellationToken cancellationToken, string settings = "")
+        => Rig.ConnectAsync(output, _folder ??= _temp.Create("lost-command"), isTracking, cancellationToken, settings);
 
     private static ValueTask JogAsync(Rig rig, double degPerSec, CancellationToken cancellationToken)
         => rig.Mount.MoveAxisAsync(TelescopeAxis.Seconary, degPerSec, cancellationToken);
@@ -136,33 +100,6 @@ public sealed class SkywatcherLostCommandTests(ITestOutputHelper output) : IDisp
         await Should.ThrowAsync<SkywatcherDriverException>(async () => await rig.Mount.AbortSlewAsync(ct));
 
         (await rig.Link.IsRunningAsync('2', ct)).ShouldBeFalse();
-    }
-
-    /// <summary>
-    /// An abort given while a goto is still sending its commands stops the mount twice, since the rest of them go out behind the first stop. The second is what counts: it
-    /// goes out though the first was lost, and nobody is told of a mount that may still run where it stands.
-    /// </summary>
-    [Fact(Timeout = 30_000)]
-    public async Task AnAbortStopsWhatAGotoStillSendsThoughItsFirstStopIsLost()
-    {
-        var ct = TestContext.Current.CancellationToken;
-        var rig = await ConnectAsync(isTracking: false, ct);
-        var ra = CoordinateUtils.ConditionRA(await rig.Mount.GetSiderealTimeAsync(ct) - 1);
-        // The goto looks whether RA stands, is told that it still runs, and waits before it looks again, on a clock that only this test advances.
-        rig.Clock.ExternalTimePump = true;
-        rig.Board.InjectCommandFault('f', '1', occurrences: 1, response: "=011\r", skipFirstMatches: 1);
-        var stopsLost = Tries;
-        rig.Link.WatchCommands(sent => sent is ":L1" && stopsLost-- > 0 ? LinkFault.CommandLost : LinkFault.None);
-        var slew = rig.Mount.BeginSlewRaDecAsync(ra, 10, ct).AsTask();
-        slew.IsCompleted.ShouldBeFalse("premise: it is held before its first command");
-
-        var abort = rig.Mount.AbortSlewAsync(ct).AsTask();
-        await rig.Clock.PumpUntilCompletedAsync(Task.WhenAll(slew, abort), TimeSpan.FromMinutes(1), cancellationToken: ct);
-        await abort;
-
-        rig.Link.Sent.ShouldContain(":J1", "premise: the goto went on behind the first stop");
-        stopsLost.ShouldBeLessThan(0, "premise: the first stop was lost");
-        await rig.ShouldStandAsync("after the abort", ct);
     }
 
     /// <summary>A line that loses everything from the first command that <paramref name="isFirst"/> says, until the driver tells an axis to stop.</summary>
@@ -712,6 +649,7 @@ public sealed class SkywatcherLostCommandTests(ITestOutputHelper output) : IDisp
         await rig.Mount.MoveAxisAsync(TelescopeAxis.Primary, 8 * SiderealDegPerSec, ct);
         await rig.Mount.MoveAxisAsync(TelescopeAxis.Primary, 0, ct);
         await rig.ShouldStandAsync("premise", ct);
+        rig.Clock.Advance(TimeSpan.FromSeconds(5)); // nobody has looked at RA since its stop, but it does not take that long
         foreach (var command in (string[])[$":G1{SkywatcherProtocol.EncodeMotionMode(SkywatcherMotionFunc.LowSpeedSlew, forward: true, southernHemisphere: false)}", $":I1{sidereal}", ":J1"])
         {
             (await AskBoardAsync(rig, $"{command}\r", ct)).ShouldBe("=", command);
@@ -871,7 +809,7 @@ public sealed class SkywatcherLostCommandTests(ITestOutputHelper output) : IDisp
         var rig = await ConnectAsync(isTracking: false, ct);
         await LosePowerAStepOffHomeAsync(rig, ct);
         // The next evening, in a program that was started again.
-        var later = new Rig(rig.Device, rig.Services, rig.Clock);
+        var later = new Rig(rig.Device, rig.Services, rig.Clock, rig.Waits);
         bool? isTracking = null;
         rig.Link.WatchCommands(sent =>
         {

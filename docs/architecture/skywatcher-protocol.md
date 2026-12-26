@@ -248,8 +248,8 @@ reports slewing while an axis is running in goto mode and no guide pulse is in f
   ([`gss-parity-audit.md`](../plans/gss-parity-audit.md) finding 2; bench #640).
 - **Refinement.** The target steps encode the hour angle at command time, so a long slew lands late by
   its own duration. With a goto pending, a residual above 30 arcsec re-runs the pass with the same
-  solution, up to twice (`MaxGotoRefineAttempts`), under a CAS gate so two pollers cannot both issue it;
-  it reports slewing meanwhile (bench #639). **The goto's first pass holds the same gate until its `:J` is out**
+  solution, up to twice (`MaxGotoRefineAttempts`), one poller at a time ("Two orders at once", below);
+  it reports slewing meanwhile (bench #639). **No poll does so before the goto's first pass is out**
   (`FirstGotoPassAsync`): it stop-waits both axes and reads both encoders before the progress flag goes up, and a
   poller in that window found the goto armed and the axes idle and started a pass beside it (an AZ-GTi, 2026-11-02:
   the second `:G1` answered `!2`, then 20 s of unanswered `:H`/`:M`). `SkywatcherGotoStartRaceTests` holds the window
@@ -258,7 +258,7 @@ reports slewing while an axis is running in goto mode and no guide pulse is in f
   verified:** the board may also resume sidereal tracking on its own; the fake does (bench #638), and the setter then only
   re-times `:I1`.
 
-`AbortSlewAsync` disarms the refinement first, then sends `:L1` and `:L2`.
+`AbortSlewAsync` disarms the refinement first, then sends `:L1` and `:L2`. Nothing of a slew that is still being sent goes out behind them ("Two orders at once", below).
 
 **A sync stops both axes first** (`SyncRaDecAsync`), as GSServer's does, since "motor must be full stopped" for `:E`, and has
 the mount track again where it did, also after one that failed. The steps are worked out from the encoders as they were read
@@ -283,20 +283,24 @@ rate the tracking way below GSServer's `LowSpeedMargin` (128x, `OverTrackingLowS
 already running low-speed that way gets `:I1` alone, as an RA pulse does; East at exactly 1x creeps at a thousandth
 of sidereal, as an East pulse at 1x does: the mount stands still against the ground, so the field drifts at sidereal,
 which IS the East move at 1x. One that reverses the axis (East faster than sidereal) or passes the margin
-stop-waits and `:G1` `:I1` `:J1`. Rate 0 restores sidereal: `:I1` on a low-speed axis the tracking way,
-else `SetTrackingAsync(true)`. A mount NOT tracking moves at the rate as given, and its
+stop-waits and `:G1` `:I1` `:J1`. Rate 0 restores sidereal (`ReturnRaToTrackingAsync`): `:I1` on a low-speed axis the tracking way,
+else RA is started as `SetTrackingAsync(true)` does. A mount NOT tracking moves at the rate as given, and its
 stop is `:K`. The held-button speeds come from `MountJog.SiderealMultiples`, which the axis rates take
 too, so the node's exact rate check cannot disagree on a double.
 
-**The board says the same of tracking and of either move** (`:f1`: running at a constant speed), so the driver remembers which move it began (`RaMove`). Tracking
-turned on while the button is held makes it a move on a tracking mount. Its stop ends it, and so do tracking turned off, an abort, a goto, a flip, a park and
-going home. A sync stops both axes, a move with them, and starts tracking again only where the mount tracked.
+**The board says the same of tracking and of either move** (`:f1`: running at a constant speed), so the driver remembers which move it began (`RaMove`). Its stop ends it,
+and so do tracking turned on or off while the button is held, an abort, a goto, also where it arrives only then, a flip, a park and going home. A sync stops both axes, a move with them, and starts
+tracking again only where the mount tracked.
 
 **A rate 0 with no RA move to end leaves tracking alone.** The node sends one to both axes whichever button is let go of (`DeviceOperations.StopAxesAsync`), so RA gets it after
 every move in Dec; it is also the second of two, or that of a button whose move a goto took the place of. An RA axis that turns at sidereal (`:f1`, `:i1`) is not
-told, nor one that a guide pulse has at its own rate for a moment. Any other is sent `:K1`, and so is one of which the board does not say how it turns.
+told, nor one that something else sees to (`_raIsSeenTo`), which turns otherwise or stands for a moment and tracks after that: during a guide pulse or a sync, while tracking
+is being turned on, and in the poll that ends a goto. Any other is sent `:K1`, and so is one of which the board does not say how it turns.
 
-*Until 12.0 such a rate 0 was a `:K1`, so every release of a button in Dec ended the tracking.* And only a move on a tracking mount was remembered, which a park did
+**An axis that was told to stop says until it stands what it said before**, that it tracks, where it did: `:K` only starts its deceleration. A new `:I1` does not keep
+it going, so RA is started again then, however it reads (`RaIsStopping`: from a `:K1` or `:L1` until an `:f1` says that it stands, or for the 3.5 s that an axis is waited for).
+
+*Until 12.0 such a rate 0 was a `:K1`, so every release of a button in TianWen's own window ended the tracking.* And only a move on a tracking mount was remembered, which a park did
 not end: a button that was held as a safety limit parked the mount, and let go of after that, set it tracking again, out of the park. On a mount that did not track,
 a second speed was taken for one on a tracking mount, so the release started tracking.
 
@@ -361,9 +365,45 @@ The derivation is in [`mount-safety-limits.md`](../plans/mount-safety-limits.md)
 the primary angle folded into (-180, 180] and negated in the south, the secondary the folded Dec angle;
 `null` in alt-az or before CPR is known. Contract and consumer: "P1b as built" in the same plan, bench #637.
 
+## Two orders at once
+
+What a mount is told takes several commands, up to a dozen exchanges and the time an axis takes to stand. Meanwhile somebody else lets go of a button, turns tracking
+off, aborts, or presses the next button, and a safety limit parks.
+
+**The mount ends up as if each order had been given once the one before it was out.** Three rules see to that:
+
+- **A stop waits for nobody**: an abort, tracking turned off, a button let go of.
+- **A start takes its turn** (`QueueStart`, `WaitForTurnAsync`): a move, tracking turned on, a goto, a flip, a park, going home, the poll that sends one of these on, and a
+  sync, which needs both axes to stand. It queues before its first question to the board, and waits until the starts before it are out. So none meets the commands of
+  another, which the board would refuse or take for its own. It waits for the stops as well: one that is lost is sent again, and would end what had started meanwhile. That
+  takes a few seconds at most; after ten a start goes out beside the others. A guide pulse waits too, and nobody for it.
+- **An order looks before each of its commands whether something newer has ended it** (`Order`), with the port in its hand. Orders are numbered, and whatever ends one is
+  written down before its own first command. So nothing goes out behind it, a start that was lost and is due to be sent again included.
+
+| Given | Ends what is older of |
+|-------|-----------------------|
+| an abort | everything that starts an axis |
+| a goto, a flip, a park, going home (`TakeBothAxes`) | the same, but for a sync that is being sent, whose encoders are written first |
+| tracking turned off | tracking being started (also at the end of a goto or a sync), a move in RA |
+| tracking turned on | a park on its way, going home, and a guide pulse in RA on a mount that did not track, whose end would stop RA (that also at the end of a goto) |
+| a move of an axis | a park on its way, going home, the move of that axis before it, and in RA such a pulse |
+| the stop of a move | that move |
+
+A goto, flip, park or going home that was ended throws `InvalidOperationException` ("... was aborted"), since its caller would wait for it and take the mount to be there.
+A move, tracking on and a pulse return. A guide pulse and a move of the same axis are not kept apart: the pulse sets the rate, and letting go of the button has the mount
+track again.
+
+**What an order leaves for later goes with the numbers, under one lock** (`_orders`): the target of a goto that the polls correct, a park on its way, and what RA goes back
+to after a move. One that was ended does not write these down any more (`NoteDown`), or it would take them from its successor.
+
+*Until 12.0 only a move that waited for a poll looked whether it had been stopped, and only once.* The rest of a jog went out behind the release of its button, and the axis
+ran on with nobody holding one. Tracking turned on and off again was on, and a sync that was aborted had the mount track after the abort. An abort waited up to ten
+seconds for a slew that was being sent, and stopped it a second time. A mount that was going home took the axis back from under the finger.
+`SkywatcherOrderTests` gives every order before each exchange of every other one, and compares the mount with one that was given the two one after the other.
+
 ## Park / home
 
-`ParkAsync` disarms the refinement and takes the gate a goto's first pass holds, so no poll ends anything beside it. It
+`ParkAsync` disarms the refinement, and has its turn until both gotos are out ("Two orders at once", above), so no poll ends anything beside it. It
 stop-waits both axes, reads both positions (`:j1`, `:j2`), so a park given again counts from where the axes got to, and
 sends each to step 0 with `SlewAxisToAsync`. It throws `SkywatcherDriverException` at the first of `:G`, `:H`, `:M` or `:J`
 that the board does not take ("A command that is lost", above), sends nothing after it and leaves the mount not parked.
@@ -384,17 +424,13 @@ slews what is left. `UnparkAsync` sends nothing. `AtParkAsync` of a parked mount
 encoders, so one that its handset has moved is not parked. `AtHomeAsync` compares the cached steps with 0, and
 `CanSetPark` is false.
 
-**A move waits out the poll that is going on with a park** (`EndParkForAMoveAsync`): that poll holds the gate over its stop, its
+**A move waits out the poll that is going on with a park** (`EndParkForAMoveAsync`): that poll has its turn over its stop, its
 slew and its short wait, and its next stop would undo a jog or the tracking that had just been accepted. The park is ended
-first, which the poll looks at before every stop, then the gate is taken and let go. An abort stops at once, and where the
-gate was held it waits and stops again, since a slew that was being sent goes out behind the first stop. The end of a goto
-holds the gate itself, so it resumes tracking without that wait.
+first, which the poll looks at before every stop. A move that was ended meanwhile, by its stop or by a park
+that is newer, is not sent, and leaves that park alone.
 
-**A stop is not overtaken by a waiting move.** While the move waits it has sent nothing, so a stop or an abort given then would go out first and the move after it.
-The driver counts the stops given, and a waiting move looks at its count once it has the gate: a jog is dropped by its own axis' rate 0 or an abort, tracking on by
-tracking off or an abort, and a goto, flip, park or going home by an abort, which they report by throwing. Going home looks
-before each of its slews, since a mount that an abort stopped on its way reads as one whose slew is over, and holds the gate
-while it sends one.
+**Going home has a turn for each of its slews**, and none while the mount is on its way, which can take minutes. What ends a park ends it too, and it says so by throwing. It
+looks before each slew, since a mount that an abort stopped on its way reads as one whose slew is over.
 
 *Until 12.0 it said "parked" as both gotos set out, up to a minute early.* A run let go of the mount on that word, and its
 driver had last seen it on its way. The next evening it read home, which is how a board looks that lost its power, so the run

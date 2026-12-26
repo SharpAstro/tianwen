@@ -1,0 +1,579 @@
+using Shouldly;
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using TianWen.DAL;
+using TianWen.Lib.Astrometry;
+using TianWen.Lib.Devices;
+using Xunit;
+using Rig = TianWen.Lib.Tests.LossySkywatcherRig;
+
+namespace TianWen.Lib.Tests;
+
+/// <summary>
+/// Two callers at once. What a mount is told takes several commands, and while they go out somebody else lets go of a button, turns tracking off, aborts, or presses the next
+/// button. It ends up as if that had been given once the first was out, wherever it comes: the rest of a jog went out behind the release of its button, and the axis ran on with
+/// nobody holding it.
+/// </summary>
+/// <remarks>
+/// The newer order is given before each exchange of the older one in turn, on a mount of its own each time (<see cref="LossySkywatcherLink.DoBeforeTheNext"/>), and where it
+/// waits, the older one goes on (<see cref="HeldClock"/>), so no thread's luck decides anything. An axis takes two looks to come to a stop.
+/// </remarks>
+[Collection("Skywatcher")]
+public sealed class SkywatcherOrderTests(ITestOutputHelper output) : IDisposable
+{
+    private const double Sidereal = Rig.SiderealDegPerSec;
+
+    /// <summary>A speed that needs the high-speed mode, and so a stop of the axis before it, in degrees per second.</summary>
+    private const double Fast = 2.0;
+
+    private readonly TempFolders _temp = new();
+    private DirectoryInfo? _folder;
+
+    public void Dispose() => _temp.Dispose();
+
+    private delegate ValueTask Order(Rig rig, CancellationToken cancellationToken);
+
+    private static Order MoveRa(double degPerSec) => (rig, ct) => rig.Mount.MoveAxisAsync(TelescopeAxis.Primary, degPerSec, ct);
+
+    private static Order MoveDec(double degPerSec) => (rig, ct) => rig.Mount.MoveAxisAsync(TelescopeAxis.Seconary, degPerSec, ct);
+
+    private static Order Tracking(bool isOn) => (rig, ct) => rig.Mount.SetTrackingAsync(isOn, ct);
+
+    private static async ValueTask GotoAsync(Rig rig, CancellationToken cancellationToken)
+        => await rig.Mount.BeginSlewRaDecAsync(CoordinateUtils.ConditionRA(await rig.Mount.GetSiderealTimeAsync(cancellationToken) - 1), 10, cancellationToken);
+
+    private static async ValueTask PollAsync(Rig rig, CancellationToken cancellationToken) => await rig.Mount.IsSlewingAsync(cancellationToken);
+
+    /// <summary>Everything that starts an axis or stops one.</summary>
+    private static readonly Dictionary<string, Order> Orders = new()
+    {
+        ["a fast jog in RA"] = MoveRa(Fast),
+        ["a jog back in RA"] = MoveRa(-8 * Sidereal),
+        ["a slow jog in RA"] = MoveRa(Sidereal),
+        ["RA let go of"] = MoveRa(0),
+        ["a jog in Dec"] = MoveDec(Fast),
+        ["Dec let go of"] = MoveDec(0),
+        ["tracking on"] = Tracking(true),
+        ["tracking off"] = Tracking(false),
+        ["an abort"] = static (rig, ct) => rig.Mount.AbortSlewAsync(ct),
+        ["a goto"] = GotoAsync,
+        ["a flip"] = static (rig, ct) => rig.Mount.SetSideOfPierAsync(PointingState.ThroughThePole, ct),
+        ["a park"] = static (rig, ct) => rig.Mount.ParkAsync(ct),
+        ["going home"] = static (rig, ct) => rig.Mount.FindHomeAsync(ct),
+        ["a sync"] = static (rig, ct) => rig.Mount.SyncRaDecAsync(3, 41, ct),
+        ["a poll"] = PollAsync,
+    };
+
+    /// <summary>A goto whose axes have come to their ends, which nobody has looked at yet: the next look corrects it, and the last one has the mount track again.</summary>
+    private static async ValueTask GotoThatIsThereAsync(Rig rig, CancellationToken cancellationToken)
+    {
+        await GotoAsync(rig, cancellationToken);
+        rig.Clock.Advance(TimeSpan.FromMinutes(1));
+    }
+
+    /// <summary>One that has been corrected: once, and it is where it should be, or as often as it may be. The next look has the mount track either way.</summary>
+    private static Order GotoThatIsCorrected(int corrections, TimeSpan each) => async (rig, ct) =>
+    {
+        await GotoThatIsThereAsync(rig, ct);
+        for (var correction = 1; correction <= corrections; correction++)
+        {
+            await PollAsync(rig, ct);
+            rig.Board.RaMotion.Running.ShouldBeTrue("premise: it is corrected");
+            rig.Clock.Advance(each);
+        }
+    };
+
+    /// <summary>One that something stopped in RA half way.</summary>
+    private static async ValueTask ParkThatFellShortAsync(Rig rig, CancellationToken cancellationToken)
+    {
+        await rig.Mount.ParkAsync(cancellationToken);
+        rig.Clock.Advance(TimeSpan.FromSeconds(3));
+        await rig.Mount.SetTrackingAsync(false, cancellationToken);
+        rig.Clock.Advance(TimeSpan.FromMinutes(1));
+    }
+
+    /// <summary>What the mount was told before either order.</summary>
+    private static readonly Dictionary<string, (bool IsTracking, Order? Before)> Mounts = new()
+    {
+        ["stands"] = (false, null),
+        ["tracks"] = (true, null),
+        ["RA held"] = (false, MoveRa(Fast)),
+        ["RA held over tracking"] = (true, MoveRa(Fast)),
+        ["Dec held"] = (true, MoveDec(Fast)),
+        ["tracking just turned off"] = (true, Tracking(false)),
+        ["at the end of a goto"] = (true, GotoThatIsThereAsync),
+        ["at its target"] = (true, GotoThatIsCorrected(1, TimeSpan.FromSeconds(2))), // any later, and it is corrected again
+        ["at the end of its corrections"] = (true, GotoThatIsCorrected(2, TimeSpan.FromMinutes(1))),
+        ["short of its park"] = (true, ParkThatFellShortAsync),
+    };
+
+    /// <summary>What a mount comes to: how its axes turn once it does not slew any more, before and after both buttons are let go of, and whether it says that it is parked.</summary>
+    private static async Task<string> OutcomeAsync(Rig rig, CancellationToken cancellationToken)
+    {
+        rig.Link.Watch();
+        await WaitForItAsync();
+        var held = await TurnsAsync();
+        // Whoever holds a button lets go of it some time.
+        await rig.Mount.MoveAxisAsync(TelescopeAxis.Primary, 0, cancellationToken);
+        await rig.Mount.MoveAxisAsync(TelescopeAxis.Seconary, 0, cancellationToken);
+        await WaitForItAsync();
+        return $"{held}, then {await TurnsAsync()}{(await rig.Mount.AtParkAsync(cancellationToken) ? ", parked" : "")}";
+
+        async Task WaitForItAsync()
+        {
+            for (var second = 0; await rig.Mount.IsSlewingAsync(cancellationToken); second++)
+            {
+                second.ShouldBeLessThan(600, "it slews for ever");
+                rig.Clock.Advance(TimeSpan.FromSeconds(1));
+            }
+        }
+
+        async Task<string> TurnsAsync()
+        {
+            var (ra, dec) = await rig.DegPerSecAsync(cancellationToken);
+            return $"RA {Times(ra)}, Dec {Times(dec)}";
+        }
+
+        // In multiples of sidereal, of which a step more or less in a second is one per cent, or in degrees per second.
+        static string Times(double degPerSec) => Math.Abs(degPerSec) > 1 ? $"{degPerSec:F1} deg/s" : Math.Round(degPerSec / Sidereal, 1) is var times and not 0 ? $"{times}x" : "stands";
+    }
+
+    private async Task<Rig> MountAsync(string mount, CancellationToken cancellationToken)
+    {
+        var (isTracking, before) = Mounts[mount];
+        var rig = await Rig.ConnectAsync(output, _folder ??= _temp.Create("orders"), isTracking, cancellationToken);
+        rig.Link.LooksUntilItStands = 2;
+        if (before is not null)
+        {
+            await before(rig, cancellationToken);
+        }
+        return rig;
+    }
+
+    /// <summary>The older orders, on which mount, and the first command of which kind is lost and sent again, if any.</summary>
+    public static TheoryData<string, string, char?> OlderOrders => new()
+    {
+        { "tracks", "a fast jog in RA", null },
+        { "tracks", "a fast jog in RA", 'J' },
+        { "tracks", "a jog back in RA", null },
+        { "tracks", "a slow jog in RA", null },
+        { "tracks", "a jog in Dec", 'J' },
+        { "tracks", "tracking off", 'K' },
+        { "tracks", "an abort", 'L' },
+        { "tracks", "a goto", null },
+        { "tracks", "a flip", null },
+        { "tracks", "a park", null },
+        { "tracks", "a sync", null },
+        { "stands", "a fast jog in RA", null },
+        { "stands", "tracking on", null },
+        { "stands", "tracking on", 'J' },
+        { "RA held", "RA let go of", 'K' },
+        { "RA held", "a sync", null },
+        { "RA held over tracking", "RA let go of", null },
+        { "RA held over tracking", "RA let go of", 'J' },
+        { "RA held over tracking", "a goto", null },
+        { "RA held over tracking", "a sync", null },
+        { "Dec held", "Dec let go of", 'K' },
+        { "tracking just turned off", "a fast jog in RA", null },
+        { "tracking just turned off", "tracking on", null },
+        { "tracking just turned off", "a sync", null },
+        { "at the end of its corrections", "tracking off", 'K' },
+        { "short of its park", "a sync", null },
+    };
+
+    [Theory(Timeout = 60_000)]
+    [MemberData(nameof(OlderOrders))]
+    public async Task AnOrderEndsUpAsIfTheOneBeforeWereOut(string mount, string older, char? isLost)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        foreach (var newer in Orders.Keys)
+        {
+            var oneAfterTheOther = await MountAsync(mount, ct);
+            await Orders[older](oneAfterTheOther, ct);
+            await Orders[newer](oneAfterTheOther, ct);
+            var expected = await OutcomeAsync(oneAfterTheOther, ct);
+
+            await AtEachPlaceAsync(mount, Orders[older], isLost, Orders[newer], async rig => await OutcomeAsync(rig, ct) is var outcome && outcome != expected
+                ? $"{outcome}, and not: {expected}, with {newer} given"
+                : null, ct);
+        }
+    }
+
+    /// <summary>What the two come to, which the test above takes from the driver.</summary>
+    [Theory(Timeout = 30_000)]
+    [InlineData("tracks", "a fast jog in RA", "RA let go of", "RA 1x, Dec stands, then RA 1x, Dec stands")]
+    [InlineData("tracks", "a fast jog in RA", "a slow jog in RA", "RA 2x, Dec stands, then RA 1x, Dec stands")]
+    [InlineData("tracks", "a fast jog in RA", "a jog back in RA", "RA -7x, Dec stands, then RA 1x, Dec stands")]
+    [InlineData("tracks", "a fast jog in RA", "tracking on", "RA 1x, Dec stands, then RA 1x, Dec stands")]
+    [InlineData("tracks", "a fast jog in RA", "tracking off", "RA stands, Dec stands, then RA stands, Dec stands")]
+    [InlineData("tracks", "a fast jog in RA", "a sync", "RA 1x, Dec stands, then RA 1x, Dec stands")]
+    [InlineData("tracks", "a fast jog in RA", "an abort", "RA stands, Dec stands, then RA stands, Dec stands")]
+    [InlineData("tracks", "a fast jog in RA", "a goto", "RA 1x, Dec stands, then RA 1x, Dec stands")]
+    [InlineData("tracks", "a fast jog in RA", "a park", "RA stands, Dec stands, then RA stands, Dec stands, parked")]
+    [InlineData("tracks", "a jog in Dec", "a fast jog in RA", "RA 2.0 deg/s, Dec 2.0 deg/s, then RA 1x, Dec stands")]
+    [InlineData("tracks", "tracking off", "a fast jog in RA", "RA 2.0 deg/s, Dec stands, then RA stands, Dec stands")]
+    [InlineData("tracks", "tracking off", "tracking on", "RA 1x, Dec stands, then RA 1x, Dec stands")]
+    [InlineData("tracks", "an abort", "a jog in Dec", "RA stands, Dec 2.0 deg/s, then RA stands, Dec stands")]
+    [InlineData("tracks", "an abort", "a sync", "RA stands, Dec stands, then RA stands, Dec stands")]
+    [InlineData("stands", "a fast jog in RA", "RA let go of", "RA stands, Dec stands, then RA stands, Dec stands")]
+    [InlineData("stands", "tracking on", "a fast jog in RA", "RA 2.0 deg/s, Dec stands, then RA 1x, Dec stands")]
+    [InlineData("stands", "tracking on", "RA let go of", "RA 1x, Dec stands, then RA 1x, Dec stands")]
+    [InlineData("tracks", "a sync", "a fast jog in RA", "RA 2.0 deg/s, Dec stands, then RA 1x, Dec stands")]
+    [InlineData("tracks", "a sync", "a park", "RA stands, Dec stands, then RA stands, Dec stands, parked")]
+    [InlineData("tracks", "a goto", "an abort", "RA stands, Dec stands, then RA stands, Dec stands")]
+    [InlineData("tracks", "going home", "a fast jog in RA", "RA 2.0 deg/s, Dec stands, then RA stands, Dec stands")]
+    [InlineData("at the end of its corrections", "a fast jog in RA", "a poll", "RA 1x, Dec stands, then RA 1x, Dec stands")]
+    public async Task TwoOrdersOneAfterTheOther(string mount, string first, string second, string outcome)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var rig = await MountAsync(mount, ct);
+        await Orders[first](rig, ct);
+        await Orders[second](rig, ct);
+
+        (await OutcomeAsync(rig, ct)).ShouldBe(outcome);
+    }
+
+    /// <summary>A poll that corrects a goto, has the mount track after it, or sends it on to its park. It is nobody's order, so it may as well have come after the other one.</summary>
+    [Theory(Timeout = 60_000)]
+    [InlineData("at the end of a goto")]
+    [InlineData("at its target")]
+    [InlineData("at the end of its corrections")]
+    [InlineData("short of its park")]
+    public async Task APollThatSendsAMountOnGivesWay(string mount)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        foreach (var newer in Orders.Keys)
+        {
+            var expected = new HashSet<string>();
+            foreach (var isPollFirst in (bool[])[true, false])
+            {
+                var oneAfterTheOther = await MountAsync(mount, ct);
+                await (isPollFirst ? PollAsync(oneAfterTheOther, ct) : Orders[newer](oneAfterTheOther, ct));
+                await (isPollFirst ? Orders[newer](oneAfterTheOther, ct) : PollAsync(oneAfterTheOther, ct));
+                expected.Add(await OutcomeAsync(oneAfterTheOther, ct));
+            }
+
+            await AtEachPlaceAsync(mount, PollAsync, isLost: null, Orders[newer], async rig => await OutcomeAsync(rig, ct) is var outcome && !expected.Contains(outcome)
+                ? $"{outcome}, and not: {string.Join(" nor: ", expected)}, with {newer} given"
+                : null, ct);
+        }
+    }
+
+    /// <summary>An abort, or what takes both axes (a safety limit's park, say), is not kept waiting: nothing more goes out of what it ends.</summary>
+    [Theory(Timeout = 60_000)]
+    [InlineData("an abort")]
+    [InlineData("a goto")]
+    [InlineData("a park")]
+    [InlineData("going home")]
+    public async Task NothingMoreGoesOutOfWhatWasEnded(string newer)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        foreach (var (mount, older) in ((string, string)[])
+        [
+            ("tracks", "a fast jog in RA"), ("Dec held", "a jog in Dec"), ("stands", "tracking on"), ("tracks", "a goto"), ("tracks", "a park"), ("tracks", "going home"),
+            ("at the end of a goto", "a poll"), ("short of its park", "a poll"),
+        ])
+        {
+            var given = 0;
+            var behind = Array.Empty<string>();
+            await AtEachPlaceAsync(mount, async (rig, ct) =>
+            {
+                try
+                {
+                    await Orders[older](rig, ct);
+                }
+                finally
+                {
+                    behind = [.. rig.Link.Sent.Skip(given).Where(static sent => sent[1] is not ('f' or 'g' or 'i' or 'j'))];
+                }
+            }, isLost: null, async (rig, ct) =>
+            {
+                var isOut = Orders[newer](rig, ct).AsTask();
+                given = rig.Link.Sent.Count;
+                await isOut;
+            }, _ => Task.FromResult(behind.Length > 0 ? $"{string.Join(' ', behind)} of {older}" : null), ct);
+        }
+    }
+
+    /// <summary>Going home takes minutes and gives way to a button, as a park does: it took the axis back from under the finger.</summary>
+    [Fact(Timeout = 60_000)]
+    public async Task AMoveEndsGoingHome()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await AtEachPlaceAsync("tracks", Orders["going home"], isLost: null, MoveDec(Fast),
+            async rig => await rig.DegPerSecAsync(ct) is var (_, dec) && Math.Abs(dec - Fast) > 0.01 ? $"Dec turns at {dec:F2} deg/s" : null, ct);
+    }
+
+    /// <summary>A park given to a mount that is going home. That looks once more where the axes are, and leaves alone what is newer.</summary>
+    [Fact(Timeout = 60_000)]
+    public async Task GoingHomeLeavesANewerParkAlone()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await AtEachPlaceAsync("tracks", Orders["going home"], isLost: null, Orders["a park"],
+            async rig => await OutcomeAsync(rig, ct) is var outcome && !outcome.EndsWith("parked", StringComparison.Ordinal) ? outcome : null, ct);
+    }
+
+    private static async ValueTask PulseAsync(Rig rig, CancellationToken cancellationToken)
+    {
+        await rig.Mount.StartPulseGuideAsync(GuideDirection.West, TimeSpan.FromMilliseconds(500), cancellationToken);
+        while (await rig.Mount.IsPulseGuidingAsync(cancellationToken))
+        {
+            await Task.Delay(1, cancellationToken);
+        }
+    }
+
+    /// <summary>
+    /// A guide pulse that came while a sync had RA stand took the mount for one that does not track, and stopped RA at its end. One that ran as tracking was turned on, or as a goto
+    /// ended, stopped that too.
+    /// </summary>
+    [Theory(Timeout = 60_000)]
+    [InlineData("tracks", "a sync", true)]
+    [InlineData("tracks", "RA let go of", true)]
+    [InlineData("stands", "tracking on", true)]
+    [InlineData("stands", "tracking on", false)]
+    [InlineData("at the end of its corrections", "a poll", true)]
+    [InlineData("at the end of its corrections", "a poll", false)]
+    public async Task AGuidePulseLeavesAMountTracking(string mount, string order, bool isPulseNewer)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await AtEachPlaceAsync(mount, isPulseNewer ? Orders[order] : PulseAsync, isLost: null, isPulseNewer ? PulseAsync : Orders[order],
+            rig => Task.FromResult(rig.IsTrackingAtSidereal ? null : $"RA: {rig.Board.RaMotion}"), ct);
+    }
+
+    /// <summary>
+    /// RA turns at a guide pulse's rate while that lasts, and not at that of tracking, but it is no move that a release has to end. The end of the pulse only sets the rate again,
+    /// so RA stood still from there on. Nor is the board asked anything then: a pulse is timed.
+    /// </summary>
+    [Fact(Timeout = 60_000)]
+    public async Task AButtonThatIsLetGoOfDuringAPulseSaysNothingToRa()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var pulse = TimeSpan.FromMilliseconds(500);
+        var rig = await MountAsync("tracks", ct);
+        rig.Clock.ExternalTimePump = true; // the pulse lasts until the test says so
+        await rig.Mount.StartPulseGuideAsync(GuideDirection.East, pulse, ct);
+        rig.IsTrackingAtSidereal.ShouldBeFalse("premise");
+
+        rig.Link.Watch();
+        await rig.Mount.MoveAxisAsync(TelescopeAxis.Primary, 0, ct);
+
+        rig.Link.Sent.ShouldBeEmpty();
+        rig.Clock.Advance(pulse);
+        while (await rig.Mount.IsPulseGuidingAsync(ct))
+        {
+            await Task.Delay(1, ct);
+        }
+        rig.IsTrackingAtSidereal.ShouldBeTrue();
+    }
+
+    /// <summary>A guide pulse hides whether the axes slew. A park that a poll went on with then was stopped half way, and slewed again.</summary>
+    [Fact(Timeout = 60_000)]
+    public async Task AParkIsLeftAloneDuringAPulse()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var rig = await MountAsync("tracks", ct);
+        var isPulseOver = new TaskCompletionSource();
+        rig.Waits.HoldTheNextWait(isPulseOver.Task);
+        await rig.Mount.StartPulseGuideAsync(GuideDirection.West, TimeSpan.FromSeconds(5), ct);
+        await rig.Mount.ParkAsync(ct);
+        rig.Clock.Advance(TimeSpan.FromSeconds(3));
+
+        rig.Link.Watch();
+        (await rig.Mount.IsPulseGuidingAsync(ct)).ShouldBeTrue("premise");
+        (await rig.Mount.IsSlewingAsync(ct)).ShouldBeTrue();
+
+        rig.Link.Sent.ShouldAllBe(static sent => sent[1] == 'f');
+        isPulseOver.SetResult();
+        (await OutcomeAsync(rig, ct)).ShouldBe("RA stands, Dec stands, then RA stands, Dec stands, parked");
+    }
+
+    /// <summary>
+    /// Whoever asks for something may give up on it at any point: before a command, or while its answer is awaited. A start leaves the mount as it was then. The end of a move is
+    /// carried out all the same.
+    /// </summary>
+    [Theory(Timeout = 60_000)]
+    [InlineData("stands", "a fast jog in RA", false)]
+    [InlineData("tracks", "a fast jog in RA", false)]
+    [InlineData("tracks", "a jog back in RA", false)]
+    [InlineData("tracks", "a slow jog in RA", false)]
+    [InlineData("tracks", "a jog in Dec", false)]
+    [InlineData("stands", "tracking on", false)]
+    [InlineData("tracks", "a sync", false)]
+    [InlineData("RA held", "RA let go of", true)]
+    [InlineData("RA held over tracking", "RA let go of", true)]
+    [InlineData("Dec held", "Dec let go of", true)]
+    public async Task ACallerMayGiveUpAtAnyPoint(string mount, string order, bool isCarriedOut)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var untouched = await MountAsync(mount, ct);
+        if (isCarriedOut)
+        {
+            await Orders[order](untouched, ct);
+        }
+        var expected = await OutcomeAsync(untouched, ct);
+        var wrongs = new List<string>();
+        foreach (var isAnswerAwaited in (bool[])[false, true])
+        {
+            for (var place = 0; ; place++)
+            {
+                var rig = await MountAsync(mount, ct);
+                var failure = await GiveUpAtAsync(rig, place, isAnswerAwaited, Orders[order], ct);
+                if (failure is null && !isCarriedOut)
+                {
+                    break; // it was all out before that place
+                }
+
+                if (failure is not (null or OperationCanceledException))
+                {
+                    wrongs.Add($"exchange {place}: {failure}");
+                }
+                else if (await OutcomeAsync(rig, ct) is var outcome && outcome != expected)
+                {
+                    wrongs.Add($"exchange {place}: {outcome}, and not: {expected}");
+                }
+                if (isCarriedOut && place == 10)
+                {
+                    break; // the end of a move does not say that its caller has given up, and takes no more than that
+                }
+            }
+        }
+
+        wrongs.ShouldBeEmpty();
+    }
+
+    /// <summary>Has the caller of an order give up on it behind one of its exchanges, or as the answer to that is awaited, which the board has taken.</summary>
+    private static async Task<Exception?> GiveUpAtAsync(Rig rig, int place, bool isAnswerAwaited, Order order, CancellationToken cancellationToken)
+    {
+        using var caller = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        rig.Link.Watch(exchange =>
+        {
+            if (exchange != place)
+            {
+                return LinkFault.None;
+            }
+            if (!isAnswerAwaited)
+            {
+                rig.Link.DoBeforeTheNext(caller.CancelAsync);
+                return LinkFault.None;
+            }
+            caller.Cancel();
+            return LinkFault.ReplyLost;
+        });
+        var failure = await Record.ExceptionAsync(async () => await order(rig, caller.Token));
+        rig.Link.DoBeforeTheNext(static () => Task.CompletedTask); // it may have been the last one
+        return failure;
+    }
+
+    /// <summary>A move over tracking that did not come about is no move. A button that is let go of after somebody stopped RA at the handset does not have it track again.</summary>
+    [Fact(Timeout = 30_000)]
+    public async Task AMoveThatWasGivenUpOnIsForgotten()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var place = 0;
+        for (; ; place++)
+        {
+            var rig = await MountAsync("tracks", ct);
+            if (await GiveUpAtAsync(rig, place, isAnswerAwaited: false, MoveRa(Sidereal), ct) is not OperationCanceledException)
+            {
+                break; // it was all out before that place
+            }
+            rig.IsTrackingAtSidereal.ShouldBeTrue("premise");
+            await rig.Board.TryWriteAsync(":K1\r"u8.ToArray(), ct);
+            await rig.Board.TryReadTerminatedAsync("\r"u8.ToArray(), ct);
+
+            await rig.Mount.MoveAxisAsync(TelescopeAxis.Primary, 0, ct);
+
+            await rig.ShouldStandAsync($"after the release of what was given up on behind exchange {place}", ct);
+        }
+        place.ShouldBeGreaterThan(1, "premise: the caller gave up on it");
+    }
+
+    /// <summary>Nobody waits for ever: where a start does not get out, the next one goes out beside it.</summary>
+    [Fact(Timeout = 30_000)]
+    public async Task AStartThatIsStuckKeepsTheNextForTenSeconds()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var rig = await MountAsync("tracks", ct);
+        var isFree = new TaskCompletionSource();
+        rig.Link.DoBeforeTheNext(() => isFree.Task);
+        var stuck = rig.Mount.MoveAxisAsync(TelescopeAxis.Primary, Fast, ct).AsTask();
+        var since = rig.Clock.GetUtcNow();
+
+        await rig.Mount.MoveAxisAsync(TelescopeAxis.Seconary, Fast, ct);
+
+        (rig.Clock.GetUtcNow() - since).ShouldBeInRange(TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(11));
+        (await rig.DegPerSecAsync(ct)).Dec.ShouldBe(Fast, 0.01);
+        isFree.SetResult();
+        await stuck;
+        (await rig.DegPerSecAsync(ct)).Ra.ShouldBe(Fast + Sidereal, 0.01);
+    }
+
+    /// <summary>Gives <paramref name="newer"/> before each exchange of <paramref name="older"/> in turn, and looks at the mount once both are over.</summary>
+    /// <param name="isLost">The kind of command of <paramref name="older"/> whose first one the board does not get, or null.</param>
+    /// <param name="wrong">What is not as it should be, or null.</param>
+    private async Task AtEachPlaceAsync(string mount, Order older, char? isLost, Order newer, Func<Rig, Task<string?>> wrong, CancellationToken cancellationToken)
+    {
+        var wrongs = new List<string>();
+        for (var place = 0; ; place++)
+        {
+            var rig = await MountAsync(mount, cancellationToken);
+            var olderIsOver = new TaskCompletionSource();
+            Task? given = null;
+            var exchange = 0;
+            var toLose = isLost;
+            string? behind = null;
+            if (place == 0)
+            {
+                rig.Link.DoBeforeTheNext(GiveAsync);
+            }
+            rig.Link.WatchCommands(sent =>
+            {
+                if (given is null && ++exchange == place)
+                {
+                    behind = sent;
+                    rig.Link.DoBeforeTheNext(GiveAsync);
+                }
+                if (given is null && sent[1] == toLose)
+                {
+                    toLose = null;
+                    return LinkFault.CommandLost;
+                }
+                return LinkFault.None;
+            });
+
+            var failure = await Record.ExceptionAsync(async () => await older(rig, cancellationToken));
+            if (given is null)
+            {
+                failure.ShouldBeNull();
+                break; // it was all out before that place
+            }
+            olderIsOver.SetResult();
+            await given;
+
+            var at = $"behind {behind ?? "nothing"}, the {place}. exchange";
+            if (failure is not null && !failure.Message.EndsWith("was aborted", StringComparison.Ordinal)) // as a goto and the like say to whoever waits for them
+            {
+                wrongs.Add($"{at}: {failure}");
+            }
+            else if (await wrong(rig) is { } what)
+            {
+                wrongs.Add($"{at}: {what}");
+            }
+
+            Task GiveAsync()
+            {
+                // Where it waits, the older one goes on. A stop waits for its own axis alone, and the older one for that.
+                rig.Waits.HoldTheNextWait(newer == Orders["RA let go of"] ? null : olderIsOver.Task);
+                given = newer(rig, cancellationToken).AsTask();
+                rig.Waits.HoldTheNextWait(null);
+                return Task.CompletedTask;
+            }
+        }
+
+        wrongs.ShouldBeEmpty();
+    }
+}

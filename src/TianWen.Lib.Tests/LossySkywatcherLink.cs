@@ -1,4 +1,6 @@
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
+using Shouldly;
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
@@ -8,10 +10,12 @@ using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
 using System.Threading;
 using System.Threading.Tasks;
+using TianWen.Lib.Astrometry;
 using TianWen.Lib.Connections;
 using TianWen.Lib.Devices;
 using TianWen.Lib.Devices.Fake;
 using TianWen.Lib.Devices.Skywatcher;
+using TianWen.Lib.Sequencing;
 using Xunit;
 
 namespace TianWen.Lib.Tests;
@@ -61,6 +65,15 @@ internal sealed class LossySkywatcherLink(FakeSkywatcherSerialDevice board, ITim
     /// <summary>What comes ahead of the next answer, in half its time, and is none.</summary>
     public string? NoiseAhead { get; set; }
 
+    /// <summary>
+    /// How many looks at an axis (<c>:f</c>) behind a <c>:K</c> say of it what they said before. That only starts the axis' deceleration, and a board says that it runs until it
+    /// stands, where the simulated one stands at once.
+    /// </summary>
+    public int LooksUntilItStands { get; set; }
+
+    // What the axis said as it was told to stop, and for how many more looks it says so.
+    private readonly (string? Status, int Looks)[] _stopping = new (string?, int)[3];
+
     /// <summary>The commands sent since the last <see cref="Watch"/>, without their terminator.</summary>
     public IReadOnlyList<string> Sent => _sent;
 
@@ -94,11 +107,13 @@ internal sealed class LossySkywatcherLink(FakeSkywatcherSerialDevice board, ITim
 
     /// <summary>What one axis says of itself, asked behind the driver's back.</summary>
     public async ValueTask<bool> IsRunningAsync(char axis, CancellationToken cancellationToken)
+        => (SkywatcherProtocol.ParseHexNibble((await StatusOfAsync(axis, cancellationToken))[2]) & 1) != 0;
+
+    private async ValueTask<string> StatusOfAsync(char axis, CancellationToken cancellationToken)
     {
         await board.TryWriteAsync(SkywatcherProtocol.BuildCommand('f', axis), cancellationToken);
-        var status = await board.TryReadTerminatedAsync("\r"u8.ToArray(), cancellationToken)
+        return await board.TryReadTerminatedAsync("\r"u8.ToArray(), cancellationToken)
             ?? throw new InvalidOperationException("The simulated board did not answer.");
-        return (SkywatcherProtocol.ParseHexNibble(status[2]) & 1) != 0;
     }
 
     public bool IsOpen => board.IsOpen;
@@ -142,12 +157,26 @@ internal sealed class LossySkywatcherLink(FakeSkywatcherSerialDevice board, ITim
             CutAt = board.Steps;
             board.PowerCycle();
         }
+        var axis = command[2] - '0';
+        if (command[1] is 'K' && LooksUntilItStands > 0 && await StatusOfAsync(command[2], cancellationToken) is [_, _, '1', ..] running)
+        {
+            _stopping[axis] = (running, LooksUntilItStands);
+        }
+        else if (command[1] is 'L' or 'J')
+        {
+            _stopping[axis] = default;
+        }
         if (!await board.TryWriteAsync(data, cancellationToken))
         {
             return false;
         }
         if (await board.TryReadTerminatedAsync("\r"u8.ToArray(), cancellationToken) is { } reply && fault is not LinkFault.ReplyLost)
         {
+            if (command[1] is 'f' && _stopping[axis] is ({ } asBefore, > 0 and var looks))
+            {
+                reply = asBefore;
+                _stopping[axis] = (asBefore, looks - 1);
+            }
             if (NoiseAhead is { } noise)
             {
                 NoiseAhead = null;
@@ -202,6 +231,105 @@ internal sealed record LossySkywatcherDevice(Uri DeviceUri, LossySkywatcherLink 
 {
     public override ValueTask<ISerialConnection?> ConnectSerialDeviceAsync(IExternal external, ILogger logger, ITimeProvider timeProvider, int baud = 9600, Encoding? encoding = null, CancellationToken cancellationToken = default)
         => ValueTask.FromResult<ISerialConnection?>(Link.Opened());
+}
+
+/// <summary>
+/// The clock of a mount, on which one wait can be made to last until something else is over: where an order waits for another, a test has the other go on meanwhile, at a point that
+/// it chooses and no thread's luck.
+/// </summary>
+internal sealed class HeldClock(FakeTimeProviderWrapper clock) : ITimeProvider
+{
+    private Task? _nextWaitLastsUntil;
+
+    /// <summary>Has the next wait last until <paramref name="over"/> is over, or none any more.</summary>
+    public void HoldTheNextWait(Task? over) => Volatile.Write(ref _nextWaitLastsUntil, over);
+
+    public async ValueTask SleepAsync(TimeSpan duration, CancellationToken cancellationToken = default)
+    {
+        if (Interlocked.Exchange(ref _nextWaitLastsUntil, null) is { } over)
+        {
+            await over;
+        }
+        await clock.SleepAsync(duration, cancellationToken);
+    }
+
+    public DateTimeOffset GetUtcNow() => clock.GetUtcNow();
+
+    public long GetTimestamp() => clock.GetTimestamp();
+
+    public long TimestampFrequency => clock.TimestampFrequency;
+
+    public ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period) => clock.CreateTimer(callback, state, dueTime, period);
+
+    public TimeProvider System => clock.System;
+}
+
+/// <summary>The services of a test, but for the clock.</summary>
+internal sealed class ServicesOnClock(IServiceProvider services, ITimeProvider clock) : IServiceProvider
+{
+    public object? GetService(Type serviceType) => serviceType == typeof(ITimeProvider) ? clock : services.GetService(serviceType);
+}
+
+/// <summary>A mount over a link that a test holds in its hand, on a clock that only the mount's own waits and the test advance.</summary>
+internal sealed record LossySkywatcherRig(LossySkywatcherDevice Device, IServiceProvider Services, FakeTimeProviderWrapper Clock, HeldClock Waits)
+{
+    public const double SiderealDegPerSec = 360.0 / 86164.0905;
+
+    /// <summary>What the simulated board, an EQ6, answers to :a.</summary>
+    private const double StepsPerTurn = 9_024_000;
+
+    public IMountDriver Mount { get; } = new Mount(Device, Services).Driver;
+
+    public LossySkywatcherLink Link => Device.Link;
+
+    public FakeSkywatcherSerialDevice Board => Link.Board;
+
+    public bool IsTrackingAtSidereal
+        => Board.RaMotion is (true, true, false, var rate) && Math.Abs(rate - SiderealDegPerSec) < 0.01 * SiderealDegPerSec;
+
+    /// <param name="folder">One for all the mounts of a test: nothing is written there, and making one took longer than all else about a mount.</param>
+    /// <param name="settings">More of the mount's URI.</param>
+    public static LossySkywatcherRig Create(ITestOutputHelper output, DirectoryInfo folder, string settings = "")
+    {
+        var clock = new FakeTimeProviderWrapper(new DateTimeOffset(2026, 11, 1, 20, 0, 0, TimeSpan.Zero));
+        var sp = new ExternalInMemory(output, clock, folder).BuildServiceProvider();
+        var board = new FakeSkywatcherSerialDevice(NullLogger.Instance, Encoding.ASCII, clock, isOpen: true) { StopsAtTheEndOfAGoto = true };
+        var link = new LossySkywatcherLink(board, clock);
+        var device = new LossySkywatcherDevice(new Uri($"Mount://SkywatcherDevice/lossy-link?port=test&latitude=48.2&longitude=16.3{settings}#Lossy link"), link);
+        var waits = new HeldClock(clock);
+        return new LossySkywatcherRig(device, new ServicesOnClock(sp, waits), clock, waits);
+    }
+
+    /// <summary>A connected mount, away from home, that tracks where it is asked to.</summary>
+    public static async Task<LossySkywatcherRig> ConnectAsync(ITestOutputHelper output, DirectoryInfo folder, bool isTracking, CancellationToken cancellationToken, string settings = "")
+    {
+        var rig = Create(output, folder, settings);
+        await rig.Mount.ConnectAsync(cancellationToken);
+        var ra = CoordinateUtils.ConditionRA(await rig.Mount.GetSiderealTimeAsync(cancellationToken) - 3);
+        await rig.Mount.SyncRaDecAsync(ra, 40, cancellationToken);
+        if (isTracking)
+        {
+            await rig.Mount.SetTrackingAsync(true, cancellationToken);
+        }
+        rig.IsTrackingAtSidereal.ShouldBe(isTracking, "premise");
+        return rig;
+    }
+
+    public async Task ShouldStandAsync(string when, CancellationToken cancellationToken)
+    {
+        (await Link.IsRunningAsync('1', cancellationToken)).ShouldBeFalse($"RA stands {when}");
+        (await Link.IsRunningAsync('2', cancellationToken)).ShouldBeFalse($"Dec stands {when}");
+    }
+
+    /// <summary>How fast the board turns its axes, forward positive, by where they are a second later.</summary>
+    public async Task<(double Ra, double Dec)> DegPerSecAsync(CancellationToken cancellationToken)
+    {
+        await Link.IsRunningAsync('1', cancellationToken); // the board moves its axes up to now as it is asked
+        var (ra, dec) = Board.Steps;
+        Clock.Advance(TimeSpan.FromSeconds(1));
+        await Link.IsRunningAsync('1', cancellationToken);
+        return ((Board.Steps.Ra - ra) * 360.0 / StepsPerTurn, (Board.Steps.Dec - dec) * 360.0 / StepsPerTurn);
+    }
 }
 
 /// <summary>
