@@ -78,8 +78,6 @@ public static class GuiderActions
         };
     }
 
-    private const string SparkChars = "▁▂▃▄▅▆▇█";
-
     /// <summary>Banner text for each placeholder state.</summary>
     public static string PlaceholderText(GuiderPlaceholder reason) => reason switch
     {
@@ -277,74 +275,46 @@ public static class GuiderActions
     }
 
     /// <summary>
-    /// Builds Unicode sparklines for RA and Dec guide errors, independently scaled per axis.
-    /// Each axis gets two rows: positive errors go up (row 1), negative go down inverted (row 2).
-    /// Like PHD2's dual-axis graph with a zero line between them.
+    /// The last <paramref name="width"/> guide errors of each axis as bars, for a terminal that shows no pictures, each axis
+    /// scaled by itself. Null with fewer than two samples.
     /// </summary>
-    public static (string Ra, string Dec, string RaRange, string DecRange) BuildGuideSparklines(
-        ImmutableArray<GuideErrorSample> samples, int width)
+    public static (GuideBars Ra, GuideBars Dec)? BuildGuideBars(ImmutableArray<GuideErrorSample> samples, int width)
     {
         if (samples.Length < 2)
         {
-            return ("--", "--", "", "");
+            return null;
         }
-
-        // Take last 'width' samples
-        var start = Math.Max(0, samples.Length - width);
-        var count = Math.Min(width, samples.Length - start);
-
-        // Compute per-axis max absolute error
-        var raMax = 0.5;
-        var decMax = 0.5;
-        for (var i = 0; i < count; i++)
-        {
-            var s = samples[start + i];
-            var ra = Math.Abs(s.RaError);
-            var dec = Math.Abs(s.DecError);
-            if (ra > raMax) raMax = ra;
-            if (dec > decMax) decMax = dec;
-        }
-        raMax = Math.Ceiling(raMax * 2) / 2; // round to 0.5
-        decMax = Math.Ceiling(decMax * 2) / 2;
-
-        var raPosNeg = BuildDualRowSparkline(samples, start, count, raMax, static s => s.RaError);
-        var decPosNeg = BuildDualRowSparkline(samples, start, count, decMax, static s => s.DecError);
-
-        return (raPosNeg, decPosNeg, $"\u00b1{raMax:F1}\"", $"\u00b1{decMax:F1}\"");
+        var shown = samples.AsSpan()[Math.Max(0, samples.Length - width)..];
+        return (Bars(shown, static s => s.RaError), Bars(shown, static s => s.DecError));
     }
 
-    /// <summary>
-    /// Builds a two-row sparkline mirrored around zero like PHD2's guide graph:
-    /// top row = positive errors (bars grow up), bottom row = negative errors (bars hang down
-    /// using reverse video to flip the block characters).
-    /// </summary>
-    private static string BuildDualRowSparkline(
-        ImmutableArray<GuideErrorSample> samples, int start, int count,
-        double maxAbs, Func<GuideErrorSample, double> selector)
+    private static GuideBars Bars(ReadOnlySpan<GuideErrorSample> samples, Func<GuideErrorSample, double> errorOf)
     {
-        var posRow = new char[count];
-        var negRow = new char[count];
-
-        for (var i = 0; i < count; i++)
+        var most = 0.5;
+        foreach (var sample in samples)
         {
-            var value = selector(samples[start + i]);
-            var norm = maxAbs > 0 ? Math.Abs(value) / maxAbs : 0;
-            var idx = (int)(norm * (SparkChars.Length - 1));
-            var ch = SparkChars[Math.Clamp(idx, 0, SparkChars.Length - 1)];
-
-            if (value >= 0)
-            {
-                posRow[i] = ch;
-                negRow[i] = ' ';
-            }
-            else
-            {
-                posRow[i] = ' ';
-                negRow[i] = ch;
-            }
+            most = Math.Max(most, Math.Abs(errorOf(sample)));
         }
+        most = Math.Ceiling(most * 2) / 2; // round to 0.5
 
-        // Negative row uses reverse video (\e[7m) so block chars hang from top
-        return $"{new string(posRow)}\n\n\x1b[7m{new string(negRow)}\x1b[27m";
+        var above = ImmutableArray.CreateBuilder<int>(samples.Length);
+        var below = ImmutableArray.CreateBuilder<int>(samples.Length);
+        foreach (var sample in samples)
+        {
+            var error = errorOf(sample);
+            // Never nothing: an error of 0 is a sample too.
+            var eighths = 1 + Math.Clamp((int)(Math.Abs(error) / most * 7), 0, 7);
+            above.Add(error >= 0 ? eighths : 0);
+            below.Add(error >= 0 ? 0 : eighths);
+        }
+        return new GuideBars(above.MoveToImmutable(), below.MoveToImmutable(), $"\u00b1{most:F1}\"");
     }
 }
+
+/// <summary>
+/// One axis of the guide errors as PHD2's graph has it, a cell for each sample: a row whose bars grow up from the zero line
+/// and one under it whose bars hang down from it. A bar is how many eighths of its cell it fills, 0 where the error is on
+/// the other side.
+/// </summary>
+/// <param name="Range">What a full cell stands for.</param>
+public readonly record struct GuideBars(ImmutableArray<int> Above, ImmutableArray<int> Below, string Range);

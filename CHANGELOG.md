@@ -388,6 +388,17 @@ out again once a limit has stopped it, whatever it was waiting for just then.
 left the mount carrying it out, and neither takes a goto or a stop of its tracking meanwhile, nor an OnStep a park. A change of target that fell into a
 correction lost the target, and an OnStep tracked on after a run that ended in one. The stop now waits for the correction to end, two or three seconds at most.
 
+**The last word counts for an LX200 and an OnStep.** A goto, a move and the way home take several commands, and a stop or a park that came while they were going out was overtaken by
+the rest of them: the mount set off behind it. An abort came too early for a goto that was just being sent, and then it was not even passed on, nor was it for a move whose button
+was held. Now nothing sets out behind what ended it, and an abort is always sent. With it:
+- a sync that came in the middle of a goto no longer sends the mount to where the sync said that it was;
+- a second goto that comes while the first is being sent is refused. The mount got both, and an OnStep halts then and goes nowhere;
+- tracking that is turned off again at once stays off;
+- a park, or the way home, that is aborted says so at once. An OnStep's was waited for, for four minutes.
+
+**A stop is carried out though the app that asked for it is gone by then**, with every mount. Over Alpaca and N.I.N.A.'s API it was given up on with its request: an app that hung up too
+early had one axis stopped and the other slew on, or nothing stopped at all.
+
 **A run outlasts a guider that is gone for a while.** A PHD2 that was closed when a run was about to slew, dither, refocus, flip, or pause for cloud ended the
 night with "Unexpected error". The run waits up to five minutes for it now, connects it as soon as it is back and guides on; where it stays away
 the run ends and says so. A mount that stops answering on its way to where the run focuses, to where the guider calibrates, or over the meridian
@@ -408,6 +419,34 @@ parked and a run may not unpark it say so now; they blamed a device that would n
 **Flats started by hand say what is missing.** Where the twilight was over, the mount cannot slew, or no panel was switched on, they took nothing and
 ended as "Flats complete". Such a run has failed now, and says why and what to do: "It is too late for evening sky flats. They are taken until the Sun is 14°
 below the horizon, and it is 20° below the horizon now." Where only some filters got theirs, the others are named, and `tianwen flats` answers with exit code 2.
+
+**A SkyWatcher that misses a command is told again.** On a loose cable or a weak Wi-Fi a command gets lost now and then. TianWen wrote that in its log and went on
+as though the mount had heard it: one that was told to stop, at its limit too, went on turning, a move at 8x ran at half the speed of the stars, and a mount
+that had not said how many steps it turns came up connected and then neither slewed nor tracked. A command is given up to three times now, and if the mount
+takes none of them you are told that it did not. With it:
+- a sync of a mount that tracks stops it for a moment first. Sky-Watcher's own document says that a mount takes a sync only while it stands, and TianWen
+  counted it as done without looking;
+- a slew that the mount did not take is said to have failed, and is over. TianWen took it for finished, with the mount where it had been, or sent it after all the
+  next time it asked where the mount is;
+- a guide pulse is as long as it was asked for, also where the answer to its start gets lost;
+- an eastward guide pulse at a guide rate of 1.0x holds RA all but still, as it is meant to. Where a mount's clock is fast for its gearing, RA turned on at some
+  other speed;
+- an answer that comes late, over a slow line, is no longer taken for the answer to the next question;
+- a mount that lost its power is noticed the next time it is asked, where it could take a minute after a guide pulse;
+- a camera on the mount's shutter port has its shutter closed when the exposure is cancelled.
+
+**Letting go of a direction button no longer stops a SkyWatcher's tracking.** It did so every time: both axes are told to stop then, and RA, which only
+tracked, stood still from there on. A SkyWatcher gives the same answer when it tracks as when a button turns it in RA, and TianWen mixed the two up elsewhere as well. A button
+held while a safety limit parked the mount set it tracking again as it was let go of, out of its park. On a mount that did not track, so did one whose speed was changed while
+it was held.
+
+**The last word counts for a SkyWatcher.** What it is told takes several commands, and a stop that came while they were going out was overtaken by the rest of them. After a
+quick tap on a button, given by an app over Alpaca or N.I.N.A.'s API, the mount ran on with nobody holding it. It tracked on though tracking had been turned off again at once, or
+though a sync had been aborted. Now it ends up as if it had been told one thing after the other, however quickly they follow. A direction button also ends going home, as it
+ends a park, and a guide pulse no longer ends what is given while it runs, such as tracking or a button in Dec. A stop is carried out to its end, too: where the app that asked
+for it was gone by then, RA could stand and Dec slew on.
+
+**This has run against a simulated mount only**, so a report from a real one is welcome.
 
 **A SkyWatcher is parked when it is there.** TianWen said "parked" as the mount set out, up to a minute early, which is too early for a roof that closes on that
 word. A run let go of the mount then, and the next evening it was asked about as a mount that had lost its power, or the run ended at that question with nobody

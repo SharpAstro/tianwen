@@ -106,7 +106,8 @@ internal sealed partial class DeviceOperations
             held.Renew(now);
             if (held.Rate(axis) != rate)
             {
-                await mount.MoveAxisAsync(axis, rate, cancellationToken);
+                // One axis can be let go of while the other is held, and that is stopped though the client is gone by then.
+                await mount.MoveAxisAsync(axis, rate, rate == 0 ? CancellationToken.None : cancellationToken);
                 held.Set(axis, rate);
             }
             return ResponseEnvelope<JobDto>.Accepted(running);

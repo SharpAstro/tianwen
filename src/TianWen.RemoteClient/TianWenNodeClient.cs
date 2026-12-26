@@ -47,7 +47,7 @@ namespace TianWen.RemoteClient
         public bool IsNotFound => StatusCode == 404;
 
         internal static NodeResult<T> Ok(T value) => new NodeResult<T>(value, null, 200);
-        internal static NodeResult<T> Fail(string error, int statusCode) => new NodeResult<T>(default, error, statusCode);
+        internal static NodeResult<T> Fail(string error, int statusCode) => new NodeResult<T>(default, NodeAnswer.Words(error), statusCode);
     }
 
     /// <summary>
@@ -67,7 +67,7 @@ namespace TianWen.RemoteClient
         public static PreviewResult None => new PreviewResult(null, null, false, null);
 
         /// <summary>The fetch failed.</summary>
-        public static PreviewResult Fail(string error) => new PreviewResult(null, null, false, error);
+        public static PreviewResult Fail(string error) => new PreviewResult(null, null, false, NodeAnswer.Words(error));
 
         /// <summary>True when <see cref="Jpeg"/> holds a frame to decode.</summary>
         [MemberNotNullWhen(true, nameof(Jpeg))]
@@ -94,13 +94,13 @@ namespace TianWen.RemoteClient
         /// The 404 with the reason the node gave in its envelope (no frame yet, or replaced while it was read). Kept apart from
         /// <see cref="Error"/>, which a mirror treats as a fault: a 404 is still the ordinary "no frame" answer.
         /// </summary>
-        public static FrameResult NoneBecause(string? reason) => new FrameResult(null, null, false, null) { NotFoundReason = reason };
+        public static FrameResult NoneBecause(string? reason) => new FrameResult(null, null, false, null) { NotFoundReason = reason is null ? null : NodeAnswer.Words(reason) };
 
         /// <summary>Why the node answered 404, when it said; null for any other answer.</summary>
         public string? NotFoundReason { get; init; }
 
         /// <summary>The fetch failed.</summary>
-        public static FrameResult Fail(string error) => new FrameResult(null, null, false, error);
+        public static FrameResult Fail(string error) => new FrameResult(null, null, false, NodeAnswer.Words(error));
 
         /// <summary>True when <see cref="Image"/> holds a frame.</summary>
         [MemberNotNullWhen(true, nameof(Image))]
@@ -954,6 +954,7 @@ namespace TianWen.RemoteClient
                 byte[] bytes;
                 try
                 {
+                    await response.Content.LoadIntoBufferAsync(NodeAnswer.MostBytes, budgeted.Token).ConfigureAwait(false);
                     bytes = await response.Content.ReadAsByteArrayAsync(budgeted.Token).ConfigureAwait(false);
                 }
                 catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -1029,7 +1030,7 @@ namespace TianWen.RemoteClient
 
                     if (sharedMemory is not null && response.Content.Headers.ContentType?.MediaType == FrameStreamWire.SlotContentType)
                     {
-                        var slot = await response.Content.ReadFromJsonAsync(HostingJsonContext.Default.FrameSlotDto, budgeted.Token).ConfigureAwait(false)
+                        var slot = await NodeAnswer.ReadJsonAsync(response.Content, HostingJsonContext.Default.FrameSlotDto, budgeted.Token).ConfigureAwait(false)
                             ?? throw new InvalidDataException("A frame slot answer with nothing in it");
                         Image? copied;
                         try
@@ -1072,7 +1073,7 @@ namespace TianWen.RemoteClient
         {
             try
             {
-                var envelope = await response.Content.ReadFromJsonAsync(HostingJsonContext.Default.ResponseEnvelopeString, cancellationToken).ConfigureAwait(false);
+                var envelope = await NodeAnswer.ReadJsonAsync(response.Content, HostingJsonContext.Default.ResponseEnvelopeString, cancellationToken).ConfigureAwait(false);
                 return string.IsNullOrEmpty(envelope?.Error) ? null : envelope.Error;
             }
             catch (System.Text.Json.JsonException)
@@ -1263,7 +1264,7 @@ namespace TianWen.RemoteClient
                 ResponseEnvelope<T>? envelope;
                 try
                 {
-                    envelope = await response.Content.ReadFromJsonAsync(typeInfo, budgeted.Token).ConfigureAwait(false);
+                    envelope = await NodeAnswer.ReadJsonAsync(response.Content, typeInfo, budgeted.Token).ConfigureAwait(false);
                 }
                 catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
                 {

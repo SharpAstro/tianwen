@@ -54,7 +54,7 @@ internal class PlanSubCommand(
         await PlannerActions.ComputeTonightsBestAsync(
             plannerState, objectDb, transform,
             plannerState.MinHeightAboveHorizon, ct,
-            onProgress: msg => System.Console.Error.Write($"\r{msg.PadRight(60)}"),
+            onProgress: msg => System.Console.Error.Write($"\r{TerminalWords.Of(msg).PadRight(60)}"),
             comets: comets);
 
         await RunInlineAsync(transform, ct);
@@ -68,7 +68,7 @@ internal class PlanSubCommand(
         var nightHours = (plannerState.AstroTwilight - plannerState.AstroDark).TotalHours;
 
         // MarkdownRenderer with ColorMode.None produces clean plain text (no VT codes)
-        WriteMarkdown(
+        consoleHost.WriteMarkdown(
             $"## Tonight's Best Targets ({darkLocal:yyyy-MM-dd}, {siteLabel})\n\n" +
             $"**Astro dark:** {darkLocal:HH:mm} \u2014 **Astro twilight:** {twLocal:HH:mm} ({nightHours:F1}h)  \n" +
             $"**Profile:** {plannerState.ActiveProfile?.DisplayName ?? "none"}");
@@ -77,7 +77,7 @@ internal class PlanSubCommand(
     private void PrintTargetTable()
     {
         // Markdown table renders as aligned plain text when ColorMode is None
-        WriteMarkdown(FormatTargetTableMarkdown());
+        consoleHost.WriteMarkdown(FormatTargetTableMarkdown());
     }
 
     private string FormatTargetTableMarkdown(int maxLines = 30)
@@ -100,17 +100,6 @@ internal class PlanSubCommand(
         }
 
         return sb.ToString();
-    }
-
-    private void WriteMarkdown(string markdown)
-    {
-        var terminal = consoleHost.Terminal;
-        var width = terminal.Size.Width;
-        var lines = Console.Lib.MarkdownRenderer.RenderLines(markdown, width, terminal.ColorMode);
-        foreach (var line in lines)
-        {
-            consoleHost.WriteScrollable(line);
-        }
     }
 
     private void PrintChart(IVirtualTerminal terminal)

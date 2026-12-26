@@ -2,6 +2,8 @@ using Shouldly;
 using System;
 using System.Collections.Immutable;
 using System.IO;
+using System.Linq;
+using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 using TianWen.Lib.Devices;
 using TianWen.Lib.Devices.Fake;
@@ -131,6 +133,72 @@ public class FrameWireTests(ITestOutputHelper output)
         second.GetChannelArray(0).ShouldBeSameAs(plane);
         reader.FreePlanes.ShouldBe(0);
         second.Release();
+    }
+
+    // Planes are kept for the shapes that come. A source whose frames go on changing their shape leaves no more of them
+    // behind than its reader keeps, and the shape that stays is still read into its own.
+    [Fact]
+    public async Task PlanesOfShapesThatNoLongerComeAreLetGo()
+    {
+        var reader = new FrameReader { MostFreeSamples = 4 * 64 * 48 };
+        for (var i = 0; i < 20; i++)
+        {
+            var (frame, _) = await RoundTripAsync(Frame(64 + i, 48, (x, y) => x), reader);
+            frame.Release();
+            reader.FreePlanes.ShouldBeInRange(1, 4);
+        }
+
+        var (last, _) = await RoundTripAsync(Frame(83, 48, (x, y) => x), reader);
+        var plane = last.GetChannelArray(0);
+        last.Release();
+        var (again, _) = await RoundTripAsync(Frame(83, 48, (x, y) => y), reader);
+        again.GetChannelArray(0).ShouldBeSameAs(plane);
+        again.Release();
+    }
+
+    /// <summary>A header that no frame has: it fails as bytes that are no frame do, whichever way it came, and no plane is made for it.</summary>
+    [Theory]
+    [InlineData(100_000, 100_000, 1)] // more than a plane holds
+    [InlineData(int.MaxValue, int.MaxValue, 4)] // whose product is no number of samples at all
+    [InlineData(16_384, 16_384, 3)] // each plane is one, the three are no frame
+    [InlineData(0, 8, 1)]
+    [InlineData(-8, -8, 1)]
+    [InlineData(8, 8, 0)]
+    public async Task AFrameThatNoneIsGetsNoPlane(int width, int height, int channels)
+    {
+        var bytes = FrameWireBytes.Saying(header =>
+        {
+            (header["width"], header["height"]) = (width, height);
+            var channel = header["channels"]!.AsArray()[0]!.ToJsonString();
+            header["channels"] = new JsonArray([.. Enumerable.Range(0, channels).Select(_ => JsonNode.Parse(channel))]);
+        });
+        var reader = new FrameReader();
+
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        Should.Throw<InvalidDataException>(() => reader.Read(bytes));
+        (GC.GetAllocatedBytesForCurrentThread() - before).ShouldBeLessThan(1024 * 1024);
+        using var wire = new MemoryStream(bytes);
+        await Should.ThrowAsync<InvalidDataException>(() => reader.ReadAsync(wire, TestContext.Current.CancellationToken));
+        reader.FreePlanes.ShouldBe(0);
+    }
+
+    public static TheoryData<byte[]> NoHeaders =>
+    [
+        FrameWireBytes.WithHeader("not a header"),
+        FrameWireBytes.WithHeader("null"),
+        FrameWireBytes.WithHeader("""{"width":8,"height":8,"channels":[null]}"""),
+        FrameWireBytes.WithHeaderLength(int.MaxValue),
+        FrameWireBytes.WithHeaderLength(0),
+        FrameWireBytes.WithHeaderLength(-1),
+    ];
+
+    [Theory]
+    [MemberData(nameof(NoHeaders), DisableDiscoveryEnumeration = true)]
+    public async Task BytesThatAreNoHeaderAreNoFrame(byte[] bytes)
+    {
+        Should.Throw<InvalidDataException>(() => new FrameReader().Read(bytes));
+        using var wire = new MemoryStream(bytes);
+        await Should.ThrowAsync<InvalidDataException>(() => new FrameReader().ReadAsync(wire, TestContext.Current.CancellationToken));
     }
 
     // The proof the plan asks for: what the camera delivered is what the client reads.
