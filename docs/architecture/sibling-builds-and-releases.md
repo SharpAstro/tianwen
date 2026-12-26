@@ -76,8 +76,17 @@ Proven from a plane on 2026-10-29: a Debug `tianwen-fits` started local-only was
 **`TianWen.UI.Web` is IN the solution as of 2026-08-31.** Its exclusion rested on the *deploy* being
 heavy -- `pages.yml` is a mono AOT publish, far too heavy for the per-push loop -- but that is an
 argument about `publish`, not about `build`. A plain solution build compiles it interpreted, with no
-AOT and no relink, so it needs no `wasm-tools` workload; measured cost is **+4 s on a no-op
-incremental build** (5.1 s -> 9.1 s).
+AOT. Where the `wasm-tools` workload is not installed, as in CI, it does not relink either and needs no
+workload; measured cost is **+4 s on a no-op incremental build** (5.1 s -> 9.1 s).
+
+**Where `wasm-tools` is installed, a plain build links with emcc too**, because the project sets
+`InvariantGlobalization`. The emscripten packs bring their own Node, which refuses options meant for the
+machine's Node: a machine that sets `NODE_OPTIONS=--use-system-ca` failed there, with node returning 9
+and then `MSB3073` from `BrowserWasmApp.targets` (#2906). The web project therefore blanks
+`NODE_OPTIONS` for the emscripten steps only, with an `EmscriptenEnvVars` item; the machine's variable is
+left as it is. CI has no workload, so no build there would see that item go, and
+`EmscriptenNodeOptionsTests` guards it. A second build skips the link as up to date, so a check of it
+needs `--no-incremental -p:BuildProjectReferences=false`.
 
 What that buys is the failure it now catches. The web host consumes `TianWen.UI.Abstractions` from
 `.razor` files, and those sit in exactly the blind spot of both local checks: a rename sweep filtered
@@ -94,7 +103,7 @@ consumes it.
 
 **Being outside the solution is not a reason to be outside CI, and for a while it was treated as one.**
 `dotnet.yml`'s `build` job now compiles both projects explicitly, after its artifact uploads, the QUICK
-way: interpreted, no AOT, no relink (so no `wasm-tools` workload), reusing the libraries the job just
+way: interpreted, no AOT, no relink (the runner has no `wasm-tools` workload), reusing the libraries the job just
 built, and passing the same `-p:Version` so nothing rebuilds. That closes the hole where a change to
 `TianWen.UI.Abstractions` -- or a sibling pin bump moving `WebGl.Renderer` -- broke the web host and no
 PR check could say so; it surfaced only in `pages.yml`, after merge, as a broken deploy of main. It
