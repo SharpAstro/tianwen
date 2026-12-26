@@ -99,9 +99,10 @@ decision, a remote entry is clickable today but posts a stub notice ("Remote rig
 isn't implemented yet") since actual binding is P4. The no-profile screen also gained a plain
 picker (`RenderNoProfile`) for the case of >=1 local profile existing with none auto-selected --
 the same `SwitchProfileSignal`, no dropdown needed there (full-screen state, not an overlay
-trigger). GUI announces symmetrically too (`service: "tianwen-gui"`, `ServicePort: 0` -- it serves
-no inbound channel), driven manually via `Program.cs` since the GUI runs a bare `ServiceCollection`,
-not a generic `Host` (`AddLanDiscovery`'s `LanDiscoveryHostedService` never starts on its own there).
+trigger). The GUI runs its discovery manually via `Program.cs` since it runs a bare `ServiceCollection`,
+not a generic `Host` (`AddLanDiscovery`'s `LanDiscoveryHostedService` never starts on its own there). It
+announced itself too at first (`service: "tianwen-gui"`, `ServicePort: 0`); since LAN.Lib 3.3 it only
+listens (`Announce = false`), as it serves no inbound channel.
 Live-verified end-to-end via the SDL inspector: 3 test `tianwen-server` instances discovered and
 listed (disambiguated "SEB-SURFACE #1/#2/#3 (remote)" per `LanPeer.ResolveLabels`), keyboard
 Down-Down-Enter selected a remote entry and the stub notice landed in `appState.Notifications`.
@@ -538,7 +539,7 @@ plain interfaces, so remote implementations slot in without tab changes.
 
 | Phase | Deliverable | Depends on |
 |-------|-------------|------------|
-| P1 | DONE -- `LAN.Lib` sibling published to NuGet; server + GUI both announce/discover; GUI profile-switcher dropdown (local profiles + discovered rigs, reshaped from the original read-only-list plan) | new repo + `UseLocalSiblings` extension |
+| P1 | DONE -- `LAN.Lib` sibling published to NuGet; the server announces and the GUI discovers; GUI profile-switcher dropdown (local profiles + discovered rigs, reshaped from the original read-only-list plan) | new repo + `UseLocalSiblings` extension |
 | P2 | **DONE (2026-07-26)** -- preview endpoint (+ a shared stretch-correct encoder the nina shim now uses too), prompt bridging (with the headless auto-proceed guarantee preserved), `GUIDER-STATE-CHANGED` + `GUIDE-STEP`, structured devices, notification ring, telemetry depth, schedule-fidelity target DTO (2.1-2.6, 2.8). Item 2.7 landed with P1; 2.9 is P5 | -- |
 | P3 | **DONE (2026-07-27)** -- `ISessionTelemetry` extraction, per-view-context `LiveSessionState`, `TianWen.Hosting.Contracts` split, `TianWen.RemoteClient` (`TianWenNodeClient` + `TianWenEventStream`) and `RemoteSessionMirror`, with the deep-telemetry arrays filled from the snapshot and the client-side remainder landed: preview JPEGs into `LastCapturedImages` (opt-in, `X-Frame-Number`-gated), the prompt round-trip (raised from the snapshot so a late-attaching client can still unblock the rig), and start / flats / abort / `POST /session/schedule` driven through the mirror | P2 (done) |
 | P4 | **DONE (2026-07-27)** -- `RemoteRigBinding` (keyed on the LAN.Lib stable node id, never the address or name) persisted one-file-per-rig under `AppData/RemoteProfiles`; `RemoteRigConnection` resolves the address per connect (peer table, then the stored hint) and hands its `RemoteSessionMirror` to a `ViewContext` so the tabs render a rig unchanged; the profile picker binds on first select, lists bound-but-undiscovered rigs as offline, and offers the way back to local; the `RequiresPhysicalPresence` warning is finally rendered | P1, P3 |
@@ -886,20 +887,21 @@ Tracked by #886.
 
 Two distinct ports, both plain unencrypted -- no TLS/auth on either (see Security below):
 
-- **UDP 38821** -- `LanProtocol.DiscoveryPort`, the shared LAN.Lib broadcast domain. Every
-  SharpAstro app on the LAN (this feature's `tianwen-server`/`tianwen-gui`, plus chess) sends
-  *and* receives on it, so it must be open both directions on every node that discovers or is
-  discovered -- a listen-only consumer (`Announce = false`) still needs inbound UDP 38821 to
-  receive others' beacons. `UdpLanTransport` sets `ReuseAddress` so multiple local apps can share
-  the port on one host.
+- **UDP 38821** -- `LanProtocol.DiscoveryPort`, the shared LAN.Lib broadcast domain. Which way it has
+  to be open depends on what a node does there. `tianwen-server` only announces (`Listen = false`): it
+  sends to the port and takes nothing it hears, so it needs no inbound UDP 38821 to be found. The GUI
+  only listens (`Announce = false`): it sends nothing, and needs inbound UDP 38821 to receive the rigs'
+  beacons. An app that does both, such as chess, needs both directions. `UdpLanTransport` sets
+  `ReuseAddress` so multiple local apps can share the port on one host.
 
   **It was 52821 until LAN.Lib 2.0, and the move is not cosmetic.** Windows carves Hyper-V / WSL
   exclusion ranges out of the dynamic port range and answers WSAEACCES 10013 for anything inside
   one; 52821 landed in such a range on a developer box on 2026-08-30 and took `tianwen-gui` down at
   DI resolution, before its first frame, over a feature the app can live without. 38821 is outside
   that range, and a failed bind now degrades to announce-only (`ILanTransport.Degradation`, logged
-  once at start-up by `LanDiscoveryHostedService` for the server and by `Program.cs` for the GUI)
-  rather than throwing. **Old and new nodes do not see each other**, so update every node together.
+  once at start-up by `LanDiscoveryHostedService` for the server and by `Program.cs` for the GUI, which
+  then discovers no rig, as it only listens) rather than throwing. **Old and new nodes do not see each
+  other**, so update every node together.
 - **TCP, the configured `tianwen-server` `--port`** (default **1888**) -- the actual native v1
   HTTP + WebSocket API a remote GUI/client connects to for control and mirroring. Inbound-only on
   the server node; nothing else needs it open.
@@ -907,10 +909,15 @@ Two distinct ports, both plain unencrypted -- no TLS/auth on either (see Securit
 **Windows Firewall is the practical gotcha on a headless rig.** A first `dotnet run`/interactive
 launch of an app that binds `0.0.0.0` normally trips the "Windows Defender Firewall has blocked
 some features" prompt -- but a mini PC running `tianwen-server` unattended (no one there to click
-Allow) needs both rules added ahead of time, e.g.:
+Allow) needs the TCP rule added ahead of time, e.g.:
 
 ```powershell
 New-NetFirewallRule -DisplayName "TianWen Server (TCP 1888)" -Direction Inbound -Protocol TCP -LocalPort 1888 -Action Allow
+```
+
+The computer that looks for rigs (the GUI's) is the one that needs the discovery rule:
+
+```powershell
 New-NetFirewallRule -DisplayName "LAN.Lib Discovery (UDP 38821)" -Direction Inbound -Protocol UDP -LocalPort 38821 -Action Allow
 ```
 
@@ -928,8 +935,10 @@ granted (see "Auth / TLS" above); TLS and a bind-address setting remain a separa
 
 - Sibling name: `LAN.Lib` (matches the `X.Lib` family; chess's `Lan*` concept names carry over)
   vs `SharpAstro.Discovery`. Lean: `LAN.Lib`.
-- Should the GUI beacon too (symmetric, `service="tianwen-gui"`, free multi-client awareness) or
-  listen-only (`Announce=false`)? Symmetric costs one datagram/sec; take it.
+- ~~Should the GUI beacon too (symmetric, `service="tianwen-gui"`, free multi-client awareness) or
+  listen-only (`Announce=false`)? Symmetric costs one datagram/sec; take it.~~
+  **RESOLVED the other way (2026-12-26): listen-only.** Nothing ever looked for `tianwen-gui`, and since
+  LAN.Lib 3.3 an announce counts only with a port, which the GUI has none of.
 - Preview transport: per-OTA JPEG poll (simple, sufficient on LAN) vs binary WS push (fewer
   round-trips, more protocol). Poll first; push is a drop-in upgrade behind the same mirror.
 - Does the contracts split (`TianWen.Hosting.Contracts`) also absorb `NinaApiJsonContext` DTOs?
