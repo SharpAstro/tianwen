@@ -141,6 +141,9 @@ COM / session machinery - inherently non-browser and irrelevant to Planner + Atl
 
 ## Project shape (mirrors Chess.Web)
 
+As first planned. Since then the project has moved into `TianWen.slnx` and under Central Package
+Management ([sibling builds](../architecture/sibling-builds-and-releases.md#the-web-projects-out-of-the-solution-in-ci)).
+
 New `TianWen.UI.Web` (`Microsoft.NET.Sdk.BlazorWebAssembly`, net10.0), **outside** `TianWen.slnx`
 and outside CPM (`ManagePackageVersionsCentrally=false`, versions inline), `InvariantGlobalization`,
 `TrimMode=partial`, `TrimmerRootAssembly` for TianWen.Lib / TianWen.UI.Abstractions / DIR.Lib /

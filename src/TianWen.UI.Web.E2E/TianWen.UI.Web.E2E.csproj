@@ -7,7 +7,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <IsPackable>false</IsPackable>
     <IsPublishable>false</IsPublishable>
-    <!-- Browser E2E for TianWen.UI.Web. Like the web app itself, this lives OUTSIDE TianWen.slnx:
+    <!-- Browser E2E for TianWen.UI.Web. Unlike the web app itself, this lives OUTSIDE TianWen.slnx:
          it needs a browser + a running dev server, so it must NOT be swept up by the solution-wide
          `dotnet test` CI runs on every push. Run it explicitly: `dotnet test TianWen.UI.Web.E2E`.
          Mirrors chess's Chess.Web.E2E harness (Playwright for .NET + xUnit v3).
