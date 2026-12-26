@@ -24,7 +24,8 @@ internal sealed record ControlAsker(string Label, string? Address, string Secret
 
 /// <summary>
 /// Who may command this node (P6b of docs/plans/hardware-in-the-server.md, decision 13, #1021). Over TCP a client sees,
-/// and commands only with a grant the rig's machine gave it; another application, which cannot ask, only from an address
+/// and commands only with a grant the rig's machine gave it, to the key an encrypted connection proved (#2981) or to a
+/// token; another application, which cannot ask, only from an address
 /// allowed until the node restarts or a host name always allowed. A client of this machine, over the node's socket, may
 /// always command it. <see cref="NodeAccessGate"/> asks this before every command.
 /// </summary>
@@ -34,7 +35,7 @@ internal sealed record ControlAsker(string Label, string? Address, string Secret
 /// grant is minted when the asker next polls after an Allow, never at the Allow itself, so an asker that has gone by then
 /// leaves no grant behind for nobody.</para>
 /// <para><b>A grant is remembered until revoked</b> (<see cref="LanGrants"/>, <see cref="GrantsFileName"/>): its token is
-/// kept only as its hash, so a copy of the file grants nothing.</para>
+/// kept only as its hash, or its key is the public half, so a copy of the file grants nothing.</para>
 /// <para><b>Another application's refused command is its request.</b> One record per address, a retry updating it, with
 /// its forward-confirmed host name (<see cref="LanHostNames"/>) looked up once, after the refusal, so the refusal itself
 /// never waits on a resolver.</para>
@@ -92,15 +93,28 @@ internal sealed class NodeAccess
             : null;
     }
 
-    /// <summary>The grant the request presented, or null: none, or one the node does not hold (never given, or revoked).</summary>
+    /// <summary>The key the request's connection proved, or null for a plain one.</summary>
+    private static LanPeerKey? KeyOf(HttpContext context) => context.Features.Get<EncryptedPeer>()?.Key;
+
+    /// <summary>
+    /// The grant of the request, or null: the one of the key its encrypted connection proved, else the one of the token it
+    /// presented. Null too for a key or a token the node does not hold (never given, or revoked), which is then as a caller
+    /// over plain HTTP with nothing. Asked on every request, so a revoke counts from the next one on.
+    /// </summary>
     public async ValueTask<LanGrant?> GrantOfAsync(HttpContext context, CancellationToken cancellationToken)
     {
-        if (BearerOf(context) is not { } token)
+        var key = KeyOf(context);
+        var token = BearerOf(context);
+        if (key is null && token is null)
         {
             return null;
         }
         await _loaded.Value.WaitAsync(cancellationToken).ConfigureAwait(false);
-        return _grants.TryVerify(token, out var grant) ? grant : null;
+        if (key is not null && _grants.TryFind(key, out var keyed))
+        {
+            return keyed;
+        }
+        return token is not null && _grants.TryVerify(token, out var carried) ? carried : null;
     }
 
     /// <summary>
@@ -120,12 +134,16 @@ internal sealed class NodeAccess
         {
             return static () => true;
         }
-        if (await GrantOfAsync(context, cancellationToken).ConfigureAwait(false) is not { } grant)
+        var grant = await GrantOfAsync(context, cancellationToken).ConfigureAwait(false);
+        // A key is asked about at every look, never the grant's id: pairing again replaces the grant of a key.
+        var key = KeyOf(context);
+        var id = grant is { PeerKey: null } ? grant.Id : null;
+        if (key is not null)
         {
-            return static () => false;
+            // The grants are loaded by the lookup above, which a key always makes.
+            return () => _grants.TryFind(key, out _) || (id is not null && _grants.All.Any(held => held.Id == id));
         }
-        var id = grant.Id;
-        return () => _grants.All.Any(held => held.Id == id);
+        return id is null ? static () => false : () => _grants.All.Any(held => held.Id == id);
     }
 
     // -----------------------------------------------------------------------------------------------------------------
@@ -220,7 +238,7 @@ internal sealed class NodeAccess
         return true;
     }
 
-    /// <summary>Revokes grant <paramref name="id"/>: true when there was one. Its token is refused from the next request on.</summary>
+    /// <summary>Revokes grant <paramref name="id"/>: true when there was one. Its token or key is refused from the next request on.</summary>
     public async Task<bool> RevokeAsync(string id, CancellationToken cancellationToken)
     {
         await _loaded.Value.WaitAsync(cancellationToken).ConfigureAwait(false);
@@ -238,6 +256,13 @@ internal sealed class NodeAccess
     {
         await _loaded.Value.WaitAsync(cancellationToken).ConfigureAwait(false);
         return await _grants.GrantAsync(label, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>A grant to a key made without pairing, for a host that composes its own client (a test's).</summary>
+    internal async Task<LanGrant> GrantAsync(string label, LanPeerKey peer, CancellationToken cancellationToken)
+    {
+        await _loaded.Value.WaitAsync(cancellationToken).ConfigureAwait(false);
+        return await _grants.GrantAsync(label, peer, cancellationToken).ConfigureAwait(false);
     }
 
     // -----------------------------------------------------------------------------------------------------------------

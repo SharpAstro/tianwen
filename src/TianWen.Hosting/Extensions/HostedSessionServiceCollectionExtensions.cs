@@ -127,6 +127,10 @@ public static class HostedSessionServiceCollectionExtensions
         // Where a masked device setting goes (P3 part 4). A host that composes AddExternal has chosen one already; any
         // other keeps its secrets in a file under its own data folder, in one that the store makes for its owner alone.
         services.TryAddSingleton<ICredentialStore>(sp => new FileCredentialStore(System.IO.Path.Combine(sp.GetRequiredService<IExternal>().AppDataFolder.FullName, "Secrets")));
+        // The machine's key and the encrypted connections of the TCP port (#2981), for the host that listens with
+        // UseNodeEncryption. A key is made by a pairing, never at a start.
+        services.AddDeviceKeys();
+        services.AddSingleton<EncryptedConnections>();
         // What a run writes back into its profile as it ends (the backlash mirror, P3 part 3). Registered before the host
         // of the runs, so it stops after it and a run's last write is awaited.
         services.AddHostedService<NodeRunProfileWrites>();

@@ -51,7 +51,8 @@ internal static class NodeAccessConventions
 
 /// <summary>
 /// The one place a command over TCP is let through or refused (P6b of docs/plans/hardware-in-the-server.md, decision
-/// 13, #1021). Seeing is free; a command needs a client of this machine (the node's socket), a grant the node holds, or,
+/// 13, #1021). Seeing is free; a command needs a client of this machine (the node's socket), a grant the node holds (to
+/// the connection's key or to a token), or,
 /// for another application, an address or a host name the rig's owner allowed. A middleware, not a check in each route,
 /// so a route added later is gated without remembering to be: a native route that is not a read, an Alpaca PUT and a
 /// ninaAPI route that does not say it reads are commands by what they are.
